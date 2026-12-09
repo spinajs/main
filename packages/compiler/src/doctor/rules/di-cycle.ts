@@ -1,7 +1,8 @@
-import type { Diagnostic, Manifest, ServiceEntry } from '@spinajs/manifest';
+import type { Diagnostic, Manifest } from '@spinajs/manifest';
 import { isUnresolvedTokenKey } from '../../token-key.js';
 import { compareCodeUnits } from '../../sort.js';
 import { diagnostic, type DoctorRule } from '../rule.js';
+import { servicesByToken } from './providers.js';
 
 export function tarjan(nodes: string[], edges: Map<string, string[]>): string[][] {
   let index = 0;
@@ -48,8 +49,7 @@ interface Edge {
 }
 
 function edgesOf(manifest: Manifest): Map<string, Edge[]> {
-  const byToken = new Map<string, ServiceEntry[]>();
-  for (const s of manifest.services) for (const key of s.registeredAs) byToken.set(key, [...(byToken.get(key) ?? []), s]);
+  const byToken = servicesByToken(manifest);
   const out = new Map<string, Edge[]>();
   for (const s of manifest.services) {
     const edges: Edge[] = [];

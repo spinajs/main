@@ -1,0 +1,5 @@
+---
+"@spinajs/tenancy-orm": minor
+---
+
+Inside a tenant scope, a select, update, delete or insert built without a model (`driver.select().from('invoice')`, `driver.update().in(...)`, `driver.del().from(...)`, `driver.insert().into(...)`) on a tenant table now runs confined to the tenant, by the tenant column of the model that maps the table, instead of throwing `NotSupported`. This lets the ORM's write capture, orm-history's current reads and authz-orm's ancestor upkeep work inside a tenant. A truncate stays refused inside a tenant, with its own message; a select without a model that joins a tenant table is now refused inside a tenant and needs a scope (it ran unconfined before); an insert without a model refuses a column name a database may take for the tenant column; a table name that maps no model but may name a tenant table for some database (schema-qualified or quoted in the name, an accent, a trailing space) is refused outside the all-tenants scope. `TenantScopeMiddleware.confineStatement()` now also runs for these statements.

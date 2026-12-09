@@ -48,6 +48,13 @@ export const SCHEDULER_CONFIGURATION_SCHEMA = {
         },
       },
     },
+    tenancy: {
+      type: 'object',
+      properties: {
+        reconcileInterval: { type: 'integer', minimum: 1000 },
+        concurrency: { type: 'integer', minimum: 1 },
+      },
+    },
     schedules: {
       type: 'array',
       items: {
@@ -81,6 +88,7 @@ export const SCHEDULER_CONFIGURATION_SCHEMA = {
           timeout: duration,
           pauseAfterFailures: { type: 'integer', minimum: 1 },
           enabled: { type: 'boolean' },
+          tenancy: { enum: ['none', 'each'] },
         },
       },
     },

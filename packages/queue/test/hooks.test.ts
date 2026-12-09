@@ -1,10 +1,11 @@
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
-import { Constructor, DI, Injectable, PerInstanceCheck } from '@spinajs/di';
+import { Constructor, DI, Injectable, NewInstance, PerInstanceCheck } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { expect } from 'chai';
-import { QueueJob, Job, jobOptions, QueueService, JobModel, QueueClient, QueueMessageHook, QueueTrackingHook, IQueueMessage, QueueMessage, PermanentJobFailure } from './../src/index.js';
+import { QueueJob, Job, jobOptions, QueueService, JobModel, QueueClient, QueueMessageHook, QueueTrackingHook, IQueueMessage, QueueMessage, PermanentJobFailure, QueueMessageType } from './../src/index.js';
+import type { IQueueMessageTarget } from './../src/index.js';
 import '@spinajs/orm-sqlite';
 import { MigrationTransactionMode, Orm, OrmMigrationGuard, OrmMigrator } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
@@ -461,6 +462,137 @@ describe('queue message hooks', function () {
     await expect(c.deliver(c.Emitted[0])).to.be.rejectedWith('boom');
 
     expect(trace).to.deep.equal(['outer.in', 'inner.in', 'execute', 'inner.out', 'outer.out', 'outer.in', 'inner.in', 'onFailed', 'inner.out', 'outer.out']);
+  });
+
+  describe('registered for some messages', () => {
+    const built: string[] = [];
+    const asked: IQueueMessageTarget[] = [];
+
+    abstract class BuiltHook extends QueueMessageHook {
+      protected abstract readonly label: string;
+
+      constructor() {
+        super();
+        built.push(new.target.name);
+      }
+
+      beforeEmit(): void {
+        trace.push(`${this.label}.beforeEmit`);
+      }
+
+      async aroundHandle<T>(_message: IQueueMessage, next: () => Promise<T>): Promise<T> {
+        trace.push(`${this.label}.in`);
+        return next();
+      }
+    }
+    class PlainJobHook extends BuiltHook {
+      protected readonly label = 'plainOnly';
+    }
+    class HandleOnlyHook extends BuiltHook {
+      protected readonly label = 'handleOnly';
+    }
+    class EarlyPlainJobHook extends BuiltHook {
+      public override readonly order: number = -1;
+      protected readonly label = 'earlyPlainOnly';
+    }
+
+    @NewInstance()
+    class PerMessageHook extends BuiltHook {
+      protected readonly label = 'perMessage';
+    }
+
+    const forPlainJob = (t: IQueueMessageTarget) => {
+      asked.push(t);
+      return t.name === PlainJob.name;
+    };
+    const added: Class<QueueMessageHook>[] = [PlainJobHook, HandleOnlyHook, EarlyPlainJobHook, PerMessageHook];
+
+    async function emitAndDeliver(job: typeof PlainJob | typeof RetriedJob) {
+      const queue = await DI.resolve(QueueService);
+      await queue.consume(job);
+      await job.emit({});
+      const c = await client();
+      await c.deliver(c.Emitted[0]);
+    }
+
+    beforeEach(() => {
+      built.length = 0;
+      asked.length = 0;
+    });
+
+    afterEach(() => {
+      for (const hook of added) {
+        DI.unregister(hook);
+        DI.uncache(hook);
+      }
+      DI.uncache(Array.ofType(QueueMessageHook));
+    });
+
+    it('neither builds nor runs a hook whose condition rejects the message', async () => {
+      DI.register(PlainJobHook).as(QueueMessageHook, { when: forPlainJob });
+
+      await emitAndDeliver(RetriedJob);
+
+      expect(built).to.deep.equal([]);
+      expect(trace).to.deep.equal(['inner.beforeEmit', 'outer.beforeEmit', 'outer.in', 'inner.in', 'execute', 'inner.out', 'outer.out']);
+    });
+
+    it('runs a hook registered for the message at its place in the chain, by order and registration', async () => {
+      DI.register(PlainJobHook).as(QueueMessageHook, { when: forPlainJob });
+      DI.register(EarlyPlainJobHook).as(QueueMessageHook, { when: forPlainJob });
+
+      await emitAndDeliver(PlainJob);
+
+      expect(built).to.have.members(['PlainJobHook', 'EarlyPlainJobHook']);
+      expect(trace).to.deep.equal([
+        'plainOnly.beforeEmit',
+        'inner.beforeEmit',
+        'outer.beforeEmit',
+        'earlyPlainOnly.beforeEmit',
+        'earlyPlainOnly.in',
+        'outer.in',
+        'inner.in',
+        'plainOnly.in',
+        'execute',
+        'inner.out',
+        'outer.out',
+      ]);
+    });
+
+    it('builds and runs a hook registered for handling only when a message is handled', async () => {
+      DI.register(HandleOnlyHook).as(QueueMessageHook, { when: (t: IQueueMessageTarget) => t.phase === 'handle' });
+
+      await PlainJob.emit({});
+      expect(built).to.deep.equal([]);
+
+      const queue = await DI.resolve(QueueService);
+      await queue.consume(PlainJob);
+      const c = await client();
+      await c.deliver(c.Emitted[0]);
+
+      expect(built).to.deep.equal(['HandleOnlyHook']);
+      expect(trace).to.deep.equal(['inner.beforeEmit', 'outer.beforeEmit', 'outer.in', 'inner.in', 'handleOnly.in', 'execute', 'inner.out', 'outer.out']);
+    });
+
+    it('asks the condition once per emit and per handle, with the message name, type and phase', async () => {
+      DI.register(PlainJobHook).as(QueueMessageHook, { when: forPlainJob });
+
+      await emitAndDeliver(PlainJob);
+
+      expect(asked).to.deep.equal([
+        { name: 'PlainJob', type: QueueMessageType.Job, phase: 'emit' },
+        { name: 'PlainJob', type: QueueMessageType.Job, phase: 'handle' },
+      ]);
+    });
+
+    it('builds a @NewInstance() hook for every emit and every handle', async () => {
+      DI.register(PerMessageHook).as(QueueMessageHook);
+
+      await emitAndDeliver(PlainJob);
+
+      expect(built).to.deep.equal(['PerMessageHook', 'PerMessageHook']);
+      expect(trace).to.deep.equal(['perMessage.beforeEmit', 'inner.beforeEmit', 'outer.beforeEmit', 'outer.in', 'inner.in', 'perMessage.in', 'execute', 'inner.out', 'outer.out']);
+    });
   });
 });
 

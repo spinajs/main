@@ -1,6 +1,8 @@
 import { expect } from 'chai';
 import { readFileSync } from 'node:fs';
-import { checkNPlusOne, createContext, createProgramFromTsconfig } from '../../src/index.js';
+import { createContext } from '../../src/context.js';
+import { checkNPlusOne } from '../../src/extractors/n-plus-one.js';
+import { createProgramFromTsconfig } from '../../src/program.js';
 
 describe('N+1: a member the relation classes declare needs no populate', () => {
   const GUARDS = 'test/fixtures/pkg-n-plus-one/src/guards.ts';

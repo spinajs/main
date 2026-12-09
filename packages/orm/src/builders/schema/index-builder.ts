@@ -1,4 +1,5 @@
 import { Container, Inject, NewInstance } from '@spinajs/di';
+import { QueryMethod } from '../../enums.js';
 import { QueryContext, IndexQueryCompiler } from '../../interfaces.js';
 import type { ICompilerOutput } from '../../interfaces.js';
 import type { OrmDriver } from '../../driver.js';
@@ -8,6 +9,10 @@ import { Builder } from '../base.js';
 @NewInstance()
 @Inject(Container)
 export class IndexQueryBuilder extends Builder {
+  protected get queryMethod(): QueryMethod {
+    return QueryMethod.SCHEMA;
+  }
+
   public Name: string;
   public Unique: boolean;
   public Table: string;
@@ -52,7 +57,8 @@ export class IndexQueryBuilder extends Builder {
   }
 
   protected schemaTouches(): SchemaTouch {
-    return [this.Table];
+    // A dialect may drop an index by its name alone; the table it belonged to is then unknown.
+    return this.Table === undefined ? 'all' : [this.Table];
   }
 
   public toDB(): ICompilerOutput {

@@ -2,6 +2,7 @@ import ts from 'typescript';
 import type { ExtractorContext } from '../context.js';
 import { decoratorsOf, type DecoratorInfo } from '../decorators.js';
 import { declaringPackage, isDeclaredIn } from '../schema/framework-members.js';
+import { resolveAlias } from '../symbols.js';
 
 const programPackages = new WeakMap<ts.Program, Set<string>>();
 
@@ -21,8 +22,7 @@ export function programDeclares(program: ts.Program, packageName: string): boole
 /** The declared name of what `expr` names, whatever name it is imported under, and the package that declares it. */
 export function originOf(expr: ts.Expression | undefined, ctx: ExtractorContext): { name: string; package?: string } | undefined {
   const name = expr && ts.isPropertyAccessExpression(expr) ? expr.name : expr;
-  let symbol = name && ctx.checker.getSymbolAtLocation(name);
-  if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = ctx.checker.getAliasedSymbol(symbol);
+  const symbol = resolveAlias(ctx.checker, name && ctx.checker.getSymbolAtLocation(name));
   const declaration = symbol?.declarations?.[0];
   if (!symbol || !declaration) return undefined;
   return { name: symbol.name, package: declaringPackage(declaration) };
@@ -49,7 +49,6 @@ export function isFunctionOf(callee: ts.Expression, name: string, packageName: s
   const member = ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.name) && callee.name.text === name ? callee.name : undefined;
   const id = ts.isIdentifier(callee) ? callee : member;
   if (!id) return false;
-  let symbol = checker.getSymbolAtLocation(id);
-  if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
+  const symbol = resolveAlias(checker, checker.getSymbolAtLocation(id));
   return symbol?.name === name && isDeclaredIn(symbol.valueDeclaration ?? symbol.declarations?.[0], packageName);
 }

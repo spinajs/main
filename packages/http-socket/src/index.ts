@@ -1,5 +1,6 @@
 export * from '@spinajs/http-socket-common';
 export * from './interfaces.js';
+export { contextsAllowRecovery } from './connection-context.js';
 export { TokenBucket, payloadSize } from './limits.js';
 export { IdempotencyStore, MemoryIdempotencyStore, SocketIdempotency, fromLegacySocketStore } from './idempotency.js';
 export type { IdempotencyRecord } from './idempotency.js';

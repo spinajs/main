@@ -22,6 +22,10 @@ The package needs `@spinajs/configuration` (for `intl.defaultLocale` and `system
 | [Request language](04-request-language.md) | `guessLanguage()`, `defaultLanguage()`, `IIntlAsyncStorage` in `AsyncLocalStorage`, and the language-bound helpers `__translate*` for templates |
 | [Custom `Intl` service](05-custom-intl-service.md) | Replacing or extending the `Intl` service: DI registration, which methods to override, shipped alternatives |
 
+## Recipes
+
+Step-by-step guides for common tasks, from the first phrase file to plural forms, per-request language, your own phrase sources and missing translations: [intl recipes](recipes/README.md).
+
 ## Quick start
 
 Put `en.json` and `pl.json` in a `locales` directory, list it in `system.dirs.locales`, and resolve `Intl`.

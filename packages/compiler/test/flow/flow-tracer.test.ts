@@ -1,7 +1,12 @@
 import { expect } from 'chai';
 import ts from 'typescript';
-import { CallGraph, FlowTracer, builderOf, createProgramFromTsconfig, isSystemRunAs, literalReason, memberMarker, runsQuery, scopeOf } from '../../src/index.js';
-import type { FunctionLike, FunctionSummary } from '../../src/index.js';
+import { builderOf, isSystemRunAs, literalReason, runsQuery } from '../../src/flow/authz-effects.js';
+import { CallGraph } from '../../src/flow/call-graph.js';
+import { FlowTracer } from '../../src/flow/flow-tracer.js';
+import { memberMarker, scopeOf } from '../../src/flow/query-values.js';
+import { createProgramFromTsconfig } from '../../src/program.js';
+import type { FunctionSummary } from '../../src/flow/authz-effects.js';
+import type { FunctionLike } from '../../src/flow/call-graph.js';
 
 describe('flow: effects and the tracer across calls', () => {
   const loaded = createProgramFromTsconfig('test/fixtures/authz-flow/tsconfig.json');

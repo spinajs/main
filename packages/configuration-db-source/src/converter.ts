@@ -2,7 +2,7 @@
 /* eslint-disable @typescript-eslint/no-unsafe-return */
 /* eslint-disable prettier/prettier */
 import { Injectable, Singleton } from '@spinajs/di';
-import { extractDecoratorPropertyDescriptor, IColumnDescriptor, IModelDescriptor, IUniversalConverterOptions, ModelBase, UniversalValueConverter } from '@spinajs/orm';
+import { extractDecoratorPropertyDescriptor, IColumnDescriptor, IModelDescriptor, instantFromDb, IUniversalConverterOptions, ModelBase, toInstant, UniversalValueConverter } from '@spinajs/orm';
 import _ from 'lodash';
 import { DateTime } from 'luxon';
 
@@ -19,7 +19,9 @@ import { DateTime } from 'luxon';
  *   - `date-range` / `time-range` / `datetime-range` -> DateTime[], ISO values joined by ';'
  *
  * All values are stored & read in canonical form (ISO dates/times, decimal
- * numbers, `true`/`false` booleans).
+ * numbers, `true`/`false` booleans). A `datetime` and each end of a
+ * `datetime-range` is an instant, as in {@link UniversalValueConverter}: written
+ * in UTC, read as a DateTime in UTC, text without an offset taken as UTC.
  *
  * `toDB` is the single conversion point: it canonicalizes whatever shape the
  * value happens to be in (an already-typed model value such as a luxon
@@ -52,14 +54,15 @@ export class DbConfigValueConverter extends UniversalValueConverter {
         return this.toDateTime(value).toISODate();
       case 'time':
         return this.toDateTime(value).toISOTime({ includeOffset: false });
+      // not left to super: without a model only resolveType() knows the value is a datetime
       case 'datetime':
-        return this.toDateTime(value).toISO();
+        return this.isoInstant(value, column);
       case 'date-range':
         return (value as unknown[]).map((x) => this.toDateTime(x).toISODate()).join(';');
       case 'time-range':
         return (value as unknown[]).map((x) => this.toDateTime(x).toISOTime({ includeOffset: false })).join(';');
       case 'datetime-range':
-        return (value as unknown[]).map((x) => this.toDateTime(x).toISO()).join(';');
+        return (value as unknown[]).map((x) => this.isoInstant(x, column)).join(';');
       default:
         return super.toDB(value, model, column, options);
     }
@@ -68,6 +71,10 @@ export class DbConfigValueConverter extends UniversalValueConverter {
   /** Accepts an already-typed `DateTime` or an ISO string. */
   private toDateTime(value: unknown): DateTime {
     return DateTime.isDateTime(value) ? value : DateTime.fromISO(value as string);
+  }
+
+  private isoInstant(value: unknown, column?: IColumnDescriptor): string | null {
+    return toInstant(value, column?.Name)?.toISO() ?? null;
   }
 
   /** Accepts a real boolean or the canonical / numeric string forms. */
@@ -93,8 +100,9 @@ export class DbConfigValueConverter extends UniversalValueConverter {
         return _.isArray(value) ? value : (JSON.parse(value as string) as string[]);
       case 'date-range':
       case 'time-range':
-      case 'datetime-range':
         return (value as string).split(';').map((x) => DateTime.fromISO(x));
+      case 'datetime-range':
+        return (value as string).split(';').map((x) => instantFromDb(x));
       default:
         return super.fromDB(value, raw, options);
     }

@@ -1,0 +1,13 @@
+name: a tuple on a permission, which holds no tuples
+ir_file: ../../../../authz-ir/test/fixtures/impact-3-3.ir.json
+tuples:
+  - user: user:ann
+    relation: can_invoice_read
+    object: project:p1
+tests:
+  - name: would pass without testing anything
+    check:
+      - user: user:ann
+        object: invoice:i1
+        assertions:
+          invoice:read: false

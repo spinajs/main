@@ -18,6 +18,10 @@ npm install @spinajs/configuration-fs-protocol
 | [Replacing or extending the protocol](02-replacing-or-extending-the-protocol.md) | `ConfigurationFsPathProtocol` in DI: subclass it, swap it out, or add a sibling protocol that reuses its resolver |
 | [Provider path resolution](03-provider-path-resolution.md) | How the named provider turns the path into a string; write a provider whose `resolvePath()` changes every `fs-path://` value |
 
+## Recipes
+
+Task-first guides: [configuration-fs-protocol recipes](recipes/README.md).
+
 ## Quick start
 
 Point the invoice archive at a folder of the `fs-data` provider. The config file:

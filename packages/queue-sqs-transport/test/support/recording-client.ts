@@ -63,6 +63,19 @@ export class RecordingSqsClient extends SqsQueueClient {
   public receive(url: string, message: IQueueMessage, receipt: Receipt = {}): Promise<void> {
     return this.deliver(url, JSON.stringify(message), receipt);
   }
+
+  /** Hands a message to the poll loop subscribe() registered for the URL, so its handlers run. */
+  public receiveSubscribed(url: string, message: IQueueMessage): Promise<void> {
+    const desc = this.Subscriptions.get(url);
+    if (!desc) {
+      return Promise.reject(new Error(`no subscription for ${url}`));
+    }
+    return this.handleMessage(desc, { Body: JSON.stringify(message), ReceiptHandle: 'rh-1', MessageId: 'sqs-1' });
+  }
+
+  public get subscribedUrls(): string[] {
+    return [...this.Subscriptions.keys()];
+  }
 }
 
 function conf(routing: Record<string, unknown>) {

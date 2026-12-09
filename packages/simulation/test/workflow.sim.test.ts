@@ -2,6 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { InvariantViolation, runSuite } from '../src/index.js';
 import { workflowSuite, type WorkflowTamper } from '../suites/workflow.sim.js';
+import { keepNoFailingDatabases } from './support/keep-no-databases.js';
 
 /** Each entry breaks one thing behind the engine's back; the named invariant must be the one that reports it. */
 const SELF_TESTS: Array<{ tamper: WorkflowTamper; invariant: string; failRate: number; message?: RegExp }> = [
@@ -19,6 +20,7 @@ const SELF_TESTS: Array<{ tamper: WorkflowTamper; invariant: string; failRate: n
 
 describe('workflow suite', function () {
   this.timeout(0);
+  keepNoFailingDatabases();
 
   it('reaches workflow.after-step-fn and survives a crash there', async () => {
     const report = await runSuite(workflowSuite({ faults: [{ point: 'workflow.after-step-fn', when: { nth: 1 }, effect: 'crash' }] }), 3, 120);

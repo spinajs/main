@@ -6,7 +6,7 @@ import { Configuration } from '@spinajs/configuration';
 import { Orm } from '@spinajs/orm';
 import '@spinajs/log';
 
-import { DbConfigSourceBotstrapper } from './../src/index.js';
+import { DbConfigSourceBotstrapper, DbConfigValueConverter } from './../src/index.js';
 
 const EVENTS = ['di.registered.__configuration_property__', 'di.resolved.Orm'];
 
@@ -116,5 +116,20 @@ describe('DbConfigSourceBotstrapper failed sweep', function () {
     await wait(50);
 
     expect(saves).to.equal(2);
+  });
+});
+
+describe('DbConfigSourceBotstrapper exposed default', function () {
+  it('refuses an invalid datetime default and names its option', async () => {
+    const bootstrapper = new DbConfigSourceBotstrapper();
+    (bootstrapper as unknown as { Converter: DbConfigValueConverter }).Converter = new DbConfigValueConverter();
+    const option = { path: 'app.startsAt', options: { expose: true, defaultValue: 'nope', exposeOptions: { type: 'datetime' } } };
+
+    let error: Error | undefined;
+    await internals(bootstrapper)
+      .saveConfigOptions(option)
+      .catch((err: Error) => (error = err));
+
+    expect(error?.message).to.equal('column app.startsAt: "nope" is not an ISO 8601 or SQL datetime');
   });
 });

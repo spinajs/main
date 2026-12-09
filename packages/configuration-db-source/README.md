@@ -132,8 +132,9 @@ numbers, `true`/`false` booleans) — there is no legacy-format tolerance.
 | `manyOf` | JSON array | `string[]` |
 | `date` | ISO date (`yyyy-MM-dd`) | luxon `DateTime` |
 | `time` | ISO time (`HH:mm:ss`) | luxon `DateTime` |
-| `datetime` | ISO 8601 | luxon `DateTime` |
-| `date-range` / `time-range` / `datetime-range` | two ISO values joined by `;` | `DateTime[]` |
+| `datetime` | ISO 8601 in UTC (text without an offset reads as UTC) | luxon `DateTime` in UTC |
+| `date-range` / `time-range` | two ISO values joined by `;` | `DateTime[]` |
+| `datetime-range` | two ISO 8601 values in UTC joined by `;` | `DateTime[]` in UTC |
 
 Conversion is handled by `DbConfigValueConverter`, a subclass of the ORM's
 `UniversalValueConverter` (the universal primitives live in the shared converter;

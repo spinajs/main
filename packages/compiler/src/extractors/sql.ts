@@ -5,15 +5,14 @@ import { literalValue } from '../decorators.js';
 import { ORM } from '../model-members.js';
 import { isDeclaredIn } from '../schema/framework-members.js';
 import { renderSqlTemplate } from '../sql/render.js';
+import { resolveAlias } from '../symbols.js';
+import { NULLISH } from '../type-shapes.js';
 
 type Interpolation = 'value' | 'list' | 'fragment';
 
-const NULLISH = ts.TypeFlags.Null | ts.TypeFlags.Undefined;
-
 function isOrmSqlTag(tag: ts.Expression, checker: ts.TypeChecker): boolean {
   if (!ts.isIdentifier(tag)) return false;
-  let symbol = checker.getSymbolAtLocation(tag);
-  if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
+  const symbol = resolveAlias(checker, checker.getSymbolAtLocation(tag));
   return symbol?.name === 'sql' && isDeclaredIn(symbol.valueDeclaration ?? symbol.declarations?.[0], ORM);
 }
 

@@ -10,6 +10,6 @@ export function Translate() {
       columnDesc.Translate = true;
     }
 
-    (model as any).Translatable = true;
+    model.Translatable = true;
   });
 }

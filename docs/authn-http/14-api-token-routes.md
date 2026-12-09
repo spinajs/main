@@ -4,7 +4,7 @@
 
 ## How it works
 
-1. `TokenServiceRegistered` (controller gate): 404 `not_found` without a `TokenService`.
+1. `TokenServiceRegistered` (controller gate): the 404 of a path no route serves (see [Route groups](07-route-groups.md#how-it-works)) without a `TokenService`.
 2. Every route has `[Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy]` and needs an active session: a token or key caller gets 403 `session_required` (no credential mints or manages credentials), an impersonator 403 `impersonating`, an anonymous caller or a pending session 401.
 3. `POST /user/tokens` and `POST /user/tokens/:uuid/rotate` validate their body DTO first (see [Input validation](24-input-validation.md)), which takes `reauthPassword` off the request, then run [`assertFreshAuth()`](05-policies.md#fresh-authentication) in the handler through `freshAuthOrAnswer()`. A stale session without the password: 403 `fresh_auth_required`; a wrong or throttled password: 401 login failure body without `Retry-After`.
 4. The body is checked field by field (see the table below); the first bad field answers 400.

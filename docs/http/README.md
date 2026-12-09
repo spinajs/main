@@ -50,6 +50,10 @@ The decorators read TypeScript metadata. Set `experimentalDecorators`, `emitDeco
 | [Concurrency limit](28-concurrency-limit.md) | `ConcurrencyLimit`, `http.concurrency`: load shedding, 503 with `Retry-After` over a cap of requests in flight |
 | [Request deadlines](29-request-deadlines.md) | `RequestDeadline`, `@Deadline(ms)`, `http.deadline`: `req.storage.signal` aborted at the deadline, 504 when nothing was sent by then |
 
+## Recipes
+
+Task-by-task guides with working code: [http recipes](recipes/README.md).
+
 ## Quick start
 
 A controller with three routes, then the application entry that boots the container and starts the server.

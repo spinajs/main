@@ -1,0 +1,1 @@
+{ "name": "inherited-oldlib", "version": "1.0.0", "type": "module", "main": "index.js", "types": "crud.d.ts", "spinajs": { "manifest": "manifest.fragment.json" } }

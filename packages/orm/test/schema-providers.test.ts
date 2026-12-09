@@ -10,6 +10,13 @@ class TestTag {}
 class TestPost {}
 class TestSecret {}
 class TestLegacySecret {}
+class TestAccount {}
+class TestLegacyAccount {}
+
+interface IObjectSchema {
+  [key: string]: unknown;
+  properties: Record<string, unknown>;
+}
 
 // The provider reads each model's descriptor through the static `getModelDescriptor()`
 // that ORM attaches to every model, so the fakes expose one directly.
@@ -58,9 +65,31 @@ describe('ModelSchemaProvider', function () {
       Hidden: ['Password', 'Id'],
     });
 
+    // `Team` is a guarded relation, `Role` the belongs-to of the guarded `RoleId`
+    defineDescriptor(TestAccount, {
+      Schema: { type: 'object', properties: { Id: { type: 'integer' }, Email: { type: 'string' } } },
+      ResponseSchema: { type: 'object', properties: { Id: { type: 'integer' }, Email: { type: 'string' }, RoleId: { type: 'integer' } } },
+      Relations: new Map([
+        ['Role', { Type: 0, ForeignKey: 'RoleId', TargetModel: { name: 'TestTag' } }],
+        ['Team', { Type: 0, ForeignKey: 'TeamId', TargetModel: { name: 'TestTag' } }],
+        ['Owner', { Type: 0, ForeignKey: 'OwnerId', TargetModel: { name: 'TestUser' } }],
+      ]),
+      Guarded: ['RoleId', 'Team'],
+    });
+
+    // Same model with no ResponseSchema built: `Schema` already lacks the guarded column
+    defineDescriptor(TestLegacyAccount, {
+      Columns: [
+        { Name: 'Email', Type: 'varchar', MaxLength: 0, Nullable: false },
+        { Name: 'RoleId', Type: 'int', MaxLength: 0, Nullable: true },
+      ],
+      Schema: { type: 'object', properties: { Email: { type: 'string' } }, required: ['Email'] },
+      Guarded: ['RoleId'],
+    });
+
     app = await createTestApp({
       register: (c) => {
-        for (const model of [TestUser, TestTag, TestPost, TestSecret, TestLegacySecret]) {
+        for (const model of [TestUser, TestTag, TestPost, TestSecret, TestLegacySecret, TestAccount, TestLegacyAccount]) {
           c.register(model).as('__models__');
         }
       },
@@ -171,12 +200,36 @@ describe('ModelSchemaProvider', function () {
       expect(legacy).to.not.have.property('required');
     });
 
+    it('keeps a guarded column when the model never got a ResponseSchema built', () => {
+      const legacy = provider.getResponseSchema('TestLegacyAccount') as IObjectSchema;
+
+      expect(Object.keys(legacy.properties)).to.deep.equal(['Email', 'RoleId']);
+      expect(legacy).to.not.have.property('required');
+    });
+
     it('leaves the write contract alone - a hidden column is still writable', () => {
       const write = provider.getSchema('TestSecret') as any;
 
       // relations are part of the write contract too, hidden or not - see the relation tests above
       expect(Object.keys(write.properties)).to.have.members(['Id', 'Login', 'Password', 'Owner', 'Visible']);
       expect(write.required).to.include('Password');
+    });
+  });
+
+  describe('@Guarded() relations', () => {
+    it('leaves a guarded relation out of the request schema', () => {
+      const account = provider.getSchema('TestAccount') as IObjectSchema;
+
+      expect(account.properties).to.not.have.property('Team');
+      expect(account.properties).to.have.property('Owner');
+    });
+
+    it('leaves the belongs-to of a guarded foreign key out of the request schema', () => {
+      expect((provider.getSchema('TestAccount') as IObjectSchema).properties).to.not.have.property('Role');
+    });
+
+    it('keeps a guarded relation in the response schema', () => {
+      expect((provider.getResponseSchema('TestAccount') as IObjectSchema).properties).to.include.keys('Role', 'Team', 'RoleId', 'Owner');
     });
   });
 });

@@ -1,4 +1,5 @@
 import ts from 'typescript';
+import { resolveAlias } from '../symbols.js';
 
 const hasModifier = (node: ts.HasModifiers, kind: ts.SyntaxKind): boolean => ts.getModifiers(node)?.some((m) => m.kind === kind) ?? false;
 const isExported = (node: ts.HasModifiers): boolean => hasModifier(node, ts.SyntaxKind.ExportKeyword) && !hasModifier(node, ts.SyntaxKind.DeclareKeyword);
@@ -190,8 +191,7 @@ export class EmittedModules {
   }
 
   private isValue(id: ts.Identifier): boolean {
-    const symbol = this.checker.getSymbolAtLocation(id);
-    const target = symbol && symbol.flags & ts.SymbolFlags.Alias ? this.checker.getAliasedSymbol(symbol) : symbol;
+    const target = resolveAlias(this.checker, this.checker.getSymbolAtLocation(id));
     return !target || (target.flags & ts.SymbolFlags.Value) !== 0;
   }
 }

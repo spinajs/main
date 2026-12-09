@@ -34,7 +34,7 @@ sequenceDiagram
 ### How `SqlSelectQueryCompiler` builds a SELECT
 
 1. `Relations.forEach((r) => r.compile())`: populated relations add their joins and middlewares.
-2. A builder with a recursive CTE returns `recursive()` (`SqlWithRecursiveCompiler`) here. Before that it throws `NotSupported` for a row lock, or for paging (a limit or an offset from `take()`, `skip()`, `first()`, `selectCount()` or `paginate()`), or for a sort, or for an aggregate column, a `GROUP BY` or a `HAVING`, so no dialect compiler sees any of them.
+2. A builder with a recursive CTE returns `recursive()` (`SqlWithRecursiveCompiler`) here. Before that it throws `NotSupported` for a row lock, or for paging (a limit or an offset from `take()`, `skip()`, `first()`, `selectCount()` or `paginate()`), or for a sort, or for an aggregate column, a `GROUP BY` or a `HAVING`, or for a join (a belongs-to populate included), so no dialect compiler sees any of them.
 3. **JOIN** is built first, then **WHERE**: both can change the table alias (an `EXISTS` sub-query, a join that assigns `$table$`), so they run before the column list.
 4. Columns, `FROM`, `LIMIT`, `ORDER BY`, `HAVING`, `GROUP BY` follow.
 
@@ -105,7 +105,7 @@ Which dialect binds which class: [Adding a new SQL dialect](07-adding-a-sql-dial
 | `SqlLimitQueryCompiler` | ` LIMIT ?`, ` OFFSET ?` | An offset without a limit emits `LIMIT 18446744073709551615` (`2^64 - 1`), because MySQL has no bare `OFFSET`. Throws `InvalidOperation('builder cannot be null or undefined')`. |
 | `SqlOrderByQueryCompiler` | ` ORDER BY `alias`.`a` ASC, `b` DESC` | Every sort from `getSorts()`; empty when there are none. |
 | `SqlGroupByCompiler` | ` GROUP BY <expr>,<expr>` | Empty when there are no group statements. |
-| `SqlWithRecursiveCompiler` | `WITH RECURSIVE recursive_cte(<cols>) AS ( <anchor> UNION ALL <recursive> ) SELECT * FROM recursive_cte` | The members come from `SqlWithRecursiveStatement`; see [Statements](03-statements.md). With no selected column, or only `*`, there is no `(<cols>)` list. |
+| `SqlWithRecursiveCompiler` | `WITH RECURSIVE recursive_cte(<cols>) AS ( <anchor> UNION ALL <recursive> ) SELECT * FROM recursive_cte` | The members come from `SqlWithRecursiveStatement`; see [Statements](03-statements.md). The list names each column by its alias, or by its name when it has none, and a `selectCondition()` column by its alias. With no selected column, `*` or a raw column there is no `(<cols>)` list, and the CTE takes the anchor's output names. |
 | `SqlTableAliasCompiler` | `` `db`.`table` as `alias` `` | Database prefix only when `builder.Database` is set; alias only when `builder.TableAlias` is set. |
 
 ### Insert rules

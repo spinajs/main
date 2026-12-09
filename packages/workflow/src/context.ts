@@ -1,13 +1,13 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { DI } from '@spinajs/di';
 import { computeBackoff, isRetryable, parseDuration, type Clock, type DbClock, type FaultInjector, type FaultPointName, type NormalizedRetry, type RetryPolicyOptions } from '@spinajs/durable';
-import { InvalidArgument, InvalidOperation, NotSupported } from '@spinajs/exceptions';
+import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import type { Log } from '@spinajs/log-common';
-import type { QueueEvent, QueueJob } from '@spinajs/queue';
+import { QueueService, type QueueEvent, type QueueJob } from '@spinajs/queue';
 import { markSpanErrorType, SpinaAttr, withSpan } from '@spinajs/tracing';
 import { v5 as uuidv5 } from 'uuid';
 import type { CompensationContext, SerializedError, StepKind, StepMeta, StepStatus, WaitForEventOptions, WorkflowAllOptions, WorkflowContext, WorkflowEvent, WorkflowStepOptions } from './contract.js';
-import { isCrash, LeaseLostError, NonDeterminismError, serializeError, WorkflowAborted, WorkflowCompensationTimeout, WorkflowFailure, WorkflowNestingError, WorkflowStepFailed, WorkflowStepResultTooLarge, WorkflowSuspended, WorkflowTimeout, type AbortReason } from './errors.js';
+import { isCrash, LeaseLostError, NonDeterminismError, serializeError, WorkflowAborted, WorkflowCompensationTimeout, WorkflowFailure, WorkflowNestingError, WorkflowOutboxNotConfigured, WorkflowStepFailed, WorkflowStepResultTooLarge, WorkflowSuspended, WorkflowTimeout, type AbortReason } from './errors.js';
 import { nextMacrotask, ReplayGate } from './gate.js';
 import { eventNameProblem, identifierProblem } from './identifier.js';
 import { COMPENSATION_SEQ_BASE, type Journal, type StepRow } from './journal.js';
@@ -64,6 +64,8 @@ export interface ActivationInit {
   onJournalFailed: (err: unknown, what?: string) => void;
   /** 'collect': only operations with a recorded outcome replay, registering their compensations; nothing else runs (D6). */
   mode?: 'run' | 'collect';
+  /** The outbox covers the workflow connection (WorkflowEngine.resolve). */
+  outboxReady?: boolean;
   /** Arms the coarse fallback that fails a replay waiting for a recorded call that never comes; none without it. */
   timers?: Clock;
 }
@@ -236,8 +238,27 @@ export class ActivationContext implements WorkflowContext {
     return this.begin('wait', name, (op) => this.runWait<T>(op, opts));
   }
 
-  public emit(_name: string, _message: QueueEvent | QueueJob): Promise<void> {
-    return Promise.reject(new NotSupported('ctx.emit()'));
+  /**
+   * A transactional step whose body hands the message to the queue. With the outbox on this connection, the outbox
+   * row and the journal row commit together: a replay never emits again, and every delivery carries the same MessageId.
+   */
+  public emit(name: string, message: QueueEvent | QueueJob): Promise<void> {
+    return this.begin('emit', name, (op) => {
+      // a copy: one message object handed to two parallel emits would otherwise be published once, under the last id
+      const outgoing: QueueEvent | QueueJob = Object.assign(Object.create(Object.getPrototypeOf(message) as object), message, {
+        MessageId: uuidv5(`${this.instanceId}:${op.key}`, WORKFLOW_NAMESPACE),
+        Headers: message.Headers === undefined ? undefined : { ...message.Headers },
+      });
+      return this.runStep<void>(
+        op,
+        async () => {
+          if (!this.init.outboxReady) throw new WorkflowOutboxNotConfigured();
+          await (await DI.resolve(QueueService)).emit(outgoing);
+        },
+        { transactional: true, persistResult: false },
+        this.retryPolicy(undefined),
+      );
+    });
   }
 
   public branch<T>(name: string, fn: () => Promise<T> | T): Promise<T> {
@@ -534,7 +555,7 @@ export class ActivationContext implements WorkflowContext {
     let value: T;
     if (opts.compensate) this.liveCompensable++;
     try {
-      value = await withSpan(`step ${op.name}`, { attributes: { [SpinaAttr.WorkflowStep]: op.name, [SpinaAttr.WorkflowStepAttempt]: attempt } }, () => this.execute(op, fn, attempt, startedAt, opts), markSpanErrorType);
+      value = await withSpan(`${op.kind} ${op.name}`, { attributes: { [SpinaAttr.WorkflowStep]: op.name, [SpinaAttr.WorkflowStepAttempt]: attempt } }, () => this.execute(op, fn, attempt, startedAt, opts), markSpanErrorType);
     } catch (err) {
       throw await this.stepFailed(op, err, attempt, startedAt, retry);
     } finally {

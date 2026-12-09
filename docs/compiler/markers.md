@@ -16,6 +16,8 @@ A value is one word. Text after it is comment text. A marker reaches other packa
 | `authz-scope` | `accessible`, `unscoped` | a builder method that scopes the query it is called on | the query tracers. A member that overrides a marked one scopes nothing |
 | `run-as` | none | a method `(principal, reason, fn)` that runs `fn` as `principal` | `isSystemRunAs` |
 | `system-principal` | none | the principal constant that means "the system" | `isSystemRunAs` |
+| `tenant-scope` | `all` | a builder method that runs its one statement across tenants (`.acrossTenants(reason)` of `@spinajs/tenancy-orm`) | the flow pass (`tenantScopeOf`): the statement is in the `all` scope, and the call leaves the tenant scope (TEN011) |
+| `tenant-run` | `tenant`, `all` | a function that runs the callback it is handed in one tenant (`runInTenant`, `forEachTenant`) or across tenants (`runAcrossTenants`) | the flow pass (`tenantRunOf`): what the callback reaches runs in that scope; `all` leaves the tenant scope (TEN011) |
 
 Whether a builder call runs the query is not marked; the type of its result decides. The result is taken apart first: `null` and `undefined` are dropped, a union or intersection gives its members, and a type parameter gives its constraint. The call runs the query when any part is `any` or `unknown`, when a part is no `select`, `update` or `delete` builder and is awaitable or async-iterable (`first()`, `then()`, `stream()`, `paginate()`), or when nothing is left, as for an unconstrained type parameter.
 

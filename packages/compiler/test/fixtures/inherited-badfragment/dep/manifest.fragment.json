@@ -1,0 +1,1 @@
+{ "manifestVersion": 1, "package": { "name": "inherited-oldlib", "version": "1.0.0", "entry": "index.js" }, "controllers": [] }

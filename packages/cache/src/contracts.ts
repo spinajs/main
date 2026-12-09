@@ -61,6 +61,15 @@ export abstract class Cache {
 
   /** Bumps the tags in every cache of this process and publishes the bumps. */
   abstract invalidate(tags: readonly string[], options?: CacheReadOptions): Promise<void>;
+
+  /**
+   * The current versions of `tags` in this cache's store, in their order; undefined when the store cannot answer. A version
+   * is a token of the store that moves on every bump and is never handed out twice, so two equal readings mean no bump in
+   * between.
+   */
+  public versions(_tags: readonly string[], _options?: CacheReadOptions): Promise<readonly string[] | undefined> {
+    return Promise.resolve(undefined);
+  }
 }
 
 export interface CacheEntry {

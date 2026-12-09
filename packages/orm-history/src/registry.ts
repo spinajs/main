@@ -108,7 +108,7 @@ function convertedBy(d: IModelDescriptor, column: string, base: Constructor<Valu
   return converter !== undefined && (converter === base || converter.prototype instanceof base);
 }
 
-// The capture keys a row by the text of its raw key, and the 16 bytes UuidConverter writes have none.
+// History does not track @Uuid() byte keys yet; lifting that is an owner decision.
 function keyStoredAsBytes(d: IModelDescriptor): boolean {
   return convertedBy(d, d.PrimaryKey[0], UuidConverter);
 }
@@ -124,7 +124,7 @@ function jsonColumns(d: IModelDescriptor): ReadonlySet<string> {
 
 function assertKeyed(model: ModelBaseClass, d: IModelDescriptor | null | undefined): asserts d is IModelDescriptor {
   if (!d || d.PrimaryKey.length !== 1) throw new HistoryConfigError(`@History on ${model.name}: needs a single-column primary key, it has ${d?.PrimaryKey.length ?? 0}`);
-  if (keyStoredAsBytes(d)) throw new HistoryConfigError(`@History on ${model.name}: its primary key ${d.PrimaryKey[0]} is stored as bytes by @Uuid(), which has no text for a subject id; history needs a string or integer key`);
+  if (keyStoredAsBytes(d)) throw new HistoryConfigError(`@History on ${model.name}: its primary key ${d.PrimaryKey[0]} is stored as bytes by @Uuid(), and history does not track @Uuid() byte keys yet; history needs a string or integer key`);
 }
 
 // An alias or `default` names the driver of another connection, so connections compare by driver.

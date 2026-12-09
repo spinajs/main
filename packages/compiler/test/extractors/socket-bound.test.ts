@@ -1,6 +1,8 @@
 import { expect } from 'chai';
 import { hashManifest, mergeFragments, type Manifest, type ManifestFragment, type SocketContractEntry } from '@spinajs/manifest';
-import { createProgramFromTsconfig, createContext, extractSocketContracts, extractSocketControllers } from '../../src/index.js';
+import { createContext } from '../../src/context.js';
+import { extractSocketContracts, extractSocketControllers } from '../../src/extractors/socket.js';
+import { createProgramFromTsconfig } from '../../src/program.js';
 import { socketContract } from '../../src/doctor/rules/socket-contract.js';
 import { createDoctorContext, DEFAULT_RULES } from '../../src/doctor/index.js';
 import { fixture } from '../doctor/fixture.js';

@@ -83,7 +83,7 @@ describe('authz:export and authz:import', function () {
     const out = join(dir, 'model.fga');
     await run('authz:export', '--ir', irPath, '--out', out, '--strict');
     const dsl = await readFile(out, 'utf8');
-    expect(dsl).to.contain('type global # spina:$global').and.to.contain('define rbac_invoice_read: can_invoice_read or (clerk and owner)');
+    expect(dsl).to.contain('type global # spina:$global').and.to.contain('define rbac_invoice_read: can_invoice_read or (owner and role__clerk)');
   });
 
   it('refuses a lossy export under --strict', async () => {

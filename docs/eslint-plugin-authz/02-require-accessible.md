@@ -36,7 +36,7 @@ Decorators do not survive into `.d.ts` files. A model a package ships compiled, 
 | Kind | Members | Message id |
 | --- | --- | --- |
 | Query roots (`QUERY_ROOTS`) | `where`, `query`, `select`, `all`, `whereExists`, `whereNotExists`, `populate` | `unscopedQuery`, when the chain executes |
-| Executing members (`EXECUTING_MEMBERS`) | `first`, `firstOrFail`, `firstOrThrow`, `orThrow`, `all`, `execute`, `asRaw`, `resultExists`, `selectCount`, `then`, or `await` on the chain | `unscopedQuery` |
+| Executing members (`EXECUTING_MEMBERS`) | `first`, `firstOrFail`, `firstOrThrow`, `orThrow`, `all`, `execute`, `asRaw`, `resultExists`, `selectCount`, `then`, `catch`, `finally`, `stream`, `paginate`, or `await` on the chain | `unscopedQuery` |
 | Shortcut reads (`READ_SHORTCUTS`) | `getOrNew`, `getOrCreate`, `first`, `last`, `newest`, `oldest`, `count`, `exists` | `unscopedShortcut` |
 | Key-list reads (`KEY_LIST_READS`) | `find`, `findOrFail`, except with a one-element array literal | `unscopedShortcut` |
 

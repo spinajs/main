@@ -26,8 +26,9 @@ A domain is a child DI container with its own `AuthzService`, models, permission
 | `authz.domains.<name>.fields` | `object` | the parent's | as `authz.fields` | Overrides key by key. |
 | `authz.domains.<name>.cache` | `object` | the parent's | as `authz.cache` | Overrides key by key. |
 | `authz.domains.<name>.audit` | `object` | the parent's | as `authz.audit` | Overrides key by key. |
+| `authz.domains.<name>.principals.companions` | `string` | the parent's | `'allow'`, `'refuse'` | Refuses (or allows) companions in this domain and its children ([Configuration](04-host-boot-and-configuration.md)). |
 
-`authz.models` lists the models root activates; unset, root has no model and every check denies (`no_access`). `authz.bus` and `authz.principals` come from the root only. A domain name matches `DOMAIN_NAME_PATTERN` (`^[A-Za-z0-9_.-]{1,64}$`) and is never `root`.
+`authz.models` lists the models root activates; unset, root has no model and every check denies (`no_access`). `authz.bus` and `authz.principals` come from the root only, except `principals.companions`, which a domain sets for itself and its children. A domain name matches `DOMAIN_NAME_PATTERN` (`^[A-Za-z0-9_.-]{1,64}$`) and is never `root`.
 
 ```ts
 export default {

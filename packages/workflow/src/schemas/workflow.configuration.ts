@@ -21,6 +21,7 @@ export const WORKFLOW_CONFIGURATION_SCHEMA = {
     maxStepResultBytes: { type: 'integer', minimum: 0 },
     compensateOnCancel: { type: 'boolean' },
     compensationTimeout: { type: 'integer', minimum: 1 },
+    outbox: { enum: ['when-used', 'required'] },
     retry: {
       type: 'object',
       required: ['attempts'],

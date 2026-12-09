@@ -78,3 +78,10 @@ export async function finishJob(id: string, replicaId: string): Promise<boolean>
 ## The scheduler
 
 `@spinajs/scheduler` imports all of this from here and re-exports every symbol under its old name, so 3.x imports keep working: `SchedulerSystemClock` is `DurableSystemClock`, and `FakeClock` and `FakeDbTimeSource` are still exported from `@spinajs/scheduler`.
+
+## Used by
+
+- [`@spinajs/scheduler`](../scheduler/README.md): run leases, retries and the database clock.
+- [`@spinajs/workflow`](../workflow/README.md): instance leases, step retries, the replay map and fault points.
+- [`@spinajs/idempotency`](../idempotency/README.md): claim leases and the database clock.
+- [`@spinajs/queue`](../queue/10-outbox.md): the outbox's database clock, relay backoff and fault points.

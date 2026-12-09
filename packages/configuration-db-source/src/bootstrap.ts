@@ -9,10 +9,11 @@ import { DbConfig, isConfigValueEqual } from './models/DbConfig.js';
 import { DbConfigValueConverter } from './converter.js';
 import CONFIGURATION_SCHEMA from './schemas/configuration.db.source.schema.js';
 import { Configuration, IConfigEntryOptions, IConfigEntryOptions as IConfigEntryOptionsCommon, CONFIGURATION_PROPERTY, CONFIG_WATCH_INTERVAL } from '@spinajs/configuration-common';
-import { extractModelDescriptor, InsertBehaviour, Orm } from '@spinajs/orm';
+import { extractModelDescriptor, IColumnDescriptor, InsertBehaviour, Orm } from '@spinajs/orm';
 import { InternalLogger } from '@spinajs/internal-logger';
 import { normalizeFileEntryOptions } from './file.js';
 import { asSystem } from './system.js';
+import { ConfiguratioDbSource } from './source.js';
 import { SHARED_SCOPE, isBranchRow, wellScoped } from './branch-rows.js';
 
 /**
@@ -65,7 +66,9 @@ export class DbConfigSourceBotstrapper extends Bootstrapper {
         return;
       }
 
-      // synchronous, so a misdeclared file entry throws out of the registration itself
+      // synchronous, so a misdeclared file entry or an option the source would never load throws out of the registration itself
+      const source = DI.get(ConfiguratioDbSource);
+      source?.refuseExposedApart([v.path]);
       normalizeFileEntryOptions(v.path, v.options.exposeOptions);
 
       if (!this.tableReady) {
@@ -168,7 +171,8 @@ export class DbConfigSourceBotstrapper extends Bootstrapper {
     // converter the model/source use, keyed off the declared `Type`.
     // toDB() is typed `any` upstream (IValueConverter) - `unknown` is the honest
     // narrowing since the concrete shape depends on `type` and isn't known here.
-    const value = this.Converter.toDB(v.options.defaultValue, { Type: type } as any, undefined as any, { TypeColumn: 'Type' }) as unknown;
+    // The path as column name makes a refused default name its option.
+    const value = this.Converter.toDB(v.options.defaultValue, { Type: type } as any, { Name: v.path } as IColumnDescriptor, { TypeColumn: 'Type' }) as unknown;
 
     await asSystem(
       () =>
@@ -334,7 +338,8 @@ export class DbConfigSourceBotstrapper extends Bootstrapper {
       if (disposed) {
         return;
       }
-      timer = setTimeout(() => void run(), intervalMs);
+      // A poll is no reason to stay alive: a server keeps its process running on its own, a script ends.
+      timer = setTimeout(() => void run(), intervalMs).unref();
     };
 
     const arm = () => {

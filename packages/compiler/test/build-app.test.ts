@@ -1,7 +1,9 @@
 import { expect } from 'chai';
 import { cpSync, mkdirSync, rmSync, symlinkSync, writeFileSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { analyzePackage, buildAppManifest, locateFragments } from '../src/index.js';
+import { analyzePackage } from '../src/analyze-package.js';
+import { buildAppManifest } from '../src/build-app.js';
+import { locateFragments } from '../src/fragments.js';
 import { hashManifest } from '@spinajs/manifest';
 
 const OUT_DIR = 'test/fixtures/.tmp-out';
@@ -83,7 +85,7 @@ describe('buildAppManifest', () => {
 
   it('records the http.routes.middlewares of the configuration it was given', async () => {
     const { manifest } = await buildAppManifest({ ...APP, schemaDerivation: false, globalRouteMiddlewares: ['RouteTiming', { service: 'Audit', options: [1] }] });
-    expect(manifest.globalRouteMiddlewares).to.deep.equal([{ type: 'RouteTiming' }, { type: 'Audit' }]);
+    expect(manifest.globalRouteMiddlewares).to.deep.equal([{ type: 'RouteTiming' }, { type: 'Audit', withOptions: true }]);
   });
 
   it('merges the app and its dependency fragments without a schema $id collision', async () => {

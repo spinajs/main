@@ -11,7 +11,7 @@ An exposed option with `exposeOptions.watch: true` is polled from the `configura
 5. Rows whose `Exposed` flag is cleared are skipped. For each other row, `isConfigValueEqual(configuration.get(row.Slug), row.Value)` compares the values. `DateTime` values compare by instant, arrays and objects deeply.
 6. A changed value is written with `Configuration.set(row.Slug, row.Value)`. `Value` is already typed: the model's `@DbConfigValue` converter ran when the row was hydrated. A value the configuration refuses is skipped and the poll goes on with the next row; that row is not tried again until its `Value` changes.
 7. The next tick is scheduled only after this one settles, so a slow query never overlaps the next. Database errors are logged as `Failed to refresh watched config values from db` and the timer keeps going.
-8. `di.dispose` stops the timer.
+8. `di.dispose` stops the timer. The timer does not keep the process alive: a script or worker that ends without `DI.dispose()` exits while an option is watched, and a server stays up because of its own listeners.
 
 ## Configuration
 

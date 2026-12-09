@@ -19,6 +19,7 @@ import {
 import type { SchedulerLifecycleEvent, ScheduleRunSnapshot } from '../src/index.js';
 import { bootTestEnv } from './support/env.js';
 import { getRun, queuedRun } from './support/fixtures.js';
+import { resetTestTenancy, testTenancy } from './support/tenancy.js';
 
 type Mode = 'off' | 'record' | 'throw' | 'hang' | 'tamper';
 let mode: Mode = 'off';
@@ -208,7 +209,13 @@ describe('SchedulerLifecycleListener', () => {
 
   it("carries the tenant of the run's instance", async () => {
     const run = await queuedRun('minutely', clock.now(), { Tenant: 'acme' });
-    await (await DI.resolve(SchedulerService)).cancel(run.Id, { triggeredBy: by });
+    // with no tenant scope a tenant's run is not found (TC-Q1 = B): the operator cancels it across all tenants
+    testTenancy.visibility = { kind: 'all' };
+    try {
+      await (await DI.resolve(SchedulerService)).cancel(run.Id, { triggeredBy: by });
+    } finally {
+      resetTestTenancy();
+    }
     await DI.resolve(SchedulerSignals).drain();
     expect(runOf(first[0]).tenant).to.eq('acme');
   });

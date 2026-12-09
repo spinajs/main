@@ -1,14 +1,13 @@
 import ts from 'typescript';
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import type { ModelEntry, ModelTenant, TenancyModel } from '@spinajs/manifest';
 import type { ExtractorContext } from '../context.js';
 import { literalValue } from '../decorators.js';
-import { owningPackage, type OwningPackage } from '../owning-package.js';
-import { baseClassOf } from '../schema/framework-members.js';
+import { owningPackage, type OwningPackage } from '../schema/framework-members.js';
 import { classSymbolOf, modelIdOf, otherPackageOf } from './access-resources.js';
 import { declaredDecorator, isFunctionOf, programDeclares } from './decorator-origin.js';
 import { modelDeclarationOf } from './models.js';
+import { baseChain } from '../symbols.js';
+import { fragmentOf } from '../dependency-bases.js';
 
 export const TENANCY_ORM = '@spinajs/tenancy-orm';
 
@@ -43,10 +42,21 @@ function decorated(node: ts.Node, ctx: ExtractorContext): [ts.Symbol, Registrati
   return found && symbol ? [symbol, { tenant: tenantOf(found.decorator.args[0], ctx), node }] : undefined;
 }
 
+/** `M as typeof M`, `(M)`, `M satisfies …`, `M!`: the class inside. */
+function unwrapped(expr: ts.Expression): ts.Expression {
+  let e = expr;
+  while (ts.isAsExpression(e) || ts.isSatisfiesExpression(e) || ts.isNonNullExpression(e) || ts.isParenthesizedExpression(e) || ts.isTypeAssertionExpression(e)) e = e.expression;
+  return e;
+}
+
 function registered(node: ts.Node, ctx: ExtractorContext): [ts.Symbol, Registration] | undefined {
   if (!ts.isCallExpression(node) || node.arguments.length === 0 || !isFunctionOf(node.expression, 'registerTenantModel', TENANCY_ORM, ctx.checker)) return undefined;
-  const symbol = classSymbolOf(node.arguments[0], ctx.checker);
-  return symbol ? [symbol, { tenant: tenantOf(node.arguments[1], ctx), node }] : undefined;
+  const symbol = classSymbolOf(unwrapped(node.arguments[0]), ctx.checker);
+  if (symbol === undefined || !(symbol.flags & ts.SymbolFlags.Class)) {
+    ctx.warn('TEN016', 'registerTenantModel() is called with an argument that names no class, so the build cannot tell which model it makes a tenant model: the manifest does not list it and no tenancy rule checks it. Call registerTenantModel once per class, with the class', node.arguments[0]);
+    return undefined;
+  }
+  return [symbol, { tenant: tenantOf(node.arguments[1], ctx), node }];
 }
 
 /** `@Tenant` classes and literal `registerTenantModel(Model, options?)` calls; the first one of a class wins. */
@@ -69,31 +79,30 @@ function dependencyTenants(): (symbol: ts.Symbol) => ModelTenant | undefined {
     if (!owners.has(file)) owners.set(file, owningPackage(file));
     return owners.get(file);
   };
-  const modelsOf = (fragment: string): ModelEntry[] => {
-    let found = models.get(fragment);
+  const modelsOf = (owner: OwningPackage): ModelEntry[] => {
+    let found = models.get(owner.root);
     if (!found) {
-      found = existsSync(fragment) ? ((JSON.parse(readFileSync(fragment, 'utf8')) as { models?: ModelEntry[] }).models ?? []) : [];
-      models.set(fragment, found);
+      found = fragmentOf(owner).fragment?.models ?? [];
+      models.set(owner.root, found);
     }
     return found;
   };
   return (symbol) => {
     const file = symbol.declarations?.[0]?.getSourceFile();
     const owner = file?.isDeclarationFile ? ownerOf(file.fileName) : undefined;
-    return owner?.fragment ? modelsOf(join(owner.root, owner.fragment)).find((m) => m.className === symbol.name)?.tenant : undefined;
+    return owner?.fragment ? modelsOf(owner).find((m) => m.className === symbol.name)?.tenant : undefined;
   };
 }
 
 function nearestTenant(symbol: ts.Symbol, registrations: Map<ts.Symbol, Registration>, dependency: (symbol: ts.Symbol) => ModelTenant | undefined, checker: ts.TypeChecker): Found | undefined {
-  let current: ts.Type | undefined = checker.getDeclaredTypeOfSymbol(symbol);
-  for (let hops = 0; current && hops < 32; hops++) {
+  const declared = checker.getDeclaredTypeOfSymbol(symbol);
+  for (const current of [declared, ...baseChain(checker, declared)]) {
     const owner = current.getSymbol();
     if (!owner) return undefined;
     const registration = registrations.get(owner);
     if (registration) return { tenant: registration.tenant, registration };
     const inherited = dependency(owner);
     if (inherited) return { tenant: inherited };
-    current = baseClassOf(checker, current);
   }
   return undefined;
 }

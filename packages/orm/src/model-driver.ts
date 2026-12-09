@@ -4,15 +4,13 @@ import { extractModelDescriptor } from './descriptor.js';
 import { OrmDriver } from './driver.js';
 import { ConnectionMismatch, NotAnOrmDriver, OrmConnectionMissing, OrmException, OrmNotResolved, TransactionRequired } from './exceptions.js';
 import type { ModelBase } from './model.js';
+import { ORM_CONNECTION } from './tokens.js';
 
-/** What `Orm.createConnections()` registers in the root container once the connections and aliases exist. */
-const ORM_CONNECTION = 'OrmConnection';
-
-function connectionDriver(name: string, owner?: string): OrmDriver {
-  const prefix = owner ? `${owner}: ` : '';
+function connectionDriver(name: string, model?: typeof ModelBase): OrmDriver {
+  const prefix = model ? `${model.name}: ` : '';
   if (!DI.check(ORM_CONNECTION)) throw new OrmNotResolved(`${prefix}the Orm has not created its connections yet; inject or resolve the Orm first`);
 
-  const driver = DI.resolve<OrmDriver | null>(ORM_CONNECTION, [name]);
+  const driver = DI.resolve(ORM_CONNECTION, [name, model]);
   if (!driver) throw new OrmConnectionMissing(`${prefix}no ORM connection answers to "${name}"; add it to db.Connections or map it in db.Aliases`, name);
   return driver;
 }
@@ -26,7 +24,7 @@ export function ormConnection(name: string): OrmDriver {
 export function modelDriver(model: typeof ModelBase): OrmDriver {
   const descriptor = extractModelDescriptor(model);
   if (!descriptor) throw new OrmException(`${model.name} has no model descriptor; decorate it with @Model`);
-  return connectionDriver(descriptor.Connection!, model.name);
+  return connectionDriver(descriptor.Connection!, model);
 }
 
 function describe(value: unknown): string {

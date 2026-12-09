@@ -139,7 +139,7 @@ Messages can end up in two places:
    `x-error`, `x-retry-count` and `x-spinajs-message-id`. The row in `queue_jobs` is `dead`, and `LastError` holds
    the message. An event routed with `onEventFailure: 'retry'` comes here when its retries run out.
 2. **Broker DLQs**. The transport NACKs a message when a retry or dead-letter publish could not be confirmed,
-   and for a `RedeliverLater` on a topic subscription without a consumer queue. A NACK is never a redelivery: the
+   and for the queue's own `RedeliverLater` on a topic subscription without a consumer queue. A NACK is never a redelivery: the
    reference config has no redelivery plugin. A persistent message goes to `DLQ.<queue>` for a queue ( the
    reference `individualDeadLetterStrategy` on `queue=">"` ) and to the shared `ActiveMQ.DLQ` for a topic. A
    non-persistent message, which is every event emitted without `Persistent: true`, is **discarded**: the

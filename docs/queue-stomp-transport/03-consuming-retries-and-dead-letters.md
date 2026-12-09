@@ -11,7 +11,7 @@ Subscribing:
 1. `DefaultQueueService.consume(MessageClass, callback?, subscriptionId?, durable?)` calls `client.subscribe(MessageClass, handler, subscriptionId, durable ?? <@Event durable option>)` on every connection the class is routed to.
 2. `subscribe(channelOrMessage, callback, subscriptionId?, durable?)` takes the channel string, or the channels of the class from `getChannelForMessage()`. `assertSubscribable()` first refuses, with `InvalidArgument`, what the failure path could not execute later (see [Virtual topics](#virtual-topics) and [Event retries](#event-retries-and-redeliverlater)). For each channel:
    - the descriptor is looked up by `subscriptionKey(channel, subscriptionId)`: `<channel>#<subscriptionId>` for a `/topic/...` channel with a `subscriptionId`, otherwise the channel;
-   - the same channel string or message class subscribed twice under one key is skipped with the warning `Channel <channel> already subscribed !`;
+   - the same channel string or message class subscribed again under one key with the same callback is a no-op; with a different callback it throws `InvalidArgument` (`<channel> already has a handler on this connection …`), and the first handler stays. `consume()` wraps its handler in a new callback each time, so a second `consume()` of one class under one key throws. A `/queue/...` channel has one key whatever the `subscriptionId`, because its consumers share the messages: give each handler its own topic subscription, or call both from one handler;
    - `durable` without `subscriptionId` throws `InvalidArgument('subscriptionId cannot be empty if using durable subscriptions')`;
    - a key this client already tracks for another message class gets the new handler added to its descriptor; no second broker subscription is made;
    - otherwise it records a descriptor (channel, handlers, id, durable, and the consumer queue from `consumerQueueOf(channel, subscriptionId)` under virtual topics) and, when connected, calls `applySubscription()`; when not connected, the descriptor waits for the next connect.
@@ -43,7 +43,7 @@ sequenceDiagram
   alt handler resolves
     C->>B: ACK
   else crash: true
-    Note over C,B: unsettled; see Crash
+    Note over C,B: unsettled, see Crash
   else decision: ack (event dropped)
     C->>B: ACK
   else decision: retry
@@ -87,9 +87,9 @@ It is off by default because it changes what a named topic subscription is. To m
 
 A retry decision goes into the subscription's consumer queue, for events and jobs alike. Without one, a `/queue/...` channel is its own retry target, because a queue hands a republished copy to one consumer. On a topic without a consumer queue a job is republished to the topic, as before, and an event has nowhere to go:
 
-- `onEventFailure: 'retry'` on a message class whose subscription is a topic without a consumer queue (a plain topic, an unnamed subscription, or a connection without `options.virtualTopics`) throws `InvalidArgument` from `subscribe()`, so `QueueService.consume()` fails at boot. A route to a `/queue/...` channel is accepted;
+- `onEventFailure: 'retry'` on an event class whose subscription is a topic without a consumer queue (a plain topic, an unnamed subscription, or a connection without `options.virtualTopics`) throws `InvalidArgument` from `subscribe()`, so `QueueService.consume()` fails at boot. A route to a `/queue/...` channel is accepted. A job class (one that extends `QueueJob`) on such a route subscribes: the option applies to events only, and a failed job is republished as above;
 - a raw `subscribe('/topic/...', …)` does not know the message class; if it meets a retry decision for an event, the transport logs an error and acks the event;
-- a `RedeliverLater` (from event deduplication, or thrown by the handler) is republished into the consumer queue or the `/queue/...` channel with its delay and an unchanged `x-retry-count`. On a topic subscription without a consumer queue it is logged as an error and nacked. A NACK is never a redelivery on ActiveMQ (see [NACK on ActiveMQ](#nack-on-activemq)), so a default, non-persistent event is lost there. A `RedeliverLater` is never acked.
+- the queue's own `RedeliverLater` (an in-flight duplicate or a failed claim of event deduplication) is republished into the consumer queue or the `/queue/...` channel with its delay, an unchanged `x-retry-count` and `x-forced-count` one higher, and is never acked. On a topic subscription without a consumer queue it is logged as an error and nacked; a NACK is never a redelivery on ActiveMQ (see [NACK on ActiveMQ](#nack-on-activemq)), so a default, non-persistent event is lost there. Event deduplication never meets that case: it needs a consumer queue. A `RedeliverLater` the handler throws is a counted retry, decided like any failure whatever `onEventFailure` says: republished with its delay and `x-retry-count + 1` where there is a retry target, logged and acked on a topic without one, and dead-lettered once `maxRetries` is used up.
 
 `RedeliversFailedEvents` is `options.virtualTopics`, so `queue.deduplicateEvents` accepts a STOMP connection only with virtual topics (see [Event deduplication](../queue/12-event-deduplication.md)).
 
@@ -104,12 +104,27 @@ The transport does not close the connection for you, and heartbeats keep it up. 
 
 ### NACK on ActiveMQ
 
-The transport nacks a frame when a retry or dead-letter publish throws or gets no receipt within `ReceiptTimeout`, and for a `RedeliverLater` on a topic subscription without a consumer queue. ActiveMQ never redelivers a NACKed frame; it hands it to the destination's dead-letter strategy:
+The transport nacks a frame when a retry or dead-letter publish throws or gets no receipt within `ReceiptTimeout`, and for the queue's own `RedeliverLater` on a topic subscription without a consumer queue. ActiveMQ never redelivers a NACKed frame; it hands it to the destination's dead-letter strategy:
 
 - a persistent message (every job, and an event emitted with `Persistent: true`) goes to `DLQ.<queue>` for a queue or a consumer queue (the reference config's `individualDeadLetterStrategy`), and to the shared `ActiveMQ.DLQ` for a topic;
-- a non-persistent message, which is every event emitted without `Persistent: true`, is discarded, because the dead-letter strategies default to `processNonPersistent="false"`.
+- a non-persistent message, which is every event emitted without `Persistent: true`, is discarded by a broker with ActiveMQ's defaults, because the dead-letter strategies default to `processNonPersistent="false"`.
 
-So a retry republish the broker refused, or a `RedeliverLater` on a plain topic, loses a default event. To keep such events, emit them with `Persistent: true`, or set `processNonPersistent="true"` on the broker's `deadLetterStrategy` and give the `topic=">"` policy entry a `deadLetterStrategy` too.
+So on such a broker a retry republish the broker refused, or the queue's own `RedeliverLater` on a plain topic, loses a default event. The reference configuration (`scripts/docker/activemq/activemq.xml`, the broker the integration tests run against) keeps them: its queue strategy sets `processNonPersistent="true"`, and its `topic=">"` policy entry has a `sharedDeadLetterStrategy` with `processNonPersistent="true"`, so a refused default event lands in `DLQ.<queue>` or `ActiveMQ.DLQ` like a persistent one. On your own broker, make the same two changes, or emit the events with `Persistent: true`:
+
+```xml
+<policyEntry queue=">">
+    <deadLetterStrategy>
+        <individualDeadLetterStrategy queuePrefix="DLQ." useQueueForQueueMessages="true" processNonPersistent="true"/>
+    </deadLetterStrategy>
+</policyEntry>
+<policyEntry topic=">">
+    <deadLetterStrategy>
+        <sharedDeadLetterStrategy processNonPersistent="true"/>
+    </deadLetterStrategy>
+</policyEntry>
+```
+
+The reference configuration is the broker of this repository's integration tests, not a hardened production configuration: take the two dead-letter settings from it, not its users, connectors or limits.
 
 ## Decorators
 
@@ -248,7 +263,7 @@ export class AlertingStompClient extends StompQueueClient {
 - A job routed to a `/topic/...` channel without a consumer queue is retried on that topic: every subscriber gets the retry. Route jobs to `/queue/...` channels.
 - A failed event is dropped unless its route says `onEventFailure: 'retry'`; then it is retried into its consumer queue or its `/queue/...` channel, and dead-lettered when its retries run out.
 - `NonRetryableError` and `PermanentJobFailure` are dead-lettered on their first failure, whatever retries are left, and `QueueService` marks the job row `dead`.
-- The transport counts attempts in the `x-retry-count` header; `QueueService` counts them in the `queue_jobs` row and marks it `dead` when they run out. Both use `RetryCount`, or the route's `maxRetries` when the job has none, so they agree. A `RedeliverLater` is not counted.
+- The transport counts attempts in the `x-retry-count` header; `QueueService` counts them in the `queue_jobs` row and marks it `dead` when they run out. Both use `RetryCount`, or the route's `maxRetries` when the job has none, so they agree. The queue's own `RedeliverLater` (an in-flight duplicate, a failed claim) is not counted; a handler's own is.
 - An unparseable body uses only `defaultQueueDeadLetterChannel`; route-level dead-letter channels do not apply because the message name is unknown.
 - When a publish to the retry or dead-letter channel throws or times out, the original is nacked. A NACK does not redeliver on ActiveMQ: a persistent message goes to `DLQ.<queue>` (queues) or `ActiveMQ.DLQ` (topics), and a non-persistent one is discarded unless the broker's `deadLetterStrategy` sets `processNonPersistent="true"` (see [NACK on ActiveMQ](#nack-on-activemq) and [ACTIVEMQ.md](../../packages/queue-stomp-transport/ACTIVEMQ.md)).
 - A crashed frame (`crash: true`) holds its prefetch slot until the connection closes; on a non-durable topic subscription the broker then discards it.

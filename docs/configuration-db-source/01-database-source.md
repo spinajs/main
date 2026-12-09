@@ -5,13 +5,13 @@
 ## How it works
 
 1. `FrameworkConfiguration` resolves every `ConfigurationSource` with `Array.ofType(ConfigurationSource)` and sorts them by `Order`. `ConfiguratioDbSource.Order` is `999`, so it runs after the file sources (`Order` `1`).
-2. `ConfiguratioDbSource.Load(configuration)` reads `configuration_db_source` and fills each missing key from `{ connection: 'default', table: 'configuration' }`.
+2. `ConfiguratioDbSource.Load(configuration)` reads `configuration_db_source` and fills each missing key from `{ connection: 'default', table: 'configuration' }`. When the table or the connection (`default` read as `db.DefaultConnection`) differs from `DbConfig`'s and an option declared so far has `expose` set, it throws, which fails the `Configuration` resolve. An option declared later, by a class imported from `system.dirs`, is refused by the bootstrapper when it registers, so the import that declares it throws: `configuration_db_source reads table app_settings on connection config-db, but the exposed options ( app.flag ) are written to and watched in table configuration on connection app, where the DbConfig model is: drop configuration_db_source.table and .connection, or expose nothing`.
 3. `Connect()` reads `db.Connections` from what earlier sources loaded. It throws when the key is missing.
 4. `Connect()` turns the name `default` into the value of `db.DefaultConnection`, then finds the entry whose `Name` matches. It throws when none matches.
 5. When `Orm` is already resolved (`DI.has(Orm)`), `Connect()` takes `Orm.Connections.get(name)` and pings it. A failed ping only logs a warning.
 6. Otherwise `Connect()` checks the driver is registered (`DI.check(Driver)`), resolves it with the connection options and calls `connect()`. On failure it calls `disconnect()` and throws. `Load()` closes this connection again once it has read the rows.
 7. `CheckTable()` looks for the table in the connection's `Database`, where `DbConfig` reads and writes: `tableInfo(table, Database)` when `Database` is set (on SQLite, an attached database of that name), `schema().tableExists(table)` when it is not. A missing table logs a warning: run the migration first. On SQLite with `Database` naming an attached database, attach it on every handle or use `Pool.Max: 1`: read handles do not see an attachment made on the writer, so with a file database and the default pool the source finds no table and loads nothing.
-8. `Load()` selects every row of the table, qualified with the connection's `Database` when it is set, and keeps the rows whose `Exposed` value is truthy. The filter runs in memory, so it works for any boolean storage.
+8. `Load()` selects every row of the table, qualified with the connection's `Database` when it is set, and keeps the rows whose `Exposed` value is truthy. The filter runs in memory, so it works for any boolean storage. It also drops, with a warning, a row whose `Scope` is not valid or whose `Slug` starts with `$branches`.
 9. `DbConfigValueConverter.fromDB()` converts each `Value` according to the row's `Type` column. See [Entry types](04-entry-types-and-converter.md).
 10. `Load()` returns an object built with `_.set(result, row.Slug, row.Value)` for a shared row, and `_.set(result, ['$branches', row.Scope, ...path of row.Slug], row.Value)` for a row of a branch. `FrameworkConfiguration` merges it into the config.
 
@@ -44,7 +44,7 @@ sequenceDiagram
 | `db.Connections` | `IDriverOptions[]` | none | ORM connection options | Must come from a source with `Order` lower than `999`. |
 | `db.DefaultConnection` | `string` | none | a `Name` from `db.Connections` | Used when `configuration_db_source.connection` is `'default'`. |
 
-The two `configuration_db_source` keys affect the load path only. Exposing and watching always use the `DbConfig` model, bound to the `configuration` table on the `default` connection.
+The two `configuration_db_source` keys affect the load path only. Exposing and watching always use the `DbConfig` model, bound to the `configuration` table on the `default` connection, so the boot refuses another table or connection while an option is exposed (step 2). With nothing exposed, the source reads the other table as a read-only store.
 
 ```js
 // config/db.js, loaded by the file source before the db source runs
@@ -125,7 +125,7 @@ Upgrading: run the migration with the deploy; with `db.MigrationCheck` `fail` th
 
 ## Best practices
 
-- Keep the configuration table on the `default` connection unless you only need read-only loading. `expose` and `watch` always write through `DbConfig` on `default`.
+- Keep the configuration table on the `default` connection unless you only need read-only loading. `expose` and `watch` always write through `DbConfig` on `default`, and an exposed option makes the boot refuse another table or connection.
 - Run [`npx spinajs migrate-up`](../orm/10-migrations.md#deploying-migrations) before the app starts: the bundled migration creates the table, and the `Orm` refuses to resolve while it is pending.
 - Read exposed values through `@Config` or `Configuration.get()`, not through `DbConfig` queries: the configuration already holds the converted value.
 

@@ -6,7 +6,7 @@ import { Config } from '@spinajs/configuration';
 import { DI, Injectable, PerInstanceCheck, isConstructor } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation, InvalidOption } from '@spinajs/exceptions';
 import { FILE_PROVIDER_INSTANCES_TOKEN, FsMiddleware, fs, fsNative, fsTemp, fsWrapper, normalizeFsPath, publishedFs } from '@spinajs/fs';
-import type { FsActionContext, FsTarget, FsTargetSpec, IFileInfo, IFsUploadOptions, IProviderConfiguration, IStat, IWriteStreamOptions, IZipResult } from '@spinajs/fs';
+import type { FsActionContext, FsActionTarget, FsTarget, FsTargetSpec, IFileInfo, IFsUploadOptions, IProviderConfiguration, IStat, IWriteStreamOptions, IZipResult } from '@spinajs/fs';
 import { TenantRequired } from './errors.js';
 import { isTenantId, tenantScope } from './scope.js';
 
@@ -784,14 +784,12 @@ function refuseUnzipIntoRoot(ctx: FsActionContext): void {
  * root (a check of its own, kept although `@spinajs/fs` already refuses a whole archive with an entry that resolves
  * outside the destination).
  */
-@Injectable(FsMiddleware)
+@Injectable(FsMiddleware, {
+  // While any tenant provider is published it runs for every provider: an upload into any of them checks its local source.
+  when: (target: FsActionTarget) => tenantProviders().length > 0 || target.filesystems.some((provider) => provider instanceof fsTenant),
+})
 export class TenantFsGuard extends FsMiddleware {
   public override order = -1000;
-
-  // While any tenant provider is published it runs for every provider: an upload into any of them checks its local source.
-  public override isEnabled(provider: fs): boolean {
-    return provider instanceof fsTenant || tenantProviders().length > 0;
-  }
 
   public before(ctx: FsActionContext): Promise<void> {
     const providers = [ctx.fs, ...ctx.targets.map((target) => target.fs)];

@@ -55,3 +55,22 @@ export async function undoOnFailure<T>(work: () => Promise<T>, undo: () => Promi
     throw e;
   }
 }
+
+const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/**
+ * Runs `work`; when it fails, runs `undo` and rethrows the failure of `work`. When `undo` fails too, the error names
+ * both: what was left behind is the undo's to report, not only the cause.
+ */
+export async function undoOrReportBoth<T>(work: () => Promise<T>, undo: () => Promise<unknown>, what: string): Promise<T> {
+  try {
+    return await work();
+  } catch (e) {
+    try {
+      await undo();
+    } catch (u) {
+      throw new AggregateError([e, u], `${what}: ${messageOf(e)}; undoing it failed too: ${messageOf(u)}`, { cause: u });
+    }
+    throw e;
+  }
+}

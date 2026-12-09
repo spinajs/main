@@ -15,7 +15,7 @@ import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
 import { clearLog, logLines } from '../app.js';
 import { ROUTES } from '../behaviour/harness.js';
 import { KEYS_AUDIENCE, KEY_LOGIN_MFA_POLICY, laneEvents, laneKeysConfig, n8bHarness } from '../behaviour/n8b-harness.js';
-import { LaneClient, expectFailureBody, expectRefused, later } from './mfa-enrolment.js';
+import { LaneClient, expectFailureBody, expectNoRoute, expectRefused, later } from './mfa-enrolment.js';
 import { endOfTomorrow } from './tokens.js';
 import { mountedRoutes } from './route-table.js';
 import { readingFrom } from '@spinajs/testing';
@@ -626,12 +626,12 @@ export function keyRoutesSuite(): void {
   describe('without an audience in authn.keys', () => {
     const all = async (c: LaneClient, kid: string) => [await list(c), await register(c, { jwk: generateKeyPair('EdDSA').publicJwk, proof: FAKE_PROOF }), await revoke(c, kid), await challenge(c, { purpose: 'register' }), await challenge(c, { purpose: 'login', kid }), await keyLogin(c, { keyId: kid, ...FAKE_PROOF })];
 
-    it('the key routes are off: 404 not_found on every route, to a session and to anyone', async () => {
+    it('the key routes are off: every route answers as no route, to a session and to anyone', async () => {
       const u = await user();
       const { kid } = await mintKey(u.ref);
       laneKeysConfig({ 'assertion.audience': null });
       const session = await login(u);
-      for (const c of [session, new LaneClient(h)]) for (const res of await all(c, kid)) expectRefused(res, 404, 'not_found');
+      for (const c of [session, new LaneClient(h)]) for (const res of await all(c, kid)) expectNoRoute(res);
       expect((await stored(u.ref))[0].revokedAt).to.eq(undefined);
     });
 

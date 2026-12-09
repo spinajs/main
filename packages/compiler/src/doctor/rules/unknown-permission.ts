@@ -12,7 +12,7 @@ export const unknownPermission: DoctorRule = {
     // Adapters register permissions the build cannot see; only a type the catalogue knows is judged.
     const knownTypes = new Set([...(manifest.authz?.resources ?? []).map((r) => r.type), ...[...catalogue].map(resourceOf)]);
     const out: Diagnostic[] = [];
-    for (const e of ownEntries(manifest)) {
+    for (const e of ownEntries(manifest, ctx)) {
       const checked = new Set(accessRefs(e).flatMap(permissionsOf));
       for (const permission of checked) {
         if (catalogue.has(permission) || !knownTypes.has(resourceOf(permission))) continue;

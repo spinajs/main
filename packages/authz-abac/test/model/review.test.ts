@@ -205,13 +205,14 @@ describe('authz-abac: field sets, reloads and decided conditions (review 4-8)', 
       const m = await model({ stores: [store] });
       let open!: () => void;
       store.gate = new Promise((r) => (open = r));
-      m.invalidate(['policy']);
-      m.invalidate(['policy']);
+      // The load reads the stores' versions first, so it reaches load() a few jobs after the invalidation.
       const loads = store.loads;
+      m.invalidate(['policy']);
+      m.invalidate(['policy']);
       open();
       store.gate = undefined;
       await new Promise((r) => setTimeout(r, 10));
-      expect(store.loads).to.equal(loads + 1);
+      expect(store.loads).to.equal(loads + 2);
       expect(m.version()).to.not.match(/~$/);
     });
 
@@ -318,10 +319,16 @@ describe('authz-abac: field sets, reloads and decided conditions (review 4-8)', 
       return { state, all: () => Promise.all(checks) };
     };
     /** As a policy write's invalidation comes after its commit: outside the transaction the checks below run in. */
-    const invalidateOutside = (m: AbacModel, store: HeldStore, tags: readonly string[] = ['policy']): void => {
+    /** The background reload reads the stores' versions first, so it reaches load() a few promise jobs after the invalidation. */
+    const loadReached = async (store: { readonly loads: number }, before: number): Promise<void> => {
+      while (store.loads === before) await new Promise((resolve) => setImmediate(resolve));
+    };
+    const invalidateOutside = async (m: AbacModel, store: HeldStore, tags: readonly string[] = ['policy']): Promise<void> => {
+      const loads = store.loads;
       store.inside = false;
       m.invalidate(tags);
       store.inside = true;
+      await loadReached(store, loads);
     };
 
     it('outside a transaction, overlapping checks wait for the one background reload: one read per invalidation', async () => {
@@ -348,7 +355,7 @@ describe('authz-abac: field sets, reloads and decided conditions (review 4-8)', 
       const m = await model({ stores: [store] });
       store.hold = 1;
       store.put(policy('no-read', { effect: 'deny' }));
-      invalidateOutside(m, store);
+      await invalidateOutside(m, store);
       let loads = store.loads;
       const ten = overlapping(m, 10);
       await settle();
@@ -371,7 +378,7 @@ describe('authz-abac: field sets, reloads and decided conditions (review 4-8)', 
       const store = new HeldStore([policy('read')]);
       const m = await model({ stores: [store] });
       store.hold = 2;
-      invalidateOutside(m, store);
+      await invalidateOutside(m, store);
       const first = denies(m);
       await settle();
       store.put(policy('no-read', { effect: 'deny' }));
@@ -386,7 +393,7 @@ describe('authz-abac: field sets, reloads and decided conditions (review 4-8)', 
       const store = new HeldStore([policy('read')]);
       const m = await model({ stores: [store] });
       store.hold = 1;
-      invalidateOutside(m, store);
+      await invalidateOutside(m, store);
       store.put(policy('no-read', { effect: 'deny' }));
       m.invalidate(['policy:no-read']);
       expect(await denies(m)).to.equal(true);
@@ -402,7 +409,7 @@ describe('authz-abac: field sets, reloads and decided conditions (review 4-8)', 
       const store = new HeldStore([policy('read')]);
       const m = await model({ stores: [store] });
       store.hold = 2;
-      invalidateOutside(m, store);
+      await invalidateOutside(m, store);
       // Stands for a row only this transaction sees: the held background reload read before it.
       store.put(policy('no-read', { effect: 'deny' }));
       const inside = denies(m);
@@ -440,7 +447,9 @@ describe('authz-abac: field sets, reloads and decided conditions (review 4-8)', 
       const store = new UnknownStore([policy('no-read', { effect: 'deny' })]);
       const m = await model({ stores: [store] });
       store.hold = true;
+      const before = store.loads;
       m.invalidate(['policy']);
+      await loadReached(store, before);
       let loads = store.loads;
       const three = overlapping(m, 3);
       await settle();

@@ -9,57 +9,83 @@ npx spinajs authz:verify --ir authz.ir.json --assertions authz.assertions.js
 
 The assertions file's default export is `defineAssertions(({ implies, separated, isolated, onlyVia, never }) => [...])`. `never({ holder, permission })` takes a permission glob (`*:update`); the other kinds take exact permission names. Names are case-sensitive, as in the permission registry.
 
+`z3-solver` is an optional peer: without it the exact engine still runs, and what only the bounded engine can decide is reported as `AZV090`. Install it (`npm install --save-dev z3-solver`) in development and CI only.
+At runtime, `AssertionWriteGuard` of `@spinajs/authz-orm` checks admin policy writes against the same assertions file: [The admin-write guard](05-admin-write-guard.md).
+
 ## Diagnostics
 
 | Code | Severity | Meaning |
 | --- | --- | --- |
 | `AZV001` | error | Violated; the counterexample is printed. |
-| `AZV002` | info | Holds: `holds (exact)`, or `verified up to k=N` by the bounded engine. |
+| `AZV002` | info | Holds, proven by the exact engine: `holds (exact)`. |
 | `AZV003` | warning | Not decided, or the verdict depends on an opaque part of the policy. |
 | `AZV004` | info | `implies` holds for principals without a ceiling; `{ narrowed: true }` checks ceilings. |
 | `AZV005` | error | A holder of `never`, `onlyVia` or the `except` list of `isolated` names no holder of the policy, or is not a string (`names no role or relation of the policy`). The verdict is `unknown`. |
 | `AZV006` | error | The assertion names a permission or an `isolated` type the policy does not have (a value that is not a string included), or its `never` glob matches none. The message says which (`names no permission of the policy`, `names no type of the policy`). The verdict is `unknown`: nothing about such a name is proved. |
+| `AZV007` | warning | Holds only up to k objects per type, found by the bounded engine: `holds only up to k=N (not proven)`. A counterexample with more objects of a type can still exist. For `isolated(type)` the line also names the permissions it could not search, because their resource type never lies under an object of `type`, once per resource type (`settings:read, settings:update: no settings lies under org ...`): `holds only up to k=2 (not proven); settings:read: no settings lies under org up to k=2, so nothing was searched`. |
+| `AZV010` | - | A row of `permissionDiff` (below): a scenario the head policy allows and the base policy does not. |
 | `AZV090` | warning | Only the bounded engine could decide and `z3-solver` is not installed; an error with `--require-solver`. |
 
-The command exits 1 when a diagnostic of the `--fail-on` severity or worse is printed: `error` by default, `warning` to fail on undecided assertions too.
+Every verdict says how it was reached, and fails closed:
+
+- `holds (exact)`: proven by the exact engine for every data set;
+- `holds only up to k=N (not proven)`: no counterexample with at most N objects per type, found by the bounded engine;
+- `depends on opaque`: the policy has parts the analysis cannot see (models without `toIR`, custom combinators, condition functions, RBAC rules, stored policy placeholders); a verdict over them also warns `AZV003`.
+
+## Pages
+
+| Page | What it covers |
+| --- | --- |
+| [Assertions](01-assertions.md) | `defineAssertions`, the five kinds, holder names, policies for everyone, names that are checked and those that are not. |
+| [Engines and verdicts](02-engines-and-verdicts.md) | The exact and the bounded engine, what is not decided, default assertions, `Verdict`, `permissionMatrix`, counterexamples. |
+| [The command](03-cli.md) | Producing the IR file, `spinajs authz:verify`, the diagnostics and exit codes, an example run. |
+| [Comparing two policies](04-permission-diff.md) | `permissionDiff` and the `authz permissions` table of `spinajs manifest:diff`. |
+
+The policy IR itself is described in [`@spinajs/authz-ir`](../authz-ir/README.md).
+
+## Diagnostics
+
+The codes, `--fail-on` and the `z3-solver` time limit: [Diagnostics](03-cli.md#diagnostics).
+| Construct | Message | Why |
+| --- | --- | --- |
+| A caveat that reads `principal.type`, such as an ABAC policy's `principalTypes`, while the IR does not record `principal.companions: 'refuse'` | `principal.type is not modelled: the ABAC engine also matches a policy's principalTypes against the principal's companions, which the reference evaluator does not have` | The engine also accepts a principal whose companion has the type. |
+| A caveat that compares `principal.type` with a reference (`{ attr: 'resource.kind', eq: { ref: 'principal.type' } }`) | `principal.type compared with resource.kind is not modelled: the search covers the principal types a caveat names as literals` | The search covers only the principal types a caveat names as literals; a type matched through a reference is never searched. |
+| A caveat that reads `actor.*`, such as `actorTypes` | `actor.type is not modelled: the reference evaluator has no actor apart from the principal` | The engine lets an agent act for a user. |
+| A null test (`{ attr: 'resource.archivedAt', null: false }`) | `a null test on resource.archivedAt is not modelled: the encoding gives every attribute a value` | A missing attribute is null for the engine. |
+| No counterexample where a permission must be denied (`implies`) and a caveat reads an attribute | `no counterexample up to k=3, which proves nothing here: doc:delete must be denied, and a request that lacks resource.status is not modelled` | A request that lacks the attribute can be denied where every value allows it. A counterexample that is found is still reported. |
+
+The bounded engine reads a relation marked `companionsHold` (every RBAC role, and the `owner`, `self` and `@Relation` columns of `@spinajs/authz-orm`) for the principal alone: its verdicts are about principals without companions. An app with `authz.principals.companions: 'refuse'` has none.
+
+So an ABAC policy with `principalTypes` is not decided by either engine. Exit codes change for some policies compared with earlier releases. An ABAC policy that was not searched before (no relation names a principal type) is searched now, and its assertions can turn from `AZV003` to `AZV001` (exit 1 by default) or `AZV007`. A bounded `holds` that rested on a null test, on an attribute the request may lack, on `principal.type` or on `actor.*` turns into `AZV003`. `--fail-on bounded` fails on both; `--fail-on error` passes `AZV003`.
+
+Elsewhere an ABAC policy with `principalTypes` is not decided by either engine.
+
+Exit codes change for some policies compared with earlier releases. In a domain that refuses companions, an assertion over a policy with `principalTypes` turns from `AZV003` to `holds`, `AZV001` or `AZV007`. An ABAC policy that was not searched before (no relation names a principal type) is searched now, and its assertions can turn from `AZV003` to `AZV001` (exit 1 by default) or `AZV007`. A bounded `holds` that rested on a null test, on an attribute the request may lack, on `principal.type` or on `actor.*` turns into `AZV003`. `--fail-on bounded` fails on both; `--fail-on error` passes `AZV003`.
+
+## What the bounded engine does not decide
+
+See [What the bounded engine does not decide](02-engines-and-verdicts.md#what-the-bounded-engine-does-not-decide).
+
+## Comparing two policies
+
+`permissionDiff(base, head, options?)` lists the holder x permission cells whose rating changed between two policies, with evidence for every widening: [Comparing two policies](04-permission-diff.md).
 
 ## A misspelt permission
 
-```ts
-export default defineAssertions(({ implies, never }) => [
-  implies('folder:update', 'folder:read'),
-  never({ holder: 'public', permission: 'folder:updaet' }),
-]);
-```
-
-```text
-ok   AZV002 implies(folder:update, folder:read)  holds (exact)
-fail AZV006 never(public, folder:updaet)         folder:updaet names no permission of the policy
-1 error(s), 0 warning(s), 1 info
-```
-
-The command exits 1. Every engine has nothing to search for a name the policy does not know, so without this check the second line would read `holds (exact)`: a typo would pass CI as a proof. A name that is empty or has blanks around it is printed in quotes (`' invoice:read '`).
+See [A misspelt permission](01-assertions.md#a-misspelt-permission).
 
 ## Holder names
 
-A holder is a string, written in the same letter case as the policy, in one of these forms; anything else is `AZV005`:
+See [Holder names](01-assertions.md#holder-names).
 
-- `public`;
-- `role:<role>`: a role the IR lists in `principal.roles` (RBAC lists the roles that can be assigned), on any type;
-- `role:<role>@<type>`: such a role with a grant on that type (`role:clerk@org` is `AZV005` when clerk is granted only on `$global`);
-- `<type>#<relation>` or `public:<type>#<relation>`: a stored relation of the type, not a permission;
-- `anyone:<type>#<permission>`: a permission of the type. Only the one that holds for every principal (an anyone term) is ever matched. Any other permission name is accepted but matches nothing, and that gives no false proof: `never` counts an anyone term whatever its holder says, and in `onlyVia` or `except` the holder excepts nothing, so the answer is only stricter.
+## Subject sets kept inside an object
 
-```text
-fail AZV005 never(role:clrek, invoice:read)  role:clrek names no role or relation of the policy
-```
+See [Subject sets kept inside an object](02-engines-and-verdicts.md#subject-sets-kept-inside-an-object).
 
-Without this check `never` of a misspelt holder would read `holds (exact)`: no path reaches a holder the policy does not have. An assertions file is plain JavaScript, so it can also hold a value that is not a string, such as `holder: ['role:accountant']`. Such a holder is `AZV005`, and such a permission or `isolated` type is `AZV006`; the value is printed as JSON (`never(["role:accountant"], invoice:read)`). An assertion that names both an unknown permission and an unknown holder reports only `AZV006`; the holder is checked once the permission is fixed.
+## Default assertions
+
+See [Default assertions](02-engines-and-verdicts.md#default-assertions).
 
 ## Names that are not checked
 
-`AZV006` covers permission names and the type of `isolated`, `AZV005` the holders. These names are not checked yet:
-
-- **A holder that exists but is never the holder of a path**, such as a stored relation that no path reads first: `never` of it answers `holds`, which is true. A role that shares every relation with a role earlier in sort order is the exception: the engines name each relation after its first role only, so `never` of the later role answers `holds` although the role reaches the permission. `rbacToIR` gives each role its own relation, so only a hand-written IR has such a role.
-- **Names inside the policy IR itself**, such as a relation or permission that a rewrite names but no type defines, or a permission bound to a type the IR lacks. They are not `AZV006`: the engines drop a path through such a name, so an assertion that depends on it can answer `holds`.
-- **The library functions called directly** (`implies`, `onlyVia`, `narrowedImplies`, `reachers`, `accessOf`, `bounded`). Only `verifyAssertion`, `verifyAssertions` and `spinajs authz:verify` check names. Called directly, these functions answer `holds`, `[]` or `never` for an unknown permission, and `bounded` throws. An unknown holder matches nothing: `onlyVia` excepts nothing through it, so it answers `violated` where a path reaches the permission, and `holds` only when the other holders cover every path.
+See [Names that are not checked](01-assertions.md#names-that-are-not-checked).

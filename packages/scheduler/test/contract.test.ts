@@ -1,5 +1,5 @@
 import { expect } from 'chai';
-import { ResourceNotFound } from '@spinajs/exceptions';
+import { InvalidArgument, ResourceNotFound } from '@spinajs/exceptions';
 import {
   ErrorGroupNotFound,
   errorCodeFor,
@@ -17,6 +17,8 @@ import {
   RunStatus,
   ScheduleNotFound,
   SchedulePaused,
+  ScheduleTenantRequired,
+  SchedulerScopeRefused,
   sseEventId,
 } from '../src/index.js';
 
@@ -42,6 +44,8 @@ describe('contract', () => {
       [new InvalidRunParams('bad', [{ path: '/file', message: 'must be string' }]), 'invalid-params', 400, 2],
       [new InvalidRunState('nope', 'succeeded'), 'invalid-state', 409, 3],
       [new SchedulePaused('x'), 'invalid-state', 409, 3],
+      [new ScheduleTenantRequired('close-day'), 'tenant-scope', 400, 5],
+      [new SchedulerScopeRefused('scheduler: prune deletes rows of every tenant'), 'tenant-scope', 400, 5],
       [new Error('boom'), 'error', 500, 1],
     ];
     for (const [err, code, http, exit] of cases) {
@@ -50,6 +54,8 @@ describe('contract', () => {
       expect(exitCodeForError(err)).to.eq(exit);
     }
     expect(new ScheduleNotFound('x')).to.be.instanceOf(ResourceNotFound);
+    // @spinajs/http answers an InvalidArgument with 400; an InvalidOperation has no response there and answers 500
+    expect(new ScheduleTenantRequired('x')).to.be.instanceOf(InvalidArgument);
     expect(new RunConflict('busy', 'r0').runId).to.eq('r0');
   });
 

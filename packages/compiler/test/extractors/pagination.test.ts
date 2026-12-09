@@ -1,7 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import type { ControllerEntry, ManifestFragment, RouteEntry } from '@spinajs/manifest';
-import { analyzePackage } from '../../src/index.js';
+import { analyzePackage } from '../../src/analyze-package.js';
 import { pageWithoutParam } from '../../src/doctor/rules/page-without-param.js';
 import { fixture } from '../doctor/fixture.js';
 

@@ -3,7 +3,8 @@ import { execFileSync, execSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { hashManifest, type Manifest } from '@spinajs/manifest';
-import { buildAppManifest, locateFragments } from '../src/index.js';
+import { buildAppManifest } from '../src/build-app.js';
+import { locateFragments } from '../src/fragments.js';
 
 const WORKSPACE = resolve('../..');
 const APP = resolve('../http-socket-example');

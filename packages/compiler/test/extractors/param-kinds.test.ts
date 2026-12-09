@@ -1,6 +1,8 @@
 import { expect } from 'chai';
 import type { ParamEntry } from '@spinajs/manifest';
-import { createContext, createProgramFromTsconfig, extractControllers } from '../../src/index.js';
+import { createContext } from '../../src/context.js';
+import { extractControllers } from '../../src/extractors/controllers.js';
+import { createProgramFromTsconfig } from '../../src/program.js';
 
 describe('route argument kinds of @spinajs/http', () => {
   const loaded = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');

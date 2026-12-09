@@ -135,3 +135,10 @@ export class WorkflowTimeout extends NonRetryableError {
 }
 
 export class WorkflowNotRetryable extends InvalidOperation {}
+
+export class WorkflowOutboxNotConfigured extends NonRetryableError {
+  constructor() {
+    super('ctx.emit needs queue.outbox.enabled and the workflow connection in queue.outbox.connections');
+    this.name = 'WorkflowOutboxNotConfigured';
+  }
+}

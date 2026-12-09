@@ -38,12 +38,14 @@ export interface AuthzAdminQueryMap {
 /** Every query a model declared in AuthzAdminQueryMap. */
 export type AuthzAdminQuery = AuthzAdminQueryMap[keyof AuthzAdminQueryMap];
 
-export type AuthzCommandResult = { readonly ok: true; readonly kind: AuthzCommand['kind']; readonly id?: string; readonly token?: string /* link.create only, shown once */; readonly affected: number; /** With `AuthzAdminOptions.consistency`: the domain's generation after the batch, for `DecisionRequest.consistency`. */ readonly consistency?: string } | { readonly ok: false; readonly kind: AuthzCommand['kind']; readonly error: AuthzAdminError };
+export type AuthzCommandResult = { readonly ok: true; readonly kind: AuthzCommand['kind']; readonly id?: string; readonly token?: string /* link.create only, shown once */; readonly affected: number; /** With `AuthzAdminOptions.consistency`: the domain's generation after the batch, for `DecisionRequest.consistency`. */ readonly consistency?: string; /** What a policy write guard did not or could not check about this command, or about the batch on its first result. */ readonly notes?: readonly string[] } | { readonly ok: false; readonly kind: AuthzCommand['kind']; readonly error: AuthzAdminError };
 
 export interface AuthzAdminError {
   readonly code: string;
   readonly message: string;
   readonly field?: string;
+  /** Structured facts about the refusal, such as the counterexample of a policy write guard. */
+  readonly detail?: Readonly<Record<string, unknown>>;
 }
 // codes: unknown_role, not_assignable, wrong_scope_type, unknown_ladder, unknown_permission, rule_not_compilable,
 //        invalid_attributes, not_found, forbidden, escalation, last_holder, self_lockout, protected_role, conflict,

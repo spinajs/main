@@ -56,6 +56,7 @@ sequenceDiagram
 | `db.Aliases.authz` | `string` | `'default'` | a connection name | The connection of `authz_policy` and its migration. The package config sets the default; the app's value wins. |
 | `authz.abac.stores` | `string[]` | `['ConfigPolicyStore']` | `ConfigPolicyStore`, `DbPolicyStore` | Stores `new AbacModel()` builds when no `stores` option is passed. |
 | `authz.abac.policies` | `Policy[]` | `[]` | policy objects | Policies `ConfigPolicyStore` reads. |
+| `authz.abac.cache.policiesCheckSeconds` | `number` | `60` | 0 or more | How soon a policy changed past this process's change bus takes effect. Each check reads every row once (`version()`). |
 | `authz.abac.connection` | none | none | none | Removed. The schema accepts it only so `AbacModel.init` can fail with an `AuthzConfigError` naming `db.Aliases.authz`. |
 
 A model with another name reads `authz.<name>.*` (`stores`, `policies`, and fails on `connection`); the schema checks `authz.abac` only.
@@ -96,6 +97,18 @@ Created by `AuthzAbac_2026_10_01_00_00_00` on `authz`. Read and written through 
 | `created_at` | datetime | Write instant. |
 
 Index `authz_policy_scope` on `(scope_type, scope_id)`. A `null` in a `@Json` column is SQL `NULL`.
+
+On MySQL `id` and `scope_id` use a binary collation (migration `AuthzAbacBinaryIds_2026_11_26_00_00_00`):
+`utf8mb4_0900_bin` where the server has it (MySQL 8), `utf8mb4_bin` otherwise (MySQL 5.7 and MariaDB, where trailing
+blanks keep comparing equal, as under their default collations). So `P1` and `p1` are two policies. Before it changes
+anything on a server without `utf8mb4_0900_bin`, the migration checks `id` and stops with an error that lists every
+pair of policy ids that would become one (two ids that differ only by trailing blanks, `p1` and `p1 `); rename or
+delete one and migrate again. They are listed by
+`SELECT a.id FROM authz_policy a JOIN authz_policy b ON CONVERT(a.id USING utf8mb4) COLLATE utf8mb4_bin = CONVERT(b.id USING utf8mb4) COLLATE utf8mb4_bin AND a.id <> b.id`.
+Its `down` stops the same way once two ids differ only by case or accents:
+`SELECT a.id FROM authz_policy a JOIN authz_policy b ON CONVERT(a.id USING utf8mb4) COLLATE utf8mb4_0900_ai_ci = CONVERT(b.id USING utf8mb4) COLLATE utf8mb4_0900_ai_ci AND a.id <> b.id`
+(the table's default collation in place of `utf8mb4_0900_ai_ci` if it is another, and its character set, the part of its name before the first `_`, in place of `utf8mb4`). The migration runs one
+`ALTER TABLE … MODIFY` per column, each a table copy (writes wait meanwhile).
 
 ## Services and extension points
 
@@ -145,6 +158,7 @@ export class DenyOnlyPolicyStore extends DbPolicyStore {
     AND NOT (julianday(expires_at) IS NOT NULL AND date(substr(expires_at, 1, 10), '+0 days') = substr(expires_at, 1, 10))
     AND NOT (ltrim(expires_at, '-') GLOB '[0-9]*' AND ltrim(expires_at, '-') NOT GLOB '*[^0-9.]*' AND expires_at NOT GLOB '*.*.*' AND abs(CAST(expires_at AS REAL)) <= 8640000000000);
   ```
+- **A write that skips `AuthzAdmin`** (SQL, another tool, a process whose change never arrived) publishes nothing; each process loads it at its next store check, within `authz.abac.cache.policiesCheckSeconds` (60 s by default). A bad row also fails `version()`: the store check keeps the loaded policies at the first failed check and reloads from the second, which then fails as above. On SQLite (one connection) the check's reads wait behind an open write transaction and count as failed: a transaction held open for more than two intervals makes the model reload and deny until it ends.
 - **Order and version** do not depend on the database collation: rows are sorted in code.
 - **Same connection as the batch.** `AuthzAdmin` must run its batch on the `authz` connection (`DbAuthzAdminBackend` does), or every write is refused.
 

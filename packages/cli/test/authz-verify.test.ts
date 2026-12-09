@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import '@spinajs/log';
-import { AuthzVerifyCommand } from '../src/cli/AuthzVerify.js';
+import { AuthzVerifyCommand, failsRun } from '../src/cli/AuthzVerify.js';
 import { Cli, CommanderError } from '../src/index.js';
 
 const fixture = (name: string) => resolve(process.cwd(), 'test/fixtures/authz-verify', name);
@@ -190,23 +190,33 @@ describe('spinajs authz:verify', function () {
     });
   });
 
-  it('--fail-on bounded fails on an error and on no warning other than AZV007', async () => {
+  it('--fail-on bounded fails on an error and on every verdict that is not an exact proof, not on another warning', async () => {
     const cases = [
-      { assertions: 'opaque.assertions.js', ir: 'opaque.ir.json', exit: undefined },
-      { assertions: 'holds.assertions.js', ir: 'authz.ir.json', exit: undefined },
-      { assertions: 'violated.assertions.js', ir: 'authz.ir.json', exit: 1 },
+      { assertions: 'opaque.assertions.js', ir: 'opaque.ir.json', bound: 2, exit: undefined },
+      { assertions: 'holds.assertions.js', ir: 'authz.ir.json', bound: 2, exit: undefined },
+      { assertions: 'violated.assertions.js', ir: 'authz.ir.json', bound: 2, exit: 1 },
+      // isolated() needs k >= 2: not decided (AZV003), which is no proof either.
+      { assertions: 'bounded.assertions.js', ir: 'authz.ir.json', bound: 1, exit: 1 },
     ];
     for (const c of cases) {
       lines = [];
       process.exitCode = undefined;
-      await run(c.assertions, { ir: c.ir, failOn: 'bounded' });
-      expect(process.exitCode, c.assertions).to.equal(c.exit);
+      await run(c.assertions, { ir: c.ir, bound: c.bound, failOn: 'bounded' });
+      expect(process.exitCode, `${c.assertions} -k ${c.bound}`).to.equal(c.exit);
     }
+    expect(lines).to.deep.equal(['warn AZV003 isolated(folder, except public)  not decided: isolated(folder) needs k >= 2', '0 error(s), 1 warning(s), 0 info']);
     lines = [];
     process.exitCode = undefined;
     await run('opaque.assertions.js', { ir: 'opaque.ir.json', failOn: 'warning' });
     expect(lines).to.deep.equal(['ok   AZV002 never(public, tenant:enter)  holds (exact)', "warn AZV003 never(public, tenant:enter)  depends on opaque: model 'legacy'", '0 error(s), 1 warning(s), 1 info']);
     expect(process.exitCode).to.equal(1);
+  });
+
+  it('--fail-on bounded fails on an assertion that had no solver (AZV090)', () => {
+    // The command cannot run without z3-solver in this repository, so the rule is fed a hand-built result.
+    const noSolver = { verdict: { result: 'unknown', engine: 'bounded' }, diagnostics: [{ code: 'AZV090' }] } as const;
+    expect(failsRun('bounded', [noSolver], { error: 0, warning: 1 })).to.equal(true);
+    expect(failsRun('error', [noSolver], { error: 0, warning: 1 })).to.equal(false);
   });
 
   it('refuses a module whose default export is not an assertion set', async () => {

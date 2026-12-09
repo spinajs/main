@@ -1,6 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
-import { analyzePackage } from '../../src/index.js';
+import { analyzePackage } from '../../src/analyze-package.js';
 import { configUsageWithoutSchema } from '../../src/doctor/rules/config-usage-without-schema.js';
 import { fixture } from './fixture.js';
 

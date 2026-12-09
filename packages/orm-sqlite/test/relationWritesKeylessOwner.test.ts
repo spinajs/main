@@ -276,7 +276,7 @@ describe("sqlite: a relation update() or save() of links keyed by an owner witho
         expect(items.error).to.eq(undefined);
         expect(tags.error).to.eq(undefined);
         expect(writes(items.statements)).to.deep.eq([
-          ['INSERT INTO `uow_order_item` (`Sku`,`Qty`,`order_id`) VALUES (?,?,?) ON CONFLICT(`Id`) DO UPDATE SET `Sku` = excluded.`Sku`,`Qty` = excluded.`Qty`,`order_id` = excluded.`order_id` RETURNING *;', ['new', 1, key]],
+          ['INSERT INTO `uow_order_item` (`Sku`,`Qty`,`order_id`) VALUES (?,?,?)  RETURNING `Id`', ['new', 1, key]],
         ]);
         expect(writes(tags.statements)).to.deep.eq([['INSERT INTO `uow_order_tag` (`order_id`,`tag_id`) VALUES (?,?)', [key, 2]]]);
       });

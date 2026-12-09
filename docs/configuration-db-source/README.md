@@ -30,6 +30,10 @@ import '@spinajs/configuration-db-source';
 | [Custom value converter](08-custom-value-converter.md) | Replace `DbConfigValueConverter` through DI to change how values are stored and read |
 | [Customizing the bootstrapper](09-customizing-the-bootstrapper.md) | Subclass `DbConfigSourceBotstrapper`, change its authz domain, trigger a poll on demand |
 
+## Recipes
+
+Step-by-step guides for operator-editable settings, live changes and per-branch values: [configuration-db-source recipes](recipes/README.md).
+
 ## Quick start
 
 Expose a mail setting to the database and let an admin change it without a restart.

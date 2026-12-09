@@ -2,6 +2,7 @@ import type { TupleSubjectRef } from '@spinajs/authz-ir';
 
 import type { Counterexample } from './verdict.js';
 import type { AssertionResult, VerifyDiagnostic } from './assertions.js';
+import type { PermissionDiffRow } from './diff.js';
 
 export type VerifyFormat = 'text' | 'json' | 'github';
 
@@ -21,6 +22,15 @@ export function describeCounterexample(cx: Counterexample): string {
   const answers = Object.entries(cx.outcome).map(([p, truth]) => `${p} ${truth}`);
   const context = cx.context === undefined ? '' : ` and context ${JSON.stringify(cx.context)}`;
   return `principal ${ref(cx.principal)}${tuples.length > 0 ? ` with ${tuples.join(', ')}` : ''}${context} gets ${answers.join(', ')} on ${ref(cx.resource)}`;
+}
+
+/** `user:u1 with org:o1#accountant@user:u1 can now invoice:delete invoice:i1`, or why there is no scenario. */
+export function describeWidening(row: PermissionDiffRow): string {
+  const cx = row.counterexample;
+  if (cx === undefined) return `${row.holder} may now ${row.permission} (${row.after}); no counterexample: ${row.note ?? 'none'} (${row.code ?? 'AZV003'})`;
+  const tuples = cx.tuples.map((t) => `${ref(t.object)}#${t.relation}@${subject(t.subject)}`);
+  const context = cx.context === undefined ? '' : ` and context ${JSON.stringify(cx.context)}`;
+  return `${ref(cx.principal)}${tuples.length > 0 ? ` with ${tuples.join(', ')}` : ''}${context} can now ${row.permission} ${ref(cx.resource)}`;
 }
 
 export function summarize(results: readonly AssertionResult[]): { error: number; warning: number; info: number } {

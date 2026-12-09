@@ -1,5 +1,7 @@
 import { expect } from 'chai';
-import { createContext, createProgramFromTsconfig, extractModels } from '../../src/index.js';
+import { createContext } from '../../src/context.js';
+import { extractModels } from '../../src/extractors/models.js';
+import { createProgramFromTsconfig } from '../../src/program.js';
 import { accessResources } from '../../src/extractors/access-resources.js';
 
 const UNREAD = ['typeColumn'];

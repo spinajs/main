@@ -27,6 +27,10 @@ The package ships the `spinajs` bin (`lib/cli.js`).
 | [`Cli` service](07-cli-service.md) | The service that builds the command tree and runs it; subclass it, translate help text, run it from your own entry point |
 | [Command reference](08-command-reference.md) | Every command the `spinajs` bin ships (`build`, `doctor`, `upgrade`, `manifest:diff`, the generators, `configuration:dump`) with its options and exit codes, and the commands of `@spinajs/http` and `@spinajs/orm-cli` |
 
+## Recipes
+
+Step-by-step guides for common tasks, from a first command to hooks around every command, tests and CI checks: [cli recipes](recipes/README.md).
+
 ## Quick start
 
 ```ts sample

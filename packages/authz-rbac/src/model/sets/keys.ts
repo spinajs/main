@@ -1,3 +1,4 @@
+import { principalKey } from '@spinajs/authz';
 import type { PrincipalRef } from '@spinajs/authz';
 import type { AssignmentSubject } from '../../contracts.js';
 
@@ -35,6 +36,15 @@ export function parsePrincipalSubjectKey(key: string): PrincipalRef | undefined 
   const id = key.slice(colon + 1);
   if (id === '' || id === WILDCARD_ID || id.includes('#')) return undefined;
   return { type: unescapeType(key.slice(0, colon)), id: unescapeId(id) };
+}
+
+/**
+ * The decision tag a change of the assignments or memberships of a subject key publishes. Closure keys escape ids; a
+ * principal's tag carries its raw principalKey, a set key stays escaped.
+ */
+export function subjectKeyTag(key: string): string {
+  const p = parsePrincipalSubjectKey(key);
+  return `subject:${p ? principalKey(p) : key}`;
 }
 
 /** The keys `MembershipStore.setsOf` takes for these subjects, each once, in order. */

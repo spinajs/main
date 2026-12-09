@@ -45,11 +45,19 @@ export interface FsActionContext {
   hasEntries(target: FsTarget): Promise<boolean>;
 }
 
+/** What the `when` of an `FsMiddleware` registration is asked about: `@Injectable(FsMiddleware, { when: (t: FsActionTarget) => ... })`. */
+export interface FsActionTarget {
+  /** Every distinct filesystem the action touches: the provider called, then the filesystem of each target. */
+  readonly filesystems: readonly fs[];
+  readonly action: string;
+}
+
 /** Where a file action failed: a `before` hook refused it (no IO ran), the IO threw, or the IO was done and an `after` hook threw. */
 export type FsFailurePhase = 'before' | 'action' | 'after';
 
 /**
- * Runs around every public file action of every fs provider. Lower `order` runs first; ties keep registration order.
+ * Runs around every public file action of every fs provider that its registration's `when` accepts (all when unset, see
+ * `FsActionTarget`). Lower `order` runs first; ties keep registration order.
  * `before` hooks run before any IO and abort the action by throwing; `after` hooks run in the same order once the IO
  * succeeded and may replace the result (not for stream actions, whose hooks run when the stream emits 'close');
  * `failed` hooks run in the same order when a `before` hook, the IO or an `after` hook threw.
@@ -113,14 +121,15 @@ const DEFAULT_TIMEOUT_MS = 30_000;
 const registration = (entry: unknown): string =>
   typeof entry === 'function' ? (entry.name ? `factory ${entry.name}` : 'an anonymous factory') : `an instance of ${(entry as object)?.constructor?.name ?? typeof entry}`;
 
-async function middlewares(): Promise<FsMiddleware[]> {
-  // Array.ofType resolves only class registrations: anything else would never run, so no action may pass unchecked.
+async function middlewares(target: FsActionTarget): Promise<FsMiddleware[]> {
+  // Checked over every registration, whatever its `when`: a list cannot resolve an instance, and only a registered class
+  // has a lifetime that decides how often the middleware is built.
   const unrunnable = (DI.getRegisteredTypes(Array.ofType(FsMiddleware)) ?? []).filter((entry) => !isConstructor(entry));
   if (unrunnable.length > 0) {
     throw new InvalidOperation(`FsMiddleware registered as ${unrunnable.map(registration).join(', ')} cannot run: register the middleware class (@Injectable(FsMiddleware))`);
   }
-  const resolved = ((await DI.resolve(Array.ofType(FsMiddleware))) ?? []) as FsMiddleware[];
-  return [...resolved].sort((a, b) => a.order - b.order);
+  const resolved = ((await DI.resolve(Array.ofType(FsMiddleware).for(target))) ?? []) as FsMiddleware[];
+  return resolved.sort((a, b) => a.order - b.order);
 }
 
 function timeoutMs(): number {
@@ -133,7 +142,7 @@ export async function executeFsAction<R>(run: FsActionRun<R>): Promise<R> {
   if (inFsAction()) return run.impl(run.targets, run.args);
 
   const filesystems = [...new Set([run.owner, ...run.targets.map((t) => t.fs)])];
-  const chain = (await middlewares()).filter((m) => !m.isEnabled || filesystems.some((f) => m.isEnabled!(f)));
+  const chain = (await middlewares({ filesystems, action: run.action })).filter((m) => !m.isEnabled || filesystems.some((f) => m.isEnabled!(f)));
   if (chain.length === 0) return inFrame(() => run.impl(run.targets, run.args));
 
   const ctx = context(run);

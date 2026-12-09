@@ -335,6 +335,17 @@ export class SqsQueueClient extends QueueClient {
       throw new InvalidArgument(`No SQS queue URL for ${key} on connection ${this.Options.name}: set a queue.routing entry, defaultQueueChannel or defaultTopicChannel`);
     }
 
+    // every URL is checked before any is registered, so a refused class leaves no handler behind
+    for (const url of urls) {
+      const registered = this.Subscriptions.get(url)?.handlers.get(key);
+      if (registered && registered !== callback) {
+        throw new InvalidArgument(
+          `${url} already has a handler for ${key} on this connection, and an SQS queue has one poll loop: its consumers share the messages, they do not each get a copy. ` +
+            `Call both from one handler`,
+        );
+      }
+    }
+
     // before any poll loop starts, so a refused subscription leaves nothing behind
     if (this.RetryMode === 'transport') {
       const maxRetries = _.isString(channelOrMessage) ? 0 : (this.getMaxRetriesForMessage(channelOrMessage) ?? 0);
@@ -347,9 +358,7 @@ export class SqsQueueClient extends QueueClient {
       const existing = this.Subscriptions.get(url);
 
       if (existing) {
-        if (existing.handlers.has(key)) {
-          this.Log.warn({ queueUrl: url }, 'SQS queue ${queueUrl} already subscribed !');
-        } else {
+        if (!existing.handlers.has(key)) {
           existing.handlers.set(key, callback);
           this.Log.success({ queueUrl: url, key }, 'SQS queue ${queueUrl} subscribed for ${key} on the existing poll loop !');
         }

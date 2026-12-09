@@ -1,5 +1,5 @@
 import { DI } from '@spinajs/di';
-import { InvalidOperation } from '@spinajs/exceptions';
+import { InvalidOperation, NotSupported } from '@spinajs/exceptions';
 import { QueryMiddleware, SelectQueryBuilder, SelectQueryExtension, defineQueryExtension } from '@spinajs/orm';
 import type { BuilderExecution, QueryBuilder } from '@spinajs/orm';
 import * as chai from 'chai';
@@ -136,6 +136,17 @@ describe('QueryExtension.onMerge', function () {
   it('a hook that throws rejects the query', async () => {
     refuse = true;
     await expect(Promise.resolve(UowOrderItem.where('Id', 1).populate('Order'))).to.be.rejectedWith(InvalidOperation, 'merge refused');
+  });
+
+  it('a merge refused for a recursive builder reaches no hook', async () => {
+    await expect(
+      Promise.resolve(
+        UowOrderItem.where('Id', 1).populate('Order', function () {
+          this.withRecursive('Id', 'Id');
+        }),
+      ),
+    ).to.be.rejectedWith(NotSupported);
+    expect(merges).to.deep.equal([]);
   });
 
   it('reads the same rows with the hook installed', async () => {

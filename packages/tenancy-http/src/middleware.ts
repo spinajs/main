@@ -9,6 +9,7 @@ import type { TenantRecord, TenantResolver, TenantScope } from '@spinajs/tenancy
 import { resolveTenant } from './admission.js';
 import { TenantRefused } from './refusal.js';
 import { tenantResolvers } from './resolvers.js';
+import { assertSessionTenant } from './session.js';
 import { httpSource } from './source.js';
 import './storage.js';
 
@@ -92,8 +93,12 @@ export class TenantMiddleware extends RouteMiddleware {
   protected async admit(ctx: IMiddlewareContext): Promise<TenantRecord> {
     const status = this.UnknownTenant === 403 ? 403 : 404;
     try {
-      const tenant = await resolveTenant(this.Resolvers, httpSource(ctx), this.Container);
-      if (tenant) return tenant;
+      const source = httpSource(ctx);
+      const tenant = await resolveTenant(this.Resolvers, source, this.Container);
+      if (tenant) {
+        assertSessionTenant(source.principal, tenant.id);
+        return tenant;
+      }
     } catch (err) {
       if (err instanceof TenantUnavailable) throw new TenantRefused(status, err);
       throw err;

@@ -27,7 +27,7 @@ sequenceDiagram
   App->>Q: await
   Q->>DB: SELECT products
   Q->>Rel: compile()
-  Rel->>Q: middleware(new IntlModelMiddleware(...))
+  Rel->>Q: attachMiddleware(new IntlModelMiddleware(...))
   Q->>MW: afterHydration(models)
   MW->>DB: SELECT intl_resources WHERE ResourceId IN (...) AND Resource AND Lang
   MW->>Q: assign values, setLanguage(lang)
@@ -153,4 +153,4 @@ export async function activeProductsPerEntity(lang: string): Promise<Product[]> 
 - [Translation relation](03-translation-relation.md): the relation and middleware `translate()` installs.
 - [Automatic translation](04-automatic-translation.md): calls `translate()` for you from the request language.
 - [Translatable models](01-translatable-models.md): `@Translate()`, `setLanguage()` and per-entity `translate()`.
-- [Query builder](../orm/05-query-builder.md): `IBuilderMiddleware` and the builder lifecycle.
+- [Query builder](../orm/05-query-builder.md): `IQueryMiddleware` and the builder lifecycle.

@@ -7,13 +7,14 @@ import { QueueHeaders } from '../headers.js';
 import { PermanentJobFailure } from '../hooks.js';
 import { QueueMessageType } from '../interfaces.js';
 import type { IMessageRoutingOption, IQueueMessage } from '../interfaces.js';
-import { RedeliverLater } from '../redeliver.js';
+import { queueRedelivery, RedeliverLater } from '../redeliver.js';
 import type { ConformanceCase, TransportHarness } from './conformance.js';
 
 export const CONFORMANCE_JOB = 'QueueConformanceJob';
 export const CONFORMANCE_SLOW_JOB = 'QueueConformanceSlowJob';
 export const CONFORMANCE_EVENT = 'QueueConformanceEvent';
 export const CONFORMANCE_RETRIED_EVENT = 'QueueConformanceRetriedEvent';
+export const CONFORMANCE_LATER_EVENT = 'QueueConformanceLaterEvent';
 
 /** The longest delay in CONFORMANCE_ROUTING. A harness on a real broker may cap `advance()` a little above it. */
 export const CONFORMANCE_MAX_DELAY_MS = 5000;
@@ -24,6 +25,7 @@ export const CONFORMANCE_ROUTING: Record<string, IMessageRoutingOption> = {
   [CONFORMANCE_SLOW_JOB]: { maxRetries: 1, backoff: { kind: 'fixed', delayMs: CONFORMANCE_MAX_DELAY_MS } },
   [CONFORMANCE_EVENT]: {},
   [CONFORMANCE_RETRIED_EVENT]: { maxRetries: 1, onEventFailure: 'retry', backoff: { kind: 'fixed', delayMs: 1000 } },
+  [CONFORMANCE_LATER_EVENT]: { maxRetries: 1 },
 };
 
 export const EVENT_FAN_OUT_CASE = 'retries an event with onEventFailure retry, only to the subscriber that failed';
@@ -151,14 +153,14 @@ async function retriesEventOnlyForFailingSubscriber(h: TransportHarness): Promis
 // a 250 * 2^n value, so AMQP's forced-delay bucket equals it; above two deliverAll() rounds of a real broker, below CONFORMANCE_MAX_DELAY_MS
 const FORCED_DELAY_MS = 4000;
 
-// the handler's own RedeliverLater bypasses the retry count (plan 1's contract)
+// the queue's own RedeliverLater, as event deduplication throws it, bypasses the retry count
 async function redeliversWhenAsked(h: TransportHarness): Promise<void> {
   const { topic } = channels(h);
   let calls = 0;
   await h.client.subscribe(
     topic,
     async () => {
-      if (++calls === 1) throw new RedeliverLater(FORCED_DELAY_MS);
+      if (++calls === 1) throw queueRedelivery(FORCED_DELAY_MS, new Error('the dedup claim failed'));
     },
     'conformance-later',
   );
@@ -168,7 +170,33 @@ async function redeliversWhenAsked(h: TransportHarness): Promise<void> {
   assert.equal(calls, 1, 'the redelivery waits for the delay RedeliverLater asked for');
   await h.advance(CONFORMANCE_MAX_DELAY_MS);
   await h.deliverAll();
-  assert.equal(calls, 2, 'RedeliverLater redelivers even under onEventFailure: drop');
+  assert.equal(calls, 2, "the queue's own RedeliverLater redelivers even under onEventFailure: drop");
+}
+
+// a handler's own RedeliverLater is a retry with its own delay, counted against maxRetries; onEventFailure: 'drop' does not apply to it
+async function countsHandlersRedeliverLater(h: TransportHarness): Promise<void> {
+  const { topic, dlq } = channels(h);
+  let calls = 0;
+  await h.client.subscribe(
+    topic,
+    async () => {
+      calls++;
+      throw new RedeliverLater(FORCED_DELAY_MS);
+    },
+    'conformance-later-counted',
+  );
+  const sent = message(CONFORMANCE_LATER_EVENT, QueueMessageType.Event);
+  await h.client.emit(sent);
+  await h.deliverAll();
+  await h.deliverAll();
+  assert.equal(calls, 1, 'the retry waits for the delay RedeliverLater asked for');
+  await h.advance(CONFORMANCE_MAX_DELAY_MS);
+  await settle(h, 1, 1000);
+  assert.equal(calls, 2, 'one retry (maxRetries 1), under onEventFailure: drop');
+  const dead = (await h.deadLetters(dlq)).filter((d) => d.message.MessageId === sent.MessageId);
+  assert.equal(dead.length, 1, 'dead-lettered once its retries are used up');
+  assert.equal(dead[0].headers[QueueHeaders.RetryCount], '1');
+  assert.equal(dead[0].headers[QueueHeaders.OriginalDestination], topic);
 }
 
 async function waitsForTheDelay(h: TransportHarness): Promise<void> {
@@ -218,7 +246,8 @@ export const DELIVERY_CASES: ConformanceCase[] = [
   ['does not deliver a retry before its delay', waitsForTheDelay],
   ['drops a failed event by default', dropsFailedEventByDefault],
   [EVENT_FAN_OUT_CASE, retriesEventOnlyForFailingSubscriber],
-  ['redelivers an event whose handler asked for a later delivery, whatever onEventFailure says', redeliversWhenAsked],
+  ['redelivers an event the queue asked to deliver later, whatever onEventFailure says', redeliversWhenAsked],
+  ["counts a handler's RedeliverLater as a retry with its own delay, then dead-letters it, whatever onEventFailure says", countsHandlersRedeliverLater],
   ['leaves a crashed delivery unsettled, so the broker redelivers it', leavesCrashedDeliveryUnsettled, 'redeliverUnsettled'],
   ['dead-letters an unparseable body', deadLettersUnparseable, 'injectRaw'],
 ];

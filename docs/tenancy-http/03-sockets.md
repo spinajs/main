@@ -98,6 +98,7 @@ DI.unregister(TenantSocketContext);
 - **Same answer for every reason.** Unknown, inactive and forbidden tenants all refuse with `not_found` (or `forbidden`), message `tenant not available`, `retryable: false`.
 - **Fail closed.** A registry failure refuses the handshake; the connection never runs without the scope it asked for.
 - **Late errors.** An unknown name in `tenancy.http.resolvers` fails the HTTP startup when some route requires a tenant; on sockets it refuses handshakes instead, and every handshake tries the lookup again.
+- **Sessions and recovery.** The handshake refuses a session principal bound to another tenant, to all tenants or to none, as `TenantMiddleware` does. A connection that comes back through connection state recovery skips the handshake; `TenantSocketContext.restorable` admits its tenant again (a suspended tenant, or a principal that may no longer enter, forces a full handshake) and checks the session binding again.
 - **What a socket can name.** `path` and `session` resolvers never propose on a socket. The host resolvers read the `Host` the client connected to, and `X-Forwarded-Host` only from a trusted proxy.
 
 ## Best practices

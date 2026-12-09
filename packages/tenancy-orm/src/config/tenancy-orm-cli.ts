@@ -9,11 +9,12 @@ function dir(path: string): string[] {
   ];
 }
 
-// Only cli/commands: the Cli takes the first export of each file there, so helpers must stay out.
+// The Cli imports every file of these folders: cli/commands holds one command per file, authz/cli the bridge's hook.
+// Helpers stay out of both: the Cli takes the first export of each file for a command.
 const tenancyOrmCli = {
   system: {
     dirs: {
-      cli: [...dir('cli/commands')],
+      cli: [...dir('cli/commands'), ...dir('authz/cli')],
     },
   },
 };

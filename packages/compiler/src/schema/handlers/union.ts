@@ -23,7 +23,7 @@ function collapseBooleans(members: ts.Type[]): Array<ts.Type | 'boolean'> {
 }
 
 /** A union of object types that all carry the same property with a distinct single literal type. */
-export function discriminatorOf(ctx: DeriveContext, members: ts.Type[]): { propertyName: string; values: Map<ts.Type, string | number> } | undefined {
+function discriminatorOf(ctx: DeriveContext, members: ts.Type[]): { propertyName: string; values: Map<ts.Type, string | number> } | undefined {
   if (members.length < 2 || !members.every((member) => member.flags & ts.TypeFlags.Object)) return undefined;
   const candidates = ctx.checker.getPropertiesOfType(members[0]).filter((property) => !isSymbolKeyed(property)).map((property) => property.name);
   for (const name of candidates) {

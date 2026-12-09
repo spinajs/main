@@ -175,7 +175,7 @@ export class MySqlOrmDriver extends SqlDriver {
   protected isRetryableError(err: unknown): boolean {
     // Inside a transaction the connection carried uncommitted state. Reconnecting and replaying
     // one statement would silently apply it OUTSIDE the transaction, so the error must surface.
-    if (this.TransactionStorage.getStore()) {
+    if (this.CurrentTransaction) {
       return false;
     }
 
@@ -204,7 +204,8 @@ export class MySqlOrmDriver extends SqlDriver {
     // Check if we're inside a transaction context and use that connection.
     // The context comes from the base driver, so `connection` is typed loosely there; only
     // this driver's `_begin` ever populates it, and it always puts a PoolConnection in.
-    const txContext = this.TransactionStorage.getStore() as IMySqlTransactionContext | undefined;
+    // An ended transaction's context is none: its connection is back in the pool.
+    const txContext = this.CurrentTransaction as IMySqlTransactionContext | undefined;
 
     return new Promise((resolve, reject) => {
       const fail = (err: unknown) =>

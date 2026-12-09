@@ -21,6 +21,9 @@ export class AuthzAuditEntry extends ModelBase<AuthzAuditEntry> {
   /** `type:id` */
   public principal!: string;
 
+  /** `type:id` of the principal an `explain` entry explained, when another principal asked */
+  public subject!: string | null;
+
   public permission!: string | null;
 
   /** `resourceKey(resource)` */

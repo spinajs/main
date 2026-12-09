@@ -1,0 +1,5 @@
+---
+"@spinajs/tenancy-orm": major
+---
+
+An insert or update of a tenant table that sets a foreign key to a tenant model, declared by a `@BelongsTo` on the written model or by a `@HasMany` on the target, now throws `TenantMismatch` when the key names no row of the written row's tenant (a row of another tenant, or no row at all), before anything is written. It is checked in every scope, with or without a model, and through `update(data)`; in the all-tenants scope against each inserted row's tenant, or the tenants of the rows an update changes. The check reads the target table in the statement's transaction: one select per such key the statement sets, none otherwise. `NULL` is not checked; a raw SQL value for such a key, and an `increment()` of it, are refused with `InvalidOperation`. A foreign key that no relation declares, and the keys of a shared table, are not checked; the check takes no lock. `TenantScopeMiddleware.beforeQueryExecution()` now returns a promise; a caller that invokes it directly awaits it.

@@ -25,3 +25,13 @@ export async function scopes(): Promise<void> {
   await runAcrossTenants('nightly ' + 'rollup', async () => undefined);
   await runAcrossTenants('  ', async () => undefined);
 }
+
+import type { IRelation } from '@spinajs/orm';
+
+declare const lines: IRelation<Invoice, Invoice>;
+
+export async function relink(): Promise<void> {
+  await lines.sync(function () {
+    this.acrossTenants('relinks the lines of every tenant');
+  });
+}

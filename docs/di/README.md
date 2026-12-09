@@ -47,6 +47,10 @@ The package imports `reflect-metadata` itself.
 | [Utilities and types](15-utilities-and-types.md) | `sortByDependencies`, type guards, `getTypeName`, exceptions, `Class`, `Factory` and result types |
 | [Typed tokens](16-typed-tokens.md) | `token<T>(key)`, `Token<T>`, `asToken`; how the compiler and doctor read them |
 
+## Recipes
+
+Step-by-step guides for common tasks, from replacing a service to per-tenant scopes and test doubles: [di recipes](recipes/README.md).
+
 ## Quick start
 
 Register an implementation under an abstract base class, then resolve the class that depends on it.

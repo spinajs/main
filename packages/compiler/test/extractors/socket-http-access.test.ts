@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { ControllerEntry, ManifestFragment, SocketControllerEntry } from '@spinajs/manifest';
-import { analyzePackage } from '../../src/index.js';
+import { analyzePackage } from '../../src/analyze-package.js';
 import { routeWithoutPolicy, socketWithoutPolicy } from '../../src/doctor/rules/index.js';
 import { fixture } from '../doctor/fixture.js';
 

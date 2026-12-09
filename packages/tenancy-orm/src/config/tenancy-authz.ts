@@ -13,6 +13,8 @@ const tenancyAuthz = {
       'tenant:settings.manage': tenant('Change the settings of the tenant'),
     },
     rbac: {
+      // A member list of a tenant (of the tenant, a team, a group in it) is granted roles only inside the tenant.
+      setsWithin: ['tenant'],
       ladders: { tenant: { roles: ['tenant.member', 'tenant.admin', 'tenant.owner'] } },
       roles: {
         'tenant.member': { subjectSet: true, scopeTypes: ['tenant'], ladder: 'tenant', grants: ['tenant:enter'] },

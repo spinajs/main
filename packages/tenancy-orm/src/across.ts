@@ -3,7 +3,6 @@ import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { DeleteQueryExtension, SelectQueryExtension, UpdateQueryExtension } from '@spinajs/orm';
 import type { QueryBuilder, QueryExtension } from '@spinajs/orm';
 
-import { acrossTenantsReason, markAcrossTenants } from './marker.js';
 import { nameOf, tenantModelOf } from './registry.js';
 
 /** What this package adds to select, update and delete builders. */
@@ -15,30 +14,58 @@ export interface TenantQueryMethods {
 /** `B` itself. `_Row` is the row type a merged builder declaration has to repeat. */
 export type SameQuery<B, _Row> = B;
 
+/** What `.acrossTenants(reason)` declared on a builder: `query.Context.tenancy`. */
+export interface TenantQueryContext {
+  readonly across: string;
+}
+
 declare module '@spinajs/orm' {
   interface ISelectQueryBuilder<T> {
-    /** Runs this one statement over the rows of every tenant. `reason` says why; the manifest lists it. */
+    /**
+     * Runs this one statement over the rows of every tenant. `reason` says why; the manifest lists it.
+     * @spinajs tenant-scope all
+     */
     acrossTenants(reason: string): SameQuery<this, T>;
   }
   interface SelectQueryBuilder<T> {
+    /** @spinajs tenant-scope all */
     acrossTenants(reason: string): SameQuery<this, T>;
   }
   interface IUpdateQueryBuilder<T> {
+    /** @spinajs tenant-scope all */
     acrossTenants(reason: string): SameQuery<this, T>;
   }
   interface UpdateQueryBuilder<T> {
+    /** @spinajs tenant-scope all */
     acrossTenants(reason: string): SameQuery<this, T>;
   }
   interface IDeleteQueryBuilder<T> {
+    /** @spinajs tenant-scope all */
     acrossTenants(reason: string): SameQuery<this, T>;
   }
   interface DeleteQueryBuilder<T> {
+    /** @spinajs tenant-scope all */
     acrossTenants(reason: string): SameQuery<this, T>;
   }
   interface IRelationSyncStatement {
-    /** Runs this one statement over the rows of every tenant. `reason` says why; the manifest lists it. */
+    /**
+     * Runs this one statement over the rows of every tenant. `reason` says why; the manifest lists it.
+     * @spinajs tenant-scope all
+     */
     acrossTenants(reason: string): this;
   }
+  interface BuilderContext {
+    /** Set by `.acrossTenants(reason)`. */
+    tenancy?: TenantQueryContext;
+  }
+}
+
+/** A merged builder is never sent, so a reason on it would never be read. */
+function refuseMerged(query: QueryBuilder): void {
+  const { execution } = query.state();
+  if (execution.kind !== 'merged') return;
+  const where = execution.into === 'join' ? 'a join callback' : `the populate callback of ${execution.relation.Name}`;
+  throw new InvalidOperation(`.acrossTenants() in ${where}: that query is part of another statement and never runs on its own; call .acrossTenants() on the query that runs`);
 }
 
 function acrossTenants(this: QueryBuilder, reason: string): QueryBuilder {
@@ -46,7 +73,8 @@ function acrossTenants(this: QueryBuilder, reason: string): QueryBuilder {
   if (tenantModelOf(this.Model) === undefined) {
     throw new InvalidOperation(`.acrossTenants(): the query is not on a @Tenant model (${this.Model === undefined ? 'no model' : nameOf(this.Model)})`);
   }
-  markAcrossTenants(this, reason);
+  refuseMerged(this);
+  this.Context.tenancy = { across: reason };
   return this;
 }
 
@@ -59,10 +87,9 @@ export class TenantSelectExtension extends SelectQueryExtension {
   public readonly name = 'tenancy-orm';
   public readonly methods = tenantMethods;
 
-  // A clone is the same query: it keeps the declared escape (clone() runs no middleware).
-  public onClone(source: QueryBuilder, clone: QueryBuilder): void {
-    const reason = acrossTenantsReason(source);
-    if (reason !== undefined) markAcrossTenants(clone, reason);
+  // .acrossTenants() refuses a merged builder; this catches a reason that reached one past the method.
+  public onMerge(source: QueryBuilder): void {
+    if (source.Context.tenancy !== undefined) throw new InvalidOperation('tenancy-orm: an .acrossTenants() reason on a query that is merged into another statement would be dropped');
   }
 }
 

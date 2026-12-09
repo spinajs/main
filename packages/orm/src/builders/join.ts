@@ -101,6 +101,7 @@ export class JoinBuilder implements IJoinBuilder {
         sourceTablePrimaryKey: relation.Type === RelationType.One ? relation.ForeignKey : relation.PrimaryKey,
         callback: arg2,
         queryCallback: arg3,
+        relation,
       };
     }
     else if (_.isObject(arg1)) {

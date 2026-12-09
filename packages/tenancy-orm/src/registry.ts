@@ -34,6 +34,13 @@ const registrations = new Map<object, TenantModelOptions>();
 // tenantModelOf runs for every statement; any registry write clears it.
 let nearest = new WeakMap<object, object | null>();
 
+const registrationListeners: (() => void)[] = [];
+
+/** Package-internal: `./authz` has authz-orm rebuild its entries when a tenant model is added. */
+export function onTenantModelRegistered(listener: () => void): void {
+  registrationListeners.push(listener);
+}
+
 export const nameOf = (model: unknown): string => (typeof model === 'function' && model.name !== '' ? model.name : '<anonymous class>');
 
 const optionsKey = (o: TenantModelOptions): string => JSON.stringify([o.isolation ?? null, o.column ?? null, o.rls ?? null]);
@@ -107,35 +114,49 @@ export function register(model: unknown, options: unknown, decorator: string): v
   }
   registrations.set(model, next);
   nearest = new WeakMap();
+  for (const listener of registrationListeners) listener();
 }
 
 export const hasTenantModels = (): boolean => registrations.size > 0;
 
-/** The entry of `model` or of its nearest registered ancestor. Throws when its options cannot be served. */
-export function tenantModelOf(model: unknown): TenantModelEntry | undefined {
+function registeredOf(model: unknown): object | undefined {
   if (typeof model !== 'function' || registrations.size === 0) return undefined;
   let registered = nearest.get(model);
   if (registered === undefined) {
     registered = chain(model).find((c) => registrations.has(c)) ?? null;
     nearest.set(model, registered);
   }
-  return registered === null ? undefined : entryOf(registered, tableOf(model));
+  return registered ?? undefined;
+}
+
+/** Whether `model` or an ancestor is registered; unlike `tenantModelOf`, it reads no configuration and never throws. */
+export const isTenantModel = (model: unknown): boolean => registeredOf(model) !== undefined;
+
+/** The entry of `model` or of its nearest registered ancestor. Throws when its options cannot be served. */
+export function tenantModelOf(model: unknown): TenantModelEntry | undefined {
+  const registered = registeredOf(model);
+  return registered === undefined ? undefined : entryOf(registered, tableOf(model));
 }
 
 /**
  * The tenant model that maps `table`, on any connection, in any letter case: sqlite, MSSQL and MySQL on some systems
- * resolve a table name case-insensitively. The ORM's models cover the subclasses of a registered class.
+ * resolve a table name case-insensitively. The ORM's models cover the subclasses of a registered class. `model` is the
+ * class that maps the table, whose columns describe it; for a subclass that is not the registered class.
  */
-export function tenantModelOfTable(table: string): TenantModelEntry | undefined {
+export function tenantTableOf(table: string): { readonly model: object; readonly entry: TenantModelEntry } | undefined {
   if (registrations.size === 0) return undefined;
   const wanted = table.toLowerCase();
   const models: unknown[] = [...registrations.keys(), ...(DI.get(Orm)?.Models.map((m): unknown => m.type) ?? [])];
   for (const model of models) {
-    if (tableOf(model)?.toLowerCase() !== wanted) continue;
+    if (typeof model !== 'function' || tableOf(model)?.toLowerCase() !== wanted) continue;
     const entry = tenantModelOf(model);
-    if (entry !== undefined) return entry;
+    if (entry !== undefined) return { model, entry };
   }
   return undefined;
+}
+
+export function tenantModelOfTable(table: string): TenantModelEntry | undefined {
+  return tenantTableOf(table)?.entry;
 }
 
 /**
@@ -162,4 +183,15 @@ function modelsWithTable(): unknown[] {
 export function unregisterTenantModel(model: object): void {
   registrations.delete(model);
   nearest = new WeakMap();
+}
+
+/** Test seam: forget every registration; the returned function restores them. */
+export function withoutTenantModels(): () => void {
+  const saved = new Map(registrations);
+  registrations.clear();
+  nearest = new WeakMap();
+  return () => {
+    for (const [model, options] of saved) registrations.set(model, options);
+    nearest = new WeakMap();
+  };
 }

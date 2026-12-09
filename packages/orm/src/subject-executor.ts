@@ -1,21 +1,27 @@
 /* eslint-disable prettier/prettier */
 import { DateTime } from 'luxon';
 import _ from 'lodash';
+import { DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
 import { createQuery, DeleteQueryBuilder, InsertQueryBuilder, UpdateQueryBuilder } from './builders.js';
 import type { QueryBuilder } from './builders.js';
 import { columnToDb, hydratedKey } from './column-values.js';
 import { extractModelDescriptor } from './descriptor.js';
 import { junctionRow, settleJunction } from './junction-rows.js';
+import { rowHooks } from './model-hook-runner.js';
+import { modelDriver } from './model-driver.js';
 import type { OrmDriver } from './driver.js';
+import { ORM_CONNECTION } from './tokens.js';
 import { OrmException } from './exceptions.js';
 import { OrphanPolicy, RelationType, ServerResponseMapper } from './interfaces.js';
 import type { ISaveOptions, ISaveResult } from './interfaces.js';
+import type { ModelBase } from './model.js';
 import { assertAssignedKeys, generateClientSideKeys, pkColumns, pkGeneration, setPkValue, whereAnyPk, wherePk } from './primary-keys.js';
-import { assertUpdateKey, updateValues } from './relation-keys.js';
+import { assertUpdateKey, insertValues, missingKeyColumns, updateValues } from './relation-keys.js';
 import type { ISortedPlan } from './subject-sorter.js';
 import { settleVersion, startVersion, versionLock, whereVersion, withVersion } from './versioning.js';
 import type { IJunctionDelta, IOrphanDelta, IPendingForeignKey, Subject } from './subject.js';
+import { keyWriteHints, modelWriteHints } from './write-hints.js';
 
 /** Rows per batched statement when the caller does not say. */
 export const DEFAULT_SAVE_CHUNK = 100;
@@ -40,8 +46,14 @@ export class SubjectExecutor {
   constructor(protected options: ISaveOptions, protected root?: OrmDriver) {}
 
   protected query<T extends QueryBuilder>(model: Class<any>, builder: Class<T>) {
-    const connection = extractModelDescriptor(model)?.Connection;
-    return createQuery(model, builder, true, this.root && connection !== this.root.Options.Name ? this.root : undefined);
+    const own = DI.resolve(ORM_CONNECTION, [extractModelDescriptor(model)?.Connection, model]);
+    return createQuery(model, builder, true, this.root && own !== this.root ? this.root : undefined);
+  }
+
+  /** The connection `query()` writes `model` through. */
+  protected driverOf(model: Class<any>): OrmDriver {
+    const own = modelDriver(model as typeof ModelBase);
+    return this.root && own !== this.root ? this.root : own;
   }
 
   public async execute(plan: ISortedPlan): Promise<ISaveResult> {
@@ -91,6 +103,10 @@ export class SubjectExecutor {
     const descriptor = subject.Descriptor;
     const model: any = subject.Model;
 
+    const hooks = rowHooks('insert', 'unit-of-work', this.driverOf(subject.Model.constructor), [subject.Model]);
+    // Before the key checks and the conversion, as in ModelBase.insert(): a hook may supply either.
+    await hooks?.before();
+
     // Both run BEFORE the query is built, so an `assigned` key that was never supplied fails
     // without touching the database.
     generateClientSideKeys(model, descriptor);
@@ -98,6 +114,7 @@ export class SubjectExecutor {
     startVersion(model);
 
     const { query, container } = this.query(model.constructor, InsertQueryBuilder);
+    query.Context.instanceWrite = true;
     const mapper = container.resolve(ServerResponseMapper);
 
     const needsKeyBack = pkColumns(descriptor).some((c) => pkGeneration(descriptor, c) === 'auto');
@@ -110,6 +127,7 @@ export class SubjectExecutor {
     this.backfillKey(subject, needsKeyBack ? mapper.insertedKeys(response, query)?.[0] : undefined, needsKeyBack);
 
     subject.Model.takeSnapshot();
+    await hooks?.after();
   }
 
   /**
@@ -123,28 +141,37 @@ export class SubjectExecutor {
    */
   protected async runUpdates(plan: ISortedPlan, result: ISaveResult): Promise<void> {
     for (const subject of plan.Updates) {
-      const payload = this.updatePayload(subject);
+      let payload = this.updatePayload(subject);
       if (payload === null) {
         continue;
       }
 
       assertUpdateKey(subject.Descriptor, subject.Model);
 
-      const lock = versionLock(subject.Model);
-      const values = withVersion(lock, payload);
-      if (Object.keys(values).length === 0) {
-        continue;
+      const hooks = rowHooks('update', 'unit-of-work', this.driverOf(subject.Model.constructor), [subject.Model]);
+      if (hooks !== undefined) {
+        await hooks.before();
+        // A column a hook changed is written too.
+        payload = this.updatePayload(subject);
       }
 
-      const { query } = this.query(subject.Model.constructor, UpdateQueryBuilder);
-      const update = query.update(values);
-      wherePk(update, subject.Descriptor, subject.Model.PrimaryKeyValue);
-      whereVersion(lock, update);
-      settleVersion(lock, await update, subject.Model);
+      const lock = versionLock(subject.Model);
+      const values = payload === null ? {} : withVersion(lock, payload);
+      if (Object.keys(values).length !== 0) {
+        const { query } = this.query(subject.Model.constructor, UpdateQueryBuilder);
+        query.Context.instanceWrite = true;
+        const update = query.update(values);
+        query.Context.writeHints = modelWriteHints(subject.Model, subject.ChangedColumns);
+        wherePk(update, subject.Descriptor, subject.Model.PrimaryKeyValue);
+        whereVersion(lock, update);
+        settleVersion(lock, await update, subject.Model);
 
-      subject.Model.takeSnapshot();
+        subject.Model.takeSnapshot();
 
-      result.Updated += 1;
+        result.Updated += 1;
+      }
+
+      await hooks?.after();
     }
   }
 
@@ -208,7 +235,7 @@ export class SubjectExecutor {
       (subject.Model as any)[column] = value;
     }
 
-    const payload = subject.Model.toSql() as Record<string, unknown>;
+    const payload = insertValues(subject.Model);
 
     for (const fk of subject.DeferredForeignKeys) {
       // eslint-disable-next-line security/detect-object-injection
@@ -253,11 +280,8 @@ export class SubjectExecutor {
   protected backfillKey(subject: Subject, key: Record<string, unknown> | undefined, needsKeyBack: boolean): void {
     const descriptor = subject.Descriptor;
 
-    // A composite key is a tuple, and a tuple is ALWAYS truthy — check every part.
-    const current = subject.Model.PrimaryKeyValue;
-    const missing = Array.isArray(current) ? current.some((v) => v === null || v === undefined) : current === null || current === undefined;
-
-    if (!missing || pkColumns(descriptor).length === 0) {
+    const keys = pkColumns(descriptor);
+    if (keys.length === 0 || missingKeyColumns(subject.Model, keys).length === 0) {
       return;
     }
 
@@ -340,7 +364,8 @@ export class SubjectExecutor {
     }
 
     const { sourceColumn, targetColumn } = this.junctionColumns(delta);
-    const keys = [...pkColumns(delta.JunctionDescriptor), sourceColumn, targetColumn];
+    const junctionKeys = pkColumns(delta.JunctionDescriptor);
+    const keys = [...junctionKeys, sourceColumn, targetColumn];
 
     for (const target of delta.Changed) {
       const junction = delta.Junctions.get(target)!;
@@ -349,13 +374,13 @@ export class SubjectExecutor {
         continue;
       }
 
-      const values = _.pick(junction.toSql() as Record<string, unknown>, changed);
+      const values = updateValues(junction, changed);
       if (Object.keys(values).length === 0) {
         continue;
       }
 
       const pk = junction.PrimaryKeyValue;
-      const keyed = Array.isArray(pk) ? pk.every((v) => v !== null && v !== undefined) : pk !== null && pk !== undefined;
+      const keyed = junctionKeys.length !== 0 && missingKeyColumns(junction, junctionKeys).length === 0;
       if (!keyed) {
         this.assertJunctionOwnerKey(delta, 'update', sourceColumn);
       }
@@ -365,6 +390,7 @@ export class SubjectExecutor {
 
       if (keyed) {
         wherePk(update, delta.JunctionDescriptor, pk);
+        query.Context.writeHints = modelWriteHints(junction, changed);
       } else {
         update.where(sourceColumn, delta.Owner.PrimaryKeyValue).where(targetColumn, target.PrimaryKeyValue);
       }
@@ -378,8 +404,9 @@ export class SubjectExecutor {
 
   /** Refuses a junction statement keyed by an owner without its key: `<source> IS NULL` reaches every link of no owner. */
   protected assertJunctionOwnerKey(delta: IJunctionDelta, write: string, sourceColumn: string): void {
-    const ownerKey: unknown = delta.Owner.PrimaryKeyValue;
-    if (ownerKey === null || ownerKey === undefined) {
+    const keys = pkColumns(delta.Owner.ModelDescriptor!);
+    // Only a single-column owner key is checked: junction writes bind the owner's key to the one source column.
+    if (keys.length === 0 || (keys.length === 1 && missingKeyColumns(delta.Owner, keys).length !== 0)) {
       throw new OrmException(`${write} of relation ${delta.Descriptor.Name} of ${delta.Owner.constructor.name} needs the owner's key value (${sourceColumn})`);
     }
   }
@@ -449,6 +476,7 @@ export class SubjectExecutor {
     for (const batch of this.chunked(delta.PrimaryKeys)) {
       const { query } = this.query(delta.Descriptor.TargetModel, UpdateQueryBuilder);
       const update = query.update(payload);
+      query.Context.writeHints = keyWriteHints(delta.TargetDescriptor, batch);
       whereAnyPk(update, delta.TargetDescriptor, batch);
       await update;
 
@@ -463,6 +491,7 @@ export class SubjectExecutor {
   protected async deleteOrphans(delta: IOrphanDelta, result: ISaveResult): Promise<void> {
     for (const batch of this.chunked(delta.PrimaryKeys)) {
       const { query } = this.query(delta.Descriptor.TargetModel, DeleteQueryBuilder);
+      query.Context.writeHints = keyWriteHints(delta.TargetDescriptor, batch);
       whereAnyPk(query as DeleteQueryBuilder<unknown>, delta.TargetDescriptor, batch);
       await query;
 

@@ -30,6 +30,8 @@ npm install @spinajs/email-smtp-transport
 | [Password mails](08-password-mailer.md) | `EmailPasswordMailer` sends `@spinajs/authn-local` reset and invite mails from built-in MJML templates a project can replace. |
 | [CLI commands](09-cli-commands.md) | `email-send` and `email-server`. |
 
+Task-first guides: [Recipes](recipes/README.md).
+
 ## Quick start
 
 Configure a connection (here with the SMTP transport):

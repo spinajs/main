@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { configFilesOf } from '../src/index.js';
+import { configFilesOf } from '../src/analyze-package.js';
 
 describe('configFilesOf', () => {
   let root: string;

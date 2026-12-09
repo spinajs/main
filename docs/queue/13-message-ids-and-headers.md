@@ -28,10 +28,11 @@ Every message `QueueService.emit()` sends carries a `MessageId`, and any message
 | `OriginalDestination` | `x-original-destination` | STOMP only for now, on a dead letter |
 | `TraceParent` | `traceparent` | Reserved for tracing (W3C trace context) |
 | `Tenant` | `x-spinajs-tenant` | The hook of `@spinajs/tenancy/queue`: the tenant the message was emitted in, or `*:<reason>` for the cross-tenant scope. A value the caller or a hook of a higher order wrote is replaced: the hook writes after them |
+| `ForcedCount` | `x-forced-count` | The transport, on a forced redelivery (the [delivery decision](11-delivery-contract.md)), and `0` on the next other decision |
 
 The tenant header is as trustworthy as the broker: whoever can publish to it, or call `QueueClient.emit()` directly and so skip the hooks, can name any tenant.
 
-`RetryCount`, `Error` and `OriginalDestination` belong to the transport: on publish, AMQP and STOMP drop them from `Headers`, so a received message emitted again does not carry a stale retry count. `readQueueHeaders(raw)` picks the standard headers out of a broker's raw headers as strings, and `withoutTransportHeaders(headers)` drops the transport's own; a custom transport calls them on receipt and on publish.
+`RetryCount`, `ForcedCount`, `Error` and `OriginalDestination` belong to the transport: on publish, AMQP and STOMP drop them from `Headers`, so a received message emitted again does not carry a stale retry count. `readQueueHeaders(raw)` picks the standard headers out of a broker's raw headers as strings, and `withoutTransportHeaders(headers)` drops the transport's own; a custom transport calls them on receipt and on publish.
 
 ```ts sample
 import { QueueEvent, Event } from '@spinajs/queue';
@@ -57,6 +58,7 @@ export async function placeOrder(orderId: number, tenant: string) {
 - A delayed, repeating or cron message (`ScheduleCron` set, or `ScheduleDelay`, `SchedulePeriod` or `ScheduleRepeat` above 0, see `isScheduledDelivery()`) is delivered long after the request that scheduled it, or again and again. Each of its deliveries is the root of a new trace, with a link to the `publish` (or `create`) span, so the scheduling trace neither stays open nor grows without end. The rule reads the message, not the broker: on a transport that ignores the schedule (AMQP today, SQS until it sends a delay) the delivery arrives at once and is still a linked root.
 - A missing or malformed `traceparent` never fails a delivery: the `process` span starts a new trace.
 - A redelivery of a failed job is an ordinary delivery: a child of the original `publish` (or `create`) span.
+- A delivery that ends in `RedeliverLater` (thrown by the handler, or by the queue for a duplicate whose first copy is still being handled) did not fail: its `process` span gets no `error.type` and no ERROR status, and carries `spina.queue.redelivery: true` instead. The next delivery of the message gets a `process` span of its own.
 
 | Span | Kind | `messaging.operation.type` | `messaging.operation.name` |
 | --- | --- | --- | --- |

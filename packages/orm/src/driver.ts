@@ -1,4 +1,5 @@
 import { Log } from '@spinajs/log-common';
+import { Configuration } from '@spinajs/configuration-common';
 /* eslint-disable prettier/prettier */
 import { ModelToSqlConverter, NowExpression, ObjectToSqlConverter } from './interfaces.js';
 import type { IColumnDescriptor, IDriverOptions, IPoolOptions, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionLevel, ITransactionOptions } from './interfaces.js';
@@ -10,7 +11,7 @@ import { ConnectionSessionSettings } from './session-settings.js';
 import type { SessionSettings } from './session-settings.js';
 import { Int64ValueConverter, JsonValueConverter, StandardModelToSqlConverter, StandardObjectToSqlConverter, UniversalValueConverter, UuidConverter } from './converters.js';
 import { InvalidOperation, NotSupported } from '@spinajs/exceptions';
-import { OrmException, StreamNotSupported } from './exceptions.js';
+import { OrmConnectionRemoved, OrmException, StreamNotSupported } from './exceptions.js';
 import { SqlExpressions } from './expressions.js';
 import { IdentifierQuoter } from './quoting.js';
 import type { IntervalUnit } from './expressions.js';
@@ -34,6 +35,11 @@ export type { LiveForeignKey, LiveIndex } from './introspection.js';
 export type TransactionCallback<R = any> = (driver: OrmDriver) => Promise<R>;
 
 const STATE_CHANGE_TEMPLATE = 'connection ${connection} is ${state} (was ${previousState})';
+const TURN_WARN_MS = 30000;
+const TURN_WARN_TEMPLATE = 'statements on connection ${connection} have waited ${heldMs} ms for a savepoint that holds its turn at depth ${depth} (${waiting} waiting); a savepoint callback that awaits work of its enclosing transaction never ends';
+
+/** Recorded for a write that names no table: a raw fragment, a schema statement that changes the whole connection. */
+const ALL_TABLES = '*';
 
 export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> extends SyncService {
   /**
@@ -96,7 +102,19 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
    * a transaction.
    */
   public get CurrentTransaction(): ITransactionContext | undefined {
-    return this.TransactionStorage.getStore();
+    const ctx = this.TransactionStorage.getStore();
+    return ctx?.ended === true ? undefined : ctx;
+  }
+
+  /**
+   * Whether work from an ended transaction's async context may take a transaction of its own (a nested `transaction()`,
+   * a statement under session settings) and run `afterCommit` callbacks at once. A driver whose client refuses a
+   * request on a finished transaction (mssql) answers `false`, so that refusal stands.
+   */
+  protected readonly ReroutesEndedTransaction: boolean = true;
+
+  private _joinedTransaction(): ITransactionContext | undefined {
+    return this.ReroutesEndedTransaction ? this.CurrentTransaction : this.TransactionStorage.getStore();
   }
 
   private _ansiQuotedIdentifiers: boolean | undefined;
@@ -155,6 +173,11 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
    * under session settings: they are transaction-local, and a cursor runs outside one.
    */
   public async canStreamNatively(): Promise<boolean> {
+    const opening = this.opened();
+    if (opening !== undefined) {
+      await opening;
+    }
+
     return this.supportedFeatures().streaming === true && this.CurrentTransaction === undefined && (await this.sessionSettings()) === undefined;
   }
 
@@ -182,6 +205,153 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
   public releaseTransactionStorage(): void {
     this.TransactionStorage.disable();
     this.LevelStorage.disable();
+  }
+
+  private _deferred: { prepare?: (options: IDriverOptions) => Promise<IDriverOptions> } | undefined;
+
+  private _opening: Promise<void> | undefined;
+
+  private _isOpen = false;
+
+  private _closing: Promise<void> | undefined;
+
+  private _retired = false;
+
+  private _inFlight = 0;
+
+  private _lastUse = 0;
+
+  /** Bumped by every close: an open that started before it must not mark the connection open or reset a newer open. */
+  private _generation = 0;
+
+  /**
+   * Makes this a connection that opens on first use: `connect()` runs before its first statement or transaction, after
+   * `prepare`, whose result is merged into `Options`. `Orm.addConnection()` calls it before it hands the driver out.
+   */
+  public deferConnect(prepare?: (options: IDriverOptions) => Promise<IDriverOptions>): void {
+    this._deferred = { prepare };
+    this._lastUse = Date.now();
+  }
+
+  /** Added at run time (`deferConnect()` was called): it opens on first use and may be closed or removed. */
+  public get Deferred(): boolean {
+    return this._deferred !== undefined;
+  }
+
+  /** No statement and no outermost transaction of a deferred connection is running. */
+  public get Idle(): boolean {
+    return this._inFlight === 0;
+  }
+
+  /** When a deferred connection was registered, or last started or finished a statement: epoch milliseconds. */
+  public get LastUse(): number {
+    return this._lastUse;
+  }
+
+  /** `undefined` for a connection opened at boot; otherwise settles once the pool is open. */
+  protected opened(): Promise<void> | undefined {
+    if (this._deferred === undefined) {
+      return undefined;
+    }
+
+    if (this._retired) {
+      return Promise.reject(this._removed());
+    }
+
+    this._lastUse = Date.now();
+    return (this._opening ??= this._open(this._deferred));
+  }
+
+  private _removed(): OrmConnectionRemoved {
+    return new OrmConnectionRemoved(`connection ${this.Options.Name} was removed; look the connection up again`, this.Options.Name);
+  }
+
+  private async _open(deferred: { prepare?: (options: IDriverOptions) => Promise<IDriverOptions> }): Promise<void> {
+    const generation = this._generation;
+    try {
+      await this._closing;
+      if (deferred.prepare) {
+        Object.assign(this.Options, await deferred.prepare(this.Options));
+      }
+      await this.connect();
+      if (generation === this._generation) this._isOpen = true;
+    } catch (err) {
+      if (generation === this._generation) this._opening = undefined;
+      throw err;
+    }
+  }
+
+  private async _tracked<R>(run: () => Promise<R>): Promise<R> {
+    const done = this.trackUse();
+    try {
+      return await run();
+    } finally {
+      done();
+    }
+  }
+
+  /** Counts a long-running read (a cursor) as use of a deferred connection until the returned function is called. */
+  protected trackUse(): () => void {
+    if (this._deferred === undefined) return () => undefined;
+    this._inFlight++;
+    return () => {
+      this._inFlight--;
+      this._lastUse = Date.now();
+    };
+  }
+
+  /**
+   * Runs `run` once a deferred connection is open and counts it as use. An open connection starts `run` in this turn, as
+   * a boot connection does, so statement order and savepoint turns hold.
+   */
+  private _whenOpen<R>(run: () => Promise<R>): Promise<R> {
+    const opening = this.opened();
+    if (opening === undefined) {
+      return run();
+    }
+
+    // retire() may have run while this waited for the open
+    return this._tracked(() => (this._isOpen ? run() : opening.then(() => (this._retired ? Promise.reject(this._removed()) : run()))));
+  }
+
+  /**
+   * Closes a deferred connection nothing has used for `idleMs`; its next statement opens it again. Resolves with
+   * whether it closed. A connection opened at boot is never closed here.
+   */
+  public async closeIfIdle(idleMs: number, now: number = Date.now()): Promise<boolean> {
+    const opening = this._opening;
+    if (opening === undefined || this._inFlight > 0 || now - this._lastUse < idleMs) {
+      return false;
+    }
+
+    this._opening = undefined;
+    this._isOpen = false;
+    this._generation++;
+    this._closing = opening
+      .then(() => this.disconnect())
+      .then(
+        () => undefined,
+        (err: unknown) => {
+          this.Log?.warn({ error: err, connection: this.Options.Name }, 'closing the idle connection ${connection} failed');
+        },
+      );
+    await this._closing;
+    return true;
+  }
+
+  /** Ends a deferred connection for good: the pool closes and later statements on this driver are refused. */
+  public async retire(): Promise<void> {
+    this._retired = true;
+    this._isOpen = false;
+    this._generation++;
+    const opening = this._opening;
+    this._opening = undefined;
+    await opening?.catch(() => undefined);
+    await this._closing;
+    await this.disconnect();
+    this.releaseTransactionStorage();
+    // the root container keeps every child until the child is disposed; a driver built outside DI has none
+    await this.Container?.dispose();
   }
 
   /**
@@ -304,6 +474,11 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
       } catch (err) {
         if (!this.isRetryableError(err)) {
           throw err;
+        }
+
+        // a removed connection stays closed: nothing would ever close a pool opened here
+        if (this._retired) {
+          throw this._removed();
         }
 
         lastError = err;
@@ -599,7 +774,7 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
       throw new OrmException(`isolation level ${options.isolation} not supported by driver ${this.Options.Driver}`);
     }
 
-    const active = this.TransactionStorage.getStore();
+    const active = this._joinedTransaction();
 
     // already inside a transaction — nest with a savepoint rather than opening a second one
     if (active) {
@@ -612,10 +787,15 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
   private async _nested<R>(active: ITransactionContext, cb: TransactionCallback<R>): Promise<R> {
     const level = this._levelOf(active);
     const close = await this._openOn(level);
-    const inner: ITransactionLevel = { transaction: active, parent: level, held: false, waiting: [], running: new Set() };
+    if ((active.ended === true || active.ending === true) && this.ReroutesEndedTransaction) {
+      // its turn came once the outermost transaction's end statement started: it runs as a call made after the end
+      close();
+      return this._outermost(cb);
+    }
+    const inner: ITransactionLevel = { transaction: active, parent: level, held: false, waiting: [], running: new Set(), queued: [] };
 
     try {
-      return await this.LevelStorage.run(inner, () => this._savepointScope(active, inner, cb));
+      return await this.LevelStorage.run(inner, () => this._savepointScope(active, level, inner, cb));
     } finally {
       inner.ended = true;
       close();
@@ -632,16 +812,35 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
   }
 
   private _waitTurn(level: ITransactionLevel, savepoint: boolean): Promise<void> {
+    if (level.waiting.length === 0) this._watchTurn(level);
     return new Promise<void>((resolve) => level.waiting.push({ savepoint, resume: resolve }));
   }
 
   /** The statements queued before the next savepoint start now; that savepoint then holds the turn. */
   private _passTurn(level: ITransactionLevel): void {
+    clearTimeout(level.watch);
+    level.watch = undefined;
     for (let next = level.waiting.shift(); next !== undefined; next = level.waiting.shift()) {
       next.resume();
-      if (next.savepoint) return;
+      if (next.savepoint) {
+        if (level.waiting.length > 0) this._watchTurn(level);
+        return;
+      }
     }
     level.held = false;
+  }
+
+  /** One warning when work has waited `db.Transaction.TurnWarnMs` for the turn of `level`; the clock starts with the first waiter, not when the savepoint took the turn. */
+  private _watchTurn(level: ITransactionLevel): void {
+    const ms = DI.get(Configuration)?.get<number>('db.Transaction.TurnWarnMs', TURN_WARN_MS) ?? TURN_WARN_MS;
+    if (ms <= 0) return;
+    level.watch = setTimeout(() => {
+      let depth = 0;
+      for (let up = level.parent; up !== undefined; up = up.parent) depth++;
+      this.Log?.warn({ connection: this.Options.Name, depth, heldMs: ms, waiting: level.waiting.length }, TURN_WARN_TEMPLATE);
+    }, ms);
+    // a hung savepoint must not also keep a finished process alive
+    level.watch.unref();
   }
 
   /** Until no savepoint is open on `level` and none of its statements runs or waits. */
@@ -653,31 +852,49 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
     }
   }
 
-  private async _savepointScope<R>(active: ITransactionContext, inner: ITransactionLevel, cb: TransactionCallback<R>): Promise<R> {
-    const name = `sp_${++active.depth}`;
-    // Savepoints of one transaction run one after another, so everything queued past this
-    // mark was queued inside this savepoint.
-    const queued = active.afterCommit?.length ?? 0;
+  /**
+   * Ends `inner` in the step that found it settled: from then on its path's statements belong to the enclosing level.
+   * The end statement runs on a level of its own, since sqlite sends it through executeOnDb on this path.
+   */
+  private async _endSavepoint(inner: ITransactionLevel, end: () => Promise<void>): Promise<void> {
+    while (inner.held || inner.running.size > 0) await this._settle(inner);
+    inner.ended = true;
+    const closing: ITransactionLevel = { transaction: inner.transaction, held: false, waiting: [], running: new Set(), queued: [] };
+    return this.LevelStorage.run(closing, end);
+  }
 
+  private async _savepointScope<R>(active: ITransactionContext, outer: ITransactionLevel, inner: ITransactionLevel, cb: TransactionCallback<R>): Promise<R> {
+    const name = `sp_${++active.depth}`;
     await this._savepoint(active, name);
 
+    // a savepoint ends with its outermost transaction: once the COMMIT or ROLLBACK was sent, its end statement could only fail or reach the wrong session
     try {
       const result = await cb(this);
-      await this._settle(inner);
-      await this._releaseSavepoint(active, name);
+      await this._endSavepoint(inner, () => (active.ended === true || active.ending === true ? Promise.resolve() : this._releaseSavepoint(active, name)));
+      if (outer !== active.level) for (const queued of inner.queued) outer.queued.push(queued);
       return result;
     } catch (err) {
-      await this._settle(inner);
-      active.afterCommit?.splice(queued);
-      await this._rollbackToSavepoint(active, name);
+      await this._endSavepoint(inner, () => {
+        this._dropQueued(active, inner.queued);
+        return active.ended === true || active.ending === true ? Promise.resolve() : this._rollbackToSavepoint(active, name);
+      });
       throw err;
+    }
+  }
+
+  private _dropQueued(active: ITransactionContext, dropped: readonly (() => void | Promise<void>)[]): void {
+    const queue = active.afterCommit;
+    if (queue === undefined) return;
+    for (const cb of dropped) {
+      const at = queue.lastIndexOf(cb);
+      if (at !== -1) queue.splice(at, 1);
     }
   }
 
   /** The level a statement of this async path belongs to: its savepoint's, or the nearest enclosing one still open. */
   private _levelOf(ctx: ITransactionContext): ITransactionLevel {
     let level = this.LevelStorage.getStore();
-    if (level === undefined || level.transaction !== ctx) return (ctx.level ??= { transaction: ctx, held: false, waiting: [], running: new Set() });
+    if (level === undefined || level.transaction !== ctx) return (ctx.level ??= { transaction: ctx, held: false, waiting: [], running: new Set(), queued: [] });
     while (level.ended === true && level.parent !== undefined) level = level.parent;
     return level;
   }
@@ -685,7 +902,13 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
   /** Runs a statement of `ctx` once no savepoint is open on its level, and tracks it until it settles. */
   private _inTurn<R>(ctx: ITransactionContext, run: () => Promise<R>): Promise<R> {
     const level = this._levelOf(ctx);
-    return level.held ? this._waitTurn(level, false).then(() => this._track(level, run)) : this._track(level, run);
+    return level.held ? this._waitTurn(level, false).then(() => this._afterTurn(ctx, level, run)) : this._afterTurn(ctx, level, run);
+  }
+
+  /** A statement that reaches its turn once its transaction ended, or while its COMMIT or ROLLBACK is in flight, is late. */
+  private _afterTurn<R>(ctx: ITransactionContext, level: ITransactionLevel, run: () => Promise<R>): Promise<R> {
+    if (ctx.ended !== true && (ctx.ending !== true || !this.ReroutesEndedTransaction)) return this._track(level, run);
+    return this.ReroutesEndedTransaction ? this.outsideTransaction(() => this.withSessionSettings(run)) : run();
   }
 
   private _track<R>(level: ITransactionLevel, run: () => Promise<R>): Promise<R> {
@@ -705,7 +928,11 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
     return end();
   }
 
-  private async _outermost<R>(cb: TransactionCallback<R>, options?: ITransactionOptions, settings?: SessionSettings): Promise<R> {
+  private _outermost<R>(cb: TransactionCallback<R>, options?: ITransactionOptions, settings?: SessionSettings): Promise<R> {
+    return this._whenOpen(() => this._outermostOpen(cb, options, settings));
+  }
+
+  private async _outermostOpen<R>(cb: TransactionCallback<R>, options?: ITransactionOptions, settings?: SessionSettings): Promise<R> {
     const run = () => this._runOutermost(cb, options, settings);
     // The queue slot is released before the afterCommit callbacks run, so a callback can open a
     // transaction of its own instead of waiting for the slot its own transaction still holds.
@@ -718,6 +945,11 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
   /** The merged {@link ConnectionSessionSettings} of the current async path, later providers winning; `undefined` when none apply. */
   protected sessionSettings(): Promise<SessionSettings | undefined> {
     return this._mergeSessionSettings(this._sessionSettingsProviders());
+  }
+
+  /** The session settings a statement issued now would run with; a result cache keys on them. */
+  public sessionSettingsInScope(): Promise<SessionSettings | undefined> {
+    return this.sessionSettings();
   }
 
   private _sessionSettingsProviders(): ConnectionSessionSettings[] {
@@ -735,10 +967,14 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
    * Drivers route every statement through this. Inside a transaction a statement waits while a savepoint is open on its
    * level. Outside one, statements that carry session settings run in a transaction of their own: the settings are
    * transaction-local, so they never stay on a pooled connection. Without providers and without an open savepoint `run`
-   * starts synchronously, so a driver's own statement ordering is unchanged.
+   * starts synchronously, so a driver's own statement ordering is unchanged. A connection added at run time opens here first.
    */
   protected withSessionSettings<R>(run: () => Promise<R>): Promise<R> {
-    const active = this.TransactionStorage.getStore();
+    return this._whenOpen(() => this._withSettings(run));
+  }
+
+  private _withSettings<R>(run: () => Promise<R>): Promise<R> {
+    const active = this._joinedTransaction();
     if (active !== undefined) return this._inTurn(active, run);
     const providers = this._sessionSettingsProviders();
     if (providers.length === 0) return run();
@@ -769,13 +1005,25 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
         if (apply !== undefined) await this.execute(apply);
         return cb(this);
       });
-      await this._drainTransaction(ctx, () => this._commit(ctx));
+      await this._drainTransaction(ctx, () => {
+        ctx.ending = true;
+        return this._commit(ctx);
+      });
     } catch (err) {
       // swallow a rollback failure so it cannot mask whatever actually went wrong
-      await this._drainTransaction(ctx, () => this._rollback(ctx).catch(() => undefined));
+      await this._drainTransaction(ctx, () => {
+        ctx.ending = true;
+        return this._rollback(ctx).catch(() => undefined);
+      });
       throw err;
     } finally {
-      await this._dispose(ctx);
+      // set only after _dispose: orm-mysql's _dispose reads `ended` as "COMMIT or ROLLBACK answered" and restores
+      // autocommit only then; `ending` already re-routes late work while _dispose runs
+      try {
+        await this._dispose(ctx);
+      } finally {
+        ctx.ended = true;
+      }
     }
 
     return { result, afterCommit: ctx.afterCommit ?? [] };
@@ -799,11 +1047,11 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
    * Runs `cb` after the outermost transaction in scope commits, or at once when none is open.
    * Queued callbacks run in registration order once the connection is released, before
    * `transaction()` resolves. A rollback drops what was queued inside the part it rolls back:
-   * everything for the outermost transaction, everything since the savepoint began for a
+   * everything for the outermost transaction, what was queued inside the savepoint for a
    * savepoint. A callback that throws is logged and never rethrown.
    */
   public async afterCommit(cb: () => void | Promise<void>): Promise<void> {
-    const active = this.TransactionStorage.getStore();
+    const active = this._joinedTransaction();
 
     if (!active) {
       await this._runAfterCommit([cb]);
@@ -811,6 +1059,40 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
     }
 
     (active.afterCommit ??= []).push(cb);
+    const level = this._levelOf(active);
+    if (level !== active.level) level.queued.push(cb);
+  }
+
+  /**
+   * Adds what a write changed to the written tables of the transaction in scope; outside one it does nothing. The
+   * builders call it for every write they execute.
+   */
+  public recordWrite(tables: readonly string[] | 'all'): void {
+    const active = this.TransactionStorage.getStore();
+    if (active === undefined) {
+      return;
+    }
+
+    const written = (active.WrittenTables ??= []);
+    if (tables === 'all') {
+      written.push(ALL_TABLES);
+    } else {
+      written.push(...tables.map((t) => t.toLowerCase()));
+    }
+  }
+
+  /**
+   * The tables the transaction in scope has written, lower-cased, in first-write order; `'all'` once a write named no
+   * table; `undefined` outside a transaction. A table stays listed after the savepoint that wrote it rolled back.
+   */
+  public writtenTables(): string[] | 'all' | undefined {
+    const active = this.TransactionStorage.getStore();
+    if (active === undefined) {
+      return undefined;
+    }
+
+    const written = active.WrittenTables ?? [];
+    return written.includes(ALL_TABLES) ? 'all' : [...new Set(written)];
   }
 
   private async _runAfterCommit(callbacks: readonly (() => void | Promise<void>)[]): Promise<void> {

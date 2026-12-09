@@ -18,6 +18,9 @@ import { iso } from '../run/events.js';
 import { describeSpec, type ScheduleSpec } from '../time/spec.js';
 import { healthOf } from '../tracking/HealthTracker.js';
 
+/** `tenant` is left out for a global row, so the info of a global schedule or run is what it was. */
+const tenantOf = (tenant: string | null | undefined): { tenant?: string } => (tenant ? { tenant } : {});
+
 export const toArray = <T>(v: T | T[]): T[] => (Array.isArray(v) ? v : [v]);
 
 /** `field` names the request field in the error path (`/from`, `/since`). */
@@ -89,6 +92,7 @@ export function toRunInfo(r: RunModel, now: number, leaseTtl: number): RunInfo {
   return {
     id: r.Id,
     schedule: r.Schedule,
+    ...tenantOf(r.Tenant),
     trigger: r.Trigger,
     triggeredBy: r.TriggeredBy ?? null,
     parentRunId: r.ParentRunId ?? null,
@@ -179,6 +183,7 @@ export function toScheduleInfo(
   const failures = Number(row.ConsecutiveFailures ?? 0);
   return {
     name: row.Name,
+    ...tenantOf(row.Tenant),
     spec: describeSpec(def?.spec ?? stored.spec ?? MANUAL_SPEC),
     runOn: def?.runOn ?? stored.runOn ?? 'leader',
     mode: (def ? !!def.emit : !!stored.emit) ? 'emit' : 'inline',

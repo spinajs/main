@@ -1,7 +1,7 @@
 /* eslint-disable prettier/prettier */
 import { useTestApp } from '@spinajs/testing';
 import './../src/bootstrap.js';
-import { ModelHydrator, OneToOneRelationHydrator, JunctionModelPropertyHydrator } from './../src/hydrators.js';
+import { ModelHydrator, OneToOneRelationHydrator, JunctionModelPropertyHydrator, ModelInputHydrator, OneToOneRelationInputHydrator } from './../src/hydrators.js';
 import { ModelNoConnection } from './mocks/models/ModelNoConnection.js';
 import { ModelNoDescription } from './mocks/models/ModelNoDescription.js';
 import { DeleteQueryBuilder, SelectQueryBuilder } from './../src/builders.js';
@@ -1482,6 +1482,7 @@ describe('Model discrimination tests', () => {
     ormApp({
       register: (c) => {
         c.register(OneToOneRelationHydrator).as(ModelHydrator);
+        c.register(OneToOneRelationInputHydrator).as(ModelInputHydrator);
         c.register(JunctionModelPropertyHydrator).as(ModelHydrator);
       },
     }),

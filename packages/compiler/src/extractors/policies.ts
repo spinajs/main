@@ -1,10 +1,11 @@
 import ts from 'typescript';
 import type { GlobalMiddlewareRef, MiddlewareRef, PolicyRef } from '@spinajs/manifest';
 import type { ExtractorContext } from '../context.js';
-import { decoratorsOf, identifierName, literalValue, type DecoratorInfo } from '../decorators.js';
+import { decoratorsOf, identifierName, literalValue, propertyInitializer, type DecoratorInfo } from '../decorators.js';
 import { decoratorOrigin, originOf } from './decorator-origin.js';
 import { fieldsOf } from './fields-read.js';
 import { initializerOf, isPlainJson, objectLiteralOf } from './object-literals.js';
+import { unwrapExpression } from '../symbols.js';
 
 const refOf = (expr: ts.Expression | undefined, ctx: ExtractorContext): string => {
   const value = identifierName(expr) ?? literalValue(expr, ctx);
@@ -16,8 +17,10 @@ interface AccessInfo {
   allowAnonymous?: boolean;
   also: string[];
   fieldsFilter: boolean;
-  /** The options whose `fields` the build cannot read. */
+  /** The options whose `fields` the build cannot read, or a spread of the arguments it cannot read. */
   unreadFields: ts.Expression | undefined;
+  /** The spread the build cannot read is the first argument, so no permission is known. */
+  unreadPermissions?: boolean;
 }
 
 type FieldsFilter = Pick<AccessInfo, 'fieldsFilter' | 'unreadFields'>;
@@ -29,25 +32,37 @@ function fieldsFilterOf(options: ts.Expression, ctx: ExtractorContext): FieldsFi
   return { fieldsFilter: fields.set && (fields.value === 'filter' || fields.value === 'filter-rows'), unreadFields: undefined };
 }
 
+const unreadNote = (unread: ts.Expression, permissions: boolean | undefined): string =>
+  !ts.isSpreadElement(unread) ? 'the fields option of @Access' : permissions ? 'the arguments of @Access' : 'an argument of @Access';
+
 function accessOptions(arg: ts.Expression | undefined, ctx: ExtractorContext): FieldsFilter & { also: string[] } {
   if (!arg) return { also: [], fieldsFilter: false, unreadFields: undefined };
   const fields = fieldsFilterOf(arg, ctx);
   if (!ts.isObjectLiteralExpression(arg)) return { also: [], ...fields };
-  const alsoProp = arg.properties.find((p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p) && p.name.getText() === 'also');
-  const also = alsoProp && ts.isArrayLiteralExpression(alsoProp.initializer) ? alsoProp.initializer.elements.map((e) => refOf(e, ctx)) : [];
+  const alsoInit = propertyInitializer(arg, 'also');
+  const also = alsoInit && ts.isArrayLiteralExpression(alsoInit) ? alsoInit.elements.map((e) => refOf(e, ctx)) : [];
   // read once with notes, as before: fieldsFilterOf reads quietly so that nothing is noted twice
   literalValue(arg, ctx);
   return { also, ...fields };
 }
 
+/**
+ * An unread spread keeps the rule with no permissions (or the literal one written before it) and counts as filtering:
+ * dropping it would document a guarded route as unguarded, and a redacted reply as unredacted.
+ */
+function accessArgsOf(d: DecoratorInfo, ctx: ExtractorContext): Omit<AccessInfo, 'allowAnonymous'> {
+  const args = d.args.flatMap((a): readonly ts.Expression[] => (ts.isSpreadElement(a) ? (arrayLiteralOf(a.expression, ctx)?.elements ?? [a]) : [a]));
+  const unread = args.find(ts.isSpreadElement);
+  if (unread && unread === args[0]) return { access: [], also: [], fieldsFilter: true, unreadFields: unread, unreadPermissions: true };
+  const first = literalValue(args[0], ctx);
+  const access = Array.isArray(first) ? first.map(String) : [String(first)];
+  return unread ? { access, also: [], fieldsFilter: true, unreadFields: unread } : { access, ...accessOptions(args[1], ctx) };
+}
+
 export function accessOf(node: ts.HasDecorators, ctx: ExtractorContext): AccessInfo {
   const info: AccessInfo = { also: [], fieldsFilter: false, unreadFields: undefined };
   for (const d of decoratorsOf(node)) {
-    if (d.name === 'Access') {
-      const first = literalValue(d.args[0], ctx);
-      info.access = Array.isArray(first) ? first.map(String) : [String(first)];
-      Object.assign(info, accessOptions(d.args[1], ctx));
-    }
+    if (d.name === 'Access') Object.assign(info, accessArgsOf(d, ctx));
     if (d.name === 'AllowAnonymous') info.allowAnonymous = true;
   }
   return info;
@@ -55,14 +70,12 @@ export function accessOf(node: ts.HasDecorators, ctx: ExtractorContext): AccessI
 
 const HTTP_SOCKET = '@spinajs/http-socket';
 
-const propertyInitializer = (object: ts.ObjectLiteralExpression, name: string): ts.Expression | undefined =>
-  object.properties.find((p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p) && p.name.getText() === name)?.initializer;
-
 /** The array literal `expr` is written as, through wrappers and constants. */
 function arrayLiteralOf(expr: ts.Expression | undefined, ctx: ExtractorContext): ts.ArrayLiteralExpression | undefined {
   if (!expr) return undefined;
   if (ts.isArrayLiteralExpression(expr)) return expr;
-  if (ts.isParenthesizedExpression(expr) || ts.isAsExpression(expr) || ts.isSatisfiesExpression(expr)) return arrayLiteralOf(expr.expression, ctx);
+  const inner = unwrapExpression(expr);
+  if (inner !== expr) return arrayLiteralOf(inner, ctx);
   return ts.isIdentifier(expr) ? arrayLiteralOf(initializerOf(ctx.checker.getSymbolAtLocation(expr), ctx), ctx) : undefined;
 }
 
@@ -195,17 +208,18 @@ export function middlewaresOf(node: ts.HasDecorators, ctx: ExtractorContext): Mi
     return factory ? [{ ref: factory, replacesGate: factory.type === FACTORY_MIDDLEWARES.Idempotent.type }] : [];
   });
   const out = asMounted(decorated);
-  const { fieldsFilter, unreadFields } = accessOf(node, ctx);
+  const { fieldsFilter, unreadFields, unreadPermissions } = accessOf(node, ctx);
   // noted here, not in accessOf: middlewaresOf reads a node once, accessOf three times
-  if (unreadFields) ctx.info('CMP001', `the fields option of @Access cannot be read (${unreadFields.getText()}): recorded as filtering, AUTHZ008 does not check this route`, unreadFields);
+  if (unreadFields) ctx.info('CMP001', `${unreadNote(unreadFields, unreadPermissions)} cannot be read (${unreadFields.getText()}): recorded ${unreadPermissions ? 'with unread permissions and ' : ''}as filtering, AUTHZ008 does not check this route`, unreadFields);
   if (fieldsFilter) out.push({ type: 'AuthzFieldsMiddleware', options: [] });
   return out;
 }
 
 /**
- * `http.routes.middlewares` as the runtime reads it: a name, a class, or `{ service, options }`, recorded by type name only.
- * Options are config values, which may hold secrets or objects that do not serialize. An entry the runtime refuses is left
- * out; `spinajs doctor` (CFG004) reports a name nothing registers.
+ * `http.routes.middlewares` as the runtime reads it: a name, a class, or `{ service, options }`, recorded by type name, and
+ * as `withOptions` when it passes options. Their values are config values, which may hold secrets or objects that do not
+ * serialize, and are never recorded. An entry the runtime refuses is left out; `spinajs doctor` (CFG004) reports a name
+ * nothing registers.
  */
 export function globalRouteMiddlewaresOf(entries: unknown): GlobalMiddlewareRef[] {
   if (!Array.isArray(entries)) return [];
@@ -213,11 +227,12 @@ export function globalRouteMiddlewaresOf(entries: unknown): GlobalMiddlewareRef[
     if (typeof service === 'string') return { type: service };
     return typeof service === 'function' && service.name ? { type: service.name, fromClass: true } : undefined;
   };
-  return entries.flatMap((entry: unknown) => {
+  return entries.flatMap((entry: unknown): GlobalMiddlewareRef[] => {
     if (entry !== null && typeof entry === 'object' && !Array.isArray(entry)) {
       const { service, options } = entry as { service?: unknown; options?: unknown };
       const found = ref(service);
-      return found && (options === undefined || Array.isArray(options)) ? [found] : [];
+      if (!found || (options !== undefined && !Array.isArray(options))) return [];
+      return [Array.isArray(options) && options.length > 0 ? { ...found, withOptions: true } : found];
     }
     const found = ref(entry);
     return found ? [found] : [];

@@ -1,6 +1,7 @@
 import { expect } from 'chai';
 import ts from 'typescript';
-import { builderOf, createProgramFromTsconfig } from '../../src/index.js';
+import { builderOf } from '../../src/flow/authz-effects.js';
+import { createProgramFromTsconfig } from '../../src/program.js';
 
 describe('flow: an unknown @spinajs query value', () => {
   const loaded = createProgramFromTsconfig('test/fixtures/unknown-marker/tsconfig.json');

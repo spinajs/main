@@ -2,9 +2,11 @@ import 'mocha';
 import { expect } from 'chai';
 import { runSuite } from '../src/index.js';
 import { outboxSuite, type OutboxSeedStats } from '../suites/outbox.sim.js';
+import { keepNoFailingDatabases } from './support/keep-no-databases.js';
 
 describe('outbox suite', function () {
   this.timeout(0);
+  keepNoFailingDatabases();
 
   it('redelivers a duplicate that arrives while a dead consumer still holds the key, and handles it once', async () => {
     const seeds: OutboxSeedStats[] = [];

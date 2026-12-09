@@ -1,10 +1,23 @@
 import 'mocha';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
+import { Perf, PerfSink } from '@spinajs/log';
+import type { IPerfRollup } from '@spinajs/log';
 
 import { startApp, stopApp } from './support/app.js';
 import type { TestApp } from './support/app.js';
 import { Metrics, TelemetryStore } from './../src/index.js';
+import { UNMATCHED_ROUTE } from './../src/middleware.js';
+
+class RecordingSink extends PerfSink {
+  public rollups: IPerfRollup[] = [];
+
+  public collect(): void {}
+
+  public onScopeEnd(rollup: IPerfRollup): void {
+    this.rollups.push(rollup);
+  }
+}
 
 async function requestSeries(): Promise<string[]> {
   const text = await (await DI.resolve(Metrics)).render();
@@ -52,5 +65,18 @@ describe('unmatched requests share one route label', function () {
     const health = series.filter((l) => l.includes('health') && l.includes('status="200"'));
     expect(health, 'the served route keeps its own series').to.have.length(1);
     expect(health[0]).to.not.include('<unmatched>');
+  });
+
+  it('gives the http perf rollup of an unmatched request the same placeholder as the route label', async () => {
+    DI.register(RecordingSink).as(PerfSink);
+    const sink = DI.resolve(Array.ofType(PerfSink)).find((s) => s instanceof RecordingSink) as RecordingSink;
+    Perf.refreshSinks();
+    try {
+      expect(await get('/random-3')).to.have.status(404);
+      for (let i = 0; i < 50 && sink.rollups.length === 0; i++) await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(sink.rollups.map((r) => r.labels?.route)).to.deep.eq([UNMATCHED_ROUTE]);
+    } finally {
+      Perf.refreshSinks();
+    }
   });
 });

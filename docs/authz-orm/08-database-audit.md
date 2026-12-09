@@ -6,7 +6,7 @@ It lives in the entry point `@spinajs/authz-orm/audit`. Importing it does **not*
 
 ## How it works
 
-1. Importing `@spinajs/authz-orm/audit` registers the `AuthzAuditEntry` model and the migration `AuthzAudit_2026_10_01_00_00_00`, both on the connection named `authz-audit` (`AUDIT_CONNECTION`).
+1. Importing `@spinajs/authz-orm/audit` registers the `AuthzAuditEntry` model and the migrations `AuthzAudit_2026_10_01_00_00_00` and `AuthzAuditSubject_2026_12_03_00_00_00`, all on the connection named `authz-audit` (`AUDIT_CONNECTION`).
 2. The app registers `DbDecisionAudit` as a `DecisionAudit` and names it in `authz.audit.service`. The authz host then hands it every audit record of the domain.
 3. `DbDecisionAudit` injects the `Orm`, so the domain boot that picks it boots the ORM and binds `AuthzAuditEntry`, also in a CLI process. `record(entry)` builds an `AuthzAuditEntry` and inserts it as `SYSTEM`, so app scoping and the runtime guard never touch the audit's own write.
 4. Each value is cut to its column width before the insert. `trace` holds the record's trace as JSON; for an `admin` record without a trace it holds the command (secrets already removed by `AuthzAdmin`).
@@ -43,14 +43,15 @@ export default {
 
 ### `authz_audit`
 
-Migration `AuthzAudit_2026_10_01_00_00_00`, model `AuthzAuditEntry`. Index `authz_audit_at` on `at`.
+Migrations `AuthzAudit_2026_10_01_00_00_00` and `AuthzAuditSubject_2026_12_03_00_00_00` (the `subject` column), model `AuthzAuditEntry`. Index `authz_audit_at` on `at`. Until the `subject` migration has run, entries are still written, without their `subject`.
 
 | Column | Type | Meaning |
 | --- | --- | --- |
 | `id` | varchar(36), PK | A UUID the model generates. |
 | `at` | datetime | The instant the entry is written, in UTC. Read back as a luxon `DateTime` in UTC. |
 | `kind` | varchar(16) | `deny`, `runAs`, `unscoped`, `explain`, `system` or `admin`. |
-| `principal` | varchar(100) | `type:id` of the principal. |
+| `principal` | varchar(100) | `type:id` of the principal; for an `explain` asked for by another principal, the caller. |
+| `subject` | varchar(100), null | `type:id` of the principal an `explain` entry explained, when another principal asked (`explain(req, { askedBy })`); null otherwise. |
 | `permission` | varchar(160), null | The permission, when the record has one. |
 | `resource` | varchar(255), null | `resourceKey(resource)`, when the record has one. |
 | `reason` | varchar(255), null | The deny reason or the `runAs` / `unscoped` reason. |
@@ -58,7 +59,7 @@ Migration `AuthzAudit_2026_10_01_00_00_00`, model `AuthzAuditEntry`. Index `auth
 
 ### `authz_decision_log`
 
-`DbDecisionLog` (registered by the app as the `DecisionLog`) writes one row per `DecisionRecord`, append-only, on the `authz-audit` connection: migrations `AuthzDecisionLog_2026_11_04_00_00_00` and `AuthzDecisionLogFacts_2026_11_06_00_00_00`, model `AuthzDecisionLogEntry`, indexes on `at` and on `principal, at`. [Decision replay](10-decision-replay.md) reads it back.
+`DbDecisionLog` (registered by the app as the `DecisionLog`) writes one row per `DecisionRecord`, append-only, on the `authz-audit` connection: migrations `AuthzDecisionLog_2026_11_04_00_00_00`, `AuthzDecisionLogFacts_2026_11_06_00_00_00` and `AuthzDecisionLogTenant_2026_11_26_00_00_00`, model `AuthzDecisionLogEntry`, indexes on `at` and on `principal, at`. [Decision replay](10-decision-replay.md) reads it back.
 
 | Column | Type | Meaning |
 | --- | --- | --- |
@@ -68,8 +69,9 @@ Migration `AuthzAudit_2026_10_01_00_00_00`, model `AuthzAuditEntry`. Index `auth
 | `facts` | text, null | The principal facts as JSON: type, id, ceiling, `onBehalfOf` chain, delegation, companion keys; never attributes or authn. |
 | `logged_at` | datetime, null | When the tap recorded; `at` may be a caller's `env.now`. The instant a replay rebuilds state at. |
 | `duration_ms` | int, null | How long the decision took: how far before `logged_at` its reads may have happened. |
+| `tenant` | varchar(64), null | The tenant scope of the check (`@spinajs/tenancy`): the tenant id, `*` across all tenants (`runAcrossTenants`), null with no scope. Read from the tenancy scope in the request store, never from the decision request (its `env`, resource or principal). |
 
-`facts`, `logged_at` and `duration_ms` are null on rows logged before `AuthzDecisionLogFacts_2026_11_06_00_00_00`.
+`facts`, `logged_at` and `duration_ms` are null on rows logged before `AuthzDecisionLogFacts_2026_11_06_00_00_00`, `tenant` on rows logged before `AuthzDecisionLogTenant_2026_11_26_00_00_00`. The column has no index and nothing in this package reads the log by tenant: it records the scope, it does not confine a reader. The column takes the database's default collation, which on MySQL and SQL Server compares case-insensitively; tenant ids are lower case (`^[a-z0-9_-]{1,64}$`), so two tenants never compare equal, but a reader that filters on the column checks its argument against that pattern first.
 
 ## Services and extension points
 

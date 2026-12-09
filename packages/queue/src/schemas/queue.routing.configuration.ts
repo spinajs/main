@@ -12,7 +12,8 @@ const ROUTE = {
       properties: { kind: { enum: ['fixed', 'exponential'] }, delayMs: milliseconds, maxDelayMs: milliseconds },
     },
     onEventFailure: { enum: ['drop', 'retry'] },
-    groupBy: { type: 'string', minLength: 1, pattern: '\\S' },
+    // without the guard the validator stores true or 5 as the field name 'true' or '5'
+    groupBy: { allOf: [{ not: { type: ['number', 'boolean', 'null'] } }, { type: 'string', minLength: 1, pattern: '\\S' }] },
   },
 };
 

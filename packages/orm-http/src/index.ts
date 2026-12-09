@@ -234,7 +234,7 @@ export class DbModelHydrator extends ArgHydrator {
     }
 
     const model: ModelBase = new parameter.RuntimeType();
-    model.hydrate(input);
+    model.fill(input);
     return model;
   }
 }

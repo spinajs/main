@@ -2,7 +2,7 @@ import type { ColumnFamily, Diagnostic, SqlDialectProfile, SqlRowColumn } from '
 import type { SqlNode } from './parse.js';
 import { asArray, asNode, lookupColumn, nameKey, nameOf, type Scope, type Source, type TableInfo } from './resolve.js';
 
-export interface Problem { code: string; severity: Diagnostic['severity']; message: string }
+interface Problem { code: string; severity: Diagnostic['severity']; message: string }
 
 /** `open`: a `*` over a partial model, so the database returns columns the row does not list. */
 export interface InferredRow { columns: SqlRowColumn[]; open: boolean }
@@ -145,7 +145,7 @@ function visitChildren(node: SqlNode, scope: Scope, ctx: InferContext): void {
 }
 
 /** Resolves every column reference under `value` and returns the SQL expression's type. */
-export function typeOf(value: unknown, scope: Scope, ctx: InferContext): Typed {
+function typeOf(value: unknown, scope: Scope, ctx: InferContext): Typed {
   const node = asNode(value);
   if (!node) return UNKNOWN;
   const sub = statementOf(node);

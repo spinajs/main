@@ -32,6 +32,10 @@ npm install @spinajs/authn
 | [Action hooks](14-action-hooks.md) | The authn actions of `@spinajs/hooks` (`authn.login`, `authn.login.identified`, MFA, session start, step-up, impersonation, linking, `authn.admin.credentials` with `CredentialAdminRule`): inputs, mutable keys, refused answers, the `authn.login` timing rule, the refused members of the password and key results, and `runHookedAction`, `hookView`, `hookCopy`, `hookRefusalOf` for packages that run their own actions, and the migration off `SessionStartHook` |
 | [Input field schemas](15-input-field-schemas.md) | The shared field schemas, `bodyOf`, `isValidField` and the services that check their input again |
 
+## Recipes
+
+Step-by-step guides for common tasks, from signing a user in from code to custom login methods, second factors, login rules and throttling: [authn recipes](recipes/README.md).
+
 ## Quick start
 
 Install the packages of a session web app (see [the package set](02-contracts-and-packages.md#package-set-per-app-type)), import `@spinajs/users` in the app entry, and list the login methods in the app's config:

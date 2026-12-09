@@ -40,7 +40,8 @@ inside `runAs(SYSTEM, reason)`. The rule reports:
 
 - a chain from a static query member (`where`, `query`, `select`, `all`, `whereExists`, `whereNotExists`,
   `populate`) that reaches `first`, `firstOrFail`, `firstOrThrow`, `orThrow`, `all`, `execute`, `asRaw`,
-  `resultExists`, `selectCount` or `then`, or is awaited, with no `.accessible(` or `.unscoped(` before that;
+  `resultExists`, `selectCount`, `then`, `catch`, `finally`, `stream` or `paginate`, or is awaited, with no
+  `.accessible(` or `.unscoped(` before that;
 - a static read that returns a promise at once (`getOrNew`, `getOrCreate`, `first`, `last`, `newest`,
   `oldest`, `count`, `exists`, and `find` / `findOrFail` with more than one key): there is no builder to
   scope, so run it in `runAs(SYSTEM, reason)`, or query with `.accessible()`.
@@ -70,8 +71,8 @@ guard (an `AuthzConfigError` in the `test` env) catches those.
 
 ## `require-access`
 
-An http route method (`@Get`, `@Post`, `@Put`, `@Patch`, `@Del`, `@Head`) must have `@Access`, `@Policy` or
-`@AllowAnonymous` on it or on its class. The rule reads the syntax tree only, so it needs no type
+An http route method (`@Get`, `@Post`, `@Put`, `@Patch`, `@Del`, `@Head`) must have `@Access`, `@Policy`,
+`@AllowAnonymous` or `@Public` on it or on its class. The rule reads the syntax tree only, so it needs no type
 information. The root `eslint.config.mjs` of this repo switches it off: it would flag the open endpoints of
 existing controllers and many test fixtures.
 
@@ -103,7 +104,7 @@ does not count. In `configs.recommended` as a warning in 4.x (`spinajs doctor` A
 
 An http controller must not take `@Req()` or `@Res()` parameters or call `bodyField()`: its input goes through route
 arguments (`@Body`, `@Query`, `@Param`, `@Header`, `@Cookie`, typed arg decorators), which validate it. A controller
-is a class that extends a `…Controller` class or has a route method. The rule reads the syntax tree only and is not in
+is a class that extends a `â€¦Controller` class or has a route method. The rule reads the syntax tree only and is not in
 `configs.recommended`; the root `eslint.config.mjs` turns it on for `packages/{authn,authz}*/src`.
 
 ### Options

@@ -1,7 +1,9 @@
 import { expect } from 'chai';
 import ts from 'typescript';
 import type { AuthzSection } from '@spinajs/manifest';
-import { analyzePackage, createContext, createProgramFromTsconfig } from '../../src/index.js';
+import { analyzePackage } from '../../src/analyze-package.js';
+import { createContext } from '../../src/context.js';
+import { createProgramFromTsconfig } from '../../src/program.js';
 import { authzFlowOf } from '../../src/extractors/authz-flow.js';
 
 describe('authz flow findings', () => {

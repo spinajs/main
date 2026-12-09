@@ -14,7 +14,8 @@
 | `outcome` | input | `ok` (default), `denied`, `failed` or `attempt`. |
 | `actor`, `onBehalfOf` | context | `principalKey` of the effective principal, and of the person acting through it when impersonating or under `runAs`. |
 | `traceId`, `origin` | context | The request's trace id (32 hex digits) and client address. |
-| `tenant`, `decisionId`, `idempotencyKey` | context | Empty unless a registered `AuditContext` returns them. |
+| `tenant` | context | The `@spinajs/tenancy` scope the event was written in: the tenant id, `*` across all tenants, empty outside a scope ([Reading the trail](02-reading-the-trail.md)). |
+| `decisionId`, `idempotencyKey` | context | Empty unless a registered `AuditContext` returns them. |
 | `dataSubject` | input | The person a record is about, as opposed to the row it is (up to 255 characters). |
 | `data` | input | The kind-specific payload, after omit, mask and hash. It must be writable as JSON. |
 
@@ -86,6 +87,8 @@ export class AuditBilling_2026_11_17_00_00_00 extends AuditTrailTableMigration {
 ```
 
 **One table per trail, on every connection.** A trail table has no trail column, and transactional events sit on the connection of each audited write, so two table trails that name the same table would read, erase and prune each other's events whatever their connections. The later of the two (built-in trails first, then configuration order) is refused with `AuditConfigError` on write, read and retention; the first keeps working. The tables `audit_outbox` and `audit_seal` are reserved: a trail that names one is refused. The check reads the trails of the root container's configuration and the store classes registered there: trails a child container configures on its own, and a store registered through a factory, are not checked.
+
+"Every connection" is every connection of `db.Connections`, each driver once, its aliases and `default` included. A connection added at run time with `Orm.addConnection()` (a tenant's connection in schema mode, a tenant's migration connection) is left out by retention, sealing, shipping, erasure and `audit-verify`: it reaches the trail tables of the connection it was made from, which they already walk, and walking it would open its pool.
 
 ## Write modes
 

@@ -136,6 +136,10 @@ export async function onOrderPlaced(message: OrderPlaced): Promise<void> {
 }
 ```
 
+A second hook of `@spinajs/tenancy/queue`, `TenantInitiatorQueueHook` (order -40, inside authz-queue's hook), asks
+`TenantAccess.canEnter(initiator, tenant)` for a job with `runAs: 'initiator'` and fails it with
+`PermanentJobFailure('tenant_forbidden')` when the initiator may no longer enter the tenant.
+
 ## Related
 
 - [Tenant scope](01-tenant-scope.md): the scope and the store keys guards protect.

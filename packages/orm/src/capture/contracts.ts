@@ -44,6 +44,10 @@ export type CapturedWrite = WriteStatement & {
   readonly keylessRows: number;
 };
 
+/**
+ * Registered with `@Injectable(WriteObserver)` it is asked about every model write; registered with
+ * `@Injectable(WriteObserver, { when })` it is built and asked only for the `WriteStatement`s `when` accepts.
+ */
 export abstract class WriteObserver {
   /**
    * True for an observer that keeps a durable history of the rows it takes, so a package that refuses unrecorded writes

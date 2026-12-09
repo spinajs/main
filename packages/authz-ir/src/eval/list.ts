@@ -1,4 +1,4 @@
-import { parseSubjectTypeRef } from '../ir.js';
+import { parseSubjectTypeRef, readsCompanions } from '../ir.js';
 import type { ObjectRef, PolicyIR, PrincipalFacts, TupleSubjectRef, TypeName } from '../ir.js';
 import { IRLimitExceeded, objectLabel, subjectLabel, subjectsOf } from './check.js';
 import type { TupleSource } from './evaluator.js';
@@ -11,15 +11,19 @@ function names(ir: PolicyIR, type: TypeName): string[] {
 }
 
 /**
- * Candidates for listObjects: every object of `type` reachable backwards from the principal (and its delegates)
- * through stored tuples, subject sets, column relations and the public wildcard, sorted. A relation answered by
+ * Candidates for listObjects: every object of `type` reachable backwards from the principal, its delegates and, where
+ * the IR marks relations `companionsHold`, their companions, through stored tuples, subject sets, column relations and the public wildcard, sorted. A relation answered by
  * `self` only is not enumerable from the principal, so objects granted only through one are not found.
  * @throws IRLimitExceeded past `maxCalls` reverse reads
  */
 export async function objectCandidates(ir: PolicyIR, tuples: TupleSource, principal: PrincipalFacts, type: TypeName, maxCalls: number): Promise<ObjectRef[]> {
-  const queue: TupleSubjectRef[] = [];
-  for (let p: PrincipalFacts | undefined = principal; p !== undefined; p = p.onBehalfOf) queue.push({ type: p.type, id: p.id }, { type: p.type, id: '*' });
-  const seen = new Set(queue.map(subjectLabel));
+  const withCompanions = readsCompanions(ir);
+  const start = new Map<string, TupleSubjectRef>();
+  for (let p: PrincipalFacts | undefined = principal; p !== undefined; p = p.onBehalfOf) {
+    for (const who of withCompanions ? [p, ...(p.companions ?? [])] : [p]) for (const s of [{ type: who.type, id: who.id }, { type: who.type, id: '*' }]) start.set(subjectLabel(s), s);
+  }
+  const queue: TupleSubjectRef[] = [...start.values()];
+  const seen = new Set(start.keys());
   const found = new Map<string, ObjectRef>();
   const reached = (o: ObjectRef): void => {
     found.set(objectLabel(o), o);

@@ -1,6 +1,8 @@
 import { DI } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import type { RunModel } from '../models/RunModel.js';
+import { ScheduleTenancy } from '../tenancy.js';
+import { tenantNotEntered } from './tenant-entry.js';
 
 /** The tenant a run belongs to, by id; the scheduler knows nothing else about tenants. */
 export interface ScheduleTenant {
@@ -38,13 +40,20 @@ export function scheduleRunInfo(run: RunModel): ScheduleRunInfo {
 // Resolved on every call, as the queue's hooks are: a hook registered after the loop started still applies.
 export async function runScheduleHooks<T>(run: ScheduleRunInfo, work: () => Promise<T>): Promise<T> {
   const registered: ScheduleRunHook[] = (await DI.resolve(Array.ofType(ScheduleRunHook))) ?? [];
-  // Without a hook nothing enters the tenant: the body would run in whatever scope the loop has.
-  if (run.tenant && registered.length === 0) {
+  const tenancy = await Promise.resolve(DI.resolve(ScheduleTenancy));
+  // Without a tenant source, or with one whose entering hook is not registered, nothing enters the tenant: the body
+  // would run in whatever scope the loop has. The loop leaves such runs due; this refuses one that got here anyway.
+  if (run.tenant && !tenancy.entersRuns()) {
     throw new InvalidOperation(
-      `run ${run.runId} of '${run.schedule}' belongs to tenant '${run.tenant.id}' and no ScheduleRunHook is registered to enter it; import '@spinajs/tenancy/scheduler' in every process that runs the scheduler loop`,
+      `run ${run.runId} of '${run.schedule}' belongs to tenant '${run.tenant.id}' and no ScheduleRunHook is registered or no tenant source is installed to enter it; import '@spinajs/tenancy/scheduler' in every process that runs the scheduler loop`,
     );
   }
+  // A hook's word is not enough: the body starts only inside the run's tenant as the tenant source sees it.
+  const body = (): Promise<T> => {
+    const refusal = tenantNotEntered(tenancy, run);
+    return refusal ? Promise.reject(refusal) : work();
+  };
   // Array.prototype.sort is stable, so hooks of one order keep their registration order.
   const chain = [...registered].sort((a, b) => a.order - b.order);
-  return chain.reduceRight<() => Promise<T>>((next, hook) => () => hook.aroundRun(run, next), work)();
+  return chain.reduceRight<() => Promise<T>>((next, hook) => () => hook.aroundRun(run, next), body)();
 }

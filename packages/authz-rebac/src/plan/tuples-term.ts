@@ -58,6 +58,12 @@ function applyExpr(e: RebacPlanExpr, where: Where, row: PlanRow): void {
   });
 }
 
+/** Whether a group of the expression was held because a caveat answered for the request. */
+function conditional(e: RebacPlanExpr): boolean {
+  if ('tuples' in e) return (e.tuples.conditional ?? []).length > 0;
+  return ('any' in e ? e.any : e.all).some(conditional);
+}
+
 /** `rebac.tuples` in SQL: an EXISTS sub-query on authz_rebac_tuple per leaf, OR and AND groups for any and all. */
 @Singleton()
 @Injectable(PlanTermCompiler)
@@ -66,5 +72,10 @@ export class RebacTuplesTerm extends PlanTermCompiler {
 
   apply(args: unknown, where: IWhereBuilder<unknown>, row: PlanRow): void {
     applyExpr(parseRebacPlanArgs(args), where, row);
+  }
+
+  /** Tuple changes publish `rebac:<namespace>`, the decision tag `*` every kept plan carries; a caveated group is the request's. */
+  cacheTags(args: unknown): readonly string[] | undefined {
+    return conditional(parseRebacPlanArgs(args)) ? undefined : [];
   }
 }

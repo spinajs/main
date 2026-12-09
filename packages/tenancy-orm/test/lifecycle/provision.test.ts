@@ -1,12 +1,15 @@
 import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
+import { Configuration } from '@spinajs/configuration';
+import { DI } from '@spinajs/di';
 import { DbTimeSource, SqlDbTimeSource } from '@spinajs/durable';
 import { ConcurrencyConflict, InvalidArgument, InvalidOperation, NotSupported, ResourceDuplicated } from '@spinajs/exceptions';
 import type { TestApp } from '@spinajs/testing';
-import { TenantSwitchDenied, currentTenant, runInTenant, tenantRegistry } from '@spinajs/tenancy';
+import { TenancyServices, TenantSwitchDenied, TenantUnavailable, currentTenant, runAcrossTenants, runInTenant, tenantRegistry } from '@spinajs/tenancy';
 
 import { DefaultTenantLifecycle, LIFECYCLE_LEASE_MS, TenantLifecycle, TenantModel, TenantSeeder } from '../../src/index.js';
+import { inTenant } from '../../src/lifecycle/announce.js';
 import { claimLifecycle } from '../../src/lifecycle/lease.js';
 import type { LifecycleLease } from '../../src/lifecycle/lease.js';
 import { requireRow } from '../../src/lifecycle/record.js';
@@ -237,6 +240,97 @@ describe('provisioning a row-mode tenant', function () {
     await expect(lifecycle.provision(ACME)).to.be.rejected;
     await expect(new Overtaken().provision(ACME)).to.be.rejectedWith(ResourceDuplicated, 'tenant "acme" exists and is active');
     expect(ran).to.deep.eq([]);
+  });
+});
+
+const currency = (): string | undefined => DI.get(Configuration)?.get<string | undefined>('shop.currency');
+
+class Currency extends TenantSeeder {
+  public static seen: string[] = [];
+  public readonly name = 'currency';
+
+  public seed(): Promise<void> {
+    Currency.seen.push(`${currentTenant()?.id ?? '-'}:${currency() ?? '-'}`);
+    return Promise.resolve();
+  }
+}
+
+describe('entering a tenant for a lifecycle step', function () {
+  this.timeout(30_000);
+  let app: TestApp;
+  let lifecycle: TenantLifecycle;
+
+  before(async () => {
+    app = await bootRowApp({ config: { overridable: ['shop.currency'] } }, (c) => {
+      c.register(Currency).as(TenantSeeder);
+    });
+    lifecycle = await app.resolve(TenantLifecycle);
+  });
+
+  after(async () => {
+    await app?.dispose();
+  });
+
+  beforeEach(async () => {
+    await clearTenants();
+    Currency.seen = [];
+  });
+
+  it('runs a seeder with the settings of the tenant it provisions', async () => {
+    await lifecycle.provision({ id: 'acme', slug: 'acme', name: 'Acme', settings: { shop: { currency: 'PLN' } } });
+    await lifecycle.provision({ id: 'globex', slug: 'globex', name: 'Globex', settings: { shop: { currency: 'EUR' } } });
+
+    expect(Currency.seen).to.deep.eq(['acme:PLN', 'globex:EUR']);
+  });
+
+  it('runs no seeder of a suspended tenant: the state is checked before its settings are loaded', async () => {
+    await seedTenant({ id: 'paused', state: 'suspended', settings: { shop: { currency: 'CHF' } } });
+
+    await expect(lifecycle.provision({ id: 'paused', slug: 'paused', name: 'paused', settings: { shop: { currency: 'CHF' } } })).to.be.rejectedWith(InvalidOperation, 'only a provisioning that did not finish');
+    expect(Currency.seen).to.deep.eq([]);
+    expect((await app.resolve(TenancyServices)).settings.settingsOf('paused')).to.eq(undefined);
+  });
+
+  it('reads the settings again on every entry, so a later step sees a change', async () => {
+    await seedTenant({ id: 'stark', state: 'provisioning', settings: { shop: { currency: 'EUR' } } });
+    expect(await inTenant('stark', () => Promise.resolve(currency()))).to.eq('EUR');
+
+    await TenantModel.update({ settings: { shop: { currency: 'JPY' } } }).where('id', 'stark');
+
+    expect(await inTenant('stark', () => Promise.resolve(currency()))).to.eq('JPY');
+  });
+
+  it("gives a tenant entered inside another its own settings and the outer tenant's back afterwards", async () => {
+    await seedTenant({ id: 'initech', state: 'provisioning', settings: { shop: { currency: 'USD' } } });
+    await seedTenant({ id: 'umbrella', state: 'provisioning', settings: { shop: { currency: 'GBP' } } });
+
+    const seen = await inTenant('initech', async () => {
+      const outer = currency();
+      const inner = await runAcrossTenants('test: a step of another tenant', () => inTenant('umbrella', () => Promise.resolve(currency())));
+      return [outer, inner, currency()];
+    });
+
+    expect(seen).to.deep.eq(['USD', 'GBP', 'USD']);
+  });
+
+  it('runs nothing for a tenant whose settings cannot be loaded', async () => {
+    let ran = false;
+    const run = () => {
+      ran = true;
+      return Promise.resolve();
+    };
+    await expect(inTenant('nobody', run)).to.be.rejectedWith(TenantUnavailable, 'no tenant "nobody"');
+
+    await seedTenant({ id: 'hooli', state: 'provisioning' });
+    const registry = await tenantRegistry();
+    const get = registry.get.bind(registry);
+    registry.get = () => Promise.reject(new Error('the registry is down'));
+    try {
+      await expect(inTenant('hooli', run)).to.be.rejectedWith('the registry is down');
+    } finally {
+      registry.get = get;
+    }
+    expect(ran).to.eq(false);
   });
 });
 

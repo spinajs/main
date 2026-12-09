@@ -212,7 +212,7 @@ export class BoundedFilterRouteArg extends FilterModelRouteArg {
 
 ### DbModelHydrator: ignore client-supplied primary keys
 
-Every `@Body()` and `@AsModel()` model goes through `DbModelHydrator`. This replacement drops primary key columns from the input, so a client cannot choose the id of a new row.
+Every `@Body()` and `@AsModel()` model goes through `DbModelHydrator`, which builds it with `fill()`: only columns and relations of the model are taken. This replacement drops primary key columns from the input, so a client cannot choose the id of a new row.
 
 ```ts sample
 import { Injectable } from '@spinajs/di';

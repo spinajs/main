@@ -23,6 +23,10 @@ npm install @spinajs/orm @spinajs/orm-mysql
 | [Set membership and literal quoting](07-set-membership-and-literals.md) | `FIND_IN_SET`, backslash-escaped literals, backtick identifiers, and `sql_mode` variants. |
 | [Customizing the dialect](08-customizing-the-dialect.md) | Every class the driver registers, how to replace one per connection or everywhere, and what other packages read from the driver. |
 
+## Recipes
+
+Step-by-step guides for common tasks, from connecting and SSH bastions to generated keys and upserts without `RETURNING`: [orm-mysql recipes](recipes/README.md).
+
 ## Quick start
 
 ```ts sample

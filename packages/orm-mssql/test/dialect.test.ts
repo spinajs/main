@@ -76,14 +76,24 @@ describe('mssql dialect', function () {
     expect((err as Error).message).to.eq('lockTableShared must run inside a transaction');
   });
 
-  /**
-   * `CREATE TABLE ... LIKE` and `WITH RECURSIVE` are not T-SQL. This driver registers
-   * neither, so they fail instead of reaching SQL Server as MySQL syntax.
-   */
+  /** `WITH RECURSIVE` is not T-SQL, so it fails instead of reaching SQL Server as MySQL syntax. */
   it('leaves the abstractions it has no T-SQL for unregistered', () => {
-    for (const abstraction of ['TableCloneQueryCompiler', 'RecursiveQueryCompiler']) {
+    for (const abstraction of ['RecursiveQueryCompiler']) {
       expect(driver.Container.hasRegistered(abstraction), `${abstraction} must not be inherited from the MySQL-flavoured base`).to.eq(false);
     }
+  });
+
+  it('refuses a table clone with MethodNotImplemented instead of sending MySQL syntax', () => {
+    const schema = driver.Container.resolve(SchemaQueryBuilder, [driver]);
+
+    const compile = () =>
+      schema
+        .cloneTable((clone) => {
+          clone.shallowClone('users', 'users_copy');
+        })
+        .toDB();
+
+    expect(compile).to.throw(MethodNotImplemented, 'table clone is not supported on mssql');
   });
 
   it('writes datetimes as DATETIMEOFFSET(3), defaulting to SYSDATETIMEOFFSET()', () => {
@@ -297,6 +307,13 @@ describe('mssql statements', function () {
       const out = upsert([RawQuery.create('[Name] = UPPER([Name])')]);
 
       expect(out.bindings).to.deep.eq(['e', 'e', 'n', 'c']);
+    });
+
+    it('a mixed update list binds plain values and raw bindings in statement order', () => {
+      const q = driver.insert().into('users').values({ Email: 'e', Name: 'n', Code: 'c', Note: 'o' });
+      q.onDuplicate('Email').update(['Code', RawQuery.create('[Name] = ?', ['r']), 'Note']);
+
+      expect(sql(q).bindings).to.deep.eq(['e', 'c', 'r', 'o', 'e', 'n', 'c', 'o']);
     });
   });
 

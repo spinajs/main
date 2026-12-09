@@ -10,7 +10,7 @@ import { MigrationTransactionMode } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import '@spinajs/orm-sqlite';
 import { resetTracing } from '@spinajs/tracing/testing';
-import { CLAIM_FAILURE_REDELIVERY_MS, decideDelivery, Event, QUEUE_CONFIGURATION_SCHEMA, QueueEvent, QueueHeaders, QueueService, isRedeliverLater, resolveDeliveryPolicy } from '../src/index.js';
+import { CLAIM_FAILURE_REDELIVERY_MS, decideDelivery, Event, QUEUE_CONFIGURATION_SCHEMA, QueueEvent, QueueHeaders, QueueService, isQueueRedelivery, isRedeliverLater, resolveDeliveryPolicy } from '../src/index.js';
 import { MemoryBroker, wireCopy } from '../src/testing/index.js';
 import { deferred, memoryClientOf, RecordingFaults, faultsHit, T0 } from './support/outbox-env.js';
 
@@ -178,12 +178,14 @@ describe('queue: event deduplication by MessageId', function () {
     const message = new PaymentCaptured({ PaymentId: 'p4', MessageId: '44444444-4444-4444-8444-444444444444' });
     const first = env.client.deliver(wireCopy(message));
     await running.promise;
-    await env.client.deliver(wireCopy(message)).catch((e: unknown) => errors.push(e));
+    // a forced count from earlier redeliveries does not stretch the wait: the holder's lease decides it
+    await env.client.deliver({ ...wireCopy(message), Headers: { [QueueHeaders.ForcedCount]: '3' } }).catch((e: unknown) => errors.push(e));
     blocked.resolve();
     await first;
     expect(calls).to.equal(1);
     expect(errors).to.have.length(1);
     expect(isRedeliverLater(errors[0])).to.equal(true);
+    expect(isQueueRedelivery(errors[0]), 'the queue marks its own RedeliverLater').to.equal(true);
     // the route has no retries and drops a failed event, and still the duplicate is redelivered, its count unchanged
     const policy = resolveDeliveryPolicy(env.client, message);
     expect(policy).to.include({ maxRetries: 0, onEventFailure: 'drop' });
@@ -219,6 +221,7 @@ describe('queue: event deduplication by MessageId', function () {
     expect(handled).to.have.length(1);
     expect(errors).to.have.length(1);
     expect(isRedeliverLater(errors[0])).to.equal(true);
+    expect(isQueueRedelivery(errors[0]), 'the queue marks its own RedeliverLater').to.equal(true);
 
     // the redelivery to the consumer that lost is acked without running the handler
     for (const s of consumers) await s.callback(wireCopy(message));
@@ -241,6 +244,7 @@ describe('queue: event deduplication by MessageId', function () {
     expect(errors).to.have.length(1);
     expect(errors[0]).to.be.instanceOf(IdempotencyInFlight);
     expect(isRedeliverLater(errors[0])).to.equal(false);
+    expect(isQueueRedelivery(errors[0])).to.equal(false);
     // a handler failure: dropped by the default policy, and under retries it is counted and ends in the dead-letter channel
     const policy = resolveDeliveryPolicy(env.client, message);
     expect(decideDelivery(message, 0, errors[0], policy)).to.include({ action: 'ack', dropped: true });
@@ -381,5 +385,54 @@ describe('queue: event deduplication by MessageId', function () {
     await env.client.emit(wireCopy(message));
     await env.client.deliverAll();
     expect(handled).to.deep.equal(['p9', 'p10', 'p10']);
+  });
+  it('backs a failing claim off 1 s, 2 s, 4 s ... up to 64 s, and starts again at 1 s after a claim that succeeded', async () => {
+    const env = await boot({ store: FlakyIdempotencyStore.name, ...RETRIED });
+    const forcedCounts: (string | undefined)[] = [];
+    await env.queue.consume<PaymentCaptured>(
+      PaymentCaptured,
+      async (m) => {
+        forcedCounts.push(m.Headers?.[QueueHeaders.ForcedCount]);
+        if (forcedCounts.length === 1) throw new Error('the handler fails once');
+      },
+      'ledger',
+    );
+    await env.queue.emit(new PaymentCaptured({ PaymentId: 'p14' }));
+    claims = 0;
+    storeFailures.claim = new Error('database unavailable');
+    await env.client.deliverAll();
+    expect(claims).to.equal(1);
+
+    // every step arms one more failure, so each claim the clock lets through fails; a wait ends at the next claim
+    const waits: number[] = [];
+    let waited = 0;
+    for (let step = 0; step < 400 && waits.length < 8; step++) {
+      const before = claims;
+      storeFailures.claim = new Error('database unavailable');
+      await env.clock.advance(1000);
+      waited += 1000;
+      await env.client.deliverAll();
+      if (claims > before) {
+        waits.push(waited);
+        waited = 0;
+      }
+    }
+    storeFailures.claim = undefined;
+    expect(waits).to.deep.equal([1000, 2000, 4000, 8000, 16_000, 32_000, 64_000, 64_000]);
+
+    // the claim succeeds and the handler fails: its counted retry carries x-forced-count 0
+    await env.clock.advance(64_000);
+    await env.client.deliverAll();
+    expect(forcedCounts).to.deep.equal(['9']);
+    const before = claims;
+    storeFailures.claim = new Error('database unavailable');
+    await env.client.deliverAll();
+    expect(claims, 'the retry is due at once, and its claim fails').to.equal(before + 1);
+    await env.clock.advance(CLAIM_FAILURE_REDELIVERY_MS - 1);
+    await env.client.deliverAll();
+    expect(claims, 'the first delay again').to.equal(before + 1);
+    await env.clock.advance(1);
+    await env.client.deliverAll();
+    expect(forcedCounts).to.deep.equal(['9', '1']);
   });
 });

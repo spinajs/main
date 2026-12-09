@@ -163,9 +163,10 @@ Swap the compilers at boot, before the first list runs.
 
 - **Database clock.** Expiry in a list is judged by the database's now; a check uses `AuthzClock`. Keep both hosts on one time source ([Access lists](../authz-orm/01-access-lists.md)).
 - **Every subject travels.** A principal in many sets gives a long `subject_key IN (...)` list. There is no cap.
-- **Strict args.** `parseRbacPlanArgs` accepts only `subjects`, `roles` and `global`. Other keys, such as `membership` or `memberKeys`, are refused with an `Error`.
+- **Strict args.** `parseRbacPlanArgs` accepts only `subjects`, `roles`, `global` and `deny`. Other keys, such as `membership` or `memberKeys`, are refused with an `Error`.
 - **Rules block lists.** A `restrict`, `cap` or matching `threshold` rule makes the permission unlistable on that type: boot refuses it, and a plan that still meets one is a `model_error` deny-all.
-- **Plan expiry.** The plan's `validUntil` is the earliest expiry among the assignments and set memberships that contributed.
+- **Plan expiry.** The plan's `validUntil` is the earliest expiry among the assignments and set memberships that contributed, the scoped assignments a permit term reads and the deny assignments a deny term reads included: the term's SQL drops such a row when it expires, and nothing announces that.
+- **Kept plans.** `RbacModel.listPlanCacheable()` answers `true`, so a list cache may keep an RBAC plan until its `validUntil`; `rbac.assignment` names the `subject:<principalKey>` tag of each holder key (`cacheTags`), the tag a change of that holder's assignments or memberships publishes. A deny term keeps `deny: true`, so a deny whose `expires_at` the database cannot read still hides its rows in a kept plan.
 - **Relations need the column.** A relation term on a model without an `owner`/`self` relation column adds nothing for that relation.
 
 ## Best practices

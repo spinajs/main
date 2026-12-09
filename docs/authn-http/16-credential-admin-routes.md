@@ -4,7 +4,7 @@
 
 ## How it works
 
-1. **Controller gate.** `CredentialAdminRuleRegistered`: 404 `not_found` unless a `CredentialAdminRule` class is registered as an `ActionHook` (`credentialAdminRuleRegistered()` of `@spinajs/authn/hooks`). A rule registered by a factory does not count: the gate finds it by its class.
+1. **Controller gate.** `CredentialAdminRuleRegistered`: the 404 of a path no route serves (see [Route groups](07-route-groups.md#how-it-works)) unless a `CredentialAdminRule` class is registered as an `ActionHook` (`credentialAdminRuleRegistered()` of `@spinajs/authn/hooks`). A rule registered by a factory does not count: the gate finds it by its class.
 2. **Route group.** Each route's group starts with its own gate, then `[Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy]`:
 
    | Route | Gate | Needs |

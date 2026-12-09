@@ -49,10 +49,10 @@ describe("PerfRollup middleware", () => {
     expect(sink.rollups).to.have.length(1);
     expect(sink.rollups[0].requestId).to.eq("r1");
     expect(sink.rollups[0].byName["orm.query"].count).to.eq(3);
-    expect(sink.rollups[0].labels).to.deep.include({ method: "GET", route: "/x", status: 200 });
+    expect(sink.rollups[0].labels).to.deep.include({ method: "GET", route: "<unmatched>", status: 200 });
   });
 
-  it("falls back to the path without the query when no route matched", async () => {
+  it("labels a request no route matched <unmatched>, never with its path", async () => {
     const mw = await DI.resolve(PerfRollup);
     const ctx = ctxOf("/x/42?token=Zq7perfTokenRw3", 404, "r3");
 
@@ -60,7 +60,19 @@ describe("PerfRollup middleware", () => {
     mw.onFinish({ ...ctx, aborted: false, settled: Promise.resolve({}) });
 
     expect(sink.rollups).to.have.length(1);
-    expect(sink.rollups[0].labels).to.deep.include({ method: "GET", route: "/x/42", status: 404 });
+    expect(sink.rollups[0].labels).to.deep.include({ method: "GET", route: "<unmatched>", status: 404 });
+  });
+
+  it("gives 1000 distinct unmatched paths one route label", async () => {
+    const mw = await DI.resolve(PerfRollup);
+    for (let i = 0; i < 1000; i++) {
+      const ctx = ctxOf(`/probe/${i}/Zq7perfScan${i}`, 404, `s${i}`);
+      mw.onBefore(ctx);
+      mw.onFinish({ ...ctx, aborted: false, settled: Promise.resolve({}) });
+    }
+
+    expect(sink.rollups).to.have.length(1000);
+    expect([...new Set(sink.rollups.map((r) => r.labels?.route))]).to.deep.eq(["<unmatched>"]);
   });
 
   it("uses the mounted path of the matched route for the route label", async () => {

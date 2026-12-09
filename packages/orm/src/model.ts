@@ -1,15 +1,15 @@
 import type { ModelData, ModelDataWithRelationData, ModelDataWithRelationDataSearchable, PartialArray, PickRelations } from './types.js';
 import { SortOrder } from './enums.js';
 import { MODEL_DESCTRIPTION_SYMBOL } from './symbols.js';
-import { ORM_MODEL_FACTORY } from './tokens.js';
-import { RelationType, InsertBehaviour, ModelToSqlConverter, ObjectToSqlConverter, ServerResponseMapper } from './interfaces.js';
-import type { IModelDescriptor, IInsertResult, IUpdateResult, IOrderByBuilder, ISelectQueryBuilder, IWhereBuilder, QueryScope, IModelBase, IColumnDescriptor, IRelationDescriptor, IDehydrateOptions, ISaveOptions, ISaveResult, ITransactionOptions } from './interfaces.js';
+import { ORM_CONNECTION, ORM_MODEL_FACTORY } from './tokens.js';
+import { RelationType, InsertBehaviour, ModelToSqlConverter, ObjectToSqlConverter, QueryMiddleware, ServerResponseMapper } from './interfaces.js';
+import type { IModelDescriptor, IInsertResult, IUpdateResult, IOrderByBuilder, ISelectQueryBuilder, IWhereBuilder, QueryScope, IModelBase, IColumnDescriptor, IRelationDescriptor, IDehydrateOptions, IFillOptions, ISaveOptions, ISaveResult, ITransactionOptions } from './interfaces.js';
 import type { WhereFunction } from './types.js';
 import type { LiteralColumn, OrmStrict, WhereCatchAllColumn, WhereColumn, WhereOperator, WhereValue } from './typing.js';
 import { RawQuery, UpdateQueryBuilder, TruncateTableQueryBuilder, SelectQueryBuilder, DeleteQueryBuilder, InsertQueryBuilder, createQuery, _descriptor } from './builders.js';
+import type { QueryBuilder } from './builders.js';
 import type { Op, SqlOperator } from './enums.js';
-import type { Orm } from './orm.js';
-import { ModelHydrator } from './hydrators.js';
+import { ModelHydrator, ModelInputHydrator } from './hydrators.js';
 import { OrmException } from './exceptions.js';
 import { StandardModelDehydrator, StandardModelWithRelationsDehydrator } from './dehydrators.js';
 import type { Wrap } from './statements.js';
@@ -18,14 +18,19 @@ import { SingleRelation } from './relation-objects.js';
 import type { Relation } from './relation-objects.js';
 import { baselineValue, createSnapshot, snapshotEquals, snapshotValue } from './snapshot.js';
 import type { IModelChange, IModelSnapshot } from './snapshot.js';
+import { modelWriteHints } from './write-hints.js';
 import { UnitOfWork } from './unit-of-work.js';
 import { quoterOf } from './quoting.js';
 import { registerModelBase } from './model-registry.js';
-import { columnToDb, hydratedKey } from './column-values.js';
+import { columnToDb, hydratedKey, hydratedValue } from './column-values.js';
 import { assertUpdateKey, effectiveForeignKeys, updateValues, writeBackRelationKeys } from './relation-keys.js';
+import { columnRestore, guardRelationKeys } from './write-guards.js';
+import { rowHooks, withRowHooks } from './model-hook-runner.js';
+import type { RowHooks } from './model-hook-runner.js';
+import { modelDriver } from './model-driver.js';
 
 import { DI, isConstructor, isClass, getInheritedDescriptor } from '@spinajs/di';
-import type { IContainer, Constructor } from '@spinajs/di';
+import type { IContainer, Constructor, Class } from '@spinajs/di';
 
 import { DateTime } from 'luxon';
 import _ from 'lodash';
@@ -75,6 +80,9 @@ export class ModelBase<M = unknown> implements IModelBase {
    */
   private __snapshot__: IModelSnapshot | null = null;
 
+  /** The value `setDefaults()` gave each column that no `fill()` or `hydrate()` has set since. Read by `defaultedColumns()`. */
+  private __defaults__ = new Map<string, unknown>();
+
   public static readonly _queryScopes: QueryScope;
 
   /**
@@ -90,7 +98,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    */
   public get Container() {
     if (!this._container) {
-      const driver = DI.resolve<OrmDriver>('OrmConnection', [this.ModelDescriptor!.Connection!]);
+      const driver = DI.resolve(ORM_CONNECTION, [this.ModelDescriptor!.Connection, this.constructor]);
       if (!driver) {
         throw new Error(`model ${this.constructor.name} have invalid connection ${this.ModelDescriptor!.Connection}, please check your db config file or model connection name`);
       }
@@ -347,9 +355,7 @@ export class ModelBase<M = unknown> implements IModelBase {
   }
 
   public driver(): OrmDriver {
-    const orm = DI.get<Orm>('Orm')!;
-    const driver = orm.Connections.get(this.ModelDescriptor!.Connection!);
-    return driver!;
+    return DI.resolve(ORM_CONNECTION, [this.ModelDescriptor!.Connection, this.constructor])!;
   }
 
   /**
@@ -405,7 +411,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    *
    * @param _data - data to insert
    */
-  public static insert<T extends typeof ModelBase>(this: T, _data: InstanceType<T> | Partial<InstanceType<T>> | PickRelations<T> | Array<InstanceType<T>> | Array<Partial<InstanceType<T>>>, _insertBehaviour: InsertBehaviour = InsertBehaviour.None): InsertQueryBuilder {
+  public static insert<T extends typeof ModelBase>(this: T, _data: InstanceType<T> | Partial<InstanceType<T>> | PickRelations<T> | Array<InstanceType<T>> | Array<Partial<InstanceType<T>>>, _insertBehaviour: InsertBehaviour = InsertBehaviour.None): Promise<IUpdateResult> {
     throw new Error('Not implemented');
   }
 
@@ -603,17 +609,66 @@ export class ModelBase<M = unknown> implements IModelBase {
     this.setDefaults();
 
     if (data) {
-      this.hydrate(data as any);
+      this.fill(data as any);
     }
   }
 
   /**
-   * Fills model with data. It only fills properties that exists in database
+   * Fills the model from a database row: columns, relations, and every other key of the row ( join columns,
+   * aliases ). For data from the application or a request use `fill()`.
    *
-   * @param data - data to fill
+   * @param data - a row
    */
   public hydrate(data: Partial<this>) {
+    this.forgetDefaults(data);
     this.Container.resolve(Array.ofType(ModelHydrator)).forEach((h) => h.hydrate(this, data));
+  }
+
+  /**
+   * Fills the model from application or request data. Takes only what the model descriptor names: its columns
+   * and its relations, and not its `@Guarded()` ones unless `options.withGuarded` is set. A belongs-to relation
+   * whose foreign key is guarded counts as guarded too.
+   *
+   * @param data - values by column or relation name
+   * @param options - fill options
+   */
+  public fill(data: Partial<this>, options?: IFillOptions): void {
+    const guarded = options?.withGuarded ? [] : this.guardedKeys();
+    const values = guarded.length === 0 ? data : (Object.fromEntries(Object.entries(data).filter(([key]) => !guarded.includes(key))) as Partial<this>);
+
+    this.forgetDefaults(values);
+    this.Container.resolve(Array.ofType(ModelInputHydrator)).forEach((h) => h.fill(this, values));
+  }
+
+  private guardedKeys(): string[] {
+    const guarded = this.ModelDescriptor?.Guarded ?? [];
+    if (guarded.length === 0) {
+      return guarded;
+    }
+
+    // a belongs-to relation writes its foreign key on save, so it would bypass the guard on that key
+    const viaRelation = [...(this.ModelDescriptor?.Relations ?? [])].filter(([, r]) => r.Type === RelationType.One && guarded.includes(r.ForeignKey)).map(([name]) => name);
+    return [...guarded, ...viaRelation];
+  }
+
+  private forgetDefaults(data: Partial<this>): void {
+    // the hydrators skip an undefined value, so such a column keeps its default
+    for (const [column, value] of Object.entries(data)) {
+      if (value !== undefined) {
+        this.__defaults__.delete(column);
+      }
+    }
+  }
+
+  /**
+   * Columns that still hold the value the constructor filled in from the column default, and that the caller did not
+   * set since: not in the constructor's data, a `fill()` or a `hydrate()`, not through a relation, not by assigning another value.
+   * An assignment of the very value the default gave is not seen.
+   */
+  public defaultedColumns(): string[] {
+    const throughRelation = effectiveForeignKeys(this);
+
+    return [...this.__defaults__].filter(([column, value]) => !throughRelation.has(column) && Object.is(Reflect.get(this, column), value)).map(([column]) => column);
   }
 
   /**
@@ -704,7 +759,7 @@ export class ModelBase<M = unknown> implements IModelBase {
   public clone(options?: { omit?: string[]; relations?: string[] }): this {
     const descriptor = this.ModelDescriptor!;
     const copy = new (this.constructor as Constructor<this>)();
-    _copyColumns(this, copy, descriptor, options?.omit);
+    _copyColumns(this, copy, descriptor, options?.omit).forEach((column) => copy.__defaults__.delete(column));
 
     const paths = _.groupBy(options?.relations ?? [], (path) => path.split('.')[0]);
     for (const [name, nested] of Object.entries(paths)) {
@@ -753,24 +808,42 @@ export class ModelBase<M = unknown> implements IModelBase {
    * deletes enitt from db. If model have SoftDelete decorator, model is marked as deleted
    */
   public async destroy() {
-    // A composite key is a tuple, and a tuple is ALWAYS truthy - so the old `!pk` guard
-    // would happily issue a DELETE for a model whose key columns are still unset.
-    const pk = this.PrimaryKeyValue;
-    const missing = Array.isArray(pk) ? pk.some((v) => v === null || v === undefined) : !pk;
-    if (missing) {
+    const keys = pkColumns(this.ModelDescriptor!);
+    if (keys.length === 0 || missingKeyColumns(this, keys).length !== 0) {
       return;
     }
 
-    const lock = versionLock(this);
+    const pk = this.PrimaryKeyValue;
+
     const query = (this.constructor as typeof ModelBase).destroy(pk) as unknown as DeleteQueryBuilder<ModelBase> | UpdateQueryBuilder<ModelBase>;
+    query.Context.instanceWrite = true;
+    query.Context.writeHints = modelWriteHints(this);
+    const operation = this.ModelDescriptor!.SoftDelete?.DeletedAt ? 'soft-delete' : 'delete';
+
+    // `any` as before: the early return above resolves to undefined, which IModelBase.destroy() does not declare
+    const result: any = await withRowHooks(rowHooks(operation, 'instance', query.Driver, [this]), query.Driver, () => this.destroyRow(query));
+
+    return result;
+  }
+
+  private async destroyRow(query: DeleteQueryBuilder<ModelBase> | UpdateQueryBuilder<ModelBase>): Promise<unknown> {
+    const lock = versionLock(this);
     if (lock && query instanceof UpdateQueryBuilder) {
       query.update(withVersion(lock, query.Value));
     }
     whereVersion(lock, query);
 
-    // `any` as before: the early return above resolves to undefined, which IModelBase.destroy() does not declare
-    const result: any = await query;
+    const result: unknown = await query;
     settleVersion(lock, result, this);
+
+    const deletedAt = this.ModelDescriptor?.SoftDelete?.DeletedAt;
+    if (deletedAt && query instanceof UpdateQueryBuilder) {
+      const written: unknown = Reflect.get(query.Value, deletedAt);
+      Reflect.set(this, deletedAt, written);
+      // The row holds it now, so it is no change a later update() would write.
+      const column = this.snapshotColumns().find((c) => c.Name === deletedAt);
+      this.__snapshot__?.Columns.set(deletedAt, snapshotValue(written, column?.Converter));
+    }
 
     return result;
   }
@@ -779,20 +852,36 @@ export class ModelBase<M = unknown> implements IModelBase {
    * If model can be in achived state - sets archived at date and saves it to db
    */
   public async archive() {
-    if (!this.ModelDescriptor!.Archived) {
-      throw new OrmException('archived at column not exists in model');
+    // The descriptor default is `{ ArchivedAt: '' }`, so only the column name tells an @Archived() model.
+    if (!this.ModelDescriptor!.Archived?.ArchivedAt) {
+      throw new OrmException(`archive() of ${this.ModelDescriptor!.Name}: the model declares no @Archived() column`);
     }
     refuseWriteOfMissingTable(this.ModelDescriptor!);
 
     assertUpdateKey(this.ModelDescriptor!, this);
 
+    const driver = modelDriver(this.constructor as typeof ModelBase);
+    return await withRowHooks(rowHooks('archive', 'instance', driver, [this]), driver, () => this.archiveRow());
+  }
+
+  private async archiveRow(): Promise<IUpdateResult> {
     const archivedAt = this.ModelDescriptor!.Archived.ArchivedAt;
     const previous: unknown = Reflect.get(this, archivedAt);
     Reflect.set(this, archivedAt, DateTime.utc());
 
+    // The change set, as update() writes it: a column another write changed since the load is not reverted.
+    // Never the soft-delete column: instance destroy() leaves the property unset, and without a snapshot
+    // every column is pending.
+    const deletedAt = this.ModelDescriptor!.SoftDelete?.DeletedAt;
+    const columns = [...new Set([...this.pendingColumns(), archivedAt])].filter((column) => column !== deletedAt);
+    const values = updateValues(this, columns);
+
     const lock = versionLock(this);
     const { query } = this.createUpdateQuery();
-    query.update(withVersion(lock, this.toSql()));
+    query.Context.instanceWrite = true;
+    guardRelationKeys(query, [this], 'update');
+    query.update(withVersion(lock, values));
+    query.Context.writeHints = modelWriteHints(this, columns);
     wherePk(query, this.ModelDescriptor!, this.PrimaryKeyValue);
     whereVersion(lock, query);
 
@@ -805,7 +894,7 @@ export class ModelBase<M = unknown> implements IModelBase {
       throw err;
     }
 
-    // The whole model is in the database now - that is the baseline for the next update().
+    // The written columns are in the database now - that is the baseline for the next update().
     this.writeBackRelationKeys();
     this.takeSnapshot();
 
@@ -822,36 +911,52 @@ export class ModelBase<M = unknown> implements IModelBase {
    * A model with no snapshot ( never hydrated ) reports every column as changed, which is the
    * right answer: there is no baseline to be more precise than.
    *
-   * @param data - optional patch hydrated onto the model first
+   * @param data - optional patch, applied with fill() first
    */
   public async update(data?: Partial<this>) {
     // before the change set: without the table's columns it is empty and the update would resolve writing nothing
     refuseWriteOfMissingTable(this.ModelDescriptor!);
 
+    if (data) {
+      this.fill(data);
+    }
+
+    // Nothing to write: no statement and no hook. Checked against the diff, so re-assigning a column its current
+    // value produces no UPDATE.
+    if (this.pendingColumns().length === 0) {
+      return { RowsAffected: 0, LastInsertId: 0 };
+    }
+
+    assertUpdateKey(this.ModelDescriptor!, this);
+
+    const driver = modelDriver(this.constructor as typeof ModelBase);
+    return await withRowHooks(rowHooks('update', 'instance', driver, [this]), driver, () => this.updateRow());
+  }
+
+  /** The changed columns but the key and the version column: what update() writes. */
+  protected pendingColumns(): string[] {
+    const lock = versionLock(this);
+    const keyColumns = this.ModelDescriptor!.PrimaryKey ?? [];
+    return this.changeSet()
+      .map((c) => c.Column)
+      .filter((c) => !keyColumns.includes(c) && c !== lock?.column);
+  }
+
+  private async updateRow() {
     const result = {
       RowsAffected: 0,
       LastInsertId: 0,
     };
 
-    if (data) {
-      this.hydrate(data);
-    }
-
     const lock = versionLock(this);
-    const keyColumns = this.ModelDescriptor!.PrimaryKey ?? [];
-    const changed = this.changeSet()
-      .map((c) => c.Column)
-      .filter((c) => !keyColumns.includes(c) && c !== lock?.column);
-
-    // Nothing to write. Checked against the diff, so re-assigning a column its current value
-    // no longer produces an UPDATE that sets it to what it already was.
+    // Read again after the before-update hooks: a column they changed is written too.
+    const changed = this.pendingColumns();
     if (changed.length === 0) {
       return result;
     }
 
-    assertUpdateKey(this.ModelDescriptor!, this);
-
     const updatedAt = this.ModelDescriptor!.Timestamps.UpdatedAt;
+    const restoreStamp = updatedAt ? columnRestore([this], [updatedAt]) : undefined;
     if (updatedAt) {
       (this as ModelBase & Record<string, unknown>)[updatedAt] = DateTime.utc();
       if (!changed.includes(updatedAt)) {
@@ -859,15 +964,17 @@ export class ModelBase<M = unknown> implements IModelBase {
       }
     }
 
-    // A change toSql() does not write ( an undefined property on sqlite, an undefined foreign key whose
-    // relation holds nothing ) leaves nothing to write either.
+    // A relation-managed key set to undefined is written by neither toSql() nor updateValues(): nothing to write.
     const values = withVersion(lock, updateValues(this, changed));
     if (Object.keys(values).length === 0) {
       return result;
     }
 
     const { query } = this.createUpdateQuery();
+    query.Context.instanceWrite = true;
+    guardRelationKeys(query, [this], 'update', restoreStamp);
     query.update(values);
+    query.Context.writeHints = modelWriteHints(this, changed);
     wherePk(query, this.ModelDescriptor!, this.PrimaryKeyValue);
     whereVersion(lock, query);
 
@@ -885,24 +992,32 @@ export class ModelBase<M = unknown> implements IModelBase {
    * primary key exists
    */
   public async insert(insertBehaviour: InsertBehaviour = InsertBehaviour.None) {
-    // Both run BEFORE the query is built, so an `assigned` key that was never supplied fails
-    // without touching the database.
     refuseWriteOfMissingTable(this.ModelDescriptor!);
     refuseReplace(this.ModelDescriptor!, insertBehaviour);
+    const driver = modelDriver(this.constructor as typeof ModelBase);
+    return await withRowHooks(rowHooks('insert', 'instance', driver, [this], insertBehaviour), driver, () => this.insertRow(insertBehaviour));
+  }
+
+  /** Runs after the before-insert hooks, so a key or a NOT NULL column a hook sets is there for the checks and the conversion. */
+  private async insertRow(insertBehaviour: InsertBehaviour) {
+    // Both run BEFORE the query is built, so an `assigned` key that was never supplied fails
+    // without touching the database.
     generateClientSideKeys(this, this.ModelDescriptor!);
     assertAssignedKeys(this, this.ModelDescriptor!);
     const undoVersion = startVersion(this);
 
     const { query, description } = this.createInsertQuery();
+    query.Context.instanceWrite = true;
     const sResponseMapper = query.Container.resolve(ServerResponseMapper);
     const values = this.toSql();
+    guardRelationKeys(query, [this], 'insert');
 
     switch (insertBehaviour) {
       case InsertBehaviour.InsertOrIgnore:
         query.orIgnore();
         break;
       case InsertBehaviour.InsertOrUpdate:
-        query.onDuplicate(_upsertTarget(this, description)).update(_upsertColumns(description, values));
+        query.onDuplicate(_upsertTarget(this, description)).update(_upsertColumns(query, description, values, this));
         break;
       case InsertBehaviour.InsertOrReplace:
         query.orReplace();
@@ -917,7 +1032,7 @@ export class ModelBase<M = unknown> implements IModelBase {
       query.returning(pkColumns(description));
     }
 
-    query.middleware({
+    query.attachMiddleware({
       afterQuery: (data: IInsertResult) => {
         // Do not overwrite a key the caller already supplied ( uuid / assigned strategies ).
         const key = lacksKey(this) ? sResponseMapper.insertedKeys(data, query)?.[0] : undefined;
@@ -927,8 +1042,6 @@ export class ModelBase<M = unknown> implements IModelBase {
 
         return data;
       },
-      modelCreation: (): any => null,
-      afterHydration: (): any => null,
     });
 
     // Awaited here, not by the caller: the afterQuery middleware above backfills a generated key
@@ -1014,6 +1127,7 @@ export class ModelBase<M = unknown> implements IModelBase {
       }
 
       (this as any)[c.Name] = (model as any)[c.Name];
+      this.__defaults__.delete(c.Name);
     }
 
     // Every column now holds what the database holds - that is the new baseline, not the one
@@ -1040,6 +1154,11 @@ export class ModelBase<M = unknown> implements IModelBase {
         // a server-side expression (postgres `gen_random_uuid()`, `CURRENT_TIMESTAMP`): left unset so the insert takes it
       } else {
         (this as any)[c.Name] = c.DefaultValue;
+      }
+
+      const filled: unknown = Reflect.get(this, c.Name);
+      if (filled !== undefined) {
+        this.__defaults__.set(c.Name, filled);
       }
     });
 
@@ -1086,7 +1205,8 @@ export class ModelBase<M = unknown> implements IModelBase {
 registerModelBase(ModelBase);
 
 
-// A composite key is a tuple, and a tuple is always truthy: check every part. Same trap as destroy().
+// A composite key is an always-truthy tuple: check every part. A scalar 0 or '' counts as missing here, unlike in
+// destroy(): MySQL generates a key for an AUTO_INCREMENT 0, and the mappers report a key only when the database made one.
 function lacksKey(model: ModelBase): boolean {
   const current: unknown = model.PrimaryKeyValue;
   return Array.isArray(current) ? current.some((v) => v === null || v === undefined) : !current;
@@ -1123,12 +1243,22 @@ function _upsertTarget(row: any, description: IModelDescriptor): string[] | unde
     return keys;
   }
 
+  return _businessKeyTarget(has, description);
+}
+
+/**
+ * The static upsert's arbiter: the single non-key unique column the row carries, also when it carries its key (an
+ * upsert by a business key), else the key. The untargeted form names the key too on postgres (which flags it
+ * `Unique`), and the key with a unique column matches no constraint on postgres or sqlite.
+ */
+function _businessKeyTarget(has: (column: string) => boolean, description: IModelDescriptor): string[] | undefined {
   const unique = description.Columns.filter((c) => c.Unique && !c.PrimaryKey && has(c.Name)).map((c) => c.Name);
   if (unique.length > 1) {
     return undefined;
   }
 
-  return unique.length === 1 ? unique : keys;
+  const keys = pkColumns(description);
+  return unique.length === 1 ? unique : keys.length > 0 ? keys : undefined;
 }
 
 /**
@@ -1136,21 +1266,56 @@ function _upsertTarget(row: any, description: IModelDescriptor): string[] | unde
  * otherwise get its DEFAULT over the stored value. A written conflict-target column stays, though it changes nothing:
  * without it the clause can become DO NOTHING, which returns no row, and a row found by a unique column would not come
  * back with its key.
+ *
+ * On a conflict `@CreatedAt` keeps its stored value and `@UpdatedAt` takes `DateTime.utc()` through the column's
+ * converter, as `update()` writes it. VALUES stays as the model holds it, so a new row is written as a plain insert
+ * writes it. With nothing else to update nothing is stamped, and the clause stays DO NOTHING.
+ *
+ * A model's column that still holds the default its constructor filled in (`defaultedColumns()`) is left out as well:
+ * the caller did not set it. The `@SoftDelete()` column stays, so an upsert restores a soft-deleted row it hits.
  */
-function _upsertColumns(description: IModelDescriptor, values: object): string[] {
+function _upsertColumns(query: InsertQueryBuilder, description: IModelDescriptor, values: object, row?: ModelBase): Array<string | RawQuery> {
   const written = new Set(
     Object.entries(values)
       .filter(([, v]) => v !== undefined)
       .map(([k]) => k),
   );
+  const defaulted = new Set(row?.defaultedColumns());
+  const { CreatedAt: createdAt, UpdatedAt: updatedAt } = description.Timestamps;
+  const set = (column: string) => !defaulted.has(column) || column === description.SoftDelete.DeletedAt;
 
-  return description.Columns.filter((c) => !c.PrimaryKey && !c.Virtual && !c.Ignore && c.Name !== description.VersionColumn && written.has(c.Name)).map((c) => c.Name);
+  const columns = description.Columns.filter(
+    (c) => !c.PrimaryKey && !c.Virtual && !c.Ignore && c.Name !== description.VersionColumn && c.Name !== createdAt && c.Name !== updatedAt && written.has(c.Name) && set(c.Name),
+  ).map((c) => c.Name);
+
+  if (!updatedAt || columns.length === 0) {
+    return columns;
+  }
+
+  return [...columns, RawQuery.create(`${quoterOf(query).quote(updatedAt)} = ?`, [columnToDb(description, updatedAt, DateTime.utc())])];
 }
 
-function _copyColumns(source: ModelBase, copy: ModelBase, descriptor: IModelDescriptor, omit: string[] = []): void {
+function _applyInsertBehaviour(query: InsertQueryBuilder, description: IModelDescriptor, values: object, row: unknown, insertBehaviour: InsertBehaviour): void {
+  switch (insertBehaviour) {
+    case InsertBehaviour.InsertOrIgnore:
+      query.orIgnore();
+      break;
+    case InsertBehaviour.InsertOrUpdate: {
+      const has = (c: string) => Reflect.get(values, c) !== undefined && Reflect.get(values, c) !== null;
+      query.onDuplicate(_businessKeyTarget(has, description)).update(_upsertColumns(query, description, values, row instanceof ModelBase ? row : undefined));
+      break;
+    }
+    case InsertBehaviour.InsertOrReplace:
+      query.orReplace();
+      break;
+  }
+}
+
+function _copyColumns(source: ModelBase, copy: ModelBase, descriptor: IModelDescriptor, omit: string[] = []): string[] {
   const skip = [...pkColumns(descriptor), ...omit];
   const values = source as ModelBase & Record<string, unknown>;
   const target = copy as ModelBase & Record<string, unknown>;
+  const copied: string[] = [];
 
   for (const column of descriptor.Columns) {
     // eslint-disable-next-line security/detect-object-injection
@@ -1162,7 +1327,10 @@ function _copyColumns(source: ModelBase, copy: ModelBase, descriptor: IModelDesc
 
     // eslint-disable-next-line security/detect-object-injection
     target[column.Name] = value instanceof DateTime ? value : _.cloneDeep(value);
+    copied.push(column.Name);
   }
+
+  return copied;
 }
 
 function _preparePkWhere(description: IModelDescriptor, query: ISelectQueryBuilder<any>, model: ModelBase) {
@@ -1201,19 +1369,109 @@ function _prepareOrderBy(description: IModelDescriptor, query: IOrderByBuilder, 
 }
 
 
-/** `data` with every value whose column has a converter in its database form, as an insert converts it. */
-function _toColumnValues(data: Record<string, unknown>, descriptor: IModelDescriptor): Record<string, unknown> {
-  const values: Record<string, unknown> = {};
+/**
+ * The keys of `data` that name neither a column nor a relation, bound as they are since no converter exists for them:
+ * a model whose table was missing when the Orm read it knows only its declared columns, and its static update writes the rest.
+ */
+function _undescribedValues(data: object, descriptor: IModelDescriptor): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(data).filter(([key, value]) => value !== undefined && !descriptor.Relations.has(key) && !descriptor.Columns.some((c) => c.Name === key)));
+}
 
-  for (const [key, value] of Object.entries(data)) {
-    if (descriptor.Columns.find((c) => c.Name === key)?.Ignore) {
-      continue;
-    }
+function _rowsOf(data: unknown): unknown[] {
+  return Array.isArray(data) ? data : [data];
+}
 
-    values[key] = columnToDb(descriptor, key, value);
+/** A list with a plain row stays a bulk statement: its instances run their row hooks, the statement the bulk pair. */
+function _markInstanceInsert(query: InsertQueryBuilder, instances: readonly ModelBase[], data: unknown): void {
+  if (instances.length > 0 && instances.length === _rowsOf(data).length) {
+    query.Context.instanceWrite = true;
+  }
+}
+
+/**
+ * Runs the key strategies over every row before any SQL is built, so a missing `assigned` key fails with a clear
+ * message instead of a NOT NULL violation. A refused row puts back the keys and versions the rows before it were given.
+ */
+function _startInsertRows(rows: readonly object[], description: IModelDescriptor, restoreRows: () => void): void {
+  try {
+    rows.forEach((row) => {
+      generateClientSideKeys(row, description);
+      assertAssignedKeys(row, description);
+      startVersionOf(description, row, row instanceof ModelBase);
+    });
+  } catch (err) {
+    restoreRows();
+    throw err;
+  }
+}
+
+/**
+ * Runs the before-insert hooks of a static insert, ahead of the key strategies and the conversion as in
+ * ModelBase.insert(): a hook may supply a key or a NOT NULL column. Runs none and answers false when a hook asks for a
+ * transaction and none is open: the insert then enters itself again inside one. Never a savepoint.
+ */
+async function _beforeStaticInsert(hooks: RowHooks | undefined, driver: OrmDriver): Promise<boolean> {
+  if (hooks === undefined) return true;
+  if (hooks.transactional && driver.CurrentTransaction === undefined) return false;
+  await hooks.before();
+  return true;
+}
+
+/** With hooks the statement runs here: the after-insert hooks need the keys it backfills. */
+function _afterStaticInsert(query: InsertQueryBuilder, hooks: RowHooks | undefined): InsertQueryBuilder | Promise<IUpdateResult> {
+  if (hooks === undefined) return query;
+  return (async () => {
+    const result = await query;
+    await hooks.after();
+    return result;
+  })();
+}
+
+/** One column of the rows a select returns, in its model form, nulls left out: `whereIn()` converts each value for the target column again. */
+async function _columnValues(query: SelectQueryBuilder, descriptor: IModelDescriptor, column: string): Promise<unknown[]> {
+  const rows = await query.asRaw<Record<string, unknown>[]>();
+  return rows.filter((row) => row[column] !== null && row[column] !== undefined).map((row) => hydratedValue(descriptor, column, row));
+}
+
+/** `column` of the owner row, read by an executed select of the owner's model, so its query middlewares confine it. */
+function _ownerColumn(model: typeof ModelBase, descriptor: IModelDescriptor, ownerKey: unknown, column: string): Promise<unknown[]> {
+  const { query } = createQuery(model, SelectQueryBuilder);
+  query.clearColumns();
+  query.select(column);
+  wherePk(query, descriptor, ownerKey);
+  return _columnValues(query, descriptor, column);
+}
+
+/** Restricts the select it is attached to to the keys `keys()` reads when the select runs. */
+class TargetKeysMiddleware extends QueryMiddleware {
+  // After the authz guard (95), which would judge one key as a single-object load; the caller's conditions are
+  // grouped before the key is ANDed, so the place among the later middlewares does not matter.
+  public order = 96;
+
+  constructor(
+    private readonly key: string,
+    private readonly keys: () => Promise<unknown[]>,
+  ) {
+    super();
   }
 
-  return values;
+  public afterQueryCreation(): void {
+    // Attached after the builder exists: never called.
+  }
+
+  public async beforeQueryExecution(query: QueryBuilder): Promise<void> {
+    if (!(query instanceof SelectQueryBuilder)) return;
+    const keys = await this.keys();
+    // The caller's conditions become one group first, so an orWhere() among them cannot leave the key condition.
+    query.groupWhere().whereIn(this.key, keys);
+  }
+}
+
+/** A select of `target` limited to the keys `keys()` reads when it runs: the owner's and junction's own queries, never a sub-select inside it, which their middlewares would not confine. */
+function _targetsWhereKeyIn(target: Class<ModelBase>, key: string, keys: () => Promise<unknown[]>): SelectQueryBuilder {
+  const { query } = createQuery(target, SelectQueryBuilder);
+  query.attachMiddleware(new TargetKeysMiddleware(key, keys));
+  return query;
 }
 
 /** Bound to each model class at registration (orm.ts), so `this` is the class. */
@@ -1254,8 +1512,7 @@ export const MODEL_STATIC_MIXINS = staticMixins({
 
   driver(): OrmDriver {
     const dsc = this.getModelDescriptor();
-    const orm = DI.get<Orm>('Orm')!;
-    const driver = orm.Connections.get(dsc.Connection!);
+    const driver = DI.resolve(ORM_CONNECTION, [dsc.Connection, this]);
 
     if (!driver) {
       throw new Error(`model ${this.name} have invalid connection ${dsc.Connection}, please check your db config file or model connection name`);
@@ -1264,87 +1521,55 @@ export const MODEL_STATIC_MIXINS = staticMixins({
     return driver;
   },
 
-  // Every branch now returns a builder or throws, so the `| undefined` is gone — it only ever
-  // described the unimplemented ManyToMany case. This matches ModelBase.populate's static stub.
-  populate(this: ModelBase, relation: string, owner: ModelBase | number | string): SelectQueryBuilder {
-    //TODO: fix cast
-    const modelDescriptor = (this as any).getModelDescriptor() as IModelDescriptor;
+  populate(relation: string, owner: ModelBase | number | string): SelectQueryBuilder {
+    const modelDescriptor = this.getModelDescriptor();
+    const relationDescriptor = modelDescriptor.Relations.get(relation);
 
-    if (!modelDescriptor) {
-      throw new OrmException(`Model ${this.constructor.name} has no descriptor`);
+    if (!relationDescriptor) {
+      throw new OrmException(`Model ${this.name} has no relation ${relation}`);
     }
 
-    if (!modelDescriptor.Relations.has(relation)) {
-      throw new OrmException(`Model ${this.constructor.name} has no relation ${relation}`);
-    }
+    const ownerKey = owner instanceof ModelBase ? owner.PrimaryKeyValue : owner;
 
-    const relationDescriptor = modelDescriptor.Relations.get(relation)!;
-
-    const hydrateMiddleware = {
-      afterQuery(data: any[]) {
-        return data;
-      },
-      modelCreation(_: any): ModelBase {
-        return DI.resolve(ORM_MODEL_FACTORY, [relationDescriptor.TargetModel]);
-      },
-      async afterHydration(_relationData: ModelBase[]) { },
-    };
-
+    // belongsTo and many-to-many build the target model's query, so query middlewares (authz-orm access marks,
+    // tenancy, soft delete) apply the rules of the rows it returns.
     switch (relationDescriptor.Type) {
       case RelationType.One: {
-        const { query: JoinQuery } = createQuery(relationDescriptor.SourceModel!, SelectQueryBuilder);
+        const foreignKey = relationDescriptor.ForeignKey;
+        // A loaded owner already passed its own scope, so its key is not read again. A column the instance was not
+        // loaded with reads null as well, so a null key is read from the owner instead.
+        const loaded: unknown = owner instanceof ModelBase ? Reflect.get(owner, foreignKey) : undefined;
+        if (loaded !== undefined && loaded !== null) {
+          return _targetsWhereKeyIn(relationDescriptor.TargetModel, relationDescriptor.PrimaryKey, () => Promise.resolve([loaded]));
+        }
 
-        // NOTE: we could use simple right join, but we use LEFT JOIN
-        // becouse sqlite does not support right join
-
-        // UPDATE: newest sqlite engine does support right join
-        // but nodejs drivers use older version of sqlite
-
-        JoinQuery.leftJoin({
-          joinModel: relationDescriptor.TargetModel,
-          queryCallback: function () {
-            this.select(new RawQuery(`${quoterOf(this).quote(this.TableAlias)}.*`));
-          },
-          // Both were omitted, so the join compiled to `$source$.undefined`. A belongsTo
-          // joins the owner's ForeignKey to the target's PrimaryKey — the same derivation
-          // SelectQueryBuilder uses for RelationType.One.
-          sourceTablePrimaryKey: relationDescriptor.ForeignKey,
-          joinTableForeignKey: relationDescriptor.PrimaryKey,
-        } as any);
-
-        // `wherePk`, not `where(descriptor.PrimaryKey, ...)`: PrimaryKey is a string[] since
-        // composite keys landed, and passing the array as a column name compiled to
-        // `column 0 not exists in model ...`.
-        wherePk(JoinQuery, relationDescriptor.SourceModel!.getModelDescriptor(), owner instanceof ModelBase ? owner.PrimaryKeyValue : owner);
-        JoinQuery.middleware(hydrateMiddleware);
-        return JoinQuery;
+        // `this`, not the descriptor's SourceModel: a relation declared on a base class names the base.
+        return _targetsWhereKeyIn(relationDescriptor.TargetModel, relationDescriptor.PrimaryKey, () => _ownerColumn(this, modelDescriptor, ownerKey, foreignKey));
       }
 
       case RelationType.ManyToMany: {
-        // Was a bare `break`, so this returned undefined and every caller crashed on the
-        // result. Read the junction table, join the target, and project the target's columns
-        // — the same shape ManyToManyRelation.compile() builds. A sub-query would be more
-        // direct but `whereIn` takes value arrays only.
-        if (!relationDescriptor.JunctionModel) {
+        const junctionModel = relationDescriptor.JunctionModel;
+        const junctionDescriptor = junctionModel ? extractModelDescriptor(junctionModel) : undefined;
+        if (!junctionModel || !junctionDescriptor) {
           throw new OrmException(`relation ${relation} on ${modelDescriptor.Name} has no junction model`);
         }
 
-        const { query: junctionQuery } = createQuery(relationDescriptor.JunctionModel, SelectQueryBuilder);
+        const sourceKey = relationDescriptor.PrimaryKey;
+        const junctionSourceKey = relationDescriptor.JunctionModelSourceModelFKey_Name!;
+        const junctionTargetKey = relationDescriptor.JunctionModelTargetModelFKey_Name!;
+        const linkedKeys = async (): Promise<unknown[]> => {
+          const owners = await _ownerColumn(this, modelDescriptor, ownerKey, sourceKey);
+          if (owners.length === 0) {
+            return [];
+          }
 
-        junctionQuery.clearColumns();
-        junctionQuery.leftJoin({
-          joinModel: relationDescriptor.TargetModel,
-          queryCallback: function () {
-            this.select(new RawQuery(`${quoterOf(this).quote(this.TableAlias)}.*`));
-          },
-          sourceTablePrimaryKey: relationDescriptor.JunctionModelTargetModelFKey_Name,
-          joinTableForeignKey: relationDescriptor.ForeignKey,
-        } as any);
-
-        junctionQuery.where(relationDescriptor.JunctionModelSourceModelFKey_Name!, owner instanceof ModelBase ? owner.PrimaryKeyValue : owner);
-        junctionQuery.middleware(hydrateMiddleware);
-
-        return junctionQuery;
+          const { query: links } = createQuery(junctionModel, SelectQueryBuilder);
+          links.clearColumns();
+          links.select(junctionTargetKey);
+          links.whereIn(junctionSourceKey, owners);
+          return _columnValues(links, junctionDescriptor, junctionTargetKey);
+        };
+        return _targetsWhereKeyIn(relationDescriptor.TargetModel, relationDescriptor.ForeignKey, linkedKeys);
       }
 
       case RelationType.Virtual:
@@ -1353,7 +1578,7 @@ export const MODEL_STATIC_MIXINS = staticMixins({
 
       case RelationType.Many: {
         const { query } = createQuery(relationDescriptor.TargetModel, SelectQueryBuilder);
-        query.where(relationDescriptor.ForeignKey, owner instanceof ModelBase ? owner.PrimaryKeyValue : owner);
+        query.where(relationDescriptor.ForeignKey, ownerKey);
         return query;
       }
 
@@ -1386,8 +1611,14 @@ export const MODEL_STATIC_MIXINS = staticMixins({
       throw new OrmException(`use model::update() function to update model`);
     }
 
-    const { query, description } = createQuery(this, UpdateQueryBuilder);
-    const values = _toColumnValues(data, description);
+    const { query, description, container } = createQuery(this, UpdateQueryBuilder);
+    const converter = container.resolve(ObjectToSqlConverter);
+    const values = { ..._undescribedValues(data, description), ...(converter.toSql(data, description) as Record<string, unknown>) };
+    // An empty update stays refused by the compiler rather than becoming a write of the stamp alone.
+    const updatedAt = description.Timestamps?.UpdatedAt;
+    if (updatedAt && Object.keys(values).length !== 0 && !Object.prototype.hasOwnProperty.call(values, updatedAt)) {
+      Object.assign(values, converter.toSql({ [updatedAt]: DateTime.utc() }, description));
+    }
     // a bulk update has no old version to match, but it must still invalidate every copy read before it
     const version = bulkVersionColumn(description, values);
     return version ? query.update(values).increment(version) : query.update(values);
@@ -1407,62 +1638,53 @@ export const MODEL_STATIC_MIXINS = staticMixins({
   /**
    * Try to insert new value
    */
-  async insert<T extends typeof ModelBase>(this: T, data: InstanceType<T> | Partial<InstanceType<T>> | Array<InstanceType<T>> | Array<Partial<InstanceType<T>>>, insertBehaviour: InsertBehaviour = InsertBehaviour.None) {
+  async insert<T extends typeof ModelBase>(this: T, data: InstanceType<T> | Partial<InstanceType<T>> | Array<InstanceType<T>> | Array<Partial<InstanceType<T>>>, insertBehaviour: InsertBehaviour = InsertBehaviour.None): Promise<IUpdateResult> {
 
 
     const { query, description, container } = createQuery(this, InsertQueryBuilder);
     refuseWriteOfMissingTable(description);
     refuseReplace(description, insertBehaviour);
 
+    const instances = _rowsOf(data).filter((row): row is ModelBase => row instanceof ModelBase);
+    _markInstanceInsert(query, instances, data);
+    const hooks = rowHooks('insert', 'static', query.Driver, instances, insertBehaviour);
+    if (!(await _beforeStaticInsert(hooks, query.Driver))) {
+      return await query.Driver.transaction(async () => await this.insert(data, insertBehaviour));
+    }
+
     const converter = container.resolve(ObjectToSqlConverter);
     const sResponseMapper = query.Container.resolve(ServerResponseMapper);
+    // what generateClientSideKeys() and startVersionOf() change below: a refused insert puts it back
+    const restoreRows = columnRestore(_rowsOf(data).filter((row): row is object => typeof row === 'object' && row !== null), [...pkColumns(description), ...(description.VersionColumn ? [description.VersionColumn] : [])]);
 
     if (Array.isArray(data)) {
-      if(data.length === 0) {
-        return;
+      if (data.length === 0) {
+        return { RowsAffected: 0, LastInsertId: 0 };
       }
       
       if (insertBehaviour !== InsertBehaviour.None) {
         throw new OrmException(`insert behaviour is not supported with arrays`);
       }
 
-      // Run the key strategies over every element BEFORE any SQL is built, so a missing
-      // `assigned` key fails with a clear message instead of a NOT NULL violation.
-      (data as Array<InstanceType<T>>).forEach((d) => {
-        generateClientSideKeys(d, description);
-        assertAssignedKeys(d, description);
-        startVersionOf(description, d, d instanceof ModelBase);
-      });
+      _startInsertRows(data as Array<InstanceType<T>>, description, restoreRows);
 
       query.values(
         (data as Array<InstanceType<T>>).map((d) => {
           if (d instanceof ModelBase) {
-            return d.toSql();
+            return insertValues(d);
           }
           return converter.toSql(d, description);
         }),
       );
     } else {
-      generateClientSideKeys(data, description);
-      assertAssignedKeys(data, description);
-      startVersionOf(description, data, data instanceof ModelBase);
+      _startInsertRows([data], description, restoreRows);
 
-      const values = data instanceof ModelBase ? data.toSql() : (converter.toSql(data, description) as {} | {}[]);
-
-      switch (insertBehaviour) {
-        case InsertBehaviour.InsertOrIgnore:
-          query.orIgnore();
-          break;
-        case InsertBehaviour.InsertOrUpdate:
-          query.onDuplicate().update(_upsertColumns(description, values));
-          break;
-        case InsertBehaviour.InsertOrReplace:
-          query.orReplace();
-          break;
-      }
-
+      const values = data instanceof ModelBase ? insertValues(data) : (converter.toSql(data, description) as {} | {}[]);
+      _applyInsertBehaviour(query, description, values, data, insertBehaviour);
       query.values(values);
     }
+
+    guardRelationKeys(query, instances, 'insert', restoreRows);
 
     const autoKey = pkColumns(description).some((c) => pkGeneration(description, c) === 'auto');
     if (autoKey && query.Driver.supportedFeatures().insertReturning) {
@@ -1503,13 +1725,11 @@ export const MODEL_STATIC_MIXINS = staticMixins({
 
         return result;
       },
-      modelCreation: (): any => null,
-      afterHydration: (): any => null,
     };
 
-    query.middleware(iMidleware);
+    query.attachMiddleware(iMidleware);
 
-    return query;
+    return _afterStaticInsert(query, hooks);
   },
 
   async find<T extends typeof ModelBase>(this: T, pks: any[]): Promise<Array<InstanceType<T>>> {
@@ -1756,7 +1976,9 @@ export const MODEL_STATIC_MIXINS = staticMixins({
   },
 
   async transaction<T extends typeof ModelBase, R>(this: T, callback: (trx: OrmDriver) => Promise<R>, options?: ITransactionOptions): Promise<R> {
-    return this.getModelDescriptor().Driver!.transaction(callback, options);
+    const dsc = this.getModelDescriptor();
+    // the descriptor's driver answers for a model bound by hand, with no Orm behind it
+    return (DI.resolve(ORM_CONNECTION, [dsc.Connection, this]) ?? dsc.Driver!).transaction(callback, options);
   }
 });
 

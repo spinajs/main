@@ -4,7 +4,7 @@ import { expect } from 'chai';
 import 'mocha';
 import '@spinajs/log';
 import { extractModelDescriptor, HasManyToManyRelationMiddleware, Orm, SelectQueryBuilder } from '@spinajs/orm';
-import type { IBuilderMiddleware, ICompilerOutput, IWhereBuilder } from '@spinajs/orm';
+import type { ICompilerOutput, IQueryMiddleware, IWhereBuilder } from '@spinajs/orm';
 import { Lazy } from '@spinajs/util';
 import { SqliteOrmDriver } from '../src/index.js';
 import { ConnectionConf, db, migrations } from './common.js';
@@ -26,9 +26,9 @@ function sql(query: { toDB(): ICompilerOutput | ICompilerOutput[] }): string | n
   return (Array.isArray(out) ? out[0] : out).expression;
 }
 
-function junctionQuery(query: object): SelectQueryBuilder {
-  (query as { toDB(): unknown }).toDB();
-  const middlewares = (query as { _middlewares: IBuilderMiddleware[] })._middlewares;
+function junctionQuery(query: { toDB(): unknown; readonly Middlewares: readonly IQueryMiddleware[] }): SelectQueryBuilder {
+  query.toDB();
+  const middlewares = query.Middlewares;
   const found = middlewares.find((m) => m instanceof HasManyToManyRelationMiddleware);
   if (!found) {
     throw new Error('the populate registered no HasManyToManyRelationMiddleware');

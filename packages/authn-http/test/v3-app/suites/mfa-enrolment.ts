@@ -131,6 +131,13 @@ export function expectRefused(res: HttpResponse, status: number, error: string):
   expect((res.body as { error?: unknown }).error).to.eq(error);
 }
 
+/** The answer of a path no route serves, which a switched-off group gives: nothing in it names the group. */
+export function expectNoRoute(res: { status: number; body: unknown }): void {
+  const problem = res.body as { title?: unknown; detail?: unknown; error?: unknown };
+  expect([res.status, problem.title, problem.error], JSON.stringify(res.body)).to.deep.eq([404, 'Resource Not Found', undefined]);
+  expect(String(problem.detail)).to.match(/^Route not found/);
+}
+
 const enrolmentEvents = () => laneEvents.filter((e) => e.type === 'mfa.enrol' || e.type === 'mfa.disable');
 
 const body = <T = Record<string, unknown>>(res: HttpResponse): T => res.body as T;
@@ -484,13 +491,13 @@ export function mfaEnrolmentRoutesSuite(): void {
   describe('while login asks for no TOTP step', () => {
     beforeEach(() => open());
 
-    /** Every route answers 404 not_found to `c`, and nothing reached TotpService. */
+    /** Every route answers `c` as a path no route serves, and nothing reached TotpService. */
     const expectOff = async (c: LaneClient) => {
-      for (const [method, path, payload] of everyRoute()) expectRefused(await c.send({ method: method as 'GET' | 'POST', path, ...(payload ? { body: payload } : {}) }), 404, 'not_found');
+      for (const [method, path, payload] of everyRoute()) expectNoRoute(await c.send({ method: method as 'GET' | 'POST', path, ...(payload ? { body: payload } : {}) }));
       expect(enrolmentEvents()).to.deep.eq([]);
     };
 
-    it('with authn.mfa.steps empty every route answers 404 not_found, although TotpService is registered', async () => {
+    it('with authn.mfa.steps empty every route answers as no route, although TotpService is registered', async () => {
       await laneMfaConfig({ steps: [] });
       expect(DI.RootContainer.hasRegistered(MfaEnrolmentService)).to.eq(true);
       const u = await user();
@@ -499,12 +506,12 @@ export function mfaEnrolmentRoutesSuite(): void {
       expect(await h.mfa!.step.enrolled(u.ref)).to.eq(false);
     });
 
-    it('a listed step named totp that is not the TotpMfaStep of authn-totp keeps every route at 404 not_found', async () => {
+    it('a listed step named totp that is not the TotpMfaStep of authn-totp keeps every route answering as no route', async () => {
       await laneMfaConfig({ steps: [{ name: 'totp', service: 'V3AppMfaStep' }] });
       await expectOff(await login(await user()));
     });
 
-    it('without authn.mfa.encryptionKey every route answers 404 not_found, not 500', async () => {
+    it('without authn.mfa.encryptionKey every route answers as no route, not 500', async () => {
       const c = await login(await user());
       await laneMfaConfig({ encryptionKey: undefined });
       await expectOff(c);

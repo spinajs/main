@@ -1,4 +1,5 @@
 import { Container, NewInstance } from '@spinajs/di';
+import { QueryMethod } from '../../enums.js';
 import { QueryContext, CreateDatabaseCompiler, DropDatabaseCompiler } from '../../interfaces.js';
 import type { ICompilerOutput } from '../../interfaces.js';
 import type { OrmDriver } from '../../driver.js';
@@ -15,6 +16,10 @@ import { QueryBuilder } from '../base.js';
  */
 @NewInstance()
 export class CreateDatabaseQueryBuilder extends QueryBuilder {
+  protected get queryMethod(): QueryMethod {
+    return QueryMethod.SCHEMA;
+  }
+
   /**
    * Name of the database to create. Kept apart from `Database` of the base builder,
    * which qualifies a table with the database it lives in - here the database IS the subject.
@@ -73,6 +78,10 @@ export class CreateDatabaseQueryBuilder extends QueryBuilder {
 
 @NewInstance()
 export class DropDatabaseQueryBuilder extends QueryBuilder {
+  protected get queryMethod(): QueryMethod {
+    return QueryMethod.SCHEMA;
+  }
+
   public Name: string;
 
   public Exists: boolean;

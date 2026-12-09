@@ -24,6 +24,10 @@ npm install @spinajs/templates
 | [Replacing the `Templates` service](08-replacing-the-templates-service.md) | Subclass `Templates` and register it in its place |
 | [CLI command and helpers](09-cli-command-and-helpers.md) | `template-render` and the helpers for your own render commands |
 
+## Recipes
+
+Step-by-step guides for common tasks, from rendering with any engine to templates in storage, your own engines and background renders: [templates recipes](recipes/README.md).
+
 ## Quick start
 
 ```ts sample

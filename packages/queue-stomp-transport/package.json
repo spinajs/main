@@ -53,6 +53,7 @@
   "devDependencies": {
     "@spinajs/orm": "3.0.23",
     "@spinajs/orm-sqlite": "3.0.23",
+    "@types/lodash": "^4.14.191",
     "@types/luxon": "^3.6.1",
     "@types/node": "^18.11.18",
     "@types/ws": "^8.18.1"
@@ -65,7 +66,9 @@
     "@spinajs/queue": "3.0.23",
     "@stomp/stompjs": "^6.1.2",
     "ws": "^8.18.0",
-    "@spinajs/util": "3.0.23"
+    "@spinajs/util": "3.0.23",
+    "lodash": "^4.17.21",
+    "luxon": "^3.6.1"
   },
   "types": "./lib/index.d.ts",
   "spinajs": {

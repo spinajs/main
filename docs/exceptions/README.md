@@ -19,6 +19,10 @@ npm install @spinajs/exceptions
 | [HTTP error mapping](03-http-error-mapping.md) | Map an exception class to an HTTP response through `@HandleException` and the `__http_error_map__` DI map; add or override a mapping. |
 | [Error helpers](04-error-helpers.md) | Describe a caught value of unknown type (`errorClassOf`, `errorMessage`, `describeError`, `toError`) and test its class across duplicate copies of the package (`isErrorOf`). |
 
+## Recipes
+
+Step-by-step guides for common tasks, from picking the class that answers the right status to stable error codes and custom statuses: [exceptions recipes](recipes/README.md).
+
 ## Quick start
 
 ```ts sample

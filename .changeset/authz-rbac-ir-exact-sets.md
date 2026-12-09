@@ -1,0 +1,5 @@
+---
+"@spinajs/authz-rbac": patch
+---
+
+The policy IR reads a subject set as the engine does: its members hold the `subjectSet` role, or a role that holds it in its closure, at exactly the set's scope. Before, a holder of a `subjectSet` role at `$global` counted as a member of every set of that role below, so the reference evaluator, the verifier and a replay answered `allow` where the engine denies; a member through an extending role was not counted, and a relation-restricted grant of a `subjectSet` role was not read above its lowest scope type, so they answered `deny` where the engine allows. A `subjectSet` role, and a role that holds one in its closure, now keeps the stored relation alone under its name; what its restricted grants need from above is the new permission `rbac_held_<role>`. The compiled IR of an app with `subjectSet` roles changes, and with it its `policyHash`; an app without them compiles as before. Still not read: sets of a `subjectSet` role without `scopeTypes` that live at a node (listed in `ir.opaque`), sets reached only through other sets, and the set of a `group` principal.

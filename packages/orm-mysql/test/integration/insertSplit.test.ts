@@ -1,0 +1,154 @@
+/**
+ * A multi-row insert split into several statements, and savepoints started together, against a live MySQL.
+ *
+ * Connection settings come from ORM_TEST_MYSQL_* (see README). The suite skips when the server does not answer;
+ * with ORM_TEST_REQUIRE_MYSQL=1 it fails instead.
+ */
+import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import { DI } from '@spinajs/di';
+import { Orm, QueryContext, UniqueViolation } from '@spinajs/orm';
+import type { OrmDriver } from '@spinajs/orm';
+import '@spinajs/log';
+import * as chai from 'chai';
+import chaiAsPromised from 'chai-as-promised';
+import 'mocha';
+import net from 'node:net';
+import { randomUUID } from 'node:crypto';
+
+import { MySqlOrmDriver } from '../../src/index.js';
+
+const expect = chai.expect;
+chai.use(chaiAsPromised);
+
+const SERVER = {
+  Host: process.env.ORM_TEST_MYSQL_HOST ?? '127.0.0.1',
+  Port: Number(process.env.ORM_TEST_MYSQL_PORT ?? 13306),
+  User: process.env.ORM_TEST_MYSQL_USER ?? 'root',
+  Password: process.env.ORM_TEST_MYSQL_PASSWORD ?? 'root',
+};
+const DATABASE = `tq_02_split_${randomUUID().slice(0, 8)}`;
+
+class SplitConf extends FrameworkConfiguration {
+  public async resolve(): Promise<void> {
+    await super.resolve();
+    this.Config.logger = { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] };
+    this.Config.db = {
+      ...(this.Config.db as object),
+      Migration: { Startup: false },
+      StrictTableCheck: false,
+      DefaultConnection: 'split',
+      Connections: [{ Driver: 'orm-driver-mysql', Name: 'split', ...SERVER, Database: DATABASE }],
+    };
+  }
+}
+
+function reachable(): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = net.createConnection({ host: SERVER.Host, port: SERVER.Port });
+    const done = (ok: boolean) => {
+      socket.destroy();
+      resolve(ok);
+    };
+    socket.setTimeout(1000, () => done(false));
+    socket.once('connect', () => done(true));
+    socket.once('error', () => done(false));
+  });
+}
+
+const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
+const driver = (): OrmDriver => DI.get(Orm)!.Connections.get('split')!;
+const range = (first: number, count: number) => Array.from({ length: count }, (_, i) => ({ Id: first + i, Name: `n${first + i - 1}` }));
+const countBetween = async (low: number, high: number) => Number(await driver().select().from('tq_split').where('Id', '>=', low).where('Id', '<=', high).selectCount());
+
+describe('mysql insert split by bound-parameter limit (integration)', function () {
+  this.timeout(120000);
+
+  let admin: MySqlOrmDriver | undefined;
+
+  before(async function () {
+    if (!(await reachable())) {
+      if (process.env.ORM_TEST_REQUIRE_MYSQL === '1') throw new Error(`MySQL at ${SERVER.Host}:${SERVER.Port} is unreachable and ORM_TEST_REQUIRE_MYSQL=1`);
+      console.warn(`      MySQL at ${SERVER.Host}:${SERVER.Port} is unreachable, suite skipped (set ORM_TEST_REQUIRE_MYSQL=1 to fail instead)`);
+      this.skip();
+    }
+
+    admin = await DI.child().resolve(MySqlOrmDriver, [{ Name: 'split-admin', Driver: 'orm-driver-mysql', ...SERVER, Database: 'mysql' }]);
+    await admin.connect();
+    await admin.schema().createDatabase(DATABASE);
+
+    DI.clearCache();
+    DI.register(SplitConf).as(Configuration);
+    DI.register(MySqlOrmDriver).as('orm-driver-mysql');
+    await DI.resolve(Orm);
+    await driver().schema().raw('CREATE TABLE tq_split (Id INT PRIMARY KEY, Name VARCHAR(32))');
+    await DI.get(Orm)!.reloadTableInfo();
+  });
+
+  beforeEach(async () => {
+    await driver().schema().raw('TRUNCATE TABLE tq_split');
+  });
+
+  after(async () => {
+    if (!admin) return;
+    await DI.get(Orm)?.Connections.get('split')?.disconnect();
+    DI.clearCache();
+    await admin.executeOnDb(`DROP DATABASE IF EXISTS \`${DATABASE}\``, [], QueryContext.Schema);
+    await admin.disconnect();
+  });
+
+  it('rolls every statement back when the last one fails', async () => {
+    const payload = range(1, 33000);
+    payload[32999].Id = 1;
+
+    await expect(driver().insert().into('tq_split').values(payload)).to.be.rejectedWith(UniqueViolation);
+    expect(await countBetween(1, 33000)).to.eq(0);
+  });
+
+  it('commits no row of an insert whose last statement failed inside the caller transaction', async () => {
+    const payload = range(1, 33000);
+    payload[32999].Id = 1;
+
+    await driver().transaction(async () => {
+      await expect(driver().insert().into('tq_split').values(payload)).to.be.rejectedWith(UniqueViolation);
+    });
+
+    expect(await countBetween(1, 33000)).to.eq(0);
+  });
+
+  it('keeps the rows of one insert and none of the other when two run together inside the caller transaction', async () => {
+    const kept = range(1, 33000);
+    const failed = range(33001, 33000);
+    failed[32999].Id = 100000;
+
+    const outcomes = await driver().transaction(async () => {
+      await driver().insert().into('tq_split').values({ Id: 100000, Name: 'caller' });
+      return Promise.allSettled([driver().insert().into('tq_split').values(kept), driver().insert().into('tq_split').values(failed)]);
+    });
+
+    expect(outcomes.map((o) => o.status)).to.deep.equal(['fulfilled', 'rejected']);
+    expect((outcomes[1] as PromiseRejectedResult).reason).to.be.instanceOf(UniqueViolation);
+    expect(await countBetween(1, 33000)).to.eq(33000);
+    expect(await countBetween(33001, 66000)).to.eq(0);
+    expect(await countBetween(100000, 100000)).to.eq(1);
+  });
+
+  it('commits each of two savepoints started together with its own rows only', async () => {
+    const outcomes = await driver().transaction(async () => {
+      return Promise.allSettled([
+        driver().transaction(async () => {
+          await driver().insert().into('tq_split').values({ Id: 1, Name: 'a1' });
+          await tick();
+          await driver().insert().into('tq_split').values({ Id: 2, Name: 'a2' });
+        }),
+        driver().transaction(async () => {
+          await driver().insert().into('tq_split').values({ Id: 3, Name: 'b1' });
+          throw new Error('b fails');
+        }),
+      ]);
+    });
+
+    expect(outcomes.map((o) => o.status)).to.deep.equal(['fulfilled', 'rejected']);
+    expect(await countBetween(1, 2)).to.eq(2);
+    expect(await countBetween(3, 3)).to.eq(0);
+  });
+});

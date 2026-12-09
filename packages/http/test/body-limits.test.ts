@@ -2,8 +2,13 @@ import 'mocha';
 import { expect } from 'chai';
 import { Intl } from '@spinajs/intl';
 
+import type express from 'express';
+
 import { httpApp, req, TestConfiguration } from './common.js';
-import { BaseController, BasePath, Body, Controllers, HttpServer, Ok, parseBodyLimit, Post, RawBody } from '../src/index.js';
+import { BaseController, BasePath, Body, BodyLimits, Controllers, HttpServer, Ok, parseBodyLimit, Post, RawBody, RouteIndex } from '../src/index.js';
+import { EntityTooLargeException } from '../src/exceptions.js';
+import { lookUpRoutesIn } from '../src/reply-pipeline.js';
+import { controller, mountRoutes } from './support/route-index.js';
 import type { TestApp } from '@spinajs/testing';
 
 // Served at /auth through the config key; the default path is never mounted.
@@ -106,6 +111,36 @@ describe('Per-path body limits', function () {
       .set('content-type', 'application/octet-stream')
       .send(Buffer.alloc(20 * 1024));
     expect(res.status).to.eq(413);
+  });
+});
+
+@BasePath('reset')
+class ResetController extends BaseController {
+  @Post(':token')
+  public reset() {
+    return new Ok({});
+  }
+}
+
+describe('BodyLimits warning about a body read early', () => {
+  it('names the route path, not the path parameter the request carries', () => {
+    const routes = new RouteIndex();
+    mountRoutes(routes, [controller(ResetController)]);
+    const lines: unknown[][] = [];
+    const limits = new BodyLimits();
+    const values = { Rules: [{ path: '/reset', limit: '1kb' }], ParsersConfig: {}, RawMiddlewares: [], Log: { warn: (...args: unknown[]) => void lines.push(args) } };
+    for (const [key, value] of Object.entries(values)) Object.defineProperty(limits, key, { value });
+    const res = { locals: {} } as express.Response;
+    lookUpRoutesIn(res, routes);
+    const request = { method: 'POST', path: '/reset/Zq7limitTokenWd5', originalUrl: '/reset/Zq7limitTokenWd5', headers: {}, _body: true, res } as unknown as express.Request;
+
+    let failure: unknown;
+    limits.handler()!(request, res, (err?: unknown) => void (failure = err));
+
+    expect(failure).to.be.instanceOf(EntityTooLargeException);
+    const logged = JSON.stringify(lines);
+    expect(logged).to.include('/reset/:token');
+    expect(logged).to.not.include('Zq7limitTokenWd5');
   });
 });
 

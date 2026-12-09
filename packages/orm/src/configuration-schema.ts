@@ -38,6 +38,14 @@ export const ORM_CONFIGURATION_SCHEMA = {
         Required: { type: 'array', items: { type: 'string', minLength: 1 }, default: [] },
       },
     },
+    Transaction: {
+      type: 'object',
+      propertyNames: { enum: ['TurnWarnMs'] },
+      properties: {
+        // 0: no warning; the maximum is the largest delay setTimeout keeps (a larger one fires after 1 ms)
+        TurnWarnMs: { type: 'integer', minimum: 0, maximum: 2147483647, default: 30000 },
+      },
+    },
   },
 };
 

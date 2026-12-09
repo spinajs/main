@@ -6,7 +6,7 @@
 
 ### Start
 
-1. `ImpersonationGuardRegistered` (controller gate): 404 `not_found` without an `ImpersonationGuard`.
+1. `ImpersonationGuardRegistered` (controller gate): the 404 of a path no route serves (see [Route groups](07-route-groups.md#how-it-works)) without an `ImpersonationGuard`.
 2. Route policies `[Authenticated, MfaSatisfied]`: a principal whose second factor passed, or whom the MFA policy requires none from.
 3. The body is checked: `target` is a user id string or `{ type, id }` (`type` at most 64, the id at most 256 characters), otherwise 400 `invalid_target`; a `password` that is no string answers the 401 login failure body; any other key 400 `invalid_field`.
 4. The principal must come from an active session: otherwise 403 `session_required`.

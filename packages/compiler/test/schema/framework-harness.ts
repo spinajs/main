@@ -1,6 +1,9 @@
 import type { ControllerEntry, Diagnostic, ModelEntry } from '@spinajs/manifest';
 import ts from 'typescript';
-import { createContext, createProgramFromTsconfig, extractControllers, extractModels, type ExtractorContext } from '../../src/index.js';
+import { createContext, type ExtractorContext } from '../../src/context.js';
+import { extractControllers } from '../../src/extractors/controllers.js';
+import { extractModels } from '../../src/extractors/models.js';
+import { createProgramFromTsconfig } from '../../src/program.js';
 
 let shared: { loaded: ReturnType<typeof createProgramFromTsconfig>; ctx: ExtractorContext } | undefined;
 

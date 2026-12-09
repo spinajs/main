@@ -1,8 +1,8 @@
 import ts from 'typescript';
 import { DECORATED_PARAM_KIND, inheritController, type ControllerEntry, type RouteEntry, type SocketControllerEntry, type TypeRef } from '@spinajs/manifest';
-import type { ExtractorContext } from '../context.js';
+import type { ExtractorContext, NamedClass } from '../context.js';
 import { declarationOf, routeOverridesOf, UNDERIVED_KINDS } from './controllers.js';
-import { methodTypeOf, nearestAncestor, type Ancestor } from './lineage.js';
+import { methodTypeOf, withInherited, type Ancestor } from './lineage.js';
 import { paginationOf } from './pagination.js';
 
 export interface ExternalBases {
@@ -11,8 +11,6 @@ export interface ExternalBases {
 }
 
 export const NO_EXTERNAL_BASES: ExternalBases = { controller: () => undefined, socketController: () => undefined };
-
-type NamedClass = ts.ClassDeclaration & { name: ts.Identifier };
 
 const TYPE_KEPT_KINDS = new Set([...UNDERIVED_KINDS, DECORATED_PARAM_KIND]);
 
@@ -27,7 +25,7 @@ export const contractOf = (fields: TypeRef, ref: TypeRef): TypeRef => {
  * declaring class recorded, because decorator metadata and the route-arg conversion are bound where the decorator ran.
  * `pagination` is re-derived with them, so a generic base returning `Page<T>` records the item the subclass binds.
  */
-export function asSeenBy(route: RouteEntry, sub: NamedClass, declaring: ts.ClassDeclaration, ctx: ExtractorContext): RouteEntry {
+function asSeenBy(route: RouteEntry, sub: NamedClass, declaring: ts.ClassDeclaration, ctx: ExtractorContext): RouteEntry {
   const seen = methodTypeOf(sub, route.handler, ctx.checker);
   if (!seen || seen === methodTypeOf(declaring, route.handler, ctx.checker)) return route;
   const [signature] = seen.getCallSignatures();
@@ -56,26 +54,7 @@ export function asSeenBy(route: RouteEntry, sub: NamedClass, declaring: ts.Class
 
 /** Every entry with what its ancestors contribute, in input order. Entries are resolved ancestors first, each once. */
 export function withInheritedRoutes(entries: ControllerEntry[], ctx: ExtractorContext, external: ExternalBases): ControllerEntry[] {
-  const byDeclaration = new Map<ts.ClassDeclaration, ControllerEntry>();
-  for (const entry of entries) {
-    const declaration = declarationOf(entry);
-    if (declaration) byDeclaration.set(declaration, entry);
-  }
-  const resolved = new Map<ControllerEntry, ControllerEntry>();
-
-  const effective = (entry: ControllerEntry): ControllerEntry => {
-    const known = resolved.get(entry);
-    if (known) return known;
-    const node = declarationOf(entry);
-    const ancestor = node && nearestAncestor(node, ctx.checker, (decl) => {
-      const local = byDeclaration.get(decl);
-      return local ? effective(local) : external.controller(decl);
-    });
-    const result = node && ancestor ? inheritFrom(entry, node, ancestor, ctx) : entry;
-    resolved.set(entry, result);
-    return result;
-  };
-  return entries.map(effective);
+  return withInherited(entries, ctx.checker, declarationOf, (decl) => external.controller(decl), (own, node, ancestor) => inheritFrom(own, node, ancestor, ctx));
 }
 
 function inheritFrom(own: ControllerEntry, node: NamedClass, ancestor: Ancestor<ControllerEntry>, ctx: ExtractorContext): ControllerEntry {

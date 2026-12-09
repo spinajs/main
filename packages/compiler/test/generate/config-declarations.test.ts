@@ -2,7 +2,10 @@ import 'mocha';
 import { expect } from 'chai';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { createContext, createProgramFromTsconfig, extractConfigModules, generateConfigDeclarations, generateConfigTypes, leafPaths } from '../../src/index.js';
+import { createContext } from '../../src/context.js';
+import { extractConfigModules } from '../../src/extractors/config.js';
+import { generateConfigDeclarations, generateConfigTypes, leafPaths } from '../../src/generate/config-declarations.js';
+import { createProgramFromTsconfig } from '../../src/program.js';
 import type { Manifest } from '@spinajs/manifest';
 
 const manifestPath = fileURLToPath(new URL('../fixtures/app-basic/app.manifest.json', import.meta.url));

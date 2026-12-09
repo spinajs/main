@@ -153,3 +153,107 @@ describe('OrmDriver - session settings', () => {
     expect(log).to.deep.equal([]);
   });
 });
+
+/** Refuses a request on a context that is not the open transaction, as mssql does (ENOTBEGUN). */
+class RefusingAfterEndDriver extends SettingsDriver {
+  protected override readonly ReroutesEndedTransaction = false;
+
+  private live: ITransactionContext | undefined;
+
+  public override statement(): Promise<string> {
+    return this.withSessionSettings(async () => {
+      this.refuseEnded();
+      return 'done';
+    });
+  }
+
+  protected override async _begin(): Promise<ITransactionContext> {
+    this.live = await super._begin();
+    return this.live;
+  }
+
+  protected override async _commit(): Promise<void> {
+    this.live = undefined;
+    await super._commit();
+  }
+
+  protected override async _savepoint(): Promise<void> {
+    this.refuseEnded();
+  }
+
+  private refuseEnded(): void {
+    const ctx = this.TransactionStorage.getStore();
+    if (ctx !== undefined && ctx !== this.live) throw new Error('Transaction has not begun');
+  }
+}
+
+describe('OrmDriver - an ended transaction on a driver that keeps the refusal', () => {
+  it('still refuses a late statement and a late transaction when session settings apply', async () => {
+    log.length = 0;
+    const container: IContainer = DI.child();
+    container.register(LoggingCompiler).as(SessionSettingsQueryCompiler);
+    container.register(ScopedSettings).as(ConnectionSessionSettings);
+    const driver = new RefusingAfterEndDriver(container);
+    const outcome = (p: Promise<unknown>) =>
+      p.then(
+        () => 'ran',
+        () => 'refused',
+      );
+
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let late: Promise<string[]> = Promise.resolve([]);
+    await driver.transaction(async () => {
+      // forgotten awaits: they start after the commit, under settings the transaction did not have
+      late = gate.then(() => scope.run({ a: '1' }, async () => [await outcome(driver.statement()), await outcome(driver.transaction(() => driver.statement()))]));
+    });
+    release();
+
+    expect(await late).to.deep.equal(['refused', 'refused']);
+    expect(log.filter((entry) => entry === 'begin')).to.have.length(1);
+  });
+});
+
+/** Holds its COMMIT until finishCommit(): work the transaction started can reach the driver while it is in flight. */
+class SlowCommitDriver extends SettingsDriver {
+  public committing: () => void = () => undefined;
+  public readonly commitSent = new Promise<void>((resolve) => (this.committing = resolve));
+  public finishCommit: () => void = () => undefined;
+  private readonly commitDone = new Promise<void>((resolve) => (this.finishCommit = resolve));
+
+  protected override async _commit(): Promise<void> {
+    this.committing();
+    await this.commitDone;
+    await super._commit();
+  }
+}
+
+describe('OrmDriver - a statement whose turn comes after its transaction ended', () => {
+  it('runs in a transaction of its own with the session settings of its async path', async () => {
+    log.length = 0;
+    const container: IContainer = DI.child();
+    container.register(LoggingCompiler).as(SessionSettingsQueryCompiler);
+    container.register(ScopedSettings).as(ConnectionSessionSettings);
+    const driver = new SlowCommitDriver(container);
+
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let late: Promise<unknown> = Promise.resolve();
+    const outer = scope.run({ a: '1' }, () =>
+      driver.transaction(async () => {
+        // started inside the transaction while the COMMIT is in flight: a nested call that takes the turn, and a statement queued behind it
+        late = driver.commitSent.then(() => Promise.all([driver.transaction(() => gate), driver.statement()]));
+      }),
+    );
+    await driver.commitSent;
+    await new Promise((resolve) => setImmediate(resolve));
+    driver.finishCommit();
+    await outer;
+    release();
+    await late;
+
+    const count = (entry: string) => log.filter((line) => line === entry).length;
+    // the outermost transaction, the nested call and the statement each ran as a transaction with the settings of this path
+    expect([count('compile {"a":"1"}'), count('begin'), count('apply'), count('statement'), count('statement in transaction'), count('commit')]).to.deep.equal([3, 3, 3, 0, 1, 3]);
+  });
+});

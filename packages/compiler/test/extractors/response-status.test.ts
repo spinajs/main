@@ -1,5 +1,7 @@
 import { expect } from 'chai';
-import { createContext, createProgramFromTsconfig, extractValues } from '../../src/index.js';
+import { createContext } from '../../src/context.js';
+import { extractValues } from '../../src/extractors/values.js';
+import { createProgramFromTsconfig } from '../../src/program.js';
 
 describe('the status of a reply class that handles an exception', () => {
   const loaded = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');

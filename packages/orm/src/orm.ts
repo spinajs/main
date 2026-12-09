@@ -6,12 +6,12 @@ import { AsyncService, Autoinject, Container, DI, isConstructor } from '@spinajs
 import type { ClassInfo, Class, IContainer } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
 import _ from 'lodash';
-import type { IColumnDescriptor, IDriverOptions, IModelDescriptor, ModelColumnSource, OrmMigration } from './interfaces.js';
+import type { IColumnDescriptor, IDriverOptions, IModelDescriptor, IRuntimeConnectionLifetime, ModelColumnSource, OrmMigration } from './interfaces.js';
 import { MODEL_STATIC_MIXINS, updateModelDescriptor } from './model.js';
 import type { ModelBase } from './model.js';
 import type { OrmDriver } from './driver.js';
 import { InvalidOperation } from '@spinajs/exceptions';
-import { OrmException, PendingMigrationsException } from './exceptions.js';
+import { OrmConnectionMissing, OrmException, PendingMigrationsException, RuntimeConnectionLimit } from './exceptions.js';
 import { DateTime } from 'luxon';
 import { extractModelDescriptor, extractOwnMigrationDescriptor } from './descriptor.js';
 import { buildModelJsonSchema } from './schema.js';
@@ -19,12 +19,14 @@ import { TimeSpan } from '@spinajs/util';
 import { MIGRATION_FILE_REGEXP } from './migration-runner.js';
 import { MIGRATION_DI_SOURCE, mergeMigrationEnv, resolveMigrationEnv } from './migration-environment.js';
 import { MigrationSource } from './migration-sources.js';
-import { MODELS, ORM_DB_VALUE_CONVERTERS } from './tokens.js';
+import { MODELS, ORM_CONNECTION, ORM_DB_VALUE_CONVERTERS } from './tokens.js';
 import { ManifestMissing, type Manifest, type ModelEntry } from '@spinajs/manifest';
 import { columnDrift, manifestColumns, manifestModelEntry, type IColumnDrift } from './manifest-model-source.js';
 import { sqlDialectOf } from './sql-dialect.js';
 import { installQueryExtensions, resolveQueryExtensions } from './extension-install.js';
 import { ReplicaRouter } from './replica-router.js';
+import { QueryResultCache } from './result-cache.js';
+import { ConnectionRouter } from './connection-router.js';
 import { OrmMigrator } from './migrator.js';
 import { OrmMigrationGuard } from './migration-guard.js';
 import { requiredTables, unmatchedTables } from './capture/middleware.js';
@@ -43,6 +45,13 @@ export interface IReloadTableInfoOptions {
    * read but recorded missing by an earlier read asked about again. Default false: warn per model read.
    */
   strict?: boolean;
+
+  /**
+   * Read the tables of `models` from this schema instead of the connection's own: the name `tableInfo()` takes, a schema
+   * on PostgreSQL, a database on MySQL and SQL Server. A model the connection router keeps off its own connection is
+   * read only this way.
+   */
+  schema?: string;
 }
 
 /** A registered model whose table `tableInfo()` did not find. */
@@ -142,6 +151,14 @@ export class Orm extends AsyncService {
   /** Read replicas per configured connection name, in the order `Replicas` lists them. */
   public Replicas: Map<string, OrmDriver[]> = new Map<string, OrmDriver[]>();
 
+  /** Decides which connection a lookup by name gets: the last `ConnectionRouter` registered when the connections were created. */
+  public Router: ConnectionRouter;
+
+  /** The connections `addConnection()` registered, by name. */
+  protected Runtime = new Map<string, { driver: OrmDriver; idleCloseMs?: number; capped: boolean }>();
+
+  private _idleSweep: ReturnType<typeof setInterval> | null = null;
+
   /** The boot check this Orm ran, or skipped when a migration tool resolved it disabled. */
   protected MigrationGuard: OrmMigrationGuard;
 
@@ -179,7 +196,7 @@ export class Orm extends AsyncService {
    * passed.
    */
   public async reloadTableInfo(options: IReloadTableInfoOptions = {}): Promise<void> {
-    const missing = await this.readTableInfo(options.models);
+    const missing = await this.readTableInfo(options.models, options.schema);
 
     if (options.strict) {
       // what an earlier read found missing may exist by now ( created through a path no touch recorded, or by
@@ -207,7 +224,7 @@ export class Orm extends AsyncService {
   }
 
   /** Reads `models` ( default: all ); resolves with the tables it found missing. */
-  protected async readTableInfo(models?: Array<Class<ModelBase>>): Promise<IMissingModelTable[]> {
+  protected async readTableInfo(models?: Array<Class<ModelBase>>, schema?: string): Promise<IMissingModelTable[]> {
     const read = models ? this.Models.filter((m) => models.includes(m.type)) : this.Models;
     const missing: IMissingModelTable[] = [];
     const manifest = this.manifestModelSource();
@@ -232,7 +249,19 @@ export class Orm extends AsyncService {
           d.Driver = connection;
         });
 
-        const columns = await connection.tableInfo(descriptor.TableName, connection.Options.Database);
+        // A table the router keeps off this connection is read only from a schema the caller names. TableMissing false
+        // means such a read found the table; keep its columns, since declared columns alone would make the next write
+        // drop the others.
+        if (schema === undefined && !this.Router.hasOwnTable(m.type)) {
+          updateModelDescriptor(m.type, (d) => {
+            if (d.TableMissing !== false) {
+              d.Columns = entry ? mergeColumns(declaredColumns(m.type, d), manifestColumns(entry, dialect), DECORATOR_FLAGS) : declaredColumns(m.type, d);
+            }
+          });
+          continue;
+        }
+
+        const columns = await connection.tableInfo(descriptor.TableName, schema ?? connection.Options.Database);
         if (columns) {
           updateModelDescriptor(m.type, (d) => {
             // Rebuilt from the declarations on every read: merging into the previous read would keep the columns a
@@ -416,6 +445,11 @@ export class Orm extends AsyncService {
 
     this.wireRelations();
     this.applyModelMixins();
+
+    // Last, so the boot's own selects never reach it; builders find the instance with `get`, as they find the ReplicaRouter.
+    if (this.Container.hasRegistered(QueryResultCache)) {
+      this.Container.resolve(QueryResultCache);
+    }
   }
 
   /**
@@ -647,13 +681,126 @@ export class Orm extends AsyncService {
 
     // register in container factory func for retrieving db connections
     // it will allow for easy access to it in modules
-    DI.register((_container: IContainer, connectionName: string) => {
-      if (this.Connections.has(connectionName)) {
-        return this.Connections.get(connectionName);
-      }
+    this.Router = this.Container.resolve(ConnectionRouter);
 
-      return null;
-    }).as('OrmConnection');
+    DI.register((_container: IContainer, connectionName?: string | null, model?: Class<ModelBase>) => (connectionName ? this.routed(model, connectionName) : null)).asToken(ORM_CONNECTION);
+  }
+
+  /** The driver a lookup of `base` gets. A name the router made up is never answered with the driver of `base`. */
+  protected routed(model: Class<ModelBase> | undefined, base: string): OrmDriver | null {
+    const name = this.Router.route(model, base);
+    const driver = this.Connections.get(name);
+
+    if (!driver && name !== base) {
+      throw new OrmConnectionMissing(`the connection router sent "${base}" to "${name}", and no ORM connection answers to that name`, name);
+    }
+
+    return driver ?? null;
+  }
+
+  /**
+   * Registers a connection after boot. It opens when its first statement or transaction needs it, never here, so a
+   * lookup of `name` works at once. It has no read replicas and no health-check timer.
+   */
+  public addConnection(name: string, options: IDriverOptions, lifetime: IRuntimeConnectionLifetime = {}): void {
+    if (this.Connections.has(name)) {
+      throw new OrmException(`ORM connection ${name} already exists`);
+    }
+
+    if (!this.Container.hasRegistered(options.Driver)) {
+      throw new OrmException(`ORM connection driver ${options.Driver} not registerd`);
+    }
+
+    if ((options.Replicas ?? []).length > 0) {
+      throw new OrmException(`ORM connection ${name}: a connection added at run time has no read replicas`);
+    }
+
+    const evicted = this.evictionFor(name, lifetime.maxOpen);
+
+    const driver = this.Container.resolve<OrmDriver>(options.Driver, [{ ...options, Name: name }]);
+    if (driver instanceof Promise) {
+      throw new OrmException(`ORM connection ${name}: driver ${options.Driver} resolves asynchronously and cannot be added at run time`);
+    }
+
+    // a driver class without @NewInstance() is one object for the container: it already serves another connection
+    if ([...this.Connections.values()].includes(driver)) {
+      throw new OrmException(`ORM connection ${name}: driver ${options.Driver} hands out one shared instance; a connection needs a driver object of its own (@NewInstance())`);
+    }
+
+    for (const victim of evicted) {
+      this.removeConnection(victim).catch((err: unknown) => {
+        this.Log.warn({ error: err, connection: victim }, 'closing the evicted connection ${connection} failed');
+      });
+    }
+
+    driver.deferConnect(lifetime.prepare);
+    this.Connections.set(name, driver);
+    this.Runtime.set(name, { driver, idleCloseMs: lifetime.idleCloseMs, capped: lifetime.maxOpen !== undefined });
+    this.armIdleSweep(lifetime.idleCloseMs);
+  }
+
+  /**
+   * Takes a connection added at run time away: the name is free at once and the pool closes; work still running on the
+   * driver fails with `OrmConnectionRemoved` at its next statement, as does any later use of the driver. A name nobody
+   * has is ignored.
+   */
+  public removeConnection(name: string): Promise<void> {
+    const entry = this.Runtime.get(name);
+    if (!entry) {
+      return this.Connections.has(name) ? Promise.reject(new OrmException(`ORM connection ${name} was created at boot and cannot be removed`)) : Promise.resolve();
+    }
+
+    this.Runtime.delete(name);
+    this.Connections.delete(name);
+    return entry.driver.retire();
+  }
+
+  /** Closes the run-time connections idle for their `idleCloseMs` and resolves with their names. Runs on a timer of the Orm. */
+  public async closeIdleConnections(now: number = Date.now()): Promise<string[]> {
+    const closed: string[] = [];
+
+    for (const [name, entry] of [...this.Runtime]) {
+      if (entry.idleCloseMs !== undefined && entry.idleCloseMs > 0 && (await entry.driver.closeIfIdle(entry.idleCloseMs, now))) {
+        closed.push(name);
+      }
+    }
+
+    return closed;
+  }
+
+  /**
+   * The least recently used idle run-time connections to remove so that one more fits under `maxOpen`. Only connections
+   * that were themselves added with `maxOpen` count and can be removed: a connection added without it has another owner.
+   */
+  protected evictionFor(name: string, maxOpen?: number): string[] {
+    const capped = [...this.Runtime].filter(([, entry]) => entry.capped);
+    if (maxOpen === undefined || capped.length < maxOpen) {
+      return [];
+    }
+
+    const excess = capped.length - maxOpen + 1;
+    const idle = capped.filter(([, entry]) => entry.driver.Idle).sort(([, a], [, b]) => a.driver.LastUse - b.driver.LastUse);
+
+    if (idle.length < excess) {
+      throw new RuntimeConnectionLimit(`ORM connection ${name} would be one more than the at most ${maxOpen} connections added at run time, and none of them is idle`);
+    }
+
+    return idle.slice(0, excess).map(([victim]) => victim);
+  }
+
+  private armIdleSweep(idleCloseMs?: number): void {
+    if (idleCloseMs === undefined || idleCloseMs <= 0 || this._idleSweep !== null) {
+      return;
+    }
+
+    // half the first period asked for, at least a second: a later, shorter period closes at most one sweep late
+    this._idleSweep = setInterval(
+      () => {
+        void this.closeIdleConnections();
+      },
+      Math.max(1000, Math.floor(idleCloseMs / 2)),
+    );
+    this._idleSweep.unref();
   }
 
   private async createReplicas(primaryOptions: IDriverOptions, primary: OrmDriver): Promise<void> {
@@ -690,6 +837,16 @@ export class Orm extends AsyncService {
   }
 
   public async dispose(): Promise<void> {
+    if (this._idleSweep) {
+      clearInterval(this._idleSweep);
+      this._idleSweep = null;
+    }
+
+    // an Orm made without its constructor (test doubles) has no Runtime map
+    for (const name of [...(this.Runtime?.keys() ?? [])]) {
+      await this.removeConnection(name).catch(() => undefined);
+    }
+
     for (const [, value] of this.Connections) {
       value.stopHealthCheck();
       await value.disconnect();

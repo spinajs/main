@@ -289,7 +289,8 @@ describe("authz-orm guard: a relation list's sync()", function () {
       before: ['d1', 'd2', 'd3'],
       synced: ['d1', 'd9', '~d2', '~d3'],
       syncedKeepingRed: ['d1', 'd3', 'd9', '~d2'],
-      statements: ['insert', 'insert', 'update'],
+      // The select is the write capture's read of the rows the soft delete reaches: hiding a resource publishes an authz change.
+      statements: ['insert', 'insert', 'select', 'update'],
       lateRow: { id: 'd5', post_id: 'p1', flag: 'red' },
     },
   ];
@@ -654,5 +655,39 @@ describe("authz-orm guard: a relation list's sync()", function () {
     await as(() => p.notes.sync());
 
     expect(await db.rows(Note)).to.deep.equal([]);
+  });
+
+  it('a filtering mark on a sub-query of a sync() statement is refused: it would narrow the sync()', async () => {
+    env('test');
+    const p = await post();
+    kinds[0].fill(p, false);
+    const err = await as(() =>
+      settle(() =>
+        p.comments.sync(function () {
+          this.unscoped('replace the list').whereIn('id', Comment.query().accessible('comment:read').select('id'));
+        }),
+      ),
+    );
+
+    expect(err).to.be.instanceOf(AuthzConfigError);
+    expect((err as Error).message).to.match(/a sync\(\) is never partial/);
+    expect(await kinds[0].state()).to.deep.equal(kinds[0].before);
+  });
+
+  it('a filtering mark on a sub-query nested in a sub-query of a sync() statement is refused', async () => {
+    env('test');
+    const p = await post();
+    kinds[0].fill(p, false);
+    const err = await as(() =>
+      settle(() =>
+        p.comments.sync(function () {
+          this.unscoped('replace the list').whereIn('id', Comment.query().select('id').whereIn('id', Comment.query().accessible('comment:read').select('id')));
+        }),
+      ),
+    );
+
+    expect(err).to.be.instanceOf(AuthzConfigError);
+    expect((err as Error).message).to.match(/a sync\(\) is never partial/);
+    expect(await kinds[0].state()).to.deep.equal(kinds[0].before);
   });
 });

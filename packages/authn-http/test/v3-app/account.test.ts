@@ -1,7 +1,7 @@
 import 'mocha';
 
 import { startApp, stopApp, switchHooksOn } from './app.js';
-import { groupsOffSuite } from './suites/groups-off.js';
+import { groupsOffSuite, groupsOnSuite } from './suites/groups-off.js';
 import { loginSuite } from './suites/login.js';
 import { mfaSuite } from './suites/mfa.js';
 import { sessionsSuite } from './suites/sessions.js';
@@ -22,6 +22,7 @@ describe('3.0 account routes (N8a task 6, test wiring of the N8c cutover)', func
   describe('with RoleSource and ImpersonationGuard registered', () => {
     before(switchHooksOn);
 
+    describe('route groups with their service', groupsOnSuite);
     describe('login, logout, whoami', loginSuite);
     describe('MFA completion of a pending session', mfaSuite);
     describe('sessions', sessionsSuite);

@@ -57,6 +57,20 @@ describe('e2e RBAC grant on a column relation (sqlite)', function () {
     expect(await authzOf(s).can(alice, 'task:read', await row('t2'))).to.equal(false);
   });
 
+  it('.accessible() and single-object checks agree on the rows of a companion: listed and allowed; a stranger row in neither', async () => {
+    const withCompanion = userPrincipal('alice', { companions: [{ type: 'user', id: 'bob' }] });
+    const rows = [
+      { id: 't1', assignee_id: 'alice', project_id: 'p1' },
+      { id: 't2', assignee_id: 'bob', project_id: 'p1' },
+      { id: 't4', assignee_id: 'carol', project_id: 'p1' },
+    ];
+    s = await open(harness, world([task({ rows })], 'assignee', [assignment('a1', alice, 'worker')]), 'column-relation-companion');
+    const checked: string[] = [];
+    for (const id of ['t1', 't2', 't4']) if (await authzOf(s).can(withCompanion, 'task:read', await row(id))) checked.push(id);
+
+    expect({ listed: await listed(s, withCompanion, 'task:read'), checked }).to.deep.equal({ listed: ['t1', 't2'], checked: ['t1', 't2'] });
+  });
+
   it('a project-scoped grant lists only the assigned tasks under that project', async () => {
     const models = [project, task({ parents: [{ column: 'project_id', type: 'project' }] })];
     s = await open(harness, world(models, 'assignee', [assignment('a1', alice, 'worker', ref('project', 'p1'))]), 'column-relation-scoped');

@@ -1,5 +1,6 @@
 import ts from 'typescript';
 import { findDecorator } from '../decorators.js';
+import { resolveAlias, unwrapExpression } from '../symbols.js';
 
 export type FunctionLike = ts.FunctionDeclaration | ts.MethodDeclaration | ts.FunctionExpression | ts.ArrowFunction | ts.GetAccessorDeclaration | ts.ConstructorDeclaration;
 export type EdgeVia = 'direct' | 'injected' | 'resolve' | 'implementation' | 'reference';
@@ -40,12 +41,6 @@ const isDeferredProperty = (d: ts.Declaration): boolean => ts.isPropertySignatur
 const memberName = (d: ts.Declaration): string | undefined => {
   const named = ts.isMethodDeclaration(d) || ts.isMethodSignature(d) || ts.isGetAccessorDeclaration(d) || ts.isPropertyDeclaration(d) || ts.isPropertySignature(d);
   return named && !ts.isComputedPropertyName(d.name) ? d.name.getText() : undefined;
-};
-
-const unwrap = (expr: ts.Expression): ts.Expression => {
-  let out = expr;
-  while (ts.isParenthesizedExpression(out) || ts.isNonNullExpression(out)) out = out.expression;
-  return out;
 };
 
 const implementedBy = (d: ts.Declaration): ts.ExpressionWithTypeArguments[] =>
@@ -181,7 +176,7 @@ export class CallGraph {
   }
 
   private calleeTypes(callee: ts.Expression): ts.Type[] {
-    const target = unwrap(callee);
+    const target = unwrapExpression(callee);
     const types = ts.isPropertyAccessExpression(target)
       ? this.heldHere(target.expression).flatMap((receiver) => this.memberType(receiver, target))
       : this.heldHere(target).map((operand) => this.checker.getTypeAtLocation(operand));
@@ -209,7 +204,7 @@ export class CallGraph {
    * operand of `&&` is the result only when it is falsy, and a falsy value has no member to call.
    */
   private choices(expr: ts.Expression, seen = new Set<ts.Node>()): ts.Expression[] {
-    const value = unwrap(expr);
+    const value = unwrapExpression(expr);
     if (seen.has(value)) return [];
     seen.add(value);
     if (ts.isConditionalExpression(value)) return [...this.choices(value.whenTrue, seen), ...this.choices(value.whenFalse, seen)];
@@ -283,8 +278,7 @@ export class CallGraph {
 
   /** An import names an alias; the class, interface or token behind it is what other files see. */
   private symbolOf(node: ts.Node): ts.Symbol | undefined {
-    const symbol = this.checker.getSymbolAtLocation(node);
-    return symbol !== undefined && (symbol.flags & ts.SymbolFlags.Alias) !== 0 ? this.checker.getAliasedSymbol(symbol) : symbol;
+    return resolveAlias(this.checker, this.checker.getSymbolAtLocation(node));
   }
 
   /** Every base class and interface of `cls`, at any depth, and its `@Injectable(Token)` token map to it. */

@@ -6,7 +6,8 @@ import type { ExtractorContext } from '../context.js';
 import { classDeclarationOf, registerChainOf } from './register-chain.js';
 import { tokenKey } from './injections.js';
 import { conditionOf } from './conditions.js';
-import { baseClassOf, extendsFrameworkClass } from '../schema/framework-members.js';
+import { extendsFrameworkClass } from '../schema/framework-members.js';
+import { baseChain } from '../symbols.js';
 
 export const SCHEMA_REGISTRARS = new Set(['registerConfigurationSchema', 'registerConfigurationSchemaAtImport']);
 
@@ -85,7 +86,7 @@ function responseStatusOf(type: ts.Type, ctx: ExtractorContext): number | undefi
   if (!extendsFrameworkClass(ctx.checker, type, 'Response', HTTP)) return undefined;
   // It answers with the status of the CodedHttpException it is given (codedHttpException.ts:41); 500 is its fallback only.
   if (extendsFrameworkClass(ctx.checker, type, 'CodedHttpExceptionResponse', HTTP)) return undefined;
-  for (let current: ts.Type | undefined = type, hops = 0; current && hops < 32; current = baseClassOf(ctx.checker, current), hops++) {
+  for (const current of [type, ...baseChain(ctx.checker, type)]) {
     const cls = current.getSymbol()?.declarations?.find(ts.isClassLike);
     const member = cls?.members.find(isStatusMember);
     if (cls && member) return declaredStatus(cls, member, ctx);

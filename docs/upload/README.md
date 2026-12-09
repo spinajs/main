@@ -40,6 +40,10 @@ npm install @spinajs/scheduler
 | [Sweeper](11-sweeper.md) | `UploadSweeper`: expiry, stale claims, leftovers, re-emitted events, retention; the scheduler task and `upload:sweep` |
 | [Database](12-database.md) | The `upload` connection alias, the migration, the three tables and their models |
 
+## Recipes
+
+Step-by-step guides for common tasks, from resumable uploads and quotas to per-tenant storage and cleanup: [upload recipes](recipes/README.md).
+
 ## Quick start
 
 Define the two providers and run the migration, in your app's config:

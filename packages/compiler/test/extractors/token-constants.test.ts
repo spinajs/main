@@ -1,5 +1,8 @@
 import { expect } from 'chai';
-import { createProgramFromTsconfig, createContext, extractServices, extractValues } from '../../src/index.js';
+import { createContext } from '../../src/context.js';
+import { extractServices } from '../../src/extractors/services.js';
+import { extractValues } from '../../src/extractors/values.js';
+import { createProgramFromTsconfig } from '../../src/program.js';
 
 describe('token<T>() constants', () => {
   const loaded = createProgramFromTsconfig('test/fixtures/tokens/tsconfig.json');

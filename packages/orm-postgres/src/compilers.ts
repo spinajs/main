@@ -1,8 +1,8 @@
 /* eslint-disable security/detect-object-injection */
 import { NewInstance, Inject, Container, IContainer, Autoinject } from '@spinajs/di';
-import { NotSupported } from '@spinajs/exceptions';
+import { MethodNotImplemented, NotSupported } from '@spinajs/exceptions';
 import { Logger, Log } from '@spinajs/log';
-import { ICompilerOutput, SessionSettingsQueryBuilder, SessionSettingsQueryCompiler, RawQuery, OnDuplicateQueryBuilder, InsertQueryBuilder, TableExistsCompiler, TableExistsQueryBuilder, OrmException, LimitQueryCompiler, LimitBuilder, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, IdentifierQuoter, ColumnQueryCompiler, TableAliasCompiler, CreateViewQueryBuilder } from '@spinajs/orm';
+import { ICompilerOutput, SessionSettingsQueryBuilder, SessionSettingsQueryCompiler, RawQuery, OnDuplicateQueryBuilder, InsertQueryBuilder, TableExistsCompiler, TableExistsQueryBuilder, OrmException, LimitQueryCompiler, LimitBuilder, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, IdentifierQuoter, ColumnQueryCompiler, TableAliasCompiler, CreateViewQueryBuilder, TableCloneQueryCompiler, CloneTableQueryBuilder } from '@spinajs/orm';
 import { SqlInsertQueryCompiler, SqlColumnQueryCompiler, SqlAlterColumnQueryCompiler, SqlOnDuplicateQueryCompiler, SqlDefaultValueBuilder, escapeStringLiteral, assertCharsetName, SqlCreateViewQueryCompiler, SqlIndexQueryCompiler } from '@spinajs/orm-sql';
 import _ from 'lodash';
 import { PostgresNowExpression } from './statements.js';
@@ -416,6 +416,9 @@ export class PostgresDefaultValueBuilder<T> extends SqlDefaultValueBuilder<T> {
  * does not exist, while the tables sat in `public` (wherever an unqualified CREATE TABLE lands,
  * per search_path). Unqualified references are exactly right here; if schema support is ever
  * modelled, it enters through a dedicated option, not through `Database`.
+ *
+ * Any other name is refused: dropped, it sent the statement to the search_path table of the
+ * same name, so a caller who named another schema read or wrote this one.
  */
 @NewInstance()
 export class PostgresTableAliasCompiler implements TableAliasCompiler {
@@ -423,6 +426,12 @@ export class PostgresTableAliasCompiler implements TableAliasCompiler {
   public Quoter: IdentifierQuoter;
 
   public compile(builder: Parameters<TableAliasCompiler['compile']>[0], tbl?: string) {
+    if (builder.Database && builder.Database !== builder.Driver?.Options.Database) {
+      throw new NotSupported(
+        `postgres: .database('${builder.Database}') on ${String(tbl ?? builder.Table)} names another database or a schema, which a PostgreSQL statement does not qualify: it would run on the table of the connection's search_path. Choose the schema with the connection's Options.Schema (or SET search_path)`,
+      );
+    }
+
     let table = this.Quoter.quote(tbl ? tbl : builder.Table);
 
     if (builder.TableAlias) {
@@ -485,5 +494,17 @@ export class PostgresSessionSettingsCompiler extends SessionSettingsQueryCompile
       expression: `SELECT ${settings.map(() => 'set_config(?, ?, true)').join(', ')}`,
       bindings: settings.flat(),
     };
+  }
+}
+
+/** The shared compiler writes MySQL `CREATE TABLE ... LIKE`; postgres spells it `LIKE ... INCLUDING ALL` inside the column list, which no compiler here writes yet. */
+@NewInstance()
+export class PostgresTableCloneQueryCompiler extends TableCloneQueryCompiler {
+  constructor(protected builder: CloneTableQueryBuilder) {
+    super();
+  }
+
+  public compile(): ICompilerOutput[] {
+    throw new MethodNotImplemented('table clone is not supported on postgres');
   }
 }

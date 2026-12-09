@@ -90,8 +90,8 @@ These cases reach [write-capture](../orm/25-write-capture.md) observers as an in
 
 ### Upsert
 
-1. `InsertBehaviour.InsertOrUpdate` or `insert().onDuplicate(columns).update([...])` sets `QueryContext.Upsert`. Without `columns`, a model query uses its `@Unique` columns.
-2. `MsSqlOnDuplicateQueryCompiler.compile()` throws `OrmException('no unique columns defined in table <table>')` when there are no columns.
+1. `InsertBehaviour.InsertOrUpdate` or `insert().onDuplicate(columns).update([...])` sets `QueryContext.Upsert`. Without `columns`, a model query uses its unique columns, or its primary key when none is unique (SQL Server's `tableInfo()` flags only UNIQUE constraints, so a model without one merges on its key).
+2. `MsSqlOnDuplicateQueryCompiler.compile()` throws `OrmException('no unique columns defined in table <table>')` when the target is empty (a model with neither a unique column nor a primary key).
 3. It builds the source from the inserted values of the unique columns and matches on all of them:
 
 ```sql
@@ -212,7 +212,7 @@ export class InsertMissingMsSqlDriver extends MsSqlOrmDriver {
 - **An upsert takes one row per statement.** Several rows with `onDuplicate()` throw `NotSupported` before the `MERGE` is sent; a multi-row `MERGE` is not supported yet. Upsert the rows one at a time, in one `transaction()` when they belong together.
 - **`MERGE` matches on every unique column**, joined with `AND`, against the inserted values. It works on a builder query without a model: `driver.insert().into('t').values({...}).onDuplicate('Email').update(['Name'])`.
 - **`SCOPE_IDENTITY()` after a `MERGE` that updated is not reliable.** On a fresh session it is `NULL`; on a pooled session that inserted before, it can be the identity of that earlier insert, in another table. `LastInsertId` of an upsert is therefore no key; the key of a model upserted with `InsertOrUpdate` comes from `OUTPUT`.
-- **Large batches are split.** `MaxBindings` is `2000` and `MaxInsertRows` `1000`, so a multi-row insert becomes several statements of at most 1000 rows and 2000 parameters, run in one transaction.
+- **Large batches are split.** `MaxBindings` is `2000` and `MaxInsertRows` `1000`, so a multi-row insert becomes several statements of at most 1000 rows and 2000 parameters, run in one transaction, or in one savepoint of the caller's transaction.
 
 ## Best practices
 

@@ -1,6 +1,8 @@
 import { expect } from 'chai';
 import ts from 'typescript';
-import { createContext, createProgramFromTsconfig, extractModels } from '../../src/index.js';
+import { createContext } from '../../src/context.js';
+import { extractModels } from '../../src/extractors/models.js';
+import { createProgramFromTsconfig } from '../../src/program.js';
 
 describe('extractModels v2: SQL specs, relation keys, indexes', () => {
   const loaded = createProgramFromTsconfig('test/fixtures/pkg-models-v2/tsconfig.json');

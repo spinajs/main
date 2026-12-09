@@ -1,6 +1,10 @@
 import { expect } from 'chai';
 import ts from 'typescript';
-import { createProgramFromTsconfig, createContext, extractControllers, extractServices, extractSocketControllers } from '../../src/index.js';
+import { createContext } from '../../src/context.js';
+import { extractControllers } from '../../src/extractors/controllers.js';
+import { extractServices } from '../../src/extractors/services.js';
+import { extractSocketControllers } from '../../src/extractors/socket.js';
+import { createProgramFromTsconfig } from '../../src/program.js';
 
 const global = (name: string) => ({ package: 'global', file: '', export: name });
 

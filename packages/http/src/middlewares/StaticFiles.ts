@@ -8,6 +8,7 @@ import { Logger, Log } from '@spinajs/log';
 
 import { ServerMiddleware } from '../interfaces.js';
 import type { HttpEtag, IHttpStaticFileConfiguration, IHttpStaticFileOptions } from '../interfaces.js';
+import { serveStaticAt } from '../reply-pipeline.js';
 
 export const DEFAULT_STATIC_ORDER = 4.5;
 export const DEFAULT_STATIC_ROUTE = '/static';
@@ -65,7 +66,17 @@ export class StaticFiles extends ServerMiddleware {
     for (const s of this.Served) {
       const route = s.Route ?? DEFAULT_STATIC_ROUTE;
       this.Log.info({ path: s.Path, route, order: this.Order }, 'Serving static content from: ${path} at path: ${route}, Order ${order}');
-      router.use(route, Express.static(s.Path, this.staticOptions(s)));
+      // A file name can be a capability URL: logs, labels and spans get the mount, from configuration only.
+      const mount = `${route.replace(/\/+$/, '')}/*`;
+      const serve = Express.static(s.Path, this.staticOptions(s));
+      router.use(route, (req: express.Request, res: express.Response, next: express.NextFunction) => {
+        serveStaticAt(res, mount);
+        serve(req, res, (err?: unknown) => {
+          // a file that is not there falls through to routing; a refusal (`fallthrough: false`) is the mount's answer
+          if (err === undefined) serveStaticAt(res, undefined);
+          next(err);
+        });
+      });
     }
     // With fallthrough: false, serve-static passes a 404 or 403 on as an error, which the global error answer would
     // turn into a 500. A static file is no framework reply, so its refusal is not one either.

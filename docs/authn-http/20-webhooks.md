@@ -57,7 +57,7 @@ Hash the raw request body, not a parsed and re-serialised one.
 
 ## Authorization changes
 
-`WebhookChangeSink` of `@spinajs/authz-http` POSTs one signed request per `ChangeBus` publish to each `authz.http.webhooks` target, with the same header and the same failure handling. The body is `{ "kind": "authz.changed", "domain": "...", "tags": [...], "at": "..." }`; `domain` is left out when the change has none. The actor is not sent.
+`WebhookChangeSink` of `@spinajs/authz-http` POSTs one signed request per `ChangeBus` publish to each `authz.http.webhooks` target, with the same header and the same failure handling. The body is `{ "kind": "authz.changed", "domain": "...", "tags": [...], "at": "..." }`; `domain` is left out when the change has none. The actor is not sent. A change marked `local` (a process re-syncing itself after it could not listen) is not posted.
 
 `ChangeBus` is picked per domain when the authz service boots, so the sink does not subscribe by itself. Start it once the domain is up:
 

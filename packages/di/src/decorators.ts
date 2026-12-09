@@ -1,5 +1,5 @@
 import { ResolveType } from './enums.js';
-import { IAutoinjectOptions, IContainer, IInjectDescriptor, IToInject } from './interfaces.js';
+import { IAutoinjectOptions, IContainer, IInjectDescriptor, IToInject, RegisterOptions } from './interfaces.js';
 import { ResolveException } from './exceptions.js';
 import { Class } from './types.js';
 import type { TypedArray } from './array.js';
@@ -56,6 +56,7 @@ export function AddDependency(callback?: (descriptor: IInjectDescriptor<unknown>
  * avaible database drivers.
  *
  * @param as - register class in DI container as something else.
+ * @param options - options of `as()`, eg. `when`: the lists resolved for a context this class takes part in.
  *
  * @example
  * ```typescript
@@ -74,10 +75,10 @@ export function AddDependency(callback?: (descriptor: IInjectDescriptor<unknown>
  * ```
  *
  */
-export function Injectable(as?: Class<unknown> | string) {
+export function Injectable<C = unknown>(as?: Class<unknown> | string, options?: RegisterOptions<C>) {
   return (target: Class<unknown>) => {
     if (as) {
-      DI.register(target).as(as);
+      DI.register(target).as(as, options);
     }
     DI.register(target).asSelf();
   };

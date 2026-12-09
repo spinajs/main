@@ -4,7 +4,7 @@ import { Logger, Log } from '@spinajs/log';
 
 import { ServerMiddleware } from '../interfaces.js';
 import type { IFinishContext, IMiddlewareContext } from '../interfaces.js';
-import { redactUrl } from '../util/redact-url.js';
+import { loggableUrl } from '../reply-pipeline.js';
 
 const STARTED = Symbol('accessLogStarted');
 
@@ -55,7 +55,7 @@ export class AccessLog extends ServerMiddleware {
     const started = (res.locals as Record<symbol, number | undefined>)[STARTED] ?? Date.now();
     const fields = {
       method: req.method,
-      path: redactUrl(req.originalUrl),
+      path: loggableUrl(req),
       ms: Date.now() - started,
       ip: storage?.realIp,
       requestId: storage?.requestId,

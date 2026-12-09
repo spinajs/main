@@ -25,6 +25,8 @@ import type { AdminConfig, AdminPermissionMap } from './config.js';
 import type { AdminCallContext } from './context.js';
 import { checkListSupport } from './list-guard.js';
 import { requirePermitted } from './permit.js';
+import { PolicyWriteRefused, checkPolicyWrites } from './policy-guard.js';
+import type { PolicyWriteNote, PolicyWriteVerdict } from './policy-guard.js';
 import { bindContext, keptFailure, wasListChecked } from './refusals.js';
 import { AuthzAdminReader } from './ports.js';
 import { isObject } from '../engine/internal/util.js';
@@ -90,6 +92,15 @@ function redact<T>(value: T, seen: WeakSet<object> = new WeakSet()): T {
 
 /** Thrown inside the transaction to roll it back; never leaves execute. */
 class Rollback extends Error {}
+
+type BatchState = { failure?: { index: number; error: AuthzAdminFailure }; raced?: boolean; results?: OkResult[]; applied?: Applied[] };
+
+/** The first step of a judged batch's transaction: batches of one domain run one at a time there, so an unchanged version means nothing committed since the guard judged. */
+async function holdPinned(env: Env, verdict: PolicyWriteVerdict, pinned: number | undefined, tx: AuthzTx, state: BatchState, rollback: Rollback): Promise<void> {
+  if (!verdict.judged || (await env.backend.readVersion(env.domain, tx)) === pinned) return;
+  state.failure = { index: 0, error: new AuthzAdminFailure('conflict', 'the policy changed while this batch was being judged against it; send the batch again') };
+  throw rollback;
+}
 
 /**
  * The command bus of design §6.6.2 for one domain container. Everything it needs it resolves on first use,
@@ -294,11 +305,28 @@ export class DefaultAuthzAdmin extends AuthzAdmin {
       }
     }
 
+    // After the permission checks, so an actor who may not write learns nothing about the policy.
+    const pinned: { version?: number } = {};
+    const pin = async (): Promise<void> => {
+      if (pinned.version !== undefined) return;
+      pinned.version = await env.backend.readVersion(env.domain);
+      for (const model of env.service.models()) await model.refresh?.();
+    };
+    let verdict: PolicyWriteVerdict;
+    try {
+      verdict = await checkPolicyWrites(list, ctx, pin);
+    } catch (e) {
+      if (e instanceof PolicyWriteRefused) return { results: failedAt(list, e.index, e), ...none };
+      throw e;
+    }
+    if (verdict.judged && pinned.version === undefined) throw new AuthzConfigError(`${env.where}: a PolicyWriteGuard judged a batch without calling pin()`);
+
     // Phase B: the guard runs inside the transaction so that it sees the batch's own earlier writes.
     const rollback = new Rollback('rollback');
-    const state: { failure?: { index: number; error: AuthzAdminFailure }; raced?: boolean; results?: OkResult[]; applied?: Applied[] } = {};
+    const state: BatchState = {};
     try {
       await env.backend.transaction(env.domain, async (tx: AuthzTx) => {
+        await holdPinned(env, verdict, pinned.version, tx, state, rollback);
         const applied: Applied[] = [];
         for (const [i, c] of list.entries()) {
           try {
@@ -318,7 +346,7 @@ export class DefaultAuthzAdmin extends AuthzAdmin {
         }
         const version = await env.backend.bumpVersion(env.domain, tx);
         const consistency = options.consistency && typeof version === 'number' ? consistencyToken(version) : undefined;
-        const results = applied.map((a, i) => okResult(list[i].kind, a, consistency));
+        const results = applied.map((a, i) => okResult(list[i].kind, a, consistency, notesFor(verdict.notes, i)));
         const rows = applied.map((a) => (a.row === undefined ? null : redact(a.row)));
         if (key !== undefined && (await env.backend.remember(env.domain, actorKey, key, { results: results.map(withoutToken), rows }, new Date(now.getTime() + IDEMPOTENCY_TTL_MS), tx)) === 'exists') {
           state.raced = true;
@@ -610,8 +638,11 @@ function frozenBatch(commands: readonly AuthzCommand[]): readonly AuthzCommand[]
   );
 }
 
-function okResult(kind: AuthzCommand['kind'], a: Applied, consistency: string | undefined): OkResult {
-  return { ok: true, kind, ...(a.id === undefined ? {} : { id: a.id }), ...(a.token === undefined ? {} : { token: a.token }), affected: a.affected, ...(consistency === undefined ? {} : { consistency }) };
+/** A note without an index is about the batch and goes to its first result. */
+const notesFor = (notes: readonly PolicyWriteNote[], index: number): string[] => notes.filter((n) => (n.index ?? 0) === index).map((n) => n.text);
+
+function okResult(kind: AuthzCommand['kind'], a: Applied, consistency: string | undefined, notes: readonly string[]): OkResult {
+  return { ok: true, kind, ...(a.id === undefined ? {} : { id: a.id }), ...(a.token === undefined ? {} : { token: a.token }), affected: a.affected, ...(consistency === undefined ? {} : { consistency }), ...(notes.length === 0 ? {} : { notes }) };
 }
 
 function withoutToken(r: OkResult): OkResult {
@@ -621,6 +652,7 @@ function withoutToken(r: OkResult): OkResult {
 
 function failedAt(list: readonly AuthzCommand[], index: number, e: AuthzAdminFailure): AuthzCommandResult[] {
   const out: AuthzCommandResult[] = list.slice(0, index).map((c) => ({ ok: true, kind: c.kind, affected: 0 }));
-  out.push({ ok: false, kind: kindOf(list[index]), error: { code: e.code, message: e.message, ...(e.field === undefined ? {} : { field: e.field }) } });
+  const detail = e instanceof PolicyWriteRefused ? e.detail : undefined;
+  out.push({ ok: false, kind: kindOf(list[index]), error: { code: e.code, message: e.message, ...(e.field === undefined ? {} : { field: e.field }), ...(detail === undefined ? {} : { detail }) } });
   return out;
 }

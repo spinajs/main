@@ -1,7 +1,10 @@
 import 'mocha';
 import { expect } from 'chai';
 import { hashManifest, type ControllerEntry } from '@spinajs/manifest';
-import { createContext, createProgramFromTsconfig, extractControllerBases, extractControllers, FACTORY_MIDDLEWARES, globalRouteMiddlewaresOf } from '../../src/index.js';
+import { createContext } from '../../src/context.js';
+import { extractControllerBases, extractControllers } from '../../src/extractors/controllers.js';
+import { FACTORY_MIDDLEWARES, globalRouteMiddlewaresOf } from '../../src/extractors/policies.js';
+import { createProgramFromTsconfig } from '../../src/program.js';
 import { fixture } from '../doctor/fixture.js';
 
 describe('middlewares mounted by factory decorators', () => {
@@ -59,11 +62,11 @@ describe('middlewares mounted by factory decorators', () => {
 });
 
 describe('globalRouteMiddlewaresOf', () => {
-  it('records each http.routes.middlewares entry by its type only, in config order, marking class entries', () => {
+  it('records each http.routes.middlewares entry by its type, in config order, marking class entries and entries with options', () => {
     class RouteTiming {}
     expect(globalRouteMiddlewaresOf(['Audit', { service: 'CacheControl', options: [60] }, RouteTiming, { service: RouteTiming, options: [] }])).to.deep.equal([
       { type: 'Audit' },
-      { type: 'CacheControl' },
+      { type: 'CacheControl', withOptions: true },
       { type: 'RouteTiming', fromClass: true },
       { type: 'RouteTiming', fromClass: true },
     ]);
@@ -73,7 +76,8 @@ describe('globalRouteMiddlewaresOf', () => {
     const store: Record<string, unknown> = { url: 'redis://user:secret@cache' };
     store.self = store;
     const globalRouteMiddlewares = globalRouteMiddlewaresOf([{ service: 'Audit', options: [store] }]);
-    expect(globalRouteMiddlewares).to.deep.equal([{ type: 'Audit' }]);
+    expect(globalRouteMiddlewares).to.deep.equal([{ type: 'Audit', withOptions: true }]);
+    expect(JSON.stringify(globalRouteMiddlewares)).to.not.include('secret');
     expect(() => hashManifest(fixture({ globalRouteMiddlewares }))).to.not.throw();
   });
 

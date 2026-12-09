@@ -32,7 +32,8 @@ sequenceDiagram
   participant DB as authz connection
   A->>B: transaction(domain, fn)
   B->>DB: ensure authz_version row
-  B->>DB: BEGIN; UPDATE authz_version (domain lock)
+  B->>DB: BEGIN
+  B->>DB: UPDATE authz_version (domain lock)
   B->>S: fn({ driver })
   S->>S: requireTransaction(AssignmentRecord, tx)
   S->>DB: INSERT / UPDATE authz_assignment
@@ -93,6 +94,23 @@ Every table lives on `authz`. Datetime columns hold UTC instants and are luxon `
 | `LinkRecord` | `authz_link` | `AuthzRbac_2026_10_01_00_00_00` |
 | `VersionRecord` | `authz_version` | `AuthzRbac_2026_10_01_00_00_00` |
 | `AdminIdempotencyRecord` | `authz_admin_idempotency` | `AuthzAdminIdempotency_2026_10_02_00_01_00` |
+
+On MySQL the id columns (`subject_id`, `subject_key`, `scope_id`, `member_key`, `set_key`, the rule `id` and `rule_id`)
+use a binary collation (migration `AuthzRbacBinaryIds_2026_11_26_00_00_00`): `utf8mb4_0900_bin` where the server has it
+(MySQL 8), `utf8mb4_bin` otherwise (MySQL 5.7 and MariaDB, where trailing blanks keep comparing equal, as under their
+default collations). So `user:alice` and `user:Alice` are two principals, as on PostgreSQL and SQLite. The migration
+runs one `ALTER TABLE … MODIFY` per column, and each copies its table: MySQL holds a shared lock for the whole copy
+(writes wait, reads go on) and an exclusive metadata lock at its start and end, behind which later reads queue while a
+long transaction holds the table; run the upgrade outside peak hours (a 1M-row table: tens of seconds to minutes per
+column, an estimate). No row is lost. On a server without `utf8mb4_0900_bin`, before it changes anything, the migration
+checks the unique keys over these columns (`authz_assignment_uq`, the primary keys of `authz_subject_membership`,
+`authz_rule` and `authz_rule_subject`) and stops with an error that lists every pair of rows that would become one
+(ids that differ only by trailing blanks; rename or delete one of each and migrate again). Each `ALTER` changes one
+column, so a stop half-way (a lost connection) leaves the columns already changed converted, and a rerun converts them
+again. `down` stops the same way once two ids that differ only by case or accents both exist. List such pairs by hand
+with, for `subject_id` of `authz_assignment_uq`:
+`SELECT a.id FROM authz_assignment a JOIN authz_assignment b ON a.subject_type = b.subject_type AND CONVERT(a.subject_id USING utf8mb4) COLLATE utf8mb4_0900_ai_ci = CONVERT(b.subject_id USING utf8mb4) COLLATE utf8mb4_0900_ai_ci AND a.subject_role = b.subject_role AND a.role = b.role AND a.scope_type = b.scope_type AND a.scope_id = b.scope_id AND a.subject_id <> b.subject_id`
+(the collation of `down`: the table's default, with its character set, the part of its name before the first `_`, in place of `utf8mb4`; for `up` on a server without `utf8mb4_0900_bin`, `utf8mb4_bin`).
 
 ### `authz_assignment`
 
@@ -241,9 +259,9 @@ assignment is stored as never expiring; the command refuses, naming the assignme
 lists the membership as changed when the repaired assignment has an expiry; `authz:membership-rebuild` rewrites it.
 The stores' SQL filter keeps such a value whatever the database's order makes of it (a PostgreSQL `-infinity`, a
 MySQL `0000-00-00` or zero month, SQLite text such as `''`), so the model refuses the row as above instead of a deny
-assignment, a rule or a membership holding it being dropped, on SQLite, PostgreSQL, PGlite and MySQL alike (checks;
-on MySQL a list filtered by the policy plan runs only when the connection's collation matches the tables', until the
-authz id columns are binary: SX-26). Lists
+assignment, a rule or a membership holding it being dropped, on SQLite, PostgreSQL, PGlite and MySQL alike (checks; on
+MySQL a list filtered by the policy plan also needs `AuthzResourceAncestorBinaryIds_2026_11_27_00_00_00` of
+`@spinajs/authz-orm`). Lists
 filtered by the policy plan (`rbac.assignment`) and PostgreSQL row level security read such a row the same way: it
 grants nothing, and a deny role it assigns stays in force. The SQLite values the query above over-lists are read by
 the converter but not by SQL: the stores' filter keeps them for the converter to judge, and those two SQL forms count
@@ -261,10 +279,11 @@ policy and show no rows).
 | --- | --- | --- |
 | `AuthzRbac_2026_10_01_00_00_00` | `authz` | Creates the six RBAC tables above. |
 | `AuthzAdminIdempotency_2026_10_02_00_01_00` | `authz` | Creates `authz_admin_idempotency`. |
+| `AuthzRbacBinaryIds_2026_11_26_00_00_00` | `authz` | On MySQL, gives the id columns a binary collation; elsewhere nothing. |
 
 Apply them with [`npx spinajs migrate-up`](../orm/10-migrations.md#deploying-migrations); the app and the CLI commands refuse to boot while they are pending.
 
-The migrations create tables only. None reads, copies or alters a 2.x table: 3.0 starts from an empty database, and roles are granted as assignments (`AuthzAdmin.assign`, or `authz:assign` from the [CLI](13-cli-commands.md)). See [the migration guide, section 7](../authz/migration-guide.md#7-data-migration).
+The first two migrations create tables only. None reads, copies or alters a 2.x table: 3.0 starts from an empty database, and roles are granted as assignments (`AuthzAdmin.assign`, or `authz:assign` from the [CLI](13-cli-commands.md)). See [the migration guide, section 7](../authz/migration-guide.md#7-data-migration).
 
 ## Services and extension points
 
@@ -312,6 +331,7 @@ export class ExpiringAssignmentStore extends DbAssignmentStore {
 - **Lazy ORM.** The records exist only after the `Orm` boots. Import `@spinajs/authz-rbac` before the `Orm` resolves, so it binds the records.
 - **Post-boot migrations.** A migration that creates the authz tables after the ORM booted (a test that migrates by hand, with `db.MigrationCheck: 'off'`) needs `db.StrictTableCheck: false` and then `orm.reloadTableInfo({ strict: true })` before the stores read.
 - **Two clocks.** Store reads judge expiry by `AuthzClock`; `.accessible()` lists judge it by the database's now ([List filter term](01-list-filter-term.md)).
+- **Bulk revokes in statements of at most 500 rows.** `revokeWhere`, `revokeSubjects` and `forgetScope` of `DbAssignmentStore`, and `forgetScope` of `DbRuleStore` (the rules of the scope and their `authz_rule_subject` rows), delete the rows they found in statements of at most 500 rows, one after another in the caller's transaction, never side by side. The store does not undo the statements before a failure itself: the transaction rolls back when the call throws, as `AuthzAdmin`'s does; a caller that catches the error and commits keeps the rows the earlier statements deleted, without the version bump and the changelog entries. With row history on `authz_assignment` or `authz_rule` (`registerHistory(AssignmentRecord)` or `registerHistory(RuleRecord)` of [`@spinajs/orm-history`](../orm-history/01-tracking-models.md)) each statement is one capture of its rows; with `db.WriteCapture.MaxRows` (default `0`, no limit) below 500 the stores cut their deletes to that size, so the capture never refuses a revoke or a forgotten scope for its size.
 - **Version bumps.** One admin batch bumps `authz_version` once per write, in one transaction. Do not rely on the count.
 - **Same grant twice.** Granting the same subject, role and scope again updates tags, expiry and grantor of the row and keeps its id, `created_at` and `source`.
 - **No length checks.** A role over 128 characters, a subject id over 64 or tags over 512 give a raw database error on PostgreSQL; SQLite stores them. A subject key longer than the `subject_key` column is refused (`invalid_command`).

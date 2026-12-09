@@ -47,8 +47,8 @@ function lineComments(file: ts.SourceFile): ts.CommentRange[] {
  * The ignore comments of `file`. `pattern` is matched against one whole `//` comment: anchor it at `^//`, capture the
  * code, then the reason, and do not make it global (`exec` would resume from the last match).
  */
-export function ignoreCommentsOf(file: ts.SourceFile, pattern: RegExp): IgnoreComment[] {
-  return lineComments(file).flatMap((range) => {
+export function ignoreCommentsOf(file: ts.SourceFile, pattern: RegExp, ranges: readonly ts.CommentRange[] = lineComments(file)): IgnoreComment[] {
+  return ranges.flatMap((range) => {
     const match = pattern.exec(file.text.slice(range.pos, range.end));
     if (match === null) return [];
     const { line, character } = file.getLineAndCharacterOfPosition(range.pos);
@@ -56,7 +56,15 @@ export function ignoreCommentsOf(file: ts.SourceFile, pattern: RegExp): IgnoreCo
   });
 }
 
+function lineCommentsOnce(file: ts.SourceFile, ctx: ExtractorContext): readonly ts.CommentRange[] {
+  const known = ctx.lineComments.get(file);
+  if (known) return known;
+  const ranges = lineComments(file);
+  ctx.lineComments.set(file, ranges);
+  return ranges;
+}
+
 /** The ignore comments of every file, as a section's `ignores`. */
 export function ignoreCommentsIn(files: readonly ts.SourceFile[], ctx: ExtractorContext, pattern: RegExp): IgnoreEntry[] {
-  return files.flatMap((file) => ignoreCommentsOf(file, pattern).map(({ code, reason, line, col }) => ({ code, reason, source: { ...ctx.sourceRef(file), line, col } })));
+  return files.flatMap((file) => ignoreCommentsOf(file, pattern, lineCommentsOnce(file, ctx)).map(({ code, reason, line, col }) => ({ code, reason, source: { ...ctx.sourceRef(file), line, col } })));
 }

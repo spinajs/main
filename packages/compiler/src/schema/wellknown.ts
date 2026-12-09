@@ -14,14 +14,14 @@ export const SPINAJS_TYPE = 'x-spinajs-type';
 const dateTime = (type: 'Date' | 'DateTime'): JsonSchema => ({ type: 'string', format: 'date-time', [SPINAJS_TYPE]: type });
 const DECIMAL: JsonSchema = { type: 'string', format: 'decimal', [SPINAJS_TYPE]: 'Decimal' };
 
-export interface WellKnownType {
+interface WellKnownType {
   name: string;
   from: RegExp;
   schema: JsonSchema;
 }
 
 /** Keyed by symbol name and the file that declares it, so a user class named `Stream` is not mistaken for node's. */
-export const WELL_KNOWN_TYPES: WellKnownType[] = [
+const WELL_KNOWN_TYPES: WellKnownType[] = [
   { name: 'Date', from: LIB, schema: dateTime('Date') },
   { name: 'DateTime', from: LUXON, schema: dateTime('DateTime') },
   { name: 'Decimal', from: DECIMAL_JS, schema: DECIMAL },

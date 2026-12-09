@@ -1,5 +1,7 @@
 import { GLOBAL_OBJECT, GLOBAL_TYPE, parseSubjectTypeRef } from '@spinajs/authz-ir';
-import type { ObjectRef, PolicyIR, TypeName } from '@spinajs/authz-ir';
+import type { ObjectRef, PolicyIR, Rewrite, TypeName } from '@spinajs/authz-ir';
+
+import { ANY_PRINCIPAL_TYPE } from '../witness.js';
 
 /** `k` objects per declared type (`$global` has its one), the principal and the resource; a principal of a type the IR does not declare stands outside the objects. */
 export interface Universe {
@@ -19,6 +21,59 @@ function objects(ir: PolicyIR, k: number): Record<TypeName, ObjectRef[]> {
   return out;
 }
 
+/** A rewrite that admits every principal, `{ intersection: [] }` (what `abacToIR` emits), anywhere inside `r`. */
+function admitsAnyone(r: Rewrite): boolean {
+  if ('intersection' in r) return r.intersection.length === 0 || r.intersection.some(admitsAnyone);
+  if ('union' in r) return r.union.some(admitsAnyone);
+  if ('exclusion' in r) return admitsAnyone(r.exclusion.base) || admitsAnyone(r.exclusion.subtract);
+  if ('caveat' in r) return admitsAnyone(r.of);
+  if ('priority' in r) return r.priority.some((e) => admitsAnyone(e.when));
+  return false;
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** Every path a caveat compares (attributes and refs), each with the string literals it is compared with. */
+function comparisons(ir: PolicyIR): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  const note = (path: string, values: readonly unknown[]): void => {
+    const seen = out.get(path) ?? new Set<string>();
+    for (const v of values) if (typeof v === 'string') seen.add(v);
+    out.set(path, seen);
+  };
+  const walk = (c: unknown): void => {
+    if (!isRecord(c)) return;
+    if (typeof c.attr === 'string') {
+      for (const [op, v] of Object.entries(c)) {
+        if (op === 'attr') continue;
+        if (isRecord(v) && typeof v.ref === 'string') {
+          note(c.attr, []);
+          note(v.ref, []);
+        } else note(c.attr, Array.isArray(v) ? v : [v]);
+      }
+    }
+    for (const items of [c.all, c.any]) if (Array.isArray(items)) items.forEach(walk);
+    walk(c.not);
+  };
+  for (const def of Object.values(ir.caveats)) walk(def.expr);
+  return out;
+}
+
+/** A principal type nothing in the policy names: it stands for every such type. */
+function unnamed(taken: ReadonlySet<TypeName>): TypeName {
+  let type = ANY_PRINCIPAL_TYPE;
+  while (taken.has(type)) type = `${type}~`;
+  return type;
+}
+
+/** The types a caveat names, and one it does not, join the principal types. */
+function addNamed(out: Set<TypeName>, named: Iterable<TypeName>): void {
+  const types = [...named];
+  if (types.length === 0) return;
+  for (const t of types) out.add(t);
+  out.add(unnamed(out));
+}
+
 /**
  * Types a principal can have: direct and wildcard subjects of stored relations, and types with a `self` relation.
  * A subject type the IR does not declare counts as well: a compiled RBAC policy names `user` in `allowed` lists only.
@@ -30,6 +85,13 @@ export function principalTypes(ir: PolicyIR): TypeName[] {
       for (const a of rel.allowed.map(parseSubjectTypeRef)) if (a.relation === undefined && a.type !== GLOBAL_TYPE) out.add(rel.source.kind === 'self' ? name : a.type);
     }
   }
+  // Where companions are refused a caveat reads principal.type as the principal's own type, so each type it names is
+  // searched, and one it does not name.
+  if (ir.principal.companions === 'refuse') addNamed(out, comparisons(ir).get('principal.type') ?? []);
+  // An anyone term admits any principal. Every tuple of the search is free, so a principal of a named type that holds
+  // none stands for one of any other type while reading principal.type is refused; only a policy that names no type
+  // needs one to search with.
+  if (out.size === 0 && Object.values(ir.types).some((t) => Object.values(t.permissions).some(admitsAnyone))) out.add(ANY_PRINCIPAL_TYPE);
   return [...out].sort();
 }
 

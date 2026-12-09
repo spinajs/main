@@ -1,5 +1,5 @@
 import { DI } from '@spinajs/di';
-import { BelongsToRelationRecursiveMiddleware, extractModelDescriptor, HasManyRelationMiddleware, IBuilderMiddleware, ISelectQueryBuilder, ModelBase } from '@spinajs/orm';
+import { BelongsToRelationRecursiveMiddleware, extractModelDescriptor, HasManyRelationMiddleware, IQueryMiddleware, ISelectQueryBuilder, ModelBase } from '@spinajs/orm';
 import type { Constructor } from '@spinajs/di';
 import { Lazy } from '@spinajs/util';
 import { expect } from 'chai';
@@ -32,9 +32,9 @@ async function rawResults(run: () => PromiseLike<unknown>): Promise<Row[][]> {
   return results;
 }
 
-function relationMiddleware(query: ISelectQueryBuilder, type: Constructor<IBuilderMiddleware>): IBuilderMiddleware {
+function relationMiddleware(query: ISelectQueryBuilder, type: Constructor<IQueryMiddleware>): IQueryMiddleware {
   query.toDB();
-  const found = (query as unknown as { _middlewares: IBuilderMiddleware[] })._middlewares.find((m) => m instanceof type);
+  const found = query.Middlewares.find((m) => m instanceof type);
   if (!found) {
     throw new Error(`the populate registered no ${type.name}`);
   }
@@ -87,7 +87,7 @@ describe('to-many populate: the key filter confines a callback orWhere', functio
     const capture = captureStatements();
     try {
       await UowOrder.where('Id', 1).populate('Items', function () {
-        this.where('Sku', 'A').orWhere('Qty', '>', 3).orWhere('Sku', 'C').groupBy('order_id');
+        this.where('Sku', 'A').orWhere('Sku', 'C').where('Qty', '>', 3).groupBy('order_id');
       });
     } finally {
       capture.restore();
@@ -166,7 +166,7 @@ describe('to-many populate: the key filter confines a callback orWhere', functio
     const owners: ModelBase[] = [await UowOrder.where({ Id: 1 }).firstOrFail(), await UowOrder.where({ Id: 2 }).firstOrFail()];
 
     for (const owner of owners) {
-      await middleware.afterHydration([owner]);
+      await middleware.afterHydration?.([owner]);
     }
 
     expect(owners.map((o) => [...(o as UowOrder).Items].map((i) => i.Sku))).to.deep.equal([['C'], ['B']]);
@@ -191,7 +191,7 @@ describe('to-many populate: the key filter confines a callback orWhere', functio
     const owners = [await Category.where({ Id: 1 }).firstOrFail(), await Category.where({ Id: 2 }).firstOrFail()];
 
     for (const owner of owners) {
-      await middleware.afterHydration([owner]);
+      await middleware.afterHydration?.([owner]);
     }
 
     expect(owners.map((o) => o.Children.map((c) => c.Name))).to.deep.equal([['A1'], ['B1']]);

@@ -7,7 +7,7 @@ import { QueueHeaders } from './headers.js';
 import { isPermanentJobFailure } from './hooks.js';
 import { QueueMessageType, isJob } from './interfaces.js';
 import type { DeliveryBackoff, IQueueMessage, QueueClient, QueueMessage } from './interfaces.js';
-import { isRedeliverLater } from './redeliver.js';
+import { isQueueRedelivery, isRedeliverLater } from './redeliver.js';
 
 export const DELIVERY_ERROR_MAX_LENGTH = 1024;
 
@@ -42,6 +42,19 @@ export function retryCountOf(headers: Record<string, unknown> | undefined): numb
   return Number.isInteger(n) && n >= 0 ? n : 0;
 }
 
+/** How many forced redeliveries in a row the received copy has had: `x-forced-count`, 0 without one. */
+export function forcedCountOf(headers: Record<string, unknown> | undefined): number {
+  const raw = headers?.[QueueHeaders.ForcedCount];
+  const n = typeof raw === 'string' ? Number(raw) : 0;
+  return Number.isInteger(n) && n >= 0 ? n : 0;
+}
+
+// a copy that carried a forced count gets 0 on any other decision, so the next failed claim waits the first delay again
+function forcedCountHeader(message: IQueueMessage, forcedCount: number | undefined): Record<string, string> {
+  if (forcedCount === undefined && message.Headers?.[QueueHeaders.ForcedCount] === undefined) return {};
+  return { [QueueHeaders.ForcedCount]: String(forcedCount ?? 0) };
+}
+
 // setTimeout fires at once past 2^31 - 1 ms (about 24.8 days), so a transport timer cannot wait longer
 const MAX_DELAY_MS = 2 ** 31 - 1;
 
@@ -68,8 +81,9 @@ export const isNonRetryableFailure = (error: unknown): boolean => isPermanentJob
 
 /**
  * The one retry / dead-letter / drop rule every transport executes. `attempt` is the received copy's `x-retry-count`.
- * Only a `RedeliverLater` itself bypasses the retry count: the queue throws one for an in-flight duplicate, or a claim that
- * failed before the handler ran, and a handler's own failure, an `IdempotencyInFlight` included, goes through the policy.
+ * Only the queue's own `RedeliverLater` (`queueRedelivery()`, for an in-flight duplicate or a claim that failed before the
+ * handler ran) bypasses the retry count. A handler's own failure goes through the policy: a `RedeliverLater` as a counted
+ * retry with its delay, an `IdempotencyInFlight` like any other error.
  */
 export function decideDelivery(message: IQueueMessage, attempt: number, error: unknown, policy: DeliveryPolicy): DeliveryDecision {
   if (isCrash(error)) {
@@ -77,14 +91,21 @@ export function decideDelivery(message: IQueueMessage, attempt: number, error: u
   }
 
   const reason = errorText(error);
-  const headers = (retryCount?: number): Record<string, string> => ({
+  const headers = (retryCount?: number, forcedCount?: number): Record<string, string> => ({
     ...(message.MessageId ? { [QueueHeaders.MessageId]: message.MessageId } : {}),
     [QueueHeaders.Error]: reason,
     ...(retryCount === undefined ? {} : { [QueueHeaders.RetryCount]: String(retryCount) }),
+    ...forcedCountHeader(message, forcedCount),
   });
 
   if (isRedeliverLater(error)) {
-    return { action: 'retry', attempt, delayMs: toDelay(error.delayMs), headers: headers(attempt), forced: true };
+    if (isQueueRedelivery(error)) {
+      return { action: 'retry', attempt, delayMs: toDelay(error.delayMs), headers: headers(attempt, forcedCountOf(message.Headers) + 1), forced: true };
+    }
+    // the handler asked for this copy, so onEventFailure: 'drop' does not apply; the retry count does
+    return attempt < policy.maxRetries
+      ? { action: 'retry', attempt: attempt + 1, delayMs: toDelay(error.delayMs), headers: headers(attempt + 1) }
+      : { action: 'dead-letter', channel: policy.deadLetterChannel, reason: 'exhausted', headers: headers(attempt) };
   }
   if (error instanceof UnparseableMessageError) {
     return { action: 'dead-letter', channel: policy.deadLetterChannel, reason: 'unparseable', headers: headers() };

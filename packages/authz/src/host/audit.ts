@@ -8,6 +8,7 @@ type AuditRecord = Parameters<DecisionAudit['record']>[0];
 // The Log escapes and quotes each value, so user input in one cannot forge a field or a line.
 const LINE =
   'authz audit ${kind} principal=${principalType}:${principalId}' +
+  '${?subjectType} subject=${subjectType}:${subjectId}${/subjectType}' +
   '${?permission} permission=${permission}${/permission}' +
   '${?resourceType} resource=${resourceType}${/resourceType}${?resourceId}:${resourceId}${/resourceId}' +
   '${?reason} reason=${reason}${/reason}${?command} command=${command}${/command}${?durationMs} durationMs=${durationMs}${/durationMs}';
@@ -18,6 +19,8 @@ function fields(e: AuditRecord): Record<string, unknown> {
     kind: e.kind,
     principalType: e.principal.type,
     principalId: e.principal.id,
+    subjectType: e.subject?.type,
+    subjectId: e.subject?.id,
     permission: e.permission,
     resourceType: e.resource?.type,
     resourceId: e.resource?.id,

@@ -139,6 +139,8 @@ export function readConfig(where: string, c: NonNullable<AuthorizerOptions['conf
   if (!Array.isArray(neverRead) || neverRead.some((x) => typeof x !== 'string')) throw new AuthzConfigError(`${where}: config.neverRead must be a list of field globs`);
   const maxDelegation = c.maxDelegation ?? ENGINE_DEFAULTS.maxDelegation;
   if (typeof maxDelegation !== 'number' || !Number.isInteger(maxDelegation) || maxDelegation < 0) throw new AuthzConfigError(`${where}: config.maxDelegation must be an integer >= 0`);
+  const companions = c.companions ?? ENGINE_DEFAULTS.companions;
+  if (companions !== 'allow' && companions !== 'refuse') throw new AuthzConfigError(`${where}: config.companions must be 'allow' or 'refuse', got ${quote(companions)}`);
   return Object.freeze({
     modelTimeoutMs: number('modelTimeoutMs', c.modelTimeoutMs, ENGINE_DEFAULTS.modelTimeoutMs, 'positive'),
     maxDelegation,
@@ -146,5 +148,6 @@ export function readConfig(where: string, c: NonNullable<AuthorizerOptions['conf
     explain: flag('explain', c.explain, ENGINE_DEFAULTS.explain),
     cacheTtlSeconds: number('cacheTtlSeconds', c.cacheTtlSeconds, ENGINE_DEFAULTS.cacheTtlSeconds, 'non-negative'),
     auditDenials: flag('auditDenials', c.auditDenials, ENGINE_DEFAULTS.auditDenials),
+    companions,
   });
 }

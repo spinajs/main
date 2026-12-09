@@ -1,8 +1,9 @@
 import { expect } from 'chai';
 import ts from 'typescript';
-import { CallGraph, createProgramFromTsconfig } from '../../src/index.js';
-import { summarize } from '../../src/flow/index.js';
-import type { FunctionLike } from '../../src/index.js';
+import { CallGraph } from '../../src/flow/call-graph.js';
+import { createProgramFromTsconfig } from '../../src/program.js';
+import { summarize } from '../../src/flow/summaries.js';
+import type { FunctionLike } from '../../src/flow/call-graph.js';
 
 describe('flow: summarize', () => {
   const loaded = createProgramFromTsconfig('test/fixtures/authz-flow/tsconfig.json');

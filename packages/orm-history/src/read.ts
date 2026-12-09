@@ -32,7 +32,13 @@ function sourceOf(spec: HistorySpec): string {
 }
 
 // The same text as the write side's captureKeyText for a string, a safe integer and a bigint, the only keys recorded.
-const keyOf = (id: string | number | bigint): string => auditSubjectId(id) ?? String(id);
+function keyOf(id: string | number | bigint): string {
+  // A number this large may be a rounded key; its text would name another row, and forget() would erase that row's history.
+  if (typeof id === 'number' && Number.isInteger(id) && !Number.isSafeInteger(id)) {
+    throw new HistoryConfigError(`orm-history: ${String(id)} is a number outside the safe integer range that may have been rounded; pass the key as a string or a bigint`);
+  }
+  return auditSubjectId(id) ?? String(id);
+}
 
 function assertCursor(name: string, seq: number): void {
   if (!Number.isInteger(seq) || seq < 0) throw new HistoryConfigError(`orm-history: ${name} must be an integer of 0 or more`);
@@ -147,6 +153,9 @@ export class OrmModelHistorySource extends ModelHistorySource {
     const pk: unknown = row.PrimaryKeyValue;
     if (typeof pk !== 'string' && typeof pk !== 'number' && typeof pk !== 'bigint') {
       throw new HistoryConfigError(`orm-history: this ${model.name} has no primary key value yet, so it has no history; save it first`);
+    }
+    if (typeof pk === 'number' && Number.isInteger(pk) && !Number.isSafeInteger(pk)) {
+      throw new HistoryConfigError(`orm-history: the key of this ${model.name} is ${String(pk)}, a number outside the safe integer range that may have been rounded by the driver; read the key column as a string or a bigint (@Int64('string') or @Int64('bigint'))`);
     }
     return { entries: (q) => all.of(pk, q), asOf: (at) => all.asOf(pk, at), forget: () => all.forget(pk) };
   }

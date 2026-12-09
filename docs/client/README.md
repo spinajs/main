@@ -85,7 +85,7 @@ The file holds one DTO type per named schema, one interface per controller (`Use
 - Routes a controller inherits are methods of that controller's client, with its path and the types it binds, so a subclass whose routes all come from its base gets a full client. A controller replaced with an unconditional `DI.register(Sub).as(Base)` is left out, because the runtime mounts only the subclass.
 - A parameter without a `wire` binding (a manifest from an older compiler) fails generation with an error naming the route and the parameter. Rebuild the manifest.
 
-Generate with `models: true` (`generateClientFiles`; the CLI flag comes with FG-2) to convert replies and arguments into `Date`, `DateTime`, `Decimal` and your own classes; see [Client models](models.md).
+Generate with `models: true` (`generateClientFiles`, or `--models` on the command line) to convert replies and arguments into `Date`, `DateTime`, `Decimal` and your own classes; see [Client models](models.md).
 
 Socket controllers become `defineContract` constants (`chatContract`) from `@spinajs/http-socket-common`; pass `--no-socket` to leave them out and `--module <path>` to import the runtime from somewhere other than `@spinajs/client/runtime`.
 
@@ -108,6 +108,8 @@ Install `@spinajs/client` next to `@spinajs/cli` to use the command.
 | `--check` | nothing; exits 1 and names each file that is missing or differs |
 
 Every file comes from one read of the manifest. A flag whose generator has not been released in your `@spinajs/client` fails with `<flag> is not available in this version`, and nothing is written. [CLI command reference](../cli/08-command-reference.md#generateclient) has the full table.
+
+`--zod` (`generateClientFiles({ manifest, zod: true })`) also writes `client.zod.ts`: zod schemas as strict as the server's validation, per-route argument schemas for forms, and a diagnostic wherever zod has to accept more. See [zod schemas](zod.md).
 
 A server that renders pages (Next.js Server Components, loaders) calls the API with `createServerAppClient` from `client.server.ts`, which `generateClientFiles({ manifest, server: true })` writes. It forwards the browser's `cookie` and `authorization` headers. [Server rendering and prefetching](ssr.md) covers it, together with prefetching for React Query and SWR, and the Next.js cache tags that `next: true` writes into `client.next.ts`. Next 16 needs `next build --webpack` for the generated files until an import-extension option lands.
 

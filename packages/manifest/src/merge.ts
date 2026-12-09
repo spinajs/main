@@ -1,5 +1,5 @@
 import { canonicalize, hashManifest } from './hash.js';
-import { defaultEntryPoints, mountsTenantMiddleware, TENANT_MIDDLEWARE, undeclaredTenancy } from './tenancy.js';
+import { defaultEntryPoints, mountsTenantMiddleware, mountsTenantMiddlewareWithOptions, TENANT_MIDDLEWARE, undeclaredTenancy } from './tenancy.js';
 import { MANIFEST_VERSION } from './types.js';
 import type { AuthzSection, Diagnostic, Manifest, ManifestFragment, MiddlewareRef, ModelEntry, TenancyEntryPoint, TenancySection } from './types.js';
 
@@ -100,12 +100,14 @@ function fragmentEntryPoints(fragment: ManifestFragment, globalMount: boolean): 
  */
 function mergeTenancy(fragments: ManifestFragment[], globals: Manifest['globalRouteMiddlewares']): TenancySection | undefined {
   const globalMount = mountsTenantMiddleware(globals);
-  if (!globalMount && !fragments.some((f) => f.tenancy)) return undefined;
+  if (!globalMount && !mountsTenantMiddlewareWithOptions(globals) && !fragments.some((f) => f.tenancy)) return undefined;
+  const reaches = fragments.flatMap((f) => f.tenancy?.reaches ?? []);
   return {
     models: fragments.flatMap((f) => f.tenancy?.models ?? []),
     entryPoints: fragments.flatMap((f) => fragmentEntryPoints(f, globalMount)),
     escapes: fragments.flatMap((f) => f.tenancy?.escapes ?? []),
     ignores: fragments.flatMap((f) => f.tenancy?.ignores ?? []),
+    ...(reaches.length > 0 ? { reaches } : {}),
   };
 }
 

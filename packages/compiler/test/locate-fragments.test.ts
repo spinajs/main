@@ -1,7 +1,7 @@
 import { expect } from 'chai';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { locateFragments } from '../src/index.js';
+import { locateFragments } from '../src/fragments.js';
 
 const WS = 'test/fixtures/.tmp-ws';
 const CLOSURE = 'test/fixtures/.tmp-closure';

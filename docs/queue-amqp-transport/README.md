@@ -1,6 +1,6 @@
 # `@spinajs/queue-amqp-transport`
 
-The AMQP 0-9-1 (RabbitMQ) transport for `@spinajs/queue`. `AmqpQueueClient` publishes queue messages (jobs and events) to an AMQP broker with publisher confirms, consumes them with manual acks, retries failed jobs through TTL retry queues and dead-letters the rest.
+The AMQP 0-9-1 (RabbitMQ) transport for `@spinajs/queue`. `AmqpQueueClient` publishes queue messages (jobs and events) to an AMQP broker with publisher confirms, consumes them with manual acks, and executes the [delivery decision](../queue/11-delivery-contract.md) of `@spinajs/queue` for a failed delivery: retries through TTL retry queues into the subscriber's own queue, dead letters and dropped events.
 
 It does **not** run handlers, track jobs or hydrate message classes: `QueueService` from `@spinajs/queue` does that and calls this transport. It does **not** support delayed or scheduled delivery (`ScheduleDelay`, `ScheduleCron`, `SchedulePeriod`, `ScheduleRepeat`): such messages are delivered at once, with a warning. It does **not** use `credentialProvider`, `heartbeatIncoming`, `heartbeatOutgoing`, `connectionTimeout` or `debug` from the connection options.
 
@@ -17,7 +17,7 @@ npm install @spinajs/queue-amqp-transport
 | [AMQP connection](01-amqp-connection.md) | Connection config, how `host`, credentials and vhost become the amqplib connect target, TLS and socket options, connect, reconnect and dispose |
 | [Channel topology](02-channel-topology.md) | How a channel string maps to a fanout exchange or a durable work queue, transient and durable subscriptions, prefetch, routing, the topology hooks |
 | [Publishing](03-publishing.md) | `emit()`: publisher confirms, the retry and timeout pipeline, buffering while disconnected, message properties, the publish hooks |
-| [Retry and dead-letter](04-retry-and-dead-letter.md) | Ack on success, TTL retry queues with exponential backoff for failed jobs, dead-letter queues, poison messages, the failure hooks |
+| [Retry and dead-letter](04-retry-and-dead-letter.md) | Ack on success, the delivery decision, TTL retry queues for jobs and events, `RedeliverLater`, dead-letter queues, poison messages, crashes, the failure hooks |
 | [Extending the AMQP client](05-extending-the-amqp-client.md) | DI registration under `QueueClient`, subclassing `AmqpQueueClient`, every protected hook, selecting the subclass per connection |
 | [Client factory](06-client-factory.md) | The factory registered for `AmqpQueueClient`: the broker connection name, why it skips the instance cache, how to replace it |
 
@@ -73,9 +73,11 @@ export async function placeOrder(orderId: number, total: number) {
 
 ## Running the package tests
 
-`npm test` runs the unit tests in `test/*.test.ts`. They need no broker and make no DNS query: they fake the connection or open sockets only to listeners they start on `127.0.0.1` / `::1`.
+`npm test` runs the unit tests in `test/*.test.ts`. They need no broker and make no DNS query: they fake the connection or open sockets only to listeners they start on `127.0.0.1` / `::1`. `test/amqp-transport.unit.test.ts` includes the shared delivery conformance cases of `@spinajs/queue/testing` on a fake broker that models TTL retry queues and fanout binds.
 
-`npm run test:integration` runs `test/integration/jobs-amqp-connection.test.ts` against a running RabbitMQ broker. It builds the package first, then connects to `localhost:5672`; set `AMQP_HOST` and `AMQP_PORT` to change that.
+`npm run test:integration` runs `test/integration/` against a running RabbitMQ broker with the `guest` user. It builds the package first, then connects to `localhost:5672`; set `AMQP_HOST` and `AMQP_PORT` to change that.
+- `conformance.amqp.test.ts` runs the conformance cases on the broker, except the crash case, which needs a dropped connection. It is pending, with a warning that gives the reason, when no broker there accepts the `guest` login within 2 s. One case waits for a retry queue to expire and takes about 65 s.
+- `jobs-amqp-connection.test.ts` runs jobs and events end to end.
 
 ```sh
 npm test

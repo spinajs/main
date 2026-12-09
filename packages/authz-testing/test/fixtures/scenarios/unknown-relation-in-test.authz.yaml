@@ -1,0 +1,17 @@
+name: a test's own tuple on a relation the policy does not have on the object's type
+ir_file: ../../../../authz-ir/test/fixtures/impact-3-3.ir.json
+tuples:
+  - user: org:o1
+    relation: parent
+    object: project:p1
+tests:
+  - name: would pass without testing anything
+    tuples:
+      - user: project:p1
+        relation: parent
+        object: $global:$global
+    check:
+      - user: user:ann
+        object: invoice:i1
+        assertions:
+          invoice:read: false

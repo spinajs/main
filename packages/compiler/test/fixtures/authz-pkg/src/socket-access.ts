@@ -36,4 +36,8 @@ export class ReasonSocket extends BaseSocketController {
   @Command('computed')
   @SocketAccess('doc:share', { unfilteredInput: reasonOf() })
   public async computed(@Payload() payload: Share): Promise<void> { void payload; }
+
+  @Command('quoted')
+  @SocketAccess('doc:share', { 'unfilteredInput': 'checked by the issuer' })
+  public async quoted(@Payload() payload: Share): Promise<void> { void payload; }
 }

@@ -1,5 +1,5 @@
 import ts from 'typescript';
-import { unwrap } from './query-values.js';
+import { unwrapExpression } from '../symbols.js';
 
 export interface Iteration {
   /** The loop variable or the callback's element parameter; undefined when it is destructured. */
@@ -11,7 +11,7 @@ export interface Iteration {
 }
 
 /** Array methods whose callback runs once per element; `reduce` passes the element second. */
-export const ITERATING_METHODS = new Set(['forEach', 'map', 'flatMap', 'filter', 'some', 'every', 'find', 'findIndex', 'reduce']);
+const ITERATING_METHODS = new Set(['forEach', 'map', 'flatMap', 'filter', 'some', 'every', 'find', 'findIndex', 'reduce']);
 
 export function iterationCallback(call: ts.CallExpression): { callback: ts.ArrowFunction | ts.FunctionExpression; method: ts.PropertyAccessExpression } | undefined {
   const method = call.expression;
@@ -48,7 +48,7 @@ export function iterations(body: ts.Node, checker: ts.TypeChecker, matches: (sou
 
 export function iterationsOver(body: ts.Node, symbol: ts.Symbol, checker: ts.TypeChecker): Array<{ item: ts.Symbol | undefined; loop: ts.Node }> {
   const isSymbol = (source: ts.Expression): boolean => {
-    const e = unwrap(source);
+    const e = unwrapExpression(source);
     return ts.isIdentifier(e) && checker.getSymbolAtLocation(e) === symbol;
   };
   return iterations(body, checker, isSymbol).map(({ item, loop }) => ({ item, loop }));

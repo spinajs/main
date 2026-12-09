@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { hashManifest, mergeFragments, type Manifest } from '@spinajs/manifest';
-import { analyzePackage } from '../../src/index.js';
+import { analyzePackage } from '../../src/analyze-package.js';
 
 export const APP_BASIC_MANIFEST = resolve('test/fixtures/app-basic/app.manifest.json');
 

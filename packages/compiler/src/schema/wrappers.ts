@@ -1,5 +1,7 @@
 import ts from 'typescript';
 import { baseClassOf, extendsFrameworkClass, isDeclaredIn } from './framework-members.js';
+import { resolveAlias } from '../symbols.js';
+import { isReference } from '../type-shapes.js';
 
 const MODEL_DATA: ReadonlySet<string> = new Set(['ModelDataWithRelationData', 'ModelData']);
 
@@ -22,8 +24,7 @@ function isTransparentWrapper(checker: ts.TypeChecker, symbol: ts.Symbol | undef
 }
 
 function referencedSymbol(checker: ts.TypeChecker, name: ts.EntityName): ts.Symbol | undefined {
-  const symbol = checker.getSymbolAtLocation(name);
-  return symbol && symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+  return resolveAlias(checker, checker.getSymbolAtLocation(name));
 }
 
 // A generic alias is followed only where it passes one of its own parameters straight on: `ModelData<T>`, not `ModelData<T[]>`.
@@ -76,8 +77,7 @@ export function wrapperName(checker: ts.TypeChecker, type: ts.Type): string | un
 // The reference's own arguments win over an alias's: `type OkList<T> = Ok<T[]>` passes `T[]`, not `T`, and
 // `type Missing = NotFound<P>` has none. A mapped or intersection alias (`ModelData<M>`) has only the alias's.
 function typeArgumentsOf(checker: ts.TypeChecker, type: ts.Type): readonly ts.Type[] {
-  const isReference = type.flags & ts.TypeFlags.Object && (type as ts.ObjectType).objectFlags & ts.ObjectFlags.Reference;
-  if (isReference) return checker.getTypeArguments(type as ts.TypeReference);
+  if (isReference(type)) return checker.getTypeArguments(type);
   return type.aliasTypeArguments ?? [];
 }
 

@@ -203,7 +203,7 @@ MySQL's `_bin` collations and MSSQL's `=` still ignore trailing blanks. To compa
 | --- | --- | --- |
 | `DropTableQueryBuilder` | `ifExists()` | `DROP TABLE [IF EXISTS]`. |
 | `TruncateTableQueryBuilder` | none | SQLite emits `DELETE FROM` and keeps its auto-increment counter. |
-| `CloneTableQueryBuilder` | `shallowClone(src, target)`, `deepClone(src, target, filter?)` | A shallow clone copies the structure. A deep clone also copies the rows, filtered by the `SelectQueryBuilder` callback when given. `deepClone` is `async`. |
+| `CloneTableQueryBuilder` | `shallowClone(src, target)`, `deepClone(src, target, filter?)` | A shallow clone copies the structure. A deep clone also copies the rows, filtered by the `SelectQueryBuilder` callback when given. Both return the builder synchronously and run nothing: the clone runs when the builder (or the `cloneTable()` result) is awaited. |
 | `TableExistsQueryBuilder` | none | Used by `tableExists()`; each dialect registers its own `TableExistsCompiler`. |
 
 ### Locking a table
@@ -293,6 +293,7 @@ See the dialect pages for the details: [MySQL](../orm-mysql/06-schema-views-and-
 - `toDB()` compiles without executing. Use it to preview the SQL a builder produces.
 - `alterTable` and a deep `cloneTable` compile to several statements. `SqlDriver.execute()` sends them one after another, in compile order. Outside a transaction a pooled driver may run each on a different connection.
 - Schema statements pass through query middlewares like every other builder: `QueryMiddleware.beforeQueryExecution()` runs before the driver call. See [Query builder](05-query-builder.md).
+- A select builder given as a view body, as an event action or as the filter of a deep table clone is compiled into the schema statement and never runs on its own. `QueryExtension.onMerge` runs for it, and for every select embedded in it (`whereIn()`, `whereExist()`, groups, joins), each time the statement compiles, `toDB()` included, and may refuse the statement: `@spinajs/authz-orm` refuses one that carries `.accessible()` or `.within()`. An event action that is an update or a delete goes through `onMerge` itself, and so does every select in its conditions. No query middleware filters these selects.
 - Names that reach the SQL unquoted are validated, not escaped: view options and event units against fixed lists in `@spinajs/orm`, and database charset and collation names against `[A-Za-z0-9_]` in `@spinajs/orm-sql`.
 - DDL is not transactional on MySQL: a migration transaction does not undo a `CREATE TABLE`. See [MySQL: DDL is not transactional](../orm-mysql/06-schema-views-and-events.md#ddl-is-not-transactional) and [Migrations](10-migrations.md#transaction-modes).
 - `TableQueryBuilder.ifExists()` emits `IF NOT EXISTS` in the SQL compilers, despite its name.
@@ -302,7 +303,7 @@ See the dialect pages for the details: [MySQL](../orm-mysql/06-schema-views-and-
 - Call `connection.schema()` on the `OrmDriver` your migration's `up()` receives, so the statement runs on that connection and inside its migration transaction.
 - Write one migration for every driver: alter columns with `alterTable()` and `modify()`, drop indexes with `index().drop()`, and branch on `connection.supportedFeatures()` (`events`, `nativeJson`) rather than on `connection.Options.Driver`. A driver subclass registered under its own name reports the same features.
 - Use `increments('Id')` for a single auto-increment key; on SQLite an auto-increment column cannot be part of a composite key.
-- Add `unique()` to a column you upsert on. `InsertQueryBuilder.onDuplicate()` derives its conflict columns from unique columns, not from the primary key.
+- `InsertQueryBuilder.onDuplicate()` without columns derives its conflict columns from unique columns, and from the primary key only when no column is unique. Add `unique()` to a column you upsert on when it is not the key.
 - Use `schema().tableExists()` before creating objects a peer process might have created; the migration service does exactly this for its own tracking tables.
 
 ## Patterns and antipatterns

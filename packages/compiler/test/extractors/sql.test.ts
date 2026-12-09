@@ -1,6 +1,9 @@
 import { expect } from 'chai';
 import ts from 'typescript';
-import { analyzePackage, createContext, createProgramFromTsconfig, extractSqlQueries } from '../../src/index.js';
+import { analyzePackage } from '../../src/analyze-package.js';
+import { createContext } from '../../src/context.js';
+import { extractSqlQueries } from '../../src/extractors/sql.js';
+import { createProgramFromTsconfig } from '../../src/program.js';
 
 describe('extractSqlQueries', () => {
   const loaded = createProgramFromTsconfig('test/fixtures/pkg-sql/tsconfig.json');

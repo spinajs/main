@@ -1,6 +1,6 @@
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import type { IBuilderMiddleware, ModelBase } from '@spinajs/orm';
+import type { IQueryMiddleware, ModelBase } from '@spinajs/orm';
 import type { Permission } from '@spinajs/authz';
 
 export const ACCESS_FIELD = '$access';
@@ -29,7 +29,7 @@ function attach(model: ModelBase, field: string, access: Readonly<Record<string,
 }
 
 /** Moves the `__authz_access_<i>` columns of each raw row onto the hydrated model as `{ [permission]: boolean }`. */
-export class AccessFieldMiddleware implements IBuilderMiddleware {
+export class AccessFieldMiddleware implements IQueryMiddleware {
   private readonly answers: (Readonly<Record<string, boolean>> | undefined)[] = [];
 
   constructor(private readonly permissions: readonly Permission[], private readonly field: string) {}
@@ -53,10 +53,6 @@ export class AccessFieldMiddleware implements IBuilderMiddleware {
       this.answers.push(Object.freeze(access));
     }
     return data;
-  }
-
-  modelCreation(): ModelBase | null {
-    return null;
   }
 
   async afterHydration(models: ModelBase[]): Promise<void> {

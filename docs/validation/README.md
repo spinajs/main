@@ -26,6 +26,10 @@ Importing the package registers everything it ships: `DataValidator`, `FileSyste
 | [Customizing the validator](08-customizing-the-validator.md) | Replace or subclass `DataValidator`: custom Ajv formats and keywords, extra behaviour around `validate()` |
 | [DTO constraints with JSDoc tags](09-dto-constraints-jsdoc.md) | `@minLength`, `@format`, `@pattern` and the other tags that add limits to the schema derived from a DTO type (manifest `prefer` / `require`) |
 
+## Recipes
+
+Step-by-step guides for common tasks, from validating DTOs in services and controllers to runtime schemas, custom formats and zod: [validation recipes](recipes/README.md).
+
 ## Extension points at a glance
 
 | Extension point | DI token and lifetime | How you plug in | Page |

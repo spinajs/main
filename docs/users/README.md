@@ -43,6 +43,10 @@ Every service below registers on that import (`@Injectable`), and `RbacBootstrap
 | [Email domains](19-email-domains.md) | `EmailDomainHook` and `users.emailDomains.apply`: refuse disposable or unwanted email domains on registration, user creation and email change. |
 | [CLI commands](17-cli-commands.md) | `rbac:user-create`, `rbac:user-find`, `rbac:user-activate`, `rbac:user-ban`, `rbac:user-delete`. |
 
+## Recipes
+
+Task-first guides: create and invite users, suspend and delete accounts, your own user data, rules on account actions, events, mails and user data in authorization rules. See [users recipes](recipes/README.md).
+
 ## Quick start
 
 Create a user with a password, ban it for an hour and read it back:

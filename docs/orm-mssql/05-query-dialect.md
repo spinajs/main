@@ -42,7 +42,7 @@ SELECT ... FROM [shop].[dbo].[orders] as [#orders#] WHERE ... = @p0 ORDER BY [Pa
 | `where('At', '<=', driver.now())` | `MsSqlNowExpression` | `[At] <= SYSDATETIMEOFFSET()`, no binding |
 | `whereExist('Owner', ...)` | shared `SqlExistsQueryStatement` | `EXISTS (...)` with bracket-quoted correlation `[account].[id] = [#items#].[user_id]` |
 | inlined value (views, `LiteralQuoter.quote()`) | `MsSqlLiteralQuoter` | `N'it''s'`, `1` / `0` for booleans |
-| `withRecursive(...)` | none registered | fails: no `RecursiveQueryCompiler` |
+| `withRecursive('parent_id', 'Id')`, a `@Recursive()` populate | `MsSqlSelectQueryCompiler.recursive()` | `WITH recursive_cte([Id],[parent_id]) AS ( <anchor> UNION ALL <recursive member> ) SELECT * FROM recursive_cte OPTION (MAXRECURSION 1000)`. No `RECURSIVE` keyword; no column list when no column is selected. See [Recursive queries](#recursive-queries) |
 
 ## Services and extension points
 
@@ -55,7 +55,7 @@ All registered in the driver's child container by `MsSqlOrmDriver.resolve()`; no
 | Table names | `TableAliasCompiler` | `MsSqlTableAliasCompiler` | `SqlTableAliasCompiler` (no schema) | Implement `TableAliasCompiler.compile(builder, tbl?)`, register `.as(TableAliasCompiler)`. |
 | Paging | `LimitQueryCompiler`, new instance | `MsSqlLimitCompiler` | `SqlLimitQueryCompiler` (`LIMIT`, not T-SQL) | Extend `SqlLimitQueryCompiler`, override `compile()`. The builder passed in is the select builder, so `getSorts()` is available. |
 | Sorting | `OrderByQueryCompiler`, new instance | `MsSqlOrderByCompiler` (every sort, direction normalized to `ASC` / `DESC`) | `SqlOrderByQueryCompiler` (every sort, direction as given) | Extend `SqlOrderByQueryCompiler`, override `compile()`, register `.as(OrderByQueryCompiler)`. |
-| Selects | `SelectQueryCompiler`, new instance | `MsSqlSelectQueryCompiler` (row locks as table hints) | `SqlSelectQueryCompiler` (a lock clause after the select, not T-SQL) | Extend `SqlSelectQueryCompiler`, override `from()`. |
+| Selects | `SelectQueryCompiler`, new instance | `MsSqlSelectQueryCompiler` (row locks as table hints, the T-SQL recursive CTE) | `SqlSelectQueryCompiler` (a lock clause after the select and `WITH RECURSIVE`, neither T-SQL) | Extend `SqlSelectQueryCompiler`, override `from()` or `recursive(builder)`. |
 | Deletes | `DeleteQueryCompiler`, new instance | `MsSqlDeleteQueryCompiler` | `SqlDeleteQueryCompiler` (`LIMIT`, not T-SQL) | Extend `SqlDeleteQueryCompiler`, override `compile()` or `from()`. |
 | Set membership | `InSetStatement`, new instance | `MsSqlInSetStatement` | `SqlInSetStatement` (portable `=` and `LIKE` patterns) | Extend `InSetStatement`, implement `build()` and `clone()`, register `.as(InSetStatement)`. |
 | `whereIn()` lists | `InStatement`, new instance | `MsSqlInStatement` (`listThreshold = 200`, `OPENJSON`) | `SqlInStatement` (always `IN (?, ...)`) | Extend `SqlInStatement`; set `listThreshold`, override `listExpression(column)` and `listBinding(values)`. |
@@ -63,7 +63,7 @@ All registered in the driver's child container by `MsSqlOrmDriver.resolve()`; no
 | Where conditions, `LikeLiteral` | `WhereStatement`, new instance | `MsSqlWhereStatement` | `SqlWhereStatement` (does not escape `[`) | Extend `MsSqlWhereStatement` (exported from `@spinajs/orm-mssql`), override `escapeLike(text)` calling `super.escapeLike(text)`, or `build()`; register `.as(WhereStatement)`. Keep the `(column, operator, value, builder)` constructor, which `clone()` calls. |
 | Text cast | `TextWrapper`, new instance | `MsSqlTextWrapper` (`NVARCHAR(4000)`) | `SqlTextWrapper` (`TEXT`) | Extend `SqlTextWrapper`, override `textType()`. |
 | `driver.now()` | `NowExpression` | `MsSqlNowExpression` (`SYSDATETIMEOFFSET()`) | | Extend `NowExpression`, implement `sql()`. |
-| Recursive CTE | `RecursiveQueryCompiler` | **none** | `SqlRecursiveQueryCompiler` (`WITH RECURSIVE`, not T-SQL) | Implement `RecursiveQueryCompiler` with `WITH cte AS (...)` and register it. |
+| Recursive CTE | no token of its own: the select compiler's `recursive(builder)` | `MsSqlSelectQueryCompiler.recursive()` | `SqlWithRecursiveCompiler.recursive()`, mixed into `SqlSelectQueryCompiler` (`WITH RECURSIVE`, not T-SQL) | Extend `SqlSelectQueryCompiler`, override `recursive(builder)`, register `.as(SelectQueryCompiler)`. The `RecursiveQueryCompiler` token of `@spinajs/orm` is never resolved. |
 
 ### Paging: custom implementation
 
@@ -150,6 +150,16 @@ export class OdbcDatesMsSqlDriver extends MsSqlOrmDriver {
 - **Long `whereIn()` lists use `OPENJSON`.** More than 200 strings or numbers compile to `[col] IN (SELECT [value] FROM OPENJSON(?))` with the list as one JSON parameter, which needs database compatibility level 130 or later. `OPENJSON` returns `nvarchar`, so SQL Server converts per row instead of seeking an index. After value conversion, a list holding any other value (a `null`, a boolean, `NaN`) stays `IN (?, ...)`.
 - **The threshold is 200, not the shared 1000**, so two long lists and the rest of the query stay under SQL Server's 2100 parameters.
 - **`Wrapper.Text()` casts to `NVARCHAR(4000)`.** A value longer than 4000 characters is cut by the cast.
+
+### Recursive queries
+
+`withRecursive()` and a `@Recursive()` populate compile to the T-SQL form: `WITH recursive_cte(...) AS ( <anchor> UNION ALL <recursive member> ) SELECT * FROM recursive_cte OPTION (MAXRECURSION 1000)`.
+
+- **The walk stops at 1000 levels.** SQL Server's own default is 100. 1000 is MySQL's limit, and it turns a cycle in the data (a row that is its own ancestor) into an error instead of a statement that runs until a timeout. A deeper tree or a cycle rejects with an `OrmException` whose cause is the server's `The statement terminated. The maximum recursion 1000 has been exhausted before statement completion.`, and no row is returned.
+- **`distinct()` is refused** with `NotSupported` before anything is sent: T-SQL forbids `DISTINCT` in the recursive member, and both members carry the select list.
+- **Paging, ordering and aggregates are refused on every dialect** (see [the query builder](../orm/05-query-builder.md)). T-SQL also forbids `TOP`, outer joins, `GROUP BY`, `HAVING` and aggregates in the recursive member.
+- **A where condition filters the anchor only.** `where('Id', 1)` picks the root rows; the recursive member has no condition, so a sub-query in a where never reaches it.
+- **A recursive query runs only as a statement of its own.** T-SQL allows a CTE only at the start of a statement and `OPTION` only at its end, so a recursive builder used as a sub-select (`whereIn('Id', recursive)`) or as a view body (`createView(...).as(recursive)`) fails at the server with `Incorrect syntax near ...`. Run the recursive query first and pass its keys.
 
 ## Best practices
 

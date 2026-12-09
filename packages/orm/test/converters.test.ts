@@ -74,6 +74,16 @@ describe('Orm converters', () => {
     expect(() => converter.toDB(Buffer.alloc(4)), 'not 16 bytes').to.throw(InvalidArgument, /16 bytes, got 4/);
   });
 
+  it('uuid toDB while dehydrating gives the dashed text', () => {
+    const u = '0db8f7f5-56cd-4801-ac23-ad6d78bfec3f';
+    const converter = new UuidConverter();
+    const bytes = converter.toDB(u) as Buffer;
+
+    expect(converter.toDB(u, undefined, undefined, undefined, {}), 'text').to.eq(u);
+    expect(converter.toDB(bytes, undefined, undefined, undefined, undefined), 'bytes, no dehydrate options').to.eq(u);
+    expect(() => converter.toDB(Buffer.alloc(4), undefined, undefined, undefined, {}), 'not 16 bytes').to.throw(InvalidArgument, /16 bytes, got 4/);
+  });
+
   describe('uuid fromDB of bytes', () => {
     const u = '0db8f7f5-56cd-4801-ac23-ad6d78bfec3f';
     const converter = new UuidConverter();

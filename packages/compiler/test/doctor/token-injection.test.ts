@@ -1,6 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
-import { analyzePackage } from '../../src/index.js';
+import { analyzePackage } from '../../src/analyze-package.js';
 import { unresolvedInjection } from '../../src/doctor/rules/unresolved-injection.js';
 import { fixture } from './fixture.js';
 

@@ -5,14 +5,13 @@ import { DI, Constructor } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { HTTP_ERROR_MAP } from './tokens.js';
 import { HTTP_STATUS_CODE, HttpAcceptHeaders, Response as HttpResponse } from './interfaces.js';
-import { deliverReply, endedWithoutAction, repliedInPlace } from './reply-pipeline.js';
+import { deliverReply, endedWithoutAction, loggableUrl, repliedInPlace, routePathOf } from './reply-pipeline.js';
 import { ServerError } from './response-methods/serverError.js';
 import { BadRequestResponse } from './response-methods/badRequest.js';
 import { BadRequest, CodedHttpException } from '@spinajs/exceptions';
 import randomstring from 'randomstring';
 import { Log } from '@spinajs/log';
 import { Configuration, isProduction } from '@spinajs/configuration';
-import { redactUrl, urlPath } from './util/redact-url.js';
 import { PROBLEM_CONTENT_TYPE, toProblem } from './problem.js';
 import type { ProblemDetails, ProblemOptions } from './problem.js';
 /**
@@ -110,10 +109,10 @@ export function errorReplyFactory(): (err: any, req: Express.Request, quiet?: bo
     return (err: any, req: Express.Request, quiet = false) => {
         const log = quiet ? silent : logger;
         const bodyFailure = bodyFailureMessage(err, errorMap);
-        const problemOptions: ProblemOptions = { ...baseProblemOptions, instance: urlPath(req.originalUrl) };
+        const problemOptions: ProblemOptions = { ...baseProblemOptions, instance: routePathOf(req) };
 
         if (bodyFailure) {
-            log.warn({ failure: err.type, method: req.method, url: redactUrl(req.originalUrl) }, 'Request body failure (${failure}) at ${method} ${url}');
+            log.warn({ failure: err.type, method: req.method, url: loggableUrl(req) }, 'Request body failure (${failure}) at ${method} ${url}');
 
             const badRequest = new BadRequest(bodyFailure);
             const ResponseClass: Constructor<HttpResponse> = (errorMap ? __resolve_error_response__(errorMap, badRequest) : null) ?? BadRequestResponse;
@@ -123,7 +122,7 @@ export function errorReplyFactory(): (err: any, req: Express.Request, quiet?: bo
             return { response, problem };
         }
 
-        log.error({ error: err, method: req.method, url: redactUrl(req.originalUrl) }, 'Error in controller ${method} at path ${url}');
+        log.error({ error: err, method: req.method, url: loggableUrl(req) }, 'Error in controller ${method} at path ${url}');
 
         const httpResponse = errorMap ? __resolve_error_response__(errorMap, err) : null;
         const ResponseClass: Constructor<HttpResponse> = httpResponse ?? ServerError;
@@ -158,14 +157,14 @@ export function __handle_error__(container: IContainer = DI.RootContainer, reply
 
         // an action failing after the deadline answered for it, most often on the aborted signal: expected, not a fault
         if (repliedInPlace(res)) {
-            logger.debug({ error: err, method: req.method, url: redactUrl(req.originalUrl) }, 'Error in controller ${method} at path ${url} after the request was answered in its place');
+            logger.debug({ error: err, method: req.method, url: loggableUrl(req) }, 'Error in controller ${method} at path ${url} after the request was answered in its place');
             return;
         }
 
         // the reply already started: a second one cannot be sent. As express does, a reply cut short is not ended
         // as if it were whole: the connection is dropped.
         if (res.headersSent) {
-            logger.error({ error: err, method: req.method, url: redactUrl(req.originalUrl) }, 'Error in controller ${method} at path ${url} after its reply started');
+            logger.error({ error: err, method: req.method, url: loggableUrl(req) }, 'Error in controller ${method} at path ${url} after its reply started');
             endedWithoutAction(res, err);
             if (!res.writableEnded) {
                 res.destroy();

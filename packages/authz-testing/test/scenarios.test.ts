@@ -34,6 +34,13 @@ describe('scenario runner', () => {
     expect(await runScenario(scenario, irScenarioEngine)).to.deep.equal([]);
   });
 
+  it('refuses a tuple on a relation the policy does not define, shared or of one test', async () => {
+    await expectRejection(readScenario(fixture('unknown-relation.authz.yaml')), /unknown-relation\.authz\.yaml tuples: org#auditor is not a relation of the policy, so the tuple would never be read$/);
+    // project has `parent`, $global does not: the relation is looked up on the object's type.
+    await expectRejection(readScenario(fixture('unknown-relation-in-test.authz.yaml')), /unknown-relation-in-test\.authz\.yaml tests\[0\]\.tuples: \$global#parent is not a relation of the policy, so the tuple would never be read$/);
+    await expectRejection(readScenario(fixture('unknown-relation-permission.authz.yaml')), /unknown-relation-permission\.authz\.yaml tuples: project#can_invoice_read is not a relation of the policy, so the tuple would never be read$/);
+  });
+
   it('maps .fga.yaml condition contexts from OpenFGA parameter names to IR parameter paths', async () => {
     const scenario = await readScenario(fixture('conditions.fga.yaml'));
     const [test] = scenario.tests;

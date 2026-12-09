@@ -1,6 +1,6 @@
 import { Injectable } from '@spinajs/di';
 import { SelectQueryBuilder, SqlOperator, extractModelDescriptor, SelectQueryExtension, LikeLiteral } from '@spinajs/orm';
-import type { QueryBuilder } from '@spinajs/orm';
+import type { IWhereBuilder, QueryBuilder } from '@spinajs/orm';
 import { IFilter, IFilterEntry, isFilterGroup, IColumnFilter, FilterableLogicalOperators, FilterableOperators } from './interfaces.js';
 import { _is_array, _min_length, _max_length, _is_string, _non_undefined, _check_arg, _trim, _non_empty } from '@spinajs/util';
 import { InvalidArgument } from '@spinajs/exceptions';
@@ -49,8 +49,8 @@ const ValidationHelpers = {
  */
 const OPERATOR_MAP: Record<FilterableOperators, {
   validate: (filter: IFilter) => void;
-  applyAnd: (queryBuilder: SelectQueryBuilder<any>, filter: IFilter) => void;
-  applyOr: (queryBuilder: SelectQueryBuilder<any>, filter: IFilter) => void;
+  applyAnd: (queryBuilder: IWhereBuilder<any>, filter: IFilter) => void;
+  applyOr: (queryBuilder: IWhereBuilder<any>, filter: IFilter) => void;
 }> = {
   'eq': {
     validate: ValidationHelpers.requireValue,
@@ -124,22 +124,22 @@ const OPERATOR_MAP: Record<FilterableOperators, {
   'in': {
     validate: ValidationHelpers.requireArray,
     applyAnd: (qb, filter) => qb.whereIn(filter.Column, filter.Value),
-    applyOr: (qb, filter) => qb.orWhere((query: any) => query.whereIn(filter.Column, filter.Value))
+    applyOr: (qb, filter) => qb.orWhere(function (this: IWhereBuilder<unknown>) { this.whereIn(filter.Column, filter.Value); })
   },
   'nin': {
     validate: ValidationHelpers.requireArray,
     applyAnd: (qb, filter) => qb.whereNotIn(filter.Column, filter.Value),
-    applyOr: (qb, filter) => qb.orWhere((query: any) => query.whereNotIn(filter.Column, filter.Value))
+    applyOr: (qb, filter) => qb.orWhere(function (this: IWhereBuilder<unknown>) { this.whereNotIn(filter.Column, filter.Value); })
   },
   'exists': {
     validate: ValidationHelpers.noValidation,
     applyAnd: (qb, filter) => qb.whereExist(filter.Column),
-    applyOr: (qb, filter) => qb.orWhere((query: any) => query.whereExist(filter.Column))
+    applyOr: (qb, filter) => qb.orWhere(function (this: IWhereBuilder<unknown>) { this.whereExist(filter.Column); })
   },
   'n-exists': {
     validate: ValidationHelpers.noValidation,
     applyAnd: (qb, filter) => qb.whereNotExists(filter.Column),
-    applyOr: (qb, filter) => qb.orWhere((query: any) => query.whereNotExists(filter.Column))
+    applyOr: (qb, filter) => qb.orWhere(function (this: IWhereBuilder<unknown>) { this.whereNotExists(filter.Column); })
   },
   'regexp': {
     validate: ValidationHelpers.requireString,
@@ -149,14 +149,61 @@ const OPERATOR_MAP: Record<FilterableOperators, {
   'in-set': {
     validate: ValidationHelpers.requireArray,
     applyAnd: (qb, filter) => qb.whereInSet(filter.Column, filter.Value),
-    applyOr: (qb, filter) => qb.orWhere((query: any) => query.whereInSet(filter.Column, filter.Value))
+    applyOr: (qb, filter) => qb.orWhere(function (this: IWhereBuilder<unknown>) { this.whereInSet(filter.Column, filter.Value); })
   },
   'nin-set': {
     validate: ValidationHelpers.requireArray,
     applyAnd: (qb, filter) => qb.whereNotInSet(filter.Column, filter.Value),
-    applyOr: (qb, filter) => qb.orWhere((query: any) => query.whereNotInSet(filter.Column, filter.Value))
+    applyOr: (qb, filter) => qb.orWhere(function (this: IWhereBuilder<unknown>) { this.whereNotInSet(filter.Column, filter.Value); })
   }
 };
+
+type ApplyFilter = (queryBuilder: IWhereBuilder<any>, filter: IFilter) => void;
+
+/** Under `or`, a relation column is an EXISTS over the relation inside the group, so it ORs like any other entry. */
+function applyRelationFilter(builder: IWhereBuilder<unknown>, filter: IFilter, apply: ApplyFilter, useOr: boolean): void {
+  const dot = filter.Column.indexOf('.');
+  const relation = filter.Column.slice(0, dot);
+  const nested: IFilter = { ...filter, Column: filter.Column.slice(dot + 1) };
+  const exists = function (this: IWhereBuilder<unknown>) {
+    this.whereExist(relation, function (this: IWhereBuilder<unknown>) {
+      apply(this, nested);
+    });
+  };
+
+  if (useOr) {
+    builder.orWhere(exists);
+  } else {
+    builder.andWhere(exists);
+  }
+}
+
+/**
+ * A relation column (`Author.Name`) at a level ANDed with everything is applied on the root query, where populate()
+ * keeps the response shape; elsewhere it is an EXISTS. An aggregate column compiles into HAVING only from the root.
+ * Returns false for any other column.
+ */
+function applyOnRoot(builder: IWhereBuilder<unknown>, root: SelectQueryBuilder<any>, filter: IFilter, apply: ApplyFilter, conjunctive: boolean, useOr: boolean, index: number): boolean {
+  if (filter.Column.includes('.')) {
+    if (conjunctive) {
+      apply(root, filter);
+    } else {
+      applyRelationFilter(builder, filter, apply, useOr);
+    }
+    return true;
+  }
+
+  if (!isAggregateColumn(root, filter.Column)) {
+    return false;
+  }
+
+  if (!conjunctive) {
+    throw new InvalidArgument(`Column '${filter.Column}' at index ${index} cannot be combined with other filters by 'or': aggregate columns always apply to the whole query`, filter.Column);
+  }
+
+  apply(root, filter);
+  return true;
+}
 
 /**
  * Applies one level of filter entries onto a builder.
@@ -243,13 +290,7 @@ function applyFilterEntries(builder: any, entries: IFilterEntry[], logicalOperat
     // Validate filter value using operator-specific validation
     operatorConfig.validate(filter);
 
-    // A relation column ( `Author.Name` ) needs populate(), which only the root query has, and
-    // the compiler moves aggregate conditions to HAVING only from the root query's own statements.
-    if (filter.Column.includes('.') || isAggregateColumn(root, filter.Column)) {
-      if (!levelConjunctive) {
-        throw new InvalidArgument(`Column '${filter.Column}' at index ${index} cannot be combined with other filters by 'or': relation and aggregate columns always apply to the whole query`, filter.Column);
-      }
-      operatorConfig.applyAnd(root, filter);
+    if (applyOnRoot(builder, root, filter, operatorConfig.applyAnd, levelConjunctive, useOrOperator, index)) {
       return;
     }
 

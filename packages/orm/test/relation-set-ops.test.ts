@@ -188,9 +188,11 @@ describe('Relation set operations', () => {
     it('honours a custom comparator', async () => {
       await db();
 
-      const list = oneToMany([new Model1({ Id: 1, Property1: 'a' } as any), new Model1({ Id: 2, Property1: 'b' } as any)]);
+      // Property1 is no column of Model1, so the constructor would drop it
+      const labelled = (Id: number, Property1: string) => Object.assign(new Model1({ Id }), { Property1 });
+      const list = oneToMany([labelled(1, 'a'), labelled(2, 'b')]);
 
-      list.set((Dataset as any).union([new Model1({ Id: 9, Property1: 'b' } as any), new Model1({ Id: 10, Property1: 'c' } as any)], (a: any, b: any) => a.Property1 === b.Property1));
+      list.set((Dataset as any).union([labelled(9, 'b'), labelled(10, 'c')], (a: any, b: any) => a.Property1 === b.Property1));
 
       expect(list.map((m: any) => m.Property1)).to.deep.eq(['a', 'b', 'c']);
     });

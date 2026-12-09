@@ -13,7 +13,7 @@ import { AuthzConfigError, AuthzService, DefaultAuthzAdmin, SYSTEM } from '@spin
 import type { Principal } from '@spinajs/authz';
 import { PasswordService } from '@spinajs/authn/contracts';
 import { Log } from '@spinajs/log';
-import { Connection, DeleteQueryBuilder, Model, QueryMiddleware, WriteObserver } from '@spinajs/orm';
+import { Connection, DeleteQueryBuilder, InsertQueryBuilder, Model, QueryMiddleware, WriteObserver } from '@spinajs/orm';
 import type { CaptureInterest, CapturedWrite, QueryBuilder, WriteStatement } from '@spinajs/orm';
 import { join, normalize, resolve } from 'path';
 
@@ -335,7 +335,7 @@ describe('create(user, roles?)', function () {
       }
     });
 
-    it('is deleted through the class it was inserted with, never a row of a user model on another table', async () => {
+    it("with a user model on another table, writes nothing to users and leaves that table's rows", async () => {
       const driver = User.query().Driver;
       await driver.schema().createTable('app_users', (table) => {
         table.int('Id').primaryKey();
@@ -350,14 +350,39 @@ describe('create(user, roles?)', function () {
       class OtherTableUser extends User {}
       DI.register(OtherTableUser).asValue(RBAC_USER_MODEL, true);
       try {
-        sinon.stub(TestPasswordService.prototype, 'set').rejects(new Error('credential store down'));
-
-        await expect(create({ Email: 'othertable@spinajs.pl', Login: 'othertable', Password: 'passw0rd123' })).to.be.rejectedWith('credential store down');
+        await expect(create({ Email: 'othertable@spinajs.pl', Login: 'othertable', Password: 'passw0rd123' })).to.be.rejected;
 
         expect(await driver.select().from('app_users'), 'the other table is untouched').to.have.lengthOf(20);
         await nothingWritten('othertable');
       } finally {
         DI.unregister(OtherTableUser);
+      }
+    });
+
+    it('inserts and removes the account through the registered user model', async () => {
+      // Declared after the boot, as OtherTableUser above: a second model on `users` must not exist for the other tests.
+      @Connection('default')
+      @Model('users')
+      class AppUser extends User {}
+      const seen: string[] = [];
+      class RecordUserWrites extends QueryMiddleware {
+        afterQueryCreation(): void {}
+
+        beforeQueryExecution(query: QueryBuilder): void {
+          if ((query instanceof InsertQueryBuilder || query instanceof DeleteQueryBuilder) && query.Table === 'users') seen.push(`${query instanceof InsertQueryBuilder ? 'insert' : 'delete'} ${query.Model?.name}`);
+        }
+      }
+      DI.register(AppUser).asValue(RBAC_USER_MODEL, true);
+      DI.register(RecordUserWrites).as(QueryMiddleware);
+      try {
+        sinon.stub(TestPasswordService.prototype, 'set').rejects(new Error('credential store down'));
+
+        await expect(create({ Email: 'app@spinajs.pl', Login: 'appmodel', Password: 'passw0rd123' })).to.be.rejectedWith('credential store down');
+
+        await nothingWritten('appmodel');
+        expect(seen).to.deep.equal(['insert AppUser', 'delete AppUser']);
+      } finally {
+        DI.unregister(RecordUserWrites);
       }
     });
   });

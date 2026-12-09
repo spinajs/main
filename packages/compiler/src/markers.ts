@@ -1,7 +1,9 @@
 import ts from 'typescript';
+import { resolveAlias } from './symbols.js';
+import { isReference } from './type-shapes.js';
 
 /** The JSDoc tag a framework package writes on its own declarations: `@spinajs <role> [value]`. */
-export const MARKER_TAG = 'spinajs';
+const MARKER_TAG = 'spinajs';
 
 function markerIn(tag: ts.JSDocTag, role: string): string | undefined {
   if (tag.tagName.text !== MARKER_TAG) return undefined;
@@ -26,7 +28,7 @@ interface Marked {
 
 /** A class merged with an interface has a declaration of each; either may carry the marker. */
 function markedSymbol(checker: ts.TypeChecker, symbol: ts.Symbol, role: string): Marked | undefined {
-  const target = (symbol.flags & ts.SymbolFlags.Alias) !== 0 ? checker.getAliasedSymbol(symbol) : symbol;
+  const target = resolveAlias(checker, symbol);
   for (const declaration of target.declarations ?? []) {
     const value = declarationMarker(declaration, role);
     if (value !== undefined) return { value, declaration };
@@ -42,8 +44,6 @@ export interface MarkedType extends Marked {
   /** The type arguments the asked type gives the carrier, mapped through the base chain. */
   readonly typeArguments: readonly ts.Type[];
 }
-
-const isReference = (t: ts.Type): t is ts.TypeReference => (t.flags & ts.TypeFlags.Object) !== 0 && ((t as ts.ObjectType).objectFlags & ts.ObjectFlags.Reference) !== 0;
 
 /** The arguments of a reference without the trailing `this` argument the checker adds to a base class reference. */
 function argumentsOf(checker: ts.TypeChecker, type: ts.Type): readonly ts.Type[] {

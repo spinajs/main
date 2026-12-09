@@ -1,5 +1,7 @@
 import { expect } from 'chai';
-import { createProgramFromTsconfig, createContext, extractValues } from '../../src/index.js';
+import { createContext } from '../../src/context.js';
+import { extractValues } from '../../src/extractors/values.js';
+import { createProgramFromTsconfig } from '../../src/program.js';
 
 describe('extractValues', () => {
   const loaded = createProgramFromTsconfig('test/fixtures/pkg-basic/tsconfig.json');

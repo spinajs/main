@@ -8,7 +8,9 @@ The strategy is a `SessionExpirationProvider` with two methods. `SessionProvider
 
 1. `SessionProvider.save()` of a row with no `Expiration` calls `applyInitialExpiration()`, which sets `Expiration = strategy.initial(row)`. A row that already has an `Expiration` is stored as is.
 2. `SessionProvider.touch()` calls `applyRenewedExpiration()`, which sets `Expiration = strategy.renew(row)` for an active row. When the strategy renews to `undefined` but its `initial()` for the session is an instant, the store takes `initial()`: a finite strategy never renews a session into one that never expires. A pending row keeps its expiration. `touch` renews the STORED row: the caller's view supplies only `Data` (and the key and `State` it is matched on); its `Expiration` and `Creation` are never read. A pending session is never extended; `touch` answers `true` when the stored expiration changed. To set an expiration on purpose, `save` the session; to end it, revoke it.
-3. `SessionProvider.restore()` answers `null` for a row whose `Expiration` is at or before now. An active row with no `Expiration` never expires; a pending row with no `Expiration` counts as expired.
+3. `SessionProvider.restore()` answers `null` for a row whose `Expiration` is at or before now or is not a valid instant (an invalid luxon `DateTime`), and for a row whose `Creation` is not a valid instant. An active row with no `Expiration` never expires; a pending row with no `Expiration` counts as expired.
+
+In steps 1 and 2 a strategy result that is not a valid instant, and any result for a row whose `Creation` is not a valid instant, is stored as the epoch (`1970-01-01T00:00:00Z`): a real instant that has passed, so every store writes it and reads the row back as expired. An `undefined` result of a row with a valid `Creation` stays `undefined` (never expires). Any other result that is not a valid luxon `DateTime` (`null`, a JS `Date`, a number) is stored as the epoch too; before 4.x a `null` result meant "never expires". Return `undefined` for a session that never expires.
 
 When each step runs:
 

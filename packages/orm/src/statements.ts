@@ -1,4 +1,4 @@
-import type { IJoinStatementOptions, IJoinedTable } from './interfaces.js';
+import type { IJoinBuilder, IJoinStatementOptions, IJoinedTable, JoinMiddlewareLists } from './interfaces.js';
 import type { SelectQueryBuilder, WhereBuilder, RawQuery, QueryBuilder } from './builders.js';
 import { ColumnMethods, SqlOperator, WhereBoolean } from './enums.js';
 import { NewInstance, Container, Inject } from '@spinajs/di';
@@ -112,6 +112,16 @@ export abstract class RawQueryStatement extends QueryStatement {
     this._bindings = bindings || [];
   }
 
+  // Not `_query`: that getter notes raw SQL for the compile that is running.
+  public get Query(): string {
+    return this._text;
+  }
+
+  public get Bindings(): readonly unknown[] {
+    const bindings: readonly unknown[] = this._bindings;
+    return bindings;
+  }
+
   public abstract build(): IQueryStatementResult;
 }
 
@@ -132,6 +142,10 @@ export abstract class GroupByStatement extends QueryStatement {
     super(tableAlias);
 
     this._expr = expression;
+  }
+
+  public get Expression(): string | RawQuery {
+    return this._expr;
   }
 
   public abstract build(): IQueryStatementResult;
@@ -188,6 +202,8 @@ export abstract class WhereQueryStatement extends QueryStatement {
     if (this._builder.TableAlias === alias) {
       this._builder.Statements.forEach((s) => (s.TableAlias = alias));
     }
+  }
+
   /** True for the group `whereNot(fn)` builds: `NOT ( … )`. */
   public get Not(): boolean {
     return this._not;
@@ -208,6 +224,23 @@ export abstract class LazyQueryStatement extends QueryStatement {
   }
 
   public abstract build(): IQueryStatementResult;
+}
+
+/** The descriptor column a where condition names; throws when the model has no such column, key or property. */
+function modelColumn(model: Constructor<ModelBase> | undefined, column: string | Wrap, desc = model ? extractModelDescriptor(model) : undefined): IColumnDescriptor | undefined {
+  if (!model || typeof column !== 'string') {
+    return undefined;
+  }
+
+  const columnDesc = desc?.Columns.find((x) => x.Name === column);
+
+  // Allow primary key columns and any model property even if not explicitly in Columns array
+  // Some properties may be defined without decorators or only with @Primary
+  if (!columnDesc && !desc?.PrimaryKey.includes(column) && !(column in model.prototype)) {
+    throw new InvalidArgument(`column ${column} not exists in model ${model.name}`);
+  }
+
+  return columnDesc;
 }
 
 @NewInstance()
@@ -249,19 +282,7 @@ export abstract class WhereStatement extends QueryStatement {
       throw new InvalidArgument(`a LikeLiteral is an operand of the like operator only, got ${operator}`);
     }
 
-    if (this._model) {
-      const desc = extractModelDescriptor(this._model);
-      const columnName = typeof column === 'string' ? column : null;
-      const columnDesc = columnName && desc ? desc.Columns.find((x) => x.Name === columnName) : null;
-
-      // Allow primary key columns and any model property even if not explicitly in Columns array
-      // Some properties may be defined without decorators or only with @Primary
-      if (columnName && !columnDesc && !desc?.PrimaryKey.includes(columnName) && !(columnName in this._model.prototype)) {
-        throw new InvalidArgument(`column ${columnName} not exists in model ${this._model.name}`);
-      }
-
-      this._isAggregate = columnDesc?.Aggregate ?? false;
-    }
+    this._isAggregate = modelColumn(this._model, column)?.Aggregate ?? false;
   }
 
   public abstract build(): IQueryStatementResult;
@@ -381,6 +402,16 @@ export abstract class JoinStatement extends QueryStatement {
         _options.queryCallback.call(this._whereBuilder);
       }
 
+      // Stamped here, not by giving the builder this alias: a where group would keep a copy of the alias past nestUnder(),
+      // and a sort by one of the callback's select aliases names an output column, which no table alias qualifies.
+      const alias = this.Joined.alias;
+      const columns = joinModelDescriptor!.Columns ?? [];
+      // A select alias wins over a column of the same name, as validateSorts() and the database resolve it.
+      const outputs: unknown[] = [...this._whereBuilder.getColumns().map((c) => ('Alias' in c ? c.Alias : undefined)), ...this._whereBuilder.getOrderable()];
+      this._whereBuilder.getSorts().forEach((s) => {
+        if (s.tableAlias === undefined && !outputs.includes(s.column) && columns.some((c) => c.Name === s.column && !c.Virtual)) s.tableAlias = alias;
+      });
+
       // Merge columns/sort from the join sub-builder, but NOT its WHERE
       // statements — those are emitted in the JOIN's ON clause by build() so a
       // LEFT JOIN stays a LEFT JOIN (otherwise the condition lands in the main
@@ -389,7 +420,11 @@ export abstract class JoinStatement extends QueryStatement {
     }
   }
 
-  public abstract build(): IQueryStatementResult;
+  /**
+   * `into` is the builder whose SQL this join is part of; its query middlewares may add to the ON. `lists` holds the
+   * middlewares the joins of this build were asked with, so a table joined twice resolves them once.
+   */
+  public abstract build(into?: IJoinBuilder, lists?: JoinMiddlewareLists): IQueryStatementResult;
 
   /** What this join reads, named as `SqlJoinStatement.build()` names it; a raw join names nothing. */
   public get Joined(): IJoinedTable {
@@ -442,8 +477,14 @@ export abstract class JoinStatement extends QueryStatement {
       return;
     }
 
+    const merged = this.Joined.alias;
     const owner = separator ? ownerAlias.split(separator).join('') : ownerAlias;
-    this._options.joinTableAlias = `${separator}${owner}.${descriptor.Name}${separator}`;
+    const nested = `${separator}${owner}.${descriptor.Name}${separator}`;
+    this._options.joinTableAlias = nested;
+    // The callback's sorts were merged under the alias this join had; they must name the one it compiles with.
+    this._options.builder?.getSorts().forEach((s) => {
+      if (s.tableAlias === merged) s.tableAlias = nested;
+    });
   }
 }
 
@@ -460,6 +501,19 @@ export abstract class InStatement extends QueryStatement {
     // A driver binds NaN as NULL, and `NOT IN (..., NULL)` matches no row at all.
     if (val?.some((v) => Number.isNaN(v))) {
       throw new InvalidArgument(`value cannot be NaN`);
+    }
+
+    // `IN (1, NULL)` still matches 1, so only the negated form is refused.
+    if (not && val?.some((v) => v === null || v === undefined)) {
+      throw new InvalidArgument('whereNotIn() cannot exclude null or undefined; filter them out, or for NULL rows group it: where(function () { this.whereNotIn(column, list).orWhere(column, null); })');
+    }
+
+    // Checked only against a column list read from the table, and only when the query reads that table: a
+    // many-to-many populate reads the junction table under the target model.
+    const model = builder?.Model;
+    const desc = model ? extractModelDescriptor(model) : undefined;
+    if (desc?.TableMissing === false && (builder.Table === undefined || builder.Table === desc.TableName)) {
+      modelColumn(model, column, desc);
     }
 
     this._val = val || [];
@@ -508,6 +562,11 @@ export abstract class ExistsQueryStatement extends SelectQueryStatement {
     this._not = not || false;
   }
 
+  /** True for `NOT ( … )` of this sub-select. */
+  public get Not(): boolean {
+    return this._not;
+  }
+
   public abstract build(): IQueryStatementResult;
 }
 
@@ -531,6 +590,11 @@ export abstract class InQueryStatement extends SelectQueryStatement {
     this._column = column || '';
     this._not = not || false;
     this._ownerBuilder = ownerBuilder;
+  }
+
+  /** True for `NOT ( … )` of this sub-select. */
+  public get Not(): boolean {
+    return this._not;
   }
 
   public abstract build(): IQueryStatementResult;

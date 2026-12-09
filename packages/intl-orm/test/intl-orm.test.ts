@@ -6,15 +6,17 @@ import { Configuration } from '@spinajs/configuration';
 
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { SelectQueryBuilder } from '@spinajs/orm';
+import type { IBuilder } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { DI } from '@spinajs/di';
 
 import { TestConfiguration } from './common.js';
 import { Test } from './models/Test.js';
-import { DbTranslationSource, IntlModelRelation } from '../src/index.js';
+import { DbTranslationSource, IntlModelRelation, IntlQueryMiddleware, IntlResource } from '../src/index.js';
 import { AsyncLocalStorage } from 'async_hooks';
 import { Test2 } from './models/Test2.js';
 import { Untranslated } from './models/Untranslated.js';
+import { Related } from './models/Related.js';
 import './migrations/Test_2022_06_28_01_13_00.js';
 import sinon from 'sinon';
 
@@ -142,6 +144,48 @@ describe('ORM intl tests', function () {
     expect((await Test.where('Id', 1).first()).Text).to.eq('witaj');
   });
 
+  it('a model never loaded writes no translation for a translated column it does not hold', async () => {
+    const spy = sinon.spy(SqliteOrmDriver.prototype, 'executeOnDb');
+    const result = new Test({ Id: 1 });
+    result.setLanguage('en_GB');
+
+    await result.update();
+
+    const translationWrites = spy.args.filter((a) => /intl_resources/.test(String(a[0])) && !/^SELECT/i.test(String(a[0])));
+    expect(translationWrites).to.deep.eq([]);
+    expect((await Test.where('Id', 1).translate('en_GB').first()).Text).to.eq('hello');
+  });
+
+  it('a model never loaded still saves the translation it was given', async () => {
+    const result = new Test({ Id: 1, Text: 'hi' });
+    result.setLanguage('en_GB');
+
+    await result.update();
+
+    expect((await Test.where('Id', 1).translate('en_GB').first()).Text).to.eq('hi');
+    expect((await Test.where('Id', 1).first()).Text).to.eq('witaj');
+  });
+
+  it('a model never loaded writes the null it was given for a translated column', async () => {
+    const result = new Test({ Id: 1 });
+    result.setLanguage('en_GB');
+
+    await result.update({ Text: null });
+
+    const [row] = await IntlResource.where({ ResourceId: 1, Resource: 'Test', Column: 'Text', Lang: 'en_GB' });
+    expect(row.Value).to.eq(null);
+    expect((await Test.where('Id', 1).first()).Text).to.eq('witaj');
+  });
+
+  it('update(data) under a non-default language takes only columns and relations', async () => {
+    const result = await Test.where('Id', 1).first();
+    result.setLanguage('en_US');
+    await result.update({ Text: 'hello again', Extra: 1 } as any);
+
+    expect(Reflect.get(result, 'Extra')).to.be.undefined;
+    expect((await Test.where('Id', 1).translate('en_US').first()).Text).to.eq('hello again');
+  });
+
   it('Should not translate when store sets noTranslate', async () => {
     const store = DI.resolve(AsyncLocalStorage);
     const result = await store.run({ language: 'en_GB', noTranslate: true }, async () => {
@@ -200,6 +244,40 @@ describe('ORM intl tests', function () {
     expect(result).to.be.an('array');
 
     expect(result![0]!.Owner.Value.Text).to.eq('owner hello');
+  });
+
+  it('Should translate the relation of a model without translated columns automatically', async () => {
+    const store = DI.resolve(AsyncLocalStorage);
+    const result = await store.run({ language: 'en_GB' }, async () => await Related.where('Id', '>', 0).populate('Owner'));
+
+    expect(result[0].Text).to.eq('witaj');
+    expect(result[0].Owner.Value?.Text).to.eq('owner hello');
+  });
+
+  it('a select builder holds IntlQueryMiddleware only for a model it may translate', () => {
+    const holds = (query: Pick<IBuilder<unknown>, 'QueryMiddlewares'>) => query.QueryMiddlewares.some((m) => m instanceof IntlQueryMiddleware);
+
+    expect(holds(Test.query())).to.eq(true);
+    expect(holds(Related.query())).to.eq(true);
+    expect(holds(Untranslated.query())).to.eq(false);
+  });
+
+  it('beforeQueryExecution still skips a model the registration condition leaves out', () => {
+    const selectOf = (query: unknown): SelectQueryBuilder => {
+      if (query instanceof SelectQueryBuilder) return query;
+      throw new Error('not a select builder');
+    };
+    const middleware = new IntlQueryMiddleware();
+    const untranslated = selectOf(Untranslated.query());
+    const translated = selectOf(Test.query());
+
+    DI.resolve(AsyncLocalStorage).run({ language: 'en_GB' }, () => {
+      middleware.beforeQueryExecution(untranslated);
+      middleware.beforeQueryExecution(translated);
+    });
+
+    expect(untranslated.translated).to.eq(undefined);
+    expect(translated.translated).to.eq(true);
   });
 
   it('Should translate belongsTo relation nested automatically', async () => {

@@ -8,7 +8,7 @@ import type { Factory } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 
 import { FsMiddleware, executeFsAction, fsTarget, inFsAction } from '../src/actions.js';
-import type { FsActionContext } from '../src/actions.js';
+import type { FsActionContext, FsActionTarget } from '../src/actions.js';
 import type { fs } from '../src/interfaces.js';
 
 chai.use(chaiAsPromised);
@@ -148,6 +148,87 @@ describe('fs actions: engine', () => {
       expect(io, name).to.equal(false);
     }
     expect(log).to.deep.equal([]);
+  });
+
+  describe('registered for some actions', () => {
+    const built: string[] = [];
+    const asked: FsActionTarget[] = [];
+
+    class ArchiveOnly extends FsMiddleware {
+      public order = 5;
+      constructor() {
+        super();
+        built.push('archiveOnly');
+      }
+      async before(ctx: FsActionContext) {
+        log.push(`archiveOnly.before:${ctx.action}`);
+      }
+    }
+
+    class ArchiveOnlyEnabledOff extends FsMiddleware {
+      constructor() {
+        super();
+        built.push('archiveOnlyEnabledOff');
+      }
+      isEnabled(target: fs) {
+        return target.Name !== 'archive';
+      }
+      async before() {
+        log.push('archiveOnlyEnabledOff.before');
+      }
+    }
+
+    const onArchive = (target: FsActionTarget) => (asked.push(target), target.filesystems.some((f) => f.Name === 'archive'));
+
+    beforeEach(() => {
+      built.length = 0;
+      asked.length = 0;
+      DI.register(ArchiveOnly).as(FsMiddleware, { when: onArchive });
+      DI.register(ArchiveOnlyEnabledOff).as(FsMiddleware, { when: onArchive });
+    });
+
+    afterEach(() => {
+      DI.unregister(ArchiveOnly);
+      DI.unregister(ArchiveOnlyEnabledOff);
+      DI.uncache(ArchiveOnly);
+      DI.uncache(ArchiveOnlyEnabledOff);
+      DI.uncache(Array.ofType(FsMiddleware));
+    });
+
+    it('neither builds nor runs a middleware whose condition rejects the action', async () => {
+      const result = await run(fakeFs('on'), async () => 'io');
+      expect(built).to.deep.equal([]);
+      expect(log).to.deep.equal(['first.before:read:b.txt', 'second.before', 'first.after']);
+      expect(result).to.equal('io+first');
+    });
+
+    it('runs it for an action that touches a filesystem it is registered for, also as a destination only', async () => {
+      const on = fakeFs('on');
+      await run(on, async () => 'io', {
+        action: 'copy',
+        targets: [fsTarget(on, { path: 'a.txt', kind: 'file', access: ['read'] }), fsTarget(on, { fs: fakeFs('archive'), path: 'a.txt', kind: 'file', access: ['write'], role: 'destination' })],
+      });
+      expect(log).to.deep.equal(['archiveOnlyEnabledOff.before', 'archiveOnly.before:copy', 'first.before:copy:a.txt,a.txt', 'second.before', 'first.after']);
+    });
+
+    it('hands the condition every distinct filesystem of the action and the action name', async () => {
+      const on = fakeFs('on');
+      const archive = fakeFs('archive');
+      await run(on, async () => 'io', {
+        action: 'move',
+        targets: [fsTarget(on, { path: 'a.txt', kind: 'file', access: ['read', 'delete'] }), fsTarget(on, { fs: archive, path: 'a.txt', kind: 'file', access: ['write'], role: 'destination' })],
+      });
+      expect(asked.map((t) => ({ action: t.action, filesystems: t.filesystems.map((f) => f.Name) }))).to.deep.equal([
+        { action: 'move', filesystems: ['on', 'archive'] },
+        { action: 'move', filesystems: ['on', 'archive'] },
+      ]);
+    });
+
+    it('still asks isEnabled of a middleware whose condition matched', async () => {
+      await run(fakeFs('archive'), async () => 'io');
+      expect(built).to.deep.equal(['archiveOnly', 'archiveOnlyEnabledOff']);
+      expect(log).to.deep.equal(['archiveOnly.before:read', 'first.before:read:b.txt', 'second.before', 'first.after']);
+    });
   });
 
   it('memoises ctx.exists per target', async () => {

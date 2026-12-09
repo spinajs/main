@@ -26,7 +26,7 @@ import { zodReplies } from './generated/client.zod.js';
 const api = createAppClient({ baseUrl, parseReply: zodReplies() });
 ```
 
-The request schemas stay as strict as the server. The reply variants are lenient on purpose: a closed object (`additionalProperties: false`) **strips** the keys it does not declare instead of rejecting them, because a server deployed ahead of the frontend may add reply fields, and `manifest:diff` calls that non-breaking. Everything else the server promises is still checked: types, required properties, formats and limits. A widened enum or a new union member is a breaking change for a reply, so it is still refused. A route without a reply schema (`void`, a scalar, a schema the server's Ajv refuses) is passed through. The CLI flag for this option, `--zod-replies`, arrives with the CLI wiring of the zod target; until then pass the option to `generateClientFiles`.
+The request schemas stay as strict as the server. The reply variants are lenient on purpose: a closed object (`additionalProperties: false`) **strips** the keys it does not declare instead of rejecting them, because a server deployed ahead of the frontend may add reply fields, and `manifest:diff` calls that non-breaking. Everything else the server promises is still checked: types, required properties, formats and limits. A widened enum or a new union member is a breaking change for a reply, so it is still refused. A route without a reply schema (`void`, a scalar, a schema the server's Ajv refuses) is passed through. On the command line: `spinajs generate:client --zod --zod-replies`.
 
 What a lenient reply does with:
 

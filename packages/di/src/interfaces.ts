@@ -52,9 +52,19 @@ export interface ContainerCacheStats {
   childrenCount: number;
 }
 
-export interface RegisterOptions {
+/**
+ * Decides whether a registration takes part in a list resolved for `context` ( `Array.ofType(T).for(context)` ).
+ * Declared through a method so a condition over a narrower context can be stored beside the others: the context
+ * type is not checked against the one the list is resolved for.
+ */
+export type RegistrationCondition<C = unknown> = { condition(context: C): boolean }['condition'];
+
+export interface RegisterOptions<C = unknown> {
   /** Re-registering a class of the same name moves it to the last position (last registered wins) instead of keeping its first position. */
   replace?: boolean;
+
+  /** Unset: the registration is in every list. The latest registration of an implementation under a key decides it. */
+  when?: RegistrationCondition<C>;
 }
 
 /**
@@ -66,10 +76,10 @@ export interface IBind {
    *
    * @param type - base class that is being registered
    */
-  as(type: Class<any> | string, options?: RegisterOptions): this;
+  as<C = unknown>(type: Class<unknown> | string, options?: RegisterOptions<C>): this;
 
   /** Same as `as(token.key)`. */
-  asToken<T>(token: Token<T>, options?: RegisterOptions): this;
+  asToken<T, C = unknown>(token: Token<T>, options?: RegisterOptions<C>): this;
 
   /**
    * self bind, class should be resolved by its name. Its default behaviour.

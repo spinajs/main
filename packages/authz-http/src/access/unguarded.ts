@@ -7,10 +7,10 @@ import { Log, Logger } from '@spinajs/log';
 
 import { routeAccess } from './descriptor.js';
 
-/** `authz.http.unguardedRoutes`: what to do about a route with no `@Access`, `@Policy` or `@AllowAnonymous` on it or its class. */
+/** `authz.http.unguardedRoutes`: what to do about a route with no `@Access`, `@Policy`, `@AllowAnonymous` or `@Public` on it or its class. */
 export type UnguardedRoutesMode = 'warn' | 'throw' | 'off';
 
-/** `Controller.method` of every http route of `controllers` that nothing guards. */
+/** `Controller.method` of every http route of `controllers` that nothing guards and nothing marks public on purpose. */
 export function findUnguardedRoutes(controllers: Iterable<object>): string[] {
   const found: string[] = [];
 
@@ -22,7 +22,7 @@ export function findUnguardedRoutes(controllers: Iterable<object>): string[] {
       // A route decorator without a verb decorator is no route; http refuses it at registration.
       if (route.InternalType === RouteType.UNKNOWN) continue;
       const access = routeAccess(type, method);
-      if (route.Policies.length > 0 || descriptor.Policies.length > 0 || access.route || access.controller || access.anonymous) continue;
+      if (route.Policies.length > 0 || descriptor.Policies.length > 0 || access.route || access.controller || access.anonymous || route.Public !== undefined || descriptor.Public !== undefined) continue;
       found.push(`${(type as { name: string }).name}.${String(method)}`);
     }
   }
@@ -48,7 +48,7 @@ export class UnguardedRoutesReport {
 
     if (this.Mode === 'throw') {
       if (routes.length > 0) {
-        throw new AuthzConfigError(`routes with no @Access, @Policy or @AllowAnonymous on them or their class (authz.http.unguardedRoutes is 'throw'): ${routes.join(', ')}`);
+        throw new AuthzConfigError(`routes with no @Access, @Policy, @AllowAnonymous or @Public on them or their class (authz.http.unguardedRoutes is 'throw'): ${routes.join(', ')}`);
       }
       return routes;
     }
@@ -56,7 +56,7 @@ export class UnguardedRoutesReport {
     for (const route of routes) {
       if (this.warned.has(route)) continue;
       this.warned.add(route);
-      this.Log.warn({ route }, 'Route ${route} has no @Access, @Policy or @AllowAnonymous on it or its class');
+      this.Log.warn({ route }, 'Route ${route} has no @Access, @Policy, @AllowAnonymous or @Public on it or its class');
     }
 
     return routes;

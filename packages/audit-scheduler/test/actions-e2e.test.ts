@@ -76,6 +76,39 @@ describe('scheduler operator actions in the audit trail', function () {
     assert.strictEqual(row?.Paused, true);
   });
 
+  it('records a resume with the schedule as the subject and whether a pause was lifted, and the schedule runs again', async () => {
+    await service.pause('close-day', { triggeredBy: by });
+    await audit().flush();
+    MemoryAuditStore.clear();
+
+    await service.resume('close-day', { triggeredBy: by });
+
+    const events = await recorded();
+    assert.deepStrictEqual(
+      events.map((e) => [e.action, e.outcome, e.subject]),
+      [['scheduler.action.resume', 'ok', { type: 'schedule', id: 'close-day' }]],
+    );
+    assert.deepStrictEqual(dataOf(events[0]).request, { schedule: 'close-day' });
+    assert.deepStrictEqual(dataOf(events[0]).result, { resumed: true, tenant: null });
+    assert.strictEqual((await ScheduleModel.where('Name', 'close-day').first())?.Paused, false);
+  });
+
+  it('records a prune with the number of orphaned schedules it deleted, and the orphaned row is gone', async () => {
+    const row = { Definition: {}, DefinitionHash: 'h', NextRunAt: null, Paused: false, HardPaused: false };
+    await ScheduleModel.create({ Name: 'gone', Tenant: '', ...row, ConsecutiveFailures: 0, Orphaned: true, UpdatedAt: 0 });
+
+    const result = await service.prune({ triggeredBy: by });
+
+    const events = await recorded();
+    assert.deepStrictEqual(
+      events.map((e) => [e.action, e.outcome, e.subject]),
+      [['scheduler.action.prune', 'ok', undefined]],
+    );
+    assert.strictEqual(result.orphanedSchedules, 1);
+    assert.deepStrictEqual(dataOf(events[0]).result, { ...result });
+    assert.deepStrictEqual(await ScheduleModel.where('Name', 'gone'), []);
+  });
+
   it('records a pause of an unknown schedule as failed', async () => {
     await assert.rejects(service.pause('missing', { triggeredBy: by }), ScheduleNotFound);
 

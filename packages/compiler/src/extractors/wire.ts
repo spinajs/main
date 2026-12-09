@@ -44,7 +44,7 @@ function familyOf(t: ts.Type): Family | undefined {
  * family (literals and enums included, null/undefined ignored) becomes `String`/`Number`/`Boolean`/`BigInt` and is
  * read as a plain string; anything else is `Object`, `Array` or a class and is `JSON.parse`d.
  */
-export function isScalarType(type: ts.Type, checker: ts.TypeChecker): boolean {
+function isScalarType(type: ts.Type, checker: ts.TypeChecker): boolean {
   const t = checker.getNonNullableType(type);
   if (t.flags & ts.TypeFlags.Never) return true;
   const families = new Set((t.isUnion() ? t.types : [t]).map(familyOf));

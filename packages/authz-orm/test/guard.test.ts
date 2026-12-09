@@ -5,6 +5,7 @@ import sinon from 'sinon';
 import { AuthzConfigError, SYSTEM, authzStorage, runWithPrincipal } from '@spinajs/authz';
 import type { Principal } from '@spinajs/authz';
 import { testHost } from '@spinajs/authz-testing';
+import { HasMany, Recursive, Relation } from '@spinajs/orm';
 import type { ModelBase } from '@spinajs/orm';
 import { DI } from '@spinajs/di';
 import { Log, renderTemplate } from '@spinajs/log-common';
@@ -13,14 +14,14 @@ import { AccessGuardMiddleware, callSite } from '../src/guard/middleware.js';
 import { guardMode } from '../src/guard/env.js';
 import { AccessListMiddleware } from '../src/lists/middleware.js';
 import { AccessResource } from '../src/index.js';
-import { setMarks } from '../src/marker.js';
 import { TestDb } from './support/db.js';
 
 const expect = chai.expect;
 
 const alice: Principal = { type: 'user', id: 'alice', authenticated: true, source: 'test', attributes: {} };
 type W = Promise<ModelBase[]> & { first(): Promise<ModelBase | undefined>; where(...a: unknown[]): W; orWhere(...a: unknown[]): W };
-type M = typeof ModelBase & { query(): Promise<ModelBase[]> & object; where(...a: unknown[]): W };
+type Marked = Promise<ModelBase[]> & { unscoped(reason: string): Promise<ModelBase[]>; accessible(permission: string): Promise<ModelBase[]> };
+type M = typeof ModelBase & { query(): Marked; where(...a: unknown[]): W };
 
 describe('authz-orm runtime guard', function () {
   this.timeout(60000);
@@ -82,17 +83,25 @@ describe('authz-orm runtime guard', function () {
     env('test');
     expect(await runWithPrincipal(SYSTEM, async () => (await Task.query()).length)).to.equal(2);
     expect(await as(alice, async () => (await Plain.query()).length)).to.equal(1);
-    const q = Task.query();
-    setMarks(q, { unscoped: 'export' });
+    const q = Task.query().unscoped('export');
     expect(await as(alice, async () => (await q).length)).to.equal(2);
     // The guard alone is under test here: the list middleware would plan this builder against a booted authz host.
     sinon.stub(AccessListMiddleware.prototype, 'beforeQueryExecution').resolves();
-    const r = Task.query();
-    setMarks(r, { accessible: 'task:read' });
+    const r = Task.query().accessible('task:read');
     expect(await as(alice, async () => (await r).length)).to.equal(2);
     await authzStorage().run({ Principal: alice, Unscoped: 'route' } as never, async () => {
       expect((await Task.query()).length).to.equal(2);
     });
+  });
+
+  it('does not judge a sub-query: the statement around it is the one that returns rows', async () => {
+    env('test');
+    type S = Promise<ModelBase[]> & { select(column: string): S };
+    type O = Promise<ModelBase[]> & { whereIn(column: string, values: S): O };
+    const ids = (Task as unknown as { query(): S }).query().select('id');
+    const plain = (Plain as unknown as { query(): O }).query().whereIn('id', ids);
+
+    expect(await as(alice, async () => (await plain).length)).to.equal(0);
   });
 
   it('in development, warns once per call site', async () => {
@@ -157,6 +166,69 @@ describe('authz-orm runtime guard', function () {
       }
       expect(err, `attempt ${i}`).to.be.instanceOf(AuthzConfigError);
     }
+  });
+
+  describe('a recursive query', () => {
+    type RQ = PromiseLike<ModelBase[]> & { unscoped(r: string): RQ; where(c: string, v: unknown): RQ; withRecursive(key: string, pk: string): RQ; populate(r: string, cb?: (this: RQ) => void): RQ };
+    let Node: Omit<M, 'query' | 'where'> & { query(): RQ; where(c: string, v: unknown): RQ };
+    let executed: sinon.SinonSpy;
+
+    beforeEach(async () => {
+      Node = await db.define({
+        name: 'Node',
+        columns: { parent_id: 'TEXT' },
+        rows: [
+          { id: 'n1', parent_id: null },
+          { id: 'n2', parent_id: 'n1' },
+          { id: 'n3', parent_id: 'n2' },
+        ],
+        decorate: (c, proto) => {
+          AccessResource('node')(c);
+          // What emitDecoratorMetadata records for a `Relation<…>` property.
+          Reflect.defineMetadata('design:type', Relation, proto, 'children');
+          (HasMany(c, { foreignKey: 'parent_id', primaryKey: 'id' }) as PropertyDecorator)(proto, 'children');
+          (Recursive() as PropertyDecorator)(proto, 'children');
+        },
+      });
+      executed = sinon.spy(db.driver('sqlite'), 'execute');
+      env('test');
+    });
+
+    const outcome = async (fn: () => PromiseLike<ModelBase[]>): Promise<unknown> => {
+      try {
+        return (await fn()).length;
+      } catch (e) {
+        return e;
+      }
+    };
+
+    it('anchored on one key is a subtree, not a single-object load, inside a route that checked the root too', async () => {
+      const subtree = () => Node.where('id', 'n1').withRecursive('parent_id', 'id');
+      const outside = await outcome(() => as(alice, async () => await subtree()));
+      const inRoute = await outcome(() => authzStorage().run({ Principal: alice, AuthzDecision: { residual: { op: 'true' } } } as never, async () => await subtree()));
+      for (const err of [outside, inRoute]) {
+        expect(err).to.be.instanceOf(AuthzConfigError);
+        expect((err as Error).message).to.match(/a recursive select of Node\S* .* runs without \.unscoped\(reason\) or runAs\(SYSTEM\)/);
+      }
+      expect(executed.callCount).to.equal(0);
+    });
+
+    it('a recursive populate of one row is refused like the query', async () => {
+      const err = await outcome(() => as(alice, async () => await Node.where('id', 'n1').populate('children')));
+      expect(err).to.be.instanceOf(AuthzConfigError);
+      expect((err as Error).message).to.match(/recursive select/);
+    });
+
+    it('runs as SYSTEM, with .unscoped(reason) or in a populate callback that calls it', async () => {
+      expect(await outcome(() => runWithPrincipal(SYSTEM, async () => await Node.where('id', 'n1').withRecursive('parent_id', 'id')))).to.equal(3);
+      expect(await outcome(() => as(alice, async () => await Node.query().unscoped('tree export').where('id', 'n1').withRecursive('parent_id', 'id')))).to.equal(3);
+      const [root] = (await as(alice, async () =>
+        await Node.where('id', 'n1').populate('children', function () {
+          this.unscoped('tree export');
+        }),
+      )) as unknown as { children: Iterable<unknown> }[];
+      expect([...root.children]).to.have.length(1);
+    });
   });
 
   it('is off in production', async () => {

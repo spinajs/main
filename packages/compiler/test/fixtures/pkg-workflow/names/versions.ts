@@ -1,4 +1,4 @@
-import { Workflow } from '../src/api.js';
+import { Workflow } from '@spinajs/workflow';
 
 @Workflow('zero', { version: 0 })
 export class Zero {

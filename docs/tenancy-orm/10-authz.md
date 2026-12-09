@@ -70,3 +70,136 @@ const tenants = await tenantsOf(principal);   // the active tenants it may enter
 
 `tenantsOf` checks every active tenant of the registry, 100 per `checkAll` call. A tenant that is not active is never
 listed, even by a registry that ignores the state filter.
+
+## Loads by key and the authz guard
+
+Inside a tenant, `Contract.where('Id', 7).first()` reaches the database as `(Id = 7) AND tenant_id = 'acme'`. The entry
+registers `TenantGuardConfinement`, which tells the authz guard about the tenant predicate, so such a load counts as a
+single-object load as it does outside tenancy. A select joined by `orWhere` or with any other condition is flagged as
+before, and so is a negated group: `Contract.query().whereNot(function () { this.where('Id', 7); }).where('tenant_id', 'acme')`
+reads every contract of acme but one.
+
+## Queued jobs
+
+A job with `@Job({ runAs: 'initiator' })` emitted inside a tenant runs only while its initiator may still enter that
+tenant. Otherwise it fails for good with the reason `tenant_forbidden` (`TenantInitiatorQueueHook` of
+`@spinajs/tenancy/queue`). A job `SYSTEM` emitted is not asked.
+
+The process that handles the job asks its own `TenantAccess`. Import `@spinajs/tenancy-orm/authz` in every process that
+handles jobs. With `PrincipalAttributeTenantAccess` the initiator is refused unless an `InitiatorPrincipalFactory`
+reloads the user: `@spinajs/authz-queue` rebuilds the initiator from the job's stamp, which carries no attributes.
+## Rebuilding the ancestor table
+
+`authz:ancestors-rebuild` and `authz:ancestors-verify` of `@spinajs/authz-orm` compute the whole
+`authz_resource_ancestor` table from the resource tables. Run them across all tenants:
+
+```sh
+npx spinajs authz:ancestors-rebuild contract --all-tenants "ancestor repair"
+```
+
+With `--tenant <id>` both are refused before they start (`InvalidOperation`, "... Run it with --all-tenants <reason>,
+not --tenant"): inside one tenant they would read that tenant's rows only and take every other tenant's links for
+stale. With neither option, a type whose model is a tenant model stops at its first read with `TenantRequired`.
+
+On PostgreSQL with row level security (`rls: true`), the all-tenants scope sees the rows of those tables only when the
+command connects as the bypass role (`tenancy.orm.rlsBypassRole`, see [Row level security](06-row-level-security.md)).
+As another role every read is empty: run the rebuild as the bypass role.
+
+The check is a `CliCommandHook` the CLI loads from this package's `lib/authz/cli` (listed in `system.dirs.cli`), in
+every CLI process that has `@spinajs/tenancy-orm`, whether or not it imports `@spinajs/tenancy-orm/authz`. Without
+`@spinajs/tenancy-orm` nothing filters the rebuild's reads by tenant, and nothing is refused. A rebuild started from
+code (`new AncestorsRebuildCommand().execute()`) inside `runInTenant()` is not refused: call it outside a tenant scope.
+
+## Member lists stay in their tenant
+
+`@spinajs/tenancy-orm` sets `authz.rbac.setsWithin: ['tenant']`. A subject set whose scope lies in a tenant (the members
+of `tenant:acme`, or of a model that lies in acme) can be given a role only at acme or below it. Anywhere else, `$global`
+included, `AuthzAdmin` refuses the grant with `forbidden` (field `subject.set.scope`), for every actor including `SYSTEM`.
+A set outside every tenant (a `$global` set) can be given a role in any tenant.
+
+A set whose object authz does not know yet (the row is not written, so it lies under no tenant authz can see) is
+refused too, and so is a grant at an object authz does not know: insert the object first, then grant its set or grant at
+it. `@spinajs/teams` writes a new group's or sub-team's row before it links the member set.
+
+```ts
+await authz.admin().execute(adminOfGlobex, [{ kind: 'assignment.grant', subject: { set: { role: 'tenant.member', scope: { type: 'tenant', id: 'acme' } } }, role: 'tenant.member', scope: { type: 'tenant', id: 'globex' } }], { reason: 'partner access' });
+// [{ ok: false, error: { code: 'forbidden', field: 'subject.set.scope', … } }]
+```
+
+To let people of a partner tenant in, give them the role one by one, or use a set at `$global`.
+
+## `authz:verify`
+
+When the policy states the rule above (`setsWithin: ['tenant']` on the role relations, which this package's
+configuration gives every app that installs it), `authz:verify` also checks `isolated('tenant')`: a principal whose
+roles all sit inside one tenant reaches nothing in another. It holds because of that rule. State your own
+`isolated('tenant', { except: [...] })` in the assertions file to list the holders that may cross (support staff at
+`$global`); it replaces the default. A policy that only has a type named `tenant`, without the rule, gets no default.
+The default runs only for an app that has an assertions file (`authz:verify` needs one to run), and the output does
+not mark the line as a default.
+
+## Rows under their tenant
+
+A row-mode `@Tenant()` model that is also an `@AccessResource` has the parent `tenant` on its tenant column, so a role
+held at `tenant:acme` reaches acme's rows, and a role held at a row's other parents still reaches only those. The parent
+exists in every process that imports `@spinajs/tenancy-orm/authz`, from the import on; no authz boot is needed.
+
+```ts
+@Connection('default') @Model('contract') @Tenant() @AccessResource('contract')
+export class Contract extends ModelBase<Contract> {
+  @Primary() public Id: number;
+  public tenant_id: string;    // parent tenant:<tenant_id>
+  public title: string;
+}
+```
+
+- A tenant column that is already a `@Parent` of another type fails when authz first reads the model, with a message
+  that names it.
+- A schema-mode tenant model cannot be an `@AccessResource`: the authz domain refuses to boot and names the model, and
+  in a process that does not boot authz (a CLI, a worker) the first read of its authz entry fails with the same message.
+  authz keeps one ancestor table for every tenant, and ids repeat across tenant schemas. Keep such a model in row mode.
+- Import the entry in every process that writes such rows (the app, every worker). A process without it cannot move or
+  delete such a row: the write fails (`rows link to tenant, which no @Parent of contract names in this process`) and
+  rolls back, so the tenant links are never lost. A row it inserts has no tenant link until the next rebuild.
+- The CLI has no app entry. Import the entry from a file of your own `system.dirs.cli` folder. The CLI logs that the
+  file exports no command; that is expected. With `system.manifest.mode` `prefer` or `require`, rebuild the manifest
+  after you add the file.
+
+  ```ts
+  // src/cli/tenancy.ts, in a folder listed in system.dirs.cli
+  import '@spinajs/tenancy-orm/authz';
+  ```
+
+## Rows without their tenant link: the upgrade
+
+A row of a tenant model written before this version, or inserted by a process without the entry, has no tenant link
+in `authz_resource_ancestor`. Until it gets one, tenant roles do not reach it, and a role given to a set at that row
+(its parties, a team of it) or to a tenant's set at that row fails with `forbidden`: authz cannot tell the row's
+tenant, so `authz.rbac.setsWithin` refuses instead of guessing.
+
+```text
+authz.rbac.setsWithin: contract:31 has no tenant ancestor, though every contract lies under one; its ancestor link is missing, so the set rule cannot be judged. Rebuild the ancestors of contract (authz:ancestors-rebuild) and grant again
+```
+
+Run once, after the upgrade and after any back-fill of a tenant column by SQL, for every tenant `@AccessResource`
+type, from a CLI that imports the entry:
+
+```bash
+npx spinajs authz:ancestors-verify contract --all-tenants "tenant ancestors after the upgrade"    # contract: missing contract:31>tenant:acme@1
+npx spinajs authz:ancestors-rebuild contract --all-tenants "tenant ancestors after the upgrade"   # contract: <n> rows
+npx spinajs authz:ancestors-verify contract --all-tenants "tenant ancestors after the upgrade"    # contract: ok
+```
+
+In a CLI that does not load the entry the rebuild stops with `contract: rows link to tenant, which no @Parent of
+contract names in this process` and rewrites nothing. `--prune` would delete those links; since such a CLI computes no
+link for `contract` at all, it is refused as well unless `--allow-empty` is added too. On PostgreSQL with row level
+security, run both commands as `tenancy.orm.rlsBypassRole` ([Rebuilding the ancestor table](#rebuilding-the-ancestor-table)):
+under another role the rebuild deletes every link of the type.
+
+The set rule can be trusted for every grant made after the upgrade by a process that imports the entry. The rule
+learns that a row must lie under a tenant from the model's authz entry, and a process without the entry gives a
+`@Tenant()` model no tenant parent, so there a set at a row without its tenant link is still taken as lying under no
+tenant: make set grants only from processes that import the entry. A model whose tenant column is also declared
+`@Parent('tenant')` is checked in every process. Grants made before `authz.rbac.setsWithin` was set are not checked by
+anything, `authz:verify` included (it reads the policy, not the stored grants): review the assignments whose subject is
+a set, and revoke those outside the set's tenant.

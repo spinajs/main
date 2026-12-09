@@ -17,6 +17,10 @@ npm install @spinajs/hooks
 | [Writing a hook](01-writing-a-hook.md) | The `ActionHook` contract, action patterns, order, mutable keys, refusal, errors and timeouts, `bag`, depth, logging, the testing kit. |
 | [Declaring actions](02-declaring-actions.md) | For package authors: add actions to `HookActions`, call `Hooks.run`, map `ActionRefused` and `ActionHookFailed`, keep security invariants. |
 
+## Recipes
+
+Step-by-step guides for common tasks, from rules on package actions to metrics and tests: [hooks recipes](recipes/README.md).
+
 ## Quick start
 
 ```ts sample

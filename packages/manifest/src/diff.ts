@@ -4,22 +4,36 @@ import { canonicalize } from './hash.js';
 import { compareSchemaRefs } from './schema-compare.js';
 import { comparePagination } from './pagination-diff.js';
 import { tenancyChanges } from './tenancy-diff.js';
+import { diffAuthz, verdictText, widens } from './authz-diff.js';
+import type { AuthzPermissionInput, DiffOptions } from './authz-diff.js';
 import type { Finding } from './schema-compare.js';
 import type { ColumnSqlSpec, ControllerEntry, Manifest, ModelColumn, ParamEntry, PolicyRef, RouteEntry, TypeRef, WorkflowEntry } from './types.js';
 
 export type ChangeKind = 'added' | 'removed' | 'changed';
-export interface Change { section: 'routes' | 'schemas' | 'permissions' | 'config' | 'migrations' | 'models' | 'services' | 'commands' | 'socket' | 'workflows' | 'tenancy'; kind: ChangeKind; id: string; breaking: boolean; detail?: string }
+export interface Change {
+  section: 'routes' | 'schemas' | 'permissions' | 'authz' | 'config' | 'migrations' | 'models' | 'services' | 'commands' | 'socket' | 'workflows' | 'tenancy';
+  kind: ChangeKind;
+  id: string;
+  breaking: boolean;
+  /** Access is not known to be as narrow as before: entry access changed other than by a pure strengthening, anonymous callers let in, an access resource dropped. */
+  widening?: boolean;
+  detail?: string;
+}
 export interface ManifestDiff {
   base: string;
   head: string;
   changes: Change[];
   breaking: boolean;
+  /** A change widens access, or a gap in the comparison leaves a widening possibly unseen. Absent when neither. */
+  widening?: true;
+  /** The holder x permission rows `diffManifest` was handed. */
+  authz?: AuthzPermissionInput;
   /** Reasons the changes may not all come from the code, such as base and head built by different compilers. Absent when there are none. */
   warnings?: string[];
 }
 
 type Section = Change['section'];
-const SECTIONS: Section[] = ['routes', 'permissions', 'schemas', 'config', 'migrations', 'models', 'services', 'commands', 'socket', 'workflows', 'tenancy'];
+const SECTIONS: Section[] = ['routes', 'permissions', 'authz', 'schemas', 'config', 'migrations', 'models', 'services', 'commands', 'socket', 'workflows', 'tenancy'];
 
 interface Keyed<T> { key: string; item: T }
 
@@ -287,14 +301,17 @@ function diffModels(base: Manifest, head: Manifest): Change[] {
   return diffKeyed('models', tables(base), tables(head), { removedBreaking: true, changed: compareTable });
 }
 
-export function diffManifest(baseManifest: Manifest, headManifest: Manifest): ManifestDiff {
+export function diffManifest(baseManifest: Manifest, headManifest: Manifest, options: DiffOptions = {}): ManifestDiff {
   const base = publishedManifest(baseManifest);
   const head = publishedManifest(headManifest);
   const tenancy = tenancyChanges(base, head).map((c): Change => ({ section: 'tenancy', ...c }));
-  const all = [...diffRoutes(base, head), ...diffPermissions(base, head), ...diffFlaggedPermissions(baseManifest, headManifest), ...diffMisc(base, head), ...diffModels(base, head), ...tenancy];
+  const all = [...diffRoutes(base, head), ...diffPermissions(base, head), ...diffFlaggedPermissions(baseManifest, headManifest), ...diffAuthz(base, head), ...diffMisc(base, head), ...diffModels(base, head), ...tenancy];
   const changes = all.sort((a, b) => SECTIONS.indexOf(a.section) - SECTIONS.indexOf(b.section) || compareCodeUnits(a.id, b.id) || compareCodeUnits(a.kind, b.kind));
   const warnings = compilerWarnings(baseManifest, headManifest);
-  return { base: base.hash, head: head.hash, changes, breaking: changes.some((c) => c.breaking), ...(warnings.length > 0 ? { warnings } : {}) };
+  const rows = options.permissions?.rows ?? [];
+  const breaking = changes.some((c) => c.breaking) || rows.some((r) => !r.widening);
+  const widening = changes.some((c) => c.widening === true) || widens(options.permissions);
+  return { base: base.hash, head: head.hash, changes, breaking, ...(widening ? { widening: true as const } : {}), ...(options.permissions ? { authz: options.permissions } : {}), ...(warnings.length > 0 ? { warnings } : {}) };
 }
 
 const cell = (s: string): string => s.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
@@ -302,10 +319,13 @@ const short = (hash: string): string => hash.slice(0, 12);
 
 export function renderMarkdown(diff: ManifestDiff): string {
   const lines: string[] = [];
-  const breakingCount = diff.changes.filter((c) => c.breaking).length;
-  const verdict = diff.changes.length === 0 ? 'no changes' : diff.breaking ? `**BREAKING** (${breakingCount} breaking of ${diff.changes.length} changes)` : `non-breaking (${diff.changes.length} changes)`;
+  const rows = diff.authz?.rows ?? [];
+  const total = diff.changes.length + rows.length;
+  const breakingCount = diff.changes.filter((c) => c.breaking).length + rows.filter((r) => !r.widening).length;
+  const verdict = total === 0 ? 'no changes' : diff.breaking ? `**BREAKING** (${breakingCount} breaking of ${total} changes)` : `non-breaking (${total} changes)`;
 
   lines.push('## Manifest diff', '', `Result: ${verdict}`, '');
+  if (diff.widening === true) lines.push('Access: widened, or a widening could not be ruled out (see authz)', '');
   for (const warning of diff.warnings ?? []) lines.push(`> **Warning:** ${warning}`, '');
   lines.push(`\`${short(diff.base)}\` -> \`${short(diff.head)}\``);
 
@@ -313,7 +333,19 @@ export function renderMarkdown(diff: ManifestDiff): string {
     const changes = diff.changes.filter((c) => c.section === section);
     if (changes.length === 0) continue;
     lines.push('', `### ${section}`, '', '| Change | Id | Breaking | Detail |', '| --- | --- | --- | --- |');
-    for (const c of changes) lines.push(`| ${c.kind} | \`${cell(c.id)}\` | ${c.breaking ? 'yes' : 'no'} | ${cell(c.detail ?? '')} |`);
+    for (const c of changes) lines.push(`| ${c.kind} | \`${cell(c.id)}\` | ${c.breaking ? 'yes' : 'no'} | ${cell(changeDetail(c))} |`);
   }
+  if (diff.authz !== undefined) lines.push(...permissionLines(diff.authz));
   return `${lines.join('\n')}\n`;
+}
+
+const changeDetail = (c: Change): string => (c.widening === true ? `${c.detail ?? ''} (widening)`.trim() : (c.detail ?? ''));
+
+function permissionLines(authz: AuthzPermissionInput): string[] {
+  const lines = ['', '### authz permissions', ''];
+  if (authz.note !== undefined) lines.push(`> **authz:** ${authz.note}`, '');
+  if (authz.rows.length === 0) return lines;
+  lines.push('| Holder | Permission | Before | After | Verdict | Counterexample |', '| --- | --- | --- | --- | --- | --- |');
+  for (const r of authz.rows) lines.push(`| \`${cell(r.holder)}\` | \`${cell(r.permission)}\` | ${r.before} | ${r.after} | ${verdictText(r)} | ${cell(r.widening ? (r.counterexample ?? '') : 'narrowing (breaking for clients)')} |`);
+  return lines;
 }

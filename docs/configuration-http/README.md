@@ -24,6 +24,10 @@ The package config adds `ConfigurationController` to `system.dirs.controllers` a
 | [File validators](06-file-validators.md) | `ConfigFileValidator`: your own content check, run during `accept` |
 | [Customizing the upload service](07-upload-service-customization.md) | Subclass or replace `ConfigFileUploads`, swap mime detection and storage providers |
 
+## Recipes
+
+Step-by-step guides for editing settings over HTTP, limiting access to them and file settings with upload history: [configuration-http recipes](recipes/README.md).
+
 ## Extension points at a glance
 
 | Extension point | How you plug in | Page |

@@ -35,7 +35,7 @@ sequenceDiagram
   A->>A: throttle peek (hash of the token)
   A->>J: verify(credentials, ctx)
   J->>J: pick issuer by unverified iss, refuse client-assertion typ
-  J->>K: fetch keys (cached; on an unknown kid at most once a minute)
+  J->>K: fetch keys (cached, on an unknown kid at most once a minute)
   J->>J: jwtVerify: signature, iss, aud, alg, exp, nbf at ctx.now
   J-->>A: external { provider: jwt:<issuer>, subject, claims }
   A->>L: find(provider, subject)

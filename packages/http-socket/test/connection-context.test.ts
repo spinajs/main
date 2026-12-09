@@ -8,6 +8,7 @@ import { SocketException } from '@spinajs/http-socket-common';
 import { BaseSocketController } from '../src/controller.js';
 import { Command, SocketController } from '../src/decorators.js';
 import { SocketHub } from '../src/hub.js';
+import { contextsAllowRecovery } from '../src/index.js';
 import { ISocketCallStorage, ISocketHandshake, SocketConnectionContext } from '../src/interfaces.js';
 import { ITestServer, command, connect, open, refusalOf, resultOf, startServer } from './harness.js';
 
@@ -136,5 +137,52 @@ describe('socket connection context', function () {
         expect(error.message).to.equal('socket connection contexts ShardContext and RegionContext both set the key Shard');
       });
     });
+  });
+});
+
+const alice: Principal = { type: 'user', id: 'alice', authenticated: true, source: 'test', attributes: {} };
+
+class Fixed extends SocketConnectionContext {
+  public seen: Array<[Readonly<Record<string, unknown>>, Principal]> = [];
+
+  constructor(private readonly answer: boolean) {
+    super();
+  }
+
+  public establish(): Promise<Readonly<Record<string, unknown>>> {
+    return Promise.resolve({});
+  }
+
+  public restorable(context: Readonly<Record<string, unknown>>, principal: Principal): Promise<boolean> {
+    this.seen.push([context, principal]);
+    return Promise.resolve(this.answer);
+  }
+}
+
+class EstablishOnly extends SocketConnectionContext {
+  public establish(): Promise<Readonly<Record<string, unknown>>> {
+    return Promise.resolve({});
+  }
+}
+
+const recoveredData = { context: { Tenant: 'x' }, auth: { principal: alice, source: 'session', checkedAt: 1 } };
+
+describe('contextsAllowRecovery', () => {
+  it('lets a recovery through when no contributor checks recoveries', async () => {
+    expect(await contextsAllowRecovery([], recoveredData)).to.equal(true);
+    expect(await contextsAllowRecovery([new EstablishOnly()], {})).to.equal(true);
+  });
+
+  it('asks every checking contributor with the stored context and principal, and refuses on the first false', async () => {
+    const yes = new Fixed(true);
+    const no = new Fixed(false);
+
+    expect(await contextsAllowRecovery([yes], recoveredData)).to.equal(true);
+    expect(yes.seen).to.deep.equal([[{ Tenant: 'x' }, alice]]);
+    expect(await contextsAllowRecovery([yes, no], recoveredData)).to.equal(false);
+  });
+
+  it('refuses a recovered state without a principal once a contributor checks recoveries', async () => {
+    expect(await contextsAllowRecovery([new Fixed(true)], { context: {} })).to.equal(false);
   });
 });

@@ -82,3 +82,9 @@ DI.register(HoldAwareSignalFactory).as(SignalPrincipalFactory);
 - A signal without a permission on its wait is not checked at all; this factory is not asked.
 - This factory and the one for queue jobs ([Jobs run as their initiator](16-jobs-run-as-initiator.md)) are separate
   services, registered by separate imports.
+
+## See also
+
+- [Permissioned waits](../workflow/02-timers-and-signals.md#permissioned-waits): where a workflow asks for a permission.
+- [`@spinajs/authz-workflow`](../authz-workflow/README.md): the authorizer that calls this factory, and what it rejects without a check.
+- [`@spinajs/workflow-http`](../workflow-http/README.md): the route that stamps a signal with its caller.

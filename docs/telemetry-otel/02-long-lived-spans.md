@@ -21,7 +21,7 @@
 sequenceDiagram
   participant Start as Payment start handler
   participant Kiosk as Kiosk command handler
-  participant End as Terminal-state handler
+  participant Terminal as Terminal-state handler
   participant Registry as LongSpanRegistry
   participant Tracing as OtelTracing
   Start->>Registry: open('txn-81', 'payment.transaction', attrs)
@@ -29,7 +29,7 @@ sequenceDiagram
   Kiosk->>Registry: childSpan('txn-81', 'kiosk.command', attrs, fn)
   Registry->>Tracing: startSpan(name, attrs, parent context)
   Kiosk->>Registry: event('txn-81', 'cash.inserted', { amount })
-  End->>Registry: close('txn-81', 'ok', { state })
+  Terminal->>Registry: close('txn-81', 'ok', { state })
   Note over Registry: span ended, exported by OtelTracing's processor
 ```
 

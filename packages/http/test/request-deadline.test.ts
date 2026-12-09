@@ -193,6 +193,12 @@ class DeadlineController extends BaseController {
     return new Ok({ late: true });
   }
 
+  @Get('late/:token')
+  public async lateWithToken(@Req() req: Request) {
+    await once(req.storage.signal!, 'abort');
+    return new Ok({});
+  }
+
   @Get()
   public async rejects(@Req() req: Request) {
     await new Promise((_resolve, reject) => req.storage.signal!.addEventListener('abort', () => reject(req.storage.signal!.reason as Error)));
@@ -288,6 +294,16 @@ describe('RequestDeadline in HttpServer', function () {
     await until(() => lateReplied);
     await sleep(50);
     expect(error.args.map((a) => String(a[1] ?? a[0]))).to.deep.eq([]);
+  });
+
+  it('logs the 504 with the route path, not the path parameter the request carries', async () => {
+    const warn = sinon.spy(DI.resolve(Log, ['http']), 'warn');
+
+    expect((await get('deadline/late/Zq7deadlineTokenKs8')).status).to.eq(504);
+
+    const lines = JSON.stringify(warn.args.filter((a) => String(a[1]).includes('answered 504')));
+    expect(lines).to.include('/deadline/late/:token');
+    expect(lines).to.not.include('Zq7deadlineTokenKs8');
   });
 
   it('does not log an action that fails after the 504 as an error', async () => {

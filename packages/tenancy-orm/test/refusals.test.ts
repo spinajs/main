@@ -1,7 +1,7 @@
 import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
-import { InvalidOperation, NotSupported } from '@spinajs/exceptions';
+import { InvalidArgument, InvalidOperation, NotSupported } from '@spinajs/exceptions';
 import { InsertBehaviour, Orm } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
@@ -16,7 +16,7 @@ const expect = chai.expect;
 const summary = async (): Promise<string[]> => (await everywhere(() => Invoice.query())).map((row) => `${row.code}:${row.tenant_id}:${row.status}`).sort();
 const moved = 'tenancy-orm: update of invoice writes the tenant column tenant_id; a row never changes its tenant';
 const joined = (path: string): string =>
-  `tenancy-orm: populate('${path}') on Depot joins a tenant model on the same statement, and a joined table is not filtered by tenant yet (v4-td-03-row-mode-conformance); load it with a query of its own`;
+  `tenancy-orm: populate('${path}') on Depot joins a tenant model on the same statement, and a joined table is not filtered by tenant yet (v4-td-03a-to-one-join-tenant); load it with a query of its own`;
 
 describe('TenantScopeMiddleware, what it refuses', function () {
   this.timeout(30_000);
@@ -81,13 +81,14 @@ describe('TenantScopeMiddleware, what it refuses', function () {
   it('keeps the rule that an update names its rows', async () => {
     const refused = 'tenancy-orm: update of invoice has no where clause; add .where(true) to update every row of the tenant';
     await expect(inTenant('t1', () => Invoice.update({ status: 'void' }))).to.be.rejectedWith(InvalidOperation, refused);
-    await expect(inTenant('t1', () => Invoice.update({ status: 'void' }).where(function () {}))).to.be.rejectedWith(InvalidOperation, refused);
+    // The ORM refuses a where clause of empty groups before the tenant middleware runs.
+    await expect(inTenant('t1', () => Invoice.update({ status: 'void' }).where(function () {}))).to.be.rejectedWith(InvalidArgument, 'update of invoice: its where groups added no condition');
     await inTenant('t1', () => Invoice.update({ status: 'void' }).where(true));
     expect(await summary()).to.deep.eq(['A-1:t1:void', 'B-1:t2:open']);
   });
 
   it('refuses an upsert on a tenant model inside a tenant and takes an insert-or-ignore', async () => {
-    const refused = 'tenancy-orm: insert into invoice with onDuplicate() or orReplace() could change a row of another tenant; upserts on tenant models land with v4-td-03-row-mode-conformance';
+    const refused = 'tenancy-orm: insert into invoice with onDuplicate() or orReplace() could change a row of another tenant; upserts on tenant models land with v4-td-03c-row-mode-writes';
     const [b1] = await inTenant('t2', () => Invoice.where('code', 'B-1'));
     await expect(inTenant('t1', () => Invoice.insert({ code: 'A-9', status: 'open' }, InsertBehaviour.InsertOrUpdate))).to.be.rejectedWith(NotSupported, refused);
     await expect(inTenant('t1', () => Invoice.insert({ Id: b1.Id, code: 'A-9', status: 'open' }, InsertBehaviour.InsertOrReplace))).to.be.rejectedWith(NotSupported, refused);
@@ -118,7 +119,7 @@ describe('TenantScopeMiddleware, what it refuses', function () {
       }))).to.be.rejectedWith(NotSupported, joined('Invoice'));
       // A model that is no tenant model on a tenant table in another letter case, and a @Recursive relation.
       await expect(inTenant('t1', () => Depot.query().populate('View'))).to.be.rejectedWith(NotSupported, joined('View'));
-      await expect(inTenant('t1', () => Depot.query().populate('Folders'))).to.be.rejectedWith(NotSupported, joined('Folders'));
+      await expect(inTenant('t1', () => Depot.query().populate('Folders'))).to.be.rejectedWith(NotSupported, '@Recursive() is supported on a has-many relation only: Folders of Depot');
       await expect(Promise.resolve(Depot.query().populate('Invoice'))).to.be.rejectedWith(
         TenantRequired,
         "tenancy-orm: populate('Invoice') on Depot joins a tenant model and needs a tenant scope: run it inside runInTenant(), or leave the scope with a declared reason",

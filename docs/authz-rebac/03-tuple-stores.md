@@ -17,14 +17,16 @@ interface Tuple { readonly object: ResourceRef; readonly relation: string; reado
 
 | Method | |
 | --- | --- |
-| `read(object, relation)` | The tuples of `object#relation`. |
-| `reverse(subject, relation, objectType)` | The objects of a type holding `#relation@subject`, the subject matched exactly. |
+| `read(object, relation, { limit }?)` | The tuples of `object#relation`; with `limit`, at most that many (which ones is unspecified; `0` returns none). |
+| `reverse(subject, relation, objectType, { limit }?)` | The objects of a type holding `#relation@subject`, the subject matched exactly; with `limit`, at most that many (which ones is unspecified; `0` returns none). |
 | `reverseMany(subjects, relation, objectType)` | `reverse` for many subjects, without duplicates. |
 | `write(add, remove, actor)` | Removes, then adds; idempotent; returns a new opaque version. |
 | `find(query, page?)` | By object (or namespace), relation and subject, ordered by object, relation and subject key. |
 | `caveats` | Whether the store keeps `Tuple.caveat`; `false` by default, `true` for both stores here. |
 | `reverseTuples(subjects, relation, objectType)` | The tuples `#relation@s` for the subjects, caveats included. The default calls `reverseMany`, then `read` once per object: a custom store that keeps caveats should override it. |
 | `caveatsOn(objectType, relation, subjects)` | The distinct caveats among those tuples; the default runs one `find` per subject. |
+
+`limit` must be a whole number, 0 or more: anything else (`-1`, `1.5`, `NaN`, `Infinity`, a string) throws `AuthzConfigError` in both stores. A custom store should honour `limit` (`DbTupleStore` adds `LIMIT` to its query); one that ignores it stays correct but returns more than asked. The engine never passes a limit.
 
 Both stores here also have `withSubjectObject(ref)`: the tuples whose subject is `ref` itself or a subject set of it (`#viewer@group:eng#member`, `#parent@folder:f1`), in `find` order. `scope.forget` uses it; it is not part of `TupleStore`, so a store of your own does not need it. On `DbTupleStore` it filters `subject_type` and `subject_id`, which the index `authz_rebac_tuple_subject_object` covers.
 
@@ -76,6 +78,8 @@ DROP INDEX CONCURRENTLY IF EXISTS authz_rebac_tuple_subject_object;
 ```
 
 `up` refuses an invalid index too: it throws, naming the index and that `DROP INDEX CONCURRENTLY`, and the migration is recorded as failed. After the drop, record it with `npx spinajs migrate-resolve --name AuthzRebacSubjectIndex_2026_11_26_00_00_00 --rolled-back` and run `migrate-up` again ([status and resolve](../orm/10-migrations.md#status-and-resolve)). MySQL (InnoDB) builds a secondary index without blocking writes, so it needs no such step.
+
+On MySQL the id columns of `authz_rebac_tuple` (`object_id`, `subject_id`, `subject_key`) use a binary collation (migration `AuthzRebacBinaryIds_2026_11_26_00_01_00`): `utf8mb4_0900_bin` where the server has it (MySQL 8), `utf8mb4_bin` otherwise (MySQL 5.7 and MariaDB, where trailing blanks keep comparing equal, as under their default collations). So `doc:abc` and `doc:ABC` are two objects, as on PostgreSQL and SQLite. Before, MySQL's default collation made ids that differ only by case or accents share their tuples. The migration runs one `ALTER TABLE … MODIFY` per column, and each copies the table: MySQL holds a shared lock for the whole copy (writes wait, reads go on) and an exclusive metadata lock at its start and end, behind which later reads queue while a long transaction holds the table; run the upgrade outside peak hours (a 1M-row table: tens of seconds to minutes per column, an estimate). No row is lost. No unique key holds these columns, so neither the migration nor its `down` can stop on two ids that become one. `namespace`, `relation`, `subject_type` and `subject_relation` keep the table's collation.
 
 - `write` runs in its own transaction; `writeIn(tx, add, remove, actor)` joins an `AuthzAdmin` transaction and reports how many tuples it added and removed.
 - A value wider than its column fails with `AuthzConfigError` naming the column.

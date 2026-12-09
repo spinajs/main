@@ -5,7 +5,7 @@ import 'mocha';
 import { DateTime } from 'luxon';
 import sinon from 'sinon';
 import { InvalidOperation, NotSupported } from '@spinajs/exceptions';
-import { Connection, DeleteQueryBuilder, InsertBehaviour, InsertQueryBuilder, Model, ModelBase, Primary, QueryContext, QueryMiddleware, SelectQueryBuilder, SoftDelete, SqlExpressions, UpdateQueryBuilder, ValueConverter, WriteCaptureLimitExceeded, WriteObserver, createQuery, extractModelDescriptor, insertedKeys } from '@spinajs/orm';
+import { Connection, DeleteQueryBuilder, InsertBehaviour, InsertQueryBuilder, Model, ModelBase, Primary, QueryContext, QueryMiddleware, SelectQueryBuilder, SoftDelete, SqlExpressions, UpdateQueryBuilder, Uuid, ValueConverter, WriteCaptureLimitExceeded, WriteObserver, createQuery, extractModelDescriptor, findColumn, insertedKeys } from '@spinajs/orm';
 import type { CaptureInterest, CapturedWrite, QueryBuilder, WriteStatement } from '@spinajs/orm';
 import { Configuration } from '@spinajs/configuration';
 import { db } from './common.js';
@@ -156,11 +156,73 @@ class CapDesc extends ModelBase {
   public Name: string;
 }
 
+// @Uuid() stores the key as 16 bytes, which have no key text of their own.
+@Connection('sqlite')
+@Model('cap_uuid')
+class CapUuid extends ModelBase {
+  @Primary()
+  @Uuid()
+  public Id: string;
+
+  public Name: string;
+}
+
+// A BLOB key whose converter a test sets.
+@Connection('sqlite')
+@Model('cap_conv')
+class CapConv extends ModelBase {
+  @Primary()
+  public Id: Buffer;
+
+  public Name: string;
+}
+
+// node-sqlite3 reads an INTEGER above 2^53 as a rounded number.
+@Connection('sqlite')
+@Model('cap_big')
+class CapBig extends ModelBase {
+  @Primary()
+  public Id: number;
+
+  public Name: string;
+}
+
+// The same table without an observer: its statements are not captured.
+@Connection('sqlite')
+@Model('cap_big')
+class CapBigFree extends ModelBase {
+  @Primary()
+  public Id: number;
+
+  public Name: string;
+}
+
+/** Not injective: every value with the same first byte reads as one text. */
+class FirstByte extends ValueConverter {
+  public toDB(value: unknown): unknown {
+    return Buffer.from(String(value), 'hex');
+  }
+
+  public fromDB(value: unknown): unknown {
+    return Buffer.isBuffer(value) ? value.subarray(0, 1).toString('hex') : value;
+  }
+}
+
+class Throwing extends ValueConverter {
+  public toDB(value: unknown): unknown {
+    return value;
+  }
+
+  public fromDB(): unknown {
+    throw new Error('cannot read');
+  }
+}
+
 const fixture = { writes: [] as CapturedWrite[], inTransaction: [] as boolean[], transactional: true, prepareFails: false, prepared: [] as WriteStatement[] };
 
 class FixtureObserver extends WriteObserver {
   interest({ model }: WriteStatement): CaptureInterest | undefined {
-    return [CapMember, CapPair, CapSoft, CapBlob, CapGen, CapNote, CapTrig, CapWr, CapDesc, CapKeyed].some((m) => model === m) ? { columns: '*', transactional: fixture.transactional } : undefined;
+    return [CapMember, CapPair, CapSoft, CapBlob, CapGen, CapNote, CapTrig, CapWr, CapDesc, CapKeyed, CapUuid, CapConv, CapBig].some((m) => model === m) ? { columns: '*', transactional: fixture.transactional } : undefined;
   }
 
   prepare(statement: WriteStatement): void {
@@ -973,6 +1035,165 @@ describe('write capture on sqlite', function () {
         await createQuery(CapBlob, InsertQueryBuilder).query.values({ Id: one, Email: 'a', Name: 'one' }).orIgnore();
 
         expect(fixture.writes.map((w) => [w.unknownKeys, w.keylessRows, w.rows])).to.deep.eq([[true, 0, []]]);
+      });
+    });
+
+    describe('with a key whose converter gives it a text', () => {
+      // Differ in their last byte only.
+      const U1 = '00000000-0000-4000-8000-0000000000a1';
+      const U2 = '00000000-0000-4000-8000-0000000000a2';
+      const bytes = (uuid: string) => Buffer.from(uuid.replace(/-/g, ''), 'hex');
+      const names = async (table: string) => (await rows<{ Name: string }>(table)).map((r) => r.Name);
+      const reported = () => fixture.writes.map((w) => [w.kind, w.unknownKeys, w.keylessRows, w.rows.map((r) => [r.id, r.before !== undefined, r.after !== undefined])]);
+
+      beforeEach(async () => {
+        const schema = db().Connections.get('sqlite')!.schema();
+        await schema.raw('CREATE TABLE cap_uuid (Id BLOB PRIMARY KEY, Name TEXT UNIQUE)');
+        await schema.raw('CREATE TABLE cap_conv (Id BLOB PRIMARY KEY, Name TEXT)');
+        await db().reloadTableInfo();
+        await CapUuid.insert([{ Id: U1, Name: 'one' }, { Id: U2, Name: 'two' }]);
+        fixture.writes = [];
+      });
+
+      it('names a @Uuid() key by its dashed text in an update, and changes only that row', async () => {
+        await CapUuid.update({ Name: 'x' }).where('Name', 'one');
+
+        expect(reported()).to.deep.eq([['update', false, 0, [[U1, true, true]]]]);
+        expect(await names('cap_uuid')).to.deep.eq(['x', 'two']);
+      });
+
+      it('names a @Uuid() key by its dashed text in a delete, and confines the delete to its bytes', async () => {
+        const { statements, restore } = captureStatements();
+        try {
+          await createQuery(CapUuid, DeleteQueryBuilder).query.whereIn('Name', ['one']);
+        } finally {
+          restore();
+        }
+
+        expect(reported()).to.deep.eq([['delete', false, 0, [[U1, true, false]]]]);
+        expect(statements.filter((s) => s.context === QueryContext.Delete).map((s): unknown[] => s.bindings)).to.deep.eq([['one', bytes(U1)]]);
+        expect(await names('cap_uuid')).to.deep.eq(['two']);
+      });
+
+      it('names the row of a delete by its uuid', async () => {
+        await CapUuid.destroy(U2);
+
+        expect(reported()).to.deep.eq([['delete', false, 0, [[U2, true, false]]]]);
+        expect(await names('cap_uuid')).to.deep.eq(['one']);
+      });
+
+      it('refuses a captured delete that would bind more uuid keys than the connection may', async () => {
+        const stub = sinon.stub(db().Connections.get('sqlite')!, 'MaxBindings').value(1);
+        try {
+          await expect(createQuery(CapUuid, DeleteQueryBuilder).query.whereIn('Name', ['one', 'two'])).to.be.rejectedWith(WriteCaptureLimitExceeded, 'reaches 2 rows');
+        } finally {
+          stub.restore();
+        }
+
+        expect(await names('cap_uuid')).to.deep.eq(['one', 'two']);
+      });
+
+      it('reads the rows of a replace by the uuid it supplies', async () => {
+        await CapUuid.insert({ Id: U2, Name: 'one' }, InsertBehaviour.InsertOrReplace);
+
+        expect(fixture.writes.map((w) => [w.unknownKeys, w.keylessRows, [...w.rows].sort((a, b) => a.id.localeCompare(b.id)).map((r) => [r.id, r.before !== undefined, r.after !== undefined])])).to.deep.eq([
+          [false, 0, [
+            [U1, true, false],
+            [U2, true, true],
+          ]],
+        ]);
+        expect(await names('cap_uuid')).to.deep.eq(['one']);
+      });
+
+      describe('a converter whose text does not convert back to the same bytes', () => {
+        const withConverter = async (converter: ValueConverter, write: () => PromiseLike<unknown>) => {
+          const descriptor = extractModelDescriptor(CapConv)!;
+          const column = findColumn(descriptor.Columns, 'Id')!;
+          await db().Connections.get('sqlite')!.schema().raw("INSERT INTO cap_conv VALUES (x'aa01', 'one'), (x'aa02', 'two')");
+          column.Converter = converter;
+          try {
+            await write();
+          } finally {
+            column.Converter = undefined;
+          }
+        };
+
+        it('leaves a key whose converter is not injective without text', async () => {
+          await withConverter(new FirstByte(), () => CapConv.update({ Name: 'x' }).whereIn('Name', ['one', 'two']));
+
+          expect(reported()).to.deep.eq([['update', false, 2, []]]);
+          expect(await names('cap_conv')).to.deep.eq(['x', 'x']);
+        });
+
+        it('leaves a key whose converter throws without text', async () => {
+          await withConverter(new Throwing(), () => createQuery(CapConv, DeleteQueryBuilder).query.where('Name', 'one'));
+
+          expect(reported()).to.deep.eq([['delete', false, 1, []]]);
+          expect(await names('cap_conv')).to.deep.eq(['two']);
+        });
+      });
+    });
+
+    describe('with an integer key above the safe range', () => {
+      const refused = (phrase: string) =>
+        `write capture: ${phrase} of CapBig reaches a row whose primary key the connection returned as 9007199254740992, a number outside the safe integer range that may have been rounded, so the statement cannot be confined to the rows it reaches; return such keys as strings or bigints, or keep keys within the safe range`;
+      const names = async () => (await rows<{ Name: string }>('cap_big')).map((r) => r.Name);
+      const written = (statements: { context: QueryContext; expression: string; bindings: unknown[] }[]) => statements.filter((s) => s.context !== QueryContext.Select).map((s) => [s.expression, s.bindings]);
+
+      beforeEach(async () => {
+        const schema = db().Connections.get('sqlite')!.schema();
+        await schema.raw('CREATE TABLE cap_big (Id INTEGER PRIMARY KEY, Name TEXT)');
+        await schema.raw("INSERT INTO cap_big (Id, Name) VALUES (9007199254740993, 'big'), (9007199254740992, 'near'), (5, 'small')");
+        await db().reloadTableInfo();
+        fixture.writes = [];
+      });
+
+      it('refuses a captured delete that reaches such a key before the delete is sent', async () => {
+        const { statements, restore } = captureStatements();
+        try {
+          await expect(createQuery(CapBig, DeleteQueryBuilder).query.whereIn('Name', ['big', 'small'])).to.be.rejectedWith(InvalidOperation, refused('a delete'));
+        } finally {
+          restore();
+        }
+
+        expect(written(statements)).to.deep.eq([]);
+        expect(await names()).to.deep.eq(['small', 'near', 'big']);
+        expect(fixture.writes).to.deep.eq([]);
+      });
+
+      it('refuses a captured update that reaches such a key before the update is sent', async () => {
+        const { statements, restore } = captureStatements();
+        try {
+          await expect(CapBig.update({ Name: 'x' }).whereIn('Name', ['big', 'small'])).to.be.rejectedWith(InvalidOperation, refused('an update'));
+        } finally {
+          restore();
+        }
+
+        expect(written(statements)).to.deep.eq([]);
+        expect(await names()).to.deep.eq(['small', 'near', 'big']);
+      });
+
+      it('runs a captured delete of the same table whose keys are safe integers', async () => {
+        await createQuery(CapBig, DeleteQueryBuilder).query.where('Name', 'small');
+
+        expect(await names()).to.deep.eq(['near', 'big']);
+        expect(fixture.writes.map((w) => [w.kind, w.keylessRows, w.rows])).to.deep.eq([['delete', 0, [{ id: '5', before: { Id: 5, Name: 'small' }, after: undefined }]]]);
+      });
+
+      it('sends a delete and an update of that table no observer wants as it compiled them', async () => {
+        const { statements, restore } = captureStatements();
+        try {
+          await CapBigFree.update({ Name: 'x' }).where('Name', 'near');
+          await CapBigFree.destroy().where('Name', 'big');
+        } finally {
+          restore();
+        }
+
+        expect(written(statements)).to.deep.eq([
+          ['UPDATE `cap_big` SET `Name` = ? WHERE `Name` = ?', ['x', 'near']],
+          ['DELETE FROM `cap_big` WHERE `Name` = ?', ['big']],
+        ]);
+        expect(await names()).to.deep.eq(['small', 'x']);
       });
     });
   });

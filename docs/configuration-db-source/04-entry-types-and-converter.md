@@ -26,10 +26,10 @@ Every row stores `Value` and `Default` as text. The row's `Type` column decides 
 | `manyOf` | JSON array | `string[]` | an array; allowed values live in `meta.manyOf` |
 | `date` | ISO date, `yyyy-MM-dd` | luxon `DateTime` | a `DateTime` or ISO string |
 | `time` | ISO time without offset, `HH:mm:ss.SSS` | luxon `DateTime` | a `DateTime` or ISO string |
-| `datetime` | ISO 8601 with offset | luxon `DateTime` | a `DateTime` or ISO string |
+| `datetime` | ISO 8601 in UTC, e.g. `2026-06-24T13:05:09.000Z` | luxon `DateTime` in UTC | a `DateTime` in any zone, ISO or SQL text (no offset means UTC), a JS `Date` or epoch seconds |
 | `date-range` | ISO dates joined by `;` | `DateTime[]` | an array of `DateTime` or ISO strings |
 | `time-range` | ISO times joined by `;` | `DateTime[]` | an array of `DateTime` or ISO strings |
-| `datetime-range` | ISO datetimes joined by `;` | `DateTime[]` | an array of `DateTime` or ISO strings |
+| `datetime-range` | ISO datetimes in UTC joined by `;` | `DateTime[]` in UTC | an array of what `datetime` accepts |
 
 `isConfigValueEqual(a, b)` compares two read values: `DateTime` by instant (`toMillis()`), arrays and objects element by element, the rest with lodash `isEqual`.
 
@@ -50,8 +50,9 @@ Every row stores `Value` and `Default` as text. The row's `Type` column decides 
 
 - **Canonical form only.** There is no legacy-format tolerance: a `boolean` row holding `'1'` reads as `false`, a `date` row holding `24.06.2026` reads as an invalid `DateTime`.
 - **`number` truncates.** `fromDB` uses `parseInt`, so `'10.5'` in a `number` row reads as `10`. Use `float` or `range` for decimals.
-- **Static inserts guess the type.** `DbConfig.insert({ ... })` with a plain object calls `toDB()` without a model, so the type comes from the value. Strings pass unchanged, numbers become text, booleans become `'true'`/`'false'`, objects and arrays become JSON (which `json` and `manyOf` rows read back), `DateTime` values become ISO datetimes and arrays of them ISO datetimes joined by `;`.
+- **Static inserts guess the type.** `DbConfig.insert({ ... })` with a plain object calls `toDB()` without a model, so the type comes from the value. Strings pass unchanged, numbers become text, booleans become `'true'`/`'false'`, objects and arrays become JSON (which `json` and `manyOf` rows read back), `DateTime` values become ISO datetimes in UTC and arrays of them ISO datetimes in UTC joined by `;`.
 - **Static updates skip the converter.** `DbConfig.update({ Value: ... })` binds the value as-is; column converters do not run. Write the canonical text yourself.
+- **Datetimes are instants.** A `datetime` and each end of a `datetime-range` are written as ISO 8601 in UTC and read as a `DateTime` in UTC, by the ORM's `toInstant()` and `instantFromDb()`. Text without an offset means UTC on both sides, so a value reads back as the instant it was written, whatever the process zone. `toDB()` throws `InvalidArgument` for an invalid `DateTime` or unparseable text; stored text that is no datetime reads as `null`. `date`, `time`, `date-range` and `time-range` are wall-clock values and stay in the local zone.
 - **Ranges split on `;`.** A value containing `;` cannot be stored in a `*-range` type.
 - **`time` reads as today.** `DateTime.fromISO('13:05:09')` gives today's date at that time in the local zone.
 - **One conversion point.** `toDB()` accepts loose input (ISO strings, numeric strings, `'1'`/`'0'`), so callers such as `@spinajs/configuration-http` validate and hand over the raw request value.

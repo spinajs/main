@@ -13,6 +13,7 @@ describe('the tenant authz fragment', () => {
 
   it('ships tenant.member, tenant.admin and tenant.owner on one ladder, assignable at a tenant only', () => {
     const { ladders, roles } = tenancyAuthz.authz.rbac;
+    expect(tenancyAuthz.authz.rbac.setsWithin).to.deep.eq([TENANT_TYPE]);
     expect(ladders.tenant.roles).to.deep.eq([TENANT_MEMBER_ROLE, TENANT_ADMIN_ROLE, TENANT_OWNER_ROLE]);
     expect(roles['tenant.member']).to.deep.include({ subjectSet: true, grants: [TENANT_ENTER] });
     expect(roles['tenant.admin'].extends).to.deep.eq([TENANT_MEMBER_ROLE]);

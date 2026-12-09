@@ -75,6 +75,12 @@ describe('AUTHZ004 handler-without-policy and AUTHZ009 system-without-reason', (
   it('warns about an app schedule, CLI command or system job with access but no @SystemTask; framework entries are left to their packages', () => {
     expect(codes(systemWithoutReason.run(m, ctx()))).to.deep.equal(['AUTHZ009:warning:5', 'AUTHZ009:warning:7', 'AUTHZ009:warning:9']);
   });
+
+  it("covers the entry points of a listed package as the app's own", () => {
+    const listed = { ...ctx(), ownPackages: ['@spinajs/orm-cli'] };
+    expect(codes(systemWithoutReason.run(m, listed))).to.deep.equal(['AUTHZ009:warning:5', 'AUTHZ009:warning:7', 'AUTHZ009:warning:9', 'AUTHZ009:warning:10']);
+    expect(codes(systemWithoutReason.run(m, { ...ctx(), ownPackages: ['@spinajs/orm'] }))).to.deep.equal(['AUTHZ009:warning:5', 'AUTHZ009:warning:7', 'AUTHZ009:warning:9']);
+  });
 });
 
 describe('AUTHZ005 unknown-permission', () => {
@@ -148,5 +154,11 @@ describe('AUTHZ008 fields-without-filter', () => {
     expect(fieldsWithoutFilter.run(m, ctx({ authz: { permissions: { 'user:read': { fields: true } } } }))).to.deep.equal([
       { code: 'AUTHZ008', severity: 'warning', message: "Users.get checks user:read, declared with fields: true, but returns every field: add { fields: 'filter' } to its @Access.", source: src('src/users.ts', 4) },
     ]);
+  });
+
+  it("checks the routes of a listed package as the app's own, not those of one it does not list", () => {
+    const config = { authz: { permissions: { 'user:read': { fields: true } } } };
+    expect(codes(fieldsWithoutFilter.run(m, { ...ctx(config), ownPackages: ['@x/*'] }))).to.deep.equal(['AUTHZ008:warning:4', 'AUTHZ008:warning:2']);
+    expect(codes(fieldsWithoutFilter.run(m, { ...ctx(config), ownPackages: ['@x/lib/*', '@y/lib'] }))).to.deep.equal(['AUTHZ008:warning:4']);
   });
 });

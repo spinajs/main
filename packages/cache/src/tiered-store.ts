@@ -1,17 +1,19 @@
 import { Injectable, NewInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
+import { Perf } from '@spinajs/log-common';
 import { Breaker } from './breaker.js';
 import { CacheStore } from './contracts.js';
 import type { CacheEntry, CacheSettings, CacheStoreRead, CacheStoreReadOptions, TagBump } from './contracts.js';
 import { CacheConfigError } from './errors.js';
 import { cacheLog } from './log.js';
 import { MemoryCacheStore } from './memory-store.js';
+import { CACHE_METRICS } from './metrics.js';
+import { RefusedBumps } from './refused-bumps.js';
 import { resolveStore } from './settings.js';
 
 // No store answers a version that is empty or contains '|', so the first '|' ends the upper part.
 const SEP = '|';
 const UNREAD = '';
-const MISSED_TAGS_CAP = 10_000;
 
 function split(version: string): [string, string] {
   const at = version.indexOf(SEP);
@@ -28,10 +30,7 @@ export class TieredCacheStore extends CacheStore {
   private lower: CacheStore;
   private breaker: Breaker;
   private cacheName = '';
-  private maxTtlMs = 3_600_000;
-  // Tags whose bump the lower tier refused here, by time: an entry it holds under one of them may predate that bump. A bump that succeeds clears only the refusal it saw.
-  private readonly missed = new Map<string, number>();
-  private distrustAllSince = Number.NEGATIVE_INFINITY;
+  private refused: RefusedBumps;
 
   public async configure(settings: CacheSettings, container: IContainer): Promise<void> {
     const path = `cache.caches.${settings.name}`;
@@ -52,17 +51,17 @@ export class TieredCacheStore extends CacheStore {
     this.lower = lower;
     this.breaker = breaker;
     this.cacheName = cacheName;
-    this.maxTtlMs = maxTtlMs;
+    this.refused = new RefusedBumps(maxTtlMs);
     return this;
   }
 
   public async get(key: string, options: CacheStoreReadOptions = {}): Promise<CacheStoreRead | undefined> {
-    if (options.consistency === 'strict') return this.trusted(await this.fromLower('get', () => this.lower.get(key, options)));
+    if (options.consistency === 'strict') return this.fromLower('get', () => this.lower.get(key, options));
     const near = this.upper.read(key);
     // An upper entry past its life is not served: the lower tier may hold a newer one.
     if (near?.valid === true && alive(near.entry, Date.now())) return near;
     const epoch = this.upper.epoch;
-    const far = this.trusted(await this.fromLower('get', () => this.lower.get(key, options)));
+    const far = await this.fromLower('get', () => this.lower.get(key, options));
     // A bump that arrived during the read may postdate the lower tier's answer; stamping the copy now would hide it.
     // The copy keeps storedAt and the lifetime of the entry, so it ends when the entry does.
     if (far?.valid === true && this.upper.epoch === epoch) this.upper.write(key, { ...far.entry, versions: this.upper.versionsNow(far.entry.tags) });
@@ -87,24 +86,34 @@ export class TieredCacheStore extends CacheStore {
     return near.map((version, i) => `${version}${SEP}${far?.at(i) ?? UNREAD}`);
   }
 
-  /** The lower tier is bumped whatever its breaker says: a skipped bump would leave entries valid that are not. */
+  /** The lower tier is bumped whatever its breaker says; what it refuses is sent before it is used again. */
   public async bump(bumps: readonly TagBump[]): Promise<void> {
-    const seen = bumps.map(({ tag }) => this.missed.get(tag));
     this.upper.bumpNow(bumps);
-    try {
-      await this.lower.bump(bumps);
-      this.breaker.succeeded();
-      for (const [i, { tag }] of bumps.entries()) if (this.missed.get(tag) === seen.at(i)) this.missed.delete(tag);
-    } catch (error) {
-      this.lowerFailed('bump', error);
-      this.distrust(bumps, Date.now());
+    if (this.refused.pending) {
+      this.refused.keep(bumps);
+      await this.replayLower();
+    } else {
+      // Kept only once refused: reads while this bump is on its way still use the lower tier.
+      try {
+        await this.lower.bump(bumps);
+      } catch (error) {
+        this.lowerFailed('bump', error);
+        this.refused.keep(bumps);
+      }
     }
     // A read during the lower bump may have copied an entry from before it up under the first bump's versions.
     this.upper.bumpNow(bumps);
   }
 
   private async fromLower<R>(op: string, call: () => Promise<R>): Promise<R | undefined> {
-    if (!this.breaker.allows()) return undefined;
+    if (!this.breaker.allows()) {
+      Perf.count(CACHE_METRICS.skip, 1, { cache: this.cacheName, tier: 'lower', reason: 'breaker' });
+      return undefined;
+    }
+    if (this.refused.pending && !(await this.replayLower())) {
+      Perf.count(CACHE_METRICS.skip, 1, { cache: this.cacheName, tier: 'lower', reason: 'refused' });
+      return undefined;
+    }
     try {
       const result = await call();
       this.breaker.succeeded();
@@ -115,34 +124,19 @@ export class TieredCacheStore extends CacheStore {
     }
   }
 
-  // The upper tier took a bump the lower one refused: a lower entry under that tag is invalid here until a later bump
-  // of the tag reaches the lower tier, or until maxTtl has passed and every entry read before the bump has ended.
-  private trusted(read: CacheStoreRead | undefined): CacheStoreRead | undefined {
-    if (read?.valid !== true) return read;
-    const now = Date.now();
-    const recent = (at: number | undefined): boolean => at !== undefined && now - at < this.maxTtlMs;
-    const doubtful = recent(this.distrustAllSince) || read.entry.tags.some((tag) => recent(this.missed.get(tag)));
-    return doubtful ? { ...read, valid: false } : read;
-  }
-
-  private distrust(bumps: readonly TagBump[], now: number): void {
-    for (const { tag } of bumps) {
-      this.missed.delete(tag);
-      this.missed.set(tag, now);
-    }
-    for (const [tag, at] of this.missed) {
-      if (now - at < this.maxTtlMs) break;
-      this.missed.delete(tag);
-    }
-    if (this.missed.size > MISSED_TAGS_CAP) {
-      this.missed.clear();
-      this.distrustAllSince = now;
+  private async replayLower(): Promise<boolean> {
+    try {
+      return await this.refused.replay((bumps) => this.lower.bump(bumps));
+    } catch (error) {
+      this.lowerFailed('bump', error);
+      return false;
     }
   }
 
   private lowerFailed(op: string, error: unknown): void {
+    Perf.count(CACHE_METRICS.error, 1, { cache: this.cacheName, tier: 'lower', op });
     const opened = this.breaker.failed();
-    const outcome = opened ? 'it keeps failing and is not called for a while' : 'read as a miss';
+    const outcome = op === 'bump' ? 'kept; the lower tier is not used until it is sent' : opened ? 'it keeps failing and is not called for a while' : 'read as a miss';
     cacheLog.warn({ cache: this.cacheName, op, error }, `cache ${this.cacheName}: lower tier ${op} failed; ${outcome}`);
   }
 }

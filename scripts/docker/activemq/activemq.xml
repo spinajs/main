@@ -22,12 +22,16 @@
         <destinationPolicy>
             <policyMap>
                 <policyEntries>
+                    <!-- processNonPersistent: events are non-persistent by default, and a NACKed one would be discarded -->
                     <policyEntry queue=">">
                         <deadLetterStrategy>
-                            <individualDeadLetterStrategy queuePrefix="DLQ." useQueueForQueueMessages="true"/>
+                            <individualDeadLetterStrategy queuePrefix="DLQ." useQueueForQueueMessages="true" processNonPersistent="true"/>
                         </deadLetterStrategy>
                     </policyEntry>
                     <policyEntry topic=">">
+                        <deadLetterStrategy>
+                            <sharedDeadLetterStrategy processNonPersistent="true"/>
+                        </deadLetterStrategy>
                         <pendingMessageLimitStrategy>
                             <constantPendingMessageLimitStrategy limit="1000"/>
                         </pendingMessageLimitStrategy>

@@ -45,6 +45,12 @@ describe('authz.abac configuration schema', () => {
     expect((await boot({ connection: 'reporting' })).get('authz.abac.connection')).to.equal('reporting');
   });
 
+  it('takes a cache.policiesCheckSeconds of 0 (no store check), but not a negative one or a null that coercion would turn into 0', async () => {
+    expect((await boot({ cache: { policiesCheckSeconds: 0 } })).get('authz.abac.cache.policiesCheckSeconds')).to.equal(0);
+    expect(await refused({ cache: { policiesCheckSeconds: -1 } })).to.include('authz.abac.cache.policiesCheckSeconds');
+    expect(await refused({ cache: { policiesCheckSeconds: null } })).to.include('authz.abac.cache.policiesCheckSeconds');
+  });
+
   it('fails closed with a named error for stores or policies an unvalidated configuration holds as no list', () => {
     for (const [config, path] of [
       [{ stores: 'ConfigPolicyStore' }, 'authz.abac.stores'],

@@ -1,0 +1,4 @@
+{
+  "compilerOptions": { "target": "ES2021", "module": "node16", "moduleResolution": "node16", "strict": true, "noEmit": true, "skipLibCheck": true, "types": [], "baseUrl": ".", "paths": { "@spinajs/http": ["fw/http/index.d.ts"], "dup-http": ["fw/dup/index.d.ts"], "@spinajs/http-fork": ["fw/fork/index.d.ts"], "vendored-http": ["vendor/http/index.d.ts"] } },
+  "include": ["src/*.ts"]
+}

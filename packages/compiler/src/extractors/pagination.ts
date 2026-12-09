@@ -4,6 +4,7 @@ import type { ExtractorContext } from '../context.js';
 import type { JsonSchema } from '../schema/derive.js';
 import { isDeclaredIn } from '../schema/framework-members.js';
 import { unwrapTransparent } from '../schema/wrappers.js';
+import { isReference } from '../type-shapes.js';
 
 const PAGE_KINDS = new Map<string, RoutePagination['kind']>([['Page', 'offset'], ['CursorPage', 'cursor']]);
 const PAGE_NAMES: Record<RoutePagination['kind'], string[]> = { offset: ['page'], cursor: ['cursor', 'after'] };
@@ -46,8 +47,6 @@ function declaredPage(checker: ts.TypeChecker, type: ts.Type, node: ts.Node): Fo
   const item = itemOf(checker, type, node);
   return kind && item ? { kind, item } : undefined;
 }
-
-const isReference = (type: ts.Type): type is ts.TypeReference => (type.flags & ts.TypeFlags.Object) !== 0 && ((type as ts.ObjectType).objectFlags & ts.ObjectFlags.Reference) !== 0;
 
 /**
  * An interface that extends a page (`interface UserPage extends Page<UserDto> {}`). The bases of a generic

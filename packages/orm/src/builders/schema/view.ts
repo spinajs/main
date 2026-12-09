@@ -1,15 +1,20 @@
 import { Container, NewInstance } from '@spinajs/di';
+import { QueryMethod } from '../../enums.js';
 import { QueryContext, DropViewCompiler, CreateViewCompiler } from '../../interfaces.js';
 import type { ICompilerOutput } from '../../interfaces.js';
 import type { OrmDriver } from '../../driver.js';
 import type { SchemaTouch } from '../../schema-touches.js';
-import { assertOneOf } from '../internal.js';
+import { assertOneOf, foldSelect } from '../internal.js';
 import type { RawQuery } from '../raw.js';
 import { QueryBuilder } from '../base.js';
 import { SelectQueryBuilder } from '../select.js';
 
 @NewInstance()
 export class DropViewQueryBuilder extends QueryBuilder {
+  protected get queryMethod(): QueryMethod {
+    return QueryMethod.SCHEMA;
+  }
+
   public Exists: boolean;
 
   constructor(container: Container, driver: OrmDriver, name: string, database?: string) {
@@ -57,6 +62,10 @@ const VIEW_CHECK_OPTIONS: readonly string[] = ['CASCADED', 'LOCAL'];
  */
 @NewInstance()
 export class CreateViewQueryBuilder extends QueryBuilder {
+  protected get queryMethod(): QueryMethod {
+    return QueryMethod.SCHEMA;
+  }
+
   public Replace = false;
   public IfNotExists = false;
   public Temporary = false;
@@ -136,6 +145,10 @@ export class CreateViewQueryBuilder extends QueryBuilder {
   }
 
   public toDB(): ICompilerOutput {
+    // The body is compiled into this statement and never runs on its own: the query extensions decide what that means for it.
+    if (this.Body instanceof SelectQueryBuilder) {
+      foldSelect(this.Body, this);
+    }
     return this._container.resolve<CreateViewCompiler>(CreateViewCompiler, [this]).compile();
   }
 }

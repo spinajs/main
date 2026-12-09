@@ -11,6 +11,8 @@ import { JwsSigner } from '@spinajs/authn/contracts';
 import type { JwsKey, KeyAlgorithm } from '@spinajs/authn/contracts';
 import { generateKeyPair } from '@spinajs/authn-testing';
 
+// Loaded before Controllers builds the HttpServer, as an app imports the package: its server middlewares are mounted.
+import '../../src/v3/register.js';
 import { TestConfiguration, req, restoreHttpErrorMap, startHttpServer } from '../token-common.js';
 
 class JwksRouteConfiguration extends TestConfiguration {}
@@ -32,7 +34,7 @@ interface Answer {
   status: number;
   text: string;
   headers: Record<string, string>;
-  body: { error?: string; keys: Record<string, unknown>[] };
+  body: { error?: string; detail?: string; keys: Record<string, unknown>[] };
 }
 
 async function get(accept?: string): Promise<Answer> {
@@ -95,10 +97,11 @@ describe('GET /.well-known/jwks.json', function () {
   });
 
   describe('without a JwsSigner', () => {
-    it('answers 404 not_found, also to an anonymous caller', async () => {
+    it('answers as a path no route serves, also to an anonymous caller', async () => {
       const res = await get('application/json');
       expect(res.status).to.eq(404);
-      expect(res.body.error).to.eq('not_found');
+      expect(res.body).to.not.have.property('error');
+      expect(res.body.detail).to.match(/^Route not found/);
     });
   });
 

@@ -6,9 +6,9 @@ import { runAsOf } from './system-without-reason.js';
 export const handlerWithoutPolicy: DoctorRule = {
   code: 'AUTHZ004',
   describe: "Every queue handler of the app declares @Job({ access }) or says why it needs none with @SystemTask(reason); runAs: 'system' alone does not count",
-  run(manifest) {
+  run(manifest, ctx) {
     const out: Diagnostic[] = [];
-    for (const e of ownEntries(manifest)) {
+    for (const e of ownEntries(manifest, ctx)) {
       if (e.kind !== 'queue-handler' || accessRefs(e).length > 0 || e.system !== undefined) continue;
       // @Event({ access }) does not exist yet, so an event handler can only say why it needs none.
       const message = e.id.startsWith('job:')

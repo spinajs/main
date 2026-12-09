@@ -1,7 +1,7 @@
 import ts from 'typescript';
 import type { DeriveContext } from './derive.js';
+import { NULLISH } from '../type-shapes.js';
 
-const NULLISH = ts.TypeFlags.Null | ts.TypeFlags.Undefined;
 const nonNullish = (types: readonly ts.Type[]): ts.Type[] => types.filter((member) => !(member.flags & NULLISH));
 const sameTypes = (a: readonly ts.Type[], b: readonly ts.Type[]): boolean => a.length === b.length && a.every((member, i) => member === b[i]);
 

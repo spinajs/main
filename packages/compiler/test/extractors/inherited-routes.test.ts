@@ -1,7 +1,9 @@
 import 'mocha';
 import { expect } from 'chai';
+import { cpSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import type { ControllerEntry, ManifestFragment } from '@spinajs/manifest';
-import { analyzePackage } from '../../src/index.js';
+import { analyzePackage } from '../../src/analyze-package.js';
 
 const OPTIONS = { tsconfig: 'test/fixtures/inherited/tsconfig.json', packageRoot: 'test/fixtures/inherited' };
 
@@ -154,5 +156,32 @@ describe('inherited routes from a dependency without a fragment', function () {
     expect(reported[0]).to.deep.include({ code: 'CMP009', severity: 'info' });
     expect(reported[0].message).to.contain('StoreController').and.contain('inherited-lib');
     expect(fragment.controllers.find((c) => c.className === 'FilesController')!.routes).to.deep.equal([]);
+  });
+});
+
+describe('inherited routes from a dependency whose fragment this compiler cannot read', function () {
+  this.timeout(120_000);
+
+  it('reports the base as a CMP009 warning, once, naming the class and the package', async () => {
+    const fragment = await analyzePackage({ tsconfig: 'test/fixtures/inherited-badfragment/app/tsconfig.json', packageRoot: 'test/fixtures/inherited-badfragment/app' });
+    const reported = fragment.diagnostics.filter((d) => d.code === 'CMP009');
+    expect(reported).to.have.length(1);
+    expect(reported[0]).to.deep.include({ code: 'CMP009', severity: 'warning' });
+    expect(reported[0].message).to.contain('StoreController').and.contain('inherited-oldlib').and.contain('cannot read');
+    expect(fragment.controllers.find((c) => c.className === 'FilesController')?.routes).to.deep.equal([]);
+  });
+});
+
+describe('a dependency whose package.json names a fragment it does not ship', function () {
+  this.timeout(120_000);
+  // Under test/fixtures so the copy resolves @spinajs/http as the fixture does; removed after the run.
+  const sandbox = 'test/fixtures/.tmp-cmp009-missing';
+  after(() => rmSync(sandbox, { recursive: true, force: true }));
+
+  it('keeps CMP009 info', async () => {
+    cpSync('test/fixtures/inherited-badfragment', sandbox, { recursive: true });
+    rmSync(join(sandbox, 'dep/manifest.fragment.json'));
+    const fragment = await analyzePackage({ tsconfig: join(sandbox, 'app/tsconfig.json'), packageRoot: join(sandbox, 'app') });
+    expect(fragment.diagnostics.filter((d) => d.code === 'CMP009').map((d) => d.severity)).to.deep.equal(['info']);
   });
 });

@@ -9,6 +9,7 @@ import { createBodyLimitMiddleware } from '../body-limits.js';
 import type { IBodyLimitRule } from '../body-limits.js';
 import { EntityTooLargeException } from '../exceptions.js';
 import { shippedHandlerName } from '../default-middlewares.js';
+import { loggableUrl } from '../reply-pipeline.js';
 import { effectiveParserOptions, jsonParser, textParser, urlencodedParser } from '../body-parser-options.js';
 import type {
   BodyParserKind,
@@ -210,7 +211,7 @@ export class BodyLimits extends ServerMiddleware {
       parsers: this.ParsersConfig,
       onReadEarly: (req) =>
         this.Log.warn(
-          { path: req.path },
+          { path: loggableUrl(req) },
           'A server middleware below Order 3.4 read the body of ${path} before http.bodyLimits could check it; such requests answer 413. Leave body parsing to http.bodyParsers.',
         ),
     });

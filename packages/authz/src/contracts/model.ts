@@ -7,6 +7,7 @@ import type { DecisionRequest, Decision, FieldSet, TraceStep, Vote } from './dec
 import type { RelationResolver } from './adapter.js';
 import type { ListPlanRequest, ListSupport, ListSupportContext, ModelListPlan } from './plan.js';
 import type { ConditionCompiler } from '../conditions/contracts.js';
+import type { AuthzCommand } from './admin.js';
 
 export abstract class NativeFilter {
   abstract readonly op: `native:${string}`;
@@ -74,6 +75,8 @@ export abstract class AuthorizationModel {
   invalidate?(tags: readonly string[]): void;
   version?(): string; // changes => host recompiles routes, drops L2
   dispose?(): Promise<void>;
+  /** Re-reads what the model holds from its stores and resolves when it is current; rejects when the read fails. A model that reads only config has none. */
+  refresh?(): Promise<void>;
   /** The model's part of the policy IR (an `IRFragment` of `@spinajs/authz-ir`, which owns the shape). A model without it is opaque to analysis. */
   toIR?(ctx: IRCompileContext): unknown;
 }
@@ -84,6 +87,17 @@ export interface IRCompileContext {
   readonly permissions?: PermissionRegistry;
   /** How policy held in database stores is compiled: 'include' (default) compiles what the model loaded, 'opaque' puts a `stored:<model>:<store>` term in its place, as the policy hash requires. */
   readonly stored?: 'include' | 'opaque';
+  /** A model applies the commands it owns, reports each through `pending.applied` or `pending.unchecked`, and ignores the rest. */
+  readonly pending?: PendingCommands;
+}
+
+/** Admin commands a model is asked to compile as if they had committed (a policy write guard). */
+export interface PendingCommands {
+  readonly commands: readonly AuthzCommand[];
+  /** The model's fragment reflects `command`. */
+  applied(command: AuthzCommand): void;
+  /** `command` changes policy the model compiles to an opaque term, so no analysis sees it; `what` names it in the caller's reply ("rule writes"). */
+  unchecked(command: AuthzCommand, what: string): void;
 }
 
 export interface ModelSummary {

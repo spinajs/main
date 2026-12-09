@@ -10,7 +10,7 @@ export function sanitizeName(text: string): string {
 
 const inDefaultLib = (symbol: ts.Symbol): boolean => symbol.declarations?.[0]?.getSourceFile().hasNoDefaultLib === true;
 
-function typeArgumentsOf(checker: ts.TypeChecker, type: ts.Type, viaAlias: boolean): readonly ts.Type[] {
+function namingArguments(checker: ts.TypeChecker, type: ts.Type, viaAlias: boolean): readonly ts.Type[] {
   if (viaAlias) return type.aliasTypeArguments ?? [];
   const reference = type as ts.TypeReference;
   if (reference.target && reference.target !== type && reference.target.flags & ts.TypeFlags.Object) return checker.getTypeArguments(reference);
@@ -32,7 +32,7 @@ function argumentName(checker: ts.TypeChecker, type: ts.Type): string {
   return hoistedName(checker, type) ?? sanitizeName(checker.typeToString(type, undefined, ts.TypeFormatFlags.NoTruncation));
 }
 
-export function hoistedName(checker: ts.TypeChecker, type: ts.Type): string | undefined {
+function hoistedName(checker: ts.TypeChecker, type: ts.Type): string | undefined {
   if (!(type.flags & (ts.TypeFlags.Object | ts.TypeFlags.EnumLiteral))) return undefined;
   if (checker.isArrayType(type) || checker.isTupleType(type) || wellKnownSchema(type)) return undefined;
 
@@ -44,7 +44,7 @@ export function hoistedName(checker: ts.TypeChecker, type: ts.Type): string | un
   if (!naming || !(naming.symbol.flags & NAMED) || inDefaultLib(naming.symbol)) return undefined;
   const { symbol, viaAlias } = naming;
 
-  const args = typeArgumentsOf(checker, type, viaAlias).map((argument) => argumentName(checker, argument));
+  const args = namingArguments(checker, type, viaAlias).map((argument) => argumentName(checker, argument));
   return sanitizeName([symbol.name, ...args].join('_'));
 }
 

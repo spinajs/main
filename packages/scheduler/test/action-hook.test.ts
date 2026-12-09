@@ -19,6 +19,7 @@ import {
 import type { FakeClock, SchedulerActionDetails, SchedulerActionInfo, TriggeredBy } from '../src/index.js';
 import { bootTestEnv, waitFor } from './support/env.js';
 import { driveUntil, queuedRun } from './support/fixtures.js';
+import { resetTestTenancy, testTenancy } from './support/tenancy.js';
 
 chai.use(chaiAsPromised);
 
@@ -162,7 +163,7 @@ describe('SchedulerActionHook', () => {
 
     expect(calls).to.deep.eq(['outer> pause', 'inner> pause', 'outer< pause']);
     expect(infos[0]).to.deep.eq({ action: 'pause', triggeredBy: by, request: { schedule: 'minutely', hard: false } });
-    expect(seen[0]).to.deep.eq({});
+    expect(seen[0]).to.deep.eq({ tenant: null });
     expect(info.paused).to.eq(true);
   });
 
@@ -184,7 +185,7 @@ describe('SchedulerActionHook', () => {
 
       expect(infos[0].action).to.eq('run');
       expect(infos[0].request).to.deep.eq({ schedule: 'minutely', force: false, params: null });
-      expect(seen[0]).to.deep.eq({ runId, forced: false });
+      expect(seen[0]).to.deep.eq({ runId, forced: false, tenant: null });
     });
 
     it('cancel', async () => {
@@ -216,7 +217,7 @@ describe('SchedulerActionHook', () => {
       expect(runIds).to.have.length(2);
       expect(infos[0].action).to.eq('retry-failed');
       expect(infos[0].request).to.deep.eq({ schedule: 'minutely', since: since.toISOString() });
-      expect(seen[0]).to.deep.eq({ count: 2, runIds });
+      expect(seen[0]).to.deep.eq({ count: 2, runIds, tenant: null });
     });
 
     it('resume after a pause', async () => {
@@ -225,13 +226,13 @@ describe('SchedulerActionHook', () => {
 
       expect(infos[1].action).to.eq('resume');
       expect(infos[1].request).to.deep.eq({ schedule: 'minutely' });
-      expect(seen[1]).to.deep.eq({ resumed: true });
+      expect(seen[1]).to.deep.eq({ resumed: true, tenant: null });
     });
 
     it('resume without a pause', async () => {
       await service.resume('minutely', { triggeredBy: by });
 
-      expect(seen[0]).to.deep.eq({ resumed: false });
+      expect(seen[0]).to.deep.eq({ resumed: false, tenant: null });
     });
 
     it('setErrorStatus', async () => {
@@ -251,6 +252,30 @@ describe('SchedulerActionHook', () => {
       expect(infos[0].action).to.eq('error-status');
       expect(infos[0].request).to.deep.eq({ fingerprint: 'fp1', status: 'resolved' });
       expect(seen[0]).to.deep.eq({ schedule: 'minutely' });
+    });
+
+    it("names the tenant of the instance a run, pause, resume and retry-failed addressed", async () => {
+      defineSchedule(ActionHookQuick, 'close-day', { every: '1m', tenancy: 'each' });
+      ({ clock } = await bootTestEnv({ now: '2026-01-05T10:00:30Z' }));
+      service = await DI.resolve(SchedulerService);
+      await ScheduleModel.create({ Name: 'close-day', Tenant: 'acme', Definition: {}, DefinitionHash: 'h', NextRunAt: null, Paused: false, HardPaused: false, ConsecutiveFailures: 0, Orphaned: false, UpdatedAt: 0 });
+      testTenancy.visibility = { kind: 'tenant', id: 'acme' };
+      try {
+        const { runId } = await service.runNow('close-day', { triggeredBy: by });
+        await service.pause('close-day', { triggeredBy: by });
+        await service.resume('close-day', { triggeredBy: by });
+        await service.retryFailed('close-day', new Date(clock.now() - 60_000), { triggeredBy: by });
+
+        expect(seen).to.deep.eq([
+          { runId, forced: false, tenant: 'acme' },
+          { tenant: 'acme' },
+          { resumed: true, tenant: 'acme' },
+          { count: 0, runIds: [], tenant: 'acme' },
+        ]);
+      } finally {
+        resetTestTenancy();
+        undefineSchedule('close-day');
+      }
     });
 
     it('prune', async () => {

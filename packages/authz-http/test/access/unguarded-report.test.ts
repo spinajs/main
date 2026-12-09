@@ -4,7 +4,7 @@ import sinon from 'sinon';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { AuthzConfigError } from '@spinajs/authz';
-import { BaseController, BasePath, BasePolicy, Get, Ok, Policy, Post } from '@spinajs/http';
+import { BaseController, BasePath, BasePolicy, Get, Ok, Policy, Post, Public } from '@spinajs/http';
 import { bindConfiguration, bootConfiguration, testHost } from '@spinajs/authz-testing';
 
 import { Access, AllowAnonymous, AUTHZ_HTTP_CONFIGURATION_SCHEMA, PrincipalMiddleware, UnguardedRoutesReport, findUnguardedRoutes } from '../../src/index.js';
@@ -94,6 +94,79 @@ class NoRoutes extends BaseController {
   }
 }
 
+@BasePath('unguarded-public-method')
+class PublicMethod extends BaseController {
+  @Get('/health')
+  @Public('load balancer probe')
+  public health() {
+    return new Ok();
+  }
+
+  @Get('/bare')
+  public bare() {
+    return new Ok();
+  }
+}
+
+@BasePath('unguarded-public-class')
+@Public('status page is open to everyone')
+class PublicClass extends BaseController {
+  @Get()
+  public status() {
+    return new Ok();
+  }
+
+  @Post()
+  public ping() {
+    return new Ok();
+  }
+}
+
+// Near misses: what a subclass inherits. http copies the parent's descriptor into the subclass, so a class-level
+// @Public covers a route the subclass adds, and an override keeps the decorators of the route it replaces.
+@BasePath('unguarded-public-class-child')
+class PublicClassChild extends PublicClass {
+  @Get('/extra')
+  public extra() {
+    return new Ok();
+  }
+}
+
+@BasePath('unguarded-public-method-child')
+class PublicMethodChild extends PublicMethod {
+  @Get('/health')
+  public health() {
+    return new Ok();
+  }
+
+  @Get('/added')
+  public added() {
+    return new Ok();
+  }
+}
+
+@BasePath('unguarded-anonymous-child')
+class AnonymousChild extends ClassAnonymous {
+  @Get('/extra')
+  public extra() {
+    return new Ok();
+  }
+}
+
+// A @Public route of another controller, and a @Public method that is no route, mark nothing here.
+@BasePath('unguarded-public-near')
+class PublicNear extends BaseController {
+  @Public('not a route: no verb')
+  public helper() {
+    return 1;
+  }
+
+  @Get()
+  public open() {
+    return new Ok();
+  }
+}
+
 const GUARDED = [ClassAccess, ClassPolicy, ClassAnonymous, NoRoutes];
 
 describe('unguarded routes', () => {
@@ -108,6 +181,17 @@ describe('unguarded routes', () => {
 
     it('accepts a class-level @Access, @Policy or @AllowAnonymous for every method', () => {
       expect(findUnguardedRoutes(GUARDED)).to.deep.eq([]);
+    });
+
+    it('accepts @Public on the method for that method only, and on the class for every method', () => {
+      expect(findUnguardedRoutes([PublicMethod, PublicClass])).to.deep.equal(['PublicMethod.bare']);
+    });
+
+    it('reads @Public through a subclass as it reads @AllowAnonymous, and nowhere else', () => {
+      expect(findUnguardedRoutes([PublicClassChild, PublicMethodChild, AnonymousChild])).to.have.members(['PublicMethodChild.bare', 'PublicMethodChild.added']);
+      expect(findUnguardedRoutes([PublicNear, PublicMethod])).to.have.members(['PublicNear.open', 'PublicMethod.bare']);
+      // The subclasses left their parents as they were.
+      expect(findUnguardedRoutes([PublicMethod])).to.deep.equal(['PublicMethod.bare']);
     });
 
     it('lists the routes of a controller registered twice once', () => {
@@ -175,6 +259,27 @@ describe('unguarded routes', () => {
       expect(message).to.include('OpenRoutes.list').and.include('OpenRoutes.create').and.include('MethodLevel.bare');
       expect(message).not.to.include('MethodLevel.byAccess');
       expect(warn.called).to.eq(false);
+    });
+
+    it('boots a @Public route in mode throw, and names @Public in the error', async () => {
+      const { instance } = await report('throw');
+      expect(() => instance.run([PublicClass, PublicClassChild])).not.to.throw();
+
+      let thrown: unknown;
+      try {
+        instance.run([PublicMethod]);
+      } catch (e) {
+        thrown = e;
+      }
+      expect(thrown).to.be.instanceOf(AuthzConfigError);
+      expect((thrown as Error).message).to.include('PublicMethod.bare').and.include('@Public').and.not.include('PublicMethod.health');
+    });
+
+    it('names @Public in the warning', async () => {
+      const { instance, warn } = await report('warn');
+      instance.run([PublicMethod]);
+      expect(warn.callCount).to.eq(1);
+      expect(JSON.stringify(warn.getCall(0).args)).to.include('@Public').and.include('PublicMethod.bare');
     });
 
     it('does not throw in mode throw when every route is guarded', async () => {

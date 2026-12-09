@@ -6,12 +6,12 @@
 
 | Method | `action` | `data.request` | `data.result` |
 | --- | --- | --- | --- |
-| `runNow(name, o)` | `scheduler.action.run` | `{ schedule, force, params }` (`params` is `null` when none was given) | `{ runId, forced }` |
+| `runNow(name, o)` | `scheduler.action.run` | `{ schedule, force, params }` (`params` is `null` when none was given) | `{ runId, forced, tenant }` |
 | `cancel(runId, ctx)` | `scheduler.action.cancel` | `{ runId }` | `{ schedule, tenant, status }`, the status before the cancel |
 | `retry(runId, o)` | `scheduler.action.retry` | `{ runId, fromStep, resume, params }` (`null` when not given) | `{ schedule, tenant, retryRunId, resumed }` |
-| `retryFailed(name, since, ctx)` | `scheduler.action.retry-failed` | `{ schedule, since }`, `since` as an ISO string for a valid `Date`, else as text | `{ count, runIds }`, the first 100 ids |
-| `pause(name, o)` | `scheduler.action.pause` | `{ schedule, hard }` | `{}` |
-| `resume(name, ctx)` | `scheduler.action.resume` | `{ schedule }` | `{ resumed }`: a pause was cleared |
+| `retryFailed(name, since, ctx)` | `scheduler.action.retry-failed` | `{ schedule, since }`, `since` as an ISO string for a valid `Date`, else as text | `{ count, runIds, tenant }`, the first 100 ids |
+| `pause(name, o)` | `scheduler.action.pause` | `{ schedule, hard }` | `{ tenant }` |
+| `resume(name, ctx)` | `scheduler.action.resume` | `{ schedule }` | `{ resumed, tenant }`: a pause was cleared |
 | `setErrorStatus(fingerprint, status, ctx)` | `scheduler.action.error-status` | `{ fingerprint, status }` | `{ schedule }` |
 | `prune(ctx)` | `scheduler.action.prune` | `{}` | `{ orphanedSchedules, runs, logs, errors }` |
 
@@ -25,7 +25,7 @@ The event is written when the action has ended: the checks of the action (`Sched
   "subject": { "type": "schedule", "id": "close-day" },
   "actor": "user:7", "origin": "203.0.113.7", "traceId": "4bf9…", "at": "2026-12-01T09:14:03.120Z",
   "data": { "triggeredBy": { "kind": "user", "id": "7", "name": "anna" },
-            "request": { "schedule": "close-day", "hard": false }, "result": {}, "ms": 12 } }
+            "request": { "schedule": "close-day", "hard": false }, "result": { "tenant": "acme" }, "ms": 12 } }
 ```
 
 - `subject` is the schedule: `request.schedule`, else `result.schedule` (`cancel`, `retry`, `error-status`), else none (`prune`; the `attempt` event of `cancel`, `retry` and `error-status` on a `reject` trail, written before the action found the schedule; a `cancel` or `retry` that failed before it found the run). A name longer than 255 characters is replaced by its sha256 hex; `data.request.schedule` keeps the name.
@@ -67,7 +67,7 @@ The scheduler still writes `scheduler audit: <action> by <kind>:<id>` at `info` 
 
 ## Limits
 
-- The `tenant` column of an event is not stamped: no `AuditContext` on `v4` answers a tenant. The tenant of a run's instance is in `data.result.tenant` where the action reports it.
+- The `tenant` column of an event is not stamped: no `AuditContext` on `v4` answers a tenant. The tenant of the instance an action addressed is in `data.result.tenant` (`null` for a global schedule) for `run`, `cancel`, `retry`, `retry-failed`, `pause` and `resume`.
 - `runInline` is not an operator action and is not recorded here.
 - `retry-failed` lists at most 100 run ids in `data.result.runIds`; `data.result.count` is the full count.
 - An `AuditConfigError` from a misconfigured trail is an `InvalidArgument`, which `@spinajs/http` answers with 400 although `errorCodeFor` gives `'error'` for it.

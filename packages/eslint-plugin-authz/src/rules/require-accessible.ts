@@ -16,8 +16,8 @@ export const KEY_LIST_READS: ReadonlySet<string> = new Set(['find', 'findOrFail'
 /** Other static reads that return a promise at once, so there is no builder to scope. */
 export const READ_SHORTCUTS: ReadonlySet<string> = new Set(['getOrNew', 'getOrCreate', 'first', 'last', 'newest', 'oldest', 'count', 'exists']);
 
-/** Builder members that run the query (`@spinajs/orm` `ISelectQueryBuilder`, `ILimitBuilder`, `IBuilder`). */
-export const EXECUTING_MEMBERS: ReadonlySet<string> = new Set(['first', 'firstOrFail', 'firstOrThrow', 'orThrow', 'all', 'execute', 'asRaw', 'resultExists', 'selectCount', 'then']);
+/** Builder members that run the query (`@spinajs/orm` `ISelectQueryBuilder`, `ILimitBuilder`, `IBuilder`, and the promise methods of `Builder`). */
+export const EXECUTING_MEMBERS: ReadonlySet<string> = new Set(['first', 'firstOrFail', 'firstOrThrow', 'orThrow', 'all', 'execute', 'asRaw', 'resultExists', 'selectCount', 'then', 'catch', 'finally', 'stream', 'paginate']);
 
 export const SCOPING_MEMBERS: ReadonlySet<string> = new Set(['accessible', 'unscoped']);
 

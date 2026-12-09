@@ -5,7 +5,8 @@ import { createHash } from 'node:crypto';
 import '@spinajs/log';
 import { DI } from '@spinajs/di';
 import type { Log } from '@spinajs/log-common';
-import { Job, PermanentJobFailure, QueueJob, QueueMessageHook, QueueService, SystemTask } from '@spinajs/queue';
+import { Job, PermanentJobFailure, QueueJob, QueueMessageHook, QueueMessageType, QueueService, SystemTask } from '@spinajs/queue';
+import type { IQueueMessageTarget } from '@spinajs/queue';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 
@@ -70,6 +71,17 @@ class Plain extends QueueJob {
   }
 }
 
+@Job()
+@SystemTask('a fixture of the audit hook suite')
+class SendEmail extends QueueJob {
+  public async execute() {
+    return 1;
+  }
+}
+
+@Audited('email.send', { trail: 'actions' })
+class AuditedSendEmail extends SendEmail {}
+
 class RecordingHook extends QueueAuditHook {
   public readonly errors: unknown[] = [];
 
@@ -86,6 +98,16 @@ class BrokenLogHook extends QueueAuditHook {
   protected override log(): Pick<Log, 'error'> {
     throw new Error('no logger');
   }
+}
+
+function lateReport() {
+  @SystemTask('a fixture of the audit hook suite')
+  class LateReport extends QueueJob {
+    public async execute() {
+      return 1;
+    }
+  }
+  return LateReport;
 }
 
 function twin() {
@@ -151,6 +173,52 @@ describe('QueueAuditHook', function () {
 
   it('is a queue message hook', () => {
     expect(DI.getRegisteredTypes(QueueMessageHook)).to.include(QueueAuditHook);
+  });
+
+  describe('registration', () => {
+    const listed = async (name: string, phase: IQueueMessageTarget['phase']): Promise<boolean> => {
+      const hooks = await DI.resolve(Array.ofType(QueueMessageHook).for({ name, type: QueueMessageType.Job, phase }));
+      return hooks.some((h) => h instanceof QueueAuditHook);
+    };
+
+    it('is not listed for a message without @Audited, on emit or on handle', async () => {
+      expect(await listed(Plain.name, 'emit')).to.eq(false);
+      expect(await listed(Plain.name, 'handle')).to.eq(false);
+    });
+
+    it('is listed for an audited message on emit and on handle', async () => {
+      expect(await listed(SendReport.name, 'emit')).to.eq(true);
+      expect(await listed(SendReport.name, 'handle')).to.eq(true);
+    });
+
+    it('records a job handled through an audited class registered in DI in place of the consumed one', async () => {
+      DI.register(AuditedSendEmail).as(SendEmail);
+      try {
+        // As the consumer builds it: the class DI resolves, named by the delivery.
+        const message = DI.resolve(SendEmail);
+        message.hydrate({ Name: SendEmail.name, MessageId: 'm-15' });
+        const hooks = await DI.resolve(Array.ofType(QueueMessageHook).for({ name: message.Name, type: message.Type, phase: 'handle' }));
+
+        for (const h of hooks.filter((h) => h instanceof QueueAuditHook)) {
+          await h.aroundHandle(message, async () => undefined);
+        }
+      } finally {
+        DI.unregister(AuditedSendEmail);
+      }
+
+      const events = await recorded('actions');
+      expect(events.map(shape)).to.deep.eq([['action', 'email.send', 'ok']]);
+      expect(events[0].subject).to.deep.eq({ type: 'SendEmail', id: 'm-15' });
+    });
+
+    it('is listed for a class audited after the hook was registered', async () => {
+      const LateReport = lateReport();
+      expect(await listed(LateReport.name, 'handle')).to.eq(false);
+
+      Audited('late.report')(LateReport);
+
+      expect(await listed(LateReport.name, 'handle')).to.eq(true);
+    });
   });
 
   describe('publish', () => {

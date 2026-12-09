@@ -165,6 +165,31 @@ for (const kind of DB_KINDS) {
       expect((await model.evaluate(req, ctx)).permitWhen).to.equal(TRUE);
     });
 
+    it('drops a policy deleted straight in authz_policy, with no invalidation, within cache.policiesCheckSeconds', async () => {
+      const reg = new PermissionRegistryImpl();
+      reg.register([{ name: 'file:read', types: ['file'] }], 'test');
+      reg.freeze();
+      await write((tx) => store.put({ id: 'open', effect: 'permit', permissions: ['file:read'] }, alice, tx, NOW));
+      const model = new AbacModel({ stores: [store] });
+      await model.init(fakeModelInitContext({ permissions: reg, container: db.container, config: { cache: { policiesCheckSeconds: 0.05 } } }));
+      try {
+        const ctx = fakeEvaluationContext({ now: NOW, permissions: reg, conditions: new DefaultConditionCompiler() });
+        const req = { principal: alice, permission: 'file:read', resource: { type: 'file' }, env: { now: NOW } };
+        expect((await model.evaluate(req, ctx)).permitWhen).to.equal(TRUE);
+
+        await rawQuery(db.driver, `DELETE FROM ${AUTHZ_POLICY_TABLE} WHERE id = 'open'`, [], QueryContext.Delete);
+
+        let permit = (await model.evaluate(req, ctx)).permitWhen;
+        for (let i = 0; i < 200 && permit !== FALSE; i++) {
+          await new Promise((resolve) => setTimeout(resolve, 25));
+          permit = (await model.evaluate(req, ctx)).permitWhen;
+        }
+        expect(permit).to.equal(FALSE);
+      } finally {
+        await model.dispose();
+      }
+    });
+
     it('refuses a row whose JSON does not parse, naming the table', async () => {
       await rawQuery(db.driver, `INSERT INTO ${AUTHZ_POLICY_TABLE} (id, effect, permissions, scope_type, scope_id, created_at) VALUES ('broken', 'permit', '[oops', '$global', '', '2026-10-01 00:00:00')`, [], QueryContext.Insert);
       const e = await failure(store.load());

@@ -2,9 +2,8 @@ import ts from 'typescript';
 import type { DeriveContext, JsonSchema } from './derive.js';
 import { docText } from '../extractors/jsdoc.js';
 
-export const NUMERIC_TAGS = ['minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'multipleOf', 'minLength', 'maxLength', 'minItems', 'maxItems'] as const;
-export const STRING_TAGS = ['pattern', 'format', 'title'] as const;
-export const JSON_TAGS = ['default', 'example'] as const;
+const NUMERIC_TAGS = ['minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'multipleOf', 'minLength', 'maxLength', 'minItems', 'maxItems'] as const;
+const STRING_TAGS = ['pattern', 'format', 'title'] as const;
 
 function parseJson(text: string): unknown {
   try {

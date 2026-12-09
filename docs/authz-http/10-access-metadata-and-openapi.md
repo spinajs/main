@@ -47,7 +47,7 @@
 
 ## Unguarded routes
 
-When the http server starts listening, `UnguardedRoutesReport` lists every registered route that has none of these on it or on its class: `@Access`, `@Policy` (any policy, such as `IsAuthenticated`) or `@AllowAnonymous`. A route that is open on purpose says so with `@AllowAnonymous()`. A decorator without a verb (`@Get`, `@Post`, `@Put`, `@Patch`, `@Del`, `@Head`) is no route and is skipped.
+When the http server starts listening, `UnguardedRoutesReport` lists every registered route that has none of these on it or on its class: `@Access`, `@Policy` (any policy, such as `IsAuthenticated`), `@AllowAnonymous` or `@Public(reason)` (from `@spinajs/http`). A route that is open on purpose says so with `@AllowAnonymous()` or `@Public(reason)`; `@Public` records why and changes nothing at request time. A subclass is read as http reads it: a class-level `@Public` of the parent covers the routes the subclass adds, and an overriding method keeps the decorators of the route it replaces. A decorator without a verb (`@Get`, `@Post`, `@Put`, `@Patch`, `@Del`, `@Head`) is no route and is skipped.
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |

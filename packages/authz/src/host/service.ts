@@ -15,7 +15,7 @@ import { DecisionLog, DecisionTraceContext, PolicyHashSource } from '../contract
 import { DecisionLogTap } from './decision-log-tap.js';
 import { isProduction } from './env.js';
 import { AuthzDomains, AuthzService, ChangeBus, DecisionAudit, DecisionCache } from '../contracts/service.js';
-import type { AccessSummary, AuthzChange, CheckInput } from '../contracts/service.js';
+import type { AccessSummary, AuthzChange, CheckInput, ExplainOptions } from '../contracts/service.js';
 import { SYSTEM, UNATTENDED } from '../contracts/principal.js';
 import type { Principal, ResourceRef, ResourceType } from '../contracts/principal.js';
 import type { Permission, PermissionDef, PermissionRegistry } from '../contracts/permission.js';
@@ -209,9 +209,9 @@ export class DefaultAuthzService extends AuthzService {
     return this.state().authorizer.filterNow(principal, permission, type, requestScope());
   }
 
-  async explain(req: CheckInput): Promise<Decision> {
+  async explain(req: CheckInput, options?: ExplainOptions): Promise<Decision> {
     const s = this.state();
-    return s.authorizer.explain(this.withPrincipal(req), requestScope());
+    return s.authorizer.explain(this.withPrincipal(req), requestScope(), options);
   }
 
   async summary(principal: Principal, at?: ResourceRef): Promise<AccessSummary> {
@@ -567,6 +567,7 @@ export class DefaultAuthzService extends AuthzService {
         explain: cfg.engine.explain,
         cacheTtlSeconds: cfg.cache.ttlSeconds,
         auditDenials: cfg.audit.denials,
+        companions: cfg.principals.companions,
       },
     });
 

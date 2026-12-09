@@ -1,5 +1,8 @@
 import { expect } from 'chai';
-import { createContext, createProgramFromTsconfig, extractControllers, extractSocketControllers } from '../../src/index.js';
+import { createContext } from '../../src/context.js';
+import { extractControllers } from '../../src/extractors/controllers.js';
+import { extractSocketControllers } from '../../src/extractors/socket.js';
+import { createProgramFromTsconfig } from '../../src/program.js';
 
 describe('socket decorators the manifest records', () => {
   const loaded = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');

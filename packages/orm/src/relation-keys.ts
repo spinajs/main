@@ -1,9 +1,27 @@
 import _ from 'lodash';
 import { OrmException } from './exceptions.js';
 import { RelationType } from './interfaces.js';
-import type { IModelDescriptor } from './interfaces.js';
+import type { IModelDescriptor, IRelationDescriptor } from './interfaces.js';
 import type { ModelBase } from './model.js';
 import { pkColumns } from './primary-keys.js';
+
+/** The target each `@BelongsTo` accepted by `accepts` holds. */
+function heldTargets(model: ModelBase, accepts: (relation: IRelationDescriptor) => boolean): Array<{ relation: IRelationDescriptor; target: object }> {
+  const held: Array<{ relation: IRelationDescriptor; target: object }> = [];
+  for (const [, relation] of model.ModelDescriptor?.Relations ?? []) {
+    if (relation.Type !== RelationType.One || !relation.ForeignKey || !accepts(relation)) {
+      continue;
+    }
+
+    const holder: unknown = Reflect.get(model, relation.Name);
+    const target: unknown = holder !== null && typeof holder === 'object' ? Reflect.get(holder, 'Value') : undefined;
+    if (target !== null && typeof target === 'object') {
+      held.push({ relation, target });
+    }
+  }
+
+  return held;
+}
 
 /**
  * The value `model` writes for every foreign key a @BelongsTo currently manages, keyed by column name. A relation
@@ -19,31 +37,35 @@ import { pkColumns } from './primary-keys.js';
  * can never read the question differently.
  */
 export function effectiveForeignKeys(model: ModelBase): Map<string, unknown> {
-  const effective = new Map<string, unknown>();
-
-  for (const [, r] of model.ModelDescriptor?.Relations ?? []) {
-    if (r.Type !== RelationType.One || !r.ForeignKey || r.Recursive) {
-      continue;
-    }
-
-    const relation: unknown = Reflect.get(model, r.Name);
-    const target: unknown = relation !== null && typeof relation === 'object' ? Reflect.get(relation, 'Value') : undefined;
-    if (target !== null && typeof target === 'object') {
-      effective.set(r.ForeignKey, Reflect.get(target, r.PrimaryKey));
-    }
-  }
-
-  return effective;
+  return new Map(heldTargets(model, (relation) => !relation.Recursive).map(({ relation, target }) => [relation.ForeignKey, Reflect.get(target, relation.PrimaryKey)]));
 }
 
 /**
- * The values an UPDATE writes for `changed`. `toSql()` leaves out a relation-managed foreign key that is null while its
- * relation holds nothing, so that an INSERT lets the column default apply; an UPDATE of that change has to write NULL.
+ * Refuses a write whose belongs-to holds a target without its join-column value: the row would point at no owner. A
+ * `@Recursive` relation is checked only when its raw foreign-key column holds no value, because `toSql()` writes that
+ * column whatever the relation holds. Not part of toSql(): save() serializes a deferred self-reference before its
+ * target has a key.
+ */
+export function refuseTargetWithoutKey(model: ModelBase, write: 'insert' | 'update'): void {
+  for (const { relation, target } of heldTargets(model, (r) => !r.Recursive || _.isNil(Reflect.get(model, r.ForeignKey)))) {
+    if (_.isNil(Reflect.get(target, relation.PrimaryKey))) {
+      throw new OrmException(`${write} of relation ${relation.Name} of ${model.constructor.name} needs the owner's key value (${relation.ForeignKey})`);
+    }
+  }
+}
+
+/**
+ * The values an UPDATE writes for `changed`. `toSql()` leaves out a relation-managed foreign key that is null or
+ * undefined while its relation holds nothing, and SQLite's converter any undefined property, so that an INSERT lets the
+ * column default apply. An UPDATE writes NULL for such a change, as the other dialects do for an undefined column; only a
+ * relation-managed key set to undefined stays unwritten, on every dialect.
  */
 export function updateValues(model: ModelBase, changed: readonly string[]): Record<string, unknown> {
   const values = _.pick(model.toSql() as Record<string, unknown>, changed);
+  const managedKeys = new Set([...(model.ModelDescriptor?.Relations.values() ?? [])].map((relation) => relation.ForeignKey));
   for (const column of changed) {
-    if (!(column in values) && Reflect.get(model, column) === null) {
+    const value: unknown = Reflect.get(model, column);
+    if (!(column in values) && (value === null || (value === undefined && !managedKeys.has(column)))) {
       values[column] = null;
     }
   }
@@ -52,16 +74,38 @@ export function updateValues(model: ModelBase, changed: readonly string[]): Reco
 }
 
 /**
+ * The values an INSERT writes for `model`. `toSql()` leaves out a @BelongsTo foreign key that is null while its relation
+ * holds nothing; a null the caller set is written as NULL, as for a plain column. A null the constructor filled in from
+ * the column default stays out, so the database default applies.
+ */
+export function insertValues(model: ModelBase): Record<string, unknown> {
+  const values = model.toSql() as Record<string, unknown>;
+  const defaulted = new Set(model.defaultedColumns());
+  for (const relation of model.ModelDescriptor?.Relations.values() ?? []) {
+    const column = relation.ForeignKey;
+    if (relation.Type === RelationType.One && column && !(column in values) && Reflect.get(model, column) === null && !defaulted.has(column)) {
+      values[column] = null;
+    }
+  }
+
+  return values;
+}
+
+/** The key columns `source` holds no value for. Only `null` and `undefined` are missing; `0` and `''` are keys. */
+export function missingKeyColumns(source: object, columns: readonly string[]): string[] {
+  return columns.filter((column) => {
+    const value: unknown = Reflect.get(source, column);
+    return value === null || value === undefined;
+  });
+}
+
+/**
  * Refuses an UPDATE of a row whose key value is missing: `wherePk()` would compile `<pk> IS NULL`, which matches no row,
  * and the statement would resolve as a success. Only `null` and `undefined` are missing; `0` and `''` are keys. A model
  * without a primary key column is left to `wherePk()`'s own refusal.
  */
 export function assertUpdateKey(descriptor: IModelDescriptor, source: object): void {
-  const missing = pkColumns(descriptor).filter((column) => {
-    const value: unknown = Reflect.get(source, column);
-    return value === null || value === undefined;
-  });
-
+  const missing = missingKeyColumns(source, pkColumns(descriptor));
   if (missing.length !== 0) {
     throw new OrmException(`update of ${descriptor.Name} needs its primary key value (${missing.join(', ')})`);
   }

@@ -1,6 +1,8 @@
 import { expect } from 'chai';
 import ts from 'typescript';
-import { createProgramFromTsconfig, declarationMarker, isAsyncIterable, isAwaitable, markedType, symbolMarker, typeMarker } from '../src/index.js';
+import { declarationMarker, markedType, symbolMarker, typeMarker } from '../src/markers.js';
+import { createProgramFromTsconfig } from '../src/program.js';
+import { isAsyncIterable, isAwaitable } from '../src/type-shapes.js';
 
 describe('declaration markers', () => {
   const loaded = createProgramFromTsconfig('test/fixtures/markers/tsconfig.json');

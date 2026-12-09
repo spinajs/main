@@ -10,9 +10,10 @@ import { RouteMiddleware } from '../interfaces.js';
 import type { IController, IDocumentedAnswer, IMiddlewareContext, IRoute, IRouteMiddlewareDoc, MiddlewareStage, Response } from '../interfaces.js';
 import { answerDocOf, quietRateLimitAnswer, rateLimitAnswer, rateLimitHeadersDoc, retryAfterDoc, retryAfterSeconds, setRateLimitHeaders, tooManyRequests, tooManyRequestsDoc } from './rate-limit-answer.js';
 import { ThrottleStore } from './Throttle.js';
+import { IdempotencyScopePart, idempotencyScopeParts } from '../idempotency/scope-part.js';
 
-/** What one request is counted against: its client address, or its authenticated principal. */
-export type RateLimitKey = 'ip' | 'principal';
+/** What one request is counted against: its client address, its authenticated principal, or its tenant. */
+export type RateLimitKey = 'ip' | 'principal' | 'tenant';
 
 export interface IRateLimitSettings {
   limit: number;
@@ -65,6 +66,12 @@ export interface IRateLimitOptions {
    * keyed by a server secret for low-entropy values (login names, emails).
    */
   key?: (ctx: IMiddlewareContext) => string | undefined;
+  /**
+   * true: the request's tenant stays out of this route's key, so one client is counted once across tenants. For what
+   * all tenants share, such as sign-in against accounts that are not per tenant.
+   * Code only: a configured limit cannot set it. `by` still decides the subject.
+   */
+  shared?: boolean;
 }
 
 interface IPrincipalLike {
@@ -74,13 +81,13 @@ interface IPrincipalLike {
 }
 
 const SETTINGS_KEYS = ['limit', 'windowSeconds', 'by', 'headers'];
-const OPTION_KEYS = ['config', 'default', 'limit', 'windowSeconds', 'by', 'answer', 'headers', 'key'];
+const OPTION_KEYS = ['config', 'default', 'limit', 'windowSeconds', 'by', 'answer', 'headers', 'key', 'shared'];
 
 // The types do not hold for options given in JSON config, and `number` admits NaN, Infinity, 1.5 and -1.
 const SETTINGS_PROPERTIES = {
   limit: { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
   windowSeconds: { type: 'number', exclusiveMinimum: 0, maximum: Number.MAX_SAFE_INTEGER },
-  by: { enum: ['ip', 'principal'] },
+  by: { enum: ['ip', 'principal', 'tenant'] },
   // not type: 'boolean': a coercing validator would pass 0, 1 and 'false'
   headers: { enum: [true, false] },
 };
@@ -112,6 +119,7 @@ const OPTIONS_SCHEMA = {
     headers: SETTINGS_PROPERTIES.headers,
     answer: { instanceof: 'Function' },
     key: { instanceof: 'Function' },
+    shared: { enum: [true, false] },
   },
   allOf: [
     { if: { type: 'object', required: ['config'], properties: { config: { type: 'string' } } }, then: { required: ['default'] } },
@@ -170,7 +178,7 @@ export function rateLimitsSchema<N extends string>(defaults: RateLimitDefaults<N
  * {@link rateLimitsSchema} too, out of the schema; `true` only sends them unless the config says otherwise.
  */
 export function configuredRateLimit<N extends string>(root: string, defaults: RateLimitDefaults<N>, opts: RateLimitSchemaOptions = {}) {
-  return (name: N, options: Pick<IRateLimitOptions, 'answer' | 'key'> = {}): ReturnType<typeof RateLimit> => RateLimit({ ...options, config: `${root}.${name}`, default: defaults[name], ...(opts.headers !== undefined ? { headers: opts.headers } : {}) });
+  return (name: N, options: Pick<IRateLimitOptions, 'answer' | 'key' | 'shared'> = {}): ReturnType<typeof RateLimit> => RateLimit({ ...options, config: `${root}.${name}`, default: defaults[name], ...(opts.headers !== undefined ? { headers: opts.headers } : {}) });
 }
 
 /** A marked `answer`, with the headers `onBefore` sets on `res` next to it when the route sends `X-RateLimit-*`. */
@@ -179,6 +187,16 @@ function customAnswerDoc(answer: unknown, closed: boolean, headers: boolean): Re
   if (!doc) return undefined;
   const sent = { ...(doc.retryAfter || (headers && !closed) ? retryAfterDoc() : {}), ...(headers ? rateLimitHeadersDoc(closed) : {}) };
   return { [String(doc.status)]: { description: doc.description, ...(doc.type !== undefined ? { type: doc.type } : {}), ...(Object.keys(sent).length > 0 ? { headers: sent } : {}) } };
+}
+
+/** A configured value as written: a string quoted, so `"48"` does not read as the number 48. */
+function shown(value: unknown): string {
+  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') return String(value);
+  try {
+    return JSON.stringify(value) ?? typeof value;
+  } catch {
+    return typeof value;
+  }
 }
 
 const defined = (settings: Partial<IRateLimitSettings>): Partial<IRateLimitSettings> => Object.fromEntries(Object.entries(settings).filter(([, v]) => v !== undefined));
@@ -197,7 +215,13 @@ function isDeclaredOff(m: { Type: unknown; Options?: unknown[] }): boolean {
  * route (a burst and a sustained limit) count apart.
  *
  * `by: 'principal'` counts the authenticated principal (`req.storage.Principal` from authz-http, else
- * `req.storage.AuthnPrincipal`); an anonymous request is counted per address.
+ * `req.storage.AuthnPrincipal`); an anonymous request is counted per address. `by: 'tenant'` counts the request's
+ * tenant, the `IdempotencyScopePart` part written `tenant:<id>` (`@spinajs/tenancy-http` registers it); a request with
+ * no tenant is counted per address.
+ *
+ * Any other subject is preceded in the key by that tenant part, so tenants never share a counter; `shared: true` leaves
+ * it out. No other `IdempotencyScopePart` part enters a rate-limit key: a limit per one of the application's own values
+ * is a `key`.
  *
  * Registered as `RouteMiddleware`, so `http.routes.middlewares: [{ service: 'RateLimitMiddleware', options: [600, 60] }]`
  * gives every route its own limit.
@@ -217,6 +241,9 @@ export class RateLimitMiddleware extends RouteMiddleware {
   @Autoinject(DataValidator)
   protected Validator!: DataValidator;
 
+  @Autoinject(Array.ofType(IdempotencyScopePart))
+  protected ScopeParts?: IdempotencyScopePart[];
+
   @Config('http.throttle.ipv6Prefix', { defaultValue: DEFAULT_IPV6_PREFIX })
   protected Ipv6Prefix: unknown;
 
@@ -224,8 +251,14 @@ export class RateLimitMiddleware extends RouteMiddleware {
 
   /** false: the config turned the limit off. */
   private settings?: RateLimitDefault | false;
+  private base?: RateLimitDefault;
   private route = '';
+  private routeBase = '';
   private prefix = DEFAULT_IPV6_PREFIX;
+  /** The root of the configured limit is branched (a tenant may have its own): read on every request. */
+  private perRequest = false;
+  /** Checked settings per configured value object, for a limit read on every request. */
+  private readonly perValue = new WeakMap<object, RateLimitDefault | false>();
 
   constructor(limit: number, windowSeconds: number, by?: RateLimitKey);
   constructor(options: IRateLimitOptions);
@@ -264,15 +297,17 @@ export class RateLimitMiddleware extends RouteMiddleware {
 
     const prefix = this.Ipv6Prefix ?? DEFAULT_IPV6_PREFIX;
     if (!Number.isInteger(prefix) || (prefix as number) < 16 || (prefix as number) > 128) {
-      throw new InvalidOption(`http.throttle.ipv6Prefix must be an integer in 16..128, got ${String(prefix)}`);
+      throw new InvalidOption(`http.throttle.ipv6Prefix must be an integer in 16..128, got ${shown(prefix)}`);
     }
     this.prefix = prefix as number;
 
-    this.route = `rate:${String(route.InternalType).toUpperCase()} ${path}:${settings.limit}/${settings.windowSeconds}`;
+    this.routeBase = `rate:${String(route.InternalType).toUpperCase()} ${path}`;
+    this.route = `${this.routeBase}:${settings.limit}/${settings.windowSeconds}`;
+    this.perRequest = typeof this.options.config === 'string' && this.Configuration.isBranched(this.options.config);
   }
 
   public async onBefore(ctx: IMiddlewareContext): Promise<Response | void> {
-    const settings = this.settings;
+    const settings = this.effectiveSettings();
     if (settings === false) return;
     if (settings === undefined || this.route === '') {
       throw new InvalidOperation(`${this.constructor.name} was not registered on its route: a subclass overriding onRegister must call super.onRegister`);
@@ -292,7 +327,7 @@ export class RateLimitMiddleware extends RouteMiddleware {
     }
 
     // A store failure rejects: the request fails closed through the error answer.
-    const hit = await this.Store.increment(`${this.route}:${this.subject(ctx, settings.by)}`, settings.windowSeconds);
+    const hit = await this.Store.increment(this.counterKey(ctx, settings), settings.windowSeconds);
     if (!answer) return headers ? rateLimitAnswer(res, settings.limit, hit) : quietRateLimitAnswer(settings.limit, hit);
     if (headers) setRateLimitHeaders(res, settings.limit, hit);
     if (hit.count <= settings.limit) return;
@@ -354,16 +389,35 @@ export class RateLimitMiddleware extends RouteMiddleware {
       throw new InvalidArgument(`@RateLimit({ config: '${config}' }) takes its settings from config and default, not inline ${Object.keys(inline).join(', ')}`);
     }
     const base = this.complete(fallback, '@RateLimit.default', InvalidArgument);
+    this.base = base;
+    return (this.settings = this.fromConfigured(config, this.Configuration.get<unknown>(config), base));
+  }
 
-    const configured = this.Configuration.get<unknown>(config);
-    if (configured === false) return (this.settings = false);
-    if (configured === undefined || configured === null) return (this.settings = base);
+  private fromConfigured(config: string, configured: unknown, base: RateLimitDefault): RateLimitDefault | false {
+    if (configured === false) return false;
+    if (configured === undefined || configured === null) return base;
 
     this.validate(SETTINGS_SCHEMA, configured, config, InvalidOption);
     if (this.options.headers === false && (configured as IRateLimitSettings).headers !== undefined) {
       throw new InvalidOption(`${config} has unknown key headers: the route declares headers: false`);
     }
-    return (this.settings = { ...base, ...defined(configured as Partial<IRateLimitSettings>) } as RateLimitDefault);
+    return { ...base, ...defined(configured) };
+  }
+
+  private effectiveSettings(): RateLimitDefault | false | undefined {
+    const config = this.options.config;
+    return this.perRequest && typeof config === 'string' && this.base !== undefined ? this.requestSettings(config, this.base) : this.settings;
+  }
+
+  private requestSettings(config: string, base: RateLimitDefault): RateLimitDefault | false {
+    const configured = this.Configuration.get<unknown>(config);
+    if (typeof configured !== 'object' || configured === null) return this.fromConfigured(config, configured, base);
+    let settings = this.perValue.get(configured);
+    if (settings === undefined) {
+      settings = this.fromConfigured(config, configured, base);
+      this.perValue.set(configured, settings);
+    }
+    return settings;
   }
 
   private complete(settings: unknown, label: string, refusal: Refusal): RateLimitDefault {
@@ -378,10 +432,21 @@ export class RateLimitMiddleware extends RouteMiddleware {
     throw new refusal([...new Set(reasons)].join('; '));
   }
 
+  private counterKey(ctx: IMiddlewareContext, settings: RateLimitDefault): string {
+    const route = this.perRequest ? `${this.routeBase}:${settings.limit}/${settings.windowSeconds}` : this.route;
+    // Only the tenant: a part an application registers for its idempotency keys may be chosen by the client, and
+    // here it would buy that client one budget per value.
+    const tenant = idempotencyScopeParts(this.ScopeParts, ctx.storage).find((part) => part.startsWith('tenant:'));
+    const custom = this.options.key?.(ctx);
+    const keyed = typeof custom === 'string' && custom !== '';
+    if (!keyed && settings.by === 'tenant' && tenant !== undefined) return `${route}:${encodeURIComponent(tenant)}`;
+
+    const scope = tenant === undefined || this.options.shared === true ? '' : `${encodeURIComponent(tenant)}:`;
+    return `${route}:${scope}${keyed ? `key:${custom}` : this.subject(ctx, settings.by)}`;
+  }
+
   private subject(ctx: IMiddlewareContext, by: RateLimitKey): string {
     const { req, storage } = ctx;
-    const custom = this.options.key?.(ctx);
-    if (typeof custom === 'string' && custom !== '') return `key:${custom}`;
 
     if (by === 'principal') {
       const s = storage as unknown as { Principal?: IPrincipalLike | null; AuthnPrincipal?: IPrincipalLike | null } | undefined;

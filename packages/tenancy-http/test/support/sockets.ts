@@ -25,13 +25,21 @@ class TestHttpHost extends SocketHttpHost {
 /** The scope the server's ambient context had in each handshake this source saw. */
 export const handshakeScopes: Array<TenantScope | null> = [];
 
-/** `auth.user`: alice (member of acme, attribute `tenant: acme`), carol (member of globex), erin (member of both), bob (member of none). */
+/**
+ * `auth.user`: alice (member of acme, attribute `tenant: acme`), carol (member of globex), erin (member of both), bob
+ * (member of none). `auth.sessionTenant`: dana, a member of both, signed in by a session bound to that tenant ('' for none).
+ */
 class TestPrincipalSource extends SocketPrincipalSource {
   public readonly name = 'tenancy-test';
   public readonly order = -100;
 
   public authenticate(handshake: ISocketHandshake): Promise<Principal | null> {
     handshakeScopes.push(tenantScope() ?? null);
+    const bound = handshake.auth.sessionTenant;
+    if (typeof bound === 'string') {
+      const authn = { method: 'password', strategy: 'local', assurance: 'aal1' as const, mfa: [], authenticatedAt: new Date(), sessionHandle: 'h-dana', ...(bound === '' ? {} : { tenant: bound }) };
+      return Promise.resolve({ ...user('dana', { tenants: ['acme', 'globex'] }), authn });
+    }
     const members = new Map<unknown, Principal>([
       ['alice', user('alice', { tenants: ['acme'], tenant: 'acme' })],
       ['carol', user('carol', { tenants: ['globex'] })],

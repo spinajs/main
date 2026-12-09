@@ -151,18 +151,18 @@ Each input is checked against its schema before the route runs. A refusal answer
 
 | Answer | Body |
 | --- | --- |
-| A write | `{ results: AuthzCommandResult[] }`, one entry per command up to the first failure. A success entry is `{ ok: true, kind, id?, token?, affected }`; the failed one is `{ ok: false, kind, error: { code, message, field? } }`. |
+| A write | `{ results: AuthzCommandResult[] }`, one entry per command up to the first failure. A success entry is `{ ok: true, kind, id?, token?, affected, notes? }`; the failed one is `{ ok: false, kind, error: { code, message, field?, detail? } }`. `notes` lists what a [policy write guard](../authz/10-authz-admin.md#policy-write-guards) did not check; `detail` carries the facts of its refusal, such as a counterexample. |
 | A list | `{ items, total, next? }`; `total` counts the matching rows before paging. `next` is there when more rows follow a first or `after` page; pass it as `after` to read them. See [Keyset paging](#keyset-paging). |
 | A refused request | `{ error: { code, message, field? } }`, when the failure came before any command ran. |
 
 | Status | Codes |
 | --- | --- |
 | `200` | every command succeeded, or the list was read |
-| `400` | `invalid_request`, `invalid_query`, `invalid_batch`, `invalid_command` and every other validation code (`unknown_role`, `not_assignable`, `wrong_scope_type`, `unknown_ladder`, `unknown_permission`, `rule_not_compilable`, `invalid_attributes`, `not_list_filterable`, `set_cycle`, `set_too_deep`, ...) |
+| `400` | `invalid_request`, `invalid_query`, `invalid_batch`, `invalid_command` and every other validation code (`unknown_role`, `not_assignable`, `wrong_scope_type`, `unknown_ladder`, `unknown_permission`, `rule_not_compilable`, `invalid_attributes`, `not_list_filterable`, `set_cycle`, `set_too_deep`, ...), and a policy write guard's refusal (`AZV001`, `AZV003`, `AZV090`) |
 | `401` | no principal, or an anonymous one (`IsAuthenticated`) |
 | `403` | `forbidden`, `escalation`, `last_holder`, `self_lockout`, `protected_role` |
 | `404` | `not_found`: a row the command names does not exist, or no handler or reader serves the kind |
-| `409` | `conflict`: the row changed or exists already |
+| `409` | `conflict`: the row changed or exists already, or the policy changed while a policy write guard judged the batch; send it again |
 
 An unknown error code maps to `400`.
 

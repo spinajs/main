@@ -2,7 +2,7 @@ import { expect } from 'chai';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { analyzePackage } from '../src/index.js';
+import { analyzePackage } from '../src/analyze-package.js';
 
 const TSC7 = resolve('../../node_modules/typescript-7/lib/tsc.js');
 

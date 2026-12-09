@@ -1,11 +1,9 @@
 import ts from 'typescript';
 import { inheritSocketHandlers, type SocketCommandEntry, type SocketControllerEntry, type SocketEventEntry, type TypeRef } from '@spinajs/manifest';
-import type { ExtractorContext } from '../context.js';
+import type { ExtractorContext, NamedClass } from '../context.js';
 import { contractOf, type ExternalBases } from './inherited-routes.js';
-import { methodTypeOf, nearestAncestor, type Ancestor } from './lineage.js';
+import { methodTypeOf, withInherited, type Ancestor } from './lineage.js';
 import { socketDeclarationOf, streamItemOf } from './socket.js';
-
-type NamedClass = ts.ClassDeclaration & { name: ts.Identifier };
 
 /** The handler's signature as `sub` sees it, when that differs from the declaring class's view. */
 function signatureSeenBy(handler: string, sub: NamedClass, declaring: ts.ClassDeclaration, ctx: ExtractorContext): ts.Signature | undefined {
@@ -47,26 +45,7 @@ function inheritFrom(own: SocketControllerEntry, node: NamedClass, ancestor: Anc
 
 /** Every socket entry with the handlers its ancestors contribute, in input order. Entries are resolved ancestors first, each once. */
 export function withInheritedHandlers(entries: SocketControllerEntry[], ctx: ExtractorContext, external: ExternalBases): SocketControllerEntry[] {
-  const byDeclaration = new Map<ts.ClassDeclaration, SocketControllerEntry>();
-  for (const entry of entries) {
-    const declaration = socketDeclarationOf(entry);
-    if (declaration) byDeclaration.set(declaration, entry);
-  }
-  const resolved = new Map<SocketControllerEntry, SocketControllerEntry>();
-
-  const effective = (entry: SocketControllerEntry): SocketControllerEntry => {
-    const known = resolved.get(entry);
-    if (known) return known;
-    const node = socketDeclarationOf(entry);
-    const ancestor = node && nearestAncestor(node, ctx.checker, (decl) => {
-      const local = byDeclaration.get(decl);
-      return local ? effective(local) : external.socketController(decl);
-    });
-    const result = node && ancestor ? inheritFrom(entry, node, ancestor, ctx) : entry;
-    resolved.set(entry, result);
-    return result;
-  };
-  return entries.map(effective);
+  return withInherited(entries, ctx.checker, socketDeclarationOf, (decl) => external.socketController(decl), (own, node, ancestor) => inheritFrom(own, node, ancestor, ctx));
 }
 
 /** Only an ancestor's `handler` and `payloadIndex` are read back; a controller that inherits nothing is written as before, so its manifest keeps its hash. */

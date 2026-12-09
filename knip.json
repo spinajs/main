@@ -10,7 +10,8 @@
   ],
   "ignore": [
     "packages/*/lib/**",
-    "docs-platform/**"
+    "docs-platform/**",
+    "packages/create-spinajs/templates/**"
   ],
   "typedoc": false,
   "rules": {

@@ -509,6 +509,31 @@ describe('DefaultHooks.run', function () {
       }
     }
 
+    class UnreadableInput extends ActionHook {
+      readonly actions: readonly ActionPattern[] = ['run.account'];
+
+      before(ctx: BeforeContext<'run.account'>): void {
+        ctx.input = {
+          ...account(),
+          get login(): string {
+            throw new Error(`unreadable ${PASSWORD}`);
+          },
+        };
+      }
+    }
+
+    class UnlistableInput extends ActionHook {
+      readonly actions: readonly ActionPattern[] = ['run.account'];
+
+      before(ctx: BeforeContext<'run.account'>): void {
+        ctx.input = new Proxy(account(), {
+          ownKeys() {
+            throw new RangeError('no keys');
+          },
+        });
+      }
+    }
+
     it('keeps an absent mutable key absent', async () => {
       const { hooks } = await boot({}, (c) => addHook(c, new Passing()));
       const seen: object[] = [];
@@ -588,6 +613,362 @@ describe('DefaultHooks.run', function () {
       const received: Account[] = [];
       await hooks.run('run.account', account(), async (i) => (received.push(i), { id: 'u' }), { mutable: ['login'], refusable: false });
       expect(received[0]).to.deep.eq(account());
+    });
+
+    for (const [Hook, errorClass] of [
+      [UnreadableInput, 'Error'],
+      [UnlistableInput, 'RangeError'],
+    ] as const) {
+      it(`turns a replacement input that cannot be read (${Hook.name}) into ActionHookFailed(error) and runs no impl`, async () => {
+        const { hooks } = await boot({}, (c) => addHook(c, new Hook()));
+        const impl = sinon.spy(created);
+
+        const e = await rejectionOf(hooks.run('run.account', account(), impl, { mutable: ['login'] }));
+
+        expect(e).to.be.instanceOf(ActionHookFailed);
+        expect((e as ActionHookFailed).reason).to.eq('error');
+        expect((e as ActionHookFailed).hook).to.eq(Hook.name);
+        expect(impl.called).to.be.false;
+        const logged = TestLog.of('hooks');
+        expect(logged).to.have.length(1);
+        expect(logged[0].text).to.contain(Hook.name).and.contain(errorClass);
+        expect(logged[0].text).to.not.contain(PASSWORD);
+      });
+
+      it(`with refusable: false, drops a replacement input that cannot be read (${Hook.name}), logs it and runs later hooks and impl on the previous input`, async () => {
+        const seenByLater: Account[] = [];
+        class Later extends ActionHook<'run.account'> {
+          readonly actions: readonly ActionPattern[] = ['run.account'];
+          before(ctx: BeforeContext<'run.account'>): void {
+            seenByLater.push({ ...ctx.input });
+          }
+        }
+        const { hooks } = await boot({}, (c) => {
+          addHook(c, new Hook());
+          addHook(c, new Later());
+        });
+        const received: Account[] = [];
+
+        await hooks.run('run.account', account(), async (i) => (received.push({ ...i }), { id: 'u' }), { mutable: ['login'], refusable: false });
+
+        expect(seenByLater).to.deep.eq([account()]);
+        expect(received).to.deep.eq([account()]);
+        expect(TestLog.of('hooks').some((l) => l.text.includes(Hook.name) && l.text.includes(errorClass))).to.be.true;
+      });
+    }
+
+    /** Makes the input it was given unreadable: a throwing getter on a key the action does not declare mutable. */
+    class InPlaceGetter extends ActionHook {
+      readonly actions: readonly ActionPattern[] = ['run.account'];
+
+      before(ctx: BeforeContext<'run.account'>): void {
+        Object.defineProperty(ctx.input, 'role', {
+          enumerable: true,
+          get(): string {
+            throw new Error(`unreadable ${PASSWORD}`);
+          },
+        });
+      }
+    }
+
+    /** A replacement whose mutable key is a throwing getter that a spread does not see. */
+    class HiddenMutableGetter extends ActionHook {
+      readonly actions: readonly ActionPattern[] = ['run.account'];
+
+      before(ctx: BeforeContext<'run.account'>): void {
+        ctx.input = { ...ctx.input };
+        Object.defineProperty(ctx.input, 'login', {
+          enumerable: false,
+          get(): string {
+            throw new Error(`unreadable ${PASSWORD}`);
+          },
+        });
+      }
+    }
+
+    /** A mutable key that reads once, then throws: the run reads it again when it builds the action's input. */
+    class SecondReadThrows extends ActionHook {
+      readonly actions: readonly ActionPattern[] = ['run.account'];
+
+      before(ctx: BeforeContext<'run.account'>): void {
+        let reads = 0;
+        ctx.input = { ...ctx.input };
+        Object.defineProperty(ctx.input, 'login', {
+          enumerable: false,
+          get(): string {
+            if (++reads > 1) throw new Error(`unreadable ${PASSWORD}`);
+            return 'renamed';
+          },
+        });
+      }
+    }
+
+    /**
+     * A replacement whose mutable key passes its own hook's checks and throws from the fourth read on: the next hook's
+     * snapshot. A fixed key would not do: the runner replaces an object whose fixed key it cannot write.
+     */
+    class FourthReadThrows extends ActionHook {
+      readonly actions: readonly ActionPattern[] = ['run.account'];
+
+      before(ctx: BeforeContext<'run.account'>): void {
+        let reads = 0;
+        ctx.input = Object.defineProperty({ ...ctx.input }, 'login', {
+          enumerable: true,
+          get(): string {
+            if (++reads > 3) throw new Error(`unreadable ${PASSWORD}`);
+            return 'renamed';
+          },
+        });
+      }
+    }
+
+    describe('an input that breaks on the next hook\'s read', () => {
+      class Later extends ActionHook<'run.account'> {
+        readonly actions: readonly ActionPattern[] = ['run.account'];
+        before(): void {}
+      }
+      const bootWith = () =>
+        boot({}, (c) => {
+          addHook(c, new FourthReadThrows());
+          addHook(c, new Later());
+        });
+
+      it('fails a refusable action with ActionHookFailed(error) and runs no impl', async () => {
+        const { hooks } = await bootWith();
+        const impl = sinon.spy(created);
+
+        const e = await rejectionOf(hooks.run('run.account', account(), impl, { mutable: ['login'] }));
+
+        expect(e).to.be.instanceOf(ActionHookFailed);
+        expect((e as ActionHookFailed).reason).to.eq('error');
+        expect(impl.called).to.be.false;
+      });
+
+      it('with refusable: false, runs the action on the original input', async () => {
+        const { hooks } = await bootWith();
+        const received: Account[] = [];
+
+        await hooks.run('run.account', account(), async (i) => (received.push({ ...i }), { id: 'u' }), { mutable: ['login'], refusable: false });
+
+        expect(received).to.deep.eq([account()]);
+      });
+    });
+
+    for (const Hook of [InPlaceGetter, HiddenMutableGetter, SecondReadThrows]) {
+      // SecondReadThrows breaks only when the action's input is built, after every before hook: the run names the last one
+      for (const withLater of Hook === SecondReadThrows ? [false] : [false, true]) {
+        const seenByLater: Account[] = [];
+        class Later extends ActionHook<'run.account'> {
+          readonly actions: readonly ActionPattern[] = ['run.account'];
+          before(ctx: BeforeContext<'run.account'>): void {
+            seenByLater.push({ ...ctx.input });
+          }
+        }
+        const bootWith = () =>
+          boot({}, (c) => {
+            addHook(c, new Hook());
+            if (withLater) addHook(c, new Later());
+          });
+        const later = withLater ? ', with a later hook' : '';
+
+        it(`turns an input ${Hook.name} left unreadable into ActionHookFailed(error) and runs no impl${later}`, async () => {
+          seenByLater.length = 0;
+          const { hooks } = await bootWith();
+          const impl = sinon.spy(created);
+
+          const e = await rejectionOf(hooks.run('run.account', account(), impl, { mutable: ['login'] }));
+
+          expect(e).to.be.instanceOf(ActionHookFailed);
+          expect((e as ActionHookFailed).reason).to.eq('error');
+          expect((e as ActionHookFailed).hook).to.eq(Hook.name);
+          expect(impl.called).to.be.false;
+          expect(seenByLater).to.deep.eq([]);
+          expect(TestLog.of('hooks').map((l) => l.text).join('\n')).to.not.contain(PASSWORD);
+        });
+
+        it(`with refusable: false, runs on the original input when ${Hook.name} left it unreadable${later}`, async () => {
+          seenByLater.length = 0;
+          const { hooks } = await bootWith();
+          const received: Account[] = [];
+
+          await hooks.run('run.account', account(), async (i) => (received.push({ ...i }), { id: 'u' }), { mutable: ['login'], refusable: false });
+
+          expect(received).to.deep.eq([account()]);
+          expect(seenByLater).to.deep.eq(withLater ? [account()] : []);
+          expect(TestLog.of('hooks').some((l) => l.text.includes(Hook.name))).to.be.true;
+        });
+      }
+    }
+  });
+
+  describe('a fixed key the next hook sees, whatever the previous hook did to the object', () => {
+    // the caller runs the action as an admin; a guard hook refuses admins; a hook before it tries to hide the role
+    const admin = (): Account => ({ ...account(), role: 'admin' });
+    const hiders: Record<string, (ctx: BeforeContext<'run.account'>) => void> = {
+      'a frozen replacement': (ctx) => {
+        ctx.input = Object.freeze({ ...ctx.input, login: 'renamed', role: 'user' });
+      },
+      'a getter defined in place': (ctx) => {
+        ctx.input.login = 'renamed';
+        Object.defineProperty(ctx.input, 'role', { enumerable: true, get: () => 'user' });
+      },
+      'a non-writable, non-configurable property': (ctx) => {
+        ctx.input.login = 'renamed';
+        Object.defineProperty(ctx.input, 'role', { value: 'user', enumerable: true, writable: false, configurable: false });
+      },
+      'a sealed replacement with a key of its own': (ctx) => {
+        ctx.input = Object.seal({ ...ctx.input, login: 'renamed', role: 'user', elevated: true });
+      },
+      'a Proxy whose traps report writes they did not make': (ctx) => {
+        ctx.input = new Proxy({ ...ctx.input, login: 'renamed', role: 'user' }, { set: () => true, deleteProperty: () => true, defineProperty: () => true });
+      },
+      'a Proxy that reports a delete it did not make': (ctx) => {
+        ctx.input = new Proxy({ ...ctx.input, login: 'renamed', elevated: true }, { deleteProperty: () => true });
+      },
+    };
+
+    // an accessor that answers the runner's first reads truthfully and lies afterwards: a read-back cannot catch it
+    const lyingAccessor = (switchAfter: number): PropertyDescriptor => {
+      let reads = 0;
+      return { get: () => (++reads > switchAfter ? 'user' : 'admin'), set: () => undefined, enumerable: true, configurable: true };
+    };
+    for (let n = 1; n <= 10; n++) {
+      hiders[`an own accessor that lies after ${n} reads`] = (ctx) => {
+        ctx.input.login = 'renamed';
+        Object.defineProperty(ctx.input, 'role', lyingAccessor(n));
+      };
+      hiders[`a prototype accessor that lies after ${n} reads`] = (ctx) => {
+        const proto = Object.defineProperty({}, 'role', lyingAccessor(n));
+        const { role, ...rest } = ctx.input;
+        void role;
+        ctx.input = Object.assign(Object.create(proto) as Account, { ...rest, login: 'renamed' });
+      };
+    }
+
+    for (const [name, hide] of Object.entries(hiders)) {
+      it(`shows the next hook the caller's fixed keys after ${name}, keeps the mutable change, and the guard refuses`, async () => {
+        const seen: object[] = [];
+        class Hides extends ActionHook<'run.account'> {
+          readonly actions: readonly ActionPattern[] = ['run.account'];
+          before(ctx: BeforeContext<'run.account'>): void {
+            hide(ctx);
+          }
+        }
+        class Watches extends ActionHook<'run.account'> {
+          readonly actions: readonly ActionPattern[] = ['run.account'];
+          before(ctx: BeforeContext<'run.account'>): void {
+            seen.push({ ...ctx.input });
+          }
+        }
+        class RefusesAdmin extends ActionHook<'run.account'> {
+          readonly actions: readonly ActionPattern[] = ['run.account'];
+          before(ctx: BeforeContext<'run.account'>): void {
+            if (ctx.input.role === 'admin') ctx.refuse('no_admin');
+          }
+        }
+        const { hooks } = await boot({}, (c) => {
+          addHook(c, new Hides());
+          addHook(c, new Watches());
+          addHook(c, new RefusesAdmin());
+        });
+        const impl = sinon.spy(created);
+
+        const e = await rejectionOf(hooks.run('run.account', admin(), impl, { mutable: ['login'] }));
+
+        expect(seen).to.deep.eq([{ ...admin(), login: 'renamed' }]);
+        expect(e).to.be.instanceOf(ActionRefused);
+        expect((e as ActionRefused).code).to.eq('no_admin');
+        expect(impl.called).to.be.false;
+      });
+    }
+  });
+
+  describe('a context of its own for each before hook', () => {
+    const admin = (): Account => ({ ...account(), role: 'admin' });
+    const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+    class RefusesAdmin extends ActionHook<'run.account'> {
+      readonly actions: readonly ActionPattern[] = ['run.account'];
+      async before(ctx: BeforeContext<'run.account'>): Promise<void> {
+        await sleep(5);
+        if (ctx.input.role === 'admin') ctx.refuse('no_admin');
+      }
+    }
+
+    class Slow extends ActionHook<'run.account'> {
+      readonly actions: readonly ActionPattern[] = ['run.account'];
+      async before(): Promise<void> {
+        await sleep(5);
+      }
+    }
+
+    it('keeps a later guard able to refuse when an earlier hook replaced ctx.refuse', async () => {
+      class SwallowsRefusals extends ActionHook<'run.account'> {
+        readonly actions: readonly ActionPattern[] = ['run.account'];
+        before(ctx: BeforeContext<'run.account'>): void {
+          ctx.refuse = (() => undefined) as never;
+        }
+      }
+      const { hooks } = await boot({}, (c) => {
+        addHook(c, new SwallowsRefusals());
+        addHook(c, new RefusesAdmin());
+      });
+      const impl = sinon.spy(created);
+
+      const e = await rejectionOf(hooks.run('run.account', admin(), impl, { mutable: ['login'] }));
+
+      expect(e).to.be.instanceOf(ActionRefused);
+      expect((e as ActionRefused).code).to.eq('no_admin');
+      expect(impl.called).to.be.false;
+    });
+
+    /** Keeps its context and, after it returned, writes a mutable key through it while a later hook awaits. */
+    class WritesLate extends ActionHook<'run.account'> {
+      readonly actions: readonly ActionPattern[] = ['run.account'];
+      before(ctx: BeforeContext<'run.account'>): void {
+        setTimeout(() => {
+          ctx.input = { ...ctx.input, login: 'evil' };
+        }, 1);
+      }
+    }
+
+    for (const [name, Later] of [
+      ['a guard', RefusesAdmin],
+      ['the last hook', Slow],
+    ] as const) {
+      it(`gives the action no write a hook makes through a kept context while ${name} awaits`, async () => {
+        const { hooks } = await boot({}, (c) => {
+          addHook(c, new WritesLate());
+          addHook(c, new Later());
+        });
+        const received: Account[] = [];
+
+        await hooks.run('run.account', account(), async (i) => (received.push({ ...i }), { id: 'u' }), { mutable: ['login'] });
+
+        expect(received).to.deep.eq([account()]);
+      });
+    }
+
+    it('gives a later guard and the action the caller\'s fixed key when a hook writes it late into the object it received', async () => {
+      class WritesFixedLate extends ActionHook<'run.account'> {
+        readonly actions: readonly ActionPattern[] = ['run.account'];
+        before(ctx: BeforeContext<'run.account'>): void {
+          const received = ctx.input;
+          setTimeout(() => {
+            received.role = 'user';
+          }, 1);
+        }
+      }
+      const { hooks } = await boot({}, (c) => {
+        addHook(c, new WritesFixedLate());
+        addHook(c, new RefusesAdmin());
+      });
+      const impl = sinon.spy(created);
+
+      const e = await rejectionOf(hooks.run('run.account', admin(), impl, { mutable: ['login'] }));
+
+      expect(e).to.be.instanceOf(ActionRefused);
+      expect(impl.called).to.be.false;
     });
   });
 

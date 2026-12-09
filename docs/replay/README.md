@@ -2,7 +2,7 @@
 
 The domain-free core of replay: would a logged computation answer the same if it ran again at the instant it was made. It rebuilds the state of keyed records at that instant from their rows now and a history stream, names every input it cannot prove, and turns a domain's answer into a verdict: `faithful`, `divergent` or `unreplayable`.
 
-The package reads no database and knows no domain. It ships no `StateSource`, `RecordingSource` or `Replayer`: an application or an integration package registers them. It does **not** record anything; the history comes from a stream such as [`@spinajs/orm-history`](../orm-history/README.md), the recordings from a store the domain writes.
+The package reads no database and knows no domain. It ships no `StateSource`, `RecordingSource` or `Replayer`: an application or an integration package registers them; `@spinajs/replay-orm` registers a `StateSource` over the row history of tracked models. It does **not** record anything; the history comes from a stream such as [`@spinajs/orm-history`](../orm-history/README.md), the recordings from a store the domain writes.
 
 ## Install
 

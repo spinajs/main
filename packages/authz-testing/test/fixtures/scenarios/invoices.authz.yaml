@@ -14,13 +14,13 @@ tuples:
     relation: parent
     object: project:p1
   - user: user:ann
-    relation: accountant
+    relation: role__accountant
     object: org:o1
   - user: user:carl
-    relation: clerk
+    relation: role__clerk
     object: $global:$global
   - user: user:cleo
-    relation: clerk
+    relation: role__clerk
     object: $global:$global
 tests:
   - name: roles reach down the scope chain, the clerk grant needs the owner

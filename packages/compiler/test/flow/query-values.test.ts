@@ -1,6 +1,8 @@
 import { expect } from 'chai';
 import ts from 'typescript';
-import { createProgramFromTsconfig, iterationsOver, traceQueryValues } from '../../src/index.js';
+import { iterationsOver } from '../../src/flow/iteration.js';
+import { traceQueryValues } from '../../src/flow/query-values.js';
+import { createProgramFromTsconfig } from '../../src/program.js';
 
 describe('flow: traceQueryValues and iterationsOver', () => {
   const loaded = createProgramFromTsconfig('test/fixtures/pkg-n-plus-one/tsconfig.json');

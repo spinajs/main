@@ -132,4 +132,29 @@ describe('LinkPrincipalSource (B38 http)', function () {
       DI.register(TestLinkResolver).as(LinkResolver);
     }
   });
+
+  it("under authz.principals.companions: 'refuse' the link principal carries no companion, and the resolver is asked without one", async () => {
+    testHost.config().set(['authz', 'principals', 'companions'], 'refuse');
+    try {
+      const principalOf = async (path: string): Promise<Record<string, unknown>> => ((await app.request().get(path).set('x-user', 'alice')).body as { principal: Record<string, unknown> }).principal;
+      const link = await principalOf('/links?link=tok-l1');
+      expect(link).to.deep.include({ type: 'link', id: 'l1' });
+      expect(link).to.not.have.property('companions');
+      expect(calls).to.deep.eq([{ token: 'tok-l1', companion: undefined }]);
+      const dead = await principalOf(`/links?link=${'t'.repeat(513)}`);
+      expect(dead).to.deep.include({ type: 'link', id: 'unresolved' });
+      expect(dead).to.not.have.property('companions');
+      DI.unregister(TestLinkResolver);
+      DI.uncache(LinkResolver);
+      try {
+        const unresolved = await principalOf('/links?link=tok-l1');
+        expect(unresolved).to.deep.include({ type: 'link', id: 'unresolved' });
+        expect(unresolved).to.not.have.property('companions');
+      } finally {
+        DI.register(TestLinkResolver).as(LinkResolver);
+      }
+    } finally {
+      testHost.config().unset(['authz', 'principals', 'companions']);
+    }
+  });
 });

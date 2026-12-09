@@ -1,7 +1,9 @@
 import 'mocha';
 import { expect } from 'chai';
 import type { ControllerEntry } from '@spinajs/manifest';
-import { createContext, createProgramFromTsconfig, declarationOf, extractControllers, routeOverridesOf } from '../../src/index.js';
+import { createContext } from '../../src/context.js';
+import { declarationOf, extractControllers, routeOverridesOf } from '../../src/extractors/controllers.js';
+import { createProgramFromTsconfig } from '../../src/program.js';
 
 describe('stacked @Idempotent', () => {
   const unit = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');

@@ -4,13 +4,13 @@ import 'reflect-metadata';
 import { ChainArray, TypedArray } from './array.js';
 import { DI_DESCRIPTION_SYMBOL } from './decorators.js';
 import { ResolveType } from './enums.js';
-import { getTypeName, isAsyncService, isChainArray, isFactory, isTypedArray, isPromise } from './helpers.js';
+import { getTypeName, isAsyncService, isChainArray, isContextual, isFactory, isTypedArray, isPromise } from './helpers.js';
 import { isToken, Token } from './token.js';
 import { ChildOptions, ContainerCacheStats, ContainerDescription, ContainerSnapshot, IBind, IContainer, IDisposeOptions, IInjectDescriptor, IResolvedInjection, SyncService, IToInject, AsyncService, ResolvableObject, Service, ResolveChainResult } from './interfaces.js';
 import { Class, Factory, ResolveResult } from './types.js';
 import { EventEmitter } from './events.js';
 import { Binder } from './binder.js';
-import { Registry, ValueMapContents } from './registry.js';
+import { Registry, RegistrationConditions, ValueMapContents } from './registry.js';
 import { ContainerCache } from './container-cache.js';
 import _ from 'lodash';
 import { ResolveException, RestoreIncomplete, ServiceNotFound } from './exceptions.js';
@@ -24,7 +24,7 @@ const MAX_RESTORE_ROUNDS = 10;
 const MAX_SETTLE_PASSES = 10;
 
 // Kept beside the snapshot so ContainerSnapshot keeps the shape of the public contract.
-const snapshotExtras = new WeakMap<ContainerSnapshot, { maps: ValueMapContents; children: ReadonlySet<IContainer> }>();
+const snapshotExtras = new WeakMap<ContainerSnapshot, { maps: ValueMapContents; conditions: RegistrationConditions; children: ReadonlySet<IContainer> }>();
 
 type Disposable = IContainer | Service;
 
@@ -72,6 +72,15 @@ function resolverOf(type: Class<unknown>): ResolveType {
 function rejectChain(service: unknown, method: string) {
   if (isChainArray(service)) {
     throw new InvalidArgument(`${method}() does not accept Array.chainOf(${getTypeName(service)}), use resolve()`);
+  }
+}
+
+/**
+ * A list for a context has no cache entry of its own: its elements are cached as those of the plain list.
+ */
+function rejectContextual(service: string | object, method: string) {
+  if (isContextual(service)) {
+    throw new InvalidArgument(`${method}() does not accept Array.ofType(${getTypeName(service)}).for(context), use resolve()`);
   }
 }
 
@@ -190,14 +199,14 @@ export class Container extends EventEmitter implements IContainer {
   }
 
   public snapshot(): ContainerSnapshot {
-    const { registry, values, maps } = this.registry.snapshotState();
+    const { registry, values, maps, conditions } = this.registry.snapshotState();
     const listeners = new Map<string | symbol, ((...args: unknown[]) => void)[]>();
     for (const event of this.eventNames()) {
       listeners.set(event, this.rawListeners(event));
     }
 
     const snapshot: ContainerSnapshot = { registry, values, cache: this.cache.snapshotState(), listeners };
-    snapshotExtras.set(snapshot, { maps, children: new Set(this.children) });
+    snapshotExtras.set(snapshot, { maps, conditions, children: new Set(this.children) });
     return snapshot;
   }
 
@@ -315,7 +324,8 @@ export class Container extends EventEmitter implements IContainer {
       }
     }
     this.cache.restoreState(snapshot.cache);
-    this.registry.restoreState(snapshot.registry, snapshot.values, snapshotExtras.get(snapshot)?.maps);
+    const extras = snapshotExtras.get(snapshot);
+    this.registry.restoreState(snapshot.registry, snapshot.values, extras?.maps, extras?.conditions);
     this.restoreListeners(snapshot.listeners);
   }
 
@@ -411,6 +421,7 @@ export class Container extends EventEmitter implements IContainer {
   }
 
   public uncache<T>(implementation: string | Class<T> | TypedArray<T>, parent?: boolean): void {
+    rejectContextual(implementation, 'uncache');
     this.Cache.remove(implementation, parent);
   }
 
@@ -450,6 +461,7 @@ export class Container extends EventEmitter implements IContainer {
     }
 
     rejectChain(service, 'get');
+    rejectContextual(service, 'get');
 
     // get value registered as TypedArray ( mean to return all created instances )
     if (service instanceof Array && service.constructor.name === 'TypedArray' || service instanceof TypedArray) {
@@ -486,6 +498,7 @@ export class Container extends EventEmitter implements IContainer {
     }
 
     rejectChain(service, 'isResolved');
+    rejectContextual(service, 'isResolved');
 
     if (service instanceof Array && service.constructor.name === 'TypedArray' || service instanceof TypedArray) {
       return this.Cache.has(this.getCurrentType(service.Type, null as any, parent ?? true) ?? service, parent);
@@ -612,6 +625,10 @@ export class Container extends EventEmitter implements IContainer {
       // if its array type, resolve all registered types or throw exception
       const targetType = this.getRegisteredTypes(type);
 
+      if (isContextual(type)) {
+        return this.resolveForContext(type, targetType, opt ?? undefined);
+      }
+
       // A bare singleton of the element type shares the collection's cache key; it belongs
       // to the collection only once its class is registered under that key.
       const hidden = (i: unknown) => this.bareInstances.has(i as object) && !(targetType ?? []).includes((i as object).constructor as Class<unknown>);
@@ -668,10 +685,12 @@ export class Container extends EventEmitter implements IContainer {
 
   private resolveChain<T>(chain: ChainArray<T>): ResolveChainResult<T> {
     const type = chain.Type;
+    const key = getTypeName(type);
+    const entries = this.Registry.getTypesChain(type).filter(({ type: entry, container }) => this.matches(container, key, entry, chain));
 
     // The service class (not the array) is the source so the Array.ofType
     // collection cache stays untouched.
-    const resolved = resolveEach(this.Registry.getTypesChain(type), ({ type: entry, container }) => {
+    const resolved = resolveEach(entries, ({ type: entry, container }) => {
       const owner = container as Container;
       if (isFactory(entry)) {
         return this.isolatingBelow(owner).resolveType(type, entry as Factory<T>, undefined, true);
@@ -740,7 +759,8 @@ export class Container extends EventEmitter implements IContainer {
    */
   private followRegistered<T>(type: Class<T>): Class<T> {
     let tType = type;
-    const seen = new Set<unknown>([tType]);
+    // Most classes are their own fixed point; the set is only needed once a link is followed.
+    let seen: Set<unknown> | undefined;
     for (;;) {
       const chained = this.Registry.getTypes(tType);
       if (!chained || chained.length === 0) {
@@ -748,7 +768,7 @@ export class Container extends EventEmitter implements IContainer {
       }
 
       const next = chained[chained.length - 1] as Class<T>;
-      if (next === tType || seen.has(next)) {
+      if (next === tType || seen?.has(next)) {
         return tType;
       }
 
@@ -758,6 +778,7 @@ export class Container extends EventEmitter implements IContainer {
         return tType;
       }
 
+      seen ??= new Set<unknown>([tType]);
       seen.add(next);
       tType = next;
     }
@@ -778,6 +799,65 @@ export class Container extends EventEmitter implements IContainer {
     return this;
   }
 
+  /** The container whose registry holds the list under `key` for this one: this, or the nearest ancestor with an entry. */
+  private holderOf(key: string): IContainer {
+    if (this.Registry.ownsRegistration(key)) {
+      return this;
+    }
+
+    for (let c = this.parent; c; c = c.Parent) {
+      if (c.Registry.ownsRegistration(key)) {
+        return c;
+      }
+    }
+
+    return this;
+  }
+
+  private matches(holder: IContainer, key: string, implementation: unknown, list: TypedArray<unknown>): boolean {
+    return !list.HasContext || (holder.Registry.conditionOf(key, implementation)?.(list.Context) ?? true);
+  }
+
+  /**
+   * `Array.ofType(T).for(context)` over this container's list. Each matching registration is resolved at its slot in
+   * the whole list, so singletons are shared with the plain list and its collection keeps registration order; the
+   * plain collection is never returned, it holds the other registrations too.
+   */
+  private resolveForContext<T>(list: TypedArray<T>, registered: (Class<unknown> | Factory<unknown>)[] | null, options?: unknown[]): T[] | Promise<T[]> {
+    const key = getTypeName(list);
+    if (!registered) {
+      return [...((this.Registry.getValues(key) ?? []) as T[])];
+    }
+
+    const holder = this.holderOf(key);
+    const matching = registered.map((r, slot) => ({ r, slot })).filter(({ r }) => this.matches(holder, key, r, list));
+    const resolved = resolveEach(matching, ({ r, slot }) => this.listedSingleton(key, r, slot) ?? this.resolveType(list, r, options, false, slot));
+
+    // two registrations can lead to the same class, the plain list holds it once
+    const distinct = (items: unknown[]) => [...new Set(items)] as T[];
+    return resolved.some((r) => isPromise(r)) ? Promise.all(resolved).then(distinct) : distinct(resolved);
+  }
+
+  /**
+   * What `resolveType(list, registered, options, false, slot)` returns when the singleton is already cached and in the
+   * plain collection under `key` at `slot`, without collecting its injections; `undefined` sends the element through
+   * `resolveType`. Called in the owner of the list only, which owns the key or isolates: `resolveType` would find this
+   * container as the owner and never read an ancestor's instance.
+   */
+  private listedSingleton(key: string, registered: Class<unknown> | Factory<unknown>, slot: number): object | undefined {
+    if (isFactory(registered)) {
+      return undefined;
+    }
+
+    const target = this.followRegistered(registered);
+    const resolver = resolverOf(target);
+    if (resolver !== ResolveType.Singleton && resolver !== ResolveType.PerInstance && resolver !== ResolveType.PerChildContainer) {
+      return undefined;
+    }
+
+    return this.Cache.listedSingleton(key, target, slot);
+  }
+
   /**
    * `Array.ofType` over a list registered in an ancestor. Without a PerChildContainer
    * element the owner resolves the whole list, so its collection cache serves this
@@ -787,20 +867,25 @@ export class Container extends EventEmitter implements IContainer {
    */
   private resolveAncestorList<T>(owner: Container, type: TypedArray<T>, options?: unknown[]): T[] | Promise<T[]> {
     // An isolating owner may only inherit the list.
-    const entries = (owner.getRegisteredTypes(type) ?? []).map((t) => {
+    const all = (owner.getRegisteredTypes(type) ?? []).map((t) => {
       if (isFactory(t)) {
-        return { target: t as Factory<T>, resolver: null };
+        return { registered: t, target: t as Factory<T>, resolver: null };
       }
 
       const target = owner.followRegistered(t as Class<T>);
-      return { target, resolver: resolverOf(target) };
+      return { registered: t, target, resolver: resolverOf(target) };
     });
 
-    if (!entries.some((e) => e.resolver === ResolveType.PerChildContainer)) {
+    // The owner evaluates the conditions of a list for a context itself.
+    if (!all.some((e) => e.resolver === ResolveType.PerChildContainer)) {
       return owner.resolve(type, options) as unknown as T[] | Promise<T[]>;
     }
 
-    const kept = entries.map((e) => e.resolver !== null && e.resolver !== ResolveType.NewInstance);
+    const key = getTypeName(type);
+    const holder = owner.holderOf(key);
+    const entries = all.filter((e) => this.matches(holder, key, e.registered, type));
+
+    const kept = entries.map((e) => type.HasContext || (e.resolver !== null && e.resolver !== ResolveType.NewInstance));
     const resolved = resolveEach(entries, ({ target, resolver }) => {
       const inOwner = resolver === ResolveType.Singleton || resolver === ResolveType.PerInstance || resolver === ResolveType.PerInstanceCheck;
       return (inOwner ? owner : this).resolveType(type.Type, target, options, true);
@@ -858,7 +943,10 @@ export class Container extends EventEmitter implements IContainer {
       }
 
       if (register) {
-        this.Registry.register(sName, t);
+        // A registry write, not a registration: a listed class keeps its own condition, a class reached through an
+        // override joins the list under the condition of the registration it overrides.
+        const listed = this.Registry.getTypes(sName, false)?.includes(t) ?? false;
+        this.Registry.register(sName, t, { when: this.Registry.conditionOf(sName, listed ? t : targetType) });
       }
 
       // For singletons, don't check cache here - let getOrCreate handle it atomically

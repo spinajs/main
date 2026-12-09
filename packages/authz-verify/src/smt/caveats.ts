@@ -1,5 +1,5 @@
 import type { Condition } from '@spinajs/authz';
-import type { CaveatContext, CaveatParamType, OpaqueRef, PolicyIR } from '@spinajs/authz-ir';
+import type { CaveatContext, CaveatParamType, OpaqueRef, PolicyIR, TypeName } from '@spinajs/authz-ir';
 
 import { Unsupported, and, not, or } from './formula.js';
 import type { Formula, Term } from './formula.js';
@@ -13,15 +13,27 @@ export interface ContextModel {
 const ROOTS = new Set(['principal', 'resource', 'env', 'scope']);
 const UNSAFE = new Set(['__proto__', 'constructor', 'prototype']);
 const COMPARISONS = new Set(['eq', 'ne', 'in', 'nin', 'lt', 'lte', 'gt', 'gte', 'null']);
+
+/** Two constants compare at encode time: a type the universe fixes leaves no comparison behind. */
+function compare(cmp: 'eq' | 'lt' | 'le', a: Term, b: Term): Formula {
+  if (typeof a === 'number' && typeof b === 'number') return cmp === 'eq' ? a === b : cmp === 'lt' ? a < b : a <= b;
+  return { cmp, a, b };
+}
+
 const ORDER: Record<string, (a: Term, b: Term) => Formula> = {
-  eq: (a, b) => ({ cmp: 'eq', a, b }),
-  ne: (a, b) => not({ cmp: 'eq', a, b }),
-  lt: (a, b) => ({ cmp: 'lt', a, b }),
-  lte: (a, b) => ({ cmp: 'le', a, b }),
-  gt: (a, b) => ({ cmp: 'lt', a: b, b: a }),
-  gte: (a, b) => ({ cmp: 'le', a: b, b: a }),
+  eq: (a, b) => compare('eq', a, b),
+  ne: (a, b) => not(compare('eq', a, b)),
+  lt: (a, b) => compare('lt', a, b),
+  lte: (a, b) => compare('le', a, b),
+  gt: (a, b) => compare('lt', b, a),
+  gte: (a, b) => compare('le', b, a),
 };
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+const refOf = (operand: unknown): string | undefined => (isRecord(operand) && typeof operand.ref === 'string' ? operand.ref : undefined);
+
+/** The context variable of the principal's id. A model's value for it names the principal of the scenario; it is not a context value. */
+export const PRINCIPAL_ID = 'c:principal.id';
 
 /**
  * Caveats as formulas over context variables (V2b): integer and real comparisons, string equality and `in` lists
@@ -37,7 +49,11 @@ export class CaveatEncoder {
   private readonly memo = new Map<string, Formula>();
   private free = 0;
 
-  constructor(private readonly ir: PolicyIR) {}
+  /** @param principalType - the type of the universe's principal; read as `principal.type` where the domain refuses companions */
+  constructor(
+    private readonly ir: PolicyIR,
+    private readonly principalType?: TypeName,
+  ) {}
 
   /** The caveat holds for the request context. */
   formula(name: string): Formula {
@@ -54,13 +70,31 @@ export class CaveatEncoder {
   /** The request context a model stands for: every parameter a caveat read, at the model's value. */
   context(model: ContextModel): CaveatContext {
     const out: Record<string, unknown> = {};
-    const codes = new Map([...this.strings].map(([s, c]) => [c, s]));
     for (const [name, type] of this.params) {
+      if (name === PRINCIPAL_ID) continue;
       const n = model.values.get(name) ?? 0;
-      const value = type === 'bool' ? model.holds.has(name) : type === 'string' ? (codes.get(n) ?? `~${n}`) : type === 'timestamp' ? new Date(n).toISOString() : n;
+      const value = type === 'bool' ? model.holds.has(name) : type === 'string' ? this.text(n) : type === 'timestamp' ? new Date(n).toISOString() : n;
       set(out, name.slice(2).split('.'), value);
     }
     return out;
+  }
+
+  /** The id a model gives the principal when a caveat reads `principal.id`, named as `context` names any other string of that value. */
+  principalId(model: ContextModel): string | undefined {
+    return this.params.has(PRINCIPAL_ID) ? this.text(model.values.get(PRINCIPAL_ID) ?? 0) : undefined;
+  }
+
+  /** The context paths the caveats read that a request may lack. The encoding gives each a value, so it never searches a request without one. */
+  absentable(): string[] {
+    return [...this.params.keys()].filter((name) => name !== PRINCIPAL_ID).map((name) => name.slice(2)).sort();
+  }
+
+  /** The string a code stands for: its literal, or a name no literal of the policy has. */
+  private text(n: number): string {
+    for (const [literal, code] of this.strings) if (code === n) return literal;
+    let name = `~${n}`;
+    while (this.strings.has(name)) name = `~${name}`;
+    return name;
   }
 
   private condition(c: Condition, params: Readonly<Record<string, CaveatParamType>>): Formula {
@@ -83,18 +117,30 @@ export class CaveatEncoder {
   }
 
   private comparison(attr: string, type: CaveatParamType, op: string, operand: unknown, params: Readonly<Record<string, CaveatParamType>>): Formula {
-    if (op === 'null') return operand === false;
+    const ref = refOf(operand);
+    this.modelled(attr);
+    if (ref !== undefined) this.referenced(attr, ref);
+    // A missing attribute is null for the evaluator and the engine; a constant here proves `never` for a permission denied on archived rows only.
+    if (op === 'null') throw new Unsupported(`a null test on ${attr} is not modelled: the encoding gives every attribute a value`);
     if (type === 'bool') return this.boolean(attr, op, operand);
     if (type === 'list<string>') throw new Unsupported(`list parameter ${attr}`);
     const left = this.number(attr, type);
     if (op === 'in' || op === 'nin') {
       if (!Array.isArray(operand)) throw new Unsupported(`${op} on ${attr} needs a list`);
-      const any = or(...operand.map((x) => ({ cmp: 'eq' as const, a: left, b: this.literal(x, type) })));
+      const any = or(...operand.map((x) => compare('eq', left, this.literal(x, type))));
       return op === 'in' ? any : not(any);
     }
     if (type === 'string' && op !== 'eq' && op !== 'ne') throw new Unsupported(`${op} on string ${attr}`);
-    const right = isRecord(operand) && typeof operand.ref === 'string' ? this.number(operand.ref, params[operand.ref] ?? type) : this.literal(operand, type);
+    const right = ref === undefined ? this.literal(operand, type) : this.number(ref, params[ref] ?? type);
     return ORDER[op](left, right);
+  }
+
+  private referenced(attr: string, ref: string): void {
+    this.modelled(ref);
+    // The universes hold only the principal types a caveat names as literals: a type matched through a reference would never be searched.
+    if (attr === 'principal.type' || ref === 'principal.type') {
+      throw new Unsupported(`principal.type compared with ${attr === 'principal.type' ? ref : attr} is not modelled: the search covers the principal types a caveat names as literals`);
+    }
   }
 
   private boolean(attr: string, op: string, operand: unknown): Formula {
@@ -103,8 +149,23 @@ export class CaveatEncoder {
     return operand === (op === 'eq') ? v : not(v);
   }
 
+  /** Refuses what the engine reads and the reference evaluator cannot confirm: an actor apart from the principal, and a principal with companions. */
+  private modelled(path: string): void {
+    if (path.split('.')[0] === 'actor') throw new Unsupported(`${path} is not modelled: the reference evaluator has no actor apart from the principal`);
+    if (path === 'principal.type' && this.ir.principal.companions !== 'refuse') throw new Unsupported("principal.type is not modelled: the ABAC engine also matches a policy's principalTypes against the principal's companions, which the reference evaluator does not have");
+  }
+
   private number(path: string, type: CaveatParamType): Term {
+    if (path === 'principal.type') return this.typeOf(path, type, this.principalType);
+    if (path === 'principal.id' && type !== 'string') throw new Unsupported(`principal.id compared as ${type}`);
     return { num: this.declare(path, type), real: type === 'double' };
+  }
+
+  /** A principal's type is fixed by the universe, never a solver variable. */
+  private typeOf(path: string, type: CaveatParamType, value: TypeName | undefined): Term {
+    if (type !== 'string') throw new Unsupported(`${path} compared as ${type}`);
+    if (value === undefined) throw new Unsupported(`${path} is read outside a universe`);
+    return this.literal(value, 'string');
   }
 
   /** Registers a context variable; only `principal.*`, `resource.*`, `env.*` and `scope.*` reach a request. */

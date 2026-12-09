@@ -1,7 +1,7 @@
 import ts from 'typescript';
 import type { ColumnFamily, ColumnSqlSpec, ModelIndex, ModelRelation } from '@spinajs/manifest';
 import type { ExtractorContext } from '../context.js';
-import { decoratorsOf, identifierName, literalValue, type DecoratorInfo } from '../decorators.js';
+import { decoratorsOf, identifierName, literalValue, propertyInitializer, type DecoratorInfo } from '../decorators.js';
 import type { ModelMember } from '../model-members.js';
 
 const DECORATOR_FAMILIES = new Map<string, ColumnFamily>([
@@ -24,7 +24,7 @@ const SPEC_KEYS = ['family', 'nativeType', 'length', 'precision', 'scale', 'unsi
 const everyMember = (type: ts.Type, flags: ts.TypeFlags): boolean => (type.isUnion() ? type.types : [type]).every((t) => (t.flags & flags) !== 0);
 
 /** D8: the family of a column without `@Column`, from its non-nullable TypeScript type. */
-export function typeFamily(type: ts.Type): ColumnFamily {
+function typeFamily(type: ts.Type): ColumnFamily {
   if (everyMember(type, ts.TypeFlags.NumberLike)) return 'integer';
   if (everyMember(type, ts.TypeFlags.BigIntLike)) return 'bigint';
   if (everyMember(type, ts.TypeFlags.StringLike)) return 'text';
@@ -33,13 +33,6 @@ export function typeFamily(type: ts.Type): ColumnFamily {
   if (DATE_TYPES.has(name)) return 'datetime';
   if (BINARY_TYPES.has(name)) return 'binary';
   return 'json';
-}
-
-/** The initializer of `key` in an object-literal argument. The other members (factories, classes) are not evaluated. */
-export function optionOf(options: ts.Expression | undefined, key: string): ts.Expression | undefined {
-  if (!options || !ts.isObjectLiteralExpression(options)) return undefined;
-  const found = options.properties.find((p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p) && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) && p.name.text === key);
-  return found?.initializer;
 }
 
 function stringValue(expr: ts.Expression | undefined, ctx: ExtractorContext): string | undefined {
@@ -57,7 +50,7 @@ function explicitSpec(decorator: DecoratorInfo, ctx: ExtractorContext): Partial<
 
 function keyGeneration(member: ModelMember, ctx: ExtractorContext): string | undefined {
   const primary = member.decorators.find((d) => d.name === 'Primary');
-  return primary ? (stringValue(optionOf(primary.args[0], 'generated'), ctx) ?? 'auto') : undefined;
+  return primary ? (stringValue(propertyInitializer(primary.args[0], 'generated'), ctx) ?? 'auto') : undefined;
 }
 
 export function columnSqlSpec(member: ModelMember, ctx: ExtractorContext): ColumnSqlSpec {
@@ -82,17 +75,17 @@ const defined = (keys: RelationKeys): RelationKeys => Object.fromEntries(Object.
 export function relationKeys(rel: DecoratorInfo, member: string, owner: string, target: string, ctx: ExtractorContext): RelationKeys {
   if (rel.name === 'HasMany') {
     const options = rel.args[1];
-    return defined({ foreignKey: stringValue(optionOf(options, 'foreignKey'), ctx) ?? `${owner.toLowerCase()}_id`, primaryKey: stringValue(optionOf(options, 'primaryKey'), ctx) });
+    return defined({ foreignKey: stringValue(propertyInitializer(options, 'foreignKey'), ctx) ?? `${owner.toLowerCase()}_id`, primaryKey: stringValue(propertyInitializer(options, 'primaryKey'), ctx) });
   }
   if (rel.name === 'HasManyToMany') {
     const options = rel.args[2];
     return defined({
-      foreignKey: stringValue(optionOf(options, 'targetModelPKey'), ctx),
-      primaryKey: stringValue(optionOf(options, 'sourceModelPKey'), ctx),
+      foreignKey: stringValue(propertyInitializer(options, 'targetModelPKey'), ctx),
+      primaryKey: stringValue(propertyInitializer(options, 'sourceModelPKey'), ctx),
       junction: {
         model: identifierName(rel.args[0]) ?? 'unknown',
-        sourceKey: stringValue(optionOf(options, 'junctionModelSourcePk'), ctx) ?? `${owner.toLowerCase()}_id`,
-        targetKey: stringValue(optionOf(options, 'junctionModelTargetPk'), ctx) ?? `${target.toLowerCase()}_id`,
+        sourceKey: stringValue(propertyInitializer(options, 'junctionModelSourcePk'), ctx) ?? `${owner.toLowerCase()}_id`,
+        targetKey: stringValue(propertyInitializer(options, 'junctionModelTargetPk'), ctx) ?? `${target.toLowerCase()}_id`,
       },
     });
   }
@@ -106,8 +99,8 @@ export function modelIndexes(node: ts.ClassDeclaration, ctx: ExtractorContext): 
     .flatMap((d) => {
       const columns = literalValue(d.args[0], ctx);
       if (!Array.isArray(columns) || columns.length === 0 || !columns.every((c) => typeof c === 'string')) return [];
-      const name = stringValue(optionOf(d.args[1], 'name'), ctx);
-      const unique = literalValue(optionOf(d.args[1], 'unique'), ctx) === true;
+      const name = stringValue(propertyInitializer(d.args[1], 'name'), ctx);
+      const unique = literalValue(propertyInitializer(d.args[1], 'unique'), ctx) === true;
       return [{ ...(name ? { name } : {}), columns, unique }];
     });
 }

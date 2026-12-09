@@ -3,7 +3,9 @@ import type { Class } from '@spinajs/di';
 import { MODELS } from './tokens.js';
 import { SchemaProvider } from '@spinajs/validation';
 import type { IModelDescriptor } from './interfaces.js';
+import { buildModelJsonSchema } from './schema.js';
 
+const TO_ONE_RELATION = 0;
 const TO_MANY_RELATION = new Set<number>([1, 2]);
 
 /**
@@ -68,13 +70,15 @@ export class ModelSchemaProvider extends SchemaProvider {
     // advertise it either. Columns are already filtered upstream (`buildModelJsonSchema`
     // for `ResponseSchema`, `responseColumns` for the fallback); relations are added here,
     // so they have to be filtered here. The write contract keeps them: a client may well
-    // send a relation the API never hands back.
-    const hiddenRelations = includeRequired ? new Set<string>() : new Set(descriptor?.Hidden ?? []);
+    // send a relation the API never hands back. It drops what `fill()` never takes from a
+    // request instead: a `@Guarded()` relation and a belongs-to whose foreign key is guarded.
+    const skippedRelations = new Set((includeRequired ? descriptor?.Guarded : descriptor?.Hidden) ?? []);
+    const writesGuardedKey = (relation: { Type?: number; ForeignKey?: string }) => includeRequired && relation.Type === TO_ONE_RELATION && skippedRelations.has(relation.ForeignKey ?? '');
 
     const properties: Record<string, unknown> = { ...columns.properties };
     descriptor?.Relations?.forEach((relation, relationName) => {
       const target = relation?.TargetModel?.name;
-      if (!target || hiddenRelations.has(relationName)) {
+      if (!target || skippedRelations.has(relationName) || writesGuardedKey(relation)) {
         return;
       }
       const ref = { type: 'object', description: target };
@@ -92,8 +96,10 @@ export class ModelSchemaProvider extends SchemaProvider {
   /**
    * The read schema off the descriptor. `Orm.reloadTableInfo` builds it alongside `Schema`;
    * when it is absent (the model never got a connection, or the descriptor was assembled by
-   * hand in a test) we fall back to `Schema` and strip from it what a response never carries
-   * anyway - the `@Hidden()` columns. Describing a read with the write contract beats not
+   * hand in a test) we rebuild it from the columns, or, with no columns either, fall back to
+   * `Schema` and strip from it what a response never carries anyway - the `@Hidden()` columns.
+   * `Schema` alone is not enough when there are columns: it leaves out the `@Guarded()` ones,
+   * which a response does carry. Describing a read with the write contract beats not
    * describing it at all.
    *
    * @param descriptor - the model descriptor
@@ -107,6 +113,10 @@ export class ModelSchemaProvider extends SchemaProvider {
     const write = descriptor?.Schema;
     if (!write?.properties) {
       return undefined;
+    }
+
+    if (descriptor?.Columns?.length) {
+      return buildModelJsonSchema(descriptor, 'response') as { properties: Record<string, unknown> };
     }
 
     const hidden = new Set(descriptor?.Hidden ?? []);

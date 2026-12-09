@@ -1,0 +1,10 @@
+node_modules/
+lib/
+lib-test/
+app.manifest.json
+__cache__/
+.env
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm

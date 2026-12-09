@@ -1,6 +1,6 @@
 import { Autoinject, Container, Inject, NewInstance } from '@spinajs/di';
 import { InvalidOperation, MethodNotImplemented } from '@spinajs/exceptions';
-import { CreateViewCompiler, CreateViewQueryBuilder, ICompilerOutput, IdentifierQuoter, LiteralQuoter, RawQuery, TableAliasCompiler } from '@spinajs/orm';
+import { CreateViewCompiler, CreateViewQueryBuilder, ICompilerOutput, IdentifierQuoter, LiteralQuoter, RawQuery, TableAliasCompiler, asExecutionBuild } from '@spinajs/orm';
 import { inlineBindings } from './literals.js';
 
 /**
@@ -85,7 +85,8 @@ export class SqlCreateViewQueryCompiler extends CreateViewCompiler {
       return inlineBindings(body.Query, body.Bindings, this.Literals);
     }
 
-    const compiled = body.toDB();
+    // Stored in the schema: no query middleware sees this select, so its joins are not built for a statement that runs now.
+    const compiled = asExecutionBuild(() => body.toDB(), false);
     return inlineBindings(compiled.expression!, compiled.bindings!, this.Literals);
   }
 

@@ -227,6 +227,8 @@ describe('emitZod: the replay of Ajv coercions against the server, on seeded ran
         for (const d of changed.filter((c) => !same.has(JSON.stringify(finite(c.input)))).slice(0, 3)) found[direction].push(`${id} ${JSON.stringify(manifest.schemas[id])} on ${show(d.input)}`);
       }
     }
+    const missing = ids.filter((id) => !zodSchemaOf(subject, id, 'coerced') && serverRefusal(subject, id, { coerce: true }) === undefined);
+    expect(missing, 'fuzz schemas without a Coerced export').to.deep.equal([]);
     expect(compared, 'fuzz schemas compared').to.be.at.least(comparedFloor(ids.length));
     expect(found).to.deep.equal({ stricter: [], looser: [] });
   });
@@ -254,6 +256,8 @@ describe('emitZod: the replay of Ajv coercions against the server, on seeded ran
       found.stricter.push(...result.zodStricter.slice(0, 2).map((d) => `${id} ${JSON.stringify(manifest.schemas[id])} on ${show(d.input)}`));
       if (diagnosticsFor(subject, id).length === 0) found.looser.push(...result.zodLooser.slice(0, 2).map((d) => `${id} ${JSON.stringify(manifest.schemas[id])} on ${show(d.input)}`));
     }
+    const missing = ids.filter((id) => !zodSchemaOf(subject, id, 'coerced') && serverRefusal(subject, id, { coerce: true }) === undefined);
+    expect(missing, 'fuzz schemas without a Coerced export').to.deep.equal([]);
     expect(compared, 'fuzz schemas compared').to.be.at.least(comparedFloor(ids.length));
     expect(found).to.deep.equal({ stricter: [], looser: [], errors: [] });
   });
