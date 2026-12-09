@@ -16,7 +16,8 @@ export function writtenEntry(query: unknown): CacheableEntry | undefined {
   return typeof table === 'string' && table !== '' ? cacheableTable(table) : undefined;
 }
 
-function rowsAffected(result: unknown): number | undefined {
+/** @internal */
+export function rowsAffected(result: unknown): number | undefined {
   if (typeof result !== 'object' || result === null) return undefined;
   const count: unknown = Reflect.get(result, 'RowsAffected');
   return typeof count === 'number' ? count : undefined;
