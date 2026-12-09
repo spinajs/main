@@ -19,6 +19,8 @@ interface Work {
   readonly columns: readonly RelationColumn[];
   /** The model name parent changes are logged under: the class the IR names the parent source after. */
   readonly parentModel: string;
+  /** The parent columns of that class; a derived parent only the written class has is logged under it, which replay reads. */
+  readonly parentColumns: ReadonlySet<string>;
 }
 
 function workOf({ kind, model, query }: WriteStatement): Work | undefined {
@@ -31,7 +33,8 @@ function workOf({ kind, model, query }: WriteStatement): Work | undefined {
     const written = Object.keys(query.Value ?? {});
     if (!columns.some((c) => written.includes(c.column) || (c.typeColumn !== undefined && written.includes(c.typeColumn)))) return undefined;
   }
-  return { kind, model, entry, columns, parentModel: nameOf(declaring) };
+  const parentColumns = new Set((entryOf(declaring)?.parents ?? []).map((p) => p.column));
+  return { kind, model, entry, columns, parentModel: nameOf(declaring), parentColumns };
 }
 
 function refOf(c: RelationColumn, row: Readonly<Record<string, unknown>> | undefined): ResourceRef | null {
@@ -54,7 +57,7 @@ function changesOf(work: Work, rows: readonly RowChange[]): ChangeEntry[] {
         kind: 'column',
         op: before === undefined ? 'add' : after === undefined ? 'remove' : 'put',
         key: `${resourceKey({ type: work.entry.type, id })}#${c.relation}`,
-        payload: { model: c.relation === 'parent' ? work.parentModel : nameOf(work.entry.registered), column: c.column, old: from, new: to },
+        payload: { model: c.relation === 'parent' && work.parentColumns.has(c.column) ? work.parentModel : nameOf(work.entry.registered), column: c.column, old: from, new: to },
       });
     }
   }

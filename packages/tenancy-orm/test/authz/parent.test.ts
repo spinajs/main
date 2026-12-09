@@ -17,7 +17,7 @@ import { authzStack, grant, person } from './support/stack.js';
 chai.use(chaiAsPromised);
 const expect = chai.expect;
 
-const TENANT_PARENT = { property: 'tenant_id', column: 'tenant_id', type: TENANT_TYPE, nullable: false };
+const TENANT_PARENT = { property: 'tenant_id', column: 'tenant_id', type: TENANT_TYPE, nullable: false, derived: true };
 
 describe('the tenant parent of a tenant model that is an @AccessResource', function () {
   this.timeout(60000);
