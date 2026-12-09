@@ -1,12 +1,15 @@
 import 'mocha';
 import { expect } from 'chai';
 import { join } from 'node:path';
-import { createTestApp, disposeTestApps } from '@spinajs/testing';
+import { createTestApp, disposeTestApps, testManifest, withManifest } from '@spinajs/testing';
 import '@spinajs/log';
 import { Cli } from '../src/index.js';
 import { CliCommand } from '../src/interfaces.js';
 
 const isCommandClass = (type: unknown) => typeof type === 'function' && type.prototype instanceof CliCommand;
+
+// A listing is cached per manifest, not per directory: an own manifest in 'off' mode keeps an earlier suite's listing out.
+const manifest = testManifest({ root: process.cwd() });
 
 const logging = {
   logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
@@ -22,7 +25,10 @@ describe('Built-in commands directory', function () {
   it('a directory scan lists only command classes', async () => {
     const app = await createTestApp({
       config: { ...logging, system: { dirs: { cli: [join(process.cwd(), 'src', 'cli')] } } },
-      register: (c) => c.register(() => ['node', 'script.js', '--version']).as('__cli_argv_provider__', { replace: true }),
+      register: (c) => {
+        withManifest(manifest, 'off')(c);
+        c.register(() => ['node', 'script.js', '--version']).as('__cli_argv_provider__', { replace: true });
+      },
     });
     const commands = await (await app.resolve(Cli)).Commands;
 
