@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "./",
+    "outDir": "./lib",
+    "module": "node16",
+    "moduleResolution": "node16"
+  },
+  "include": ["src/**/*", "test/**/*"],
+  "references": [{ "path": "../di/tsconfig.json" }, { "path": "../exceptions/tsconfig.json" }, { "path": "../orm/tsconfig.json" }, { "path": "../orm-pglite/tsconfig.json" }, { "path": "../orm-postgres/tsconfig.json" }, { "path": "../tenancy-orm/tsconfig.json" }, { "path": "../tenancy-orm-postgres/tsconfig.json" }]
+}
