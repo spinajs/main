@@ -7,3 +7,4 @@ export { generateConfigTypes, type ConfigDeclarationsOptions, type ConfigDeclara
 export { locatePlugins, type PluginLocation } from './plugins/load.js';
 export { ENGINE_STEPS, type EngineStep } from './plugins/builtin.js';
 export { dependencyClosure } from './fragments.js';
+export { doctorRulesFor, type DoctorRules } from './plugins/doctor.js';
