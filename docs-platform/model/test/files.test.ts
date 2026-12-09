@@ -64,10 +64,15 @@ describe('listDocFiles', () => {
 
 describe('listPackageFolders', () => {
   it('lists the package folders that track a package.json', async () => {
-    const root = await sandboxRepo({ 'packages/alpha/package.json': '{}\n', 'packages/beta/README.md': '# beta\n', 'packages/gamma/package.json': '{}\n' }, [
-      'packages/alpha',
-      'packages/beta',
-    ]);
+    const root = await sandboxRepo(
+      {
+        'packages/alpha/package.json': '{}\n',
+        'packages/beta/README.md': '# beta\n',
+        'packages/gamma/package.json': '{}\n',
+        'packages/delta/test/fixture/package.json': '{}\n',
+      },
+      ['packages/alpha', 'packages/beta', 'packages/delta'],
+    );
     expect(await listPackageFolders(root)).toEqual(new Set(['alpha']));
   });
 });

@@ -68,5 +68,10 @@ describe('buildSidebar', () => {
   it('labels a guide folder with its overview title and a package folder with its name', () => {
     const guidePages = [page('examples/README.md', 'Examples'), page('examples/01-di.md', 'Dependency injection'), page('alpha/README.md', '`@spinajs/alpha`')];
     expect(buildSidebar(guidePages, [], new Set(['alpha']))).toMatchObject([{ label: 'Other', items: [{ label: 'alpha' }, { label: 'Examples' }] }]);
+    const startHere: IndexGroup[] = [{ label: 'Start here', members: [{ kind: 'package', name: 'examples', description: undefined }] }];
+    expect(buildSidebar(guidePages, startHere, new Set(['alpha']))).toMatchObject([
+      { label: 'Start here', items: [{ label: 'Examples' }] },
+      { label: 'Other', items: [{ label: 'alpha' }] },
+    ]);
   });
 });
