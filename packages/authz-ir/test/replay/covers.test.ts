@@ -24,6 +24,7 @@ const ir: PolicyIR = {
 
 interface Row {
   readonly path: string;
+  readonly relation?: string;
   readonly subject: TupleSubjectRef;
 }
 
@@ -46,9 +47,9 @@ class PathRows implements HistoryContributor {
     return undefined;
   }
 
-  current(object: ObjectRef): Promise<CurrentItem<TupleSubjectRef>[]> {
+  current(object: ObjectRef, relation: string): Promise<CurrentItem<TupleSubjectRef>[]> {
     const paths = chain(pathOf(object));
-    return Promise.resolve([...this.rows].filter(([, r]) => paths.includes(r.path)).map(([key, r]) => ({ key, image: r, subject: r.subject })));
+    return Promise.resolve([...this.rows].filter(([, r]) => paths.includes(r.path) && (r.relation ?? 'viewer') === relation).map(([key, r]) => ({ key, image: r, subject: r.subject })));
   }
 
   currentReverse(): Promise<CurrentItem<ObjectRef>[]> {
@@ -56,7 +57,7 @@ class PathRows implements HistoryContributor {
   }
 
   edges(c: { readonly key: string; readonly payload: unknown }): HistoryEdge[] {
-    return isRow(c.payload) ? [{ key: c.key, object: { type: 'dir', id: `f:${c.payload.path}` }, relation: 'viewer', subject: c.payload.subject }] : [];
+    return isRow(c.payload) ? [{ key: c.key, object: { type: 'dir', id: `f:${c.payload.path}` }, relation: c.payload.relation ?? 'viewer', subject: c.payload.subject }] : [];
   }
 
   subjectAt(image: unknown): TupleSubjectRef | undefined {
@@ -91,7 +92,9 @@ async function readAtT(rows: PathRows, log: MemoryChangeLog): Promise<string[]> 
 async function world(rows: PathRows): Promise<void> {
   await rows.add('r1', { path: 'reports', subject: user('alice') }, ms(-30 * MIN));
   await rows.add('r2', { path: 'reports/q3.pdf', subject: user('bob') }, ms(-30 * MIN));
+  await rows.add('r3', { path: 'reports', relation: 'editor', subject: user('carol') }, ms(-30 * MIN));
   await rows.remove('r1', ms(30 * MIN));
+  await rows.remove('r3', ms(30 * MIN));
 }
 
 describe('HistoricalTupleSource with a contributor that covers the objects under a row', () => {
