@@ -1,4 +1,4 @@
-import type { VersionMatch } from './project-version.ts';
+import { docsRange, type VersionMatch } from './project-version.ts';
 
 export function packageInstructions(docsVersion: string, match: VersionMatch): string {
   const base =
@@ -8,6 +8,6 @@ export function packageInstructions(docsVersion: string, match: VersionMatch): s
   if (match.kind !== 'mismatch') return base;
   return (
     `${base} Warning: this project uses @spinajs ${match.installed}, but these docs describe ${match.docs}. ` +
-    `Tell the user to run "npm install --save-dev @spinajs/docs-mcp@${match.installed}" and restart this server.`
+    `Tell the user to run "npm install --save-dev @spinajs/docs-mcp@${docsRange(match.installed)}" and restart this server.`
   );
 }

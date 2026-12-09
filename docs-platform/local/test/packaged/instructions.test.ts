@@ -12,6 +12,6 @@ describe('packageInstructions', () => {
   it('tells the agent which docs to install on a mismatch', () => {
     const text = packageInstructions('4.0.3', { kind: 'mismatch', installed: '4.1.2', docs: '4.0.3', projectDir: '/sandbox/app' });
     expect(text).toContain('Warning: this project uses @spinajs 4.1.2');
-    expect(text).toContain('npm install --save-dev @spinajs/docs-mcp@4.1.2');
+    expect(text).toContain('npm install --save-dev @spinajs/docs-mcp@~4.1');
   });
 });

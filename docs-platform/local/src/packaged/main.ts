@@ -11,7 +11,7 @@ import { PACKAGE_USAGE, parsePackageArgs, type PackageOptions } from './args.ts'
 import { SPINAJS_REPO_URL, packageCitations } from './citations.ts';
 import { packageInstructions } from './instructions.ts';
 import { packageConfigText } from './print-config.ts';
-import { compareDocsVersion, findProjectSpinajs, projectCandidates } from './project-version.ts';
+import { compareDocsVersion, docsRange, findProjectSpinajs, projectCandidates } from './project-version.ts';
 
 export interface PackageHost {
   /** Folder with the packed index built at release time. */
@@ -57,7 +57,7 @@ export async function packageMain(
   const project = await findProjectSpinajs(projectCandidates({ flag: options.project, packageRoot: host.packageRoot, env, cwd: process.cwd() }));
   const match = compareDocsVersion(host.packageVersion, project);
   if (match.kind === 'mismatch') {
-    log.warn(`these docs describe SpinaJS ${match.docs}, but ${match.projectDir} uses @spinajs ${match.installed}; install @spinajs/docs-mcp@${match.installed}`);
+    log.warn(`these docs describe SpinaJS ${match.docs}, but ${match.projectDir} uses @spinajs ${match.installed}; install @spinajs/docs-mcp@${docsRange(match.installed)}`);
   }
 
   const citations = packageCitations({ webUrl: SPINAJS_REPO_URL, commit, siteOrigin: isPlaceholderOrigin(siteOrigin) ? undefined : siteOrigin });
