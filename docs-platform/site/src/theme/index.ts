@@ -6,5 +6,6 @@ export const themeCss = ['./src/theme/theme.css', './src/styles/content.css', '.
 
 export const themeComponents = {
   PageTitle: './src/components/overrides/PageTitle.astro',
+  MarkdownContent: './src/components/overrides/MarkdownContent.astro',
   Footer: './src/components/overrides/Footer.astro',
 };

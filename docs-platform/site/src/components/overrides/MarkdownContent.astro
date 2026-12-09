@@ -1,0 +1,11 @@
+---
+import Default from '@astrojs/starlight/components/MarkdownContent.astro';
+---
+
+<Default><slot /></Default>
+
+<script>
+  import { initCodeTabs } from '../../scripts/code-tabs.ts';
+
+  initCodeTabs(document);
+</script>

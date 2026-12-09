@@ -70,6 +70,136 @@
   --dp-badge-text: #b0222a;
 }
 
+/* Code tabs (D8 8:14173). Without JavaScript every panel shows below its tab row. */
+.dp-code-tabs [role='tablist'] {
+  display: flex;
+  gap: 1rem;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--sl-color-hairline);
+}
+
+.sl-markdown-content .dp-code-tabs [role='tab'] {
+  flex: none;
+  margin: 0 0 -1px;
+  padding: 0.5rem 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--sl-color-gray-3);
+  font-family: var(--sl-font-mono);
+  font-size: var(--sl-text-xs);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.sl-markdown-content .dp-code-tabs [role='tab'][aria-selected='true'] {
+  border-bottom-color: var(--sl-color-accent);
+  color: var(--sl-color-white);
+}
+
+.dp-code-tabs [role='tab']:focus-visible {
+  outline: 2px solid var(--sl-color-accent);
+  outline-offset: 2px;
+}
+
+.sl-markdown-content .dp-code-tabs [role='tabpanel'] {
+  margin-top: 0.75rem;
+}
+
+/* Steps (D8 8:14020): a numbered rail, 01, 02, ... */
+.sl-markdown-content ol.dp-steps {
+  counter-reset: dp-step;
+  padding-inline-start: 0;
+  list-style: none;
+}
+
+.sl-markdown-content ol.dp-steps > li {
+  position: relative;
+  margin: 0 0 0 1rem;
+  padding: 0 0 1.5rem 2rem;
+  border-inline-start: 1px solid var(--sl-color-hairline);
+  counter-increment: dp-step;
+}
+
+.sl-markdown-content ol.dp-steps > li:last-child {
+  border-inline-start-color: transparent;
+}
+
+.sl-markdown-content ol.dp-steps > li::before {
+  content: counter(dp-step, decimal-leading-zero);
+  position: absolute;
+  inset-inline-start: -1rem;
+  top: 0;
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid var(--sl-color-hairline-light);
+  border-radius: 50%;
+  background-color: var(--sl-color-bg);
+  color: var(--sl-color-white);
+  font-family: var(--sl-font-mono);
+  font-size: var(--sl-text-xs);
+}
+
+/* File tree (D8 8:14069) */
+.dp-file-tree {
+  padding: 1rem;
+  border: 1px solid var(--sl-color-hairline);
+  background-color: var(--sl-color-gray-6);
+  font-family: var(--sl-font-mono);
+  font-size: var(--sl-text-code);
+  overflow-x: auto;
+}
+
+.sl-markdown-content .dp-file-tree ul {
+  margin: 0;
+  padding-inline-start: 0;
+  list-style: none;
+}
+
+.sl-markdown-content .dp-file-tree ul ul {
+  margin-inline-start: 0.45rem;
+  padding-inline-start: 1rem;
+  border-inline-start: 1px solid var(--sl-color-hairline);
+}
+
+.sl-markdown-content .dp-file-tree li {
+  margin: 0;
+  white-space: nowrap;
+}
+
+.dp-file-tree li > span:first-child::before {
+  content: '';
+  display: inline-block;
+  margin-inline-end: 0.5em;
+  vertical-align: -0.1em;
+}
+
+.dp-folder > span:first-child::before {
+  width: 0.9em;
+  height: 0.7em;
+  border: 1.5px solid var(--sl-color-accent);
+  border-radius: 2px;
+  background-color: var(--sl-color-accent-low);
+}
+
+.dp-file > span:first-child::before {
+  width: 0.6em;
+  height: 0.8em;
+  border: 1.5px solid var(--sl-color-gray-3);
+  border-radius: 1px;
+}
+
+.dp-file-tree .dp-comment {
+  margin-inline-start: 1.5rem;
+  color: var(--sl-color-gray-3);
+}
+
+.dp-file-tree .dp-comment::before {
+  content: '# ';
+}
+
 /* The page status badge sits on the title line. */
 .dp-page-title {
   display: flex;

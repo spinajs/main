@@ -88,6 +88,18 @@ describe('site build over a fixture repository', () => {
     expect(full).toContain('Status: Deprecated. Use the new one.');
   });
 
+  it('renders tabs, steps and file trees, and loads the tabs script', async () => {
+    const html = await readDist(fixture, 'alpha/02-conventions/index.html');
+    expect(html).toContain('dp-code-tabs');
+    expect(html).toContain('role="tab"');
+    expect(html).toContain('class="dp-steps"');
+    expect(html).toContain('dp-file-tree');
+    // Starlight and the Markdown actions bring module scripts of their own; only the tabs script names .dp-code-tabs.
+    const inline = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((match) => match[1] ?? '');
+    const bundled = await Promise.all([...html.matchAll(/<script[^>]*src="\/([^"]+)"/g)].map((match) => readDist(fixture, match[1] ?? '')));
+    expect([...inline, ...bundled].some((script) => script.includes('.dp-code-tabs'))).toBe(true);
+  });
+
   it('renders mermaid fences as code when DOCS_MERMAID=source', async () => {
     const html = await readDist(fixture, 'alpha/index.html');
     expect(html).toContain('data-language="mermaid"');

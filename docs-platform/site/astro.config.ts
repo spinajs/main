@@ -11,8 +11,11 @@ import { rehypeDropTitle } from './src/markdown/drop-title.ts';
 import { mermaidCacheFor } from './src/markdown/mermaid.ts';
 import { rehypeStatusBadges } from './src/markdown/rehype-status-badges.ts';
 import { remarkAlerts } from './src/markdown/remark-alerts.ts';
+import { remarkCodeTabs } from './src/markdown/remark-code-tabs.ts';
+import { remarkFileTree } from './src/markdown/remark-file-tree.ts';
 import { remarkMermaid } from './src/markdown/remark-mermaid.ts';
 import { remarkStatus } from './src/markdown/remark-status.ts';
+import { remarkSteps } from './src/markdown/remark-steps.ts';
 import { parseIndexGroups } from './src/navigation/index-groups.ts';
 import { buildSidebar } from './src/navigation/sidebar.ts';
 import { SITE_TITLE, themeComponents, themeCss, themeLogo } from './src/theme/index.ts';
@@ -23,7 +26,7 @@ const settings = readSiteSettings(process.env, siteDir);
 const processedDocsDir = `${relative(siteDir, settings.docsDir).split('\\').join('/')}/`;
 const pages = await loadDocsTree(settings.repoRoot);
 const indexGroups = parseIndexGroups(pages.find((page) => page.id === 'index')?.markdown ?? '');
-const remarkPlugins: RemarkPlugins = [remarkAlerts, remarkStatus];
+const remarkPlugins: RemarkPlugins = [remarkAlerts, remarkStatus, remarkSteps, remarkCodeTabs, remarkFileTree];
 if (settings.mermaid === 'svg') remarkPlugins.push([remarkMermaid, { cache: await mermaidCacheFor(settings, siteDir) }]);
 
 export default defineConfig({
