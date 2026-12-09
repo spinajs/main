@@ -138,7 +138,7 @@ export class TestDb {
     const mysqlDatabase = opts.mysql ? `authz_orm_${randomBytes(4).toString('hex')}` : undefined;
     const mysqlDatabases = mysqlDatabase === undefined ? [] : opts.mysqlShared ? [mysqlDatabase, `${mysqlDatabase}_b`] : [mysqlDatabase];
     // The session collation of the server's default: mysql2's default (utf8mb4_unicode_ci) makes `.within()`'s
-    // CAST(id AS CHAR) = resource_id an illegal mix with utf8mb4_0900_ai_ci columns, a fault of its own.
+    // CAST(id AS CHAR) = resource_id an illegal mix with utf8mb4_0900_ai_ci columns. Drop once v4-orm-mysql-session-collation is in.
     const shared = opts.mysqlShared ? { SharedServer: 'mysql', Encoding: 'UTF8MB4_0900_AI_CI' } : {};
     for (const [i, name] of mysqlDatabases.entries()) {
       await mysqlAdmin(`CREATE DATABASE ${name}`);

@@ -182,6 +182,18 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
   }
 
   /**
+   * Whether `other` is this connection or another one of the same server under one login ( equal
+   * `SharedServer`, same driver ): a statement on one can name the other's tables by its `Database`.
+   */
+  public sharesServerWith(other: OrmDriver): boolean {
+    if (other === this) {
+      return true;
+    }
+
+    return !!this.Options.SharedServer && other.Options.SharedServer === this.Options.SharedServer && other.Options.Driver === this.Options.Driver;
+  }
+
+  /**
    * Checks if database is avaible
    * @returns false if cannot reach database
    */

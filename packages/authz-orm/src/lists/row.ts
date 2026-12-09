@@ -8,17 +8,6 @@ import { recordDriver } from '../records.js';
 import { namedRelation } from '../registry.js';
 import type { ResourceEntry } from '../registry.js';
 
-/**
- * The database of the ancestor table when `driver` is another connection of the server `AncestorRecord`'s connection
- * is on (`SharedServer`): unqualified, the table would be read in `driver`'s own database, which AncestorRecord never writes.
- */
-function ancestorDatabase(driver: OrmDriver): string | undefined {
-  const server = driver.Options.SharedServer;
-  if (server === undefined || server === '') return undefined;
-  const own = recordDriver(AncestorRecord);
-  return own !== driver && own.Options.SharedServer === server ? own.Options.Database : undefined;
-}
-
 /** The row of `query` as plan terms see it; their sub-queries run on the query's connection. */
 export function planRow(query: { readonly Driver: OrmDriver }, entry: ResourceEntry): PlanRow {
   const driver = query.Driver;
@@ -27,7 +16,18 @@ export function planRow(query: { readonly Driver: OrmDriver }, entry: ResourceEn
     if (!columns) return undefined;
     return Object.freeze({ column: columns.column, ...(columns.typeColumn !== undefined ? { typeColumn: columns.typeColumn } : {}) });
   };
-  const database = ancestorDatabase(driver);
+  // Every table a term reads through from() is an authz table, on the authz connection. On another connection of its
+  // server it is named in the authz connection's database: unqualified it would be read in the query's own database.
+  let resolved = false;
+  let authzDatabase: string | undefined;
+  const databaseOfAuthz = (): string | undefined => {
+    if (!resolved) {
+      const authz = driver.Options.SharedServer ? recordDriver(AncestorRecord) : driver;
+      authzDatabase = authz !== driver && driver.sharesServerWith(authz) ? authz.Options.Database : undefined;
+      resolved = true;
+    }
+    return authzDatabase;
+  };
   return Object.freeze({
     type: entry.type,
     id: Wrapper.Text(entry.idColumn),
@@ -36,7 +36,8 @@ export function planRow(query: { readonly Driver: OrmDriver }, entry: ResourceEn
     now: () => driver.now(),
     from: (table: string, alias: string) => {
       const select = driver.select<unknown>().from(table, alias);
-      if (table === AUTHZ_RESOURCE_ANCESTOR_TABLE && database !== undefined) select.database(database);
+      const database = databaseOfAuthz();
+      if (database !== undefined) select.database(database);
       return select;
     },
   });
