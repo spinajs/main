@@ -16,8 +16,8 @@ function tagHolders(model: RbacModel): RbacTagHolders[] {
   const graph = model.roleGraph();
   const groups = new Map<string, { roles: string[]; scopeTypes?: readonly string[] }>();
   for (const name of graph.names) {
-    const r = graph.get(name)!;
-    if (!r.assignable || r.def.deny === true) continue;
+    const r = graph.get(name);
+    if (!r || !r.assignable || r.def.deny === true) continue;
     const key = JSON.stringify(r.scopeTypes ?? null);
     const group = groups.get(key) ?? { roles: [], ...(r.scopeTypes ? { scopeTypes: r.scopeTypes } : {}) };
     group.roles.push(name);

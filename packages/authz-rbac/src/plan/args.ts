@@ -96,5 +96,7 @@ export function parseRbacPlanArgs(args: unknown): RbacAssignmentPlanArgs {
       return { roles: names(g.roles, `tagHolders[${i}].roles`), ...(g.scopeTypes !== undefined ? { scopeTypes: names(g.scopeTypes, `tagHolders[${i}].scopeTypes`) } : {}) };
     });
   }
+  // No deny role carries requiresTag (refuseDenyMixing), so a deny term with a tag was built by hand.
+  if (args.deny === true && (tagHolders !== undefined || roles.some((r) => r.tag !== undefined))) fail('a deny term carries no tag or tagHolders');
   return rbacPlanArgs({ subjects: names(args.subjects, 'subjects'), roles, global: args.global as boolean, ...(args.deny === true ? { deny: true as const } : {}), ...(tagHolders === undefined ? {} : { tagHolders }) });
 }

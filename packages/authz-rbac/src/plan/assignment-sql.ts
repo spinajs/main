@@ -28,12 +28,12 @@ function scope(alias: string, descendantsOnly: boolean, global: boolean, ctx: Rl
   return parts.length === 1 ? parts[0] : `(${parts.join(' OR ')})`;
 }
 
-/** Assignment `g` names a permit role at a scope type that role may be held at: the rows a check keeps in `live`. */
-function holder(groups: readonly RbacTagHolders[], ctx: RlsSqlContext): string {
+/** Assignment `alias` names a permit role at a scope type that role may be held at: the rows a check keeps in `live`. */
+function holder(alias: string, groups: readonly RbacTagHolders[], ctx: RlsSqlContext): string {
   const list = (names: readonly string[]): string => names.map((n) => ctx.literal(n)).join(', ');
   const parts = groups
     .filter((g) => g.roles.length > 0 && (g.scopeTypes === undefined || g.scopeTypes.length > 0))
-    .map((g) => (g.scopeTypes === undefined ? `g.role IN (${list(g.roles)})` : `(g.role IN (${list(g.roles)}) AND g.scope_type IN (${list(g.scopeTypes)}))`));
+    .map((g) => (g.scopeTypes === undefined ? `${alias}.role IN (${list(g.roles)})` : `(${alias}.role IN (${list(g.roles)}) AND ${alias}.scope_type IN (${list(g.scopeTypes)}))`));
   return parts.length === 0 ? 'FALSE' : `(${parts.join(' OR ')})`;
 }
 
@@ -43,7 +43,7 @@ function holder(groups: readonly RbacTagHolders[], ctx: RlsSqlContext): string {
  */
 function tag(t: string, holders: readonly RbacTagHolders[] | undefined, ctx: RlsSqlContext, deny: boolean): string {
   if (holders === undefined) return hasTag('s', t, ctx);
-  const held = `EXISTS (SELECT 1 FROM ${AUTHZ_ASSIGNMENT_TABLE} g WHERE g.subject_key IN (${ctx.subjectKeys}) AND ${live('g', ctx, deny)} AND ${holder(holders, ctx)} AND ${scope('g', false, true, ctx)} AND ${hasTag('g', t, ctx)})`;
+  const held = `EXISTS (SELECT 1 FROM ${AUTHZ_ASSIGNMENT_TABLE} g WHERE g.subject_key IN (${ctx.subjectKeys}) AND ${live('g', ctx, deny)} AND ${holder('g', holders, ctx)} AND ${scope('g', false, true, ctx)} AND ${hasTag('g', t, ctx)})`;
   return `(${hasTag('s', t, ctx)} OR ${held})`;
 }
 

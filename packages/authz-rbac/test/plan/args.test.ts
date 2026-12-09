@@ -34,6 +34,13 @@ describe('rbac.assignment args', () => {
     expect(args().tagHolders).to.equal(undefined);
   });
 
+  it('refuses a deny term with a tag or tagHolders: no deny role carries requiresTag', () => {
+    const deny = args({ roles: [{ role: 'blocked' }], global: true, deny: true });
+    expect(parseRbacPlanArgs(JSON.parse(JSON.stringify(deny)))).to.deep.equal(deny);
+    expect(() => parseRbacPlanArgs({ ...deny, roles: [{ role: 'blocked', tag: 'paid' }] })).to.throw('rbac.assignment: a deny term carries no tag or tagHolders');
+    expect(() => parseRbacPlanArgs({ ...deny, tagHolders: [{ roles: ['viewer'] }] })).to.throw('rbac.assignment: a deny term carries no tag or tagHolders');
+  });
+
   it('a principal subject key names one principal; wildcards and sets name none', () => {
     expect(parsePrincipalSubjectKey('user:%2A')).to.deep.equal({ type: 'user', id: '*' });
     expect(parsePrincipalSubjectKey('user:*')).to.equal(undefined);
