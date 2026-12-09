@@ -4,7 +4,7 @@ import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
 import { DateTime } from 'luxon';
 import sinon from 'sinon';
-import { InvalidOperation, NotSupported } from '@spinajs/exceptions';
+import { InvalidArgument, InvalidOperation, NotSupported } from '@spinajs/exceptions';
 import { Connection, DeleteQueryBuilder, InsertBehaviour, InsertQueryBuilder, Model, ModelBase, Primary, QueryContext, QueryMiddleware, SelectQueryBuilder, SoftDelete, SqlExpressions, UpdateQueryBuilder, Uuid, ValueConverter, WriteCaptureLimitExceeded, WriteObserver, createQuery, extractModelDescriptor, findColumn, insertedKeys } from '@spinajs/orm';
 import type { CaptureInterest, CapturedWrite, QueryBuilder, WriteStatement } from '@spinajs/orm';
 import { Configuration } from '@spinajs/configuration';
@@ -893,11 +893,11 @@ describe('write capture on sqlite', function () {
         expect(await rows('cap_wr')).to.have.length(1);
       });
 
-      it('reports the keys as unknown for an INTEGER PRIMARY KEY DESC key, which SQLite stores as NULL', async () => {
-        await insert(CapDesc, { Name: 'a' });
+      it('refuses an INTEGER PRIMARY KEY DESC key without a value, which SQLite would store as NULL, and captures nothing', async () => {
+        await expect(insert(CapDesc, { Name: 'a' })).to.be.rejectedWith(InvalidArgument, /^insert into cap_desc: primary key Id is generated: 'auto'/);
 
-        expect(fixture.writes.map((w) => [w.unknownKeys, w.rows])).to.deep.eq([[true, []]]);
-        expect(await rows('cap_desc')).to.deep.eq([{ Id: null, Name: 'a' }]);
+        expect(fixture.writes).to.deep.eq([]);
+        expect(await rows('cap_desc')).to.deep.eq([]);
       });
 
       it('reports the keys as unknown when the database fills a key that is not an auto-increment integer', async () => {

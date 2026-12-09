@@ -1,4 +1,5 @@
 import { DI } from '@spinajs/di';
+import { InvalidArgument } from '@spinajs/exceptions';
 import { Connection, Int64, Model, ModelBase, OrmException, Primary, QueryContext, UniqueViolation } from '@spinajs/orm';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
@@ -167,12 +168,13 @@ describe('sqlite: insertOrUpdate() takes 0 as a key where insert() would store i
   });
 
   describe('inserts where insert() generates or refuses the key', () => {
-    it('a composite key with a part null or undefined is not a key: it inserts', async () => {
+    it('a composite key with a part null or undefined is not a key: it takes the insert path, which sqlite refuses for the NULL key part', async () => {
       for (const B of [null, undefined]) {
-        await run('DELETE FROM iou_pair WHERE B IS NULL');
         const out = await insertOrUpdate(new IouPair({ A: 1, B, Name: 'new' }));
 
-        expect(out.writes).to.deep.eq([['INSERT INTO `iou_pair` (`A`,`B`,`Name`) VALUES (?,NULL,?)  RETURNING `A`,`B`', [1, 'new']]]);
+        expect(out.writes).to.deep.eq([]);
+        expect(out.error).to.be.instanceOf(InvalidArgument);
+        expect((out.error as Error).message).to.match(/^insert into iou_pair: primary key B is generated: 'auto', but sqlite generates only an INTEGER PRIMARY KEY/);
       }
     });
 
