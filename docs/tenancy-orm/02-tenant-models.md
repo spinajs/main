@@ -323,6 +323,26 @@ await runAcrossTenants('nightly billing', async () => {
 `@Tenant({ column: 'org' })` names another column. A subclass of a tenant model is a tenant model, also under an
 abstract `@Tenant()` base.
 
+## Proving isolation
+
+[`tenantIsolation()`](../testing-orm/03-tenant-isolation.md) of `@spinajs/testing-orm/tenancy` runs random reads and
+writes inside one tenant and fails when one returns or changes a row of another. `tenantModels()` returns the entries
+it takes; list belongs-to targets first:
+
+```ts
+const order = [Customer, Invoice, InvoiceLine];
+const report = await tenantIsolation({
+  orm,
+  tenants: ['acme', 'globex'],
+  models: tenantModels().filter((e) => order.includes(e.model)).sort((x, y) => order.indexOf(x.model) - order.indexOf(y.model)),
+  rows: (tenant, size) => seedInvoices(size), // runs inside runInTenant(tenant): the middleware stamps the tenant
+});
+```
+
+A shape the middleware refuses (a right join of a tenant table, a row that names another tenant) shows in
+`report.refused`, not as a failure. This package's own suite (`test/isolation-kit.test.ts`) runs it on SQLite, PGlite,
+PostgreSQL and MySQL, and under row level security.
+
 ## Related
 
 - [Across tenants](03-across-tenants.md): widen one statement to every tenant.
