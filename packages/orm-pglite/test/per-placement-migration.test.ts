@@ -96,7 +96,7 @@ describe('per-placement migrations on PGlite', function () {
     await orm.removeConnection('ppc#t1');
   });
 
-  it('fails one placement run without touching another, and leaves it failed and unlocked', async () => {
+  it('fails one placement run without touching another, leaves it failed and unlocked, and resolves it on the placement', async () => {
     for (const schema of ['ppc_t2', 'ppc_t3']) await base.executeOnDb(`CREATE SCHEMA IF NOT EXISTS "${schema}"`, [], QueryContext.Schema);
     // a table of that name already in ppc_t3: the marked migration's CREATE TABLE fails there
     await base.executeOnDb('CREATE TABLE "ppc_t3".ppc_invoices ("Id" int)', [], QueryContext.Schema);
@@ -111,6 +111,10 @@ describe('per-placement migrations on PGlite', function () {
 
       // the failed run released the lock of ppc#t3: the next run takes it and stops at the failed row instead of waiting
       await expect(runner.up(undefined, { connection: 'ppc', placement: 'ppc#t3' })).to.be.rejectedWith('failed previously');
+
+      await base.executeOnDb('DROP TABLE "ppc_t3".ppc_invoices', [], QueryContext.Schema);
+      await runner.resolve('PpcPlaced_2026_11_25_00_00_01', 'rolled-back', { connection: 'ppc', placement: 'ppc#t3' });
+      expect(names((await runner.up(undefined, { connection: 'ppc', placement: 'ppc#t3' })).executed)).to.deep.equal(['PpcPlaced_2026_11_25_00_00_01']);
     } finally {
       await orm.removeConnection('ppc#t2');
       await orm.removeConnection('ppc#t3');

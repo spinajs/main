@@ -429,14 +429,20 @@ export class MigrationRunner {
    * forever, so drift is never detectable for that row again.
    *
    * It holds the connection's run lock, so it cannot rewrite a row under a run in progress.
+   *
+   * A `PerPlacement` migration is resolved on a placement connection: pass `connection` and `placement` as to `up()`.
    */
-  public async resolve(name: string, action: MigrationResolveAction): Promise<void> {
-    for (const [driver, units] of this.plan(name)) {
+  public async resolve(name: string, action: MigrationResolveAction, options?: { connection?: string; placement?: string }): Promise<void> {
+    for (const [driver, units] of this.plan(name, options?.connection, false, options?.placement)) {
       const unit = units.find((u) => u.name === name);
 
       if (unit) {
         return await this.holdRunLocks([driver], async () => await (await this.service(driver)).resolve(name, action, unit));
       }
+    }
+
+    if (options?.connection !== undefined || options?.placement !== undefined) {
+      throw new OrmException(`Migration ${name} does not run on ${options.placement ?? options.connection} - a PerPlacement migration is resolved with { connection, placement }, any other one without placement, on the connection it declares`);
     }
 
     // `plan()` already refused an unknown name, so reaching here means the class IS registered and
