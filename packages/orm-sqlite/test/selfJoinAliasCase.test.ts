@@ -128,4 +128,27 @@ describe('a self join whose table and model differ only in letter case', functio
 
     expect(sql(query)).to.match(/ FROM \S+ as `\$sjfolder_2\$` /);
   });
+
+  // The populate names the query after its model, as the join names the joined side.
+  it('a self relation populated and joined declares no alias twice', () => {
+    const aliases = declaredAliases(sql(SjFolder.query().populate('Parent').leftJoin('Parent')));
+
+    expect(new Set(aliases).size, aliases.join(', ')).to.equal(aliases.length);
+  });
+
+  it('a self relation populated and joined reads each folder with its parent twice', async () => {
+    const rows = await SjFolder.query().select('*').populate('Parent').innerJoin('Parent', anyParent, parentName).asRaw<Array<Record<string, unknown>>>();
+
+    expect(rows.map((r) => [r.Id, r['$Parent$.name'], r.parent_name]).sort()).to.deep.equal([
+      [2, 'root', 'root'],
+      [3, 'docs', 'docs'],
+    ]);
+  });
+
+  it('a populated query steps past every alias its joins took, in any letter case', () => {
+    const join = (joinTableAlias: string) => ({ joinModel: SjFolder, joinTableAlias, joinTableForeignKey: 'parent_id', sourceTablePrimaryKey: 'Id' });
+    const query = SjFolder.query().populate('Parent').leftJoin(join('$sjfolder$')).leftJoin(join('$SJFOLDER_1$'));
+
+    expect(sql(query)).to.match(/ FROM \S+ as `\$SjFolder_2\$` /);
+  });
 });
