@@ -18,8 +18,8 @@ class RcCategory extends ModelBase<RcCategory> {
   public Id: number;
 
   public Name: string;
-  public parent_id: number | null;
 
+  public parent_id: number | null;
 
   @Recursive()
   @HasMany('RcCategory', { foreignKey: 'parent_id' })

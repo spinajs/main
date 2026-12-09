@@ -618,6 +618,10 @@ export async function loadParentChain(node: Category): Promise<Category[]> {
 }
 ```
 
+- The chain excludes the node itself; start from `where('Id', node.Id)` to include it.
+- `node.parent_id` must have been loaded: `where('Id', undefined)` throws `InvalidArgument`.
+- A cycle in `parent_id` loops until the server's recursion limit (1000 on MySQL and SQL Server; PostgreSQL and SQLite have none). The same holds for a descendant populate.
+
 ### Attach each customer's open orders with a custom query
 
 ```ts sample

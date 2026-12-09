@@ -543,7 +543,8 @@ export function DiscriminationMap(fieldName: string, discriminationMap: IDiscrim
 
 /**
  * Marks a `@HasMany` relation as recursive: populate loads every descendant level with one recursive CTE.
- * Any other relation kind is refused at populate. To load a node's parent chain, query it on its own:
+ * Any other relation kind throws `NotSupported` at populate. Place it above the relation decorator, or it throws
+ * `InvalidOperation`. To load a node's parent chain, query it on its own:
  * `Model.query().where('Id', node.parent_id).withRecursive('Id', 'parent_id')`.
  */
 export function Recursive() {
