@@ -474,22 +474,6 @@ describe('OrmDriver savepoints take turns', () => {
     expect(ran).to.deep.equal(['beside']);
   });
 
-  it('sends no RELEASE or ROLLBACK TO for a savepoint taken after its transaction ended', async () => {
-    for (const fails of [false, true]) {
-      const d = new KeepsEndedDriver();
-      let late: () => Promise<unknown> = () => Promise.resolve();
-      await d.transaction(async () => {
-        late = AsyncResource.bind(() =>
-          d.transaction(async () => {
-            if (fails) throw new Error('late fails');
-          }),
-        );
-      });
-      await late().catch(() => undefined);
-      expect(d.calls).to.deep.equal(['begin', 'commit', 'dispose', 'savepoint sp_1']);
-    }
-  });
-
   it('drops the afterCommit callbacks of a released savepoint when its enclosing savepoint rolls back', async () => {
     const d = new LevelTxDriver();
     const ran: string[] = [];

@@ -10,7 +10,7 @@ import { Log, Logger } from '@spinajs/log';
 import { Hooks } from '@spinajs/hooks';
 import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
 import type { ActionName, InputOf, OutputOf, RunOptions } from '@spinajs/hooks';
-import { Orm } from '@spinajs/orm';
+import { Orm, modelDriver } from '@spinajs/orm';
 import { _between, _check_arg, _contains, _custom, _finite, _gte, _integer, _is_array, _is_array_of, _is_number, _is_string, _max_length, _non_empty, _try_check_arg, isNonEmptyString, isPlainObject, toEpochMs } from '@spinajs/util';
 import { CredentialChangeBus, IdentityStore, RoleSource, TokenService } from '@spinajs/authn/contracts';
 import { isValidField, tokenIdField, tokenSecretField } from '@spinajs/authn/schemas';
@@ -811,10 +811,18 @@ export class DbTokenService extends TokenService {
   /** Evicts this process's cache, then tells the other caches; a bus failure never undoes the revocation. */
   protected async changed(change: CredentialChange): Promise<void> {
     this.cache.evict(change);
+    // In a caller's transaction a validation before the commit reads the old row and caches it again, here and
+    // elsewhere: the eviction is repeated, and the change published, once the row is committed.
+    await modelDriver(AccessToken).afterCommit(() => this.announce(change));
+  }
+
+  private async announce(change: CredentialChange): Promise<void> {
+    this.cache.evict(change);
     try {
       await this.Bus?.publish(change);
     } catch (err) {
-      this.Log.error({ error: err, kind: change.kind }, 'Could not publish a ${kind} credential change');
+      const subject = change.kind === 'identity' ? `${change.identity.type}:${change.identity.id}` : change.id;
+      this.Log.error({ error: err, kind: change.kind, subject }, 'Could not publish a ${kind} credential change for ${subject}');
     }
   }
 
