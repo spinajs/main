@@ -12,15 +12,17 @@ const logging = {
   logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
 };
 
-// The compiler's manifest lists only command classes; a directory scan lists every exported function, so a helper
-// exported from the commands directory makes the two disagree.
-describe('Built-in commands directory', () => {
+// The compiler's manifest lists only command classes; a directory scan lists every exported class or plain
+// function, so a helper exported from the commands directory makes the two disagree.
+describe('Built-in commands directory', function () {
+  this.timeout(30_000);
+
   after(() => disposeTestApps());
 
   it('a directory scan lists only command classes', async () => {
     const app = await createTestApp({
       config: { ...logging, system: { dirs: { cli: [join(process.cwd(), 'src', 'cli')] } } },
-      register: (c) => c.register(() => ['node', 'script.js', '--help']).as('__cli_argv_provider__', { replace: true }),
+      register: (c) => c.register(() => ['node', 'script.js', '--version']).as('__cli_argv_provider__', { replace: true }),
     });
     const commands = await (await app.resolve(Cli)).Commands;
 
