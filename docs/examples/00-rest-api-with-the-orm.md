@@ -12,11 +12,12 @@ npm install --save-dev @spinajs/cli @spinajs/compiler typescript
 
 npx tsc
 npx spinajs build
+mkdir -p data
 npx spinajs migrate-up
 SPINAJS_MANIFEST_MODE=require node lib/index.js
 ```
 
-`spinajs build` writes `app.manifest.json`, which holds the schemas the arguments are validated against; run it again after you change a model, a DTO or a route. The `package.json` of the app needs `"type": "module"` and a `version`.
+`spinajs build` writes `app.manifest.json`, which holds the schemas the arguments are validated against; run it again after you change a model, a DTO or a route. The config says `prefer` because `spinajs build` reads it and cannot run under `require` before a manifest exists; the start command switches to `require`. The `package.json` of the app needs `"type": "module"` and a `version`, and `tsconfig.json` compiles `src` to `lib` with the decorator options of [`@spinajs/di`](../di/README.md#install).
 
 ## What you build
 
@@ -180,7 +181,7 @@ SPINAJS_MANIFEST_MODE=require node lib/index.js
        models/
          invoice.ts
        index.ts  # boots the app
-     data/  # the SQLite file, created by the first run
+     data/  # create it first; SQLite creates the file, not the folder
      app.manifest.json  # written by spinajs build
      package.json
      tsconfig.json
