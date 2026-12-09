@@ -807,10 +807,9 @@ export class ModelBase<M = unknown> implements IModelBase {
    * deletes enitt from db. If model have SoftDelete decorator, model is marked as deleted
    */
   public async destroy() {
-    // A composite key is a tuple, and a tuple is ALWAYS truthy - so the old `!pk` guard
-    // would happily issue a DELETE for a model whose key columns are still unset.
+    // Not `!pk`: a composite key is an always-truthy tuple, and 0 or '' is a key.
     const pk = this.PrimaryKeyValue;
-    const missing = Array.isArray(pk) ? pk.some((v) => v === null || v === undefined) : !pk;
+    const missing = Array.isArray(pk) ? pk.some((v) => v === null || v === undefined) : pk === null || pk === undefined;
     if (missing) {
       return;
     }
@@ -1208,7 +1207,8 @@ export class ModelBase<M = unknown> implements IModelBase {
 registerModelBase(ModelBase);
 
 
-// A composite key is a tuple, and a tuple is always truthy: check every part. Same trap as destroy().
+// A composite key is an always-truthy tuple: check every part. A scalar 0 or '' counts as missing here, unlike in
+// destroy(): MySQL generates a key for an AUTO_INCREMENT 0, and the mappers report a key only when the database made one.
 function lacksKey(model: ModelBase): boolean {
   const current: unknown = model.PrimaryKeyValue;
   return Array.isArray(current) ? current.some((v) => v === null || v === undefined) : !current;
