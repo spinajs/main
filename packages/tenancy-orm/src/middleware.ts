@@ -11,7 +11,7 @@ import { refuseForeignTenantKeys } from './foreign-keys.js';
 import { stamp } from './insert.js';
 import { keepUpsertInItsTenant } from './upsert.js';
 import { hasTenantModels, nameOf } from './registry.js';
-import { keepTenantColumn, refuseModellessJoins, refuseRecursiveQuery, refuseTenantColumnSpelling, refuseTenantTableSpelling, requireCondition } from './shapes.js';
+import { keepTenantColumn, refuseModellessJoins, refuseTenantColumnSpelling, refuseTenantTableSpelling, requireCondition } from './shapes.js';
 import { statementScope } from './statement-scope.js';
 import { STATEMENT_METHODS, isStatement, requireColumn, statementName, targetOf, verbOf } from './target.js';
 import type { TenantTarget } from './target.js';
@@ -106,11 +106,8 @@ export class TenantScopeMiddleware extends QueryMiddleware {
     }
     if (query instanceof UpdateQueryBuilder) keepTenantColumn(query, target.entry, scope);
     if (scope.kind === 'all') return;
-    if (query instanceof SelectQueryBuilder) {
-      refuseRecursiveQuery(query, statementName(query, target.entry));
-      refuseModellessJoins(query, scope);
-    }
+    if (query instanceof SelectQueryBuilder) refuseModellessJoins(query, scope);
     if (query instanceof UpdateQueryBuilder) requireCondition(query, target.entry);
-    if (query instanceof SelectQueryBuilder || query instanceof UpdateQueryBuilder || query instanceof DeleteQueryBuilder) confine(query, target.entry.column, scope.tenant.id);
+    if (query instanceof SelectQueryBuilder || query instanceof UpdateQueryBuilder || query instanceof DeleteQueryBuilder) confine(query, target.entry.column, scope.tenant.id, query.Model);
   }
 }

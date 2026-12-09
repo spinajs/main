@@ -256,6 +256,8 @@ export class Memo extends ModelBase<Memo> {
 
   public title: string;
 
+  public parent_id: number | null;
+
   @SoftDelete()
   public DeletedAt: DateTime;
 
@@ -366,6 +368,7 @@ export class TenancyOrmTest_2026_11_16_00_00_00 extends OrmMigration {
       table.int('Id').primaryKey().autoIncrement();
       table.string('tenant_id', 64).notNull();
       table.string('title', 32).notNull();
+      table.int('parent_id');
       table.dateTime('DeletedAt');
       table.dateTime('ArchivedAt');
     });
