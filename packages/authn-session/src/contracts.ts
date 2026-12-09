@@ -1,6 +1,6 @@
 import { AsyncService } from '@spinajs/di';
 import { AutoinjectService } from '@spinajs/configuration';
-import { InvalidOperation } from '@spinajs/exceptions';
+import { InvalidOperation, NotSupported } from '@spinajs/exceptions';
 import './register-schema.js';
 import type { IdentityRef, SessionHandle } from '@spinajs/authn/contracts';
 import { DateTime } from 'luxon';
@@ -31,6 +31,9 @@ export interface ISession {
 
   /** sha256(provider + '\0' + sid) of an external login with an IdP session id; indexed for deleteByExternalKey. */
   ExternalKey?: string;
+
+  /** The tenant id the session is bound to (`AuthnFacts.tenant`), never '*'; indexed for deleteByTenant. */
+  Tenant?: string;
 }
 
 /**
@@ -92,6 +95,11 @@ export abstract class SessionProvider<T extends ISession = ISession> extends Asy
 
   /** `externalKey` is sha256(provider + '\0' + sid), written by save when facts.external.sid is set. Counts live rows only. */
   public abstract deleteByExternalKey(externalKey: string): Promise<number>;
+
+  /** Deletes the sessions bound to `tenant` and returns how many live ones it removed. Concrete so a store of another package keeps compiling; it rejects. */
+  public deleteByTenant(_tenant: string): Promise<number> {
+    return Promise.reject(new NotSupported(`${this.constructor.name} cannot delete the sessions of a tenant; the deletion of a tenant stops until its store can`));
+  }
 
   public abstract truncate(): Promise<void>;
 

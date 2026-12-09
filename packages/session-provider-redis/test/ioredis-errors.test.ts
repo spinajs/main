@@ -128,6 +128,7 @@ const OPS: [string, (store: RedisSessionStore) => Promise<unknown>][] = [
   ['deleteBySubject', (s) => s.deleteBySubject(user)],
   ['deleteBySubject with impersonations', (s) => s.deleteBySubject(user, { includeImpersonations: true })],
   ['deleteByExternalKey', (s) => s.deleteByExternalKey(EXTERNAL_KEY)],
+  ['deleteByTenant', (s) => s.deleteByTenant('acme')],
   ['truncate', (s) => s.truncate()],
 ];
 const op = (name: string) => OPS.find(([n]) => n === name)![1];
@@ -159,6 +160,7 @@ const CELLS: ICell[] = [
   { op: 'deleteByExternalKey', fails: 'SMEMBERS: WRONGTYPE', over: { smembers: error(WRONGTYPE) }, run: op('deleteByExternalKey'), type: 'ReplyError', message: WRONGTYPE },
   { op: 'deleteByExternalKey', fails: 'MGET: MASTERDOWN', over: { mget: error(MASTERDOWN) }, run: op('deleteByExternalKey'), type: 'ReplyError', message: MASTERDOWN },
   { op: 'deleteByExternalKey', fails: 'MULTI: DEL READONLY, EXECABORT', over: refusedTransaction, run: op('deleteByExternalKey'), type: 'ReplyError', message: EXECABORT, previous: READONLY },
+  { op: 'deleteByTenant', fails: 'SMEMBERS: WRONGTYPE', over: { smembers: error(WRONGTYPE) }, run: op('deleteByTenant'), type: 'ReplyError', message: WRONGTYPE },
   { op: 'truncate', fails: 'SCAN: LOADING', over: { scan: error(LOADING) }, run: op('truncate'), type: 'ReplyError', message: LOADING },
   { op: 'truncate', fails: 'DEL: READONLY', over: { del: error(READONLY) }, run: op('truncate'), type: 'ReplyError', message: READONLY },
   ...OPS.map(([name, run]): ICell => ({ op: name, fails: 'AUTH: WRONGPASS', over: { auth: error(WRONGPASS) }, run, type: 'ReplyError', message: WRONGPASS, password: true })),

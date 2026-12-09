@@ -37,12 +37,18 @@ function refOf(key: unknown): IdentityRef | undefined {
   return { type: key.slice(0, at).replace(/%(25|3A)/g, (_, code: string) => (code === '25' ? '%' : ':')), id: key.slice(at + 1) };
 }
 
-function unreadableRevocationAttribute(item: AttributeMap): 'ImpersonatorId' | 'ExternalKey' | undefined {
+function unreadableRevocationAttribute(item: AttributeMap): 'ImpersonatorId' | 'ExternalKey' | 'Tenant' | undefined {
   if (item.ImpersonatorId !== undefined && !refOf(item.ImpersonatorId.S)?.id) {
     return 'ImpersonatorId';
   }
-  return item.ExternalKey !== undefined && typeof item.ExternalKey.S !== 'string' ? 'ExternalKey' : undefined;
+  if (item.ExternalKey !== undefined && typeof item.ExternalKey.S !== 'string') {
+    return 'ExternalKey';
+  }
+  return item.Tenant !== undefined && typeof item.Tenant.S !== 'string' ? 'Tenant' : undefined;
 }
+
+/** A function, not `?.S` inline, so toSession stays under the complexity limit. */
+const textOf = (value: AttributeValue | undefined): string | undefined => value?.S;
 
 /** Fractional seconds keep the millisecond precision the session round-trips. */
 const toTtl = (d: DateTime) => `${d.toMillis() / 1000}`;
@@ -55,10 +61,12 @@ const isConditionFailure = (err: unknown) => (err as { name?: string } | null)?.
  *
  * Item attributes: `Subject`, `ImpersonatorId` (principal keys), `State`,
  * `Creation` (ISO), `Expiration` (epoch seconds, the TTL attribute), `Data` (the
- * session codec), `ExternalKey` (only on rows of an IdP session).
+ * session codec), `ExternalKey` (only on rows of an IdP session), `Tenant`
+ * (only on rows bound to a tenant).
  *
- * deleteBySubject / listBySubject / deleteByExternalKey run a strongly
- * consistent Scan filtered on Subject / ImpersonatorId / ExternalKey: a GSI
+ * deleteBySubject / listBySubject / deleteByExternalKey / deleteByTenant run a
+ * strongly consistent Scan filtered on Subject / ImpersonatorId / ExternalKey /
+ * Tenant: a GSI
  * would answer only eventually consistent reads, and the table is keyed by
  * SessionId alone. Liveness is always judged with `isExpired` in Node.
  */
@@ -182,6 +190,10 @@ export class DynamoDbSessionProvider extends SessionProvider {
 
     if (session.ExternalKey !== undefined) {
       item.ExternalKey = { S: session.ExternalKey };
+    }
+
+    if (session.Tenant !== undefined) {
+      item.Tenant = { S: session.Tenant };
     }
 
     if (session.Expiration !== undefined) {
@@ -314,15 +326,25 @@ export class DynamoDbSessionProvider extends SessionProvider {
   }
 
   /** As deleteBySubject, over the items carrying `externalKey`. */
-  public async deleteByExternalKey(externalKey: string): Promise<number> {
+  public deleteByExternalKey(externalKey: string): Promise<number> {
+    return this.deleteMatching('ExternalKey', externalKey, (s) => s.ExternalKey === externalKey);
+  }
+
+  /** As deleteBySubject, over the items carrying `tenant`. */
+  public override deleteByTenant(tenant: string): Promise<number> {
+    return this.deleteMatching('Tenant', tenant, (s) => s.Tenant === tenant);
+  }
+
+  /** As deleteBySubject, over the items whose `attribute` is the text `value`. */
+  protected async deleteMatching(attribute: string, value: string, belongs: (s: ISession) => boolean): Promise<number> {
     const seen = new Set<string>();
     let count = 0;
 
     for (;;) {
-      const items = await this.scan({ FilterExpression: '#ext = :key', ExpressionAttributeNames: { '#ext': 'ExternalKey' }, ExpressionAttributeValues: { ':key': { S: externalKey } } });
+      const items = await this.scan({ FilterExpression: '#attr = :value', ExpressionAttributeNames: { '#attr': attribute }, ExpressionAttributeValues: { ':value': { S: value } } });
       const found = items
         .map((item) => this.toSession(item, true))
-        .filter((s): s is ISession => !!s && s.ExternalKey === externalKey && !seen.has(s.SessionId));
+        .filter((s): s is ISession => !!s && belongs(s) && !seen.has(s.SessionId));
       if (found.length === 0) {
         return count;
       }
@@ -420,12 +442,13 @@ export class DynamoDbSessionProvider extends SessionProvider {
       Creation: DateTime.fromISO(item.Creation?.S ?? ''),
       Expiration: this.expirationOf(item, subject),
       Data: data,
-      ExternalKey: item.ExternalKey?.S,
+      ExternalKey: textOf(item.ExternalKey),
+      Tenant: textOf(item.Tenant),
     });
   }
 
   /**
-   * Revocations find an item by an exact `S` match on ImpersonatorId and ExternalKey:
+   * Revocations find an item by an exact `S` match on ImpersonatorId, ExternalKey and Tenant:
    * one present but unreadable would leave the session live after its revocation,
    * so the item counts as expired. Only an absent attribute means none.
    */

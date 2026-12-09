@@ -296,6 +296,34 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
         expect(await provider.listBySubject(userRef('u-1'))).to.be.empty;
         expect(await provider.listBySubject(userRef('u-2'))).to.be.empty;
       });
+
+      it('deleteByTenant removes the sessions bound to the tenant, and no session of another tenant or of none', async () => {
+        const provider = await makeProvider(SLIDING);
+        await provider.truncate();
+
+        const a1 = makeSession({ Tenant: 'acme' });
+        const a2 = makeSession({ Subject: userRef('u-2'), Tenant: 'acme' });
+        const other = makeSession({ Tenant: 'globex' });
+        const none = makeSession();
+        const expired = makeSession({ Tenant: 'acme', Expiration: DateTime.now().minus({ minutes: 1 }) });
+        for (const s of [a1, a2, other, none, expired]) await provider.save(s);
+
+        expect(await provider.deleteByTenant('acme'), 'live rows only are counted').to.equal(2);
+
+        expect(await provider.restore(a1.SessionId)).to.be.null;
+        expect(await provider.restore(a2.SessionId)).to.be.null;
+        expect(await provider.restore(other.SessionId)).to.not.be.null;
+        expect(await provider.restore(none.SessionId)).to.not.be.null;
+        expect(await provider.deleteByTenant('acme')).to.equal(0);
+      });
+
+      it('round-trips the tenant of a session', async () => {
+        const provider = await makeProvider(SLIDING);
+        await provider.truncate();
+        const bound = makeSession({ Tenant: 'acme' });
+        await provider.save(bound);
+        expect((await provider.restore(bound.SessionId))?.Tenant).to.equal('acme');
+      });
     });
 
     describe('touch — expiration renewal per strategy', () => {

@@ -20,13 +20,14 @@ interface IStoredSession {
   Expiration?: string;
   Data: unknown;
   ExternalKey?: string;
+  Tenant?: string;
 }
 
 type IndexRole = 'subject' | 'impersonator';
 
 interface IIndexSet {
   key: string;
-  role: IndexRole | 'external';
+  role: IndexRole | 'external' | 'tenant';
 }
 
 /** Compare-and-set: writes only when the key still holds the value touch read, so a deleted row stays deleted. */
@@ -52,11 +53,14 @@ function refOf(key: unknown): IdentityRef | undefined {
   return { type: key.slice(0, at).replace(/%(25|3A)/g, (_, code: string) => (code === '25' ? '%' : ':')), id: key.slice(at + 1) };
 }
 
-function unreadableRevocationField(stored: IStoredSession): 'Impersonator' | 'ExternalKey' | undefined {
+function unreadableRevocationField(stored: IStoredSession): 'Impersonator' | 'ExternalKey' | 'Tenant' | undefined {
   if (stored.Impersonator !== undefined && !refOf(stored.Impersonator)?.id) {
     return 'Impersonator';
   }
-  return stored.ExternalKey !== undefined && typeof stored.ExternalKey !== 'string' ? 'ExternalKey' : undefined;
+  if (stored.ExternalKey !== undefined && typeof stored.ExternalKey !== 'string') {
+    return 'ExternalKey';
+  }
+  return stored.Tenant !== undefined && typeof stored.Tenant !== 'string' ? 'Tenant' : undefined;
 }
 
 /** JSON.parse's SyntaxError and the Map reader's TypeError quote the stored value; decodeSessionData's InvalidArgument names only a type. */
@@ -96,6 +100,8 @@ function withoutCommand<T>(err: T): T {
  *    sets of SessionIds (SR-06); dead members are pruned when met
  *  - `session:external:<ExternalKey>`: the same for the rows of one IdP
  *    session, read by deleteByExternalKey (back-channel logout)
+ *  - `session:tenant:<Tenant>`: the same for the rows bound to one tenant,
+ *    read by deleteByTenant
  *
  * Liveness is always judged with `isExpired` in Node; the Redis TTL only frees
  * memory.
@@ -165,6 +171,7 @@ export class RedisSessionStore extends SessionProvider {
         Expiration: session.Expiration ? session.Expiration.toISO()! : undefined,
         Data: encodeSessionData(session.Data),
         ...(session.ExternalKey !== undefined ? { ExternalKey: session.ExternalKey } : {}),
+        ...(session.Tenant !== undefined ? { Tenant: session.Tenant } : {}),
       };
 
       const sets = this.indexSetsOf(session).map((s) => s.key);
@@ -303,50 +310,57 @@ export class RedisSessionStore extends SessionProvider {
 
   /** List-then-delete over the external set, repeated as deleteBySubject; members whose row is gone or carries another key are pruned. */
   public deleteByExternalKey(externalKey: string): Promise<number> {
-    return this.run(async () => {
-      const set = this.externalIndexKey(externalKey);
-      const seen = new Set<string>();
-      let count = 0;
+    return this.run(() => this.deleteIndexed(this.externalIndexKey(externalKey), (row) => row.ExternalKey === externalKey));
+  }
 
-      for (;;) {
-        const ids = (await this.Client.smembers(set)).filter((id) => !seen.has(id));
-        if (ids.length === 0) {
-          return count;
+  /** As deleteByExternalKey, over the tenant set. */
+  public override deleteByTenant(tenant: string): Promise<number> {
+    return this.run(() => this.deleteIndexed(this.tenantIndexKey(tenant), (row) => row.Tenant === tenant));
+  }
+
+  /** List-then-delete over one index set until no new member shows up; members whose row is gone or does not belong are pruned. */
+  protected async deleteIndexed(set: string, belongs: (row: ISession) => boolean): Promise<number> {
+    const seen = new Set<string>();
+    let count = 0;
+
+    for (;;) {
+      const ids = (await this.Client.smembers(set)).filter((id) => !seen.has(id));
+      if (ids.length === 0) {
+        return count;
+      }
+      ids.forEach((id) => seen.add(id));
+
+      const values = await this.Client.mget(...ids.map((id) => this.sessionKey(id)));
+      const rows: ISession[] = [];
+      const stale: [string, string][] = [];
+      ids.forEach((id, i) => {
+        const raw = values[i];
+        const row = raw ? this.toSession(id, raw, true) : null;
+        if (row && belongs(row)) {
+          rows.push(row);
+        } else {
+          stale.push([set, id]);
         }
-        ids.forEach((id) => seen.add(id));
+      });
 
-        const values = await this.Client.mget(...ids.map((id) => this.sessionKey(id)));
-        const rows: ISession[] = [];
-        const stale: [string, string][] = [];
-        ids.forEach((id, i) => {
-          const raw = values[i];
-          const row = raw ? this.toSession(id, raw, true) : null;
-          if (row && row.ExternalKey === externalKey) {
-            rows.push(row);
-          } else {
-            stale.push([set, id]);
-          }
-        });
-
-        const multi = this.Client.multi();
-        for (const row of rows) {
-          multi.del(this.sessionKey(row.SessionId));
-          for (const s of this.indexSetsOf(row)) {
-            multi.srem(s.key, row.SessionId);
-          }
-        }
-        this.prune(multi, stale);
-        const results = await this.exec(multi);
-
-        let at = 0;
-        for (const row of rows) {
-          if (Number(results[at]) === 1 && !this.isExpired(row)) {
-            count++;
-          }
-          at += 1 + this.indexSetsOf(row).length;
+      const multi = this.Client.multi();
+      for (const row of rows) {
+        multi.del(this.sessionKey(row.SessionId));
+        for (const s of this.indexSetsOf(row)) {
+          multi.srem(s.key, row.SessionId);
         }
       }
-    });
+      this.prune(multi, stale);
+      const results = await this.exec(multi);
+
+      let at = 0;
+      for (const row of rows) {
+        if (Number(results[at]) === 1 && !this.isExpired(row)) {
+          count++;
+        }
+        at += 1 + this.indexSetsOf(row).length;
+      }
+    }
   }
 
   public truncate(): Promise<void> {
@@ -375,6 +389,10 @@ export class RedisSessionStore extends SessionProvider {
     return `session:external:${externalKey}`;
   }
 
+  protected tenantIndexKey(tenant: string): string {
+    return `session:tenant:${tenant}`;
+  }
+
   protected indexSetsOf(session: ISession): IIndexSet[] {
     const sets: IIndexSet[] = [{ key: this.indexKey('subject', session.Subject), role: 'subject' }];
     if (session.Impersonator) {
@@ -382,6 +400,9 @@ export class RedisSessionStore extends SessionProvider {
     }
     if (session.ExternalKey !== undefined) {
       sets.push({ key: this.externalIndexKey(session.ExternalKey), role: 'external' });
+    }
+    if (session.Tenant !== undefined) {
+      sets.push({ key: this.tenantIndexKey(session.Tenant), role: 'tenant' });
     }
     return sets;
   }
@@ -440,10 +461,10 @@ export class RedisSessionStore extends SessionProvider {
     }
   }
 
-  /** Patterns (without the connection keyPrefix) covering session rows and both kinds of index sets. */
+  /** Patterns (without the connection keyPrefix) covering session rows and every kind of index set. */
   protected keyPatterns(): string[] {
     const any: IdentityRef = { type: '*', id: '*' };
-    return [...new Set([this.sessionKey('*'), this.indexKey('subject', any), this.indexKey('impersonator', any), this.externalIndexKey('*')])];
+    return [...new Set([this.sessionKey('*'), this.indexKey('subject', any), this.indexKey('impersonator', any), this.externalIndexKey('*'), this.tenantIndexKey('*')])];
   }
 
   /** Runs `each` on every batch of keys matching `patterns`, with the connection keyPrefix stripped (the client adds it back). */
@@ -514,11 +535,12 @@ export class RedisSessionStore extends SessionProvider {
       Expiration: this.expirationOf(stored, quiet),
       Data: data,
       ExternalKey: typeof stored.ExternalKey === 'string' ? stored.ExternalKey : undefined,
+      Tenant: typeof stored.Tenant === 'string' ? stored.Tenant : undefined,
     });
   }
 
   /**
-   * Revocations find a row by its Impersonator and ExternalKey: one present but
+   * Revocations find a row by its Impersonator, ExternalKey and Tenant: one present but
    * unreadable would leave the session live after its revocation, so the row
    * counts as expired. Only an absent field means none.
    */

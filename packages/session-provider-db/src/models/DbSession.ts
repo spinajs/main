@@ -43,4 +43,7 @@ export class DbSession extends ModelBase {
 
   /** ISession.ExternalKey. */
   public ExternalKey: string | null;
+
+  /** ISession.Tenant. */
+  public Tenant: string | null;
 }

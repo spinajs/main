@@ -175,6 +175,8 @@ SELECT Subject, ImpersonatorId FROM user_sessions WHERE typeof(ExternalKey) = 'b
   OR instr(ImpersonatorId, ':') <= 1 OR instr(ImpersonatorId, ':') = length(ImpersonatorId);
 ```
 
+`deleteByTenant` selects by equality on `Tenant` in the same way: a SQLite blob there makes the session count as expired, and only `NULL` means bound to no tenant.
+
 ## Best practices
 
 - Revoke through `SessionIssuer.revokeAll()`, not `DbSessionStore.deleteBySubject()`: the issuer converts the `except` handle to the storage key.

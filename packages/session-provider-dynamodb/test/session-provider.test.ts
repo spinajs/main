@@ -108,9 +108,9 @@ describe('dynamodb session provider', function () {
       expect(await store.restore('b4-user2'), 'u2 session must survive').to.not.be.null;
     });
 
-    /** An impersonated session from IdP session ek-1, with one attribute rewritten after the caller read it (undefined removes it). */
+    /** An impersonated session from IdP session ek-1 in tenant acme, with one attribute rewritten after the caller read it (undefined removes it). */
     async function savedWith(store: DynamoDbSessionProvider, id: string, attribute: string, value: AttributeValue | undefined): Promise<ISession> {
-      await store.save(session({ SessionId: id, Subject: user('u-42'), Impersonator: user('admin'), ExternalKey: 'ek-1' }));
+      await store.save(session({ SessionId: id, Subject: user('u-42'), Impersonator: user('admin'), ExternalKey: 'ek-1', Tenant: 'acme' }));
       const view = (await store.restore(id))!;
       if (value === undefined) {
         delete item(id)[attribute];
@@ -128,6 +128,7 @@ describe('dynamodb session provider', function () {
         [['empty text', { S: '' }], ['text without a type', { S: 'admin' }], ['an empty type', { S: ':admin' }], ['an empty id', { S: 'user:' }], ['a number', { N: '0' }], ['null', { NULL: true }], ['a boolean', { BOOL: false }], ['a map', { M: {} }], ['a list', { L: [] }]],
       ],
       ['ExternalKey', { S: 'ek-1' }, (store) => store.deleteByExternalKey('ek-1'), [['a number', { N: '1' }], ['null', { NULL: true }], ['a boolean', { BOOL: true }], ['a map', { M: {} }], ['a list', { L: [] }]]],
+      ['Tenant', { S: 'acme' }, (store) => store.deleteByTenant('acme'), [['a number', { N: '1' }], ['null', { NULL: true }], ['a boolean', { BOOL: true }], ['a map', { M: {} }], ['a list', { L: [] }]]],
     ];
 
     for (const [attribute, readable, revoke, unreadable] of REVOCATIONS) {

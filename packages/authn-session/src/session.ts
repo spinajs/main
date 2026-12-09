@@ -31,6 +31,8 @@ export class UserSession implements ISession {
 
   public ExternalKey?: string;
 
+  public Tenant?: string;
+
   constructor(session?: Partial<ISession>) {
     if (session) {
       Object.assign(this, session);
@@ -133,6 +135,19 @@ export class MemorySessionStore extends SessionProvider<ISession> {
     let count = 0;
     for (const [key, session] of [...this.Sessions.entries()]) {
       if (session.ExternalKey === externalKey) {
+        this.Sessions.delete(key);
+        if (!this.isExpired(session)) {
+          count++;
+        }
+      }
+    }
+    return count;
+  }
+
+  public override async deleteByTenant(tenant: string): Promise<number> {
+    let count = 0;
+    for (const [key, session] of [...this.Sessions.entries()]) {
+      if (session.Tenant === tenant) {
         this.Sessions.delete(key);
         if (!this.isExpired(session)) {
           count++;
