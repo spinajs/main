@@ -9,6 +9,7 @@ import type { TestApp } from '@spinajs/testing';
 import { TENANTS_TABLE } from '../../../src/index.js';
 import type { TenantLifecycleState } from '../../../src/index.js';
 import { tenancyDriver } from '../../../src/lifecycle/record.js';
+import { SRC_MIGRATION_DIRS } from '../../support/migrations.js';
 import './models.js';
 
 export const SILENT = { targets: [{ name: 'Empty', type: 'BlackHoleTarget', layout: '{message}' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] };
@@ -18,7 +19,7 @@ const SQLITE = { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'lc', 
 /** sqlite in memory on the connection `lc`, which also holds the tenant table; `tenancy` is laid over the suite's. */
 export async function bootRowApp(tenancy: Record<string, unknown> = {}, register?: (container: IContainer) => void): Promise<TestApp> {
   const app = await createTestApp({
-    config: { logger: SILENT, db: { DefaultConnection: 'lc', Connections: [SQLITE], Aliases: { tenancy: 'lc' } }, tenancy: { registry: 'DbTenantRegistry', registryCacheMs: 0, ...tenancy } },
+    config: { logger: SILENT, system: { dirs: SRC_MIGRATION_DIRS }, db: { DefaultConnection: 'lc', Connections: [SQLITE], Aliases: { tenancy: 'lc' } }, tenancy: { registry: 'DbTenantRegistry', registryCacheMs: 0, ...tenancy } },
     ...(register === undefined ? {} : { register }),
   });
 
