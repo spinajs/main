@@ -15,6 +15,7 @@ import type _ from 'lodash';
 import { JoinMethod } from './enums.js';
 import { extractModelDescriptor } from './descriptor.js';
 import { registerRelation } from './relation-registry.js';
+import { whereVisible } from './builders/create-query.js';
 import { ORM_CONNECTION } from './tokens.js';
 import type { BuilderExecution } from './extensions.js';
 
@@ -160,7 +161,13 @@ export abstract class NativeOrmRelation extends OrmRelation {
     this._targetModel = this._description.TargetModel;
     this._targetModelDescriptor = _paramCheck(() => extractModelDescriptor(this._targetModel), `Model ${this._targetModel?.name} does not have model descriptor set`);
     this._driver = _paramCheck(() => DI.resolve(ORM_CONNECTION, [this._targetModelDescriptor.Connection, this._description.TargetModel]), `Connection ${this._targetModelDescriptor.Connection} is not set in configuration file`);
-    this._relationQuery = this._container.resolve('SelectQueryBuilder', [this._driver, this._targetModel, this, true, this.relationQueryExecution()]);
+    const execution = this.relationQueryExecution();
+    this._relationQuery = this._container.resolve('SelectQueryBuilder', [this._driver, this._targetModel, this, true, execution]);
+    // A relation merged into the owner's select is a LEFT JOIN: in WHERE the filter would drop an owner whose target is deleted.
+    const onJoin = execution.kind === 'merged' && execution.into === 'parent';
+    for (const filter of whereVisible(this._relationQuery, this._targetModelDescriptor)) {
+      filter.OnJoin = onJoin;
+    }
     this._separator = this._driver.Options.AliasSeparator ?? '';
 
     if (this._driver.Options.Database) {
