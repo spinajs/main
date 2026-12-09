@@ -5,8 +5,8 @@ import * as chai from 'chai';
 import 'mocha';
 import * as sinon from 'sinon';
 import '@spinajs/log';
-import { Connection, IMissingModelTable, Migration, MigrationTransactionMode, Model, ModelBase, Orm, OrmDriver, OrmMigration, Primary, resolveMigrationTool } from '../src/index.js';
-import { logText, registerFakes, stubDb, TableSetDriver } from './misc.js';
+import { Connection, IMissingModelTable, Migration, MIGRATION_TABLE_NAME, MigrationTransactionMode, Model, ModelBase, Orm, OrmDriver, OrmMigration, Primary, resolveMigrationTool } from '../src/index.js';
+import { logText, registerFakes, stubDb, TableSetDriver, TEST_TABLE_INFO } from './misc.js';
 
 const expect = chai.expect;
 
@@ -55,7 +55,7 @@ function defineModels() {
 }
 
 function register() {
-  registerFakes();
+  registerFakes(DI.RootContainer);
   DI.register(ToolMissingConf).as(Configuration);
   DI.register(TableSetDriver).as(DRIVER);
 }
@@ -82,6 +82,8 @@ describe('the Orm of a migration tool on a database whose tables do not exist ye
   beforeEach(() => {
     DI.clearCache();
     TABLES.clear();
+    // the tracking table in its current shape, so migrate() creates and upgrades nothing of its own
+    TEST_TABLE_INFO[MIGRATION_TABLE_NAME] = ['Migration', 'CreatedAt', 'StartedAt', 'FinishedAt', 'RolledBackAt', 'Logs', 'Checksum', 'Batch'].map((Name) => ({ Name })) as never;
     warn.resetHistory();
     register();
     preRegistered = [...(DI.getRegisteredTypes('__migrations__') ?? [])];
@@ -95,6 +97,7 @@ describe('the Orm of a migration tool on a database whose tables do not exist ye
     }
     db?.restore();
     db = undefined;
+    delete TEST_TABLE_INFO[MIGRATION_TABLE_NAME];
   });
 
   after(() => {
