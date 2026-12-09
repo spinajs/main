@@ -350,6 +350,8 @@ PostgreSQL and MySQL, and under row level security. It leaves out the two shapes
 names for joins until `v4-td-03a-to-one-join-tenant` (#1940) confines them: the `join` kind (the joined table of a
 join), and `where-exist` over a many-to-many relation (its target table). A pinned seed shows the join leak, so that
 branch must flip it.
+Its `update-tenant` and `model-less-update-tenant` kinds expect every update that writes the tenant column to be
+refused ("a row never changes its tenant").
 
 ## Related
 

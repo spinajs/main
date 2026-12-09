@@ -254,8 +254,9 @@ export function confineDroppingConditionsFor(names: readonly string[]): Class<Qu
 /**
  * Confines updates and deletes of the named models' tables to the current tenant, stamps it on inserts and refuses an
  * upsert. With `condition` 'first' the tenant condition goes in front of the caller's, ungrouped, so an orWhere escapes it.
+ * With `tenantColumn` 'write' an update may set the tenant column, else it is refused.
  */
-export function confineWritesFor(names: readonly string[], condition: 'grouped' | 'first' = 'grouped'): Class<QueryMiddleware> {
+export function confineWritesFor(names: readonly string[], condition: 'grouped' | 'first' = 'grouped', tenantColumn: 'refuse' | 'write' = 'refuse'): Class<QueryMiddleware> {
   const tables = tablesOf(names);
   return class ConfineWritesForTest extends QueryMiddleware {
     public beforeQueryExecution(query: QueryBuilder): void {
@@ -264,7 +265,10 @@ export function confineWritesFor(names: readonly string[], condition: 'grouped' 
       if (query instanceof InsertQueryBuilder) {
         if (query.Update) throw new NotSupported('upsert refused for the test');
         query.forceColumn('tenant_id', tenant.id);
-      } else if ((query instanceof UpdateQueryBuilder || query instanceof DeleteQueryBuilder) && condition === 'grouped') {
+        return;
+      }
+      if (query instanceof UpdateQueryBuilder && tenantColumn === 'refuse' && 'tenant_id' in query.Value) throw new NotSupported('tenant column update refused for the test');
+      if ((query instanceof UpdateQueryBuilder || query instanceof DeleteQueryBuilder) && condition === 'grouped') {
         scope(query, tenant.id);
       } else if (query instanceof UpdateQueryBuilder || query instanceof DeleteQueryBuilder) {
         query.where('tenant_id', tenant.id);

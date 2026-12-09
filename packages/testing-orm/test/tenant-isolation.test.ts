@@ -111,6 +111,13 @@ describe('tenantIsolation()', function () {
       });
     }
 
+    for (const kind of ['update-tenant', 'model-less-update-tenant'] as const) {
+      it(`finds a ${kind} that moves a row of A to the other tenant when writes are confined but the tenant column is not kept`, async () => {
+        const fakes = [confineSelectsFor(BOTH), confineWritesFor(BOTH, 'grouped', 'write')];
+        expect(await failureOf(fakes, { operations: [kind], numRuns: 10 })).to.match(new RegExp(`${kind} in t1 changed rows of t2: iso_(parent|child) #\\d+`));
+      });
+    }
+
     it('finds an update-or whose orWhere escapes a tenant condition put in front of it', async () => {
       const fakes = [confineSelectsFor(BOTH), confineWritesFor(BOTH, 'first')];
       expect(await failureOf(fakes, { operations: ['update-or'], numRuns: 20 })).to.match(/update-or in t1 changed rows of t2: iso_child #\d+/);
@@ -160,8 +167,10 @@ describe('tenantIsolation()', function () {
       it(`passes every write kind when writes are confined and inserts stamped, and reports the refused upsert, on ${dialect}`, async () => {
         const report = await withIsolationApp([confineSelectsFor(BOTH), confineWritesFor(BOTH)], (orm) => tenantIsolation({ ...base(orm), operations: ISOLATION_WRITE_KINDS, numRuns: 30, seed: 3 }), dialect);
         expect(report.refused.get('upsert')).to.deep.eq(['NotSupported: upsert refused for the test']);
+        for (const kind of ['update-tenant', 'model-less-update-tenant'] as const) expect(report.refused.get(kind)).to.deep.eq(['NotSupported: tenant column update refused for the test']);
+        const refusedByDesign: readonly string[] = ['upsert', 'update-tenant', 'model-less-update-tenant'];
         // On PGlite the foreign key of iso_child refuses deleting a parent that still has children.
-        expect([...report.refused].flatMap(([kind, errors]) => errors.filter((error) => kind !== 'upsert' && !error.startsWith('ConstraintViolation')))).to.deep.eq([]);
+        expect([...report.refused].flatMap(([kind, errors]) => errors.filter((error) => !refusedByDesign.includes(kind) && !error.startsWith('ConstraintViolation')))).to.deep.eq([]);
         expect([...report.ran.keys()].sort()).to.deep.eq([...ISOLATION_WRITE_KINDS].sort());
       });
     }
