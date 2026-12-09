@@ -96,6 +96,15 @@ describe('TagBusCacheTags in an authz host', () => {
     expect(new TagBusCacheTags().render(DOMAIN, ['*'])).to.have.members(['authz:root:*', 'authz:cz:*', 'authz:*:*']);
   });
 
+  it('renders nothing, without throwing, for a domain whose service has not booted yet', async () => {
+    testHost.registerInRoot(ChangeBus, testHost.instance(node()));
+    const domains = await testHost.domains();
+    await domains.service('root');
+    domains.create(DOMAIN, 'root');
+
+    expect(new TagBusCacheTags().render(DOMAIN, ['*'])).to.equal(undefined);
+  });
+
   it('renders nothing when the domain or an ancestor rides another bus', async () => {
     await boot(new InProcessChangeBus(), node());
 
