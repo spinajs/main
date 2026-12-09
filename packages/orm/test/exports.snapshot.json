@@ -465,6 +465,7 @@
   "whereInGroups",
   "whereNotAnyPk",
   "wherePk",
+  "whereVisible",
   "writeStatementOf",
   "writeTargetKeys",
   "wroteInScope"
