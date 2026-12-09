@@ -1,5 +1,6 @@
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
+import { inspect } from 'node:util';
 import { DbSession } from '../src/models/DbSession.js';
 import { DefaultSessionIssuer, UserSession as Session, SessionExpirationProvider, encodeSessionData, decodeSessionData, storageKeyOf } from '@spinajs/authn-session';
 import type { ISession } from '@spinajs/authn-session';
@@ -245,6 +246,35 @@ describe('db session provider', function () {
     });
   });
 
+  describe('restore of a row whose Data does not decode', () => {
+    const STORED_DATA = 'refresh-token-kept-in-the-stored-data';
+    // JSON.parse's SyntaxError quotes the first; the Map reviver's TypeError quotes the second.
+    const ROWS: [string, string, typeof Error][] = [
+      ['not JSON', `x${STORED_DATA}`, SyntaxError],
+      ['JSON whose Data the decoder quotes', `{"dataType":"Map","value":["${STORED_DATA}"]}`, TypeError],
+    ];
+    const runsOf = (secret: string) => Array.from({ length: secret.length - 7 }, (_, i) => secret.slice(i, i + 8));
+
+    for (const [label, data, type] of ROWS) {
+      it(`a row whose Data is ${label} still throws a ${type.name} that quotes none of the stored Data`, async () => {
+        const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
+        await store.truncate();
+        const exp = DateTime.now().plus({ minutes: 10 });
+        await (await sessionConnection()).insert().into('user_sessions').values({ SessionId: 'k-quoting', CreatedAt: DateTime.now(), Expiration: exp, Data: data, Subject: 'user:u-q', State: 'active' });
+
+        const error: unknown = await store.restore('k-quoting').then(
+          () => undefined,
+          (err: unknown) => err,
+        );
+
+        expect(error).to.be.instanceOf(type);
+        expect((error as Error).message).to.equal('A session of user:u-q has Data that does not decode');
+        const printed = `${String(error)} ${inspect(error, { depth: null })}`;
+        expect(runsOf(STORED_DATA).filter((run) => printed.includes(run))).to.deep.equal([]);
+      });
+    }
+  });
+
   async function sqlite(): Promise<SqliteOrmDriver> {
     const conn = await sessionConnection();
     if (!(conn instanceof SqliteOrmDriver)) throw new Error('the session connection is not SQLite');
@@ -340,8 +370,8 @@ describe('db session provider', function () {
     }
 
     const REVOCATIONS: [column: string, readable: string, revoke: (store: DbSessionStore) => Promise<number>, unreadable: string[]][] = [
-      // No type, no id, no separator, digits, and a blob the TEXT column keeps as it is.
-      ['ImpersonatorId', "'user:admin'", (store) => store.deleteBySubject(user('admin'), { includeImpersonations: true }), ["''", "'user:'", "':admin'", "'user'", "'user/admin'", "'42'", "X'00'"]],
+      // No type, no id, no separator, digits, a blob the TEXT column keeps as it is, and a type with a '%' principalKey never writes.
+      ['ImpersonatorId', "'user:admin'", (store) => store.deleteBySubject(user('admin'), { includeImpersonations: true }), ["''", "'user:'", "':admin'", "'user'", "'user/admin'", "'42'", "X'00'", "'user%x:admin'"]],
       // Any text is a key; only a blob ('ek-1' as bytes) is not.
       ['ExternalKey', "'ek-1'", (store) => store.deleteByExternalKey('ek-1'), ["X'01'", "X'656B2D31'"]],
     ];
@@ -391,6 +421,20 @@ describe('db session provider', function () {
 
       expect(await store.restore('sx53')).to.equal(null);
       expect(await store.listBySubject(user('admin'), { includeImpersonations: true })).to.deep.equal([]);
+    });
+
+    it('a Subject whose type has a bare % (principalKey never writes one) is no owner; its escaped form still reads', async () => {
+      const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
+      const owner = { type: 'user%x', id: 'admin' };
+
+      await store.truncate();
+      await rewritten(store, 'sx60', 'Subject', "'user%x:admin'");
+      expect(await store.restore('sx60'), 'read as a live session its own revocation cannot match').to.equal(null);
+
+      await store.truncate();
+      await rewritten(store, 'sx60', 'Subject', "'user%25x:admin'");
+      expect((await store.restore('sx60'))?.Subject).to.deep.equal(owner);
+      expect(await store.deleteBySubject(owner)).to.equal(1);
     });
 
     it('logs one warning per read, naming the subject and the column, never the session id', async () => {
