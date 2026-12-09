@@ -22,8 +22,17 @@ Load Sentry before the app, then report two kinds of errors: HTTP requests that 
    Sentry.init({
      dsn: process.env.SENTRY_DSN,
      environment: process.env.NODE_ENV ?? 'development',
-     // Request bodies and cookies are collected by default; they can carry passwords and personal data.
-     dataCollection: { httpBodies: [], cookies: false, userInfo: false },
+     // v11 collects every category not listed here; turn off what may carry passwords or personal data.
+     dataCollection: {
+       httpBodies: [],
+       cookies: false,
+       userInfo: false,
+       databaseQueryData: false,
+       queues: false,
+       stackFrameVariables: false,
+       urlQueryParams: { deny: ['token', 'code', 'email'] },
+       httpHeaders: { request: { deny: ['authorization', 'cookie', 'x-api-key'] }, response: false },
+     },
    });
    ```
 
@@ -45,12 +54,12 @@ Load Sentry before the app, then report two kinds of errors: HTTP requests that 
        this.Order = 2;
      }
 
-     public onAfter({ error, response, req, storage, path }: IReplyContext): void {
+     public onAfter({ error, response, storage, path }: IReplyContext): void {
        if (error === undefined || response.statusCode < 500) {
          return;
        }
        Sentry.captureException(error, {
-         tags: { route: path ?? 'unmatched', method: req.method },
+         tags: { route: path ?? 'unmatched' },
          extra: { requestId: storage.requestId },
        });
      }
@@ -73,10 +82,11 @@ Load Sentry before the app, then report two kinds of errors: HTTP requests that 
        }
        const { error, message, logger } = entry.Variables;
        const tags = { logger };
-       if (error instanceof Error) {
-         Sentry.captureException(error, { tags, extra: { message } });
+       if (error) {
+         const exception = Object.assign(new Error(error.message), { name: error.name, stack: error.stack });
+         Sentry.captureException(exception, { tags, extra: { message } });
        } else {
-         Sentry.captureMessage(error ? `${message}: ${error.message}` : message, { level: 'error', tags });
+         Sentry.captureMessage(message, { level: 'error', tags });
        }
      }
 
@@ -107,7 +117,8 @@ Load Sentry before the app, then report two kinds of errors: HTTP requests that 
 - `Sentry.init` in a module loaded with `--import` runs before the app's modules, so Sentry's instrumentation of Node built-ins is in place when they load.
 - Every reply goes through the reply pipeline, so `SentryErrors.onAfter` sees the action's errors, the error map's replies and the global error answer. A 4xx reply is a client mistake and is not reported.
 - `storage.requestId` ties the Sentry event to the access log line and the problem reply of that request.
-- `Log.flushAll()` on shutdown calls `forceFlush()`, which waits for Sentry to send what it holds.
+- A log entry carries the error as a serialized record (`name`, `message`, `stack`), not as the `Error` itself, so `SentryTarget` builds an `Error` from it; Sentry then groups by the exception and shows its stack.
+- `Log.flushAll()` calls `forceFlush()`, which waits for Sentry to send what it holds. `@spinajs/log` runs it on `beforeExit` only, a clean drain of the event loop: a signal, `process.exit()` and the DI container's dispose skip it, so `await Log.flushAll()` in your `SIGTERM` handler ([Bootstrap, flushing and shutdown](../log/14-bootstrap-flushing-and-shutdown.md)).
 
 ## Variations
 
@@ -119,7 +130,8 @@ Load Sentry before the app, then report two kinds of errors: HTTP requests that 
 
 - **Double reporting.** The HTTP error handler logs each 5xx too. Route only non-HTTP loggers to `SentryTarget`, as in the rules above, or every HTTP error reaches Sentry twice.
 - **Not loaded first.** Importing `instrument.ts` from `index.ts` is too late under ES modules; use `--import`.
-- **Personal data.** The SDK collects request bodies, cookies and headers unless `dataCollection` says otherwise, and a log message may contain user input. Keep the `dataCollection` limits above and send ids, not names.
+- **Personal data.** `@sentry/node` 11 collects every `dataCollection` category you do not name: request and response bodies, cookies, headers, query parameters, the user, database query parameters and rows, queue job arguments and the local variables of stack frames. The sample turns off or filters each of them; extend the deny lists with the names your app uses, and send ids, not names.
+- **Console breadcrumbs.** Sentry's default console integration attaches recent `console` output, `ConsoleTarget` lines included, to every event, so a log message with user input reaches Sentry too. Keep such input out of messages, or remove `consoleIntegration` with `integrations: (all) => all.filter((i) => i.name !== 'Console')`.
 
 ## See also
 

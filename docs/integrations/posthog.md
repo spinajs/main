@@ -112,7 +112,7 @@ Keep one PostHog client in a SpinaJS service, capture events from controllers an
 ## Variations
 
 - **Feature flags.** `this.Client.isFeatureEnabled('new-export', userId)` reads a flag; wrap it in a method of `Analytics`.
-- **Short-lived processes.** In a CLI command or a serverless handler, call `await this.Client.flush()` before the process ends, or create the client with `flushAt: 1`.
+- **Short-lived processes.** In a CLI command or a serverless handler, add a `flush()` method to `Analytics` that awaits `this.Client.flush()` and call it before the process ends, or create the client with `flushAt: 1`.
 - **No events in tests.** Register a subclass of `Analytics` whose `capture` records calls, with `DI.register(FakeAnalytics).as(Analytics)`.
 
 ## Pitfalls
