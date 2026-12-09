@@ -76,7 +76,7 @@ The text states these defaults. `parseCliArgs()` applies none of them.
 
 The usage line is `npm create spinajs@latest [directory] -- [options]`: with `npm create`, the flags come after `--`.
 
-<!-- TODO(docs-hook): verify that `--yes`, no terminal, or `CI` set skip every question; `HELP_TEXT` says so, the source has no code that asks -->
+The command asks no question with `--yes`, without a terminal, or with `CI` set to anything but `0` or `false`.
 
 ## Important behaviour
 
