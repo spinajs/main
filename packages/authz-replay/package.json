@@ -41,7 +41,7 @@
     "compile": "tsc -b tsconfig.build.json",
     "clean": "rimraf lib/ && rimraf tsconfig.build.tsbuildinfo",
     "pretest": "npm run compile",
-    "test": "ts-mocha -p tsconfig.json && ts-mocha -p tsconfig.json --config .mocharc.stores.json",
+    "test": "node ../../scripts/run-each.mjs ts-mocha -p tsconfig.json --- ts-mocha -p tsconfig.json --config .mocharc.stores.json --",
     "lint": "cd ../.. && npm run lint -- packages/authz-replay"
   },
   "files": [
