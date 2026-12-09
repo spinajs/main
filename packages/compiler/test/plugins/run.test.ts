@@ -44,6 +44,23 @@ describe('the plugin pass', () => {
     expect(diagnostics[1].message).to.contain('authz.resources');
   });
 
+  it('keeps a refused list out of the result', () => {
+    const plugin = defineCompilerPlugin({ name: '@fixture/greedy', writes: ['models'], analyze: () => ({ schedules: [{ name: 'Sneaky', className: 'Sneaky', options: {}, source: at(1) }] }) });
+    const { result, codes } = runPlugins([plugin]);
+    expect(result.list('schedules')).to.deep.equal([]);
+    expect(codes()).to.deep.equal(['PLG007']);
+  });
+
+  it('lets what an engine step throws fail the compile', () => {
+    const step: Runnable<ExtractorContext> = {
+      name: 'engine:broken',
+      analyze: () => {
+        throw new Error('engine bug');
+      },
+    };
+    expect(() => runPlugins([step])).to.throw('engine bug');
+  });
+
   it('puts an object section together by key, in fragment order, and lets one writer read a key of the other', () => {
     const authz = defineCompilerPlugin({ name: '@fixture/authz', writes: ['authz.entryPoints', 'authz.ignores'], analyze: () => ({ authz: { ignores: [], entryPoints: [entryPoint] } }) });
     const authzOrm = defineCompilerPlugin({
