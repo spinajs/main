@@ -1,4 +1,5 @@
 import { expect } from 'chai';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { defineCompilerPlugin } from '@spinajs/compiler-api';
 import { analyzePackage } from '../../src/analyze-package.js';
@@ -37,5 +38,6 @@ describe('analyzePackage runs compiler plugins', () => {
     const fragment = await analyzePackage({ tsconfig: 'test/fixtures/pkg-basic/tsconfig.json', packageRoot: 'test/fixtures/pkg-basic' });
     expect(Object.keys(fragment)).to.deep.equal(Object.keys(JSON.parse(JSON.stringify(fragment)) as object));
     expect(fragment.diagnostics.filter((d) => d.code.startsWith('PLG'))).to.deep.equal([]);
+    expect(fragment).to.deep.equal(JSON.parse(readFileSync('test/__snapshots__/pkg-basic.fragment.json', 'utf8')));
   });
 });

@@ -9,6 +9,7 @@ import { isDeclaredIn } from '../../src/schema/framework-members.js';
 import { escapesIn } from '../../src/extractors/tenancy-escapes.js';
 import { tenantModelsOf } from '../../src/extractors/tenant-models.js';
 import { tenancySectionOf } from '../../src/extractors/tenancy.js';
+import { flowPassOf } from '../../src/extractors/authz-flow.js';
 
 const analyzed = new Map<string, Promise<ManifestFragment>>();
 
@@ -361,6 +362,23 @@ describe('tenancy walks of a program without a tenancy package', () => {
   it('resolve no call, decorator or registration', async () => {
     expect(await lookups('authz-pkg')).to.equal(0);
     expect(await lookups('tenancy-pkg')).to.be.greaterThan(0);
+  });
+
+  it('run the flow pass only for a package that declares tenancy', async () => {
+    const passes = async (name: string): Promise<number> => {
+      const { controllers, authz } = await fixture(name);
+      const loaded = createProgramFromTsconfig(`test/fixtures/${name}/tsconfig.json`);
+      const ctx = createContext(loaded, name, `test/fixtures/${name}`);
+      let count = 0;
+      const flow = () => {
+        count++;
+        return flowPassOf(ctx, loaded.sourceFiles, authz?.entryPoints ?? [], { controllers, socketControllers: [] });
+      };
+      tenancySectionOf(ctx, loaded.sourceFiles, { controllers, schedules: [], queueMessages: [], authz, models: [], flow });
+      return count;
+    };
+    expect(await passes('authz-pkg')).to.equal(0);
+    expect(await passes('tenancy-pkg')).to.equal(1);
   });
 
   it('count a package whose files sit under a nameless nested package.json, as isDeclaredIn does, and read its decorators', async () => {
