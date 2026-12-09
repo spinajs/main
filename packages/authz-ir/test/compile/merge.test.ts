@@ -202,4 +202,11 @@ describe('mergeFragments: fallbacks', () => {
     expect(Object.keys(ir.types.file.relations)).to.not.include('viewer');
     expect(ir.types.file.relations.owner).to.deep.equal(resolver('file', 'owner'));
   });
+
+  it('leaves out a fallback named parent and reports it, so the type keeps its ancestry', () => {
+    const { ir, conflicts } = mergeFragments([{ model: 'rbac', fallbacks: { dir: { parent: resolver('dir', 'parent'), viewer: resolver('dir', 'viewer') } } }]);
+    expect(conflicts.map((c) => c.path)).to.deep.equal(['types.dir.relations.parent']);
+    expect(ir.types.dir.relations.parent).to.deep.equal({ allowed: ['$global'], source: { kind: 'ancestor', via: '$global' } });
+    expect(ir.types.dir.relations.viewer).to.deep.equal(resolver('dir', 'viewer'));
+  });
 });

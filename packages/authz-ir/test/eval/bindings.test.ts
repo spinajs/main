@@ -73,4 +73,29 @@ describe('a permission bound to several types (PermissionBinding.also)', () => {
     expect(out.permissions['doc:read']).to.equal('doc#view');
     expect(out.problems).to.include('doc:read: bound to doc, folder; a ReBAC permission names one type, so only doc is kept');
   });
+
+  it('checks a second type through its own relation', async () => {
+    const ir = docsIR();
+    ir.permissions['doc:read'] = { ...ir.permissions['doc:read'], also: { folder: 'owner' } };
+    const f1 = folder('f1');
+    const ev = new IREvaluator(ir, new MemoryTupleSource(ir).add(f1, 'viewer', user('u1')).add(f1, 'owner', user('u2')));
+    const truth = async (id: string) => (await ev.check({ principal: user(id), permission: 'doc:read', resource: f1 })).truth;
+    expect([await truth('u1'), await truth('u2')]).to.deep.equal(['deny', 'allow']);
+  });
+
+  it('combines each type through its own route', () => {
+    const tuples = { kind: 'tuples', store: 't' } as const;
+    const rel = (n: string) => ({ doc: { relations: { [n]: { allowed: ['user'], source: tuples } }, permissions: {} }, folder: { relations: { [n]: { allowed: ['user'], source: tuples } }, permissions: {} } });
+    const a: IRFragment = { model: 'a', types: rel('ok'), permissions: { 'doc:read': { type: 'doc', also: ['folder'], permit: 'ok', source } } };
+    const b: IRFragment = { model: 'b', types: rel('no'), permissions: { 'doc:read': { type: 'doc', also: ['folder'], deny: 'no', source } } };
+    const { ir } = mergeFragments([a, b], { combine: { default: { algorithm: 'deny-overrides' }, types: { folder: { algorithm: 'permit-overrides' } } } });
+    // permit-overrides on folder: the permit alone grants there; deny-overrides on doc subtracts the deny.
+    expect([ir.permissions['doc:read'].also, ir.types.doc.permissions.perm_doc_read]).to.deep.equal([{ folder: 'ok' }, { exclusion: { base: { computed: 'ok' }, subtract: { computed: 'no' } } }]);
+  });
+
+  it('reports an also that names the binding\'s own type', () => {
+    const ir = both();
+    ir.permissions['doc:read'] = { ...ir.permissions['doc:read'], also: { doc: 'view', folder: 'view' } };
+    expect(validateIR(ir).map((d) => [d.code, d.message])).to.deep.equal([['IR005', 'doc:read: also names doc, the type it is bound to']]);
+  });
 });

@@ -196,7 +196,7 @@ class Compiler {
     for (const t of types) for (const relation of relations) this.resolved(t, relation);
   }
 
-  /** ACL rows name principals, their type wildcards and subject sets. */
+  /** Rows a RelationResolver reads may name principals, their type wildcards and subject sets. */
   private resolved(t: ResourceType, relation: string): void {
     const at = (this.fallbacks[t] ??= {});
     at[relation] ??= { allowed: this.subjects(), source: { kind: 'resolver', type: t, relation } };

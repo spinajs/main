@@ -48,7 +48,8 @@ export interface HistoryContributor {
   subjectAt(image: unknown, at: Date): TupleSubjectRef | undefined;
   /**
    * Whether a change's `edge` belongs to a read of `object`: a relation that holds on the paths under a row (a file
-   * ACL row on a directory) widens it. Default: the edge's object is `object`.
+   * ACL row on a directory) widens it. Default: the edge's object is `object`. `reverse` reads do not consult it: a
+   * contributor that defines `covers` answers `currentReverse` as a gap.
    */
   covers?(edge: HistoryEdge, object: ObjectRef): boolean;
   /**
