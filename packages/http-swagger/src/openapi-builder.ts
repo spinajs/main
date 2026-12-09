@@ -1524,7 +1524,13 @@ ${line}` : line;
     // carry their own field name too. A single body param never reaches this branch.
     const formRequired: string[] = [];
 
+    // `FromBody` counts only `@Body()` arguments: the only one is read as the whole body whatever other body arguments
+    // the route has, so its schema is the root and the other arguments are fields next to it.
+    const fromBody = hasFile ? [] : bodyParams.filter((bp) => FROM_BODY.has(bp.param.Type));
+    const wholeBody = fromBody.length === 1 && !this.BodyArg.readsValue(fromBody[0].param) ? fromBody[0] : undefined;
+
     for (const bp of bodyParams) {
+      if (bp === wholeBody) continue;
       const name = bp.param.Name || `param_${bp.param.Index}`;
       const expanded = this.expandNamedSchemas(this.schemaFromParam(bp.param, bp.doc?.type));
       const isForm = bp.param.Type === ParameterType.FromForm || (bp.param.Type as string) === 'FromForm';
@@ -1561,15 +1567,18 @@ ${line}` : line;
         .map((bp) => bp.param.Name || `param_${bp.param.Index}`),
     ];
 
+    const fields: IOpenApiSchema = {
+      type: 'object',
+      properties,
+      ...(required.length > 0 ? { required } : {}),
+    };
+
     return {
+      ...(wholeBody ? { description: wholeBody.doc?.description } : {}),
       required: true,
       content: {
         [contentType]: {
-          schema: {
-            type: 'object',
-            properties,
-            ...(required.length > 0 ? { required } : {}),
-          },
+          schema: wholeBody ? { allOf: [this.expandNamedSchemas(this.schemaFromParam(wholeBody.param, wholeBody.doc?.type)), fields] } : fields,
         },
       },
     };
