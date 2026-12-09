@@ -47,7 +47,7 @@ sequenceDiagram
 
 They are listed in `FS_PERMISSIONS` and apply to the types `fs`, `dir` and `file`. What each method needs per target is the action table of [`@spinajs/fs`](../fs/07-middlewares.md).
 
-A path is the ref `{ type: 'file' | 'dir', id: '<fs>:<path>' }`; the filesystem root is `{ type: 'fs', id: '<fs>' }`. Ancestors are the parent directories, then the `fs` ref, then global (`fsAncestors`). Helpers: `fsRef`, `parseFsRef`, `fsRow` and `fsRowOf`. The row is passed as the subject of every check, so relation grants and `resource.*` conditions answer definitely.
+A path is the ref `{ type: 'file' | 'dir', id: '<fs>:<path>' }`; the filesystem root is `{ type: 'fs', id: '<fs>' }`. Ancestors are the parent directories, then the `fs` ref, then global (`fsAncestors`). The policy IR has the same chain, so `authz:verify` and decision replay read a role held at a directory or a filesystem for what is under it: the import registers `fsToIR()`, which gives each file and directory its directory or the filesystem root as `parent` (`ancestor` via `fs`) and the filesystem `$global`. Helpers: `fsRef`, `parseFsRef`, `fsRow` and `fsRowOf`. The row is passed as the subject of every check, so relation grants and `resource.*` conditions answer definitely.
 
 ## Signed URLs
 

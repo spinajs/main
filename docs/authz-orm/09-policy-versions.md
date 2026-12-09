@@ -15,6 +15,7 @@ The hash is the hash of the **config IR**: the policy declared in configuration 
 | ABAC `ConfigPolicyStore` policies | compiled | compiled |
 | ABAC `DbPolicyStore` / `MemoryPolicyStore` policies | not compiled; `stored:abac:<store>` (for `DbPolicyStore`, `stored:abac:db`) added to `abac_permit_<P>` and `abac_deny_<P>` of every registered permission | compiled |
 | `authz.rebac.namespaces`, `@Parent`, `@Owner`, `@Self`, `@Relation` | compiled | compiled |
+| `IRFragmentSource` registrations (the scope chain of fs refs of `@spinajs/authz-fs`) | compiled | compiled |
 | models without `toIR`, custom combinators | `opaque` entries | the same |
 
 What it does not cover:
