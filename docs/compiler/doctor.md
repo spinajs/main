@@ -35,12 +35,12 @@ A linked code has its own page in [Diagnostic codes](diagnostics/README.md), wit
 | [BLD001](diagnostics/BLD001.md) | error | a dependency fragment older than its build output, or missing |
 | [ORM001](diagnostics/ORM001.md) | warning | a model loaded from the database by `@FromModel` (kind `FromDbModel`) that is not an `@AccessResource`. `@AsModel` (`AsDbModel`) builds the model from the request and is not reported. The model is found by its id (`<package>:<ClassName>`): the package the argument's type lives in (only that one when the build recorded it), else the route's own package, else the only model of that name; two same-named models and no way to choose give no finding |
 | [SCH003](diagnostics/SCH003.md) | warning | an explicit `@Schema` that differs structurally from the schema derived from its class |
-| SOCK001 | error | a socket controller bound to a contract (`@SocketController(prefix, { contract })`) has no `@Command` or `@OnEvent` for a name the contract declares, or the bound contract is not in the manifest |
-| SOCK002 | warning | a handler payload that accepts less than the contract lets a client send |
-| SOCK003 | warning | a handler result that returns more than the contract promises |
-| SOCK004 | warning | the contract named in `@SocketController(prefix, { contract })` cannot be resolved: it is not a `defineContract()` variable of this package and no dependency with a manifest fragment exports it, so the controller is left unbound |
-| SOCK005 | error | two `defineContract` declarations share one contract id |
-| SOCK006 | warning | a `$data` pointer in a contract payload schema names no property, or an optional one: Ajv then skips the rule without an error |
+| [SOCK001](diagnostics/SOCK001.md) | error | a socket controller bound to a contract (`@SocketController(prefix, { contract })`) has no `@Command` or `@OnEvent` for a name the contract declares, or the bound contract is not in the manifest |
+| [SOCK002](diagnostics/SOCK002.md) | warning | a handler payload that accepts less than the contract lets a client send |
+| [SOCK003](diagnostics/SOCK003.md) | warning | a handler result that returns more than the contract promises |
+| [SOCK004](diagnostics/SOCK004.md) | warning | the contract named in `@SocketController(prefix, { contract })` cannot be resolved: it is not a `defineContract()` variable of this package and no dependency with a manifest fragment exports it, so the controller is left unbound |
+| [SOCK005](diagnostics/SOCK005.md) | error | two `defineContract` declarations share one contract id |
+| [SOCK006](diagnostics/SOCK006.md) | warning | a `$data` pointer in a contract payload schema names no property, or an optional one: Ajv then skips the rule without an error |
 | AUTHZ003 | error / warning | a socket command or event with no `@SocketAccess`, `@SocketPolicy` or `@SocketPolicyGroup` on it or on its class: the server denies it (a warning while `http.socket.access.default` is `'allow'`) |
 | AUTHZ004 | warning | a queue handler of the app that declares neither `@Job({ access })` nor `@SystemTask(reason)`; `runAs: 'system'` alone does not count |
 | AUTHZ005 | warning | a permission an entry point of the app checks that is not in the catalogue (`--config`) |
