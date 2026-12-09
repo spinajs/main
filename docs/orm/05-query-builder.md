@@ -113,7 +113,7 @@ Insert, update, delete and truncate builders resolve with whatever the dialect d
 | `whereOnJoin(callback)` | conditions from `callback` | In a populated relation they go to the relation's `JOIN ... ON`; on a root query they act as `WHERE`. |
 | `clearWhere()` | | Drops every where statement. |
 
-On a builder bound to a model, `where()` and `whereNull()` / `whereNotNull()` throw `InvalidArgument` (`column X not exists in model Y`) for a column that is neither a descriptor column, a primary key column nor a property on the model prototype.
+On a builder bound to a model, `where()` and `whereNull()` / `whereNotNull()` throw `InvalidArgument` (`column X not exists in model Y`) for a column that is neither a descriptor column, a primary key column nor a property on the model prototype. `whereIn()` / `whereNotIn()` with a list of values (and `where(column, 'in' | 'not in', list)`) apply the same rule once the ORM has read the model's table (`Orm.reloadTableInfo()` found it), and only when the query reads that table: a model whose table was not read, and the junction table a many-to-many populate reads under the target model, are not checked. A wrapped column and a sub-query are not checked; `whereIn()` with an empty list compiles `1 = 0` without the column.
 
 #### Primary key helpers
 

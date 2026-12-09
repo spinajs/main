@@ -384,6 +384,8 @@ describe('Orm relations tests', () => {
           Aggregate: false,
             Virtual: false,
           },
+          // the foreign key of the has-many relation that loads these rows
+          { Type: 'INT', MaxLength: 0, Comment: '', DefaultValue: null, NativeType: 'INT', Unsigned: false, Nullable: true, PrimaryKey: false, AutoIncrement: false, Name: 'rel_2', Converter: null, Schema: 'sqlite', Unique: false, Uuid: false, Ignore: false, IsForeignKey: false, ForeignKeyDescription: null, Aggregate: false, Virtual: false },
         ]);
       }),
     );
@@ -432,6 +434,8 @@ describe('Orm relations tests', () => {
           Aggregate: false,
             Virtual: false,
           },
+          // the foreign key of the has-many relation that loads these rows
+          { Type: 'INT', MaxLength: 0, Comment: '', DefaultValue: null, NativeType: 'INT', Unsigned: false, Nullable: true, PrimaryKey: false, AutoIncrement: false, Name: 'rel_1', Converter: null, Schema: 'sqlite', Unique: false, Uuid: false, Ignore: false, IsForeignKey: false, ForeignKeyDescription: null, Aggregate: false, Virtual: false },
         ]);
       }),
     );
