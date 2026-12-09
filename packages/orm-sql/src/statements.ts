@@ -572,7 +572,7 @@ export class SqlJoinStatement extends JoinStatement {
       builder.setAlias(this.sourceAlias(builder, sourceModelDriver.Options.AliasSeparator));
     }
 
-    const sourceTableAlias = this._options.builder?.TableAlias;
+    const sourceTableAlias = builder?.TableAlias;
     const joinTableAlias = this._options.joinTableAlias ? this._options.joinTableAlias : `${joinModelDriver.Options.AliasSeparator}${joinModel?.Name}${joinModelDriver.Options.AliasSeparator}`;
 
     let sourceTable = sourceModel ? sourceModel.TableName : this._options.builder ? this._options.builder.Table : null;

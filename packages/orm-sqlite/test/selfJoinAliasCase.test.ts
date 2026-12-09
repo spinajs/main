@@ -120,4 +120,12 @@ describe('a self join whose table and model differ only in letter case', functio
     expect(statement).to.contain(' as `$f$`');
     expect(statement).to.contain(' as `$SjFolder$`');
   });
+
+  it('steps past every alias a join already took', () => {
+    const query = SjFolder.query()
+      .leftJoin({ joinModel: SjFolder, joinTableAlias: '$sjfolder_1$', joinTableForeignKey: 'parent_id', sourceTablePrimaryKey: 'Id' })
+      .leftJoin('Parent');
+
+    expect(sql(query)).to.match(/ FROM \S+ as `\$sjfolder_2\$` /);
+  });
 });
