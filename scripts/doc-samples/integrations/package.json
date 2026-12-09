@@ -10,10 +10,14 @@
     "@paddle/paddle-node-sdk": "3.13.0",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
+    "@sendgrid/mail": "8.1.6",
     "@types/pg": "8.23.1",
+    "bullmq": "6.7.13",
     "drizzle-orm": "0.45.4",
     "pg": "8.23.1",
+    "postmark": "5.1.1",
     "prisma": "7.10.1",
+    "resend": "6.43.0",
     "stripe": "23.3.0",
     "typeorm": "1.1.4"
   }
