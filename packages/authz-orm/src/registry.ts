@@ -263,7 +263,11 @@ export function namedRelation(entry: ResourceEntry, name: string): OwnerColumns 
 
 const declaresParents = (entry: ResourceEntry | undefined): boolean => entry?.parents.some((p) => p.derived !== true) ?? false;
 
-/** The parents of a row's table, and for each parent column the class whose own entry has it: its changes are logged and named under that class. */
+/**
+ * The parents of a row's table, and for each parent column the class its changes are logged and named under: of the
+ * classes of the table whose own entry has the column, the one whose name sorts first, so the policy hash does not depend
+ * on registration order.
+ */
 export interface TableParents {
   readonly entry: ResourceEntry;
   readonly sources: ReadonlyMap<string, ModelClass>;
@@ -295,7 +299,10 @@ export function tableParents(model: ModelClass, entry: ResourceEntry): TablePare
   for (const p of base.parents) add(p, base.registered);
   for (const e of [...classes, entry]) for (const p of e.parents) if (p.derived === true) add(p, e.registered);
   const parents = [...found.values()].map((f) => f.parent);
-  const sources = new Map([...found].map(([column, f]) => [column, f.from]));
+  const candidates = [...classes, entry];
+  const sources = new Map(
+    parents.map((p) => [p.column, candidates.filter((e) => e.parents.some((x) => x.column === p.column)).map((e) => e.registered).reduce((a, b) => (nameOf(b) < nameOf(a) ? b : a))]),
+  );
   const same = parents.length === entry.parents.length && parents.every((p) => entry.parents.includes(p));
   return { entry: same ? entry : { ...entry, parents }, sources };
 }

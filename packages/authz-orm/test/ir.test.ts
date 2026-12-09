@@ -108,8 +108,8 @@ describe('authz-orm: ormToIR', () => {
     }
   }
 
-  it('names the parents of a class with only derived parents after the class that declares them, so the classes of one table agree', () => {
-    withTenantJobs('both', (Job) => {
+  it('gives a class with only derived parents the parents of its table, named as every class there names them, so the classes agree', () => {
+    withTenantJobs('both', (Job, ArchivedJob) => {
       const fragments = ormToIR();
       // Before the fix, the parentless class's fragment came first and mergeFragments kept its `parent`.
       expect(fragments.map((f) => f.model)).to.deep.equal(['orm:ArchivedJob', 'orm:Job']);
@@ -117,7 +117,8 @@ describe('authz-orm: ormToIR', () => {
       expect(conflicts).to.deep.equal([]);
       expect(ir.types.job.relations).to.deep.include({
         parent_project_id: { allowed: ['project'], source: { kind: 'column', model: Job.name, column: 'project_id' } },
-        parent_tenant_id: { allowed: ['tenant'], source: { kind: 'column', model: Job.name, column: 'tenant_id' } },
+        // Both classes have the column: the one whose name sorts first.
+        parent_tenant_id: { allowed: ['tenant'], source: { kind: 'column', model: ArchivedJob.name, column: 'tenant_id' } },
         parent: { allowed: ['project', 'tenant'], source: { kind: 'ancestor', via: 'orm' } },
       });
     });
@@ -140,6 +141,31 @@ describe('authz-orm: ormToIR', () => {
       );
     });
   }
+
+  it('names a parent column after the same class whichever class of the table registered first, so the policy hash does not depend on it', () => {
+    const compiled = (order: readonly ('ArchivedTask' | 'Task' | 'Task2')[]): string => {
+      resetRegistry();
+      @Model('ir_tasks')
+      class ArchivedTask extends ModelBase {
+        @Primary() public id: number;
+      }
+      @Model('ir_tasks')
+      class Task extends ModelBase {
+        @Primary() public id: number;
+        @Parent('project') public project_id: number;
+      }
+      @Model('ir_tasks')
+      class Task2 extends ModelBase {
+        @Primary() public id: number;
+        @Parent('project') public project_id: number;
+      }
+      const classes = { ArchivedTask, Task, Task2 };
+      for (const name of order) AccessResource('task')(classes[name]);
+      return JSON.stringify(ormToIR().sort((a, b) => (a.model < b.model ? -1 : 1)));
+    };
+    expect(compiled(['ArchivedTask', 'Task2', 'Task'])).to.equal(compiled(['ArchivedTask', 'Task', 'Task2']));
+    expect(compiled(['Task2', 'Task', 'ArchivedTask'])).to.include('"model":"Task","column":"project_id"').and.not.include('"model":"Task2"');
+  });
 
   it('names a derived parent only the class without @Parent has after that class, as the changelog logs it and replay reads it', () => {
     withTenantJobs('ArchivedJob', (Job, ArchivedJob) => {

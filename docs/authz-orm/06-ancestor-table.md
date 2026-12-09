@@ -136,7 +136,8 @@ A derived parent on a column that is a `@Parent` of another type fails when the 
 `derived: true` and declares nothing: a class whose only parents are derived writes and rebuilds the links of its table by
 the parents, declared and derived, of the class of its type on that table that declares them, with its own derived ones
 beside them. Every class of the type on the table takes the parents derived for any class there, whichever registered
-first, and a change of such a column is logged, and named in the policy, under a class whose own entry has it. A derived
+first. A change of a parent column is logged, and named in the policy, under the class whose name sorts first among the
+classes of the table whose own entry has the column, so the policy hash does not depend on registration order. A derived
 parent on a column another class of the table declares or derives as a parent of another type fails when a class of the
 table writes or the table is read. The source is known only in a process that loaded the module, which is why
 `authz:ancestors-rebuild` refuses to drop links it cannot see.
