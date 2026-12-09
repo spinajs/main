@@ -18,7 +18,7 @@ authz-orm keeps the table right on every ORM write of an `@AccessResource` model
 4. For an update or a delete, the capture's key select finds the ids the write reaches: the same where statements, as `SYSTEM`, soft-deleted and archived rows included. An upsert's rows are found by its key and unique columns.
 5. The statement runs.
 6. `observe(write)` updates the table from the rows the capture hands it:
-   - **insert**: `rebuildFrom()` writes the ancestors of each row the insert wrote or, for an upsert, updated.
+   - **insert**: `rebuildFrom()` writes the ancestors of each row the insert wrote or, for an upsert, updated, and of the rows that already name it. After the commit, those rows are published when the insert created the row they name.
    - **update**: `rebuildFrom()` recomputes each moved row and every resource the table lists below it. After the commit, the rows whose `@Parent` value changed are published ([Publishing a move](#publishing-a-move)).
    - **delete**: the rows that are gone after the statement go to `removeNodes()`, which drops their rows and recomputes everything below them without them. `cleanupDeleted()` then forgets their scopes.
 7. The closure itself is `closeOver()`: for each direct parent `p` of a row, `p` at depth 1 and every ancestor of `p` one level deeper. Where two chains meet, the smallest depth wins. A loop in the `@Parent` links throws `AuthzConfigError` (`the @Parent links form a cycle through <type>:<id>`).
@@ -72,8 +72,8 @@ await reparent(Project, ['p1'], 'org-2');
 | --- | --- |
 | `Model.update({ parent_id }).where(...)`, `reparent()` | one change naming the rows whose value changed; rows that already had the new value, and a statement that reaches no row, publish nothing |
 | `row.parent_id = x; await row.update()`, a `@BelongsTo` relation's `set()` | the row, when the value changed; an unchanged value writes no statement at all |
-| An upsert (`InsertOrUpdate`, `onDuplicate().update()`, `orReplace()`) | the rows it updated under another parent. When the capture could not read its rows (see "Important behaviour"), every primary key it names, moved or not |
-| A plain insert | nothing: no row changed its parent |
+| An upsert (`InsertOrUpdate`, `onDuplicate().update()`, `orReplace()`) | the rows it updated under another parent, and the existing rows that name a row it created as their parent. When the capture could not read its rows (see "Important behaviour"), every primary key it names, moved or not, and every existing row that names one of them |
+| A plain insert | the existing rows that already name an inserted row as their parent (children written before it, or a parent deleted and inserted again): their ancestors change with it. An insert that no row names publishes nothing |
 | A soft delete, an archive or their undo (`destroy()` of a `@SoftDelete` model, `archive()` of an `@Archived` one, an update of either column, an upsert that updates either column or replaces the row) | the rows that existed before the write and whose visibility changed; a row an upsert inserts publishes nothing, as a plain insert. When the capture could not read an upsert's rows, or the write reached a row whose key has no key text (a `REAL`, a date), every decision of the domain (`*`): the row it reached may be one it does not name |
  Raw SQL, `driver.update()` (no model), `rebuildFrom()` in your own transaction | nothing: the write capture does not see them |
 | `authz:ancestors-rebuild` | after each type's commit, one change naming every resource whose rows it added, deleted or gave another depth (`*` past 1000 resources of that type: the cut applies per type, not per run); a type whose rows were already right publishes nothing |
