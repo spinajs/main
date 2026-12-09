@@ -104,9 +104,48 @@ function skipsValue(v: unknown, options?: IDehydrateOptions): boolean {
 }
 
 export class StandardModelWithRelationsDehydrator extends StandardModelDehydrator {
+  // An explicit stack, not recursion: a deep tree (a long parent chain) overflowed the call stack.
   public dehydrate(model: ModelBase<unknown>, options?: IDehydrateOptions): any {
-    const obj = super.dehydrate(model, options);
+    const root = {};
+    const pending: IPendingStep[] = [];
+    // A subclass that post-processes dehydrate() must see every nested model, so its tree recurses as before.
+    const ownWalk = this.dehydrate === StandardModelWithRelationsDehydrator.prototype.dehydrate;
+    // The ORM wires back-references itself (a populated child's parent relation), so a cycle is a real input.
+    const onPath = new Set<ModelBase>([model]);
+    this.dehydrateNode(model, options, root, pending);
+
+    for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+      if ('leave' in next) {
+        onPath.delete(next.leave);
+        continue;
+      }
+
+      const { model: member, options: parentOptions, place } = next;
+      if (onPath.has(member)) {
+        throw new OrmException(`dehydrateWithRelations(): ${next.owner.constructor.name}.${next.relation} leads back to ${member.constructor.name}, a model it is nested in (a populated back-reference); omit that relation`);
+      }
+
+      // A member that dehydrates its own way, or with another dehydrator, is asked as before; only its subtree recurses.
+      if (!ownWalk || overridesDehydrate(member) || member.Container.resolve(StandardModelWithRelationsDehydrator).constructor !== this.constructor) {
+        place(member.dehydrateWithRelations({ ...parentOptions, omit: [] }));
+        continue;
+      }
+
+      const obj = {};
+      place(obj);
+      onPath.add(member);
+      pending.push({ leave: member });
+      this.dehydrateNode(member, { ...parentOptions, omit: [...(member.ModelDescriptor?.Hidden ?? [])] }, obj, pending);
+    }
+
+    return root;
+  }
+
+  /** Fills `obj` with the model's columns and queues its populated relation members, first member on top. */
+  protected dehydrateNode(model: ModelBase, options: IDehydrateOptions | undefined, obj: Record<string, unknown>, pending: IPendingStep[]): void {
+    Object.assign(obj, super.dehydrate(model, options));
     const relArr = [...model.ModelDescriptor!.Relations.values()];
+    const members: IPendingMember[] = [];
 
     for (const val of relArr) {
       if (options?.omit && options?.omit.indexOf(val.Name) !== -1) {
@@ -114,18 +153,18 @@ export class StandardModelWithRelationsDehydrator extends StandardModelDehydrato
       }
 
       if (val.Type === RelationType.One) {
-        if ((model as any)[val.Name]?.Value) {
-          (obj as any)[val.Name] = (model as any)[val.Name].Value.dehydrateWithRelations({
-            ...options,
-            omit: []
-          });
-        } else if ((obj as any)[val.Name] instanceof SingleRelation) {
+        const related: ModelBase | undefined = Reflect.get(model, val.Name)?.Value;
+        if (related) {
+          // set now so the key keeps its place among the relations
+          obj[val.Name] = undefined;
+          members.push({ model: related, options: options ?? {}, place: (data) => (obj[val.Name] = data), owner: model, relation: val.Name });
+        } else if (obj[val.Name] instanceof SingleRelation) {
           // `@Filterable` on a `@BelongsTo` property creates a Virtual column whose value
           // is the raw SingleRelation wrapper. When the relation is not populated that
           // wrapper ends up in the output and causes a circular-reference JSON error
           // (_owner → model → relation → _owner). Remove it unconditionally — the FK
           // column is already present under its own name.
-          delete (obj as any)[val.Name];
+          delete obj[val.Name];
         }
 
         // An unpopulated relation writes NOTHING. It used to fall back to the raw foreign key
@@ -138,20 +177,17 @@ export class StandardModelWithRelationsDehydrator extends StandardModelDehydrato
         // The link is not lost. The foreign key column is dehydrated like any other column above,
         // which is the honest place for it: one name, one type, always present.
       } else {
-        if ((model as any)[val.Name]) {
-          const v = [...((model as any)[val.Name] as Relation<ModelBase, any, typeof ModelBase>)];
-          if (v.length === 0) {
-            (obj as any)[val.Name] = [];
-          } else {
-            (obj as any)[val.Name] = v.map((x) => x.dehydrateWithRelations({
-              ...options,
-              omit: []
-            }));
-          }
+        const list: Relation<ModelBase, any, typeof ModelBase> | undefined = Reflect.get(model, val.Name);
+        if (list) {
+          const out: unknown[] = [];
+          obj[val.Name] = out;
+          [...list].forEach((x, i) => members.push({ model: x, options: options ?? {}, place: (data) => (out[i] = data), owner: model, relation: val.Name }));
         }
       }
     }
 
-    return obj;
+    for (let i = members.length - 1; i >= 0; i--) {
+      pending.push(members[i]);
+    }
   }
 }

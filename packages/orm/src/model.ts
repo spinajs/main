@@ -1359,19 +1359,12 @@ function _prepareOrderBy(description: IModelDescriptor, query: IOrderByBuilder, 
 }
 
 
-/** `data` with every value whose column has a converter in its database form, as an insert converts it. */
-function _toColumnValues(data: Record<string, unknown>, descriptor: IModelDescriptor): Record<string, unknown> {
-  const values: Record<string, unknown> = {};
-
-  for (const [key, value] of Object.entries(data)) {
-    if (descriptor.Columns.find((c) => c.Name === key)?.Ignore) {
-      continue;
-    }
-
-    values[key] = columnToDb(descriptor, key, value);
-  }
-
-  return values;
+/**
+ * The keys of `data` that name neither a column nor a relation, bound as they are since no converter exists for them:
+ * a model whose table was missing when the Orm read it knows only its declared columns, and its static update writes the rest.
+ */
+function _undescribedValues(data: object, descriptor: IModelDescriptor): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(data).filter(([key, value]) => value !== undefined && !descriptor.Relations.has(key) && !descriptor.Columns.some((c) => c.Name === key)));
 }
 
 function _rowsOf(data: unknown): unknown[] {
@@ -1591,8 +1584,14 @@ export const MODEL_STATIC_MIXINS = staticMixins({
       throw new OrmException(`use model::update() function to update model`);
     }
 
-    const { query, description } = createQuery(this, UpdateQueryBuilder);
-    const values = _toColumnValues(data, description);
+    const { query, description, container } = createQuery(this, UpdateQueryBuilder);
+    const converter = container.resolve(ObjectToSqlConverter);
+    const values = { ..._undescribedValues(data, description), ...(converter.toSql(data, description) as Record<string, unknown>) };
+    // An empty update stays refused by the compiler rather than becoming a write of the stamp alone.
+    const updatedAt = description.Timestamps?.UpdatedAt;
+    if (updatedAt && Object.keys(values).length !== 0 && !Object.prototype.hasOwnProperty.call(values, updatedAt)) {
+      Object.assign(values, converter.toSql({ [updatedAt]: DateTime.utc() }, description));
+    }
     // a bulk update has no old version to match, but it must still invalidate every copy read before it
     const version = bulkVersionColumn(description, values);
     return version ? query.update(values).increment(version) : query.update(values);
