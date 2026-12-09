@@ -29,7 +29,7 @@ export interface TenancyInputs {
   controllers: ControllerEntry[];
   schedules: ScheduleEntry[];
   queueMessages: QueueMessageEntry[];
-  authz: AuthzSection | undefined;
+  authz: Pick<AuthzSection, 'entryPoints'> | undefined;
   models: TenancyModel[];
   /** The flow pass of the `authz` section; without it the section lists no reaches. */
   flow?: FlowPass;
