@@ -3,13 +3,13 @@ import { expect } from 'chai';
 import 'mocha';
 import { makeDriver, ormApp, registerRelationHydrators } from './misc.js';
 import { Orm, confinesEveryLevel } from '../src/index.js';
-import type { IQueryStatement, OrmDriver, SelectQueryBuilder } from '../src/index.js';
+import type { IQueryStatement, IWhereBuilder, OrmDriver } from '../src/index.js';
 import { Model1 } from './mocks/models/Model1.js';
 import { ModelArchived } from './mocks/models/ModelArchived.js';
 import '../src/bootstrap.js';
 import '@spinajs/log';
 
-function lastStatement(query: SelectQueryBuilder): IQueryStatement {
+function lastStatement(query: IWhereBuilder<unknown>): IQueryStatement {
   const statement = query.Statements.at(-1);
   if (statement === undefined) throw new Error('the query holds no statement');
   return statement;
