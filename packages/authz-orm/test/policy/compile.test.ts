@@ -1,8 +1,9 @@
 import * as chai from 'chai';
 import 'mocha';
 import { StaticModel, testHost } from '@spinajs/authz-testing';
-import { compilePolicy, policyHash } from '@spinajs/authz-ir';
-import type { PolicyService } from '@spinajs/authz-ir';
+import { IRFragmentSource, compilePolicy, policyHash } from '@spinajs/authz-ir';
+import type { IRFragment, PolicyService } from '@spinajs/authz-ir';
+import { DI } from '@spinajs/di';
 
 import { AccessResource, Owner, compileDomainPolicy, ormToIR } from '../../src/index.js';
 import { TestDb } from '../support/db.js';
@@ -45,6 +46,23 @@ describe('compileDomainPolicy', function () {
     expect(b.hash).to.equal(c.hash);
   });
 
+  it('keeps the definition of a registered source over an @AccessResource class on the same relation, as adapter models sort first', async () => {
+    class MemoOwner extends IRFragmentSource {
+      fragment(): IRFragment {
+        return { model: 'adapter:memo', types: { memo: { relations: { owner: { allowed: ['user'], source: { kind: 'tuples', store: 'memo-owners' } } }, permissions: {} } } };
+      }
+    }
+    DI.register(MemoOwner).as(IRFragmentSource);
+    try {
+      const p = await compileDomainPolicy('root', { models: () => [] });
+      expect(p.ir.types.memo.relations.owner.source).to.deep.equal({ kind: 'tuples', store: 'memo-owners' });
+      expect(p.conflicts.map((c) => c.path)).to.deep.equal(['types.memo.relations.owner']);
+    } finally {
+      DI.unregister(IRFragmentSource, MemoOwner);
+      DI.uncache(Array.ofType(IRFragmentSource));
+    }
+  });
+
   it("records authz.principals.companions: 'refuse' in the principal section, and nothing while companions are allowed", async () => {
     const service: PolicyService = { models: () => [] };
     const allowed = await compileDomainPolicy('root', service);
@@ -81,5 +99,75 @@ describe('compileDomainPolicy', function () {
     await compileDomainPolicy('root', service);
     const ms = performance.now() - t;
     expect(ms).to.be.below(500);
+  });
+});
+
+describe('compileDomainPolicy: fragments of the registered IRFragmentSources', function () {
+  this.timeout(60000);
+  const service: PolicyService = { models: () => [] };
+  const chain = (model: string, via: string): IRFragment => ({ model, types: { shelf: { relations: { parent: { allowed: ['$global'], source: { kind: 'ancestor', via } } }, permissions: {} } } });
+
+  /** A scope chain no model and no `@AccessResource` class declares, as a resource adapter registers one. */
+  class ShelfChain extends IRFragmentSource {
+    fragment(): IRFragment {
+      return chain('adapter:shelf', 'shelf');
+    }
+  }
+
+  /** The same relation defined otherwise: the merge keeps the first fragment's definition and reports the other. */
+  class RivalChain extends IRFragmentSource {
+    fragment(): IRFragment {
+      return chain('adapter:rival', 'rival');
+    }
+  }
+
+  /** Another source under ShelfChain's model name, defining the relation otherwise. */
+  class TwinChain extends IRFragmentSource {
+    fragment(): IRFragment {
+      return chain('adapter:shelf', 'twin');
+    }
+  }
+
+  const register = (...sources: ReadonlyArray<typeof ShelfChain | typeof RivalChain | typeof TwinChain>): void => {
+    for (const s of sources) DI.register(s).as(IRFragmentSource);
+  };
+  const forget = (): void => {
+    DI.unregister(IRFragmentSource, ShelfChain);
+    DI.unregister(IRFragmentSource, RivalChain);
+    DI.unregister(IRFragmentSource, TwinChain);
+    DI.uncache(Array.ofType(IRFragmentSource));
+  };
+
+  afterEach(forget);
+
+  it('merges the fragment of every registered source into the hashed policy, read at each compile', async () => {
+    const without = await compileDomainPolicy('root', service);
+    register(ShelfChain);
+    const withChain = await compileDomainPolicy('root', service);
+    expect(withChain.ir.types.shelf.relations.parent.source).to.deep.equal({ kind: 'ancestor', via: 'shelf' });
+    expect(withChain.hash).to.not.equal(without.hash);
+    forget();
+    expect(Object.keys((await compileDomainPolicy('root', service)).ir.types)).to.not.include('shelf');
+  });
+
+  it('orders the sources by model name, so registration order does not change the hash', async () => {
+    register(RivalChain, ShelfChain);
+    const a = await compileDomainPolicy('root', service);
+    forget();
+    register(ShelfChain, RivalChain);
+    const b = await compileDomainPolicy('root', service);
+    expect(a.conflicts.map((c) => c.path)).to.deep.equal(['types.shelf.relations.parent']);
+    expect(a.ir.types.shelf.relations.parent.source).to.deep.equal({ kind: 'ancestor', via: 'rival' });
+    expect(b.hash).to.equal(a.hash);
+  });
+
+  it('orders two sources of one model by their content, so registration order does not change the hash', async () => {
+    register(TwinChain, ShelfChain);
+    const a = await compileDomainPolicy('root', service);
+    forget();
+    register(ShelfChain, TwinChain);
+    const b = await compileDomainPolicy('root', service);
+    expect(b.ir.types.shelf.relations.parent.source).to.deep.equal(a.ir.types.shelf.relations.parent.source);
+    expect(b.hash).to.equal(a.hash);
   });
 });
