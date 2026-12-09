@@ -38,7 +38,8 @@ export interface RelationDef {
     | { kind: 'tuples'; store: string } // authz_rebac_tuple, assignment table, membership closure
     | { kind: 'column'; model: string; column: string; typeColumn?: string } // G3
     | { kind: 'ancestor'; via: string } // RBAC scope chain from ResourceAdapter
-    | { kind: 'self' };
+    | { kind: 'self' }
+    | { kind: 'resolver'; type: TypeName; relation: RelationName }; // a RelationResolver's answer, served as data by a TupleSource that knows it
   /** A subject set on this relation sits only on objects under every object of these types its own object lies under (`authz.rbac.setsWithin`). */
   setsWithin?: TypeName[];
 }

@@ -128,7 +128,7 @@ function json(text: string, at: string): unknown {
 }
 
 function sourceOf(comment: string, at: string): RelationDef['source'] {
-  const m = /^spina:(tuples|column|ancestor|self)\s*(\{.*\})?$/.exec(comment);
+  const m = /^spina:(tuples|column|ancestor|self|resolver)\s*(\{.*\})?$/.exec(comment);
   if (!m) return DEFAULT_SOURCE;
   try {
     return { kind: m[1], ...(JSON.parse(m[2] ?? '{}') as object) } as RelationDef['source'];

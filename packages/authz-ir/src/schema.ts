@@ -59,6 +59,7 @@ export const POLICY_IR_SCHEMA = {
             { type: 'object', required: ['kind', 'model', 'column'], additionalProperties: false, properties: { kind: { const: 'column' }, model: { type: 'string' }, column: { type: 'string' }, typeColumn: { type: 'string' } } },
             { type: 'object', required: ['kind', 'via'], additionalProperties: false, properties: { kind: { const: 'ancestor' }, via: { type: 'string' } } },
             { type: 'object', required: ['kind'], additionalProperties: false, properties: { kind: { const: 'self' } } },
+            { type: 'object', required: ['kind', 'type', 'relation'], additionalProperties: false, properties: { kind: { const: 'resolver' }, type: { $ref: '#/$defs/name' }, relation: { $ref: '#/$defs/name' } } },
           ],
         },
       },
