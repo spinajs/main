@@ -28,14 +28,15 @@ export function ormToIR(options: OrmIROptions = {}): IRFragment[] {
 function typeOf(entry: ResourceEntry, model: string, principalTypes: readonly string[]): TypeDef {
   const relations: Record<string, RelationDef> = {};
   const column = (c: string, typeColumn?: string): RelationDef['source'] => ({ kind: 'column', model, column: c, ...(typeColumn === undefined ? {} : { typeColumn }) });
-  const principal = (c: OwnerColumns): RelationDef => ({ allowed: c.typeColumn === undefined ? ['user'] : [...principalTypes], source: column(c.column, c.typeColumn) });
+  // The check-time resolver, list plans and row-level security match these columns against the principal's companions too.
+  const principal = (c: OwnerColumns): RelationDef => ({ allowed: c.typeColumn === undefined ? ['user'] : [...principalTypes], source: column(c.column, c.typeColumn), companionsHold: true });
   if (entry.parents.length === 1) relations.parent = { allowed: [entry.parents[0].type], source: column(entry.parents[0].column) };
   if (entry.parents.length > 1) {
     for (const p of entry.parents) relations[`parent_${p.column}`] = { allowed: [p.type], source: column(p.column) };
     relations.parent = { allowed: [...new Set(entry.parents.map((p) => p.type))], source: { kind: 'ancestor', via: 'orm' } };
   }
   if (entry.owner !== undefined) relations.owner = principal(entry.owner);
-  if (entry.self !== undefined) relations.self = { allowed: ['user'], source: column(entry.self.column) };
+  if (entry.self !== undefined) relations.self = { allowed: ['user'], source: column(entry.self.column), companionsHold: true };
   for (const [name, c] of Object.entries(entry.relations ?? {})) relations[name] = principal(c);
   return { relations, permissions: {} };
 }

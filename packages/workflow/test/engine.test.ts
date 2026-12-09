@@ -189,7 +189,7 @@ describe('WorkflowEngine.tick', () => {
       'AND ( EXISTS ( SELECT * FROM `__workflow_event` WHERE `State` = ? AND `__workflow_event`.`InstanceId` = `__workflow`.`Id` AND `__workflow_event`.`Name` = `__workflow`.`WaitingFor` ) ' +
         'OR ( `WaitingFor` = ? AND EXISTS ( SELECT * FROM `__workflow_event` WHERE `State` = ? AND `__workflow_event`.`InstanceId` = `__workflow`.`Id` ' +
         'AND EXISTS ( SELECT * FROM `__workflow_step` WHERE `__workflow_step`.`InstanceId` = `__workflow`.`Id` AND `Kind` = ? AND `Status` = ? ' +
-        'AND `__workflow_step`.`Key` >= ? || `__workflow_event`.`Name` || ? AND `__workflow_step`.`Key` < ? || `__workflow_event`.`Name` || ? ) ) ) ) ORDER BY `UpdatedAt` ASC LIMIT ?',
+        'AND `__workflow_step`.`Key` >= ? || `__workflow_event`.`Name` || ? AND `__workflow_step`.`Key` < ? || `__workflow_event`.`Name` || ? ) ) ) ) AND `Tenant` IS NULL ORDER BY `UpdatedAt` ASC LIMIT ?',
     );
     expect(bindings).to.deep.equal(['waiting', T0, 'eng-noop', 1, 'pending', '*', 'pending', 'wait', 'pending', 'wait:', '#', 'wait:', '$', 3]);
   });
