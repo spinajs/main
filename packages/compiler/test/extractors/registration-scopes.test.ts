@@ -61,15 +61,14 @@ describe('registrations in bootstrap() and in forwarding functions', () => {
     it('reads nothing from an omitted argument, nor from arguments after a spread', () => {
       for (const silent of [83, 84, 85, 87]) expect(lines).to.not.include(silent);
     });
-    it('follows rest parameters, overloads, recursion, a cycle, this-calls, shorthand properties and constructors', () => {
-      expect(lines).to.include.members([77, 82, 86, 88, 89, 90, 92, 95]);
+    it('follows rest parameters, overloads, recursion, a cycle entered at either function, this-calls, shorthand properties and constructors', () => {
+      expect(lines).to.include.members([77, 82, 86, 88, 89, 90, 91, 92, 95]);
       expect(modules.map((m) => [m.module, m.source.line])).to.deep.equal([['forwarded', 88], ['forwarded', 94], ['deep', 118]]);
     });
-    it('follows a cycle once: a function read first inside it forwards nothing, and each call of a function on it is noted', () => {
-      expect(lines).to.not.include(91);
-      expect(lines.filter((l) => l === 100)).to.have.length(1);
+    it('follows a cycle at least once from the function a call enters it at, and notes each call of a function that may miss more', () => {
+      expect(lines.filter((l) => l === 100)).to.have.length(2);
       const notes = ctx.diagnostics.filter((d) => d.code === 'CMP001' && d.message.startsWith('schema forwarding'));
-      const once = (callee: string): string => `schema forwarding through ${callee} is followed once around its cycle`;
+      const once = (callee: string): string => `schema forwarding through ${callee} is followed once around a cycle`;
       expect(notes.map((d) => [d.source?.line, d.message])).to.deep.equal([
         [35, once('recursive')],
         [40, once('cycleB')],
@@ -106,7 +105,28 @@ describe('registrations in bootstrap() and in forwarding functions', () => {
       expect(lines).to.include(138);
     });
     it('reports nothing else', () => {
-      expect(lines).to.deep.equal([11, 77, 82, 86, 88, 89, 90, 92, 95, 97, 99, 100, 118, 119, 120, 121, 133, 134, 138, 147, 155]);
+      expect(lines).to.deep.equal([11, 77, 82, 86, 88, 89, 90, 91, 92, 95, 97, 99, 100, 100, 118, 119, 120, 121, 133, 134, 138, 147, 155]);
+    });
+  });
+
+  describe('CFG010 through a cycle, whichever of its functions is read first', () => {
+    const ctx = createContext(loaded, 'registration-scopes', 'test/fixtures/registration-scopes');
+    const modules = extractConfigModules(ctx, fileOf('src/cycle-order.ts'));
+    const notes = ctx.diagnostics.filter((d) => d.code === 'CMP001' && d.message.startsWith('schema forwarding'));
+
+    it('checks a call of each function of the cycle and of a wrapper around it, and keeps the module a wrapper call registers', () => {
+      expect(ctx.diagnostics.filter((d) => d.code === 'CFG010').map((d) => d.source?.line)).to.deep.equal([17, 18, 19]);
+      expect(modules.map((m) => [m.module, m.source.line])).to.deep.equal([['wrapped', 20]]);
+    });
+    it('notes a call of a function that reads a noted one, and none of a recursive function that forwards nothing', () => {
+      expect(notes.map((d) => d.source?.line)).to.deep.equal([4, 8, 13, 17, 18, 19, 20]);
+    });
+    it('reads again a function that read a result of a cycle still being read, and notes its calls', () => {
+      const pendingCtx = createContext(loaded, 'registration-scopes', 'test/fixtures/registration-scopes');
+      extractConfigModules(pendingCtx, fileOf('src/pending-reader.ts'));
+      expect(pendingCtx.diagnostics.filter((d) => d.code === 'CFG010').map((d) => d.source?.line)).to.deep.equal([4, 5, 5]);
+      const pendingNotes = pendingCtx.diagnostics.filter((d) => d.code === 'CMP001' && d.message.startsWith('schema forwarding'));
+      expect(pendingNotes.map((d) => d.source?.line)).to.deep.equal([4, 5, 9, 10, 15, 19]);
     });
   });
 

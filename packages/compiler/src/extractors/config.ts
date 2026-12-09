@@ -54,7 +54,7 @@ export const extractConfigModules: Extractor<ConfigModuleEntry> = (ctx, file) =>
     if (site) record(site.schema, node);
     for (const schema of schemasPassedBy(node, ctx)) record(schema, node);
     const cut = forwardingCutAt(node, ctx);
-    if (cut) ctx.info('CMP001', `schema forwarding through ${cut.callee} is followed once around its cycle`, node);
+    if (cut) ctx.info('CMP001', `schema forwarding through ${cut.callee} is followed once around a cycle`, node);
     ts.forEachChild(node, visit);
   };
   visit(file);
