@@ -67,7 +67,8 @@ The samples below import `PrismaClient` from `@prisma/client`, which only the `p
 
    ```ts sample title="src/controllers/invoices.ts"
    import { Autoinject } from '@spinajs/di';
-   import { BaseController, BasePath, Get, NotFound, Ok, Param, Public } from '@spinajs/http';
+   import { ResourceNotFound } from '@spinajs/exceptions';
+   import { BaseController, BasePath, Get, Ok, Param, Public } from '@spinajs/http';
    import { Prisma } from '../services/prisma.js';
 
    @BasePath('invoices')
@@ -77,9 +78,10 @@ The samples below import `PrismaClient` from `@prisma/client`, which only the `p
      protected Db: Prisma;
 
      @Get(':id')
-     public async get(@Param() id: number) {
+     public async get(@Param({ type: 'integer', minimum: 1 }) id: number) {
        const invoice = await this.Db.Client.invoice.findUnique({ where: { id } });
-       return invoice ? new Ok(invoice) : new NotFound({ message: `invoice ${id} not found` });
+       if (!invoice) throw new ResourceNotFound(`invoice ${id} not found`);
+       return new Ok(invoice);
      }
    }
    ```
@@ -88,7 +90,8 @@ The samples below import `PrismaClient` from `@prisma/client`, which only the `p
 
 - The container builds `Prisma` the first time something injects it, awaits `resolve()`, and caches the one instance. Every controller and service shares that client and its connection pool.
 - `DI.dispose()` on shutdown calls `dispose()` on every cached service, which closes the pool.
-- `@Param() id: number` is converted and validated before the action runs, so `findUnique` gets a number.
+- `id` is converted and checked against `{ type: 'integer', minimum: 1 }` before the action runs, so `findUnique` gets an `Int`. A plain `@Param() id: number` checks only that the value is numeric: `7.5` would reach Prisma, which refuses it with a 500.
+- The thrown `ResourceNotFound` answers 404 as an `application/problem+json` body; a returned `new NotFound(...)` would be plain JSON.
 
 ## Variations
 
