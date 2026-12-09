@@ -11,9 +11,15 @@ export interface DoctorRules {
 
 /** The engine's rules, then the rules of the compiler plugins the app at `appRoot` runs, by plugin name. */
 export async function doctorRulesFor(appRoot: string): Promise<DoctorRules> {
-  const loaded = await loadCompilerPlugins(appRoot);
-  return {
-    rules: [...DEFAULT_RULES, ...loaded.plugins.flatMap((plugin) => plugin.doctorRules ?? [])],
-    diagnostics: loaded.diagnostics.filter((d) => d.severity === 'error'),
-  };
+  try {
+    const loaded = await loadCompilerPlugins(appRoot);
+    return {
+      rules: [...DEFAULT_RULES, ...loaded.plugins.flatMap((plugin) => plugin.doctorRules ?? [])],
+      diagnostics: loaded.diagnostics.filter((d) => d.severity === 'error'),
+    };
+  } catch (err) {
+    // A manifest built elsewhere can point at a folder without package.json; the built-in rules still apply to it.
+    const reason = err instanceof Error ? err.message : String(err);
+    return { rules: [...DEFAULT_RULES], diagnostics: [{ code: 'PLG006', severity: 'error', message: `compiler plugins of ${appRoot} could not be listed: ${reason}; only the built-in rules ran` }] };
+  }
 }
