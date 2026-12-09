@@ -22,7 +22,7 @@ SpinaJS works with the tools a team already runs. Some have a package of their o
 
 | Tool | How | What it does | Where |
 | --- | --- | --- | --- |
-| Auth0, Okta, Keycloak, Entra ID, Google, GitHub | Package | OpenID Connect sign-in, with presets per provider | [`authn-oidc`](../authn-oidc/README.md), [presets](../authn-oidc/03-presets.md) |
+| Auth0, Okta, Keycloak, Entra ID, Google, GitHub | Package | OpenID Connect sign-in (GitHub: OAuth2), with presets per provider | [`authn-oidc`](../authn-oidc/README.md), [presets](../authn-oidc/03-presets.md) |
 | Passkeys | Package | WebAuthn registration and sign-in | [`authn-webauthn`](../authn-webauthn/README.md) |
 | Authenticator apps | Package | TOTP codes as a second factor | [`authn-totp`](../authn-totp/README.md) |
 
@@ -61,7 +61,7 @@ SpinaJS works with the tools a team already runs. Some have a package of their o
 
 | Tool | How | What it does | Where |
 | --- | --- | --- | --- |
-| React, Next.js, Vue | Package | A typed HTTP client generated from the manifest | [`client`](../client/README.md) |
+| Any frontend, eg. React, Next.js, Vue | Package | A typed HTTP client generated from the manifest | [`client`](../client/README.md) |
 | Swagger UI | Package | The OpenAPI document and Swagger UI at run time | [`http-swagger`](../http-swagger/README.md) |
 
 ## What you keep
