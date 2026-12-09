@@ -1,0 +1,49 @@
+# Examples
+
+Start with how SpinaJS fits together, then open the part you need. Every sample is short and complete.
+
+## How SpinaJS fits together
+
+```mermaid
+flowchart LR
+  subgraph build["Build time"]
+    code["Your code"] --> compiler["spinajs build (@spinajs/compiler, does not run your code)"]
+    compiler --> manifest["app.manifest.json"]
+    manifest --> artifacts["openapi.json, asyncapi.json, typed client, config types"]
+  end
+  subgraph boot["Boot"]
+    sources["Configuration: files, env, secret stores, database"] --> container["DI container"]
+    container --> bootstrappers["Bootstrappers"]
+  end
+  subgraph run["Run time"]
+    entries["Entry points: HTTP server, sockets, queue workers, scheduler, CLI"]
+    cross["Cross-cutting: authn, authz, validation, audit, tenancy, intl"]
+    data["Data: ORM, fs, cache, email, templates"]
+    observe["Observability: log, metrics, tracing"]
+    entries --> cross --> data
+    entries --> observe
+  end
+  manifest --> container
+  bootstrappers --> entries
+```
+
+The build reads your code without running it and writes the manifest; the app reads the manifest at boot instead of scanning folders. See [What is new in 4.0](../whats-new-4.0.md#manifest-and-compiler).
+
+### A request, end to end
+
+1. **Server middlewares** run on every request, ordered by their `Order`: cookie parser, client address, body parsers, CSRF guard, authentication.
+2. **The route** is matched; its policies and `@Access` rules run. A refusal answers 401 or 403 and the action does not run.
+3. **Arguments** are read from the path, query, headers and body, converted to the parameter types and validated against the schemas derived from them.
+4. **Your action** runs, with the services the container injected into the controller.
+5. **The answer** is the response object the action returns (`Ok`, `Created`, `NotFound`, …), or, for a thrown error, an `application/problem+json` body.
+
+## Examples by part
+
+| Example | Part | Packages |
+| --- | --- | --- |
+| [Dependency injection](01-dependency-injection.md) | Core | `di` |
+| [Configuration](02-configuration.md) | Core | `configuration`, `di` |
+| [REST controller](03-rest-controller.md) | HTTP | `http` |
+| [Validation from types](04-validation-from-types.md) | HTTP | `http`, `compiler` |
+| [Model and query](05-model-and-query.md) | Data | `orm`, `orm-sqlite` |
+| [Protect a route](06-protect-a-route.md) | Security | `authn-http`, `authz-http` |
