@@ -1,5 +1,3 @@
-// `spinajs migrate-up` loads the configuration files but not src/app.ts, so the driver is registered from here as well.
-import '../db.js';
 import '../env.js';
 
 export default {

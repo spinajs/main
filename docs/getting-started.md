@@ -134,10 +134,9 @@ An app created from `api` gets a database by hand in the same shape `api-orm` ha
    import '@spinajs/orm-sqlite';
    ```
 
-3. `src/config/db.ts` names the connection. It imports `src/db.ts` too, because `spinajs migrate-up` loads the configuration files but not `src/app.ts`:
+3. `src/config/db.ts` names the connection:
 
    ```ts
-   import '../db.js';
    import { join } from 'node:path';
 
    export default {
@@ -149,6 +148,7 @@ An app created from `api` gets a database by hand in the same shape `api-orm` ha
    ```
 
 4. Add `src/config/migrations.ts` with `export default { system: { dirs: { migrations: [join(process.cwd(), 'lib', 'migrations')] } } };` (and `import { join } from 'node:path';`). The configuration merges it with `src/config/system.ts`.
+   Add `src/config/cli.ts` with `export default { system: { cli: { imports: [join(process.cwd(), 'lib', 'app.js')] } } };`. The `spinajs` bin loads only the config files; this makes `migrate-up` import the built app, and with it the driver and the models ([Running the CLI](cli/01-running-the-cli.md#configuration)).
 5. Add the scripts `"migrate": "spinajs migrate-up"` and `"migrate:create": "spinajs migrate-create --dir ./src/migrations --name"` to `package.json`, then write the first migration: `npm run migrate:create -- CreateTodos`.
 6. Write the model in `src/models/`, import it and `./db.js` in `src/app.ts`, and resolve `Orm` before the controllers.
 7. Give the tests a database: copy `test/support/database.ts` from an `api-orm` app, spread `testDatabase` into the configuration of `test/support/app.ts`, and call `await migrateTestDatabase(app.container)` (from `@spinajs/orm/testing`) first in `startServer()`. Without it the first test that touches a model fails on a pending migration.

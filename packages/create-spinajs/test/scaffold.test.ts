@@ -45,6 +45,7 @@ const ORM_SQLITE_FILES = [
   'README.md',
   'package.json',
   'src/app.ts',
+  'src/config/cli.ts',
   'src/config/db.ts',
   'src/config/fs.ts',
   'src/config/http.ts',
@@ -169,11 +170,15 @@ describe('scaffold', () => {
     expect(readFileSync(join(tmp, 'my-app', 'README.md'), 'utf8')).to.not.contain('npx');
   });
 
-  it('registers the driver from the database config, which spinajs migrate-up loads', () => {
-    for (const db of ['sqlite', 'postgres', 'mysql'] as const) {
-      scaffold(options({ directory: join(tmp, db), template: 'api-orm', db }), '4.0.0');
-      expect(readFileSync(join(tmp, db, 'src/config/db.ts'), 'utf8'), db).to.contain("import '../db.js';");
+  it('lets the spinajs commands import the built app, so migrate-up sees the driver, the models and the packages', () => {
+    for (const [template, db] of [['api-orm', 'sqlite'], ['api-orm', 'postgres'], ['api-orm', 'mysql'], ['full', 'sqlite']] as const) {
+      const dir = join(tmp, `${template}-${db}`);
+      const { files } = scaffold(options({ directory: dir, template, db }), '4.0.0');
+      expect(files, dir).to.include('src/config/cli.ts');
+      expect(readFileSync(join(dir, 'src/config/cli.ts'), 'utf8'), dir).to.contain("imports: [join(process.cwd(), 'lib', 'app.js')]");
+      expect(readFileSync(join(dir, 'src/config/db.ts'), 'utf8'), dir).to.not.contain('../db.js');
     }
+    expect(scaffold(options({ directory: join(tmp, 'api') }), '4.0.0').files).to.not.include('src/config/cli.ts');
   });
 
   it('adds docker-compose.yml and the connection values for PostgreSQL', () => {
