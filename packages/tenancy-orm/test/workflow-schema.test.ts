@@ -19,6 +19,7 @@ const expect = chai.expect;
 chai.use(chaiAsPromised);
 
 let failAfterBody = false;
+let compensationFails = false;
 
 /** Inert until a test arms it; DI keeps the registration for the rest of the process. */
 class AfterBodyFails extends FaultInjector {
@@ -79,6 +80,24 @@ export class WriteEmitSaga extends WorkflowDefinition<{ id: number }, string> {
   }
 }
 
+/** The write commits, the next step fails: the compensation deletes the tenant's row. */
+@Workflow('td6-undo')
+export class UndoSaga extends WorkflowDefinition<{ id: number }, string> {
+  public async run(ctx: WorkflowContext<{ id: number }>): Promise<string> {
+    const write = async (): Promise<number> => {
+      await insertInvoice(ctx.input.id);
+      return ctx.input.id;
+    };
+    const undo = async (id: number): Promise<void> => {
+      if (compensationFails) throw new Error('compensation failed');
+      await PlacedInvoice.destroy(id);
+    };
+    await ctx.step('write', write, { transactional: true, retry: { attempts: 1 }, compensate: undo });
+    await ctx.step('charge', () => Promise.reject(new Error('card declined')), { retry: { attempts: 1 } });
+    return 'done';
+  }
+}
+
 const QUEUE = {
   default: 'memory',
   connections: [{ service: 'MemoryQueueClient', name: 'memory', defaultQueueChannel: '/queue/td6', defaultTopicChannel: '/topic/td6' }],
@@ -127,6 +146,7 @@ describe('workflows of a schema-mode tenant', function () {
 
   afterEach(() => {
     failAfterBody = false;
+    compensationFails = false;
   });
 
   after(async () => {
@@ -199,5 +219,21 @@ describe('workflows of a schema-mode tenant', function () {
     expect(await outboxRows()).to.deep.eq(before);
     expect(await succeededSteps(id)).to.deep.eq([]);
     expect(published()).to.deep.eq([]);
+  });
+
+  it('compensates in the tenant, and retry() resumes a failed compensation there', async () => {
+    compensationFails = true;
+    const { id } = await inTenant('acme', () => service.start('td6-undo', { id: 7 }));
+    await engine.tick();
+    const failed = await inTenant('acme', () => service.get(id));
+    expect([failed?.status, failed?.reason]).to.deep.eq(['failed', 'compensation-failed']);
+    expect(await invoices()).to.deep.eq([{ Id: 1 }, { Id: 3 }, { Id: 7 }]);
+
+    compensationFails = false;
+    await inTenant('acme', () => service.retry(id));
+    await engine.tick();
+    expect((await statusOf(id)).status).to.eq('compensated');
+    expect(await invoices()).to.deep.eq([{ Id: 1 }, { Id: 3 }]);
+    expect(await succeededSteps(id)).to.have.deep.members([{ Key: 'step:write#1' }, { Key: 'compensate:write#1' }]);
   });
 });
