@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import type { ModelSqlQuery, SqlRowColumn } from '@spinajs/manifest';
 import type { Extractor, ExtractorContext } from '../context.js';
 import { literalValue } from '../decorators.js';

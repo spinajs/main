@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 
 /**
  * TS-internal `MappedSymbolLinks`. Only an optimisation: when a field is missing, a key-dependent value is untraceable

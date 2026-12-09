@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import { isSymbolKeyed } from '../framework-members.js';
 import type { DeriveContext, JsonSchema, TypeHandler } from '../derive.js';
 

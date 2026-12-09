@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import type { ServiceEntry } from '@spinajs/manifest';
 import { isNamedClass, type Extractor, type ExtractorContext, type NamedClass } from '../context.js';
 import { findDecorator } from '../decorators.js';

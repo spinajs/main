@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import { inheritSocketHandlers, type SocketCommandEntry, type SocketControllerEntry, type SocketEventEntry, type TypeRef } from '@spinajs/manifest';
 import type { ExtractorContext, NamedClass } from '../context.js';
 import { contractOf, type ExternalBases } from './inherited-routes.js';

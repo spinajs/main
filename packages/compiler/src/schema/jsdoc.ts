@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import type { DeriveContext, JsonSchema } from './derive.js';
 import { docText } from '../extractors/jsdoc.js';
 

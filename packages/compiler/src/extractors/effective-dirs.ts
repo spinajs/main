@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import { existsSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { matchesMigrationGlob, matchesScanGlob, type Diagnostic, type MountedBy, type NotExported, type ScanFile, type SourceRef } from '@spinajs/manifest';

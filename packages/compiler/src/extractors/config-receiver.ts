@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import { isClassOrInterfaceType, type ExtractorContext } from '../context.js';
 import { baseChain } from '../symbols.js';
 

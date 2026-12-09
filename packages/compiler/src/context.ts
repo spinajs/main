@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import type { Diagnostic, RuntimeTypeRef, SourceRef, TypeRef } from '@spinajs/manifest';
 import type { DecoratorInfo } from './decorators.js';

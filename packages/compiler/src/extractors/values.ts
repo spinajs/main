@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import type { ValueEntry } from '@spinajs/manifest';
 import type { Extractor } from '../context.js';
 import { findDecorator, identifierName, literalValue } from '../decorators.js';

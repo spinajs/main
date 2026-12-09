@@ -1,4 +1,4 @@
-import type ts from 'typescript';
+import type { ts } from '@spinajs/compiler-api';
 import type { JsonSchema, TypeHandler } from '../derive.js';
 
 export const arrayType: TypeHandler = (ctx, type) => {

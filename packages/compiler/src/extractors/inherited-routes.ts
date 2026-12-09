@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import { DECORATED_PARAM_KIND, inheritController, type ControllerEntry, type RouteEntry, type SocketControllerEntry, type TypeRef } from '@spinajs/manifest';
 import type { ExtractorContext, NamedClass } from '../context.js';
 import { declarationOf, routeOverridesOf, UNDERIVED_KINDS } from './controllers.js';

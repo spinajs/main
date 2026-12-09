@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import { symbolMarker } from '../markers.js';
 import { builderOf, buildersOf, staticKind } from './authz-effects.js';
 import type { BuilderKind, BuilderVariant, FunctionSummary, ReturnedBuilder } from './authz-effects.js';

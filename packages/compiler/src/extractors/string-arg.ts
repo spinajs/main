@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import type { ExtractorContext } from '../context.js';
 import { literalValue } from '../decorators.js';
 import { unwrapExpression } from '../symbols.js';

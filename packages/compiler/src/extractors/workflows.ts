@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import type { WorkflowEntry } from '@spinajs/manifest';
 import { decoratedClasses, type Extractor, type ExtractorContext } from '../context.js';
 import { findDecorator, literalValue } from '../decorators.js';

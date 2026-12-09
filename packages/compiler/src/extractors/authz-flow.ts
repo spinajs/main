@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import type { AuthzSection, Diagnostic, SourceRef } from '@spinajs/manifest';
 import type { ExtractorContext } from '../context.js';
 import { entryName } from '../doctor/rules/authz-entries.js';

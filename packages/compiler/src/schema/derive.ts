@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import { ts, type DeriveContext, type DeriveOptions, type JsonSchema, type TypeHandler } from '@spinajs/compiler-api';
 import type { Diagnostic } from '@spinajs/manifest';
 import { arrayType, tupleType } from './handlers/array.js';
 import { enumType } from './handlers/enum.js';
@@ -11,7 +11,6 @@ import { aliasName, hoistedId } from './naming.js';
 import { addsNull, nullableAliasOf } from './nullable-alias.js';
 import { wellKnown } from './wellknown.js';
 import { intersectionType, unionType } from './handlers/union.js';
-import type { DeriveContext, DeriveOptions, JsonSchema, TypeHandler } from '@spinajs/compiler-api';
 
 export type { DeriveContext, DeriveOptions, JsonSchema, TypeHandler };
 

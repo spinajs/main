@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import { dirname, resolve } from 'node:path';
 import { evaluateKey } from './key-evaluator.js';
 import { calleeName } from '../decorators.js';

@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
-import type ts from 'typescript';
+import type { ts } from '@spinajs/compiler-api';
 import { MANIFEST_VERSION, type AuthzSection, type Diagnostic, type ManifestFragment, type ModelEntry, type SourceRef } from '@spinajs/manifest';
 import { compareCodeUnits } from './sort.js';
 import { createProgramFromTsconfig } from './program.js';

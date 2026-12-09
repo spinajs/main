@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import { modelOrigin, type ModelMember, type ModelOrigin } from '../../model-members.js';
 import type { DeriveContext, JsonSchema, TypeHandler } from '../derive.js';
 import { diagnose } from '../diagnose.js';

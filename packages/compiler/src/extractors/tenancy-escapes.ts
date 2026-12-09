@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import type { TenancyEscape } from '@spinajs/manifest';
 import type { ExtractorContext } from '../context.js';
 import { QueryTracer } from '../flow/query-values.js';

@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import { join, relative } from 'node:path';
 import { unwrapExpression } from '../symbols.js';
 import { propertyNameText } from '../decorators.js';

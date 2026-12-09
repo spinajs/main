@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import { literalValue, type LiteralContext } from '../decorators.js';
 import { memberOf } from './object-literals.js';
 
