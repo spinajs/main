@@ -95,7 +95,7 @@ await driver.transaction(async () => reserveStock(orderId), { isolation: 'SERIAL
 | `IsolationLevel` | `'READ UNCOMMITTED' \| 'READ COMMITTED' \| 'REPEATABLE READ' \| 'SERIALIZABLE'`. |
 | `ITransactionOptions` | `{ isolation?: IsolationLevel }`. |
 | `ITransactionContext` | `connection?` (driver handle, absent for a single shared handle such as SQLite), `depth` (savepoints taken so far), `IdentityMap?` (shared by every `save()` in the transaction), `afterCommit?` (queued callbacks, owned by `OrmDriver`), `level?` (the outermost `ITransactionLevel`, owned by `OrmDriver`), `ending?` (its `COMMIT` or `ROLLBACK` was sent) and `ended?` (it ended; the context no longer names a transaction), both set by `OrmDriver`. |
-| `ITransactionLevel` | One level of a transaction, the outermost one or a savepoint: `parent?` (the level the savepoint was taken from), `held` (a savepoint taken from it is open), `waiting` (statements and savepoints waiting for that savepoint to end, in arrival order), `running` (its statements in flight), `ended?`. Owned by `OrmDriver`. |
+| `ITransactionLevel` | One level of a transaction, the outermost one or a savepoint: `parent?` (the level the savepoint was taken from), `held` (a savepoint taken from it is open), `waiting` (statements and savepoints waiting for that savepoint to end, in arrival order), `running` (its statements in flight), `queued` (`afterCommit` callbacks queued inside the savepoint), `ended?` (set as the savepoint's end statement is sent). Owned by `OrmDriver`. |
 | `ITransaction` | `{ commit(); rollback() }`. Exported, but no `@spinajs/orm` API returns it; use `transaction()`. |
 | `MigrationTransactionMode` | `None`, `PerMigration`, `PerRun`. See [Migrations](10-migrations.md). |
 
