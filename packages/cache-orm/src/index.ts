@@ -11,6 +11,7 @@ export * from './query.js';
 export * from './result-cache.js';
 export * from './port.js';
 export * from './write-tags.js';
+export * from './transactional-tag-bus.js';
 export * from './publish.js';
 export * from './middleware.js';
 export * from './invalidate.js';

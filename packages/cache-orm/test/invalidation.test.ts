@@ -3,6 +3,7 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import sinon from 'sinon';
 import { CacheService } from '@spinajs/cache';
+import { SelectQueryBuilder } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 import { bootCacheApp, mainDriver, seed, statements } from './support/app.js';
 import type { StatementSpy } from './support/app.js';
@@ -73,6 +74,16 @@ describe('write invalidation', function () {
     });
 
     expect(seen).to.deep.eq([['row:customer:1', 'any:customer']]);
+  });
+
+  it('reads the primary on the first cached read right after a write', async () => {
+    // past the guard of the bumps the migrations and the seed made
+    sinon.useFakeTimers({ now: Date.now() + 10_000, toFake: ['Date'] });
+    await Customer.update({ Name: 'x' }).where('Id', 1);
+    const primary = sinon.spy(SelectQueryBuilder.prototype, 'onPrimary');
+    await Customer.where('Id', 1).cache({ ttl: '1m' });
+
+    expect(primary.callCount).to.eq(1);
   });
 
   it('publishes nothing for a transaction that rolls back, and keeps the entry', async () => {
