@@ -135,6 +135,19 @@ class PglCuNulls extends ModelBase {
   public Name: string;
 }
 
+@Connection(CONNECTION)
+@Model('pgl_cu_nulls_twice')
+class PglCuNullsTwice extends ModelBase {
+  @Primary()
+  public Id: number;
+
+  public TenantId: number;
+
+  public Code: string | null;
+
+  public Name: string;
+}
+
 describe('a composite UNIQUE constraint on PGlite', function () {
   this.timeout(60000);
 
@@ -164,6 +177,8 @@ describe('a composite UNIQUE constraint on PGlite', function () {
     await driver.executeOnDb('CREATE TABLE pgl_cu_redundant ("Id" serial PRIMARY KEY, "Code" text UNIQUE, "Name" text)', [], QueryContext.Schema);
     await driver.executeOnDb('CREATE UNIQUE INDEX pgl_cu_redundant_again ON pgl_cu_redundant ("Code")', [], QueryContext.Schema);
     await driver.executeOnDb('CREATE TABLE pgl_cu_nulls ("Id" serial PRIMARY KEY, "TenantId" int NOT NULL, "Code" text, "Name" text, UNIQUE NULLS NOT DISTINCT ("TenantId", "Code"))', [], QueryContext.Schema);
+    await driver.executeOnDb('CREATE TABLE pgl_cu_nulls_twice ("Id" serial PRIMARY KEY, "TenantId" int NOT NULL, "Code" text, "Name" text, UNIQUE ("TenantId", "Code"))', [], QueryContext.Schema);
+    await driver.executeOnDb('CREATE UNIQUE INDEX pgl_cu_nulls_twice_nnd ON pgl_cu_nulls_twice ("TenantId", "Code") NULLS NOT DISTINCT', [], QueryContext.Schema);
     await driver.executeOnDb('CREATE TABLE pgl_cu_tenant_key ("TenantId" int, "Id" serial, "Code" text NOT NULL, "Name" text, PRIMARY KEY ("TenantId", "Id"), UNIQUE ("TenantId", "Code"))', [], QueryContext.Schema);
     // neither is a conflict target: an expression part, and a table of the same name in another schema
     await driver.executeOnDb('CREATE UNIQUE INDEX pgl_cu_code_lower ON pgl_cu_code ("TenantId", lower("Code"))', [], QueryContext.Schema);
@@ -173,7 +188,7 @@ describe('a composite UNIQUE constraint on PGlite', function () {
   });
 
   beforeEach(async () => {
-    await driver.executeOnDb('TRUNCATE pgl_cu_code, pgl_cu_member, pgl_cu_tenant, pgl_cu_deferred, pgl_cu_indexed, pgl_cu_included, pgl_cu_redundant, pgl_cu_tenant_key, pgl_cu_nulls RESTART IDENTITY', [], QueryContext.Schema);
+    await driver.executeOnDb('TRUNCATE pgl_cu_code, pgl_cu_member, pgl_cu_tenant, pgl_cu_deferred, pgl_cu_indexed, pgl_cu_included, pgl_cu_redundant, pgl_cu_tenant_key, pgl_cu_nulls, pgl_cu_nulls_twice RESTART IDENTITY', [], QueryContext.Schema);
   });
 
   after(async () => {
@@ -315,6 +330,22 @@ describe('a composite UNIQUE constraint on PGlite', function () {
     await new PglCuNulls({ TenantId: 1, Code: null, Name: 'second' }).insert(InsertBehaviour.InsertOrUpdate);
 
     expect(await rows('pgl_cu_nulls')).to.deep.eq([{ Id: 1, TenantId: 1, Code: null, Name: 'second' }]);
+  });
+
+  it('a static upsert of an object without a member of a composite UNIQUE targets the unique column it carries', async () => {
+    await new PglCuMember({ TenantId: 1, Email: 'm@x.io', Name: 'first' }).insert();
+
+    await PglCuMember.insert({ TenantId: 2, Email: 'm@x.io', Name: 'second' }, InsertBehaviour.InsertOrUpdate);
+
+    expect(await rows('pgl_cu_member')).to.deep.eq([{ Id: 1, TenantId: 2, Code: null, Email: 'm@x.io', Name: 'second' }]);
+  });
+
+  it('a plain UNIQUE on the columns of a NULLS NOT DISTINCT one does not hide it from a row with a NULL member', async () => {
+    await new PglCuNullsTwice({ TenantId: 1, Code: null, Name: 'first' }).insert();
+
+    await PglCuNullsTwice.insert({ TenantId: 1, Code: null, Name: 'second' }, InsertBehaviour.InsertOrUpdate);
+
+    expect(await rows('pgl_cu_nulls_twice')).to.deep.eq([{ Id: 1, TenantId: 1, Code: null, Name: 'second' }]);
   });
 
   it('tableInfo() names the UNIQUE NULLS NOT DISTINCT constraints of a column', async () => {
