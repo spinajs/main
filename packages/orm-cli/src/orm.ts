@@ -1,4 +1,4 @@
-// The commands and the ORM log through @Logger, which has no implementation to resolve in an app the bin imports nothing of.
+// Registers the Log implementation: the bin imports no app code, so without this @Logger resolves the abstract Log and has no log methods.
 import '@spinajs/log';
 import { OrmMigrator, resolveMigrationTool } from '@spinajs/orm';
 

@@ -8,7 +8,7 @@ import 'mocha';
 const CLI_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'lib', 'cli');
 
 // What the spinajs bin does in an app that imports nothing: it imports the command files of system.dirs.cli, and
-// nothing else. This process already loaded @spinajs/log, so the check runs in its own.
+// nothing else. This process already loaded @spinajs/log, so the check runs in its own. It runs against the built lib/.
 const LOG_AFTER_IMPORT = `
 import { DI } from '@spinajs/di';
 import { Log } from '@spinajs/log-common';
