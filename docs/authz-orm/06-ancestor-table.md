@@ -114,12 +114,12 @@ collations). So `doc:abc` and `doc:ABC` are two resources with their own ancesto
 Before, MySQL's default collation made them one key: the second resource's rows were refused and a read for one found
 the other's ancestors. The migration runs one `ALTER TABLE … MODIFY` per column, and each copies the table: MySQL holds
 a shared lock for the whole copy (writes wait, reads go on) and an exclusive metadata lock at its start and end, behind
-which later reads queue while a long transaction holds the table; run the upgrade outside peak hours (a 1M-row table:
+which later reads queue while a long transaction holds the table; run the migration outside peak hours (a 1M-row table:
 tens of seconds to minutes per column, an estimate). On a server without `utf8mb4_0900_bin`, before it changes
 anything, it checks the primary key and stops with an error that lists every pair of rows that would become one (ids
 that differ only by trailing blanks; rename or delete one of each and migrate again). `down` stops the same way once
-ids that differ only by case or accents both exist. After the upgrade, run `authz:ancestors-rebuild` once, so that the
-rows refused before are written. `authz_resource_lock.resource_id` keeps the table's collation: two spellings of one id
+ids that differ only by case or accents both exist. After the migration, run `authz:ancestors-rebuild` once, so that the
+rows refused before it are written. `authz_resource_lock.resource_id` keeps the table's collation: two spellings of one id
 share a lock row, which only makes their writes wait for each other.
 
 ## Services and extension points
