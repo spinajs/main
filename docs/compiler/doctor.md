@@ -41,15 +41,15 @@ A linked code has its own page in [Diagnostic codes](diagnostics/README.md), wit
 | [SOCK004](diagnostics/SOCK004.md) | warning | the contract named in `@SocketController(prefix, { contract })` cannot be resolved: it is not a `defineContract()` variable of this package and no dependency with a manifest fragment exports it, so the controller is left unbound |
 | [SOCK005](diagnostics/SOCK005.md) | error | two `defineContract` declarations share one contract id |
 | [SOCK006](diagnostics/SOCK006.md) | warning | a `$data` pointer in a contract payload schema names no property, or an optional one: Ajv then skips the rule without an error |
-| AUTHZ003 | error / warning | a socket command or event with no `@SocketAccess`, `@SocketPolicy` or `@SocketPolicyGroup` on it or on its class: the server denies it (a warning while `http.socket.access.default` is `'allow'`) |
-| AUTHZ004 | warning | a queue handler of the app that declares neither `@Job({ access })` nor `@SystemTask(reason)`; `runAs: 'system'` alone does not count |
-| AUTHZ005 | warning | a permission an entry point of the app checks that is not in the catalogue (`--config`) |
-| AUTHZ007 | warning | the resource extractor of an entry point yields a type its permissions are not checked on, or `fromModel` names a model that is no access resource |
-| AUTHZ008 | warning | a route that checks a permission declared with `fields: true` and does not filter its fields with `@Access(…, { fields: 'filter' })` (`--config`); a `fields` the build cannot read counts as filtering and is not reported: the build notes such a route with `CMP001` "the fields option of @Access cannot be read (…): recorded as filtering, AUTHZ008 does not check this route" |
-| AUTHZ009 | warning | a schedule, CLI command or `runAs: 'system'` job of the app with no `@SystemTask(reason)` saying why it runs as SYSTEM |
-| AUTHZ001 | warning | No entry point reaches a multi-row read of an access resource without `.accessible()`, `.unscoped(reason)` or `runAs(SYSTEM, reason)`, across helpers and injected services |
-| AUTHZ002 | warning | No entry point reaches an update or delete builder of an access resource without `.accessible()`, `.unscoped(reason)` or `runAs(SYSTEM, reason)` |
-| AUTHZ006 | warning | Every `runAs(SYSTEM, reason)` an entry point reaches gives a literal reason |
+| [AUTHZ003](diagnostics/AUTHZ003.md) | error / warning | a socket command or event with no `@SocketAccess`, `@SocketPolicy` or `@SocketPolicyGroup` on it or on its class: the server denies it (a warning while `http.socket.access.default` is `'allow'`) |
+| [AUTHZ004](diagnostics/AUTHZ004.md) | warning | a queue handler of the app that declares neither `@Job({ access })` nor `@SystemTask(reason)`; `runAs: 'system'` alone does not count |
+| [AUTHZ005](diagnostics/AUTHZ005.md) | warning | a permission an entry point of the app checks that is not in the catalogue (`--config`) |
+| [AUTHZ007](diagnostics/AUTHZ007.md) | warning | the resource extractor of an entry point yields a type its permissions are not checked on, or `fromModel` names a model that is no access resource |
+| [AUTHZ008](diagnostics/AUTHZ008.md) | warning | a route that checks a permission declared with `fields: true` and does not filter its fields with `@Access(…, { fields: 'filter' })` (`--config`); a `fields` the build cannot read counts as filtering and is not reported: the build notes such a route with `CMP001` "the fields option of @Access cannot be read (…): recorded as filtering, AUTHZ008 does not check this route" |
+| [AUTHZ009](diagnostics/AUTHZ009.md) | warning | a schedule, CLI command or `runAs: 'system'` job of the app with no `@SystemTask(reason)` saying why it runs as SYSTEM |
+| [AUTHZ001](diagnostics/AUTHZ001.md) | warning | No entry point reaches a multi-row read of an access resource without `.accessible()`, `.unscoped(reason)` or `runAs(SYSTEM, reason)`, across helpers and injected services |
+| [AUTHZ002](diagnostics/AUTHZ002.md) | warning | No entry point reaches an update or delete builder of an access resource without `.accessible()`, `.unscoped(reason)` or `runAs(SYSTEM, reason)` |
+| [AUTHZ006](diagnostics/AUTHZ006.md) | warning | Every `runAs(SYSTEM, reason)` an entry point reaches gives a literal reason |
 | WF001 | error | two `@Workflow` classes declare the same name and version |
 | WF002 | warning | a workflow waits for a signal with a `permission`, but no `SignalAuthorizer` other than `DenyAllSignalAuthorizer` is registered: every such signal is rejected |
 | WF003 | info | a workflow has more than three registered versions; remove the ones no instance runs on |
