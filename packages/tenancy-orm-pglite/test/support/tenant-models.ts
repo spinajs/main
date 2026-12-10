@@ -1,4 +1,5 @@
 import { DI, Singleton } from '@spinajs/di';
+import { extractModelDescriptor } from '@spinajs/orm';
 
 import { TenantModels } from '@spinajs/tenancy-orm';
 import type { TenantDeclaration, TenantModelOptions } from '@spinajs/tenancy-orm';
@@ -36,8 +37,10 @@ export class TestTenantModels extends TenantModels {
       const override = this.overrides.get(c);
       if (override === false) return undefined;
       if (override !== undefined) return override;
+      // As in production, the nearest declaring class wins, also over an override further up the chain.
+      if (extractModelDescriptor(c)?.Tenant?.model === c) return super.declared(c);
     }
-    return super.declared(model);
+    return undefined;
   }
 }
 
