@@ -3,7 +3,7 @@ import { IdentifierQuoter, RawQuery, sqlDialectOf } from '@spinajs/orm';
 import type { InsertQueryBuilder, SelectQueryBuilder, SqlDialectProfile } from '@spinajs/orm';
 import { TenantMismatch } from '@spinajs/tenancy';
 
-import type { TenantModelEntry } from './registry.js';
+import type { TenantModelEntry } from './tenant-models.js';
 
 const insertInto = (entry: TenantModelEntry): string => `tenancy-orm: insert into ${entry.table}`;
 

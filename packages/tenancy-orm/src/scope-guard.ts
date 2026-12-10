@@ -3,7 +3,7 @@ import { Orm } from '@spinajs/orm';
 import { onTenantScopeChange } from '@spinajs/tenancy';
 import type { TenantScope } from '@spinajs/tenancy';
 
-import { hasTenantModels } from './registry.js';
+import { TenantModels } from './tenant-models.js';
 import { carriesTenantSettings, isTenantConnection, placementScopeChanged, scopeChanged, scopeKey } from './transaction.js';
 
 /**
@@ -11,7 +11,7 @@ import { carriesTenantSettings, isTenantConnection, placementScopeChanged, scope
  * settings. Guards are also called for a change to the same kind and tenant, which is no change.
  */
 export function refuseScopeChangeInTransaction(from: TenantScope | undefined, to: TenantScope | undefined): void {
-  if (!hasTenantModels()) return;
+  if (!DI.resolve(TenantModels).Any) return;
   const before = scopeKey(from);
   const after = scopeKey(to);
   if (before === after) return;

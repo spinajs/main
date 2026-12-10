@@ -4,14 +4,15 @@ import { ModelBase, extractModelDescriptor } from '@spinajs/orm';
 import type { Orm, OrmDriver } from '@spinajs/orm';
 
 import { placementDriverOf } from './placement-driver.js';
-import { isolationOfModel } from './registry.js';
+import { TenantModels } from './tenant-models.js';
 
 /** The schema-mode models of `orm`. */
 export function placedModels(orm: Orm): Array<Class<ModelBase>> {
   const isModel = (type: unknown): type is Class<ModelBase> => typeof type === 'function' && type.prototype instanceof ModelBase;
+  const models = orm.Container.resolve(TenantModels);
   return orm.Models.map((model): unknown => model.type)
     .filter(isModel)
-    .filter((type) => isolationOfModel(type) === 'schema');
+    .filter((type) => models.isolationOf(type) === 'schema');
 }
 
 interface PlacedTable {

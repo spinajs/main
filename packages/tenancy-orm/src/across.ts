@@ -3,7 +3,7 @@ import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { DeleteQueryExtension, SelectQueryExtension, UpdateQueryExtension } from '@spinajs/orm';
 import type { QueryBuilder, QueryExtension } from '@spinajs/orm';
 
-import { isolationOfModel, nameOf, tenantModelOf } from './registry.js';
+import { TenantModels, nameOf } from './tenant-models.js';
 
 /** What this package adds to select, update and delete builders. */
 export interface TenantQueryMethods {
@@ -73,10 +73,11 @@ function refuseMerged(query: QueryBuilder): void {
 
 function acrossTenants(this: QueryBuilder, reason: string): QueryBuilder {
   if (typeof reason !== 'string' || reason.trim() === '') throw new InvalidArgument('.acrossTenants() needs a reason');
-  if (tenantModelOf(this.Model) === undefined) {
+  const models = this.Container.resolve(TenantModels);
+  if (models.of(this.Model) === undefined) {
     throw new InvalidOperation(`.acrossTenants(): the query is not on a @Tenant model (${this.Model === undefined ? 'no model' : nameOf(this.Model)})`);
   }
-  if (isolationOfModel(this.Model) === 'schema') {
+  if (models.isolationOf(this.Model) === 'schema') {
     throw new InvalidOperation(`.acrossTenants(): ${nameOf(this.Model)} is in schema mode, with a table per tenant; visit every tenant with forEachTenant()`);
   }
   refuseMerged(this);
