@@ -80,7 +80,7 @@ All in the driver's own `this.Container`, after `OrmDriver.resolve()` registered
 | `JoinStatement`, `GroupByStatement`, `WithRecursiveStatement` | `SqlJoinStatement`, `SqlGroupByStatement`, `SqlWithRecursiveStatement` |
 | `DateWrapper`, `DateTimeWrapper`, `TextWrapper` | `SqlDateWrapper`, `SqlDateTimeWrapper`, `SqlTextWrapper` |
 | `SelectQueryCompiler`, `InsertQueryCompiler`, `UpdateQueryCompiler`, `DeleteQueryCompiler` | `SqlSelectQueryCompiler`, `SqlInsertQueryCompiler`, `SqlUpdateQueryCompiler`, `SqlDeleteQueryCompiler` |
-| `OrderByQueryCompiler`, `GroupByQueryCompiler`, `TableAliasCompiler` | `SqlOrderByQueryCompiler`, `SqlGroupByCompiler`, `SqlTableAliasCompiler` |
+| `OrderByQueryCompiler`, `TableAliasCompiler` | `SqlOrderByQueryCompiler`, `SqlTableAliasCompiler` |
 | `TableQueryCompiler`, `IndexQueryCompiler`, `ForeignKeyQueryCompiler` | `SqlTableQueryCompiler`, `SqlIndexQueryCompiler`, `SqlForeignKeyQueryCompiler` |
 | `DropTableCompiler`, `DropViewCompiler`, `RawSchemaQueryCompiler` | `SqlDropTableQueryCompiler`, `SqlDropViewQueryCompiler`, `SqlRawSchemaQueryCompiler` |
 | `CreateDatabaseCompiler`, `DropDatabaseCompiler` | `SqlCreateDatabaseQueryCompiler`, `SqlDropDatabaseQueryCompiler` |
@@ -89,8 +89,10 @@ All in the driver's own `this.Container`, after `OrmDriver.resolve()` registered
 **Not** registered, because no spelling is portable. Every driver registers these itself:
 
 - `IdentifierQuoter`, `LiteralQuoter`, `ServerResponseMapper`, `TableExistsCompiler`, `CreateViewCompiler`.
-- `LimitQueryCompiler`, `OnDuplicateQueryCompiler`, `ColumnQueryCompiler`, `AlterColumnQueryCompiler`, `AlterTableQueryCompiler`, `TruncateTableQueryCompiler`, `RecursiveQueryCompiler`, `TableCloneQueryCompiler`, `EventQueryCompiler`, `DropEventQueryCompiler`, `DefaultValueBuilder`.
+- `LimitQueryCompiler`, `OnDuplicateQueryCompiler`, `ColumnQueryCompiler`, `AlterColumnQueryCompiler`, `AlterTableQueryCompiler`, `TruncateTableQueryCompiler`, `TableCloneQueryCompiler`, `EventQueryCompiler`, `DropEventQueryCompiler`, `DefaultValueBuilder`.
 - `NowExpression`: `driver.now()` resolves it, and each engine reads its clock differently (`UTC_TIMESTAMP(3)` on MySQL, `SYSDATETIMEOFFSET()` on MSSQL).
+
+`RecursiveQueryCompiler` and `GroupByQueryCompiler` are registered by nothing: `SqlSelectQueryCompiler` mixes in `SqlWithRecursiveCompiler` and `SqlGroupByCompiler`, and both tokens are deprecated (removed in 5.0).
 
 A driver that leaves one of these out makes that feature fail on first use rather than emit another dialect's SQL. The per-driver matrix is in [Adding a new SQL dialect](07-adding-a-sql-dialect.md#what-each-shipped-driver-registers).
 

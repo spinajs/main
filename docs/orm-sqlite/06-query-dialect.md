@@ -13,7 +13,7 @@ How `SELECT`s and `WHERE` clauses come out on SQLite: `ORDER BY`, joins, set mem
 7. **Database clock**: `driver.now()` resolves `NowExpression`: `SqliteNowExpression`, `strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`. It returns the text the datetime converter writes, so `where('ExpiresAt', '>', driver.now())` compares stored instants as text correctly.
 8. **Text cast**: `Wrapper.Text(col)` resolves `TextWrapper`, the shared `SqlTextWrapper`: `` CAST(`col` AS TEXT) ``, qualified by the query alias when there is one. It works in `where()`, `whereIn()` and `whereNotIn()`; a sub-query in place of the value list throws `InvalidArgument`.
 9. **Limit**: `LimitQueryCompiler` is `SqliteLimitQueryCompiler`: ` LIMIT ?` for `take(n)`, ` OFFSET ?` for `skip(n)`, and ` LIMIT -1` (SQLite's "no limit") for `skip()` without `take()`.
-10. **Recursive CTEs**: `RecursiveQueryCompiler` is the shared `SqlWithRecursiveCompiler` (`WITH RECURSIVE recursive_cte(...) AS ( ... )`).
+10. **Recursive CTEs**: the select compiler's `recursive(builder)`, mixed in from the shared `SqlWithRecursiveCompiler` (`WITH RECURSIVE recursive_cte(...) AS ( ... )`).
 11. **Other `WHERE` forms**: `whereColumn()` with `outer()`, `whereNot()`, `selectCondition()` and `where(true)` / `where(false)` (`1 = 1` / `1 = 0`) use the shared `@spinajs/orm-sql` spelling unchanged; see [Statements](../orm-sql/03-statements.md) and [Query compilers](../orm-sql/02-query-compilers.md).
 12. **Quoting**: `IdentifierQuoter` is `BacktickIdentifierQuoter` (`` `name` ``, embedded backticks doubled; `quoteQualified('db.t')` gives `` `db`.`t` ``). `LiteralQuoter` is `SqlLiteralQuoter`: strings with doubled `'`, booleans as `1` / `0`, dates through the datetime converter. Literals are used where bindings cannot go, eg. view bodies.
 
@@ -43,7 +43,7 @@ All registered by `SqliteOrmDriver.resolve()` in the connection's child containe
 | Database clock | `NowExpression` | `SqliteNowExpression` (exported) | | Subclass it, or extend `NowExpression` from `@spinajs/orm`; implement `sql()`. Keep it in the converter's text format. |
 | Text cast | `TextWrapper` | `SqlTextWrapper` (shared) | | Subclass `SqlTextWrapper`; override `textType()`. |
 | Limit / offset | `LimitQueryCompiler` | `SqliteLimitQueryCompiler` (exported) | `SqlLimitQueryCompiler` (MySQL's `LIMIT 18446744073709551615`) | Subclass `SqliteLimitQueryCompiler`; override `compile()`. |
-| Recursive CTE | `RecursiveQueryCompiler` | `SqlWithRecursiveCompiler` | | Subclass and register. |
+| Recursive CTE | no token of its own: the select compiler's `recursive(builder)` | `SqlWithRecursiveCompiler.recursive()`, mixed into `SqlSelectQueryCompiler` | | Extend `SqlSelectQueryCompiler`, override `recursive(builder)`, register it `.as(SelectQueryCompiler)`. The `RecursiveQueryCompiler` token is deprecated and resolved by nothing. |
 | Identifiers | `IdentifierQuoter` | `BacktickIdentifierQuoter` from `@spinajs/orm-sql` | | Subclass `IdentifierQuoter` from `@spinajs/orm`, implement `quote()`; see [Identifier and literal quoting](../orm-sql/04-identifier-and-literal-quoting.md). Hard-coded backticks in `SqliteInsertQueryCompiler` and `SqliteColumnCompiler` stay. |
 | Literals | `LiteralQuoter` | `SqlLiteralQuoter` | | Subclass; override `quoteString()`, `quoteBoolean()`, `quoteDate()`. |
 
