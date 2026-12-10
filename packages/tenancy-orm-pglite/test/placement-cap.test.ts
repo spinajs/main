@@ -6,7 +6,7 @@ import { QueryContext, RuntimeConnectionLimit } from '@spinajs/orm';
 import { refreshPlacedColumns } from '@spinajs/tenancy-orm';
 import { bootPlacedApp } from './support/pglite.js';
 import type { PlacedApp } from './support/pglite.js';
-import { PlacedInvoice, SharedUser, declarePlaced, forgetPlaced, provisionSchema } from './support/placed-models.js';
+import { PlacedInvoice, SharedUser, forgetPlaced, provisionSchema } from './support/placed-models.js';
 import { inTenant } from './support/scope.js';
 import { seedTenant } from './support/tenants.js';
 
@@ -26,7 +26,6 @@ describe('the cap on tenant connections', function () {
   };
 
   before(async () => {
-    declarePlaced();
     placed = await bootPlacedApp({ orm: { maxOpenPlacements: 2, idleCloseMs: 0 } });
     for (const id of ['t1', 't2', 't3']) {
       await seedTenant({ id, placement: { kind: 'schema', schema: `s_${id}` } });

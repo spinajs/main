@@ -2,7 +2,7 @@ import { BelongsTo, Connection, Migration, Model, ModelBase, OrmMigration, Prima
 import type { Orm, OrmDriver, SingleRelation } from '@spinajs/orm';
 import type { PostgresOrmDriver } from '@spinajs/orm-postgres';
 
-import { registerTenantModel, unregisterTenantModel } from '@spinajs/tenancy-orm';
+import type { TestTenantModels } from './tenant-models.js';
 
 /** A shared table: one for every tenant, in the schema of the base connection. */
 @Connection('td5')
@@ -92,14 +92,13 @@ export class Td5Shared_2026_11_25_00_00_00 extends OrmMigration {
   }
 }
 
-export function declarePlaced(): void {
-  registerTenantModel(PlacedInvoice, { isolation: 'schema', column: false });
-  registerTenantModel(PlacedLine, { isolation: 'schema', column: false });
-  registerTenantModel(RowAccount);
+export function declarePlaced(models: TestTenantModels): void {
+  models.declare(PlacedInvoice, { isolation: 'schema', column: false });
+  models.declare(PlacedLine, { isolation: 'schema', column: false });
+  models.declare(RowAccount, {});
 }
 
 export function forgetPlaced(): void {
-  for (const model of [PlacedInvoice, PlacedLine, RowAccount]) unregisterTenantModel(model);
   // the columns read from a tenant schema stay on the process-wide descriptor while TableMissing is false: the next
   // boot starts again from the declared ones
   for (const model of [PlacedInvoice, PlacedLine]) {

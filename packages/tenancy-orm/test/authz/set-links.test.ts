@@ -4,7 +4,8 @@ import { expect } from 'chai';
 import { AuthzAdminFailure, SYSTEM, runWithPrincipal } from '@spinajs/authz';
 import type { ResourceRef } from '@spinajs/authz';
 import { AccessResource, AncestorRecord, Parent, classesOf, rebuildNodes, typesAbove } from '@spinajs/authz-orm';
-import { ModelBase, Primary } from '@spinajs/orm';
+import { DI } from '@spinajs/di';
+import { ModelBase, Orm, Primary } from '@spinajs/orm';
 
 import { registerTenantModel } from '../../src/index.js';
 import { TENANT_MEMBER_ROLE, TENANT_TYPE, tenantResource } from '../../src/authz/index.js';
@@ -31,6 +32,25 @@ const dropLinks = (ids: readonly number[]): Promise<void> =>
   runWithPrincipal(SYSTEM, async () => {
     for (const id of ids) await AncestorRecord.destroy().where({ resource_type: 'contract', resource_id: String(id) });
   });
+
+@AccessResource('annex')
+class Annex extends ModelBase<Annex> {
+  @Primary()
+  public Id: number;
+
+  public tenant_id: string;
+}
+
+const annex: { ormResolved?: boolean; before?: readonly string[]; after?: readonly string[] } = {};
+
+// A root hook: it runs before the first suite of the process boots the stack, as a declaration must.
+before(() => {
+  annex.ormResolved = DI.get(Orm) !== undefined;
+  annex.before = typesAbove('annex', { required: true });
+  // Every option is given: the stack installs the Configuration only when it boots.
+  registerTenantModel(Annex, { isolation: 'row', column: 'tenant_id', rls: false });
+  annex.after = typesAbove('annex', { required: true });
+});
 
 describe('a set at a row whose tenant link is missing (setsWithin fails closed)', function () {
   this.timeout(60000);
@@ -67,15 +87,9 @@ describe('a set at a row whose tenant link is missing (setsWithin fails closed)'
   });
 
   it('requires a tenant of a class registered as a tenant model after authz-orm built its entry', () => {
-    @AccessResource('annex')
-    class Annex extends ModelBase<Annex> {
-      @Primary()
-      public Id: number;
-
-      public tenant_id: string;
-    }
-    expect(typesAbove('annex', { required: true })).to.deep.eq([]);
-    registerTenantModel(Annex);
+    expect(annex.ormResolved).to.eq(false);
+    expect(annex.before).to.deep.eq([]);
+    expect(annex.after).to.deep.eq([TENANT_TYPE]);
     expect(typesAbove('annex', { required: true })).to.deep.eq([TENANT_TYPE]);
   });
 

@@ -7,14 +7,17 @@ import { ormConnection } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 import { TenantUnavailable } from '@spinajs/tenancy';
 
-import { TenantPlacementDriver, registerTenantModel, unregisterTenantModel } from '../src/index.js';
+import { TenantPlacementDriver } from '../src/index.js';
 import { tenantPool } from '../src/placements.js';
 import { ContractDoc, ContractNote, FakeCatalog, FakePlacement, LaterPlacement, bootContractApp } from './support/placement-contract.js';
 import { inTenant } from './support/scope.js';
+import type { TestTenantModels } from './support/tenant-models.js';
 import { seedTenant } from './support/tenants.js';
 
 const expect = chai.expect;
 chai.use(chaiAsPromised);
+
+const placeContractDoc = (models: TestTenantModels): void => models.declare(ContractDoc, { isolation: 'schema', column: false });
 
 function registered<T extends TenantPlacementDriver>(type: new () => T): T {
   const resolved: unknown = DI.resolve(Array.ofType(TenantPlacementDriver));
@@ -32,8 +35,7 @@ describe('TenantPlacementDriver', function () {
     const catalog = new FakeCatalog();
 
     before(async () => {
-      registerTenantModel(ContractDoc, { isolation: 'schema', column: false });
-      app = await bootContractApp([FakePlacement, LaterPlacement]);
+      app = await bootContractApp([FakePlacement, LaterPlacement], placeContractDoc);
       catalog.install(ormConnection('pc'));
       await seedTenant({ id: 'acme', placement: { kind: 'schema', schema: 't_acme' } });
       await seedTenant({ id: 'globex', placement: { kind: 'schema', schema: 't_globex' } });
@@ -44,7 +46,6 @@ describe('TenantPlacementDriver', function () {
 
     after(async () => {
       await app?.dispose();
-      unregisterTenantModel(ContractDoc);
     });
 
     it('asks the last registered driver that supports the connection for the options of the tenant connection', async () => {
@@ -98,14 +99,12 @@ describe('TenantPlacementDriver', function () {
     let app: TestApp;
 
     before(async () => {
-      registerTenantModel(ContractDoc, { isolation: 'schema', column: false });
-      app = await bootContractApp([]);
+      app = await bootContractApp([], placeContractDoc);
       await seedTenant({ id: 'acme', placement: { kind: 'schema', schema: 't_acme' } });
     });
 
     after(async () => {
       await app?.dispose();
-      unregisterTenantModel(ContractDoc);
     });
 
     it('has no placement driver of its own', () => {

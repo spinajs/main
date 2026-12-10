@@ -8,7 +8,7 @@ import { TenantUnavailable } from '@spinajs/tenancy';
 import { TenantConnectionRouter, placementName, tenantRouter } from '@spinajs/tenancy-orm';
 import { bootPlacedApp, pgliteOf, rowsOn } from './support/pglite.js';
 import type { PlacedApp } from './support/pglite.js';
-import { PlacedInvoice, SharedUser, declarePlaced, forgetPlaced, provisionSchema } from './support/placed-models.js';
+import { PlacedInvoice, SharedUser, forgetPlaced, provisionSchema } from './support/placed-models.js';
 import { everywhere, inTenant } from './support/scope.js';
 import { seedTenant } from './support/tenants.js';
 
@@ -26,7 +26,6 @@ describe('TenantConnectionRouter', function () {
   }
 
   before(async () => {
-    declarePlaced();
     placed = await bootPlacedApp();
     await seedTenant({ id: 'acme', placement: { kind: 'schema', schema: 't_acme' } });
     await seedTenant({ id: 'bare' });

@@ -12,7 +12,7 @@ import './once.js';
 import { readPlacedColumns, requirePlacedTablesOf } from './placed-read.js';
 import { placementDriverOf } from './placement-driver.js';
 import type { TenantPlacementDriver } from './placement-driver.js';
-import { hasTenantModels, isolationOfModel, registryVersion } from './registry.js';
+import { hasTenantModels, isolationOfModel } from './registry.js';
 import { TENANCY_ORM_DEFAULTS } from './schema.js';
 
 /** The ORM connection of tenant `tenant` on the base connection whose configured `Name` is `base`. A tenant id holds no `@`. */
@@ -69,7 +69,7 @@ export class TenantConnectionRouter extends ConnectionRouter {
 
   private readonly placements = new Map<string, TenantPlacementConnection>();
 
-  private placed: { orm: Orm; version: number; bases: ReadonlySet<string> } | undefined;
+  private placed: { orm: Orm; bases: ReadonlySet<string> } | undefined;
 
   // One read of the placed models' columns per Orm, shared by everyone who waits for it.
   private columns: { orm: Orm; known: boolean; read: Promise<void> } | undefined;
@@ -116,8 +116,7 @@ export class TenantConnectionRouter extends ConnectionRouter {
 
   /** The configured `Name` of every connection that holds a schema-mode model. */
   public placedBases(orm: Orm): ReadonlySet<string> {
-    const version = registryVersion();
-    if (this.placed?.orm !== orm || this.placed.version !== version) {
+    if (this.placed?.orm !== orm) {
       const bases = new Set<string>();
       for (const model of orm.Models) {
         if (isolationOfModel(model.type) !== 'schema') continue;
@@ -125,7 +124,7 @@ export class TenantConnectionRouter extends ConnectionRouter {
         const driver = connection ? orm.Connections.get(connection) : undefined;
         if (driver) bases.add(driver.Options.Name);
       }
-      this.placed = { orm, version, bases };
+      this.placed = { orm, bases };
     }
     return this.placed.bases;
   }

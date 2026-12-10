@@ -11,7 +11,8 @@ import { TEST_PGLITE_INSTANCE, createTestDatabase } from '@spinajs/testing-orm';
 import '@spinajs/tenancy-orm';
 // registers the placement drivers of PGlite and PostgreSQL
 import '../../src/index.js';
-import './placed-models.js';
+import { declarePlaced } from './placed-models.js';
+import { TestTenantModels } from './tenant-models.js';
 
 const SQLITE = { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite' };
 
@@ -46,7 +47,10 @@ export async function bootPlacedApp(tenancy: Record<string, unknown> = {}, later
       db: { DefaultConnection: 'sqlite', StrictTableCheck: false, Connections: [SQLITE, connection], Aliases: { tenancy: 'td5' } },
       tenancy: { registry: 'DbTenantRegistry', registryCacheMs: 0, ...tenancy },
     },
-    register: (c) => c.register(PgliteOrmDriver).as('orm-driver-pglite'),
+    register: (c) => {
+      c.register(PgliteOrmDriver).as('orm-driver-pglite');
+      declarePlaced(c.resolve(TestTenantModels));
+    },
   });
 
   const dispose = async (): Promise<void> => {
