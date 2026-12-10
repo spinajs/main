@@ -232,6 +232,7 @@ graphify-out/
 !/docs/tenancy-cache/
 !/docs/tenancy-http/
 !/docs/tenancy-orm/
+!/docs/tenancy-orm-postgres/
 !/docs/tenancy-tracing/
 !/docs/testing/
 !/docs/testing-orm/
