@@ -1,6 +1,6 @@
 import type { Class } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
-import { ModelBase, extractModelDescriptor } from '@spinajs/orm';
+import { ModelBase, executeSql, extractModelDescriptor, sql } from '@spinajs/orm';
 import type { Orm } from '@spinajs/orm';
 
 import { isolationOfModel } from './registry.js';
@@ -30,6 +30,9 @@ async function refuseSharedCopies(orm: Orm, models: Array<Class<ModelBase>>): Pr
   }
 }
 
+const missingTable = (table: string, model: Class<ModelBase>, schema: string): InvalidOperation =>
+  new InvalidOperation(`tenancy-orm: table ${table} of schema-mode model ${model.name} is missing in schema ${schema}; run the tenant's PerPlacement migrations before its first statement`);
+
 /** A placed table missing from `schema` would leave its model with the declared columns only, for every tenant of the process. */
 async function requirePlacedTables(orm: Orm, models: Array<Class<ModelBase>>, schema: string): Promise<void> {
   for (const model of models) {
@@ -39,18 +42,26 @@ async function requirePlacedTables(orm: Orm, models: Array<Class<ModelBase>>, sc
 
     const found: unknown = await driver.tableInfo(descriptor.TableName, schema);
     if (!Array.isArray(found) || found.length === 0) {
-      throw new InvalidOperation(`tenancy-orm: table ${descriptor.TableName} of schema-mode model ${model.name} is missing in schema ${schema}; run the tenant's PerPlacement migrations before its first statement`);
+      throw missingTable(descriptor.TableName, model, schema);
     }
   }
 }
 
-/** Every schema-mode table of connection `base` must be in `schema`: the search path resolves a missing one to a shared table. */
+/**
+ * Every schema-mode table of connection `base` must be in `schema`: the search path resolves a missing one to a shared
+ * table. Runs at every open of a tenant connection, so one catalog query (schema mode is PostgreSQL and PGlite only).
+ */
 export async function requirePlacedTablesOf(orm: Orm, base: string, schema: string): Promise<void> {
-  const onBase = placedModels(orm).filter((model) => {
-    const connection = extractModelDescriptor(model)?.Connection;
-    return connection ? orm.Connections.get(connection)?.Options.Name === base : false;
-  });
-  await requirePlacedTables(orm, onBase, schema);
+  const rows = await executeSql(sql<{ name: string }>`SELECT c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = ${schema}`, { connection: base });
+  const present = new Set(rows.map((row) => row.name));
+  for (const model of placedModels(orm)) {
+    const descriptor = extractModelDescriptor(model);
+    const connection = descriptor?.Connection;
+    if (!descriptor || !connection || orm.Connections.get(connection)?.Options.Name !== base) continue;
+    if (!present.has(descriptor.TableName)) {
+      throw missingTable(descriptor.TableName, model, schema);
+    }
+  }
 }
 
 /** Reads the columns of the schema-mode models of `orm` from `schema`, through their base connections. */

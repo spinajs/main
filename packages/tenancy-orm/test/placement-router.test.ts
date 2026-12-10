@@ -123,7 +123,12 @@ describe('TenantConnectionRouter', function () {
     // the columns are known from another tenant, so the open of t_partial reads none
     await inTenant('acme', () => SharedUser.where('Id', 1).first());
 
-    await expect(inTenant('partial', () => SharedUser.where('Id', 1).first())).to.be.rejectedWith(InvalidOperation, 'td5_lines of schema-mode model PlacedLine is missing in schema t_partial');
+    try {
+      await expect(inTenant('partial', () => SharedUser.where('Id', 1).first())).to.be.rejectedWith(InvalidOperation, 'td5_lines of schema-mode model PlacedLine is missing in schema t_partial');
+    } finally {
+      // the PGlite instance is shared by the files of one process: a later one lists td5_invoices in every schema
+      await placed.base.executeOnDb('DROP SCHEMA "t_partial" CASCADE', [], QueryContext.Schema);
+    }
   });
 
   it('lays tenancy.orm.pool over the pool of the base connection (SM-10, SM-12)', () => {

@@ -1,4 +1,4 @@
-import { BelongsTo, Connection, Migration, Model, ModelBase, OrmMigration, Primary, QueryContext } from '@spinajs/orm';
+import { BelongsTo, Connection, Migration, Model, ModelBase, OrmMigration, Primary, QueryContext, updateModelDescriptor } from '@spinajs/orm';
 import type { Orm, OrmDriver, SingleRelation } from '@spinajs/orm';
 import type { PostgresOrmDriver } from '@spinajs/orm-postgres';
 
@@ -101,6 +101,13 @@ export function declarePlaced(): void {
 
 export function forgetPlaced(): void {
   for (const model of [PlacedInvoice, PlacedLine, RowAccount]) unregisterTenantModel(model);
+  // the columns read from a tenant schema stay on the process-wide descriptor while TableMissing is false: the next
+  // boot starts again from the declared ones
+  for (const model of [PlacedInvoice, PlacedLine]) {
+    updateModelDescriptor(model, (descriptor) => {
+      descriptor.TableMissing = undefined;
+    });
+  }
 }
 
 let provisioned = 0;
