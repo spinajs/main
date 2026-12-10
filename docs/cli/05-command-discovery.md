@@ -5,12 +5,12 @@
 ## How it works
 
 1. **Config merge.** `@spinajs/configuration` loads every config file and concatenates the `system.dirs.*` arrays, so `system.dirs.cli` collects the entries of this package, of every other `@spinajs/*` package and of your app.
-2. **Listing.** `Cli.Commands` is a property decorated `@ListFromFiles('/**/!(*.d).{ts,js}', 'system.dirs.cli')` from `@spinajs/reflection`. Reading it the first time:
+2. **Listing.** The protected `Cli.Listed` is a property decorated `@ListFromFiles('/**/!(*.d).{ts,js}', 'system.dirs.cli')` from `@spinajs/reflection`. Reading it the first time:
    - drops duplicate directories and skips a missing one with the warning `Directory ... not exists`;
    - globs every `.ts` and `.js` file below each directory, recursively, except `.d.ts`;
    - imports each file (`import()`; a registered `'__module_loader__'` takes precedence);
-   - returns one `ClassInfo { file, name, type }` per exported class of each file, **without** instantiating it. Constants and arrow functions are not listed.
-3. **Filter.** `Cli.resolve()` skips an entry whose `type` is not a function (warning `... has no exported class`) and a class or function without `@Command` metadata. The skip is silent for helpers; a `CliCommand` subclass without the decorator logs the warning `... is not marked as command`. Every other entry becomes a commander command, and `Found command ...` is logged at `info`.
+   - returns one `ClassInfo { file, name, type }` per exported class or plain function of each file, **without** instantiating it. Constants, arrow functions and async functions are not listed. A class a barrel re-exports is listed once per file that exports it.
+3. **Filter.** `Cli.Commands` keeps the listed classes with `@Command` metadata, each once, in the order they were listed: helpers, undecorated base classes and the second listing of a re-exported class are dropped. In manifest mode the list holds only commands already. `Cli.resolve()` warns once about each `CliCommand` subclass it dropped for lacking the decorator (`... is not marked as command`); the skip is silent for helpers. Of a class listed twice, the entry under the class's own name is kept. Every kept class becomes one commander command, and `Found command ...` is logged at `info`.
 4. **No commands.** An empty list logs `No registered commands found !`; the program is still built, so `--help` and `--version` work.
 
 ## Configuration
@@ -75,6 +75,7 @@ This mirrors `src/config/cli.ts` of this package and `src/config/orm-cli.ts` of 
 ## Important behaviour
 
 - **Every exported command of a file is found.** A file may export several commands, for example a parent and its subcommands, and helpers or constants next to them; the helpers are skipped.
+- **A barrel in the directory is harmless.** An `index.ts` that re-exports the commands of its directory adds no second command.
 - **No default exports.** When a module has a `default` export, the loader uses it in place of the namespace.
 - **Every file is imported.** Module-level code in each file under the directories runs on every `spinajs` call, for every command. Keep imports and top-level code of command files cheap.
 - **Commands are not instantiated during discovery.** Only the invoked command and its parents are resolved; see [Commands](02-commands.md#how-it-works).
