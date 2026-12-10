@@ -2,14 +2,16 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { Configuration } from '@spinajs/configuration';
 import { DI, Injectable } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
-import { InvalidOperation, NotSupported } from '@spinajs/exceptions';
-import { ConnectionRouter, InsertQueryBuilder, Orm, QueryMiddleware, UpdateQueryBuilder, executeSql, extractModelDescriptor, sql, sqlDialectOf } from '@spinajs/orm';
+import { InvalidOperation } from '@spinajs/exceptions';
+import { ConnectionRouter, InsertQueryBuilder, Orm, QueryMiddleware, UpdateQueryBuilder, extractModelDescriptor } from '@spinajs/orm';
 import type { IDriverOptions, IPoolOptions, ModelBase, OrmDriver, QueryBuilder } from '@spinajs/orm';
 import { TenantMismatch, TenantRequired, TenantUnavailable, tenantRegistry, tenantScope } from '@spinajs/tenancy';
 import type { TenantScope } from '@spinajs/tenancy';
 
 import './once.js';
 import { readPlacedColumns, requirePlacedTablesOf } from './placed-read.js';
+import { placementDriverOf } from './placement-driver.js';
+import type { TenantPlacementDriver } from './placement-driver.js';
 import { hasTenantModels, isolationOfModel, registryVersion } from './registry.js';
 import { TENANCY_ORM_DEFAULTS } from './schema.js';
 
@@ -22,31 +24,14 @@ export interface TenantPlacementConnection {
   readonly tenant: string;
 }
 
+interface PlacementOpening {
+  readonly engine: TenantPlacementDriver;
+  readonly tenant: string;
+  readonly shared: readonly string[];
+  readonly base: string;
+}
+
 const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
-
-function extraOf(options: IDriverOptions): Record<string, unknown> {
-  const extra: unknown = options.Options;
-  return isRecord(extra) ? extra : {};
-}
-
-/** The schemas the base connection reads, in order: what a tenant connection falls back to behind the tenant's schema. */
-function sharedPath(driver: OrmDriver): string[] {
-  const dialect = sqlDialectOf(driver.constructor as abstract new (...args: never[]) => unknown);
-  const name = driver.Options.Name;
-  if (dialect?.grammar !== 'PostgresQL') {
-    throw new NotSupported(`tenancy-orm: schema isolation needs PostgreSQL or PGlite, and connection ${name} uses ${String(driver.Options.Driver)} (TEN006)`);
-  }
-
-  const extra = extraOf(driver.Options);
-  if (dialect.name === 'pglite' && typeof extra.Shared !== 'string') {
-    throw new NotSupported(`tenancy-orm: schema isolation on PGlite needs Options.Shared on connection ${name}: an instance of its own cannot be opened a second time (TEN006)`);
-  }
-
-  const schema = extra.Schema;
-  if (typeof schema === 'string' && schema !== '') return [schema];
-  const listed = Array.isArray(schema) ? schema.filter((s): s is string => typeof s === 'string' && s !== '') : [];
-  return listed.length > 0 ? listed : ['public'];
-}
 
 /** `tenancy.orm.maxOpenPlacements`, `.idleCloseMs` and `.pool`, read when a tenant connection is registered. */
 function placementSettings(): { maxOpenPlacements: number; idleCloseMs: number; pool: unknown } {
@@ -181,25 +166,18 @@ export class TenantConnectionRouter extends ConnectionRouter {
   }
 
   private register(orm: Orm, own: OrmDriver, name: string, tenant: string): void {
-    const shared = sharedPath(own);
+    const engine = placementDriverOf(own);
+    const shared = engine.sharedSchemas(own);
     const base = own.Options.Name;
     const { maxOpenPlacements, idleCloseMs, pool } = placementSettings();
-    // The list tells the dialect, before the connection opens, that tables are found through the path; the tenant's
-    // schema goes in front of it when the connection opens.
-    const options: IDriverOptions = {
-      ...own.Options,
-      Name: name,
-      Replicas: undefined,
-      Migration: undefined,
-      DefaultConnection: false,
-      Pool: tenantPool(own.Options.Pool, pool),
-      Options: { ...extraOf(own.Options), Schema: shared },
-    };
+    // Registered on the shared schemas alone: the driver then knows, before the connection opens, that its tables are
+    // found through a list; the tenant's schema goes in front when the connection opens.
+    const options = engine.withSchemas({ ...own.Options, Name: name, Replicas: undefined, Migration: undefined, DefaultConnection: false, Pool: tenantPool(own.Options.Pool, pool) }, shared);
 
     orm.addConnection(name, options, {
       idleCloseMs: idleCloseMs > 0 ? idleCloseMs : undefined,
       maxOpen: maxOpenPlacements,
-      prepare: (current) => this.onBase(() => this.withTenantSchema(current, tenant, shared, base)),
+      prepare: (current) => this.onBase(() => this.withTenantSchema(current, { engine, tenant, shared, base })),
     });
     for (const known of this.placements.keys()) {
       if (!orm.Connections.has(known)) this.placements.delete(known);
@@ -207,7 +185,8 @@ export class TenantConnectionRouter extends ConnectionRouter {
     this.placements.set(name, { base, tenant });
   }
 
-  private async withTenantSchema(current: IDriverOptions, tenant: string, shared: readonly string[], base: string): Promise<IDriverOptions> {
+  private async withTenantSchema(current: IDriverOptions, opening: PlacementOpening): Promise<IDriverOptions> {
+    const { engine, tenant, shared, base } = opening;
     const record = await (await tenantRegistry()).get(tenant);
     if (!record) throw new TenantUnavailable('unknown', `tenancy-orm: no tenant "${tenant}"`);
     if (record.placement === undefined) {
@@ -218,21 +197,19 @@ export class TenantConnectionRouter extends ConnectionRouter {
     if (shared.includes(schema)) {
       throw new InvalidOperation(`tenancy-orm: the schema "${schema}" of tenant "${tenant}" is a shared schema of connection ${base}, so it holds no table of its own; give the tenant a schema of its own`);
     }
-    // BET7-I-F13: PostgreSQL skips a schema of the search path that does not exist, and the tenant would run on the shared one alone
-    const found = await executeSql(sql`SELECT 1 AS found FROM pg_namespace WHERE nspname = ${schema}`, { connection: base });
-    if (found.length === 0) {
+    if (!(await engine.schemaExists(base, schema))) {
       throw new InvalidOperation(`tenancy-orm: the schema "${schema}" of tenant "${tenant}" does not exist, so the connection of its schema cannot be opened; provision the tenant's schema first`);
     }
 
     // the connection opens before a transaction on it begins, so a transaction never waits for this read
     const orm = DI.get(Orm);
     if (orm) {
-      await requirePlacedTablesOf(orm, base, schema);
+      requirePlacedTablesOf(orm, base, schema, await engine.tablesIn(base, schema));
       // known columns serve the tenant; a refresh running meanwhile reads another schema and may fail there
       if (!this.columnsKnown(orm)) await this.readColumns(orm, schema);
     }
 
-    return { ...current, Options: { ...extraOf(current), Schema: [schema, ...shared] } };
+    return engine.withSchemas(current, [schema, ...shared]);
   }
 }
 

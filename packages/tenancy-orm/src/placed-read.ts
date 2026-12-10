@@ -1,6 +1,6 @@
 import type { Class } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
-import { ModelBase, executeSql, extractModelDescriptor, sql } from '@spinajs/orm';
+import { ModelBase, extractModelDescriptor } from '@spinajs/orm';
 import type { Orm } from '@spinajs/orm';
 
 import { isolationOfModel } from './registry.js';
@@ -48,12 +48,10 @@ async function requirePlacedTables(orm: Orm, models: Array<Class<ModelBase>>, sc
 }
 
 /**
- * Every schema-mode table of connection `base` must be in `schema`: the search path resolves a missing one to a shared
- * table. Runs at every open of a tenant connection, so one catalog query (schema mode is PostgreSQL and PGlite only).
+ * Every schema-mode table of connection `base` must be among `present`, the tables of `schema`: a connection that falls
+ * back to the shared schemas resolves a missing one to a shared table. Runs at every open of a tenant connection.
  */
-export async function requirePlacedTablesOf(orm: Orm, base: string, schema: string): Promise<void> {
-  const rows = await executeSql(sql<{ name: string }>`SELECT c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = ${schema}`, { connection: base });
-  const present = new Set(rows.map((row) => row.name));
+export function requirePlacedTablesOf(orm: Orm, base: string, schema: string, present: ReadonlySet<string>): void {
   for (const model of placedModels(orm)) {
     const descriptor = extractModelDescriptor(model);
     const connection = descriptor?.Connection;

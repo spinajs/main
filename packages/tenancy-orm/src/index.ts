@@ -1,7 +1,9 @@
 import './once.js';
+// Registers the built-in PostgreSQL and PGlite placement driver.
+import './placement-postgres.js';
 
 export { Tenant, registerTenantModel } from './decorators.js';
-export { isolationOfModel, tenantModelOf, tenantModelOfTable, tenantModels } from './registry.js';
+export { isolationOfModel, tenantModelOf, tenantModelOfTable, tenantModels, unregisterTenantModel } from './registry.js';
 export type { TenantIsolation, TenantModelEntry, TenantModelOptions } from './registry.js';
 // Registers the schema of tenancy.orm.
 export { TENANCY_ORM_CONFIGURATION_SCHEMA, TENANCY_ORM_DEFAULTS } from './schema.js';
@@ -10,6 +12,7 @@ export { TenantScopeMiddleware } from './middleware.js';
 // Registers TenantConnectionRouter as the ConnectionRouter of the Orm and TenantPlacementMiddleware as a QueryMiddleware.
 export { TenantConnectionRouter, TenantPlacementMiddleware, placementName, tenantRouter } from './placements.js';
 export type { TenantPlacementConnection } from './placements.js';
+export { TenantPlacementDriver, placementDriverOf } from './placement-driver.js';
 // Reads the columns of schema-mode models once an Orm has resolved.
 export { placedModels, refreshPlacedColumns, warmPlacedColumns } from './placed-columns.js';
 // Registers TenantJoinMiddleware as a QueryMiddleware.
