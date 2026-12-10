@@ -8,9 +8,7 @@ import type { IDriverOptions, IPoolOptions, ModelBase, OrmDriver, QueryBuilder }
 import { TenantMismatch, TenantRequired, TenantUnavailable, tenantRegistry, tenantScope } from '@spinajs/tenancy';
 import type { TenantScope } from '@spinajs/tenancy';
 
-import { readPlacedColumns, requirePlacedTablesOf } from './placed-read.js';
-import { placementDriverOf } from './placement-driver.js';
-import type { TenantPlacementDriver } from './placement-driver.js';
+import { askSchemaDriver, readPlacedColumns, requirePlacedTablesOf, sharedSchemasOf } from './placed-read.js';
 import { TENANCY_ORM_DEFAULTS } from './schema.js';
 import { TenantModels } from './tenant-models.js';
 
@@ -24,7 +22,6 @@ export interface TenantPlacementConnection {
 }
 
 interface PlacementOpening {
-  readonly engine: TenantPlacementDriver;
   readonly tenant: string;
   readonly shared: readonly string[];
   readonly base: string;
@@ -168,18 +165,19 @@ export class TenantConnectionRouter extends ConnectionRouter {
   }
 
   private register(orm: Orm, own: OrmDriver, name: string, tenant: string): void {
-    const engine = placementDriverOf(own);
-    const shared = engine.sharedSchemas(own);
+    const shared = sharedSchemasOf(own);
     const base = own.Options.Name;
     const { maxOpenPlacements, idleCloseMs, pool } = placementSettings();
     // Registered on the shared schemas alone: the driver then knows, before the connection opens, that its tables are
     // found through a list; the tenant's schema goes in front when the connection opens.
-    const options = engine.withSchemas({ ...own.Options, Name: name, Replicas: undefined, Migration: undefined, DefaultConnection: false, Pool: tenantPool(own.Options.Pool, pool) }, shared);
+    const options = askSchemaDriver(own, () =>
+      own.optionsForSchemas(shared, { ...own.Options, Name: name, Replicas: undefined, Migration: undefined, DefaultConnection: false, Pool: tenantPool(own.Options.Pool, pool) }),
+    );
 
     orm.addConnection(name, options, {
       idleCloseMs: idleCloseMs > 0 ? idleCloseMs : undefined,
       maxOpen: maxOpenPlacements,
-      prepare: (current) => this.onBase(() => this.withTenantSchema(current, { engine, tenant, shared, base, own })),
+      prepare: (current) => this.onBase(() => this.withTenantSchema(current, { tenant, shared, base, own })),
     });
     for (const known of this.placements.keys()) {
       if (!orm.Connections.has(known)) this.placements.delete(known);
@@ -188,7 +186,7 @@ export class TenantConnectionRouter extends ConnectionRouter {
   }
 
   private async withTenantSchema(current: IDriverOptions, opening: PlacementOpening): Promise<IDriverOptions> {
-    const { engine, tenant, shared, base, own } = opening;
+    const { tenant, shared, base, own } = opening;
     const record = await (await tenantRegistry()).get(tenant);
     if (!record) throw new TenantUnavailable('unknown', `tenancy-orm: no tenant "${tenant}"`);
     if (record.placement === undefined) {
@@ -212,7 +210,7 @@ export class TenantConnectionRouter extends ConnectionRouter {
       if (!this.columnsKnown(orm)) await this.readColumns(orm, schema);
     }
 
-    return engine.withSchemas(current, [schema, ...shared]);
+    return askSchemaDriver(own, () => own.optionsForSchemas([schema, ...shared], current));
   }
 }
 

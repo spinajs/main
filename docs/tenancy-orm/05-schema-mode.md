@@ -2,7 +2,8 @@
 
 A model declared `@Tenant({ isolation: 'schema' })` has one table in every tenant's schema and none in the shared
 schema. Inside a tenant the ORM runs every statement of that model's connection on a connection of the tenant, whose
-`search_path` is the tenant's schema followed by the shared ones. It needs the placement driver of the database, a package of its own: [`@spinajs/tenancy-orm-postgres`](../tenancy-orm-postgres/README.md) or [`@spinajs/tenancy-orm-pglite`](../tenancy-orm-pglite/README.md).
+`search_path` is the tenant's schema followed by the shared ones. It needs a connection whose ORM driver answers
+schema lookups: PostgreSQL (`@spinajs/orm-postgres`), or PGlite (`@spinajs/orm-pglite`) with `Options.Shared`.
 
 ## How it works
 
@@ -38,24 +39,35 @@ sequenceDiagram
 
 ```ts
 import '@spinajs/tenancy-orm';
-import '@spinajs/tenancy-orm-postgres';   // tests on PGlite: '@spinajs/tenancy-orm-pglite'
+import '@spinajs/orm-postgres';   // tests on PGlite: '@spinajs/orm-pglite'
 ```
 
-`@spinajs/tenancy-orm` holds the tenant rules of schema mode and asks a `TenantPlacementDriver` for what only the
-database knows. The engine package registers its driver on import; import it before the Orm resolves.
+`@spinajs/tenancy-orm` holds the tenant rules of schema mode and asks the ORM driver of the base connection for what
+only the database knows. Importing `@spinajs/tenancy-orm-postgres` or `@spinajs/tenancy-orm-pglite` is no longer needed
+for schema mode: the driver package of the connection is enough.
 
-| `TenantPlacementDriver` | What `tenancy-orm` asks |
+| `OrmDriver` method | What `tenancy-orm` asks |
 | --- | --- |
-| `supports(base)` | whether the driver places connections like `base`; of the drivers that do, the last registered is used |
-| `sharedSchemas(base)` | the schemas the base connection reads, in order |
-| `withSchemas(options, schemas)` | the options of a connection that reads `schemas`, in that order |
+| `schemas()` | the schemas the base connection reads, in order |
+| `optionsForSchemas(schemas, options)` | the options of a connection that reads `schemas`, in that order |
+| `schemaExists(schema)` | whether the tenant's schema exists, before the tenant connection opens |
+| `tablesIn(schema)` | the tables of a schema: the tenant's must hold every schema-mode table, a shared one none of them |
 
-Whether the tenant's schema exists, and which tables it holds, `tenancy-orm` asks the ORM driver of the base connection
-(`OrmDriver.schemaExists(schema)`, `OrmDriver.tablesIn(schema)`) before the tenant connection opens: a missing schema or
-a missing schema-mode table fails the open.
+| Driver | `schemas()` | `optionsForSchemas()` |
+| --- | --- | --- |
+| PostgreSQL | `Options.Schema` as a list; `['public']` when it names none | the options with `Options.Schema` set to the list, sent as `SET search_path TO ...` |
+| PGlite | as PostgreSQL | as PostgreSQL when the options name `Options.Shared`; otherwise `NotSupported`: an instance of its own cannot be opened a second time |
+| MySQL, MSSQL, SQLite | `NotSupported` | `NotSupported` |
 
-A driver for another database is a class that extends `TenantPlacementDriver`, registered with
-`@Injectable(TenantPlacementDriver)`.
+A `NotSupported` from `schemas()` or `optionsForSchemas()` becomes the refusal of schema isolation on that connection:
+
+```text
+NotSupported: tenancy-orm: connection default, which uses orm-driver-sqlite, cannot serve schema isolation: driver SqliteOrmDriver cannot list the schemas it reads (TEN006)
+```
+
+Both are asked when a tenant connection is registered (the first lookup inside a tenant) and when the columns of the
+schema-mode models are read, so a PGlite connection without `Options.Shared` is refused there too. Another database
+serves schema mode once its ORM driver implements the two methods.
 
 ## Declaring a placed model
 
@@ -128,8 +140,7 @@ await forEachTenant(async () => {
 | a tenant whose schema lacks a schema-mode table of the connection | `InvalidOperation` "... is missing in schema ..." each time its connection would open |
 | the read of the columns, when a schema-mode table also exists in the shared schema | `InvalidOperation` naming `PerPlacement` |
 | the first insert or update on a schema-mode model built before the columns were read | `InvalidOperation` once: "... they are read now, run the statement again" |
-| a schema-mode model on a connection no imported placement driver supports | `NotSupported` (`TEN006`): "no placement driver supports connection ..." at the first lookup inside a tenant |
-| a PGlite connection without `Options.Shared` | `NotSupported` (`TEN006`), from `@spinajs/tenancy-orm-pglite` |
+| a schema-mode model on a connection whose driver cannot list its schemas (MySQL, MSSQL, SQLite), or a PGlite connection without `Options.Shared` | `NotSupported` (`TEN006`): "connection ..., which uses ..., cannot serve schema isolation: <the driver's message>" at the first lookup inside a tenant and at the read of the columns |
 | one more tenant connection than `tenancy.orm.maxOpenPlacements` while every one is busy | `RuntimeConnectionLimit` |
 
 A schema-mode model that is also an `@AccessResource` is not refused yet. Authz keeps its tables in the shared

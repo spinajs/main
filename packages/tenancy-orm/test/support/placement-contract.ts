@@ -1,13 +1,11 @@
 import '@spinajs/log';
 import '@spinajs/orm-sqlite';
-import type { Class } from '@spinajs/di';
 import { Connection, MigrationTransactionMode, Model, ModelBase, Primary } from '@spinajs/orm';
 import type { IDriverOptions, OrmDriver } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 
-import { TenantPlacementDriver } from '../../src/index.js';
 import { TestTenantModels } from './tenant-models.js';
 
 /** A shared table of connection `pc`. The connection exists only in the apps of `bootContractApp()`. */
@@ -26,23 +24,25 @@ export class ContractDoc extends ModelBase<ContractDoc> {
   public Id: number;
 }
 
-/** An engine that exists only in tests: it places the connection `pc` and answers from its fields. */
-export class FakePlacement extends TenantPlacementDriver {
-  public label = 'fake';
+/** The schema answers the sqlite connection `pc` gives once `install()`ed, as a driver that serves schema isolation would. */
+export class FakeSchemas {
+  public shared = ['main'];
 
+  /** Thrown by `schemas()`. */
   public refusal: Error | undefined;
 
-  public supports(base: OrmDriver): boolean {
-    return base.Options.Name === 'pc';
-  }
+  /** Thrown by `optionsForSchemas()`. */
+  public optionsRefusal: Error | undefined;
 
-  public sharedSchemas(): string[] {
-    if (this.refusal) throw this.refusal;
-    return ['main'];
-  }
-
-  public withSchemas(options: IDriverOptions, schemas: readonly string[]): IDriverOptions {
-    return { ...options, Options: { Fake: this.label, Schemas: [...schemas] } };
+  public install(driver: OrmDriver): void {
+    driver.schemas = () => {
+      if (this.refusal) throw this.refusal;
+      return [...this.shared];
+    };
+    driver.optionsForSchemas = (schemas: readonly string[], options: IDriverOptions = driver.Options) => {
+      if (this.optionsRefusal) throw this.optionsRefusal;
+      return { ...options, Options: { Fake: 'fake', Schemas: [...schemas] } };
+    };
   }
 }
 
@@ -58,10 +58,6 @@ export class FakeCatalog {
   }
 }
 
-export class LaterPlacement extends FakePlacement {
-  public label = 'later';
-}
-
 const SILENT = { targets: [{ name: 'Empty', type: 'BlackHoleTarget', layout: '{message}' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] };
 
 const SQLITE = { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite', Migration: { Table: 'orm_migrations', Transaction: { Mode: MigrationTransactionMode.PerMigration } } };
@@ -72,7 +68,7 @@ const PC = { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'pc' };
  * sqlite `default` with the tenant table, and sqlite `pc` with no table: no statement of the suite reaches it.
  * `declare` makes the declarations the Orm must see while it boots.
  */
-export async function bootContractApp(drivers: Array<Class<TenantPlacementDriver>>, declare?: (models: TestTenantModels) => void): Promise<TestApp> {
+export async function bootContractApp(declare?: (models: TestTenantModels) => void): Promise<TestApp> {
   const app = await createTestApp({
     config: {
       logger: SILENT,
@@ -80,7 +76,6 @@ export async function bootContractApp(drivers: Array<Class<TenantPlacementDriver
       tenancy: { registry: 'DbTenantRegistry', registryCacheMs: 0 },
     },
     register: (container) => {
-      for (const driver of drivers) container.register(driver).as(TenantPlacementDriver);
       declare?.(container.resolve(TestTenantModels));
     },
   });
