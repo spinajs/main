@@ -1,6 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
+import { InvalidArgument } from '@spinajs/exceptions';
 import type { IDriverOptions } from '@spinajs/orm';
 
 import { PostgresOrmDriver } from '../src/index.js';
@@ -36,6 +37,14 @@ describe('postgres schemas() and optionsForSchemas()', () => {
 
     expect(options).to.deep.equal({ Name: 'pg-view', Driver: 'orm-driver-postgres', Options: { Schema: 'app', Ssl: true } });
     expect(placed.Options).to.deep.equal({ Schema: ['first', 'app'], Ssl: true });
+  });
+
+  it('refuses a list without a schema name, which would open on the default search path', async () => {
+    const driver = await postgres({ Schema: 'app' });
+
+    expect(() => driver.optionsForSchemas([])).to.throw(InvalidArgument, 'optionsForSchemas() on connection pg needs at least one schema and no empty name');
+    expect(() => driver.optionsForSchemas(['app', ''])).to.throw(InvalidArgument, 'optionsForSchemas() on connection pg needs at least one schema and no empty name');
+    expect(() => driver.optionsForSchemas([], { Name: 'pg-view', Driver: 'orm-driver-postgres' })).to.throw(InvalidArgument, 'on connection pg-view');
   });
 
   it('starts from its own options when none are given', async () => {

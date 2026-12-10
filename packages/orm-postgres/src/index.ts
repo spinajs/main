@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { PostgresSqlExpressions } from './expressions.js';
 import { Injectable, NewInstance } from '@spinajs/di';
+import { InvalidArgument } from '@spinajs/exceptions';
 import { SessionSettingsQueryCompiler, QueryContext, OrmDriver, IColumnDescriptor, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, IdentifierQuoter, InStatement, OnDuplicateQueryCompiler, ColumnQueryCompiler, AlterColumnQueryCompiler, AlterTableQueryCompiler, RawQuery, LimitQueryCompiler, TruncateTableQueryCompiler, RecursiveQueryCompiler, DefaultValueBuilder, InsertQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, TableAliasCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, DatetimeValueConverter, JsonValueConverter, NowExpression, JoinStatement, DateTimeWrapper, SqlExpressions, IndexQueryCompiler, LiveForeignKey, LiveIndex, groupIndexColumns, SqlDialect, MigrationLock, TransactionAborted, TableCloneQueryCompiler } from '@spinajs/orm';
 import { POSTGRES_SQL_DIALECT } from './sql-dialect.js';
 export { POSTGRES_SQL_DIALECT } from './sql-dialect.js';
@@ -647,6 +648,11 @@ export class PostgresOrmDriver extends SqlDriver {
   }
 
   public optionsForSchemas(schemas: readonly string[], options: IDriverOptions = this.Options): IDriverOptions {
+    // an empty search path is read as unset: the connection would open on the server's default
+    if (schemas.length === 0 || schemas.includes('')) {
+      throw new InvalidArgument(`postgres: optionsForSchemas() on connection ${String(options.Name)} needs at least one schema and no empty name`);
+    }
+
     const extra: unknown = options.Options;
     const path: IPostgresDriverOptions = { Schema: [...schemas] };
     return { ...options, Options: { ...(extra !== null && typeof extra === 'object' ? extra : {}), ...path } };
