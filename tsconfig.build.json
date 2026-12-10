@@ -389,6 +389,9 @@
       "path": "packages/tenancy-orm-postgres/tsconfig.build.json"
     },
     {
+      "path": "packages/tenancy-orm-pglite/tsconfig.build.json"
+    },
+    {
       "path": "packages/audit/tsconfig.build.json"
     },
     {
