@@ -8,7 +8,7 @@ import type { IDriverOptions, IPoolOptions, ModelBase, OrmDriver, QueryBuilder }
 import { TenantMismatch, TenantRequired, TenantUnavailable, tenantRegistry, tenantScope } from '@spinajs/tenancy';
 import type { TenantScope } from '@spinajs/tenancy';
 
-import { askSchemaDriver, readPlacedColumns, requirePlacedTablesOf, sharedSchemasOf } from './placed-read.js';
+import { askSchemaDriver, readPlacedColumns, requirePlacedTablesOf, isolationSchemasOf } from './placed-read.js';
 import { TENANCY_ORM_DEFAULTS } from './schema.js';
 import { TenantModels } from './tenant-models.js';
 
@@ -165,7 +165,7 @@ export class TenantConnectionRouter extends ConnectionRouter {
   }
 
   private register(orm: Orm, own: OrmDriver, name: string, tenant: string): void {
-    const shared = sharedSchemasOf(own);
+    const shared = isolationSchemasOf(own);
     const base = own.Options.Name;
     const { maxOpenPlacements, idleCloseMs, pool } = placementSettings();
     // Registered on the shared schemas alone: the driver then knows, before the connection opens, that its tables are

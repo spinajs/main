@@ -131,6 +131,7 @@ describe('schema mode asks the driver of the connection', function () {
         NotSupported,
         'tenancy-orm: connection pc, which uses orm-driver-sqlite, cannot serve schema isolation: driver SqliteOrmDriver cannot list the schemas it reads (TEN006)',
       );
+      await expect(inTenant('acme', () => Promise.resolve(ormConnection('pc')))).to.be.rejectedWith(NotSupported, 'TEN006');
     });
 
     it('refuses a read of the schema-mode columns the same way (TEN006)', async () => {
