@@ -1,5 +1,3 @@
-import './once.js';
-
 export { Tenant, registerTenantModel } from './decorators.js';
 export { TENANT_MODEL_DECLARED, TenantModels } from './tenant-models.js';
 export type { TenantDeclaration } from './tenant-models.js';

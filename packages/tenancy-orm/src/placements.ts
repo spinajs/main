@@ -8,7 +8,6 @@ import type { IDriverOptions, IPoolOptions, ModelBase, OrmDriver, QueryBuilder }
 import { TenantMismatch, TenantRequired, TenantUnavailable, tenantRegistry, tenantScope } from '@spinajs/tenancy';
 import type { TenantScope } from '@spinajs/tenancy';
 
-import './once.js';
 import { readPlacedColumns, requirePlacedTablesOf } from './placed-read.js';
 import { placementDriverOf } from './placement-driver.js';
 import type { TenantPlacementDriver } from './placement-driver.js';
