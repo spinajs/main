@@ -313,10 +313,10 @@ describe('.acrossTenants()', function () {
   });
 
   it('leaves the shape rules of part 2 as they are in the all-tenants scope', async () => {
-    // B9: another table on a tenant model passes in the all-tenants scope, and the to-one and recursive refusals are about the tenant predicate.
+    // B9: another table on a tenant model passes in the all-tenants scope; a to-one populate is confined, and the recursive refusal comes from the ORM.
     expect(await inTenant('t1', () => Invoice.query().from('carrier').acrossTenants('report'))).to.be.an('array');
     expect(codes(await inTenant('t1', () => Invoice.query().populate('Carrier').acrossTenants('report')))).to.deep.eq(['A-1', 'B-1']);
-    await expect(inTenant('t1', () => Invoice.query().populate('Carrier'))).to.be.rejectedWith(NotSupported, 'populates the to-one relation Carrier');
+    expect(codes(await inTenant('t1', () => Invoice.query().populate('Carrier')))).to.deep.eq(['A-1']);
     await expect(inTenant('t1', () => Folder.query().populate('Parent'))).to.be.rejectedWith(NotSupported, '@Recursive() is supported on a has-many relation only: Parent of Folder');
     await expect(inTenant('t1', () => Orphan.query().acrossTenants('report'))).to.be.rejectedWith(InvalidOperation, 'has no column tenant_id');
     expect(() => InvoiceView.query().acrossTenants('report')).to.throw(InvalidOperation, '(InvoiceView)');

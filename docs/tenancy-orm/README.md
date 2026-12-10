@@ -6,7 +6,8 @@ limited to that tenant.
 
 It does **not** filter raw SQL, joins and sub-selects you write, or schema builders: see
 [What is not checked](02-tenant-models.md#what-is-not-checked). On PostgreSQL, [row level security](06-row-level-security.md)
-covers raw SQL as well. Schema-per-tenant isolation is not available yet.
+covers raw SQL as well. On PostgreSQL and PGlite a model can instead keep a table per tenant schema: see
+[Schema mode](02-tenant-models.md#schema-mode).
 
 ## Install
 

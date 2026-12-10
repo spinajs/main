@@ -15,6 +15,19 @@ export class Carrier extends ModelBase<Carrier> {
 }
 
 @Connection('default')
+@Model('customer')
+@Tenant()
+export class Customer extends ModelBase<Customer> {
+  @Primary()
+  public Id: number;
+
+  @Column({ family: 'text', length: 64 })
+  public tenant_id: string;
+
+  public name: string;
+}
+
+@Connection('default')
 @Model('invoice_line')
 @Tenant()
 export class InvoiceLine extends ModelBase<InvoiceLine> {
@@ -27,6 +40,10 @@ export class InvoiceLine extends ModelBase<InvoiceLine> {
   public invoice_id: number;
 
   public sku: string;
+
+  // Named by string: Invoice is declared below.
+  @BelongsTo('Invoice', 'invoice_id')
+  public Invoice: SingleRelation<Invoice>;
 }
 
 @Connection('default')
@@ -82,6 +99,11 @@ export class Invoice extends ModelBase<Invoice> {
 
   public carrier_id: number | null;
 
+  public customer_id: number | null;
+
+  @BelongsTo(Customer, 'customer_id')
+  public Customer: SingleRelation<Customer>;
+
   @BelongsTo(Carrier, 'carrier_id')
   public Carrier: SingleRelation<Carrier>;
 
@@ -116,6 +138,18 @@ export class Orphan extends ModelBase<Orphan> {
   public label: string;
 }
 
+// A shared junction between the shared Depot and the tenant model Tag.
+@Connection('default')
+@Model('depot_tag')
+export class DepotTag extends ModelBase<DepotTag> {
+  @Primary()
+  public Id: number;
+
+  public depot_id: number;
+
+  public tag_id: number;
+}
+
 // Shared, with to-one relations to a tenant model, directly and through itself.
 @Connection('default')
 @Model('depot')
@@ -145,6 +179,9 @@ export class Depot extends ModelBase<Depot> {
 
   @HasMany(Depot, { foreignKey: 'parent_id', primaryKey: 'Id' })
   public Children: Relation<Depot, Depot>;
+
+  @HasManyToMany(DepotTag, Tag, { targetModelPKey: 'Id', sourceModelPKey: 'Id', junctionModelTargetPk: 'tag_id', junctionModelSourcePk: 'depot_id' })
+  public Tags: Relation<Tag, Depot>;
 }
 
 // Not a tenant model, on a tenant table named in another letter case.
@@ -242,7 +279,7 @@ export class Badge extends ModelBase<Badge> {
   public label: string;
 }
 
-const TABLES = ['carrier', 'invoice', 'invoice_line', 'note', 'orphan', 'archived_note', 'ledger', 'folder', 'depot', 'tag', 'invoice_tag', 'memo', 'shared_log', 'archived_invoice', 'badge'];
+const TABLES = ['customer', 'carrier', 'invoice', 'invoice_line', 'note', 'orphan', 'archived_note', 'ledger', 'folder', 'depot', 'tag', 'invoice_tag', 'memo', 'shared_log', 'archived_invoice', 'badge', 'depot_tag'];
 
 @Migration('default')
 export class TenancyOrmTest_2026_11_16_00_00_00 extends OrmMigration {
@@ -251,12 +288,18 @@ export class TenancyOrmTest_2026_11_16_00_00_00 extends OrmMigration {
       table.int('Id').primaryKey().autoIncrement();
       table.string('name', 64).notNull();
     });
+    await connection.schema().createTable('customer', (table) => {
+      table.int('Id').primaryKey().autoIncrement();
+      table.string('tenant_id', 64).notNull();
+      table.string('name', 64).notNull();
+    });
     await connection.schema().createTable('invoice', (table) => {
       table.int('Id').primaryKey().autoIncrement();
       table.string('tenant_id', 64).notNull();
       table.string('code', 32).notNull();
       table.string('status', 16).notNull();
       table.int('carrier_id');
+      table.int('customer_id');
     });
     await connection.schema().createTable('archived_invoice', (table) => {
       table.int('Id').primaryKey().autoIncrement();
@@ -301,6 +344,11 @@ export class TenancyOrmTest_2026_11_16_00_00_00 extends OrmMigration {
       table.string('name', 32).notNull();
       table.int('invoice_id');
       table.int('parent_id');
+    });
+    await connection.schema().createTable('depot_tag', (table) => {
+      table.int('Id').primaryKey().autoIncrement();
+      table.int('depot_id').notNull();
+      table.int('tag_id').notNull();
     });
     await connection.schema().createTable('tag', (table) => {
       table.int('Id').primaryKey().autoIncrement();
