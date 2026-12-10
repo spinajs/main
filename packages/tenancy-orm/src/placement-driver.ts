@@ -15,12 +15,6 @@ export abstract class TenantPlacementDriver {
 
   /** `options` for a connection that reads `schemas`, in that order. */
   public abstract withSchemas(options: IDriverOptions, schemas: readonly string[]): IDriverOptions;
-
-  /** `base` is the name of the connection to ask. */
-  public abstract schemaExists(base: string, schema: string): Promise<boolean>;
-
-  /** The names of the tables of `schema`, asked on the connection named `base`. */
-  public abstract tablesIn(base: string, schema: string): Promise<ReadonlySet<string>>;
 }
 
 export function placementDriverOf(base: OrmDriver): TenantPlacementDriver {

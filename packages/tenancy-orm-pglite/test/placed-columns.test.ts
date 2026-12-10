@@ -104,6 +104,33 @@ describe('columns of a schema-mode model', function () {
   });
 });
 
+describe('columns of a schema-mode model, on a base connection with two shared schemas', function () {
+  this.timeout(60_000);
+  let placed: PlacedApp;
+
+  before(async () => {
+    declarePlaced();
+    placed = await bootPlacedApp({}, ['td5_shared_b']);
+    await seedTenant({ id: 'acme', placement: { kind: 'schema', schema: 't_acme' } });
+    await provisionSchema(placed.orm, placed.base, 't_acme');
+  });
+
+  after(async () => {
+    await placed?.dispose();
+    forgetPlaced();
+  });
+
+  it('fails the read when the placed table exists in the second shared schema only', async () => {
+    await placed.base.executeOnDb('CREATE TABLE "td5_shared_b".td5_invoices ("Id" int PRIMARY KEY)', [], QueryContext.Schema);
+    try {
+      await expect(refreshPlacedColumns('t_acme')).to.be.rejectedWith(InvalidOperation, 'exists in the shared schema of connection td5');
+    } finally {
+      await placed.base.executeOnDb('DROP TABLE "td5_shared_b".td5_invoices', [], QueryContext.Schema);
+    }
+    await refreshPlacedColumns('t_acme');
+  });
+});
+
 describe('columns of a schema-mode model, when the process starts', function () {
   this.timeout(60_000);
   let placed: PlacedApp;

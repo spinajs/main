@@ -22,8 +22,9 @@ Import it before the Orm resolves. Without a placement driver for a connection, 
 | `supports(base)` | `true` for a connection of `orm-driver-postgres` |
 | `sharedSchemas(base)` | `Options.Schema` of the base connection as a list; `['public']` when it names none |
 | `withSchemas(options, schemas)` | the options with `Options.Schema` set to the list, which the driver sends as `SET search_path TO ...` |
-| `schemaExists(base, schema)` | one row in `pg_namespace` |
-| `tablesIn(base, schema)` | the `pg_class` rows of the schema, its `pg_namespace` row read in a sub-select of the same statement |
+
+Whether the tenant's schema exists and which tables it holds, the PostgreSQL ORM driver of the base connection answers
+(`schemaExists`, `tablesIn` of [`@spinajs/orm-postgres`](../orm-postgres/04-schema-ddl-and-reflection.md)).
 
 ## Services
 
