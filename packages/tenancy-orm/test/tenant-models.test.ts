@@ -137,6 +137,10 @@ describe('TenantModels', function () {
     expect(recorded()).to.not.include(Late);
   });
 
+  it('refuses @Tenant() after the boot on a class that only inherits a declaration, rather than taking it for a repeat', () => {
+    expect(() => Tenant({ rls: true })(Ledger)).to.throw(InvalidOperation, lateDeclaration('@Tenant()', 'Ledger'));
+  });
+
   it('lets either entry point repeat the declaration of a model after the boot, and refuses other options first', () => {
     expect(() => Tenant()(Invoice)).to.not.throw();
     expect(() => registerTenantModel(Invoice)).to.not.throw();
@@ -168,10 +172,10 @@ describe('TenantModels', function () {
 describe('TenantModels, a declared class the Orm does not list', function () {
   this.timeout(30_000);
 
-  // No @Model() of their own: the Orm runs their statements as Carrier, which is no tenant model. One class per case: a
-  // declaration stays on the class, so declaring it again in a later application is a repeat that records nothing.
+  // No @Model() of their own: the Orm runs their statements as Carrier, which is no tenant model.
   class TenantCarrier extends Carrier {}
   class DecoratedCarrier extends Carrier {}
+  class ReturningCarrier extends Carrier {}
 
   const unlisted = (name: string): string =>
     `${name} is declared a tenant model, but the Orm does not list it, so its statements run as Carrier, the listed model it extends; give ${name} its own @Model(), or declare Carrier a tenant model before the application boots`;
@@ -203,12 +207,83 @@ describe('TenantModels, a declared class the Orm does not list', function () {
     expect(() => models.rlsModels()).to.throw(InvalidOperation, unlisted('TenantCarrier'));
   });
 
-  it('refuses a statement on the listed model it extends inside a tenant scope, through @Tenant() too', async () => {
+  it('refuses entering a tenant scope and a statement on the listed model it extends, through @Tenant() too', async () => {
     await bootDeclaring(() => Tenant()(DecoratedCarrier));
-    await assert.rejects(
-      inTenant('t1', () => Carrier.all()),
-      (err: unknown) => err instanceof InvalidOperation && err.message === unlisted('DecoratedCarrier'),
-    );
+    const refused = (err: unknown) => err instanceof InvalidOperation && err.message === unlisted('DecoratedCarrier');
+    await assert.rejects(inTenant('t1', () => Carrier.all()), refused);
+    // Outside any scope no scope guard runs: the placement middleware refuses the builder when it is created.
+    await assert.rejects(async () => {
+      await Carrier.all();
+    }, refused);
+  });
+
+  it('records a declaration repeated in a later application, which a disposed one dropped', async () => {
+    await bootDeclaring(() => registerTenantModel(ReturningCarrier));
+    await app?.dispose();
+    app = undefined;
+    expect(recorded()).to.not.include(ReturningCarrier);
+
+    await bootDeclaring(() => registerTenantModel(ReturningCarrier));
+    expect(() => DI.resolve(TenantModels).Any).to.throw(InvalidOperation, unlisted('ReturningCarrier'));
+  });
+
+  it('refuses a second tenant model of one name on another table, before anything is written', async () => {
+    let First: typeof ModelBase | undefined;
+    let Second: typeof Carrier | undefined;
+    let refusal: unknown;
+    await bootDeclaring(() => {
+      {
+        @Connection('default')
+        @Model('twin')
+        @Tenant()
+        class Twin extends ModelBase<Twin> {}
+        First = Twin;
+      }
+      {
+        class Twin extends Carrier {}
+        Second = Twin;
+        try {
+          registerTenantModel(Twin);
+        } catch (err) {
+          refusal = err;
+        }
+      }
+    });
+    const models = DI.resolve(TenantModels);
+    expect(refusal)
+      .to.be.instanceOf(InvalidOperation)
+      .with.property(
+        'message',
+        'Twin cannot become a tenant model on table carrier: another tenant model named Twin is declared on table twin, and two tenant models of one name cannot be told apart; rename one of them',
+      );
+    expect(models.has(Second)).to.eq(false);
+    expect(recorded()).to.include(First).and.not.include(Second);
+    expect(models.Any).to.eq(true);
+  });
+
+  it('accepts a second tenant model of one name on the same table, as one module loaded twice', async () => {
+    let First: typeof ModelBase | undefined;
+    let Second: typeof ModelBase | undefined;
+    await bootDeclaring(() => {
+      {
+        @Connection('default')
+        @Model('copy')
+        @Tenant()
+        class Copy extends ModelBase<Copy> {}
+        First = Copy;
+      }
+      {
+        @Connection('default')
+        @Model('copy')
+        class Copy extends ModelBase<Copy> {}
+        Second = Copy;
+        registerTenantModel(Copy);
+      }
+    });
+    const models = DI.resolve(TenantModels);
+    expect(models.has(Second)).to.eq(true);
+    expect(recorded()).to.include(First);
+    expect(models.Any).to.eq(true);
   });
 
   it('lets a declared class that maps no table through', async () => {
