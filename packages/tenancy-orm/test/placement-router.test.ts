@@ -5,7 +5,7 @@ import { InvalidOperation } from '@spinajs/exceptions';
 import { ConnectionState, QueryContext, modelDriver, ormConnection } from '@spinajs/orm';
 import { TenantUnavailable } from '@spinajs/tenancy';
 
-import { TenantConnectionRouter, placementName, tenantRouter } from '@spinajs/tenancy-orm';
+import { TenantConnectionRouter, placementName, tenantRouter } from '../src/index.js';
 import { bootPlacedApp, pgliteOf, rowsOn } from './support/pglite.js';
 import type { PlacedApp } from './support/pglite.js';
 import { PlacedInvoice, SharedUser, forgetPlaced, provisionSchema } from './support/placed-models.js';

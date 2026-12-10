@@ -6,7 +6,7 @@ import { ormConnection } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 import { TenantUnavailable } from '@spinajs/tenancy';
 
-import { placementDriverOf, refreshPlacedColumns } from '../src/index.js';
+import { refreshPlacedColumns } from '../src/index.js';
 import { tenantPool } from '../src/placements.js';
 import { ContractDoc, ContractNote, FakeCatalog, FakeSchemas, bootContractApp } from './support/placement-contract.js';
 import { inTenant } from './support/scope.js';
@@ -139,10 +139,6 @@ describe('schema mode asks the driver of the connection', function () {
 
     it('leaves the lookup alone outside a tenant', () => {
       expect(ormConnection('pc').Options.Name).to.equal('pc');
-    });
-
-    it('still exports placementDriverOf(), which no placement driver answers here', () => {
-      expect(() => placementDriverOf(ormConnection('pc'))).to.throw(NotSupported, 'no placement driver supports connection pc, which uses orm-driver-sqlite');
     });
   });
 

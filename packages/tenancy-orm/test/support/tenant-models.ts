@@ -4,10 +4,7 @@ import { extractModelDescriptor } from '@spinajs/orm';
 import { TenantModels } from '../../src/index.js';
 import type { TenantDeclaration, TenantModelOptions } from '../../src/index.js';
 
-/**
- * Declarations of one test application: over the decorators, or hiding them. An override on a class also covers its subclasses that declare nothing of their own.
- * Kept identical to packages/tenancy-orm-pglite/test/support/tenant-models.ts, apart from the import specifier.
- */
+/** Declarations of one test application: over the decorators, or hiding them. An override on a class also covers its subclasses that declare nothing of their own. */
 @Singleton()
 export class TestTenantModels extends TenantModels {
   protected hidden = false;

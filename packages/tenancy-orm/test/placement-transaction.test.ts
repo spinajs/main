@@ -5,7 +5,7 @@ import { DI } from '@spinajs/di';
 import { ormConnection } from '@spinajs/orm';
 import { TenantSwitchDenied, runAcrossTenants } from '@spinajs/tenancy';
 
-import { carriesTenantSettings, refreshPlacedColumns } from '@spinajs/tenancy-orm';
+import { carriesTenantSettings, refreshPlacedColumns } from '../src/index.js';
 import { bootPlacedApp } from './support/pglite.js';
 import type { PlacedApp } from './support/pglite.js';
 import { PlacedInvoice, SharedUser, forgetPlaced, provisionSchema } from './support/placed-models.js';
