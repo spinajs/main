@@ -1,0 +1,41 @@
+import { DI, Singleton } from '@spinajs/di';
+
+import { TenantModels } from '@spinajs/tenancy-orm';
+import type { TenantDeclaration, TenantModelOptions } from '@spinajs/tenancy-orm';
+
+/** Declarations of one test application: over the decorators, or hiding them. An override on a class also covers its subclasses. */
+@Singleton()
+export class TestTenantModels extends TenantModels {
+  protected hidden = false;
+
+  protected readonly overrides = new Map<object, TenantDeclaration | false>();
+
+  /** `false` makes `model` no tenant model. */
+  public declare(model: object, options: TenantModelOptions | false): void {
+    this.overrides.set(model, options === false ? false : { model, options: { ...options } });
+    this.indexed = undefined;
+  }
+
+  /** Back to what the decorators of `model` say. */
+  public forget(model: object): void {
+    this.overrides.delete(model);
+    this.indexed = undefined;
+  }
+
+  public hideAll(hidden: boolean): void {
+    this.hidden = hidden;
+    this.indexed = undefined;
+  }
+
+  protected override declared(model: unknown): TenantDeclaration | undefined {
+    if (this.hidden) return undefined;
+    for (let c: unknown = model; typeof c === 'function' && c !== Function.prototype; c = Object.getPrototypeOf(c)) {
+      const override = this.overrides.get(c);
+      if (override === false) return undefined;
+      if (override !== undefined) return override;
+    }
+    return super.declared(model);
+  }
+}
+
+DI.register(TestTenantModels).as(TenantModels);

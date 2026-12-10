@@ -7,7 +7,7 @@ import { QueryContext, extractModelDescriptor } from '@spinajs/orm';
 import { placedModels, refreshPlacedColumns, tenantRouter, warmPlacedColumns } from '@spinajs/tenancy-orm';
 import { bootPlacedApp, rowsOn } from './support/pglite.js';
 import type { PlacedApp } from './support/pglite.js';
-import { PlacedInvoice, PlacedLine, declarePlaced, forgetPlaced, provisionSchema } from './support/placed-models.js';
+import { PlacedInvoice, PlacedLine, forgetPlaced, provisionSchema } from './support/placed-models.js';
 import { inTenant } from './support/scope.js';
 import { seedTenant } from './support/tenants.js';
 
@@ -25,7 +25,6 @@ describe('columns of a schema-mode model', function () {
   let placed: PlacedApp;
 
   before(async () => {
-    declarePlaced();
     placed = await bootPlacedApp();
     await seedTenant({ id: 'acme', placement: { kind: 'schema', schema: 't_acme' } });
     await provisionSchema(placed.orm, placed.base, 't_acme');
@@ -109,7 +108,6 @@ describe('columns of a schema-mode model, on a base connection with two shared s
   let placed: PlacedApp;
 
   before(async () => {
-    declarePlaced();
     placed = await bootPlacedApp({}, ['td5_shared_b']);
     await seedTenant({ id: 'acme', placement: { kind: 'schema', schema: 't_acme' } });
     await provisionSchema(placed.orm, placed.base, 't_acme');
@@ -136,7 +134,6 @@ describe('columns of a schema-mode model, when the process starts', function () 
   let placed: PlacedApp;
 
   before(async () => {
-    declarePlaced();
     placed = await bootPlacedApp();
     await seedTenant({ id: 'idle', state: 'suspended', placement: { kind: 'schema', schema: 't_idle' } });
     await seedTenant({ id: 'acme', placement: { kind: 'schema', schema: 't_acme' } });

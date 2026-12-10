@@ -9,7 +9,7 @@ import { TenantMismatch, TenantRequired, forEachTenant } from '@spinajs/tenancy'
 import { refreshPlacedColumns } from '@spinajs/tenancy-orm';
 import { bootPlacedApp, pgliteOf, rowsOn } from './support/pglite.js';
 import type { PlacedApp } from './support/pglite.js';
-import { PlacedInvoice, PlacedLine, RowAccount, SharedNote, SharedUser, declarePlaced, forgetPlaced, provisionSchema } from './support/placed-models.js';
+import { PlacedInvoice, PlacedLine, RowAccount, SharedNote, SharedUser, forgetPlaced, provisionSchema } from './support/placed-models.js';
 import { everywhere, inTenant } from './support/scope.js';
 import { seedTenant } from './support/tenants.js';
 
@@ -24,7 +24,6 @@ describe('schema mode', function () {
   const usersNamed = (name: string): Promise<unknown> => rowsOn(placed.base, 'SELECT count(*)::int AS n FROM td5_users WHERE "Name" = $1', [name]);
 
   before(async () => {
-    declarePlaced();
     placed = await bootPlacedApp();
     for (const [id, schema] of [
       ['acme', 't_acme'],

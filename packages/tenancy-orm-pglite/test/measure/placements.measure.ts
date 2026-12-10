@@ -17,6 +17,7 @@ import { PlacedInvoice, SharedUser, declarePlaced, forgetPlaced, provisionSchema
 import { POSTGRES, onAdmin, postgresReachable } from '../support/postgres.js';
 import { inTenant } from '../support/scope.js';
 import { seedTenant } from '../support/tenants.js';
+import { TestTenantModels } from '../support/tenant-models.js';
 
 const SILENT = { targets: [{ name: 'Empty', type: 'BlackHoleTarget', layout: '{message}' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] };
 const SCHEMAS = Number(process.env.TD05_SCHEMAS ?? 500);
@@ -65,7 +66,10 @@ async function boot(connection: Record<string, unknown>, register: (container: I
       db: { DefaultConnection: 'td5', StrictTableCheck: false, Connections: [connection], Aliases: { tenancy: 'td5' } },
       tenancy: { registry: 'DbTenantRegistry', registryCacheMs: 0, orm },
     },
-    register,
+    register: (container) => {
+      register(container);
+      declarePlaced(container.resolve(TestTenantModels));
+    },
   });
   const migrated = (await migrateTestDatabase(app.container)).orm;
   const base = migrated.Connections.get('td5');
@@ -127,7 +131,6 @@ describe('TD5 measurement: tenant connections for many schemas', function () {
   const dropDatabase = (): Promise<void> => onAdmin([`DROP DATABASE IF EXISTS "${PG_DATABASE}" WITH (FORCE)`]);
 
   before(async () => {
-    declarePlaced();
     // a port that answers while the server behind it is down fails at the first statement
     live = (await postgresReachable()) && (await dropDatabase().then(() => true, () => false));
     if (!live && process.env.ORM_TEST_POSTGRES_REQUIRED === '1') throw new Error(`PostgreSQL at ${POSTGRES.Host}:${POSTGRES.Port} is unreachable and ORM_TEST_POSTGRES_REQUIRED=1`);

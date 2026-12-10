@@ -2,10 +2,11 @@ import { AuthzConfigError, AuthzContributor } from '@spinajs/authz';
 import type { AuthzContribution } from '@spinajs/authz';
 import { classesOf, entryOf, registerParentSource, registeredTypes } from '@spinajs/authz-orm';
 import type { ParentEntry } from '@spinajs/authz-orm';
-import { Injectable, Singleton } from '@spinajs/di';
+import { DI, Injectable, Singleton } from '@spinajs/di';
 import { extractModelDescriptor } from '@spinajs/orm';
 
-import { nameOf, onTenantModelRegistered, tenantModelOf } from '../registry.js';
+import { nameOf, tenantModelOf } from '../registry.js';
+import { TENANT_MODEL_DECLARED } from '../tenant-models.js';
 import { TENANT_TYPE } from './names.js';
 
 type TenantLookup = (model: unknown) => { readonly isolation: string; readonly column: string } | undefined;
@@ -27,8 +28,8 @@ export function tenantParentOf(model: unknown, lookup: TenantLookup = tenantMode
 }
 
 registerParentSource(tenantParentOf);
-// authz-orm caches entries: one built before a late registerTenantModel() would keep no tenant parent.
-onTenantModelRegistered(() => registerParentSource(tenantParentOf));
+// authz-orm caches entries: one built before the class was declared would keep no tenant parent.
+DI.on(TENANT_MODEL_DECLARED, () => registerParentSource(tenantParentOf));
 
 /**
  * What the authz domain boot refuses, so that an app fails at the boot and not at its first query: a schema-mode tenant

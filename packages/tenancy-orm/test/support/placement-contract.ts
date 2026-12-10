@@ -8,6 +8,7 @@ import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 
 import { TenantPlacementDriver } from '../../src/index.js';
+import { TestTenantModels } from './tenant-models.js';
 
 /** A shared table of connection `pc`. The connection exists only in the apps of `bootContractApp()`. */
 @Connection('pc')
@@ -67,8 +68,11 @@ const SQLITE = { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlit
 
 const PC = { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'pc' };
 
-/** sqlite `default` with the tenant table, and sqlite `pc` with no table: no statement of the suite reaches it. */
-export async function bootContractApp(drivers: Array<Class<TenantPlacementDriver>>): Promise<TestApp> {
+/**
+ * sqlite `default` with the tenant table, and sqlite `pc` with no table: no statement of the suite reaches it.
+ * `declare` makes the declarations the Orm must see while it boots.
+ */
+export async function bootContractApp(drivers: Array<Class<TenantPlacementDriver>>, declare?: (models: TestTenantModels) => void): Promise<TestApp> {
   const app = await createTestApp({
     config: {
       logger: SILENT,
@@ -77,6 +81,7 @@ export async function bootContractApp(drivers: Array<Class<TenantPlacementDriver
     },
     register: (container) => {
       for (const driver of drivers) container.register(driver).as(TenantPlacementDriver);
+      declare?.(container.resolve(TestTenantModels));
     },
   });
 

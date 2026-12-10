@@ -1,14 +1,16 @@
 import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
+import { DI } from '@spinajs/di';
 import { ormConnection } from '@spinajs/orm';
 import { TenantSwitchDenied, runAcrossTenants } from '@spinajs/tenancy';
 
-import { carriesTenantSettings, refreshPlacedColumns, registerTenantModel, unregisterTenantModel } from '@spinajs/tenancy-orm';
+import { carriesTenantSettings, refreshPlacedColumns } from '@spinajs/tenancy-orm';
 import { bootPlacedApp } from './support/pglite.js';
 import type { PlacedApp } from './support/pglite.js';
-import { PlacedInvoice, SharedUser, declarePlaced, forgetPlaced, provisionSchema } from './support/placed-models.js';
+import { PlacedInvoice, SharedUser, forgetPlaced, provisionSchema } from './support/placed-models.js';
 import { inTenant } from './support/scope.js';
+import { TestTenantModels } from './support/tenant-models.js';
 import { seedTenant } from './support/tenants.js';
 
 const expect = chai.expect;
@@ -19,7 +21,6 @@ describe('transactions on a tenant connection', function () {
   let placed: PlacedApp;
 
   before(async () => {
-    declarePlaced();
     placed = await bootPlacedApp();
     await seedTenant({ id: 'acme', placement: { kind: 'schema', schema: 't_acme' } });
     await provisionSchema(placed.orm, placed.base, 't_acme');
@@ -46,12 +47,13 @@ describe('transactions on a tenant connection', function () {
 
   it('carries the tenant settings of its base connection', async () => {
     // a row-mode model with row level security on the base connection, for this test only
-    registerTenantModel(SharedUser, { isolation: 'row', column: 'Name', rls: true });
+    const models = DI.resolve(TestTenantModels);
+    models.declare(SharedUser, { isolation: 'row', column: 'Name', rls: true });
     try {
       expect(carriesTenantSettings(placed.base)).to.equal(true);
       await inTenant('acme', () => Promise.resolve(expect(carriesTenantSettings(ormConnection('td5'))).to.equal(true)));
     } finally {
-      unregisterTenantModel(SharedUser);
+      models.forget(SharedUser);
     }
   });
 });
