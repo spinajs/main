@@ -97,9 +97,12 @@ function rlsSuite(title: string, boot: (declare: (models: TestTenantModels) => v
 
     it('leaves out a schema-mode model', () => {
       const models = DI.resolve(TestTenantModels);
-      models.declare(RlsPlaced, { isolation: 'schema', column: false });
+      const tables = (): string[] => tenantRlsTables().map((t) => t.table);
       try {
-        expect(tenantRlsTables().map((t) => t.table)).not.to.include('rls_placed');
+        models.declare(RlsPlaced, { rls: true });
+        expect(tables()).to.include('rls_placed');
+        models.declare(RlsPlaced, { isolation: 'schema', column: false });
+        expect(tables()).not.to.include('rls_placed');
       } finally {
         models.forget(RlsPlaced);
       }

@@ -3,7 +3,10 @@ import { DI, Singleton } from '@spinajs/di';
 import { TenantModels } from '@spinajs/tenancy-orm';
 import type { TenantDeclaration, TenantModelOptions } from '@spinajs/tenancy-orm';
 
-/** Declarations of one test application: over the decorators, or hiding them. An override on a class also covers its subclasses. */
+/**
+ * Declarations of one test application: over the decorators, or hiding them. An override on a class also covers its subclasses.
+ * Kept identical to packages/tenancy-orm/test/support/tenant-models.ts, apart from the import specifier.
+ */
 @Singleton()
 export class TestTenantModels extends TenantModels {
   protected hidden = false;

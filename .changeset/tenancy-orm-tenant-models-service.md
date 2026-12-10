@@ -6,7 +6,7 @@ Tenant models are declared on the ORM model descriptor and read through the new 
 
 Behaviour changes:
 
-- `registerTenantModel(Model)` throws `InvalidOperation` once the Orm has registered `Model`: call it before the application boots, like a decorator. `unregisterTenantModel()` is removed.
+- `registerTenantModel(Model)` throws `InvalidOperation` once the Orm has registered `Model`: call it before the application boots, like a decorator. `@Tenant()` applied to such a model after the boot (`Tenant(options)(Model)`) throws `InvalidOperation` too, unless it repeats the model's declaration. `unregisterTenantModel()` is removed.
 - `@Tenant()` no longer checks the shape of its options at run time; TypeScript types them. It still refuses a `column` that is no identifier, `rls` with `isolation: 'schema'`, `column: false` in row mode, and a second declaration with other options.
 - The defaults of `tenancy.orm` (`isolation`, `column`, `rls`) are read when a model is asked for, so a tenant model's entry can be read only once the application's Configuration is resolved.
 - Before the Orm resolves, `all()` already lists the subclasses of a declared class that map a table, as it does after the boot.

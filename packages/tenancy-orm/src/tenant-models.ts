@@ -71,7 +71,7 @@ export class TenantModels {
   @Config('tenancy.orm.rls', { defaultValue: TENANCY_ORM_DEFAULTS.rls })
   protected Rls: boolean;
 
-  // Orm.Models is fixed once the Orm resolved, and registerTenantModel() refuses a model it lists.
+  // Orm.Models is fixed once the Orm resolved, and @Tenant() / registerTenantModel() refuse a model it lists.
   protected indexed: ModelIndex | undefined;
 
   /** Whether any model of the Orm is a tenant model. Read for every statement. */
@@ -102,7 +102,8 @@ export class TenantModels {
    */
   public ofTable(table: string): { readonly model: object; readonly entry: TenantModelEntry } | undefined {
     const wanted = table.toLowerCase();
-    const candidates = this.index()?.byTable.get(wanted) ?? this.classes().filter((model) => tableOf(model)?.toLowerCase() === wanted);
+    const index = this.index();
+    const candidates = index ? (index.byTable.get(wanted) ?? []) : this.classes().filter((model) => tableOf(model)?.toLowerCase() === wanted);
     for (const model of candidates) {
       const entry = this.of(model);
       if (entry !== undefined) return { model, entry };
