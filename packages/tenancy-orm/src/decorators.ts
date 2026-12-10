@@ -14,8 +14,9 @@ const optionsKey = (o: TenantModelOptions): string => JSON.stringify([o.isolatio
 
 /**
  * The record keeps the first class of a name, so a second class of that name on another table would escape the check
- * of TenantModels against the Orm's models. A class with no table yet (`@Model()` runs after `@Tenant()`) is left to
- * the ORM, which refuses two models of one name on different tables.
+ * of TenantModels against the Orm's models. With `@Tenant()` below `@Model()` the class's own table is not set yet:
+ * without an inherited table it is not compared here (the ORM compares it with a same-named model when `@Model()`
+ * runs), with one it is compared by the inherited table.
  */
 function refuseSameNamedDeclaration(target: Class<ModelBase>): void {
   const table = tableOf(target);
@@ -26,7 +27,7 @@ function refuseSameNamedDeclaration(target: Class<ModelBase>): void {
   const otherTable = tableOf(other);
   if (otherTable === table) return;
   throw new InvalidOperation(
-    `${nameOf(target)} cannot become a tenant model on table ${table}: another tenant model named ${nameOf(other)} is declared ${otherTable === undefined ? 'without a table' : `on table ${otherTable}`}, and two tenant models of one name cannot be told apart; rename one of them`,
+    `${nameOf(target)} cannot become a tenant model on table ${table}: another tenant model named ${nameOf(other)} is declared ${otherTable === undefined ? 'without a table' : `on table ${otherTable}`}, and two tenant models of one name cannot be told apart; rename one of them. If ${nameOf(target)} has its own @Model(), put @Tenant() above it, so that table is the one compared`,
   );
 }
 
