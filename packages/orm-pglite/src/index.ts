@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { PGlite, type PGliteOptions } from '@electric-sql/pglite';
 import { Injectable, NewInstance } from '@spinajs/di';
-import { ConnectionState, MigrationLock, OrmException, QueryContext, SqlDialect, type ISupportedFeature, type OrmDriver } from '@spinajs/orm';
+import { NotSupported } from '@spinajs/exceptions';
+import { ConnectionState, MigrationLock, OrmException, QueryContext, SqlDialect, type IDriverOptions, type ISupportedFeature, type OrmDriver } from '@spinajs/orm';
 import { PostgresMigrationLock, PostgresOrmDriver, hasSearchPathList, pgEscapeIdentifier, searchPathOf, searchPathSql } from '@spinajs/orm-postgres';
 import type pg from 'pg';
 
@@ -97,6 +98,16 @@ export class PgliteOrmDriver extends PostgresOrmDriver {
     this.setState(ConnectionState.Disconnected);
     await this.closePool();
     return this;
+  }
+
+  public optionsForSchemas(schemas: readonly string[], options: IDriverOptions = this.Options): IDriverOptions {
+    const extra: unknown = options.Options;
+    const shared: unknown = extra !== null && typeof extra === 'object' ? Reflect.get(extra, 'Shared') : undefined;
+    if (typeof shared !== 'string' || shared === '') {
+      throw new NotSupported(`driver ${this.constructor.name} cannot set the schemas of connection ${options.Name}: it names no Options.Shared, and a PGlite instance of its own cannot be opened a second time`);
+    }
+
+    return super.optionsForSchemas(schemas, options);
   }
 
   /** The database as a tarball for `Options.LoadDataDir`. Waits for the session, so never call it inside a transaction. */

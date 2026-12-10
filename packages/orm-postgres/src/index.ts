@@ -9,12 +9,12 @@ import pg from 'pg';
 import Cursor from 'pg-cursor';
 import { PostgresTableExistsCompiler, PostgresSchemaExistsCompiler, PostgresTablesInCompiler, PostgresLimitQueryCompiler, PostgresOnDuplicateQueryCompiler, PostgresInsertQueryCompiler, PostgresColumnQueryCompiler, PostgresAlterColumnQueryCompiler, PostgresCreateDatabaseQueryCompiler, PostgresDefaultValueBuilder, PostgresTableAliasCompiler, PostgresCreateViewCompiler, PostgresIndexQueryCompiler, PostgresSessionSettingsCompiler, PostgresTableCloneQueryCompiler } from './compilers.js';
 import { DoubleQuoteIdentifierQuoter, pgEscapeIdentifier, PostgresInStatement, PostgresLiteralQuoter, PostgresNowExpression, PostgresJoinStatement, PostgresDateTimeWrapper, searchPathSql } from './statements.js';
-import { hasSearchPathList, searchPathOf } from './search-path.js';
+import { hasSearchPathList, searchPathOf, type IPostgresDriverOptions } from './search-path.js';
 import { mapPostgresError } from './errors.js';
 import { ITableColumnInfo, IConstraintInfo } from './types.js';
 import { PostgresDatetimeValueConverter, PostgresJsonValueConverter } from './converters.js';
 import { normalizePostgresPlan } from './explain.js';
-import type { QueryPlan } from '@spinajs/orm';
+import type { IDriverOptions, QueryPlan } from '@spinajs/orm';
 import { PostgresMigrationLock } from './migration-lock.js';
 import { CancellableClient, sendCancelRequest } from './cancel.js';
 
@@ -640,6 +640,16 @@ export class PostgresOrmDriver extends SqlDriver {
   public async lockTableShared(table: string): Promise<void> {
     this.assertInTransaction('lockTableShared');
     await this.schema().raw(`LOCK TABLE ${this.Container.resolve(IdentifierQuoter).quoteQualified(table)} IN SHARE MODE`);
+  }
+
+  public schemas(): string[] {
+    return searchPathOf(this.Options) ?? ['public'];
+  }
+
+  public optionsForSchemas(schemas: readonly string[], options: IDriverOptions = this.Options): IDriverOptions {
+    const extra: unknown = options.Options;
+    const path: IPostgresDriverOptions = { Schema: [...schemas] };
+    return { ...options, Options: { ...(extra !== null && typeof extra === 'object' ? extra : {}), ...path } };
   }
 
   public async tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
