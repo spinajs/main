@@ -460,6 +460,8 @@ query.Context.relationSync; // { readonly relation: string; readonly owner: Cons
 
 `query.Context.unconfined` names the code that built a statement on rows no scope can confine, for the refusal: an audit trail's table holds the events of every tenant. `@spinajs/audit-orm` sets it on the reads and erasures of a trail, `readDecisionRecord` of `@spinajs/authz-orm` on its read. A package that confines statements to a scope refuses such a statement inside a narrower one: `@spinajs/tenancy-orm` throws `NotSupported` inside a tenant ([What is refused](../tenancy-orm/02-tenant-models.md#what-is-refused)). Set it on a statement of your own that reads or changes the rows of every tenant.
 
+`query.Context.scopedBy` names the column in which each row of the statement's table records the scope it was written in, such as an audit trail's `tenant`. A package that confines statements to a scope filters such a statement to its own rows: `@spinajs/tenancy-orm` appends `column = <tenant id>` inside a tenant ([What is confined](../tenancy-orm/02-tenant-models.md#what-is-confined)). With `unconfined` also set, the statement is refused.
+
 ### Builder context
 
 Every builder has a property `Context`: a plain object in which packages and applications keep what they declared on the query. Declare your member once, with its type, then read and write it in place:

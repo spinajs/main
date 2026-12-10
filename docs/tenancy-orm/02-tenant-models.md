@@ -173,6 +173,32 @@ runs inside a tenant on a connection of that tenant. The rules below are for row
 
 `archive()` writes `@Archived` and the instance's pending changes (every column for an instance never loaded or saved); call it inside the row's tenant.
 
+## What is confined
+
+A select, update or delete marked with `query.Context.scopedBy` names a column in which each row of its table records
+the scope it was written in. Inside a tenant it is confined to `<column> = <tenant id>`: the caller's conditions are
+grouped first, so an `orWhere` stays inside the tenant. This also holds with no tenant model registered and for such a
+select embedded in another statement. Rows whose column holds no tenant or `'*'` (written with no scope or across all
+tenants) are read only with no scope or inside `runAcrossTenants(reason)`.
+
+```ts
+const query = driver.select().from('shared_log');
+query.Context.scopedBy = 'tenant';
+await runInTenant('acme', () => query); // WHERE tenant = 'acme'
+```
+
+Only the statement's own table is confined: a table joined to a marked select is not filtered.
+
+Inside a tenant these marked statements are refused:
+
+- a select that is recursive (`withRecursive()`) or populates a to-one relation: `NotSupported`, because the condition
+  would not reach the recursive part or the relation's conditions;
+- an update that writes the marked column (to another tenant or to `'*'`), or that has no condition: `InvalidOperation`,
+  as for a tenant model; write `.where(true)` to update every row of the tenant;
+- any other statement (an insert, a truncate): `NotSupported`, because an insert stamps its own value and a truncate has
+  no condition;
+- a statement also marked with `unconfined`: refused as in [What is refused](#what-is-refused).
+
 ## Statements without a model
 
 Inside a tenant scope, a builder made without a model is confined like the model's own query when the table it names

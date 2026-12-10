@@ -39,4 +39,11 @@ export interface BuilderContext {
    * statement inside a narrower one instead of letting it read or change every scope's rows.
    */
   unconfined?: string;
+
+  /**
+   * Set by the code that built a statement on a table whose rows each record, in this column, the scope they were
+   * written in, such as an audit trail's `tenant`. A package that confines statements to a scope filters such a
+   * statement to the rows of a narrower one instead of refusing it. `unconfined`, when also set, wins.
+   */
+  scopedBy?: string;
 }
