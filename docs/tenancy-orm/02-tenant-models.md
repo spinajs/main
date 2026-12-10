@@ -80,8 +80,30 @@ await Carrier.query().whereIn('name', Invoice.query().select('code')); // throws
 | --- | --- | --- | --- |
 | `@Tenant(options?)` | model class | `isolation`, `column`, `rls` | Declares the class and its subclasses as a tenant model |
 
-`registerTenantModel(Model, options?)` does the same for a model of a package you do not own. Call it before the
-application boots: once the Orm registered the model it throws.
+`registerTenantModel(Model, options?)` does the same for a model of a package you do not own.
+
+Declare tenant models before the application boots. Once the Orm is resolved, a new declaration throws
+`InvalidOperation`, through `registerTenantModel()` and through the decorator applied by hand
+(`Tenant(options)(Model)`).
+
+Declare a class the Orm lists, or an abstract base without a table. A class that extends a model and has no `@Model()`
+of its own is not listed, and the ORM runs its statements as the model it extends:
+
+```ts
+@Model('depot')
+class Depot extends ModelBase {}
+
+class TenantDepot extends Depot {} // no @Model(): TenantDepot.all() runs as Depot
+
+registerTenantModel(TenantDepot); // refused at the first statement
+```
+
+With such a declaration `Any`, `ofTable()`, `all()` and `rlsModels()` of [`TenantModels`](#tenantmodels) throw
+`InvalidOperation`, and so does every select, insert, update, delete and truncate of the application and every change
+of tenant scope, until the declaration is fixed: give the class its own `@Model()`, or declare the model it extends.
+
+Two tenant models of one class name must map the same table. Declaring a second class of a name on another table
+throws `InvalidOperation`; rename one of them.
 
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -152,7 +174,8 @@ return the same instance. A child container created with `isolateSingletons: tru
 | `all()` | One entry per ORM model that is or descends from a tenant model and has its own table; throws as `of()` does |
 | `rlsModels()` | The model classes of `all()` whose tables carry [row level security](06-row-level-security.md) |
 
-`Any`, `ofTable()`, `all()` and `rlsModels()` read the models of the Orm, indexed once per Orm; `has()`, `of()` and
+`Any`, `ofTable()`, `all()` and `rlsModels()` read the models of the Orm, indexed once per Orm, and throw
+`InvalidOperation` when a declared class maps a table and is [not a model of the Orm](#decorators); `has()`, `of()` and
 `isolationOf()` answer for any class. The `tenancy.orm` defaults are read from the application's `Configuration` on
 every call, so use the service once the Configuration is resolved. To change the answers in tests, register a subclass
 in its place before it is first resolved: `DI.register(MyTenantModels).as(TenantModels)`.

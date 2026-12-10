@@ -11,4 +11,4 @@ The read functions of the tenant-model registry are removed; `TenantModels` is t
 | `tenantModels()` | `DI.resolve(TenantModels).all()` |
 | `isolationOfModel(Model)` | `DI.resolve(TenantModels).isolationOf(Model)` |
 
-The types `TenantIsolation`, `TenantModelEntry` and `TenantModelOptions` are exported as before. The package's own middlewares, hooks and router resolve the service themselves, so an application that registers its own `TenantModels` subclass changes what all of them see.
+The types `TenantIsolation`, `TenantModelEntry` and `TenantModelOptions` are exported as before. The package's own middlewares, hooks and router resolve the service themselves, so an application that registers its own `TenantModels` subclass before the service is first resolved changes what all of them see.

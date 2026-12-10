@@ -3,25 +3,59 @@ import { expect } from 'chai';
 import assert from 'node:assert/strict';
 import { DI } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
-import { Connection, ModelBase, Orm } from '@spinajs/orm';
+import { Connection, Model, ModelBase, Orm, OrmMigrationGuard } from '@spinajs/orm';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 
 import { TENANCY_ORM_DEFAULTS, TENANT_MODEL_DECLARED, Tenant, TenantModels, registerTenantModel } from '../src/index.js';
+import type { TenantModelEntry, TenantModelOptions } from '../src/index.js';
+import { DECLARED_TENANT_MODELS } from '../src/tenant-models.js';
 import { bootApp } from './support/app.js';
 import { Carrier, Invoice, InvoiceLine, Ledger, Note, TenantOwned } from './support/models.js';
+import { inTenant } from './support/scope.js';
 import { TestTenantModels } from './support/tenant-models.js';
 
 class Special extends Invoice {}
 
+const recorded = (): unknown[] => DI.getRegisteredTypes<unknown>(DECLARED_TENANT_MODELS.key) ?? [];
+
+const lateDeclaration = (entry: string, name: string): string => `${entry}: ${name} cannot become a tenant model after the application booted; tenant models are declared before the application boots`;
+
 describe('TenantModels', function () {
   this.timeout(30_000);
 
+  class Plain extends ModelBase<Plain> {}
+  class Base extends ModelBase<Base> {}
+  class Middle extends Base {}
+  class NoColumn extends ModelBase<NoColumn> {}
+  class SchemaRls extends ModelBase<SchemaRls> {}
+  class Late extends ModelBase<Late> {}
+
   let app: TestApp;
   let models: TenantModels;
+  // Decorated inside the boot, so that the Orm of this application alone lists SpecialDoc.
+  let SpecialDoc: typeof Invoice;
+  let Leaf: typeof Middle;
+  let leafBeforeMiddle: TenantModelEntry | undefined;
 
   before(async () => {
-    app = await bootApp();
+    app = await bootApp(undefined, (double) => {
+      registerTenantModel(Plain, { column: 'owner_org', rls: true });
+      @Model('invoice')
+      class OwnModel extends Invoice {}
+      SpecialDoc = OwnModel;
+      registerTenantModel(SpecialDoc, { column: 'org' });
+      // Every option is given: no Configuration is resolved yet to fill one in.
+      registerTenantModel(Base, { isolation: 'row', column: 'base_org', rls: false });
+      // Its descriptor is made here, with a copy of what Base declared.
+      @Connection('default')
+      class LeafOfMiddle extends Middle {}
+      Leaf = LeafOfMiddle;
+      leafBeforeMiddle = double.of(Leaf);
+      registerTenantModel(Middle, { isolation: 'row', column: 'middle_org', rls: false });
+      registerTenantModel(NoColumn, { column: false });
+      registerTenantModel(SchemaRls, { isolation: 'schema', rls: true });
+    });
     models = DI.resolve(TenantModels);
   });
 
@@ -52,31 +86,18 @@ describe('TenantModels', function () {
   });
 
   it('declares a model the package does not own, once', () => {
-    class Plain extends ModelBase<Plain> {}
-    registerTenantModel(Plain, { column: 'owner_org', rls: true });
     registerTenantModel(Plain, { rls: true, column: 'owner_org' });
     expect(models.of(Plain)).to.include({ column: 'owner_org', rls: true });
     expect(() => registerTenantModel(Plain, { column: 'other' })).to.throw(InvalidArgument, 'Plain is already registered as a tenant model with other options');
   });
 
-  // No @Model() here: a class it registers joins the Models of every later suite's Orm, without a table.
-  it('lets a subclass declare its own options', () => {
-    class SpecialDoc extends Invoice {}
-    registerTenantModel(SpecialDoc, { column: 'org' });
+  it('lets a subclass with its own @Model() declare its own options', () => {
     expect(models.of(SpecialDoc)).to.include({ model: SpecialDoc, table: 'invoice', column: 'org' });
     expect(models.of(Invoice)?.column).to.eq('tenant_id');
   });
 
   it('takes the nearest declaring class, also one declared after its subclass was decorated', () => {
-    class Base extends ModelBase<Base> {}
-    registerTenantModel(Base, { column: 'base_org' });
-    class Middle extends Base {}
-    // Its descriptor is made here, with a copy of what Base declared.
-    @Connection('default')
-    class Leaf extends Middle {}
-    expect(models.of(Leaf)).to.include({ model: Base, column: 'base_org' });
-
-    registerTenantModel(Middle, { column: 'middle_org' });
+    expect(leafBeforeMiddle).to.include({ model: Base, column: 'base_org' });
     expect(models.of(Leaf)).to.include({ model: Middle, column: 'middle_org' });
     expect(models.of(Base)?.column).to.eq('base_org');
   });
@@ -87,36 +108,44 @@ describe('TenantModels', function () {
   });
 
   it('refuses a row-mode model without a column, and rls in schema mode, when it is resolved', () => {
-    class NoColumn extends ModelBase<NoColumn> {}
-    class SchemaRls extends ModelBase<SchemaRls> {}
-    registerTenantModel(NoColumn, { column: false });
-    registerTenantModel(SchemaRls, { isolation: 'schema', rls: true });
     expect(() => models.of(NoColumn)).to.throw(InvalidArgument, "NoColumn: row isolation needs a tenant column; column: false is for isolation 'schema'");
     expect(() => models.of(SchemaRls)).to.throw(InvalidArgument, "SchemaRls: rls is for isolation 'row'; a schema-mode table holds the rows of one tenant");
     expect(models.isolationOf(SchemaRls)).to.eq('schema');
   });
 
-  it('refuses to declare a model the Orm already registered', () => {
-    expect(() => registerTenantModel(Carrier)).to.throw(InvalidOperation, 'registerTenantModel(): the Orm has already registered Carrier; register a tenant model before the application boots');
+  it('refuses registerTenantModel() once the Orm resolved, for a model the Orm lists and for one it does not', () => {
+    expect(() => registerTenantModel(Carrier)).to.throw(InvalidOperation, lateDeclaration('registerTenantModel()', 'Carrier'));
+    expect(() => registerTenantModel(Late, { column: 'org' })).to.throw(InvalidOperation, lateDeclaration('registerTenantModel()', 'Late'));
+    expect(models.has(Carrier)).to.eq(false);
+    expect(models.has(Late)).to.eq(false);
   });
 
-  it('refuses @Tenant() on a model the Orm already registered, and writes or announces nothing', () => {
+  it('refuses @Tenant() once the Orm resolved, and writes, records or announces nothing', () => {
     const declared: unknown[] = [];
     const listener = (model: unknown) => declared.push(model);
     DI.on(TENANT_MODEL_DECLARED, listener);
     try {
-      expect(() => Tenant({ column: 'org' })(Carrier)).to.throw(InvalidOperation, '@Tenant(): the Orm has already registered Carrier; declare a tenant model before the application boots');
+      expect(() => Tenant({ column: 'org' })(Carrier)).to.throw(InvalidOperation, lateDeclaration('@Tenant()', 'Carrier'));
+      expect(() => Tenant()(Late)).to.throw(InvalidOperation, lateDeclaration('@Tenant()', 'Late'));
     } finally {
       DI.off(TENANT_MODEL_DECLARED, listener);
     }
     expect(models.has(Carrier)).to.eq(false);
+    expect(models.has(Late)).to.eq(false);
     expect(declared).to.deep.eq([]);
+    expect(recorded()).to.not.include(Carrier);
+    expect(recorded()).to.not.include(Late);
   });
 
-  it('lets @Tenant() repeat the declaration of a registered model, and refuses other options first', () => {
+  it('refuses @Tenant() after the boot on a class that only inherits a declaration, rather than taking it for a repeat', () => {
+    expect(() => Tenant({ rls: true })(Ledger)).to.throw(InvalidOperation, lateDeclaration('@Tenant()', 'Ledger'));
+  });
+
+  it('lets either entry point repeat the declaration of a model after the boot, and refuses other options first', () => {
     expect(() => Tenant()(Invoice)).to.not.throw();
+    expect(() => registerTenantModel(Invoice)).to.not.throw();
     expect(() => Tenant({ column: 'org' })(Invoice)).to.throw(InvalidArgument, 'Invoice is already registered as a tenant model with other options');
-    expect(() => registerTenantModel(Invoice)).to.throw(InvalidOperation, 'registerTenantModel(): the Orm has already registered Invoice');
+    expect(() => registerTenantModel(Invoice, { column: 'org' })).to.throw(InvalidArgument, 'Invoice is already registered as a tenant model with other options');
     expect(models.of(Invoice)?.column).to.eq('tenant_id');
   });
 
@@ -140,6 +169,137 @@ describe('TenantModels', function () {
   });
 });
 
+describe('TenantModels, a declared class the Orm does not list', function () {
+  this.timeout(30_000);
+
+  // No @Model() of their own: the Orm runs their statements as Carrier, which is no tenant model.
+  class TenantCarrier extends Carrier {}
+  class DecoratedCarrier extends Carrier {}
+  class ReturningCarrier extends Carrier {}
+
+  const unlisted = (name: string): string =>
+    `${name} is declared a tenant model, but the Orm does not list it, so its statements run as Carrier, the listed model it extends; give ${name} its own @Model(), or declare Carrier a tenant model before the application boots`;
+
+  let app: TestApp | undefined;
+
+  afterEach(async () => {
+    await app?.dispose();
+    app = undefined;
+  });
+
+  // Not bootApp(): its migration runs statements, and the gate refuses every one. The Orm boots without the migration guard.
+  const bootDeclaring = async (declare: () => void): Promise<void> => {
+    app = await createTestApp({
+      config: { db: { DefaultConnection: 'sqlite', Connections: [{ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite' }], StrictTableCheck: false } },
+      register: declare,
+    });
+    await app.container.resolve(OrmMigrationGuard, [{ Enabled: false }]);
+    await app.resolve(Orm);
+  };
+
+  it('makes Any, ofTable(), all() and rlsModels() throw, naming the class and the fix', async () => {
+    await bootDeclaring(() => registerTenantModel(TenantCarrier));
+    const models = DI.resolve(TenantModels);
+    expect(models.has(TenantCarrier)).to.eq(true);
+    expect(() => models.Any).to.throw(InvalidOperation, unlisted('TenantCarrier'));
+    expect(() => models.ofTable('carrier')).to.throw(InvalidOperation, unlisted('TenantCarrier'));
+    expect(() => models.all()).to.throw(InvalidOperation, unlisted('TenantCarrier'));
+    expect(() => models.rlsModels()).to.throw(InvalidOperation, unlisted('TenantCarrier'));
+  });
+
+  it('refuses entering a tenant scope and a statement on the listed model it extends, through @Tenant() too', async () => {
+    await bootDeclaring(() => Tenant()(DecoratedCarrier));
+    const refused = (err: unknown) => err instanceof InvalidOperation && err.message === unlisted('DecoratedCarrier');
+    await assert.rejects(inTenant('t1', () => Carrier.all()), refused);
+    // Outside any scope no scope guard runs: the placement middleware refuses the builder when it is created.
+    await assert.rejects(async () => {
+      await Carrier.all();
+    }, refused);
+  });
+
+  it('records a declaration repeated in a later application, which a disposed one dropped', async () => {
+    await bootDeclaring(() => registerTenantModel(ReturningCarrier));
+    await app?.dispose();
+    app = undefined;
+    expect(recorded()).to.not.include(ReturningCarrier);
+
+    await bootDeclaring(() => registerTenantModel(ReturningCarrier));
+    expect(() => DI.resolve(TenantModels).Any).to.throw(InvalidOperation, unlisted('ReturningCarrier'));
+  });
+
+  it('refuses a second tenant model of one name on another table, before anything is written', async () => {
+    let First: typeof ModelBase | undefined;
+    let Second: typeof Carrier | undefined;
+    let refusal: unknown;
+    await bootDeclaring(() => {
+      {
+        @Connection('default')
+        @Model('twin')
+        @Tenant()
+        class Twin extends ModelBase<Twin> {}
+        First = Twin;
+      }
+      {
+        class Twin extends Carrier {}
+        Second = Twin;
+        try {
+          registerTenantModel(Twin);
+        } catch (err) {
+          refusal = err;
+        }
+      }
+    });
+    const models = DI.resolve(TenantModels);
+    expect(refusal)
+      .to.be.instanceOf(InvalidOperation)
+      .with.property(
+        'message',
+        'Twin cannot become a tenant model on table carrier: another tenant model named Twin is declared on table twin, and two tenant models of one name cannot be told apart; rename one of them',
+      );
+    expect(models.has(Second)).to.eq(false);
+    expect(recorded()).to.include(First).and.not.include(Second);
+    expect(models.Any).to.eq(true);
+  });
+
+  it('accepts a second tenant model of one name on the same table, as one module loaded twice', async () => {
+    let First: typeof ModelBase | undefined;
+    let Second: typeof ModelBase | undefined;
+    await bootDeclaring(() => {
+      {
+        @Connection('default')
+        @Model('copy')
+        @Tenant()
+        class Copy extends ModelBase<Copy> {}
+        First = Copy;
+      }
+      {
+        @Connection('default')
+        @Model('copy')
+        class Copy extends ModelBase<Copy> {}
+        Second = Copy;
+        registerTenantModel(Copy);
+      }
+    });
+    const models = DI.resolve(TenantModels);
+    expect(models.has(Second)).to.eq(true);
+    expect(recorded()).to.include(First);
+    expect(models.Any).to.eq(true);
+  });
+
+  it('lets a declared class that maps no table through', async () => {
+    class Loose extends ModelBase<Loose> {}
+    app = await bootApp(undefined, () => registerTenantModel(Loose));
+    const models = DI.resolve(TenantModels);
+    expect(recorded()).to.include.members([TenantOwned, Loose]);
+    expect(models.Any).to.eq(true);
+    expect(models.all().map((entry) => entry.table)).to.include('ledger');
+
+    await app.dispose();
+    app = undefined;
+    expect(recorded()).to.not.include(Loose);
+  });
+});
+
 describe('TenantModels, tables and isolation of the application models', function () {
   this.timeout(30_000);
 
@@ -147,12 +307,21 @@ describe('TenantModels, tables and isolation of the application models', functio
   class PlacedWithColumn extends ModelBase<PlacedWithColumn> {}
   class ByDefault extends ModelBase<ByDefault> {}
   class Unrelated extends ModelBase<Unrelated> {}
+  class Decorated extends ModelBase<Decorated> {}
+  class Typo extends ModelBase<Typo> {}
+  class Overridden extends ModelBase<Overridden> {}
+  class OwnOptions extends Overridden {}
 
   let app: TestApp;
   let models: TestTenantModels;
 
   before(async () => {
-    app = await bootApp();
+    app = await bootApp(undefined, () => {
+      Tenant({ isolation: 'schema' })(Decorated);
+      // Options read from JSON reach the decorator untyped.
+      registerTenantModel(Typo, JSON.parse('{ "isolation": "rows", "rls": true }') as TenantModelOptions);
+      registerTenantModel(OwnOptions, { column: 'own_org' });
+    });
     models = DI.resolve(TestTenantModels);
   });
 
@@ -184,8 +353,6 @@ describe('TenantModels, tables and isolation of the application models', functio
       models.forget(PlacedDoc);
     }
 
-    class Decorated extends ModelBase<Decorated> {}
-    Tenant({ isolation: 'schema' })(Decorated);
     expect(models.isolationOf(Decorated)).to.equal('schema');
   });
 
@@ -209,6 +376,24 @@ describe('TenantModels, tables and isolation of the application models', functio
       expect(models.isolationOf(Unrelated)).to.equal(undefined);
     } finally {
       models.forget(ByDefault);
+    }
+  });
+
+  it('reads an isolation that is neither row nor schema as row mode', () => {
+    expect(models.of(Typo)).to.include({ isolation: 'row', column: 'tenant_id', rls: true });
+    expect(models.isolationOf(Typo)).to.equal('row');
+  });
+
+  it("lets a class's own declaration win over the double's override of its base, and the double's override of the class over both", () => {
+    models.declare(Overridden, { column: 'base_override' });
+    try {
+      expect(models.of(OwnOptions)).to.include({ model: OwnOptions, column: 'own_org' });
+      expect(models.of(Overridden)?.column).to.equal('base_override');
+      models.declare(OwnOptions, { column: 'leaf_override' });
+      expect(models.of(OwnOptions)?.column).to.equal('leaf_override');
+    } finally {
+      models.forget(Overridden);
+      models.forget(OwnOptions);
     }
   });
 
@@ -281,11 +466,9 @@ describe('TenantModels, tenancy.orm', function () {
   });
 
   it('lays the options of a model over tenancy.orm', async () => {
-    app = await bootApp({ orm: { column: 'org_id', rls: true } });
-    const models = DI.resolve(TestTenantModels);
-    // The Orm does not list Plain, so TM-D1 still lets it be declared after the boot.
     class Plain extends ModelBase<Plain> {}
-    registerTenantModel(Plain);
+    app = await bootApp({ orm: { column: 'org_id', rls: true } }, () => registerTenantModel(Plain));
+    const models = DI.resolve(TestTenantModels);
     expect(models.of(Plain)).to.include({ column: 'org_id', rls: true });
     expect(models.of(Note)).to.include({ column: 'org', rls: true });
   });

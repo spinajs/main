@@ -1,10 +1,10 @@
-import { DI } from '@spinajs/di';
-import type { Abstract, Constructor } from '@spinajs/di';
+import { DI, getTypeName } from '@spinajs/di';
+import type { Class, Constructor } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { Orm, extractDecoratorDescriptor } from '@spinajs/orm';
 import type { IModelDescriptor, ModelBase } from '@spinajs/orm';
 
-import { TENANT_MODEL_DECLARED, nameOf } from './tenant-models.js';
+import { DECLARED_TENANT_MODELS, TENANT_MODEL_DECLARED, nameOf, tableOf } from './tenant-models.js';
 import type { TenantModelOptions } from './tenant-models.js';
 
 // The column name is written into generated RLS DDL.
@@ -12,19 +12,26 @@ const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 const optionsKey = (o: TenantModelOptions): string => JSON.stringify([o.isolation ?? null, o.column ?? null, o.rls ?? null]);
 
-// TenantModels indexes the Orm's models once, so a model it lists cannot become a tenant model later.
-function listedByOrm(model: object): boolean {
-  return (
-    DI.get(Orm)?.Models.some((m) => {
-      const type = m.type as Abstract<ModelBase>;
-      return type === model || (typeof model === 'function' && type.prototype instanceof model);
-    }) === true
+/**
+ * The record keeps the first class of a name, so a second class of that name on another table would escape the check
+ * of TenantModels against the Orm's models. A class with no table yet (`@Model()` runs after `@Tenant()`) is left to
+ * the ORM, which refuses two models of one name on different tables.
+ */
+function refuseSameNamedDeclaration(target: Class<ModelBase>): void {
+  const table = tableOf(target);
+  if (table === undefined) return;
+  const name = getTypeName(target);
+  const other = (DI.getRegisteredTypes<unknown>(DECLARED_TENANT_MODELS.key) ?? []).find((c) => c !== target && typeof c === 'function' && getTypeName(c) === name);
+  if (other === undefined) return;
+  const otherTable = tableOf(other);
+  if (otherTable === table) return;
+  throw new InvalidOperation(
+    `${nameOf(target)} cannot become a tenant model on table ${table}: another tenant model named ${nameOf(other)} is declared ${otherTable === undefined ? 'without a table' : `on table ${otherTable}`}, and two tenant models of one name cannot be told apart; rename one of them`,
   );
 }
 
-/** Declares a model whose rows belong to one tenant. The model declares the tenant column itself (default `tenant_id`). */
-export function Tenant(options: TenantModelOptions = {}): ClassDecorator {
-  return extractDecoratorDescriptor((descriptor: IModelDescriptor, target: object) => {
+function declareTenantModel(entryPoint: '@Tenant()' | 'registerTenantModel()', options: TenantModelOptions): ClassDecorator {
+  return extractDecoratorDescriptor((descriptor: IModelDescriptor, target: Class<ModelBase>) => {
     if (typeof options.column === 'string' && !IDENTIFIER.test(options.column)) {
       throw new InvalidArgument(`${nameOf(target)}: column must be a column name, got ${JSON.stringify(options.column)}`);
     }
@@ -33,16 +40,30 @@ export function Tenant(options: TenantModelOptions = {}): ClassDecorator {
     const own = descriptor.Tenant?.model === target ? descriptor.Tenant.options : undefined;
     if (own !== undefined) {
       if (optionsKey(own) !== optionsKey(next)) throw new InvalidArgument(`${nameOf(target)} is already registered as a tenant model with other options`);
+      // A disposed test application drops the record but not the declaration on the descriptor.
+      if (DI.get(Orm) === undefined) {
+        refuseSameNamedDeclaration(target);
+        DI.register(target).asToken(DECLARED_TENANT_MODELS);
+      }
       return;
     }
-    if (listedByOrm(target)) throw new InvalidOperation(`@Tenant(): the Orm has already registered ${nameOf(target)}; declare a tenant model before the application boots`);
+    // TenantModels indexes the Orm's models, and checks the declared classes, once per Orm.
+    if (DI.get(Orm) !== undefined) {
+      throw new InvalidOperation(`${entryPoint}: ${nameOf(target)} cannot become a tenant model after the application booted; tenant models are declared before the application boots`);
+    }
+    refuseSameNamedDeclaration(target);
     descriptor.Tenant = Object.freeze({ model: target, options: next });
+    DI.register(target).asToken(DECLARED_TENANT_MODELS);
     DI.emit(TENANT_MODEL_DECLARED, target);
   }) as ClassDecorator;
 }
 
+/** Declares a model whose rows belong to one tenant. The model declares the tenant column itself (default `tenant_id`). */
+export function Tenant(options: TenantModelOptions = {}): ClassDecorator {
+  return declareTenantModel('@Tenant()', options);
+}
+
 /** For models a package does not own. Call it before the application boots, like a decorator. */
-export function registerTenantModel(model: Constructor<ModelBase>, options?: TenantModelOptions): void {
-  if (listedByOrm(model)) throw new InvalidOperation(`registerTenantModel(): the Orm has already registered ${nameOf(model)}; register a tenant model before the application boots`);
-  Tenant(options)(model);
+export function registerTenantModel(model: Constructor<ModelBase>, options: TenantModelOptions = {}): void {
+  declareTenantModel('registerTenantModel()', options)(model);
 }
