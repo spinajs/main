@@ -1,6 +1,6 @@
 import { BelongsTo, Connection, Migration, Model, ModelBase, OrmMigration, Primary, QueryContext } from '@spinajs/orm';
 import type { Orm, OrmDriver, SingleRelation } from '@spinajs/orm';
-import type { PgliteOrmDriver } from '@spinajs/orm-pglite';
+import type { PostgresOrmDriver } from '@spinajs/orm-postgres';
 
 import { registerTenantModel } from '../../src/index.js';
 import { unregisterTenantModel } from '../../src/registry.js';
@@ -58,6 +58,19 @@ export class PlacedLine extends ModelBase<PlacedLine> {
   public Account: SingleRelation<RowAccount>;
 }
 
+/** A shared table whose rows point at an invoice of the tenant they are read in: a join of a placed table. */
+@Connection('td5')
+@Model('td5_notes')
+export class SharedNote extends ModelBase<SharedNote> {
+  @Primary({ generated: 'assigned' })
+  public Id: number;
+
+  public invoice_id: number;
+
+  @BelongsTo(PlacedInvoice, 'invoice_id', 'Id')
+  public Invoice: SingleRelation<PlacedInvoice>;
+}
+
 @Migration('td5')
 export class Td5Shared_2026_11_25_00_00_00 extends OrmMigration {
   public async up(connection: OrmDriver): Promise<void> {
@@ -68,6 +81,10 @@ export class Td5Shared_2026_11_25_00_00_00 extends OrmMigration {
     await connection.schema().createTable('td5_accounts', (t) => {
       t.int('Id').primaryKey();
       t.string('tenant_id');
+    });
+    await connection.schema().createTable('td5_notes', (t) => {
+      t.int('Id').primaryKey();
+      t.int('invoice_id');
     });
   }
 
@@ -92,7 +109,7 @@ let provisioned = 0;
  * Creates a tenant's schema with the placed tables in it, as provisioning will. Dropped first: the PGlite instance is
  * shared by every file of one mocha process, and another file may have left a schema of that name.
  */
-export async function provisionSchema(orm: Orm, base: PgliteOrmDriver, schema: string): Promise<void> {
+export async function provisionSchema(orm: Orm, base: PostgresOrmDriver, schema: string): Promise<void> {
   await base.executeOnDb(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`, [], QueryContext.Schema);
   await base.executeOnDb(`CREATE SCHEMA "${schema}"`, [], QueryContext.Schema);
 

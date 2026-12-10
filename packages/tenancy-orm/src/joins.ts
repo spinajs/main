@@ -5,6 +5,7 @@ import type { IQueryJoin } from '@spinajs/orm';
 import { TenantRequired } from '@spinajs/tenancy';
 import type { TenantScope } from '@spinajs/tenancy';
 
+import { requirePlacement } from './placements.js';
 import { hasTenantModels, nameOf, tenantModelOf, tenantModelOfTable } from './registry.js';
 import type { TenantModelEntry } from './registry.js';
 import { statementScope } from './statement-scope.js';
@@ -67,6 +68,11 @@ export class TenantJoinMiddleware extends QueryMiddleware {
     const entry = tenantModelOf(joined);
     if (entry === undefined && tenantModelOfTable(join.table) === undefined) return;
     const scope = statementScope(join.query);
+    if (entry?.isolation === 'schema') {
+      // no tenant column to confine by; the table exists only on its tenant's connection, so the all-tenants scope is refused too
+      if (join.executing) requirePlacement(join.query, joinName(join), scope);
+      return;
+    }
     if (scope?.kind === 'all') return;
     const what = joinName(join);
     const tenant = tenantOf(join, scope, what);

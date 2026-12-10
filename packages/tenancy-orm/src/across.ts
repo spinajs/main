@@ -14,9 +14,12 @@ export interface TenantQueryMethods {
 /** `B` itself. `_Row` is the row type a merged builder declaration has to repeat. */
 export type SameQuery<B, _Row> = B;
 
-/** What `.acrossTenants(reason)` declared on a builder: `query.Context.tenancy`. */
+/** What tenancy-orm keeps on a builder: `query.Context.tenancy`. */
 export interface TenantQueryContext {
-  readonly across: string;
+  /** The reason of `.acrossTenants(reason)`. */
+  readonly across?: string;
+  /** The builder was made before the columns of its schema-mode model were read from a tenant schema. */
+  readonly columnsPending?: true;
 }
 
 declare module '@spinajs/orm' {
@@ -77,7 +80,7 @@ function acrossTenants(this: QueryBuilder, reason: string): QueryBuilder {
     throw new InvalidOperation(`.acrossTenants(): ${nameOf(this.Model)} is in schema mode, with a table per tenant; visit every tenant with forEachTenant()`);
   }
   refuseMerged(this);
-  this.Context.tenancy = { across: reason };
+  this.Context.tenancy = { ...this.Context.tenancy, across: reason };
   return this;
 }
 
@@ -92,7 +95,7 @@ export class TenantSelectExtension extends SelectQueryExtension {
 
   // .acrossTenants() refuses a merged builder; this catches a reason that reached one past the method.
   public onMerge(source: QueryBuilder): void {
-    if (source.Context.tenancy !== undefined) throw new InvalidOperation('tenancy-orm: an .acrossTenants() reason on a query that is merged into another statement would be dropped');
+    if (source.Context.tenancy?.across !== undefined) throw new InvalidOperation('tenancy-orm: an .acrossTenants() reason on a query that is merged into another statement would be dropped');
   }
 }
 

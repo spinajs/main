@@ -9,7 +9,7 @@ import { confine } from './confine.js';
 import { embeddedSelects } from './embedded.js';
 import { refuseForeignTenantKeys } from './foreign-keys.js';
 import { stamp } from './insert.js';
-import { requirePlacement } from './placements.js';
+import { placedColumnsReady, requirePlacement } from './placements.js';
 import { keepUpsertInItsTenant } from './upsert.js';
 import { hasTenantModels, nameOf } from './registry.js';
 import { keepTenantColumn, refuseModellessJoins, refuseRecursiveQuery, refuseTenantColumnSpelling, refuseTenantTableSpelling, requireCondition } from './shapes.js';
@@ -41,7 +41,8 @@ export class TenantScopeMiddleware extends QueryMiddleware {
     // isStatement() covers a registration without the `when`.
     if (!hasTenantModels() || !isStatement(query)) return;
     const confined = this.scopeStatement(query);
-    this.scopeEmbedded(query);
+    // an embedded select on a schema-mode model waits for its columns too
+    await Promise.all([confined?.ready, ...this.scopeEmbedded(query)]);
     if (confined !== undefined) await refuseForeignTenantKeys(query, confined.target, confined.scope);
     await this.keepUpsertAcrossTenants(query);
   }
@@ -58,15 +59,12 @@ export class TenantScopeMiddleware extends QueryMiddleware {
    * were a statement: by its own `.acrossTenants()` mark, not the statement's. Outer before inner, so the walk also
    * reaches a sub-query that confine() moved into a group.
    */
-  private scopeEmbedded(query: QueryBuilder): void {
-    for (const sub of embeddedSelects(query)) {
-      this.scopeStatement(sub);
-      this.scopeEmbedded(sub);
-    }
+  private scopeEmbedded(query: QueryBuilder): Array<void | Promise<void>> {
+    return embeddedSelects(query).flatMap((sub) => [this.scopeStatement(sub)?.ready, ...this.scopeEmbedded(sub)]);
   }
 
   /** The tenant table and scope of a statement that runs on one, else undefined. */
-  private scopeStatement(query: QueryBuilder): { target: TenantTarget; scope: TenantScope } | undefined {
+  private scopeStatement(query: QueryBuilder): { target: TenantTarget; scope: TenantScope; ready?: void | Promise<void> } | undefined {
     const scope = statementScope(query);
     keepOneScopePerTransaction(query, scope);
     const target = targetOf(query);
@@ -76,15 +74,7 @@ export class TenantScopeMiddleware extends QueryMiddleware {
       return undefined;
     }
     const name = statementName(query, target.entry);
-    if (target.entry.isolation === 'schema') {
-      // the tenant's own table is the confinement: no predicate, no stamp; a joined row-mode table is confined by onJoin
-      requirePlacement(query, name, scope);
-      if (query instanceof SelectQueryBuilder) {
-        refuseRecursiveQuery(query, name);
-        refuseModellessJoins(query, scope);
-      }
-      return scope === undefined ? undefined : { target, scope };
-    }
+    if (target.entry.isolation === 'schema') return this.scopePlaced(query, target, scope, name);
     if (scope === undefined) throw new TenantRequired(`tenancy-orm: ${name} needs a tenant scope: run it inside runInTenant(), or leave the scope with a declared reason`);
     refuseEscapeUnderRls(query, scope, name);
     if (query instanceof TruncateTableQueryBuilder && scope.kind === 'tenant') {
@@ -101,6 +91,16 @@ export class TenantScopeMiddleware extends QueryMiddleware {
     }
     this.confineStatement(query, target, scope);
     return { target, scope };
+  }
+
+  /** The tenant's own table is the confinement: no predicate, no stamp; a joined row-mode table is confined by onJoin. */
+  private scopePlaced(query: QueryBuilder, target: TenantTarget, scope: TenantScope | undefined, name: string): { target: TenantTarget; scope: TenantScope; ready?: void | Promise<void> } | undefined {
+    requirePlacement(query, name, scope);
+    if (query instanceof SelectQueryBuilder) {
+      refuseRecursiveQuery(query, name);
+      refuseModellessJoins(query, scope);
+    }
+    return scope?.kind === 'tenant' ? { target, scope, ready: placedColumnsReady(query, name, scope.tenant.id) } : undefined;
   }
 
   /**

@@ -2,7 +2,7 @@ import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { InvalidOperation } from '@spinajs/exceptions';
-import { ConnectionState, modelDriver, ormConnection } from '@spinajs/orm';
+import { ConnectionState, QueryContext, modelDriver, ormConnection } from '@spinajs/orm';
 import { TenantUnavailable } from '@spinajs/tenancy';
 
 import { TenantConnectionRouter, placementName, tenantRouter } from '../src/index.js';
@@ -113,6 +113,17 @@ describe('TenantConnectionRouter', function () {
     await seedTenant({ id: 'flat', placement: { kind: 'schema', schema: shared } });
 
     await expect(inTenant('flat', () => SharedUser.where('Id', 1).first())).to.be.rejectedWith(InvalidOperation, `the schema "${shared}" of tenant "flat" is a shared schema of connection td5`);
+  });
+
+  it('fails closed for a tenant whose schema lacks a schema-mode table', async () => {
+    await placed.base.executeOnDb('DROP SCHEMA IF EXISTS "t_partial" CASCADE', [], QueryContext.Schema);
+    await placed.base.executeOnDb('CREATE SCHEMA "t_partial"', [], QueryContext.Schema);
+    await placed.base.executeOnDb('CREATE TABLE "t_partial".td5_invoices ("Id" int PRIMARY KEY, "Total" int, user_id int)', [], QueryContext.Schema);
+    await seedTenant({ id: 'partial', placement: { kind: 'schema', schema: 't_partial' } });
+    // the columns are known from another tenant, so the open of t_partial reads none
+    await inTenant('acme', () => SharedUser.where('Id', 1).first());
+
+    await expect(inTenant('partial', () => SharedUser.where('Id', 1).first())).to.be.rejectedWith(InvalidOperation, 'td5_lines of schema-mode model PlacedLine is missing in schema t_partial');
   });
 
   it('lays tenancy.orm.pool over the pool of the base connection (SM-10, SM-12)', () => {
