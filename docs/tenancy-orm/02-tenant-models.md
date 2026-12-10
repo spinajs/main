@@ -103,7 +103,9 @@ With such a declaration `Any`, `ofTable()`, `all()` and `rlsModels()` of [`Tenan
 of tenant scope, until the declaration is fixed: give the class its own `@Model()`, or declare the model it extends.
 
 Two tenant models of one class name must map the same table. Declaring a second class of a name on another table
-throws `InvalidOperation`; rename one of them.
+throws `InvalidOperation`; rename one of them. The table compared is the one the class maps when it is declared: with
+`@Tenant()` below `@Model()` that is the inherited table, so on a tenant model that extends another model put
+`@Tenant()` above `@Model()` when its module may be loaded twice (from `src` and from `lib`).
 
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |

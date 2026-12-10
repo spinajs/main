@@ -254,7 +254,7 @@ describe('TenantModels, a declared class the Orm does not list', function () {
       .to.be.instanceOf(InvalidOperation)
       .with.property(
         'message',
-        'Twin cannot become a tenant model on table carrier: another tenant model named Twin is declared on table twin, and two tenant models of one name cannot be told apart; rename one of them',
+        'Twin cannot become a tenant model on table carrier: another tenant model named Twin is declared on table twin, and two tenant models of one name cannot be told apart; rename one of them. If Twin has its own @Model(), put @Tenant() above it, so that table is the one compared',
       );
     expect(models.has(Second)).to.eq(false);
     expect(recorded()).to.include(First).and.not.include(Second);
