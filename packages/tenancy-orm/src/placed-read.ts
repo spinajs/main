@@ -15,11 +15,11 @@ export function askSchemaDriver<T>(driver: OrmDriver, ask: () => T): T {
   }
 }
 
-/** The schemas `driver` reads, in lookup order. */
-export function sharedSchemasOf(driver: OrmDriver): string[] {
+/** The schemas `driver` reads, in lookup order; refused (TEN006) when its driver cannot open a connection on them. */
+export function isolationSchemasOf(driver: OrmDriver): string[] {
   return askSchemaDriver(driver, () => {
     const shared = driver.schemas();
-    // asked here too, so a driver that cannot open a second connection is refused before a tenant's first lookup
+    // only refuses: a driver can list its schemas and still be unable to open a connection on them
     driver.optionsForSchemas(shared);
     return shared;
   });
@@ -55,7 +55,7 @@ function tablesByConnection(orm: Orm, models: Array<Class<ModelBase>>): Map<OrmD
 async function refuseSharedCopies(orm: Orm, models: Array<Class<ModelBase>>): Promise<void> {
   for (const [driver, placed] of tablesByConnection(orm, models)) {
     const shared = new Set<string>();
-    for (const schema of sharedSchemasOf(driver)) {
+    for (const schema of isolationSchemasOf(driver)) {
       for (const table of await driver.tablesIn(schema)) shared.add(table);
     }
 
