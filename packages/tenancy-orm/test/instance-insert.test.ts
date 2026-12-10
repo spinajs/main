@@ -155,7 +155,7 @@ describe('TenantInsertHook, model instances', function () {
       expect(listed(LateTenant)).to.eq(true);
     });
 
-    it('asks the registry only: the same models as tenantModelOf, without its configuration checks', () => {
+    it('asks the registry only: the same models as TenantModels.of(), without its configuration checks', () => {
       const tenantModels = DI.resolve(TenantModels);
       const models = [Carrier, Depot, Invoice, InvoiceLine, Note, ArchivedNote, ArchivedInvoice, TenantOwned, Ledger, Orphan, LateTenant];
       expect(models.map((model) => tenantModels.has(model))).to.deep.eq(models.map((model) => tenantModels.of(model) !== undefined));

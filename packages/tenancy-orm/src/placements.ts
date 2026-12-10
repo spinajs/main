@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { Configuration } from '@spinajs/configuration';
-import { DI, Injectable } from '@spinajs/di';
+import { Autoinject, DI, Injectable } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { ConnectionRouter, InsertQueryBuilder, Orm, QueryMiddleware, UpdateQueryBuilder, extractModelDescriptor } from '@spinajs/orm';
@@ -12,8 +12,8 @@ import './once.js';
 import { readPlacedColumns, requirePlacedTablesOf } from './placed-read.js';
 import { placementDriverOf } from './placement-driver.js';
 import type { TenantPlacementDriver } from './placement-driver.js';
-import { hasTenantModels, isolationOfModel } from './registry.js';
 import { TENANCY_ORM_DEFAULTS } from './schema.js';
+import { TenantModels } from './tenant-models.js';
 
 /** The ORM connection of tenant `tenant` on the base connection whose configured `Name` is `base`. A tenant id holds no `@`. */
 export const placementName = (base: string, tenant: string): string => `${base}@${tenant}`;
@@ -64,6 +64,9 @@ export function tenantPool(base: IPoolOptions | undefined, configured: unknown):
  */
 @Injectable(ConnectionRouter)
 export class TenantConnectionRouter extends ConnectionRouter {
+  @Autoinject(TenantModels)
+  protected Models: TenantModels;
+
   // A lookup made while a tenant connection is prepared (the tenant row) stays on the base connection.
   private readonly unrouted = new AsyncLocalStorage<true>();
 
@@ -100,7 +103,7 @@ export class TenantConnectionRouter extends ConnectionRouter {
   }
 
   public hasOwnTable(model: Class<ModelBase>): boolean {
-    return isolationOfModel(model) !== 'schema';
+    return this.Models.isolationOf(model) !== 'schema';
   }
 
   /** The tenant and the base of a tenant connection; `undefined` for any other connection. */
@@ -119,7 +122,7 @@ export class TenantConnectionRouter extends ConnectionRouter {
     if (this.placed?.orm !== orm) {
       const bases = new Set<string>();
       for (const model of orm.Models) {
-        if (isolationOfModel(model.type) !== 'schema') continue;
+        if (this.Models.isolationOf(model.type) !== 'schema') continue;
         const connection = extractModelDescriptor(model.type)?.Connection;
         const driver = connection ? orm.Connections.get(connection) : undefined;
         if (driver) bases.add(driver.Options.Name);
@@ -261,18 +264,19 @@ export class TenantPlacementMiddleware extends QueryMiddleware {
 
   // Here, not on TenantScopeMiddleware: this one has no `when`, so the mark does not depend on how a builder is classified at creation.
   afterQueryCreation(query: QueryBuilder): void {
-    if (hasTenantModels()) markPendingColumns(query);
+    const models = query.Container.resolve(TenantModels);
+    if (models.Any) markPendingColumns(models, query);
   }
 
   beforeQueryExecution(query: QueryBuilder): void {
-    if (!hasTenantModels()) return;
+    if (!query.Container.resolve(TenantModels).Any) return;
     refuseForeignPlacement(query);
   }
 }
 
 /** SM-5: remembers on the builder that it was made before the columns of its schema-mode model were read. */
-export function markPendingColumns(query: QueryBuilder): void {
-  if (isolationOfModel(query.Model) !== 'schema') return;
+export function markPendingColumns(models: TenantModels, query: QueryBuilder): void {
+  if (models.isolationOf(query.Model) !== 'schema') return;
 
   const orm = DI.get(Orm);
   if (orm && tenantRouter()?.columnsKnown(orm) !== true) {

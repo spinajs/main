@@ -1,10 +1,11 @@
+import { DI } from '@spinajs/di';
 import { extractModelDescriptor } from '@spinajs/orm';
 import type { OrmDriver, QueryBuilder } from '@spinajs/orm';
 import { TenantSwitchDenied } from '@spinajs/tenancy';
 import type { TenantScope } from '@spinajs/tenancy';
 
 import { tenantRouter } from './placements.js';
-import { rlsModels } from './registry.js';
+import { TenantModels } from './tenant-models.js';
 
 // The scope the first statement of each open transaction ran in.
 const pinned = new WeakMap<object, string>();
@@ -33,7 +34,7 @@ export function isTenantConnection(driver: OrmDriver): boolean {
  */
 export function carriesTenantSettings(driver: OrmDriver): boolean {
   const base = tenantRouter()?.baseOf(driver) ?? driver;
-  return rlsModels().some((model) => extractModelDescriptor(model)?.Driver === base);
+  return DI.resolve(TenantModels).rlsModels().some((model) => extractModelDescriptor(model)?.Driver === base);
 }
 
 /**

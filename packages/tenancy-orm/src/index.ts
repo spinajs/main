@@ -3,8 +3,7 @@ import './once.js';
 export { Tenant, registerTenantModel } from './decorators.js';
 export { TENANT_MODEL_DECLARED, TenantModels } from './tenant-models.js';
 export type { TenantDeclaration } from './tenant-models.js';
-export { isolationOfModel, tenantModelOf, tenantModelOfTable, tenantModels } from './registry.js';
-export type { TenantIsolation, TenantModelEntry, TenantModelOptions } from './registry.js';
+export type { TenantIsolation, TenantModelEntry, TenantModelOptions } from './tenant-models.js';
 // Registers the schema of tenancy.orm.
 export { TENANCY_ORM_CONFIGURATION_SCHEMA, TENANCY_ORM_DEFAULTS } from './schema.js';
 // Registers TenantScopeMiddleware as a QueryMiddleware.

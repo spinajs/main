@@ -5,8 +5,7 @@ import type { ParentEntry } from '@spinajs/authz-orm';
 import { DI, Injectable, Singleton } from '@spinajs/di';
 import { extractModelDescriptor } from '@spinajs/orm';
 
-import { nameOf, tenantModelOf } from '../registry.js';
-import { TENANT_MODEL_DECLARED } from '../tenant-models.js';
+import { TENANT_MODEL_DECLARED, TenantModels, nameOf } from '../tenant-models.js';
 import { TENANT_TYPE } from './names.js';
 
 type TenantLookup = (model: unknown) => { readonly isolation: string; readonly column: string } | undefined;
@@ -19,7 +18,7 @@ const schemaModeRefusal = (model: unknown, type: string): string =>
  * only for `@AccessResource` classes, so a schema-mode tenant model it sees is refused in every process that imports
  * this entry, whenever the model's entry is first built.
  */
-export function tenantParentOf(model: unknown, lookup: TenantLookup = tenantModelOf): readonly ParentEntry[] {
+export function tenantParentOf(model: unknown, lookup: TenantLookup = (model) => DI.resolve(TenantModels).of(model)): readonly ParentEntry[] {
   const tenant = lookup(model);
   if (tenant === undefined) return [];
   if (tenant.isolation !== 'row') throw new AuthzConfigError(schemaModeRefusal(model, ''));
@@ -36,7 +35,7 @@ DI.on(TENANT_MODEL_DECLARED, () => registerParentSource(tenantParentOf));
  * model that is an `@AccessResource` (authz keeps one ancestor table for every tenant and ids repeat across tenant
  * schemas), and a tenant column declared as a `@Parent` of another type, which reading the entry reports.
  */
-export function checkTenantResources(lookup: TenantLookup = tenantModelOf): void {
+export function checkTenantResources(lookup: TenantLookup = (model) => DI.resolve(TenantModels).of(model)): void {
   for (const type of registeredTypes()) {
     for (const model of classesOf(type)) {
       const tenant = lookup(model);
