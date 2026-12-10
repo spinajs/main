@@ -6,7 +6,7 @@ import { ormConnection } from '@spinajs/orm';
 import type { PgliteOrmDriver } from '@spinajs/orm-pglite';
 import { TenantMismatch, TenantRequired, forEachTenant } from '@spinajs/tenancy';
 
-import { refreshPlacedColumns } from '../src/index.js';
+import { refreshPlacedColumns } from '@spinajs/tenancy-orm';
 import { bootPlacedApp, pgliteOf, rowsOn } from './support/pglite.js';
 import type { PlacedApp } from './support/pglite.js';
 import { PlacedInvoice, PlacedLine, RowAccount, SharedNote, SharedUser, declarePlaced, forgetPlaced, provisionSchema } from './support/placed-models.js';

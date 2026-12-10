@@ -1,9 +1,9 @@
 import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
-import { RuntimeConnectionLimit } from '@spinajs/orm';
+import { QueryContext, RuntimeConnectionLimit } from '@spinajs/orm';
 
-import { refreshPlacedColumns } from '../src/index.js';
+import { refreshPlacedColumns } from '@spinajs/tenancy-orm';
 import { bootPlacedApp } from './support/pglite.js';
 import type { PlacedApp } from './support/pglite.js';
 import { PlacedInvoice, SharedUser, declarePlaced, forgetPlaced, provisionSchema } from './support/placed-models.js';
@@ -36,6 +36,8 @@ describe('the cap on tenant connections', function () {
   });
 
   after(async () => {
+    // the PGlite instance outlives this file when the next one takes it over, and schema mode lists every tenant schema
+    for (const id of ['t1', 't2', 't3']) await placed?.base.executeOnDb(`DROP SCHEMA IF EXISTS "s_${id}" CASCADE`, [], QueryContext.Schema);
     await placed?.dispose();
     forgetPlaced();
   });
