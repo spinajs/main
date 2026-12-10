@@ -7,7 +7,7 @@ import { Connection, ModelBase, Orm } from '@spinajs/orm';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 
-import { TENANCY_ORM_DEFAULTS, Tenant, TenantModels, registerTenantModel } from '../src/index.js';
+import { TENANCY_ORM_DEFAULTS, TENANT_MODEL_DECLARED, Tenant, TenantModels, registerTenantModel } from '../src/index.js';
 import { bootApp } from './support/app.js';
 import { Carrier, Invoice, InvoiceLine, Ledger, Note, TenantOwned } from './support/models.js';
 import { TestTenantModels } from './support/tenant-models.js';
@@ -98,6 +98,26 @@ describe('TenantModels', function () {
 
   it('refuses to declare a model the Orm already registered', () => {
     expect(() => registerTenantModel(Carrier)).to.throw(InvalidOperation, 'registerTenantModel(): the Orm has already registered Carrier; register a tenant model before the application boots');
+  });
+
+  it('refuses @Tenant() on a model the Orm already registered, and writes or announces nothing', () => {
+    const declared: unknown[] = [];
+    const listener = (model: unknown) => declared.push(model);
+    DI.on(TENANT_MODEL_DECLARED, listener);
+    try {
+      expect(() => Tenant({ column: 'org' })(Carrier)).to.throw(InvalidOperation, '@Tenant(): the Orm has already registered Carrier; declare a tenant model before the application boots');
+    } finally {
+      DI.off(TENANT_MODEL_DECLARED, listener);
+    }
+    expect(models.has(Carrier)).to.eq(false);
+    expect(declared).to.deep.eq([]);
+  });
+
+  it('lets @Tenant() repeat the declaration of a registered model, and refuses other options first', () => {
+    expect(() => Tenant()(Invoice)).to.not.throw();
+    expect(() => Tenant({ column: 'org' })(Invoice)).to.throw(InvalidArgument, 'Invoice is already registered as a tenant model with other options');
+    expect(() => registerTenantModel(Invoice)).to.throw(InvalidOperation, 'registerTenantModel(): the Orm has already registered Invoice');
+    expect(models.of(Invoice)?.column).to.eq('tenant_id');
   });
 
   it('is one registered service, whatever connection a query comes from', async () => {
@@ -209,15 +229,55 @@ describe('TenantModels, tenancy.orm', function () {
     app = undefined;
   });
 
-  it('lists the models that map a table before the Orm has registered its models', async () => {
-    // bootApp() migrates, which resolves the Orm.
-    app = await createTestApp({ config: { db: { DefaultConnection: 'sqlite', Connections: [{ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite' }] } } });
+  // bootApp() migrates, which resolves the Orm.
+  const appWithoutOrm = async (): Promise<TestApp> => {
+    const created = await createTestApp({ config: { db: { DefaultConnection: 'sqlite', Connections: [{ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite' }] } } });
     expect(DI.get(Orm)).to.not.be.ok;
+    return created;
+  };
+
+  it('lists the models that map a table before the Orm has registered its models', async () => {
+    app = await appWithoutOrm();
     const tables = DI.resolve(TestTenantModels)
       .all()
       .map((entry) => entry.table);
     expect(tables).to.include.members(['invoice', 'invoice_line', 'note', 'ledger']);
     expect(tables).to.not.include('');
+  });
+
+  it('finds a model by its table before the Orm has registered its models', async () => {
+    app = await appWithoutOrm();
+    const models = DI.resolve(TestTenantModels);
+    expect(models.ofTable('INVOICE_LINE')?.model).to.eq(InvoiceLine);
+    expect(models.ofTable('ledger')?.entry).to.include({ model: TenantOwned, table: 'ledger', rls: true });
+    expect(models.ofTable('carrier')).to.eq(undefined);
+  });
+
+  it('knows whether any model is a tenant model before the Orm has registered its models', async () => {
+    app = await appWithoutOrm();
+    const models = DI.resolve(TestTenantModels);
+    expect(models.Any).to.eq(true);
+    models.hideAll(true);
+    try {
+      expect(models.Any).to.eq(false);
+    } finally {
+      models.hideAll(false);
+    }
+  });
+
+  it('lists no rls model while none declares rls and tenancy.orm.rls is off, every one with a table once it is on', async () => {
+    const booted = await bootApp();
+    app = booted;
+    const models = DI.resolve(TestTenantModels);
+    models.declare(TenantOwned, {});
+    try {
+      expect(models.rlsModels()).to.deep.eq([]);
+      booted.config.set(['tenancy', 'orm', 'rls'], true);
+      expect(models.rlsModels()).to.include.members([Invoice, Ledger, Note]);
+    } finally {
+      booted.config.set(['tenancy', 'orm', 'rls'], false);
+      models.forget(TenantOwned);
+    }
   });
 
   it('lays the options of a model over tenancy.orm', async () => {

@@ -12,6 +12,16 @@ const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 const optionsKey = (o: TenantModelOptions): string => JSON.stringify([o.isolation ?? null, o.column ?? null, o.rls ?? null]);
 
+// TenantModels indexes the Orm's models once, so a model it lists cannot become a tenant model later.
+function listedByOrm(model: object): boolean {
+  return (
+    DI.get(Orm)?.Models.some((m) => {
+      const type = m.type as Abstract<ModelBase>;
+      return type === model || (typeof model === 'function' && type.prototype instanceof model);
+    }) === true
+  );
+}
+
 /** Declares a model whose rows belong to one tenant. The model declares the tenant column itself (default `tenant_id`). */
 export function Tenant(options: TenantModelOptions = {}): ClassDecorator {
   return extractDecoratorDescriptor((descriptor: IModelDescriptor, target: object) => {
@@ -25,6 +35,7 @@ export function Tenant(options: TenantModelOptions = {}): ClassDecorator {
       if (optionsKey(own) !== optionsKey(next)) throw new InvalidArgument(`${nameOf(target)} is already registered as a tenant model with other options`);
       return;
     }
+    if (listedByOrm(target)) throw new InvalidOperation(`@Tenant(): the Orm has already registered ${nameOf(target)}; declare a tenant model before the application boots`);
     descriptor.Tenant = Object.freeze({ model: target, options: next });
     DI.emit(TENANT_MODEL_DECLARED, target);
   }) as ClassDecorator;
@@ -32,11 +43,6 @@ export function Tenant(options: TenantModelOptions = {}): ClassDecorator {
 
 /** For models a package does not own. Call it before the application boots, like a decorator. */
 export function registerTenantModel(model: Constructor<ModelBase>, options?: TenantModelOptions): void {
-  const listed =
-    DI.get(Orm)?.Models.some((m) => {
-      const type = m.type as Abstract<ModelBase>;
-      return type === model || type.prototype instanceof model;
-    }) === true;
-  if (listed) throw new InvalidOperation(`registerTenantModel(): the Orm has already registered ${nameOf(model)}; register a tenant model before the application boots`);
+  if (listedByOrm(model)) throw new InvalidOperation(`registerTenantModel(): the Orm has already registered ${nameOf(model)}; register a tenant model before the application boots`);
   Tenant(options)(model);
 }
