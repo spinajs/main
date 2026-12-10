@@ -99,8 +99,11 @@ registerTenantModel(TenantDepot); // refused at the first statement
 ```
 
 With such a declaration `Any`, `ofTable()`, `all()` and `rlsModels()` of [`TenantModels`](#tenantmodels) throw
-`InvalidOperation`, and so does every select, insert, update, delete and truncate of the application, until the
-declaration is fixed: give the class its own `@Model()`, or declare the model it extends.
+`InvalidOperation`, and so does every select, insert, update, delete and truncate of the application and every change
+of tenant scope, until the declaration is fixed: give the class its own `@Model()`, or declare the model it extends.
+
+Two tenant models of one class name must map the same table. Declaring a second class of a name on another table
+throws `InvalidOperation`; rename one of them.
 
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
