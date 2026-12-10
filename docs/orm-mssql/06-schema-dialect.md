@@ -189,6 +189,7 @@ Then `table.date('Day').default().date()` writes `[Day] DATE DEFAULT CAST(GETDAT
 - **`enum` and `set` columns do not enforce their values.** They are plain `NVARCHAR(255)` columns.
 - **`tableExists()` looks in `Options.Schema` when it is set.** It adds ` AND TABLE_SCHEMA=?`, as `tableInfo()` does, so it answers for the table the ORM's queries name (`[app].[t]`). Without a schema (or with an empty one) a table of that name in any schema of the database counts as existing.
 - **`CREATE DATABASE` is guarded with `EXEC`** because it must be alone in its batch; the name is escaped by doubling `'`.
+- **A recursive select is refused as a view body** with `NotSupported`: the view could not carry `OPTION (MAXRECURSION 1000)` and would fail on a tree deeper than the server's default of 100 levels. See [Recursive queries](05-query-dialect.md#recursive-queries).
 - **A view body's bindings are inlined** with `MsSqlLiteralQuoter`: strings as `N'...'`, booleans as `1` / `0`. A string containing a backtick throws `InvalidArgument`.
 - **DDL is transactional.** `CREATE TABLE` and `ALTER TABLE` roll back with the transaction, so `MigrationTransactionMode.PerMigration` is atomic; see [Transactions](03-transactions.md).
 
