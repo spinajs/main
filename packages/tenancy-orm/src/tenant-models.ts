@@ -47,7 +47,7 @@ export const DECLARED_TENANT_MODELS = token<ModelBase>('__tenant_models__');
 
 export const nameOf = (model: unknown): string => (typeof model === 'function' && model.name !== '' ? model.name : '<anonymous class>');
 
-function tableOf(model: unknown): string | undefined {
+export function tableOf(model: unknown): string | undefined {
   const table = extractModelDescriptor(model)?.TableName;
   return table === undefined || table === '' ? undefined : table;
 }
@@ -59,9 +59,10 @@ function refuseUnlisted(listed: readonly unknown[]): void {
     let parent: unknown = Object.getPrototypeOf(model);
     while (typeof parent === 'function' && !listed.includes(parent)) parent = Object.getPrototypeOf(parent);
     const name = nameOf(model);
-    const base = typeof parent === 'function' ? nameOf(parent) : undefined;
+    if (typeof parent !== 'function') throw new InvalidOperation(`${name} is declared a tenant model, but the Orm does not list it; give ${name} its own @Model()`);
+    const base = nameOf(parent);
     throw new InvalidOperation(
-      `${name} is declared a tenant model, but the Orm does not list it, so its statements run as ${base === undefined ? '' : `${base}, `}the listed model it extends; give ${name} its own @Model(), or declare ${base ?? 'the listed model'} a tenant model before the application boots`,
+      `${name} is declared a tenant model, but the Orm does not list it, so its statements run as ${base}, the listed model it extends; give ${name} its own @Model(), or declare ${base} a tenant model before the application boots`,
     );
   }
 }
