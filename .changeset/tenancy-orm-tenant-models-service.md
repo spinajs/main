@@ -2,7 +2,7 @@
 "@spinajs/tenancy-orm": minor
 ---
 
-Tenant models are declared on the ORM model descriptor and read through the new `TenantModels` service; the package keeps no process-wide registry. `@Tenant()` and `registerTenantModel()` write `IModelDescriptor.Tenant`, and `DI.resolve(TenantModels)` answers `Any`, `has(model)`, `isolationOf(model)`, `of(model)`, `ofTable(table)`, `all()` and `rlsModels()`. `tenantModelOf()`, `tenantModelOfTable()`, `tenantModels()` and `isolationOfModel()` still work and call the service. To replace the declarations in a test, register a subclass: `DI.register(MyTenantModels).as(TenantModels)`.
+Tenant models are declared on the ORM model descriptor and read through the new `TenantModels` service; the package keeps no process-wide registry. `@Tenant()` and `registerTenantModel()` write `IModelDescriptor.Tenant`, and `DI.resolve(TenantModels)` answers `Any`, `has(model)`, `isolationOf(model)`, `of(model)`, `ofTable(table)`, `all()` and `rlsModels()`. To replace the declarations in a test, register a subclass: `DI.register(MyTenantModels).as(TenantModels)`.
 
 Behaviour changes:
 
