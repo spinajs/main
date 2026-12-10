@@ -107,6 +107,12 @@ describe('TenantPlacementDriver', function () {
       unregisterTenantModel(ContractDoc);
     });
 
+    it('has no placement driver of its own', () => {
+      const all: unknown = DI.resolve(Array.ofType(TenantPlacementDriver));
+
+      expect(all).to.deep.equal([]);
+    });
+
     it('refuses the lookup inside a tenant (TEN006)', async () => {
       const lookup = inTenant('acme', () => Promise.resolve(ormConnection('pc')));
 
