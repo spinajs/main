@@ -140,7 +140,7 @@ already confined.
 
 `TenantModels` tells which models are tenant models, for tooling and other packages. It is a singleton registered in
 the root container, so `DI.resolve(TenantModels)` and the container of a query (`query.Container.resolve(TenantModels)`)
-return the same instance.
+return the same instance. A child container created with `isolateSingletons: true` builds an instance of its own.
 
 | Member | Returns |
 | --- | --- |
@@ -148,8 +148,8 @@ return the same instance.
 | `has(model)` | Whether `model` or an ancestor is a tenant model; reads no configuration and never throws |
 | `isolationOf(model)` | `'row'` or `'schema'` for a tenant model or its subclass, `undefined` for any other model; it does not check the model's other options, so a model that `of()` refuses still answers |
 | `of(model)` | The `TenantModelEntry` of a class or its nearest declaring ancestor, or `undefined`; throws `InvalidArgument` when the options cannot be served (`column: false` in row mode, `rls` in schema mode) |
-| `ofTable(table)` | `{ model, entry }` of the tenant model that maps `table`, in any letter case, on any connection, or `undefined`; `model` is the class that maps the table |
-| `all()` | One entry per ORM model that is or descends from a tenant model and has its own table |
+| `ofTable(table)` | `{ model, entry }` of the tenant model that maps `table`, in any letter case, on any connection, or `undefined`; `model` is the class that maps the table; throws as `of()` does |
+| `all()` | One entry per ORM model that is or descends from a tenant model and has its own table; throws as `of()` does |
 | `rlsModels()` | The model classes of `all()` whose tables carry [row level security](06-row-level-security.md) |
 
 `Any`, `ofTable()`, `all()` and `rlsModels()` read the models of the Orm, indexed once per Orm; `has()`, `of()` and
