@@ -83,6 +83,10 @@ holder ran in another schema. A transaction keeps the session from `BEGIN` to `C
 instance wait for it, up to `Pool.AcquireTimeout`. An instance no connection holds closes after a second, so it does
 not keep the process alive. `execOnSharedPglite(name, sql)` runs a statement on an open instance (to drop a schema).
 
+`Options.Schema` may be a list. One name is created when missing; a list is used as the search path in order and
+nothing is created. Two connections that should see the same tables through different paths need `Options.Shared`:
+a connection without it is a database of its own.
+
 ## Streaming
 
 `supportedFeatures().streaming` is `true`: outside a transaction `query.stream({ batchSize })` reads a `WITH HOLD`
