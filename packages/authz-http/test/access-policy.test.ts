@@ -1,6 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
-import { GLOBAL, ResourceAdapter } from '@spinajs/authz';
+import { GLOBAL, ResourceAdapter, authzStorage } from '@spinajs/authz';
 import type { DecisionRequest, ResourceRef } from '@spinajs/authz';
 import { Model, ModelBase, Primary } from '@spinajs/orm';
 import { BaseController, BasePath, Get, Ok, Req } from '@spinajs/http';
@@ -81,6 +81,13 @@ class PolicyRoutes extends BaseController {
   @Get('nothing')
   @Access('file:read', { domain: D, resource: () => undefined as unknown as object })
   public nothing(@Req() req: Request) {
+    return ok(req);
+  }
+
+  // alice may read f1 only: the route answers 200 when the extractor ran in the request's store.
+  @Get('in-store')
+  @Access('file:read', { domain: D, resource: (req: Request) => ({ type: 'file', id: authzStorage().getStore()?.Principal === req.storage.Principal ? 'f1' : 'f2' }), subject: 'load' })
+  public inStore(@Req() req: Request) {
     return ok(req);
   }
 
@@ -168,6 +175,10 @@ describe('AccessPolicy', function () {
     const req = domain.model.requests.find((r) => r.permission === 'doc:read')!;
     expect(req.resource).to.deep.eq({ type: 'doc', id: 'd1' });
     expect(req.subject).to.eq(undefined);
+  });
+
+  it("runs the resource extractor in the request's store, where a route middleware's scope is", async () => {
+    expect((await app.request().get('/pol/in-store').set('x-user', 'alice')).status).to.eq(200);
   });
 
   it('answers 400 when a custom extractor finds no resource', async () => {

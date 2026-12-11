@@ -92,7 +92,9 @@ export class AccessPolicy extends BasePolicy {
     const domain = await resolveAuthzDomain(req, rule.options.domain ?? 'root');
     req.storage.AuthzHttpRoute = { domain: await resolveAuthzDomain(req, routeDomain(access)), ...(access.unfilteredInput !== undefined ? { unfilteredInput: access.unfilteredInput } : {}) };
     const authz = await (await this.domains()).service(domain);
-    const extracted = rule.options.resource ? await rule.options.resource(req) : undefined;
+    const extractor = rule.options.resource;
+    // In the request's store: a scope a route middleware wrote there (the tenant of tenancy-http) is what the extractor reads.
+    const extracted = extractor ? await this.inStore(req, async () => extractor(req)) : undefined;
     if (rule.options.resource && (extracted === null || extracted === undefined)) {
       throw new InvalidArgument(`the resource extractor of ${controller.constructor.name}.${String(route.Method)} found no resource`, 'resource');
     }
