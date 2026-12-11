@@ -85,3 +85,39 @@ export function parseSql(text: string, profile: SqlDialectProfile): ParseResult 
     return { ok: false, message: syntaxMessage(err) };
   }
 }
+
+const WRITES: ReadonlySet<unknown> = new Set(['insert', 'replace', 'update', 'delete']);
+
+const fieldOf = (node: unknown, key: string): unknown => (node !== null && typeof node === 'object' ? Reflect.get(node, key) : undefined);
+
+const tableOf = (target: unknown): string | undefined => {
+  const table = fieldOf(target, 'table');
+  return typeof table === 'string' ? table.toLowerCase() : undefined;
+};
+
+/** A MySQL `DELETE i FROM invoices i JOIN ...` or a T-SQL `UPDATE i SET ... FROM invoices i` names its target by an alias of its FROM list. */
+function aliasesOf(statement: SqlNode): Map<string, string> {
+  const from: unknown[] = Array.isArray(statement.from) ? statement.from : [];
+  const aliases = new Map<string, string>();
+  for (const source of from) {
+    const table = tableOf(source);
+    const alias = fieldOf(source, 'as');
+    if (table !== undefined && typeof alias === 'string') aliases.set(alias.toLowerCase(), table);
+  }
+  return aliases;
+}
+
+/** The tables the statements insert into, update or delete from, lower-cased, each once. */
+export function writtenTables(statements: readonly SqlNode[]): string[] {
+  const out = new Set<string>();
+  for (const statement of statements) {
+    if (!WRITES.has(statement.type)) continue;
+    const aliases = aliasesOf(statement);
+    const targets: unknown[] = Array.isArray(statement.table) ? statement.table : [];
+    for (const target of targets) {
+      const named = tableOf(target);
+      if (named !== undefined) out.add(aliases.get(named) ?? named);
+    }
+  }
+  return [...out];
+}

@@ -8,7 +8,7 @@ let ajv: Ajv | undefined;
 function compile(name: string): ValidateFunction {
   let validate = compiled.get(name);
   if (!validate) {
-    ajv ??= new Ajv({ strict: true, allErrors: true });
+    ajv ??= new Ajv({ strict: true, allowUnionTypes: true, allErrors: true });
     validate = ajv.compile({ $schema: manifestSchema.$schema, $ref: `#/definitions/${name}`, definitions: manifestSchema.definitions });
     compiled.set(name, validate);
   }
