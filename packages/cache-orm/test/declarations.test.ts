@@ -1,10 +1,11 @@
 import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
+import sinon from 'sinon';
 import { DI } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import type { TestApp } from '@spinajs/testing';
-import { CacheUnlistedModel, CacheableModels, registerCacheable } from '../src/index.js';
+import { CacheInvalidationMiddleware, CacheUnlistedModel, CacheableModels, registerCacheable } from '../src/index.js';
 import { bootCacheApp } from './support/app.js';
 import { Customer, Invoice, Note } from './support/models.js';
 
@@ -47,5 +48,27 @@ describe('cacheable declarations against the booted Orm', () => {
     };
 
     await expect(run()).to.be.rejectedWith(CacheUnlistedModel, 'UnlistedCustomer is declared cacheable, but the Orm does not list it');
+  });
+
+  it('fails the boot at the first statement when a cacheable class is not listed', async () => {
+    const before = sinon.spy(CacheInvalidationMiddleware.prototype, 'beforeQueryExecution');
+    const after = sinon.spy(CacheInvalidationMiddleware.prototype, 'afterQueryExecution');
+    try {
+      await expect(bootCacheApp({ register: () => registerCacheable(UnlistedCustomer, { ttl: '1m' }) })).to.be.rejectedWith(
+        CacheUnlistedModel,
+        'UnlistedCustomer is declared cacheable, but the Orm does not list it',
+      );
+
+      expect(before.exceptions.some((error) => error instanceof CacheUnlistedModel)).to.eq(true);
+      expect(after.exceptions.some((error) => error instanceof CacheUnlistedModel)).to.eq(false);
+      // The after hook is async: its refusal would be a rejected promise, not a recorded exception.
+      const rejected = await Promise.all(
+        after.returnValues.map((value) => Promise.resolve(value).then(() => false, (error: unknown) => error instanceof CacheUnlistedModel)),
+      );
+      expect(rejected).to.not.include(true);
+    } finally {
+      before.restore();
+      after.restore();
+    }
   });
 });
