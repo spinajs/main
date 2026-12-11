@@ -42,7 +42,7 @@ describe('cacheable declarations against the booted Orm', () => {
   it('refuses a cacheable class the Orm does not list', async () => {
     const run = async (): Promise<void> => {
       app = await bootCacheApp({ register: () => registerCacheable(UnlistedCustomer, { ttl: '1m' }) });
-      await Customer.query().cache({ ttl: '1m' });
+      await Customer.get(1);
     };
 
     await expect(run()).to.be.rejectedWith(CacheUnlistedModel, 'UnlistedCustomer is declared cacheable, but the Orm does not list it');

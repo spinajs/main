@@ -6,6 +6,7 @@ export * from './errors.js';
 export * from './cacheable-models.js';
 export * from './decorators.js';
 export * from './tags.js';
+export * from './recent.js';
 export { statementKey } from './statement-key.js';
 export * from './query.js';
 export * from './result-cache.js';
