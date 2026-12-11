@@ -112,6 +112,21 @@ export function booleanArgument(value: unknown): unknown {
   }
 }
 
+/** `undefined` for a missing `{ required: true }` boolean argument (`''`, `null`, `undefined`), which `booleanArgument` would read as `false`; any other value as `booleanArgument` reads it. */
+export function requiredBooleanArgument(value: unknown): unknown {
+  return value === undefined || value === null || value === '' ? undefined : booleanArgument(value);
+}
+
+/** `undefined` for the values the server refuses as missing in a `{ required: true }` argument (`''`, `null`); any other value as it is. */
+export function requiredArgument(value: unknown): unknown {
+  return value === '' || value === null ? undefined : value;
+}
+
+/** Whether a `{ required: true }` bigint argument holds a value `BigInt()` accepts; `''`, `null` and `undefined` are missing. */
+export function isRequiredBigIntArgument(value: unknown): boolean {
+  return value !== undefined && value !== null && value !== '' && isBigIntArgument(value);
+}
+
 /** Whether `BigInt(value)` accepts the value; a bigint argument is not checked against its schema. */
 export function isBigIntArgument(value: unknown): boolean {
   try {
