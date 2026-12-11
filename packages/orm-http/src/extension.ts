@@ -21,6 +21,10 @@ declare module '@spinajs/orm' {
      */
     filter(filter?: IFilterEntry[] | null, logicalOperator?: FilterableLogicalOperators, filters?: IColumnFilter<unknown>[]): this;
   }
+  // The class too: a SelectQueryBuilder (driver.select(), a model query) is passed where ISelectQueryBuilder is expected.
+  export interface SelectQueryBuilder<T> {
+    filter(filter?: IFilterEntry[] | null, logicalOperator?: FilterableLogicalOperators, filters?: IColumnFilter<unknown>[]): this;
+  }
 
   namespace ModelBase {
     // TODO: maybe proper return type
