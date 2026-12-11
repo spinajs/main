@@ -2,7 +2,7 @@ import { DI } from '@spinajs/di';
 import { Orm } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 import { cacheOrmSettings } from './config.js';
-import { cacheableEntries } from './registry.js';
+import { CacheableModels } from './cacheable-models.js';
 
 /**
  * The connection of cache.orm.tagLog.connection, where an invalidation outside a write is logged.
@@ -20,7 +20,7 @@ export function declaredLogDrivers(): Set<OrmDriver> {
   const orm = DI.get(Orm);
   const drivers = new Set<OrmDriver>();
   if (!orm) return drivers;
-  const names = new Set([cacheOrmSettings().tagLog.connection, ...cacheableEntries().map((entry) => entry.connection)]);
+  const names = new Set([cacheOrmSettings().tagLog.connection, ...DI.resolve(CacheableModels).all().map((entry) => entry.connection)]);
   for (const name of names) {
     const driver = orm.Connections.get(name);
     if (driver !== undefined) drivers.add(driver);

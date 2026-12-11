@@ -1,7 +1,7 @@
 # Invalidation
 
 Every write the ORM makes to the table of a `@Cacheable` model bumps tags after its transaction commits. A write to
-any other table bumps nothing and costs one registry lookup.
+any other table bumps nothing and costs one lookup.
 
 | Write | Tags it bumps |
 |---|---|

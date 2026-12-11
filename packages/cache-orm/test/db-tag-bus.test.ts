@@ -5,7 +5,7 @@ import sinon from 'sinon';
 import { CACHE_METRICS, CacheService, InProcessTagBus, cache, stampBumps } from '@spinajs/cache';
 import { Perf } from '@spinajs/log-common';
 import type { TestApp } from '@spinajs/testing';
-import { CACHE_TAG_LOG_TABLE, CacheTagLogWriteFailed, DbTagBus } from '../src/index.js';
+import { CACHE_TAG_LOG_TABLE, CacheTagLogWriteFailed, CacheUnlistedModel, CacheableModels, DbTagBus } from '../src/index.js';
 import { bootCacheApp, mainDriver, seed, statements } from './support/app.js';
 import { logRows } from './support/log.js';
 import { Customer, Invoice, Note } from './support/models.js';
@@ -140,6 +140,20 @@ describe("DbTagBus: the log in the writer's transaction", function () {
       expect(got).to.deep.eq(['any:customer']);
     } finally {
       stopFresh();
+    }
+  });
+
+  it('reports an unlisted cacheable class at a poll instead of rejecting', async () => {
+    const bus = await busOf();
+    const count = sinon.spy(Perf, 'count');
+    const all = sinon
+      .stub(CacheableModels.prototype, 'all')
+      .throws(new CacheUnlistedModel('UnlistedCustomer is declared cacheable, but the Orm does not list it'));
+    try {
+      expect(await bus.poll()).to.eq(0);
+      expect(count.calledWithMatch(CACHE_METRICS.error, 1, { op: 'poll' })).to.eq(true);
+    } finally {
+      all.restore();
     }
   });
 
