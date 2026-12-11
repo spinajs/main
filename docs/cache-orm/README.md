@@ -45,6 +45,7 @@ These exports are the seams other packages build on:
 | `DbTagBus.poll()` | reads every tag log once and delivers what other processes appended |
 | `planStatement()`, `StatementPlan` | the cache name, options and tags `.cache()` resolves for a select |
 | `OrmQueryResultCache` | the result cache the Orm consults; a subclass changes how a select is looked up |
+| `CacheableModels` | which tables and models the cache tracks: `DI.resolve(CacheableModels).of(Model)`, `.ofTable(table)`, `.all()` |
 
 The other helpers the package exports are marked `@internal`: they serve the package itself and may change in any
 release.
