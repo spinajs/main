@@ -2,7 +2,7 @@ import { AuthzConfigError, resourceKey } from '@spinajs/authz';
 import type { ResourceRef } from '@spinajs/authz';
 import { Injectable } from '@spinajs/di';
 import { WriteObserver, upsertKeys } from '@spinajs/orm';
-import type { CaptureInterest, CapturedWrite, InsertQueryBuilder, OrmDriver, WriteStatement } from '@spinajs/orm';
+import type { CaptureInterest, CapturedWrite, InsertQueryBuilder, OrmDriver, RowChange, WriteStatement } from '@spinajs/orm';
 
 import { idText } from '../ids.js';
 
@@ -72,6 +72,17 @@ function refuseUnreadReplace(write: CapturedWrite, model: ModelClass): void {
 }
 
 /**
+ * The children that got new ancestors because the statement created the row they name; the children of a row an upsert
+ * kept have the ancestors they had, so they are not named again.
+ */
+async function adopted(driver: OrmDriver, work: Work, written: readonly RowChange[], children: readonly ResourceRef[]): Promise<readonly ResourceRef[]> {
+  if (!work.upsert || children.length === 0) return children;
+  const created = written.filter((r) => r.before === undefined).map((r) => ({ type: work.entry.type, id: r.id }));
+  if (created.length === written.length) return children;
+  return created.length === 0 ? [] : readChildrenNaming(driver, created);
+}
+
+/**
  * The capture only counts rows whose key has no text (a REAL, a date, an unsafe integer), so a deleted one cannot be
  * named to forget its scopes. Delete and replace work is transactional, so throwing rolls the statement back.
  */
@@ -124,9 +135,10 @@ export class AncestorObserver extends WriteObserver {
       this.insertWithoutIds(work);
       // An upsert still names the keys of rows it may have moved under another parent; access must not keep the old one.
       if (write.kind === 'insert') {
-        await this.inserted(write.driver, work, named);
+        // Which named rows the statement created is not known here: every child it linked may have been adopted.
+        const children = await this.inserted(write.driver, work, named);
         if (upsertWritesVisibility(write.query, work.entry)) await publishMoved(write.driver, '*');
-        else if (work.entry.parents.length > 0 && (write.query.Update || write.query.Replace)) await publishMoved(write.driver, named);
+        else await publishMoved(write.driver, [...(work.entry.parents.length > 0 && (write.query.Update || write.query.Replace) ? named : []), ...children]);
       }
       return;
     }
@@ -142,8 +154,9 @@ export class AncestorObserver extends WriteObserver {
       return;
     }
     if (work.kind === 'insert') {
-      await this.inserted(write.driver, work, refsOf(write.rows.filter((r) => r.after !== undefined).map((r) => r.id)), !work.upsert);
-      await publishMoved(write.driver, refsOf([...new Set([...movedRows(work.entry, write.rows), ...visibilityChangedRows(work.entry, write.rows)])]));
+      const written = write.rows.filter((r) => r.after !== undefined);
+      const children = await this.inserted(write.driver, work, refsOf(written.map((r) => r.id)), !work.upsert);
+      await publishMoved(write.driver, [...refsOf([...new Set([...movedRows(work.entry, write.rows), ...visibilityChangedRows(work.entry, write.rows)])]), ...(await adopted(write.driver, work, written, children))]);
     }
     // A delete, or the rows a replace deleted through a unique column.
     const gone = refsOf(write.rows.filter((r) => r.after === undefined).map((r) => r.id));
@@ -151,13 +164,17 @@ export class AncestorObserver extends WriteObserver {
     await cleanupDeleted(write.driver, gone);
   }
 
-  /** A row written through a class without `@Parent` gets no links of its own (01c0d), but the children naming it do. */
-  private async inserted(driver: OrmDriver, work: Work, rows: readonly ResourceRef[], fresh = false): Promise<void> {
+  /**
+   * A row written through a class without `@Parent` gets no links of its own (01c0d), but the children naming it do.
+   * Answers those children.
+   */
+  private async inserted(driver: OrmDriver, work: Work, rows: readonly ResourceRef[], fresh = false): Promise<ResourceRef[]> {
     // Locked before the children are read: a child that a transaction still open inserted holds the lock row of the id it names.
     const written = fresh ? new Set(rows.map((r) => resourceKey(r))) : new Set<string>();
     const known = await lockNodes(driver, rows, work.held, written);
     const children = await readChildrenNaming(driver, rows);
     await rebuildFrom(driver, [...(work.entry.parents.length > 0 ? rows : []), ...children], written, work.held, known);
+    return children;
   }
 
   /**
