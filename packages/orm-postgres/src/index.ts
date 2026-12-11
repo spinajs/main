@@ -1,25 +1,28 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { PostgresSqlExpressions } from './expressions.js';
 import { Injectable, NewInstance } from '@spinajs/di';
-import { SessionSettingsQueryCompiler, QueryContext, OrmDriver, IColumnDescriptor, TableExistsCompiler, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, IdentifierQuoter, InStatement, OnDuplicateQueryCompiler, ColumnQueryCompiler, AlterColumnQueryCompiler, AlterTableQueryCompiler, RawQuery, LimitQueryCompiler, TruncateTableQueryCompiler, RecursiveQueryCompiler, DefaultValueBuilder, InsertQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, TableAliasCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, DatetimeValueConverter, JsonValueConverter, NowExpression, JoinStatement, DateTimeWrapper, SqlExpressions, IndexQueryCompiler, LiveForeignKey, LiveIndex, groupIndexColumns, SqlDialect, MigrationLock, OrmException } from '@spinajs/orm';
+import { InvalidArgument } from '@spinajs/exceptions';
+import { SessionSettingsQueryCompiler, QueryContext, OrmDriver, IColumnDescriptor, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, IdentifierQuoter, InStatement, OnDuplicateQueryCompiler, ColumnQueryCompiler, AlterColumnQueryCompiler, AlterTableQueryCompiler, RawQuery, LimitQueryCompiler, TruncateTableQueryCompiler, RecursiveQueryCompiler, DefaultValueBuilder, InsertQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, TableAliasCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, DatetimeValueConverter, JsonValueConverter, NowExpression, JoinStatement, DateTimeWrapper, SqlExpressions, IndexQueryCompiler, LiveForeignKey, LiveIndex, groupIndexColumns, SqlDialect, MigrationLock, TransactionAborted, TableCloneQueryCompiler } from '@spinajs/orm';
 import { POSTGRES_SQL_DIALECT } from './sql-dialect.js';
 export { POSTGRES_SQL_DIALECT } from './sql-dialect.js';
 import { SqlDriver, SqlTruncateTableQueryCompiler, SqlWithRecursiveCompiler, SqlAlterTableQueryCompiler, SqlDropDatabaseQueryCompiler, UnsupportedEventQueryCompiler, UnsupportedDropEventQueryCompiler } from '@spinajs/orm-sql';
 import pg from 'pg';
 import Cursor from 'pg-cursor';
-import { PostgresTableExistsCompiler, PostgresLimitQueryCompiler, PostgresOnDuplicateQueryCompiler, PostgresInsertQueryCompiler, PostgresColumnQueryCompiler, PostgresAlterColumnQueryCompiler, PostgresCreateDatabaseQueryCompiler, PostgresDefaultValueBuilder, PostgresTableAliasCompiler, PostgresCreateViewCompiler, PostgresIndexQueryCompiler, PostgresSessionSettingsCompiler } from './compilers.js';
-import { DoubleQuoteIdentifierQuoter, pgEscapeIdentifier, PostgresInStatement, PostgresLiteralQuoter, PostgresNowExpression, PostgresJoinStatement, PostgresDateTimeWrapper } from './statements.js';
+import { PostgresTableExistsCompiler, PostgresSchemaExistsCompiler, PostgresTablesInCompiler, PostgresLimitQueryCompiler, PostgresOnDuplicateQueryCompiler, PostgresInsertQueryCompiler, PostgresColumnQueryCompiler, PostgresAlterColumnQueryCompiler, PostgresCreateDatabaseQueryCompiler, PostgresDefaultValueBuilder, PostgresTableAliasCompiler, PostgresCreateViewCompiler, PostgresIndexQueryCompiler, PostgresSessionSettingsCompiler, PostgresTableCloneQueryCompiler } from './compilers.js';
+import { DoubleQuoteIdentifierQuoter, pgEscapeIdentifier, PostgresInStatement, PostgresLiteralQuoter, PostgresNowExpression, PostgresJoinStatement, PostgresDateTimeWrapper, searchPathSql } from './statements.js';
+import { hasSearchPathList, searchPathOf, type IPostgresDriverOptions } from './search-path.js';
 import { mapPostgresError } from './errors.js';
 import { ITableColumnInfo, IConstraintInfo } from './types.js';
 import { PostgresDatetimeValueConverter, PostgresJsonValueConverter } from './converters.js';
 import { normalizePostgresPlan } from './explain.js';
-import type { QueryPlan } from '@spinajs/orm';
+import type { IDriverOptions, QueryPlan } from '@spinajs/orm';
 import { PostgresMigrationLock } from './migration-lock.js';
 import { CancellableClient, sendCancelRequest } from './cancel.js';
 
 export * from './compilers.js';
 export * from './expressions.js';
 export * from './statements.js';
+export * from './search-path.js';
 export * from './errors.js';
 export * from './converters.js';
 export * from './explain.js';
@@ -273,6 +276,24 @@ export class PostgresOrmDriver extends SqlDriver {
     }
   }
 
+  private async queryOnPooledClient(sql: string, params: unknown[]): Promise<pg.QueryResult> {
+    const client = await this.acquireClient();
+    let abandoned = false;
+
+    try {
+      return await client.query(sql, params);
+    } catch (err) {
+      // Without the server's answer (pg's query_timeout) the statement may still run on this session: pooled, the next caller would queue behind it.
+      abandoned = !(err instanceof pg.DatabaseError);
+      if (abandoned) {
+        void this.cancelAbandoned(client);
+      }
+      throw err;
+    } finally {
+      client.release(abandoned);
+    }
+  }
+
   protected async _executeOnDbOnce(stmt: string, params: any[], context: QueryContext): Promise<any> {
     const finalQuery = toDriverStatement(stmt, params);
 
@@ -288,21 +309,7 @@ export class PostgresOrmDriver extends SqlDriver {
         // land on another pooled connection.
         result = await this.queryInTransaction(txContext, finalQuery, params);
       } else {
-        const client = await this.acquireClient();
-        let abandoned = false;
-
-        try {
-          result = await client.query(finalQuery, params);
-        } catch (err) {
-          // Without the server's answer (pg's query_timeout) the statement may still run on this session: pooled, the next caller would queue behind it.
-          abandoned = !(err instanceof pg.DatabaseError);
-          if (abandoned) {
-            void this.cancelAbandoned(client);
-          }
-          throw err;
-        } finally {
-          client.release(abandoned);
-        }
+        result = await this.queryOnPooledClient(finalQuery, params);
       }
 
       switch (context) {
@@ -454,6 +461,8 @@ export class PostgresOrmDriver extends SqlDriver {
     super.resolve();
 
     this.Container.register(PostgresTableExistsCompiler).as(TableExistsCompiler);
+    this.Container.register(PostgresSchemaExistsCompiler).as(SchemaExistsCompiler);
+    this.Container.register(PostgresTablesInCompiler).as(TablesInCompiler);
     this.Container.register(PostgresServerResponseMapper).as(ServerResponseMapper);
 
     /**
@@ -487,13 +496,11 @@ export class PostgresOrmDriver extends SqlDriver {
     // Shared implementations that happen to be valid postgres, claimed explicitly.
     // DROP DATABASE IF EXISTS is among them: with this driver's quoter injected the
     // shared compiler already emits exactly the postgres statement.
-    // `CREATE TABLE ... LIKE`, MySQL trigger syntax and `CHANGE COLUMN`
-    // are NOT among them and stay unregistered: those features fail with a DI error
-    // naming the abstraction instead of reaching postgres as MySQL syntax.
     this.Container.register(SqlDropDatabaseQueryCompiler).as(DropDatabaseCompiler);
     this.Container.register(SqlTruncateTableQueryCompiler).as(TruncateTableQueryCompiler);
     this.Container.register(SqlWithRecursiveCompiler).as(RecursiveQueryCompiler);
     this.Container.register(SqlAlterTableQueryCompiler).as(AlterTableQueryCompiler);
+    this.Container.register(PostgresTableCloneQueryCompiler).as(TableCloneQueryCompiler);
 
     // No native scheduler in this engine, and nothing is simulated in its place.
     this.Container.register(UnsupportedEventQueryCompiler).as(EventQueryCompiler);
@@ -559,16 +566,22 @@ export class PostgresOrmDriver extends SqlDriver {
 
     // search_path is a session setting, so it is set on each connection as the pool opens it; the
     // listener is in place before the probe below, so no connection misses it.
-    const schema = this.Options.Options?.Schema as string | undefined;
+    const path = searchPathOf(this.Options);
+    const listed = hasSearchPathList(this.Options);
     this.Pool.on('connect', (c) => {
       // The pool listens for errors only while a client is idle. A checked-out client whose
       // socket dies emits 'error' too, and unhandled that kills the process; the statement in
       // flight already rejects with the same error.
       c.on('error', () => undefined);
 
-      if (schema) {
-        c.query(`SET search_path TO ${pgEscapeIdentifier(schema)}`).catch((err: Error) => {
+      if (path) {
+        const schema = path.join(', ');
+        c.query(`SET search_path TO ${searchPathSql(path)}`).catch((err: Error) => {
           this.Log?.warn({ error: err, schema, connection: this.Options.Name }, 'could not set search_path to ${schema} for ${connection}');
+          // on the server's default path a statement would read other schemas than the list names: the client is ended, not used
+          if (listed && c instanceof pg.Client) {
+            c.end().catch(() => undefined);
+          }
         });
       }
     });
@@ -600,10 +613,10 @@ export class PostgresOrmDriver extends SqlDriver {
 
     await client.connect();
 
-    const schema = (this.Options.Options as Record<string, unknown> | undefined)?.Schema as string | undefined;
-    if (schema) {
+    const path = searchPathOf(this.Options);
+    if (path) {
       try {
-        await client.query(`SET search_path TO ${pgEscapeIdentifier(schema)}`);
+        await client.query(`SET search_path TO ${searchPathSql(path)}`);
       } catch (err) {
         await client.end().catch(() => undefined);
         throw err;
@@ -630,8 +643,23 @@ export class PostgresOrmDriver extends SqlDriver {
     await this.schema().raw(`LOCK TABLE ${this.Container.resolve(IdentifierQuoter).quoteQualified(table)} IN SHARE MODE`);
   }
 
+  public schemas(): string[] {
+    return searchPathOf(this.Options) ?? ['public'];
+  }
+
+  public optionsForSchemas(schemas: readonly string[], options: IDriverOptions = this.Options): IDriverOptions {
+    // an empty search path is read as unset: the connection would open on the server's default
+    if (schemas.length === 0 || schemas.includes('')) {
+      throw new InvalidArgument(`postgres: optionsForSchemas() on connection ${String(options.Name)} needs at least one schema and no empty name`);
+    }
+
+    const extra: unknown = options.Options;
+    const path: IPostgresDriverOptions = { Schema: [...schemas] };
+    return { ...options, Options: { ...(extra !== null && typeof extra === 'object' ? extra : {}), ...path } };
+  }
+
   public async tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
-    const dbSchema = this.schemaOf(schema);
+    const dbSchema = await this.tableSchema(name, schema);
 
     // ORDER BY ordinal_position is not decoration: column order is part of what a table
     // descriptor means, and without it postgres is free to return rows in any order.
@@ -685,9 +713,7 @@ export class PostgresOrmDriver extends SqlDriver {
         Aggregate: false,
         Converter: null as any,
         Schema: dbSchema,
-        // A primary key IS a unique constraint. The distinction matters downstream:
-        // `onDuplicate()` builds its conflict target from columns flagged Unique, and without
-        // this a PK-only table upserts into "no unique or primary key columns defined".
+        // A primary key IS a unique constraint.
         Unique: isUnique || isPrimary,
       };
     });
@@ -701,10 +727,25 @@ export class PostgresOrmDriver extends SqlDriver {
    */
   protected schemaOf(schema?: string): string {
     const requested = schema && schema !== this.Options.Database ? schema : undefined;
-    return requested ?? (this.Options.Options?.Schema as string | undefined) ?? 'public';
+    return requested ?? searchPathOf(this.Options)?.[0] ?? 'public';
+  }
+
+  /**
+   * The schema an unqualified `name` resolves to here. With a list as search path that is the first schema of the
+   * path that has the table; the session resolves it, so the answer is the one a statement gets.
+   */
+  protected async tableSchema(name: string, schema?: string): Promise<string> {
+    const fixed = this.schemaOf(schema);
+    if (!hasSearchPathList(this.Options) || (schema !== undefined && schema !== '' && schema !== this.Options.Database)) {
+      return fixed;
+    }
+
+    const rows = (await this.executeOnDb('SELECT n.nspname AS schema FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.oid = to_regclass(quote_ident(?))', [name], QueryContext.Select)) as Array<{ schema: string }>;
+    return rows[0]?.schema ?? fixed;
   }
 
   public async tableIndexes(name: string, schema?: string): Promise<LiveIndex[]> {
+    const dbSchema = await this.tableSchema(name, schema);
     // An expression column of an index has attnum 0 and no pg_attribute row: it comes back with a null column.
     const rows = (await this.executeOnDb(
       `SELECT i.relname AS name, a.attname AS col, ix.indisunique AS is_unique, ix.indisprimary AS is_primary
@@ -716,7 +757,7 @@ export class PostgresOrmDriver extends SqlDriver {
        LEFT JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = k.attnum AND k.attnum > 0
        WHERE t.relname = ? AND ns.nspname = ?
        ORDER BY i.relname, k.ord`,
-      [name, this.schemaOf(schema)],
+      [name, dbSchema],
       QueryContext.Select,
     )) as Array<{ name: string; col: string | null; is_unique: boolean; is_primary: boolean }>;
 
@@ -724,6 +765,7 @@ export class PostgresOrmDriver extends SqlDriver {
   }
 
   public async tableForeignKeys(name: string, schema?: string): Promise<LiveForeignKey[]> {
+    const dbSchema = await this.tableSchema(name, schema);
     // pg_constraint pairs the columns of a composite key by position; information_schema cannot.
     const rows = (await this.executeOnDb(
       `SELECT c.conname AS name, a.attname AS col, rt.relname AS ref_table, ra.attname AS ref_col, c.confdeltype AS on_delete, c.confupdtype AS on_update
@@ -736,7 +778,7 @@ export class PostgresOrmDriver extends SqlDriver {
        JOIN pg_attribute ra ON ra.attrelid = c.confrelid AND ra.attnum = k.refnum
        WHERE c.contype = 'f' AND t.relname = ? AND ns.nspname = ?
        ORDER BY c.conname, k.ord`,
-      [name, this.schemaOf(schema)],
+      [name, dbSchema],
       QueryContext.Select,
     )) as Array<{ name: string; col: string; ref_table: string; ref_col: string; on_delete: string; on_update: string }>;
 
@@ -776,16 +818,16 @@ export class PostgresOrmDriver extends SqlDriver {
     // A nested transaction rejected as undone, but its ROLLBACK TO may never have reached the server: a COMMIT would write its work.
     if (tx.rollbackFailed === true) {
       const failure = tx.savepointRollbackFailure;
-      throw new OrmException(`transaction on connection ${this.Options.Name} was not committed: the ROLLBACK TO SAVEPOINT of a nested transaction failed (it may never have reached the server), so work the nested call reported as undone may still be in it; nothing of it was written; the failure: ${failure?.message ?? 'unknown'}`, undefined, undefined, undefined, failure);
+      throw new TransactionAborted(`transaction on connection ${this.Options.Name} was not committed: the ROLLBACK TO SAVEPOINT of a nested transaction failed (it may never have reached the server), so work the nested call reported as undone may still be in it; nothing of it was written; the failure: ${failure?.message ?? 'unknown'}; retry the whole transaction`, failure);
     }
     // The statement may still run on the server, and a COMMIT queued behind it would commit it.
     if (tx.abandoned !== undefined) {
-      throw new OrmException(`transaction on connection ${this.Options.Name} was not committed: one of its statements got no answer from the server and may still be running there, so the transaction is rolled back instead; retry the whole transaction`, undefined, undefined, undefined, tx.abandoned);
+      throw new TransactionAborted(`transaction on connection ${this.Options.Name} was not committed: one of its statements got no answer from the server and may still be running there, so the transaction is rolled back instead; retry the whole transaction`, tx.abandoned);
     }
     const result = await tx.connection.query('COMMIT');
     // A COMMIT of an aborted transaction raises no error: PostgreSQL rolls it back and answers with this tag.
     if (result.command === 'ROLLBACK') {
-      throw new OrmException(`transaction on connection ${this.Options.Name} was aborted by an earlier failed statement whose error was caught; PostgreSQL rolled it back when it was asked to commit, and nothing of it was written; the first failure: ${tx.failure?.message ?? 'unknown'}`, undefined, undefined, undefined, tx.failure);
+      throw new TransactionAborted(`transaction on connection ${this.Options.Name} was aborted by an earlier failed statement whose error was caught; PostgreSQL rolled it back when it was asked to commit, and nothing of it was written; the first failure: ${tx.failure?.message ?? 'unknown'}; retry the whole transaction`, tx.failure);
     }
   }
 

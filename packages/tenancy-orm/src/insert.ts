@@ -3,7 +3,7 @@ import type { InsertQueryBuilder } from '@spinajs/orm';
 import { TenantMismatch, TenantRequired, isTenantId } from '@spinajs/tenancy';
 import type { TenantScope } from '@spinajs/tenancy';
 
-import type { TenantModelEntry } from './registry.js';
+import type { TenantModelEntry } from './tenant-models.js';
 
 /** Forces the tenant column on every row of an insert. In the all-tenants scope every row has to carry it already. */
 export function stamp(query: InsertQueryBuilder, entry: TenantModelEntry, scope: TenantScope): void {

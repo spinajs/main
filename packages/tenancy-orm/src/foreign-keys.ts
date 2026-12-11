@@ -6,10 +6,10 @@ import type { IRelationDescriptor, QueryBuilder } from '@spinajs/orm';
 import { TenantMismatch } from '@spinajs/tenancy';
 import type { TenantScope } from '@spinajs/tenancy';
 
-import { tenantModelOf } from './registry.js';
-import type { TenantModelEntry } from './registry.js';
 import type { TenantTarget } from './target.js';
 import { verbOf } from './target.js';
+import { TenantModels } from './tenant-models.js';
+import type { TenantModelEntry } from './tenant-models.js';
 
 /** A foreign key value the statement writes, with the tenant of the row it lands in. */
 interface Written {
@@ -117,9 +117,11 @@ export async function refuseForeignTenantKeys(query: QueryBuilder, target: Tenan
   if (!(query instanceof InsertQueryBuilder) && !(query instanceof UpdateQueryBuilder)) return;
   const model = target.model;
   if (!isConstructor(model)) return;
+  const models = query.Container.resolve(TenantModels);
   for (const key of foreignKeysOf(model)) {
-    const targetEntry = tenantModelOf(key.target);
-    if (targetEntry === undefined) continue;
+    const targetEntry = models.of(key.target);
+    // a placed parent lives in the tenant's own schema: a key can only name a row of the tenant the statement runs in
+    if (targetEntry === undefined || targetEntry.isolation === 'schema') continue;
     const written = await writtenValues(query, key.column, model, target.entry, scope);
     if (written.length === 0) continue;
     const found = await rowsNamed(query, key.target, targetEntry, key.targetKey, [...new Set(written.map((w) => w.value))], scope);

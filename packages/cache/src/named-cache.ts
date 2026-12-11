@@ -164,6 +164,18 @@ export class NamedCache extends Cache {
     }
   }
 
+  /** Drops what this cache's store holds in this process's memory, once the store is open. Never throws. */
+  public async clearLocal(): Promise<void> {
+    if (this.opening === undefined) return;
+    const opened = await this.opening.catch(() => undefined);
+    if (opened === undefined) return;
+    try {
+      await opened.store.clearLocal();
+    } catch (error) {
+      cacheLog.warn({ cache: this.name, error }, `cache ${this.name}: dropping its entries in memory failed`);
+    }
+  }
+
   private async opened(): Promise<Opened> {
     return this.opening ?? this.open();
   }

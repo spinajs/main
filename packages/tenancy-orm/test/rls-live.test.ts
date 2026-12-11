@@ -1,16 +1,17 @@
 import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
-import { InvalidOperation, NotSupported } from '@spinajs/exceptions';
+import { DI } from '@spinajs/di';
+import { InvalidOperation } from '@spinajs/exceptions';
 import { executeSql, sql } from '@spinajs/orm';
 import type { SqlFragment } from '@spinajs/orm';
 
-import { TenantSessionSettings, generateTenantRls, registerTenantModel, tenantRlsMigrationSource, tenantRlsTables } from '../src/index.js';
-import { unregisterTenantModel } from '../src/registry.js';
+import { TenantSessionSettings, generateTenantRls, tenantRlsMigrationSource, tenantRlsTables } from '../src/index.js';
 import { actingAs, bootPostgresRlsApp, bootRlsApp } from './support/rls-app.js';
 import type { RlsApp } from './support/rls-app.js';
 import { RlsInvoice, RlsMemo, RlsPlaced, declareRlsModels, forgetRlsModels } from './support/rls-models.js';
 import { everywhere, inTenant } from './support/scope.js';
+import { TestTenantModels } from './support/tenant-models.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -59,7 +60,7 @@ async function refusal(work: Promise<unknown>): Promise<string> {
   throw new Error('the statement was not refused');
 }
 
-function rlsSuite(title: string, boot: () => Promise<RlsApp | undefined>, serverOnly: (app: () => RlsApp) => void = () => undefined): void {
+function rlsSuite(title: string, boot: (declare: (models: TestTenantModels) => void) => Promise<RlsApp | undefined>, serverOnly: (app: () => RlsApp) => void = () => undefined): void {
   describe(`row level security of tenant tables (${title})`, function () {
     this.timeout(120_000);
     let rls: RlsApp | undefined;
@@ -69,8 +70,7 @@ function rlsSuite(title: string, boot: () => Promise<RlsApp | undefined>, server
     };
 
     before(async function () {
-      declareRlsModels();
-      const booted = await boot();
+      const booted = await boot(declareRlsModels);
       rls = booted;
       if (booted === undefined) return this.skip();
       const policies = generateTenantRls(
@@ -86,7 +86,6 @@ function rlsSuite(title: string, boot: () => Promise<RlsApp | undefined>, server
 
     after(async () => {
       await rls?.dispose();
-      forgetRlsModels();
     });
 
     it('lists every row-mode table with rls, with its tenant column and connection', () => {
@@ -96,18 +95,16 @@ function rlsSuite(title: string, boot: () => Promise<RlsApp | undefined>, server
       ]);
     });
 
-    it('leaves out a schema-mode model', function () {
+    it('leaves out a schema-mode model', () => {
+      const models = DI.resolve(TestTenantModels);
+      const tables = (): string[] => tenantRlsTables().map((t) => t.table);
       try {
-        registerTenantModel(RlsPlaced, { isolation: 'schema', column: false });
-      } catch (err) {
-        // a base without schema mode refuses the declaration
-        if (err instanceof NotSupported) return this.skip();
-        throw err;
-      }
-      try {
-        expect(tenantRlsTables().map((t) => t.table)).not.to.include('rls_placed');
+        models.declare(RlsPlaced, { rls: true });
+        expect(tables()).to.include('rls_placed');
+        models.declare(RlsPlaced, { isolation: 'schema', column: false });
+        expect(tables()).not.to.include('rls_placed');
       } finally {
-        unregisterTenantModel(RlsPlaced);
+        models.forget(RlsPlaced);
       }
     });
 
@@ -117,11 +114,12 @@ function rlsSuite(title: string, boot: () => Promise<RlsApp | undefined>, server
       expect(await provider.settings(driver)).to.eq(undefined);
       expect(await inTenant('t1', () => provider.settings(driver))).to.deep.eq({ 'spina.tenant': 't1', 'spina.tenant_all': 'off' });
       expect(await everywhere(() => provider.settings(driver))).to.deep.eq({ 'spina.tenant': '', 'spina.tenant_all': 'on' });
-      forgetRlsModels();
+      const models = DI.resolve(TestTenantModels);
+      forgetRlsModels(models);
       try {
         expect(await inTenant('t1', () => provider.settings(driver))).to.eq(undefined);
       } finally {
-        declareRlsModels();
+        declareRlsModels(models);
       }
       // A model select runs on a read replica, a driver of its own: it must carry the tenant of its primary.
       const { orm } = app();

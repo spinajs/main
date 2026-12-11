@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import type { PolicyIR, RelationDef, Rewrite, TypeDef } from './ir.js';
+import type { CaveatDef, PolicyIR, RelationDef, Rewrite, TypeDef } from './ir.js';
 
 /**
  * Stable JSON of the IR, the input of `policyHash`: object keys sorted, `undefined` properties dropped,
@@ -36,6 +36,7 @@ function normalize(ir: PolicyIR): PolicyIR {
   return {
     ...ir,
     types: mapValues(ir.types, normalizeType),
+    caveats: mapValues(ir.caveats, (c: CaveatDef) => (c.principalTypes === undefined ? c : { ...c, principalTypes: sortedBy(c.principalTypes, (type) => type) })),
     opaque: sortedBy(ir.opaque, stableStringify),
   };
 }
