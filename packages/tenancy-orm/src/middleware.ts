@@ -11,6 +11,7 @@ import { refuseForeignTenantKeys } from './foreign-keys.js';
 import { stamp } from './insert.js';
 import { placedColumnsReady, requirePlacement } from './placements.js';
 import { keepUpsertInItsTenant } from './upsert.js';
+import { hasTenantModels, nameOf } from './registry.js';
 import { keepTenantColumn, refuseModellessJoins, refuseRecursiveQuery, refuseTenantColumnSpelling, refuseTenantTableSpelling, requireCondition } from './shapes.js';
 import { statementScope } from './statement-scope.js';
 import { STATEMENT_METHODS, isStatement, requireColumn, statementName, targetOf, verbOf } from './target.js';
