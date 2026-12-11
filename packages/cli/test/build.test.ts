@@ -38,11 +38,22 @@ class WithDirs extends Captured {
       this.received = options;
       return Promise.resolve({ manifest: this.built(), written: options.out });
     };
-    return Promise.resolve({ buildAppManifest, summarize: () => ({ error: 0, warning: 0, info: 0 }), NoAppDirs: class extends Error {} } as unknown as Awaited<ReturnType<Build['importCompiler']>>);
+    return import('@spinajs/compiler').then((compiler) => ({ ...compiler, buildAppManifest, NoAppDirs: class extends Error {} }) as unknown as Awaited<ReturnType<Build['importCompiler']>>);
   }
 
   protected built(): Manifest {
     return minimalManifest();
+  }
+}
+
+/** A manifest with these findings, built without a configuration, so the working directory adds no CLI001. */
+class WithFindings extends WithDirs {
+  public constructor(private readonly findings: Manifest['diagnostics']) {
+    super(undefined);
+    this.Config = undefined;
+  }
+  protected override built(): Manifest {
+    return { ...minimalManifest(), diagnostics: this.findings };
   }
 }
 
@@ -133,6 +144,41 @@ describe('build', function () {
     await cmd.execute({ tsconfig: reportWarning, out: join(dir, 'm.json'), schemas: true, failOnWarning: true });
     expect(process.exitCode).to.equal(1);
     expect(existsSync(join(dir, 'm.json'))).to.equal(true);
+  });
+
+  describe('the findings of an installed package', () => {
+    const fromPackage = { code: 'CFG010', severity: 'warning' as const, message: 'configuration schema is not a literal with $id and $configurationModule', source: { file: 'src/schemas.ts', line: 13, col: 1, package: '@spinajs/configuration' } };
+    const fromApp = { ...fromPackage, source: { ...fromPackage.source, package: 'demo-app' } };
+    const run = async (findings: Manifest['diagnostics'], failOnWarning?: boolean): Promise<string> => {
+      const cmd = new WithFindings(findings);
+      await cmd.execute({ tsconfig: appBasic, out: join(dir, 'm.json'), failOnWarning });
+      return cmd.output;
+    };
+
+    it('--fail-on-warning does not fail on a warning of an installed package, which it prints, marked', async () => {
+      const output = await run([fromPackage], true);
+      expect(output).to.match(/^warning CFG010 src\/schemas\.ts:13 configuration schema is not a literal with \$id and \$configurationModule \(from package @spinajs\/configuration\)$/m);
+      expect(output).to.match(/^diagnostics 0 error\(s\), 0 warning\(s\), 0 info, 1 package warning\(s\)$/m);
+      expect(process.exitCode).to.equal(undefined);
+    });
+
+    it('--fail-on-warning still fails on a warning of the app', async () => {
+      const output = await run([fromPackage, fromApp], true);
+      expect(output).to.match(/^diagnostics 0 error\(s\), 1 warning\(s\), 0 info, 1 package warning\(s\)$/m);
+      expect(process.exitCode).to.equal(1);
+    });
+
+    it('--fail-on-warning fails on a warning of a package the app lists in spinajs.doctor.ownPackages', async () => {
+      writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'demo-app', spinajs: { doctor: { ownPackages: ['@spinajs/config*'] } } }));
+      const cmd = new WithFindings([fromPackage]);
+      await cmd.execute({ tsconfig: join(dir, 'tsconfig.json'), out: join(dir, 'm.json'), failOnWarning: true });
+      expect(process.exitCode).to.equal(1);
+    });
+
+    it('an error of an installed package still fails the build', async () => {
+      await run([{ ...fromPackage, severity: 'error' }]);
+      expect(process.exitCode).to.equal(1);
+    });
   });
 
   // The runtime trusts a manifest whose hash matches without checking its schema again, so the build checks it.

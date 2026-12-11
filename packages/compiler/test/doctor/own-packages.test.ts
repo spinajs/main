@@ -4,8 +4,9 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDoctorContext } from '../../src/doctor/index.js';
-import { ownPackage } from '../../src/doctor/own-packages.js';
-import { fixture } from './fixture.js';
+import type { Diagnostic } from '@spinajs/manifest';
+import { ownFinding, ownPackage } from '../../src/doctor/own-packages.js';
+import { fixture, src } from './fixture.js';
 
 const APP = { name: 'app', version: '0.0.0', root: '/fixture', outDir: 'lib' };
 
@@ -40,5 +41,12 @@ describe('doctor: own packages', () => {
   it('counts only the app without a list', () => {
     const own = ownPackage(fixture({ app: APP }), {});
     expect(['app', '@acme/billing'].filter(own)).to.deep.equal(['app']);
+  });
+
+  it('a finding is own when it names no source, or its source is the app or a listed package', () => {
+    const own = ownFinding(fixture({ app: APP }), ['@acme/*']);
+    const at = (pkg?: string): Diagnostic => ({ code: 'X', severity: 'warning', message: 'm', ...(pkg ? { source: src('src/a.ts', 1, pkg) } : {}) });
+    expect([at(), at('app'), at('@acme/billing'), at('@spinajs/configuration')].map(own)).to.deep.equal([true, true, true, false]);
+    expect(ownFinding(fixture({ app: APP }))(at('@acme/billing'))).to.equal(false);
   });
 });
