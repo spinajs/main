@@ -10,21 +10,8 @@ npx spinajs authz:verify --ir authz.ir.json --assertions authz.assertions.js
 The assertions file's default export is `defineAssertions(({ implies, separated, isolated, onlyVia, never }) => [...])`. `never({ holder, permission })` takes a permission glob (`*:update`); the other kinds take exact permission names. Names are case-sensitive, as in the permission registry.
 
 `z3-solver` is an optional peer: without it the exact engine still runs, and what only the bounded engine can decide is reported as `AZV090`. Install it (`npm install --save-dev z3-solver`) in development and CI only.
+
 At runtime, `AssertionWriteGuard` of `@spinajs/authz-orm` checks admin policy writes against the same assertions file: [The admin-write guard](05-admin-write-guard.md).
-
-## Diagnostics
-
-| Code | Severity | Meaning |
-| --- | --- | --- |
-| `AZV001` | error | Violated; the counterexample is printed. |
-| `AZV002` | info | Holds, proven by the exact engine: `holds (exact)`. |
-| `AZV003` | warning | Not decided, or the verdict depends on an opaque part of the policy. |
-| `AZV004` | info | `implies` holds for principals without a ceiling; `{ narrowed: true }` checks ceilings. |
-| `AZV005` | error | A holder of `never`, `onlyVia` or the `except` list of `isolated` names no holder of the policy, or is not a string (`names no role or relation of the policy`). The verdict is `unknown`. |
-| `AZV006` | error | The assertion names a permission or an `isolated` type the policy does not have (a value that is not a string included), or its `never` glob matches none. The message says which (`names no permission of the policy`, `names no type of the policy`). The verdict is `unknown`: nothing about such a name is proved. |
-| `AZV007` | warning | Holds only up to k objects per type, found by the bounded engine: `holds only up to k=N (not proven)`. A counterexample with more objects of a type can still exist. For `isolated(type)` the line also names the permissions it could not search, because their resource type never lies under an object of `type`, once per resource type (`settings:read, settings:update: no settings lies under org ...`): `holds only up to k=2 (not proven); settings:read: no settings lies under org up to k=2, so nothing was searched`. |
-| `AZV010` | - | A row of `permissionDiff` (below): a scenario the head policy allows and the base policy does not. |
-| `AZV090` | warning | Only the bounded engine could decide and `z3-solver` is not installed; an error with `--require-solver`. |
 
 Every verdict says how it was reached, and fails closed:
 
@@ -46,21 +33,6 @@ The policy IR itself is described in [`@spinajs/authz-ir`](../authz-ir/README.md
 ## Diagnostics
 
 The codes, `--fail-on` and the `z3-solver` time limit: [Diagnostics](03-cli.md#diagnostics).
-| Construct | Message | Why |
-| --- | --- | --- |
-| A caveat that reads `principal.type`, such as an ABAC policy's `principalTypes`, while the IR does not record `principal.companions: 'refuse'` | `principal.type is not modelled: the ABAC engine also matches a policy's principalTypes against the principal's companions, which the reference evaluator does not have` | The engine also accepts a principal whose companion has the type. |
-| A caveat that compares `principal.type` with a reference (`{ attr: 'resource.kind', eq: { ref: 'principal.type' } }`) | `principal.type compared with resource.kind is not modelled: the search covers the principal types a caveat names as literals` | The search covers only the principal types a caveat names as literals; a type matched through a reference is never searched. |
-| A caveat that reads `actor.*`, such as `actorTypes` | `actor.type is not modelled: the reference evaluator has no actor apart from the principal` | The engine lets an agent act for a user. |
-| A null test (`{ attr: 'resource.archivedAt', null: false }`) | `a null test on resource.archivedAt is not modelled: the encoding gives every attribute a value` | A missing attribute is null for the engine. |
-| No counterexample where a permission must be denied (`implies`) and a caveat reads an attribute | `no counterexample up to k=3, which proves nothing here: doc:delete must be denied, and a request that lacks resource.status is not modelled` | A request that lacks the attribute can be denied where every value allows it. A counterexample that is found is still reported. |
-
-The bounded engine reads a relation marked `companionsHold` (every RBAC role, and the `owner`, `self` and `@Relation` columns of `@spinajs/authz-orm`) for the principal alone: its verdicts are about principals without companions. An app with `authz.principals.companions: 'refuse'` has none.
-
-So an ABAC policy with `principalTypes` is not decided by either engine. Exit codes change for some policies compared with earlier releases. An ABAC policy that was not searched before (no relation names a principal type) is searched now, and its assertions can turn from `AZV003` to `AZV001` (exit 1 by default) or `AZV007`. A bounded `holds` that rested on a null test, on an attribute the request may lack, on `principal.type` or on `actor.*` turns into `AZV003`. `--fail-on bounded` fails on both; `--fail-on error` passes `AZV003`.
-
-Elsewhere an ABAC policy with `principalTypes` is not decided by either engine.
-
-Exit codes change for some policies compared with earlier releases. In a domain that refuses companions, an assertion over a policy with `principalTypes` turns from `AZV003` to `holds`, `AZV001` or `AZV007`. An ABAC policy that was not searched before (no relation names a principal type) is searched now, and its assertions can turn from `AZV003` to `AZV001` (exit 1 by default) or `AZV007`. A bounded `holds` that rested on a null test, on an attribute the request may lack, on `principal.type` or on `actor.*` turns into `AZV003`. `--fail-on bounded` fails on both; `--fail-on error` passes `AZV003`.
 
 ## What the bounded engine does not decide
 
