@@ -3,7 +3,7 @@ import { serveStdio, type StdioServerHandle } from '@modelcontextprotocol/server
 
 import type { LocalFeatureContext } from './context.ts';
 import { localFeatures } from './features.ts';
-import { LOCAL_INSTRUCTIONS } from './instructions.ts';
+import { LOCAL_IDENTITY, type ServerIdentity } from './instructions.ts';
 
 // stdout carries the MCP stream; one console.log from any library would corrupt it.
 export function routeConsoleToStderr(): void {
@@ -15,9 +15,13 @@ export function routeConsoleToStderr(): void {
   console.debug = toStderr;
 }
 
-export function serveDocsOverStdio(context: LocalFeatureContext, onClosed: () => void): StdioServerHandle {
+export function serveDocsOverStdio(
+  context: LocalFeatureContext,
+  onClosed: () => void,
+  identity: ServerIdentity = LOCAL_IDENTITY,
+): StdioServerHandle {
   routeConsoleToStderr();
-  const handle = serveStdio(() => createDocsMcpServer(context, localFeatures, { instructions: LOCAL_INSTRUCTIONS }), {
+  const handle = serveStdio(() => createDocsMcpServer(context, localFeatures, identity), {
     onerror: (error) => {
       context.log.error('mcp', error);
     },

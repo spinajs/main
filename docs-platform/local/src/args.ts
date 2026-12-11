@@ -78,7 +78,7 @@ function parseValues(argv: readonly string[]) {
   }
 }
 
-function parsePort(text: string | undefined): number {
+export function parsePort(text: string | undefined): number {
   if (text === undefined) return DEFAULT_HTTP_PORT;
   const port = Number(text);
   if (text.trim() === '' || !Number.isInteger(port) || port < 0 || port > 65535) {
