@@ -11,6 +11,11 @@ import { cacheLog } from './log.js';
 export abstract class TagBus {
   abstract publish(bumps: readonly TagBump[]): Promise<void>;
   abstract subscribe(fn: (bumps: readonly TagBump[]) => void): () => void;
+
+  /** `fn` runs whenever deliveries before that moment may have been lost, as after a reconnect; a bus that loses none never calls it. */
+  public onGap(_fn: () => void): () => void {
+    return () => undefined;
+  }
 }
 
 const ranks = new Map<string, number>([['InProcessTagBus', 0]]);

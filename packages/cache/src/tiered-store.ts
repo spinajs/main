@@ -105,6 +105,11 @@ export class TieredCacheStore extends CacheStore {
     this.upper.bumpNow(bumps);
   }
 
+  /** The upper tier only: the lower tier is shared, and every process bumps it directly. */
+  public async clearLocal(): Promise<void> {
+    this.upper.clearNow();
+  }
+
   private async fromLower<R>(op: string, call: () => Promise<R>): Promise<R | undefined> {
     if (!this.breaker.allows()) {
       Perf.count(CACHE_METRICS.skip, 1, { cache: this.cacheName, tier: 'lower', reason: 'breaker' });
