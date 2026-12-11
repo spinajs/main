@@ -50,7 +50,12 @@ export class Invoice extends ModelBase<Invoice> {}
 | `cache` | The cache of `cache.caches` its lookups use, and the default of `.cache()` on its statements. |
 
 An unknown option or a value of the wrong shape throws `InvalidArgument` when the class is declared, and so does a
-second declaration of one class with other options. A subclass uses the declaration of its nearest declared ancestor.
+second declaration of one class with other options. A declaration made after the application booted throws
+`InvalidOperation`: declare cacheable models before the application boots. A declared class that maps a table but is
+not an Orm model throws `CacheUnlistedModel` before the first statement after the boot runs, because its statements
+would run as the listed model it extends and their writes would not invalidate; give it its own `@Model()`. A subclass
+with its own `@Model()` inherits the declaration of its nearest declared ancestor and is tracked on its own table, so
+`.cache()` works on it and its writes invalidate; a subclass without its own `@Model()` maps its ancestor's table.
 The table of a declaration is the model's table name in lower case, the spelling of every tag.
 
 The package reads its settings from `cache.orm`; every key is optional:
