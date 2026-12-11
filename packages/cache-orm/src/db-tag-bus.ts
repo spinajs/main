@@ -156,7 +156,13 @@ export class DbTagBus extends TransactionalTagBus {
 
   private async pollAll(): Promise<number> {
     let delivered = 0;
-    const declared = declaredLogDrivers();
+    let declared: Set<OrmDriver>;
+    try {
+      declared = declaredLogDrivers();
+    } catch (error) {
+      cacheFailed(undefined, 'poll', error);
+      return 0;
+    }
     for (const driver of logDrivers()) {
       try {
         delivered += await this.pollDriver(driver, !declared.has(driver));
