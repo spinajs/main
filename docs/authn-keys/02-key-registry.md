@@ -68,7 +68,7 @@ The routes, their status codes and the fresh-auth rule belong to [`@spinajs/auth
 3. `revoke` also publishes `{ kind: 'key', id: kid }` on the `CredentialChangeBus`, also when the key was already revoked. Inside your own transaction on the key table's connection, the publish, and a second eviction of the kid, happen after that transaction commits; a revoke that rolls back publishes nothing. If the publish fails after the commit (it is logged), or the process stops between the commit and the publish, other processes accept the key until their cache entry expires: at most `authn.keys.cache.ttlSeconds`. The revocation itself stays committed, and `revoke` still answers `true`. Every change the bus delivers evicts: `{ kind: 'key' }` that kid, `{ kind: 'identity' }` every key of that owner.
 4. A read that an eviction overtook stores nothing.
 
-The default bus only reaches this process (decision D9): a key revoked by `authn:key-revoke` or by another node stops working here within `ttlSeconds`.
+The default bus only reaches this process (decision D9): a key revoked by `authn:key-revoke` or by another node stops working here within `ttlSeconds`; usually within the cache tag bus delay when both processes import [`@spinajs/authn-cache`](../authn-cache/README.md), the process that runs `authn:key-revoke` included.
 
 `CachedKeyStore` is exported, and passes `runKeyStoreConformance` over `MemoryKeyStore` and `OrmKeyStore`.
 
