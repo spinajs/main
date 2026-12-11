@@ -6,7 +6,21 @@ import { ArgInputFilter } from '../arg-input-filter.js';
 import _ from 'lodash';
 import { DataValidator, ValidationFailed } from '@spinajs/validation';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { derivedValidatorOf, type DerivedArgCheck } from './manifest-schema.js';
+import { derivedValidatorOf, scalarSchemaTypeOf, type DerivedArgCheck, type ScalarSchemaType } from './manifest-schema.js';
+import { ROUTE_ARG_SCHEMA } from '../schemas/RouteArgsSchemas.js';
+
+interface ScalarRuntimeType {
+  type: StringConstructor | NumberConstructor | BooleanConstructor;
+  /** The framework default of a declared `x?: T`, the `RouteParamSchema` the decorator gives it. */
+  schema: object;
+}
+
+const SCALAR_RUNTIME_TYPES: Record<ScalarSchemaType, ScalarRuntimeType> = {
+  string: { type: String, schema: ROUTE_ARG_SCHEMA.String },
+  number: { type: Number, schema: ROUTE_ARG_SCHEMA.Number },
+  integer: { type: Number, schema: ROUTE_ARG_SCHEMA.Number },
+  boolean: { type: Boolean, schema: ROUTE_ARG_SCHEMA.Boolean },
+};
 
 /**
  * Extracts schema from runtime type. Handles TypedArray by extracting
@@ -55,7 +69,11 @@ export abstract class RouteArgs implements IRouteArgs {
 
   public abstract extract(callData: IRouteCall, callArgs: unknown[], routeParameter: IRouteParameter, req: Request, res: express.Response, route?: IRoute): Promise<IRouteArgsResult>;
 
-  protected async tryHydrateParam(arg: any, routeParameter: IRouteParameter, route: IRoute) {
+  protected async tryHydrateParam(arg: any, declaredParameter: IRouteParameter, route: IRoute) {
+    // The original parameter: the derived checks are looked up by it.
+    const { schema, derived } = this.schemasOf(declaredParameter, route);
+    const routeParameter = this.withScalarType(declaredParameter, schema, derived);
+
     // Filtered first, so an input filter that removes a required value fails the check below.
     if (arg !== null && arg !== undefined) {
       arg = await this.filterInput(arg, routeParameter, route);
@@ -79,14 +97,16 @@ export abstract class RouteArgs implements IRouteArgs {
 
     let result = null;
     let hydrator = null;
-    const { schema, derived } = this.schemasOf(routeParameter, route);
 
     if (this.isRuntimeType(routeParameter)) {
-      result = this.fromRuntimeType(routeParameter, arg);
+      // A type that admits `undefined` or `null` gets it as sent; `x?: boolean` keeps its documented `false`.
+      const converted = routeParameter !== declaredParameter;
+      result = converted && (arg === null || arg === undefined) ? arg : this.fromRuntimeType(routeParameter, arg);
 
+      const scalarSchema = schema || routeParameter.RouteParamSchema;
       // absent optional params are not validated - validator treats null / undefined data as failure
-      if (schema && result !== null && result !== undefined) {
-        await this.Validator.validateAsync(schema, result);
+      if (scalarSchema && result !== null && result !== undefined) {
+        await this.Validator.validateAsync(scalarSchema, result);
       }
       // JSON Schema has no bigint
       if (derived && result !== null && result !== undefined && typeof result !== 'bigint') {
@@ -130,6 +150,26 @@ export abstract class RouteArgs implements IRouteArgs {
 
     const classSchema = param.RouteParamSchema ? null : extractSchemaFromRuntimeType(param.RuntimeType, this.Validator);
     return { schema: param.RouteParamSchema || classSchema, derived: classSchema ? undefined : derivedValidatorOf(param) };
+  }
+
+  /**
+   * Under strictNullChecks TypeScript records `string | undefined` as `Object`, which would be parsed as JSON: header
+   * `101` would arrive as a number, `?q=hello` would be refused. A scalar the schema names is read as that scalar.
+   */
+  protected withScalarType(param: IRouteParameter, schema: unknown, derived: DerivedArgCheck | undefined): IRouteParameter {
+    if (param.RuntimeType !== Object) {
+      return param;
+    }
+    if (schema) {
+      const scalar = scalarSchemaTypeOf(schema);
+      return scalar ? { ...param, RuntimeType: SCALAR_RUNTIME_TYPES[scalar].type } : param;
+    }
+    if (!derived?.scalar) {
+      return param;
+    }
+    // No explicit schema: the default of `x?: T` applies too, as the derived schema has no `maxLength`.
+    const { type, schema: routeParamSchema } = SCALAR_RUNTIME_TYPES[derived.scalar];
+    return { ...param, RuntimeType: type, RouteParamSchema: routeParamSchema };
   }
 
   /** Checks a whole request part ( `@QueryField()`, `@BodyField()`, ... ) against its derived schema, unless its class has a `@Schema`. */
