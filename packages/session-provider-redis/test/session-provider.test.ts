@@ -274,6 +274,38 @@ describe('redis session provider', function () {
       expect(await store.deleteBySubject(owner)).to.equal(1);
     });
 
+    // Only a write outside the store leaves a member whose row names someone else: save moves memberships in the same MULTI.
+    const FOREIGN: [field: string, value: string, revoke: (store: RedisSessionStore) => Promise<number>][] = [
+      ['Subject', 'user:u-other', (store) => store.deleteBySubject(user('u-42'))],
+      ['Impersonator', 'user:other', (store) => store.deleteBySubject(user('admin'), { includeImpersonations: true })],
+      ['ExternalKey', 'ek-2', (store) => store.deleteByExternalKey('ek-1')],
+    ];
+
+    for (const [field, value, revoke] of FOREIGN) {
+      it(`a revocation that meets a member whose row names another ${field} deletes that row without counting it`, async () => {
+        const store = await makeProvider(SLIDING);
+        await store.truncate();
+        await savedWith(store, 'r-foreign', field, value);
+        await store.save(session({ SessionId: 'r-bystander', Subject: user('u-7') }));
+
+        expect(await revoke(store), 'counted').to.equal(0);
+        expect(await rawClient().exists('session:r-foreign'), 'deleted').to.equal(0);
+        expect(await store.restore('r-foreign')).to.equal(null);
+        expect(await members('session:subject:user:u-42'), 'its own memberships removed').to.deep.equal([]);
+        expect(await store.restore('r-bystander'), 'another session untouched').to.not.equal(null);
+      });
+    }
+
+    it('a listing that meets a member whose row names another Impersonator deletes that row and does not list it', async () => {
+      const store = await makeProvider(SLIDING);
+      await store.truncate();
+      await savedWith(store, 'r-foreign', 'Impersonator', 'user:other');
+
+      expect(await store.listBySubject(user('admin'), { includeImpersonations: true })).to.deep.equal([]);
+      expect(await rawClient().exists('session:r-foreign')).to.equal(0);
+      expect(await members('session:impersonator:user:admin')).to.deep.equal([]);
+    });
+
     it('an unreadable Impersonator or ExternalKey is logged once, naming the subject and the field and never the session id', async () => {
       const store = await makeProvider(SLIDING);
       await store.truncate();
