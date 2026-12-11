@@ -1,5 +1,6 @@
 import '@spinajs/log';
 import '@spinajs/orm-sqlite';
+import '@spinajs/orm-pglite';
 import { MigrationTransactionMode } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { createTestApp } from '@spinajs/testing';
@@ -21,6 +22,25 @@ export async function bootApp(tenancy?: Record<string, unknown>, declare?: (mode
   const app = await createTestApp({
     config: { logger: SILENT, db: { DefaultConnection: 'sqlite', Connections: [SQLITE], Aliases: { tenancy: 'default' } }, ...(tenancy ? { tenancy } : {}) },
     register: (container) => declare?.(container.resolve(TestTenantModels)),
+  });
+
+  try {
+    await migrateTestDatabase(app.container);
+  } catch (err) {
+    await app.dispose();
+    throw err;
+  }
+
+  return app;
+}
+
+const PGLITE = { Driver: 'orm-driver-pglite', Filename: ':memory:', Name: 'pglite', Migration: { Table: 'orm_migrations', Transaction: { Mode: MigrationTransactionMode.PerMigration } } };
+
+/** The same app on an in-memory PGlite database. */
+export async function bootPgliteApp(): Promise<TestApp> {
+  const app = await createTestApp({
+    // InvoiceView maps INVOICE, which PostgreSQL keeps apart from invoice, so the boot check of model tables is off.
+    config: { logger: SILENT, db: { DefaultConnection: 'pglite', StrictTableCheck: false, Connections: [PGLITE], Aliases: { tenancy: 'default' } } },
   });
 
   try {
