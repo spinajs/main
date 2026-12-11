@@ -107,6 +107,8 @@ A socket controller's entry holds the commands, events and `@FromDI()` arguments
 
 A service, value or controller that is registered conditionally carries a `condition`. A registration guarded by a `@Config` property or a `config.get(...)` check becomes `{ kind: 'config', path, expected? }`. Anything the analyzer cannot decide (loops, arbitrary expressions, registration inside `bootstrap()` without a guard) becomes `{ kind: 'dynamic', reason }` with a `CMP003` diagnostic. Such entries are kept, never dropped.
 
+A `when` option (`@Injectable(T, { when })`, `DI.register(X).as(T, { when })`) does not make an entry conditional: the class is registered and resolved everywhere, and only `Array.ofType(T).for(context)` filters it at run time.
+
 ### Route paths and wire format
 
 `fullPath` is the request path the route answers at: `servedPath(routeFullPath(mountPath, path, handler))`. `routeFullPath` is the function `@spinajs/http` mounts routes with: a bare or empty route path falls back to the handler name (`@Get()` on `list()` under `users` is `/users/list`), `@Get('/')` is the base itself, and parts are joined as written, so a leading slash gives `//`. `servedPath` strips trailing slashes, as the router does when it matches a route: `@BasePath('/')` + `@Get('/')` is mounted as `//` but answers at `/` (a request for `//` is a 404), so its `fullPath` is `/`. `mountPath` is the `@BasePath` value, the lower-cased class name without one, or the default of a configured base path without its outer slashes. With `http.controllers.route.prefix`, the path is `servedPath(withRoutePrefix(prefix, fullPath))`.
