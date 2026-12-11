@@ -103,3 +103,36 @@ export class AnonymousClassSocket extends BaseSocketController {
 }
 
 maybeOpen = { allowAnonymous: true };
+
+const RAW_ARGS = ['doc:share', { unfilteredInput: 'raw', allowAnonymous: true, resource: fromPayload('docId', 'doc') }] as const;
+const argsOf = (): [string, { unfilteredInput?: string }] => ['doc:share', {}];
+const UNREAD_ARGS = argsOf();
+const optsOf = (): [{ unfilteredInput?: string }] => [{}];
+const UNREAD_OPTS = optsOf();
+const NESTED_ARGS = ['doc:share', ...UNREAD_OPTS] as const;
+
+@SocketController('spreadargs')
+export class SpreadArgsSocket extends BaseSocketController {
+  @Command('tuple')
+  @SocketAccess(...RAW_ARGS)
+  public async tuple(@Payload() payload: Share): Promise<void> { void payload; }
+
+  @Command('unread')
+  @SocketAccess(...UNREAD_ARGS)
+  public async unread(@Payload() payload: Share): Promise<void> { void payload; }
+
+  @Command('mixed')
+  @SocketAccess('doc:share', ...UNREAD_OPTS)
+  public async mixed(@Payload() payload: Share): Promise<void> { void payload; }
+
+  @Command('nested')
+  @SocketAccess(...NESTED_ARGS)
+  public async nested(@Payload() payload: Share): Promise<void> { void payload; }
+}
+
+@SocketController('spreadclass')
+@SocketAccess(...UNREAD_ARGS)
+export class SpreadArgsClassSocket extends BaseSocketController {
+  @Command('ping')
+  public async ping(@Payload() payload: Share): Promise<void> { void payload; }
+}
