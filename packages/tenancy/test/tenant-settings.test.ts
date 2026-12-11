@@ -41,6 +41,18 @@ describe('tenant settings in the process', () => {
     expect(settings.settingsOf('acme')).to.deep.equal({ plan: 'enterprise' });
   });
 
+  it('reloads with a read that starts after the one already running, which may hold the old settings', async () => {
+    await settings.load('acme');
+    const running = settings.load('acme');
+    registry.set('acme', { settings: { plan: 'enterprise' } });
+
+    const reloaded = settings.reload('acme');
+
+    expect(await running).to.deep.equal({ plan: 'pro' });
+    expect(await reloaded).to.deep.equal({ plan: 'enterprise' });
+    expect(settings.settingsOf('acme')).to.deep.equal({ plan: 'enterprise' });
+  });
+
   it('refuses an unknown tenant with TenantUnavailable and forgets it', async () => {
     await expect(settings.load('nobody')).to.be.rejectedWith(TenantUnavailable);
     expect(settings.settingsOf('nobody')).to.equal(undefined);

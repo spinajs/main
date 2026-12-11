@@ -101,10 +101,10 @@ Full detail: [Configuration overrides per tenant](../08-configuration-overrides.
   }
   ```
 
-- **Write a tenant's settings at run time.** Check them first, write them, then drop the cached record and load them again:
+- **Write a tenant's settings at run time.** Check them first, write them, then announce the change and load them again:
 
   ```ts sample
-  import { checkTenantSettings, loadTenantSettings, tenantRegistry } from '@spinajs/tenancy';
+  import { checkTenantSettings, loadTenantSettings, tenantChanged } from '@spinajs/tenancy';
 
   export async function updateTenantSettings(
     tenantId: string,
@@ -114,7 +114,7 @@ Full detail: [Configuration overrides per tenant](../08-configuration-overrides.
     // InvalidConfiguration names the key the schemas refuse.
     await checkTenantSettings(settings);
     await save(tenantId, settings);
-    (await tenantRegistry()).invalidate(tenantId);
+    await tenantChanged(tenantId);
     await loadTenantSettings(tenantId);
   }
   ```

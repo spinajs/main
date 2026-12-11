@@ -1,7 +1,7 @@
 import { DI, Injectable } from '@spinajs/di';
 import { DbClock } from '@spinajs/durable';
 import { ConcurrencyConflict, InvalidArgument, InvalidOperation, NotSupported, ResourceDuplicated } from '@spinajs/exceptions';
-import { isTenantId, tenantRef } from '@spinajs/tenancy';
+import { isTenantId, tenantChanged, tenantRef, tenantRegistry } from '@spinajs/tenancy';
 import type { TenantPlacement, TenantRecord } from '@spinajs/tenancy';
 import { DateTime } from 'luxon';
 import { isDeepStrictEqual } from 'node:util';
@@ -150,7 +150,9 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
     const now = DateTime.utc();
     const lifecycle: TenantLifecycleState = { operation: { kind: 'provision', done: ['record'], startedAt: iso(this.now()) } };
     await new TenantModel({ id: plan.id, slug: plan.slug, name: plan.name, state: 'provisioning', domains: [...plan.domains], placement: plan.placement ?? null, settings: plan.settings, lifecycle, created_at: now, updated_at: now }).insert();
-    // A lookup of the id before this insert left a remembered miss in the registry cache.
+    // A lookup of the id before this insert left a remembered miss in the registry cache. Dropped here at once: inside a
+    // caller transaction the announcement waits for the commit, and the seed step reads the tenant before it.
+    (await tenantRegistry()).invalidate(plan.id);
     await announce(plan.id);
   }
 
@@ -191,8 +193,9 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
   protected async admitSuspension(row: TenantModel, to: 'active' | 'suspended'): Promise<void> {
     if (to === 'suspended') {
       if (row.state === 'suspended') {
-        // A suspension whose process died before it announced the change is announced by the call that repeats it.
-        await announce(row.id);
+        // A suspension whose process died before it announced the change is announced by the call that repeats it. Not
+        // after a commit: nothing is written, and the refusal below would roll a caller transaction back with it.
+        await tenantChanged(row.id);
         throw new InvalidOperation(`tenancy-orm: tenant "${row.id}" is already suspended`);
       }
       if (!canTransition(row.state, to)) throw new InvalidOperation(`tenancy-orm: tenant "${row.id}" cannot go from ${row.state} to suspended`);

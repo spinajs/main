@@ -121,6 +121,12 @@ export class TenantSettings {
     return read;
   }
 
+  /** Reads the tenant again with a read that starts after any running one: a running read may predate a change. */
+  public reload(tenant: string): Promise<Readonly<Record<string, unknown>>> {
+    const running = this.reading.get(tenant);
+    return running === undefined ? this.load(tenant) : running.then(() => this.load(tenant), () => this.load(tenant));
+  }
+
   private async read(tenant: string): Promise<Readonly<Record<string, unknown>>> {
     const record = await this.registry.get(tenant);
     if (record === undefined) {

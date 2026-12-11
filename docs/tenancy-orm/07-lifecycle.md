@@ -84,7 +84,8 @@ reads, those reads must still go to the primary, or a call is refused as a confl
 ### Who is refused, and when
 
 - The process that suspended the tenant refuses every new request, job and socket handshake of it once `suspend()`
-  returned: the call forgets the tenant in this process's registry cache.
+  returned: the call announces the tenant with `tenantChanged(id)`, which forgets it in this process's registry cache.
+- A process the `TenantChangeBus` reaches refuses them at once too; with the default bus that is no other process.
 - Every other process refuses them when its own cache entry of the tenant expires, at most `tenancy.registryCacheMs`
   (5000 ms by default) after `suspend()` returned. Until then it still admits new requests, jobs and socket handshakes
   of the tenant. Lower the setting where that window matters more than the reads the cache saves.

@@ -175,7 +175,7 @@ export async function handleInvoiceJob(job: InvoiceJob, sender: Principal): Prom
 - With no principal, `admitTenant` asks neither member and admits every active tenant. The queue worker (`TenantQueueHook`), the scheduler's run hook and the CLI `--tenant` hook call it that way. So does an HTTP request that carries no principal: no `@spinajs/authz-http`, or `authz.principals.anonymous.enabled: false`.
 - A rule that throws, from either member, makes `admitTenant` reject with that error: over HTTP a 500, not the tenant refusal.
 - `SYSTEM` from `@spinajs/principal` is authenticated and has no `attributes.tenants`, so the attribute check refuses it (authz allows it, so `AuthzTenantAccess` admits it). Code running as `SYSTEM` calls `admitTenant` without a principal, or the access check must allow it.
-- `admitTenant` reads through the registry cache: behind a cacheable registry, a tenant suspended in the store is admitted until the TTL passes or `invalidate(id)` runs.
+- `admitTenant` reads through the registry cache: behind a cacheable registry, a tenant suspended in the store is admitted until the TTL passes or `tenantChanged(id)` reaches the process.
 - `admitTenant` checks `state === 'active'` only; `forEachTenant` with other states does not go through it.
 
 ## Best practices

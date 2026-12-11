@@ -18,12 +18,12 @@ A list of tenants in the configuration is fine for a fixed set. When tenants sig
 1. Extend `TenantRegistry` and register the class with `@Injectable(TenantRegistry)`. It is then known by its class name.
 2. Implement `get(id)`, `find({ slug, domain })` and `list({ states })`. Build every record with `tenantRecord(...)`: it fills the defaults (slug and name from the id, state `'active'`), lower-cases domains and freezes the record.
 3. Set `tenancy.registry` to the class name, and import the module that registers it before the first tenancy call.
-4. After a tenant changes in the store, call `invalidate(id)` on `await tenantRegistry()`.
+4. After a tenant changes in the store, call `tenantChanged(id)`: every registry cache the `TenantChangeBus` reaches forgets the tenant.
 
 ```ts sample
 import { DI, Injectable } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
-import { TenantRegistry, admitTenant, tenantRecord, tenantRegistry } from '@spinajs/tenancy';
+import { TenantRegistry, admitTenant, tenantChanged, tenantRecord } from '@spinajs/tenancy';
 import type { TenantRecord, TenantState } from '@spinajs/tenancy';
 
 interface StoredTenant {
@@ -82,7 +82,7 @@ export async function suspendTenant(id: string): Promise<void> {
   if (!row) return;
   row.state = 'suspended';
   // Without this, admitTenant answers from the cache for up to registryCacheMs.
-  (await tenantRegistry()).invalidate(id);
+  await tenantChanged(id);
 }
 
 export async function demo(): Promise<void> {
@@ -98,7 +98,7 @@ export async function demo(): Promise<void> {
 
 - `tenantRegistry()` resolves the registry named by `tenancy.registry` once per container, on the first `tenantRegistry()`, `tenantAccess()`, `admitTenant()` or `forEachTenant()` call, and wraps it in a `CachedTenantRegistry`. `.inner` is your registry.
 - The cache keeps `get` and `find` answers, misses included, for `tenancy.registryCacheMs`. It never caches `list`, so `forEachTenant` always reads the current list.
-- `invalidate(id)` forgets that tenant, every slug or domain lookup that found it, and every remembered miss, so it also covers a tenant just created. `invalidate()` forgets everything.
+- `invalidate(id)` forgets that tenant, every slug or domain lookup that found it, and every remembered miss, so it also covers a tenant just created. `invalidate()` forgets everything. `tenantChanged(id)` calls it on every cache the `TenantChangeBus` reaches.
 - A registry whose `cacheable` getter returns `false` is never cached. The shipped `ConfigTenantRegistry` and `MemoryTenantRegistry` answer from memory and return `false`.
 
 Full detail: [Tenant registries](../03-tenant-registries.md).
@@ -146,7 +146,7 @@ Full detail: [Tenant registries](../03-tenant-registries.md).
 
 ## Pitfalls
 
-- **Forgetting `invalidate`.** A tenant suspended in the store stays admitted for up to `registryCacheMs`, and a new tenant stays unknown for as long. Call `invalidate(id)` from the code that changes tenants.
+- **Forgetting `tenantChanged`.** A tenant suspended in the store stays admitted for up to `registryCacheMs`, and a new tenant stays unknown for as long. Call `tenantChanged(id)` from the code that changes tenants.
 - **Changing `tenancy.registry` after the first call.** The name is read once per container. Set it in the configuration, not later in code.
 - **Returning hand-built objects.** A record without `tenantRecord` can miss fields or keep upper-case domains, and a domain lookup then misses.
 - **Setting a large TTL to save calls.** `registryCacheMs` above `60000` fails the boot: it bounds how long a process keeps admitting a tenant it was not told about.

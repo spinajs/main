@@ -5,6 +5,7 @@ export type { TenantScopeGuard } from './scope.js';
 export * from './schema.js';
 export * from './registries.js';
 export * from './cache.js';
+export * from './changes.js';
 export * from './access.js';
 export * from './services.js';
 export * from './settings.js';
