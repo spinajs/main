@@ -44,6 +44,13 @@ export interface HolderRef {
 }
 
 /** A stored relation a path reads a tuple on; `wildcard` when that tuple is `X#R@U:*`. */
+/** The principal types the accepting edges reachable from a state admit. */
+export interface AcceptedTypes {
+  readonly types: Set<TypeName>;
+  /** An anyone term accepts every principal. */
+  readonly anyone: boolean;
+}
+
 export interface StoredRead {
   readonly type: TypeName;
   readonly relation: RelationName;
@@ -123,6 +130,25 @@ export class RewriteAutomaton {
     const seen = new Set<string>();
     for (const e of this.edges(stateKey(type, relation))) if (e.via === 'direct' && e.type === type && e.relation === relation && !isAccepting(e.to)) this.collectReads(e.to, seen, out);
     return [...out.values()];
+  }
+
+  /** The principal types a check entering `state` accepts, at any depth, and whether an anyone term accepts every principal. */
+  acceptedTypes(state: string): AcceptedTypes {
+    const types = new Set<TypeName>();
+    let anyone = false;
+    const seen = new Set<string>();
+    const walk = (at: string): void => {
+      if (seen.has(at)) return;
+      seen.add(at);
+      for (const e of this.edges(at)) {
+        if (e.to === ANYONE) anyone = true;
+        // A self relation's edge reads no tuple: the principal is the object, of the edge's type.
+        else if (e.to === ACCEPT) types.add(e.letter?.subject ?? e.type);
+        else walk(e.to);
+      }
+    };
+    walk(state);
+    return { types, anyone };
   }
 
   private collectReads(state: string, seen: Set<string>, out: Map<string, StoredRead>): void {
