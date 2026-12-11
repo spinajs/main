@@ -23,6 +23,7 @@ export function toTagLogRow(value: unknown): TagLogRow | undefined {
   return { seq, tag, stamp, origin, createdAt };
 }
 
+/** @internal */
 export async function hasTagLog(driver: OrmDriver): Promise<boolean> {
   try {
     return (await driver.tableInfo(CACHE_TAG_LOG_TABLE)).length > 0;
@@ -31,7 +32,10 @@ export async function hasTagLog(driver: OrmDriver): Promise<boolean> {
   }
 }
 
-/** One row per bump on `driver`; inside a transaction in scope it commits or rolls back with it. */
+/**
+ * One row per bump on `driver`; inside a transaction in scope it commits or rolls back with it.
+ * @internal
+ */
 export async function appendTags(driver: OrmDriver, bumps: readonly TagBump[], origin: string, at: number): Promise<void> {
   await driver
     .insert()
@@ -45,11 +49,13 @@ const SEQS_PER_READ = 500;
 
 const rowsOf = (rows: unknown): TagLogRow[] => (Array.isArray(rows) ? rows.map(toTagLogRow).filter((row): row is TagLogRow => row !== undefined) : []);
 
+/** @internal */
 export async function readAfter(driver: OrmDriver, after: number, limit: number): Promise<TagLogRow[]> {
   const rows: unknown = await driver.select<unknown[]>().from(CACHE_TAG_LOG_TABLE).columns(COLUMNS).onPrimary().where('seq', '>', after).orderBy('seq').take(limit);
   return rowsOf(rows);
 }
 
+/** @internal */
 export async function readSeqs(driver: OrmDriver, seqs: readonly number[]): Promise<TagLogRow[]> {
   const found: TagLogRow[] = [];
   // spinajs-orm-ignore ORM102: the open gaps are read in chunks to stay under the driver's bound-parameter limit
@@ -60,7 +66,10 @@ export async function readSeqs(driver: OrmDriver, seqs: readonly number[]): Prom
   return found;
 }
 
-/** The highest sequence created at or before `at`; 0 when there is none. */
+/**
+ * The highest sequence created at or before `at`; 0 when there is none.
+ * @internal
+ */
 export async function lastSeqBefore(driver: OrmDriver, at: number): Promise<number> {
   const rows: unknown = await driver.select<unknown[]>().from(CACHE_TAG_LOG_TABLE).columns(COLUMNS).onPrimary().where('created_at', '<=', at).orderByDescending('seq').take(1);
   return rowsOf(rows)[0]?.seq ?? 0;

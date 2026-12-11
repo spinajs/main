@@ -32,7 +32,23 @@ const key = await Invoice.where('customer_id', 5).cacheKey();
 |---|---|
 | [Reads](01-reads.md) | `@Cacheable`, `.cache()`, keys and tags, what a select reads, what is refused, transactions, replicas, populate, staleness; `readSet()`, `cacheTags()`, `cacheKey()`; the text of a value in a tag |
 | [Invalidation](02-invalidation.md) | which writes bump which tags, after the commit; `invalidateModel`, `invalidateRow` |
-| [The tag log](03-tag-log.md) | `DbTagBus`, `cache_tag_log`, its migration per connection, late commits |
+| [The tag log](03-tag-log.md) | `DbTagBus`, `cache_tag_log`, its migration per connection, late commits, retention, cost |
+
+## For other packages
+
+These exports are the seams other packages build on:
+
+| Export | What it is for |
+|---|---|
+| `TransactionalTagBus` | a bus that carries the bumps of a write inside its transaction (`publishIn`); it records what it delivers with `recentBumps.record()` |
+| `recentBumps` | the replica guard's record of recent bumps: `record(bumps)`, `within(tags, windowMs)` |
+| `DbTagBus.poll()` | reads every tag log once and delivers what other processes appended |
+| `planStatement()`, `StatementPlan` | the cache name, options and tags `.cache()` resolves for a select |
+| `OrmQueryResultCache` | the result cache the Orm consults; a subclass changes how a select is looked up |
+| `CacheableModels` | which tables and models the cache tracks: `DI.resolve(CacheableModels).of(Model)`, `.ofTable(table)`, `.all()` |
+
+The other helpers the package exports are marked `@internal`: they serve the package itself and may change in any
+release.
 
 Import the package before the Orm boots: the Orm installs the builder methods of the extensions registered when it
 resolves.
