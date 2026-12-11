@@ -7,7 +7,7 @@ import { QueryResultCache } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 import { bootCacheApp, seed, statements } from './support/app.js';
 import type { StatementSpy } from './support/app.js';
-import { Invoice } from './support/models.js';
+import { Customer, Invoice } from './support/models.js';
 
 /** Answers every select with no rows, so a select it served would send no SQL. */
 class LateResultCache extends QueryResultCache {
@@ -53,5 +53,15 @@ describe('a result cache the ORM does not consult', function () {
 
     expect(sql.selects('customer_id')).to.have.length(1);
     expect(portErrors(count)).to.eq(0);
+  });
+
+  it('counts every lookup by key of a model with a ttl that a class registered after the boot leaves uncached', async () => {
+    DI.register(LateResultCache).as(QueryResultCache);
+    const count = sinon.spy(Perf, 'count');
+    await Customer.get(1);
+    await Customer.get(1);
+
+    expect(sql.selects('customer')).to.have.length(2);
+    expect(portErrors(count)).to.eq(2);
   });
 });

@@ -31,6 +31,7 @@ const key = await Invoice.where('customer_id', 5).cacheKey();
 | Page | What it covers |
 |---|---|
 | [Reads](01-reads.md) | `@Cacheable`, `.cache()`, keys and tags, what a select reads, what is refused, transactions, replicas, populate, staleness; `readSet()`, `cacheTags()`, `cacheKey()`; the text of a value in a tag |
+| [Invalidation](02-invalidation.md) | which writes bump which tags, after the commit; `invalidateModel`, `invalidateRow` |
 
 Import the package before the Orm boots: the Orm installs the builder methods of the extensions registered when it
 resolves.
