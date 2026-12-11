@@ -1,8 +1,8 @@
 import 'mocha';
 import { expect } from 'chai';
 
-import { CaveatEvaluator, IREvaluator, MemoryTupleSource } from '../../src/index.js';
-import type { CaveatContext, ExplainNode, PolicyIR, Truth } from '../../src/index.js';
+import { CaveatEvaluator, IREvaluator, MemoryTupleSource, tupleContextPaths } from '../../src/index.js';
+import type { CaveatContext, CaveatInput, ExplainNode, PolicyIR, PrincipalFacts, Truth } from '../../src/index.js';
 import { docsIR } from '../fixtures/docs.js';
 
 const at = new Date('2026-11-04T10:00:00Z');
@@ -84,5 +84,87 @@ describe('caveats', () => {
   it('ignores a tuple whose caveat the relation does not admit', async () => {
     const source = new MemoryTupleSource().add(d1, 'banned', { type: 'user', id: 'u1', caveat: { name: 'office_hours' } }).add(d1, 'editor', u);
     expect((await new IREvaluator(docsIR(), source).check({ principal: u, permission: 'doc:read', resource: d1, at })).truth).to.equal('allow');
+  });
+});
+
+describe('caveats: companions and the actor', () => {
+  const evaluate = (ir: PolicyIR, name: string, input: Partial<CaveatInput> = {}, tuple?: Record<string, unknown>): Promise<Truth> => new CaveatEvaluator(ir).evaluate(name, { principal: u, permission: 'doc:publish', resource: d1, at, ...input }, tuple);
+  const withCaveat = (name: string, def: PolicyIR['caveats'][string]): PolicyIR => {
+    const ir = docsIR();
+    ir.caveats[name] = def;
+    return ir;
+  };
+  const service: PrincipalFacts = { type: 'service', id: 's1' };
+  const agent: PrincipalFacts = { type: 'agent', id: 'a1' };
+  const agentsOnly = (): PolicyIR => {
+    const ir = withCaveat('agents_only', { params: { 'actor.type': 'string' }, expr: { attr: 'actor.type', eq: 'agent' } });
+    ir.types.doc.relations.editor.allowed.push({ type: 'user', caveat: 'agents_only' });
+    return ir;
+  };
+
+  it("matches principalTypes against the principal's type and its companions', as the ABAC engine matches a policy's", async () => {
+    const ir = withCaveat('services', { params: {}, expr: { all: [] }, principalTypes: ['service'] });
+    expect(await evaluate(ir, 'services', { principal: service })).to.equal('allow');
+    expect(await evaluate(ir, 'services')).to.equal('deny');
+    expect(await evaluate(ir, 'services', { principal: { ...u, companions: [service] } })).to.equal('allow');
+  });
+
+  it('a principalTypes miss denies even where the condition is unknown', async () => {
+    const ir = withCaveat('open_services', { params: { 'resource.status': 'string' }, expr: { attr: 'resource.status', eq: 'open' }, principalTypes: ['service'] });
+    expect(await evaluate(ir, 'open_services')).to.equal('deny');
+    expect(await evaluate(ir, 'open_services', { principal: service })).to.equal('unknown');
+  });
+
+  it("principal.type in a condition is the principal's own type: a companion does not lend its type", async () => {
+    const ir = withCaveat('own', { params: { 'principal.type': 'string' }, expr: { attr: 'principal.type', in: ['service'] } });
+    expect(await evaluate(ir, 'own', { principal: { ...u, companions: [service] } })).to.equal('deny');
+  });
+
+  it('reads actor.* from the actor when the input names one, else from the principal', async () => {
+    const ir = withCaveat('agents', { params: { 'actor.type': 'string', 'actor.attributes.level': 'int' }, expr: { all: [{ attr: 'actor.type', eq: 'agent' }, { attr: 'actor.attributes.level', gte: 2 }] } });
+    expect(await evaluate(ir, 'agents')).to.equal('deny');
+    expect(await evaluate(ir, 'agents', { actor: { ...agent, attributes: { level: 3 } } })).to.equal('allow');
+    expect(await evaluate(ir, 'agents', { actor: { ...agent, attributes: { level: 3 } }, context: { actor: { attributes: { level: 1 } } } })).to.equal('deny');
+    expect(await evaluate(ir, 'agents', { principal: { type: 'agent', id: 'a2', attributes: { level: 5 } } })).to.equal('allow');
+  });
+
+  it("reads a conditional tuple's caveat with the principal as the actor, as the ReBAC engine does", async () => {
+    const source = new MemoryTupleSource().add(d1, 'editor', { ...u, caveat: { name: 'agents_only' } });
+    const ev = new IREvaluator(agentsOnly(), source);
+    expect((await ev.check({ principal: u, actor: agent, permission: 'doc:update', resource: d1, at })).truth).to.equal('deny');
+    expect(await evaluate(agentsOnly(), 'agents_only', { actor: agent })).to.equal('allow');
+  });
+
+  it('reads a caveat on a subject-set tuple and on a tupleset tuple with the principal as the actor', async () => {
+    const ir = agentsOnly();
+    ir.types.doc.relations.editor.allowed.push({ type: 'group#member', caveat: 'agents_only' });
+    ir.types.doc.relations.holder = { allowed: [{ type: 'folder', caveat: 'agents_only' }], source: { kind: 'tuples', store: 'authz_rebac_tuple' } };
+    ir.types.doc.permissions.edit = { union: [{ computed: 'owner' }, { computed: 'editor' }, { tupleToUserset: { tupleset: 'holder', computed: 'owner' } }] };
+    const g1 = { type: 'group', id: 'g1' };
+    const f1 = { type: 'folder', id: 'f1' };
+    const viaSet = new MemoryTupleSource().add(d1, 'editor', { ...g1, relation: 'member', caveat: { name: 'agents_only' } }).add(g1, 'member', u);
+    const viaArrow = new MemoryTupleSource().add(d1, 'holder', { ...f1, caveat: { name: 'agents_only' } }).add(f1, 'owner', u);
+    for (const source of [viaSet, viaArrow]) expect((await new IREvaluator(ir, source).check({ principal: u, actor: agent, permission: 'doc:update', resource: d1, at })).truth).to.equal('deny');
+  });
+
+  it('neither a request context nor a tuple context lends a companion', async () => {
+    const ir = withCaveat('services', { params: {}, expr: { all: [] }, principalTypes: ['service'] });
+    const spoof = [{ type: 'service', id: 'x' }];
+    expect(await evaluate(ir, 'services', { context: { principal: { companions: spoof } } })).to.equal('deny');
+    expect(await evaluate(ir, 'services', {}, { 'principal.companions': spoof })).to.equal('deny');
+  });
+
+  it('a malformed principalTypes that is not a list matches no principal', async () => {
+    const ir = withCaveat('users', { params: {}, expr: { all: [] }, principalTypes: 'users' as unknown as string[] });
+    expect(await evaluate(ir, 'users')).to.equal('deny');
+  });
+
+  it('a tuple context cannot set actor.*: the caveat stays denied and the path is not named as supplied', async () => {
+    expect(await evaluate(agentsOnly(), 'agents_only', { actor: agent }, { 'actor.type': 'agent' })).to.equal('deny');
+    expect(tupleContextPaths({ 'actor.type': 'agent', 'env.hour': 10 })).to.deep.equal(['env.hour']);
+    const source = new MemoryTupleSource().add(d1, 'editor', { ...u, caveat: { name: 'agents_only', context: { 'actor.type': 'agent' } } });
+    const tree = (await new IREvaluator(agentsOnly(), source).check({ principal: u, permission: 'doc:update', resource: d1, at })).tree;
+    const caveatNodes = (n: ExplainNode): ExplainNode[] => [...(n.source === 'caveats.agents_only' ? [n] : []), ...n.children.flatMap(caveatNodes)];
+    expect(caveatNodes(tree).map((n) => [n.truth, n.tupleContext])).to.deep.equal([['deny', undefined]]);
   });
 });

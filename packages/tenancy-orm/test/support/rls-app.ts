@@ -15,6 +15,7 @@ import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 // registers the configuration schema, the query middleware and TenantSessionSettings before the Orm resolves
 import '../../src/index.js';
+import { TestTenantModels } from './tenant-models.js';
 import './rls-models.js';
 
 const SILENT = { targets: [{ name: 'Empty', type: 'BlackHoleTarget', layout: '{message}' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] };
@@ -52,11 +53,21 @@ export interface RlsApp {
   dispose(): Promise<void>;
 }
 
-/** sqlite `default` beside `rls` on the given server, migrated, with the two roles created and granted. */
-export async function bootWith(rls: Record<string, unknown>, cleanup: (app: RlsApp) => Promise<void> = () => Promise.resolve()): Promise<RlsApp> {
+/**
+ * sqlite `default` beside `rls` on the given server, migrated, with the two roles created and granted. `declare` makes
+ * the declarations the Orm must see while it boots.
+ */
+export async function bootWith(
+  rls: Record<string, unknown>,
+  cleanup: (app: RlsApp) => Promise<void> = () => Promise.resolve(),
+  declare?: (models: TestTenantModels) => void,
+): Promise<RlsApp> {
   const app = await createTestApp({
     config: { logger: SILENT, db: { DefaultConnection: 'sqlite', Connections: [SQLITE, { ...rls, Name: 'rls' }], Aliases: { tenancy: 'default' } } },
-    register: (container) => container.register(ActingRole).as(ConnectionSessionSettings),
+    register: (container) => {
+      container.register(ActingRole).as(ConnectionSessionSettings);
+      declare?.(container.resolve(TestTenantModels));
+    },
   });
 
   try {
@@ -96,11 +107,11 @@ export async function bootWith(rls: Record<string, unknown>, cleanup: (app: RlsA
 }
 
 /** `rls` on an in-memory PGlite database of its own. */
-export const bootRlsApp = (): Promise<RlsApp> => bootWith({ Driver: 'orm-driver-pglite', Filename: ':memory:' });
+export const bootRlsApp = (declare?: (models: TestTenantModels) => void): Promise<RlsApp> => bootWith({ Driver: 'orm-driver-pglite', Filename: ':memory:' }, undefined, declare);
 
 export const POSTGRES = { Host: 'localhost', Port: Number(process.env.ORM_TEST_POSTGRES_PORT ?? 15432), User: 'postgres', Password: 'postgres' };
 
-function postgresReachable(): Promise<boolean> {
+export function postgresReachable(): Promise<boolean> {
   return new Promise((resolve) => {
     const socket = createConnection({ host: POSTGRES.Host, port: POSTGRES.Port });
     const done = (ok: boolean): void => {
@@ -113,7 +124,7 @@ function postgresReachable(): Promise<boolean> {
   });
 }
 
-async function onAdmin(statements: readonly string[]): Promise<void> {
+export async function onAdmin(statements: readonly string[]): Promise<void> {
   const admin = await DI.child().resolve<PostgresOrmDriver>(PostgresOrmDriver, [{ Name: 'tenancy-orm-pg-admin', Driver: 'orm-driver-postgres', ...POSTGRES, Database: 'postgres', Pool: { Max: 1 } }]);
   await admin.connect();
   try {
@@ -127,7 +138,7 @@ async function onAdmin(statements: readonly string[]): Promise<void> {
  * `rls` on a database of its own on the server at ORM_TEST_POSTGRES_PORT, dropped with the roles by dispose();
  * undefined when the server does not answer, unless ORM_TEST_POSTGRES_REQUIRED=1.
  */
-export async function bootPostgresRlsApp(): Promise<RlsApp | undefined> {
+export async function bootPostgresRlsApp(declare?: (models: TestTenantModels) => void): Promise<RlsApp | undefined> {
   const where = `Postgres at ${POSTGRES.Host}:${POSTGRES.Port}`;
   if (!(await postgresReachable())) {
     if (process.env.ORM_TEST_POSTGRES_REQUIRED === '1') throw new Error(`${where} is unreachable and ORM_TEST_POSTGRES_REQUIRED=1`);
@@ -140,7 +151,7 @@ export async function bootPostgresRlsApp(): Promise<RlsApp | undefined> {
   await onAdmin([`CREATE DATABASE "${database}"`]);
   try {
     // A read replica on the same database: model selects run on a second driver, as in production.
-    return await bootWith({ Driver: 'orm-driver-postgres', ...POSTGRES, Database: database, Pool: { Max: 6 }, Replicas: [{}] }, drop);
+    return await bootWith({ Driver: 'orm-driver-postgres', ...POSTGRES, Database: database, Pool: { Max: 6 }, Replicas: [{}] }, drop, declare);
   } catch (err) {
     await drop();
     throw err;

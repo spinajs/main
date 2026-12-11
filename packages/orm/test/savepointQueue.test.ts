@@ -8,6 +8,7 @@ import { AsyncResource } from 'async_hooks';
 import { OrmDriver } from '../src/driver.js';
 import { Builder } from '../src/builders.js';
 import { IColumnDescriptor, ISupportedFeature, ITransactionContext } from '../src/interfaces.js';
+import { ConnectionState, DefaultReplicaRouter, QueryBuilder } from '../src/index.js';
 
 const expect = chai.expect;
 chai.use(chaiAsPromised);
@@ -24,6 +25,8 @@ class LevelTxDriver extends OrmDriver {
   public failSavepoint: string | undefined;
 
   public readonly warnings: unknown[][] = [];
+  /** COMMIT settles once this does, to hold the transaction in its end window. */
+  public commitGate: Promise<void> = Promise.resolve();
   /** Called as RELEASE is sent, to issue work from the releasing savepoint's own async path. */
   public onRelease: (name: string) => void = () => undefined;
 
@@ -76,6 +79,7 @@ class LevelTxDriver extends OrmDriver {
 
   protected async _commit(_ctx: ITransactionContext): Promise<void> {
     this.calls.push('commit');
+    await this.commitGate;
   }
 
   protected async _rollback(_ctx: ITransactionContext): Promise<void> {
@@ -126,6 +130,17 @@ class EndThroughSessionDriver extends LevelTxDriver {
     this.onEnd();
     return sent;
   }
+}
+
+class StreamingDriver extends LevelTxDriver {
+  public override supportedFeatures(): ISupportedFeature {
+    return { events: false, insertReturning: false, streaming: true };
+  }
+}
+
+/** Keeps work from an ended transaction on that transaction, as orm-mssql does. */
+class KeepsEndedDriver extends LevelTxDriver {
+  protected override readonly ReroutesEndedTransaction = false;
 }
 
 describe('OrmDriver savepoints take turns', () => {
@@ -443,6 +458,113 @@ describe('OrmDriver savepoints take turns', () => {
     });
 
     expect(ran).to.deep.equal(['outer']);
+  });
+
+  it('rolls back a savepoint that queued an afterCommit callback with its own error, and runs only the callback beside it', async () => {
+    const d = new LevelTxDriver();
+    const ran: string[] = [];
+    let failure: unknown;
+
+    await d.transaction(async () => {
+      await d.afterCommit(() => {
+        ran.push('beside');
+      });
+      failure = await d
+        .transaction(async () => {
+          await d.afterCommit(() => {
+            ran.push('inside');
+          });
+          throw new Error('inside fails');
+        })
+        .catch((err: unknown) => err);
+    });
+
+    expect(failure).to.be.instanceOf(Error).with.property('message', 'inside fails');
+    expect(d.calls).to.deep.equal(['begin', 'savepoint sp_1', 'rollback to sp_1', 'commit', 'dispose']);
+    expect(ran).to.deep.equal(['beside']);
+  });
+
+  it('reports no transaction to join while its COMMIT is in flight, except on a driver that keeps ended work on it', async () => {
+    for (const [d, joinable] of [
+      [new LevelTxDriver(), false],
+      [new KeepsEndedDriver(), true],
+    ] as const) {
+      let release: () => void = () => undefined;
+      d.commitGate = new Promise<void>((resolve) => (release = resolve));
+      let current: () => ITransactionContext | undefined = () => undefined;
+      let inScope: () => ITransactionContext | undefined = () => undefined;
+      let inside: ITransactionContext | undefined;
+      const outer = d.transaction(async () => {
+        inside = d.CurrentTransaction;
+        current = AsyncResource.bind(() => d.CurrentTransaction);
+        inScope = AsyncResource.bind(() => d.TransactionInScope);
+      });
+      while (!d.calls.includes('commit')) await tick();
+      const inWindow = current();
+      release();
+      await outer;
+
+      expect(inside, d.constructor.name).to.not.equal(undefined);
+      expect(inWindow, d.constructor.name).to.equal(joinable ? inside : undefined);
+      expect(current(), d.constructor.name).to.equal(undefined);
+      expect(inScope(), d.constructor.name).to.equal(joinable ? inside : undefined);
+    }
+  });
+
+  it('routes a select issued while the COMMIT is in flight to the primary, as one inside the transaction', async () => {
+    const d = new LevelTxDriver();
+    const replica = { Options: { Name: 'replica', Driver: 'fake' }, State: ConnectionState.Connected, TransactionInScope: undefined } as unknown as OrmDriver;
+    const router = new DefaultReplicaRouter();
+    router.register(d, [replica]);
+    let release: () => void = () => undefined;
+    d.commitGate = new Promise<void>((resolve) => (release = resolve));
+    let inScope: () => ITransactionContext | undefined = () => undefined;
+    let pick: () => OrmDriver = () => replica;
+    const outer = d.transaction(async () => {
+      inScope = AsyncResource.bind(() => d.TransactionInScope);
+      pick = AsyncResource.bind(() => router.pick(d, {} as QueryBuilder));
+    });
+    while (!d.calls.includes('commit')) await tick();
+    const inWindow = { transaction: inScope(), picked: pick() };
+    release();
+    await outer;
+
+    expect(inWindow.transaction).to.not.equal(undefined);
+    expect(inWindow.picked).to.equal(d);
+    expect(pick()).to.equal(replica);
+  });
+
+  it('holds no native cursor for a select issued while the COMMIT is in flight', async () => {
+    const d = new StreamingDriver();
+    let release: () => void = () => undefined;
+    d.commitGate = new Promise<void>((resolve) => (release = resolve));
+    let canStream: () => Promise<boolean> = () => Promise.resolve(true);
+    const outer = d.transaction(async () => {
+      canStream = AsyncResource.bind(() => d.canStreamNatively());
+    });
+    while (!d.calls.includes('commit')) await tick();
+    const inWindow = await canStream();
+    release();
+    await outer;
+
+    expect(inWindow).to.equal(false);
+    expect(await canStream()).to.equal(true);
+  });
+
+  it('sends no RELEASE or ROLLBACK TO for a savepoint taken after its transaction ended', async () => {
+    for (const fails of [false, true]) {
+      const d = new KeepsEndedDriver();
+      let late: () => Promise<unknown> = () => Promise.resolve();
+      await d.transaction(async () => {
+        late = AsyncResource.bind(() =>
+          d.transaction(async () => {
+            if (fails) throw new Error('late fails');
+          }),
+        );
+      });
+      await late().catch(() => undefined);
+      expect(d.calls).to.deep.equal(['begin', 'commit', 'dispose', 'savepoint sp_1']);
+    }
   });
 
   it('drops the afterCommit callbacks of a released savepoint when its enclosing savepoint rolls back', async () => {

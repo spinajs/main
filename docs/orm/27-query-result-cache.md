@@ -49,7 +49,8 @@ are passed.
   statement otherwise, because the driver runs the compilation `lookup` was given.
 - That one compile is the compile of an execution, like the driver's own: a `QueryMiddleware.onJoin()` reads
   `executing: true` in it and may refuse the join there.
-- A select inside a transaction is never passed, nor is a select that a middleware's `transactional()` wrapped in a
+- A select inside a transaction (`TransactionInScope`, which also covers one issued while its COMMIT or ROLLBACK is in
+  flight) is never passed, nor is a select that a middleware's `transactional()` wrapped in a
   transaction of its own: a cached answer could hide the transaction's own uncommitted writes or predate its snapshot.
   A select issued in an `afterCommit()` callback runs once the transaction ended and is passed.
 
@@ -84,17 +85,18 @@ A cache describes what a select reads from the compiled builder. These read-only
 The member `writeHints` of a write builder's `Context` lists the rows the statement changes when the code that built it
 held them, as `WriteHint { key, before?, after? }`: `key` is the row's primary key as the model holds it (a scalar, or
 a tuple or object for a composite key), `before` every column of the row as it was loaded, `after` the columns the
-statement writes. A cache renders `key` into its own tag text. A column missing from `before` has an unknown old value.
+statement writes, with the values the model writes for them (a foreign key re-pointed through its relation carries the new owner's key). A cache renders `key` into its own tag text. A column missing from `before` has an unknown old value.
 A query middleware reads `query.Context.writeHints`; code that builds a write by hand may set it; nothing in the ORM reads it.
 
 | Statement | Hints |
 |---|---|
 | instance `update()` | `key`, `before` (if the instance was loaded), `after` |
 | instance `destroy()`, hard or soft | `key`, `before` (if loaded) |
+| instance `archive()` | `key`, `before` (if loaded), `after` (the pending columns and the `@Archived()` column) |
 | `save()`: the update of a model | `key`, `before`, `after` |
 | `save()`: a junction update by the junction's own key | `key`, `before`, `after` |
 | `save()`: orphan updates and deletes | one `{ key }` per key |
-| every insert; a junction update by the pair; a junction delete; `archive()`; statements written by hand | none |
+| every insert; a junction update by the pair; a junction delete; statements written by hand | none |
 
 An insert's rows are its own values, and a generated key arrives in the driver's answer. No hint costs a query: they
 come from the snapshot taken when the row was loaded.
@@ -107,7 +109,9 @@ runs the statement; do not log it or keep it.
 ## The tables a transaction has written
 
 `OrmDriver.writtenTables()` answers, inside a transaction, the lower-cased tables its statements have written so far
-(`'all'` after a write that named no table, such as an `executeSql()` fragment), and `undefined` outside one. A
+(`'all'` after a write that named no table, such as an `executeSql()` fragment or an `index()` drop without
+`table()`), and `undefined` outside one. A schema statement lists the tables it names: an `alterTable()` its table, and
+with `rename()` the new name too. A
 savepoint that rolls back leaves its tables listed: the list may name a table nothing committed wrote, never miss
 one. A table is listed before its statement runs, so a statement that
 failed is listed too: a chunked insert inside your transaction runs its chunks without a savepoint, and a failing later

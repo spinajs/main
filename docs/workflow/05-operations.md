@@ -110,3 +110,10 @@ over HTTP ([docs](../workflow-http/README.md)); there the input, the result and 
 from its failed compensation; it refuses an instance that is not failed or that passed its deadline with
 `WorkflowNotRetryable`. `WorkflowService.health()` lists the `workflow#version` pairs that unfinished instances use
 and no registered class declares ([Versioning](04-versioning.md)).
+
+## Tenants
+
+Every instance records in `__workflow.Tenant` the tenant it was started in, or none. The `WorkflowTenancy` port names
+that tenant at `start()`, decides who may read, signal, cancel or retry an instance, and wraps every activation; the
+default `NoWorkflowTenancy` records no tenant and leaves every instance that has one to a process that can enter it.
+`import '@spinajs/tenancy/workflow'` installs the tenant-aware port ([Workflow instances in a tenant](../tenancy/10-workflow.md)).

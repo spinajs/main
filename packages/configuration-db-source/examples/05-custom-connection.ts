@@ -17,7 +17,8 @@
  * `@Model('configuration')` on `@Connection('default')`. So a custom table is
  * best suited to read-only configuration loaded from an external store; if you
  * also need `expose` / `watch`, keep the default `configuration` table on the
- * default connection.
+ * default connection: the source refuses to load another table while any
+ * option is exposed.
  *
  * Apply the custom migration with `npx spinajs migrate-up` before running: the ORM refuses to
  * resolve while it is pending.
