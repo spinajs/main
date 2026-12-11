@@ -11,6 +11,7 @@ export interface ITableColumnInfo {
 
 /** One row of the constraint probe joining table_constraints and key_column_usage. */
 export interface IConstraintInfo {
+  constraint_name: string;
   column_name: string;
   constraint_type: 'PRIMARY KEY' | 'UNIQUE' | 'FOREIGN KEY' | 'CHECK';
 }

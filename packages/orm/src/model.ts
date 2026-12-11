@@ -1232,8 +1232,8 @@ function storesKeyAsGiven(model: ModelBase): boolean {
 
 /**
  * ON CONFLICT needs one arbiter: the key when the row carries it, else the single unique
- * column the row carries. Naming every unique column at once matches no single constraint on
- * postgres or sqlite. With several unique columns there is nothing to choose, so the old
+ * constraint the row carries. Naming every unique column at once matches no single constraint on
+ * postgres or sqlite. With several unique constraints there is nothing to choose, so the old
  * default stays: MySQL's ON DUPLICATE KEY ignores the target and keeps working there.
  */
 function _upsertTarget(row: any, description: IModelDescriptor): string[] | undefined {
@@ -1247,18 +1247,42 @@ function _upsertTarget(row: any, description: IModelDescriptor): string[] | unde
 }
 
 /**
- * The static upsert's arbiter: the single non-key unique column the row carries, also when it carries its key (an
- * upsert by a business key), else the key. The untargeted form names the key too on postgres (which flags it
+ * The static upsert's arbiter: the single non-key unique constraint the row carries in full, also when it carries its
+ * key (an upsert by a business key), else the key. The untargeted form names the key too on postgres (which flags it
  * `Unique`), and the key with a unique column matches no constraint on postgres or sqlite.
  */
 function _businessKeyTarget(has: (column: string) => boolean, description: IModelDescriptor): string[] | undefined {
-  const unique = description.Columns.filter((c) => c.Unique && !c.PrimaryKey && has(c.Name)).map((c) => c.Name);
-  if (unique.length > 1) {
+  const carried = _uniqueConstraints(description).filter((columns) => columns.every(has));
+  if (carried.length > 1) {
     return undefined;
   }
 
   const keys = pkColumns(description);
-  return unique.length === 1 ? unique : keys.length > 0 ? keys : undefined;
+  return carried.length === 1 ? carried[0] : keys.length > 0 ? keys : undefined;
+}
+
+/**
+ * The column sets of the model's non-key unique constraints. A column of a composite UNIQUE is flagged `Unique` too,
+ * but alone it matches no constraint: its constraint is the set of the columns that name it in `UniqueConstraints`.
+ */
+function _uniqueConstraints(description: IModelDescriptor): string[][] {
+  const named = new Map<string, string[]>();
+  const single: string[][] = [];
+  for (const column of description.Columns) {
+    if (column.UniqueConstraints) {
+      for (const name of column.UniqueConstraints) {
+        named.set(name, [...(named.get(name) ?? []), column.Name]);
+      }
+    } else if (column.Unique && !column.PrimaryKey) {
+      single.push([column.Name]);
+    }
+  }
+
+  // A constraint holding the whole key is implied by it: UNIQUE (TenantId, Id) is no business key.
+  const keys = pkColumns(description);
+  const sets = [...single, ...[...named.values()].filter((columns) => !(keys.length > 0 && keys.every((k) => columns.includes(k))))];
+  // A redundant unique index on the columns of a UNIQUE is the same target.
+  return _.uniqBy(sets, (columns) => JSON.stringify([...columns].sort()));
 }
 
 /**
