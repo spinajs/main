@@ -56,8 +56,13 @@ function confinable(join: IQueryJoin, joined: unknown, what: string): TenantMode
   if (!confinedByOn(join)) {
     throw new NotSupported(`tenancy-orm: ${what} is a ${join.method}, which also returns joined rows its ON does not match; use a left or an inner join, or run it inside runAcrossTenants(reason)`);
   }
-  requireColumn(target.model, target.entry);
-  return target.entry;
+  // Without a join model the SQL reads the join's table name, not the table of the relation's model.
+  const table = join.model === undefined ? extractModelDescriptor(joined)?.TableName : undefined;
+  if (table !== undefined && table.toLowerCase() !== join.table.toLowerCase()) {
+    throw new NotSupported(`tenancy-orm: ${what} follows a relation to ${nameOf(joined)}, whose table is ${table}, not ${join.table}; join ${table}, or run it inside runAcrossTenants(reason)`);
+  }
+  requireColumn(joined, entry);
+  return entry;
 }
 
 /**
