@@ -501,12 +501,15 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
       throw new InvalidArgument(`${method} value must be an array or a sub-query builder, got ${typeof val}`);
     }
 
-    // `IN ()` matches no row; compile an empty set to FALSE rather than no condition, which would match every row
-    if (val.length === 0 && !not) {
+    const statement = this._container.resolve<InStatement>(InStatement, [column, val, not, this]);
+
+    // `IN ()` matches no row; compile an empty set to FALSE rather than no condition, which would match every row.
+    // An aggregate column keeps its statement, which compiles the empty list to `1 = 0` in HAVING.
+    if (val.length === 0 && !not && !statement.IsAggregate) {
       return this.addCondition(connector, false, []);
     }
 
-    return this.pushStatement(this._container.resolve<InStatement>(InStatement, [column, val, not, this]), connector);
+    return this.pushStatement(statement, connector);
   }
 
   /** `where(col, '=', null)` is IS NULL; `where(col, '!=' or '<>', null)` is IS NOT NULL. */

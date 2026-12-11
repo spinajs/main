@@ -488,12 +488,26 @@ export abstract class JoinStatement extends QueryStatement {
   }
 }
 
+/** A condition on an aggregate column of the model belongs in HAVING. */
+function isAggregateColumn(model: Constructor<ModelBase> | undefined, column: string | Wrap): boolean {
+  if (!model || typeof column !== 'string') {
+    return false;
+  }
+
+  return extractModelDescriptor(model)?.Columns.find((c) => c.Name === column)?.Aggregate ?? false;
+}
+
 @NewInstance()
 export abstract class InStatement extends QueryStatement {
   protected _val: unknown[];
   protected _not: boolean;
   protected _column: string | Wrap;
   protected _builder: SelectQueryBuilder<any>;
+  protected _isAggregate: boolean;
+
+  public get IsAggregate(): boolean {
+    return this._isAggregate;
+  }
 
   constructor(column: string | Wrap, val: any[], not: boolean, builder: SelectQueryBuilder<any>) {
     super();
@@ -520,6 +534,7 @@ export abstract class InStatement extends QueryStatement {
     this._not = not || false;
     this._column = column || '';
     this._builder = builder;
+    this._isAggregate = isAggregateColumn(builder?.Model, this._column);
   }
 
   public get Column() {
@@ -583,6 +598,11 @@ export abstract class InQueryStatement extends SelectQueryStatement {
   // from SelectQueryStatement - is the INNER sub-select ). Needed to qualify `_column` with the
   // outer table alias, the same way InStatement's `_builder` is the outer query.
   protected _ownerBuilder: WhereBuilder<any>;
+  protected _isAggregate: boolean;
+
+  public get IsAggregate(): boolean {
+    return this._isAggregate;
+  }
 
   constructor(builder: SelectQueryBuilder, column: string, not: boolean, ownerBuilder: WhereBuilder<any>) {
     super(builder);
@@ -590,6 +610,7 @@ export abstract class InQueryStatement extends SelectQueryStatement {
     this._column = column || '';
     this._not = not || false;
     this._ownerBuilder = ownerBuilder;
+    this._isAggregate = isAggregateColumn(ownerBuilder?.Model, this._column);
   }
 
   /** True for `NOT ( … )` of this sub-select. */

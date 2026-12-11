@@ -40,4 +40,26 @@ describe('a Lazy where callback and aggregate columns', function () {
       column.Aggregate = false;
     }
   });
+
+  it('a Lazy callback that adds an aggregate in condition throws, on a select and on a delete', () => {
+    const column = extractModelDescriptor(UowOrder)!.Columns.find((c) => c.Name === 'Total')!;
+    column.Aggregate = true;
+    try {
+      const select = UowOrder.query().where(
+        new Lazy(function (this: IWhereBuilder<unknown>) {
+          this.whereIn('Total', [10]);
+        }),
+      );
+      expect(() => select.toDB()).to.throw(InvalidArgument, 'a Lazy where callback cannot add an aggregate column condition');
+
+      const del = UowOrder.destroy().where(
+        new Lazy(function (this: IWhereBuilder<unknown>) {
+          this.where('Id', 1).whereIn('Total', [10]);
+        }),
+      );
+      expect(() => del.toDB()).to.throw(InvalidArgument, 'a Lazy where callback of an update or a delete cannot add an aggregate column condition');
+    } finally {
+      column.Aggregate = false;
+    }
+  });
 });
