@@ -87,6 +87,11 @@ not keep the process alive. `execOnSharedPglite(name, sql)` runs a statement on 
 nothing is created. Two connections that should see the same tables through different paths need `Options.Shared`:
 a connection without it is a database of its own.
 
+`schemas()` returns the search path as on PostgreSQL. `optionsForSchemas(schemas, options?)` returns the options for a
+second connection on the same instance that reads `schemas` in that order; it throws `NotSupported`, naming the
+connection and `Options.Shared`, when the options it is given name no `Shared` instance, since an instance of its own
+cannot be opened a second time.
+
 ## Streaming
 
 `supportedFeatures().streaming` is `true`: outside a transaction `query.stream({ batchSize })` reads a `WITH HOLD`

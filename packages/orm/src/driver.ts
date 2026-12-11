@@ -388,6 +388,16 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
     return new Set(Array.isArray(rows) ? rows.flatMap((row: { name?: unknown } | null) => (typeof row?.name === 'string' ? [row.name] : [])) : []);
   }
 
+  /** The schemas this connection reads, in lookup order; on PostgreSQL its search path, `public` when it names none. */
+  public schemas(): string[] {
+    throw new NotSupported(`driver ${this.constructor.name} cannot list the schemas it reads`);
+  }
+
+  /** `options` changed so that a connection of this driver reads `schemas`, in that order; PGlite needs `Options.Shared` in them. */
+  public optionsForSchemas(_schemas: readonly string[], _options: IDriverOptions = this.Options): IDriverOptions {
+    throw new NotSupported(`driver ${this.constructor.name} cannot set the schemas a connection reads`);
+  }
+
   /** The table's foreign keys, one entry per column. Absent on a driver that cannot read them. */
   public tableForeignKeys?(name: string, schema?: string): Promise<LiveForeignKey[]>;
 

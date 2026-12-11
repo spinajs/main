@@ -82,7 +82,7 @@ class FakeTablesInCompiler extends TablesInCompiler {
   }
 }
 
-describe('OrmDriver schemaExists / tablesIn', () => {
+describe('OrmDriver schemaExists / tablesIn / schemas / optionsForSchemas', () => {
   let driver: CatalogDriver;
 
   beforeEach(() => {
@@ -104,6 +104,12 @@ describe('OrmDriver schemaExists / tablesIn', () => {
     const bare = new CatalogDriver();
     await expect(bare.schemaExists('app')).to.be.rejectedWith(NotSupported, 'CatalogDriver');
     await expect(bare.tablesIn()).to.be.rejectedWith(NotSupported, 'CatalogDriver');
+  });
+
+  it('throws NotSupported naming the driver from schemas() and optionsForSchemas()', () => {
+    expect(() => driver.schemas()).to.throw(NotSupported, 'driver CatalogDriver cannot list the schemas it reads');
+    expect(() => driver.optionsForSchemas(['app'])).to.throw(NotSupported, 'driver CatalogDriver cannot set the schemas a connection reads');
+    expect(() => driver.optionsForSchemas(['app'], { Driver: 'catalog-fake', Name: 'other' })).to.throw(NotSupported, 'CatalogDriver');
   });
 
   describe('with the compilers registered', () => {
