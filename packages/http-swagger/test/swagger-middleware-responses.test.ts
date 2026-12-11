@@ -2,7 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import sinon from 'sinon';
 import { DI } from '@spinajs/di';
-import { Controllers, HttpServer } from '@spinajs/http';
+import { Controllers, HttpServer, IDEMPOTENCY_DOC } from '@spinajs/http';
 import { fsService } from '@spinajs/fs';
 import { FrameworkLogger, renderTemplate } from '@spinajs/log';
 import { createTestApp, testManifest, withManifest, type TestApp } from '@spinajs/testing';
@@ -192,6 +192,10 @@ describe('Swagger middleware responses', function () {
     const headers = (spec.paths['/keyed/own'].post.parameters as { in: string; name: string }[]).filter((p) => p.in === 'header');
     expect(headers).to.have.length(1);
     expect(headers[0]).to.deep.include({ name: 'x-key', schema: { type: 'string', maxLength: 4 } });
+  });
+
+  it("keeps a middleware's documented 400 on a route that reads an argument", () => {
+    expect(spec.paths['/arguments/refused'].post.responses['400'].description).to.equal(IDEMPOTENCY_DOC.answers['400']);
   });
 
   it('skips a middleware whose documentation() throws, with a warning, and documents the others', () => {
