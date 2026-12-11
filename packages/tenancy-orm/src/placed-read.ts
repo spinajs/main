@@ -1,10 +1,29 @@
 import type { Class } from '@spinajs/di';
-import { InvalidOperation } from '@spinajs/exceptions';
+import { InvalidOperation, NotSupported } from '@spinajs/exceptions';
 import { ModelBase, extractModelDescriptor } from '@spinajs/orm';
 import type { Orm, OrmDriver } from '@spinajs/orm';
 
-import { placementDriverOf } from './placement-driver.js';
 import { TenantModels } from './tenant-models.js';
+
+/** `ask()`, with a `NotSupported` of the driver of `driver` turned into the refusal of schema isolation on that connection. */
+export function askSchemaDriver<T>(driver: OrmDriver, ask: () => T): T {
+  try {
+    return ask();
+  } catch (err) {
+    if (!(err instanceof NotSupported)) throw err;
+    throw new NotSupported(`tenancy-orm: connection ${driver.Options.Name}, which uses ${String(driver.Options.Driver)}, cannot serve schema isolation: ${err.message} (TEN006)`, err);
+  }
+}
+
+/** The schemas `driver` reads, in lookup order; refused (TEN006) when its driver cannot open a connection on them. */
+export function isolationSchemasOf(driver: OrmDriver): string[] {
+  return askSchemaDriver(driver, () => {
+    const shared = driver.schemas();
+    // only refuses: a driver can list its schemas and still be unable to open a connection on them
+    driver.optionsForSchemas(shared);
+    return shared;
+  });
+}
 
 /** The schema-mode models of `orm`. */
 export function placedModels(orm: Orm): Array<Class<ModelBase>> {
@@ -36,7 +55,7 @@ function tablesByConnection(orm: Orm, models: Array<Class<ModelBase>>): Map<OrmD
 async function refuseSharedCopies(orm: Orm, models: Array<Class<ModelBase>>): Promise<void> {
   for (const [driver, placed] of tablesByConnection(orm, models)) {
     const shared = new Set<string>();
-    for (const schema of placementDriverOf(driver).sharedSchemas(driver)) {
+    for (const schema of isolationSchemasOf(driver)) {
       for (const table of await driver.tablesIn(schema)) shared.add(table);
     }
 

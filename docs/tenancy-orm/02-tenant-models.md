@@ -155,7 +155,7 @@ tenant.
 | `TenantInsertHook` | `ModelHook`, registered at import with `@Injectable(ModelHook, { when })` whose `when` accepts the tenant models and their subclasses, so it is built and asked only for them | `TenantInsertHook` | none | Subclass it and override `beforeInsert(ctx)`; register the subclass after `DI.unregister(TenantInsertHook)`, or both run, preferably with the same condition: `DI.register(MyHook).as(ModelHook, { when: (model) => DI.resolve(TenantModels).has(model) })`. Registered without `when` (`DI.register(MyHook).as(ModelHook)`), it is built for every model but still runs only for tenant models, through the inherited `appliesTo` |
 | `TenantConnectionRouter` | `ConnectionRouter`, registered with `@Injectable(ConnectionRouter)` at import | `TenantConnectionRouter` | none | Schema mode needs it as the Orm's router. The Orm takes the last registered `ConnectionRouter`: with another one registered after it, every statement on a schema-mode model throws `InvalidOperation`. Subclass it to change `route(model, base)` and register the subclass with `DI.register(MyRouter).as(ConnectionRouter)` before the Orm resolves |
 | `TenantPlacementMiddleware` | `QueryMiddleware`, registered with `@Injectable(QueryMiddleware)` at import, no `when`, `order = 79` | `TenantPlacementMiddleware` | none | It refuses any builder, with or without a model, that runs on a tenant connection outside that tenant's scope (`TenantMismatch`). Replace it the same way as `TenantScopeMiddleware`; without it a builder built inside one tenant can run inside another |
-| `TenantPlacementDriver` | abstract class; implementations registered with `@Injectable(TenantPlacementDriver)`, singleton | none in this package | `PostgresTenantPlacement` (`@spinajs/tenancy-orm-postgres`), `PgliteTenantPlacement` (`@spinajs/tenancy-orm-pglite`) | Import an engine package, or extend the class for another database. Of the drivers whose `supports(base)` is true, the last registered is used; with none, schema mode throws `NotSupported` (`TEN006`) |
+| `TenantPlacementDriver` | abstract class; implementations registered with `@Injectable(TenantPlacementDriver)`, singleton | none in this package | `PostgresTenantPlacement` (`@spinajs/tenancy-orm-postgres`), `PgliteTenantPlacement` (`@spinajs/tenancy-orm-pglite`) | Schema mode no longer asks it: it asks the ORM driver of the connection (`OrmDriver.schemas()`, `optionsForSchemas()`, see [Schema mode](05-schema-mode.md#installing-the-engine)). The engine packages still register their implementations, and `placementDriverOf(base)` still answers, but a class registered here changes nothing; for another database implement the two `OrmDriver` methods |
 
 `order = 80` puts it ahead of the authz query middlewares (90 to 100), so their filter wraps a statement that is
 already confined.
@@ -187,7 +187,7 @@ in its place before it is first resolved: `DI.register(MyTenantModels).as(Tenant
 
 ## Schema mode
 
-With a placement driver installed ([Schema mode](05-schema-mode.md#installing-the-engine)) a model declared `@Tenant({ isolation: 'schema' })` has a table in every tenant's schema and
+On a connection whose ORM driver answers schema lookups ([Schema mode](05-schema-mode.md#installing-the-engine)) a model declared `@Tenant({ isolation: 'schema' })` has a table in every tenant's schema and
 runs inside a tenant on a connection of that tenant. The rules below are for row mode; see
 [Schema mode](05-schema-mode.md) for that mode, what it refuses and how it is sized.
 

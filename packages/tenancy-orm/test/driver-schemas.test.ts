@@ -1,15 +1,14 @@
 import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
-import { DI } from '@spinajs/di';
 import { InvalidOperation, NotSupported } from '@spinajs/exceptions';
 import { ormConnection } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 import { TenantUnavailable } from '@spinajs/tenancy';
 
-import { TenantPlacementDriver } from '../src/index.js';
+import { placementDriverOf, refreshPlacedColumns } from '../src/index.js';
 import { tenantPool } from '../src/placements.js';
-import { ContractDoc, ContractNote, FakeCatalog, FakePlacement, LaterPlacement, bootContractApp } from './support/placement-contract.js';
+import { ContractDoc, ContractNote, FakeCatalog, FakeSchemas, bootContractApp } from './support/placement-contract.js';
 import { inTenant } from './support/scope.js';
 import type { TestTenantModels } from './support/tenant-models.js';
 import { seedTenant } from './support/tenants.js';
@@ -19,26 +18,22 @@ chai.use(chaiAsPromised);
 
 const placeContractDoc = (models: TestTenantModels): void => models.declare(ContractDoc, { isolation: 'schema', column: false });
 
-function registered<T extends TenantPlacementDriver>(type: new () => T): T {
-  const resolved: unknown = DI.resolve(Array.ofType(TenantPlacementDriver));
-  const all: unknown[] = Array.isArray(resolved) ? resolved : [];
-  const found = all.find((driver): driver is T => driver instanceof type && driver.constructor === type);
-  if (!found) throw new Error(`${type.name} is not registered`);
-  return found;
-}
-
-describe('TenantPlacementDriver', function () {
+describe('schema mode asks the driver of the connection', function () {
   this.timeout(60_000);
 
-  describe('with an engine that places the connection', () => {
+  describe('with a driver that serves schema isolation', () => {
     let app: TestApp;
     const catalog = new FakeCatalog();
+    const schemas = new FakeSchemas();
 
     before(async () => {
-      app = await bootContractApp([FakePlacement, LaterPlacement], placeContractDoc);
+      app = await bootContractApp(placeContractDoc);
       catalog.install(ormConnection('pc'));
+      schemas.install(ormConnection('pc'));
       await seedTenant({ id: 'acme', placement: { kind: 'schema', schema: 't_acme' } });
       await seedTenant({ id: 'globex', placement: { kind: 'schema', schema: 't_globex' } });
+      await seedTenant({ id: 'initech', placement: { kind: 'schema', schema: 't_initech' } });
+      await seedTenant({ id: 'umbrella', placement: { kind: 'schema', schema: 't_umbrella' } });
       await seedTenant({ id: 'bare' });
       await seedTenant({ id: 'flat', placement: { kind: 'schema', schema: 'main' } });
       await seedTenant({ id: 'lost', placement: { kind: 'schema', schema: 't_lost' } });
@@ -48,11 +43,11 @@ describe('TenantPlacementDriver', function () {
       await app?.dispose();
     });
 
-    it('asks the last registered driver that supports the connection for the options of the tenant connection', async () => {
+    it('asks the driver for the options of the tenant connection', async () => {
       const options = await inTenant('acme', () => Promise.resolve(ormConnection('pc').Options));
 
       expect(options.Name).to.equal('pc@acme');
-      expect(options.Options).to.deep.equal({ Fake: 'later', Schemas: ['main'] });
+      expect(options.Options).to.deep.equal({ Fake: 'fake', Schemas: ['main'] });
     });
 
     it('leaves a connection that holds no schema-mode model alone', async () => {
@@ -62,12 +57,34 @@ describe('TenantPlacementDriver', function () {
     });
 
     it('passes on what the driver refuses about the base connection', async () => {
-      const later = registered(LaterPlacement);
-      later.refusal = new NotSupported('fake: no second connection');
+      schemas.refusal = new NotSupported('fake: no second connection');
       try {
         await expect(inTenant('globex', () => Promise.resolve(ormConnection('pc')))).to.be.rejectedWith(NotSupported, 'fake: no second connection');
       } finally {
-        later.refusal = undefined;
+        schemas.refusal = undefined;
+      }
+    });
+
+    it('refuses a connection whose driver lists its schemas but builds no options for them, at the lookup and at a column read (TEN006)', async () => {
+      schemas.optionsRefusal = new NotSupported('fake: an instance of its own');
+      try {
+        await expect(inTenant('initech', () => Promise.resolve(ormConnection('pc')))).to.be.rejectedWith(
+          NotSupported,
+          'tenancy-orm: connection pc, which uses orm-driver-sqlite, cannot serve schema isolation: fake: an instance of its own (TEN006)',
+        );
+        await expect(refreshPlacedColumns('t_acme')).to.be.rejectedWith(NotSupported, 'cannot serve schema isolation: fake: an instance of its own (TEN006)');
+      } finally {
+        schemas.optionsRefusal = undefined;
+      }
+    });
+
+    it('passes an error of another class from the driver on unchanged', async () => {
+      const failure = new InvalidOperation('fake: catalog unreadable');
+      schemas.refusal = failure;
+      try {
+        await expect(inTenant('umbrella', () => Promise.resolve(ormConnection('pc')))).to.be.rejectedWith(failure);
+      } finally {
+        schemas.refusal = undefined;
       }
     });
 
@@ -95,11 +112,11 @@ describe('TenantPlacementDriver', function () {
     });
   });
 
-  describe('with no engine for the connection', () => {
+  describe('with a driver that does not serve schema isolation', () => {
     let app: TestApp;
 
     before(async () => {
-      app = await bootContractApp([], placeContractDoc);
+      app = await bootContractApp(placeContractDoc);
       await seedTenant({ id: 'acme', placement: { kind: 'schema', schema: 't_acme' } });
     });
 
@@ -107,21 +124,26 @@ describe('TenantPlacementDriver', function () {
       await app?.dispose();
     });
 
-    it('has no placement driver of its own', () => {
-      const all: unknown = DI.resolve(Array.ofType(TenantPlacementDriver));
-
-      expect(all).to.deep.equal([]);
-    });
-
-    it('refuses the lookup inside a tenant (TEN006)', async () => {
+    it('refuses the lookup inside a tenant, naming the connection, the driver and what the driver said (TEN006)', async () => {
       const lookup = inTenant('acme', () => Promise.resolve(ormConnection('pc')));
 
-      await expect(lookup).to.be.rejectedWith(NotSupported, 'no placement driver supports connection pc, which uses orm-driver-sqlite');
+      await expect(lookup).to.be.rejectedWith(
+        NotSupported,
+        'tenancy-orm: connection pc, which uses orm-driver-sqlite, cannot serve schema isolation: driver SqliteOrmDriver cannot list the schemas it reads (TEN006)',
+      );
       await expect(inTenant('acme', () => Promise.resolve(ormConnection('pc')))).to.be.rejectedWith(NotSupported, 'TEN006');
+    });
+
+    it('refuses a read of the schema-mode columns the same way (TEN006)', async () => {
+      await expect(refreshPlacedColumns('t_acme')).to.be.rejectedWith(NotSupported, 'connection pc, which uses orm-driver-sqlite, cannot serve schema isolation');
     });
 
     it('leaves the lookup alone outside a tenant', () => {
       expect(ormConnection('pc').Options.Name).to.equal('pc');
+    });
+
+    it('still exports placementDriverOf(), which no placement driver answers here', () => {
+      expect(() => placementDriverOf(ormConnection('pc'))).to.throw(NotSupported, 'no placement driver supports connection pc, which uses orm-driver-sqlite');
     });
   });
 
