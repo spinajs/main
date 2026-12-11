@@ -206,6 +206,7 @@ export function Migration(connection: string, options?: IMigrationOptions) {
 
     metadata.Connection = connection;
     metadata.Env = options?.Env;
+    metadata.PerPlacement = options?.PerPlacement;
     metadata.SourceFile = sourceFile;
 
     DI.register(target).asToken(MIGRATIONS);

@@ -1,7 +1,8 @@
 import { InvalidArgument } from '@spinajs/exceptions';
+import { DI } from '@spinajs/di';
 import { extractModelDescriptor } from '@spinajs/orm';
 
-import { rlsModels, tenantModelOf } from './registry.js';
+import { TenantModels } from './tenant-models.js';
 
 /** The transaction-local settings `TenantSessionSettings` sends and the tenant policy reads. */
 export const TENANT_RLS_SETTINGS = Object.freeze({
@@ -93,8 +94,9 @@ export function generateTenantRls(tables: readonly TenantRlsTable[], options: Te
 /** One entry per table and connection of a row-mode tenant model with `rls`. */
 export function tenantRlsTables(): TenantRlsTable[] {
   const out = new Map<string, TenantRlsTable>();
-  for (const model of rlsModels()) {
-    const entry = tenantModelOf(model);
+  const models = DI.resolve(TenantModels);
+  for (const model of models.rlsModels()) {
+    const entry = models.of(model);
     // A schema-mode table holds one tenant and has no column to compare.
     if (entry === undefined || entry.isolation !== 'row' || !entry.rls || entry.table === '') continue;
     const connection = extractModelDescriptor(model)?.Connection ?? 'default';

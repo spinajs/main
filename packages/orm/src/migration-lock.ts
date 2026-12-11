@@ -112,7 +112,10 @@ export abstract class MigrationLock {
  * other, nor do two connections whose `Options.Schema` gives each its own tracking table.
  */
 export function migrationLockKey(driver: OrmDriver, table: string): string {
-  return `spinajs_migration:${driver.Options.Database ?? ''}:${(driver.Options.Options as { Schema?: string } | undefined)?.Schema ?? ''}:${table}`;
+  const schema = (driver.Options.Options as { Schema?: string | string[] } | undefined)?.Schema;
+  // a search-path list creates and finds the tracking table in its first schema
+  const own = Array.isArray(schema) ? schema[0] : schema;
+  return `spinajs_migration:${driver.Options.Database ?? ''}:${own ?? ''}:${table}`;
 }
 
 /** Two int32 halves of sha256(key), the shape of a two-argument advisory lock id. */

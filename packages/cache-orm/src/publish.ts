@@ -1,0 +1,38 @@
+import { CacheService, stampBumps } from '@spinajs/cache';
+import { DI } from '@spinajs/di';
+import type { OrmDriver } from '@spinajs/orm';
+import { cacheFailed } from './log.js';
+import { recentBumps } from './recent.js';
+import { TransactionalTagBus } from './transactional-tag-bus.js';
+
+/** Hands the tags of a write on `driver` to the cache after its transaction commits. Never throws. */
+export async function publishWriteTags(driver: OrmDriver, tags: readonly string[]): Promise<void> {
+  if (tags.length === 0) return;
+  try {
+    const service = await DI.resolve(CacheService);
+    // Watched before the bump is delivered back: a first watch on a cached read would miss it, or wipe it as the bumps of an older app.
+    recentBumps.watch(service);
+    const bus = service.bus;
+    if (bus instanceof TransactionalTagBus) {
+      const bumps = stampBumps(tags);
+      await bus.publishIn(driver, bumps);
+      // A bus hands a delivery to its subscribers without waiting for them. Applied here once more and awaited, in the
+      // same commit queue, so the bumps are in this process's stores before the write, or its transaction(), returns.
+      await driver.afterCommit(() => service.apply(bumps));
+      return;
+    }
+    // Dropped by a rollback and by the rollback of a savepoint it was queued in; at once outside a transaction.
+    await driver.afterCommit(() => service.invalidate(tags));
+  } catch (error) {
+    cacheFailed(undefined, 'publish', error);
+  }
+}
+
+/** `publishWriteTags` on the connection the tags belong to; with no Orm, an invalidation of this process's caches. */
+export async function publishTags(driver: OrmDriver | undefined, tags: readonly string[]): Promise<void> {
+  if (driver !== undefined) {
+    await publishWriteTags(driver, tags);
+    return;
+  }
+  await (await DI.resolve(CacheService)).invalidate(tags);
+}

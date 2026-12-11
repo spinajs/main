@@ -8,11 +8,11 @@ import { ModelBase, ModelHook } from '@spinajs/orm';
 import type { ModelHookTarget, ModelRowContext } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 import { TenantMismatch, TenantRequired } from '@spinajs/tenancy';
-import { TenantInsertHook, registerTenantModel } from '../src/index.js';
-import { isTenantModel, tenantModelOf, unregisterTenantModel } from '../src/registry.js';
+import { TenantInsertHook, TenantModels } from '../src/index.js';
 import { bootApp } from './support/app.js';
 import { ArchivedInvoice, ArchivedNote, Carrier, Depot, Invoice, InvoiceLine, InvoiceTag, Ledger, Note, Orphan, Tag, TenantOwned } from './support/models.js';
 import { everywhere, inTenant } from './support/scope.js';
+import { TestTenantModels } from './support/tenant-models.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -135,7 +135,7 @@ describe('TenantInsertHook, model instances', function () {
     const listed = (model: ModelHookTarget): boolean => DI.resolve(Array.ofType(ModelHook).for<ModelHookTarget>(model)).some((hook) => hook instanceof TenantInsertHook);
 
     afterEach(() => {
-      unregisterTenantModel(LateTenant);
+      DI.resolve(TestTenantModels).forget(LateTenant);
     });
 
     it('is not listed for a model that is not a tenant model', () => {
@@ -146,22 +146,23 @@ describe('TenantInsertHook, model instances', function () {
       expect([Invoice, Note, ArchivedNote, Ledger].map(listed)).to.deep.eq([true, true, true, true]);
     });
 
-    it('is listed for a model registered after the first write', async () => {
+    it('is listed for a model declared after the first write', async () => {
       await inTenant('t1', () => Invoice.create({ code: 'A-1', status: 'open' }));
       expect(listed(LateTenant)).to.eq(false);
 
-      registerTenantModel(LateTenant);
+      DI.resolve(TestTenantModels).declare(LateTenant, {});
 
       expect(listed(LateTenant)).to.eq(true);
     });
 
-    it('asks the registry only: the same models as tenantModelOf, without its configuration checks', () => {
+    it('reads the declarations only: the same models as TenantModels.of(), without its configuration checks', () => {
+      const tenantModels = DI.resolve(TenantModels);
       const models = [Carrier, Depot, Invoice, InvoiceLine, Note, ArchivedNote, ArchivedInvoice, TenantOwned, Ledger, Orphan, LateTenant];
-      expect(models.map(isTenantModel)).to.deep.eq(models.map((model) => tenantModelOf(model) !== undefined));
+      expect(models.map((model) => tenantModels.has(model))).to.deep.eq(models.map((model) => tenantModels.of(model) !== undefined));
 
-      registerTenantModel(LateTenant, { column: false });
+      DI.resolve(TestTenantModels).declare(LateTenant, { column: false });
 
-      expect(() => tenantModelOf(LateTenant)).to.throw(InvalidArgument, 'row isolation needs a tenant column');
+      expect(() => tenantModels.of(LateTenant)).to.throw(InvalidArgument, 'row isolation needs a tenant column');
       expect(listed(LateTenant)).to.eq(true);
     });
 

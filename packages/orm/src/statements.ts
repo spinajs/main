@@ -41,6 +41,11 @@ export interface IQueryStatement {
   // ( SelectQueryBuilder.clone() and WhereBuilder.clone() copy it )
   Scope?: boolean;
 
+  // set by a query middleware on a condition that says which rows exist for the statement at all (a tenant): the
+  // recursive member of a CTE keeps a top-level one, as it keeps the soft-delete and archive filters
+  // ( SelectQueryBuilder.clone() copies it )
+  RowFilter?: boolean;
+
   /** The statements this one holds: a group's conditions, a join's ON conditions and the joins nested in it. */
   nested?(): readonly IQueryStatement[];
 
@@ -60,6 +65,8 @@ export abstract class QueryStatement implements IQueryStatement {
   protected _onJoin: boolean = false;
 
   public Scope = false;
+
+  public RowFilter = false;
 
   public get TableAlias(): string {
     return this._tableAlias ?? '';
@@ -226,6 +233,23 @@ export abstract class LazyQueryStatement extends QueryStatement {
   public abstract build(): IQueryStatementResult;
 }
 
+/** The descriptor column a where condition names; throws when the model has no such column, key or property. */
+function modelColumn(model: Constructor<ModelBase> | undefined, column: string | Wrap, desc = model ? extractModelDescriptor(model) : undefined): IColumnDescriptor | undefined {
+  if (!model || typeof column !== 'string') {
+    return undefined;
+  }
+
+  const columnDesc = desc?.Columns.find((x) => x.Name === column);
+
+  // Allow primary key columns and any model property even if not explicitly in Columns array
+  // Some properties may be defined without decorators or only with @Primary
+  if (!columnDesc && !desc?.PrimaryKey.includes(column) && !(column in model.prototype)) {
+    throw new InvalidArgument(`column ${column} not exists in model ${model.name}`);
+  }
+
+  return columnDesc;
+}
+
 @NewInstance()
 export abstract class WhereStatement extends QueryStatement {
   protected _column: string | Wrap;
@@ -265,19 +289,7 @@ export abstract class WhereStatement extends QueryStatement {
       throw new InvalidArgument(`a LikeLiteral is an operand of the like operator only, got ${operator}`);
     }
 
-    if (this._model) {
-      const desc = extractModelDescriptor(this._model);
-      const columnName = typeof column === 'string' ? column : null;
-      const columnDesc = columnName && desc ? desc.Columns.find((x) => x.Name === columnName) : null;
-
-      // Allow primary key columns and any model property even if not explicitly in Columns array
-      // Some properties may be defined without decorators or only with @Primary
-      if (columnName && !columnDesc && !desc?.PrimaryKey.includes(columnName) && !(columnName in this._model.prototype)) {
-        throw new InvalidArgument(`column ${columnName} not exists in model ${this._model.name}`);
-      }
-
-      this._isAggregate = columnDesc?.Aggregate ?? false;
-    }
+    this._isAggregate = modelColumn(this._model, column)?.Aggregate ?? false;
   }
 
   public abstract build(): IQueryStatementResult;
@@ -496,6 +508,19 @@ export abstract class InStatement extends QueryStatement {
     // A driver binds NaN as NULL, and `NOT IN (..., NULL)` matches no row at all.
     if (val?.some((v) => Number.isNaN(v))) {
       throw new InvalidArgument(`value cannot be NaN`);
+    }
+
+    // `IN (1, NULL)` still matches 1, so only the negated form is refused.
+    if (not && val?.some((v) => v === null || v === undefined)) {
+      throw new InvalidArgument('whereNotIn() cannot exclude null or undefined; filter them out, or for NULL rows group it: where(function () { this.whereNotIn(column, list).orWhere(column, null); })');
+    }
+
+    // Checked only against a column list read from the table, and only when the query reads that table: a
+    // many-to-many populate reads the junction table under the target model.
+    const model = builder?.Model;
+    const desc = model ? extractModelDescriptor(model) : undefined;
+    if (desc?.TableMissing === false && (builder.Table === undefined || builder.Table === desc.TableName)) {
+      modelColumn(model, column, desc);
     }
 
     this._val = val || [];

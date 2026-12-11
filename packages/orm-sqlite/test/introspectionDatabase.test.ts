@@ -165,7 +165,7 @@ describe('sqlite introspection of a table in an attached database', function () 
 
     it('reads through the pragmas of that schema', async () => {
       expect(await statementsDuring(() => sqlite().tableInfo('p_up', 's'))).to.deep.equal([
-        'SELECT 1 FROM pragma_database_list WHERE name = ? COLLATE NOCASE',
+        "SELECT 1 AS found FROM (SELECT name FROM pragma_database_list UNION SELECT 'temp') WHERE name = ? COLLATE NOCASE",
         'PRAGMA "s".table_info("p_up");',
         'PRAGMA "s".index_list("p_up")',
         'PRAGMA "s".index_info("sqlite_autoindex_p_up_1")',

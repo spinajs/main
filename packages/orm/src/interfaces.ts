@@ -513,6 +513,22 @@ export interface IDriverOptions {
   DefaultConnection?: boolean;
 }
 
+/** How long a connection added with `Orm.addConnection()` lives. */
+export interface IRuntimeConnectionLifetime {
+  /** Close the pool after this long without a statement or an open transaction; the next statement opens it again. Unset: it stays open. */
+  idleCloseMs?: number;
+
+  /**
+   * When this connection is added, at most this many of the run-time connections added with `maxOpen` stay registered:
+   * the least recently used idle ones are removed first, and with none idle the call throws `RuntimeConnectionLimit`.
+   * Unset: no limit, and this connection is neither counted nor removed for another one's limit.
+   */
+  maxOpen?: number;
+
+  /** Awaited before each open; its result is merged into the options. A rejection fails the statement that needed the connection. */
+  prepare?: (options: IDriverOptions) => Promise<IDriverOptions>;
+}
+
 /**
  * Options a migration may declare alongside its connection.
  */
@@ -525,6 +541,12 @@ export interface IMigrationOptions {
    * filename suffix says the same thing, and the two must agree.
    */
   Env?: string;
+
+  /**
+   * The migration creates tables that exist once per placement of its connection (a schema per tenant): a run on the
+   * connection skips it, and a run that names a placement connection applies it there. See `IMigrationUpOptions.placement`.
+   */
+  PerPlacement?: boolean;
 }
 
 export interface IMigrationDescriptor {
@@ -537,6 +559,9 @@ export interface IMigrationDescriptor {
    * Environment this migration belongs to - see IMigrationOptions.Env
    */
   Env?: string;
+
+  /** Set by `@Migration(connection, { PerPlacement: true })` - see IMigrationOptions.PerPlacement */
+  PerPlacement?: boolean;
 
   /**
    * Absolute path of the file `@Migration()` was applied in, captured off the V8 stack at
@@ -1859,6 +1884,18 @@ export abstract class AlterTableQueryCompiler implements IQueryCompiler {
 
 @NewInstance()
 export abstract class TableExistsCompiler implements IQueryCompiler {
+  public abstract compile(): ICompilerOutput;
+}
+
+/** Compiles a `SchemaExistsQueryBuilder`: any row means the schema exists. */
+@NewInstance()
+export abstract class SchemaExistsCompiler implements IQueryCompiler {
+  public abstract compile(): ICompilerOutput;
+}
+
+/** Compiles a `TablesInQueryBuilder`: one row per table or view, its name in the column `name`. */
+@NewInstance()
+export abstract class TablesInCompiler implements IQueryCompiler {
   public abstract compile(): ICompilerOutput;
 }
 

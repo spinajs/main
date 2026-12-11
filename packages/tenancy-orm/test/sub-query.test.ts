@@ -1,16 +1,18 @@
 import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
+import { DI } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { Orm, SelectQueryBuilder } from '@spinajs/orm';
 import type { IQueryStatement, ISelectQueryBuilder, OrmDriver } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 import { TenantRequired, TenantSwitchDenied, runInTenant } from '@spinajs/tenancy';
+import { Lazy } from '@spinajs/util';
 import { TenantModel, TenantScopeMiddleware } from '../src/index.js';
-import { register, unregisterTenantModel } from '../src/registry.js';
 import { bootApp } from './support/app.js';
 import { Carrier, Depot, Invoice, InvoiceLine, InvoiceTag, Tag, TenantOwned } from './support/models.js';
 import { everywhere, inTenant } from './support/scope.js';
+import { TestTenantModels } from './support/tenant-models.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -198,6 +200,19 @@ describe('TenantScopeMiddleware, a tenant select inside another statement', func
       expect(names(await Carrier.query())).to.deep.eq(['B-1', 'B-2', 'none']);
       expect(names(await Depot.query())).to.deep.eq(['dA1', 'dB1', 'dB2']);
     });
+
+    // A sub-query made while the SQL is built gets no middleware: unconfined it would read B-1 and B-2 of t2.
+    it('refuses a tenant sub-query attached inside a Lazy callback, in a select and in a delete', async () => {
+      const lateCodes = () =>
+        Lazy.oF(function (this: { whereIn(column: string, query: unknown): unknown }) {
+          this.whereIn('name', invoiceCodes());
+        });
+
+      await expect(inTenant('t1', () => Carrier.query().where(lateCodes()))).to.be.rejectedWith(InvalidOperation, /inside a Lazy callback/);
+      await expect(inTenant('t1', () => Carrier.destroy().where(lateCodes()))).to.be.rejectedWith(InvalidOperation, /inside a Lazy callback/);
+      expect(names(await Carrier.query())).to.deep.eq(['A-1', 'B-1', 'B-2', 'none']);
+      expect(names(await inTenant('t1', () => Carrier.query().whereIn('name', invoiceCodes())))).to.deep.eq(['A-1']);
+    });
   });
 
   describe('the scope', () => {
@@ -228,8 +243,8 @@ describe('TenantScopeMiddleware, a tenant select inside another statement', func
       const foreignSkus = () => InvoiceLine.query().select('sku').where('sku', 'foreign');
 
       it('widens the orphan delete and not its sub-query, on a connection without tenant settings', async () => {
-        unregisterTenantModel(TenantOwned);
-        register(TenantOwned, undefined, '@Tenant()');
+        const models = DI.resolve(TestTenantModels);
+        models.declare(TenantOwned, {});
         try {
           await inTenant('t1', () =>
             a1.Lines.sync(function () {
@@ -245,8 +260,7 @@ describe('TenantScopeMiddleware, a tenant select inside another statement', func
           );
           expect(await skus()).to.deep.eq(['b1', 'own']);
         } finally {
-          unregisterTenantModel(TenantOwned);
-          register(TenantOwned, { rls: true }, '@Tenant()');
+          models.forget(TenantOwned);
         }
       });
 

@@ -2,11 +2,13 @@ import 'mocha';
 import { expect } from 'chai';
 import '@spinajs/log';
 import '@spinajs/orm-sqlite';
+import { AuthzConfigError } from '@spinajs/authz';
 import type { DecisionRecord } from '@spinajs/authz';
 import { canonicalize, policyHash } from '@spinajs/authz-ir';
-import { AuthzDecisionLogEntry, DbDecisionLog } from '@spinajs/authz-orm/audit';
+import { AuthzDecisionLogEntry, DECISION_LOG_TABLE, DbDecisionLog } from '@spinajs/authz-orm/audit';
 import { recordPolicyVersion } from '@spinajs/authz-orm/changelog';
-import type { Orm } from '@spinajs/orm';
+import { QueryMiddleware } from '@spinajs/orm';
+import type { Orm, QueryBuilder } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { RecordingUnreadable } from '@spinajs/replay';
 import { useTestApp } from '@spinajs/testing';
@@ -69,6 +71,32 @@ describe('the recordings and artifacts of authz', function () {
     await AuthzDecisionLogEntry.update({ facts: '{not json' }).where('id', id);
     const err = await failure(new DecisionRecordingSource().load(id));
     expect(err).to.be.instanceOf(RecordingUnreadable).with.property('message', `authz_decision_log row ${id}: facts is not JSON`);
+  });
+
+  it('marks every read of the decision log, the record and the row of one it cannot read back', async () => {
+    const id = await write(decisionOf());
+    await AuthzDecisionLogEntry.update({ facts: '{not json' }).where('id', id);
+    const seen: string[] = [];
+    class MarkRecorder extends QueryMiddleware {
+      afterQueryCreation(): void {}
+      beforeQueryExecution(query: QueryBuilder): void {
+        if (query.Table === DECISION_LOG_TABLE) seen.push(query.Context.unconfined ?? 'unmarked');
+      }
+      afterQueryExecution(): void {}
+    }
+    const container = app().container;
+    container.register(MarkRecorder).as(QueryMiddleware);
+    container.uncache(Array.ofType(QueryMiddleware));
+    try {
+      expect(await failure(new DecisionRecordingSource().load(id))).to.be.instanceOf(RecordingUnreadable);
+      // An id that is no string fails readDecisionRecord before its read, and reaches the row read alone.
+      expect(await failure(new DecisionRecordingSource().load(42 as unknown as string))).to.be.instanceOf(AuthzConfigError);
+    } finally {
+      container.unregister(MarkRecorder);
+      container.uncache(MarkRecorder);
+      container.uncache(Array.ofType(QueryMiddleware));
+    }
+    expect(seen).to.deep.equal(['readDecisionRecord', 'readDecisionRecord', 'readDecisionRecord']);
   });
 
   it('loads the policy IR stored under its hash, and nothing for any other hash', async () => {
