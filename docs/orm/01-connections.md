@@ -140,6 +140,7 @@ this.Config = _.merge(this.Config, {
 | `SupportedIsolationLevels` | Isolation levels `transaction()` accepts. Empty by default. |
 | `ResponseSchemaTypes` | Driver-specific JSON-schema shapes for response schemas. See [JSON schema](11-json-schema.md). |
 | `CurrentTransaction` | The `ITransactionContext` in scope on this async path, or `undefined`. |
+| `TransactionInScope` | The transaction a statement issued now runs in or waits for, also while its COMMIT or ROLLBACK is in flight. See [Transactions](08-transactions.md). |
 | `execute(builder)` | Abstract. Executes a builder on the database. |
 | `ping()` | Abstract. Resolves `false` when the database is unreachable. |
 | `connect()` / `disconnect()` | Abstract. Open and close the connection. |
