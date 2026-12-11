@@ -135,6 +135,11 @@ const CONFIGURATION_SCHEMA = {
         required: ["name", "type"],
       },
     },
+    exitOnUncaught: {
+      description:
+        "After an uncaught exception or an unhandled rejection is logged at fatal, flush the targets ( at most 5 s ) and exit with 1. false keeps the process running with exit code 1, as before 4.0. Default true.",
+      type: "boolean",
+    },
     file: {
       description:
         "Default FileTarget options ( buffer / rotation / retention tunables ) merged UNDER every file target's own `options`. Shipped by @spinajs/log ( see logger.file defaults ) and overridable by user config.",

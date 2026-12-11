@@ -71,6 +71,8 @@ const log = {
     ],
   },
   logger: {
+    /** End the process ( exit code 1, after a bounded flush ) on an uncaught exception or unhandled rejection. */
+    exitOnUncaught: true,
     file: LOG_FILE_DEFAULTS,
     perf: {
       enabled: true,
