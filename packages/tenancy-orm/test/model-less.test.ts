@@ -172,21 +172,46 @@ describe('TenantScopeMiddleware, statements without a model', function () {
     expect(await summary()).to.deep.eq(['A-1:t1:open', 'A-2:t1:paid', 'A-3:t1:open', 'B-1:t2:open', 'B-2:t2:paid']);
   });
 
-  it('refuses a select without a model that joins a tenant table inside a tenant, and needs a scope for it', async () => {
-    const fromShared = () => driver.select().from('depot').leftJoin({ joinTable: 'invoice', joinTableAlias: 'inv', sourceTablePrimaryKey: 'invoice_id', joinTableForeignKey: 'Id', joinTableDriver: driver });
-    const fromTenant = () => driver.select().from('invoice_line').innerJoin({ joinTable: 'invoice', joinTableAlias: 'inv', sourceTablePrimaryKey: 'invoice_id', joinTableForeignKey: 'Id', joinTableDriver: driver });
-    await expect(inTenant('t1', fromShared)).to.be.rejectedWith(
-      NotSupported,
-      'tenancy-orm: a select on depot without a model joins tenant table invoice, and a joined table is not filtered by tenant yet (v4-td-03g-tenant-join-by-table); read it with a query of its own, or run it inside runAcrossTenants(reason)',
-    );
-    await expect(inTenant('t1', fromTenant)).to.be.rejectedWith(NotSupported, 'tenancy-orm: a select on invoice_line without a model joins tenant table invoice');
-    const spelled = () => driver.select().from('depot').leftJoin({ joinTable: 'main.Invoice', joinTableAlias: 'inv', sourceTablePrimaryKey: 'invoice_id', joinTableForeignKey: 'Id', joinTableDriver: driver });
-    await expect(inTenant('t1', spelled)).to.be.rejectedWith(NotSupported, 'tenancy-orm: a select on depot without a model joins tenant table main.Invoice');
-    await expect(Promise.resolve(fromShared())).to.be.rejectedWith(TenantRequired, 'tenancy-orm: a select on depot without a model joins tenant table invoice and needs a tenant scope');
-    expect(await everywhere(fromShared)).to.be.an('array');
-    // A shared table joined by name is no tenant table.
-    const shared = () => driver.select<Row[]>().from('invoice').leftJoin({ joinTable: 'carrier', joinTableAlias: 'c', sourceTablePrimaryKey: 'carrier_id', joinTableForeignKey: 'Id', joinTableDriver: driver });
-    expect(codes(await inTenant('t1', shared))).to.deep.eq(['A-1', 'A-2']);
+  it("confines a tenant table a select without a model joins by name, so a link to another tenant's row reads as no match", async () => {
+    const [a1] = await inTenant('t1', () => Invoice.where('code', 'A-1'));
+    const [b1] = await inTenant('t2', () => Invoice.where('code', 'B-1'));
+    await driver.insert().into('depot').values([
+      { Id: 801, name: 'mine', invoice_id: a1.Id },
+      { Id: 802, name: 'theirs', invoice_id: b1.Id },
+    ]);
+    await inTenant('t1', () => driver.insert().into('invoice_line').values({ invoice_id: a1.Id, sku: 'L-1' }));
+    await inTenant('t2', () => driver.insert().into('invoice_line').values({ invoice_id: b1.Id, sku: 'L-2' }));
+    try {
+      const inner = () => driver.select<Row[]>().from('depot').columns(['name']).innerJoin({ joinTable: 'invoice', joinTableAlias: 'inv', sourceTablePrimaryKey: 'invoice_id', joinTableForeignKey: 'Id', joinTableDriver: driver });
+      expect((await inTenant('t1', inner)).map((row) => String(row.name)).sort()).to.deep.eq(['mine']);
+      expect((await everywhere(inner)).map((row) => String(row.name)).sort()).to.deep.eq(['mine', 'theirs']);
+      await expect(Promise.resolve(inner())).to.be.rejectedWith(TenantRequired, 'needs a tenant scope');
+      const right = () => driver.select().from('depot').rightJoin({ joinTable: 'invoice', joinTableAlias: 'inv', sourceTablePrimaryKey: 'invoice_id', joinTableForeignKey: 'Id', joinTableDriver: driver });
+      await expect(inTenant('t1', right)).to.be.rejectedWith(NotSupported, 'which also returns joined rows its ON does not match');
+      // A shared table joined by name is no tenant table.
+      const shared = () => driver.select<Row[]>().from('invoice').leftJoin({ joinTable: 'carrier', joinTableAlias: 'c', sourceTablePrimaryKey: 'carrier_id', joinTableForeignKey: 'Id', joinTableDriver: driver });
+      expect(codes(await inTenant('t1', shared))).to.deep.eq(['A-1', 'A-2']);
+      // Both tables carry tenant_id: the statement rule and the join's ON must each name their own.
+      const fromTenant = () => driver.select<Row[]>().from('invoice_line').innerJoin({ joinTable: 'invoice', joinTableAlias: 'inv', sourceTablePrimaryKey: 'invoice_id', joinTableForeignKey: 'Id', joinTableDriver: driver });
+      expect((await inTenant('t1', fromTenant)).map((row) => String(row.sku))).to.deep.eq(['L-1']);
+      const spelledNoScope = () => driver.select().from('depot').innerJoin({ joinTable: 'main.Invoice', joinTableAlias: 'inv', sourceTablePrimaryKey: 'invoice_id', joinTableForeignKey: 'Id', joinTableDriver: driver });
+      await expect(Promise.resolve(spelledNoScope())).to.be.rejectedWith(TenantRequired, 'needs a tenant scope');
+      for (const name of ['"invoice"', 'main.Invoice']) {
+        const spelled = () => driver.select().from('depot').innerJoin({ joinTable: name, joinTableAlias: 'inv', sourceTablePrimaryKey: 'invoice_id', joinTableForeignKey: 'Id', joinTableDriver: driver });
+        await expect(inTenant('t1', spelled)).to.be.rejectedWith(InvalidOperation, 'names a table a database may take for tenant table invoice of Invoice');
+      }
+    } finally {
+      await driver.del().from('depot').whereIn('Id', [801, 802]);
+      await everywhere(() => driver.del().from('invoice_line').whereIn('sku', ['L-1', 'L-2']));
+    }
+  });
+
+  it('prints the tenant condition into the ON of a join by table name inside a tenant', async () => {
+    const sql = await inTenant('t1', () => {
+      const { expression, bindings } = driver.select().from('depot').leftJoin({ joinTable: 'invoice', joinTableAlias: 'inv', sourceTablePrimaryKey: 'invoice_id', joinTableForeignKey: 'Id', joinTableDriver: driver }).toDB();
+      return Promise.resolve(`${expression ?? ''} [${(bindings ?? []).join(', ')}]`);
+    });
+    expect(sql).to.contain('`inv`.`Id` AND ( `inv`.`tenant_id` = ? )').and.to.contain('[t1]');
   });
 
   it('lets a write that a WriteObserver captures run inside a tenant, and hands it the rows of that tenant', async () => {

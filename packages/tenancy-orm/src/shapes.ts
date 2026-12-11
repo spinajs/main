@@ -1,12 +1,13 @@
 import { InvalidOperation, NotSupported } from '@spinajs/exceptions';
-import { ColumnStatement, JoinStatement, extractModelDescriptor } from '@spinajs/orm';
-import type { IQueryStatement, InsertQueryBuilder, QueryBuilder, SelectQueryBuilder, UpdateQueryBuilder } from '@spinajs/orm';
-import { TenantRequired } from '@spinajs/tenancy';
+import { ColumnStatement, extractModelDescriptor } from '@spinajs/orm';
+import type { InsertQueryBuilder, QueryBuilder, SelectQueryBuilder, UpdateQueryBuilder } from '@spinajs/orm';
 import type { TenantScope } from '@spinajs/tenancy';
 
-import { nameOf, tenantModelOfTable, tenantModels } from './registry.js';
+import { nameOf, tenantModels } from './registry.js';
 import type { TenantModelEntry } from './registry.js';
 import { verbOf } from './target.js';
+import { TenantModels, nameOf } from './tenant-models.js';
+import type { TenantModelEntry } from './tenant-models.js';
 
 /** The compiler builds the recursive member of a CTE without the WHERE, so the tenant predicate would reach the anchor only. */
 export function refuseRecursiveQuery(query: SelectQueryBuilder, name: string): void {
@@ -48,17 +49,17 @@ export function requireCondition(query: UpdateQueryBuilder<unknown>, entry: Tena
  * table: the schema-qualified and quoted spellings, an accent, a format character or a trailing space the collation
  * ignores.
  */
-function tenantTableSpelledAs(table: string): TenantModelEntry | undefined {
+export function tenantTableSpelledAs(table: string): TenantModelEntry | undefined {
   if (/^[A-Za-z0-9_]+$/.test(table)) return undefined;
   const bare = folded(table.replace(/["`[\]]/g, '').split('.').pop() ?? '');
-  return tenantModels().find((entry) => entry.table !== '' && folded(entry.table) === bare);
+  return models.all().find((entry) => entry.table !== '' && folded(entry.table) === bare);
 }
 
 /** A statement on a table that maps no tenant model runs as written, unless its name may be a tenant table's. */
 export function refuseTenantTableSpelling(query: QueryBuilder, scope: TenantScope | undefined): void {
   const table: unknown = query.Table;
   if (scope?.kind === 'all' || typeof table !== 'string') return;
-  const entry = tenantTableSpelledAs(table);
+  const entry = tenantTableSpelledAs(query.Container.resolve(TenantModels), table);
   if (entry === undefined) return;
   throw new InvalidOperation(`tenancy-orm: ${verbOf(query)} on ${table} names a table a database may take for tenant table ${entry.table} of ${nameOf(entry.model)}; name it ${entry.table}; the connection's schema (MySQL/SQLite: .database()) decides where it is`);
 }
@@ -70,28 +71,4 @@ export function refuseTenantColumnSpelling(query: InsertQueryBuilder, entry: Ten
   if (other !== undefined) {
     throw new InvalidOperation(`tenancy-orm: insert into ${entry.table} sets ${JSON.stringify(other)}, which a database may take for the tenant column ${entry.column}; name the column ${entry.column}`);
   }
-}
-
-/** The tables the joins in `statements` name, nested joins included; a raw join names none. */
-function joinedTables(statements: readonly IQueryStatement[], found: string[]): string[] {
-  for (const statement of statements) {
-    if (!(statement instanceof JoinStatement)) continue;
-    const { table } = statement.Joined;
-    if (table !== undefined) found.push(table);
-    joinedTables(statement.nested(), found);
-  }
-  return found;
-}
-
-/**
- * A select without a model joins by table name or by model, and the statement rule confines the table it reads, not
- * the tables it joins. A raw join is not read, as for every other select.
- */
-export function refuseModellessJoins(query: SelectQueryBuilder, scope: TenantScope | undefined): void {
-  if (query.Model !== undefined || scope?.kind === 'all') return;
-  const joined = joinedTables(query.JoinStatements, []).find((table) => tenantModelOfTable(table) !== undefined || tenantTableSpelledAs(table) !== undefined);
-  if (joined === undefined) return;
-  const what = `a select on ${query.Table} without a model joins tenant table ${joined}`;
-  if (scope === undefined) throw new TenantRequired(`tenancy-orm: ${what} and needs a tenant scope: run it inside runInTenant(), or leave the scope with a declared reason`);
-  throw new NotSupported(`tenancy-orm: ${what}, and a joined table is not filtered by tenant yet (v4-td-03g-tenant-join-by-table); read it with a query of its own, or run it inside runAcrossTenants(reason)`);
 }
