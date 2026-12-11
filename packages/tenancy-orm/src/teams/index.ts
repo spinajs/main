@@ -1,0 +1,14 @@
+import { Group, Team, TeamInvitation, TeamInvitationUse } from '@spinajs/teams';
+
+// Root teams hang under their tenant through the tenant parent the authz entry registers; it registers its parent
+// source again on every registerTenantModel(), which clears the entries authz-orm built before.
+import '../authz/index.js';
+import { registerTenantModel } from '../decorators.js';
+
+for (const model of [Team, Group, TeamInvitation, TeamInvitationUse]) registerTenantModel(model);
+
+// Registers TenantTeamRootScope as the TeamRootScope of @spinajs/teams.
+export { TenantTeamRootScope } from './root-scope.js';
+export { TEAMS_IN_TENANTS } from '../config/tenancy-teams.js';
+// Registers the migration of the four team tables.
+export { TeamsTenancy_2026_12_01_00_00_00 } from './migration.js';

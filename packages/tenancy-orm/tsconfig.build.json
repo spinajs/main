@@ -18,6 +18,7 @@
     { "path": "../tenancy/tsconfig.build.json" },
     { "path": "../util/tsconfig.build.json" },
     { "path": "../authz/tsconfig.build.json" },
-    { "path": "../authz-orm/tsconfig.build.json" }
+    { "path": "../authz-orm/tsconfig.build.json" },
+    { "path": "../teams/tsconfig.build.json" }
   ]
 }
