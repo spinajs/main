@@ -702,10 +702,11 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
   /**
    * Wraps the WHERE statements this query has so far into one AND group, so that an OR among them cannot widen a
    * condition added afterwards. HAVING statements, which a WHERE group would drop, and the groups of nested relations
-   * stay beside the group: `( a OR b ) AND ( nested )`, not `( a OR b AND ( nested ) )`.
+   * stay beside the group: `( a OR b ) AND ( nested )`, not `( a OR b AND ( nested ) )`. So do the ORM's own conditions,
+   * which compile ANDed anyway: the recursive member of a CTE keeps the soft-delete and archive filters top-level only.
    */
   public groupWhere(): this {
-    const staysBeside = (s: IQueryStatement) => isAggregate(s) || isRelationGroup(s);
+    const staysBeside = (s: IQueryStatement) => isAggregate(s) || isRelationGroup(s) || s.Scope === true;
     const conditions = this._statements.filter((s) => !staysBeside(s));
     if (conditions.length === 0) {
       return this;

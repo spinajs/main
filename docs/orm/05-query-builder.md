@@ -508,6 +508,11 @@ public beforeQueryExecution(query: QueryBuilder): void {
 `query.CorrelationSource !== undefined` tells a sub-query from a statement. Only the before hooks run for a sub-query:
 not `afterQueryCreation` again, not `transactional`, not `afterQueryExecution`, no result middleware.
 
+`groupWhere()` leaves HAVING conditions, the groups of nested relations and the ORM's own conditions (the soft-delete
+and archive filters, a keyset page predicate, the correlation of a `whereExist()` sub-query) beside the group; those are
+ANDed either way, and a recursive query keeps the soft-delete and archive filters in every level only while they stay
+top-level.
+
 ## Important behaviour
 
 - `driver.now()` is the database's clock, a bound `Date` is the application's. Compare one stored column with one of them consistently: on hosts whose clocks drift apart the two disagree near a boundary.
