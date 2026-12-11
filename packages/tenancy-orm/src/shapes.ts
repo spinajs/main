@@ -1,10 +1,8 @@
-import { InvalidOperation, NotSupported } from '@spinajs/exceptions';
+import { InvalidOperation } from '@spinajs/exceptions';
 import { ColumnStatement, extractModelDescriptor } from '@spinajs/orm';
-import type { InsertQueryBuilder, QueryBuilder, SelectQueryBuilder, UpdateQueryBuilder } from '@spinajs/orm';
+import type { InsertQueryBuilder, QueryBuilder, UpdateQueryBuilder } from '@spinajs/orm';
 import type { TenantScope } from '@spinajs/tenancy';
 
-import { nameOf, tenantModels } from './registry.js';
-import type { TenantModelEntry } from './registry.js';
 import { verbOf } from './target.js';
 import { TenantModels, nameOf } from './tenant-models.js';
 import type { TenantModelEntry } from './tenant-models.js';
@@ -42,7 +40,7 @@ export function requireCondition(query: UpdateQueryBuilder<unknown>, entry: Tena
  * table: the schema-qualified and quoted spellings, an accent, a format character or a trailing space the collation
  * ignores.
  */
-export function tenantTableSpelledAs(table: string): TenantModelEntry | undefined {
+export function tenantTableSpelledAs(models: TenantModels, table: string): TenantModelEntry | undefined {
   if (/^[A-Za-z0-9_]+$/.test(table)) return undefined;
   const bare = folded(table.replace(/["`[\]]/g, '').split('.').pop() ?? '');
   return models.all().find((entry) => entry.table !== '' && folded(entry.table) === bare);
