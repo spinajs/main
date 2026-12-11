@@ -1,15 +1,20 @@
 import 'mocha';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
-import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import { Configuration, FrameworkConfiguration, findNonFinite } from '@spinajs/configuration';
 import '@spinajs/log';
 
 import { DataValidator } from '../src/validator.js';
 import { ValidationFailed, sanitizeError } from '../src/exceptions/index.js';
-import { findNonFinite, nonFiniteErrors } from '../src/keywords.js';
+import { nonFiniteErrors } from '../src/keywords.js';
 
 function validationConfig(validation: Record<string, unknown>) {
   return class extends FrameworkConfiguration {
+    // The tests are written against no package config; the file sources would load every installed @spinajs package's.
+    protected loadSources(): void {
+      this.Sources = [];
+    }
+
     protected onLoad() {
       return {
         logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },

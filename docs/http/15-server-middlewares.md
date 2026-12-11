@@ -100,7 +100,7 @@ Members of `ServerMiddleware`:
 
 | Member | Meaning |
 | --- | --- |
-| `Order: number` | Set in the constructor. Lower runs earlier; its `onAfter` and `onFinish` run later. |
+| `Order: number` | Set in the constructor; `0` when not set. Lower runs earlier; its `onAfter` and `onFinish` run later. |
 | `isEnabled(): boolean` | Called once at mount; `true` by default. |
 | `handler?(): express.RequestHandler \| null` | A third-party handler mounted in place of `onBefore`/`onAround`. |
 | `resolve()` | `AsyncService` hook, awaited before `HttpServer` mounts the middleware; read and validate configuration here. |

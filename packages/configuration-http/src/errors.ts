@@ -1,4 +1,4 @@
-import { BadRequest, Forbidden } from '@spinajs/exceptions';
+import { BadRequest, CodedHttpException, Forbidden } from '@spinajs/exceptions';
 
 /** The entry is not `Type: 'file'` or declares no `Meta.file.fs`. */
 export class NotAFileEntry extends BadRequest {}
@@ -11,3 +11,12 @@ export class ConfigWriteRefused extends Forbidden {}
 
 /** The request reads a configuration branch, and the api serves the shared rows only. */
 export class ConfigScopeRefused extends Forbidden {}
+/** `invalid_body`: the body breaks the `UpdateConfigDto` schema. `invalid_value`: `Value` or `Default` breaks the entry type, `Meta` or slug schema. */
+export type ConfigurationUpdateErrorCode = 'configuration.invalid_body' | 'configuration.invalid_value';
+
+/** A refused `PATCH /configuration/:slug`, answered `400 { code, message }` by `CodedHttpExceptionResponse`. */
+export class ConfigurationUpdateRefused extends CodedHttpException<ConfigurationUpdateErrorCode> {
+  constructor(code: ConfigurationUpdateErrorCode, message: string) {
+    super(400, code, message);
+  }
+}

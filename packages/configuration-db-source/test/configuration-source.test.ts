@@ -15,10 +15,10 @@ import { join, normalize, resolve } from 'path';
 import { Bootstrapper, DI, IContainer, Injectable } from '@spinajs/di';
 import '@spinajs/log';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
-import { Config, Configuration, ConfigurationSource, FrameworkConfiguration, IConfigLike } from '@spinajs/configuration';
+import { BaseFileSource, Config, Configuration, ConfigurationSource, FrameworkConfiguration, IConfigLike } from '@spinajs/configuration';
 import { Orm, OrmMigrationGuard, OrmMigrator, resolveMigrationTool } from '@spinajs/orm';
 
-import { ConfigFileValidator, DbConfig, DbConfigSourceBotstrapper, DbConfigValueConverter } from './../src/index.js';
+import { ConfigFileValidator, DbConfig, DbConfigSourceBotstrapper, DbConfigValueConverter, DbConfigWatcher } from './../src/index.js';
 import './migration/test_config_data_2022_02_08_01_13_00.js';
 import { migrateAndSignal } from './support/db.js';
 import { typedRowCases } from './support/typed-rows.js';
@@ -82,6 +82,12 @@ export class ConnectionConfigSource extends ConfigurationSource {
 }
 
 export class ConnectionConf extends FrameworkConfiguration {
+  // The tests are written against no package config; the file sources would load every installed @spinajs package's.
+  protected loadSources(): void {
+    super.loadSources();
+    this.Sources = this.Sources.filter((s) => !(s instanceof BaseFileSource));
+  }
+
   public onLoad(): unknown {
     // connection options are provided by ConnectionConfigSource (Order 0) so the
     // db source can see them during the load loop. onLoad is merged afterwards,
@@ -198,6 +204,9 @@ describe('Sqlite driver migration, updates, deletions & inserts', function () {
   });
 
   afterEach(async () => {
+    // the sweep of every beforeEach starts the watch timer, which would poll the next test's database
+    await DI.get(DbConfigWatcher)?.dispose();
+
     const orm = await db();
     orm.dispose();
 
@@ -313,44 +322,26 @@ describe('Sqlite driver migration, updates, deletions & inserts', function () {
     expect(c.get('late-watch')).to.equal('b');
   });
 
-  it('Should arm the watch timer from the first watched slug registered after ORM resolve, when nothing was watched at resolve time', async () => {
-    const c = await cfg();
+  it('Should run the watch timer once the table is ready, although no option declares watch', async () => {
+    // A configuration of its own: the instance the suite bootstraps polls the shared one and would mask this timer.
+    const polled = new Map<string, unknown>();
+    const isolated = { get: (path: string) => polled.get(path), set: (path: string, value: unknown) => polled.set(path, value) };
 
-    // A bootstrapper instance of its own, deliberately not wired through DI.register/DI.on:
-    // the shared instance the suite's beforeEach bootstraps is already armed (the `Test`
-    // class registers watched vars at module load), so routing this scenario through the
-    // real `di.registered.__configuration_property__` broadcast would also reach that
-    // already-armed listener, which would refresh our slug on its own and mask a broken
-    // arm(). Calling the real (unstubbed) private methods directly on a fresh instance
-    // keeps `watchedSlugs`/`armWatchTimer` isolated while still exercising production code.
     const bootstrapper = new DbConfigSourceBotstrapper();
-    const internals = bootstrapper as unknown as {
-      Converter: DbConfigValueConverter;
-      startWatchTimer(container: IContainer): void;
-      syncConfigOption(v: { path: string; options: Record<string, unknown> }): Promise<void>;
-    };
+    const internals = bootstrapper as unknown as { Converter: DbConfigValueConverter; startWatchTimer(container: IContainer): void };
     internals.Converter = await DI.resolve(DbConfigValueConverter);
+    const watcher = new DbConfigWatcher();
+    internals.startWatchTimer({ get: () => isolated, resolve: () => watcher } as unknown as IContainer);
 
-    // simulates ORM resolve with nothing watched yet - no timer should be armed
-    internals.startWatchTimer({ get: () => c } as unknown as IContainer);
+    try {
+      await DbConfig.insert({ Slug: 'db-only-watch', Value: 'b', Group: 'db-config', Type: 'string', Watch: true, Exposed: true });
 
-    // simulates the first watched option registered after startup
-    await internals.syncConfigOption({
-      path: 'isolated-late-watch',
-      options: {
-        expose: true,
-        defaultValue: 'a',
-        exposeOptions: { type: 'string', group: 'db-config', watch: true },
-      },
-    });
+      await wait(3000);
 
-    expect(c.get('isolated-late-watch')).to.equal('a');
-
-    await DbConfig.update({ Value: 'b' }).where('Slug', 'isolated-late-watch');
-
-    await wait(3000);
-
-    expect(c.get('isolated-late-watch')).to.equal('b');
+      expect(polled.get('db-only-watch')).to.equal('b');
+    } finally {
+      await watcher.dispose();
+    }
   });
 
   it('Should keep the value of a row that is not exposed out of the config on late sync and watch', async () => {

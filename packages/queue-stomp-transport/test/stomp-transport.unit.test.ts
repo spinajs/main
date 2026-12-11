@@ -127,6 +127,11 @@ class TestableStompClient extends StompQueueClient {
 }
 
 class ConnectionConf extends FrameworkConfiguration {
+  // The tests are written against no package config; the file sources would load every installed @spinajs package's.
+  protected loadSources(): void {
+    this.Sources = [];
+  }
+
   protected onLoad(): unknown {
     return {
       queue: {
@@ -233,6 +238,10 @@ describe('stomp queue transport - unit', function () {
     DI.clearCache();
     DI.register(ConnectionConf).as(Configuration);
     await DI.resolve(Configuration);
+  });
+
+  after(() => {
+    DI.unregister(ConnectionConf);
   });
 
   describe('resolve / connection lifecycle', () => {

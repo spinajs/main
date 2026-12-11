@@ -38,6 +38,11 @@ async function wait(amount: number) {
 }
 
 export class ConnectionConf extends FrameworkConfiguration {
+  // The tests are written against no package config; the file sources would load every installed @spinajs package's.
+  protected loadSources(): void {
+    this.Sources = [];
+  }
+
   protected onLoad(): unknown {
     return {
       queue: {
@@ -97,6 +102,10 @@ describe('amqp queue transport test', function () {
       await q.dispose();
     }
     qList.length = 0;
+  });
+
+  after(() => {
+    DI.unregister(ConnectionConf);
   });
 
   it('Should connect to queue server', async () => {

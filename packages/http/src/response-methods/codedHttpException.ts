@@ -1,4 +1,4 @@
-import { Injectable } from '@spinajs/di';
+import { Injectable, isPromise } from '@spinajs/di';
 import { CodedHttpException } from '@spinajs/exceptions';
 import { HandleException } from '../decorators.js';
 import { HTTP_STATUS_CODE, IResponseOptions, Response, ResponseFunction } from '../interfaces.js';
@@ -23,6 +23,11 @@ export class CodedHttpExceptionResponse extends Response<ProblemDetails | CodedH
 
   constructor(error: ProblemDetails | CodedHttpException | Promise<ProblemDetails | CodedHttpException> | null, protected options?: IResponseOptions) {
     super(error, options);
+  }
+
+  public get statusCode(): number {
+    const error = this.responseData;
+    return this.options?.StatusCode ?? (error && !isPromise(error) && isErrorStatus(error.status) ? error.status : this._errorCode);
   }
 
   public async execute(): Promise<ResponseFunction> {

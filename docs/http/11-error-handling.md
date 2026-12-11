@@ -15,11 +15,16 @@ Errors reach the handler from two places:
 - **Matched routes.** Every route's handler chain ends with the [route error handlers](#route-error-handlers), then `__handle_response__()`, then `__handle_error__()`, an Express error handler created when the controller builds its router. Policy rejections, argument errors, action errors and `execute()` errors land here.
 - **Everything else.** `HttpServer` ends the Express stack with a fixed tail: `NotFoundMiddleware.reply(req)` answers an unmatched request (by default with `ResourceNotFound`), and the global error answer runs `__handle_error__()` with `ErrorHandlerMiddleware.reply(error, req)` for it and for errors from server middlewares and body parsers. Both replies go through the reply pipeline, so the `onAfter` of the [server middlewares](15-server-middlewares.md) entered for the request see them.
 
+Refusals raised before routing reach the handler as mapped exceptions:
+
+- right after the `http.middlewares` parsers, an error middleware turns a body-parser error into `BadRequest` (invalid JSON: `request body is not valid JSON`; a `verify` hook that throws something other than a framework `Exception`: `request body was refused`), `EntityTooLargeException` (413, `request body is too large`) or `UnsupportedMediaTypeException` (415, its own message, such as `unsupported charset "KLINGON"`). A `verify` hook's own `Exception` passes on with the raw `body` removed, so a `Forbidden` for a bad webhook signature keeps its 403. The request body is never echoed;
+- `MalformedPathMiddleware` refuses a path with malformed percent-encoding (`/files/%ZZ`) with `BadRequest('request path is not valid percent-encoding')`, before the router fails on it with a `URIError` that quotes the path.
+
 `__handle_error__()` reads, once when it is created: the `'__http_error_map__'` map, `configuration.isProduction`, `http.AcceptHeaders` and `http.FatalTemplate`. Per error:
 
-1. **Body-parser failures.** Invalid JSON answers 400 with `request body is not valid JSON`. A `verify` hook failure answers with the response mapped for the thrown class, or 400 `request body was refused` when it is not mapped. Both log at `warn` and never echo the request body.
+1. **Body-parser failures.** Invalid JSON answers 400 with `request body is not valid JSON`. A `verify` hook failure answers with the response mapped for the thrown class, or 400 `request body was refused` when it is not mapped. Both log at `warn` and never echo the request body. Any other refusal of a body parser reaches the handler as a mapped exception: `EntityTooLargeException` (413), `UnsupportedMediaTypeException` (415) or `BadRequest` with the parser's message. A path with malformed percent-encoding (`/files/%ZZ`) is refused by `MalformedPathMiddleware` with `BadRequest('request path is not valid percent-encoding')` before the router fails on it.
 2. **Error body.** A [problem document](#problem-bodies) (`application/problem+json`): `type`, `title`, `status`, `detail` (the message), `instance`, and `code` or `errors` when the exception has them. Other fields of the exception are dropped unless listed in `http.errors.includeFields`. `stack` is added only when `http.errors.includeStack` is true outside production.
-3. It logs the error at `error` with method and URL: the path of the matched route (`/reset/:token`, not the token) and the query with every value replaced by `[redacted]`.
+3. It logs the error with method, URL and `status`: the path of the matched route (`/reset/:token`, not the token) and the query with every value replaced by `[redacted]`. The level follows the status of the answer: 401 and 404 at `debug`, any other 4xx at `warn`, everything else at `error`; an exception answered through `CodedHttpExceptionResponse` counts with the status it carries.
 4. **Lookup.** It walks from the exception's class up its prototype chain and takes the first class **name** found in the map. No match: it logs a warning and uses `ServerError` (500).
 5. It runs `new ResponseClass(body).execute(req, res)`: JSON, HTML or XML by [content negotiation](10-responses.md#content-negotiation).
 6. **Last resort.** When that fails, it logs at `fatal`, answers 500 with `http.FatalTemplate` (HTML clients, when HTML is enabled) or the JSON error body.
@@ -34,6 +39,7 @@ sequenceDiagram
   H->>H: body = toProblem(err, status, options)
   H->>M: 'InvoiceLocked'? 'Forbidden'?
   M-->>H: ForbiddenResponse
+  H->>H: body = { ...err, message, stack? }
   H->>R: new ForbiddenResponse(body).execute(req, res)
   R-->>A: 403
 ```
@@ -270,7 +276,7 @@ Several `@OnError` may sit on one action and on the controller class. For each e
 
 Every handler whose `on` and `stages` match runs. The first `Response` stops the chain. A handler that throws is logged at `error` and the **original** error goes to `__handle_error__()`. A route with no handler at any level behaves exactly as before.
 
-`@OnError` sees only errors of the route chain. Errors raised before routing (body parsers and body limits, CORS, throttling, the same-origin guard, authentication middlewares) stay with `ErrorHandlerMiddleware`.
+`@OnError` sees only errors of the route chain. Errors raised before routing (body parsers and body limits, CORS, throttling, the same-origin guard, authentication middlewares) stay with `ErrorHandlerMiddleware`. A server middleware's `onAfter` and `onFinish` see both; see [Observing every error](#observing-every-error).
 
 ```ts sample
 import { InvalidArgument } from '@spinajs/exceptions';
@@ -334,6 +340,15 @@ export class CountInvalidInput extends ErrorHandlerService {
 ```
 
 A name in `http.errors.handlers` that no registered `ErrorHandlerService` has, or an entry of another shape, fails every controller at startup with `InvalidOption` naming the key and the entry.
+
+## Observing every error
+
+A route answers its own errors, so `@OnError` and an `ErrorHandlerService` never see an error raised before routing, and `ErrorHandlerMiddleware` never sees a route's. To cover every error in one place (logging the 5xx answers, metrics, error tracking), use a [server middleware](15-server-middlewares.md):
+
+- its `onAfter(ctx)` runs for every framework reply before it is sent, a route's error reply and the global error answer alike; `ctx.error` is the error an error reply answers, and `ctx.response.statusCode` the status it carries;
+- its `onFinish(ctx)` runs once the response finished or the client went away (`ctx.aborted`); `ctx.settled` resolves with the error the action threw, or the error the chain answered before the action ran.
+
+`answeredAsServerError(err)` tells whether the error map answers `err` with the generic 500.
 
 ## Important behaviour
 

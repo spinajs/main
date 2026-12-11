@@ -1,5 +1,5 @@
 import { Autoinject, DI, Injectable } from '@spinajs/di';
-import { Config } from '@spinajs/configuration';
+import { Config, Configuration } from '@spinajs/configuration';
 import { Logger, Log } from '@spinajs/log';
 import { ServerMiddleware } from '@spinajs/http';
 import type { IFinishContext, IMiddlewareContext } from '@spinajs/http';
@@ -137,7 +137,14 @@ export class TelemetryMiddleware extends ServerMiddleware {
     return UNMATCHED_ROUTE;
   }
 
+  /**
+   * Starts the timing of a request. With `telemetry.http.enabled` false no `http_*` metric is ever defined and
+   * nothing is recorded: onFinish finds no start.
+   */
   public onBefore({ storage }: IMiddlewareContext): void {
+    // Not a @Config field: its getter throws in a middleware built with `new`, outside DI.
+    if (DI.get(Configuration)?.get<boolean>('telemetry.http.enabled', true) === false) return;
+
     try {
       this.ensureMetrics();
       this.inFlight.inc();

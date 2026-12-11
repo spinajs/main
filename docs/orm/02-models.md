@@ -212,6 +212,12 @@ or insert them one at a time.
 `Model.insert()` with an array accepts only `InsertBehaviour.None` and throws
 `insert behaviour is not supported with arrays` otherwise.
 
+`InsertOrUpdate` conflicts on one target: the primary key when the row carries it, else the one unique column the row
+carries (with several, every unique column, as before). A `uuid` key that static `Model.insert(plainObject)` generates
+does not count as carried; a model instance has its `uuid` key from construction, so `row.insert()` and
+`Model.insert(instance)` target that key. To name the target yourself, use the builder:
+`driver.insert().into('users').values(row).onDuplicate(['Email']).update(['Name'])`.
+
 ### Descriptor inheritance
 
 - Each class owns its descriptor. A subclass inherits by copy, never by reference.
@@ -324,8 +330,10 @@ updateModelDescriptor(Invoice, (d) => {
   (`select *` on a table that has one) still hydrates it. Changing an `@Ignore()` property does not
   make the model dirty, so `update()` and `save()` write nothing for it alone. A new instance gets no
   table default for it, and `refresh()` keeps its value when the row has no such column.
-- A model that never got `@Model()` is not in `Orm.Models`. Its static methods (`get`, `where`,
-  `select`, ...) throw `Not implemented`, and it receives no table columns.
+- A model that never got `@Model()`, or whose module was imported after the `Orm` resolved, is not
+  in `Orm.Models`. Its static methods (`get`, `where`, `select`, ...) throw an `OrmException`
+  naming the model (`Model <Name> is not bound to the Orm ...`), and it receives no table columns.
+  The `Orm` never binds a model registered after it resolved.
 - Model class names are unique in a process. DI registers a model under its class name, so `@Model()` throws
   `OrmException` (`model Invoice on table shipping_invoice: another model class named Invoice is registered already,
   on table billing_invoice; ...`) when another class of the same name on another table is registered already; rename

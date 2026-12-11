@@ -7,7 +7,7 @@ import { Logger, Log } from '@spinajs/log';
 import { ServerMiddleware } from '../interfaces.js';
 import { createBodyLimitMiddleware } from '../body-limits.js';
 import type { IBodyLimitRule } from '../body-limits.js';
-import { EntityTooLargeException } from '../exceptions.js';
+import { bodyParserRefusal } from '../body-parser-errors.js';
 import { shippedHandlerName } from '../default-middlewares.js';
 import { loggableUrl } from '../reply-pipeline.js';
 import { effectiveParserOptions, jsonParser, textParser, urlencodedParser } from '../body-parser-options.js';
@@ -65,8 +65,6 @@ export function limitsBeforeMiddlewares(list: readonly unknown[] | undefined): b
   return handlersOf(list).some((handler) => shippedHandlerName(handler) === undefined);
 }
 
-const isTooLarge = (err: unknown): boolean => (err as { type?: string } | null)?.type === 'entity.too.large';
-
 const named = (handler: express.RequestHandler, name: string): express.RequestHandler => {
   Object.defineProperty(handler, 'name', { value: name });
   return handler;
@@ -121,7 +119,7 @@ abstract class BuiltInParser<O extends { enabled?: boolean }> extends ServerMidd
   public handler(): express.RequestHandler {
     const parse = this.parser(this.Options);
     return named(
-      (req, res, next) => parse(req, res, (err?: unknown) => next(isTooLarge(err) ? new EntityTooLargeException('request body is too large') : err)),
+      (req, res, next) => parse(req, res, (err?: unknown) => next(bodyParserRefusal(err))),
       this.constructor.name,
     );
   }
