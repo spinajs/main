@@ -4,17 +4,16 @@ import { DI, Injectable } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { QueryResultCache, populatedFrom } from '@spinajs/orm';
 import type { ICompilerOutput, ResultCacheMiss, SelectQueryBuilder } from '@spinajs/orm';
+import { CacheableModels } from './cacheable-models.js';
 import { cacheOrmSettings } from './config.js';
-import { CacheOpaqueStatement, CacheUntrackedTable } from './errors.js';
+import { CacheOpaqueStatement, CacheUnlistedModel, CacheUntrackedTable } from './errors.js';
 import { cacheFailed, cacheSkipped } from './log.js';
 import type { OrmSkipReason } from './log.js';
 import type { CacheQueryMark } from './query.js';
 import { readSet } from './read-set.js';
 import type { ReadSet } from './read-set.js';
 import { recentBumps } from './recent.js';
-import { cacheableOf, cacheableTable } from './registry.js';
 import { statementKey } from './statement-key.js';
-import { readTags } from './tags.js';
 
 /** How one select is cached: its cache, the options of its entry and the tracked tables it reads. */
 export interface StatementPlan {
@@ -24,8 +23,8 @@ export interface StatementPlan {
 }
 
 /** The read set with the declared partitions, never undefined, so an undeclared column never becomes a `part` read. */
-export function describeReads(query: SelectQueryBuilder): ReadSet {
-  return readSet(query, { partitions: (table) => cacheableTable(table)?.partitionBy ?? [] });
+export function describeReads(models: CacheableModels, query: SelectQueryBuilder): ReadSet {
+  return readSet(query, { partitions: (table) => models.ofTable(table)?.partitionBy ?? [] });
 }
 
 const quoted = (tables: readonly string[]): string => tables.map((table) => `'${table}'`).join(', ');
@@ -44,12 +43,12 @@ function principalMessage(site: string, sources: readonly string[]): string {
 }
 
 /** What the statement's own `.cache()` asked for. */
-function planAsked(query: SelectQueryBuilder, mark: CacheQueryMark): StatementPlan | undefined {
+function planAsked(models: CacheableModels, query: SelectQueryBuilder, mark: CacheQueryMark): StatementPlan | undefined {
   const scopes = query.Context.principalScopes;
   if (scopes !== undefined) throw new CacheOpaqueStatement(principalMessage(mark.site, scopes));
-  const name = mark.cache ?? cacheableOf(query.Model)?.cache ?? DEFAULT_CACHE;
-  const read = describeReads(query);
-  const found = readTags(read.tables);
+  const name = mark.cache ?? models.of(query.Model)?.cache ?? DEFAULT_CACHE;
+  const read = describeReads(models, query);
+  const found = models.readTags(read.tables);
   if (found.untracked.length > 0) throw new CacheUntrackedTable(untrackedMessage(mark.site, found.untracked));
   const named = mark.tags ?? [];
   if (read.opaque && named.length === 0) {
@@ -101,15 +100,16 @@ function planRowLookup(query: SelectQueryBuilder): StatementPlan | undefined {
 
 /** The plan of a select, undefined when it consults no cache; throws the refusals. */
 export function planStatement(query: SelectQueryBuilder): StatementPlan | undefined {
+  const models = query.Container.resolve(CacheableModels);
   const own = query.Context.cache;
-  if (own !== undefined) return planAsked(query, own);
+  if (own !== undefined) return planAsked(models, query, own);
   const inherited = inheritedMark(query);
-  return inherited === undefined ? planRowLookup(query) : planInherited(query, inherited);
+  return inherited === undefined ? planRowLookup(models, query) : planInherited(models, query, inherited);
 }
 
 const isRows = (value: unknown): value is unknown[] => Array.isArray(value);
 
-const isRefusal = (error: unknown): boolean => error instanceof CacheOpaqueStatement || error instanceof CacheUntrackedTable;
+const isRefusal = (error: unknown): boolean => error instanceof CacheOpaqueStatement || error instanceof CacheUntrackedTable || error instanceof CacheUnlistedModel;
 
 /** One execution's miss: the ORM hands it the driver's rows, so this package keeps nothing per builder. */
 class MissedEntry implements ResultCacheMiss {
