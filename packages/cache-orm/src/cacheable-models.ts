@@ -61,6 +61,7 @@ interface ModelIndex {
   readonly any: boolean;
 }
 
+/** @internal */
 export const nameOf = (model: unknown): string => (typeof model === 'function' && model.name !== '' ? model.name : 'the model');
 
 function tableOf(model: unknown): string | undefined {
