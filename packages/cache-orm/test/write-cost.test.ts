@@ -5,7 +5,7 @@ import { Invoice, Note } from './support/models.js';
 import { timeRuns } from './support/timing.js';
 
 const RUNS = 1000;
-const BUSES = ['InProcessTagBus'];
+const BUSES = ['InProcessTagBus', 'DbTagBus'];
 
 describe('the cost of a write', function () {
   this.timeout(300_000);

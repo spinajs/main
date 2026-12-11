@@ -1,0 +1,151 @@
+import 'mocha';
+import { expect } from 'chai';
+import sinon from 'sinon';
+import { DI } from '@spinajs/di';
+import { Log } from '@spinajs/log-common';
+import { stampBumps } from '@spinajs/cache';
+import type { TestApp } from '@spinajs/testing';
+import { CacheTagLog_2026_11_17_00_00_00, DbTagBus } from '../src/index.js';
+import { bootCacheApp, driverNamed, mainDriver, sqlite } from './support/app.js';
+import { appendForeign } from './support/log.js';
+import { until } from './support/timing.js';
+
+class ClockedBus extends DbTagBus {
+  public at = Date.now();
+
+  protected now(): number {
+    return this.at;
+  }
+}
+
+class ProbeBus extends DbTagBus {
+  public readonly inTransaction: boolean[] = [];
+
+  public poll(): Promise<number> {
+    this.inTransaction.push(mainDriver().CurrentTransaction !== undefined);
+    return super.poll();
+  }
+}
+
+describe('DbTagBus: the tail', function () {
+  this.timeout(30_000);
+
+  let app: TestApp;
+  let bus: ClockedBus;
+  let got: string[];
+  let stop: () => void;
+
+  beforeEach(async () => {
+    app = await bootCacheApp();
+    bus = new ClockedBus();
+    got = [];
+    stop = bus.subscribe((bumps) => got.push(...bumps.map((bump) => bump.tag)));
+  });
+
+  afterEach(async () => {
+    stop();
+    await app.dispose();
+  });
+
+  it('delivers what other processes appended, and never its own rows', async () => {
+    await appendForeign(1, 'any:invoice');
+    await bus.publishIn(mainDriver(), stampBumps(['any:customer']));
+    got.length = 0;
+
+    expect(await bus.poll()).to.eq(1);
+    expect(got).to.deep.eq(['any:invoice']);
+    expect(await bus.poll()).to.eq(0);
+  });
+
+  it('delivers a lower sequence that commits late on the next poll', async () => {
+    await appendForeign(1, 'a');
+    await appendForeign(3, 'c');
+    await bus.poll();
+    await appendForeign(2, 'b');
+    await bus.poll();
+
+    expect(got).to.deep.eq(['a', 'c', 'b']);
+  });
+
+  it('gives a missing sequence up after the lag window', async () => {
+    await appendForeign(1, 'a');
+    await appendForeign(3, 'c');
+    await bus.poll();
+    bus.at += 30_001;
+    await bus.poll();
+    await appendForeign(2, 'b');
+    await bus.poll();
+
+    expect(got).to.deep.eq(['a', 'c']);
+  });
+
+  it('starts after the rows created before the lag window', async () => {
+    await appendForeign(1, 'old', Date.now() - 60_000);
+    await appendForeign(2, 'recent');
+    await bus.poll();
+
+    expect(got).to.deep.eq(['recent']);
+  });
+
+  it('reads the log of every connection with a cacheable model', async () => {
+    await appendForeign(1, 'any:invoice');
+    await appendForeign(1, 'any:report', Date.now(), driverNamed('reports'));
+    await bus.poll();
+
+    expect([...got].sort()).to.deep.eq(['any:invoice', 'any:report']);
+  });
+
+  it('reads the log of an open connection no cacheable model declares (a ConnectionRouter may send writes there)', async () => {
+    await app.dispose();
+    app = await bootCacheApp({ db: { DefaultConnection: 'main', Connections: [sqlite('main'), sqlite('archive')] } });
+    await new CacheTagLog_2026_11_17_00_00_00().up(driverNamed('archive'));
+    await appendForeign(1, 'any:invoice', Date.now(), driverNamed('archive'));
+    await bus.poll();
+
+    expect(got).to.deep.eq(['any:invoice']);
+  });
+
+  it('warns once when a write reaches an open connection without the log, after the tail read it quietly', async () => {
+    await app.dispose();
+    app = await bootCacheApp({ db: { DefaultConnection: 'main', Connections: [sqlite('main'), sqlite('archive')] } });
+    await bus.poll();
+    const warn = sinon.spy(DI.resolve(Log, ['cache']), 'warn');
+    try {
+      await bus.publishIn(driverNamed('archive'), stampBumps(['any:invoice']));
+      await bus.publishIn(driverNamed('archive'), stampBumps(['any:invoice']));
+
+      const missing = warn.getCalls().filter((call) => String(call.args[1]).includes('cache_tag_log is missing on connection archive'));
+      expect(missing).to.have.length(1);
+    } finally {
+      warn.restore();
+    }
+  });
+
+  it('polls only while somebody subscribes', () => {
+    expect(bus.Polling).to.eq(true);
+    const second = bus.subscribe(() => undefined);
+    stop();
+    stop = () => undefined;
+    expect(bus.Polling).to.eq(true);
+    second();
+
+    expect(bus.Polling).to.eq(false);
+  });
+
+  it('polls outside the transaction that started it', async () => {
+    stop();
+    stop = () => undefined;
+    await app.dispose();
+    app = await bootCacheApp({ cache: { orm: { tagLog: { pollMs: 20 } } } });
+    const probe = new ProbeBus();
+    let stopProbe: () => void = () => undefined;
+    await mainDriver().transaction(async () => {
+      stopProbe = probe.subscribe(() => undefined);
+      await until(() => probe.inTransaction.length > 0);
+    });
+    await until(() => probe.inTransaction.length > 1);
+    stopProbe();
+
+    expect(probe.inTransaction.every((inside) => !inside)).to.eq(true);
+  });
+});

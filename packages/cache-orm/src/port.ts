@@ -29,4 +29,5 @@ export class PortCheck {
   }
 }
 
+/** @internal */
 export const portCheck = new PortCheck();

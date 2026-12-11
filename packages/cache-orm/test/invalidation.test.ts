@@ -5,23 +5,28 @@ import sinon from 'sinon';
 import { CacheService } from '@spinajs/cache';
 import { SelectQueryBuilder } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
-import { bootCacheApp, mainDriver, seed, statements } from './support/app.js';
+import { TAG_BUSES, bootCacheApp, mainDriver, seed, statements } from './support/app.js';
 import type { StatementSpy } from './support/app.js';
 import { Customer, Invoice } from './support/models.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
 
-describe('write invalidation', function () {
-  this.timeout(30_000);
+for (const bus of TAG_BUSES) {
+  describe(`write invalidation on ${bus}`, function () {
+    this.timeout(30_000);
+    writeInvalidation(bus);
+  });
+}
 
+function writeInvalidation(bus: string): void {
   let app: TestApp;
   let sql: StatementSpy;
   let seen: string[][];
   let stop: () => void;
 
   beforeEach(async () => {
-    app = await bootCacheApp();
+    app = await bootCacheApp({ cache: { bus } });
     await seed();
     sql = statements();
     seen = [];
@@ -129,4 +134,4 @@ describe('write invalidation', function () {
     const after: Invoice[] = await ofCustomer(1);
     expect(after).to.deep.eq([]);
   });
-});
+}

@@ -40,3 +40,13 @@ export class Note extends ModelBase<Note> {
 
   public Body!: string;
 }
+
+@Connection('reports')
+@Model('report')
+@Cacheable()
+export class Report extends ModelBase<Report> {
+  @Primary()
+  public Id!: number;
+
+  public Title!: string;
+}
