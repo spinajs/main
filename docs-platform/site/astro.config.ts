@@ -2,6 +2,7 @@ import { relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { rehypeHeadingIds, unified, type RemarkPlugins } from '@astrojs/markdown-remark';
 import starlight from '@astrojs/starlight';
+import { listPackageFolders } from '@docs-platform/model/files';
 import { defineConfig } from 'astro/config';
 import starlightLlmsTxt from 'starlight-llms-txt';
 import { loadDocsTree } from './src/content/tree.ts';
@@ -19,6 +20,7 @@ const settings = readSiteSettings(process.env, siteDir);
 // Starlight's own Markdown transforms (heading anchors, asides) run only for docsLoader content and these folders.
 const processedDocsDir = `${relative(siteDir, settings.docsDir).split('\\').join('/')}/`;
 const pages = await loadDocsTree(settings.repoRoot);
+const packageFolders = await listPackageFolders(settings.repoRoot);
 const indexGroups = parseIndexGroups(pages.find((page) => page.id === 'index')?.markdown ?? '');
 const remarkPlugins: RemarkPlugins = settings.mermaid === 'svg' ? [[remarkMermaid, { cache: await mermaidCacheFor(settings, siteDir) }]] : [];
 
@@ -39,7 +41,7 @@ export default defineConfig({
       customCss: themeCss,
       components: themeComponents,
       social: [{ icon: 'github', label: 'GitHub', href: settings.repoUrl }],
-      sidebar: buildSidebar(pages, indexGroups),
+      sidebar: buildSidebar(pages, indexGroups, packageFolders),
       routeMiddleware: './src/route-middleware.ts',
       markdown: { processedDirs: [processedDocsDir] },
       plugins: [
