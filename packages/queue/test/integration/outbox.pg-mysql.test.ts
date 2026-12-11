@@ -7,6 +7,7 @@ import { Clock, DbTimeSource } from '@spinajs/durable';
 import { FakeClock } from '@spinajs/durable/testing';
 import { MigrationTransactionMode, Orm, type OrmDriver } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
+import '@spinajs/orm-mssql';
 import '@spinajs/orm-mysql';
 import '@spinajs/orm-postgres';
 import '@spinajs/orm-sqlite';
@@ -19,7 +20,7 @@ const { expect } = chai;
 const MIGRATIONS_TABLE = 'queue_outbox_it_migrations';
 
 interface Target {
-  name: 'postgres' | 'mysql';
+  name: 'postgres' | 'mysql' | 'mssql';
   enabled: boolean;
   connection: Record<string, unknown>;
 }
@@ -48,6 +49,19 @@ const TARGETS: Target[] = [
       User: env.SPINAJS_TEST_MYSQL_USER ?? 'root',
       Password: env.SPINAJS_TEST_MYSQL_PASSWORD ?? '',
       Database: env.SPINAJS_TEST_MYSQL_DB ?? 'spinajs_queue_outbox_test',
+    },
+  },
+  {
+    name: 'mssql',
+    enabled: !!env.SPINAJS_TEST_MSSQL_HOST,
+    connection: {
+      Driver: 'orm-driver-mssql',
+      Host: env.SPINAJS_TEST_MSSQL_HOST,
+      Port: Number(env.SPINAJS_TEST_MSSQL_PORT ?? 1433),
+      User: env.SPINAJS_TEST_MSSQL_USER ?? 'sa',
+      Password: env.SPINAJS_TEST_MSSQL_PASSWORD ?? '',
+      Database: env.SPINAJS_TEST_MSSQL_DB ?? 'spinajs_queue_outbox_test',
+      Options: { TrustServerCertificate: true },
     },
   },
 ];
