@@ -2,8 +2,8 @@ import { anyTag, partTag, rowTag } from '@spinajs/cache';
 import { DeleteQueryBuilder, InStatement, InsertQueryBuilder, QueryBuilder, QueryContext, SelectQueryBuilder, ServerResponseMapper, SqlOperator, TruncateTableQueryBuilder, UpdateQueryBuilder, WhereBoolean, WhereQueryStatement, WhereStatement } from '@spinajs/orm';
 import type { IQueryStatement, WriteHint } from '@spinajs/orm';
 import { rowTagKey, tagValue } from './tag-value.js';
-import { cacheableTable } from './registry.js';
-import type { CacheableEntry } from './registry.js';
+import { CacheableModels } from './cacheable-models.js';
+import type { CacheableEntry } from './cacheable-models.js';
 import { blindTags } from './tags.js';
 
 const isText = (value: string | undefined): value is string => value !== undefined;
@@ -13,7 +13,7 @@ const unique = (tags: readonly string[]): string[] => [...new Set(tags)];
 export function writtenEntry(query: unknown): CacheableEntry | undefined {
   if (!(query instanceof QueryBuilder) || query instanceof SelectQueryBuilder) return undefined;
   const table: unknown = query.Table;
-  return typeof table === 'string' && table !== '' ? cacheableTable(table) : undefined;
+  return typeof table === 'string' && table !== '' ? query.Container.resolve(CacheableModels).ofTable(table) : undefined;
 }
 
 function rowsAffected(result: unknown): number | undefined {
