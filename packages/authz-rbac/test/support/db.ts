@@ -51,6 +51,8 @@ export interface BootOptions {
   second?: boolean;
   /** With `second`: db.Aliases.authz names the second connection, which then migrates at boot unless `migrate` is false. */
   authzOnSecond?: boolean;
+  /** MySQL with `second`: the second connection is another database of the same server, both connections one `SharedServer`. */
+  sharedServer?: boolean;
 }
 
 function configurationFor(connection: Record<string, unknown>, extra: Record<string, unknown>[], authz: string | undefined, strictTables: boolean) {
@@ -173,7 +175,17 @@ export async function bootDb<K extends Dialect>(ctx: Mocha.Context, kind: K, sui
 
   const container: IContainer = DI.child();
   const secondName = `l2-${suite}-second`;
-  const second = options.second ? [{ Name: secondName, Driver: 'orm-driver-sqlite', Filename: ':memory:' }] : [];
+  let secondDatabase: string | undefined;
+  let second: Record<string, unknown>[] = options.second ? [{ Name: secondName, Driver: 'orm-driver-sqlite', Filename: ':memory:' }] : [];
+  if (options.second && options.sharedServer && kind === 'mysql') {
+    secondDatabase = `${String(connection.Database)}_b`;
+    await mysqlAdmin(ctx, `CREATE DATABASE ${secondDatabase}`);
+    // The session collation stays the server's default until orm-mysql sets it (v4-orm-mysql-session-collation):
+    // mysql2's own default makes CAST(id AS CHAR) = scope_id an illegal mix of collations.
+    const shared = { SharedServer: 'mysql', Encoding: 'UTF8MB4_0900_AI_CI' };
+    connection = { ...connection, ...shared };
+    second = [{ ...connection, Name: secondName, Database: secondDatabase }];
+  }
   // The test database boots as an app does, against the core schema.
   container.register(AUTHZ_CONFIGURATION_SCHEMA).asValue('__configurationSchema__');
   container.register(configurationFor(connection, second, options.authzOnSecond ? secondName : undefined, migrate)).as(Configuration);
@@ -196,7 +208,7 @@ export async function bootDb<K extends Dialect>(ctx: Mocha.Context, kind: K, sui
     if (database) {
       await dropPgDatabase(database);
     }
-    if (mysqlDatabase) await mysqlAdmin(ctx, `DROP DATABASE IF EXISTS ${mysqlDatabase}`);
+    for (const name of [mysqlDatabase, secondDatabase]) if (name) await mysqlAdmin(ctx, `DROP DATABASE IF EXISTS ${name}`);
     throw err;
   }
 
@@ -214,7 +226,7 @@ export async function bootDb<K extends Dialect>(ctx: Mocha.Context, kind: K, sui
       if (database) {
         await dropPgDatabase(database);
       }
-      if (mysqlDatabase) await mysqlAdmin(ctx, `DROP DATABASE IF EXISTS ${mysqlDatabase}`);
+      for (const name of [mysqlDatabase, secondDatabase]) if (name) await mysqlAdmin(ctx, `DROP DATABASE IF EXISTS ${name}`);
     },
   };
 }

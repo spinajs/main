@@ -13,8 +13,8 @@ import { unregisterResource } from '../../src/registry.js';
 
 export type Dialect = 'sqlite' | 'postgres' | 'pglite' | 'mysql';
 
-/** A connection of the test ORM: a dialect, or `other`, a second SQLite `:memory:` database. */
-export type ConnectionName = Dialect | 'other';
+/** A connection of the test ORM: a dialect, `other`, a second SQLite `:memory:` database, or `mysql-b`, a second database on the MySQL server. */
+export type ConnectionName = Dialect | 'other' | 'mysql-b';
 
 export const POSTGRES = { Host: 'localhost', Port: Number(process.env.ORM_TEST_POSTGRES_PORT ?? 15432), User: 'postgres', Password: 'postgres' };
 export const MYSQL = { Host: '127.0.0.1', Port: 13306, User: 'root', Password: 'root' };
@@ -86,7 +86,7 @@ export class TestDb {
   private ownsInstall = false;
   private restoreConfig: () => void = () => undefined;
   private postgresDatabase: string | undefined;
-  private mysqlDatabase: string | undefined;
+  private mysqlDatabases: readonly string[] = [];
 
   private constructor(readonly orm: Orm, readonly dialects: readonly Dialect[]) {}
 
@@ -112,8 +112,11 @@ export class TestDb {
     });
   }
 
-  /** With `postgres`, the 'postgres' connection is a database of its own, dropped by `close()`. */
-  static async open(opts: { postgres?: boolean; other?: boolean; pglite?: boolean; mysql?: boolean } = {}): Promise<TestDb> {
+  /**
+   * With `postgres`, the 'postgres' connection is a database of its own, dropped by `close()`. With `mysqlShared` (and
+   * `mysql`), 'mysql-b' is a second database on the MySQL server, both connections one `SharedServer`.
+   */
+  static async open(opts: { postgres?: boolean; other?: boolean; pglite?: boolean; mysql?: boolean; mysqlShared?: boolean } = {}): Promise<TestDb> {
     let ownsInstall = false;
     try {
       testHost.config();
@@ -133,9 +136,13 @@ export class TestDb {
       connections.push({ Driver: 'orm-driver-pglite', Name: 'pglite', Filename: ':memory:' });
     }
     const mysqlDatabase = opts.mysql ? `authz_orm_${randomBytes(4).toString('hex')}` : undefined;
-    if (mysqlDatabase !== undefined) {
-      await mysqlAdmin(`CREATE DATABASE ${mysqlDatabase}`);
-      connections.push({ Driver: 'orm-driver-mysql', Name: 'mysql', ...MYSQL, Database: mysqlDatabase });
+    const mysqlDatabases = mysqlDatabase === undefined ? [] : opts.mysqlShared ? [mysqlDatabase, `${mysqlDatabase}_b`] : [mysqlDatabase];
+    // The session collation of the server's default: mysql2's default (utf8mb4_unicode_ci) makes `.within()`'s
+    // CAST(id AS CHAR) = resource_id an illegal mix with utf8mb4_0900_ai_ci columns. Drop once v4-orm-mysql-session-collation is in.
+    const shared = opts.mysqlShared ? { SharedServer: 'mysql', Encoding: 'UTF8MB4_0900_AI_CI' } : {};
+    for (const [i, name] of mysqlDatabases.entries()) {
+      await mysqlAdmin(`CREATE DATABASE ${name}`);
+      connections.push({ Driver: 'orm-driver-mysql', Name: i === 0 ? 'mysql' : 'mysql-b', ...MYSQL, Database: name, ...shared });
     }
     const before = { logger: cfg.get<unknown>('logger'), db: cfg.get<unknown>('db') };
     cfg.set('logger', { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] });
@@ -156,7 +163,7 @@ export class TestDb {
       db.ownsInstall = ownsInstall;
       db.restoreConfig = restoreConfig;
       db.postgresDatabase = database;
-      db.mysqlDatabase = mysqlDatabase;
+      db.mysqlDatabases = mysqlDatabases;
       if (database !== undefined) await db.raw(`CREATE SCHEMA IF NOT EXISTS "${database}"`, [], 'postgres');
       return db;
     } catch (e) {
@@ -167,7 +174,7 @@ export class TestDb {
       }
       restoreConfig();
       if (database !== undefined) await dropPostgresDatabase(database).catch(() => undefined);
-      if (mysqlDatabase !== undefined) await mysqlAdmin(`DROP DATABASE IF EXISTS ${mysqlDatabase}`).catch(() => undefined);
+      for (const name of mysqlDatabases) await mysqlAdmin(`DROP DATABASE IF EXISTS ${name}`).catch(() => undefined);
       throw e;
     }
   }
@@ -271,7 +278,7 @@ export class TestDb {
     } finally {
       this.restoreConfig();
       if (this.postgresDatabase !== undefined) await dropPostgresDatabase(this.postgresDatabase);
-      if (this.mysqlDatabase !== undefined) await mysqlAdmin(`DROP DATABASE IF EXISTS ${this.mysqlDatabase}`);
+      for (const name of this.mysqlDatabases) await mysqlAdmin(`DROP DATABASE IF EXISTS ${name}`);
     }
     if (this.ownsInstall) await testHost.uninstallHost();
   }
