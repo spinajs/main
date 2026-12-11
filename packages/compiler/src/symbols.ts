@@ -7,6 +7,12 @@ export function resolveAlias(checker: ts.TypeChecker, symbol: ts.Symbol | undefi
   return symbol !== undefined && (symbol.flags & ts.SymbolFlags.Alias) !== 0 ? checker.getAliasedSymbol(symbol) : symbol;
 }
 
+/** The symbol of the value an identifier reads; for the name of a shorthand property (`{ schema }`) the checker gives the property, not the variable. */
+export function valueSymbolAt(checker: ts.TypeChecker, node: ts.Identifier): ts.Symbol | undefined {
+  const parent = node.parent;
+  return parent && ts.isShorthandPropertyAssignment(parent) && parent.name === node ? checker.getShorthandAssignmentValueSymbol(parent) : checker.getSymbolAtLocation(node);
+}
+
 /** `expr` without the wrappers that leave its value unchanged: parentheses, `as`, `satisfies`, `!` and `<T>`. */
 export function unwrapExpression(expr: ts.Expression): ts.Expression {
   let current = expr;

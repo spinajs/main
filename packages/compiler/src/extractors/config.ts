@@ -5,19 +5,17 @@ import type { ConfigModuleEntry, ConfigUsageEntry } from '@spinajs/manifest';
 import type { Extractor } from '../context.js';
 import { decoratorsOf } from '../decorators.js';
 import { resolveLiteral, withoutUnresolved } from '../schema/explicit.js';
-import { registerChainOf } from './register-chain.js';
-import { tokenKey } from './injections.js';
-import { SCHEMA_REGISTRARS } from './values.js';
+import { defaultSchemas, forwardingCutAt, parameterPath, registeredSchema, schemasPassedBy } from './schema-forwarders.js';
 import { isConfigurationReceiver } from './config-receiver.js';
 import { owningPackage } from '../schema/framework-members.js';
-import { resolveAlias } from '../symbols.js';
+import { resolveAlias, valueSymbolAt } from '../symbols.js';
 
 export const extractConfigModules: Extractor<ConfigModuleEntry> = (ctx, file) => {
   const out: ConfigModuleEntry[] = [];
   // A variable of a dependency's `.d.ts` has no initializer to read; when that package ships a fragment, its own build
   // recorded the schema. A member of a declared type is a value of this package and still warns.
   const declaredByDependency = (expr: ts.Expression): boolean => {
-    const symbol = resolveAlias(ctx.checker, ctx.checker.getSymbolAtLocation(ts.isPropertyAccessExpression(expr) ? expr.name : expr));
+    const symbol = resolveAlias(ctx.checker, ts.isIdentifier(expr) ? valueSymbolAt(ctx.checker, expr) : ctx.checker.getSymbolAtLocation(ts.isPropertyAccessExpression(expr) ? expr.name : expr));
     return (
       symbol?.declarations?.some((d) => {
         const file = d.getSourceFile();
@@ -27,6 +25,13 @@ export const extractConfigModules: Extractor<ConfigModuleEntry> = (ctx, file) =>
     );
   };
   const record = (schemaExpr: ts.Expression | undefined, node: ts.Node): void => {
+    // A function that registers the schema it is given holds none of its own but its parameter's default: each call of
+    // it in this program is checked.
+    const forwarded = schemaExpr && parameterPath(schemaExpr, ctx.checker);
+    if (forwarded) {
+      for (const schema of defaultSchemas(forwarded)) record(schema, node);
+      return;
+    }
     const { value, unresolved } = schemaExpr ? resolveLiteral(ctx.checker, schemaExpr) : { value: undefined, unresolved: [] };
     const schema = value as { $id?: string; $configurationModule?: string } | undefined;
     if (!schema?.$id || !schema.$configurationModule) {
@@ -45,12 +50,11 @@ export const extractConfigModules: Extractor<ConfigModuleEntry> = (ctx, file) =>
     });
   };
   const visit = (node: ts.Node): void => {
-    if (ts.isExpressionStatement(node)) {
-      const e = node.expression;
-      if (ts.isCallExpression(e) && ts.isIdentifier(e.expression) && SCHEMA_REGISTRARS.has(e.expression.text)) record(e.arguments[0], node);
-      const chain = registerChainOf(e);
-      if (chain?.calls.some((c) => c.name === 'asValue' && tokenKey(c.args[0], ctx) === '__configurationSchema__')) record(chain.target, node);
-    }
+    const site = registeredSchema(node, ctx);
+    if (site) record(site.schema, node);
+    for (const schema of schemasPassedBy(node, ctx)) record(schema, node);
+    const cut = forwardingCutAt(node, ctx);
+    if (cut) ctx.info('CMP001', `schema forwarding through ${cut.callee} is followed once around a cycle`, node);
     ts.forEachChild(node, visit);
   };
   visit(file);

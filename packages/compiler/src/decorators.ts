@@ -1,6 +1,6 @@
 import ts from 'typescript';
 import type { ExtractorContext } from './context.js';
-import { resolveAlias, unwrapExpression } from './symbols.js';
+import { resolveAlias, unwrapExpression, valueSymbolAt } from './symbols.js';
 
 /** The slice of the extractor context that literal evaluation needs. */
 export type LiteralContext = Pick<ExtractorContext, 'checker' | 'info'>;
@@ -89,7 +89,7 @@ function primitiveValue(expr: ts.Expression): { value: unknown } | undefined {
 }
 
 function boundValue(expr: ts.Identifier | ts.PropertyAccessExpression, ctx: LiteralContext): { value: unknown } | undefined {
-  const symbol = ctx.checker.getSymbolAtLocation(ts.isIdentifier(expr) ? expr : expr.name);
+  const symbol = ts.isIdentifier(expr) ? valueSymbolAt(ctx.checker, expr) : ctx.checker.getSymbolAtLocation(expr.name);
   const decl = resolveAlias(ctx.checker, symbol)?.valueDeclaration;
   if (!decl) return undefined;
   if (ts.isClassDeclaration(decl)) return { value: decl.name?.text };

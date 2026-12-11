@@ -13,8 +13,8 @@ describe('conditionOf through extractServices', () => {
   it('module-level @Injectable has no condition', () => {
     expect(cond('ConditionalBootstrapper')).to.equal(undefined);
   });
-  it('unconditional registration inside bootstrap() is dynamic', () => {
-    expect(cond('FeatureA')).to.deep.equal({ kind: 'dynamic', reason: 'registered in bootstrap()' });
+  it('unconditional registration inside bootstrap() has no condition: every boot runs it', () => {
+    expect(cond('FeatureA')).to.equal(undefined);
   });
   it('guarded by a @Config property', () => {
     expect(cond('FeatureB')).to.deep.equal({ kind: 'config', path: 'basic.featureB' });
@@ -26,7 +26,7 @@ describe('conditionOf through extractServices', () => {
     expect(cond('FeatureD')).to.deep.equal({ kind: 'dynamic', reason: 'inside ForStatement' });
   });
   it('every dynamic condition has a CMP003 info diagnostic', () => {
-    expect(ctx.diagnostics.filter((d) => d.code === 'CMP003')).to.have.length(2);
+    expect(ctx.diagnostics.filter((d) => d.code === 'CMP003')).to.have.length(1);
   });
 });
 
