@@ -1,10 +1,10 @@
 import ts from 'typescript';
 import type { GlobalMiddlewareRef, MiddlewareRef, PolicyRef } from '@spinajs/manifest';
 import type { ExtractorContext } from '../context.js';
-import { decoratorsOf, identifierName, literalValue, propertyInitializer, type DecoratorInfo } from '../decorators.js';
+import { decoratorsOf, identifierName, initializerOf, literalValue, propertyInitializer, type DecoratorInfo } from '../decorators.js';
 import { decoratorOrigin, originOf } from './decorator-origin.js';
 import { fieldsOf } from './fields-read.js';
-import { initializerOf, isPlainJson, objectLiteralOf } from './object-literals.js';
+import { isPlainJson, objectLiteralOf } from './object-literals.js';
 import { unwrapExpression } from '../symbols.js';
 
 const refOf = (expr: ts.Expression | undefined, ctx: ExtractorContext): string => {
