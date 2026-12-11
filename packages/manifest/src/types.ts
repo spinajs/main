@@ -248,7 +248,7 @@ export interface ModelRelation {
   junction?: { model: string; sourceKey: string; targetKey: string };
 }
 
-/** What `@Tenant(options)` or `registerTenantModel(Model, options)` states. An absent member is the app's `tenancy.orm.*` default, which the build does not know. */
+/** What `@Tenant(options)` or `registerTenantModel(Model, options)` states. An absent member is the app's `tenancy.orm.*` default (`Manifest.tenancyDefaults`). */
 export interface ModelTenant {
   isolation?: 'row' | 'schema';
   /** `false`: the model has no tenant column. */
@@ -474,6 +474,8 @@ export interface Manifest extends Omit<ManifestFragment, 'package'> {
    * values may hold secrets or objects that do not serialize), only `withOptions`. Omitted by a build without configuration or with none.
    */
   globalRouteMiddlewares?: GlobalMiddlewareRef[];
+  /** `isolation`, `column` and `rls` of `tenancy.orm` in the build's configuration: what a tenant model that states none gets. Omitted by a build without configuration or with none of them. */
+  tenancyDefaults?: ModelTenant;
   /** Version of `@spinajs/compiler` that built the manifest; `manifest:diff` warns when base and head differ. Absent in manifests older than the field. */
   compilerVersion?: string;
   generatedAt: string;

@@ -26,7 +26,7 @@ class Captured extends Build {
 
 /** What `system.dirs` holds decides what reaches the compiler; a real configuration is exercised in build-effective-dirs.test.ts. */
 class WithDirs extends Captured {
-  public received?: { effectiveDirs?: Record<string, string[]>; defaultDirs?: Record<string, string[]>; requireAppDirs?: boolean; policy?: unknown };
+  public received?: { effectiveDirs?: Record<string, string[]>; defaultDirs?: Record<string, string[]>; requireAppDirs?: boolean; policy?: unknown; tenancyOrm?: unknown };
 
   public constructor(dirs: unknown) {
     super();
@@ -208,13 +208,15 @@ describe('build', function () {
     });
   });
 
-  it('hands the global route middlewares of the configuration to the compiler', async () => {
+  it('hands the global route middlewares and tenancy.orm of the configuration to the compiler', async () => {
     const entries = ['RouteTiming', { service: 'Audit', options: [1] }];
+    const tenancyOrm = { isolation: 'schema', rls: true };
     const cmd = new WithDirs(undefined);
-    const values: Record<string, unknown> = { 'http.routes.middlewares': entries };
+    const values: Record<string, unknown> = { 'http.routes.middlewares': entries, 'tenancy.orm': tenancyOrm };
     cmd['Config'] = { get: (path: string | string[], fallback: unknown) => values[[path].flat().join('.')] ?? fallback } as unknown as Configuration;
     await cmd.execute({ tsconfig: appBasic, out: join(dir, 'm.json') });
     expect((cmd.received as { globalRouteMiddlewares?: unknown })?.globalRouteMiddlewares).to.deep.equal(entries);
+    expect(cmd.received?.tenancyOrm).to.deep.equal(tenancyOrm);
   });
 
   describe('--authz-ir', () => {
