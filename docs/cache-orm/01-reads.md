@@ -36,6 +36,7 @@ costs nothing):
   relation brought in restrict the joined table, not the main one. Every joined table is `any`; a table read twice is
   `any`. A to-many or many-to-many populate is not part of the parent's reads: its own select reaches the result cache port.
 - `options.partitions(table)` limits the columns a `part` read may name; without it the first qualifying term wins.
+- `options.ignore` leaves top-level statements out of the read set: the filters a principal-scoped source described on `query.Context.principalReads` (an `.accessible()` filter of `@spinajs/authz-orm`), whose rows the source's own tags and key cover.
 - `opaque`: the select holds something whose reads cannot be described: a raw fragment (in a where, a value, a join,
   a column or a group by; the ORM's own `1 = 1` and `1 = 0` excepted), a lazy statement, a sub-select (`whereExist`,
   `whereIn` with a query), a CTE, a populated `@Query` or `@Virtual` relation, or a statement or relation class
