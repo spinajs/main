@@ -37,8 +37,8 @@ Every method below is bound by `Orm`. Before `Orm` resolves, or on a class witho
 | Method | Returns | Behaviour |
 | --- | --- | --- |
 | `query()` | select builder | Builder over the model's table, no column list. |
-| `select()` | select builder | Same, with `select('*')`. |
-| `where(...)` | select builder | `select('*')` plus one `where()` call. Accepts `(column, value)`, `(column, operator, value)`, an object of column values, a `WhereFunction`, a `boolean` or a `Wrap`. |
+| `select()` | select builder | Same as `query()`: no column list, so it compiles to `*` until a `select(column)` narrows it. |
+| `where(...)` | select builder | `query()` plus one `where()` call; a later `select('Id')` compiles to ``SELECT `Id` ``, not `*,Id`. Accepts `(column, value)`, `(column, operator, value)`, an object of column values, a `WhereFunction`, a `boolean` or a `Wrap`. |
 | `all(page?, perPage?)` | select builder | All rows. With `page >= 0` and `perPage > 0` it adds `take(perPage).skip(page * perPage)`; `page` is zero-based. |
 | `get(pk)` | `Promise<model>` | First row with this primary key. Resolves `undefined` when no row matches. |
 | `getOrFail(pk)` | `Promise<model>` | As `get()`, throws `OrmNotFoundException` when no row matches. |

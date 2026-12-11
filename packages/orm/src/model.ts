@@ -1592,15 +1592,15 @@ export const MODEL_STATIC_MIXINS = staticMixins({
     return query;
   },
 
+  // No select('*') here: the column list only appends, so a later select('Id') would compile to `*,Id`;
+  // an empty list compiles to `*` anyway.
   select(): SelectQueryBuilder {
     const { query } = createQuery(this, SelectQueryBuilder);
-    query.select('*');
     return query;
   },
 
   where(column: string | boolean | WhereFunction<any> | RawQuery | Wrap | {}, operator?: Op | any, value?: any): SelectQueryBuilder {
     const { query } = createQuery(this, SelectQueryBuilder);
-    query.select('*');
 
     // where() reads the form from the argument count: a two-argument call must arrive as two.
     return arguments.length < 3 ? query.where(column, operator) : query.where(column, operator, value);
