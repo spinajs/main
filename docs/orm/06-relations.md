@@ -85,7 +85,7 @@ await OrderItem.where('Sku', 'B').orWhere('Order.Total', 10);
 | `@HasMany(targetModel, options?)` | Property typed `Relation<T, Owner>` | `IHasManyDecoratorOptions`: `foreignKey`, `primaryKey`, `orphan`, `factory`, `type` | One-to-many list, `RelationType.Many`. Loaded by a second query. |
 | `@HasManyToMany(junctionModel, targetModel, options?)` | Property typed `Relation<T, Owner>` | `IHasManyToManyDecoratorOptions`: `sourceModelPKey`, `targetModelPKey`, `junctionModelSourcePk`, `junctionModelTargetPk`, `joinMode`, `orphan`, `factory`, `type` | Many-to-many list through `junctionModel`, `RelationType.ManyToMany`. |
 | `@JunctionTable()` | Property of the many-to-many target model, typed as the junction model | none | Receives the junction row's columns as a junction model instance when the target is loaded through a many-to-many populate. |
-| `@Recursive()` | A relation property, placed above its relation decorator | none | Sets `Recursive: true`. Populate loads the whole tree with a recursive CTE, up to 1000 levels on MySQL and SQL Server. Each owner gets its own subtree, whether or not it has a parent. A join or a belongs-to populate in the populate callback is refused with `NotSupported`. Throws `InvalidOperation` when the relation is not declared yet. Supported on `@HasMany` only; populating a recursive relation of another kind (`@BelongsTo`, `@HasManyToMany`, `@Query`, `@Virtual`) throws `NotSupported`. |
+| `@Recursive()` | A relation property, placed above its relation decorator | none | Sets `Recursive: true`. Populate loads the whole tree with a recursive CTE, up to 1000 levels on MySQL and SQL Server. Each owner gets its own subtree, whether or not it has a parent. A join or a belongs-to populate in the populate callback is refused with `NotSupported`. Throws `InvalidOperation` when the relation is not declared yet. Supported on `@HasMany` only; populating a recursive relation of another kind (`@BelongsTo`, `@HasManyToMany`, `@Query`, `@Virtual`) throws `NotSupported`. To walk up to the root, see [Load the parent chain of a node](#load-the-parent-chain-of-a-node). |
 | `@Query(callback, mapper)` | Property typed `Relation<T, Owner>` | `callback(owners)` returns a select builder. `mapper(owner, rows)` returns one model or an array. | Custom relation, `RelationType.Query`. Read-only. |
 | `@Virtual(relationClass?)` | Property typed as a `Relation` subclass | `relationClass`: defaults to the property's declared type, which comes from the manifest in a [build without decorator metadata](../manifest/README.md#building-without-decorator-metadata) | Custom relation, `RelationType.Virtual`. Populate calls `relationClass.populate()` once per owner. |
 
@@ -593,6 +593,34 @@ export async function loadCategoryTree(): Promise<Category[]> {
   return await Category.query().whereNull('parent_id').populate('Children');
 }
 ```
+
+### Load the parent chain of a node
+
+A `@Recursive()` populate loads descendants only; a recursive `@BelongsTo` is refused. To walk up from a node to the root, start from its parent and swap the two `withRecursive()` arguments: `withRecursive(rcKeyName, pkName)` joins each next row on `rcKeyName = <previous row>.pkName`, so `withRecursive('Id', 'parent_id')` follows `parent_id` upwards. The rows come back in no particular order.
+
+```ts sample
+import { Connection, Model, ModelBase, Primary } from '@spinajs/orm';
+
+@Connection('default')
+@Model('categories')
+export class Category extends ModelBase<Category> {
+  @Primary()
+  public Id: number;
+
+  public Name: string;
+
+  public parent_id: number | null;
+}
+
+export async function loadParentChain(node: Category): Promise<Category[]> {
+  // the parent, its parent, ... up to the root; a root's chain is empty
+  return await Category.query().where('Id', node.parent_id).withRecursive('Id', 'parent_id');
+}
+```
+
+- The chain excludes the node itself; start from `where('Id', node.Id)` to include it.
+- `node.parent_id` must have been loaded: `where('Id', undefined)` throws `InvalidArgument`.
+- A cycle in `parent_id` loops until the server's recursion limit (1000 on MySQL and SQL Server; PostgreSQL and SQLite have none). The same holds for a descendant populate.
 
 ### Attach each customer's open orders with a custom query
 

@@ -19,6 +19,8 @@ class RcCategory extends ModelBase<RcCategory> {
 
   public Name: string;
 
+  public parent_id: number | null;
+
   @Recursive()
   @HasMany('RcCategory', { foreignKey: 'parent_id' })
   public Children: Relation<RcCategory, RcCategory>;
@@ -437,5 +439,35 @@ describe('sqlite recursive CTE whose anchor holds a sub-query', function () {
 
     expect(rows.map((r) => r.Id).sort()).to.deep.eq([2, 4]);
     expect(embeddedTables).to.deep.eq(['rc_category']);
+  });
+});
+
+describe('sqlite parent chain of a node, walked up with withRecursive()', function () {
+  this.timeout(25000);
+
+  beforeEach(async () => {
+    const booted = await bootWithTree(undefined);
+    await booted.orm.reloadTableInfo({ models: [RcCategory] });
+  });
+
+  afterEach(() => {
+    DI.clearCache();
+  });
+
+  it('loads the parent chain of a leaf: its parent and the root', async () => {
+    const [leaf] = await RcCategory.query().where('Id', 4);
+
+    const chain = await RcCategory.query().where('Id', leaf.parent_id).withRecursive('Id', 'parent_id');
+
+    expect(chain.map((c) => c.Name)).to.have.members(['a', 'root']);
+    expect(chain).to.have.length(2);
+  });
+
+  it('loads an empty parent chain for a root', async () => {
+    const [root] = await RcCategory.query().where('Id', 1);
+
+    const chain = await RcCategory.query().where('Id', root.parent_id).withRecursive('Id', 'parent_id');
+
+    expect(chain).to.deep.eq([]);
   });
 });
