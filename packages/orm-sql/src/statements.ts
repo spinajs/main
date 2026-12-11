@@ -1,6 +1,6 @@
 import { ORM_DB_VALUE_CONVERTERS, IQueryStatement, JoinMethod, LazyQueryStatement, QueryBuilder, SelectQueryBuilder, WhereBuilder, ModelBase, SqlOperator, BetweenStatement, JoinStatement, ColumnStatement, ColumnRawStatement, InStatement, InQueryStatement, InSetStatement, StartsWithStatement, ExactlyStatement, IQueryStatementResult, RawQueryStatement, WhereStatement, ExistsQueryStatement, ColumnMethodStatement, WhereQueryStatement, WithRecursiveStatement, GroupByStatement, RawQuery, DateWrapper, DateTimeWrapper, TextWrapper, Wrap, ColumnCompareStatement, ColumnConditionStatement, IWhereBuilder, OuterColumn, outerBuilder, qualifierOf, queryOf, WrapStatement, ValueConverter, extractModelDescriptor, escapeLikeValue, IdentifierQuoter, LIKE_ESCAPE_CHARACTER, SET_DELIMITER, IJoinStatementOptions, OrmDriver, ConcatExpression, SqlExpressions, LikeLiteral, IJoinBuilder } from '@spinajs/orm';
 /* eslint-disable prettier/prettier */
-import type { JoinMiddlewareLists } from '@spinajs/orm';
+import type { ISelectQueryBuilder, JoinMiddlewareLists } from '@spinajs/orm';
 import { SqlWhereCompiler } from './compilers.js';
 import { Autoinject, Constructor, IContainer, NewInstance } from '@spinajs/di';
 import { isNullOrWhitespace } from '@spinajs/util';
@@ -529,6 +529,19 @@ export class SqlJoinStatement extends JoinStatement {
     return qualifier ? `${this.Quoter.quote(qualifier)}.${this.Quoter.quote(table)}` : this.Quoter.quote(table);
   }
 
+  /**
+   * `$table$`, unless a join of the query already uses that name: a self join names its side `$Model$`, and SQLite (SQL
+   * Server and MySQL too, on a case-insensitive setup) reads `$folder$` and `$Folder$` as one alias.
+   */
+  protected sourceAlias(builder: ISelectQueryBuilder, separator: string | undefined): string {
+    const taken = new Set(builder.JoinStatements.flatMap((j) => (j instanceof JoinStatement && j.Joined.alias !== undefined ? [j.Joined.alias.toLowerCase()] : [])));
+    let alias = `${separator}${builder.Table}${separator}`;
+    for (let n = 1; taken.has(alias.toLowerCase()); n++) {
+      alias = `${separator}${builder.Table}_${n}${separator}`;
+    }
+    return alias;
+  }
+
   public build(into?: IJoinBuilder, lists?: JoinMiddlewareLists): IQueryStatementResult {
     const method = this._options.method === JoinMethod.RECURSIVE ? JoinMethod.INNER : this._options.method ?? JoinMethod.LEFT;
 
@@ -560,11 +573,12 @@ export class SqlJoinStatement extends JoinStatement {
      * Set owner table alias if not set
      * To avoid errors of NON_UNIQUE columns in joins
      */
-    if (!this._options.builder?.TableAlias) {
-      this._options.builder?.setAlias(`${sourceModelDriver.Options.AliasSeparator}${this._options.builder?.Table}${sourceModelDriver.Options.AliasSeparator}`);
+    const builder = this._options.builder;
+    if (builder && !builder.TableAlias) {
+      builder.setAlias(this.sourceAlias(builder, sourceModelDriver.Options.AliasSeparator));
     }
 
-    const sourceTableAlias = this._options.builder?.TableAlias;
+    const sourceTableAlias = builder?.TableAlias;
     const joinTableAlias = this._options.joinTableAlias ? this._options.joinTableAlias : `${joinModelDriver.Options.AliasSeparator}${joinModel?.Name}${joinModelDriver.Options.AliasSeparator}`;
 
     let sourceTable = sourceModel ? sourceModel.TableName : this._options.builder ? this._options.builder.Table : null;
