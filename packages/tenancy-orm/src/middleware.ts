@@ -11,8 +11,7 @@ import { refuseForeignTenantKeys } from './foreign-keys.js';
 import { stamp } from './insert.js';
 import { placedColumnsReady, requirePlacement } from './placements.js';
 import { keepUpsertInItsTenant } from './upsert.js';
-import { hasTenantModels, nameOf } from './registry.js';
-import { keepTenantColumn, refuseModellessJoins, refuseTenantColumnSpelling, refuseTenantTableSpelling, requireCondition } from './shapes.js';
+import { keepTenantColumn, refuseTenantColumnSpelling, refuseTenantTableSpelling, requireCondition } from './shapes.js';
 import { statementScope } from './statement-scope.js';
 import { STATEMENT_METHODS, isStatement, requireColumn, statementName, targetOf, verbOf } from './target.js';
 import type { TenantTarget } from './target.js';
@@ -95,10 +94,6 @@ export class TenantScopeMiddleware extends QueryMiddleware {
   /** The tenant's own table is the confinement: no predicate, no stamp; a joined row-mode table is confined by onJoin. */
   private scopePlaced(query: QueryBuilder, target: TenantTarget, scope: TenantScope | undefined, name: string): { target: TenantTarget; scope: TenantScope; ready?: void | Promise<void> } | undefined {
     requirePlacement(query, name, scope);
-    if (query instanceof SelectQueryBuilder) {
-      refuseRecursiveQuery(query, name);
-      refuseModellessJoins(query, scope);
-    }
     return scope?.kind === 'tenant' ? { target, scope, ready: placedColumnsReady(query, name, scope.tenant.id) } : undefined;
   }
 
@@ -115,7 +110,6 @@ export class TenantScopeMiddleware extends QueryMiddleware {
     }
     if (query instanceof UpdateQueryBuilder) keepTenantColumn(query, target.entry, scope);
     if (scope.kind === 'all') return;
-    if (query instanceof SelectQueryBuilder) refuseModellessJoins(query, scope);
     if (query instanceof UpdateQueryBuilder) requireCondition(query, target.entry);
     if (query instanceof SelectQueryBuilder || query instanceof UpdateQueryBuilder || query instanceof DeleteQueryBuilder) confine(query, target.entry.column, scope.tenant.id, query.Model);
   }
