@@ -75,7 +75,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    * Diff baseline: a value copy of every persisted column, taken when the row was last read
    * from or written to the database. `null` means the row has never been in the database, which
    * is what classifies it as an INSERT - not the presence of a primary key, because
-   * `setDefaults()` pre-fills @Uuid keys on construction. Written only by `takeSnapshot()` and
+   * `setDefaults()` pre-fills `uuid`-generated keys (`@Primary({ generated: 'uuid' })`) on construction. Written only by `takeSnapshot()` and
    * `clearSnapshot()`.
    */
   private __snapshot__: IModelSnapshot | null = null;
@@ -266,7 +266,7 @@ export class ModelBase<M = unknown> implements IModelBase {
   /**
    * `true` until the row has been in the database: the diff baseline is `null`. This is what
    * classifies the model as an INSERT - not the presence of a primary key, because
-   * `setDefaults()` pre-fills @Uuid keys on construction.
+   * `setDefaults()` pre-fills `uuid`-generated keys (`@Primary({ generated: 'uuid' })`) on construction.
    */
   public get IsNew(): boolean {
     return this.__snapshot__ === null;
@@ -1143,12 +1143,15 @@ export class ModelBase<M = unknown> implements IModelBase {
    * sets default values for model. values are taken from DB default column prop
    */
   protected setDefaults() {
+    const keys = this.ModelDescriptor!.PrimaryKey ?? [];
     this.ModelDescriptor!.Columns?.forEach((c) => {
       if (c.Ignore) {
         return;
       }
 
-      if (c.Uuid) {
+      // A `@Primary() @Uuid()` key is the database's to generate, whichever source the columns came from; an
+      // application-generated key is `@Primary({ generated: 'uuid' })`, filled by generateClientSideKeys() below.
+      if (c.Uuid && !keys.includes(c.Name)) {
         (this as any)[c.Name] = uuidv4();
       } else if (c.DefaultValue instanceof RawQuery) {
         // a server-side expression (postgres `gen_random_uuid()`, `CURRENT_TIMESTAMP`): left unset so the insert takes it
