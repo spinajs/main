@@ -58,7 +58,7 @@ role grants through `users:*`.
 | `GET`    | `/users/:uuid`                                | `users:read`   | One account                                               |
 | `GET`    | `/users/byLogin/:login`                       | `users:read`   | One account, addressed by login                           |
 | `POST`   | `/users`                                      | `users:create` | Create an account ( inactive, no password, invite sent )  |
-| `PATCH`  | `/users/:uuid`                                | `users:update` | Partial update of login / email / role                    |
+| `PATCH`  | `/users/:uuid`                                | `users:update` | Partial update of login / email / role; any other property, `Metadata` included, is refused |
 | `DELETE` | `/users/:uuid`                                | `users:delete` + credential admin guard + fresh auth | Soft delete + session revocation |
 | `PATCH`  | `/users/:uuid/restore`                        | `users:delete` | Clear `DeletedAt`                                         |
 | `GET`    | `/users/profile/:login`                       | `users:read`   | Profile through the configured `UserProfileProvider`      |
@@ -85,8 +85,9 @@ role grants through `users:*`.
 `/user` and the token routes answer 403 to a service, agent or other non-user principal. The metadata permissions are
 decided on each entry's row: users' `user` role holds them with the `owner` relation (its own entries only), `admin.users`
 unconditionally. Reserved keys (credential state such as `2fa:token`) are never listed; a read, update or delete of one
-answers 404 as for a missing entry, and a write of one is refused. A metadata list sorts by `Id`, `Key` or `Type`;
-any other `order.column` answers 400.
+answers 404 as for a missing entry, and a write of one is refused. Credential-bearing metadata (password-reset token, 2FA secret, ban and lockout state)
+is left out of every dehydrated user, in this package and everywhere else. A metadata list sorts by `Id`, `Key` or
+`Type`; any other `order.column` answers 400.
 
 ## Sessions of a user
 
@@ -112,8 +113,9 @@ administrator can tell the devices apart before ending one. A handle that is not
 
 `@spinajs/authn-http` serves four admin routes under `/authn/admin/users/:uuid`: `POST password-reset` (sends the reset),
 `POST mfa-reset`, `DELETE sessions` (ends every session of the user, impersonations included) and `DELETE tokens`
-(revokes every token of the user). 3.0 has no admin route to set a password, expire one or enable two-factor (the owner
-enrols), and no login lockout to clear (authn throttles instead), so `unlock` is gone.
+(revokes every token of the user). There is no admin route to set a password, expire one or enable two-factor (the
+owner enrols), and no login lockout to clear (authn throttles instead). Password and two-factor routes are served by
+`@spinajs/authn-http`, not by this package.
 
 The admin routes do not manage user metadata. `UserMetadataController` serves `/user/:uuid/metadata`, which validates one entry at
 a time. Another user's metadata needs an unconditional `user.metadata` grant (users' `admin.users`); users' `user` role
@@ -190,40 +192,3 @@ export class MyAccountGuard extends AccountGuard { /* ... */ }
 
 This package's config fragment declares the `users:read`, `users:create`, `users:update` and
 `users:delete` permissions.
-
-## Breaking changes in this release
-
-- 3.0: the admin routes sit on `@Access('users:<action>')` instead of `AuthorizedPolicy` + `@Permission`;
-  `readOwn`/`updateOwn`-style grants become conditional grants decided on the addressed row.
-- 3.0: `changePassword`, `password-reset-request`, `expire-password`, `reset2fa`, `2fa/enable`, `2fa/disable`
-  and `unlock` under `/users/security` are gone (404); the credential routes live in `@spinajs/authn-http`.
-- 3.0: the exports `ChangePasswordDto`, `PasswordDto` and the `'expire-password'` action are gone with their routes.
-- 3.0: `GET /user/refresh` is `GET /user`; `GET /user/grants` (see `GET /user/access` of `@spinajs/authz-http`) and
-  `PATCH /user/password` (`@spinajs/authn-http`) answer 404.
-- 3.0: the forced logout `DELETE /users/security/sessions/:uuid` is gone (404). Clients call
-  `DELETE /authn/admin/users/:uuid/sessions` of `@spinajs/authn-http`, which answers `{ revoked }` (the count)
-  and needs `users:credentials` and fresh authentication.
-- 3.0: the session list and the per-handle revoke read the 3.0 `SessionIssuer` and need a session caller and the
-  credential admin guard (see "Sessions of a user"); the revoke also needs fresh authentication. A list entry is
-  `{ Handle, Created, LastSeen, Ip?, UserAgent? }` (`IAdminSessionEntry`); `Expires` is gone.
-- 3.0: changing an `Email` or `Login` through `PATCH /users/:uuid` needs fresh authentication besides
-  `users:update`, the caller's own account included; the body takes `reauthPassword` for that. A change of another
-  account also needs the credential admin guard (`users:credentials`, the target covered, no protected role).
-- 3.0: `DELETE /users/:uuid`, `POST /users/security/deactivate/:uuid` and `POST /users/security/ban/:uuid` need
-  fresh authentication (the body takes `reauthPassword`) and the credential admin guard (action `sessions`:
-  `users:credentials`, the target covered, no protected role) besides `users:delete`. A `users:delete` holder can no
-  longer disable an administrator it does not cover, and under users' guard nobody disables their own account
-  through them, whatever `preventSelfLockout` says.
-- 3.0: the metadata lists sort by `Id`, `Key` or `Type` only; another `order.column` answers 400 (it used to sort
-  by `Value` or `user_id`, and answer 500 for an unknown column).
-- 3.0: `users:*` covers `users:credentials`, which the credential admin guard asks. A role manager holding single
-  `users:<action>` grants without `users:credentials` can no longer hand out `admin.users`.
-- `activate` and `deactivate` moved off `GET`. They are now `POST /users/security/activate/:uuid` and
-  `POST /users/security/deactivate/:uuid`.
-- `activate` now requires `updateAny` instead of `deleteAny`.
-- `GET /users/:uuid` and `GET /users/byLogin/:login` now require `readAny`. They previously required
-  nothing beyond a valid session — any authenticated account could read any other.
-- `PATCH /users/:uuid` no longer accepts `Metadata`, and its body is validated as a partial update
-  ( `Login`, `Email`, `Role` are all optional, unknown properties are rejected ).
-- Credential-bearing metadata ( password-reset token, 2FA secret, ban and lockout state ) is filtered
-  out of every dehydrated user, in this package and everywhere else.
