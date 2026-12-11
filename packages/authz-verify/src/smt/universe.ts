@@ -8,6 +8,8 @@ export interface Universe {
   readonly k: number;
   readonly objects: Readonly<Record<TypeName, readonly ObjectRef[]>>;
   readonly principal: ObjectRef;
+  /** The principal that acts when it is not `principal` (an agent under `inherit`, a request's `actor`); absent, the principal acts. */
+  readonly actor?: ObjectRef;
   readonly resource: ObjectRef;
 }
 
@@ -59,6 +61,11 @@ function comparisons(ir: PolicyIR): Map<string, Set<string>> {
   return out;
 }
 
+/** Every type a caveat's `principalTypes` list. */
+function targetTypes(ir: PolicyIR): Set<TypeName> {
+  return new Set(Object.values(ir.caveats).flatMap((def) => def.principalTypes ?? []));
+}
+
 /** A principal type nothing in the policy names: it stands for every such type. */
 function unnamed(taken: ReadonlySet<TypeName>): TypeName {
   let type = ANY_PRINCIPAL_TYPE;
@@ -86,12 +93,23 @@ export function principalTypes(ir: PolicyIR): TypeName[] {
     }
   }
   // Where companions are refused a caveat reads principal.type as the principal's own type, so each type it names is
-  // searched, and one it does not name.
-  if (ir.principal.companions === 'refuse') addNamed(out, comparisons(ir).get('principal.type') ?? []);
+  // searched, and one it does not name; the types `principalTypes` list are searched always, as the evaluator matches
+  // them against companions too.
+  const named = ir.principal.companions === 'refuse' ? [...(comparisons(ir).get('principal.type') ?? [])] : [];
+  addNamed(out, new Set([...named, ...targetTypes(ir)]));
   // An anyone term admits any principal. Every tuple of the search is free, so a principal of a named type that holds
   // none stands for one of any other type while reading principal.type is refused; only a policy that names no type
   // needs one to search with.
   if (out.size === 0 && Object.values(ir.types).some((t) => Object.values(t.permissions).some(admitsAnyone))) out.add(ANY_PRINCIPAL_TYPE);
+  return [...out].sort();
+}
+
+/** Who may act apart from the principal where a caveat reads `actor.*`: each type `actor.type` is compared with, and one type none names. */
+export function actorTypes(ir: PolicyIR): TypeName[] {
+  const read = comparisons(ir);
+  if (![...read.keys()].some((path) => path.startsWith('actor.'))) return [];
+  const out = new Set(read.get('actor.type') ?? []);
+  out.add(unnamed(out));
   return [...out].sort();
 }
 
@@ -103,12 +121,17 @@ export function principalTypes(ir: PolicyIR): TypeName[] {
 export function universes(ir: PolicyIR, k: number, resourceType: TypeName): Universe[] {
   const all = objects(ir, k);
   if (!own(all, resourceType)) return [];
+  // No literal a policy can write starts with '~', and the model's value of actor.id renames the actor anyway.
+  const actors: Array<ObjectRef | undefined> = [undefined, ...actorTypes(ir).map((type) => ({ type, id: '~actor' }))];
   const out: Universe[] = [];
   for (const type of principalTypes(ir)) {
     // No relation holds on an undeclared type, so its principal needs no objects of its type beside it.
     const principal = own(all, type) ? all[type][0] : { type, id: `${initial(type)}1` };
-    out.push({ k, objects: all, principal, resource: all[resourceType][0] });
-    if (type === resourceType && all[type].length > 1) out.push({ k, objects: all, principal, resource: all[resourceType][1] });
+    for (const actor of actors) {
+      const base = { k, objects: all, principal, ...(actor === undefined ? {} : { actor }) };
+      out.push({ ...base, resource: all[resourceType][0] });
+      if (type === resourceType && all[type].length > 1) out.push({ ...base, resource: all[resourceType][1] });
+    }
   }
   return out;
 }

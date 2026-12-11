@@ -45,6 +45,9 @@ export async function minimize(ir: PolicyIR, s: Scenario, expected: Expectation)
     const next = without(context, path);
     if (await keeps(ir, { ...current, context: next }, expected)) context = next;
   }
-  if (Object.keys(context).length === 0) return { principal: current.principal, resource: current.resource, tuples: current.tuples };
+  if (Object.keys(context).length === 0) {
+    const { context: _emptied, ...rest } = current;
+    return rest;
+  }
   return { ...current, context };
 }

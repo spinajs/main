@@ -41,7 +41,7 @@ export class Encoder {
     readonly universe: Universe,
     private readonly options: EncodeOptions,
   ) {
-    this.caveats = new CaveatEncoder(ir, universe.principal.type);
+    this.caveats = new CaveatEncoder(ir, universe.principal.type, universe.actor?.type);
   }
 
   /** The principal is allowed `permission` on the resource. */
@@ -168,7 +168,7 @@ export class Encoder {
 
   /** The caveat a conditional subject type puts on its tuples, and the formula it adds. */
   private conditional(a: ParsedSubjectType): { caveat: { caveat?: { name: string } }; when: Formula } {
-    return a.caveat === undefined ? { caveat: {}, when: true } : { caveat: { caveat: { name: a.caveat } }, when: this.caveats.formula(a.caveat) };
+    return a.caveat === undefined ? { caveat: {}, when: true } : { caveat: { caveat: { name: a.caveat } }, when: this.caveats.formula(a.caveat, true) };
   }
 
   private arrow(object: ObjectRef, tupleset: RelationName, computed: RelationName, depth: number): Formula {

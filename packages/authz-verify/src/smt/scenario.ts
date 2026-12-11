@@ -22,6 +22,8 @@ export function renderScenario(ir: PolicyIR, name: string, cx: Counterexample): 
     if (t.subject.caveat?.context !== undefined) lines.push(`    caveatContext: ${q(t.subject.caveat.context)}`);
   }
   if (cx.context !== undefined) lines.push(`context: ${q(cx.context)}`);
+  if (cx.principal.companions !== undefined && cx.principal.companions.length > 0) lines.push(`companions: ${q(cx.principal.companions.map(ref))}`);
+  if (cx.actor !== undefined) lines.push(`actor: ${q(ref(cx.actor))}`);
   lines.push('checks:');
   for (const [permission, truth] of Object.entries(cx.outcome)) {
     lines.push(`  - principal: ${q(ref(cx.principal))}`, `    permission: ${q(permission)}`, `    resource: ${q(ref(cx.resource))}`, `    expect: ${truth}`);
