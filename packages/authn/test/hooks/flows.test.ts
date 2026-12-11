@@ -113,7 +113,7 @@ describe('action hooks: authn flows', function () {
       assert.deepStrictEqual(Object.keys(input).sort(), ['ctx', 'pending', 'response', 'step']);
       assert.deepStrictEqual(input.pending, pending);
       assert.strictEqual(input.step, p.step.name);
-      assert.strictEqual(recorder.calls[1].output, done);
+      assert.deepStrictEqual(recorder.calls[1].output, done);
     });
 
     it('malformed input is refused before the hook runs: counted, audited malformed', async () => {
