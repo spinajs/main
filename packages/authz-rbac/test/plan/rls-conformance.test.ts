@@ -5,6 +5,7 @@ import type { PlanTermCompiler, RlsResource } from '@spinajs/authz-orm';
 import { fakeEvaluationContext, fakeModelInitContext, rlsConformance, userPrincipal } from '@spinajs/authz-testing';
 import { Wrapper } from '@spinajs/orm';
 import type { IWhereBuilder } from '@spinajs/orm';
+import { expect } from 'chai';
 import fc from 'fast-check';
 import 'mocha';
 
@@ -44,11 +45,10 @@ interface World {
 const scopes = fc.constantFrom({ type: '$global' }, { type: 'org', id: 'o1' }, { type: 'org', id: 'o2' }, { type: 'project', id: 'p1' }, { type: 'project', id: 'p3' }, { type: 'project' }, { type: 'doc', id: 'd2' }, { type: 'doc', id: 'd5' });
 
 // Only assignments a store accepts: pm at its scope types, team.member at the team; a tag on billing or at $global
-// (a tag carried apart from its role makes the list plan refuse, as for any list). A deny role at a bare ancestor
-// type is left out: checks and RLS apply it, the list plan does not (reported finding), so neither side contains the other.
+// (a tag carried apart from its role makes the list plan refuse, as for any list).
 const assignment = fc
   .record({ subject: fc.oneof(fc.constantFrom(...USERS).map((id): AssignmentSubject => ({ type: 'user', id })), fc.constant(TEAM)), role: fc.constantFrom('viewer', 'editor', 'pm', 'member', 'billing', 'blocked', 'team.member'), scope: scopes, tagged: fc.boolean() })
-  .filter((a) => (a.role !== 'pm' || ['project', 'org'].includes(a.scope.type)) && (a.role !== 'team.member' || ('type' in a.subject && a.scope.type === '$global')) && (a.role !== 'blocked' || 'id' in a.scope || a.scope.type === '$global'))
+  .filter((a) => (a.role !== 'pm' || ['project', 'org'].includes(a.scope.type)) && (a.role !== 'team.member' || ('type' in a.subject && a.scope.type === '$global')))
   .map((a) => ({ ...a, scope: a.role === 'team.member' ? { type: 'team', id: 't1' } : a.scope, tags: a.tagged && (a.role === 'billing' || (a.scope.type === '$global' && a.role !== 'team.member')) ? ['paid'] : [] }));
 
 const world: fc.Arbitrary<World> = fc.record({
@@ -68,7 +68,7 @@ const asPlan = (p: ModelListPlan): AccessPlan | undefined => (p.kind === 'all' ?
 /**
  * R3 for RBAC: the policy `authz:rls` generates for the docs table returns, under each principal's session settings
  * and a role RLS applies to, the rows the RBAC list plan of `.accessible('doc:read')` selects (the engine combines one
- * routed model's plan as is). Assignments at a bare type of an ancestor are the documented widening (⊇).
+ * routed model's plan as is). An assignment at a type-only scope of an ancestor type reaches no row on either side.
  */
 describe('RLS conformance: RBAC (postgres)', function () {
   this.timeout(600_000);
@@ -160,6 +160,23 @@ describe('RLS conformance: RBAC (postgres)', function () {
     return ids(rows);
   }
 
+  it('a type-only scope of an ancestor type reaches no row, in the policy as in the list plan', async () => {
+    const [u1, u2] = USERS.map((id) => userPrincipal(id));
+    const all = Object.keys(PROJECT_OF);
+    await load({
+      owners: Object.fromEntries(all.map((d) => [d, null])),
+      assignments: [
+        { id: 'a0', subject: { type: 'user', id: 'u1' }, role: 'viewer', scope: { type: 'project' }, source: 'db' },
+        { id: 'a1', subject: { type: 'user', id: 'u2' }, role: 'viewer', scope: { type: '$global' }, source: 'db' },
+        { id: 'a2', subject: { type: 'user', id: 'u2' }, role: 'blocked', scope: { type: 'project' }, source: 'db' },
+      ],
+    });
+    expect(await accessible(u1, 'doc:read')).to.deep.equal([]);
+    expect(await rls(u1)).to.deep.equal([]);
+    expect(await accessible(u2, 'doc:read')).to.deep.equal(all);
+    expect(await rls(u2)).to.deep.equal(all);
+  });
+
   it('shows each principal the rows .accessible() lists, on random assignments and owners', async () => {
     await rlsConformance<World>({
       world,
@@ -167,7 +184,6 @@ describe('RLS conformance: RBAC (postgres)', function () {
       comparisons: () => USERS.map((id) => ({ principal: userPrincipal(id), permission: 'doc:read' })),
       accessible,
       rls,
-      expectation: (w) => (w.assignments.some((a) => a.scope.type !== '$global' && a.scope.type !== 'doc' && a.scope.id === undefined) ? 'superset' : 'equal'),
       numRuns: Number(process.env.RLS_CONFORMANCE_RUNS ?? 40),
     });
   });
