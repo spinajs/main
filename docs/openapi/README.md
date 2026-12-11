@@ -129,10 +129,10 @@ A parameter without `wire` throws: the manifest was built by a compiler that doe
 | `file` routes | `200` with `application/octet-stream`, `type: string`, `format: binary` |
 | Any other return type | `200` with the derived schema as `application/json`; with no schema, a `200` that has a description only |
 | `@response` JSDoc tags | The status they name. With a type, `application/json`; without one, a problem response |
-| A route with request parameters | `400` |
-| A route with an `@Access` rule, its own or its controller's, that is not anonymous | `401` and `403`, also when the build could not read the rule's permissions |
-| Status of each entry in the controller's `__http_error_map__` | That status |
+| Status of each entry in the controller's `__http_error_map__` | That status, unless a row above gave it |
+| A route with an `@Access` rule, its own or its controller's, that is not anonymous | `401` and `403` unless a row above gave them, also when the build could not read the rule's permissions |
 | `RouteEntry.idempotency` (`@Idempotent`) | `400`, `409` with a `Retry-After` header and `422`, each only when no row above gave that status; `Idempotent-Replayed` on the `2xx` responses |
+| A route with request parameters | `400`, unless a row above gave it |
 | `CacheControl` or `NoStore` on the route or its controller | `Cache-Control`, `Pragma`, `Vary` and `ETag` headers on the `2xx` responses and a `304`, as [Caching headers](#caching-headers) says |
 | `AuthzFieldsMiddleware` on the route or its controller (`@Access(…, { fields })`) | The `200` schema is an inline copy: every property optional and marked `x-spina-fields: '<permission>'`, the first permission of the route's `@Access`, else of its controller's. `''` when the build could not read the permission (an unread spread); the response is still marked, because the server filters it |
 

@@ -14,7 +14,7 @@ interface RouteId {
 }
 
 const options = { title: 'app-basic', version: '1.0.0', errorSchema: PROBLEM_DETAILS_SCHEMA };
-// a body argument, so the builder gives it a generic 400 of its own
+// a body argument, so the builder implies a 400 for it
 const CREATE: RouteId = { method: 'post', path: '/users/create' };
 // no request arguments, no @Access, no error map: every 4xx it gets comes from @Idempotent
 const HEALTH: RouteId = { method: 'get', path: '/health/get' };
@@ -46,6 +46,14 @@ describe('manifestToOpenApi: @Idempotent routes', () => {
     return copy;
   };
 
+  /** A status the controller's error map gives, as `@HandleException(Duplicate) class X extends Conflict {}` records it. */
+  const withErrorMap = (m: Manifest, id: RouteId, status: number): Manifest => {
+    const controller = m.controllers.find((c) => c.routes.some((r) => r.method === id.method && r.fullPath === id.path));
+    if (!controller) throw new Error(`app-basic has no controller for ${id.method} ${id.path}`);
+    m.values.push({ token: '__http_error_map__', kind: 'map', mapKey: 'Duplicate', value: { response: 'DuplicateAnswer', status }, source: controller.source });
+    return m;
+  };
+
   const operationOf = (m: Manifest, id: RouteId): Json => (manifestToOpenApi(m, options).paths?.[id.path] as Json)[id.method] as Json;
   const responsesOf = (operation: Json): Record<string, Json> => operation.responses as Record<string, Json>;
   const keyParameterOf = (operation: Json): Json | undefined => (operation.parameters as Json[]).find((p) => p.name === 'Idempotency-Key');
@@ -67,11 +75,18 @@ describe('manifestToOpenApi: @Idempotent routes', () => {
     expect(keyParameterOf(operationOf(withIdempotency(CREATE, true), CREATE))?.required).to.equal(true);
   });
 
-  it('keeps the generic 400 of a route with request arguments, and adds the 409 and the 422', () => {
+  it('documents its own 400 on a route with request arguments instead of the implied one, and adds the 409 and the 422', () => {
     const responses = responsesOf(operationOf(withIdempotency(CREATE, false), CREATE));
-    expect(responses['400'].description).to.equal('Bad request');
+    expect(responses['400'].description).to.equal(IDEMPOTENCY_DOC.answers['400']);
     expect(responses['409'].description).to.equal(IDEMPOTENCY_DOC.answers['409']);
     expect(responses['422'].description).to.equal(IDEMPOTENCY_DOC.answers['422']);
+  });
+
+  it("keeps a 409 and a 400 of the controller's error map, which the idempotency answers do not describe", () => {
+    const conflict = responsesOf(operationOf(withErrorMap(withIdempotency(HEALTH, false), HEALTH, 409), HEALTH))['409'];
+    expect(conflict.description).to.equal('Conflict');
+    expect(conflict).to.not.have.property('headers');
+    expect(responsesOf(operationOf(withErrorMap(withIdempotency(HEALTH, false), HEALTH, 400), HEALTH))['400'].description).to.equal('Bad request');
   });
 
   it('leaves a 409 the route documents itself as it is, without Retry-After', () => {
