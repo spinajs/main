@@ -43,7 +43,7 @@ describe('cacheable declarations against the booted Orm', () => {
     // From cq-04 on the invalidation middleware builds the index at the first statement, inside bootCacheApp.
     const run = async (): Promise<void> => {
       app = await bootCacheApp({ register: () => registerCacheable(UnlistedCustomer, { ttl: '1m' }) });
-      await Customer.query().cache({ ttl: '1m' });
+      await Customer.get(1);
     };
 
     await expect(run()).to.be.rejectedWith(CacheUnlistedModel, 'UnlistedCustomer is declared cacheable, but the Orm does not list it');

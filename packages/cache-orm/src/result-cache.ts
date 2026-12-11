@@ -75,10 +75,10 @@ function inheritedRefusal(query: SelectQueryBuilder, read: ReadSet, untracked: r
 }
 
 /** A populate the author did not write never throws: what its parent may not cache runs uncached. */
-function planInherited(query: SelectQueryBuilder, mark: CacheQueryMark): StatementPlan | undefined {
-  const name = mark.cache ?? cacheableOf(query.Model)?.cache ?? DEFAULT_CACHE;
-  const read = describeReads(query);
-  const found = readTags(read.tables);
+function planInherited(models: CacheableModels, query: SelectQueryBuilder, mark: CacheQueryMark): StatementPlan | undefined {
+  const name = mark.cache ?? models.of(query.Model)?.cache ?? DEFAULT_CACHE;
+  const read = describeReads(models, query);
+  const found = models.readTags(read.tables);
   const reason = inheritedRefusal(query, read, found.untracked);
   if (reason !== undefined) {
     cacheSkipped(name, reason);
@@ -88,12 +88,12 @@ function planInherited(query: SelectQueryBuilder, mark: CacheQueryMark): Stateme
 }
 
 /** A lookup by primary key of a model declared with a ttl; anything else is silently not cached. */
-function planRowLookup(query: SelectQueryBuilder): StatementPlan | undefined {
-  const entry = cacheableOf(query.Model);
+function planRowLookup(models: CacheableModels, query: SelectQueryBuilder): StatementPlan | undefined {
+  const entry = models.of(query.Model);
   if (entry === undefined || entry.ttl === undefined || query.Context.principalScopes !== undefined) return undefined;
-  const read = describeReads(query);
+  const read = describeReads(models, query);
   if (read.opaque || read.tables.length !== 1 || read.tables[0].kind !== 'row') return undefined;
-  const found = readTags(read.tables);
+  const found = models.readTags(read.tables);
   if (found.untracked.length > 0) return undefined;
   return { cache: entry.cache ?? DEFAULT_CACHE, tables: found.tables, options: { ttl: entry.ttl, tags: found.tags, layer: 'orm' } };
 }
