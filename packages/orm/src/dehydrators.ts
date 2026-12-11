@@ -103,6 +103,33 @@ function skipsValue(v: unknown, options?: IDehydrateOptions): boolean {
   return (!!options?.skipNull && v === null) || (!!options?.skipUndefined && v === undefined) || (!!options?.skipEmptyArray && Array.isArray(v) && v.length === 0);
 }
 
+/** A populated relation member still to dehydrate, and where its object goes. */
+interface IPendingMember {
+  model: ModelBase;
+  options: IDehydrateOptions;
+  place: (data: unknown) => void;
+  owner: ModelBase;
+  relation: string;
+}
+
+/** Popped after a member's subtree: the member is no longer on the current path. */
+interface ILeaveStep {
+  leave: ModelBase;
+}
+
+type IPendingStep = IPendingMember | ILeaveStep;
+
+/** True when the class or the instance replaces `dehydrateWithRelations()`, as `UserBase` does to filter its metadata. */
+function overridesDehydrate(model: ModelBase): boolean {
+  let standard: unknown;
+  for (let proto: object | null = Object.getPrototypeOf(model); proto !== null; proto = Object.getPrototypeOf(proto)) {
+    if (Object.prototype.hasOwnProperty.call(proto, 'dehydrateWithRelations')) {
+      standard = Reflect.get(proto, 'dehydrateWithRelations');
+    }
+  }
+  return model.dehydrateWithRelations !== standard;
+}
+
 export class StandardModelWithRelationsDehydrator extends StandardModelDehydrator {
   // An explicit stack, not recursion: a deep tree (a long parent chain) overflowed the call stack.
   public dehydrate(model: ModelBase<unknown>, options?: IDehydrateOptions): any {

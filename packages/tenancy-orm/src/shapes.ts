@@ -4,9 +4,9 @@ import type { IQueryStatement, InsertQueryBuilder, QueryBuilder, SelectQueryBuil
 import { TenantRequired } from '@spinajs/tenancy';
 import type { TenantScope } from '@spinajs/tenancy';
 
-import { nameOf, tenantModelOfTable, tenantModels } from './registry.js';
-import type { TenantModelEntry } from './registry.js';
 import { verbOf } from './target.js';
+import { TenantModels, nameOf } from './tenant-models.js';
+import type { TenantModelEntry } from './tenant-models.js';
 
 /** The compiler builds the recursive member of a CTE without the WHERE, so the tenant predicate would reach the anchor only. */
 export function refuseRecursiveQuery(query: SelectQueryBuilder, name: string): void {
@@ -48,17 +48,17 @@ export function requireCondition(query: UpdateQueryBuilder<unknown>, entry: Tena
  * table: the schema-qualified and quoted spellings, an accent, a format character or a trailing space the collation
  * ignores.
  */
-function tenantTableSpelledAs(table: string): TenantModelEntry | undefined {
+function tenantTableSpelledAs(models: TenantModels, table: string): TenantModelEntry | undefined {
   if (/^[A-Za-z0-9_]+$/.test(table)) return undefined;
   const bare = folded(table.replace(/["`[\]]/g, '').split('.').pop() ?? '');
-  return tenantModels().find((entry) => entry.table !== '' && folded(entry.table) === bare);
+  return models.all().find((entry) => entry.table !== '' && folded(entry.table) === bare);
 }
 
 /** A statement on a table that maps no tenant model runs as written, unless its name may be a tenant table's. */
 export function refuseTenantTableSpelling(query: QueryBuilder, scope: TenantScope | undefined): void {
   const table: unknown = query.Table;
   if (scope?.kind === 'all' || typeof table !== 'string') return;
-  const entry = tenantTableSpelledAs(table);
+  const entry = tenantTableSpelledAs(query.Container.resolve(TenantModels), table);
   if (entry === undefined) return;
   throw new InvalidOperation(`tenancy-orm: ${verbOf(query)} on ${table} names a table a database may take for tenant table ${entry.table} of ${nameOf(entry.model)}; name it ${entry.table}; the connection's schema (MySQL/SQLite: .database()) decides where it is`);
 }
@@ -89,7 +89,8 @@ function joinedTables(statements: readonly IQueryStatement[], found: string[]): 
  */
 export function refuseModellessJoins(query: SelectQueryBuilder, scope: TenantScope | undefined): void {
   if (query.Model !== undefined || scope?.kind === 'all') return;
-  const joined = joinedTables(query.JoinStatements, []).find((table) => tenantModelOfTable(table) !== undefined || tenantTableSpelledAs(table) !== undefined);
+  const models = query.Container.resolve(TenantModels);
+  const joined = joinedTables(query.JoinStatements, []).find((table) => models.ofTable(table) !== undefined || tenantTableSpelledAs(models, table) !== undefined);
   if (joined === undefined) return;
   const what = `a select on ${query.Table} without a model joins tenant table ${joined}`;
   if (scope === undefined) throw new TenantRequired(`tenancy-orm: ${what} and needs a tenant scope: run it inside runInTenant(), or leave the scope with a declared reason`);

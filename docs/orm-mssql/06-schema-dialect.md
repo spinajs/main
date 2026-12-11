@@ -72,6 +72,8 @@ What each `TableQueryBuilder` method writes, and whether SQL Server accepts it:
 
 `tableIndexes()` reads `sys.indexes` (heaps and included columns left out) and `tableForeignKeys()` reads `sys.foreign_keys`, both in `Options.Schema` (default `dbo`). The `schema` argument is the database, as `tableInfo()` reads it: without it, or with the connection's own `Database`, they read the connection's database; with another database of the server they read its views (`[<database>].sys.indexes`, ...); a database that does not exist gives `[]`.
 
+`schemaExists(schema)` looks the schema up in `sys.schemas` of the connection's database (`MsSqlSchemaExistsCompiler`). `tablesIn(schema?)` reads the user tables and views of the schema from `sys.objects` (types `U` and `V`, objects SQL Server ships left out, `MsSqlTablesInCompiler`); without a schema it reads `SCHEMA_NAME()`, the default schema of the connection's database user (not `Options.Schema`).
+
 ### Altering tables
 
 `schema().alterTable(name, t => ...)` compiles with `MsSqlAlterTableQueryCompiler` and `MsSqlAlterColumnQueryCompiler`, one statement per change, in this order:

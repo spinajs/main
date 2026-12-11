@@ -131,7 +131,7 @@ export class PglitePool {
     return this.waiting.length;
   }
 
-  /** One lease of the session. With `searchPath` ( a quoted identifier ), the session runs in it before the lease is handed out. */
+  /** One lease of the session. With `searchPath` ( quoted identifiers, comma-separated: `searchPathSql()` ), the session runs in it before the lease is handed out. */
   public async connect(searchPath?: string): Promise<PglitePoolClient> {
     const client = await this.lease();
     if (searchPath === undefined || searchPath === this.searchPath) {

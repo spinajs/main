@@ -27,6 +27,13 @@ export class RendererOrmDriverBridge extends OrmDriver {
   tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
     return window.ipc.__spinaJsIpcBridge.callOnOrmConnection(this.Options.Name, 'tableInfo', name, schema);
   }
+  schemaExists(schema: string): Promise<boolean> {
+    return window.ipc.__spinaJsIpcBridge.callOnOrmConnection(this.Options.Name, 'schemaExists', schema);
+  }
+  // IPC copies a Set with the structured clone algorithm
+  tablesIn(schema?: string): Promise<ReadonlySet<string>> {
+    return window.ipc.__spinaJsIpcBridge.callOnOrmConnection(this.Options.Name, 'tablesIn', schema);
+  }
 
   // Transactions cannot be driven from the renderer: this bridge forwards one statement at a
   // time over IPC and has no connection of its own to hold open. The primitives exist only to

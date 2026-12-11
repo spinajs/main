@@ -32,6 +32,8 @@
 
 `tableIndexes()` reads `INFORMATION_SCHEMA.STATISTICS` (the primary key is the index named `PRIMARY`; functional parts are left out and, like prefix parts (`SUB_PART`), mark the index `inexact`) and `tableForeignKeys()` reads `KEY_COLUMN_USAGE` with `REFERENTIAL_CONSTRAINTS`. MySQL creates an index for every foreign key column, so it reports indexes the other dialects do not.
 
+A schema is a database here. `schemaExists(schema)` reads `INFORMATION_SCHEMA.SCHEMATA` (`MySqlSchemaExistsCompiler`); `tablesIn(schema?)` reads the tables and views of `INFORMATION_SCHEMA.TABLES` (`MySqlTablesInCompiler`), in `DATABASE()` when no schema is given: the connection's database, or the one a `USE` selected; empty when none is selected.
+
 ### `parseColumnDefault(raw, dataType)`
 
 `INFORMATION_SCHEMA.COLUMNS.COLUMN_DEFAULT` is text, so `DEFAULT 0` on a `FLOAT` arrives as `'0'`. `parseColumnDefault()` returns a number when:
