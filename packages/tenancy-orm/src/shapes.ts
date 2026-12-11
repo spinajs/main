@@ -9,13 +9,6 @@ import { verbOf } from './target.js';
 import { TenantModels, nameOf } from './tenant-models.js';
 import type { TenantModelEntry } from './tenant-models.js';
 
-/** The compiler builds the recursive member of a CTE without the WHERE, so the tenant predicate would reach the anchor only. */
-export function refuseRecursiveQuery(query: SelectQueryBuilder, name: string): void {
-  if (query.CteRecursive !== undefined) {
-    throw new NotSupported(`tenancy-orm: ${name} is a recursive query, whose recursive part is not filtered by tenant yet (v4-td-03f-recursive-tenant); walk the tree with queries of its own, or run it inside runAcrossTenants(reason)`);
-  }
-}
-
 // What a database may still take for the same name: letter case, accents, trailing spaces, and characters a collation
 // ignores (format and control characters, fillers). NFKD first: some compatibility letters have no lower case.
 const folded = (name: string): string => name.normalize('NFKD').toLowerCase().replace(/[\p{M}\p{Cf}\p{Cc}\p{Default_Ignorable_Code_Point}]/gu, '').trim();

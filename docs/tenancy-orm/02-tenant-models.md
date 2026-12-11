@@ -58,8 +58,8 @@ confines them first, and the second pass adds nothing.
 - `.acrossTenants(reason)` widens the builder it is called on: on a sub-query it widens that sub-query only, and on a
   statement it does not widen the statement's sub-queries (see [Across tenants](03-across-tenants.md)).
 - A sub-query that ran on its own before it was attached, is used twice, or is cloned after it was confined gets the
-  condition once: a builder whose conditions already end in `AND <column> = '<tenant>'` for the current tenant is not
-  confined again. A query that is attached cannot run on its own
+  condition once: a builder whose conditions already end in the `AND <column> = '<tenant>'` this middleware added for
+  the current tenant is not confined again; the same condition written by the caller is not taken for it. A query that is attached cannot run on its own
   ([Query builder](../orm/05-query-builder.md#important-behaviour)).
 - On a connection with tenant settings a sub-query counts as a statement of the transaction: one in another scope than
   the statement around it throws `TenantSwitchDenied` inside a transaction.
@@ -196,7 +196,8 @@ runs inside a tenant on a connection of that tenant. The rules below are for row
 | with no tenant scope: any statement on a tenant table, or one that holds a [sub-query](#sub-queries) on a tenant model, or a select that joins a tenant table, when it runs | `TenantRequired` |
 | a builder that goes through another model: a model that is no tenant model on a tenant table, a tenant model on another table, a many-to-many populate that involves a tenant model; table names match in any letter case | `NotSupported` inside a tenant; allowed in the all-tenants scope |
 | `truncate` of a tenant table (`driver.truncate('invoice')`, `Model.truncate()`) | `NotSupported` inside a tenant: it would empty the table for every tenant; allowed in the all-tenants scope |
-| a builder whose table name maps no model but may name a tenant table for some database: schema-qualified or quoted in the name (`'dbo.invoice'`, `'"invoice"'`), with an accent, a trailing space, a character a collation may ignore (a soft hyphen, a zero-width space, a control character, a Hangul filler) or a compatibility letter (`'ℐnvoice'`) | `InvalidOperation` inside a tenant and with no scope; name the table as the model does: the connection's schema (on MySQL and SQLite, `.database()`) decides where it is. A join of such a name (also from a model's select) is refused inside a tenant, and with no scope throws `TenantRequired` |
+| a select without a model that joins a tenant table by name or model (`driver.select().from('depot').leftJoin({ joinTable: 'invoice', ... })`) | `NotSupported` inside a tenant, `TenantRequired` with no scope; allowed in the all-tenants scope |
+ a builder whose table name maps no model but may name a tenant table for some database: schema-qualified or quoted in the name (`'dbo.invoice'`, `'"invoice"'`), with an accent, a trailing space, a character a collation may ignore (a soft hyphen, a zero-width space, a control character, a Hangul filler) or a compatibility letter (`'ℐnvoice'`) | `InvalidOperation` inside a tenant and with no scope; name the table as the model does: the connection's schema (on MySQL and SQLite, `.database()`) decides where it is. A join of such a name (also from a model's select) is refused inside a tenant, and with no scope throws `TenantRequired` |
 | in a select of a tenant model, a recursive query (`withRecursive()`, a `@Recursive()` has-many populate) | `NotSupported` inside a tenant: the ORM builds the recursive part without the tenant condition |
 | a join of a tenant table that names no tenant model: `populate()` of a to-one relation or a join through a model that is no tenant model on that table, a join by table name | `NotSupported` inside a tenant; allowed in the all-tenants scope |
 | a join written with a `relation` to a tenant model and a `joinTable` but no `joinModel`, whose table is not the table of the relation's model (`innerJoin({ joinTable: 'carrier', relation: <Depot.Invoice>, ... })`) | `NotSupported` inside a tenant: the SQL reads the join's table, and the tenant column of the relation's model would be put on it; letter case does not count |
@@ -252,6 +253,28 @@ write: one select per such key the statement sets, none when it sets no such key
 counts. An update in the all-tenants scope also reads the tenants of the rows it changes first. Inside a tenant the read
 is confined like any other, so a key of another tenant and a key that names no row are refused the same way, without
 telling whether another tenant has that row. A soft-deleted or archived target counts as a row.
+
+## Recursive queries
+
+A recursive query on a tenant table (`withRecursive()`, a `@Recursive()` has-many populate, a recursive select without
+a model, also one compiled into another statement) runs inside a tenant with the tenant condition in both members of
+the CTE: the anchor rows and every row the walk adds belong to the tenant. A row of another tenant is not in the result
+and the walk does not go below it, so a row of the tenant whose parent belongs to another tenant is reached only as an
+anchor of its own. The soft-delete and archive filters of the model confine every level of the walk too. Across
+tenants the walk reads every tenant. A `@Recursive()` to-one relation is refused by the ORM before the tenant
+middleware sees it.
+
+```ts
+await runInTenant('acme', async () => {
+  // WITH RECURSIVE recursive_cte AS ( SELECT * FROM folder WHERE ( name = ? ) AND tenant_id = ?
+  //   UNION ALL SELECT $recursive$.* FROM folder as $recursive$ INNER JOIN recursive_cte ... WHERE $recursive$.tenant_id = ? ) ...
+  await Folder.where('name', 'root').withRecursive('parent_id', 'Id');
+});
+```
+
+The tenant condition is marked `RowFilter` (`@spinajs/orm`), which is what keeps it in the recursive member; the
+caller's own conditions pick the anchor rows only. A caller's own `where('tenant_id', ...)` carries no such mark, so the
+statement is confined once more.
 
 ## What is not checked
 
