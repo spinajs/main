@@ -1,7 +1,7 @@
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Bool, BooleanValueConverter, Connection, DatetimeValueConverter, Int64ValueConverter, Json, JsonValueConverter, Model, ModelBase, Orm, Primary, Set, SetValueConverter, TimeValueConverter, UniversalValueConverter, UuidConverter, extractDecoratorPropertyDescriptor } from '@spinajs/orm';
-import type { IModelDescriptor, IUniversalConverterOptions, ValueConverter } from '@spinajs/orm';
+import type { IColumnDescriptor, IDehydrateOptions, IModelDescriptor, IUniversalConverterOptions, ValueConverter } from '@spinajs/orm';
 import { SqlBooleanValueConverter, SqlSetConverter } from '@spinajs/orm-sql';
 import { MethodNotImplemented } from '@spinajs/exceptions';
 import { TimeSpan } from '@spinajs/util';
@@ -32,8 +32,14 @@ class TaggedJsonConverter extends JsonValueConverter {
 }
 
 class ReversedUuidConverter extends UuidConverter {
-  public toDB(value: string | Uint8Array): Uint8Array | null {
-    const bytes = super.toDB(value);
+  public toDB(value: string | Uint8Array, model?: ModelBase, column?: IColumnDescriptor, options?: unknown): Buffer | Uint8Array | null;
+  public toDB(value: string | Uint8Array, model: ModelBase | undefined, column: IColumnDescriptor | undefined, options: unknown, dehydrateOptions: IDehydrateOptions | undefined): string | null;
+  public toDB(value: string | Uint8Array, model?: ModelBase, column?: IColumnDescriptor, options?: unknown, ...dehydrating: [IDehydrateOptions?]): Buffer | Uint8Array | string | null {
+    if (dehydrating.length > 0) {
+      return super.toDB(value, model, column, options, dehydrating[0]);
+    }
+
+    const bytes = super.toDB(value, model, column, options);
     return bytes ? Buffer.from(bytes).reverse() : null;
   }
 
@@ -322,6 +328,7 @@ describe('sqlite: a column declaring a subclass of a shipped converter', functio
     expect(Buffer.isBuffer(stored)).to.eq(true);
     expect(Buffer.from(stored as Buffer).reverse().toString('hex')).to.eq(UID.replace(/-/g, ''));
     expect((await read(5)).Uid).to.eq(UID);
+    expect((await read(5)).dehydrate().Uid).to.eq(UID);
   });
 
   it('DatetimeValueConverter: a subclass of the base class runs on write and read', async () => {
