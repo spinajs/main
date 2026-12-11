@@ -169,6 +169,7 @@ Keep the subclass out of every `system.dirs.cli` directory: it inherits the `mig
 
 ## Important behaviour
 
+- **It sees only the modules something imported.** A driver, a model and a migration registered by its decorator exist once their module is imported. The bin imports your config files, its command directories and the modules your app lists in [`system.cli.imports`](../cli/01-running-the-cli.md#configuration), not your app's entry file; list the module that imports your driver and your models there.
 - **The command boots in tool mode.** An ordinary `DI.resolve(Orm)` would refuse the pending migrations this command is meant to apply; `resolveCliMigrator()` disables that check. See [The CLI migrator](06-cli-orm.md).
 - **It runs on a configuration still written for 3.0.** Tool mode does not read `Migration.OnStartup`, so the first `migrate-up` after the upgrade works; the application's boot then fails until the key is removed.
 - **`migrate-up` seeds what it applied.** `data()` runs once every migration of the run is applied, under the run lock; it may resolve services that inject the `Orm`. A run that fails on a migration seeds none of the ones it applied before it, and a later run finds them applied: run [`migrate-seed`](09-seeding.md) for them. `--skip-seed` leaves every seed to `migrate-seed`.
