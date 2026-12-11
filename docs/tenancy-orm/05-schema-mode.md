@@ -35,7 +35,7 @@ sequenceDiagram
 - The package creates no tenant schema: provision the schema and run its migrations before the tenant's first
   statement.
 
-## Installing the engine
+## Which connections serve schema mode
 
 ```ts
 import '@spinajs/tenancy-orm';
@@ -43,8 +43,7 @@ import '@spinajs/orm-postgres';   // tests on PGlite: '@spinajs/orm-pglite'
 ```
 
 `@spinajs/tenancy-orm` holds the tenant rules of schema mode and asks the ORM driver of the base connection for what
-only the database knows. Importing `@spinajs/tenancy-orm-postgres` or `@spinajs/tenancy-orm-pglite` is no longer needed
-for schema mode: the driver package of the connection is enough.
+only the database knows. The driver package of the connection is all schema mode needs.
 
 | `OrmDriver` method | What `tenancy-orm` asks |
 | --- | --- |
@@ -204,7 +203,7 @@ the server down for every tenant.
 
 ## Measured
 
-`packages/tenancy-orm-pglite/test/measure/placements.measure.ts` in `@spinajs/tenancy-orm-pglite` (not part of the suite) opens a tenant connection for each of 500 schemas, with
+`packages/tenancy-orm/test/measure/placements.measure.ts` (not part of the suite) opens a tenant connection for each of 500 schemas, with
 the `tenancy.orm.pool` defaults and every connection kept registered:
 
 ```text

@@ -9,7 +9,6 @@ export { TenantScopeMiddleware } from './middleware.js';
 // Registers TenantConnectionRouter as the ConnectionRouter of the Orm and TenantPlacementMiddleware as a QueryMiddleware.
 export { TenantConnectionRouter, TenantPlacementMiddleware, placementName, tenantRouter } from './placements.js';
 export type { TenantPlacementConnection } from './placements.js';
-export { TenantPlacementDriver, placementDriverOf } from './placement-driver.js';
 // Reads the columns of schema-mode models once an Orm has resolved.
 export { placedModels, refreshPlacedColumns, warmPlacedColumns } from './placed-columns.js';
 // Registers TenantJoinMiddleware as a QueryMiddleware.

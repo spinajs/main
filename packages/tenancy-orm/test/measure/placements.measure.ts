@@ -10,11 +10,9 @@ import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import { createTestDatabase } from '@spinajs/testing-orm';
 
-import { refreshPlacedColumns } from '@spinajs/tenancy-orm';
-// registers the placement drivers of PGlite and PostgreSQL
-import '../../src/index.js';
+import { refreshPlacedColumns } from '../../src/index.js';
 import { PlacedInvoice, SharedUser, declarePlaced, forgetPlaced, provisionSchema } from '../support/placed-models.js';
-import { POSTGRES, onAdmin, postgresReachable } from '../support/postgres.js';
+import { POSTGRES, onAdmin, postgresReachable } from '../support/rls-app.js';
 import { inTenant } from '../support/scope.js';
 import { seedTenant } from '../support/tenants.js';
 import { TestTenantModels } from '../support/tenant-models.js';

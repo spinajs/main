@@ -3,7 +3,7 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { QueryContext, RuntimeConnectionLimit } from '@spinajs/orm';
 
-import { refreshPlacedColumns } from '@spinajs/tenancy-orm';
+import { refreshPlacedColumns } from '../src/index.js';
 import { bootPlacedApp } from './support/pglite.js';
 import type { PlacedApp } from './support/pglite.js';
 import { PlacedInvoice, SharedUser, forgetPlaced, provisionSchema } from './support/placed-models.js';

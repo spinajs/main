@@ -8,8 +8,6 @@ import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import { TEST_PGLITE_INSTANCE, createTestDatabase } from '@spinajs/testing-orm';
 // registers the configuration schema, the query middleware and the connection router before the Orm resolves
-import '@spinajs/tenancy-orm';
-// registers the placement drivers of PGlite and PostgreSQL
 import '../../src/index.js';
 import { declarePlaced } from './placed-models.js';
 import { TestTenantModels } from './tenant-models.js';
