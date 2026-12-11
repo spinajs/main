@@ -4,7 +4,7 @@ import { SelectQueryBuilder, SelectQueryExtension } from '@spinajs/orm';
 import type { QueryBuilder, QueryExtension } from '@spinajs/orm';
 import { readSet } from './read-set.js';
 import type { ReadSet, ReadSetOptions } from './read-set.js';
-import { readTags } from './read-tags.js';
+import { readSetTags } from './read-tags.js';
 import { statementKey } from './statement-key.js';
 
 /** The read set of a select of `_Row` rows; the row type only names the builder's type parameter, which every declaration merged into the builder must. */
@@ -37,7 +37,7 @@ const methods: QueryExtension['methods'] = {
   },
 
   cacheTags(this: QueryBuilder, options?: ReadSetOptions): string[] | undefined {
-    return readTags(readSet(selectOf(this, 'cacheTags'), options));
+    return readSetTags(readSet(selectOf(this, 'cacheTags'), options));
   },
 
   async cacheKey(this: QueryBuilder): Promise<string> {
