@@ -1,0 +1,71 @@
+import { expect } from 'chai';
+import 'mocha';
+import sinon from 'sinon';
+import { cache } from '@spinajs/cache';
+import type { TestApp } from '@spinajs/testing';
+import { RedisCacheConnection, RedisCacheStore } from '../src/index.js';
+import { versionKey } from '../src/keys.js';
+import { HOUR, mockApp, settle } from './support.js';
+
+describe('RedisCacheStore in a cache', () => {
+  let app: TestApp;
+
+  afterEach(async () => {
+    sinon.restore();
+    await app.dispose();
+  });
+
+  it('is the store a cache names: one computation, hits afterwards, a miss after an invalidation', async () => {
+    app = await mockApp({ caches: { shared: { store: 'RedisCacheStore' } } });
+    let runs = 0;
+    const compute = async (): Promise<{ at: Date; n: number }> => ({ at: new Date(0), n: (runs += 1) });
+    expect(await cache('shared').wrap('k', { ttl: '1m', tags: ['any:t'] }, compute)).to.deep.eq({ at: new Date(0), n: 1 });
+    expect(await cache('shared').wrap('k', { ttl: '1m', tags: ['any:t'] }, compute)).to.deep.eq({ at: new Date(0), n: 1 });
+    await cache('shared').invalidate(['any:t']);
+    expect(await cache('shared').get('k')).to.eq(undefined);
+    expect(runs).to.eq(1);
+  });
+
+  it("strict: a tiered cache over Redis sees another process's bump at once", async () => {
+    app = await mockApp({ caches: { shared: { store: 'TieredCacheStore', lower: 'RedisCacheStore', consistency: 'strict' } } });
+    await cache('shared').set('k', 7, { ttl: '1m', tags: ['any:t'] });
+    expect(await cache('shared').get('k')).to.eq(7);
+    const elsewhere = new RedisCacheStore().useConnection(await app.resolve(RedisCacheConnection), HOUR);
+    await elsewhere.bump([{ tag: 'any:t', version: 'elsewhere' }]);
+    expect(await cache('shared').get('k')).to.eq(undefined);
+  });
+
+  it('reads a Redis that fails as a miss and returns the computed value', async () => {
+    app = await mockApp({ caches: { shared: { store: 'RedisCacheStore' } } });
+    const connection = await app.resolve(RedisCacheConnection);
+    sinon.stub(connection.client, 'evalsha').rejects(new Error('connection lost'));
+    expect(await cache('shared').wrap('k', { ttl: '1m' }, async () => 'fresh')).to.eq('fresh');
+    expect(await cache('shared').get('k')).to.eq(undefined);
+  });
+
+  // Fails when an invalidation reaches only the caches this process has read or written.
+  it('a process that never read through the cache still invalidates it in Redis', async () => {
+    app = await mockApp({ caches: { shared: { store: 'RedisCacheStore' } } });
+    const elsewhere = new RedisCacheStore().useConnection(await app.resolve(RedisCacheConnection), HOUR);
+    await elsewhere.set('k', { value: new Uint8Array([1]), tags: ['any:t'], versions: await elsewhere.versions(['any:t']), storedAt: Date.now(), ttlMs: 60_000, swrMs: 0 });
+    await cache('shared').invalidate(['any:t']);
+    expect((await elsewhere.get('k'))?.valid).to.not.eq(true);
+  });
+
+  // Fails without the replay of refused bumps (the entry from before the refused bump is read as valid once Redis
+  // answers) and when the kept bump is never sent (the tag's version does not move).
+  it('sends a bump Redis refused before its next read, so the entry from before it is not served', async () => {
+    app = await mockApp({ caches: { shared: { store: 'RedisCacheStore' } } });
+    const connection = await app.resolve(RedisCacheConnection);
+    const tagKey = versionKey(connection.keyPrefix, 'any:t');
+    await cache('shared').set('k', 7, { ttl: '1m', tags: ['any:t'] });
+    const before = await connection.client.get(tagKey);
+    const refuse = sinon.stub(connection.client, 'evalsha').rejects(new Error('connection lost'));
+    await cache('shared').invalidate(['any:t']);
+    // The bus echo applies the bump again a few microtasks later; it must be refused too, or it alone would move the tag.
+    await settle();
+    refuse.restore();
+    expect(await cache('shared').get('k')).to.eq(undefined);
+    expect(await connection.client.get(tagKey)).to.not.eq(before);
+  });
+});

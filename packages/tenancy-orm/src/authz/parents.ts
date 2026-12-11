@@ -2,10 +2,10 @@ import { AuthzConfigError, AuthzContributor } from '@spinajs/authz';
 import type { AuthzContribution } from '@spinajs/authz';
 import { classesOf, entryOf, registerParentSource, registeredTypes } from '@spinajs/authz-orm';
 import type { ParentEntry } from '@spinajs/authz-orm';
-import { Injectable, Singleton } from '@spinajs/di';
+import { DI, Injectable, Singleton } from '@spinajs/di';
 import { extractModelDescriptor } from '@spinajs/orm';
 
-import { nameOf, onTenantModelRegistered, tenantModelOf } from '../registry.js';
+import { TENANT_MODEL_DECLARED, TenantModels, nameOf } from '../tenant-models.js';
 import { TENANT_TYPE } from './names.js';
 
 type TenantLookup = (model: unknown) => { readonly isolation: string; readonly column: string } | undefined;
@@ -18,7 +18,7 @@ const schemaModeRefusal = (model: unknown, type: string): string =>
  * only for `@AccessResource` classes, so a schema-mode tenant model it sees is refused in every process that imports
  * this entry, whenever the model's entry is first built.
  */
-export function tenantParentOf(model: unknown, lookup: TenantLookup = tenantModelOf): readonly ParentEntry[] {
+export function tenantParentOf(model: unknown, lookup: TenantLookup = (model) => DI.resolve(TenantModels).of(model)): readonly ParentEntry[] {
   const tenant = lookup(model);
   if (tenant === undefined) return [];
   if (tenant.isolation !== 'row') throw new AuthzConfigError(schemaModeRefusal(model, ''));
@@ -27,15 +27,15 @@ export function tenantParentOf(model: unknown, lookup: TenantLookup = tenantMode
 }
 
 registerParentSource(tenantParentOf);
-// authz-orm caches entries: one built before a late registerTenantModel() would keep no tenant parent.
-onTenantModelRegistered(() => registerParentSource(tenantParentOf));
+// authz-orm caches entries: one built before the class was declared would keep no tenant parent.
+DI.on(TENANT_MODEL_DECLARED, () => registerParentSource(tenantParentOf));
 
 /**
  * What the authz domain boot refuses, so that an app fails at the boot and not at its first query: a schema-mode tenant
  * model that is an `@AccessResource` (authz keeps one ancestor table for every tenant and ids repeat across tenant
  * schemas), and a tenant column declared as a `@Parent` of another type, which reading the entry reports.
  */
-export function checkTenantResources(lookup: TenantLookup = tenantModelOf): void {
+export function checkTenantResources(lookup: TenantLookup = (model) => DI.resolve(TenantModels).of(model)): void {
   for (const type of registeredTypes()) {
     for (const model of classesOf(type)) {
       const tenant = lookup(model);

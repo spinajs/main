@@ -49,7 +49,8 @@ are passed.
   statement otherwise, because the driver runs the compilation `lookup` was given.
 - That one compile is the compile of an execution, like the driver's own: a `QueryMiddleware.onJoin()` reads
   `executing: true` in it and may refuse the join there.
-- A select inside a transaction is never passed, nor is a select that a middleware's `transactional()` wrapped in a
+- A select inside a transaction (`TransactionInScope`, which also covers one issued while its COMMIT or ROLLBACK is in
+  flight) is never passed, nor is a select that a middleware's `transactional()` wrapped in a
   transaction of its own: a cached answer could hide the transaction's own uncommitted writes or predate its snapshot.
   A select issued in an `afterCommit()` callback runs once the transaction ended and is passed.
 

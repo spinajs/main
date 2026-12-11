@@ -2,27 +2,22 @@ import { Injectable } from '@spinajs/di';
 import { NotSupported } from '@spinajs/exceptions';
 import { DeleteQueryBuilder, InsertQueryBuilder, QueryMiddleware, SelectQueryBuilder, TruncateTableQueryBuilder, UpdateQueryBuilder, forQueries } from '@spinajs/orm';
 import type { QueryBuilder } from '@spinajs/orm';
-import { TenantRequired, tenantScope } from '@spinajs/tenancy';
+import { TenantRequired } from '@spinajs/tenancy';
 import type { TenantScope } from '@spinajs/tenancy';
 
 import { confine } from './confine.js';
 import { embeddedSelects } from './embedded.js';
 import { refuseForeignTenantKeys } from './foreign-keys.js';
 import { stamp } from './insert.js';
+import { placedColumnsReady, requirePlacement } from './placements.js';
 import { keepUpsertInItsTenant } from './upsert.js';
-import { hasTenantModels, nameOf } from './registry.js';
-import { keepTenantColumn, refuseJoinedTenantTables, refuseModellessJoins, refusePartlyFiltered, refuseTenantColumnSpelling, refuseTenantTableSpelling, requireCondition } from './shapes.js';
+import { keepTenantColumn, refuseTenantColumnSpelling, refuseTenantTableSpelling, requireCondition } from './shapes.js';
+import { statementScope } from './statement-scope.js';
 import { STATEMENT_METHODS, isStatement, requireColumn, statementName, targetOf, verbOf } from './target.js';
 import type { TenantTarget } from './target.js';
 import { refuseEscapeUnderRls } from './session.js';
+import { TenantModels, nameOf } from './tenant-models.js';
 import { keepOneScopePerTransaction } from './transaction.js';
-
-/** `.acrossTenants(reason)` is the all-tenants scope of one statement. */
-function statementScope(query: QueryBuilder): TenantScope | undefined {
-  const reason = query.Context.tenancy?.across;
-  // A blank reason can only have been written past .acrossTenants(): it is no mark, the statement stays in its scope.
-  return reason === undefined || reason.trim() === '' ? tenantScope() : { kind: 'all', reason };
-}
 
 function refuseUnconfined(query: QueryBuilder): void {
   const builtBy = query.Context.unconfined;
@@ -42,11 +37,11 @@ export class TenantScopeMiddleware extends QueryMiddleware {
   async beforeQueryExecution(query: QueryBuilder): Promise<void> {
     // Ahead of the gate: rows of every tenant (the decision log) exist while no tenant model is registered.
     refuseUnconfined(query);
-    // hasTenantModels() is read here, not in `when`: a builder may hold a list resolved before the first registerTenantModel().
     // isStatement() covers a registration without the `when`.
-    if (!hasTenantModels() || !isStatement(query)) return;
+    if (!query.Container.resolve(TenantModels).Any || !isStatement(query)) return;
     const confined = this.scopeStatement(query);
-    this.scopeEmbedded(query);
+    // an embedded select on a schema-mode model waits for its columns too
+    await Promise.all([confined?.ready, ...this.scopeEmbedded(query)]);
     if (confined !== undefined) await refuseForeignTenantKeys(query, confined.target, confined.scope);
     await this.keepUpsertAcrossTenants(query);
   }
@@ -63,27 +58,21 @@ export class TenantScopeMiddleware extends QueryMiddleware {
    * were a statement: by its own `.acrossTenants()` mark, not the statement's. Outer before inner, so the walk also
    * reaches a sub-query that confine() moved into a group.
    */
-  private scopeEmbedded(query: QueryBuilder): void {
-    for (const sub of embeddedSelects(query)) {
-      this.scopeStatement(sub);
-      this.scopeEmbedded(sub);
-    }
+  private scopeEmbedded(query: QueryBuilder): Array<void | Promise<void>> {
+    return embeddedSelects(query).flatMap((sub) => [this.scopeStatement(sub)?.ready, ...this.scopeEmbedded(sub)]);
   }
 
   /** The tenant table and scope of a statement that runs on one, else undefined. */
-  private scopeStatement(query: QueryBuilder): { target: TenantTarget; scope: TenantScope } | undefined {
+  private scopeStatement(query: QueryBuilder): { target: TenantTarget; scope: TenantScope; ready?: void | Promise<void> } | undefined {
     const scope = statementScope(query);
     keepOneScopePerTransaction(query, scope);
     const target = targetOf(query);
     if (target === undefined) {
       refuseTenantTableSpelling(query, scope);
-      if (query instanceof SelectQueryBuilder) {
-        refuseJoinedTenantTables(query, scope);
-        refuseModellessJoins(query, scope);
-      }
       return undefined;
     }
     const name = statementName(query, target.entry);
+    if (target.entry.isolation === 'schema') return this.scopePlaced(query, target, scope, name);
     if (scope === undefined) throw new TenantRequired(`tenancy-orm: ${name} needs a tenant scope: run it inside runInTenant(), or leave the scope with a declared reason`);
     refuseEscapeUnderRls(query, scope, name);
     if (query instanceof TruncateTableQueryBuilder && scope.kind === 'tenant') {
@@ -102,6 +91,12 @@ export class TenantScopeMiddleware extends QueryMiddleware {
     return { target, scope };
   }
 
+  /** The tenant's own table is the confinement: no predicate, no stamp; a joined row-mode table is confined by onJoin. */
+  private scopePlaced(query: QueryBuilder, target: TenantTarget, scope: TenantScope | undefined, name: string): { target: TenantTarget; scope: TenantScope; ready?: void | Promise<void> } | undefined {
+    requirePlacement(query, name, scope);
+    return scope?.kind === 'tenant' ? { target, scope, ready: placedColumnsReady(query, name, scope.tenant.id) } : undefined;
+  }
+
   /**
    * A statement of the tenant model on its own table, in a tenant or the all-tenants scope, and a statement without a
    * model on a tenant table inside a tenant.
@@ -115,11 +110,7 @@ export class TenantScopeMiddleware extends QueryMiddleware {
     }
     if (query instanceof UpdateQueryBuilder) keepTenantColumn(query, target.entry, scope);
     if (scope.kind === 'all') return;
-    if (query instanceof SelectQueryBuilder) {
-      refusePartlyFiltered(query, statementName(query, target.entry));
-      refuseModellessJoins(query, scope);
-    }
     if (query instanceof UpdateQueryBuilder) requireCondition(query, target.entry);
-    if (query instanceof SelectQueryBuilder || query instanceof UpdateQueryBuilder || query instanceof DeleteQueryBuilder) confine(query, target.entry.column, scope.tenant.id);
+    if (query instanceof SelectQueryBuilder || query instanceof UpdateQueryBuilder || query instanceof DeleteQueryBuilder) confine(query, target.entry.column, scope.tenant.id, query.Model);
   }
 }

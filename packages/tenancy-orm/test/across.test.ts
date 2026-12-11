@@ -8,10 +8,10 @@ import { DataException, InsertBehaviour, InsertQueryBuilder, Orm, OrmException, 
 import type { OrmDriver, QueryBuilder } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 import { TenantMismatch, TenantRequired, TenantSwitchDenied, runAcrossTenants, runInTenant } from '@spinajs/tenancy';
-import { register, unregisterTenantModel } from '../src/registry.js';
 import { bootApp } from './support/app.js';
 import { Badge, Carrier, Depot, Folder, Invoice, InvoiceLine, InvoiceTag, InvoiceView, Orphan, Tag, TenantOwned } from './support/models.js';
 import { everywhere, inTenant } from './support/scope.js';
+import { TestTenantModels } from './support/tenant-models.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -206,8 +206,8 @@ describe('.acrossTenants()', function () {
     });
 
     it('widens the junction delete on a connection without tenant settings', async () => {
-      unregisterTenantModel(TenantOwned);
-      register(TenantOwned, undefined, '@Tenant()');
+      const models = DI.resolve(TestTenantModels);
+      models.declare(TenantOwned, {});
       try {
         await inTenant('t1', () =>
           a1.Tags.sync(function () {
@@ -215,8 +215,7 @@ describe('.acrossTenants()', function () {
           }),
         );
       } finally {
-        unregisterTenantModel(TenantOwned);
-        register(TenantOwned, { rls: true }, '@Tenant()');
+        models.forget(TenantOwned);
       }
       expect(await links()).to.deep.eq(['t1 A-1 kept', 't2 A-1 kept', 't2 B-1 dropped']);
     });
@@ -313,10 +312,10 @@ describe('.acrossTenants()', function () {
   });
 
   it('leaves the shape rules of part 2 as they are in the all-tenants scope', async () => {
-    // B9: another table on a tenant model passes in the all-tenants scope, and the to-one and recursive refusals are about the tenant predicate.
+    // B9: another table on a tenant model passes in the all-tenants scope; a to-one populate is confined, and the recursive refusal comes from the ORM.
     expect(await inTenant('t1', () => Invoice.query().from('carrier').acrossTenants('report'))).to.be.an('array');
     expect(codes(await inTenant('t1', () => Invoice.query().populate('Carrier').acrossTenants('report')))).to.deep.eq(['A-1', 'B-1']);
-    await expect(inTenant('t1', () => Invoice.query().populate('Carrier'))).to.be.rejectedWith(NotSupported, 'populates the to-one relation Carrier');
+    expect(codes(await inTenant('t1', () => Invoice.query().populate('Carrier')))).to.deep.eq(['A-1']);
     await expect(inTenant('t1', () => Folder.query().populate('Parent'))).to.be.rejectedWith(NotSupported, '@Recursive() is supported on a has-many relation only: Parent of Folder');
     await expect(inTenant('t1', () => Orphan.query().acrossTenants('report'))).to.be.rejectedWith(InvalidOperation, 'has no column tenant_id');
     expect(() => InvoiceView.query().acrossTenants('report')).to.throw(InvalidOperation, '(InvoiceView)');

@@ -15,6 +15,7 @@ export * from './schema.js';
 export * from './column-kind.js';
 export * from './schema-providers.js';
 export * from './statements.js';
+export * from './row-filters.js';
 export * from './exceptions.js';
 export * from './converters.js';
 export * from './decorators.js';
