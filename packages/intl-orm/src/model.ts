@@ -1,11 +1,13 @@
 import { DI } from '@spinajs/di';
-import { baselineValue, InsertBehaviour, ModelBase, snapshotValue } from '@spinajs/orm';
+import { baselineValue, Ignore, InsertBehaviour, ModelBase, snapshotValue } from '@spinajs/orm';
 import _ from 'lodash';
 import { IntlResource } from './models/IntlResource.js';
 import { Configuration } from '@spinajs/configuration-common';
 import { guessLanguage } from '@spinajs/intl';
 import { DateTime } from 'luxon';
 export class Translatable extends ModelBase {
+  // The language the entity holds and saves into, not a column: a table may have a Language column of its own.
+  @Ignore()
   protected Language: string;
 
   /** Set while update() writes the row in a non-default language: the row keeps its default-language text. */
