@@ -1,7 +1,7 @@
 import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
-import { Configuration } from '@spinajs/configuration';
+import { Configuration, InvalidConfiguration, registerConfigurationSchema } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { DbTimeSource, SqlDbTimeSource } from '@spinajs/durable';
 import { ConcurrencyConflict, InvalidArgument, InvalidOperation, NotSupported, ResourceDuplicated } from '@spinajs/exceptions';
@@ -245,6 +245,8 @@ describe('provisioning a row-mode tenant', function () {
 
 const currency = (): string | undefined => DI.get(Configuration)?.get<string | undefined>('shop.currency');
 
+const SHOP_SCHEMA = { $id: 'test-tenancy-orm-shop', $configurationModule: 'shop', type: 'object', properties: { currency: { type: 'string', pattern: '^[A-Z]{3}$' } } };
+
 class Currency extends TenantSeeder {
   public static seen: string[] = [];
   public readonly name = 'currency';
@@ -262,6 +264,7 @@ describe('entering a tenant for a lifecycle step', function () {
 
   before(async () => {
     app = await bootRowApp({ config: { overridable: ['shop.currency'] } }, (c) => {
+      registerConfigurationSchema(SHOP_SCHEMA, c);
       c.register(Currency).as(TenantSeeder);
     });
     lifecycle = await app.resolve(TenantLifecycle);
@@ -281,6 +284,15 @@ describe('entering a tenant for a lifecycle step', function () {
     await lifecycle.provision({ id: 'globex', slug: 'globex', name: 'Globex', settings: { shop: { currency: 'EUR' } } });
 
     expect(Currency.seen).to.deep.eq(['acme:PLN', 'globex:EUR']);
+  });
+
+  it('refuses settings the configuration schema refuses at an overridable path, before it writes the tenant', async () => {
+    await expect(lifecycle.provision({ id: 'acme', slug: 'acme', name: 'Acme', settings: { shop: { currency: 'zloty' } } })).to.be.rejectedWith(InvalidConfiguration, 'shop.currency');
+    expect(await TenantModel.where('id', 'acme').first()).to.eq(undefined);
+    expect(Currency.seen).to.deep.eq([]);
+
+    const acme = await lifecycle.provision({ id: 'acme', slug: 'acme', name: 'Acme', settings: { shop: { currency: 'PLN' }, plan: 'free-form' } });
+    expect(acme.state).to.eq('active');
   });
 
   it('runs no seeder of a suspended tenant: the state is checked before its settings are loaded', async () => {
