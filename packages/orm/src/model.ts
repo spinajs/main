@@ -1820,9 +1820,19 @@ export const MODEL_STATIC_MIXINS = staticMixins({
       wherePk(query, description, pk);
     }
 
-    // check for all unique columns ( unique constrain )
-    description.Columns.filter((c) => c.Unique).forEach((c) => {
-      query.andWhere(c.Name, (data as any)[c.Name]);
+    // PostgreSQL and MySQL report a primary key column as Unique too. A key column is matched by `pk` when
+    // one is given, and skipped when `data` lacks it (a generated key); a missing non-key Unique value still rejects.
+    description.Columns.filter((c) => c.Unique || c.PrimaryKey).forEach((c) => {
+      if (c.PrimaryKey && pk !== null) {
+        return;
+      }
+
+      const value: unknown = Reflect.get(data ?? {}, c.Name);
+      if (c.PrimaryKey && value === undefined) {
+        return;
+      }
+
+      query.andWhere(c.Name, value);
     });
 
     _prepareOrderBy(description, query);
