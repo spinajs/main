@@ -13,8 +13,9 @@ import { and3, explainNode } from './explain.js';
 import type { ExplainNode, Truth } from './explain.js';
 
 /**
- * Where the evaluator reads relationships. `read` serves `tuples` and `ancestor` relations, `column` serves
- * column-derived ones (G3); `reverse` serves both kinds for list queries.
+ * Where the evaluator reads relationships. `read` serves `tuples`, `ancestor` and `resolver` relations, `column` serves
+ * column-derived ones (G3); `reverse` serves them all for list queries. A source that cannot read a `resolver` relation
+ * throws `TupleSourceGap`, so the walk answers `unknown` there.
  */
 export interface TupleSource {
   read(object: ObjectRef, relation: RelationName): AsyncIterable<TupleSubjectRef>;

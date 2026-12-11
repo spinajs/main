@@ -128,7 +128,7 @@ function json(text: string, at: string): unknown {
 }
 
 function sourceOf(comment: string, at: string): Pick<RelationDef, 'source' | 'companionsHold'> {
-  const m = /^spina:(tuples|column|ancestor|self)\s*(\{.*\})?(\s+\+companions)?$/.exec(comment);
+  const m = /^spina:(tuples|column|ancestor|self|resolver)\s*(\{.*\})?(\s+\+companions)?$/.exec(comment);
   if (!m) return { source: DEFAULT_SOURCE };
   try {
     return { source: { kind: m[1], ...(JSON.parse(m[2] ?? '{}') as object) } as RelationDef['source'], ...(m[3] === undefined ? {} : { companionsHold: true as const }) };

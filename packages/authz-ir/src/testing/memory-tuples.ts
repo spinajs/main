@@ -12,8 +12,8 @@ const columnKey = (model: string, column: string, o: ObjectRef): string => JSON.
 const sameSubject = (a: TupleSubjectRef, b: TupleSubjectRef): boolean => a.type === b.type && a.id === b.id && a.relation === b.relation;
 
 /**
- * A `TupleSource` in memory, for tests. Tuples serve `tuples` and `ancestor` relations, `setColumn` serves column
- * relations. Given the IR, `reverse` also answers column relations by the model and column their source names.
+ * A `TupleSource` in memory, for tests. Tuples serve `tuples`, `ancestor` and `resolver` relations, `setColumn` serves
+ * column relations. Given the IR, `reverse` also answers column relations by the model and column their source names.
  */
 export class MemoryTupleSource implements TupleSource {
   private readonly tuples: StoredTuple[] = [];
