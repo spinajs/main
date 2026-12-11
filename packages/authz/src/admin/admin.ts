@@ -244,7 +244,7 @@ export class DefaultAuthzAdmin extends AuthzAdmin {
     await mapRefusal('authz.admin.batch', () =>
       env.hooks.run(
         'authz.admin.batch',
-        { actor, commands: list, ...(opts === undefined ? {} : { opts }) },
+        { actor, commands: list, opts: options },
         async (merged) => {
           assertBatch(env, merged.commands);
           outcome = await exec(frozenBatch(merged.commands));
@@ -500,19 +500,19 @@ export class DefaultAuthzAdmin extends AuthzAdmin {
 }
 
 function readOptions(opts: unknown): { readonly reason?: string; readonly idempotencyKey?: string; readonly dryRun: boolean; readonly consistency: boolean } {
-  if (opts === undefined || opts === null) return { dryRun: false, consistency: false };
+  if (opts === undefined || opts === null) return Object.freeze({ dryRun: false, consistency: false });
   if (!isObject(opts)) throw new AuthzAdminFailure('invalid_batch', `options must be an object, got ${q(opts)}`);
   const { reason, idempotencyKey, dryRun, consistency } = opts;
   if (reason !== undefined && !isValidField(reasonField, reason)) throw new AuthzAdminFailure('invalid_batch', `reason must be a string of at most ${reasonField.maxLength} characters`, 'reason');
   if (idempotencyKey !== undefined && !isValidField(idempotencyKeyField, idempotencyKey)) throw new AuthzAdminFailure('invalid_batch', `idempotencyKey must be a non-empty string of at most ${idempotencyKeyField.maxLength} characters`, 'idempotencyKey');
   if (dryRun !== undefined && typeof dryRun !== 'boolean') throw new AuthzAdminFailure('invalid_batch', 'dryRun must be a boolean', 'dryRun');
   if (consistency !== undefined && typeof consistency !== 'boolean') throw new AuthzAdminFailure('invalid_batch', 'consistency must be a boolean', 'consistency');
-  return {
+  return Object.freeze({
     ...(reason === undefined ? {} : { reason }),
     ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
     dryRun: dryRun === true,
     consistency: consistency === true,
-  };
+  });
 }
 
 function appliedOf(out: unknown, kind: string, where: string): Applied {

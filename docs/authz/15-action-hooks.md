@@ -8,7 +8,7 @@ How to write a hook, and what `before`, `after` and `failed` mean, is in [Writin
 
 | Action | Runs | Input | Mutable | `after` sees |
 | --- | --- | --- | --- | --- |
-| `authz.admin.batch` | In `AuthzAdmin.execute` (and every sugar method), before the first command is validated. Not for an empty batch. | `actor`, `commands`, `opts?` | `commands` | `{ results, replayed, dryRun }` of the batch: failed results too, and the results of a dry run or a replay |
+| `authz.admin.batch` | In `AuthzAdmin.execute` (and every sugar method), before the first command is validated. Not for an empty batch. | `actor`, `commands`, `opts` (the options as `AuthzAdmin` read them: `dryRun` and `consistency` filled in, frozen) | `commands` | `{ results, replayed, dryRun }` of the batch: failed results too, and the results of a dry run or a replay |
 | `authz.admin.command` | Per command, after `validate()` and the permission check, before `AdminGuard.check()`. The built-in `ListSupportHook` always matches it. | `actor`, `command` | `command` | the `command` that passed validation and the hook phase (not yet guarded or committed) |
 | `authz.check` | In `check`, `can` and `assert`, after the engine's decision, only when `authz.hooks.check` is `true`. | `principal`, `permission`, `resource` | none | the `Decision` |
 
