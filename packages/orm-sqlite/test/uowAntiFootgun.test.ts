@@ -1,9 +1,14 @@
 /* eslint-disable prettier/prettier */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { DI } from '@spinajs/di';
-import { expect } from 'chai';
+import { UniqueViolation } from '@spinajs/orm';
+import * as chai from 'chai';
+import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
 import { bootUow, registerUowConnection, rows, UowOrder, UowOrderItem, UowOrderTag, UowTag } from './uowFixture.js';
+
+chai.use(chaiAsPromised);
+const expect = chai.expect;
 
 /**
  * The deliberate divergence from TypeORM: SpinaJS can tell "never loaded" from "loaded and
@@ -20,7 +25,7 @@ describe('save() anti-footgun guarantee', function () {
   });
   afterEach(() => DI.clearCache());
 
-  it('an empty hasMany on a freshly constructed model deletes nothing', async () => {
+  it('a freshly constructed model with an empty hasMany and the key of a stored row is refused and deletes nothing', async () => {
     await UowOrder.insert({ Total: 10 });
     await UowOrderItem.insert({ Sku: 'A', Qty: 1, order_id: 1 });
 
@@ -31,12 +36,12 @@ describe('save() anti-footgun guarantee', function () {
     expect(order.Items.length).to.equal(0);
     expect(order.Items.Populated).to.equal(false);
 
-    await order.save();
+    await expect(order.save()).to.be.rejectedWith(UniqueViolation);
 
     expect(await rows('uow_order_item')).to.have.length(1);
   });
 
-  it('an empty manyToMany on a freshly constructed model unlinks nothing', async () => {
+  it('a freshly constructed model with an empty manyToMany and the key of a stored row is refused and unlinks nothing', async () => {
     await UowOrder.insert({ Total: 10 });
     await UowTag.insert({ Name: 'red' });
     await UowOrderTag.insert({ order_id: 1, tag_id: 1 });
@@ -44,8 +49,26 @@ describe('save() anti-footgun guarantee', function () {
     const order = new UowOrder({ Total: 10 });
     (order as any).Id = 1;
 
+    await expect(order.save()).to.be.rejectedWith(UniqueViolation);
+
+    expect(await rows('uow_order_tag')).to.have.length(1);
+  });
+
+  it('a hand-built model with the key of a stored row and a snapshot saves without touching its unpopulated relations', async () => {
+    await UowOrder.insert({ Total: 10 });
+    await UowOrderItem.insert({ Sku: 'A', Qty: 1, order_id: 1 });
+    await UowTag.insert({ Name: 'red' });
+    await UowOrderTag.insert({ order_id: 1, tag_id: 1 });
+
+    const order = new UowOrder({ Total: 10 });
+    order.Id = 1;
+    order.takeSnapshot();
+    order.Total = 20;
+
     await order.save();
 
+    expect(await rows('uow_order')).to.have.nested.property('[0].Total', 20);
+    expect(await rows('uow_order_item')).to.have.length(1);
     expect(await rows('uow_order_tag')).to.have.length(1);
   });
 
