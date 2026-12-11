@@ -61,6 +61,7 @@ Every token is an abstract class with `compile(): ICompilerOutput` (or `ICompile
 | `TableCloneQueryCompiler` | `CloneTableQueryBuilder.toDB()` | `ICompilerOutput[]` |
 | `TruncateTableQueryCompiler` | `TruncateTableQueryBuilder.toDB()` | `ICompilerOutput` |
 | `TableExistsCompiler` | `TableExistsQueryBuilder.toDB()` | `ICompilerOutput` |
+| `SchemaExistsCompiler`, `TablesInCompiler` | `SchemaExistsQueryBuilder.toDB()`, `TablesInQueryBuilder.toDB()` | `ICompilerOutput` |
 | `DropTableCompiler`, `DropViewCompiler`, `CreateViewCompiler` | the matching schema builders | `ICompilerOutput` |
 | `CreateDatabaseCompiler`, `DropDatabaseCompiler` | the matching schema builders | `ICompilerOutput` |
 | `EventQueryCompiler`, `DropEventQueryCompiler` | the matching schema builders | `ICompilerOutput` |

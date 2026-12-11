@@ -4,14 +4,15 @@ import chaiAsPromised from 'chai-as-promised';
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DI } from '@spinajs/di';
 import { IOFail, InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 
 import { TenantRlsCommand } from '../src/cli/commands/tenant-rls.js';
-import { register, unregisterTenantModel } from '../src/registry.js';
 import { TenantOwned } from './support/models.js';
 import { bootRlsApp } from './support/rls-app.js';
 import type { RlsApp } from './support/rls-app.js';
 import { declareRlsModels, forgetRlsModels } from './support/rls-models.js';
+import { TestTenantModels } from './support/tenant-models.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -23,13 +24,11 @@ describe('tenant:rls', function () {
   const lines: string[] = [];
 
   before(async () => {
-    declareRlsModels();
-    rls = await bootRlsApp();
+    rls = await bootRlsApp(declareRlsModels);
   });
 
   after(async () => {
     await rls?.dispose();
-    forgetRlsModels();
   });
 
   beforeEach(() => {
@@ -47,13 +46,12 @@ describe('tenant:rls', function () {
 
   // Ledger (support/models.ts) is a model with rls on the sqlite connection.
   async function withoutLedger(fn: () => Promise<void>): Promise<void> {
-    unregisterTenantModel(TenantOwned);
-    register(TenantOwned, undefined, '@Tenant()');
+    const models = DI.resolve(TestTenantModels);
+    models.declare(TenantOwned, {});
     try {
       await fn();
     } finally {
-      unregisterTenantModel(TenantOwned);
-      register(TenantOwned, { rls: true }, '@Tenant()');
+      models.forget(TenantOwned);
     }
   }
 
@@ -104,11 +102,12 @@ describe('tenant:rls', function () {
 
   it('refuses to write a migration without a table with rls', () =>
     withoutLedger(async () => {
-      forgetRlsModels();
+      const models = DI.resolve(TestTenantModels);
+      forgetRlsModels(models);
       try {
         await expect(run()).to.be.rejectedWith(InvalidOperation, 'no row-mode tenant model declares rls');
       } finally {
-        declareRlsModels();
+        declareRlsModels(models);
       }
     }));
 });
