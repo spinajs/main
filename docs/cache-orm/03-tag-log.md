@@ -1,0 +1,42 @@
+# The tag log
+
+With `@spinajs/cache-orm` installed the tag bus is `DbTagBus`, unless `cache.bus` names another one.
+
+- A write to a cacheable model's table **inside a transaction** appends its tags to `cache_tag_log` in that
+  transaction: the invalidation commits or rolls back with the write, and a process that dies right after the commit
+  loses nothing.
+- A write outside a transaction commits first and appends its tags in a statement of its own. If the process dies
+  between the two, or the append fails, other processes keep their entries until the TTL. Put the write in a
+  transaction when that matters.
+- The writing process applies the tags to its caches right after the commit, before the write returns.
+- Every process tails the log of every open connection, every `cache.orm.tagLog.pollMs` (default 1000), and applies
+  what other processes appended. Another replica is stale for at most one poll. The tail reads the primary.
+- `cache().invalidate(tags)` outside a write is logged on `cache.orm.tagLog.connection` (default `default`). Inside a
+  transaction on another connection it is not part of that transaction: it is logged and applied at once, and a
+  rollback does not undo it.
+
+## The migration
+
+`CacheTagLog_2026_11_17_00_00_00` creates the table on the default connection. For cacheable models on another
+connection, and for every connection a `ConnectionRouter` sends cacheable models to, declare an empty subclass there,
+with a name of its own:
+
+```ts
+@Migration('reports')
+export class CacheTagLogReports_2026_11_17_00_00_01 extends CacheTagLog_2026_11_17_00_00_00 {}
+```
+
+Without the table from the start (the migration was not run), writes still succeed and still invalidate this process's
+caches; other processes keep their entries until the TTL, and a warning names the connection (the tail does not warn
+about a connection no cacheable model declares). When the table exists and
+the insert fails inside a transaction, the transaction fails with `CacheTagLogWriteFailed`, which names `cache_tag_log`:
+an invalidation never lets its write commit without it. Outside a transaction the write has committed already; the
+failure is counted (`cache.error`, `op: 'publish'`).
+
+## Late commits
+
+A transaction may take a sequence number before another one and commit after it. The tail remembers every sequence it
+skipped and reads it again on each poll for `cache.orm.tagLog.lagWindowMs` (default 30000); a new tail starts after the
+rows created that long before it started. An invalidation whose transaction stays open longer than the window after
+its write is missed by other processes and bounded by the entry's TTL. `cache.orm.tagLog.gapExpired` counts every gap
+given up, also those dropped beyond the 10000 the tail keeps per connection.

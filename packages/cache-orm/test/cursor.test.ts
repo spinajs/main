@@ -1,0 +1,62 @@
+import 'mocha';
+import { expect } from 'chai';
+import { LogCursor, MAX_GAPS } from '../src/index.js';
+import type { TagLogRow } from '../src/index.js';
+
+const row = (seq: number): TagLogRow => ({ seq, tag: `t${seq}`, stamp: `s${seq}`, origin: 'o', createdAt: 0 });
+
+describe('LogCursor', () => {
+  it('takes the rows past it in sequence order and opens a gap for every sequence skipped', () => {
+    const cursor = new LogCursor(1);
+
+    expect(cursor.accept([row(5), row(3)], 0).map((r) => r.seq)).to.deep.eq([3, 5]);
+    expect(cursor.applied).to.eq(5);
+    expect(cursor.gaps()).to.deep.eq([2, 4]);
+  });
+
+  it('takes a late row once and closes its gap', () => {
+    const cursor = new LogCursor(1);
+    cursor.accept([row(5), row(3)], 0);
+
+    expect(cursor.accept([row(4)], 10).map((r) => r.seq)).to.deep.eq([4]);
+    expect(cursor.accept([row(4), row(3)], 20)).to.deep.eq([]);
+    expect(cursor.gaps()).to.deep.eq([2]);
+  });
+
+  it('gives up the gaps missed for longer than the window', () => {
+    const cursor = new LogCursor(0);
+    cursor.accept([row(3)], 0);
+    cursor.accept([row(6)], 100);
+
+    expect(cursor.expire(1000, 950)).to.eq(2);
+    expect(cursor.gaps()).to.deep.eq([4, 5]);
+  });
+
+  it(`keeps at most ${MAX_GAPS} gaps, the newest`, () => {
+    const cursor = new LogCursor(0);
+    cursor.accept([row(MAX_GAPS + 10)], 0);
+
+    expect(cursor.gaps()).to.have.length(MAX_GAPS);
+    expect(cursor.gaps()[0]).to.eq(10);
+  });
+
+  it('trims the oldest gaps past the cap, and gives the dropped ones up', () => {
+    const cursor = new LogCursor(0);
+    cursor.accept([row(6000)], 0);
+    cursor.accept([row(12_000)], 1);
+
+    expect(cursor.gaps()).to.have.length(MAX_GAPS);
+    expect(cursor.gaps()[0]).to.eq(1999);
+    expect(cursor.expire(1, 1000)).to.eq(1998);
+  });
+
+  it('counts the sequences skipped past the cap only once the tail has taken a row', () => {
+    const cursor = new LogCursor(0);
+    cursor.accept([row(50_000)], 0);
+
+    expect(cursor.expire(0, 1000)).to.eq(0);
+    cursor.accept([row(70_000)], 0);
+    // 50001-59999 skipped past the cap, and the 10000 gaps of the first jump trimmed
+    expect(cursor.expire(0, 1000)).to.eq(19_999);
+  });
+});
