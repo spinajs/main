@@ -5524,14 +5524,9 @@
   },
   "packages/orm-postgres/src/index.ts": {
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 11
+      "count": 9
     },
     "@typescript-eslint/no-unsafe-return": {
-      "count": 1
-    }
-  },
-  "packages/orm-postgres/src/statements.ts": {
-    "@typescript-eslint/no-unsafe-member-access": {
       "count": 1
     }
   },

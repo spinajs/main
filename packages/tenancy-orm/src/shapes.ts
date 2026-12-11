@@ -6,6 +6,8 @@ import type { TenantScope } from '@spinajs/tenancy';
 import { nameOf, tenantModels } from './registry.js';
 import type { TenantModelEntry } from './registry.js';
 import { verbOf } from './target.js';
+import { TenantModels, nameOf } from './tenant-models.js';
+import type { TenantModelEntry } from './tenant-models.js';
 
 /** The compiler builds the recursive member of a CTE without the WHERE, so the tenant predicate would reach the anchor only. */
 export function refuseRecursiveQuery(query: SelectQueryBuilder, name: string): void {
@@ -50,14 +52,14 @@ export function requireCondition(query: UpdateQueryBuilder<unknown>, entry: Tena
 export function tenantTableSpelledAs(table: string): TenantModelEntry | undefined {
   if (/^[A-Za-z0-9_]+$/.test(table)) return undefined;
   const bare = folded(table.replace(/["`[\]]/g, '').split('.').pop() ?? '');
-  return tenantModels().find((entry) => entry.table !== '' && folded(entry.table) === bare);
+  return models.all().find((entry) => entry.table !== '' && folded(entry.table) === bare);
 }
 
 /** A statement on a table that maps no tenant model runs as written, unless its name may be a tenant table's. */
 export function refuseTenantTableSpelling(query: QueryBuilder, scope: TenantScope | undefined): void {
   const table: unknown = query.Table;
   if (scope?.kind === 'all' || typeof table !== 'string') return;
-  const entry = tenantTableSpelledAs(table);
+  const entry = tenantTableSpelledAs(query.Container.resolve(TenantModels), table);
   if (entry === undefined) return;
   throw new InvalidOperation(`tenancy-orm: ${verbOf(query)} on ${table} names a table a database may take for tenant table ${entry.table} of ${nameOf(entry.model)}; name it ${entry.table}; the connection's schema (MySQL/SQLite: .database()) decides where it is`);
 }

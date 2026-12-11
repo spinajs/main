@@ -114,6 +114,10 @@ A view built from a select builder has its bindings inlined as PostgreSQL litera
 
 `tableIndexes()` reads `pg_index` and `tableForeignKeys()` reads `pg_constraint`, both in the schema `tableInfo()` uses (`Options.Schema`, else `public`; the connection's own database name means that default). Expression parts of an index are left out and mark it `inexact`. `tableInfo()` now reports `MaxLength` from `character_maximum_length` for `varchar(n)` and `char(n)` columns (`-1` for every other type, as before). Model JSON schemas built from such a column carry `maxLength`, so orm-http validation and OpenAPI output reject over-long strings on postgres as they already did on mssql.
 
+`schemaExists(schema)` looks the schema up in `pg_namespace` (`PostgresSchemaExistsCompiler`). `tablesIn(schema?)` reads the tables, partitioned tables, views, materialized views and foreign tables of the schema from `pg_class` (no indexes or sequences, `PostgresTablesInCompiler`); without a schema it reads `current_schema()`, the first schema of the session's search path that exists. PGlite inherits both compilers.
+
+`schemas()` returns the configured search path (`Options.Schema`, one name or a list), `['public']` when the connection names none; it reads the configuration, not the server. `optionsForSchemas(schemas, options = this.Options)` returns a copy of `options` whose `Options.Schema` is `schemas` as a list, also for one schema, so a connection opened from it looks tables up in that order and creates no schema; the other keys of `options` and `options.Options` are kept and the argument is not changed. An empty list, or an empty name in it, throws `InvalidArgument`: an empty search path would be read as unset. PGlite inherits both and refuses options without `Options.Shared` (see [PGlite](../orm-pglite/README.md#one-instance-many-schemas)).
+
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
