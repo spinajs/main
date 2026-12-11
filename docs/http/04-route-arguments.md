@@ -99,7 +99,7 @@ export default {
 | --- | --- | --- | --- |
 | `@Query(schema?, options?)` | parameter | JSON schema; `{ required?: boolean }` | `req.query[name]`; a name starting with `_` falls back to the name without it. Converted and validated. |
 | `@Param(schema?, options?)` | parameter | JSON schema; `{ required?: boolean }` | `req.params[name]`, same `_` fallback. Converted and validated. |
-| `@Body(options?)` | parameter | `{ required?: boolean; sensitive?: string[] }` | `req.body[name]` when the body has that field; the whole body when the route has exactly one `@Body`; else `null`. Converted and validated. |
+| `@Body(options?)` | parameter | `{ required?: boolean; sensitive?: string[] }` | `req.body[name]` when the body has that field; the whole body when the route has exactly one `@Body` and its type is not read as one value (`DateTime`, a hydrator with `ReadsValue`); else `null`. Converted and validated. |
 | `@BodyField()` | parameter | none | The whole `req.body`, through the input filters, without validation or hydration. |
 | `@Header(key?, schema?, options?)` | parameter | header name in any case (default: the parameter name); JSON schema; `IHeaderArgOptions`: `{ required?, once?, maxLength?, pattern? }` | `req.headers[key]`, looked up in lower case. Converted and validated. With `once`, `maxLength` or `pattern`, a header the client sent that fails them answers 400; see [Strict headers](#strict-headers). |
 | `@Cookie(secure = false)` | parameter | `secure`: verify the signature | `req.cookies[name]`; see [Cookies](20-cookies.md). |
@@ -198,7 +198,7 @@ export class TenantController extends BaseController {
 
 - Parameter names come from the compiled `.d.ts` (or the function source). Minifying controller code breaks name-based binding.
 - A `string` parameter without your own schema is limited to 512 characters by the default schema.
-- `@Body()` with one body parameter receives the whole body unless the body has a field with the parameter's name: `create(@Body() user: UserDto)` gets `req.body.user` when the client sends `{ "user": {...} }`, and `req.body` otherwise.
+- `@Body()` with one body parameter receives the whole body unless the body has a field with the parameter's name: `create(@Body() user: UserDto)` gets `req.body.user` when the client sends `{ "user": {...} }`, and `req.body` otherwise. A type whose hydrator reads one value, not an object (`DateTime`, or a hydrator class with `static ReadsValue = true`, see [argument hydrators](06-argument-hydrators.md)), is never the whole body: `@Body() at?: DateTime` reads `req.body.at` and gets an absent value when the body has no `at`; `@Body({ required: true })` refuses such a body with 400.
 - A DTO class is built with `new Dto(value)`: its constructor receives the plain object and must copy what it needs.
 - `@Body({ sensitive: ['reauthPassword'] })`: once the argument holds its value (or failed validation), the named fields are deleted from `req.body` and `req.rawBody` is dropped, so no later reader of the request, a log or another argument, gets them. An untyped body argument, which is `req.body` itself, receives a copy that keeps them.
 - `@FromDI()` resolves from the **root** container on every request; the service's own lifetime decides whether it is shared.
