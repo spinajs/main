@@ -1,4 +1,4 @@
-import { LazyQueryStatement, SqlOperator, WhereBoolean, WhereBuilder, WhereQueryStatement, WhereStatement, extractModelDescriptor } from '@spinajs/orm';
+import { LazyQueryStatement, SqlOperator, WhereBoolean, WhereBuilder, WhereQueryStatement, WhereStatement, confinesEveryLevel } from '@spinajs/orm';
 import type { IQueryStatement, IWhereBuilder, QueryBuilder } from '@spinajs/orm';
 
 type Where = IWhereBuilder<unknown>;
@@ -12,10 +12,7 @@ const isHaving = (statement: IQueryStatement): boolean => statement instanceof W
  * filter left beside the group is one joined by AND.
  */
 function staysBeside(statement: IQueryStatement, model: Model): boolean {
-  if (statement.RowFilter === true) return statement.Boolean === WhereBoolean.AND;
-  if (statement.Scope !== true || !(statement instanceof WhereStatement) || statement.IsAggregate || model === undefined) return false;
-  const descriptor = extractModelDescriptor(model);
-  return [descriptor?.SoftDelete?.DeletedAt, descriptor?.Archived?.ArchivedAt].some((column) => column !== undefined && statement.Column === column);
+  return confinesEveryLevel(statement, model) && !isHaving(statement) && (statement.RowFilter !== true || statement.Boolean === WhereBoolean.AND);
 }
 
 /**
