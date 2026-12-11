@@ -8,6 +8,10 @@
     ".": {
       "types": "./lib/index.d.ts",
       "import": "./lib/index.js"
+    },
+    "./tenancy": {
+      "types": "./lib/tenancy/index.d.ts",
+      "import": "./lib/tenancy/index.js"
     }
   },
   "type": "module",
@@ -56,7 +60,9 @@
     "@spinajs/log": "3.0.23",
     "@spinajs/orm": "3.0.23",
     "@spinajs/orm-pglite": "3.0.23",
-    "@spinajs/testing": "3.0.23"
+    "@spinajs/tenancy": "3.0.23",
+    "@spinajs/testing": "3.0.23",
+    "fast-check": "^4.10.2"
   },
   "devDependencies": {
     "@spinajs/orm-sqlite": "3.0.23",
