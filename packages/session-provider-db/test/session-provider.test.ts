@@ -338,6 +338,18 @@ describe('db session provider', function () {
       expect(await DbSession.all()).to.deep.equal([]);
     });
 
+    it('deleteByTenant deletes the expired rows of the tenant too, and no row of another tenant', async () => {
+      const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
+      await store.truncate();
+      const row = (SessionId: string, Tenant: string, minutes: number) => new Session({ SessionId, Subject: user('u-31'), Tenant, State: 'active', Expiration: DateTime.now().plus({ minutes }), Data: new Map() });
+      await store.save(row('tn-expired', 'acme', -1));
+      await store.save(row('tn-live', 'acme', 5));
+      await store.save(row('tn-other', 'acme2', -1));
+
+      expect(await store.deleteByTenant('acme')).to.equal(1);
+      expect((await DbSession.all()).map((r) => r.SessionId)).to.deep.equal(['tn-other']);
+    });
+
     it('still reads a past, a future, a pre-1970 and a zone-less Expiration as datetimes', async () => {
       const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
       await store.truncate();
@@ -358,9 +370,9 @@ describe('db session provider', function () {
   });
 
   describe('a column a revocation selects by, present but unreadable', () => {
-    /** A session of u-42 impersonated by admin from IdP session ek-1, one column then rewritten; returns the view read before the rewrite. */
+    /** A session of u-42 impersonated by admin from IdP session ek-1 in tenant acme, one column then rewritten; returns the view read before the rewrite. */
     async function rewritten(store: DbSessionStore, sessionId: string, column: string, sql: string): Promise<ISession> {
-      const view = new Session({ SessionId: sessionId, Subject: user('u-42'), Impersonator: user('admin'), ExternalKey: 'ek-1', State: 'active', Expiration: DateTime.now().plus({ minutes: 5 }), Data: new Map() });
+      const view = new Session({ SessionId: sessionId, Subject: user('u-42'), Impersonator: user('admin'), ExternalKey: 'ek-1', Tenant: 'acme', State: 'active', Expiration: DateTime.now().plus({ minutes: 5 }), Data: new Map() });
       await store.save(view);
       const db = await sqlite();
       await db.executeOnDb(`UPDATE user_sessions SET ${column} = ${sql} WHERE SessionId = ?`, [sessionId], QueryContext.Update);
@@ -374,6 +386,7 @@ describe('db session provider', function () {
       ['ImpersonatorId', "'user:admin'", (store) => store.deleteBySubject(user('admin'), { includeImpersonations: true }), ["''", "'user:'", "':admin'", "'user'", "'user/admin'", "'42'", "X'00'", "'user%x:admin'"]],
       // Any text is a key; only a blob ('ek-1' as bytes) is not.
       ['ExternalKey', "'ek-1'", (store) => store.deleteByExternalKey('ek-1'), ["X'01'", "X'656B2D31'"]],
+      ['Tenant', "'acme'", (store) => store.deleteByTenant('acme'), ["X'01'", "X'61636D65'"]],
     ];
 
     afterEach(() => sinon.restore());

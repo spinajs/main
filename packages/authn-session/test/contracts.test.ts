@@ -450,6 +450,7 @@ describe('@spinajs/authn-session contracts', function () {
         { name: 'deleteBySubject', modifiers: ['public', 'abstract'], params: ['subject', 'opts'], decorators: [] },
         { name: 'listBySubject', modifiers: ['public', 'abstract'], params: ['subject', 'opts'], decorators: [] },
         { name: 'deleteByExternalKey', modifiers: ['public', 'abstract'], params: ['externalKey'], decorators: [] },
+        { name: 'deleteByTenant', modifiers: ['public'], params: ['_tenant'], decorators: [] },
         { name: 'truncate', modifiers: ['public', 'abstract'], params: [], decorators: [] },
         { name: 'checkConfiguration', modifiers: ['public'], params: ['booting'], decorators: [] },
         { name: 'applyInitialExpiration', modifiers: ['protected'], params: ['s'], decorators: [] },
@@ -487,7 +488,7 @@ describe('@spinajs/authn-session contracts', function () {
   describe('types', () => {
     it('ISession is the 3.0 shape', () => {
       type State = 'pending' | 'active';
-      same<ISession, { SessionId: string; Subject: IdentityRef; Impersonator?: IdentityRef; State: State; Creation: DateTime; Expiration?: DateTime; Data: Map<string, unknown>; ExternalKey?: string }>(true);
+      same<ISession, { SessionId: string; Subject: IdentityRef; Impersonator?: IdentityRef; State: State; Creation: DateTime; Expiration?: DateTime; Data: Map<string, unknown>; ExternalKey?: string; Tenant?: string }>(true);
       // @ts-expect-error Subject is required
       const noSubject: ISession = { SessionId: 'h', State: 'active', Creation: DateTime.now(), Data: new Map() };
       // @ts-expect-error State is only pending or active

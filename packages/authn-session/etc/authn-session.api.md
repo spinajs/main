@@ -30,6 +30,8 @@ export interface ISession {
     Data: Map<string, unknown>;
     /** sha256(provider + '\0' + sid) of an external login with an IdP session id; indexed for deleteByExternalKey. */
     ExternalKey?: string;
+    /** The tenant id the session is bound to (`AuthnFacts.tenant`), never '*'; indexed for deleteByTenant. */
+    Tenant?: string;
 }
 /**
  * Session expiration strategy, resolved by service name at
@@ -71,6 +73,11 @@ export declare abstract class SessionProvider<T extends ISession = ISession> ext
     }): Promise<T[]>;
     /** `externalKey` is sha256(provider + '\0' + sid), written by save when facts.external.sid is set. Counts live rows only. */
     abstract deleteByExternalKey(externalKey: string): Promise<number>;
+    /**
+     * Deletes the sessions bound to `tenant` and returns how many live ones it removed; a store rejects a `tenant` that is not
+     * text with InvalidArgument. Concrete so a store of another package keeps compiling; it rejects.
+     */
+    deleteByTenant(_tenant: string): Promise<number>;
     abstract truncate(): Promise<void>;
     /** Optional; the issuer calls it when the authn service boots, so a store that must not run in this deployment fails the boot. */
     checkConfiguration?(booting: {
