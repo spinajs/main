@@ -139,5 +139,5 @@ The configuration keys, the boot flow and the members a subclass can use are in 
 
 - [OneDrive provider](../01-onedrive-provider.md)
 - [Extending the provider](../02-extending-the-provider.md)
-- [Move large files in and out of a drive without `writeStream()`](02-large-files-without-writestream.md)
+- [Implement large-file uploads and streamed reads in a OneDrive subclass](02-large-files-without-writestream.md)
 - [Store files by purpose with named providers](../../fs/recipes/01-named-providers.md)

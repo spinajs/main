@@ -1,6 +1,8 @@
-# Move large files in and out of a drive without `writeStream()`
+# Implement large-file uploads and streamed reads in a OneDrive subclass
 
-Code written for `fsNative` or `fsS3` often pipes a request body into `writeStream()`. OneDrive has no writable stream: Graph takes a file in one `PUT`, or in chunks through an upload session. This recipe gives a OneDrive provider `upload()` for files of any size, `readStream()` and `download()`, and shows callers how to stage a stream in `fs-temp` and hand the file to `upload()`.
+`fsOneDrive` ships **no** file operations: `read()`, `write()`, `upload()`, `writeStream()` and every other `fs` method reject with `MethodNotImplemented`. You write them yourself in a subclass that calls Microsoft Graph through the authenticated `Client` the base class builds. This recipe implements `exists()`, `upload()` for files of any size, `readStream()` and `download()`.
+
+It leaves out `writeStream()`: Graph has no writable stream, only a single `PUT` or chunks through an upload session. Code written for `fsNative` or `fsS3` that pipes a body into `writeStream()` stages the stream in `fs-temp` instead and hands the file to `upload()`.
 
 ## When to use
 
