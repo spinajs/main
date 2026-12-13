@@ -9,6 +9,12 @@ One folder per package under `docs/`. Each package page lists its features and l
 | [What is new in 4.x](whats-new-4.0.md) | The manifest build, doctor, validation from types, generators, the typed client, testing; the path from `npm run build` to a deployed app; `off`, `prefer` or `require` |
 | [Upgrading to 4.0](upgrading/4.0.md) | Breaking changes (ESM, Node 22, `lib/` paths, problem+json, config arrays) and the codemod |
 
+## Recipes
+
+| Page | What it covers |
+| --- | --- |
+| [Recipes](recipes/README.md) | Application features built from several packages, end to end: a REST API, sign-in, multi-tenancy, jobs and schedules, uploads to S3, templated emails, logs and traces, live updates, caching, tests, deploying, audit trails |
+
 ## Build, manifest and tooling
 
 | Package | What it covers |
