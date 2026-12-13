@@ -1,6 +1,8 @@
-# Rotate the TOTP encryption key without re-enrolling users
+# Rotate the TOTP encryption key
 
-Every TOTP secret is stored AES-256-GCM encrypted under `authn.mfa.encryptionKey.secret`, with the id of that key next to it. Put a new key in `secret`, keep the old one in `previous`, and every user keeps signing in with the authenticator app they already have.
+Every TOTP secret is stored AES-256-GCM encrypted under `authn.mfa.encryptionKey.secret`, with the id of that key next to it. Put a new key in `secret` and new enrolments use it at once.
+
+What happens to existing enrolments: nothing re-encrypts them. Each row stays under the key it was written with until its user enrols again. Keep the old key in `authn.mfa.encryptionKey.previous` and those users go on signing in with the authenticator app they already have. Remove the old key only when no row uses it any more. Removing it earlier breaks the sign-in of every user whose row still uses it, and those users must be reset and enrol again.
 
 ## When to use
 
