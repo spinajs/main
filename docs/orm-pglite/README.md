@@ -4,6 +4,10 @@ PostgreSQL in the test process. `PgliteOrmDriver` is the postgres driver (`@spin
 [PGlite](https://pglite.dev), a WASM build of PostgreSQL (`@electric-sql/pglite` 0.5.10, PostgreSQL 18.6). Queries are compiled
 by the same postgres compilers production uses, so a test on PGlite checks the SQL a server would run.
 
+## Recipes
+
+Step-by-step guides, from a local database without a server to a schema or a snapshot per test: [orm-pglite recipes](recipes/README.md).
+
 ## Connection
 
 ```ts
