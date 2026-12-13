@@ -254,3 +254,4 @@ The analyzer depends on `typescript` pinned to `~5.9.0` and uses the in-process 
 - [N+1 diagnostics](n-plus-one.md)
 - [Authz flow findings](authz-flow.md)
 - [Declaration markers](markers.md)
+- [Recipes](recipes/README.md): step-by-step guides to doctor findings, validation from types, N+1 queries, raw SQL checks and custom doctor rules
