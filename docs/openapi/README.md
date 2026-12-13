@@ -201,6 +201,7 @@ The CLI passes no security schemes: call the function to add them.
 
 ## Related
 
+- [Recipes](recipes/README.md): task-by-task guides to generating, describing, using and checking the document.
 - [Command reference](../cli/08-command-reference.md#generateopenapi)
 - [`@spinajs/client`](../client/README.md): a typed client from the same manifest.
 - [`@spinajs/asyncapi`](../asyncapi/README.md): the socket and queue counterpart.
