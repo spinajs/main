@@ -108,7 +108,7 @@ options: { host: 'http://loki:3100', labels: { app: 'orders-api', env: 'producti
 - **Ids in logger names.** `logger` is a label too: `DI.resolve(Log, ['import-' + jobId])` makes a stream per job. Use a fixed logger name and log the id as a field.
 - **Credentials in `host`.** axios turns `https://user:token@...` into its own Basic header, which replaces the one built from `auth`. Use `auth`.
 - **A missing `labels.app`.** `labels` has no default; without it the streams have no `app` label at all.
-- **Extra labels in typed code.** `IGraphanaOptions` types `labels` as `{ app: string }`. Extra keys work at runtime; in code that builds a typed `IGraphanaOptions` add them with an extended interface or a cast.
+- **Extra labels in typed code.** `IGraphanaOptions` types `labels` as `{ app: string }`. Extra keys such as `env` work at runtime, but a value typed as `IGraphanaOptions` rejects them. Declare extra labels in config files or in `onLoad()` as above, where the target options are not typed.
 - **`process.exit()` right after logging.** The buffer is in memory; call `await Log.flushAll()` first.
 
 ## See also
