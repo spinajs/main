@@ -37,6 +37,10 @@ Importing `@spinajs/audit-orm` registers `TableAuditStore`, `OutboxAuditStore`, 
 
 New to the package: read [Trails and guarantees](01-trails-and-guarantees.md), then [Limits](09-limits.md).
 
+## Recipes
+
+Step-by-step guides for common tasks, from recording business events and automatic producers to masking, erasure, sealed trails and tests: [audit recipes](recipes/README.md).
+
 ## Quick start
 
 ```ts sample
