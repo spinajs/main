@@ -23,12 +23,12 @@ const withDir = (fn) => {
   }
 };
 
-test('the shipped targets: the engine in four shards, RBAC in three, a 2-point tolerance, configs that exist, focus on combinators.ts and eval/check.ts', () => {
+test('the shipped targets: the engine in four shards, RBAC in three, the workflow engine in nine, a 2-point tolerance, configs that exist, focus on combinators.ts, eval/check.ts and lineage.ts', () => {
   const { tolerance, targets } = readTargets(fileURLToPath(new URL('../mutation/targets.json', import.meta.url)));
   assert.equal(tolerance, 2);
   assert.deepEqual(
     targets.map((t) => t.name),
-    ['authz-engine-decide', 'authz-engine-pipeline', 'authz-engine-cache', 'authz-engine-rest', 'authz-ir-eval', 'authz-rbac-model-rules', 'authz-rbac-model-ladder', 'authz-rbac-model-rest', 'authz-rebac-model', 'authz-abac-model'],
+    ['authz-engine-decide', 'authz-engine-pipeline', 'authz-engine-cache', 'authz-engine-rest', 'authz-ir-eval', 'authz-rbac-model-rules', 'authz-rbac-model-ladder', 'authz-rbac-model-rest', 'authz-rebac-model', 'authz-abac-model', 'workflow-context-1', 'workflow-context-2', 'workflow-context-3', 'workflow-context-4', 'workflow-engine-1', 'workflow-engine-2', 'workflow-engine-3', 'workflow-gate', 'workflow-lineage'],
   );
   for (const t of targets) {
     assert.ok(existsSync(join(ROOT, 'packages', t.package, t.config)), `${t.package}/${t.config}`);
@@ -36,6 +36,7 @@ test('the shipped targets: the engine in four shards, RBAC in three, a 2-point t
   }
   assert.deepEqual(targets.find((t) => t.name === 'authz-engine-decide').focus, ['src/engine/combinators.ts']);
   assert.deepEqual(targets.find((t) => t.name === 'authz-ir-eval').focus, ['src/eval/check.ts']);
+  assert.deepEqual(targets.find((t) => t.name === 'workflow-lineage').focus, ['src/lineage.ts']);
 });
 
 // A target the baseline does not know yet is allowed here: the gate fails it at run time until a run records it.

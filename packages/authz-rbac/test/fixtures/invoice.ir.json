@@ -74,6 +74,7 @@
             "user",
             "user:*"
           ],
+          "companionsHold": true,
           "source": {
             "kind": "tuples",
             "store": "authz_assignment"
@@ -158,6 +159,7 @@
             "user",
             "user:*"
           ],
+          "companionsHold": true,
           "source": {
             "kind": "tuples",
             "store": "authz_assignment"
@@ -235,6 +237,7 @@
             "user",
             "user:*"
           ],
+          "companionsHold": true,
           "source": {
             "kind": "tuples",
             "store": "authz_assignment"
@@ -245,6 +248,7 @@
             "user",
             "user:*"
           ],
+          "companionsHold": true,
           "source": {
             "kind": "tuples",
             "store": "authz_assignment"
@@ -301,6 +305,7 @@
             "user",
             "user:*"
           ],
+          "companionsHold": true,
           "source": {
             "kind": "tuples",
             "store": "authz_assignment"

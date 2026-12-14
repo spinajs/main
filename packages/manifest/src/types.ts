@@ -328,8 +328,8 @@ export interface SqlDialectProfile {
   alterColumnRebuildsTable?: boolean;
   /**
    * Which primary key columns the driver's `tableInfo()` reports `Unique` (what it reports, not whether the database enforces
-   * uniqueness), the columns an untargeted `onDuplicate()` conflicts on: `all` (default), `none`, or `indexed`: only a
-   * single-column key whose unique index `tableInfo()` reads, which a key of the `rowidType` lacks.
+   * uniqueness); an untargeted `onDuplicate()` conflicts on the `Unique` columns, or on the key when none is: `all` (default),
+   * `none`, or `indexed`: only a single-column key whose unique index `tableInfo()` reads, which a key of the `rowidType` lacks.
    */
   uniquePrimaryKey?: 'all' | 'none' | 'indexed';
   /** The native type that makes a single-column primary key the table's rowid, for which `tableInfo()` finds no index. */
@@ -338,6 +338,12 @@ export interface SqlDialectProfile {
 
 /** `drivers`: the `@Injectable` tokens of the class that declares the profile. */
 export interface SqlDialectEntry { drivers: string[]; profile: SqlDialectProfile; source: SourceRef }
+
+/**
+ * `@Cacheable(options)` or `registerCacheable(Model, options)` of `@spinajs/cache-orm`: the cache tracks writes to the model's
+ * table. `model` is a `ModelEntry.id`, also of a model another package declares; an option is recorded only as a literal.
+ */
+export interface CacheModelEntry { model: string; ttl?: number | string; partitionBy?: string[]; cache?: string; source: SourceRef }
 
 export interface Diagnostic { code: string; severity: 'error' | 'warning' | 'info'; message: string; source?: SourceRef }
 
@@ -453,6 +459,8 @@ export interface ManifestFragment {
   sqlQueries?: ModelSqlQuery[];
   /** Omitted when the package declares no SQL dialect. */
   sqlDialects?: SqlDialectEntry[];
+  /** Omitted when the package declares no cacheable model. */
+  cacheModels?: CacheModelEntry[];
   /** Omitted when the package declares no resource, permission, entry point or ignore. */
   authz?: AuthzSection;
   /** Omitted when the package declares no tenant model, entry-point tenancy, escape or ignore. */

@@ -67,6 +67,13 @@ describe('postgres integration - upserts', function () {
     expect((await PgSetting.all()).map((s) => [s.Name, s.Value])).to.deep.equal([['k', '2']]);
   });
 
+  it('a static upsert of a row with a key and a unique value updates the row that holds the value', async () => {
+    await PgAccount.insert({ Email: 'm@x.io', Name: 'M' });
+    await PgAccount.insert({ Id: 9, Email: 'm@x.io', Name: 'M2' }, InsertBehaviour.InsertOrUpdate);
+
+    expect(await suite.raw('SELECT "Id", "Email", "Name" FROM "pg_account"')).to.deep.equal([{ Id: 1, Email: 'm@x.io', Name: 'M2' }]);
+  });
+
   it('upserts a model by its unique business key and learns the row key', async () => {
     const first = new PgAccount({ Email: 'm@x.io', Name: 'M' });
     await first.insert(InsertBehaviour.InsertOrUpdate);
