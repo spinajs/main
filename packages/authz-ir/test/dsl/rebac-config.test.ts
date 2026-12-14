@@ -57,6 +57,15 @@ describe('irToRebacConfig with conditional subject types', () => {
     expect(config.problems).to.deep.equal([]);
   });
 
+  it('drops a subject type whose caveat has principalTypes: the ReBAC engine reads only the expression', () => {
+    const ir = readOpenFga(MODEL);
+    ir.caveats.office_ip = { ...ir.caveats.office_ip, principalTypes: ['service'] };
+    const config = irToRebacConfig(ir);
+    expect(config.caveats.office_ip).to.equal(undefined);
+    expect(config.namespaces.doc.relations?.viewer).to.deep.equal(['user']);
+    expect(config.problems).to.include('caveat office_ip: ReBAC caveats have no principalTypes');
+  });
+
   it('drops every subject type whose caveat ReBAC cannot hold or the model does not define, never only its caveat', () => {
     const config = irToRebacConfig(readOpenFga(LOSSY));
     expect(config.caveats).to.have.all.keys('not_expired', 'office_ip');
@@ -118,5 +127,23 @@ type doc
     expect(config.namespaces.doc.relations?.viewer).to.deep.equal(['user', 'user with office_ip', 'group#member with office_ip']);
     expect(config.caveats.office_ip).to.deep.equal({ params: {}, expr: { fn: 'office_network' } });
     expect(config.problems).to.deep.equal([]);
+  });
+
+  it('leaves out a permission that subtracts a companionsHold relation and names the relation', () => {
+    const marked = readOpenFga(`model
+  schema 1.1
+
+type user
+type doc
+  relations
+    define viewer: [user]
+    define banned: [user] # spina:tuples {"store":"authz_rebac_tuple"} +companions
+    define open: viewer but not banned
+`);
+    const config = irToRebacConfig(marked);
+    expect(config.namespaces.doc.permissions ?? {}).to.not.have.property('open');
+    expect(config.problems).to.include('doc#banned: ReBAC reads the principal alone, not its companions (companionsHold)');
+    delete marked.types.doc.relations.banned.companionsHold;
+    expect(irToRebacConfig(marked).namespaces.doc.permissions).to.have.property('open');
   });
 });

@@ -24,6 +24,10 @@ Add one ORM driver, for example `@spinajs/orm-sqlite` or `@spinajs/orm-postgres`
 | [Login history](06-audit-sink.md) | No store here: a login history is a table trail of `@spinajs/audit-authn`; what became of the 3.x `authn_audit` table |
 | [Models and schema](07-models-and-schema.md) | The six models, their tables and columns, the migration, the `default` connection, identity keys, datetimes and driver support |
 
+## Recipes
+
+Step-by-step guides for common tasks, from putting the stores on your database to single-use confirmation links and replay-safe webhooks: [authn-orm recipes](recipes/README.md).
+
 ## Where the stores run in the authn flow
 
 Each store implements a port of `@spinajs/authn` or of a strategy package. The steps refer to [How a login runs](../authn/01-authentication-flow.md).

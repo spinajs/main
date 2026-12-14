@@ -61,7 +61,7 @@ Result: **BREAKING** (5 breaking of 6 changes)
 
 This is the snapshot `packages/manifest/test/__snapshots__/breaking.md`, rendered from the `app-basic` fixture and an edited copy of it.
 
-The verdict line is one of `no changes`, `non-breaking (<n> changes)` or `**BREAKING** (<b> breaking of <n> changes)`. The sections appear in this order, and only when they have changes: `routes`, `permissions`, `schemas`, `config`, `migrations`, `models`, `services`, `commands`, `socket`, `workflows`, `tenancy`. Rows are sorted by id, then by change kind, by code unit, so two runs over the same pair of manifests give the same text. A `|` in a detail is escaped.
+The verdict line is one of `no changes`, `non-breaking (<n> changes)` or `**BREAKING** (<b> breaking of <n> changes)`. The sections appear in this order, and only when they have changes: `routes`, `permissions`, `schemas`, `config`, `migrations`, `models`, `services`, `commands`, `socket`, `workflows`, `tenancy`, `cache`. Rows are sorted by id, then by change kind, by code unit, so two runs over the same pair of manifests give the same text. A `|` in a detail is escaped.
 
 `--format json` prints `{ "base": "<hash>", "head": "<hash>", "changes": [...], "breaking": <boolean> }` with two-space indentation. A change is `{ "section", "kind", "id", "breaking", "detail"? }`; `kind` is `added`, `removed` or `changed`.
 
@@ -217,6 +217,20 @@ When the two manifests carry different policy IRs (`authz.ir`, which `spinajs bu
 ```
 
 A row whose rating dropped (`always` to `never`) reads `narrowing (breaking for clients)` and makes the diff breaking. Instead of rows the block holds a note when the head manifest has no IR and the base has one, when the base has none, when the package is not installed, or when the policies differ but no cell does. The same IR on both sides, or none on either, adds no block.
+
+### Cache
+
+The `cache` section compares the `cacheModels` of the two manifests (see [Cache facts](README.md#cache-facts)) and the cache declarations of each route: the `CacheControl`, `NoStore` and `@ResponseCache` references of its controller and of the route itself, printed with their literal arguments (`?` when the build could not read them). Its rows are for a reviewer and are never breaking: a cache declaration changes where a client's answer comes from, not what it may send or receive.
+
+| Row | Id | Breaking | Detail |
+| --- | --- | --- | --- |
+| A model becomes cacheable | `model <id>` | no | `now cacheable (ttl 10m, partitionBy customer_id, cache default)` |
+| A model stops being cacheable | `model <id>` | no | `no longer cacheable: its writes bump no tags, and .cache() on a statement that reads it throws CacheUntrackedTable` |
+| Its `ttl`, `partitionBy` or `cache` changes | `model <id>` | no | `ttl changed from 10m to 5m` |
+| A route's cache declarations change | `<METHOD> <path>` | no | `cache declaration changed from CacheControl(300) to CacheControl(300,{"public":true})`, `now declares …`, `no longer declares …` |
+| A new route declares caching | `<METHOD> <path>` | no | `declares ResponseCache({"scope":"shared","ttl":"1m"})` |
+
+A route that becomes `public` or `shared` deserves the reviewer's look: `spinajs doctor` reports it when the reply depends on who asks (`CACHE002`, `CACHE004`).
 
 ## Exit codes
 

@@ -18,6 +18,10 @@ npm install @spinajs/orm-threading
 | [Custom mutex backends](02-custom-mutex-backends.md) | The `Mutex` DI token: register `OrmMutex`, extend it (default holder, clock) or replace it |
 | [Mutex table and migration](03-mutex-table-and-migration.md) | The `__mutex__` model and table, the shipped migrations, widening columns, reading and cleaning locks |
 
+## Recipes
+
+Step-by-step guides for common tasks, from setting up database locks for a cluster to locking one record across instances and freeing stuck locks: [orm-threading recipes](recipes/README.md).
+
 ## Quick start
 
 Register the backend once at startup, then lock with the helpers from `@spinajs/threading`. `Configuration` and `Orm` must be resolved first.

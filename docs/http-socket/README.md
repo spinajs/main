@@ -33,6 +33,10 @@ npm install @spinajs/http-socket
 | [Running several instances](17-several-instances.md) | socket.io adapters and what stays per instance |
 | [Connection context](18-connection-context.md) | `SocketConnectionContext`: per-connection keys set in the handshake and added to every call's store |
 
+## Recipes
+
+Task-by-task guides with working code: [http-socket recipes](recipes/README.md).
+
 ## Quick start
 
 A controller with one command, and a server attached to the `@spinajs/http` server.

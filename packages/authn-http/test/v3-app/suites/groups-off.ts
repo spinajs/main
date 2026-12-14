@@ -21,7 +21,7 @@ function raw(method: string, path: string, cookie: string | null): Promise<RawAn
   if (cookie !== null) headers.Cookie = `${cookieName()}=${encodeURIComponent(cookie)}`;
   if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS') Object.assign(headers, { 'Content-Type': 'application/json', 'Content-Length': '2' });
   return new Promise((resolve, reject) => {
-    const req = request({ host: 'localhost', port: appPort(), method, path, headers }, (res) => {
+    const req = request({ host: '127.0.0.1', port: appPort(), method, path, headers }, (res) => {
       const chunks: Buffer[] = [];
       res.on('data', (c: Buffer) => chunks.push(c));
       res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks).toString('utf8') }));

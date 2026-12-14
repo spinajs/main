@@ -10,7 +10,7 @@ import { Log, Logger } from '@spinajs/log';
 import { Hooks } from '@spinajs/hooks';
 import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
 import type { ActionName, InputOf, OutputOf, RunOptions } from '@spinajs/hooks';
-import { Orm } from '@spinajs/orm';
+import { Orm, modelDriver } from '@spinajs/orm';
 import { _between, _check_arg, _contains, _custom, _finite, _gte, _integer, _is_array, _is_array_of, _is_number, _is_string, _max_length, _non_empty, _try_check_arg, isNonEmptyString, isPlainObject, toEpochMs } from '@spinajs/util';
 import { CredentialChangeBus, IdentityStore, RoleSource, TokenService } from '@spinajs/authn/contracts';
 import { isValidField, tokenIdField, tokenSecretField } from '@spinajs/authn/schemas';
@@ -28,6 +28,7 @@ import { TokenProfilePolicy } from './profile-policy.js';
 import { PROFILE_REFUSED } from './profile-hook.js';
 
 const MAX_NAME_LENGTH = 128;
+const MAX_TOKEN_CACHE_SECONDS = 300;
 /** Width of the comma-joined `Roles` column. */
 const MAX_ROLES_LENGTH = 512;
 const MAX_SCOPE_ENTRIES = 1000;
@@ -243,7 +244,16 @@ export class DbTokenService extends TokenService {
 
   /** Built on first use, once the configuration and the bus are injected. */
   protected get cache(): TokenValidationCache {
-    return (this.validations ??= new TokenValidationCache(this.CacheConfig ?? DEFAULT_TOKEN_CACHE, this.Bus));
+    return (this.validations ??= new TokenValidationCache(this.boundedCacheConfig(), this.Bus));
+  }
+
+  /** The cache lifetime bounds every revocation another process missed: at most MAX_TOKEN_CACHE_SECONDS. */
+  private boundedCacheConfig(): TokenCacheConfig {
+    const config = this.CacheConfig ?? DEFAULT_TOKEN_CACHE;
+    // Only an integer is capped: anything else goes on to the cache's own floor, which refuses it.
+    if (!(Number.isInteger(config.ttlSeconds) && config.ttlSeconds > MAX_TOKEN_CACHE_SECONDS)) return config;
+    this.Log.warn({ configured: config.ttlSeconds, max: MAX_TOKEN_CACHE_SECONDS }, 'authn.token.cache.ttlSeconds ${configured} is above ${max}; ${max} is used');
+    return { ...config, ttlSeconds: MAX_TOKEN_CACHE_SECONDS };
   }
 
   /** The format size cap; checked at each create, because this service has no boot hook. */
@@ -811,10 +821,18 @@ export class DbTokenService extends TokenService {
   /** Evicts this process's cache, then tells the other caches; a bus failure never undoes the revocation. */
   protected async changed(change: CredentialChange): Promise<void> {
     this.cache.evict(change);
+    // In a caller's transaction a validation before the commit reads the old row and caches it again, here and
+    // elsewhere: the eviction is repeated, and the change published, once the row is committed.
+    await modelDriver(AccessToken).afterCommit(() => this.announce(change));
+  }
+
+  private async announce(change: CredentialChange): Promise<void> {
+    this.cache.evict(change);
     try {
       await this.Bus?.publish(change);
     } catch (err) {
-      this.Log.error({ error: err, kind: change.kind }, 'Could not publish a ${kind} credential change');
+      const subject = change.kind === 'identity' ? `${change.identity.type}:${change.identity.id}` : change.id;
+      this.Log.error({ error: err, kind: change.kind, subject }, 'Could not publish a ${kind} credential change for ${subject}');
     }
   }
 

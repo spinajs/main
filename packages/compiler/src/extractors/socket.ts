@@ -167,14 +167,14 @@ function boundContractOf(sc: DecoratorInfo, ctx: ExtractorContext): string | und
   const decl = symbol?.valueDeclaration;
   if (decl && ts.isVariableDeclaration(decl) && ts.isIdentifier(decl.name)) {
     const named = decl as ts.VariableDeclaration & { name: ts.Identifier };
-    if (isDefineContract(decl.initializer, ctx)) return contractIdOf(named, decl.initializer, ctx);
+    if (ts.getCombinedNodeFlags(decl) & ts.NodeFlags.Const && isDefineContract(decl.initializer, ctx)) return contractIdOf(named, decl.initializer, ctx);
 
     const imported = dependencyContractId(named);
     if (imported) return imported;
   }
   ctx.warn(
     'SOCK004',
-    `cannot resolve the contract bound to this socket controller: ${expr.getText()} is neither a defineContract() variable in this package nor exported by a dependency with a manifest fragment; give it an explicit id with defineContract('<id>') or export it from a package with a manifest fragment`,
+    `cannot resolve the contract bound to this socket controller: ${expr.getText()} is neither a defineContract() const in this package (a let or var may be reassigned, so it is not read) nor exported by a dependency with a manifest fragment; give it an explicit id with defineContract('<id>') or export it from a package with a manifest fragment`,
     expr,
   );
   return undefined;
@@ -272,7 +272,7 @@ function contractOf(decl: ts.VariableDeclaration & { name: ts.Identifier }, shap
 export const extractSocketContracts: Extractor<SocketContractEntry> = (ctx, file) => {
   const out: SocketContractEntry[] = [];
   for (const st of file.statements) {
-    if (!ts.isVariableStatement(st)) continue;
+    if (!ts.isVariableStatement(st) || !(st.declarationList.flags & ts.NodeFlags.Const)) continue;
     for (const decl of st.declarationList.declarations) {
       const init = decl.initializer;
       const typeArg = isDefineContract(init, ctx) ? init.typeArguments?.[0] : undefined;

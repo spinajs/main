@@ -88,13 +88,20 @@ function primitiveValue(expr: ts.Expression): { value: unknown } | undefined {
   return undefined;
 }
 
+/** The initializer of the `const` `symbol` names, through an import alias: a `let` or `var` may be reassigned before the value is read. */
+export function initializerOf(symbol: ts.Symbol | undefined, ctx: LiteralContext): ts.Expression | undefined {
+  const decl = resolveAlias(ctx.checker, symbol)?.valueDeclaration;
+  return decl && ts.isVariableDeclaration(decl) && ts.getCombinedNodeFlags(decl) & ts.NodeFlags.Const ? decl.initializer : undefined;
+}
+
 function boundValue(expr: ts.Identifier | ts.PropertyAccessExpression, ctx: LiteralContext): { value: unknown } | undefined {
   const symbol = ctx.checker.getSymbolAtLocation(ts.isIdentifier(expr) ? expr : expr.name);
   const decl = resolveAlias(ctx.checker, symbol)?.valueDeclaration;
   if (!decl) return undefined;
   if (ts.isClassDeclaration(decl)) return { value: decl.name?.text };
   if (ts.isEnumMember(decl)) return { value: ctx.checker.getConstantValue(decl) };
-  if (ts.isVariableDeclaration(decl) && decl.initializer) return { value: literalValue(decl.initializer, ctx) };
+  const initializer = initializerOf(symbol, ctx);
+  if (initializer) return { value: literalValue(initializer, ctx) };
   return undefined;
 }
 

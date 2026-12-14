@@ -25,6 +25,8 @@ The package depends on `@spinajs/authn` and imports its contracts from `@spinajs
 | [Test helpers](07-test-helpers.md) | Kit users and assertions, timing comparison, parallel bursts, backoff walks, keys, JWS, HTTP signatures, TOTP, a JWKS server |
 | [C8 golden tickets](08-c8-fixtures.md) | `loadC8Fixtures`: vendored Ed25519 test keys and JWS tickets with their expected error codes |
 
+Task-first guides: [Recipes](recipes/README.md).
+
 ## Which part do you need
 
 | You want to | Use |

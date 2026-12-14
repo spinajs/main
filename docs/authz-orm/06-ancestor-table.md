@@ -107,6 +107,21 @@ The CLI commands come from the package config `system.dirs.cli`, which points at
 
 The table and its migration `AuthzResourceAncestor_2026_10_14_00_00_00`, and the lock table with its migration `AuthzResourceLock_2026_11_30_00_00_00`, are described in [The `authz` connection and records](03-authz-connection-and-records.md#authz_resource_ancestor).
 
+On MySQL `resource_id` and `ancestor_id` use a binary collation (migration
+`AuthzResourceAncestorBinaryIds_2026_11_27_00_00_00`): `utf8mb4_0900_bin` where the server has it (MySQL 8),
+`utf8mb4_bin` otherwise (MySQL 5.7 and MariaDB, where trailing blanks keep comparing equal, as under their default
+collations). So `doc:abc` and `doc:ABC` are two resources with their own ancestors, as on PostgreSQL and SQLite.
+Before, MySQL's default collation made them one key: the second resource's rows were refused and a read for one found
+the other's ancestors. The migration runs one `ALTER TABLE … MODIFY` per column, and each copies the table: MySQL holds
+a shared lock for the whole copy (writes wait, reads go on) and an exclusive metadata lock at its start and end, behind
+which later reads queue while a long transaction holds the table; run the upgrade outside peak hours (a 1M-row table:
+tens of seconds to minutes per column, an estimate). On a server without `utf8mb4_0900_bin`, before it changes
+anything, it checks the primary key and stops with an error that lists every pair of rows that would become one (ids
+that differ only by trailing blanks; rename or delete one of each and migrate again). `down` stops the same way once
+ids that differ only by case or accents both exist. After the upgrade, run `authz:ancestors-rebuild` once, so that the
+rows refused before are written. `authz_resource_lock.resource_id` keeps the table's collation: two spellings of one id
+share a lock row, which only makes their writes wait for each other.
+
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
@@ -129,6 +144,16 @@ A write keeps the same rule. When an insert, an update of a `@Parent` column, a 
 type no `@Parent` names in the running process, the write fails with `AuthzConfigError` and rolls back. Import every
 module that declares parents (for tenants: `@spinajs/tenancy-orm/authz`) in every process that writes such rows.
 `authz:ancestors-verify` prints the same line next to the extra rows of such a type.
+
+A module can add parents no decorator declares: `registerParentSource((model) => [...])` makes every entry built from
+then on carry the parents the source derives for its class (`@spinajs/tenancy-orm/authz` derives the tenant column).
+A derived parent on a column that is a `@Parent` of another type fails when the entry is read. The source is known only
+in a process that loaded the module, which is why `authz:ancestors-rebuild` refuses to drop links it cannot see.
+
+`typesAbove(type, { required: true })` follows NOT NULL parents only, declared and derived: the types a row of `type`
+cannot exist without (`authz.rbac.setsWithin` reads it). `@spinajs/authz-orm/entries` exports `classesOf`, `entryOf`,
+`registeredTypes` and `typesAbove` without what the main entry registers at import (the adapter, the ancestor
+migration, the query middleware, the write observers, the contributor), for packages that only read the entries.
 
 Both run as `SYSTEM`. A `type` with no `@AccessResource` model fails with `no @AccessResource model has type '<type>'` and exit code 1, except for `authz:ancestors-rebuild <type> --prune`. Both read whole tables: every table of the type and of every type above it (`typesAbove()`).
 

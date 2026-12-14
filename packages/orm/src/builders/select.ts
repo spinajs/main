@@ -65,6 +65,7 @@ function cloneInto(s: IQueryStatement, into?: SelectQueryBuilder): IQueryStateme
   c.Boolean = s.Boolean;
   c.OnJoin = s.OnJoin;
   c.Scope = s.Scope;
+  c.RowFilter = s.RowFilter;
   if (isRelationGroup(s)) {
     markRelationGroup(c);
   }
@@ -309,7 +310,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
       return read;
     }
 
-    const routed = this._driver.CurrentTransaction === undefined && !wroteInScope(this._driver) && read.State === ConnectionState.Connected;
+    const routed = this._driver.TransactionInScope === undefined && !wroteInScope(this._driver) && read.State === ConnectionState.Connected;
     return routed ? read : undefined;
   }
 
@@ -320,7 +321,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
    */
   protected resultCache(): QueryResultCache | undefined {
     const cache = this._container.get<QueryResultCache>(QueryResultCache) ?? undefined;
-    if (cache === undefined || this._pinnedDriver !== undefined || inMigrationRun() || this._driver.CurrentTransaction !== undefined) {
+    if (cache === undefined || this._pinnedDriver !== undefined || inMigrationRun() || this._driver.TransactionInScope !== undefined) {
       return undefined;
     }
 
@@ -701,11 +702,12 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
 
   /**
    * Wraps the WHERE statements this query has so far into one AND group, so that an OR among them cannot widen a
-   * condition added afterwards. HAVING statements, which a WHERE group would drop, and the groups of nested relations
-   * stay beside the group: `( a OR b ) AND ( nested )`, not `( a OR b AND ( nested ) )`.
+   * condition added afterwards. HAVING statements, which a WHERE group would drop, the groups of nested relations and
+   * statements marked `RowFilter` stay beside the group: `( a OR b ) AND ( nested )`, not `( a OR b AND ( nested ) )`.
+   * A marked statement must stay top-level, where the recursive member of a CTE looks for it.
    */
   public groupWhere(): this {
-    const staysBeside = (s: IQueryStatement) => isAggregate(s) || isRelationGroup(s);
+    const staysBeside = (s: IQueryStatement) => isAggregate(s) || isRelationGroup(s) || s.RowFilter === true;
     const conditions = this._statements.filter((s) => !staysBeside(s));
     if (conditions.length === 0) {
       return this;
@@ -990,7 +992,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     }
 
     const driver = this.executionDriver();
-    if (this._driver.CurrentTransaction === undefined && !this._wantsTransaction() && (await driver.canStreamNatively())) {
+    if (this._driver.TransactionInScope === undefined && !this._wantsTransaction() && (await driver.canStreamNatively())) {
       yield* this._streamFromCursor(driver, batchSize);
       return;
     }
@@ -1039,6 +1041,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     assertKeysetNotNull(columns, descriptor);
 
     let last: unknown[] | undefined;
+    // spinajs-orm-ignore ORM102: keyset paging; each page starts after the last key of the page before
     for (;;) {
       const page = this.clone();
       page._pinnedDriver = driver;
