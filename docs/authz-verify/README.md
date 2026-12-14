@@ -10,21 +10,8 @@ npx spinajs authz:verify --ir authz.ir.json --assertions authz.assertions.js
 The assertions file's default export is `defineAssertions(({ implies, separated, isolated, onlyVia, never }) => [...])`. `never({ holder, permission })` takes a permission glob (`*:update`); the other kinds take exact permission names. Names are case-sensitive, as in the permission registry.
 
 `z3-solver` is an optional peer: without it the exact engine still runs, and what only the bounded engine can decide is reported as `AZV090`. Install it (`npm install --save-dev z3-solver`) in development and CI only.
+
 At runtime, `AssertionWriteGuard` of `@spinajs/authz-orm` checks admin policy writes against the same assertions file: [The admin-write guard](05-admin-write-guard.md).
-
-## Diagnostics
-
-| Code | Severity | Meaning |
-| --- | --- | --- |
-| `AZV001` | error | Violated; the counterexample is printed. |
-| `AZV002` | info | Holds, proven by the exact engine: `holds (exact)`. |
-| `AZV003` | warning | Not decided, or the verdict depends on an opaque part of the policy. |
-| `AZV004` | info | `implies` holds for principals without a ceiling; `{ narrowed: true }` checks ceilings. |
-| `AZV005` | error | A holder of `never`, `onlyVia` or the `except` list of `isolated` names no holder of the policy, or is not a string (`names no role or relation of the policy`). The verdict is `unknown`. |
-| `AZV006` | error | The assertion names a permission or an `isolated` type the policy does not have (a value that is not a string included), or its `never` glob matches none. The message says which (`names no permission of the policy`, `names no type of the policy`). The verdict is `unknown`: nothing about such a name is proved. |
-| `AZV007` | warning | Holds only up to k objects per type, found by the bounded engine: `holds only up to k=N (not proven)`. A counterexample with more objects of a type can still exist. For `isolated(type)` the line also names the permissions it could not search, because their resource type never lies under an object of `type`, once per resource type (`settings:read, settings:update: no settings lies under org ...`): `holds only up to k=2 (not proven); settings:read: no settings lies under org up to k=2, so nothing was searched`. |
-| `AZV010` | - | A row of `permissionDiff` (below): a scenario the head policy allows and the base policy does not. |
-| `AZV090` | warning | Only the bounded engine could decide and `z3-solver` is not installed; an error with `--require-solver`. |
 
 Every verdict says how it was reached, and fails closed:
 
