@@ -18,6 +18,7 @@ import { normalizeRetry, unitHash } from './policy.js';
 import type { WorkflowInstanceModel } from './models/WorkflowInstanceModel.js';
 import type { RegisteredWorkflow } from './registry.js';
 import { SignalAuthorizer } from './signals.js';
+import { scopedWorkflowDriver } from './sql.js';
 import type { InstanceStore, StepWrite } from './store.js';
 import type { WorkflowConfig } from './workflow-config.js';
 
@@ -582,7 +583,7 @@ export class ActivationContext implements WorkflowContext {
       const before = this.init.journal.get(op.key);
       let journaled = false;
       try {
-        return await this.init.store.driver.transaction(async () => {
+        return await scopedWorkflowDriver().transaction(async () => {
           const value = await call();
           await this.fault('workflow.after-step-fn', op.key);
           const kept = await journalIt(value);

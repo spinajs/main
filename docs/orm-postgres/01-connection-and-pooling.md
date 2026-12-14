@@ -8,7 +8,7 @@
 2. **Connect.** `Orm` calls `PostgresOrmDriver.connect()`:
    1. `connect()` creates `new pg.Pool(this.poolConfig())`. `poolConfig()` merges `Pool.*` over the defaults with `resolvedPoolOptions()` and returns `{ host, user, password, port, database, max, min, idleTimeoutMillis, connectionTimeoutMillis, options, types, Client }`: `options` carries `-c TimeZone=UTC`, `types` parses `timestamp` and `date` as UTC, and `Client` is a `pg.Client` subclass that keeps its backend's cancel key (see [Important behaviour](#important-behaviour)).
    2. It adds an `error` listener to the pool that logs `postgres pool connection error for <Name>` at `warn`. Without it, an idle client dying between checkouts would crash the process.
-   3. It adds a `connect` listener that gives every new pooled client an `error` listener of its own, so a checked-out client whose socket dies does not crash the process (the statement in flight rejects instead), and, when `Options.Schema` is set, runs `SET search_path TO "<Schema>"` on it.
+   3. It adds a `connect` listener that gives every new pooled client an `error` listener of its own, so a checked-out client whose socket dies does not crash the process (the statement in flight rejects instead), and, when `Options.Schema` is set, runs `SET search_path` to the schema, or the listed schemas in order, on it.
    4. It takes one client and releases it, which verifies the server address and credentials.
    5. It sets the state to `Connected`. On any error it ends the pool, sets `Pool` to `null` and re-throws; `Orm` wraps the error in `OrmException('Failed to connect to database for connection <Name> ...')`.
 3. **Execute.** Every statement goes through `PostgresOrmDriver.executeOnDb(stmt, params, context)`:
@@ -31,7 +31,7 @@ sequenceDiagram
   Orm->>D: connect()
   D->>P: new pg.Pool(options)
   D->>P: connect() and release(): verify the link
-  D->>S: SET search_path TO "<Schema>" (when Options.Schema is set)
+  D->>S: SET search_path to the schema, or the listed schemas in order (when Options.Schema is set)
   Orm->>D: startHealthCheck()
   Orm->>D: execute(builder)
   D->>P: connect() (acquire, timed)
@@ -51,7 +51,7 @@ sequenceDiagram
 | `db.Connections[].User` | `string` | `pg` default | | Role name, passed as `user`. |
 | `db.Connections[].Password` | `string` | `pg` default | | Password, passed as `password`. |
 | `db.Connections[].Database` | `string` | `pg` default | | Database the pool connects to. Not used to qualify table names; see [Table references](03-queries-and-inserts.md#table-references). |
-| `db.Connections[].Options.Schema` | `string` | unset | a schema name | Sets `search_path` on every pooled client, and is the schema `tableInfo()` reads when no schema is passed. Unset: `search_path` is the server default and `tableInfo()` reads `public`. |
+| `db.Connections[].Options.Schema` | `string \| string[]` | unset | a schema name, or several in lookup order | Sets `search_path` on every pooled client. One name is also the schema `tableInfo()` reads and the qualifier of a joined table. With a list, `tableInfo()`, `tableIndexes()` and `tableForeignKeys()` read the first schema of the list that has the table, and no table is qualified: the path resolves it. Unset: `search_path` is the server default and `tableInfo()` reads `public`. |
 | `db.Connections[].Options.CancelAbandonedStatements` | `boolean` | `true` | `true`, `false` | `false`: a statement outside a transaction that got no answer from the server (`pg`'s `query_timeout`) is not cancelled on the server; see [Important behaviour](#important-behaviour). |
 | `db.Connections[].Pool.Max` | `number` | `10` | `>= 1` | Passed as `max`. |
 | `db.Connections[].Pool.Min` | `number` | `0` | `>= 0` | Passed as `min`. |
@@ -144,32 +144,14 @@ All three are `0` before `connect()` and after `disconnect()`. The health check 
 
 In every case the `pg` error is `inner`, and `UniqueViolation` and `ConstraintViolation` keep its message.
 
-### Migration: catching duplicate keys
-
-A unique violation is a `UniqueViolation`, which is not an `OrmException`. Code that matched `OrmException` and SQLSTATE `23505` no longer catches it.
-
-```ts
-// Before
-catch (err) {
-  if (err instanceof OrmException && (err.inner as { code?: string } | undefined)?.code === '23505') { /* taken */ }
-}
-
-// After
-catch (err) {
-  if (err instanceof UniqueViolation) { /* taken; err.columns names the key */ }
-}
-```
-
-The same holds for `23502`, `23503` and `23514`: match `ConstraintViolation` and its `kind`. It still extends `OrmException`, so a broad `instanceof OrmException` check keeps catching it.
-
 ## Migration lock
 
 The driver registers `PostgresMigrationLock` as the migration run lock ([Locking](../orm/10-migrations.md#locking)).
 
 1. It takes `pg_try_advisory_lock(k1, k2)`, polled, where `(k1, k2)` is `advisoryKeyPair(migrationLockKey(driver, table))`. It runs on a `pg.Client` of its own from `openDedicatedClient()`, outside the pool, with the pool's settings and `search_path`, `application_name` `spinajs-migration-lock:<Name>`, and on postgres 14+ `idle_session_timeout = 0`, so a long migration does not idle it out. While held it is queried every `min(StaleAfter / 3, 30 s)`.
-2. After the advisory lock it also takes the lock-table row, so a process of an earlier 3.x release, which takes only the row, is kept out during a rolling deploy.
+2. After the advisory lock it also takes the lock-table row, so a process that takes only the row is kept out.
 3. Before each migration it checks `pg_locks` on that client. If the backend was terminated, the run stops with `MigrationLockLostException`.
-4. Advisory locks belong to a session. PgBouncer in transaction pooling mode does not keep one, so set `Migration.Lock.Mode: 'table'` there, before upgrading to a release with this lock: under `'auto'` the lock lands on one server connection, its checks run on others, and the run fails with `MigrationLockLostException` while the lock stays on that pooled server connection.
+4. Advisory locks belong to a session. PgBouncer in transaction pooling mode does not keep one, so set `Migration.Lock.Mode: 'table'` there: under `'auto'` the lock lands on one server connection, its checks run on others, and the run fails with `MigrationLockLostException` while the lock stays on that pooled server connection.
 
 To see a holder:
 
@@ -182,8 +164,10 @@ WHERE l.locktype = 'advisory' AND l.objsubid = 2;
 ## Important behaviour
 
 - `search_path` is a session setting. The driver sets it per pooled client through the pool's `connect` event. The `SET` is not awaited there; `pg` queues it ahead of the first query on that client.
-- A failed `SET search_path` on a new client is logged at `warn` (`could not set search_path to <Schema> for <Name>`) and the client is still used, with the server's default `search_path`.
+- With one name in `Options.Schema`, a failed `SET search_path` on a new client is logged at `warn` (`could not set search_path to <Schema> for <Name>`) and the client is still used, with the server's default `search_path`.
 - `Options.Schema` is quoted as an identifier: `Schema: 'Sales'` sets `search_path` to the case-sensitive schema `"Sales"`, not `sales`.
+- With a list as `Options.Schema`, a new client whose `SET search_path` fails is ended instead of used: on the server's default path a statement would read other schemas than the list names. With one name the failure is logged and the client is used, as before.
+- A schema named in a list is not created and need not exist: PostgreSQL skips a missing schema of the path silently.
 - `ping()` takes a client from the pool. With every client checked out, a probe waits up to `Pool.AcquireTimeout` and then reports the connection unhealthy.
 - Every reconnect, from `withReconnect()` or from a failed health probe, calls `connect()`, which first ends the previous pool and then creates a new `pg.Pool`. When the new pool cannot connect, `Pool` is `null` until the next successful reconnect; statements in that window fail with a retryable error (code `08003`), so `withReconnect()` keeps trying.
 - `pg` returns `NUMERIC`, `DECIMAL` and `BIGINT` values, `COUNT(*)` included, as strings. `ResponseSchemaTypes` declares this for JSON Schema generation; see [Queries and inserts](03-queries-and-inserts.md#response-types).

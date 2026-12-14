@@ -23,6 +23,7 @@ Importing the package registers `PostgresOrmDriver` under the driver string `orm
 | [Quoting and parameters](05-quoting-and-parameters.md) | Double-quote identifiers, PostgreSQL literals, `?` to `$n` placeholder rewriting. |
 | [Extending the driver](06-extending-the-driver.md) | Subclass `PostgresOrmDriver`, replace it for every connection or one, every DI token it registers. |
 | [Customizing dialect compilers](07-customizing-dialect-compilers.md) | Subclass or replace each exported compiler, fill the tokens the driver leaves unsupported. |
+| [Recipes](recipes/README.md) | Task-first guides: connect, `RETURNING` and `ON CONFLICT` upserts, recover and retry transactions. |
 
 ## Quick start
 

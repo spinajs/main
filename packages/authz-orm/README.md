@@ -314,10 +314,3 @@ checked ([docs/authz-orm/04-access-resources.md](../../docs/authz-orm/04-access-
 | `authz.orm.accessField` | `'$access'` | the per-row access key of `.withAccess()` |
 | `authz.orm.requireHistory` | `false` | refuse a resource write no history observer records |
 | `authz.changelog.retentionDays` | `400` | how long the retention job keeps changelog rows |
-
-## From 3.0.0-rc.1
-
-`@ScopeColumn` is `@Parent`; `@OrmScope` relations become role assignments on the resource;
-`relationScope`, `authz.orm.allowJit` and the native compiler exports are gone; selects call
-`.accessible()`. Step by step:
-[the migration guide, section 12](../../docs/authz/migration-guide.md#12-from-query-scoping-2x-and-300-rc1).

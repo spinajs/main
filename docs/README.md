@@ -6,16 +6,29 @@ One folder per package under `docs/`. Each package page lists its features and l
 
 | Page | What it covers |
 | --- | --- |
+| [Getting started](getting-started.md) | `npm create spinajs`, the templates, the build and doctor loop, your first route, deploying |
 | [What is new in 4.x](whats-new-4.0.md) | The manifest build, doctor, validation from types, generators, the typed client, testing; the path from `npm run build` to a deployed app; `off`, `prefer` or `require` |
 | [Upgrading to 4.0](upgrading/4.0.md) | Breaking changes (ESM, Node 22, `lib/` paths, problem+json, config arrays) and the codemod |
+| [Using the docs with AI agents](ai-agents.md) | `llms.txt`, Markdown pages and the `@spinajs/docs-mcp` MCP server for Claude Code, VS Code and Cursor |
+| [Migrating to SpinaJS](migrating/README.md) | From Express or NestJS: concept map, first route, moving one router at a time |
+| [Integrations](integrations/README.md) | Tools a SaaS team already runs: spinajs packages and recipes for the rest |
+| [Examples](examples/README.md) | One short sample per part, and a REST API with the ORM end to end |
+
+## Recipes
+
+| Page | What it covers |
+| --- | --- |
+| [Recipes](recipes/README.md) | Application features built from several packages, end to end: a REST API, sign-in, multi-tenancy, jobs and schedules, uploads to S3, templated emails, logs and traces, live updates, caching, tests, deploying, audit trails |
 
 ## Build, manifest and tooling
 
 | Package | What it covers | Kind |
 | --- | --- | --- |
+| [`create-spinajs`](create-spinajs/README.md) | `npm create spinajs`: options, templates, versions, package managers | Tooling |
 | [`@spinajs/cli`](cli/README.md) | The `spinajs` bin, commands, `build`, generators; [every command and option](cli/08-command-reference.md) | Tooling |
 | [`@spinajs/compiler`](compiler/README.md) | The analyzer that writes the manifest; [spinajs doctor](compiler/doctor.md) | Tooling |
-| [`@spinajs/manifest`](manifest/README.md) | Manifest types and runtime, modes, bundles; [manifest diff and CI](manifest/diff-and-ci.md); [deploying](manifest/deploying.md) | Tooling |
+| [`@spinajs/manifest`](manifest/README.md) | Manifest types and runtime, modes, bundles; [manifest diff and CI](manifest/diff-and-ci.md); [deploying](manifest/deploying.md); [production checklist](manifest/production-checklist.md) | Tooling |
+| [`@spinajs/compiler-api`](compiler-api/README.md) | The contract of a compiler plugin: `defineCompilerPlugin`, the plugin and context types, the section table; the doctor and schema types the compiler uses | Contracts |
 | [`@spinajs/client`](client/README.md) | Generated typed HTTP client | Tooling |
 | [`@spinajs/openapi`](openapi/README.md) | OpenAPI 3.1 from the manifest | Tooling |
 | [`@spinajs/asyncapi`](asyncapi/README.md) | AsyncAPI 3.0 from the manifest | Tooling |
@@ -42,6 +55,7 @@ One folder per package under `docs/`. Each package page lists its features and l
 | [`@spinajs/idempotency`](idempotency/README.md) | Run a call once per key, replay its reply, take over a dead replica's claim | Core |
 | [`@spinajs/idempotency-scheduler`](idempotency-scheduler/README.md) | The builtin `idempotency.sweep` schedule: deletes expired idempotency replies and abandoned claims | Integration |
 | [`@spinajs/cache`](cache/README.md) | Named caches whose entries live while the versions of their tags do | Core |
+| [`@spinajs/cache-redis`](cache-redis/README.md) | Redis store for `@spinajs/cache`, tag versions checked in the read's own round trip | Driver |
 | [`@spinajs/cache-orm`](cache-orm/README.md) | Query cache of the ORM: `readSet()`, `cacheTags()` and `cacheKey()` on select builders | Integration |
 | [`@spinajs/tenancy-cache`](tenancy-cache/README.md) | The tenant in every cache key; nothing cached across all tenants | Integration |
 | [`@spinajs/intl`](intl/README.md) | Translations | Core |
@@ -92,6 +106,7 @@ One folder per package under `docs/`. Each package page lists its features and l
 | [`authn-session`](authn-session/README.md) | Server-side sessions: issue, restore, rotate and revoke | Core |
 | [`authn-token`](authn-token/README.md), [`authn-local`](authn-local/README.md), [`authn-keys`](authn-keys/README.md), [`authn-oidc`](authn-oidc/README.md), [`authn-totp`](authn-totp/README.md), [`authn-webauthn`](authn-webauthn/README.md), [`authn-orm`](authn-orm/README.md) | Strategies and stores | Driver |
 | [`authn-http`](authn-http/README.md) | The HTTP layer of authentication: the caller of every request, route guards, login routes | Integration |
+| [`authn-cache`](authn-cache/README.md) | Credential changes carried between processes on the tag bus of `@spinajs/cache` | Integration |
 | [`authn-testing`](authn-testing/README.md) | The authentication test kit | Tooling |
 | [`session-provider-db`](session-provider-db/README.md), [`session-provider-redis`](session-provider-redis/README.md), [`session-provider-dynamodb`](session-provider-dynamodb/README.md) | Session stores | Driver |
 | [`@spinajs/authz`](authz/README.md) | Authorization core | Core |

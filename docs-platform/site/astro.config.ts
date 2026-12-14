@@ -2,6 +2,7 @@ import { relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { rehypeHeadingIds, unified, type RemarkPlugins } from '@astrojs/markdown-remark';
 import starlight from '@astrojs/starlight';
+import { listPackageFolders } from '@docs-platform/model/files';
 import { parseIndexGroups } from '@docs-platform/model/index-groups';
 import { defineConfig } from 'astro/config';
 import starlightLlmsTxt from 'starlight-llms-txt';
@@ -12,8 +13,11 @@ import { rehypeDropTitle } from './src/markdown/drop-title.ts';
 import { mermaidCacheFor } from './src/markdown/mermaid.ts';
 import { rehypeStatusBadges } from './src/markdown/rehype-status-badges.ts';
 import { remarkAlerts } from './src/markdown/remark-alerts.ts';
+import { remarkCodeTabs } from './src/markdown/remark-code-tabs.ts';
+import { remarkFileTree } from './src/markdown/remark-file-tree.ts';
 import { remarkMermaid } from './src/markdown/remark-mermaid.ts';
 import { remarkStatus } from './src/markdown/remark-status.ts';
+import { remarkSteps } from './src/markdown/remark-steps.ts';
 import { buildSidebar } from './src/navigation/sidebar.ts';
 import { SITE_TITLE, themeComponents, themeCss, themeLogo } from './src/theme/index.ts';
 
@@ -22,8 +26,9 @@ const settings = readSiteSettings(process.env, siteDir);
 // Starlight's own Markdown transforms (heading anchors, asides) run only for docsLoader content and these folders.
 const processedDocsDir = `${relative(siteDir, settings.docsDir).split('\\').join('/')}/`;
 const pages = await loadDocsTree(settings.repoRoot);
+const packageFolders = await listPackageFolders(settings.repoRoot);
 const indexGroups = parseIndexGroups(pages.find((page) => page.id === 'index')?.markdown ?? '');
-const remarkPlugins: RemarkPlugins = [remarkAlerts, remarkStatus];
+const remarkPlugins: RemarkPlugins = [remarkAlerts, remarkStatus, remarkSteps, remarkCodeTabs, remarkFileTree];
 if (settings.mermaid === 'svg') remarkPlugins.push([remarkMermaid, { cache: await mermaidCacheFor(settings, siteDir) }]);
 
 export default defineConfig({
@@ -43,7 +48,7 @@ export default defineConfig({
       customCss: themeCss,
       components: themeComponents,
       social: [{ icon: 'github', label: 'GitHub', href: settings.repoUrl }],
-      sidebar: buildSidebar(pages, indexGroups),
+      sidebar: buildSidebar(pages, indexGroups, packageFolders),
       routeMiddleware: './src/route-middleware.ts',
       markdown: { processedDirs: [processedDocsDir] },
       plugins: [

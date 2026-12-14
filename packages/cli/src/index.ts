@@ -44,6 +44,21 @@ function parseWithChoices(choices: string[], parser: (value: string, previous: a
   };
 }
 
+/**
+ * The `@Command` classes of a listing, each once: a scan also lists helpers, undecorated bases and barrel re-exports.
+ * Of a class listed twice, the entry under the class's own name wins, as the manifest names it, whichever file globs first.
+ */
+function commandClasses(listed: Array<ClassInfo<CliCommand>>): Array<ClassInfo<CliCommand>> {
+  const byType = new Map<unknown, ClassInfo<CliCommand>>();
+  for (const entry of listed) {
+    const type: unknown = entry.type;
+    if (typeof type !== 'function' || Reflect.getMetadata(META_COMMAND, type) === undefined) continue;
+    const kept = byType.get(type);
+    if (kept === undefined || (kept.name !== type.name && entry.name === type.name)) byType.set(type, entry);
+  }
+  return [...byType.values()];
+}
+
 export class Cli extends AsyncService {
   private log?: Log;
 
@@ -64,7 +79,12 @@ export class Cli extends AsyncService {
    * image build — fail when a dependency is unavailable.
    */
   @ListFromFiles(SCAN_GLOB, 'system.dirs.cli')
-  public Commands!: Promise<Array<ClassInfo<CliCommand>>>;
+  protected Listed!: Promise<Array<ClassInfo<CliCommand>>>;
+
+  /** The `@Command` classes of `Listed`, each once, in the order they were listed. */
+  public get Commands(): Promise<Array<ClassInfo<CliCommand>>> {
+    return this.Listed.then(commandClasses);
+  }
 
   /**
    * Soft, optional i18n of help text. `@spinajs/intl` installs a global `__`
@@ -92,9 +112,10 @@ export class Cli extends AsyncService {
 
     await super.resolve();
 
-    const commands = await this.Commands;
+    const listed = await this.Listed;
+    const commands = commandClasses(listed);
     const hooks = await this.commandHooks();
-    if (!commands || commands.length === 0) {
+    if (commands.length === 0) {
       // still build the program so --version / --help keep working.
       this.Log.warn('No registered commands found !');
     }
@@ -129,22 +150,16 @@ export class Cli extends AsyncService {
     // the command ( or a parent on its dispatch path ) is actually invoked.
     const lazyInstances = new Map<Command, () => Promise<CliCommand>>();
 
-    for (const cmd of commands ?? []) {
+    const warned = new Set<unknown>();
+    for (const entry of listed) {
+      const type: unknown = entry.type;
+      if (typeof type !== 'function' || !(type.prototype instanceof CliCommand) || commands.some((c) => c.type === type) || warned.has(type)) continue;
+      warned.add(type);
+      this.Log.warn({ command: entry.name }, 'Command ${command} is not marked as command. Use decorators to add description to command');
+    }
 
-      if (typeof cmd.type !== 'function') {
-        this.Log.warn({ command: cmd.name }, 'Command ${command} has no exported class. Make sure the file exports a CliCommand subclass');
-        continue;
-      }
-
+    for (const cmd of commands) {
       const cMeta = Reflect.getMetadata(META_COMMAND, cmd.type) as ICommand;
-
-      if (!cMeta) {
-        // every export of a command file is listed, helpers next to the command included
-        if (cmd.type.prototype instanceof CliCommand) {
-          this.Log.warn({ command: cmd.name }, 'Command ${command} is not marked as command. Use decorators to add description to command');
-        }
-        continue;
-      }
 
       this.Log.info({ command: cmd.name }, 'Found command ${command}');
 
@@ -267,7 +282,7 @@ export class Cli extends AsyncService {
 
     // Commander takes an operand of a program without subcommands as an ignored argument, so a `migrate up` run from
     // the wrong directory would exit 0 having done nothing.
-    const operand = commands?.length ? undefined : argv.slice(2).find((arg) => !arg.startsWith('-'));
+    const operand = commands.length ? undefined : argv.slice(2).find((arg) => !arg.startsWith('-'));
     if (operand) {
       program.error(`error: no application found in ${process.cwd()}: '${operand}' is not a command here. Run spinajs from the application directory.`);
     }
