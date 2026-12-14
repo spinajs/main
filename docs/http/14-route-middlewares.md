@@ -146,7 +146,7 @@ The `Accept` header is matched with Express's `req.accepts()`, which honours lis
 With `@Consumes` on both the controller and a route, the route's declaration replaces the controller's on that route.
 
 ```ts sample
-import { BaseController, BasePath, Body, Consumes, Ok, Post } from '@spinajs/http';
+import { BaseController, BasePath, Body, BodyField, Consumes, Ok, Post } from '@spinajs/http';
 
 @BasePath('imports')
 @Consumes('application/json')
@@ -158,7 +158,8 @@ export class ImportsController extends BaseController {
 
   @Post('csv')
   @Consumes('text/csv')
-  public csv(@Body() rows: string) {
+  // The text parser reads text/csv only when http.bodyParsers.text.type lists it; @BodyField() takes that text whole.
+  public csv(@BodyField() rows: string) {
     return new Ok({ size: rows.length });
   }
 }
