@@ -113,6 +113,17 @@ describe('mssql whereExist correlation', function () {
     expect(stmt).to.contain('WHERE [item_tag_exists].[item_id] = [model].[id]');
   });
 
+  it('whereInSet() on an aggregate column compiles into HAVING with the column unqualified', () => {
+    const column = extractModelDescriptor(ExistsItem)!.Columns.find((c) => c.Name === 'user_id')!;
+    column.Aggregate = true;
+    try {
+      const stmt = compiled(ExistsItem.select().setAlias('m').whereInSet('user_id', ['a']));
+      expect(stmt).to.contain('HAVING').and.not.contain('[m].[user_id]');
+    } finally {
+      column.Aggregate = false;
+    }
+  });
+
   it('a delete refuses an aggregate column condition on mssql', () => {
     const column = extractModelDescriptor(ExistsItem)!.Columns.find((c) => c.Name === 'user_id')!;
     column.Aggregate = true;

@@ -174,6 +174,11 @@ export abstract class BetweenStatement extends QueryStatement {
   protected _column: string;
   /** What the bounds are converted with, as `where(column, 'between', ...)` converts them; without it they are bound as given. */
   protected _conversion?: { container: IContainer; model?: Constructor<ModelBase> };
+  protected _isAggregate: boolean;
+
+  public get IsAggregate(): boolean {
+    return this._isAggregate;
+  }
 
   constructor(column: string, val: any[], not: boolean, tableAlias: string, conversion?: { container: IContainer; model?: Constructor<ModelBase> }) {
     super(tableAlias);
@@ -182,6 +187,7 @@ export abstract class BetweenStatement extends QueryStatement {
     this._not = not || false;
     this._column = column || '';
     this._conversion = conversion;
+    this._isAggregate = isAggregateColumn(conversion?.model, this._column);
   }
 
   public abstract build(): IQueryStatementResult;
@@ -656,13 +662,21 @@ export abstract class InSetStatement extends QueryStatement {
   protected _val: any[];
   protected _not: boolean;
   protected _column: string;
+  protected _model?: Constructor<ModelBase>;
+  protected _isAggregate: boolean;
 
-  constructor(column: string, val: any[], not: boolean, tableAlias: string) {
+  public get IsAggregate(): boolean {
+    return this._isAggregate;
+  }
+
+  constructor(column: string, val: any[], not: boolean, tableAlias: string, model?: Constructor<ModelBase>) {
     super(tableAlias);
 
     this._val = val || [];
     this._not = not || false;
     this._column = column || '';
+    this._model = model;
+    this._isAggregate = isAggregateColumn(model, this._column);
   }
 
   public abstract build(): IQueryStatementResult;
@@ -718,12 +732,20 @@ export abstract class InSetStatement extends QueryStatement {
 export abstract class StartsWithStatement extends QueryStatement {
   protected _column: string;
   protected _prefix: string;
+  protected _model?: Constructor<ModelBase>;
+  protected _isAggregate: boolean;
 
-  constructor(column: string, prefix: string, tableAlias: string) {
+  public get IsAggregate(): boolean {
+    return this._isAggregate;
+  }
+
+  constructor(column: string, prefix: string, tableAlias: string, model?: Constructor<ModelBase>) {
     super(tableAlias);
 
     this._column = column || '';
     this._prefix = prefix;
+    this._model = model;
+    this._isAggregate = isAggregateColumn(model, this._column);
   }
 
   public abstract build(): IQueryStatementResult;
@@ -745,12 +767,20 @@ export abstract class StartsWithStatement extends QueryStatement {
 export abstract class ExactlyStatement extends QueryStatement {
   protected _column: string;
   protected _value: string;
+  protected _model?: Constructor<ModelBase>;
+  protected _isAggregate: boolean;
 
-  constructor(column: string, value: string, tableAlias: string) {
+  public get IsAggregate(): boolean {
+    return this._isAggregate;
+  }
+
+  constructor(column: string, value: string, tableAlias: string, model?: Constructor<ModelBase>) {
     super(tableAlias);
 
     this._column = column || '';
     this._value = value;
+    this._model = model;
+    this._isAggregate = isAggregateColumn(model, this._column);
   }
 
   public abstract build(): IQueryStatementResult;
