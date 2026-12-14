@@ -8,7 +8,7 @@ import type { Orm, QueryMiddleware } from '@spinajs/orm';
 
 import { ISOLATION_READ_KINDS, ISOLATION_WRITE_KINDS, tenantIsolation } from '../src/tenancy/index.js';
 import type { IsolationOperationKind, TenantIsolationOptions } from '../src/tenancy/index.js';
-import { ISOLATED, ISO_ITEM, ISO_NOTE, ISO_TAG, IsoChild, IsoParent, RefuseCountsByTableForTest, RefuseCountsForTest, RefuseForeignParentForTest, confineDroppingConditionsFor, confineSelectsFor, confineWritesFor, isoItemRows, isoNoteRows, isoRows, isoTagRows, specialParentRows, withIsolationApp } from './support/isolation.js';
+import { ISOLATED, ISO_ITEM, ISO_NOTE, ISO_TAG, IsoChild, IsoParent, RefuseCountsByTableForTest, RefuseCountsForTest, RefuseForeignParentForTest, RefuseModelUpdatesForTest, confineDroppingConditionsFor, confineSelectsFor, confineWritesFor, isoItemRows, isoNoteRows, isoRows, isoTagRows, specialParentRows, withIsolationApp } from './support/isolation.js';
 
 const expect = chai.expect;
 chai.use(chaiAsPromised);
@@ -111,6 +111,18 @@ describe('tenantIsolation()', function () {
       });
     }
 
+    for (const kind of ['update-tenant', 'model-less-update-tenant'] as const) {
+      it(`finds a ${kind} that moves a row of A to the other tenant when writes are confined but the tenant column is not kept`, async () => {
+        const fakes = [confineSelectsFor(BOTH), confineWritesFor(BOTH, 'grouped', 'write')];
+        expect(await failureOf(fakes, { operations: [kind], numRuns: 10 })).to.match(new RegExp(`${kind} in t1 changed rows of t2: iso_(parent|child) #\\d+`));
+      });
+    }
+
+    it('finds a model-less-update-tenant that leaks while updates through a model are refused', async () => {
+      const fakes = [confineSelectsFor(BOTH), confineWritesFor(BOTH, 'grouped', 'write'), RefuseModelUpdatesForTest];
+      expect(await failureOf(fakes, { operations: ['model-less-update-tenant'], numRuns: 10 })).to.match(/model-less-update-tenant in t1 changed rows of t2: iso_(parent|child) #/);
+    });
+
     it('finds an upsert that reaches the conflict with the belongs-to key of a model left out of the list taken from A', async () => {
       // iso_parent is not reset between runs, so every parent gets a label of its own.
       let unit = 0;
@@ -175,8 +187,10 @@ describe('tenantIsolation()', function () {
       it(`passes every write kind when writes are confined and inserts stamped, and reports the refused upsert, on ${dialect}`, async () => {
         const report = await withIsolationApp([confineSelectsFor(BOTH), confineWritesFor(BOTH)], (orm) => tenantIsolation({ ...base(orm), operations: ISOLATION_WRITE_KINDS, numRuns: 30, seed: 3 }), dialect);
         expect(report.refused.get('upsert')).to.deep.eq(['NotSupported: upsert refused for the test']);
+        for (const kind of ['update-tenant', 'model-less-update-tenant'] as const) expect(report.refused.get(kind)).to.deep.eq(['NotSupported: tenant column update refused for the test']);
+        const refusedByDesign: readonly string[] = ['upsert', 'update-tenant', 'model-less-update-tenant'];
         // On PGlite the foreign key of iso_child refuses deleting a parent that still has children.
-        expect([...report.refused].flatMap(([kind, errors]) => errors.filter((error) => kind !== 'upsert' && !error.startsWith('ConstraintViolation')))).to.deep.eq([]);
+        expect([...report.refused].flatMap(([kind, errors]) => errors.filter((error) => !refusedByDesign.includes(kind) && !error.startsWith('ConstraintViolation')))).to.deep.eq([]);
         expect([...report.ran.keys()].sort()).to.deep.eq([...ISOLATION_WRITE_KINDS].sort());
       });
     }

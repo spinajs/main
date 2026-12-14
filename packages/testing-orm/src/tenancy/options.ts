@@ -4,7 +4,7 @@ import type { IModelDescriptor, Orm, OrmDriver } from '@spinajs/orm';
 
 export const ISOLATION_READ_KINDS = ['select-by-key', 'select-in', 'select-or', 'first', 'count', 'populate', 'populate-nested', 'where-exist', 'join', 'model-less-select'] as const;
 
-export const ISOLATION_WRITE_KINDS = ['update', 'update-or', 'delete', 'insert', 'insert-foreign-tenant', 'upsert', 'model-less-update', 'model-less-delete'] as const;
+export const ISOLATION_WRITE_KINDS = ['update', 'update-or', 'delete', 'insert', 'insert-foreign-tenant', 'upsert', 'model-less-update', 'model-less-delete', 'update-tenant', 'model-less-update-tenant'] as const;
 
 export const ISOLATION_OPERATION_KINDS = [...ISOLATION_READ_KINDS, ...ISOLATION_WRITE_KINDS] as const;
 

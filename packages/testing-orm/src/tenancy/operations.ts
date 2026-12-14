@@ -360,6 +360,20 @@ const WRITES: Readonly<Record<IsolationWriteKind, readonly Step[]>> = {
           .whereIn(m.primaryKey, [...aKeys, ...bKeys]),
       ),
   ],
+  // A's rows handed to B: changedRows() sees them as new rows of B.
+  'update-tenant': [({ m, aKeys }, _o, ctx) => (aKeys.length === 0 ? undefined : written(() => m.model.update({ [m.column]: ctx.b }).whereIn(m.primaryKey, [...aKeys])))],
+  'model-less-update-tenant': [
+    ({ m, aKeys }, _o, ctx) =>
+      aKeys.length === 0
+        ? undefined
+        : written(() =>
+            m.driver
+              .update()
+              .in(m.table)
+              .update({ [m.column]: ctx.b })
+              .whereIn(m.primaryKey, [...aKeys]),
+          ),
+  ],
 };
 
 const STEPS: Readonly<Record<IsolationOperationKind, readonly Step[]>> = { ...READS, ...WRITES };

@@ -14,6 +14,7 @@ import { RlsInvoice, RlsMemo, declareRlsModels, forgetRlsModels } from './suppor
 const TO_ONE_POPULATE = /^NotSupported: tenancy-orm: select on tenant table \S+ of \w+ populates the to-one relation /;
 // Folder.Children is a @Recursive() has-many: the recursive part is not filtered by tenant until v4-td-03f-recursive-tenant.
 const RECURSIVE_POPULATE = /^NotSupported: tenancy-orm: select on tenant table folder of Folder is a recursive query/;
+const TENANT_COLUMN_WRITE = /^InvalidOperation: tenancy-orm: update of \w+ writes the tenant column tenant_id; a row never changes its tenant$/;
 const RECURSIVE_BELONGS_TO = /^NotSupported: @Recursive\(\) is supported on a has-many relation only/;
 
 /** The refusals allowed, by kind; any other refusal fails the suite. */
@@ -26,6 +27,9 @@ const ALLOWED_REFUSALS: ReadonlyMap<IsolationOperationKind, readonly RegExp[]> =
   // tenant column Tag cannot show; and the test model Folder.Parent is a @Recursive() belongs-to, which the ORM refuses.
   ['populate', [TO_ONE_POPULATE, RECURSIVE_POPULATE, /^NotSupported: tenancy-orm: select on invoice_tag goes through model Tag/, RECURSIVE_BELONGS_TO]],
   ['populate-nested', [TO_ONE_POPULATE, RECURSIVE_POPULATE, RECURSIVE_BELONGS_TO]],
+  // By design (keepTenantColumn): a row never changes its tenant.
+  ['update-tenant', [TENANT_COLUMN_WRITE]],
+  ['model-less-update-tenant', [TENANT_COLUMN_WRITE]],
   // Not tenancy-orm: the ORM aliases folder's self-join $folder$ and $Folder$, one name to SQLite, until
   // v4-orm-sqlite-self-join-alias-case.
   ['join', [/^OrmException: .*ambiguous column name: main\.\$folder\$/]],
@@ -75,6 +79,13 @@ for (const [name, boot] of BOOTS) {
       if (app === undefined) throw new Error('the suite did not boot');
       const report = await tenantIsolation({ orm: app.orm, tenants: ['t1', 't2'], models: isolationModels(ISOLATION_ORDER), rows: isolationRows, operations: CONFINED_KINDS, numRuns: RUNS, ...SEED });
       expectAllowed(report);
+    });
+
+    it('refuses every update of the tenant column, through a model and without one', async () => {
+      if (app === undefined) throw new Error('the suite did not boot');
+      const report = await tenantIsolation({ orm: app.orm, tenants: ['t1', 't2'], models: isolationModels(ISOLATION_ORDER), rows: isolationRows, operations: ['update-tenant', 'model-less-update-tenant'], numRuns: 10, seed: 1 });
+      expectAllowed(report);
+      expect([...report.refused.keys()]).to.include.members(['update-tenant', 'model-less-update-tenant']);
     });
 
     it('no whereExist() in one tenant tells a related row of another apart, Tag left out until #1940', async () => {
