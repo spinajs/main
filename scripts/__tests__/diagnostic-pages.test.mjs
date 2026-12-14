@@ -6,8 +6,8 @@ import { test } from 'node:test';
 const ROOT = join(import.meta.dirname, '..', '..');
 const PAGES = join(ROOT, 'docs', 'compiler', 'diagnostics');
 const CODE_CELL = /^\|\s*\[?`?([A-Z]{2,5}\d{3})`?\]?/;
-// Prefixes whose pages later branches of lane dc write; dc-54 empties it.
-const PENDING = new Set(['CMP', 'CLI', 'TYP', 'TEN']);
+// Prefixes whose pages are still to come; the set goes once the last of them has its pages.
+const PENDING = new Set(['TEN']);
 
 function firstTableCodes(markdown, heading) {
   const lines = markdown.split(/\r?\n/);
