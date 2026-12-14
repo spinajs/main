@@ -214,9 +214,9 @@ describe('redis session provider', function () {
       }
     });
 
-    /** An impersonated session from IdP session ek-1, with one stored field rewritten (undefined drops it). */
+    /** An impersonated session from IdP session ek-1 in tenant acme, with one stored field rewritten (undefined drops it). */
     async function savedWith(store: RedisSessionStore, id: string, field: string, value: unknown) {
-      await store.save(session({ SessionId: id, Subject: user('u-42'), Impersonator: user('admin'), ExternalKey: 'ek-1' }));
+      await store.save(session({ SessionId: id, Subject: user('u-42'), Impersonator: user('admin'), ExternalKey: 'ek-1', Tenant: 'acme' }));
       const raw = await stored(`session:${id}`);
       raw[field] = value;
       await rawClient().set(`session:${id}`, JSON.stringify(raw));
@@ -230,6 +230,7 @@ describe('redis session provider', function () {
         [['empty text', ''], ['zero', 0], ['false', false], ['null', null], ['an object', {}], ['an array', []], ['a number', 42], ['text without a type', 'admin'], ['an empty type', ':admin'], ['an empty id', 'user:'], ['a type with a bare %', 'user%x:admin']],
       ],
       ['ExternalKey', 'ek-1', (store) => store.deleteByExternalKey('ek-1'), [['zero', 0], ['false', false], ['null', null], ['an object', {}], ['an array', []], ['a number', 42]]],
+      ['Tenant', 'acme', (store) => store.deleteByTenant('acme'), [['zero', 0], ['false', false], ['null', null], ['an object', {}], ['an array', []], ['a number', 42]]],
     ];
 
     for (const [field, readable, revoke, unreadable] of REVOCATIONS) {
