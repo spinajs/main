@@ -1,4 +1,4 @@
-import { ts } from '@spinajs/compiler-api';
+import { DEFAULT_COMPILER_PLUGINS, createMarkerReader, packageList, ts, type MarkerReader, type PackageList } from '@spinajs/compiler-api';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import type { Diagnostic, RuntimeTypeRef, SourceRef, TypeRef } from '@spinajs/manifest';
 import type { DecoratorInfo } from './decorators.js';
@@ -15,6 +15,8 @@ export interface ExtractorContext {
   checker: ts.TypeChecker;
   packageName: string;
   packageRoot: string;
+  /** Reads `@spinajs` markers, and only of packages the analysed package's plugin list matches. */
+  markers: MarkerReader;
   sourceRef(node: ts.Node): SourceRef;
   typeRef(type: ts.Type, node: ts.Node, nameHint?: string, derive?: Pick<DeriveOptions, 'excludeMembersOf'>): TypeRef;
   /** Type text only, no schema derivation (binary payloads such as uploaded files). */
@@ -76,6 +78,8 @@ function ownerName(node: ts.Node): string | undefined {
 
 export interface ContextOptions {
   schemaDerivation?: boolean;
+  /** `spinajs.compilerPlugins` of the analysed package; `@spinajs/*` when not given. */
+  trusted?: PackageList;
 }
 
 export function createContext(loaded: LoadedProgram, packageName: string, packageRoot: string, options: ContextOptions = {}): ExtractorContext {
@@ -104,6 +108,14 @@ export function createContext(loaded: LoadedProgram, packageName: string, packag
     return !!rel && !rel.startsWith('..') && !isAbsolute(rel) && !rel.split(sep).includes('node_modules');
   };
   const reportedLookalikes = new Set<string>();
+  const ignoredMarkers = new Set<string>();
+  const markers = createMarkerReader(checker, options.trusted ?? packageList(DEFAULT_COMPILER_PLUGINS), (node, owner) => {
+    const own = inPackage(node);
+    const key = own ? node.getSourceFile().fileName : owner;
+    if (ignoredMarkers.has(key)) return;
+    ignoredMarkers.add(key);
+    push('info')('PLG010', `@spinajs markers of ${owner} are ignored: add "${owner}" to spinajs.compilerPlugins in package.json to make them count`, own ? node : undefined);
+  });
 
   const textOf = (payload: ts.Type): string =>
     wrapperName(checker, payload) ?? checker.typeToString(payload, undefined, ts.TypeFormatFlags.NoTruncation | ts.TypeFormatFlags.UseAliasDefinedOutsideCurrentScope);
@@ -151,6 +163,7 @@ export function createContext(loaded: LoadedProgram, packageName: string, packag
     checker,
     packageName,
     packageRoot: root,
+    markers,
     diagnostics,
     schemas: {},
     sourceRef,

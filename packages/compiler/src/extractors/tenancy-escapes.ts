@@ -67,7 +67,7 @@ function escapesInFile(file: ts.SourceFile, ctx: ExtractorContext, scan: Scan): 
   const out: TenancyEscape[] = [];
   let traced: QueryTracer | undefined;
   // Tracing a file costs a type lookup per variable, so it waits for the first builder escape.
-  const tracer = (): QueryTracer => (traced ??= new QueryTracer(ctx.checker).run(file));
+  const tracer = (): QueryTracer => (traced ??= new QueryTracer(ctx.markers).run(file));
   const visit = (node: ts.Node): void => {
     const escape = (scan.escapes && ts.isCallExpression(node) ? escapeOf(node, tracer, ctx) : undefined) ?? markOf(node, scan, ctx);
     if (escape) out.push(escape);

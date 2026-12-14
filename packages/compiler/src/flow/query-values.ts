@@ -1,5 +1,5 @@
 import { ts } from '@spinajs/compiler-api';
-import { symbolMarker } from '../markers.js';
+import type { MarkerReader } from '@spinajs/compiler-api';
 import { isModelType, modelOf } from '../model-members.js';
 import { unwrapExpression } from '../symbols.js';
 
@@ -91,31 +91,31 @@ function copy(value: QueryValue, node: ts.Node, shape: QueryValue['shape'] = val
   return { node, model: value.model, populated: new Set(value.populated), scoped: { ...value.scoped }, shape, ...(value.acrossTenants === true ? { acrossTenants: true } : {}) };
 }
 
-export function memberMarker(checker: ts.TypeChecker, call: ts.CallExpression, role: string): string | undefined {
-  return ts.isPropertyAccessExpression(call.expression) ? symbolMarker(checker, checker.getSymbolAtLocation(call.expression.name), role) : undefined;
+export function memberMarker(markers: MarkerReader, call: ts.CallExpression, role: string): string | undefined {
+  return ts.isPropertyAccessExpression(call.expression) ? markers.symbol(markers.checker.getSymbolAtLocation(call.expression.name), role) : undefined;
 }
 
-export function scopeOf(checker: ts.TypeChecker, call: ts.CallExpression): 'accessible' | 'unscoped' | undefined {
-  const marker = memberMarker(checker, call, 'authz-scope');
+export function scopeOf(markers: MarkerReader, call: ts.CallExpression): 'accessible' | 'unscoped' | undefined {
+  const marker = memberMarker(markers, call, 'authz-scope');
   return marker === 'accessible' || marker === 'unscoped' ? marker : undefined;
 }
 
 /** `@spinajs tenant-scope all` on the member called: the statement runs across tenants. */
-export function tenantScopeOf(checker: ts.TypeChecker, call: ts.CallExpression): 'all' | undefined {
-  return memberMarker(checker, call, 'tenant-scope') === 'all' ? 'all' : undefined;
+export function tenantScopeOf(markers: MarkerReader, call: ts.CallExpression): 'all' | undefined {
+  return memberMarker(markers, call, 'tenant-scope') === 'all' ? 'all' : undefined;
 }
 
-export function scopeBy(checker: ts.TypeChecker, value: QueryValue, call: ts.CallExpression): void {
-  const scope = scopeOf(checker, call);
+export function scopeBy(markers: MarkerReader, value: QueryValue, call: ts.CallExpression): void {
+  const scope = scopeOf(markers, call);
   if (scope === 'accessible') value.scoped.accessible = true;
   else if (scope === 'unscoped') value.scoped.unscoped = true;
-  if (tenantScopeOf(checker, call) === 'all') value.acrossTenants = true;
+  if (tenantScopeOf(markers, call) === 'all') value.acrossTenants = true;
 }
 
-function applyCalls(checker: ts.TypeChecker, value: QueryValue, calls: Chain['calls']): void {
+function applyCalls(markers: MarkerReader, value: QueryValue, calls: Chain['calls']): void {
   for (const { name, call } of calls) {
     if (name === 'populate') populatedPaths(call).forEach((path) => value.populated.add(path));
-    scopeBy(checker, value, call);
+    scopeBy(markers, value, call);
   }
 }
 
@@ -128,7 +128,11 @@ export class QueryTracer {
 
   public readonly builders = new Map<ts.Symbol, QueryValue>();
 
-  constructor(protected readonly checker: ts.TypeChecker) {}
+  protected readonly checker: ts.TypeChecker;
+
+  constructor(protected readonly markers: MarkerReader) {
+    this.checker = markers.checker;
+  }
 
   public run(body: ts.Node): this {
     const visit = (node: ts.Node): void => {
@@ -170,7 +174,7 @@ export class QueryTracer {
     const base = model ? fresh(model, e) : this.builderAt(chain.root);
     if (!base) return undefined;
     const value = copy(base, e);
-    applyCalls(this.checker, value, chain.calls);
+    applyCalls(this.markers, value, chain.calls);
     return { value, pending: true };
   }
 
@@ -210,10 +214,10 @@ export class QueryTracer {
   protected extendBuilder(expr: ts.Expression): void {
     const chain = chainOf(expr);
     const builder = chain ? this.builderAt(chain.root) : undefined;
-    if (chain && builder) applyCalls(this.checker, builder, chain.calls);
+    if (chain && builder) applyCalls(this.markers, builder, chain.calls);
   }
 }
 
-export function traceQueryValues(body: ts.Node, checker: ts.TypeChecker): Map<ts.Symbol, QueryValue> {
-  return new QueryTracer(checker).run(body).values;
+export function traceQueryValues(body: ts.Node, markers: MarkerReader): Map<ts.Symbol, QueryValue> {
+  return new QueryTracer(markers).run(body).values;
 }

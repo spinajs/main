@@ -1,5 +1,5 @@
 import { ts } from '@spinajs/compiler-api';
-import { symbolMarker } from '../markers.js';
+import type { MarkerReader } from '@spinajs/compiler-api';
 import { builderOf, buildersOf, staticKind } from './authz-effects.js';
 import type { BuilderKind, BuilderVariant, FunctionSummary, ReturnedBuilder } from './authz-effects.js';
 import { parametersOf } from './call-graph.js';
@@ -47,7 +47,8 @@ function distinct(variants: readonly Named[]): Named[] {
   return out;
 }
 
-function baseCopyMarker(checker: ts.TypeChecker, type: ts.Type, name: string, seen = new Set<ts.Symbol>()): string | undefined {
+function baseCopyMarker(markers: MarkerReader, type: ts.Type, name: string, seen = new Set<ts.Symbol>()): string | undefined {
+  const { checker } = markers;
   for (const part of type.isUnionOrIntersection() ? type.types : [type]) {
     const symbol = part.getSymbol();
     if (symbol === undefined || seen.has(symbol)) continue;
@@ -55,7 +56,7 @@ function baseCopyMarker(checker: ts.TypeChecker, type: ts.Type, name: string, se
     const declared = checker.getDeclaredTypeOfSymbol(symbol);
     if (!declared.isClassOrInterface()) continue;
     for (const base of checker.getBaseTypes(declared)) {
-      const marker = symbolMarker(checker, checker.getPropertyOfType(base, name), 'copy') ?? baseCopyMarker(checker, base, name, seen);
+      const marker = markers.symbol(checker.getPropertyOfType(base, name), 'copy') ?? baseCopyMarker(markers, base, name, seen);
       if (marker !== undefined) return marker;
     }
   }
@@ -66,11 +67,11 @@ function baseCopyMarker(checker: ts.TypeChecker, type: ts.Type, name: string, se
  * The member called is marked `copy`, or overrides one that is: missing a copy would let the calls after it scope the
  * original builder. `authz-scope` is not inherited this way, since inheriting it could only hide a query.
  */
-function isCopy(checker: ts.TypeChecker, call: ts.CallExpression): boolean {
-  if (memberMarker(checker, call, 'copy') !== undefined) return true;
+function isCopy(markers: MarkerReader, call: ts.CallExpression): boolean {
+  if (memberMarker(markers, call, 'copy') !== undefined) return true;
   if (!ts.isPropertyAccessExpression(call.expression)) return false;
-  const receiver = checker.getApparentType(checker.getTypeAtLocation(call.expression.expression));
-  return baseCopyMarker(checker, receiver, call.expression.name.text) !== undefined;
+  const receiver = markers.checker.getApparentType(markers.checker.getTypeAtLocation(call.expression.expression));
+  return baseCopyMarker(markers, receiver, call.expression.name.text) !== undefined;
 }
 
 /**
@@ -85,11 +86,11 @@ export class FlowTracer extends QueryTracer {
   readonly rewritten = new Set<ts.Symbol>();
 
   constructor(
-    checker: ts.TypeChecker,
+    markers: MarkerReader,
     private readonly graph: CallGraph,
     private readonly summaries: ReadonlyMap<FunctionLike, FunctionSummary>,
   ) {
-    super(checker);
+    super(markers);
   }
 
   metaOf(value: QueryValue): BuilderMeta {
@@ -195,7 +196,7 @@ export class FlowTracer extends QueryTracer {
 
   /** An unscoped builder made at `origin` of every builder `type` may be. */
   private typed(origin: ts.Node, type: ts.Type, param?: number): QueryValue | undefined {
-    const variants = buildersOf(this.checker, type).map((b) => ({ kind: b.kind, model: b.model ?? 'unknown' }));
+    const variants = buildersOf(this.markers, type).map((b) => ({ kind: b.kind, model: b.model ?? 'unknown' }));
     return variants.length === 0 ? undefined : this.made(origin, variants, { accessible: false, unscoped: false }, param);
   }
 
@@ -211,7 +212,7 @@ export class FlowTracer extends QueryTracer {
 
   /** Calls after a `clone()` change the copy, not the builder the statement starts from. */
   protected override extendBuilder(expr: ts.Expression): void {
-    const clone = chainOf(expr)?.calls.find((c) => isCopy(this.checker, c.call))?.call.expression;
+    const clone = chainOf(expr)?.calls.find((c) => isCopy(this.markers, c.call))?.call.expression;
     super.extendBuilder(clone !== undefined && ts.isPropertyAccessExpression(clone) ? clone.expression : expr);
   }
 
@@ -248,7 +249,7 @@ export class FlowTracer extends QueryTracer {
     const out = super.query(chain, e);
     if (out === undefined) return undefined;
     const base = this.builderAt(chain.root);
-    this.meta.set(out.value, base === undefined ? { kind: staticKind(this.checker, chain.calls[0].call), origin: e } : this.metaOf(base));
+    this.meta.set(out.value, base === undefined ? { kind: staticKind(this.markers, chain.calls[0].call), origin: e } : this.metaOf(base));
     return out;
   }
 
@@ -274,12 +275,12 @@ export class FlowTracer extends QueryTracer {
     const value = this.typed(e, this.checker.getTypeAtLocation(e));
     if (value === undefined) return undefined;
     // `helper.accessible().builder()`: a call before the builder exists scopes nothing.
-    for (const { call } of chainOf(e)?.calls ?? []) if (this.onBuilder(call)) scopeBy(this.checker, value, call);
+    for (const { call } of chainOf(e)?.calls ?? []) if (this.onBuilder(call)) scopeBy(this.markers, value, call);
     return { value, pending: true };
   }
 
   private onBuilder(call: ts.CallExpression): boolean {
-    return ts.isPropertyAccessExpression(call.expression) && builderOf(this.checker, this.checker.getTypeAtLocation(call.expression.expression)) !== undefined;
+    return ts.isPropertyAccessExpression(call.expression) && builderOf(this.markers, this.checker.getTypeAtLocation(call.expression.expression)) !== undefined;
   }
 
   /** `helper(q).accessible(p)`: the builder the outermost followed call of the chain hands back, then the calls chained on it. */
@@ -289,7 +290,7 @@ export class FlowTracer extends QueryTracer {
     for (const [index, call] of chain.entries()) {
       const value = this.returnedBy(call);
       if (value === undefined) continue;
-      for (const outer of chain.slice(0, index)) scopeBy(this.checker, value, outer);
+      for (const outer of chain.slice(0, index)) scopeBy(this.markers, value, outer);
       return { value, pending: true };
     }
     return undefined;
@@ -325,7 +326,7 @@ export class FlowTracer extends QueryTracer {
     const summary = this.summaries.get(fn);
     if (summary === undefined || summary.returns !== undefined) return false;
     const signature = this.checker.getSignatureFromDeclaration(fn);
-    return signature !== undefined && builderOf(this.checker, signature.getReturnType()) !== undefined;
+    return signature !== undefined && builderOf(this.markers, signature.getReturnType()) !== undefined;
   }
 
   private pendingArgument(call: ts.CallExpression, index: number): QueryValue | undefined {
