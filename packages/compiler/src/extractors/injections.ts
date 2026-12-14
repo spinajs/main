@@ -120,8 +120,9 @@ const PROPERTY_DECORATORS: Record<string, PropertyHandler> = {
     const declared = tokenOfTypeNode(prop.type, ctx);
     const explicit = injectedName(d.args[0], ctx);
     const array = declaresList(prop, ctx);
+    const concrete = !array && isConcreteClass(autoinjectSymbol(d.args[0], explicit, prop, ctx), ctx);
     const tokenRef = explicit || array ? undefined : declaredTypeRef(prop, ctx);
-    return { property: propertyNameText(prop.name), token: explicit ?? declared.token, optional: false, array, lazy: true, ...(tokenRef ? { tokenRef } : {}) };
+    return { property: propertyNameText(prop.name), token: explicit ?? declared.token, optional: false, array, lazy: true, ...(concrete ? { concrete: true } : {}), ...(tokenRef ? { tokenRef } : {}) };
   },
   Config: (_d, prop) => ({ property: propertyNameText(prop.name), token: 'Configuration', optional: false, array: false }),
   AutoinjectService: (d, prop, ctx) => {

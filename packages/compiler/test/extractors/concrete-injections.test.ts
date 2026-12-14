@@ -21,6 +21,13 @@ describe('extractServices: concrete and checked injections', () => {
     expect(prop('all')).to.not.have.property('concrete');
   });
 
+  it('marks @LazyInject of a non-abstract class concrete, as @Autoinject', () => {
+    expect(prop('lazyPlain')).to.deep.include({ lazy: true, concrete: true });
+    expect(prop('lazyExplicit')).to.deep.include({ lazy: true, concrete: true });
+    expect(prop('lazyContract')).to.not.have.property('concrete');
+    expect(prop('lazyAll')).to.not.have.property('concrete');
+  });
+
   it('records { check: true } next to concrete', () => {
     expect(prop('checked')).to.deep.include({ concrete: true, check: true });
     expect(prop('checkedExplicit')).to.deep.include({ concrete: true, check: true });

@@ -526,7 +526,8 @@
           "token": "Clock",
           "optional": false,
           "array": false,
-          "lazy": true
+          "lazy": true,
+          "concrete": true
         }
       ],
       "imperativeResolves": [
