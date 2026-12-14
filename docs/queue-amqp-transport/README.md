@@ -21,6 +21,10 @@ npm install @spinajs/queue-amqp-transport
 | [Extending the AMQP client](05-extending-the-amqp-client.md) | DI registration under `QueueClient`, subclassing `AmqpQueueClient`, every protected hook, selecting the subclass per connection |
 | [Client factory](06-client-factory.md) | The factory registered for `AmqpQueueClient`: the broker connection name, why it skips the instance cache, how to replace it |
 
+## Recipes
+
+Step-by-step guides for common tasks, from a TLS connection to fanout exchanges, shared work queues and broker-held retries: [queue-amqp-transport recipes](recipes/README.md).
+
 ## Quick start
 
 Import the package once so `AmqpQueueClient` registers itself, add a connection with `service: 'AmqpQueueClient'`, then emit and consume through `QueueService`.

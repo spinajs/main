@@ -16,7 +16,7 @@ import { CreateTeamBody, MoveTeamBody, TransferTeamBody, UpdateTeamBody } from '
 
 /**
  * Teams: list, create, read, change, archive, move, transfer ownership, delete, restore.
- * Every route sits on `@Access`: at the addressed team, at the parent named in the body (or `$global`) for the create, type-level for the list. TeamService checks the exact permission again. The list comes from `.accessible('team:read')`. A refused service call answers `{ error: { code, message, field? } }`.
+ * Every route sits on `@Access`: at the addressed team, at the parent named in the body (or the root scope of `@spinajs/teams`: `$global`, or the tenant) for the create, type-level for the list. TeamService checks the exact permission again. The list comes from `.accessible('team:read')`. A refused service call answers `{ error: { code, message, field? } }`.
  * @tags Teams
  */
 @BasePath('teams')
@@ -48,11 +48,11 @@ export class TeamsController extends BaseController {
 
   /**
    * Create a team
-   * Creates a team; the caller becomes its `team.owner`. A root team needs `team:create` at `$global`, a sub-team `team:create` at its parent (the route checks there, and TeamService again).
+   * Creates a team; the caller becomes its `team.owner`. A root team needs `team:create` at the root scope (`$global`, or the tenant), a sub-team `team:create` at its parent (the route checks there, and TeamService again).
    * @response 200 {TeamsTeam} The new team
    * @response 400 Bad request: the body does not match CreateTeamBody, or {TeamsError} invalid_request
    * @response 401 Unauthorized: a valid session or token is required
-   * @response 403 Forbidden: no `team:create` at the parent (also for a parent that does not exist), or at `$global` for a root team
+   * @response 403 Forbidden: no `team:create` at the parent (also for a parent that does not exist), or at the root scope for a root team (`$global`, or the tenant)
    * @response 404 {TeamsError} not_found: the parent team was deleted
    * @response 409 {TeamsError} conflict: the slug is taken
    */

@@ -165,6 +165,12 @@ describe('an absent optional DateTime through a route', function () {
         expect(res.body, JSON.stringify(body)).to.deep.eq({ at: 'undefined', note: 'n' });
       }
 
+      for (const body of [{}, { other: 1 }, { at: null }]) {
+        const res = await req().post('datetime-optional/onlyBody').send(body).set('Accept', 'application/json');
+        expect(res.status, res.text).to.eq(200);
+        expect(res.body, JSON.stringify(body)).to.deep.eq({ at: 'undefined' });
+      }
+
       const form = await req().post('datetime-optional/form').field('at', '').set('Accept', 'application/json');
       expect(form.status, form.text).to.eq(200);
       expect(form.body).to.deep.eq({ at: 'undefined' });
@@ -211,7 +217,7 @@ describe('an absent optional DateTime through a route', function () {
     it('marks the served routes and leaves the class descriptor, which every boot shares, unmarked', async () => {
       const served = [...(await app!.resolve(OptionalDateTimeController)).Routes.values()].map((r) => [String(r.Method), r.Parameters.get(0)?.Required]);
 
-      expect(Object.fromEntries(served)).to.deep.eq({ optional: false, union: false, raw: false, jsDate: false, nullable: true, nullableOptional: false, header: false, defaulted: false, required: true, bodyField: false, form: false });
+      expect(Object.fromEntries(served)).to.deep.eq({ optional: false, union: false, raw: false, jsDate: false, nullable: true, nullableOptional: false, header: false, defaulted: false, required: true, bodyField: false, onlyBody: false, form: false });
       expect(descriptorParams().every((p) => !Object.hasOwn(p, 'Required'))).to.eq(true);
     });
   });

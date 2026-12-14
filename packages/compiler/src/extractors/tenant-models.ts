@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import type { ModelEntry, ModelTenant, TenancyModel } from '@spinajs/manifest';
 import type { ExtractorContext } from '../context.js';
 import { literalValue } from '../decorators.js';
@@ -131,12 +131,4 @@ export function tenantModelsOf(ctx: ExtractorContext, files: readonly ts.SourceF
     rows.push({ model: modelIdOf(symbol, ctx), tenant: registration.tenant, source: ctx.sourceRef(registration.node) });
   }
   return rows;
-}
-
-export function withTenants(models: ModelEntry[], rows: TenancyModel[]): ModelEntry[] {
-  const tenants = new Map(rows.map((r) => [r.model, r.tenant]));
-  return models.map((model) => {
-    const tenant = tenants.get(model.id);
-    return tenant ? { ...model, tenant } : model;
-  });
 }
