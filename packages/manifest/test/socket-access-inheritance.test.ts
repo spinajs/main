@@ -1,6 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
-import { inheritSocketHandlers, type SocketCommandEntry, type SocketControllerEntry } from '../src/index.js';
+import { inheritSocketHandlers, type SocketCommandEntry, type SocketControllerEntry, type SocketEventEntry } from '../src/index.js';
 
 const source = { file: 'src/s.ts', line: 1, col: 1, package: 'app' };
 const entry = (partial: Partial<SocketControllerEntry>): SocketControllerEntry => ({ id: 'app:S', className: 'S', prefix: '', commands: [], events: [], source, ...partial });
@@ -62,14 +62,51 @@ describe('inheritSocketHandlers: a redeclared command keeps the base handler gua
   });
 
   it('replaces the base handler group with its own @SocketAccess, and keeps its own fields', () => {
-    expect(guards(inheritSocketHandlers(entry({ commands: [cmd({ access: ['doc:own'], policies: [handlerGroup] })] }), [base]))).to.deep.equal([
-      ['p', ['doc:own'], undefined, [handlerGroup]],
+    const ownGroup = [{ type: 'SocketAccessPolicy', options: ['own'] }];
+    expect(guards(inheritSocketHandlers(entry({ commands: [cmd({ access: ['doc:own'], policies: [ownGroup] })] }), [base]))).to.deep.equal([
+      ['p', ['doc:own'], undefined, [ownGroup]],
       ['g', ['doc:update'], 'filter-rows', [handlerGroup]],
     ]);
   });
 
   it('changes nothing when merged twice', () => {
     const once = inheritSocketHandlers(entry({ commands: [cmd({})] }), [base]);
+    expect(inheritSocketHandlers(once, [base])).to.deep.equal(once);
+  });
+});
+
+describe('inheritSocketHandlers: a redeclared event keeps the base handler guards, as http-socket copies its descriptor', () => {
+  const evt = (partial: Partial<SocketEventEntry>): SocketEventEntry => ({ name: 'x', handler: 'onX', payload: { text: 'void' }, ...partial });
+  const handlerGroup = [{ type: 'SocketAccessPolicy', options: ['handler'] }];
+  const base = entry({ id: 'app:Base', className: 'Base', events: [evt({ access: ['doc:update'], policies: [admin, handlerGroup] }), evt({ name: 'y', handler: 'onY', access: ['doc:update'], policies: [handlerGroup] })] });
+  const guards = (s: SocketControllerEntry) => s.events.map((e) => [e.name, e.access, e.policies, e.inheritedFrom]);
+
+  it('keeps the access and policies of the base event under a bare @OnEvent()', () => {
+    expect(guards(inheritSocketHandlers(entry({ events: [evt({})] }), [base]))).to.deep.equal([
+      ['x', ['doc:update'], [admin, handlerGroup], undefined],
+      ['y', ['doc:update'], [handlerGroup], 'app:Base'],
+    ]);
+  });
+
+  it('replaces the base handler group with its own @SocketAccess and keeps the other base groups', () => {
+    const ownGroup = [{ type: 'SocketAccessPolicy', options: ['own'] }];
+    expect(guards(inheritSocketHandlers(entry({ events: [evt({ access: ['doc:own'], policies: [ownGroup] })] }), [base]))[0]).to.deep.equal(['x', ['doc:own'], [admin, ownGroup], undefined]);
+  });
+
+  it('matches by method: an unnamed redeclaration renames the event and keeps its guards, and the base name is gone', () => {
+    expect(guards(inheritSocketHandlers(entry({ events: [evt({ name: 'onY', handler: 'onY' })] }), [base]))).to.deep.equal([
+      ['onY', ['doc:update'], [handlerGroup], undefined],
+      ['x', ['doc:update'], [admin, handlerGroup], 'app:Base'],
+    ]);
+  });
+
+  it('falls back to the name for a base event without a handler, as a dependency fragment writes it', () => {
+    const dep = entry({ id: 'dep:Base', className: 'Base', events: [{ name: 'x', payload: { text: 'void' }, access: ['doc:update'], policies: [handlerGroup] }] });
+    expect(guards(inheritSocketHandlers(entry({ events: [evt({})] }), [dep]))).to.deep.equal([['x', ['doc:update'], [handlerGroup], undefined]]);
+  });
+
+  it('changes nothing when merged twice', () => {
+    const once = inheritSocketHandlers(entry({ events: [evt({})] }), [base]);
     expect(inheritSocketHandlers(once, [base])).to.deep.equal(once);
   });
 });
