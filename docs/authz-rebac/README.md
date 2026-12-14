@@ -4,6 +4,8 @@ The ReBAC model of SpinaJS authorization: access follows relation tuples (`doc:d
 
 It does **not** register the model for you: the app builds a `RebacModel` and registers it next to RBAC or ABAC. The engine and `AuthzAdmin` live in [`@spinajs/authz`](../authz/README.md); this package adds the model, its tuple stores, its list term and its admin commands.
 
+Task-first guides with working code: [Recipes](./recipes/README.md).
+
 ## Install
 
 ```sh

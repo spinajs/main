@@ -1,13 +1,14 @@
 import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
+import { DI } from '@spinajs/di';
 import { ConcurrencyConflict, InvalidOperation } from '@spinajs/exceptions';
 import { Orm } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 import { admitTenant, tenantRegistry } from '@spinajs/tenancy';
 import type { TenantRecord, TenantState } from '@spinajs/tenancy';
 import { DateTime } from 'luxon';
-import { DbTenantRegistry, TENANCY_CONNECTION, TENANTS_TABLE, TenantModel, TenantStateService, tenantModels } from '../src/index.js';
+import { DbTenantRegistry, TENANCY_CONNECTION, TENANTS_TABLE, TenantModel, TenantModels, TenantStateService } from '../src/index.js';
 import { bootApp } from './support/app.js';
 import { everywhere, inTenant } from './support/scope.js';
 import { clearTenants, seedTenant } from './support/tenants.js';
@@ -108,8 +109,9 @@ describe('DbTenantRegistry', function () {
   });
 
   it('gets a tenant by id, with no tenant scope although tenant models are declared', async () => {
-    expect(tenantModels().length).to.be.greaterThan(0);
-    expect(tenantModels().map((entry) => entry.model)).not.to.include(TenantModel);
+    const declared = DI.resolve(TenantModels).all();
+    expect(declared.length).to.be.greaterThan(0);
+    expect(declared.map((entry) => entry.model)).not.to.include(TenantModel);
     expect(await registry.get('t1')).to.deep.eq({ id: 't1', slug: 'acme', name: 'Acme', state: 'active', domains: ['acme.example', 'www.acme.example'], settings: {} });
     expect((await registry.get('t2'))?.placement).to.deep.eq({ kind: 'schema', schema: 't_t2' });
     expect(await registry.get('nope')).to.eq(undefined);
