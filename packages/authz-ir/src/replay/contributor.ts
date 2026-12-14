@@ -47,6 +47,12 @@ export interface HistoryContributor {
   /** Projects an image to the subject at T, or undefined when not live at T (expiry). Throws `StoreUnreadable` for an image it cannot decode: the key is a gap. */
   subjectAt(image: unknown, at: Date): TupleSubjectRef | undefined;
   /**
+   * Whether a change's `edge` belongs to a read of `object`: a relation that holds on the paths under a row (a file
+   * ACL row on a directory) widens it. Default: the edge's object is `object`. `reverse` reads do not consult it: a
+   * contributor that defines `covers` answers `currentReverse` as a gap.
+   */
+  covers?(edge: HistoryEdge, object: ObjectRef): boolean;
+  /**
    * The change as `stateAt` reads it: payload and before-image in the shape `current` returns (the column kind logs
    * `{ old, new }`), or undefined when it does not touch the item. Default: the change as logged. The op must follow
    * the projected states, as `stateAt` links changes by op: a column `put` from `null` becomes an `add`, one to `null`
