@@ -131,6 +131,10 @@ The second, run as the application's role: both columns must be false.
 SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user;
 ```
 
+[`tenantIsolation()`](../testing-orm/03-tenant-isolation.md) checks the policies with statements: pass
+`within: (run) => actingAs(appRole, run)` (a wrapper that runs `run` as the application's role) and every operation
+runs as that role, while the kit reads and resets the tables as the connecting user.
+
 ## What it does not cover
 
 - A session that sets `spina.tenant` itself. The settings are ordinary session values, so row level security catches

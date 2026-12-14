@@ -17,6 +17,7 @@ npm install @spinajs/session-provider-dynamodb
 | [DynamoDB session store](01-dynamodb-session-store.md) | `DynamoDbSessionProvider`: config, item layout, every store operation, how to select, replace or subclass it. |
 | [Client and table provisioning](02-client-and-table-provisioning.md) | Builds the `DynamoDBClient`, creates the table with TTL on boot and turns TTL on for an existing table; the `createClient` and table hooks you override. |
 | [Subject lookup](03-subject-lookup.md) | How `listBySubject` and `deleteBySubject` find a user's sessions with a consistent `Scan`, and how to swap it for an index `Query`. |
+| [Recipes](recipes/README.md) | Task-first guides: set up the store with DynamoDB Local and role credentials, provision the table with least-privilege IAM. |
 
 ## Quick start
 

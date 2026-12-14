@@ -15,6 +15,9 @@
   ],
   "references": [
     {
+      "path": "../compiler-api/tsconfig.json"
+    },
+    {
       "path": "../manifest/tsconfig.json"
     }
   ]

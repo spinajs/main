@@ -29,6 +29,10 @@ The package ships a config file that appends its command directory to `system.di
 | [Generating migrations](09-generating-migrations.md) | `migrate-diff`: a migration from the difference between the models and the database, `--check` for CI, `--sql` to read the DDL |
 | [Seeding](09-seeding.md) | `migrate-seed`: reruns the `data()` seeds of the applied migrations under the run lock; `migrate-up --skip-seed` applies without them |
 
+## Recipes
+
+Step-by-step guides for running migrations in a deploy, recovering from a failed one and generating migrations from models: [orm-cli recipes](recipes/README.md).
+
 ## Quick start
 
 ```sh

@@ -17,7 +17,7 @@ interface DoctorOptions {
 @Option('-m, --manifest <path>', false, 'manifest file written by spinajs build', 'app.manifest.json')
 @Option('-c, --config', false, 'also validate system.dirs and conditional registrations against the loaded configuration')
 @Option({ flags: '-f, --format <format>', description: 'output format', defaultValue: 'text', choices: ['text', 'json', 'github'] })
-@Option({ flags: '--fail-on <severity>', description: 'severity that sets a non-zero exit code', defaultValue: 'error', choices: ['warning', 'error'] })
+@Option({ flags: '--fail-on <severity>', description: 'severity that sets a non-zero exit code; a warning of an installed package does not count', defaultValue: 'error', choices: ['warning', 'error'] })
 export class DoctorCommand extends CliCommand {
   @Autoinject()
   protected Config: Configuration;
@@ -25,7 +25,7 @@ export class DoctorCommand extends CliCommand {
   public async execute(options: DoctorOptions): Promise<void> {
     // Loaded lazily: @spinajs/compiler is an optional peer, command discovery must not need it.
     const { readManifest } = await import('@spinajs/manifest');
-    const { runDoctor, createDoctorContext, formatDiagnostics, summarize } = await import('@spinajs/compiler').catch((err: NodeJS.ErrnoException) => {
+    const { runDoctor, createDoctorContext, formatDiagnostics, ownFinding, summarize } = await import('@spinajs/compiler').catch((err: NodeJS.ErrnoException) => {
       if (err.code === 'ERR_MODULE_NOT_FOUND') throw new Error('install @spinajs/compiler to use doctor', { cause: err });
       throw err;
     });
@@ -36,16 +36,19 @@ export class DoctorCommand extends CliCommand {
       (err: unknown) => ({ reason: err instanceof Error ? err.message : String(err) }),
     );
     let diagnostics: Diagnostic[];
+    let own: (d: Diagnostic) => boolean = () => true;
     if ('manifest' in read) {
       const config = options.config ? (this.Config.RootConfig as Record<string, unknown>) : undefined;
-      diagnostics = runDoctor(read.manifest, createDoctorContext(read.manifest, { cwd: process.cwd(), config }));
+      const ctx = createDoctorContext(read.manifest, { cwd: process.cwd(), config });
+      diagnostics = runDoctor(read.manifest, ctx);
+      own = ownFinding(read.manifest, ctx.ownPackages);
     } else {
       diagnostics = [{ code: 'DOCTOR', severity: 'error', message: `Cannot read manifest ${path}: ${read.reason}; run spinajs build first` }];
     }
 
-    for (const line of formatDiagnostics(diagnostics, options.format)) this.Print(line);
+    for (const line of formatDiagnostics(diagnostics, options.format, own)) this.Print(line);
 
-    const s = summarize(diagnostics);
+    const s = summarize(diagnostics, own);
     if (options.failOn === 'warning' ? s.error + s.warning > 0 : s.error > 0) process.exitCode = 1;
   }
 
