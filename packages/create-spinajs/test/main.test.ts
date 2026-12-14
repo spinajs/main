@@ -100,6 +100,11 @@ describe('run', () => {
     expect(err).to.equal('Cancelled.\n');
   });
 
+  it('starts the database before the steps that need it', () => {
+    const steps = nextSteps({ directory: 'my-app', template: 'api-orm', db: 'postgres', pm: 'npm', install: true, git: false }, 'my-app', true);
+    expect(steps.indexOf('docker compose up -d')).to.be.within(0, steps.indexOf('npm run build'));
+  });
+
   it('quotes a next-steps directory that holds a space', () => {
     expect(nextSteps({ directory: 'my shop', template: 'api', db: 'none', pm: 'npm', install: false, git: false }, 'my shop', false)).to.contain('  cd "my shop"\n');
   });

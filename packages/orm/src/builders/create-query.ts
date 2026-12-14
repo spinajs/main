@@ -3,6 +3,7 @@ import type { Class } from '@spinajs/di';
 import { MODELS, ORM_CONNECTION } from '../tokens.js';
 import { OrmConnectionMissing, OrmNotResolved } from '../exceptions.js';
 import type { QueryScope } from '../interfaces.js';
+import { whereVisible } from '../visibility.js';
 import type { OrmDriver } from '../driver.js';
 import type { ModelBase } from '../model.js';
 import { DiscriminationMapMiddleware } from '../discrimination-middleware.js';
@@ -14,14 +15,6 @@ import { UpdateQueryBuilder } from './update.js';
 
 export function _descriptor(model: Class<any>) {
   return extractModelDescriptor(model);
-}
-
-function whereScope(query: SelectQueryBuilder, column: string): void {
-  query.whereNull(column);
-  const statement = query.Statements.at(-1);
-  if (statement) {
-    statement.Scope = true;
-  }
 }
 
 /**
@@ -78,22 +71,8 @@ export function createQuery<T extends QueryBuilder>(model: Class<any>, query: Cl
   qr.attachMiddleware(new DiscriminationMapMiddleware(dsc));
   qr.setTable(dsc.TableName);
 
-  // Soft-delete read filtering: by default exclude rows that have been soft
-  // deleted (DeletedAt IS NOT NULL). SelectQueryBuilder.withDeleted() removes
-  // this default statement to include soft-deleted rows again.
-  // Guarded on the DeletedAt column actually being present in the model's
-  // reflected columns — a filter on a column the schema does not expose is
-  // impossible anyway, and the guard keeps queries working when table info
-  // has not (yet) surfaced the column.
-  if (qr instanceof SelectQueryBuilder && dsc.SoftDelete?.DeletedAt && dsc.Columns?.some((c) => c.Name === dsc.SoftDelete.DeletedAt)) {
-    whereScope(qr, dsc.SoftDelete.DeletedAt);
-  }
-
-  // Archive read filtering, symmetric with the soft-delete block above: by default exclude rows
-  // that have been archived ( ArchivedAt IS NOT NULL ). SelectQueryBuilder.withArchived() removes
-  // this default statement. Same column-presence guard, for the same reason.
-  if (qr instanceof SelectQueryBuilder && dsc.Archived?.ArchivedAt && dsc.Columns?.some((c) => c.Name === dsc.Archived.ArchivedAt)) {
-    whereScope(qr, dsc.Archived.ArchivedAt);
+  if (qr instanceof SelectQueryBuilder) {
+    whereVisible(qr, dsc);
   }
 
   if (own.Options.Database) {

@@ -23,3 +23,7 @@ need both `workflow:signal` on the route and the wait's own permission. A creden
 scoped token, a delegation, an impersonation, a share link) is refused with 403, because the stamp would carry the
 full identity. So is a `system`, `unattended` or `anonymous` principal. The package config declares the four
 permissions and an `admin.workflow` role for `@spinajs/authz-rbac`.
+
+## Recipes
+
+Task-by-task guides with working code: [workflow-http recipes](recipes/README.md).

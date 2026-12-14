@@ -24,7 +24,10 @@ table itself when it starts.
      leaves the model, and a converter mapped from a column's old type goes with it;
    - resolves each `descriptor.Converters` entry from the connection container and sets it as the
      column's `Converter`, when the converter class is registered there;
-   - flags `IsForeignKey` on every column a relation names as its `ForeignKey`;
+   - flags `IsForeignKey` on every column of the model that a `@BelongsTo` or a recursive
+     relation names as its `ForeignKey`. A `@HasMany` or many-to-many `ForeignKey` is a column of
+     the other table and flags nothing here, also when a column here has the same name (a
+     many-to-many's `targetModelPKey` `Id`);
    - gives a column with no converter the one registered in `__orm_db_value_converters__` under
      its lower-cased `NativeType`;
    - builds `descriptor.Schema` and `descriptor.ResponseSchema` (see
@@ -150,7 +153,7 @@ are capped at 64 bits. An `unsigned` type raises the upper bound to the unsigned
 | `@Hidden()` | property or relation | none | Adds the name to `Hidden`. `dehydrate()` and `dehydrateWithRelations()` always omit it, and `ResponseSchema` drops it. `Schema` keeps it. |
 | `@Guarded()` | property or relation | none | Adds the name to `Guarded`. `fill()` skips it unless called as `fill(data, { withGuarded: true })`, and `Schema` drops it. Server code sets it by assignment. See [Guarded columns](#guarded-columns). |
 | `@Ignore()` | property | none | Sets `Ignore: true` on the column: the property is not persisted. No insert, update, upsert, bulk insert or `save()` writes it, `dehydrate()` omits it, relation queries do not select it, and it is absent from `Schema` and `ResponseSchema`. Throws `InvalidArgument` on a `@Primary()` property. |
-| `@Uuid()` | property | none | Sets `Uuid: true` on the column and a `UuidConverter`. The converter stores 16-byte binary. When the model's columns come from the manifest (`db.Models.Source: 'manifest'`, and the manifest has the model) the flag is kept and the constructor fills the column with a v4 UUID. With columns read from the database (the default source) the table info replaces the column entry, `Uuid` included, and the constructor leaves the column empty. A client-generated UUID key on every source is `@Primary({ generated: 'uuid' })`. |
+| `@Uuid()` | property | none | Sets `Uuid: true` on the column and a `UuidConverter`. The converter stores 16-byte binary. When the model's columns come from the manifest (`db.Models.Source: 'manifest'`, and the manifest has the model) the flag is kept and the constructor fills a column that is not part of the primary key with a v4 UUID. With columns read from the database (the default source) the table info replaces the column entry, `Uuid` included, and the constructor leaves the column empty. A `@Primary() @Uuid()` key stays empty under both sources: the database generates it. A client-generated UUID key on every source is `@Primary({ generated: 'uuid' })`. |
 | `@JunctionTable()` | property | none | Records the property in `JunctionModelProperties`. See [Relations](06-relations.md). |
 | `@DiscriminationMap(field, entries)` | class | see [Discrimination maps](14-discrimination-maps.md) | Picks the class per row from a column value. |
 
@@ -180,13 +183,16 @@ export class Tag extends ModelBase<Tag> {
 }
 ```
 
-The key is empty after construction because the table info replaces the `@Uuid()` flag. When the model's
-columns come from the manifest the constructor gives the model a client v4 UUID and the column default never
-applies. Measured on the other servers: SQL Server inserts the row with its default (`binary(16) DEFAULT
+The key is empty after construction under both column sources, so the column default applies. A table
+without such a default refuses the insert on most servers (SQLite stores a NULL key unless the column is
+`NOT NULL`; see the `'auto'` row above); use `@Primary({ generated: 'uuid' })` when the application generates
+the key. Measured on the other servers: SQL Server inserts the row with its default (`binary(16) DEFAULT
 CAST(NEWID() AS binary(16))`) but reports no key, so the model stays without one and `save()` of a parent with
 new children throws `OrmException` (`... returned no generated key ...`). MySQL reads an expression default
 (`DEFAULT (UUID_TO_BIN(UUID()))`) as text, the constructor copies that text onto the key, and the row is written
-with 16 zero bytes.
+with 16 zero bytes. With the manifest source MySQL inserts the row with its default but reports no key either (it
+reports only an `AUTO_INCREMENT` key, see [MySQL](../orm-mysql/04-inserts-and-generated-keys.md)), with the same
+result as SQL Server.
 
 `model.insert()`, `Model.insert(...)` and the unit of work take generated keys from the
 connection's `ServerResponseMapper.insertedKeys(response, insert)`: one key per inserted row, in
@@ -312,9 +318,18 @@ updateModelDescriptor(Invoice, (d) => {
   backslash or an unbalanced quote or parenthesis in it adds the group too. A query whose conditions
   have no `OR` compiles as before. Call `withDeleted()` / `withArchived()` to read deleted or archived rows.
 - Update and delete builders carry neither filter: a bulk `update(...).where(...).orWhere(...)` or
-  `destroy()` also changes soft-deleted and archived rows.- `withDeleted()` and `withArchived()` remove only the filter the model added. A
+  `destroy()` also changes soft-deleted and archived rows.
+- `withDeleted()` and `withArchived()` remove only the filter the model added. A
   `whereNull('DeletedAt')` the query writes itself is a condition of its own and stays.
-- An eager `populate()` does not add the filters: it returns soft-deleted and archived related rows. A lazy `populate()` on a loaded model (`owner.Notes.populate()`, `note.Owner.populate()`) adds them, and `withDeleted()` / `withArchived()` in its callback removes them.
+- `populate()` adds the related model's filters too, eager (`Owner.where(...).populate('Notes')`) or lazy
+  on a loaded model (`owner.Notes.populate()`, `note.Owner.populate()`, `owner.Tags.populate()`), for
+  has-many, belongs-to, many-to-many and `@Recursive()` relations. A belongs-to populate filters in its
+  join's `ON`: an owner whose parent is deleted is still returned, with the relation empty; a dotted
+  `where('Parent.Name', ...)` does not match such an owner and `orderBy('Parent.Name')` sorts it as
+  `NULL`. `withDeleted()` / `withArchived()` in the populate callback remove the filters.
+- A many-to-many populate, eager, lazy or static, also applies the junction model's own `@SoftDelete()` /
+  `@Archived()`: a deleted link no longer connects its target. `withDeleted()` / `withArchived()` in the
+  populate callback do not remove the junction's filter.
 - Both filters apply only when the column is in `descriptor.Columns`. A model whose table info did
   not load is not filtered.
 - An instance `update()` stamps `@UpdatedAt()` only when at least one other column changed; a no-op

@@ -196,6 +196,34 @@ export class MsSqlTableExistsCompiler implements TableExistsCompiler {
   }
 }
 
+@NewInstance()
+export class MsSqlSchemaExistsCompiler implements SchemaExistsCompiler {
+  constructor(protected builder: SchemaExistsQueryBuilder) {}
+
+  public compile(): ICompilerOutput {
+    return {
+      bindings: [this.builder.Schema],
+      expression: `SELECT 1 AS found FROM sys.schemas WHERE name = ?`,
+    };
+  }
+}
+
+// sys.objects.type of a user table and a view
+const MSSQL_TABLE_TYPES = ['U', 'V'];
+
+@NewInstance()
+export class MsSqlTablesInCompiler implements TablesInCompiler {
+  constructor(protected builder: TablesInQueryBuilder) {}
+
+  public compile(): ICompilerOutput {
+    const schema = this.builder.Schema;
+    return {
+      bindings: schema === undefined ? MSSQL_TABLE_TYPES : [...MSSQL_TABLE_TYPES, schema],
+      expression: `SELECT o.name AS name FROM sys.objects o JOIN sys.schemas s ON s.schema_id = o.schema_id WHERE o.type IN (${MSSQL_TABLE_TYPES.map(() => '?').join(', ')}) AND o.is_ms_shipped = 0 AND s.name = ${schema === undefined ? 'SCHEMA_NAME()' : '?'}`,
+    };
+  }
+}
+
 /**
  * SQL Server spells database creation differently enough that none of the shared SQL applies:
  * there is no CHARACTER SET ( collation carries both ), no IF NOT EXISTS, and CREATE DATABASE
@@ -445,6 +473,7 @@ export class MsSqlSelectQueryCompiler extends SqlSelectQueryCompiler {
 @NewInstance()
 export class MsSqlDeleteQueryCompiler extends SqlDeleteQueryCompiler {
   public compile() {
+    this.refuseAggregateConditions();
     const _bindings = [];
     const _from = this.from();
     const _where = this.where(this._builder);
