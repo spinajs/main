@@ -108,7 +108,7 @@ Package config files merge below the app's, and `system.dirs.cli` concatenates i
 
 - **Replace a command of another package** without changing its name, arguments or options: register a subclass with `DI.register(Sub).as(Shipped)` in your own entry point ([Build your own CLI entry point](06-own-entry-point.md#variations)).
 - **Add an option to all commands of all packages** with a [`CliCommandHook`](04-wrap-every-command.md) in the command folder.
-- **List the commands an app has without running one.** `DI.getRegisteredTypes('__cli_command__')` lists the `@Command` classes imported so far; `Cli.Commands` lists the discovered files.
+- **List the commands an app has without running one.** `DI.getRegisteredTypes('__cli_command__')` lists the `@Command` classes imported so far; `Cli.Commands` lists the discovered `@Command` classes, each once.
 
 ## Pitfalls
 
