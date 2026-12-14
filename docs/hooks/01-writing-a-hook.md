@@ -9,7 +9,7 @@ An `ActionHook` runs code around a named action: before it (change inputs or ref
 3. An action calls `Hooks.run(action, input, impl, opts)`. The runner looks up the hooks that match the action, cached per action name. With none, it returns `impl(input)` and builds no context.
 4. The runner copies the input into `ctx.input` and calls each `before` hook in ascending `order`, each bounded by `hooks.timeoutMs`. A hook with a `before` is resolved from DI right before its call, and that resolution is bounded by `hooks.timeoutMs` too. After each `before` hook the runner puts the keys that are not mutable back to their original values and removes the non-mutable keys the hook added, so the next hook sees what the action will see.
 5. The runner calls `impl` with `{ ...original, ...pick(ctx.input, opts.mutable) }`. Assignments to other keys are dropped.
-6. When `impl` returns, the `after` hooks run in descending `order`. A hook not resolved yet (no `before`) is resolved here. The output is returned unchanged.
+6. When `impl` returns, the `after` hooks run in descending `order`. A hook not resolved yet (no `before`) is resolved here. A plain-data output reaches them as a frozen copy, so a hook cannot change it; see Important behaviour for the outputs that pass as is. The output is returned to the caller as `impl` returned it.
 7. When `impl` throws, the `failed` hooks run in descending `order`, one at a time, resolved the same way, and the original error is rethrown.
 
 A hook implements any of `before`, `after` and `failed`; a phase it does not implement is skipped.
@@ -21,7 +21,7 @@ A hook implements any of `before`, `after` and `failed`; a phase it does not imp
 | `actions` | `readonly ActionPattern[]` | Required. The actions the hook handles. |
 | `order` | `number`, default `0` | Position among matching hooks. |
 | `before(ctx)` | `BeforeContext<A>` | Change `ctx.input`, call `ctx.refuse(code)`, or return. |
-| `after(ctx)` | `AfterContext<A>` | Read `ctx.input` and `ctx.output`. |
+| `after(ctx)` | `AfterContext<A>` | Read `ctx.input` and `ctx.output` (a frozen copy when the output is plain data). |
 | `failed(ctx)` | `FailedContext<A>` | Read `ctx.input` and `ctx.error`. |
 
 Every context carries `action`, `bag` and `depth`. `input` is writable only in `before`; in `after` and `failed` it is `Readonly`.
@@ -145,7 +145,8 @@ export default {
 
 ## Important behaviour
 
-- The `before` hook gets a **shallow** copy of the input, and `after` hooks get the live output. Only top-level keys are protected: a hook can still change nested data inside a non-mutable key (`ctx.input.user.Email = ...`) or inside the output, by reference. Do not mutate nested non-mutable data.
+- The `before` hook gets a **shallow** copy of the input. Only top-level keys are protected: a hook can still change nested data inside a non-mutable key (`ctx.input.user.Email = ...`) by reference. Do not mutate nested non-mutable data.
+- `after` hooks get a deep-frozen copy of an output that is plain data (plain objects, arrays, `Date`s, primitives); a write throws a `TypeError`, which is logged like any `after` hook error. The hooks share one copy; when the output holds a `Date` each hook gets its own, because a `Date` setter still works on a frozen `Date` and changes only that hook's copy. An output passes as is when a copy would not keep it whole: a class instance (it would lose its prototype), an object without a prototype, a `Map` or `Set` (a frozen one stays writable), a getter, a symbol or non-enumerable key, a `Date` with own properties, or a value that cannot be cloned (a `Proxy`). An output frozen all the way down passes as is too, unless it holds a `Date`. A hook can still change an output that passes as is by reference, so do not.
 - `depth` and `hooks.maxDepth` count runs started from inside a hook. A run started by an action's own `impl` adds no level: it runs at that action's depth (`1` for a top-level action).
 - Factory registrations (`register(() => hook).as(ActionHook)`) are called when `Hooks` boots, so a factory must not resolve services that inject `Hooks`. Class registrations are resolved lazily.
 - With `refusable: false`, a `before` hook that times out is abandoned: what it writes to its context or its input afterwards reaches no other hook and not the action. Keep `before` hooks fast and cancel their own work.

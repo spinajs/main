@@ -69,6 +69,7 @@ describe('upgrade command', () => {
     await command(Upgrade).execute({ to: '4', dryRun: true });
     expect(lines.some((l) => l.startsWith('warn src/a.ts:1 '))).to.equal(true);
     expect(lines[lines.length - 1]).to.contain('1 to check by hand');
+    expect(lines[lines.length - 1]).to.not.contain('docs/upgrading');
 
     lines.length = 0;
     writeFileSync(join(dir, 'tsconfig.json'), JSON.stringify({ include: ['nothing'] }));

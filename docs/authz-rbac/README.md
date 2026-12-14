@@ -43,6 +43,8 @@ Start with [Roles and permissions](03-roles-and-permissions.md), then [Assigning
 | [Model extensions](12-model-extensions.md) | `RbacExtension`: hooks into the model's init, compile and gathering phase. |
 | [CLI commands](13-cli-commands.md) | `authz:assign`, `authz:revoke`, `authz:explain`, `authz:check-config`, `authz:membership-verify`, `authz:membership-rebuild`. |
 
+Task-first guides with working code: [Recipes](recipes/README.md).
+
 ## Quick start
 
 1. Declare the permission and a role that grants it:

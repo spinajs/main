@@ -2,6 +2,10 @@
 
 The durability kernel shared by the scheduler and, later, workflows and the queue outbox relay: a clock seam, database time, durations, retry backoff, a lease heartbeat, step replay, a fenced row lease and named fault points. It holds no tables and starts no timers of its own.
 
+## Recipes
+
+Step-by-step guides for work tables of your own, from fenced leases and heartbeats to retries, step replay, fake time and fault injection: [durable recipes](recipes/README.md).
+
 ## Install
 
 ```sh
@@ -77,7 +81,7 @@ export async function finishJob(id: string, replicaId: string): Promise<boolean>
 
 ## The scheduler
 
-`@spinajs/scheduler` imports all of this from here and re-exports every symbol under its old name, so 3.x imports keep working: `SchedulerSystemClock` is `DurableSystemClock`, and `FakeClock` and `FakeDbTimeSource` are still exported from `@spinajs/scheduler`.
+`@spinajs/scheduler` imports all of this from here and re-exports every symbol under a name of its own: `SchedulerSystemClock` is `DurableSystemClock`, and `FakeClock` and `FakeDbTimeSource` are exported from `@spinajs/scheduler` too.
 
 ## Used by
 

@@ -31,6 +31,10 @@ Importing the package registers `OtelTracing`, `LongSpanRegistry` and the `PerfS
 | Long-span registry | `LongSpanRegistry`, `@Singleton()`, registered by `@Injectable()` at import | `LongSpanRegistry` | [Customizing the long-span registry](05-customizing-the-long-span-registry.md) |
 | Span processor | argument of `OtelTracing.start( processorOverride? )`, not a DI service; added to the hub of `@spinajs/tracing` | `BatchSpanProcessor` over `OTLPTraceExporter` | [Span processors](03-span-processors.md) |
 
+## Recipes
+
+Step-by-step guides for common tasks, from OTLP export of traces and metrics to spans for multi-handler flows and authorization decisions linked to traces: [telemetry-otel recipes](recipes/README.md).
+
 ## Quick start
 
 Name the service under `tracing`, turn the export on under `otel`, then start the service once the configuration has resolved:

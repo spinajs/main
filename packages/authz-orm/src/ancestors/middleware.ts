@@ -8,7 +8,7 @@ import { idText } from '../ids.js';
 
 import { ormLog } from '../host.js';
 import { requireConnection } from '../records.js';
-import { entryOf, hasChildTypes, isResourceModel, nameOf } from '../registry.js';
+import { entryOf, hasChildTypes, isResourceModel, nameOf, withTableParents } from '../registry.js';
 import type { ModelClass, ResourceEntry } from '../registry.js';
 import { cleanupDeleted } from './cleanup.js';
 import { ensureLockRows, lockRows, locksRows } from './lock.js';
@@ -31,8 +31,9 @@ interface Work {
 
 function workOf(statement: WriteStatement): Work | undefined {
   const { model } = statement;
-  const entry = entryOf(model);
-  if (!entry) return undefined;
+  const own = entryOf(model);
+  if (!own) return undefined;
+  const entry = withTableParents(model, own);
   if (statement.kind === 'delete') return { kind: 'delete', model, entry, transactional: true, upsert: false, held: noLocksHeld() };
   if (statement.kind === 'update') {
     const written = Object.keys(statement.query.Value ?? {});
@@ -151,7 +152,7 @@ export class AncestorObserver extends WriteObserver {
     await cleanupDeleted(write.driver, gone);
   }
 
-  /** A row written through a class without `@Parent` gets no links of its own (01c0d), but the children naming it do. */
+  /** A row whose table no class of its type declares `@Parent` on gets no links of its own (01c0d), but the children naming it do. */
   private async inserted(driver: OrmDriver, work: Work, rows: readonly ResourceRef[], fresh = false): Promise<void> {
     // Locked before the children are read: a child that a transaction still open inserted holds the lock row of the id it names.
     const written = fresh ? new Set(rows.map((r) => resourceKey(r))) : new Set<string>();

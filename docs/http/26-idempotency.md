@@ -237,36 +237,10 @@ Both OpenAPI builders document an `@Idempotent` route the same way:
 - the `Idempotent-Replayed` header on its success answers
 
 A status the route already answers stays as it is: one from a `@response` tag or `@Access`, and in the manifest
-builder also one from the controller's error map and the 400 of a route with request arguments. `Retry-After` is
-documented only on a 409 the builder added.
+builder also one from the controller's error map. The generic 400 of a route with request arguments yields to the
+idempotency 400. `Retry-After` is documented only on a 409 the builder added.
 
 The JSDoc builder of `@spinajs/http-swagger` reads them from the middleware `@Idempotent` mounts. The manifest
 builder of `@spinajs/openapi` reads them from the manifest's `RouteEntry.idempotency`. A route middleware of your own
 can document the request headers it reads through `documentation()`, with `requestHeaders`
 ([In API documents](14-route-middlewares.md#in-api-documents)).
-
-## Migrating to random keys in shared scopes
-
-An `@Idempotent` route refuses a key that is not a UUID of version 4 or 7 from an anonymous caller or a share link
-bearer without a signed-in companion: 400 `idempotency.key-not-random`. Signed-in callers are not affected.
-
-A client of such a route that builds its keys from its own data has to draw them at random:
-
-```ts
-// Before: a key derived from the cart, refused with 400 for an anonymous caller.
-await fetch('/checkout', { method: 'POST', headers: { 'Idempotency-Key': `cart-${cart.id}` }, body });
-
-// Now: one random UUID per operation, reused for every retry of that operation.
-const key = crypto.randomUUID();
-await fetch('/checkout', { method: 'POST', headers: { 'Idempotency-Key': key }, body });
-```
-
-When every client of the route already draws its keys at random in another format, keep them with `sharedScope: 'any'`:
-
-```ts
-@Post()
-@Idempotent({ required: true, sharedScope: 'any' })
-public async checkout(@Body() cart: Cart) {
-  return new Created(await this.orders.checkout(cart));
-}
-```
