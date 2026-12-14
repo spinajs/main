@@ -17,7 +17,7 @@ Docs describe what a package user can see, configure, extend and rely on, in its
 - Relations: packages, features and services this one depends on or feeds, and why.
 - A new package: a row in `docs/README.md`, with its Kind once the tables have a `Kind` column ([Package kind](style-guide.md#package-kind)).
 - Removed public API: delete its docs.
-- Breaking change: a "Migration" note with before and after code.
+- A breaking change to an API released in 4.0.0 or later: a "Migration" note with before and after code. Changes to unreleased API need none.
 
 ## Extensibility
 

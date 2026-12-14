@@ -228,5 +228,5 @@ class LoginCounter extends AuthnEventListener {
 
 - [Authentication flow](01-authentication-flow.md): the events of a login.
 - [`@spinajs/audit-authn`](../../packages/audit-authn/README.md): the recorder and its trail.
-- [Login history](../authn-orm/06-audit-sink.md): what became of the 3.x `authn_audit` table of `@spinajs/authn-orm`.
+- [Login history](../authn-orm/06-audit-sink.md): a login history as a trail table, and an existing `authn_audit` table.
 - [`@spinajs/users`](../users/README.md): the listener that re-emits authn events as user queue events.

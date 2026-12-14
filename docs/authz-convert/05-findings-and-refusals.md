@@ -50,7 +50,7 @@ A refusal ends the run with exit code `1` and no file. `ConversionError.problems
 | --- | --- |
 | `unknown-key` | An `rbac.*` key, or a sub-key of a known block, that is not a 2.x key. |
 | `not-data` | A value a file cannot hold (function, class instance, `NaN`). |
-| `create-middleware` | `rbac.actions.create.beforeCreate` or `afterCreate` is set to anything but an empty list: 3.x has no create middleware, so it is left out. Rewrite it as an `ActionHook` on `users.create` ([Action hooks](../users/04-action-hooks.md#migrating-from-the-create-middleware)): a `before` hook for `beforeCreate`, an `after` hook for `afterCreate`. |
+| `create-middleware` | `rbac.actions.create.beforeCreate` or `afterCreate` is set to anything but an empty list: 3.x has no create middleware, so it is left out. Rewrite it as an `ActionHook` on `users.create` ([Action hooks](../users/04-action-hooks.md)): a `before` hook for `beforeCreate`, an `after` hook for `afterCreate`. |
 | `custom-service` | A custom auth, password, validation or 2FA provider (left out), or a custom role guard or token role policy (written as found). |
 | `privileged-permission` | `privilegedResource` and `privilegedAction` name no single 3.0 permission. |
 | `token-role-policy` | `rbac.token.rolePolicy` is not `{ service }`. |
@@ -117,7 +117,7 @@ The converter reads only the app's own files. Where the app left a key out and r
 | `rbac.enableGuestAccount` | `guest-default` (note) | 3.0 turns the anonymous principal on; set `authz.principals.anonymous.enabled: false` to match 2.x. |
 | `rbac.enableGuestAccount: true` without a `guest` role | `guest-role-missing` (warning) | 3.0 refuses the unknown role at boot unless a package fragment defines it. |
 
-These checks run only when the view holds `rbac` keys. The [migration guide](../authz/migration-guide.md#33-where-the-2x-package-defaults-went) explains each 3.0 default.
+These checks run only when the view holds `rbac` keys.
 
 ## Best practices
 
@@ -143,5 +143,4 @@ export async function assertConverted(): Promise<void> {
 
 ## Related
 
-- [Migration guide, section 4.3](../authz/migration-guide.md#43-read-authz-warningsmd): what to do with each section.
 - [Running the converter](01-running-the-converter.md#exit-codes): how findings set the exit code.
