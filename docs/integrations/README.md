@@ -66,6 +66,8 @@ SpinaJS works with the tools a team already runs. Some have a package of their o
 | --- | --- | --- | --- |
 | OpenTelemetry | Package | Trace export over OTLP; a log target for any OTLP receiver | [`telemetry-otel`](../telemetry-otel/README.md), [`log-otlp`](../log-otlp/README.md) |
 | Grafana Loki | Package | A log target that pushes entries to Loki | [`log-source-graphana-loki`](../log-source-graphana-loki/README.md) |
+| Sentry | Recipe | 5xx replies and error log entries reported to Sentry | [Sentry](sentry.md) |
+| PostHog | Recipe | Product events captured from controllers and jobs | [PostHog](posthog.md) |
 
 ## Frontends
 
