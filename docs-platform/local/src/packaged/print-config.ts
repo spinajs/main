@@ -17,7 +17,7 @@ export function packageConfigText(version: string): string {
     json({ servers: { 'spinajs-docs': { type: 'stdio', command: 'node', args: bin('${workspaceFolder}') } } }),
     '',
     '# Cursor, .cursor/mcp.json:',
-    json({ mcpServers: { 'spinajs-docs': { command: 'node', args: bin('${workspaceFolder}') } } }),
+    json({ mcpServers: { 'spinajs-docs': { type: 'stdio', command: 'node', args: bin('${workspaceFolder}') } } }),
     '',
     `# Without installing (newest ${major}.x docs), Claude Code in every project:`,
     `claude mcp add --scope user spinajs-docs -- npx -y @spinajs/docs-mcp@${major}`,

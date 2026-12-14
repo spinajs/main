@@ -16,6 +16,10 @@ describe('packageConfigText', () => {
     expect(text).toContain('"mcpServers"');
   });
 
+  it('marks every client block as a stdio server', () => {
+    expect(text.match(/"type": "stdio"/g)).toHaveLength(3);
+  });
+
   it('offers npx on the major version, with the Windows wrapper', () => {
     expect(text).toContain('claude mcp add --scope user spinajs-docs -- npx -y @spinajs/docs-mcp@4');
     expect(text).toContain('claude mcp add --scope user spinajs-docs -- cmd /c npx -y @spinajs/docs-mcp@4');

@@ -8,6 +8,8 @@ One folder per package under `docs/`. Each package page lists its features and l
 | --- | --- |
 | [Getting started](getting-started.md) | `npm create spinajs`, the templates, the build and doctor loop, your first route, deploying |
 | [What is new in 4.x](whats-new-4.0.md) | The manifest build, doctor, validation from types, generators, the typed client, testing; the path from `npm run build` to a deployed app; `off`, `prefer` or `require` |
+| [Upgrading to 4.0](upgrading/4.0.md) | Breaking changes (ESM, Node 22, `lib/` paths, problem+json, config arrays) and the codemod |
+| [Using the docs with AI agents](ai-agents.md) | `llms.txt`, Markdown pages and the `@spinajs/docs-mcp` MCP server for Claude Code, VS Code and Cursor |
 | [Migrating to SpinaJS](migrating/README.md) | From Express or NestJS: concept map, first route, moving one router at a time |
 | [Integrations](integrations/README.md) | Tools a SaaS team already runs: spinajs packages and recipes for the rest |
 | [Examples](examples/README.md) | One short sample per part, and a REST API with the ORM end to end |
