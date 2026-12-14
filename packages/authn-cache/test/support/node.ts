@@ -1,5 +1,6 @@
 import type { CredentialChange } from '@spinajs/authn/contracts';
 import type { TagBus, TagBump } from '@spinajs/cache';
+import { InProcessTagBus } from '@spinajs/cache';
 import { TagBusCredentialChangeBus } from '../../src/index.js';
 import type { TagTransport } from '../../src/index.js';
 
@@ -47,4 +48,20 @@ export async function pair(shared: TagBus): Promise<readonly [Node, Node]> {
   await Promise.all(nodes.map((node) => node.ready()));
   for (const node of nodes) node.heard.splice(0);
   return nodes;
+}
+
+/** A tag bus that can lose deliveries: the test reports the gap. */
+export class GapBus extends InProcessTagBus {
+  public readonly gaps = new Set<() => void>();
+
+  public onGap(fn: () => void): () => void {
+    this.gaps.add(fn);
+    return () => {
+      this.gaps.delete(fn);
+    };
+  }
+
+  public gap(): void {
+    for (const fn of [...this.gaps]) fn();
+  }
 }
