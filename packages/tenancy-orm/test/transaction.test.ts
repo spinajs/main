@@ -1,16 +1,17 @@
 import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
+import { DI } from '@spinajs/di';
 import { Orm } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 import { TenantSwitchDenied, onTenantScopeChange, runAcrossTenants, runInTenant, tenantScopeOf } from '@spinajs/tenancy';
 import { TenantSessionSettings, carriesTenantSettings, stopTransactionScopeGuard } from '../src/index.js';
-import { register, rlsModels, unregisterTenantModel } from '../src/registry.js';
 import { refuseScopeChangeInTransaction } from '../src/scope-guard.js';
 import { bootApp } from './support/app.js';
 import { Carrier, Ledger, TenantOwned } from './support/models.js';
 import { everywhere, inTenant } from './support/scope.js';
+import { TestTenantModels } from './support/tenant-models.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -42,7 +43,7 @@ describe('one tenant scope per transaction (T4)', function () {
   const entries = async (): Promise<string[]> => (await everywhere(() => Ledger.query().orderBy('Id'))).map((row) => row.entry);
 
   it('knows the connection from a subclass of an abstract @Tenant({ rls: true }) base', () => {
-    expect(rlsModels()).to.deep.eq([Ledger]);
+    expect(DI.resolve(TestTenantModels).rlsModels()).to.deep.eq([Ledger]);
     expect(carriesTenantSettings(driver)).to.eq(true);
   });
 
@@ -138,10 +139,10 @@ describe('one tenant scope per transaction (T4)', function () {
   });
 
   it('is inert on a connection whose tenant models declare no row level security', async () => {
-    unregisterTenantModel(TenantOwned);
-    register(TenantOwned, undefined, '@Tenant()');
+    const models = DI.resolve(TestTenantModels);
+    models.declare(TenantOwned, {});
     try {
-      expect(rlsModels()).to.deep.eq([]);
+      expect(models.rlsModels()).to.deep.eq([]);
       expect(carriesTenantSettings(driver)).to.eq(false);
       await inTenant('t1', () =>
         driver.transaction(async () => {
@@ -152,8 +153,7 @@ describe('one tenant scope per transaction (T4)', function () {
       await driver.transaction(() => inTenant('t2', () => Ledger.insert({ entry: 'b' })));
       expect(await entries()).to.deep.eq(['a', 'b']);
     } finally {
-      unregisterTenantModel(TenantOwned);
-      register(TenantOwned, { rls: true }, '@Tenant()');
+      models.forget(TenantOwned);
     }
   });
 });

@@ -96,3 +96,19 @@ describe('buildTargetSchema', () => {
     expect(autoIncrementOf({ primary: false, sql: { family: 'integer', inferred: true } })).to.equal(false);
   });
 });
+
+describe('buildTargetSchema: index flags', () => {
+  it('reports MIG001 when two models declare a unique index on the same columns with and without nullsNotDistinct', () => {
+    const diagnostics: Diagnostic[] = [];
+    const [items] = buildTargetSchema(
+      manifestOf([
+        model('A', 'items', [id(), col('Code', { family: 'text' })], { indexes: [{ columns: ['Code'], unique: true, nullsNotDistinct: true }] }),
+        model('B', 'items', [id(), col('Code', { family: 'text' })], { indexes: [{ columns: ['Code'], unique: true }] }),
+      ]),
+      'default',
+      diagnostics,
+    );
+    expect(items.indexes).to.have.length(1);
+    expect(diagnostics.map((d) => `${d.code} ${d.severity} ${d.message}`)).to.deep.equal(['MIG001 error index on items (Code) is declared NULLS NOT DISTINCT and NULLS DISTINCT by A, B']);
+  });
+});

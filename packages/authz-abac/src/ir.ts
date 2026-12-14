@@ -121,10 +121,6 @@ function policyTerm(p: LoadedPolicy, caveats: Record<string, CaveatDef>, opaque:
 function policyCaveat(p: LoadedPolicy, caveats: Record<string, CaveatDef>, opaque: OpaqueRef[]): Rewrite {
   const conditions: Condition[] = [];
   const params: Record<string, CaveatParamType> = {};
-  if (p.policy.principalTypes) {
-    conditions.push({ attr: 'principal.type', in: [...p.policy.principalTypes] });
-    params['principal.type'] = 'string';
-  }
   if (p.policy.actorTypes) {
     conditions.push({ attr: 'actor.type', in: [...p.policy.actorTypes] });
     params['actor.type'] = 'string';
@@ -134,9 +130,11 @@ function policyCaveat(p: LoadedPolicy, caveats: Record<string, CaveatDef>, opaqu
     inferParams(p.when, params);
     for (const fn of p.when.facts.functions) if (!opaque.some((o) => o.name === fn)) opaque.push({ kind: 'condition-function', name: fn });
   }
-  if (conditions.length === 0) return EVERYONE;
+  const principalTypes = p.policy.principalTypes === undefined ? undefined : [...p.policy.principalTypes].sort();
+  if (conditions.length === 0 && principalTypes === undefined) return EVERYONE;
   const name = abacCaveatName(p.policy.id);
-  caveats[name] = { params, expr: conditions.length === 1 ? conditions[0] : { all: conditions } };
+  const expr: Condition = conditions.length === 0 ? { all: [] } : conditions.length === 1 ? conditions[0] : { all: conditions };
+  caveats[name] = { params, expr, ...(principalTypes === undefined ? {} : { principalTypes }) };
   return { caveat: name, of: EVERYONE };
 }
 

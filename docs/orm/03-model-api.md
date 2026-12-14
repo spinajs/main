@@ -54,7 +54,7 @@ Every method below is bound by `Orm`. Before `Orm` resolves, or on a class witho
 | `destroy(pk? \| pk[])` | delete builder; update builder on a `@SoftDelete` model | `DELETE` by key, or `UPDATE ... SET DeletedAt = now` on a `@SoftDelete` model. Without a key, a builder to narrow with `where()`; executing it un-narrowed rejects with `OrmException`, a WHERE added by a query middleware does not count. Throws `OrmException` for `null` or `[]`. |
 | `truncate()` | truncate builder | Clears the table. |
 | `create(data)` | `Promise<model>` | `new Model(data)`, then `insert()`. |
-| `getOrCreate(pk, data?)` | `Promise<model>` | Looks up by `pk` (skipped when `null`) and by every `Unique` column with its value from `data`. Inserts `new Model(data)` when nothing matches. |
+| `getOrCreate(pk, data?)` | `Promise<model>` | Looks up by `pk` (skipped when `null`) and by every `Unique` column with its value from `data`; without `pk`, also by the key `data` carries. A `Unique` column missing from `data` rejects with `InvalidArgument`. Inserts `new Model(data)` when nothing matches. |
 | `getOrNew(data?)` | `Promise<model>` | Looks up by every `Unique` or primary-key column present in `data`. Returns `new Model(data)` without saving when nothing matches; an auto-increment key in `data` is dropped. |
 | `populate(relation, owner)` | select builder | Rows of one relation of `owner`. See [Relations](06-relations.md). |
 | `whereExists(relation \| query, callback?)` / `whereNotExists(...)` | select builder | Filters by a related row. See [Relations](06-relations.md). |
@@ -77,7 +77,7 @@ Every builder is lazy: awaiting it executes the query. See [Query builder](05-qu
 
 | Member | Behaviour |
 | --- | --- |
-| `constructor(data?)` | Sets defaults: column `DefaultValue`, a fresh uuid for `uuid` keys and, when the model's columns come from the manifest, for `@Uuid()` columns (with columns read from the database the table info replaces the `@Uuid()` flag and the column stays empty), `@CreatedAt` = now, relation objects. Then calls `fill(data)`. |
+| `constructor(data?)` | Sets defaults: column `DefaultValue`, a fresh uuid for `uuid` keys and, when the model's columns come from the manifest, for `@Uuid()` columns outside the primary key (with columns read from the database the table info replaces the `@Uuid()` flag and the column stays empty; a `@Primary() @Uuid()` key stays empty under both sources), `@CreatedAt` = now, relation objects. Then calls `fill(data)`. |
 | `ModelDescriptor` | The class descriptor. |
 | `Container` | The DI container of the model's connection. |
 | `PrimaryKeyName` | Key column names (`string[]`). |
@@ -181,9 +181,9 @@ its connections and `OrmConnectionMissing` (with `connection`) when no connectio
 - `get()`, `first()`, `last()`, `newest()` and `oldest()` resolve `undefined` when nothing matches, although their return type is the model.
 - Static `insert()` is `async`: it returns a promise, not the `InsertQueryBuilder` its type declares. Pass everything through `data` and `behaviour`.
 - Static `update(data)` converts `data` through the column converters when it is called, so a value its converter refuses (a `@DateTime` string that is neither ISO 8601 nor SQL format) throws `InvalidArgument` synchronously, before the `where()` is chained.
-- `insertOrUpdate()` decides by the key, not by whether the row exists: a key with no row updates nothing (`RowsAffected: 0`). A `uuid` key is filled at construction, and so is a `@Uuid()` key of a model whose columns come from the manifest, so these models always take the `update()` path. A `@Uuid()` key whose columns are read from the database is empty after construction.
+- `insertOrUpdate()` decides by the key, not by whether the row exists: a key with no row updates nothing (`RowsAffected: 0`). A `uuid` key is filled at construction, so these models always take the `update()` path. A `@Primary() @Uuid()` key is empty after construction under both column sources.
 - `getOrCreate(pk, data)` uses `pk` only for the lookup. The new model gets its key from `data` or from the database.
-- `getOrNew(data)` with no key or `Unique` column in `data`, and `getOrCreate(null, data)` on a model without `Unique` columns, add no condition and return the first row of the table.
+- `getOrNew(data)` with no key or `Unique` column in `data`, and `getOrCreate(null, data)` on a model without `Unique` columns and without the key in `data`, add no condition and return the first row of the table.
 - `findOrFail()` throws a plain `Error`, not `OrmNotFoundException`.
 - Select builders of a `@SoftDelete` model filter `DeletedAt IS NULL`, and of an `@Archived` model `ArchivedAt IS NULL`, when the column is in the reflected table. The filters are ANDed with the query's conditions as one group, so a top-level `orWhere()` or raw `OR` does not return deleted or archived rows; raw text is grouped whenever an `OR` in it cannot be ruled out (a comment or a backslash included). `withDeleted()` and `withArchived()` remove the filter, not a `whereNull()` the query wrote itself. Delete builders are not archive-filtered. Update and delete builders carry neither filter: a bulk `update().orWhere()` also rewrites soft-deleted rows.
 - `refresh()` copies columns only; loaded relations keep their values.

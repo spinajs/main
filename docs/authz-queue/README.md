@@ -31,6 +31,10 @@ The root import registers the message hook and the change bus. The `@spinajs/aut
 | [Job rows as a resource](03-job-resource.md) | `@spinajs/authz-queue/jobs`: `JobModel` is the `job` resource owned by its initiator, the `user` role gets `job:read` on its own jobs, and the queue's own row queries run as `SYSTEM`. |
 | [Queue change bus](04-queue-change-bus.md) | `QueueChangeBus`: sends `AuthzChange`s to the other nodes as `AuthzChangeEvent` messages, so their decision caches drop stale entries. |
 
+## Recipes
+
+Step-by-step guides for common tasks, from jobs that run as the user who queued them to job lists per user and permission changes across nodes: [authz-queue recipes](recipes/README.md).
+
 ## Quick start
 
 A job that exports a project report with the rights of the user who asked for it.

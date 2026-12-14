@@ -74,7 +74,8 @@ Every node records, not a leader only. During a rolling deploy two policies run 
 spinajs authz:compile [-o authz.ir.json] [--domain <name>] [--live] [--check] [--record]
 ```
 
-The command boots the domain's `AuthzService` and compiles it as a booting app does. It opens the app's database and runs its startup migrations first, `--check` included, so a CI job needs the database configuration; when the process has a `DecisionLog` registered, that boot also records the policy version (or warns that it cannot) as an app boot does.
+The command boots the domain's `AuthzService` and compiles it as a booting app does. It opens the app's database and runs its startup migrations first, `--check` included, so a CI job needs the database configuration; when the process has a `DecisionLog` registered, that boot also records the policy version (or warns that it cannot) as an app boot does. Without `--record` the command does
+not need `authz_policy_version` itself.
 
 | Option | Meaning |
 | --- | --- |
