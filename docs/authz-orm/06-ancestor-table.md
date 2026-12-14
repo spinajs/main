@@ -128,7 +128,7 @@ share a lock row, which only makes their writes wait for each other.
 | --- | --- | --- | --- | --- |
 | `AncestorObserver` | `WriteObserver`, registered by `@Injectable(WriteObserver, { when })` on import for the writes of `@AccessResource` models, before `ColumnChangeObserver` | `AncestorObserver` | none | Not meant to be replaced. Writes outside the ORM need `authz:ancestors-rebuild`. |
 | `reparent(model, ids, newParentId, column?)` | exported function | | | Bulk move through the ORM. |
-| `rebuildFrom(driver, roots)`, `rebuildNodes(driver, nodes, gone?)`, `removeNodes(driver, deleted)` | exported functions | | | Recompute rows from the `@Parent` columns inside your own transaction, after a write the write capture cannot see. |
+| `rebuildFrom(driver, roots)`, `rebuildNodes(driver, nodes, gone?)`, `removeNodes(driver, deleted)` | exported functions | | | Recompute rows inside your own transaction, after a write the write capture cannot see: `roots` from their `@Parent` columns, the rows below them (on PostgreSQL and MySQL) from their depth-1 rows. Name every row whose `@Parent` column changed as a root. |
 | `readAncestors(refs)` | exported function | | | The table rows of each ref, keyed by `resourceKey`, nearest first. |
 | `AncestorRecord`, `AUTHZ_RESOURCE_ANCESTOR_TABLE`, `AncestorRow` | ORM model, constant, row type | | | Read the table. Write it only through the functions above. |
 
