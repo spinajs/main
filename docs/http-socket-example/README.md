@@ -48,6 +48,10 @@ The end-to-end tests in `test/example.test.ts` cover the refused handshake, payl
 | [Notes store](09-notes-store.md) | `NotesStore`: the injectable in-memory store, and how to replace or extend it |
 | [Notes client](10-notes-client.md) | `connectNotes()` and `toBytes()`: a typed `SocketClient` signed in with a demo token |
 
+## Recipes
+
+A step-by-step guide to run the example, add a command and replace the demo parts: [http-socket-example recipes](recipes/README.md).
+
 ## Module map
 
 The example has no entry point. Samples that build on its classes import the compiled modules, which `npm run compile` writes to `lib/`. Inside the package, import `./<module>.js` instead.
