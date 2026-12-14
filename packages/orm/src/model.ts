@@ -23,7 +23,7 @@ import { UnitOfWork } from './unit-of-work.js';
 import { quoterOf } from './quoting.js';
 import { registerModelBase } from './model-registry.js';
 import { columnToDb, hydratedKey, hydratedValue } from './column-values.js';
-import { assertUpdateKey, effectiveForeignKeys, updateValues, writeBackRelationKeys } from './relation-keys.js';
+import { assertUpdateKey, effectiveForeignKeys, insertValues, missingKeyColumns, updateValues, writeBackRelationKeys } from './relation-keys.js';
 import { columnRestore, guardRelationKeys } from './write-guards.js';
 import { rowHooks, withRowHooks } from './model-hook-runner.js';
 import type { RowHooks } from './model-hook-runner.js';
@@ -1009,7 +1009,7 @@ export class ModelBase<M = unknown> implements IModelBase {
     const { query, description } = this.createInsertQuery();
     query.Context.instanceWrite = true;
     const sResponseMapper = query.Container.resolve(ServerResponseMapper);
-    const values = this.toSql();
+    const values = insertValues(this);
     guardRelationKeys(query, [this], 'insert');
 
     switch (insertBehaviour) {

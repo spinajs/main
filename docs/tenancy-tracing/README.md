@@ -36,6 +36,10 @@ npm install @spinajs/tenancy-tracing
 
 The tenant id leaves the process with every exported span and stays in the tracing backend for its retention period, often with a third party. A tenant id that names the customer (`acme`, `globex-gmbh`) tells everyone who reads the traces which customer made each request. When traces leave your infrastructure, give tenants opaque ids (`t7f3k9q2`) and keep the readable name and slug in the tenant record, which never reaches a span.
 
+## Recipes
+
+Step-by-step guides for common tasks, from finding one tenant's traces to tests that keep the tenant on spans: [tenancy-tracing recipes](recipes/README.md).
+
 ## Quick start
 
 Import the package once, next to the exporter. Every span started inside the tenant then carries `spina.tenant.id = acme`, with no code in the job.

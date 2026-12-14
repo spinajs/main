@@ -20,6 +20,10 @@ Importing the package registers its services and the schema of its one key, `int
 | [`@Lang()` route argument](02-lang-route-argument.md) | `@Lang()` and `LangArgument`: inject the request language into an action, optionally limited to a list of allowed languages |
 | [Custom language resolution](03-custom-language-resolution.md) | Refine the detected language with an extra middleware, add your own language-like route arguments, read the language in services |
 
+## Recipes
+
+Step-by-step guides for common tasks, from the browser's `Accept-Language` fallback to a remembered language switch and phrase tables for a single-page app: [intl-http recipes](recipes/README.md).
+
 ## Extension points
 
 | Service | DI token and lifetime | Default implementation | How to replace or extend |

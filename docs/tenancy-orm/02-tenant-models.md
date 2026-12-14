@@ -6,7 +6,7 @@ share one table and a tenant column tells the rows apart.
 
 ## How it works
 
-1. `@Tenant()` or `registerTenantModel()` registers the class. A subclass of a registered class is a tenant model too.
+1. `@Tenant()` or `registerTenantModel()` declares the class on its model descriptor. A subclass of a declared class is a tenant model too.
 2. The Orm resolves `TenantScopeMiddleware` (a `QueryMiddleware`, `order = 80`). It is registered with
    `when: forQueries({ methods: [SELECT, INSERT, UPDATE, DELETE, TRUNCATE] })` and no model or table filter, so its
    `beforeQueryExecution` runs for every select, insert, update, delete and truncate, with or without a model; the
@@ -29,7 +29,8 @@ share one table and a tenant column tells the rows apart.
    column of the model, still throws `InvalidOperation`.
 9. Before the ORM converts a model instance for an insert (`create()`, `getOrCreate()`, `new Model().insert()`, `Model.insert(instance)`, `save()`), `TenantInsertHook`, a `ModelHook` of `@spinajs/orm` with `order = -100`, applies step 7 and 8 to the instance: in a tenant scope it sets an empty tenant column to the tenant and throws `TenantMismatch` for another tenant's id; with no scope it throws `TenantRequired`; in the all-tenants scope the instance must name its tenant. The middleware then checks the statement as for any insert.
 10. `TenantJoinMiddleware` (a `QueryMiddleware`, `order = 80`, registered with `when: forQueries({ methods: [SELECT] })`)
-   is asked for every table a select joins, each time its SQL is built. For the table of a tenant model it adds
+   is asked for every table a select joins, each time its SQL is built. For a tenant table, joined through its tenant
+   model or by its name, it adds
    `AND ( <join alias>.<column> = <tenant id, bound> )` to the join's `ON`; with no scope a statement that is about to run
    throws `TenantRequired`, and `toDB()` called by hand prints the join without a tenant condition; a join it cannot
    confine is refused (see [What is refused](#what-is-refused)).
@@ -57,8 +58,8 @@ confines them first, and the second pass adds nothing.
 - `.acrossTenants(reason)` widens the builder it is called on: on a sub-query it widens that sub-query only, and on a
   statement it does not widen the statement's sub-queries (see [Across tenants](03-across-tenants.md)).
 - A sub-query that ran on its own before it was attached, is used twice, or is cloned after it was confined gets the
-  condition once: a builder whose conditions already end in `AND <column> = '<tenant>'` for the current tenant is not
-  confined again. A query that is attached cannot run on its own
+  condition once: a builder whose conditions already end in the `AND <column> = '<tenant>'` this middleware added for
+  the current tenant is not confined again; the same condition written by the caller is not taken for it. A query that is attached cannot run on its own
   ([Query builder](../orm/05-query-builder.md#important-behaviour)).
 - On a connection with tenant settings a sub-query counts as a statement of the transaction: one in another scope than
   the statement around it throws `TenantSwitchDenied` inside a transaction.
@@ -78,9 +79,34 @@ await Carrier.query().whereIn('name', Invoice.query().select('code')); // throws
 
 | Decorator | Target | Options | Effect |
 | --- | --- | --- | --- |
-| `@Tenant(options?)` | model class | `isolation`, `column`, `rls` | Registers the class and its subclasses as a tenant model |
+| `@Tenant(options?)` | model class | `isolation`, `column`, `rls` | Declares the class and its subclasses as a tenant model |
 
 `registerTenantModel(Model, options?)` does the same for a model of a package you do not own.
+
+Declare tenant models before the application boots. Once the Orm is resolved, a new declaration throws
+`InvalidOperation`, through `registerTenantModel()` and through the decorator applied by hand
+(`Tenant(options)(Model)`).
+
+Declare a class the Orm lists, or an abstract base without a table. A class that extends a model and has no `@Model()`
+of its own is not listed, and the ORM runs its statements as the model it extends:
+
+```ts
+@Model('depot')
+class Depot extends ModelBase {}
+
+class TenantDepot extends Depot {} // no @Model(): TenantDepot.all() runs as Depot
+
+registerTenantModel(TenantDepot); // refused at the first statement
+```
+
+With such a declaration `Any`, `ofTable()`, `all()` and `rlsModels()` of [`TenantModels`](#tenantmodels) throw
+`InvalidOperation`, and so does every select, insert, update, delete and truncate of the application and every change
+of tenant scope, until the declaration is fixed: give the class its own `@Model()`, or declare the model it extends.
+
+Two tenant models of one class name must map the same table. Declaring a second class of a name on another table
+throws `InvalidOperation`; rename one of them. The table compared is the one the class maps when it is declared: with
+`@Tenant()` below `@Model()` that is the inherited table, so on a tenant model that extends another model put
+`@Tenant()` above `@Model()` when its module may be loaded twice (from `src` and from `lib`).
 
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -88,8 +114,8 @@ await Carrier.query().whereIn('name', Invoice.query().select('code')); // throws
 | `column` | `string \| false` | `tenancy.orm.column` | Name of the tenant column, `[A-Za-z_][A-Za-z0-9_]*`. `false` throws `InvalidArgument` in row mode. A schema-mode model has one only when it names it |
 | `rls` | `boolean` | `tenancy.orm.rls` | Row mode only: `true` on a schema-mode model throws `InvalidArgument` at its first use. Turns on the [transaction rule](04-transactions.md) for the model's connection and, on PostgreSQL and PGlite, the tenant session settings for [row level security](06-row-level-security.md) |
 
-An unknown option, or a value of the wrong type, throws `InvalidArgument` at declaration. Registering a class twice with
-the same options is a no-op; with other options it throws `InvalidArgument`.
+A `column` that is no column name throws `InvalidArgument` at declaration; TypeScript types the other options. Declaring
+a class twice with the same options is a no-op; with other options it throws `InvalidArgument`.
 
 ## Configuration
 
@@ -127,28 +153,41 @@ tenant.
 | --- | --- | --- | --- | --- |
 | `TenantScopeMiddleware` | `QueryMiddleware`, registered with `@Injectable(QueryMiddleware, { when: forQueries({ methods }) })` at import (step 2); a subclass registered without that `when` is listed for every builder and skips the ones that are not statements | `TenantScopeMiddleware` | none | Subclass it and override `confineStatement(query, target, scope)`, which runs for a statement of the tenant model on its own table, and inside a tenant for a statement without a model (`driver.select()`, `insert()`, `update()`, `del()`) on a tenant table. Every registered `QueryMiddleware` runs, so register the subclass with `DI.register(MyMiddleware).as(QueryMiddleware)` after `DI.unregister(TenantScopeMiddleware)`, before the first query is built, or both run |
 | `TenantJoinMiddleware` | `QueryMiddleware`, registered with `@Injectable(QueryMiddleware, { when: forQueries({ methods: [SELECT] }) })` at import | `TenantJoinMiddleware` | none | It implements only `onJoin`, the rule for joined tables. Replace it the same way as `TenantScopeMiddleware`; without it joined tenant tables are not confined |
-| `TenantInsertHook` | `ModelHook`, registered at import with `@Injectable(ModelHook, { when })` whose `when` accepts the tenant models and their subclasses, so it is built and asked only for them | `TenantInsertHook` | none | Subclass it and override `beforeInsert(ctx)`; register the subclass after `DI.unregister(TenantInsertHook)`, or both run, preferably with the same condition: `DI.register(MyHook).as(ModelHook, { when: (model) => tenantModelOf(model) !== undefined })`. Registered without `when` (`DI.register(MyHook).as(ModelHook)`), it is built for every model but still runs only for tenant models, through the inherited `appliesTo` |
+| `TenantInsertHook` | `ModelHook`, registered at import with `@Injectable(ModelHook, { when })` whose `when` accepts the tenant models and their subclasses, so it is built and asked only for them | `TenantInsertHook` | none | Subclass it and override `beforeInsert(ctx)`; register the subclass after `DI.unregister(TenantInsertHook)`, or both run, preferably with the same condition: `DI.register(MyHook).as(ModelHook, { when: (model) => DI.resolve(TenantModels).has(model) })`. Registered without `when` (`DI.register(MyHook).as(ModelHook)`), it is built for every model but still runs only for tenant models, through the inherited `appliesTo` |
 | `TenantConnectionRouter` | `ConnectionRouter`, registered with `@Injectable(ConnectionRouter)` at import | `TenantConnectionRouter` | none | Schema mode needs it as the Orm's router. The Orm takes the last registered `ConnectionRouter`: with another one registered after it, every statement on a schema-mode model throws `InvalidOperation`. Subclass it to change `route(model, base)` and register the subclass with `DI.register(MyRouter).as(ConnectionRouter)` before the Orm resolves |
 | `TenantPlacementMiddleware` | `QueryMiddleware`, registered with `@Injectable(QueryMiddleware)` at import, no `when`, `order = 79` | `TenantPlacementMiddleware` | none | It refuses any builder, with or without a model, that runs on a tenant connection outside that tenant's scope (`TenantMismatch`). Replace it the same way as `TenantScopeMiddleware`; without it a builder built inside one tenant can run inside another |
 
 `order = 80` puts it ahead of the authz query middlewares (90 to 100), so their filter wraps a statement that is
 already confined.
 
-Introspection functions, for tooling and other packages:
+### TenantModels
 
-| Function | Returns |
+`TenantModels` tells which models are tenant models, for tooling and other packages. It is a singleton registered in
+the root container, so `DI.resolve(TenantModels)` and the container of a query (`query.Container.resolve(TenantModels)`)
+return the same instance. A child container created with `isolateSingletons: true` builds an instance of its own.
+
+| Member | Returns |
 | --- | --- |
-| `tenantModelOf(model)` | The `TenantModelEntry` of a class or its nearest registered ancestor, or `undefined` |
-| `tenantModelOfTable(table)` | The entry of the tenant model that maps `table`, in any letter case, on any connection |
-| `tenantModels()` | One entry per ORM model that is or descends from a tenant model and has its own table |
-| `isolationOfModel(model)` | `'row'` or `'schema'` for a tenant model or its subclass, `undefined` for any other model; it does not check the model's other options, so a model that `tenantModelOf` refuses still answers |
+| `Any` | `true` when any model of the Orm is a tenant model |
+| `has(model)` | Whether `model` or an ancestor is a tenant model; reads no configuration and never throws |
+| `isolationOf(model)` | `'row'` or `'schema'` for a tenant model or its subclass, `undefined` for any other model; it does not check the model's other options, so a model that `of()` refuses still answers |
+| `of(model)` | The `TenantModelEntry` of a class or its nearest declaring ancestor, or `undefined`; throws `InvalidArgument` when the options cannot be served (`column: false` in row mode, `rls` in schema mode) |
+| `ofTable(table)` | `{ model, entry }` of the tenant model that maps `table`, in any letter case, on any connection, or `undefined`; `model` is the class that maps the table; throws as `of()` does |
+| `all()` | One entry per ORM model that is or descends from a tenant model and has its own table; throws as `of()` does |
+| `rlsModels()` | The model classes of `all()` whose tables carry [row level security](06-row-level-security.md) |
 
-`TenantModelEntry` holds `model` (the registered class), `table` (`''` for an abstract base), `isolation`, `column`
+`Any`, `ofTable()`, `all()` and `rlsModels()` read the models of the Orm, indexed once per Orm, and throw
+`InvalidOperation` when a declared class maps a table and is [not a model of the Orm](#decorators); `has()`, `of()` and
+`isolationOf()` answer for any class. The `tenancy.orm` defaults are read from the application's `Configuration` on
+every call, so use the service once the Configuration is resolved. To change the answers in tests, register a subclass
+in its place before it is first resolved: `DI.register(MyTenantModels).as(TenantModels)`.
+
+`TenantModelEntry` holds `model` (the declaring class), `table` (`''` for an abstract base), `isolation`, `column`
 (`''` for a schema-mode model that names none) and `rls`, with the model's options laid over `tenancy.orm`.
 
 ## Schema mode
 
-On PostgreSQL and PGlite a model declared `@Tenant({ isolation: 'schema' })` has a table in every tenant's schema and
+On a connection whose ORM driver answers schema lookups ([Schema mode](05-schema-mode.md#which-connections-serve-schema-mode)) a model declared `@Tenant({ isolation: 'schema' })` has a table in every tenant's schema and
 runs inside a tenant on a connection of that tenant. The rules below are for row mode; see
 [Schema mode](05-schema-mode.md) for that mode, what it refuses and how it is sized.
 
@@ -159,10 +198,9 @@ runs inside a tenant on a connection of that tenant. The rules below are for row
 | with no tenant scope: any statement on a tenant table, or one that holds a [sub-query](#sub-queries) on a tenant model, or a select that joins a tenant table, when it runs | `TenantRequired` |
 | a builder that goes through another model: a model that is no tenant model on a tenant table, a tenant model on another table, a many-to-many populate that involves a tenant model; table names match in any letter case | `NotSupported` inside a tenant; allowed in the all-tenants scope |
 | `truncate` of a tenant table (`driver.truncate('invoice')`, `Model.truncate()`) | `NotSupported` inside a tenant: it would empty the table for every tenant; allowed in the all-tenants scope |
-| a select without a model that joins a tenant table by name or model (`driver.select().from('depot').leftJoin({ joinTable: 'invoice', ... })`) | `NotSupported` inside a tenant, `TenantRequired` with no scope; allowed in the all-tenants scope |
-| a builder whose table name maps no model but may name a tenant table for some database: schema-qualified or quoted in the name (`'dbo.invoice'`, `'"invoice"'`), with an accent, a trailing space, a character a collation may ignore (a soft hyphen, a zero-width space, a control character, a Hangul filler) or a compatibility letter (`'ℐnvoice'`) | `InvalidOperation` inside a tenant and with no scope; name the table as the model does: the connection's schema (on MySQL and SQLite, `.database()`) decides where it is |
-| in a select of a tenant model, a recursive query (`withRecursive()`, a `@Recursive()` has-many populate) | `NotSupported` inside a tenant: the ORM builds the recursive part without the tenant condition |
-| a join of a tenant table that names no tenant model: `populate()` of a to-one relation or a join through a model that is no tenant model on that table, a join by table name | `NotSupported` inside a tenant; allowed in the all-tenants scope |
+| a builder whose table name maps no model but may name a tenant table for some database: schema-qualified or quoted in the name (`'dbo.invoice'`, `'"invoice"'`), with an accent, a trailing space, a character a collation may ignore (a soft hyphen, a zero-width space, a control character, a Hangul filler) or a compatibility letter (`'ℐnvoice'`) | `InvalidOperation` inside a tenant and with no scope; name the table as the model does: the connection's schema (on MySQL and SQLite, `.database()`) decides where it is. A join of such a name (also from a model's select) is refused inside a tenant, and with no scope throws `TenantRequired` |
+| a join of a tenant table through a model that is no tenant model on that table, by `populate()` of a to-one relation or by a join; a join by table name is confined instead (see [Statements without a model](#statements-without-a-model)) | `NotSupported` inside a tenant; allowed in the all-tenants scope |
+| a join written with a `relation` to a tenant model and a `joinTable` but no `joinModel`, whose table is not the table of the relation's model (`innerJoin({ joinTable: 'carrier', relation: <Depot.Invoice>, ... })`) | `NotSupported` inside a tenant: the SQL reads the join's table, and the tenant column of the relation's model would be put on it; letter case does not count |
 | a `RIGHT`, `FULL OUTER` or `CROSS` join of a tenant table | `NotSupported` inside a tenant: such a join also returns joined rows its `ON` does not match; the right join the ORM itself makes into the select of a many-to-many junction that is a tenant model is confined instead, and through a junction that is no tenant model it is refused too |
 | an upsert (`onDuplicate()`, `orReplace()`, `InsertOrUpdate`, `InsertOrReplace`) on a tenant model | `NotSupported` inside a tenant |
 | an update that writes or increments the tenant column. On a model: any key that is no declared column of the model is refused too. Without a model: the tenant column in another letter case, with accents, characters a collation may ignore or surrounding spaces | `InvalidOperation`, in every scope, also when the update does not go through the model |
@@ -193,8 +231,19 @@ for the tenant column (`TENANT_ID`, `tenant_id ` with a trailing space) is refus
 throw `TenantRequired`; across tenants they run as written. A table that no tenant model maps is shared: nothing is
 added to a statement on it, also when it has a column named like the tenant column. A view over a tenant table is
 such a table: inside a tenant it returns every tenant's rows. To find the tables of your schema that no tenant model
-maps, compare them with `tenantModels()`. SQL text (`driver.execute('...')`,
+maps, compare them with `DI.resolve(TenantModels).all()`. SQL text (`driver.execute('...')`,
 `sql` templates) is not a builder and is not confined.
+
+A join by table name (`leftJoin({ joinTable: 'invoice', ... })`, with or without a model on the select) of a tenant
+table gets the tenant condition in its `ON`, from the tenant model that maps the table; a right, full or cross join of
+a tenant table is refused inside a tenant. A join of a table name a database may take for a tenant table
+(`'"invoice"'`, `'dbo.invoice'`) is refused inside a tenant with `InvalidOperation`, as such a statement is.
+
+```ts
+await runInTenant('acme', () =>
+  driver.select().from('depot').innerJoin({ joinTable: 'invoice', joinTableAlias: 'inv', sourceTablePrimaryKey: 'invoice_id', joinTableForeignKey: 'Id', joinTableDriver: driver }),
+); // the ON gets inv.tenant_id = 'acme': only the depots linked to acme's invoices
+```
 
 The foreign keys checked are those a `@BelongsTo` declares on the written model and those a tenant model's `@HasMany`
 declares on it: `InvoiceLine.insert({ invoice_id: <an invoice of t2> })` inside `t1` is refused although only
@@ -204,6 +253,28 @@ write: one select per such key the statement sets, none when it sets no such key
 counts. An update in the all-tenants scope also reads the tenants of the rows it changes first. Inside a tenant the read
 is confined like any other, so a key of another tenant and a key that names no row are refused the same way, without
 telling whether another tenant has that row. A soft-deleted or archived target counts as a row.
+
+## Recursive queries
+
+A recursive query on a tenant table (`withRecursive()`, a `@Recursive()` has-many populate, a recursive select without
+a model, also one compiled into another statement) runs inside a tenant with the tenant condition in both members of
+the CTE: the anchor rows and every row the walk adds belong to the tenant. A row of another tenant is not in the result
+and the walk does not go below it, so a row of the tenant whose parent belongs to another tenant is reached only as an
+anchor of its own. The soft-delete and archive filters of the model confine every level of the walk too. Across
+tenants the walk reads every tenant. A `@Recursive()` to-one relation is refused by the ORM before the tenant
+middleware sees it.
+
+```ts
+await runInTenant('acme', async () => {
+  // WITH RECURSIVE recursive_cte AS ( SELECT * FROM folder WHERE ( name = ? ) AND tenant_id = ?
+  //   UNION ALL SELECT $recursive$.* FROM folder as $recursive$ INNER JOIN recursive_cte ... WHERE $recursive$.tenant_id = ? ) ...
+  await Folder.where('name', 'root').withRecursive('parent_id', 'Id');
+});
+```
+
+The tenant condition is marked `RowFilter` (`@spinajs/orm`), which is what keeps it in the recursive member; the
+caller's own conditions pick the anchor rows only. A caller's own `where('tenant_id', ...)` carries no such mark, so the
+statement is confined once more.
 
 ## What is not checked
 
@@ -216,7 +287,6 @@ SQL text and is not.
 
 It also does not look into:
 
-- the static `Model.populate(relation, owner)`, which reads through a join the framework builds;
 - a foreign-key column that no relation declares, neither a `@BelongsTo` on its own model nor a `@HasMany` on the
   model it names, and the foreign keys of a table that is no tenant model (a shared model may name a row of any
   tenant). The keys of a many-to-many junction table are checked only when the junction is a tenant model that
@@ -262,6 +332,8 @@ collation treats as the tenant column is not caught there.
   `WHERE` does not: that is added when the select runs. Outside a tenant scope the print carries no tenant condition at
   all and does not throw, while the same select throws `TenantRequired` when it runs. Do not send printed SQL to the
   database yourself: it is raw SQL, which the package does not check.
+- The static `Model.populate(relation, owner)` is a select of the target model, confined like any other. It reads the
+  owner through the owner model's own query, so the id of another tenant's owner gives no rows.
 - The lazy `populate()` of a many-to-many list on a loaded row (`invoice.Tags.populate()`) is a select of the junction
   model with a to-one populate of the target, so it follows the two rules above instead of being refused.
 - `whereExist()` with a callback on a many-to-many relation joins the target into the junction sub-query with a

@@ -59,13 +59,15 @@ export function scaffold(options: CreateOptions, version = ownVersion()): Scaffo
   // The resolved path, not the argument: `npm create spinajs .` names the app after the current directory.
   const name = appName(root);
   const pm = PM_COMMANDS[options.pm];
-  const tokens = { name, template: options.template, install: pm.install, run: pm.run, exec: pm.exec };
+  const dbStart = options.db === 'postgres' || options.db === 'mysql' ? 'docker compose up -d\n' : '';
+  const tokens = { name, template: options.template, install: pm.install, run: pm.run, exec: pm.exec, dbStart };
   const files = new Map<string, string>();
   let envExample = '';
   for (const layer of layersOf(options.template, options.db)) {
     const dir = join(TEMPLATES_ROOT, layer);
     for (const file of walk(dir)) {
-      const text = readFileSync(join(dir, file), 'utf8');
+      // a Windows checkout made before .gitattributes pinned LF still holds CRLF template files
+      const text = readFileSync(join(dir, file), 'utf8').replace(/\r\n/g, '\n');
       if (file === ENV_EXAMPLE) envExample += text;
       else files.set(targetPath(file), file.endsWith('.md') ? fillTokens(text, tokens) : text);
     }

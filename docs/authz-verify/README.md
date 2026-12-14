@@ -40,6 +40,7 @@ Every verdict says how it was reached, and fails closed:
 | [Engines and verdicts](02-engines-and-verdicts.md) | The exact and the bounded engine, what is not decided, default assertions, `Verdict`, `permissionMatrix`, counterexamples. |
 | [The command](03-cli.md) | Producing the IR file, `spinajs authz:verify`, the diagnostics and exit codes, an example run. |
 | [Comparing two policies](04-permission-diff.md) | `permissionDiff` and the `authz permissions` table of `spinajs manifest:diff`. |
+| [Recipes](recipes/README.md) | Task-first guides: writing assertions, CI, counterexamples, reviewing policy changes, guarding admin writes. |
 
 The policy IR itself is described in [`@spinajs/authz-ir`](../authz-ir/README.md).
 

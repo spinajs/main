@@ -4,6 +4,10 @@ PostgreSQL in the test process. `PgliteOrmDriver` is the postgres driver (`@spin
 [PGlite](https://pglite.dev), a WASM build of PostgreSQL (`@electric-sql/pglite` 0.5.10, PostgreSQL 18.6). Queries are compiled
 by the same postgres compilers production uses, so a test on PGlite checks the SQL a server would run.
 
+## Recipes
+
+Step-by-step guides, from a local database without a server to a schema or a snapshot per test: [orm-pglite recipes](recipes/README.md).
+
 ## Connection
 
 ```ts
@@ -86,6 +90,11 @@ not keep the process alive. `execOnSharedPglite(name, sql)` runs a statement on 
 `Options.Schema` may be a list. One name is created when missing; a list is used as the search path in order and
 nothing is created. Two connections that should see the same tables through different paths need `Options.Shared`:
 a connection without it is a database of its own.
+
+`schemas()` returns the search path as on PostgreSQL. `optionsForSchemas(schemas, options?)` returns the options for a
+second connection on the same instance that reads `schemas` in that order; it throws `NotSupported`, naming the
+connection and `Options.Shared`, when the options it is given name no `Shared` instance, since an instance of its own
+cannot be opened a second time.
 
 ## Streaming
 

@@ -8,10 +8,10 @@ import { DataException, InsertBehaviour, InsertQueryBuilder, Orm, OrmException, 
 import type { OrmDriver, QueryBuilder } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 import { TenantMismatch, TenantRequired, TenantSwitchDenied, runAcrossTenants, runInTenant } from '@spinajs/tenancy';
-import { register, unregisterTenantModel } from '../src/registry.js';
 import { bootApp } from './support/app.js';
 import { Badge, Carrier, Depot, Folder, Invoice, InvoiceLine, InvoiceTag, InvoiceView, Orphan, Tag, TenantOwned } from './support/models.js';
 import { everywhere, inTenant } from './support/scope.js';
+import { TestTenantModels } from './support/tenant-models.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -206,8 +206,8 @@ describe('.acrossTenants()', function () {
     });
 
     it('widens the junction delete on a connection without tenant settings', async () => {
-      unregisterTenantModel(TenantOwned);
-      register(TenantOwned, undefined, '@Tenant()');
+      const models = DI.resolve(TestTenantModels);
+      models.declare(TenantOwned, {});
       try {
         await inTenant('t1', () =>
           a1.Tags.sync(function () {
@@ -215,8 +215,7 @@ describe('.acrossTenants()', function () {
           }),
         );
       } finally {
-        unregisterTenantModel(TenantOwned);
-        register(TenantOwned, { rls: true }, '@Tenant()');
+        models.forget(TenantOwned);
       }
       expect(await links()).to.deep.eq(['t1 A-1 kept', 't2 A-1 kept', 't2 B-1 dropped']);
     });

@@ -6,10 +6,9 @@ import { ConnectionState, QueryContext, modelDriver, ormConnection } from '@spin
 import { TenantUnavailable } from '@spinajs/tenancy';
 
 import { TenantConnectionRouter, placementName, tenantRouter } from '../src/index.js';
-import { tenantPool } from '../src/placements.js';
 import { bootPlacedApp, pgliteOf, rowsOn } from './support/pglite.js';
 import type { PlacedApp } from './support/pglite.js';
-import { PlacedInvoice, SharedUser, declarePlaced, forgetPlaced, provisionSchema } from './support/placed-models.js';
+import { PlacedInvoice, SharedUser, forgetPlaced, provisionSchema } from './support/placed-models.js';
 import { everywhere, inTenant } from './support/scope.js';
 import { seedTenant } from './support/tenants.js';
 
@@ -27,7 +26,6 @@ describe('TenantConnectionRouter', function () {
   }
 
   before(async () => {
-    declarePlaced();
     placed = await bootPlacedApp();
     await seedTenant({ id: 'acme', placement: { kind: 'schema', schema: 't_acme' } });
     await seedTenant({ id: 'bare' });
@@ -123,12 +121,12 @@ describe('TenantConnectionRouter', function () {
     // the columns are known from another tenant, so the open of t_partial reads none
     await inTenant('acme', () => SharedUser.where('Id', 1).first());
 
-    await expect(inTenant('partial', () => SharedUser.where('Id', 1).first())).to.be.rejectedWith(InvalidOperation, 'td5_lines of schema-mode model PlacedLine is missing in schema t_partial');
-  });
-
-  it('lays tenancy.orm.pool over the pool of the base connection (SM-10, SM-12)', () => {
-    expect(tenantPool({ Min: 3, Max: 20, AcquireTimeout: 5000 }, undefined)).to.deep.equal({ Min: 0, Max: 2, IdleTimeout: 10000, AcquireTimeout: 5000 });
-    expect(tenantPool(undefined, { Max: 4, IdleTimeout: 0 })).to.deep.equal({ Min: 0, Max: 4, IdleTimeout: 0, AcquireTimeout: undefined });
+    try {
+      await expect(inTenant('partial', () => SharedUser.where('Id', 1).first())).to.be.rejectedWith(InvalidOperation, 'td5_lines of schema-mode model PlacedLine is missing in schema t_partial');
+    } finally {
+      // the PGlite instance is shared by the files of one process: a later one lists td5_invoices in every schema
+      await placed.base.executeOnDb('DROP SCHEMA "t_partial" CASCADE', [], QueryContext.Schema);
+    }
   });
 
   it('forgets a tenant connection the Orm no longer has when it registers the next one', async () => {

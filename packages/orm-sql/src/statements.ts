@@ -1,4 +1,4 @@
-import { ORM_DB_VALUE_CONVERTERS, IQueryStatement, JoinMethod, LazyQueryStatement, QueryBuilder, SelectQueryBuilder, WhereBuilder, ModelBase, SqlOperator, BetweenStatement, JoinStatement, ColumnStatement, ColumnRawStatement, InStatement, InQueryStatement, InSetStatement, StartsWithStatement, ExactlyStatement, IQueryStatementResult, RawQueryStatement, WhereStatement, ExistsQueryStatement, ColumnMethodStatement, WhereQueryStatement, WithRecursiveStatement, GroupByStatement, RawQuery, DateWrapper, DateTimeWrapper, TextWrapper, Wrap, ColumnCompareStatement, ColumnConditionStatement, IWhereBuilder, OuterColumn, outerBuilder, qualifierOf, queryOf, WrapStatement, ValueConverter, extractModelDescriptor, escapeLikeValue, IdentifierQuoter, LIKE_ESCAPE_CHARACTER, SET_DELIMITER, IJoinStatementOptions, OrmDriver, ConcatExpression, SqlExpressions, LikeLiteral, IJoinBuilder } from '@spinajs/orm';
+import { ORM_DB_VALUE_CONVERTERS, IQueryStatement, JoinMethod, LazyQueryStatement, QueryBuilder, SelectQueryBuilder, WhereBuilder, ModelBase, SqlOperator, BetweenStatement, JoinStatement, ColumnStatement, ColumnRawStatement, InStatement, InQueryStatement, InSetStatement, StartsWithStatement, ExactlyStatement, IQueryStatementResult, RawQueryStatement, WhereStatement, ExistsQueryStatement, ColumnMethodStatement, WhereQueryStatement, WithRecursiveStatement, GroupByStatement, RawQuery, DateWrapper, DateTimeWrapper, TextWrapper, Wrap, ColumnCompareStatement, ColumnConditionStatement, IWhereBuilder, OuterColumn, outerBuilder, qualifierOf, queryOf, WrapStatement, ValueConverter, extractModelDescriptor, escapeLikeValue, IdentifierQuoter, LIKE_ESCAPE_CHARACTER, SET_DELIMITER, IJoinStatementOptions, OrmDriver, ConcatExpression, SqlExpressions, LikeLiteral, IJoinBuilder, confinesEveryLevel } from '@spinajs/orm';
 /* eslint-disable prettier/prettier */
 import type { JoinMiddlewareLists } from '@spinajs/orm';
 import { SqlWhereCompiler } from './compilers.js';
@@ -146,7 +146,7 @@ export class SqlLazyQueryStatement extends LazyQueryStatement {
     this.callback?.call(group);
 
     // An update or a delete has no HAVING, and a callback that adds nothing would leave it with fewer conditions than it was written with.
-    if (group.Statements.some((s) => s instanceof WhereStatement && s.IsAggregate)) {
+    if (group.Statements.some((s) => 'IsAggregate' in s && s.IsAggregate === true)) {
       throw new InvalidArgument('a Lazy where callback of an update or a delete cannot add an aggregate column condition');
     }
 
@@ -209,10 +209,11 @@ export class SqlWithRecursiveStatement extends WithRecursiveStatement {
     // `category.parent_id = cte.Id`; the other way round walks towards ancestors, the opposite of
     // what a `@Recursive() @HasMany` relation means.
     const q = (identifier: string) => this.Quoter.quote(identifier);
-    // The caller's where picks the anchor rows and must not stop the walk, so it is cleared; the soft-delete and
-    // archive filters createQuery added say which rows exist at all, so they confine every level of the walk.
+    // The caller's where picks the anchor rows and must not stop the walk, so it is cleared; a row filter a middleware
+    // marked and the soft-delete and archive filters createQuery added say which rows exist at all, so they confine
+    // every level of the walk.
     const recursiveMember = this._query.clone().clearRecursive();
-    const visibility = recursiveMember.Statements.filter((s) => isVisibilityFilter(s, this._query.Model));
+    const visibility = recursiveMember.Statements.filter((s) => confinesEveryLevel(s, this._query.Model));
     recursiveMember.clearWhere().Statements.push(...visibility);
     recursiveMember.setAlias('$recursive$');
     const joinStmt = this.container.resolve(JoinStatement, [
@@ -256,7 +257,7 @@ export class SqlBetweenStatement extends BetweenStatement {
 
     return {
       Bindings: convert ? this._val.map((bound) => (bound instanceof ModelBase ? primaryKeyOf(bound) : convert(bound))) : this._val,
-      Statements: [`${_columnWrap(this.Quoter, this._column, this._tableAlias)} ${exprr} ? AND ?`],
+      Statements: [`${_columnWrap(this.Quoter, this._column, this._tableAlias, this.IsAggregate)} ${exprr} ? AND ?`],
     };
   }
 }
@@ -373,16 +374,6 @@ function primaryKeyOf(model: ModelBase): unknown {
     throw new InvalidArgument(`cannot use model ${model.constructor.name} as a where value: it has a composite primary key (${model.PrimaryKeyName.join(', ')}). Compare the key columns explicitly.`);
   }
   return pk;
-}
-
-/** The filter createQuery adds for a `@SoftDelete` or `@Archived` model, the one `withDeleted()` / `withArchived()` remove. */
-function isVisibilityFilter(statement: IQueryStatement, model: Constructor<ModelBase> | undefined): boolean {
-  if (statement.Scope !== true || !(statement instanceof WhereStatement) || model === undefined) {
-    return false;
-  }
-
-  const descriptor = extractModelDescriptor(model);
-  return [descriptor?.SoftDelete?.DeletedAt, descriptor?.Archived?.ArchivedAt].some((column) => column && statement.Column === column);
 }
 
 /**
@@ -661,7 +652,7 @@ export class SqlInStatement extends InStatement {
   }
 
   public build(): IQueryStatementResult {
-    const column = this._column instanceof Wrap ? this._builder.Container.resolve<WrapStatement>(this._column.Wrapper, [this._column.Column, this._builder.TableAlias]).wrap() : _columnWrap(this.Quoter, this._column, this._builder.TableAlias);
+    const column = this._column instanceof Wrap ? this._builder.Container.resolve<WrapStatement>(this._column.Wrapper, [this._column.Column, this._builder.TableAlias]).wrap() : _columnWrap(this.Quoter, this._column, this._builder.TableAlias, this.IsAggregate);
 
     // `IN ()` is a syntax error, so degenerate to a constant predicate with the same meaning:
     // nothing can be in an empty set, and everything is outside of it.
@@ -731,7 +722,7 @@ export class SqlInSetStatement extends InSetStatement {
   public Quoter: IdentifierQuoter;
 
   build(): IQueryStatementResult {
-    const column = _columnWrap(this.Quoter, this._column, this._tableAlias);
+    const column = _columnWrap(this.Quoter, this._column, this._tableAlias, this.IsAggregate);
     const bindings: string[] = [];
 
     const expressions = this.values().map((value) => {
@@ -751,7 +742,7 @@ export class SqlInSetStatement extends InSetStatement {
   }
 
   public clone(): IQueryStatement {
-    return _carryQuoter(new SqlInSetStatement(this._column, this._val, this._not, this._tableAlias!), this);
+    return _carryQuoter(new SqlInSetStatement(this._column, this._val, this._not, this._tableAlias!, this._model), this);
   }
 }
 
@@ -764,7 +755,7 @@ export class SqlStartsWithStatement extends StartsWithStatement {
   public build(): IQueryStatementResult {
     return {
       Bindings: [`${this.pattern()}%`],
-      Statements: [`${_columnWrap(this.Quoter, this._column, this._tableAlias)} LIKE ? ESCAPE '${LIKE_ESCAPE_CHARACTER}'`],
+      Statements: [`${_columnWrap(this.Quoter, this._column, this._tableAlias, this.IsAggregate)} LIKE ? ESCAPE '${LIKE_ESCAPE_CHARACTER}'`],
     };
   }
 
@@ -774,7 +765,7 @@ export class SqlStartsWithStatement extends StartsWithStatement {
   }
 
   public clone(): IQueryStatement {
-    return _carryQuoter(new (this.constructor as new (column: string, prefix: string, tableAlias: string) => SqlStartsWithStatement)(this._column, this._prefix, this._tableAlias!), this);
+    return _carryQuoter(new (this.constructor as new (column: string, prefix: string, tableAlias: string, model?: Constructor<ModelBase>) => SqlStartsWithStatement)(this._column, this._prefix, this._tableAlias!, this._model), this);
   }
 }
 
@@ -789,7 +780,7 @@ export class SqlExactlyStatement extends ExactlyStatement {
 
   public build(): IQueryStatementResult {
     const value = this.value();
-    const column = _columnWrap(this.Quoter, this._column, this._tableAlias);
+    const column = _columnWrap(this.Quoter, this._column, this._tableAlias, this.IsAggregate);
     const exact = this.Expressions.equalsExactly(column, { sql: '?', bindings: [value] });
 
     return {
@@ -799,7 +790,7 @@ export class SqlExactlyStatement extends ExactlyStatement {
   }
 
   public clone(): IQueryStatement {
-    const clone = _carryQuoter(new (this.constructor as new (column: string, value: string, tableAlias: string) => SqlExactlyStatement)(this._column, this._value, this._tableAlias!), this);
+    const clone = _carryQuoter(new (this.constructor as new (column: string, value: string, tableAlias: string, model?: Constructor<ModelBase>) => SqlExactlyStatement)(this._column, this._value, this._tableAlias!, this._model), this);
     clone.Expressions = this.Expressions;
     return clone;
   }
@@ -1046,7 +1037,7 @@ export class SqlInQueryStatement extends InQueryStatement {
 
   public build(): IQueryStatementResult {
     const compiled = this._builder.toDB();
-    const column = _columnWrap(this.Quoter, this._column, this._ownerBuilder.TableAlias);
+    const column = _columnWrap(this.Quoter, this._column, this._ownerBuilder.TableAlias, this.IsAggregate);
     const keyword = this._not ? 'NOT IN' : 'IN';
 
     return {

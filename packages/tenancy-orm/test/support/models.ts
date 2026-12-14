@@ -256,6 +256,8 @@ export class Memo extends ModelBase<Memo> {
 
   public title: string;
 
+  public parent_id: number | null;
+
   @SoftDelete()
   public DeletedAt: DateTime;
 
@@ -366,13 +368,16 @@ export class TenancyOrmTest_2026_11_16_00_00_00 extends OrmMigration {
       table.int('Id').primaryKey().autoIncrement();
       table.string('tenant_id', 64).notNull();
       table.string('title', 32).notNull();
+      table.int('parent_id');
       table.dateTime('DeletedAt');
       table.dateTime('ArchivedAt');
     });
     await connection.schema().createTable('badge', (table) => {
       table.int('Id').primaryKey().autoIncrement();
       table.string('tenant_id', 64).notNull();
-      table.string('code', 32).notNull().unique().collation('NOCASE');
+      const code = table.string('code', 32).notNull().unique();
+      // NOCASE is a SQLite collation: PostgreSQL has none of that name.
+      if (connection.Options.Driver === 'orm-driver-sqlite') code.collation('NOCASE');
       table.string('label', 32).notNull();
     });
     await connection.index().table('badge').name('badge_label_code').unique().columns(['label', 'code']);

@@ -1,14 +1,19 @@
 import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
-import { InvalidOperation } from '@spinajs/exceptions';
+import { InvalidOperation, NotSupported } from '@spinajs/exceptions';
 import { QueryContext, extractModelDescriptor } from '@spinajs/orm';
+import { migrateTestDatabase } from '@spinajs/orm/testing';
+import { PgliteOrmDriver } from '@spinajs/orm-pglite';
+import { createTestApp } from '@spinajs/testing';
+import type { TestApp } from '@spinajs/testing';
 
 import { placedModels, refreshPlacedColumns, tenantRouter, warmPlacedColumns } from '../src/index.js';
 import { bootPlacedApp, rowsOn } from './support/pglite.js';
 import type { PlacedApp } from './support/pglite.js';
 import { PlacedInvoice, PlacedLine, declarePlaced, forgetPlaced, provisionSchema } from './support/placed-models.js';
 import { inTenant } from './support/scope.js';
+import { TestTenantModels } from './support/tenant-models.js';
 import { seedTenant } from './support/tenants.js';
 
 const expect = chai.expect;
@@ -25,7 +30,6 @@ describe('columns of a schema-mode model', function () {
   let placed: PlacedApp;
 
   before(async () => {
-    declarePlaced();
     placed = await bootPlacedApp();
     await seedTenant({ id: 'acme', placement: { kind: 'schema', schema: 't_acme' } });
     await provisionSchema(placed.orm, placed.base, 't_acme');
@@ -87,6 +91,47 @@ describe('columns of a schema-mode model', function () {
     expect(known(placed)).to.equal(true);
     await refreshPlacedColumns('t_acme');
   });
+
+  it('opens a tenant connection while a refresh runs, without waiting for it', async () => {
+    await seedTenant({ id: 'globex', placement: { kind: 'schema', schema: 't_globex' } });
+    await provisionSchema(placed.orm, placed.base, 't_globex');
+    await refreshPlacedColumns('t_acme');
+
+    let refreshed = false;
+    const refresh = (async () => {
+      await refreshPlacedColumns('t_acme');
+      refreshed = true;
+    })();
+    await inTenant('globex', () => PlacedInvoice.where('Id', '>', 0));
+    expect(refreshed).to.equal(false);
+    await refresh;
+  });
+});
+
+describe('columns of a schema-mode model, on a base connection with two shared schemas', function () {
+  this.timeout(60_000);
+  let placed: PlacedApp;
+
+  before(async () => {
+    placed = await bootPlacedApp({}, ['td5_shared_b']);
+    await seedTenant({ id: 'acme', placement: { kind: 'schema', schema: 't_acme' } });
+    await provisionSchema(placed.orm, placed.base, 't_acme');
+  });
+
+  after(async () => {
+    await placed?.dispose();
+    forgetPlaced();
+  });
+
+  it('fails the read when the placed table exists in the second shared schema only', async () => {
+    await placed.base.executeOnDb('CREATE TABLE "td5_shared_b".td5_invoices ("Id" int PRIMARY KEY)', [], QueryContext.Schema);
+    try {
+      await expect(refreshPlacedColumns('t_acme')).to.be.rejectedWith(InvalidOperation, 'exists in the shared schema of connection td5');
+    } finally {
+      await placed.base.executeOnDb('DROP TABLE "td5_shared_b".td5_invoices', [], QueryContext.Schema);
+    }
+    await refreshPlacedColumns('t_acme');
+  });
 });
 
 describe('columns of a schema-mode model, when the process starts', function () {
@@ -94,7 +139,6 @@ describe('columns of a schema-mode model, when the process starts', function () 
   let placed: PlacedApp;
 
   before(async () => {
-    declarePlaced();
     placed = await bootPlacedApp();
     await seedTenant({ id: 'idle', state: 'suspended', placement: { kind: 'schema', schema: 't_idle' } });
     await seedTenant({ id: 'acme', placement: { kind: 'schema', schema: 't_acme' } });
@@ -113,5 +157,46 @@ describe('columns of a schema-mode model, when the process starts', function () 
     expect(known(placed)).to.equal(true);
     expect(columns()).to.include('Total');
     expect(await inTenant('acme', () => PlacedInvoice.where('Id', '>', 0))).to.deep.equal([]);
+  });
+});
+
+describe('columns of a schema-mode model on a PGlite connection without Options.Shared', function () {
+  this.timeout(60_000);
+  let app: TestApp | undefined;
+
+  before(async () => {
+    app = await createTestApp({
+      config: {
+        logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget', layout: '{message}' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
+        db: {
+          DefaultConnection: 'sqlite',
+          StrictTableCheck: false,
+          Connections: [
+            { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite' },
+            { Driver: 'orm-driver-pglite', Filename: ':memory:', Name: 'td5' },
+          ],
+          Aliases: { tenancy: 'sqlite' },
+        },
+      },
+      register: (c) => {
+        c.register(PgliteOrmDriver).as('orm-driver-pglite');
+        declarePlaced(c.resolve(TestTenantModels));
+      },
+    });
+    await migrateTestDatabase(app.container);
+  });
+
+  after(async () => {
+    await app?.dispose();
+    forgetPlaced();
+  });
+
+  it('refuses the read before it touches a schema, quoting the driver (TEN006)', async () => {
+    const read = refreshPlacedColumns('t_acme');
+
+    await expect(read).to.be.rejectedWith(
+      NotSupported,
+      'tenancy-orm: connection td5, which uses orm-driver-pglite, cannot serve schema isolation: driver PgliteOrmDriver cannot set the schemas of connection td5: it names no Options.Shared, and a PGlite instance of its own cannot be opened a second time (TEN006)',
+    );
   });
 });
