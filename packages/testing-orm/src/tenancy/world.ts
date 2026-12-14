@@ -21,7 +21,7 @@ export interface Operation {
   readonly a: readonly number[];
   readonly b: readonly number[];
   readonly relation: number;
-  /** Which row of a related model a whereExist() baits with. */
+  /** Which of A's rows a write copies its values from, and which row of a related model a whereExist() baits with. */
   readonly source: number;
 }
 
