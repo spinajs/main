@@ -43,6 +43,7 @@ export function buildDocsIndex(input: BuildIndexInput): DocsIndex {
       sections: parsed.sections.map((section) => (section.depth === 0 ? { ...section, heading: info.title } : section)),
       codeBlocks: parsed.codeBlocks,
       links: resolveLinks(info.sourcePath, parsed.linkUrls, idBySourcePath),
+      ...(parsed.pageStatus ? { status: parsed.pageStatus } : {}),
     };
   });
 
