@@ -4,7 +4,7 @@ Builds command line tools from DI-managed classes. You declare a command with `@
 
 Inside a command you have the whole framework: `@Autoinject`, `@Logger`, configuration and optional `@spinajs/intl` translation.
 
-It does **not** scaffold projects or generate code, and it does **not** import your command files for you unless their directory is listed in `system.dirs.cli`.
+It does **not** scaffold projects: `npm create spinajs` does that ([`create-spinajs`](../create-spinajs/README.md)). It does **not** import your command files for you unless their directory is listed in `system.dirs.cli`.
 
 ## Install
 

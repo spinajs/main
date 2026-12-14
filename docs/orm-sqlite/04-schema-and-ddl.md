@@ -121,6 +121,8 @@ Type, nullability and default come from the builder alone, as with MySQL's `MODI
 
 `tableIndexes()` reads `PRAGMA index_list`/`index_info`. An `INTEGER PRIMARY KEY` is the rowid and has no index of its own, so it is reported as an index named `PRIMARY`. An expression part is left out of the index's columns and marks it `inexact`. `tableForeignKeys()` reads `PRAGMA foreign_key_list`; sqlite keeps no constraint names, so they are reported as `fk_<table>_<id>`.
 
+A schema is an attached database here. `schemaExists(schema)` is true for `temp` and a name `pragma_database_list` lists, ignoring case (`SqliteSchemaExistsCompiler`). `tablesIn(schema?)` reads the tables, views and virtual tables of that database from `pragma_table_list`, without the internal `sqlite_` tables (`SqliteTablesInCompiler`, one statement); it reads `main` when no schema is given and is empty for a database that is not attached. `pragma_table_list` needs SQLite 3.37; the bundled `sqlite3` 5.1.7 ships 3.44.2.
+
 ## Configuration
 
 `db.Connections[].ForeignKeys: true` enforces the foreign keys this DDL declares; see [Connection and driver](01-connection.md#configuration). Migrations that run this DDL are configured under `db.Connections[].Migration`; see [Migrations](../orm/10-migrations.md).

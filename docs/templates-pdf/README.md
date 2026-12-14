@@ -26,6 +26,10 @@ Importing the package registers `PdfRenderer` in DI and, through `@spinajs/templ
 | [Customizing the PDF renderer](06-customizing-the-pdf-renderer.md) | Subclass `PdfRenderer`, override its hooks and replace it under `TemplateRenderer` or `PdfRenderer` |
 | [Writing a Puppeteer renderer](07-writing-a-puppeteer-renderer.md) | Build a sibling renderer on the abstract `PuppeteerRenderer` base |
 
+## Recipes
+
+Step-by-step guides for common tasks, from an invoice with page numbers to fonts, images and PDF downloads: [templates-pdf recipes](recipes/README.md).
+
 ## Extension points at a glance
 
 | Extension point | DI token and lifetime | Default | Page |

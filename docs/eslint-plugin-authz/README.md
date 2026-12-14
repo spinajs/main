@@ -22,6 +22,10 @@ Peer dependencies: `eslint` `^9.0.0 || ^10.0.0`, `@typescript-eslint/parser` `^8
 | [The `no-raw-request` rule](05-no-raw-request.md) | `@Req()`/`@Res()` parameters and `bodyField()` calls in controllers, the `decorators` and `functions` options, and the one exception in this repository. |
 | [Detection helpers](03-detection-helpers.md) | `isAccessResourceClass()`, `primaryKeyOf()` and the member sets the rule uses, for rules of your own. |
 
+## Recipes
+
+Step-by-step guides from setup to fixing and suppressing findings: [eslint-plugin-authz recipes](recipes/README.md).
+
 ## Quick start
 
 ```js
