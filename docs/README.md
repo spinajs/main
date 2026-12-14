@@ -26,8 +26,8 @@ One folder per package under `docs/`. Each package page lists its features and l
 | [`create-spinajs`](create-spinajs/README.md) | `npm create spinajs`: options, templates, versions, package managers |
 | [`@spinajs/cli`](cli/README.md) | The `spinajs` bin, commands, `build`, generators; [every command and option](cli/08-command-reference.md) |
 | [`@spinajs/compiler`](compiler/README.md) | The analyzer that writes the manifest; [spinajs doctor](compiler/doctor.md) |
+| [`@spinajs/manifest`](manifest/README.md) | Manifest types and runtime, modes, bundles; [manifest diff and CI](manifest/diff-and-ci.md); [deploying](manifest/deploying.md); [production checklist](manifest/production-checklist.md) |
 | [`@spinajs/compiler-api`](compiler-api/README.md) | The contract of a compiler plugin: `defineCompilerPlugin`, the plugin and context types, the section table; the doctor and schema types the compiler uses |
-| [`@spinajs/manifest`](manifest/README.md) | Manifest types and runtime, modes, bundles; [manifest diff and CI](manifest/diff-and-ci.md); [deploying](manifest/deploying.md) |
 | [`@spinajs/client`](client/README.md) | Generated typed HTTP client |
 | [`@spinajs/openapi`](openapi/README.md) | OpenAPI 3.1 from the manifest |
 | [`@spinajs/asyncapi`](asyncapi/README.md) | AsyncAPI 3.0 from the manifest |
