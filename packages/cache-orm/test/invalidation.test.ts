@@ -3,24 +3,30 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import sinon from 'sinon';
 import { CacheService } from '@spinajs/cache';
+import { SelectQueryBuilder } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
-import { bootCacheApp, mainDriver, seed, statements } from './support/app.js';
+import { TAG_BUSES, bootCacheApp, mainDriver, seed, statements } from './support/app.js';
 import type { StatementSpy } from './support/app.js';
 import { Customer, Invoice } from './support/models.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
 
-describe('write invalidation', function () {
-  this.timeout(30_000);
+for (const bus of TAG_BUSES) {
+  describe(`write invalidation on ${bus}`, function () {
+    this.timeout(30_000);
+    writeInvalidation(bus);
+  });
+}
 
+function writeInvalidation(bus: string): void {
   let app: TestApp;
   let sql: StatementSpy;
   let seen: string[][];
   let stop: () => void;
 
   beforeEach(async () => {
-    app = await bootCacheApp();
+    app = await bootCacheApp({ cache: { bus } });
     await seed();
     sql = statements();
     seen = [];
@@ -75,6 +81,16 @@ describe('write invalidation', function () {
     expect(seen).to.deep.eq([['row:customer:1', 'any:customer']]);
   });
 
+  it('reads the primary on the first cached read right after a write', async () => {
+    // past the guard of the bumps the migrations and the seed made
+    sinon.useFakeTimers({ now: Date.now() + 10_000, toFake: ['Date'] });
+    await Customer.update({ Name: 'x' }).where('Id', 1);
+    const primary = sinon.spy(SelectQueryBuilder.prototype, 'onPrimary');
+    await Customer.where('Id', 1).cache({ ttl: '1m' });
+
+    expect(primary.callCount).to.eq(1);
+  });
+
   it('publishes nothing for a transaction that rolls back, and keeps the entry', async () => {
     await ofCustomer(1);
     await expect(
@@ -118,4 +134,4 @@ describe('write invalidation', function () {
     const after: Invoice[] = await ofCustomer(1);
     expect(after).to.deep.eq([]);
   });
-});
+}

@@ -38,11 +38,11 @@ export const CACHE_ORM_CONFIGURATION_SCHEMA = {
     tagLog: {
       type: 'object',
       properties: {
-        pollMs: { type: 'integer', minimum: 10, default: 1000 },
-        retentionHours: { type: 'integer', minimum: 1, default: 24 },
-        lagWindowMs: { type: 'integer', minimum: 0, default: 30000 },
-        batch: { type: 'integer', minimum: 1, default: 1000 },
-        connection: { type: 'string', minLength: 1, default: 'default' },
+        pollMs: { type: 'integer', minimum: 10, default: 1000, description: 'How often each process reads the tag log of every open connection' },
+        retentionHours: { type: 'integer', minimum: 1, default: 24, description: 'Rows of the tag log older than this are deleted' },
+        lagWindowMs: { type: 'integer', minimum: 0, default: 30000, description: 'How long a tail waits for a sequence that commits late' },
+        batch: { type: 'integer', minimum: 1, default: 1000, description: 'Rows of the tag log read per select, up to 10 selects per poll' },
+        connection: { type: 'string', minLength: 1, default: 'default', description: 'The connection that logs an invalidation made outside a write' },
       },
     },
   },

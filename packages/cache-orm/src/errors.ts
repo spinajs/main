@@ -8,3 +8,6 @@ export class CacheUntrackedTable extends Exception {}
 
 /** A DbTagBus append that failed inside the writer's transaction; the transaction fails with it. */
 export class CacheTagLogWriteFailed extends Exception {}
+
+/** A class declared cacheable that maps a table but is not a model of the Orm: its statements run as the model it extends. */
+export class CacheUnlistedModel extends Exception {}

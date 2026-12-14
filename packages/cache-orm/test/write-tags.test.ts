@@ -1,8 +1,9 @@
 import 'mocha';
 import { expect } from 'chai';
 import { CacheService } from '@spinajs/cache';
+import { DI } from '@spinajs/di';
 import type { TestApp } from '@spinajs/testing';
-import { cacheableOf, partitionTags } from '../src/index.js';
+import { CacheableModels, partitionTags } from '../src/index.js';
 import { bootCacheApp, mainDriver, seed } from './support/app.js';
 import { Customer, Invoice, Note } from './support/models.js';
 
@@ -84,7 +85,7 @@ describe('the tags of a write', function () {
   });
 
   it('bumps the whole table when a partition value has no tag text or the write sets the key', async () => {
-    const entry = cacheableOf(Invoice);
+    const entry = DI.resolve(CacheableModels).of(Invoice);
     if (entry === undefined) throw new Error('Invoice is not cacheable');
 
     expect(partitionTags(entry, { key: 1, before: { customer_id: 1 }, after: { customer_id: '05' } })).to.eq(undefined);

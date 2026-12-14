@@ -5,14 +5,14 @@ import { InvalidArgument } from '@spinajs/exceptions';
 import { ORM_CONNECTION, Orm } from '@spinajs/orm';
 import type { ModelBase, OrmDriver } from '@spinajs/orm';
 import { publishTags } from './publish.js';
-import { cacheableOf } from './registry.js';
-import type { CacheableEntry } from './registry.js';
+import { CacheableModels } from './cacheable-models.js';
+import type { CacheableEntry } from './cacheable-models.js';
 import { blindTags } from './tags.js';
 import { rowTagKey } from './tag-value.js';
 import { partitionTags } from './write-tags.js';
 
 function declared(model: Constructor<ModelBase>, call: string): CacheableEntry {
-  const entry = cacheableOf(model);
+  const entry = DI.resolve(CacheableModels).of(model);
   if (entry === undefined) throw new InvalidArgument(`${call}(): ${model.name} is not declared cacheable, so nothing of it is cached`);
   return entry;
 }

@@ -14,6 +14,9 @@ import '../../src/index.js';
 import './migrations.js';
 import { Customer, Invoice } from './models.js';
 
+/** A non-transactional bus publishes after the commit by itself; DbTagBus carries the bumps in the transaction. */
+export const TAG_BUSES = ['InProcessTagBus', 'DbTagBus'] as const;
+
 export const SILENT_LOGGER = {
   targets: [{ name: 'Empty', type: 'BlackHoleTarget', layout: '{message}' }],
   rules: [{ name: '*', level: 'error', target: 'Empty' }],
@@ -47,7 +50,12 @@ export async function bootCacheApp(options: CacheAppOptions = {}): Promise<TestA
     register: options.register,
   });
   // An application boot only checks migrations; this applies them and resolves the Orm, which takes the result cache at the end of its boot.
-  await migrateTestDatabase(app.container);
+  try {
+    await migrateTestDatabase(app.container);
+  } catch (error) {
+    await app.dispose();
+    throw error;
+  }
   return app;
 }
 

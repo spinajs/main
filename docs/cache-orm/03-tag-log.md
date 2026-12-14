@@ -10,7 +10,8 @@ With `@spinajs/cache-orm` installed the tag bus is `DbTagBus`, unless `cache.bus
   transaction when that matters.
 - The writing process applies the tags to its caches right after the commit, before the write returns.
 - Every process tails the log of every open connection, every `cache.orm.tagLog.pollMs` (default 1000), and applies
-  what other processes appended. Another replica is stale for at most one poll. The tail reads the primary.
+  what other processes appended. Another replica is stale for at most one poll. The tail reads the primary. A failed
+  poll is counted (`cache.error`, `op: 'poll'`) and retried on the next poll.
 - `cache().invalidate(tags)` outside a write is logged on `cache.orm.tagLog.connection` (default `default`). Inside a
   transaction on another connection it is not part of that transaction: it is logged and applied at once, and a
   rollback does not undo it.
@@ -18,8 +19,8 @@ With `@spinajs/cache-orm` installed the tag bus is `DbTagBus`, unless `cache.bus
 ## The migration
 
 `CacheTagLog_2026_11_17_00_00_00` creates the table on the default connection. For cacheable models on another
-connection, and for every connection a `ConnectionRouter` sends cacheable models to, declare an empty subclass there,
-with a name of its own:
+connection, for every connection a `ConnectionRouter` sends cacheable models to, and for
+`cache.orm.tagLog.connection` when it is not `default`, declare an empty subclass there, with a name of its own:
 
 ```ts
 @Migration('reports')
@@ -40,3 +41,34 @@ skipped and reads it again on each poll for `cache.orm.tagLog.lagWindowMs` (defa
 rows created that long before it started. An invalidation whose transaction stays open longer than the window after
 its write is missed by other processes and bounded by the entry's TTL. `cache.orm.tagLog.gapExpired` counts every gap
 given up, also those dropped beyond the 10000 the tail keeps per connection.
+
+A tail that starts on an empty log, as retention leaves an idle one, takes its first row at the autoincrement's
+high-water mark. It reads up to 10000 sequences below that row again for `lagWindowMs`, since a late commit may be
+among them, and does not count them when it gives them up. A tail that starts inside a log counts the gaps below its
+first row like any other: they are sequences in flight when the process started.
+
+## Retention
+
+`pruneTagLog()` deletes rows older than `cache.orm.tagLog.retentionHours` (default 24). With `@spinajs/scheduler`,
+import `@spinajs/cache-orm/scheduler` to run it hourly on the leader (`cache.orm.tagLog.retention`).
+
+## Settings
+
+| `cache.orm.tagLog.` | Default | Meaning |
+|---|---|---|
+| `pollMs` | 1000 | how often every process reads the log of every open connection |
+| `lagWindowMs` | 30000 | how long a skipped sequence is read again; a new tail starts after the rows created this long before it |
+| `batch` | 1000 | rows read per select, up to 10 selects per poll |
+| `retentionHours` | 24 | rows older than this are deleted by `pruneTagLog()` |
+| `connection` | `default` | the connection that logs an invalidation made outside a write |
+
+## Cost
+
+Every write to a cacheable model's table inserts one row per tag (two to four for a keyed write) in its transaction;
+writes to other tables insert nothing. An application that runs in one process can set `cache.bus` to
+`InProcessTagBus` and skip the insert.
+
+The tail costs every process, per poll and per open connection with the log, one select of the rows past its cursor
+(more while full batches come back) and one select of its open gaps, in chunks of 500; a tail that started on an empty
+log has up to 10000 of them for `lagWindowMs`, so up to 20 more selects per poll. A missing log is remembered for one
+`pollMs`, so an open connection without it costs a table lookup on every poll.

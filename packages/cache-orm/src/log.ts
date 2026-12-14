@@ -14,10 +14,21 @@ export function cacheWarn(fields: Record<string, unknown>, message: string): voi
   }
 }
 
-/** A failure the caller then reads as a miss: counted and logged. */
+function consequence(op: OrmCacheOp): string {
+  switch (op) {
+    case 'publish':
+      return 'entries that read the written rows may stay until their TTL';
+    case 'poll':
+      return 'the next poll reads the log again';
+    default:
+      return 'the statement runs as if nothing were cached';
+  }
+}
+
+/** A failure that never fails the statement: counted and logged with what it costs. */
 export function cacheFailed(cache: string | undefined, op: OrmCacheOp, error: unknown): void {
   Perf.count(CACHE_METRICS.error, 1, { ...(cache === undefined ? {} : { cache }), layer: 'orm', op });
-  cacheWarn({ cache, op, error }, `cache-orm: ${op} failed; the statement runs as if nothing were cached`);
+  cacheWarn({ cache, op, error }, `cache-orm: ${op} failed; ${consequence(op)}`);
 }
 
 export function cacheSkipped(cache: string, reason: OrmSkipReason): void {

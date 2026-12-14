@@ -1,6 +1,6 @@
 import { QueryMiddleware, SelectQueryBuilder } from '@spinajs/orm';
 import type { QueryBuilder } from '@spinajs/orm';
-import { CacheOpaqueStatement, CacheUntrackedTable } from './errors.js';
+import { CacheOpaqueStatement, CacheUnlistedModel, CacheUntrackedTable } from './errors.js';
 import { cacheFailed, cacheSkipped } from './log.js';
 import { planStatement } from './result-cache.js';
 
@@ -15,7 +15,7 @@ class CacheTransactionRule extends QueryMiddleware {
       const plan = planStatement(query);
       if (plan !== undefined) cacheSkipped(plan.cache, 'transaction');
     } catch (error) {
-      if (error instanceof CacheOpaqueStatement || error instanceof CacheUntrackedTable) throw error;
+      if (error instanceof CacheOpaqueStatement || error instanceof CacheUntrackedTable || error instanceof CacheUnlistedModel) throw error;
       cacheFailed(undefined, 'get', error);
     }
   }

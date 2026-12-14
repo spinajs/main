@@ -1,14 +1,21 @@
 import type { TagLogRow } from './tag-log.js';
 
+/** @internal */
 export const MAX_GAPS = 10_000;
 
-/** What one connection's tail has delivered: the highest sequence and the sequences below it not read yet. */
+/**
+ * What one connection's tail has delivered: the highest sequence and the sequences below it not read yet.
+ * @internal
+ */
 export class LogCursor {
   private readonly open = new Map<number, number>();
 
   private dropped = 0;
 
   private readonly start: number;
+
+  /** Gaps below it were opened by the first jump of a tail that started on an empty log. */
+  private uncountedBelow = 0;
 
   constructor(private last: number) {
     this.start = last;
@@ -44,7 +51,7 @@ export class LogCursor {
     for (const [seq, since] of this.open) {
       if (now - since > windowMs) {
         this.open.delete(seq);
-        given += 1;
+        if (seq >= this.uncountedBelow) given += 1;
       }
     }
     return given;
@@ -52,14 +59,17 @@ export class LogCursor {
 
   private openGaps(next: number, now: number): void {
     const first = Math.max(this.last + 1, next - MAX_GAPS);
-    // Before its first row a tail waited for nothing: an idle log's autoincrement may be millions past the start.
-    if (this.last !== this.start) this.dropped += first - (this.last + 1);
+    // A tail that started on an empty log waited for nothing before its first row: the autoincrement of a log retention
+    // emptied may be millions past 0. Those gaps are read again for the window, as a late commit may be among them, but
+    // not counted. A tail that started inside a log counts them, as sequences in flight at its start.
+    if (this.last === this.start && this.start === 0) this.uncountedBelow = next;
+    else this.dropped += first - (this.last + 1);
     for (let seq = first; seq < next; seq += 1) this.open.set(seq, now);
     // Gaps open in sequence order, so the first keys are the oldest.
     for (const seq of this.open.keys()) {
       if (this.open.size <= MAX_GAPS) break;
       this.open.delete(seq);
-      this.dropped += 1;
+      if (seq >= this.uncountedBelow) this.dropped += 1;
     }
   }
 }

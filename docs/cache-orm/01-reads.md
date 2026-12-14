@@ -21,7 +21,7 @@ await Order.where('Id', 1).cacheKey();
 | `cache(options)` | the same builder, its rows cached (see [Asking for a cache](#asking-for-a-cache)) |
 | `readSet(options?)` | `ReadSet`: the tables the select reads and how narrowly, `opaque` when that cannot be told |
 | `cacheTags(options?)` | the tags of every table read, table names lower-cased: `row:<t>:<key>` and `bulk:<t>` for a `row` read, `part:<t>:<column>=<value>` and `bulk:<t>` for a `part` read, `any:<t>` otherwise; `undefined` for an opaque read set |
-| `cacheKey()` | the key of a cached result before a named cache adds its name and scope segments; equal for the same connection, statement, bindings and session settings |
+| `cacheKey()` | the key of a cached result before a named cache adds its name and scope segments; equal for the same connection, statement, bindings and session settings. It is taken as the builder stands; the entry of `.cache()` is keyed after the query middlewares ran, so a filter they add changes it |
 
 The tag formats are `rowTag`, `partTag`, `anyTag` and `bulkTag` of [`@spinajs/cache`](../cache/README.md). The four
 methods exist on select builders only. `readSet()` and `cacheTags()` compile the select.
@@ -48,7 +48,12 @@ export class Invoice extends ModelBase<Invoice> {}
 | `cache` | The cache of `cache.caches` its lookups use, and the default of `.cache()` on its statements. |
 
 An unknown option or a value of the wrong shape throws `InvalidArgument` when the class is declared, and so does a
-second declaration of one class with other options. A subclass uses the declaration of its nearest declared ancestor.
+second declaration of one class with other options. A declaration made after the application booted throws
+`InvalidOperation`: declare cacheable models before the application boots. A declared class that maps a table but is
+not an Orm model throws `CacheUnlistedModel` before the first statement after the boot runs, because its statements
+would run as the listed model it extends and their writes would not invalidate; give it its own `@Model()`. A subclass
+with its own `@Model()` inherits the declaration of its nearest declared ancestor and is tracked on its own table, so
+`.cache()` works on it and its writes invalidate; a subclass without its own `@Model()` maps its ancestor's table.
 The table of a declaration is the model's table name in lower case, the spelling of every tag.
 
 The package reads its settings from `cache.orm`; every key is optional:
@@ -56,6 +61,8 @@ The package reads its settings from `cache.orm`; every key is optional:
 ```json
 { "cache": { "orm": { "replicaGuardMs": 5000, "onOpaque": "throw", "bulkWrites": "table", "tagLog": { "pollMs": 1000, "retentionHours": 24, "lagWindowMs": 30000, "batch": 1000, "connection": "default" } } } }
 ```
+
+`bulkWrites` takes only `'table'` today: a write whose rows are not known bumps the whole table.
 
 ## Asking for a cache
 
@@ -194,7 +201,9 @@ A select marked `onPrimary()` and its populate selects never use the cache; `.ca
 ## Replicas
 
 A miss within `cache.orm.replicaGuardMs` (default 5000) of an invalidation of one of its tags that this process saw
-reads the primary, so a lagging replica cannot refill the entry with old rows. `0` turns the guard off.
+reads the primary, so a lagging replica cannot refill the entry with old rows. `0` turns the guard off. The guard
+starts with the cache service. Writes a migration or a seed makes to a cacheable table count as well, so right after
+boot the tags they touched read the primary for `replicaGuardMs`.
 
 ## Staleness
 
