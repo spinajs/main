@@ -97,6 +97,8 @@ Queue routing keys come from configuration at runtime, so a queue channel carrie
 
 Payload schemas are copied into `components.schemas` without `$id`, `$schema` and `x-*` keys.
 
+A command whose `@SocketAccess` permissions the build could not read (an unread spread, `access: []` in the manifest) gets `x-authz-permission: []`: the guard still runs, so the operation is not shown as unguarded. The command's own `@SocketAccess` is written, else its controller's: the rule that decides the call. When both are declared, http-socket requires both, and only the command's is shown.
+
 ### Errors
 
 The reply message of a command is its result type. With `errorSchemaId` set to the `$id` of a schema in the manifest, an `error` message is added to every command channel and to its `receive` operation. The CLI does not set it: call `manifestToAsyncApi` from code to describe the error reply.
@@ -119,6 +121,10 @@ const doc = manifestToAsyncApi(manifest, {
 ```
 
 `info.x-spinajs-manifest-hash` holds the hash of the manifest, so a committed document can be checked for drift in CI ([A CI recipe](../manifest/diff-and-ci.md#a-ci-recipe)).
+
+## Recipes
+
+Step-by-step guides, from the first document to a CI drift check: [asyncapi recipes](recipes/README.md).
 
 ## Known limits
 

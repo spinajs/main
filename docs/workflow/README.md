@@ -12,6 +12,7 @@ connection `db.Aliases.workflow` names (default `default`).
 | [Sagas](03-sagas.md) | `compensate`, the compensation pass, `CompensationContext` |
 | [Versioning](04-versioning.md) | `@Workflow({ version })`, running old instances, doctor `WF001`–`WF007` |
 | [Operations](05-operations.md) | Guarantees, the worker, configuration, `ctx.emit` and the outbox, tracing, health, HTTP |
+| [Recipes](recipes/README.md) | Step-by-step guides: restart-proof processes, approvals with deadlines, sagas, fan-outs, exactly-once writes and events, repairs and new versions, tests with a fake clock |
 
 ## A first workflow
 

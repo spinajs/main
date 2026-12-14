@@ -91,3 +91,77 @@ Pages for the other prefixes (`AUTHZ`, `WF`, `SQL`, `CMP`, `CLI`, `TYP`) follow;
 | [TEN013](TEN013.md) | error | `spinajs doctor` | A schema-mode tenant model that is an `@AccessResource`. |
 | [TEN014](TEN014.md) | warning | `spinajs doctor` | A tenant model with `rls` on a connection that is neither PostgreSQL nor PGlite. |
 | [TEN016](TEN016.md) | warning | `spinajs build` | A `registerTenantModel()` call whose first argument names no class. |
+
+## AUTHZ: authorization
+
+| Code | Severity | Reported by | What it finds |
+| --- | --- | --- | --- |
+| [AUTHZ001](AUTHZ001.md) | warning | `spinajs doctor` | An entry point that reaches a multi-row read of an access resource with no scope. |
+| [AUTHZ002](AUTHZ002.md) | warning | `spinajs doctor` | An entry point that reaches an update or delete of an access resource with no scope. |
+| [AUTHZ003](AUTHZ003.md) | error / warning | `spinajs doctor` | A socket command or event with no `@SocketAccess`, `@SocketPolicy` or `@SocketPolicyGroup`. |
+| [AUTHZ004](AUTHZ004.md) | warning | `spinajs doctor` | A queue handler with neither `@Job({ access })` nor `@SystemTask(reason)`. |
+| [AUTHZ005](AUTHZ005.md) | warning | `spinajs doctor --config` | A checked permission that is not in the catalogue. |
+| [AUTHZ006](AUTHZ006.md) | warning | `spinajs doctor` | A `runAs(SYSTEM, reason)` whose reason is not a string literal. |
+| [AUTHZ007](AUTHZ007.md) | warning | `spinajs doctor` | A resource extractor whose type the permission is not checked on, or a `fromModel` of a model that is no access resource. |
+| [AUTHZ008](AUTHZ008.md) | warning | `spinajs doctor --config` | A route checking a `fields: true` permission without `{ fields: 'filter' }`. |
+| [AUTHZ009](AUTHZ009.md) | warning | `spinajs doctor` | A schedule, CLI command or system job with no `@SystemTask(reason)`. |
+| [AUTHZ010](AUTHZ010.md) | info | `spinajs build` | An `authz` section with no policy IR file. |
+| [AUTHZ011](AUTHZ011.md) | warning | `spinajs build` | A policy IR file that cannot be read or is not valid. |
+| [AUTHZ012](AUTHZ012.md) | error | `spinajs build` | A class registered twice as an access resource with different options. |
+| [AUTHZ013](AUTHZ013.md) | warning | `spinajs build` | `@Access` or `@Policy` on a socket controller or handler. |
+
+## WF: workflows
+
+| Code | Severity | Reported by | What it finds |
+| --- | --- | --- | --- |
+| [WF001](WF001.md) | error | `spinajs doctor` | Two `@Workflow` classes with one name and version. |
+| [WF002](WF002.md) | warning | `spinajs doctor` | A permissioned signal wait while only `DenyAllSignalAuthorizer` is registered. |
+| [WF003](WF003.md) | info | `spinajs doctor` | More than three registered versions of one workflow. |
+| [WF004](WF004.md) | warning | `spinajs build` | `Date.now()`, `new Date()` or `Math.random()` in `run()` outside a step. |
+| [WF005](WF005.md) | warning | `spinajs build` | A `waitForEvent` name with `#` or `*`. |
+| [WF006](WF006.md) | warning | `spinajs build` | A `@Workflow` name or version the build cannot read. |
+| [WF007](WF007.md) | error | `spinajs build` | A `@Workflow` name or version the registry refuses at start. |
+
+## SQL: `sql` templates
+
+| Code | Severity | Reported by | What it finds |
+| --- | --- | --- | --- |
+| [SQL001](SQL001.md) | error | `spinajs doctor` | A template that does not parse in the dialect of its connection. |
+| [SQL002](SQL002.md) | error | `spinajs doctor` | A table no model maps. |
+| [SQL003](SQL003.md) | error / warning | `spinajs doctor` | A column no model declares (error on an exhaustive model). |
+| [SQL004](SQL004.md) | error | `spinajs doctor` | An unqualified column of more than one table. |
+| [SQL005](SQL005.md) | error | `spinajs doctor` | A declared `sql<R>` row that differs from the query's row. |
+| [SQL006](SQL006.md) | error | `spinajs doctor` | An `INSERT` whose `VALUES` row does not match its column list. |
+| [SQL010](SQL010.md) | info | `spinajs doctor` | A dynamic template, which is not checked. |
+| [SQL011](SQL011.md) | warning | `spinajs doctor` | A connection with templates and no dialect. |
+
+## CMP: the compiler
+
+| Code | Severity | Reported by | What it finds |
+| --- | --- | --- | --- |
+| [CMP001](CMP001.md) | info | `spinajs build` | A decorator argument the build cannot evaluate; the manifest records `undefined`. |
+| [CMP002](CMP002.md) | info | `spinajs build` | A `@response` JSDoc tag that does not start with a status. |
+| [CMP003](CMP003.md) | info | `spinajs build` | A registration inside a function, loop or branch, which the build cannot decide. |
+| [CMP004](CMP004.md) | info | `spinajs build` | An exception response whose HTTP status the build cannot read. |
+| [CMP005](CMP005.md) | warning / info | `spinajs build` | A token key the build cannot read, or a route argument a custom `@Hydrator` converts. |
+| [CMP006](CMP006.md) | warning | `spinajs build` | An app class that no scan of its section's `system.dirs` loads. |
+| [CMP007](CMP007.md) | error | `spinajs build` | No `system.dirs` entry maps to a source folder of the app; no manifest is written. |
+| [CMP008](CMP008.md) | warning | `spinajs build` | A `system.dirs` entry with no source folder behind it. |
+| [CMP009](CMP009.md) | warning / info | `spinajs build` | A controller base from a package whose manifest fragment is unreadable or missing. |
+| [CMP010](CMP010.md) | warning | `spinajs build` | An `@SqlDialect` class the build cannot record. |
+| [CMP011](CMP011.md) | info | `spinajs build` | A class that extends a class with a framework base's name declared elsewhere. |
+
+## CLI: the command line
+
+| Code | Severity | Reported by | What it finds |
+| --- | --- | --- | --- |
+| [CLI001](CLI001.md) | warning | `spinajs build` | A build run from another folder than its `tsconfig`'s. |
+| [CLI002](CLI002.md) | error | `spinajs build` | A written manifest that fails its JSON Schema; the file is removed. |
+| DOCTOR | error | `spinajs doctor` | A manifest that cannot be read: missing, not JSON, another `manifestVersion` or failing its schema. Run `spinajs build` first. |
+
+## TYP: runtime types
+
+| Code | Severity | Reported by | What it finds |
+| --- | --- | --- | --- |
+| [TYP001](TYP001.md) | info | `spinajs build` | A route argument, socket payload or injected property whose class is not exported. |
+| [TYP002](TYP002.md) | info | `spinajs build` | Such a type declared in a package without a manifest fragment or in an ambient module. |

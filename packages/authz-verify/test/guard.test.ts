@@ -26,6 +26,13 @@ function withRules(): PolicyIR {
   return ir;
 }
 
+/** `abacIR` with a null test, which the bounded engine does not decide, in the policy that permits `doc:update`. */
+function archivedUpdate(): PolicyIR {
+  const ir = abacIR();
+  ir.caveats.abac_services = { params: {}, expr: { attr: 'resource.archivedAt', null: false } };
+  return ir;
+}
+
 /** `ir` with one more permission on the `approve` relation. */
 function withDelete(ir: PolicyIR): PolicyIR {
   ir.permissions['invoice:delete'] = { type: 'invoice', relation: 'approve', list: false, source: { origin: 'config:authz' } };
@@ -109,13 +116,13 @@ describe('judgePolicyChange', () => {
     });
 
     it('a head verdict that runs out of time refuses the write, also over a base that was not decided without a search', async () => {
-      const out = await judgePolicyChange(abacIR(), abacIR(), closedUpdate, lateHead);
+      const out = await judgePolicyChange(archivedUpdate(), archivedUpdate(), closedUpdate, lateHead);
       expect(asked).to.equal(2);
       expect(out.refusal).to.deep.equal({ code: 'AZV003', assertion: UPDATE, message: `${UPDATE} ran out of time after this write, so it is not known whether the write breaks it: not decided within 20 ms` });
     });
 
     it('lists it instead with onUndecided: allow', async () => {
-      expect(await judgePolicyChange(abacIR(), abacIR(), closedUpdate, { ...lateHead, onUndecided: 'allow' })).to.deep.equal({ preexisting: [], undecided: [{ assertion: UPDATE, was: 'unknown' }] });
+      expect(await judgePolicyChange(archivedUpdate(), archivedUpdate(), closedUpdate, { ...lateHead, onUndecided: 'allow' })).to.deep.equal({ preexisting: [], undecided: [{ assertion: UPDATE, was: 'unknown' }] });
     });
 
     it('asks for the solver again for the base verdict once the head verdict ran out of time, and still refuses over a base that held', async () => {

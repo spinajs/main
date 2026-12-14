@@ -140,11 +140,16 @@ this.Config = _.merge(this.Config, {
 | `SupportedIsolationLevels` | Isolation levels `transaction()` accepts. Empty by default. |
 | `ResponseSchemaTypes` | Driver-specific JSON-schema shapes for response schemas. See [JSON schema](11-json-schema.md). |
 | `CurrentTransaction` | The `ITransactionContext` in scope on this async path, or `undefined`. |
+| `TransactionInScope` | The transaction a statement issued now runs in or waits for, also while its COMMIT or ROLLBACK is in flight. See [Transactions](08-transactions.md). |
 | `execute(builder)` | Abstract. Executes a builder on the database. |
 | `ping()` | Abstract. Resolves `false` when the database is unreachable. |
 | `connect()` / `disconnect()` | Abstract. Open and close the connection. |
 | `supportedFeatures()` | Abstract. Returns `ISupportedFeature`. |
 | `tableInfo(name, schema?)` | Abstract. Returns the table's `IColumnDescriptor[]`. `findColumn(columns, name)` from `@spinajs/orm` picks one: the exact name, else the only one equal ignoring case, with `Name` spelled as the table spells it. |
+| `schemaExists(schema)` | Whether the schema exists on this connection: a schema on PostgreSQL and MSSQL, a database on MySQL, an attached database on SQLite. Runs a `SchemaExistsQueryBuilder` with the `SchemaExistsCompiler` the driver registers; throws `NotSupported` naming the driver class when it registers none. |
+| `tablesIn(schema?)` | The names of the tables and views of the schema as a `ReadonlySet<string>`, read in one statement; the connection's default schema without one, empty for a schema that does not exist. Runs a `TablesInQueryBuilder` with the driver's `TablesInCompiler`; throws `NotSupported` when it registers none. |
+| `schemas()` | The schemas this connection reads, in lookup order: on PostgreSQL and PGlite the search path of `Options.Schema`, `['public']` when it names none. Other drivers throw `NotSupported` naming the driver class. |
+| `optionsForSchemas(schemas, options = this.Options)` | A copy of `options` changed so that a connection of this driver reads `schemas`, in that order: on PostgreSQL and PGlite `Options.Schema` becomes the list. PGlite throws `NotSupported` when `options` name no `Options.Shared` instance; other drivers throw `NotSupported` naming the driver class. The argument is not changed. |
 | `select<T>()`, `insert()`, `update<T>()`, `del<T>()`, `truncate(table)` | Query builders bound to this connection. See [Query builder](05-query-builder.md). |
 | `now()` | A `RawQuery` holding the database's current instant, from the dialect's `NowExpression`: `where('ExpiresAt', '>', driver.now())`. See [Query builder](05-query-builder.md#filtering). |
 | `ago(amount, unit)` | `now()` less `amount` seconds, minutes, hours or days, as a `RawQuery` the database computes: `where('CreatedAt', '<', driver.ago(7, 'day'))`. From the dialect's `SqlExpressions.ago()`. See [Query builder](05-query-builder.md#filtering). |
