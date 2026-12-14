@@ -11,6 +11,7 @@
     "@fixture/one": "1.0.0",
     "@fixture/outside": "1.0.0",
     "@fixture/unbuilt": "1.0.0",
+    "@fixture/with-fragment": "1.0.0",
     "impostor-dep": "1.0.0",
     "odd-field-dep": "1.0.0",
     "outside-dep": "1.0.0",
