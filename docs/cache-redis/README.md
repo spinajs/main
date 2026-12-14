@@ -80,3 +80,5 @@ process that kept the bump has used Redis, at most `cache.maxTtl` after the writ
   `cache.maxTtl` short for data where a failover must not show old values.
 
 See [Tag bus over Redis pub/sub](01-tag-bus.md) for `RedisTagBus` and the server suite.
+
+See [Recipes](recipes/README.md) for task-first guides.
