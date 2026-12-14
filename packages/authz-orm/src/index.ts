@@ -6,11 +6,11 @@ export * from './schema.js';
 export * from './plan/index.js';
 export { AccessResource, Parent, Owner, Self, Relation, registerAccessResource } from './decorators.js';
 export { reparent } from './ancestors/reparent.js';
-export { entryOf, classesOf, registeredTypes, typesAbove } from './registry.js';
+export { entryOf, classesOf, registeredTypes, typesAbove, registerParentSource } from './registry.js';
 export { ormToIR } from './ir.js';
 export type { OrmIROptions } from './ir.js';
 export { compileDomainPolicy } from './policy/compile.js';
-export type { ResourceEntry, ParentEntry } from './registry.js';
+export type { ResourceEntry, ParentEntry, ParentSource } from './registry.js';
 export * from './ancestors/index.js';
 export { OrmResourceAdapter } from './adapter.js';
 // Registers AncestorObserver as a WriteObserver, before ColumnChangeObserver: the ancestors were kept at order 90, before the column changelog.
@@ -38,3 +38,7 @@ import './capture-scope.js';
 // authz.orm.requireHistory a resource write no history can record is refused.
 import './history-guard.js';
 export { PastModelResourceWriteGuard, ResourceHistoryGuard, UnrecordedResourceWrite } from './history-guard.js';
+// Registers AssertionWriteGuard as a PolicyWriteGuard; it judges nothing until authz.verify.guardAdminWrites is on.
+import './verify/schema.js';
+export { AssertionWriteGuard } from './verify/admin-write-guard.js';
+export type { GuardVerifier } from './verify/admin-write-guard.js';

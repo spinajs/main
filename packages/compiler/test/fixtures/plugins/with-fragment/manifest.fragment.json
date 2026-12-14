@@ -1,0 +1,6 @@
+{
+  "manifestVersion": 2,
+  "package": { "name": "@fixture/with-fragment", "version": "1.0.0", "entry": "lib/index.js", "outDir": "lib" },
+  "services": [], "values": [], "controllers": [], "socketControllers": [], "socketContracts": [], "configModules": [], "configUsages": [],
+  "models": [], "migrations": [], "schedules": [], "commands": [], "queueMessages": [], "schemas": {}, "diagnostics": []
+}

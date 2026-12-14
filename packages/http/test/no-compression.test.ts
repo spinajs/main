@@ -36,7 +36,7 @@ class NoCompressionWholeController extends BaseController {
 /** A GET without decompression: the headers as sent. */
 function rawGet(path: string): Promise<{ status: number; headers: http.IncomingHttpHeaders; body: string }> {
   return new Promise((resolve, reject) => {
-    const request = http.request({ host: 'localhost', port: appPort(), path, method: 'GET', headers: { Accept: 'application/json', 'Accept-Encoding': 'gzip, br' } }, (response) => {
+    const request = http.request({ host: '127.0.0.1', port: appPort(), path, method: 'GET', headers: { Accept: 'application/json', 'Accept-Encoding': 'gzip, br' } }, (response) => {
       const chunks: Buffer[] = [];
       response.on('data', (c: Buffer) => chunks.push(c));
       response.on('end', () => resolve({ status: response.statusCode ?? 0, headers: response.headers, body: Buffer.concat(chunks).toString('utf8') }));

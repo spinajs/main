@@ -3,6 +3,7 @@ import { expect } from 'chai';
 import { AuthzConfigError, DecisionAudit, DecisionReplay, ReplayBusy, ReplayInTransaction } from '@spinajs/authz';
 import type { DecisionRequest, ReplayOptions, ReplayReport } from '@spinajs/authz';
 import { DI } from '@spinajs/di';
+import { NotSupported } from '@spinajs/exceptions';
 import { RecordingAudit, testHost } from '@spinajs/authz-testing';
 import type { ScriptedVote } from '@spinajs/authz-testing';
 
@@ -260,7 +261,7 @@ describe('GET /authz/decisions/:id/explain', function () {
     expect(calls[0].options?.signal).to.eq(undefined);
   });
 
-  it('is registered in production when enabled, where only a replay refused inside a transaction answers 500 with error replay_refused', async () => {
+  it('is registered in production when enabled, where a replay refused inside a transaction answers 500 with error replay_refused', async () => {
     running = await boot({ ...ENABLED, 'configuration.isProduction': true });
     expect((await get(URL, 'bob')).status).to.eq(200);
     answer = async () => Promise.reject(new ReplayInTransaction());
@@ -273,5 +274,14 @@ describe('GET /authz/decisions/:id/explain', function () {
     const misconfigured = await get(URL, 'bob');
     expect(misconfigured.status, 'any other configuration error is an ordinary 500').to.eq(500);
     expect(JSON.stringify(misconfigured.body)).to.not.contain('replay_refused').and.not.contain('contributors');
+  });
+
+  it('answers a replay refused inside a tenant scope with 500 replay_refused and its message, in production too', async () => {
+    running = await boot({ ...ENABLED, 'configuration.isProduction': true });
+    const refused = 'tenancy-orm: readDecisionRecord reads or changes the rows of every tenant, which a tenant scope cannot confine; run it outside the tenant scope, or inside runAcrossTenants(reason)';
+    answer = async () => Promise.reject(new NotSupported(refused));
+    const res = await get(URL, 'bob');
+    expect(res.status).to.eq(500);
+    expect(res.body).to.deep.include({ error: 'replay_refused', message: refused });
   });
 });

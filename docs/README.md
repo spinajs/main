@@ -9,12 +9,19 @@ One folder per package under `docs/`. Each package page lists its features and l
 | [What is new in 4.x](whats-new-4.0.md) | The manifest build, doctor, validation from types, generators, the typed client, testing; the path from `npm run build` to a deployed app; `off`, `prefer` or `require` |
 | [Upgrading to 4.0](upgrading/4.0.md) | Breaking changes (ESM, Node 22, `lib/` paths, problem+json, config arrays) and the codemod |
 
+## Recipes
+
+| Page | What it covers |
+| --- | --- |
+| [Recipes](recipes/README.md) | Application features built from several packages, end to end: a REST API, sign-in, multi-tenancy, jobs and schedules, uploads to S3, templated emails, logs and traces, live updates, caching, tests, deploying, audit trails |
+
 ## Build, manifest and tooling
 
 | Package | What it covers |
 | --- | --- |
 | [`@spinajs/cli`](cli/README.md) | The `spinajs` bin, commands, `build`, generators; [every command and option](cli/08-command-reference.md) |
 | [`@spinajs/compiler`](compiler/README.md) | The analyzer that writes the manifest; [spinajs doctor](compiler/doctor.md) |
+| [`@spinajs/compiler-api`](compiler-api/README.md) | The contract of a compiler plugin: `defineCompilerPlugin`, the plugin and context types, the section table; the doctor and schema types the compiler uses |
 | [`@spinajs/manifest`](manifest/README.md) | Manifest types and runtime, modes, bundles; [manifest diff and CI](manifest/diff-and-ci.md); [deploying](manifest/deploying.md) |
 | [`@spinajs/client`](client/README.md) | Generated typed HTTP client |
 | [`@spinajs/openapi`](openapi/README.md) | OpenAPI 3.1 from the manifest |
@@ -41,6 +48,7 @@ One folder per package under `docs/`. Each package page lists its features and l
 | [`@spinajs/workflow-http`](workflow-http/README.md) | HTTP API to list, inspect, start, signal, cancel and retry workflow instances |
 | [`@spinajs/authz-workflow`](authz-workflow/README.md) | Authorizes permissioned workflow signals with `@spinajs/authz` |
 | [`@spinajs/cache`](cache/README.md) | Named caches whose entries live while the versions of their tags do |
+| [`@spinajs/cache-redis`](cache-redis/README.md) | Redis store for `@spinajs/cache`, tag versions checked in the read's own round trip |
 | [`@spinajs/cache-orm`](cache-orm/README.md) | Query cache of the ORM: `readSet()`, `cacheTags()` and `cacheKey()` on select builders |
 | [`@spinajs/tenancy-cache`](tenancy-cache/README.md) | The tenant in every cache key; nothing cached across all tenants |
 | [`@spinajs/intl`](intl/README.md) | Translations |
@@ -85,11 +93,11 @@ One folder per package under `docs/`. Each package page lists its features and l
 | Package | What it covers |
 | --- | --- |
 | [`@spinajs/authn`](authn/README.md) | Authentication core |
-| [`authn-http`](authn-http/README.md), [`authn-session`](authn-session/README.md), [`authn-token`](authn-token/README.md), [`authn-local`](authn-local/README.md), [`authn-keys`](authn-keys/README.md), [`authn-oidc`](authn-oidc/README.md), [`authn-totp`](authn-totp/README.md), [`authn-webauthn`](authn-webauthn/README.md), [`authn-orm`](authn-orm/README.md), [`authn-testing`](authn-testing/README.md) | Strategies, sessions, stores and the test kit |
+| [`authn-http`](authn-http/README.md), [`authn-session`](authn-session/README.md), [`authn-token`](authn-token/README.md), [`authn-local`](authn-local/README.md), [`authn-keys`](authn-keys/README.md), [`authn-oidc`](authn-oidc/README.md), [`authn-totp`](authn-totp/README.md), [`authn-webauthn`](authn-webauthn/README.md), [`authn-orm`](authn-orm/README.md), [`authn-cache`](authn-cache/README.md), [`authn-testing`](authn-testing/README.md) | Strategies, sessions, stores and the test kit |
 | [`session-provider-db`](session-provider-db/README.md), [`session-provider-redis`](session-provider-redis/README.md), [`session-provider-dynamodb`](session-provider-dynamodb/README.md) | Session stores |
 | [`@spinajs/authz`](authz/README.md) | Authorization core |
 | [`authz-rbac`](authz-rbac/README.md), [`authz-abac`](authz-abac/README.md), [`authz-rebac`](authz-rebac/README.md) | Access models |
-| [`authz-http`](authz-http/README.md), [`authz-http-admin`](authz-http-admin/README.md), [`authz-orm`](authz-orm/README.md), [`authz-fs`](authz-fs/README.md), [`authz-queue`](authz-queue/README.md), [`authz-testing`](authz-testing/README.md), [`authz-convert`](authz-convert/README.md), [`authz-verify`](authz-verify/README.md), [`eslint-plugin-authz`](eslint-plugin-authz/README.md) | Integrations, tooling and the 2.x converter |
+| [`authz-http`](authz-http/README.md), [`authz-http-admin`](authz-http-admin/README.md), [`authz-orm`](authz-orm/README.md), [`authz-fs`](authz-fs/README.md), [`authz-queue`](authz-queue/README.md), [`authz-testing`](authz-testing/README.md), [`authz-convert`](authz-convert/README.md), [`authz-ir`](authz-ir/README.md), [`authz-verify`](authz-verify/README.md), [`eslint-plugin-authz`](eslint-plugin-authz/README.md) | Integrations, tooling and the 2.x converter |
 | [`users`](users/README.md), [`users-http`](users-http/README.md), [`teams`](teams/README.md), [`teams-http`](teams-http/README.md) | User accounts, teams and groups |
 
 ## Audit trail
@@ -98,6 +106,7 @@ One folder per package under `docs/`. Each package page lists its features and l
 | --- | --- |
 | [`@spinajs/audit`](audit/README.md) | One event shape, named trails, write modes, masking, reading and erasure; [limits](audit/09-limits.md) |
 | [`@spinajs/audit-orm`](audit/01-trails-and-guarantees.md#tables) | Trail tables, `Model.audit()`, retention, [shipping](audit/06-shipping.md), [sealing and `spinajs audit:verify`](audit/07-integrity-and-verification.md) |
+| [`@spinajs/audit-authn`](audit/05-authn.md) | Authentication events of `@spinajs/authn` as `security` events of a trail; the hashed `security` log trail |
 | [`@spinajs/orm-history`](orm-history/README.md) | Row history of ORM models in an audit trail: `@History()`, `audit.data.rules`, `Model.history()`, `asOf` and erasure |
 
 ## Messaging, email and templates

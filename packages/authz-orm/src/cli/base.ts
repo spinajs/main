@@ -6,7 +6,7 @@ import { checkOneTypePerTable } from '../ancestors/one-type-per-table.js';
 import { AncestorRecord } from '../ancestors/record.js';
 import { driverOf } from '../ids.js';
 import { recordDriver, requireConnection } from '../records.js';
-import { classesOf, nameOf } from '../registry.js';
+import { checkTableParents, classesOf, nameOf } from '../registry.js';
 
 /**
  * The ORM is resolved when the command runs (the Cli boots only the command); the boot fails while a migration is pending
@@ -32,5 +32,6 @@ export abstract class AuthzOrmCliCommand extends AuthzCliBase {
   protected async prepare(): Promise<void> {
     await this.orm();
     checkOneTypePerTable();
+    checkTableParents();
   }
 }

@@ -175,7 +175,9 @@ describe('pinned shapes (copies of design 6.6.1 and 5.8)', () => {
 
   type DCommand = { readonly kind: 'scope.setAttributes'; readonly scope: ResourceRef; readonly patch: Readonly<Record<string, unknown>> } | { readonly kind: 'scope.replaceAttributes'; readonly scope: ResourceRef; readonly attributes: Readonly<Record<string, unknown>> } | { readonly kind: 'scope.forget'; readonly scope: ResourceRef };
 
-  type DResult = { readonly ok: true; readonly kind: DCommand['kind']; readonly id?: string; readonly token?: string; readonly affected: number; readonly consistency?: string } | { readonly ok: false; readonly kind: DCommand['kind']; readonly error: { readonly code: string; readonly message: string; readonly field?: string } };
+  type DError = { readonly code: string; readonly message: string; readonly field?: string; readonly detail?: Readonly<Record<string, unknown>> };
+
+  type DResult = { readonly ok: true; readonly kind: DCommand['kind']; readonly id?: string; readonly token?: string; readonly affected: number; readonly consistency?: string; readonly notes?: readonly string[] } | { readonly ok: false; readonly kind: DCommand['kind']; readonly error: DError };
 
   type DQuery = { readonly kind: 'attributes'; readonly scope: ResourceRef };
 
@@ -197,7 +199,7 @@ describe('pinned shapes (copies of design 6.6.1 and 5.8)', () => {
     yes<Equal<AuthzCommand['kind'], DCommand['kind']>>();
     yes<Equal<AuthzCommandResult, DResult>>();
     yes<Equal<AuthzAdminQuery, DQuery>>();
-    yes<Equal<AuthzAdminError, { readonly code: string; readonly message: string; readonly field?: string }>>();
+    yes<Equal<AuthzAdminError, DError>>();
     yes<Equal<AuthzAdminOptions, Opts>>();
     yes<Equal<AuthzEvent, { readonly type: string; readonly domain: string; readonly actor: PrincipalRef; readonly at: Date; readonly data: Readonly<Record<string, unknown>> }>>();
     yes<Equal<AuthzTx, { readonly driver: unknown }>>();

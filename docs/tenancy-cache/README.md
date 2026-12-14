@@ -88,6 +88,9 @@ export async function onTenantChanged(tenant: string): Promise<void> {
   await tenantChanged(tenant);
 }
 ```
+## Recipes
+
+Task-first guides: [tenancy-cache recipes](recipes/README.md).
 
 ## Related packages
 
