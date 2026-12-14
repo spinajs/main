@@ -9,6 +9,14 @@ declare function Get(p?: string): MethodDecorator;
 declare function Post(p?: string): MethodDecorator;
 declare class BaseController {}
 declare class CustomHydrator {}
+declare class ArgHydrator { static readonly ReadsValue: boolean }
+declare class ValueHydrator extends ArgHydrator { static readonly ReadsValue: true }
+declare class StrictValueHydrator extends ValueHydrator {}
+declare class ObjectHydrator extends ArgHydrator {}
+// As tsc emits `DateTimeHydrator` into its .d.ts, and an app class that extends it.
+declare class EmittedValueHydrator extends ArgHydrator { static readonly ReadsValue = true; }
+declare class AppValueHydrator extends EmittedValueHydrator {}
+class SourceValueHydrator extends ArgHydrator { public static override readonly ReadsValue = true; }
 export enum ParameterType { FromQuery = 'FromQuery', FromParams = 'FromParams', FromHeader = 'FromHeader', FromBody = 'FromBody' }
 export enum Color { Red = 'red', Blue = 'blue' }
 
@@ -18,6 +26,17 @@ export class CreateUserDto { public email!: string }
 @Hydrator(CustomHydrator)
 export class Hydrated { public raw!: string }
 export class PostModel { public id!: number }
+@Hydrator(ValueHydrator)
+export class Money { public amount!: string }
+@Hydrator(StrictValueHydrator)
+export class Strict { public amount!: string }
+@Hydrator(ObjectHydrator)
+export class Shape { public amount!: string }
+@Hydrator(AppValueHydrator)
+export class Stamp { public raw!: string }
+@Hydrator(SourceValueHydrator)
+export class Code { public raw!: string }
+export class UsdMoney extends Money {}
 
 @BasePath('wire')
 export class WireController extends BaseController {
@@ -38,6 +57,30 @@ export class WireController extends BaseController {
 
   @Post('two')
   public two(@Body() a: CreateUserDto, @Body() b: CreateUserDto): void {}
+
+  @Post('date-body')
+  public dateBody(@Body() at: DateTime): void {}
+
+  @Post('value-body')
+  public valueBody(@Body() price?: Money): void {}
+
+  @Post('inherited-value-body')
+  public inheritedValueBody(@Body() s: Strict): void {}
+
+  @Post('overridden-value-body')
+  public overriddenValueBody(@Body() s: Shape): void {}
+
+  @Post('emitted-value-body')
+  public emittedValueBody(@Body() s: Stamp): void {}
+
+  @Post('source-value-body')
+  public sourceValueBody(@Body() c: Code): void {}
+
+  @Post('inherited-hydrator-body')
+  public inheritedHydratorBody(@Body() u: UsdMoney): void {}
+
+  @Post('hydrated-body')
+  public hydratedBody(@Body() h: Hydrated): void {}
 
   @Post('prim')
   public prim(@Body() email: string): void {}

@@ -58,6 +58,10 @@ History passes no actor. `audit().record` stamps every event with the `actor`, `
 | [Limits](04-limits.md) | What is not captured and what a reader must not assume. |
 | [Coverage](05-coverage.md) | From when on the history of an entity is complete: `HistoryCoverage`, what moves it, the `history_coverage` table. |
 
+## Recipes
+
+Step-by-step solutions for common tasks, from tracking a model to erasing a row's history: see [orm-history recipes](recipes/README.md).
+
 ## Related
 
 - [Models](../orm/02-models.md): members a package adds to a model.

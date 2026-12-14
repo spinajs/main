@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import type { ColumnFamily, ColumnSqlSpec, ModelIndex, ModelRelation } from '@spinajs/manifest';
 import type { ExtractorContext } from '../context.js';
 import { decoratorsOf, identifierName, literalValue, propertyInitializer, type DecoratorInfo } from '../decorators.js';
@@ -101,6 +101,8 @@ export function modelIndexes(node: ts.ClassDeclaration, ctx: ExtractorContext): 
       if (!Array.isArray(columns) || columns.length === 0 || !columns.every((c) => typeof c === 'string')) return [];
       const name = stringValue(propertyInitializer(d.args[1], 'name'), ctx);
       const unique = literalValue(propertyInitializer(d.args[1], 'unique'), ctx) === true;
-      return [{ ...(name ? { name } : {}), columns, unique }];
+      const nullsNotDistinct = literalValue(propertyInitializer(d.args[1], 'nullsNotDistinct'), ctx) === true;
+      // @Index refuses the flag without unique at run time; a non-unique index has no NULL handling to record
+      return [{ ...(name ? { name } : {}), columns, unique, ...(unique && nullsNotDistinct ? { nullsNotDistinct } : {}) }];
     });
 }
