@@ -63,7 +63,7 @@ The first rule that applies wins:
 5. The schema given to the decorator, eg. `@Query({ type: 'integer', minimum: 1 })`.
 6. The primitive schema `@spinajs/http` derives for the argument.
 7. `@Schema` metadata on the argument's class, or on the item class of a typed array. A DTO with orm-http `@Relation` fields gets `x-relation: { model, by }` and a note on each of them.
-8. The runtime type: `String`, `Number`, `Boolean`, `Array` (of strings), `Object`; another class becomes a named type; no type becomes `string`.
+8. The runtime type: `String`, `Number`, `Boolean`, `Array` (of strings), `Object`; a luxon `DateTime` becomes `{ type: 'string', format: 'date-time' }`; another class becomes a named type; no type becomes `string`.
 
 ## Path parameters
 
