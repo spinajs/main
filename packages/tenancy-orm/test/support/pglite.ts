@@ -27,9 +27,9 @@ export interface PlacedApp {
 /**
  * sqlite `default` beside `td5`, a schema of the process-wide PGlite instance, migrated. The placed models live on `td5`:
  * on `default` the sqlite suites of the same mocha process would see them. `tenancy` is laid over the suite's configuration;
- * `rest` holds the other sections a suite needs (`queue`).
+ * `rest` holds the other sections a suite needs (`queue`, `workflow`); `aliases` are more names of the connection `td5`.
  */
-export async function bootPlacedApp(tenancy: Record<string, unknown> = {}, rest: Record<string, unknown> = {}): Promise<PlacedApp> {
+export async function bootPlacedApp(tenancy: Record<string, unknown> = {}, rest: Record<string, unknown> = {}, aliases: Record<string, string> = {}): Promise<PlacedApp> {
   const db = await createTestDatabase({ connection: 'td5' });
   // a search path list creates no schema, and the shared instance takes SQL only while someone holds it
   const lease = laterSchemas.length > 0 ? await acquireSharedPglite(TEST_PGLITE_INSTANCE, 10_000) : undefined;
@@ -43,7 +43,7 @@ export async function bootPlacedApp(tenancy: Record<string, unknown> = {}, rest:
     config: {
       ...rest,
       logger: SILENT,
-      db: { DefaultConnection: 'sqlite', StrictTableCheck: false, Connections: [SQLITE, connection], Aliases: { tenancy: 'td5' } },
+      db: { DefaultConnection: 'sqlite', StrictTableCheck: false, Connections: [SQLITE, db.config], Aliases: { tenancy: 'td5', ...aliases } },
       tenancy: { registry: 'DbTenantRegistry', registryCacheMs: 0, ...tenancy },
     },
     register: (c) => {
