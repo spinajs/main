@@ -3,7 +3,7 @@ import type { Permission } from '@spinajs/authz';
 import type { ObjectRef, OpaqueRef, PolicyIR, TupleSubjectRef, TypeName } from '@spinajs/authz-ir';
 
 import { ANYONE, RewriteAutomaton, stateKey } from './graph.js';
-import type { Edge, StoredRead } from './graph.js';
+import type { AcceptedTypes, Edge, StoredRead } from './graph.js';
 import { explore, implies as exactImplies, onlyVia as exactOnlyVia, reachers } from './monotone.js';
 import { namesRelation, selectedReachers } from './select.js';
 import type { Encoder } from './smt/encode.js';
@@ -246,12 +246,10 @@ function merged(type: TypeName, a: readonly Edge[], b: readonly Edge[]): Scenari
   return { principal: x.principal, resource: x.resource, tuples: [...x.tuples, ...y.tuples.map((t) => ({ ...t, subject: rename(t.subject) }))] };
 }
 
-/**
- * A check entering `state` may read a relation marked `companionsHold`, at any depth, where companions are not refused.
- * Every read counts: `explore` keeps one path per holder, and a longer one behind it may end on the marked relation.
- */
-function companionsMayHold(ir: PolicyIR, m: RewriteAutomaton, state: string): boolean {
-  return ir.principal.companions !== 'refuse' && m.readsFrom(state).some((r) => own(ir.types[r.type].relations, r.relation) && ir.types[r.type].relations[r.relation].companionsHold === true);
+/** One principal may be accepted by both: a type both admit, or an anyone term on one side while the other accepts someone. */
+function typesMeet(x: AcceptedTypes, y: AcceptedTypes): boolean {
+  const someone = (t: AcceptedTypes): boolean => t.anyone || t.types.size > 0;
+  return [...x.types].some((t) => y.types.has(t)) || (x.anyone && someone(y)) || (y.anyone && someone(x));
 }
 
 /** Exact `separated` on the monotone fragment: two paths with one principal type give one principal both permissions. */
@@ -262,22 +260,19 @@ async function exactSeparated(ir: PolicyIR, a: Permission, b: Permission): Promi
   const [ea, eb] = [explore(m, sa), explore(m, sb)];
   const opaque = opaqueOf(ir, ea, eb);
   if (!ea.monotone || !eb.monotone) return { result: 'unknown', engine: 'exact', opaque };
-  const companionsMeet = companionsMayHold(ir, m, sa) || companionsMayHold(ir, m, sb);
+  // `explore` keeps one path per holder, so the kept paths may miss a principal type both permissions admit.
+  const meet = typesMeet(m.acceptedTypes(sa), m.acceptedTypes(sb));
   let undecided = false;
   for (const x of ea.accepted) {
     for (const y of eb.accepted) {
       const s = merged(ir.permissions[a].type, x.edges, y.edges);
-      if (s === undefined) {
-        // A companion holds a marked relation for the principal, so a principal of another type may meet it.
-        undecided ||= instantiate(ir.permissions[a].type, x.edges).principal.type === instantiate(ir.permissions[a].type, y.edges).principal.type || companionsMeet;
-        continue;
-      }
+      if (s === undefined) continue;
       const got = await outcome(ir, s, [a, b]);
       if (got[a] === 'allow' && got[b] === 'allow') return { result: 'violated', engine: 'exact', counterexample: { ...s, outcome: got }, opaque };
       undecided = true;
     }
   }
-  return { result: undecided ? 'unknown' : 'holds', engine: 'exact', opaque };
+  return { result: undecided || meet ? 'unknown' : 'holds', engine: 'exact', opaque };
 }
 
 /** The relations whose members are members, through subject sets at any depth, of a relation the selector names. */
