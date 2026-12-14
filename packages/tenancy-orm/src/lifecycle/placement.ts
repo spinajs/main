@@ -91,7 +91,7 @@ export function placedTablesOf(orm: Orm, base: OrmDriver): string[] {
 }
 
 // pg_class, not information_schema.tables: the latter lists only relations the current role holds a privilege on.
-async function tableNames(base: OrmDriver, schema: string): Promise<string[]> {
+export async function tableNames(base: OrmDriver, schema: string): Promise<string[]> {
   const rows: unknown = await base.schema().raw(`SELECT c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = ? AND c.relkind IN ('r', 'p', 'v', 'm', 'f')`, [schema]);
   return Array.isArray(rows) ? rows.flatMap((row: unknown) => (isRecord(row) && typeof row.name === 'string' ? [row.name] : [])) : [];
 }
