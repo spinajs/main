@@ -1,6 +1,7 @@
 import { CacheService } from '@spinajs/cache';
 import type { TagBump } from '@spinajs/cache';
 import { DI } from '@spinajs/di';
+import { TransactionalTagBus } from './transactional-tag-bus.js';
 
 const LIMIT = 50_000;
 
@@ -16,8 +17,11 @@ export class RecentBumps {
   public watch(service: CacheService): void {
     if (this.service === service) return;
     this.unsubscribe?.();
+    this.unsubscribe = undefined;
     this.at.clear();
     this.service = service;
+    // A TransactionalTagBus records what it delivers itself; a subscription here would keep its tail running.
+    if (service.bus instanceof TransactionalTagBus) return;
     this.unsubscribe = service.bus.subscribe((bumps) => this.record(bumps));
   }
 

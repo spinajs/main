@@ -50,8 +50,7 @@ One folder per package under `docs/`. Each package page lists its features and l
 | [`@spinajs/workflow-http`](workflow-http/README.md) | HTTP API to list, inspect, start, signal, cancel and retry workflow instances |
 | [`@spinajs/authz-workflow`](authz-workflow/README.md) | Authorizes permissioned workflow signals with `@spinajs/authz` |
 | [`@spinajs/cache`](cache/README.md) | Named caches whose entries live while the versions of their tags do |
-| [`@spinajs/cache-redis`](cache-redis/README.md) | Redis store for `@spinajs/cache`, tag versions checked in the read's own round trip |
-| [`@spinajs/cache-orm`](cache-orm/README.md) | Query cache of the ORM: `readSet()`, `cacheTags()` and `cacheKey()` on select builders |
+| [`@spinajs/cache-orm`](cache-orm/README.md) | Query cache of the ORM: `.cache()`, `@Cacheable`, write invalidation, a transactional tag log; `readSet()`, `cacheTags()`, `cacheKey()` |
 | [`@spinajs/tenancy-cache`](tenancy-cache/README.md) | The tenant in every cache key; nothing cached across all tenants |
 | [`@spinajs/intl`](intl/README.md) | Translations |
 | [`@spinajs/internal-logger`](internal-logger/README.md) | Logger for code that runs before the real one |

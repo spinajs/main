@@ -4,6 +4,7 @@ import sinon from 'sinon';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { MigrationTransactionMode, Orm } from '@spinajs/orm';
+import type { OrmDriver } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { createTestApp } from '@spinajs/testing';
@@ -12,6 +13,9 @@ import type { TestApp } from '@spinajs/testing';
 import '../../src/index.js';
 import './migrations.js';
 import { Customer, Invoice } from './models.js';
+
+/** A non-transactional bus publishes after the commit by itself; DbTagBus carries the bumps in the transaction. */
+export const TAG_BUSES = ['InProcessTagBus', 'DbTagBus'] as const;
 
 export const SILENT_LOGGER = {
   targets: [{ name: 'Empty', type: 'BlackHoleTarget', layout: '{message}' }],
@@ -25,7 +29,7 @@ export const sqlite = (name: string, filename = ':memory:'): Record<string, unkn
   Migration: { Table: 'orm_migrations', Transaction: { Mode: MigrationTransactionMode.PerMigration } },
 });
 
-export const SQLITE_DB: Record<string, unknown> = { DefaultConnection: 'main', Connections: [sqlite('main')] };
+export const SQLITE_DB: Record<string, unknown> = { DefaultConnection: 'main', Connections: [sqlite('main'), sqlite('reports')] };
 
 export interface CacheAppOptions {
   readonly db?: Record<string, unknown>;
@@ -34,11 +38,14 @@ export interface CacheAppOptions {
 }
 
 export async function bootCacheApp(options: CacheAppOptions = {}): Promise<TestApp> {
+  const own = options.cache ?? {};
+  const orm: unknown = own.orm;
   const app = await createTestApp({
     config: {
       logger: SILENT_LOGGER,
-      db: options.db ?? SQLITE_DB,
-      cache: { ttlJitter: 0, ...options.cache },
+      db: withReports(options.db ?? SQLITE_DB),
+      // The tail's own selects pass the result cache port and the statement spy; a test that wants polls asks for them.
+      cache: { ttlJitter: 0, ...own, orm: { tagLog: { pollMs: 3_600_000 }, ...(typeof orm === 'object' && orm !== null ? orm : {}) } },
     },
     register: options.register,
   });
@@ -86,4 +93,18 @@ export async function seed(): Promise<void> {
     { Id: 2, customer_id: 1, Status: 'open', Total: 20 },
     { Id: 3, customer_id: 2, Status: 'open', Total: 30 },
   ]);
+}
+
+/** Every app of this suite has `reports`: the migrations registered at import name it. */
+function withReports(db: Record<string, unknown>): Record<string, unknown> {
+  const connections: unknown = db.Connections;
+  const list: unknown[] = Array.isArray(connections) ? connections : [];
+  const named = list.some((connection) => typeof connection === 'object' && connection !== null && Reflect.get(connection, 'Name') === 'reports');
+  return named ? db : { ...db, Connections: [...list, sqlite('reports')] };
+}
+
+export function driverNamed(name: string): OrmDriver {
+  const driver = DI.get(Orm)?.Connections.get(name);
+  if (driver === undefined) throw new Error(`connection ${name} is not open`);
+  return driver;
 }

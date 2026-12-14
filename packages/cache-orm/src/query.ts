@@ -41,6 +41,7 @@ const OPTION_NAMES = new Set(['ttl', 'swr', 'tags', 'cache', 'consistency']);
 // Frames of this package and of the ORM are skipped, so the site is the caller's line.
 const OWN_FRAME = /[\\/](?:@spinajs[\\/])?(?:cache-orm|orm)[\\/](?:lib|src)[\\/]/;
 
+/** @internal */
 export function callSite(stack: string = new Error().stack ?? ''): string {
   const frames = stack
     .split('\n')
@@ -92,6 +93,7 @@ function checked(options: unknown): CacheQueryOptions {
   };
 }
 
+/** @internal */
 export function cacheMethod(this: QueryBuilder, options: CacheQueryOptions): QueryBuilder {
   this.Context.cache = { ...checked(options), site: callSite() };
   portCheck.check(this.Container);
@@ -105,7 +107,10 @@ function mergedWhere(source: QueryBuilder): string {
   return 'on a query that';
 }
 
-/** `CacheSelectExtension.onMerge`: `.cache()` on a builder folded into another one is refused. */
+/**
+ * `CacheSelectExtension.onMerge`: `.cache()` on a builder folded into another one is refused.
+ * @internal
+ */
 export function refuseMergedCache(source: QueryBuilder): void {
   const asked = source.Context.cache;
   if (asked === undefined) return;

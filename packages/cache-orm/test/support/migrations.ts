@@ -1,5 +1,6 @@
 import { Migration, OrmMigration } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
+import { CacheTagLog_2026_11_17_00_00_00 } from '../../src/index.js';
 
 @Migration('main')
 export class CacheOrmTestTables_2026_01_01_00_00_00 extends OrmMigration {
@@ -26,3 +27,21 @@ export class CacheOrmTestTables_2026_01_01_00_00_00 extends OrmMigration {
     await connection.schema().dropTable('customer').ifExists();
   }
 }
+
+@Migration('reports')
+export class CacheOrmTestReports_2026_01_01_00_00_00 extends OrmMigration {
+  public async up(connection: OrmDriver): Promise<void> {
+    await connection.schema().createTable('report', (table) => {
+      table.int('Id').primaryKey().autoIncrement();
+      table.string('Title', 64).notNull();
+    });
+  }
+
+  public async down(connection: OrmDriver): Promise<void> {
+    await connection.schema().dropTable('report').ifExists();
+  }
+}
+
+// The recipe of docs/cache-orm/03-tag-log.md for a connection other than the default one.
+@Migration('reports')
+export class CacheTagLogReports_2026_11_17_00_00_01 extends CacheTagLog_2026_11_17_00_00_00 {}
