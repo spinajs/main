@@ -17,12 +17,12 @@ const matches = (image: RowImage | null, where: RowImage): boolean => image !== 
 const unknownKeys = (keys: readonly string[], reason: string): ReadonlyMap<string, KeyState> => new Map(keys.map((k): [string, KeyState] => [k, { known: false, reason }]));
 
 /**
- * The reason for the two refusals a tenant model answers a read without a model with: no tenant scope, or a tenant
- * scope that does not confine such a read yet. Any other error is rethrown. `TenantRequired` is `@spinajs/tenancy`'s,
- * which this package does not depend on, so it is known by its name.
+ * The message of the two refusals tenancy answers a read it cannot confine with: no tenant scope, or a tenant scope
+ * that does not confine such a read (a read without a model, a history read). Any other error is rethrown.
+ * `TenantRequired` is `@spinajs/tenancy`'s, which this package does not depend on, so it is known by its name.
  */
-function unreadable(entity: string, e: unknown): string {
-  if (e instanceof NotSupported || (e instanceof Exception && e.name === 'TenantRequired')) return `the current ${entity} rows cannot be read: ${e.message}`;
+function refusal(e: unknown): string {
+  if (e instanceof NotSupported || (e instanceof Exception && e.name === 'TenantRequired')) return e.message;
   throw e;
 }
 
@@ -70,7 +70,7 @@ export class HistoryStateView implements StateView {
   }
 
   private async readKeys(entity: string, keys: readonly string[]): Promise<ReadonlyMap<string, KeyState>> {
-    const history = await this.historyOf(entity);
+    const history = await this.readableHistoryOf(entity);
     if (typeof history === 'string') return unknownKeys(keys, history);
     const states = await this.settle(entity, history, async () => {
       const current = await this.reader.current(entity, keys);
@@ -81,7 +81,7 @@ export class HistoryStateView implements StateView {
   }
 
   private async readRows(entity: string, where: RowImage): Promise<{ rows: readonly RowImage[]; gaps: readonly ReplayMissing[] }> {
-    const history = await this.historyOf(entity);
+    const history = await this.readableHistoryOf(entity);
     if (typeof history === 'string') return { rows: [], gaps: [{ input: entity, reason: history }] };
     const states = await this.settle(entity, history, () => this.candidates(entity, where, history));
     if (typeof states === 'string') return { rows: [], gaps: [{ input: entity, reason: states }] };
@@ -125,7 +125,7 @@ export class HistoryStateView implements StateView {
       try {
         gathered = await gather();
       } catch (e) {
-        return unreadable(entity, e);
+        return `the current ${entity} rows cannot be read: ${refusal(e)}`;
       }
       const { keys, current } = gathered;
       const heads = await this.spend(() => history.headOf(entity, keys));
@@ -152,6 +152,14 @@ export class HistoryStateView implements StateView {
     const redacted = [before, ...after].find((c) => c?.image === null);
     if (redacted !== undefined) return { known: false, reason: `${entity} ${key} is forgotten: change seq ${redacted.seq} is redacted` };
     return stateAt(this.at, { entity, current, after, before, since, window: this.window });
+  }
+
+  private async readableHistoryOf(entity: string): Promise<ReplayHistory | string> {
+    try {
+      return await this.historyOf(entity);
+    } catch (e) {
+      return `the ${entity} history cannot be read: ${refusal(e)}`;
+    }
   }
 
   /** Coverage is read before anything else of an entity, so an uncovered one is answered without being scanned. */

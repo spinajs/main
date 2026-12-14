@@ -32,7 +32,7 @@ export function appPort(): number {
   return address.port;
 }
 
-export const appOrigin = (): string => `http://localhost:${appPort()}`;
+export const appOrigin = (): string => `http://127.0.0.1:${appPort()}`;
 
 export function req() {
   return chai.request(`${appOrigin()}/`);

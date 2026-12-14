@@ -425,7 +425,7 @@ describe('FileResponse over send', function () {
     const sendErrors = sendFileErrors();
 
     await new Promise<void>((resolve, reject) => {
-      const request = httpGet({ host: 'localhost', port: appPort(), path: '/sent/large' }, (res) => {
+      const request = httpGet({ host: '127.0.0.1', port: appPort(), path: '/sent/large' }, (res) => {
         res.once('data', () => {
           request.destroy();
           resolve();

@@ -144,6 +144,16 @@ export abstract class SqlDriver extends OrmDriver {
       throw new StreamNotSupported(`driver ${this.Options.Driver} cannot hold a cursor here`);
     }
 
+    const done = this.trackUse();
+    try {
+      yield* this.streamRows(builder, options);
+    } finally {
+      done();
+    }
+  }
+
+  private async *streamRows(builder: Builder<any>, options: { batchSize: number }): AsyncGenerator<unknown> {
+
     const compiled = asExecutionBuild(() => builder.toDB()) as ICompilerOutput;
     const expression = compiled.expression ?? '';
     const bindings = compiled.bindings ?? [];
