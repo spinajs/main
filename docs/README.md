@@ -6,6 +6,7 @@ One folder per package under `docs/`. Each package page lists its features and l
 
 | Page | What it covers |
 | --- | --- |
+| [Getting started](getting-started.md) | `npm create spinajs`, the templates, the build and doctor loop, your first route, deploying |
 | [What is new in 4.x](whats-new-4.0.md) | The manifest build, doctor, validation from types, generators, the typed client, testing; the path from `npm run build` to a deployed app; `off`, `prefer` or `require` |
 | [Upgrading to 4.0](upgrading/4.0.md) | Breaking changes (ESM, Node 22, `lib/` paths, problem+json, config arrays) and the codemod |
 
@@ -19,6 +20,7 @@ One folder per package under `docs/`. Each package page lists its features and l
 
 | Package | What it covers |
 | --- | --- |
+| [`create-spinajs`](create-spinajs/README.md) | `npm create spinajs`: options, templates, versions, package managers |
 | [`@spinajs/cli`](cli/README.md) | The `spinajs` bin, commands, `build`, generators; [every command and option](cli/08-command-reference.md) |
 | [`@spinajs/compiler`](compiler/README.md) | The analyzer that writes the manifest; [spinajs doctor](compiler/doctor.md) |
 | [`@spinajs/compiler-api`](compiler-api/README.md) | The contract of a compiler plugin: `defineCompilerPlugin`, the plugin and context types, the section table; the doctor and schema types the compiler uses |
