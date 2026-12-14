@@ -2,6 +2,10 @@
 
 Versioned types, JSON Schema and helpers for the application manifest (`manifestVersion: 2`; version 1 fragments, whose `fullPath` and parameter `kind` values mean something else, are refused). See the package README for the reader, hash and merge helpers. To compare two manifests and gate a pull request, read [Manifest diff and CI](diff-and-ci.md); to ship an app that runs from one, read [Deploying a manifest-built app](deploying.md).
 
+## Recipes
+
+Step-by-step guides for common tasks, from a first manifest build to modes per environment, CI gates, container images and bundles: [manifest recipes](recipes/README.md).
+
 ## Runtime
 
 `@spinajs/manifest` exports a runtime that boots read from instead of scanning directories. It adds no dependency: it uses `node:fs`, `node:path`, `node:module` and the package own validator.
