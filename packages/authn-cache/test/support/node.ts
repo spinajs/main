@@ -41,9 +41,10 @@ export class Node extends TagBusCredentialChangeBus {
   }
 }
 
-/** Two processes on one tag bus, both listening. */
+/** Two processes on one tag bus, both listening; what they heard while connecting is forgotten. */
 export async function pair(shared: TagBus): Promise<readonly [Node, Node]> {
   const nodes = [new Node(shared), new Node(shared)] as const;
   await Promise.all(nodes.map((node) => node.ready()));
+  for (const node of nodes) node.heard.splice(0);
   return nodes;
 }
