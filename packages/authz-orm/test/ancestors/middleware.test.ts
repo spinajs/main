@@ -145,15 +145,25 @@ describe('AncestorObserver', function () {
       const rebuildLinks = (rows: readonly AncestorRow[]): string[] => rows.map((r) => `${r.resource_id}>${r.ancestor_type}:${r.ancestor_id}@${r.depth}`).sort();
       const jobLinks = async (id: string): Promise<string[]> => (await ancestorLinks(driver)).filter((l) => l.startsWith(`job:${id}>`));
 
-      /** Job `@Parent('project')` and a parentless JobView on its table, the view registered first; the tenant column is derived for `derivedFor`. */
-      async function withTenantJobs(derivedFor: 'Job' | 'JobView' | 'both', body: (JobView: M, Job: M) => Promise<void>): Promise<void> {
+      /** Job `@Parent('project')` and a parentless JobView on one table, `first` registered first; the tenant column is derived for `derivedFor`. */
+      async function withTenantJobs(derivedFor: 'Job' | 'JobView' | 'both', body: (JobView: M, Job: M) => Promise<void>, first: 'Job' | 'JobView' = 'JobView'): Promise<void> {
         const derived = new Set<unknown>();
         // As @spinajs/tenancy-orm/authz derives the tenant column for the classes of a tenant model.
         const tenantColumn: ParentSource = (model) => (derived.has(model) ? [{ property: 'tenant', column: 'tenant', type: 'tenant', nullable: true }] : []);
         registerParentSource(tenantColumn);
         try {
-          const JobView = (await db.define({ name: 'JobView', columns: { project_id: 'TEXT', tenant: 'TEXT' }, decorate: (c) => AccessResource('job')(c) }, dialect)) as M;
-          const Job = (await db.define({ name: 'Job', columns: {}, table: db.table(JobView), decorate: (c, p) => { AccessResource('job')(c); Parent('project')(p, 'project_id'); } }, dialect)) as M;
+          const columns = { project_id: 'TEXT', tenant: 'TEXT' };
+          const defineView = async (on?: M) => (await db.define({ name: 'JobView', columns: on ? {} : columns, ...(on ? { table: db.table(on) } : {}), decorate: (c) => AccessResource('job')(c) }, dialect)) as M;
+          const defineJob = async (on?: M) => (await db.define({ name: 'Job', columns: on ? {} : columns, ...(on ? { table: db.table(on) } : {}), decorate: (c, p) => { AccessResource('job')(c); Parent('project')(p, 'project_id'); } }, dialect)) as M;
+          let JobView: M;
+          let Job: M;
+          if (first === 'JobView') {
+            JobView = await defineView();
+            Job = await defineJob(JobView);
+          } else {
+            Job = await defineJob();
+            JobView = await defineView(Job);
+          }
           if (derivedFor !== 'JobView') derived.add(Job);
           if (derivedFor !== 'Job') derived.add(JobView);
           // Again: clears the entries built while defining, before `derived` named the classes.
@@ -189,13 +199,22 @@ describe('AncestorObserver', function () {
         });
       });
 
-      it('a class with only derived parents keeps them beside the parents it takes from the class that declares the table parents', async () => {
-        await withTenantJobs('JobView', async (JobView) => {
-          await JobView.insert({ id: 'j1', project_id: 'p1', tenant: 't1' });
-          expect(await jobLinks('j1')).to.deep.equal(['job:j1>org:o1@2', 'job:j1>project:p1@1', 'job:j1>tenant:t1@1']);
-          expect(rebuildLinks(await storedRows(driver, 'job'))).to.deep.equal(rebuildLinks(await expectedRows(driver, 'job')));
+      for (const first of ['JobView', 'Job'] as const) {
+        it(`a parent derived for one class of the table only is a parent of every class there, ${first} registered first: writes and the rebuild agree`, async () => {
+          await withTenantJobs(
+            'JobView',
+            async (JobView, Job) => {
+              await JobView.insert({ id: 'j1', project_id: 'p1', tenant: 't1' });
+              await Job.insert({ id: 'j2', project_id: 'p2', tenant: 't1' });
+              expect(await jobLinks('j1')).to.deep.equal(['job:j1>org:o1@2', 'job:j1>project:p1@1', 'job:j1>tenant:t1@1']);
+              expect(await jobLinks('j2')).to.deep.equal(['job:j2>org:o2@2', 'job:j2>project:p2@1', 'job:j2>tenant:t1@1']);
+              expect(rebuildLinks(await expectedRows(driver, 'job'))).to.deep.equal(['j1>org:o1@2', 'j1>project:p1@1', 'j1>tenant:t1@1', 'j2>org:o2@2', 'j2>project:p2@1', 'j2>tenant:t1@1']);
+              expect(rebuildLinks(await storedRows(driver, 'job'))).to.deep.equal(rebuildLinks(await expectedRows(driver, 'job')));
+            },
+            first,
+          );
         });
-      });
+      }
 
       it('an update of a @Parent column moves the row and its subtree in one transaction', async () => {
         await Task.insert({ id: 1, title: 'a', project_id: 'p1' });

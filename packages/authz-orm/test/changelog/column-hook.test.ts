@@ -161,16 +161,18 @@ describe('ColumnChangeObserver', function () {
         });
       });
 
-      it('a derived parent the class that declares the parents does not have is logged under the class that writes it, where replay reads it', async () => {
+      it('a parent derived for one class of the table only is logged under that class, whichever class writes it', async () => {
         await withTenantJobs('JobView', async (Job, JobView) => {
-          await JobView.insert({ id: 'j1', project_id: 'p1', tenant: 't1' });
-          const log = await logged();
-          expect(log.map((r) => (r.payload as { model: string; column: string })).map((p) => [p.model, p.column])).to.deep.equal([
-            [Job.name, 'project_id'],
-            [JobView.name, 'tenant'],
-          ]);
-          const replay = new ColumnHistoryContributor();
-          expect(log.map((r) => replay.edges(r).length)).to.deep.equal([1, 1]);
+          for (const [id, writer] of [['j1', Job], ['j2', JobView]] as const) {
+            await writer.insert({ id, project_id: 'p1', tenant: 't1' });
+            const log = (await logged()).filter((r) => r.key.startsWith(`job:${id}#`));
+            expect(log.map((r) => r.payload as { model: string; column: string }).map((p) => [p.model, p.column]), writer.name).to.deep.equal([
+              [Job.name, 'project_id'],
+              [JobView.name, 'tenant'],
+            ]);
+            const replay = new ColumnHistoryContributor();
+            expect(log.map((r) => replay.edges(r).map((e) => e.relation)), writer.name).to.deep.equal([['parent_project_id'], ['parent_tenant']]);
+          }
         });
       });
 
