@@ -7,6 +7,7 @@ import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 // registers the configuration schema and the query middleware before the Orm resolves
 import '../../src/index.js';
+import { SRC_MIGRATION_DIRS } from './migrations.js';
 import { TestTenantModels } from './tenant-models.js';
 import './models.js';
 
@@ -20,7 +21,7 @@ const SQLITE = { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlit
  */
 export async function bootApp(tenancy?: Record<string, unknown>, declare?: (models: TestTenantModels) => void): Promise<TestApp> {
   const app = await createTestApp({
-    config: { logger: SILENT, db: { DefaultConnection: 'sqlite', Connections: [SQLITE], Aliases: { tenancy: 'default' } }, ...(tenancy ? { tenancy } : {}) },
+    config: { logger: SILENT, system: { dirs: SRC_MIGRATION_DIRS }, db: { DefaultConnection: 'sqlite', Connections: [SQLITE], Aliases: { tenancy: 'default' } }, ...(tenancy ? { tenancy } : {}) },
     register: (container) => declare?.(container.resolve(TestTenantModels)),
   });
 
@@ -40,7 +41,7 @@ const PGLITE = { Driver: 'orm-driver-pglite', Filename: ':memory:', Name: 'pglit
 export async function bootPgliteApp(): Promise<TestApp> {
   const app = await createTestApp({
     // InvoiceView maps INVOICE, which PostgreSQL keeps apart from invoice, so the boot check of model tables is off.
-    config: { logger: SILENT, db: { DefaultConnection: 'pglite', StrictTableCheck: false, Connections: [PGLITE], Aliases: { tenancy: 'default' } } },
+    config: { logger: SILENT, system: { dirs: SRC_MIGRATION_DIRS }, db: { DefaultConnection: 'pglite', StrictTableCheck: false, Connections: [PGLITE], Aliases: { tenancy: 'default' } } },
   });
 
   try {

@@ -15,6 +15,7 @@ import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 // registers the configuration schema, the query middleware and TenantSessionSettings before the Orm resolves
 import '../../src/index.js';
+import { SRC_MIGRATION_DIRS } from './migrations.js';
 import { TestTenantModels } from './tenant-models.js';
 import './rls-models.js';
 
@@ -63,7 +64,7 @@ export async function bootWith(
   declare?: (models: TestTenantModels) => void,
 ): Promise<RlsApp> {
   const app = await createTestApp({
-    config: { logger: SILENT, db: { DefaultConnection: 'sqlite', Connections: [SQLITE, { ...rls, Name: 'rls' }], Aliases: { tenancy: 'default' } } },
+    config: { logger: SILENT, system: { dirs: SRC_MIGRATION_DIRS }, db: { DefaultConnection: 'sqlite', Connections: [SQLITE, { ...rls, Name: 'rls' }], Aliases: { tenancy: 'default' } } },
     register: (container) => {
       container.register(ActingRole).as(ConnectionSessionSettings);
       declare?.(container.resolve(TestTenantModels));
