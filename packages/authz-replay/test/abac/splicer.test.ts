@@ -2,7 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { AUTHZ_POLICY_TABLE, abacRelation } from '@spinajs/authz-abac';
 import { replayDecision, storedPolicyName } from '@spinajs/authz-ir';
-import type { StoredPlaceholder } from '@spinajs/authz-ir';
+import type { PolicyIR, StoredPlaceholder } from '@spinajs/authz-ir';
 import { DI } from '@spinajs/di';
 import { MemoryChangeReader } from '@spinajs/replay/testing';
 
@@ -29,7 +29,7 @@ describe('@spinajs/authz-replay/abac: PolicyRowSplicer', () => {
     for (const permission of ['doc:read', 'doc:write']) {
       for (const side of ['permit', 'deny'] as const) {
         expect(ir.types.doc.permissions[abacRelation(side, permission)]).to.deep.equal({ opaque: name });
-        expect(new PolicyRowSplicer().locate(name, 'doc', abacRelation(side, permission), ir)).to.deep.equal({ model: 'abac', store: 'db', permission, side });
+        expect(new PolicyRowSplicer().locate(name, 'doc', abacRelation(side, permission), ir)).to.deep.equal({ model: 'abac', store: 'db', permission, side, type: 'doc' });
       }
     }
     expect(new PolicyRowSplicer().locate(name, 'doc', 'perm_doc_read', ir)).to.equal(undefined);
@@ -103,5 +103,31 @@ describe('@spinajs/authz-replay/abac: PolicyRowSplicer', () => {
     const covered = await replayDecision(record, depsOf(ir, new MemoryChangeReader().cover(AUTHZ_POLICY_TABLE, new Date(0))));
     expect(covered.replay).to.equal('unreplayable');
     expect(covered.missing.map((m) => [m.input, m.key])).to.deep.include(['opaque', storedPolicyName('abac', 'memory')]);
+  });
+});
+
+describe('@spinajs/authz-replay/abac: PolicyRowSplicer on a permission of several types', () => {
+  const placeholder = storedPolicyName('abac', 'db');
+  const permit = abacRelation('permit', 'fs:read');
+  const ir: PolicyIR = {
+    version: 1,
+    types: { fs: { relations: {}, permissions: { [permit]: { opaque: placeholder } } }, file: { relations: {}, permissions: { [permit]: { opaque: placeholder } } } },
+    permissions: { 'fs:read': { type: 'fs', relation: permit, also: { file: permit }, list: false, source: { origin: 'test' } } },
+    caveats: {},
+    combine: { default: { algorithm: 'deny-overrides' } },
+    principal: { ceiling: false, delegation: false, ancestry: 'parent', roles: {} },
+    opaque: [],
+  };
+
+  it('locates the placeholder on every bound type and names that type', () => {
+    expect(new PolicyRowSplicer().locate(placeholder, 'file', permit, ir)).to.deep.equal({ model: 'abac', store: 'db', permission: 'fs:read', side: 'permit', type: 'file' });
+    expect(new PolicyRowSplicer().locate(placeholder, 'dir', permit, ir)).to.equal(undefined);
+  });
+
+  it('splices the policies of the type the placeholder sits on', () => {
+    const s = new PolicyRowSplicer();
+    const items = [{ key: 'p1', state: { known: true as const, value: policyRow({ id: 'p1', permissions: '["fs:read"]', resource_types: '["file"]' }), origin: 'current' as const } }];
+    expect(s.splice({ model: 'abac', store: 'db', permission: 'fs:read', side: 'permit', type: 'file' }, items, ir).term).to.deep.equal({ intersection: [] });
+    expect(s.splice({ model: 'abac', store: 'db', permission: 'fs:read', side: 'permit', type: 'fs' }, items, ir).term).to.deep.equal({ priority: [] });
   });
 });

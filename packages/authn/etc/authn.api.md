@@ -79,13 +79,18 @@ const CLI_ACTOR = Object.freeze({
 
 ```ts
 import type { IdentityRef } from "./credentials.js";
-/** A credential that changed: a revoked token or key, or an identity whose status or credentials changed. */
+/**
+ * A credential that changed: a revoked token or key, an identity whose status or credentials changed, or `all`: changes
+ * may have been missed, so a cache drops every entry. `all` has no cache tag.
+ */
 export type CredentialChange = {
     readonly kind: "token" | "key";
     readonly id: string;
 } | {
     readonly kind: "identity";
     readonly identity: IdentityRef;
+} | {
+    readonly kind: "all";
 };
 /**
  * Tells credential caches that a credential changed, so they evict it before their TTL runs out. The default bus only

@@ -2,7 +2,8 @@
 
 A model declared `@Tenant({ isolation: 'schema' })` has one table in every tenant's schema and none in the shared
 schema. Inside a tenant the ORM runs every statement of that model's connection on a connection of the tenant, whose
-`search_path` is the tenant's schema followed by the shared ones. Works on PostgreSQL and PGlite.
+`search_path` is the tenant's schema followed by the shared ones. It needs a connection whose ORM driver answers
+schema lookups: PostgreSQL (`@spinajs/orm-postgres`), or PGlite (`@spinajs/orm-pglite`) with `Options.Shared`.
 
 ## How it works
 
@@ -33,6 +34,39 @@ sequenceDiagram
   schema-mode table of that connection: a missing one would resolve to a shared table of the same name.
 - The package creates no tenant schema: provision the schema and run its migrations before the tenant's first
   statement.
+
+## Which connections serve schema mode
+
+```ts
+import '@spinajs/tenancy-orm';
+import '@spinajs/orm-postgres';   // tests on PGlite: '@spinajs/orm-pglite'
+```
+
+`@spinajs/tenancy-orm` holds the tenant rules of schema mode and asks the ORM driver of the base connection for what
+only the database knows. The driver package of the connection is all schema mode needs.
+
+| `OrmDriver` method | What `tenancy-orm` asks |
+| --- | --- |
+| `schemas()` | the schemas the base connection reads, in order |
+| `optionsForSchemas(schemas, options)` | the options of a connection that reads `schemas`, in that order |
+| `schemaExists(schema)` | whether the tenant's schema exists, before the tenant connection opens |
+| `tablesIn(schema)` | the tables of a schema: the tenant's must hold every schema-mode table, a shared one none of them |
+
+| Driver | `schemas()` | `optionsForSchemas()` |
+| --- | --- | --- |
+| PostgreSQL | `Options.Schema` as a list; `['public']` when it names none | the options with `Options.Schema` set to the list, sent as `SET search_path TO ...` |
+| PGlite | as PostgreSQL | as PostgreSQL when the options name `Options.Shared`; otherwise `NotSupported`: an instance of its own cannot be opened a second time |
+| MySQL, MSSQL, SQLite | `NotSupported` | `NotSupported` |
+
+A `NotSupported` from `schemas()` or `optionsForSchemas()` becomes the refusal of schema isolation on that connection:
+
+```text
+NotSupported: tenancy-orm: connection default, which uses orm-driver-sqlite, cannot serve schema isolation: driver SqliteOrmDriver cannot list the schemas it reads (TEN006)
+```
+
+Both are asked when a tenant connection is registered (the first lookup inside a tenant) and when the columns of the
+schema-mode models are read, so a PGlite connection without `Options.Shared` is refused there too. Another database
+serves schema mode once its ORM driver implements the two methods.
 
 ## Declaring a placed model
 
@@ -105,7 +139,7 @@ await forEachTenant(async () => {
 | a tenant whose schema lacks a schema-mode table of the connection | `InvalidOperation` "... is missing in schema ..." each time its connection would open |
 | the read of the columns, when a schema-mode table also exists in the shared schema | `InvalidOperation` naming `PerPlacement` |
 | the first insert or update on a schema-mode model built before the columns were read | `InvalidOperation` once: "... they are read now, run the statement again" |
-| a schema-mode model on a connection that is not PostgreSQL or PGlite, or on PGlite without `Options.Shared` | `NotSupported` (`TEN006`) |
+| a schema-mode model on a connection whose driver cannot list its schemas (MySQL, MSSQL, SQLite), or a PGlite connection without `Options.Shared` | `NotSupported` (`TEN006`): "connection ..., which uses ..., cannot serve schema isolation: <the driver's message>" at the first lookup inside a tenant and at the read of the columns |
 | one more tenant connection than `tenancy.orm.maxOpenPlacements` while every one is busy | `RuntimeConnectionLimit` |
 
 A schema-mode model that is also an `@AccessResource` is not refused yet. Authz keeps its tables in the shared
@@ -114,11 +148,14 @@ schema and cannot tell apart two tenants' rows with the same id: do not combine 
 ## What stays on the shared connection
 
 - Code that holds a driver from `Orm.Connections.get(name)` is not routed. The framework's own control-plane tables
-  are read that way (audit rows, authz stores, configuration, durable steps, workflow rows): they stay in the shared
+  are read that way (audit rows, authz stores, configuration, durable steps, workflow claims, heartbeats and releases): they stay in the shared
   schema, and their statements run outside a tenant's transaction.
-- The outbox (`queue.emit()` inside a transaction) and a transactional workflow step do not join a tenant's
-  transaction yet. Do not rely on either inside a tenant of a schema-mode application until the release notes say
-  they do.
+- `queue.emit()` inside a tenant's transaction writes its outbox row in that transaction, so the message commits or
+  rolls back with the tenant's rows (the outbox looks its connections up through the router on every emit).
+- When `db.Aliases.workflow` names the connection of the tenant's models, a workflow of a tenant runs on the tenant
+  connection: a transactional step's writes, its journal row and its fence commit in one transaction there, and the
+  instance's status writes run there as separate statements. Claims, heartbeats and releases stay on the base
+  connection. With `workflow` on another connection, a step's model writes commit apart from its journal row.
 - In your own code resolve the connection inside the scope (`ormConnection('default')`, `Model.driver()`,
   `Model.transaction()`): a driver you looked up at boot and kept in a field is the base connection.
 - Schema mode separates tenants by the search path, not by database permissions: a tenant connection uses the
@@ -167,9 +204,13 @@ connection gives its idle sockets back after `pool.IdleTimeout`; when the cap is
 tenant connection is removed, and with none idle the request fails with `RuntimeConnectionLimit` instead of taking
 the server down for every tenant.
 
+Every transactional step and journal write of a tenant's workflow takes a socket from that tenant's pool. Size
+`pool.Max` for the activations one tenant runs at once (up to `workflow.concurrency`): past the base `AcquireTimeout`
+an activation ends without its journal write and runs again once its lease expires.
+
 ## Measured
 
-`test/measure/placements.measure.ts` (not part of the suite) opens a tenant connection for each of 500 schemas, with
+`packages/tenancy-orm/test/measure/placements.measure.ts` (not part of the suite) opens a tenant connection for each of 500 schemas, with
 the `tenancy.orm.pool` defaults and every connection kept registered:
 
 ```text

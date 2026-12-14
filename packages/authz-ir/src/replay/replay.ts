@@ -4,7 +4,8 @@ import type { DecisionRecord, ReplayMissing, ReplayOptions, ReplayRead, ReplayRe
 import { policyHash } from '../canonical.js';
 import { IREvaluator } from '../eval/evaluator.js';
 import type { ExplainNode, Truth } from '../eval/explain.js';
-import type { PolicyIR } from '../ir.js';
+import { relationOn } from '../ir.js';
+import type { PolicyIR, RelationName, TypeName } from '../ir.js';
 import { capturedNodes, checkCapturedState } from './attributes.js';
 import type { AttributeHistoryContributor, HistoryContributor, StoredPolicySplicer } from './contributor.js';
 import { conditionReads, instantOf, policyProblems, recordProblems, replayContext, replayWindow } from './context.js';
@@ -104,6 +105,13 @@ function reportOf(record: DecisionRecord, deps: ReplayDeps, outcome: Outcome, o:
   };
 }
 
+/** The relation the record's permission is bound to on the record's resource type. */
+function bindingOn(ir: PolicyIR, record: DecisionRecord): { type: TypeName; relation: RelationName } | undefined {
+  const bound = Object.entries(ir.permissions).find(([p]) => p === record.permission)?.[1];
+  const relation = bound === undefined ? undefined : relationOn(bound, record.resource.type);
+  return relation === undefined ? undefined : { type: record.resource.type, relation };
+}
+
 async function evaluate(record: DecisionRecord, deps: ReplayDeps, o: { maxChanges: number; signal: AbortSignal; truncated: readonly string[] }, run: Run): Promise<Outcome> {
   const problems = recordProblems(record, o.truncated);
   if (problems.length > 0) return blocked(problems);
@@ -119,8 +127,7 @@ async function evaluate(record: DecisionRecord, deps: ReplayDeps, o: { maxChange
   const attributes = attributeCheck(record, deps);
   const kinds = [...new Set([...deps.contributors, ...deps.splicers, ...[attributes].filter((a) => a !== undefined)].map((c) => c.kind))];
   const history = (run.history = await deps.history(t, kinds, historyLimitsOf(record, deps, o.maxChanges), o.signal));
-  const binding = Object.entries(ir.permissions).find(([p]) => p === record.permission)?.[1];
-  const spliced = await spliceStoredPolicy(ir, t, deps.splicers, history, deps.keyState, binding);
+  const spliced = await spliceStoredPolicy(ir, t, deps.splicers, history, deps.keyState, bindingOn(ir, record));
   run.reads.push(...spliced.reads);
   // Stored policies bring their own caveats, which may read companions or the actor the config IR never did.
   const splicedProblems = policyProblems(record, spliced.ir);

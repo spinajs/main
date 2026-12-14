@@ -144,32 +144,14 @@ All three are `0` before `connect()` and after `disconnect()`. The health check 
 
 In every case the `pg` error is `inner`, and `UniqueViolation` and `ConstraintViolation` keep its message.
 
-### Migration: catching duplicate keys
-
-A unique violation is a `UniqueViolation`, which is not an `OrmException`. Code that matched `OrmException` and SQLSTATE `23505` no longer catches it.
-
-```ts
-// Before
-catch (err) {
-  if (err instanceof OrmException && (err.inner as { code?: string } | undefined)?.code === '23505') { /* taken */ }
-}
-
-// After
-catch (err) {
-  if (err instanceof UniqueViolation) { /* taken; err.columns names the key */ }
-}
-```
-
-The same holds for `23502`, `23503` and `23514`: match `ConstraintViolation` and its `kind`. It still extends `OrmException`, so a broad `instanceof OrmException` check keeps catching it.
-
 ## Migration lock
 
 The driver registers `PostgresMigrationLock` as the migration run lock ([Locking](../orm/10-migrations.md#locking)).
 
 1. It takes `pg_try_advisory_lock(k1, k2)`, polled, where `(k1, k2)` is `advisoryKeyPair(migrationLockKey(driver, table))`. It runs on a `pg.Client` of its own from `openDedicatedClient()`, outside the pool, with the pool's settings and `search_path`, `application_name` `spinajs-migration-lock:<Name>`, and on postgres 14+ `idle_session_timeout = 0`, so a long migration does not idle it out. While held it is queried every `min(StaleAfter / 3, 30 s)`.
-2. After the advisory lock it also takes the lock-table row, so a process of an earlier 3.x release, which takes only the row, is kept out during a rolling deploy.
+2. After the advisory lock it also takes the lock-table row, so a process that takes only the row is kept out.
 3. Before each migration it checks `pg_locks` on that client. If the backend was terminated, the run stops with `MigrationLockLostException`.
-4. Advisory locks belong to a session. PgBouncer in transaction pooling mode does not keep one, so set `Migration.Lock.Mode: 'table'` there, before upgrading to a release with this lock: under `'auto'` the lock lands on one server connection, its checks run on others, and the run fails with `MigrationLockLostException` while the lock stays on that pooled server connection.
+4. Advisory locks belong to a session. PgBouncer in transaction pooling mode does not keep one, so set `Migration.Lock.Mode: 'table'` there: under `'auto'` the lock lands on one server connection, its checks run on others, and the run fails with `MigrationLockLostException` while the lock stays on that pooled server connection.
 
 To see a holder:
 

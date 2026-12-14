@@ -124,6 +124,12 @@ export const manifestSchema: Record<string, any> = {
             "$ref": "#/definitions/SqlDialectEntry"
           }
         },
+        "cacheModels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/CacheModelEntry"
+          }
+        },
         "authz": {
           "$ref": "#/definitions/AuthzSection"
         },
@@ -1474,6 +1480,9 @@ export const manifestSchema: Record<string, any> = {
         },
         "unique": {
           "type": "boolean"
+        },
+        "nullsNotDistinct": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -1888,6 +1897,9 @@ export const manifestSchema: Record<string, any> = {
         "alterColumnRebuildsTable": {
           "type": "boolean"
         },
+        "nullsNotDistinct": {
+          "type": "boolean"
+        },
         "uniquePrimaryKey": {
           "type": "string",
           "enum": [
@@ -1954,6 +1966,36 @@ export const manifestSchema: Record<string, any> = {
           "type": "string"
         }
       }
+    },
+    "CacheModelEntry": {
+      "type": "object",
+      "properties": {
+        "model": {
+          "type": "string"
+        },
+        "ttl": {
+          "type": [
+            "number",
+            "string"
+          ]
+        },
+        "partitionBy": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "cache": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/definitions/SourceRef"
+        }
+      },
+      "required": [
+        "model",
+        "source"
+      ]
     },
     "AuthzSection": {
       "type": "object",
@@ -2585,6 +2627,12 @@ export const manifestSchema: Record<string, any> = {
           "type": "array",
           "items": {
             "$ref": "#/definitions/SqlDialectEntry"
+          }
+        },
+        "cacheModels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/CacheModelEntry"
           }
         },
         "authz": {

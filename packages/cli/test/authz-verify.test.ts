@@ -4,7 +4,8 @@ import { resolve } from 'node:path';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import '@spinajs/log';
-import { AuthzVerifyCommand, failsRun } from '../src/cli/AuthzVerify.js';
+import { AuthzVerifyCommand } from '../src/cli/AuthzVerify.js';
+import { failsRun } from '../src/verify-module.js';
 import { Cli, CommanderError } from '../src/index.js';
 
 const fixture = (name: string) => resolve(process.cwd(), 'test/fixtures/authz-verify', name);

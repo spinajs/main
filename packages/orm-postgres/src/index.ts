@@ -1,20 +1,21 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { PostgresSqlExpressions } from './expressions.js';
 import { Injectable, NewInstance } from '@spinajs/di';
-import { SessionSettingsQueryCompiler, QueryContext, OrmDriver, IColumnDescriptor, TableExistsCompiler, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, IdentifierQuoter, InStatement, OnDuplicateQueryCompiler, ColumnQueryCompiler, AlterColumnQueryCompiler, AlterTableQueryCompiler, RawQuery, LimitQueryCompiler, TruncateTableQueryCompiler, RecursiveQueryCompiler, DefaultValueBuilder, InsertQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, TableAliasCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, DatetimeValueConverter, JsonValueConverter, NowExpression, JoinStatement, DateTimeWrapper, SqlExpressions, IndexQueryCompiler, LiveForeignKey, LiveIndex, groupIndexColumns, SqlDialect, MigrationLock, TransactionAborted } from '@spinajs/orm';
+import { InvalidArgument } from '@spinajs/exceptions';
+import { SessionSettingsQueryCompiler, QueryContext, OrmDriver, IColumnDescriptor, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, IdentifierQuoter, InStatement, OnDuplicateQueryCompiler, ColumnQueryCompiler, AlterColumnQueryCompiler, AlterTableQueryCompiler, RawQuery, LimitQueryCompiler, TruncateTableQueryCompiler, RecursiveQueryCompiler, DefaultValueBuilder, InsertQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, TableAliasCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, DatetimeValueConverter, JsonValueConverter, NowExpression, JoinStatement, DateTimeWrapper, SqlExpressions, IndexQueryCompiler, LiveForeignKey, LiveIndex, groupIndexColumns, SqlDialect, MigrationLock, TransactionAborted, TableCloneQueryCompiler } from '@spinajs/orm';
 import { POSTGRES_SQL_DIALECT } from './sql-dialect.js';
 export { POSTGRES_SQL_DIALECT } from './sql-dialect.js';
 import { SqlDriver, SqlTruncateTableQueryCompiler, SqlWithRecursiveCompiler, SqlAlterTableQueryCompiler, SqlDropDatabaseQueryCompiler, UnsupportedEventQueryCompiler, UnsupportedDropEventQueryCompiler } from '@spinajs/orm-sql';
 import pg from 'pg';
 import Cursor from 'pg-cursor';
-import { PostgresTableExistsCompiler, PostgresLimitQueryCompiler, PostgresOnDuplicateQueryCompiler, PostgresInsertQueryCompiler, PostgresColumnQueryCompiler, PostgresAlterColumnQueryCompiler, PostgresCreateDatabaseQueryCompiler, PostgresDefaultValueBuilder, PostgresTableAliasCompiler, PostgresCreateViewCompiler, PostgresIndexQueryCompiler, PostgresSessionSettingsCompiler, PostgresTableCloneQueryCompiler } from './compilers.js';
+import { PostgresTableExistsCompiler, PostgresSchemaExistsCompiler, PostgresTablesInCompiler, PostgresLimitQueryCompiler, PostgresOnDuplicateQueryCompiler, PostgresInsertQueryCompiler, PostgresColumnQueryCompiler, PostgresAlterColumnQueryCompiler, PostgresCreateDatabaseQueryCompiler, PostgresDefaultValueBuilder, PostgresTableAliasCompiler, PostgresCreateViewCompiler, PostgresIndexQueryCompiler, PostgresSessionSettingsCompiler, PostgresTableCloneQueryCompiler } from './compilers.js';
 import { DoubleQuoteIdentifierQuoter, pgEscapeIdentifier, PostgresInStatement, PostgresLiteralQuoter, PostgresNowExpression, PostgresJoinStatement, PostgresDateTimeWrapper, searchPathSql } from './statements.js';
-import { hasSearchPathList, searchPathOf } from './search-path.js';
+import { hasSearchPathList, searchPathOf, type IPostgresDriverOptions } from './search-path.js';
 import { mapPostgresError } from './errors.js';
 import { ITableColumnInfo, IConstraintInfo } from './types.js';
 import { PostgresDatetimeValueConverter, PostgresJsonValueConverter } from './converters.js';
 import { normalizePostgresPlan } from './explain.js';
-import type { QueryPlan } from '@spinajs/orm';
+import type { IDriverOptions, QueryPlan } from '@spinajs/orm';
 import { PostgresMigrationLock } from './migration-lock.js';
 import { CancellableClient, sendCancelRequest } from './cancel.js';
 
@@ -460,6 +461,8 @@ export class PostgresOrmDriver extends SqlDriver {
     super.resolve();
 
     this.Container.register(PostgresTableExistsCompiler).as(TableExistsCompiler);
+    this.Container.register(PostgresSchemaExistsCompiler).as(SchemaExistsCompiler);
+    this.Container.register(PostgresTablesInCompiler).as(TablesInCompiler);
     this.Container.register(PostgresServerResponseMapper).as(ServerResponseMapper);
 
     /**
@@ -640,6 +643,21 @@ export class PostgresOrmDriver extends SqlDriver {
     await this.schema().raw(`LOCK TABLE ${this.Container.resolve(IdentifierQuoter).quoteQualified(table)} IN SHARE MODE`);
   }
 
+  public schemas(): string[] {
+    return searchPathOf(this.Options) ?? ['public'];
+  }
+
+  public optionsForSchemas(schemas: readonly string[], options: IDriverOptions = this.Options): IDriverOptions {
+    // an empty search path is read as unset: the connection would open on the server's default
+    if (schemas.length === 0 || schemas.includes('')) {
+      throw new InvalidArgument(`postgres: optionsForSchemas() on connection ${String(options.Name)} needs at least one schema and no empty name`);
+    }
+
+    const extra: unknown = options.Options;
+    const path: IPostgresDriverOptions = { Schema: [...schemas] };
+    return { ...options, Options: { ...(extra !== null && typeof extra === 'object' ? extra : {}), ...path } };
+  }
+
   public async tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
     const dbSchema = await this.tableSchema(name, schema);
 
@@ -659,18 +677,36 @@ export class PostgresOrmDriver extends SqlDriver {
     }
 
     const constraints = (await this.executeOnDb(
-      `SELECT kcu.column_name, tc.constraint_type
+      `SELECT tc.constraint_name, kcu.column_name, tc.constraint_type
        FROM information_schema.table_constraints tc
        JOIN information_schema.key_column_usage kcu
-         ON kcu.constraint_name = tc.constraint_name AND kcu.table_schema = tc.table_schema
+         ON kcu.constraint_name = tc.constraint_name AND kcu.table_schema = tc.table_schema AND kcu.table_name = tc.table_name
        WHERE tc.table_name = ? AND tc.table_schema = ?`,
       [name, dbSchema],
       QueryContext.Select,
     )) as IConstraintInfo[];
 
+    // The unique indexes ON CONFLICT can infer, a UNIQUE constraint's included: valid, not deferrable, no predicate, no
+    // expression. Only the key columns: INCLUDE columns follow them in indkey and are not part of the target.
+    // indnullsnotdistinct is PostgreSQL 15+; read through to_jsonb, an older server has no such key and the query still runs.
+    const targets = (await this.executeOnDb(
+      `SELECT i.relname AS index_name, a.attname AS column_name, (to_jsonb(ix) ->> 'indnullsnotdistinct')::boolean IS TRUE AS nulls_not_distinct
+       FROM pg_index ix
+       JOIN pg_class t ON t.oid = ix.indrelid
+       JOIN pg_namespace ns ON ns.oid = t.relnamespace
+       JOIN pg_class i ON i.oid = ix.indexrelid
+       JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY ((ix.indkey::int2[])[0:ix.indnkeyatts - 1])
+       WHERE ix.indisunique AND NOT ix.indisprimary AND ix.indisvalid AND ix.indimmediate AND ix.indpred IS NULL AND ix.indexprs IS NULL
+         AND t.relname = ? AND ns.nspname = ?`,
+      [name, dbSchema],
+      QueryContext.Select,
+    )) as Array<{ index_name: string; column_name: string; nulls_not_distinct: boolean }>;
+
     return tblInfo.map((r: ITableColumnInfo) => {
       const isPrimary = constraints.find((c) => c.constraint_type === 'PRIMARY KEY' && c.column_name === r.column_name) !== undefined;
-      const isUnique = constraints.find((c) => c.constraint_type === 'UNIQUE' && c.column_name === r.column_name) !== undefined;
+      const isUnique = constraints.some((c) => c.constraint_type === 'UNIQUE' && c.column_name === r.column_name);
+      const uniqueConstraints = targets.filter((t) => t.column_name === r.column_name).map((t) => t.index_name);
+      const nullsNotDistinct = targets.filter((t) => t.column_name === r.column_name && t.nulls_not_distinct).map((t) => t.index_name);
 
       return {
         // udt_name is the concrete type ( int4, varchar, numeric ); data_type spells the
@@ -697,6 +733,8 @@ export class PostgresOrmDriver extends SqlDriver {
         Schema: dbSchema,
         // A primary key IS a unique constraint.
         Unique: isUnique || isPrimary,
+        ...(isUnique || uniqueConstraints.length > 0 ? { UniqueConstraints: uniqueConstraints } : {}),
+        ...(nullsNotDistinct.length > 0 ? { NullsNotDistinct: nullsNotDistinct } : {}),
       };
     });
   }
@@ -730,7 +768,8 @@ export class PostgresOrmDriver extends SqlDriver {
     const dbSchema = await this.tableSchema(name, schema);
     // An expression column of an index has attnum 0 and no pg_attribute row: it comes back with a null column.
     const rows = (await this.executeOnDb(
-      `SELECT i.relname AS name, a.attname AS col, ix.indisunique AS is_unique, ix.indisprimary AS is_primary
+      `SELECT i.relname AS name, a.attname AS col, ix.indisunique AS is_unique, ix.indisprimary AS is_primary,
+         (to_jsonb(ix) ->> 'indnullsnotdistinct')::boolean IS TRUE AS nulls_not_distinct
        FROM pg_index ix
        JOIN pg_class t ON t.oid = ix.indrelid
        JOIN pg_namespace ns ON ns.oid = t.relnamespace
@@ -741,9 +780,9 @@ export class PostgresOrmDriver extends SqlDriver {
        ORDER BY i.relname, k.ord`,
       [name, dbSchema],
       QueryContext.Select,
-    )) as Array<{ name: string; col: string | null; is_unique: boolean; is_primary: boolean }>;
+    )) as Array<{ name: string; col: string | null; is_unique: boolean; is_primary: boolean; nulls_not_distinct: boolean }>;
 
-    return groupIndexColumns(rows.map((r) => ({ name: r.name, column: r.col, unique: r.is_unique, primary: r.is_primary })));
+    return groupIndexColumns(rows.map((r) => ({ name: r.name, column: r.col, unique: r.is_unique, primary: r.is_primary, nullsNotDistinct: r.nulls_not_distinct })));
   }
 
   public async tableForeignKeys(name: string, schema?: string): Promise<LiveForeignKey[]> {

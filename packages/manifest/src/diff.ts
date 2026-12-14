@@ -4,6 +4,7 @@ import { canonicalize } from './hash.js';
 import { compareSchemaRefs } from './schema-compare.js';
 import { comparePagination } from './pagination-diff.js';
 import { tenancyChanges } from './tenancy-diff.js';
+import { cacheChanges } from './cache-diff.js';
 import { diffAuthz, verdictText, widens } from './authz-diff.js';
 import type { AuthzPermissionInput, DiffOptions } from './authz-diff.js';
 import type { Finding } from './schema-compare.js';
@@ -11,7 +12,7 @@ import type { ColumnSqlSpec, ControllerEntry, Manifest, ModelColumn, ParamEntry,
 
 export type ChangeKind = 'added' | 'removed' | 'changed';
 export interface Change {
-  section: 'routes' | 'schemas' | 'permissions' | 'authz' | 'config' | 'migrations' | 'models' | 'services' | 'commands' | 'socket' | 'workflows' | 'tenancy';
+  section: 'routes' | 'schemas' | 'permissions' | 'authz' | 'config' | 'migrations' | 'models' | 'services' | 'commands' | 'socket' | 'workflows' | 'tenancy' | 'cache';
   kind: ChangeKind;
   id: string;
   breaking: boolean;
@@ -33,7 +34,7 @@ export interface ManifestDiff {
 }
 
 type Section = Change['section'];
-const SECTIONS: Section[] = ['routes', 'permissions', 'authz', 'schemas', 'config', 'migrations', 'models', 'services', 'commands', 'socket', 'workflows', 'tenancy'];
+const SECTIONS: Section[] = ['routes', 'permissions', 'authz', 'schemas', 'config', 'migrations', 'models', 'services', 'commands', 'socket', 'workflows', 'tenancy', 'cache'];
 
 interface Keyed<T> { key: string; item: T }
 
@@ -305,7 +306,8 @@ export function diffManifest(baseManifest: Manifest, headManifest: Manifest, opt
   const base = publishedManifest(baseManifest);
   const head = publishedManifest(headManifest);
   const tenancy = tenancyChanges(base, head).map((c): Change => ({ section: 'tenancy', ...c }));
-  const all = [...diffRoutes(base, head), ...diffPermissions(base, head), ...diffFlaggedPermissions(baseManifest, headManifest), ...diffAuthz(base, head), ...diffMisc(base, head), ...diffModels(base, head), ...tenancy];
+  const cache = cacheChanges(base, head).map((c): Change => ({ section: 'cache', ...c }));
+  const all = [...diffRoutes(base, head), ...diffPermissions(base, head), ...diffFlaggedPermissions(baseManifest, headManifest), ...diffAuthz(base, head), ...diffMisc(base, head), ...diffModels(base, head), ...tenancy, ...cache];
   const changes = all.sort((a, b) => SECTIONS.indexOf(a.section) - SECTIONS.indexOf(b.section) || compareCodeUnits(a.id, b.id) || compareCodeUnits(a.kind, b.kind));
   const warnings = compilerWarnings(baseManifest, headManifest);
   const rows = options.permissions?.rows ?? [];
