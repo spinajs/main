@@ -132,11 +132,3 @@ export function tenantModelsOf(ctx: ExtractorContext, files: readonly ts.SourceF
   }
   return rows;
 }
-
-export function withTenants(models: ModelEntry[], rows: TenancyModel[]): ModelEntry[] {
-  const tenants = new Map(rows.map((r) => [r.model, r.tenant]));
-  return models.map((model) => {
-    const tenant = tenants.get(model.id);
-    return tenant ? { ...model, tenant } : model;
-  });
-}
