@@ -95,7 +95,7 @@ export async function tracingStatus(): Promise<string> {
 - **A sampler but no processor.** `sampler: { type: 'always' }` records nothing until a processor is attached. Check `tracingState().hub?.recording`.
 - **Config changed after start.** The provider is created once per process. A `tracing.*` value set after the configuration resolved has no effect until the process restarts.
 - **A client decides sampling under `'parent-ratio'`.** An inbound `traceparent` with the sampled flag makes the request record, and any client can send one. On a public API where that matters, use `'ratio'`, which ignores the flag.
-- **Old 3.x keys.** `otel.serviceName` and `otel.resourceAttributes` are no longer read. Move them to `tracing.serviceName` and `tracing.resourceAttributes`.
+- **`otel.serviceName` and `otel.resourceAttributes` are not read.** Set `tracing.serviceName` and `tracing.resourceAttributes`.
 - **Two SDKs.** The OpenTelemetry API refuses a second global provider, so a provider you register after SpinaJS started its own is ignored. Register yours before the app boots.
 
 ## See also

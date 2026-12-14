@@ -140,10 +140,9 @@ describe('fill() refuses a relation value of the wrong shape', function () {
 
       await order.save();
 
-      // insert() leaves an `auto` key to the database, so the row gets 2, not the body's 7
       expect(await rows('uow_order')).to.deep.eq([
         { Id: 1, Total: 10, client_id: 1 },
-        { Id: 2, Total: 5, client_id: 3 },
+        { Id: 7, Total: 5, client_id: 3 },
       ]);
     });
 

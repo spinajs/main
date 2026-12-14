@@ -140,11 +140,16 @@ this.Config = _.merge(this.Config, {
 | `SupportedIsolationLevels` | Isolation levels `transaction()` accepts. Empty by default. |
 | `ResponseSchemaTypes` | Driver-specific JSON-schema shapes for response schemas. See [JSON schema](11-json-schema.md). |
 | `CurrentTransaction` | The `ITransactionContext` in scope on this async path, or `undefined`. |
+| `TransactionInScope` | The transaction a statement issued now runs in or waits for, also while its COMMIT or ROLLBACK is in flight. See [Transactions](08-transactions.md). |
 | `execute(builder)` | Abstract. Executes a builder on the database. |
 | `ping()` | Abstract. Resolves `false` when the database is unreachable. |
 | `connect()` / `disconnect()` | Abstract. Open and close the connection. |
 | `supportedFeatures()` | Abstract. Returns `ISupportedFeature`. |
 | `tableInfo(name, schema?)` | Abstract. Returns the table's `IColumnDescriptor[]`. `findColumn(columns, name)` from `@spinajs/orm` picks one: the exact name, else the only one equal ignoring case, with `Name` spelled as the table spells it. |
+| `schemaExists(schema)` | Whether the schema exists on this connection: a schema on PostgreSQL and MSSQL, a database on MySQL, an attached database on SQLite. Runs a `SchemaExistsQueryBuilder` with the `SchemaExistsCompiler` the driver registers; throws `NotSupported` naming the driver class when it registers none. |
+| `tablesIn(schema?)` | The names of the tables and views of the schema as a `ReadonlySet<string>`, read in one statement; the connection's default schema without one, empty for a schema that does not exist. Runs a `TablesInQueryBuilder` with the driver's `TablesInCompiler`; throws `NotSupported` when it registers none. |
+| `schemas()` | The schemas this connection reads, in lookup order: on PostgreSQL and PGlite the search path of `Options.Schema`, `['public']` when it names none. Other drivers throw `NotSupported` naming the driver class. |
+| `optionsForSchemas(schemas, options = this.Options)` | A copy of `options` changed so that a connection of this driver reads `schemas`, in that order: on PostgreSQL and PGlite `Options.Schema` becomes the list. PGlite throws `NotSupported` when `options` name no `Options.Shared` instance; other drivers throw `NotSupported` naming the driver class. The argument is not changed. |
 | `select<T>()`, `insert()`, `update<T>()`, `del<T>()`, `truncate(table)` | Query builders bound to this connection. See [Query builder](05-query-builder.md). |
 | `now()` | A `RawQuery` holding the database's current instant, from the dialect's `NowExpression`: `where('ExpiresAt', '>', driver.now())`. See [Query builder](05-query-builder.md#filtering). |
 | `ago(amount, unit)` | `now()` less `amount` seconds, minutes, hours or days, as a `RawQuery` the database computes: `where('CreatedAt', '<', driver.ago(7, 'day'))`. From the dialect's `SqlExpressions.ago()`. See [Query builder](05-query-builder.md#filtering). |
@@ -416,55 +421,6 @@ export async function pendingMigrations(): Promise<IMigrationStatusEntry[]> {
     await (await DI.resolve(Orm)).dispose();
   }
 }
-```
-
-## Migration
-
-### 3.1.0: `Orm.resolve()` checks the migrations and never applies them
-
-`Orm.resolve()` runs the boot check instead of migrating; `Migration.OnStartup`, `Orm.Migrator` and `orm.Migrator.ready()` are removed. Run `npx spinajs migrate-up` as a deploy step and remove `Migration.OnStartup` from `db.Connections`. The upgrade steps are in [Migrations: 3.1.0](10-migrations.md#310-the-application-never-migrates).
-
-```ts
-// Before (3.0.x)
-db: { Connections: [{ Name: 'main', Driver: 'orm-driver-mysql', Migration: { OnStartup: true } }] }
-const orm = await DI.resolve(Orm);
-await orm.Migrator.ready();
-
-// After: npx spinajs migrate-up ran in the deploy step
-db: { Connections: [{ Name: 'main', Driver: 'orm-driver-mysql' }] }
-const orm = await DI.resolve(Orm);
-```
-
-### `Orm.resolve()` no longer migrates (3.0.x, history)
-
-Superseded twice: an earlier 3.0.x release had `Orm.resolve()` apply the startup migrations again, and 3.1.0 removed them for good (above). The code below no longer works as written.
-
-The boot migration pass and its `data()` phase moved to `OrmMigrator`, and so did the `db.StrictTableCheck` check of the `Migration.OnStartup` connections; `Orm.resolve()` still checks the others. `IOrmOptions` and `Orm.Migration` are removed.
-
-```ts
-// Before
-await DI.resolve(Orm);
-const status = await (await DI.resolve(Orm, [{ MigrateOnStartup: false }])).Migration.status();
-
-// After: OrmMigrator resolves the Orm, then migrates
-await DI.resolve(OrmMigrator);
-const status = await (await DI.resolve(OrmMigrator, [{ MigrateOnStartup: false }])).Runner.status();
-```
-
-An app that only resolves `Orm` on a `Migration.OnStartup` connection fails at its first model query with `connection <Name> migrates on startup; resolve OrmMigrator before using it`.
-
-### `db.StrictTableCheck` defaults to `true`
-
-`Orm.resolve()` fails when a registered model has no table. Apply the migrations before the app starts, or turn the check off where tables are created after the boot.
-
-```ts
-// Keep the strict check and migrate first (`npx spinajs migrate-up`)
-db: { Connections: [{ Name: 'main', Driver: 'orm-driver-mysql' }] }
-
-// Or opt out, and check once the tables exist
-db: { StrictTableCheck: false, Connections: [{ Name: 'main', Driver: 'orm-driver-mysql' }] }
-await migrator.migrate();
-await orm.reloadTableInfo({ strict: true });
 ```
 
 ## Related

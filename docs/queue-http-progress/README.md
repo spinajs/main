@@ -25,6 +25,10 @@ Installing the package mounts the route: its config adds its `controllers` direc
 | [Job status route](01-job-status-route.md) | `JobsController.getStatus()`: loads the job row, checks `job:read` on it, answers `IJobStatusResponse` or 404. |
 | [Customising the status route](02-customising-the-status-route.md) | Extension points: replace `JobsController` in DI, override `canRead()` and `authzOf()`, move the route to another authz domain or path, unmount it. |
 
+## Recipes
+
+Step-by-step guides for common tasks, from a progress bar and a server-sent events stream to support access to every job: [queue-http-progress recipes](recipes/README.md).
+
 ## Quick start
 
 Emit a job from a route and hand the client the status URL.

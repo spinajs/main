@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import { relative } from 'node:path';
 import type { RuntimeTypeRef, TypeRef } from '@spinajs/manifest';
 import { owningPackage } from './schema/framework-members.js';

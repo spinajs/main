@@ -8,7 +8,7 @@ export const OVERVIEW_LABEL = 'Overview';
 
 const NUMBER_PREFIX = /^(\d+)-/;
 
-export function buildSidebar(pages: readonly DocFileInfo[], groups: readonly IndexGroup[]): SidebarItem[] {
+export function buildSidebar(pages: readonly DocFileInfo[], groups: readonly IndexGroup[], packageFolders: ReadonlySet<string>): SidebarItem[] {
   const byPackage = groupBy(pages, (page) => page.package);
   const bySource = new Map(pages.map((page) => [page.sourcePath, page]));
   const placed = new Set<string>();
@@ -27,7 +27,7 @@ export function buildSidebar(pages: readonly DocFileInfo[], groups: readonly Ind
       if (placed.has(key) || (page === undefined && packagePages === undefined)) continue;
       placed.add(key);
       if (page !== undefined) groupItems.push({ label: page.title, link: page.url });
-      if (member.kind === 'package' && packagePages !== undefined) groupItems.push(packageGroup(member.name, packagePages));
+      if (member.kind === 'package' && packagePages !== undefined) groupItems.push(folderGroup(member.name, packagePages, packageFolders));
     }
     if (groupItems.length > 0) items.push({ label: group.label, items: groupItems });
   }
@@ -36,7 +36,7 @@ export function buildSidebar(pages: readonly DocFileInfo[], groups: readonly Ind
     if (!placed.has(`page:${page.sourcePath}`)) other.push({ label: page.title, link: page.url });
   }
   for (const [name, packagePages] of [...byPackage].sort(([a], [b]) => a.localeCompare(b))) {
-    if (name !== GENERAL_PACKAGE && !placed.has(`package:${name}`)) other.push(packageGroup(name, packagePages));
+    if (name !== GENERAL_PACKAGE && !placed.has(`package:${name}`)) other.push(folderGroup(name, packagePages, packageFolders));
   }
   if (other.length > 0) items.push({ label: OTHER_GROUP, items: other });
   return items;
@@ -52,8 +52,9 @@ export function byFileOrder(a: DocFileInfo, b: DocFileInfo): number {
   return nameA.localeCompare(nameB);
 }
 
-function packageGroup(name: string, pages: readonly DocFileInfo[]): SidebarItem {
-  return { label: name, collapsed: true, items: folderItems(name, pages) };
+function folderGroup(name: string, pages: readonly DocFileInfo[], packageFolders: ReadonlySet<string>): SidebarItem {
+  const overview = packageFolders.has(name) ? undefined : pages.find((page) => page.id === name);
+  return { label: overview?.title ?? name, collapsed: true, items: folderItems(name, pages) };
 }
 
 function folderItems(folder: string, pages: readonly DocFileInfo[]): SidebarItem[] {

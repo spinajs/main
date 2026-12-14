@@ -20,6 +20,7 @@ The package depends on `@spinajs/di`, `@spinajs/configuration-common` and `@spin
 | [Buffer flush and exit dump](02-buffer-flush-and-exit-dump.md) | The `InternalLogger` bootstrapper: flushes the buffer when `Configuration` resolves, prints leftovers on `beforeExit`; how to replace or extend it |
 | [Logger proxy](03-logger-proxy.md) | `InternalLoggerProxy`, a `Log` that forwards to `InternalLogger`; used as the fallback logger before boot; how to replace it |
 | [Log sink (`__log__`)](04-log-sink.md) | The `__log__` factory `InternalLogger` writes to; who registers it and how to plug in your own sink |
+| [Recipes](recipes/README.md) | Task-first guide: see the framework's startup messages in your logs, or on the console after a failed boot |
 
 ## Extension points at a glance
 

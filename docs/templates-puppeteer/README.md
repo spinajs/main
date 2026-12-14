@@ -22,6 +22,10 @@ npm install @spinajs/templates-puppeteer
 | [Browser pool](04-browser-pool.md) | `BrowserPool`: one reused Chromium per renderer, relaunch on crash, close on `dispose()`; render in a remote Chrome |
 | [Local asset server](05-local-asset-server.md) | `LocalAssetServer`: per-render loopback static server, port range, serving extra asset folders |
 
+## Recipes
+
+Step-by-step guides for running the renderer in a Docker container and for capping concurrent renders on one Chromium: [templates-puppeteer recipes](recipes/README.md).
+
 ## Exports
 
 | Export | Kind | Page |

@@ -10,7 +10,7 @@ import { DateTime } from 'luxon';
 
 import { GROUP_TYPE, TEAM_ADMIN_ROLE, TEAM_MEMBER_ROLE, TEAM_OWNER_ROLE, TEAM_PURGED_EVENT, TEAM_TYPE, TeamService } from '../api.js';
 import type { CreateTeamInput, MemberEntry, Page, Paged, PrincipalTeams, PurgeReport, Teammates, TeamSubject, TeamView, UpdateTeamInput } from '../api.js';
-import { asSystem, assertAllowed, domainContainer, execute, rootScope, teamsDomain } from '../host.js';
+import { asSystem, assertAllowed, domainContainer, execute, executeJoin, membershipHook, rootScope, teamsDomain } from '../host.js';
 import { deleteInvitations } from '../invitations/rows.js';
 import { anyTeam, liveGroup, liveTeam, teamLineage } from '../lookup.js';
 import { principalTeammates, principalTeams } from '../membership.js';
@@ -42,18 +42,22 @@ export class DefaultTeamService extends TeamService {
     const description = readDescription(input?.description);
     const owner = ownerOf(actor, input?.owner);
     const parent = input?.parentId == null ? null : await liveTeam(input.parentId, 'parentId');
-    await assertAllowed(actor, 'team:create', parent ? teamRef(parent.id) : rootScope().root());
+    const at = parent ? teamRef(parent.id) : rootScope().root();
+    await assertAllowed(actor, 'team:create', at);
     await this.assertSlugFree(slug);
 
     const now = DateTime.now();
     const team = new Team({ id: randomUUID(), parent_id: parent?.id ?? null, slug, name, description, archived_at: null, deleted_at: null, created_by: createdBy(actor), created_at: now, updated_at: now });
     const scope = teamRef(team.id);
     const linkTo = parent && this.SubTeamsInParent ? parent.id : null;
-    // The owner before the row: a crash after it leaves an inert assignment, never a team without an owner.
-    // SYSTEM: the actor holds nothing on the new team yet; it passed team:create above.
-    const commands: AuthzCommand[] = [{ kind: 'assignment.grant', subject: owner, role: TEAM_OWNER_ROLE, scope }, archivedAttribute(team.id, false)];
+    // The owner before the row: a crash after it leaves an inert team.owner (and, for a newcomer, the tenant.member
+    // the actor was allowed to give), never a team without an owner.
+    // SYSTEM: the actor holds nothing on the new team yet; it passed team:create above, and the hook judged the owner.
+    const admitted = await membershipHook().admit({ actor, subject: owner, teamId: team.id, parent: at });
+    const commands: AuthzCommand[] = [...admitted, { kind: 'assignment.grant', subject: owner, role: TEAM_OWNER_ROLE, scope }, archivedAttribute(team.id, false)];
     await execute(SYSTEM, commands, reasonOf('create', actor));
-    const undoOwner = () => execute(SYSTEM, [{ kind: 'assignment.revokeWhere', scope, subject: owner, role: TEAM_OWNER_ROLE }, { kind: 'scope.setAttributes', scope, patch: { archived: null } }], reasonOf('create-undo', actor));
+    const undoAdmitted = admitted.flatMap((c): AuthzCommand[] => (c.kind === 'assignment.grant' ? [{ kind: 'assignment.revokeWhere', scope: c.scope, subject: c.subject, role: c.role }] : []));
+    const undoOwner = () => execute(SYSTEM, [{ kind: 'assignment.revokeWhere', scope, subject: owner, role: TEAM_OWNER_ROLE }, { kind: 'scope.setAttributes', scope, patch: { archived: null } }, ...undoAdmitted], reasonOf('create-undo', actor));
     await undoOnFailure(() => asSystem(() => team.insert()), undoOwner);
     // The sub-team link after the row, as for a group: a crash before it leaves a sub-team whose members do not reach the parent.
     if (linkTo) {
@@ -154,7 +158,8 @@ export class DefaultTeamService extends TeamService {
     const s = await this.memberSubject(team.id, subject);
     const r = readRole(role);
     await assertAllowed(actor, 'team:members.manage', teamRef(team.id));
-    await execute(actor, [{ kind: 'assignment.grant', subject: toAssignmentSubject(s), role: r, scope: teamRef(team.id) }], reasonOf('add-member', actor));
+    const join: AuthzCommand = { kind: 'assignment.grant', subject: toAssignmentSubject(s), role: r, scope: teamRef(team.id) };
+    await executeJoin(actor, [join], await membershipHook().admit({ actor, subject: s, teamId: team.id }), reasonOf('add-member', actor));
   }
 
   async removeTeamMember(actor: Principal, teamId: string, subject: TeamSubject): Promise<void> {
@@ -173,7 +178,8 @@ export class DefaultTeamService extends TeamService {
     await assertAllowed(actor, 'team:roles.manage', teamRef(team.id));
     const subjectRef = toAssignmentSubject(s);
     // Revoke first: the guard judges the removal (ranks, keepHolders) before the new role exists.
-    await execute(actor, [unlink(subjectRef, teamRef(team.id)), { kind: 'assignment.grant', subject: subjectRef, role: r, scope: teamRef(team.id) }], reasonOf('set-role', actor));
+    const commands: AuthzCommand[] = [unlink(subjectRef, teamRef(team.id)), { kind: 'assignment.grant', subject: subjectRef, role: r, scope: teamRef(team.id) }];
+    await executeJoin(actor, commands, await membershipHook().admit({ actor, subject: s, teamId: team.id }), reasonOf('set-role', actor));
   }
 
   async transferOwnership(actor: Principal, teamId: string, to: PrincipalRef, opts: { readonly keepAs?: string | null } = {}): Promise<void> {
@@ -191,7 +197,7 @@ export class DefaultTeamService extends TeamService {
     commands.push({ kind: 'assignment.revokeWhere', scope, subject: self, role: TEAM_OWNER_ROLE });
     // The guard runs per command: the new owner exists before the old one goes (keepHolders), and the actor's own
     // keepAs grant is judged while the actor is still owner (escalation).
-    await execute(actor, commands, reasonOf('transfer', actor));
+    await executeJoin(actor, commands, await membershipHook().admit({ actor, subject: target, teamId: team.id }), reasonOf('transfer', actor));
   }
 
   async grant(actor: Principal, subject: TeamSubject, role: string, scope: ResourceRef): Promise<void> {
@@ -199,8 +205,9 @@ export class DefaultTeamService extends TeamService {
     const r = readRole(role);
     const at = readScope(scope);
     await assertSubjectExists(s);
-    await this.assertRolesAt(actor, at);
-    await execute(actor, [{ kind: 'assignment.grant', subject: toAssignmentSubject(s), role: r, scope: at }], reasonOf('grant', actor));
+    const teamId = await this.assertRolesAt(actor, at);
+    const commands: AuthzCommand[] = [{ kind: 'assignment.grant', subject: toAssignmentSubject(s), role: r, scope: at }];
+    await executeJoin(actor, commands, teamId === undefined ? [] : await membershipHook().admit({ actor, subject: s, teamId }), reasonOf('grant', actor));
   }
 
   async revoke(actor: Principal, subject: TeamSubject, role: string, scope: ResourceRef): Promise<void> {
@@ -337,12 +344,14 @@ export class DefaultTeamService extends TeamService {
     return s;
   }
 
-  /** At teams and groups teams decide; at any other scope AuthzAdmin's permission for that scope type does. */
-  protected async assertRolesAt(actor: Principal, at: ResourceRef): Promise<void> {
-    if (at.type === TEAM_TYPE) await liveTeam(at.id, 'scope');
-    else if (at.type === GROUP_TYPE) await liveGroup(at.id, 'scope');
-    else return;
+  /** At teams and groups teams decide, and the team is answered; at any other scope AuthzAdmin's permission for that scope type does. */
+  protected async assertRolesAt(actor: Principal, at: ResourceRef): Promise<string | undefined> {
+    let teamId: string;
+    if (at.type === TEAM_TYPE) teamId = (await liveTeam(at.id, 'scope')).id;
+    else if (at.type === GROUP_TYPE) teamId = (await liveGroup(at.id, 'scope')).team_id;
+    else return undefined;
     await assertAllowed(actor, 'team:roles.manage', at);
+    return teamId;
   }
 
   protected async assertSlugFree(slug: string): Promise<void> {
