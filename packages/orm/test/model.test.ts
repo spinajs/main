@@ -1058,7 +1058,7 @@ describe('General model tests', () => {
     expect(model.UpdatedAt).to.be.not.null;
   });
 
-  it('Model should create uuid', async () => {
+  it('Model leaves a @Primary() @Uuid() key to the database, even when table info keeps the Uuid flag', async () => {
     const tableInfoStub = sinon.stub(FakeSqliteDriver.prototype, 'tableInfo');
     tableInfoStub.withArgs('TestTable6', undefined).returns(
       new Promise((res) => {
@@ -1115,9 +1115,7 @@ describe('General model tests', () => {
       Property6: 'test',
     });
 
-    expect(model.Id).to.be.not.null;
-    expect(model.Id).to.be.a('string');
-
+    expect(model.Id).to.equal(null);
   });
 
   it('Model should refresh', async () => {

@@ -99,7 +99,26 @@ function defineModels() {
     public Plain: string;
   }
 
-  return { Flagged, Stamped, Ghost, Twin, Filled };
+  @Connection(CONNECTION)
+  @Model('keyed')
+  class Keyed extends ModelBase {
+    @Primary()
+    @Uuid()
+    public Id: string;
+
+    @Uuid()
+    public Ref: string;
+  }
+
+  @Connection(CONNECTION)
+  @Model('client_keyed')
+  class ClientKeyed extends ModelBase {
+    @Primary({ generated: 'uuid' })
+    @Uuid()
+    public Id: string;
+  }
+
+  return { Flagged, Stamped, Ghost, Twin, Filled, Keyed, ClientKeyed };
 }
 
 const MANIFEST = testManifest({
@@ -108,6 +127,8 @@ const MANIFEST = testManifest({
     entry('Twin', 'twins', [col('Id', { family: 'integer', inferred: true }, { primary: true })]),
     { ...entry('Twin', 'twins', [col('Id', { family: 'integer', inferred: true }, { primary: true })]), id: '@acme/twins:Twin' },
     entry('Filled', 'filled', [col('Id', { family: 'integer', inferred: true }, { primary: true }), ...['Created', 'Updated', 'Ref', 'Plain'].map((name) => col(name, { family: name === 'Ref' || name === 'Plain' ? 'text' : 'datetime', inferred: true }))]),
+    entry('Keyed', 'keyed', [col('Id', { family: 'text', inferred: true }, { primary: true }), col('Ref', { family: 'text', inferred: true })]),
+    entry('ClientKeyed', 'client_keyed', [col('Id', { family: 'text', inferred: true }, { primary: true })]),
   ],
 });
 
@@ -139,6 +160,8 @@ describe('db.Models.Source = manifest at boot', () => {
     TABLES.set('ghosts', [live('Id', 'INTEGER', { PrimaryKey: true }), live('Legacy', 'TEXT')]);
     TABLES.set('twins', [live('Id', 'INTEGER', { PrimaryKey: true }), live('Legacy', 'TEXT')]);
     TABLES.set('filled', [live('Id', 'INTEGER', { PrimaryKey: true }), ...['Created', 'Updated', 'Ref', 'Plain'].map((name) => live(name, 'TEXT'))]);
+    TABLES.set('keyed', [live('Id', 'TEXT', { PrimaryKey: true }), live('Ref', 'TEXT')]);
+    TABLES.set('client_keyed', [live('Id', 'TEXT', { PrimaryKey: true })]);
   });
 
   afterEach(async () => {
@@ -171,6 +194,20 @@ describe('db.Models.Source = manifest at boot', () => {
     const columns = extractModelDescriptor(models.Flagged)!.Columns;
     expect(columns.find((c) => c.Name === 'Ref')!.Uuid).to.equal(true);
     expect(columns.find((c) => c.Name === 'Note')!.Ignore).to.equal(true);
+  });
+
+  for (const modelSource of ['database', 'manifest'] as const) {
+    it(`leaves a @Primary() @Uuid() key to the database under '${modelSource}'; generated: 'uuid' still fills it`, async () => {
+      source = modelSource;
+      await boot();
+      expect(new models.Keyed().Id).to.be.oneOf([null, undefined]);
+      expect(new models.ClientKeyed().Id).to.match(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    });
+  }
+
+  it('still fills a @Uuid() column that is not a key under the manifest source', async () => {
+    await boot();
+    expect(new models.Keyed().Ref).to.match(/^[0-9a-f-]{36}$/);
   });
 
   it('warns again only the drift of the models a non-strict reload read', async () => {
