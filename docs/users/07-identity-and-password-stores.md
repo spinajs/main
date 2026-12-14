@@ -233,7 +233,7 @@ const changed = await store.set(ref, newHash, oldHash);
 | logs on the `rbac` log | logs on the `users` log |
 | `DI.unregister(UserAccountSink)` | `DI.unregister(UserPasswordStateHook)` |
 
-Before, a subclass of `UserAccountSink` took its place: the app called `DI.unregister(UserAccountSink)` and registered the subclass under the 3.0 authn event sink port. The [upgrade guide](../upgrading/4.0.md#authentication-events-go-to-listeners) names that port and its replacement.
+Before, a subclass of `UserAccountSink` took its place: the app called `DI.unregister(UserAccountSink)` and registered the subclass under the 3.0 authn event sink port, which `AuthnEventListener` replaced.
 
 ```ts
 import type { IdentityRef } from '@spinajs/authn/contracts';

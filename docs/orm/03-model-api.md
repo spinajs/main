@@ -177,6 +177,7 @@ its connections and `OrmConnectionMissing` (with `connection`) when no connectio
 - A service that queries models injects the `Orm` (`@Autoinject(Orm)`); resolving the service then resolves the `Orm` first.
 - Construct a model after `Orm` has resolved. `fill()` resolves the connection's container and throws `model <Name> have invalid connection ...` when it cannot.
 - `fill(data)`, and so `new Model(data)`, `Model.create(data)`, `getOrCreate()`, `getOrNew()` and `update(data)`, take only the model's columns and relations. Any other key is dropped silently: a class property that is no column, a setter the class declares, a method, `constructor`, `__proto__`, `PrimaryKeyValue`, the model's own state such as `__snapshot__`. Assign non-column state after construction.
+- A model that declares its own `fill` method overrides `ModelBase.fill()`; the constructor calls it for the initial data.
 - `hydrate(row)` is for database rows and assigns every key of the row. Never pass request data to it; call `fill()`.
 - `get()`, `first()`, `last()`, `newest()` and `oldest()` resolve `undefined` when nothing matches, although their return type is the model.
 - Static `insert()` is `async`: it returns a promise, not the `InsertQueryBuilder` its type declares. Pass everything through `data` and `behaviour`.

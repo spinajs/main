@@ -57,7 +57,7 @@ describe('listDocFiles', () => {
     const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
     const files = await listDocFiles(repoRoot);
     expect(files).toContain('README.md');
-    expect(files).toContain('upgrading/4.0.md');
+    expect(files).toContain('whats-new-4.0.md');
     expect(files.filter((file) => file.startsWith('superpowers/') || file.startsWith('plans/'))).toEqual([]);
   });
 });

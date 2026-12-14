@@ -250,8 +250,6 @@ graphify-out/
 !/docs/workflow/
 !/docs/workflow-http/
 # docs-packages-end
-# Release upgrade guides ( not a package docs folder )
-!/docs/upgrading/
 # Cross-package recipes ( not a package docs folder )
 !/docs/recipes/
 # Top-level docs pages

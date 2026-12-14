@@ -12,7 +12,7 @@ Take an app from `npm run build` to a container that boots the code you reviewed
 
 - Dev dependencies: `@spinajs/cli`, `@spinajs/compiler`, and for the generators `@spinajs/openapi` or `@spinajs/client`
 - Runtime: `@spinajs/configuration`, `@spinajs/orm-cli` for the migration commands, `@spinajs/telemetry` for the health endpoint
-- An ESM project on Node 22: `"type": "module"`, `module` and `moduleResolution` set to `nodenext`, `.js` extensions on relative imports ([Upgrading to 4.0](../upgrading/4.0.md))
+- An ESM project on Node 22: `"type": "module"`, `module` and `moduleResolution` set to `nodenext`, `.js` extensions on relative imports ([ESM and Node 22](../whats-new-4.0.md#esm-and-node-22))
 
 ## Steps
 
