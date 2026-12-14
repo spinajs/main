@@ -15,7 +15,14 @@ interface Forward {
   index: number;
   steps: Step[];
   rest: boolean;
+  /** The length of the registration path a cycle started from; a cycle may add MAX_STEPS past it and the own path. */
+  base: number;
 }
+
+// How many steps a cycle may add to a path past the longest path its function writes into the cycle and the base.
+const MAX_STEPS = 4;
+// How many paths a cycle built a function keeps; a walker over many properties builds exponentially many.
+const MAX_CYCLIC = 256;
 
 type FunctionWithBody = (ts.FunctionDeclaration | ts.MethodDeclaration | ts.ConstructorDeclaration | ts.ArrowFunction | ts.FunctionExpression) & { body: ts.Node };
 
@@ -96,81 +103,131 @@ function argumentsOf(call: ts.CallExpression | ts.NewExpression): ts.Expression[
   return spread === -1 ? all : all.slice(0, spread);
 }
 
-interface Reading {
+interface Frame {
   fn: ts.Node;
-  /** The lowest index on `reading` of a function this read came back to, or got a pending result of. */
-  lowest: number;
-  /** The functions that read this one's partial result, this one included. */
-  cycle: Set<ts.Node>;
+  partial: Forward[];
+  reentered: boolean;
+  /** Indices on `open` of the frames below this one whose partial result it read. */
+  deps: Set<number>;
 }
 
-const forwardsRead = new WeakMap<ts.Node, Forward[]>();
-// Results that read a function still being read lower on the stack: kept until that function is done, then read again.
-const pending = new Map<ts.Node, { forwards: Forward[]; lowest: number }>();
-const reading: Reading[] = [];
-/** Functions whose forwards miss what goes around a cycle; their callers get a CMP001 note. */
-const onCycle = new WeakSet<ts.Node>();
+interface Unsettled {
+  forwards: Forward[];
+  deps: Set<number>;
+}
 
-const cameBackTo = (at: number): void => {
-  const head = reading.at(at);
-  if (!head) return;
-  head.cycle.add(head.fn);
-  for (const r of reading.slice(at + 1)) {
-    r.lowest = Math.min(r.lowest, at);
-    head.cycle.add(r.fn);
+const settled = new WeakMap<ts.Node, Forward[]>();
+// Results read against a partial result, reused until a frame they read reads again or is done.
+const unsettled = new Map<ts.Node, Unsettled>();
+const open: Frame[] = [];
+/** Functions whose forwards miss paths a cycle cut, their own or a callee's; their callers get a CMP001 note. */
+const truncated = new WeakSet<ts.Node>();
+
+const dependOn = (index: number): void => {
+  for (const f of open.slice(index + 1)) f.deps.add(index);
+};
+
+const forgetReadersOf = (index: number): void => {
+  for (const [fn, entry] of unsettled) if (entry.deps.has(index)) unsettled.delete(fn);
+};
+
+// A done frame's result is what its readers read in its last round, but it is final only once the frames it read are:
+// its readers wait on those instead. A cut in that last round reaches them too.
+const releaseReadersOf = (index: number, frameDeps: Set<number>, cut: boolean): void => {
+  for (const [fn, entry] of unsettled) {
+    if (!entry.deps.delete(index)) continue;
+    if (cut) truncated.add(fn);
+    for (const dep of frameDeps) entry.deps.add(dep);
+    if (entry.deps.size > 0) continue;
+    unsettled.delete(fn);
+    settled.set(fn, entry.forwards);
   }
 };
 
 /**
- * A call that comes back to a function still being read forwards nothing there, so a cycle is followed once from the
- * function a call enters it at. A result that read such a partial result is not kept past that function, so whichever
- * function of the cycle is read first, a call gets at least the cycle followed once from the function it enters; it may
- * get more when another function of its cycle was read before. When the function forwards something, the functions that
- * read its partial result are marked: what goes around the cycle again is not checked. One that forwards nothing lost
- * nothing.
+ * A function inside a cycle is read against the partial result of the function the cycle re-enters. Such a result is not
+ * settled, and the re-entered function is read again until its result stops growing, so the order calls are met in does
+ * not matter unless a path is cut. The fixpoint exists because a path a cycle builds is bounded (see `readForwards`).
  */
 function forwardsOf(fn: FunctionWithBody, ctx: ExtractorContext): Forward[] {
-  const known = forwardsRead.get(fn);
-  if (known) return known;
-  const at = reading.findIndex((r) => r.fn === fn);
-  if (at >= 0) {
-    cameBackTo(at);
-    return [];
+  const done = settled.get(fn);
+  if (done) return done;
+  const at = open.findIndex((f) => f.fn === fn);
+  const reentered = at >= 0 ? open.at(at) : undefined;
+  if (reentered) {
+    reentered.reentered = true;
+    dependOn(at);
+    return reentered.partial;
   }
-  const waiting = pending.get(fn);
-  if (waiting) {
-    cameBackTo(waiting.lowest);
-    return waiting.forwards;
+  const cached = unsettled.get(fn);
+  if (cached) {
+    for (const index of cached.deps) dependOn(index);
+    return cached.forwards;
   }
-  const index = reading.length;
-  const frame: Reading = { fn, lowest: index, cycle: new Set() };
-  reading.push(frame);
-  const forwards = readForwards(fn, ctx);
-  reading.pop();
-  for (const [f, entry] of pending) if (entry.lowest === index) pending.delete(f);
-  if (forwards.length > 0) for (const f of frame.cycle) onCycle.add(f);
-  if (frame.lowest < index) pending.set(fn, { forwards, lowest: frame.lowest });
-  else forwardsRead.set(fn, forwards);
-  return forwards;
+  const index = open.length;
+  const frame: Frame = { fn, partial: [], reentered: false, deps: new Set() };
+  open.push(frame);
+  for (;;) {
+    frame.reentered = false;
+    const next = readForwards(fn, ctx);
+    const grew = next.length > frame.partial.length;
+    frame.partial = next;
+    if (!frame.reentered || !grew) break;
+    forgetReadersOf(index);
+  }
+  open.pop();
+  releaseReadersOf(index, frame.deps, truncated.has(fn));
+  if (frame.deps.size === 0) settled.set(fn, frame.partial);
+  else unsettled.set(fn, { forwards: frame.partial, deps: frame.deps });
+  return frame.partial;
 }
 
+/** How many times a function body was read for forwards; a test bounds it. */
+export const forwarderReads = { count: 0 };
+
+const keyOf = ({ index, steps, rest }: Forward): string => JSON.stringify([index, steps, rest]);
+
+/**
+ * A forward read from a result that is not final yet (a cycle) may grow with each round (`f(o) { f(o.inner) }`). It is
+ * dropped once it is longer than MAX_STEPS plus the longest path the function writes into such a call plus its base, and
+ * at most MAX_CYCLIC of them, the shortest, are kept. A function that drops one, or reads the result of one that did, is
+ * marked.
+ */
 function readForwards(fn: FunctionWithBody, ctx: ExtractorContext): Forward[] {
-  const out = new Map<string, Forward>();
-  const add = ({ expr, steps: after }: Passed): void => {
+  forwarderReads.count++;
+  const kept = new Map<string, Forward>();
+  const cyclic = new Map<string, Forward>();
+  let ownLongest = 0;
+  let cut = false;
+  const add = ({ expr, steps: after }: Passed, from: Forward | undefined): void => {
     const path = parameterPath(expr, ctx.checker);
     const index = path ? fn.parameters.indexOf(path.param) : -1;
     if (!path || index < 0) return;
-    const forward = { index, steps: [...path.steps, ...after], rest: path.param.dotDotDotToken !== undefined };
-    out.set(JSON.stringify(forward), forward);
+    const steps = [...path.steps, ...after];
+    const forward: Forward = { index, steps, rest: path.param.dotDotDotToken !== undefined, base: from ? from.base : steps.length };
+    if (!from) {
+      kept.set(keyOf(forward), forward);
+      return;
+    }
+    ownLongest = Math.max(ownLongest, path.steps.length);
+    const known = cyclic.get(keyOf(forward));
+    if (!known || forward.base > known.base) cyclic.set(keyOf(forward), forward);
   };
   const visit = (node: ts.Node): void => {
     const site = registeredSchema(node, ctx);
-    if (site?.schema) add({ expr: site.schema, steps: [] });
-    for (const argument of forwardedArguments(node, ctx, fn)) for (const passed of passedAt(argument.expr, argument.steps)) add(passed);
+    if (site?.schema) add({ expr: site.schema, steps: [] }, undefined);
+    const markCut = (): void => {
+      cut = true;
+    };
+    for (const argument of forwardedArguments(node, ctx, markCut)) for (const passed of passedAt(argument.expr, argument.steps)) add(passed, argument.from);
     ts.forEachChild(node, visit);
   };
   visit(fn.body);
-  return [...out.values()];
+  const fresh = [...cyclic].filter(([key]) => !kept.has(key)).map(([, forward]) => forward);
+  const within = fresh.filter((f) => f.steps.length <= MAX_STEPS + ownLongest + f.base).sort((a, b) => a.steps.length - b.steps.length);
+  if (within.length < fresh.length || within.length > MAX_CYCLIC) cut = true;
+  if (cut) truncated.add(fn);
+  return [...kept.values(), ...within.slice(0, MAX_CYCLIC)];
 }
 
 /** An expression and the path left to follow in it. */
@@ -180,21 +237,24 @@ interface Passed {
 }
 
 /**
- * The arguments of a call that its callee forwards to a registration, each with the path left to follow in it. A function
- * that reads a marked function's result misses what that one misses, so it is marked too.
+ * The arguments of a call that its callee forwards to a registration, each with the path left to follow in it, and the
+ * callee's forward when its result is not final yet.
  */
-function forwardedArguments(node: ts.Node, ctx: ExtractorContext, reader?: ts.Node): Passed[] {
+function forwardedArguments(node: ts.Node, ctx: ExtractorContext, onCut?: () => void): Array<Passed & { from: Forward | undefined }> {
   if (!(ts.isCallExpression(node) || ts.isNewExpression(node)) || isRegistrarCall(node)) return [];
   const callee = calleeOf(node, ctx.checker);
   if (!callee) return [];
   const args = argumentsOf(node);
   const forwards = forwardsOf(callee, ctx);
-  if (reader && onCycle.has(callee)) onCycle.add(reader);
-  return forwards.flatMap(({ index, steps, rest }) => {
+  if (onCut && truncated.has(callee)) onCut();
+  const final = settled.has(callee);
+  return forwards.flatMap((forward) => {
+    const { index, steps, rest } = forward;
+    const from = final ? undefined : forward;
     const arg = args.at(index);
-    if (!rest) return arg ? [{ expr: arg, steps }] : [];
+    if (!rest) return arg ? [{ expr: arg, steps, from }] : [];
     const [first, ...after] = steps;
-    return first === 'each' ? args.slice(index).map((expr) => ({ expr, steps: after })) : [];
+    return first === 'each' ? args.slice(index).map((expr) => ({ expr, steps: after, from })) : [];
   });
 }
 
@@ -229,9 +289,9 @@ export function schemasPassedBy(node: ts.Node, ctx: ExtractorContext): ts.Expres
   return schemasIn(forwardedArguments(node, ctx).flatMap(({ expr, steps }) => passedAt(expr, steps)));
 }
 
-/** A call of a function whose forwards miss what goes around a cycle, for a CMP001 note at the call. */
+/** A call of a function whose forwards miss paths a cycle cut, for a CMP001 note at the call. */
 export function forwardingCutAt(node: ts.Node, ctx: ExtractorContext): { callee: string } | undefined {
   if (!(ts.isCallExpression(node) || ts.isNewExpression(node))) return undefined;
   const callee = calleeOf(node, ctx.checker);
-  return callee && onCycle.has(callee) ? { callee: node.expression.getText() } : undefined;
+  return callee && truncated.has(callee) ? { callee: node.expression.getText() } : undefined;
 }
