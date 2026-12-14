@@ -7,7 +7,7 @@ import { DateTime } from 'luxon';
 import { isThenable } from '@spinajs/util';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { createQuery, DeleteQueryBuilder, InsertQueryBuilder, QueryBuilder, SelectQueryBuilder, UpdateQueryBuilder } from './builders.js';
-import { autoKeyColumns, constructedJunctionColumns, junctionRow, settleJunction } from './junction-rows.js';
+import { autoKeyColumns, constructedJunctionColumns, junctionRow, setJunctionProperties, settleJunction } from './junction-rows.js';
 import type { IJunctionColumns, IJunctionLink } from './junction-rows.js';
 import type { ModelBase } from './model.js';
 import type { Orm } from './orm.js';
@@ -551,8 +551,9 @@ export class ManyToManyRelationList<T extends ModelBase, O extends ModelBase> ex
   protected junctionModelDescriptor: IModelDescriptor | null;
 
   /**
-   * Junction rows by member instance. Kept here, not on the target: through the identity map
-   * one target can sit in several owners' lists, each linked by its own junction row.
+   * Junction rows by member instance, the source of truth for links. Kept here rather than on the target: one target
+   * instance can sit in several owners' lists, each linked by its own junction row. `populate()` also sets a member's
+   * `@JunctionTable()` property, as a convenience.
    */
   protected junctions = new Map<T, ModelBase>();
 
@@ -799,6 +800,7 @@ export class ManyToManyRelationList<T extends ModelBase, O extends ModelBase> ex
         // rather than push null into the member list.
         if (member !== null && member !== undefined) {
           this.add(member, row);
+          setJunctionProperties(member, row);
         }
       }
     }

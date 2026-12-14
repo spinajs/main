@@ -23,7 +23,7 @@ import { UnitOfWork } from './unit-of-work.js';
 import { quoterOf } from './quoting.js';
 import { registerModelBase } from './model-registry.js';
 import { columnToDb, hydratedKey, hydratedValue } from './column-values.js';
-import { assertUpdateKey, effectiveForeignKeys, updateValues, writeBackRelationKeys } from './relation-keys.js';
+import { assertUpdateKey, effectiveForeignKeys, insertValues, missingKeyColumns, updateValues, writeBackRelationKeys } from './relation-keys.js';
 import { columnRestore, guardRelationKeys } from './write-guards.js';
 import { rowHooks, withRowHooks } from './model-hook-runner.js';
 import type { RowHooks } from './model-hook-runner.js';
@@ -75,7 +75,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    * Diff baseline: a value copy of every persisted column, taken when the row was last read
    * from or written to the database. `null` means the row has never been in the database, which
    * is what classifies it as an INSERT - not the presence of a primary key, because
-   * `setDefaults()` pre-fills @Uuid keys on construction. Written only by `takeSnapshot()` and
+   * `setDefaults()` pre-fills `uuid`-generated keys (`@Primary({ generated: 'uuid' })`) on construction. Written only by `takeSnapshot()` and
    * `clearSnapshot()`.
    */
   private __snapshot__: IModelSnapshot | null = null;
@@ -266,7 +266,7 @@ export class ModelBase<M = unknown> implements IModelBase {
   /**
    * `true` until the row has been in the database: the diff baseline is `null`. This is what
    * classifies the model as an INSERT - not the presence of a primary key, because
-   * `setDefaults()` pre-fills @Uuid keys on construction.
+   * `setDefaults()` pre-fills `uuid`-generated keys (`@Primary({ generated: 'uuid' })`) on construction.
    */
   public get IsNew(): boolean {
     return this.__snapshot__ === null;
@@ -1009,7 +1009,7 @@ export class ModelBase<M = unknown> implements IModelBase {
     const { query, description } = this.createInsertQuery();
     query.Context.instanceWrite = true;
     const sResponseMapper = query.Container.resolve(ServerResponseMapper);
-    const values = this.toSql();
+    const values = insertValues(this);
     guardRelationKeys(query, [this], 'insert');
 
     switch (insertBehaviour) {
@@ -1143,12 +1143,15 @@ export class ModelBase<M = unknown> implements IModelBase {
    * sets default values for model. values are taken from DB default column prop
    */
   protected setDefaults() {
+    const keys = this.ModelDescriptor!.PrimaryKey ?? [];
     this.ModelDescriptor!.Columns?.forEach((c) => {
       if (c.Ignore) {
         return;
       }
 
-      if (c.Uuid) {
+      // A `@Primary() @Uuid()` key is the database's to generate, whichever source the columns came from; an
+      // application-generated key is `@Primary({ generated: 'uuid' })`, filled by generateClientSideKeys() below.
+      if (c.Uuid && !keys.includes(c.Name)) {
         (this as any)[c.Name] = uuidv4();
       } else if (c.DefaultValue instanceof RawQuery) {
         // a server-side expression (postgres `gen_random_uuid()`, `CURRENT_TIMESTAMP`): left unset so the insert takes it
@@ -1232,8 +1235,8 @@ function storesKeyAsGiven(model: ModelBase): boolean {
 
 /**
  * ON CONFLICT needs one arbiter: the key when the row carries it, else the single unique
- * column the row carries. Naming every unique column at once matches no single constraint on
- * postgres or sqlite. With several unique columns there is nothing to choose, so the old
+ * constraint the row carries. Naming every unique column at once matches no single constraint on
+ * postgres or sqlite. With several unique constraints there is nothing to choose, so the old
  * default stays: MySQL's ON DUPLICATE KEY ignores the target and keeps working there.
  */
 function _upsertTarget(row: any, description: IModelDescriptor): string[] | undefined {
@@ -1243,22 +1246,54 @@ function _upsertTarget(row: any, description: IModelDescriptor): string[] | unde
     return keys;
   }
 
-  return _businessKeyTarget(has, description);
+  return _businessKeyTarget((c) => Reflect.get(row, c), description);
 }
 
 /**
- * The static upsert's arbiter: the single non-key unique column the row carries, also when it carries its key (an
- * upsert by a business key), else the key. The untargeted form names the key too on postgres (which flags it
- * `Unique`), and the key with a unique column matches no constraint on postgres or sqlite.
+ * The static upsert's arbiter: the single non-key unique constraint the row carries in full, also when it carries its
+ * key (an upsert by a business key), else the key. The untargeted form names the key too on postgres (which flags it
+ * `Unique`), and the key with a unique column matches no constraint on postgres or sqlite. A NULL member is carried
+ * only by a NULLS NOT DISTINCT constraint: any other never conflicts on it.
  */
-function _businessKeyTarget(has: (column: string) => boolean, description: IModelDescriptor): string[] | undefined {
-  const unique = description.Columns.filter((c) => c.Unique && !c.PrimaryKey && has(c.Name)).map((c) => c.Name);
-  if (unique.length > 1) {
+function _businessKeyTarget(valueOf: (column: string) => unknown, description: IModelDescriptor): string[] | undefined {
+  const carries = (constraint: IUniqueConstraint) => constraint.columns.every((c) => valueOf(c) !== undefined && (valueOf(c) !== null || constraint.nullsNotDistinct));
+  // A redundant unique index on the columns of a UNIQUE is the same target.
+  const carried = _.uniqBy(_uniqueConstraints(description).filter(carries), (constraint) => JSON.stringify([...constraint.columns].sort()));
+  if (carried.length > 1) {
     return undefined;
   }
 
   const keys = pkColumns(description);
-  return unique.length === 1 ? unique : keys.length > 0 ? keys : undefined;
+  return carried.length === 1 ? carried[0].columns : keys.length > 0 ? keys : undefined;
+}
+
+interface IUniqueConstraint {
+  columns: string[];
+  nullsNotDistinct: boolean;
+}
+
+/**
+ * The model's non-key unique constraints. A column of a composite UNIQUE is flagged `Unique` too, but alone it matches
+ * no constraint: its constraint is the set of the columns that name it in `UniqueConstraints`.
+ */
+function _uniqueConstraints(description: IModelDescriptor): IUniqueConstraint[] {
+  const named = new Map<string, IUniqueConstraint>();
+  const single: IUniqueConstraint[] = [];
+  for (const column of description.Columns) {
+    if (column.UniqueConstraints) {
+      for (const name of column.UniqueConstraints) {
+        const constraint = named.get(name) ?? { columns: [], nullsNotDistinct: column.NullsNotDistinct?.includes(name) === true };
+        constraint.columns.push(column.Name);
+        named.set(name, constraint);
+      }
+    } else if (column.Unique && !column.PrimaryKey) {
+      single.push({ columns: [column.Name], nullsNotDistinct: false });
+    }
+  }
+
+  // A constraint holding the whole key is implied by it: UNIQUE (TenantId, Id) is no business key.
+  const keys = pkColumns(description);
+  return [...single, ...[...named.values()].filter((constraint) => !(keys.length > 0 && keys.every((k) => constraint.columns.includes(k))))];
 }
 
 /**
@@ -1301,8 +1336,7 @@ function _applyInsertBehaviour(query: InsertQueryBuilder, description: IModelDes
       query.orIgnore();
       break;
     case InsertBehaviour.InsertOrUpdate: {
-      const has = (c: string) => Reflect.get(values, c) !== undefined && Reflect.get(values, c) !== null;
-      query.onDuplicate(_businessKeyTarget(has, description)).update(_upsertColumns(query, description, values, row instanceof ModelBase ? row : undefined));
+      query.onDuplicate(_businessKeyTarget((c) => Reflect.get(values, c), description)).update(_upsertColumns(query, description, values, row instanceof ModelBase ? row : undefined));
       break;
     }
     case InsertBehaviour.InsertOrReplace:
@@ -1820,9 +1854,19 @@ export const MODEL_STATIC_MIXINS = staticMixins({
       wherePk(query, description, pk);
     }
 
-    // check for all unique columns ( unique constrain )
-    description.Columns.filter((c) => c.Unique).forEach((c) => {
-      query.andWhere(c.Name, (data as any)[c.Name]);
+    // PostgreSQL and MySQL report a primary key column as Unique too. A key column is matched by `pk` when
+    // one is given, and skipped when `data` lacks it (a generated key); a missing non-key Unique value still rejects.
+    description.Columns.filter((c) => c.Unique || c.PrimaryKey).forEach((c) => {
+      if (c.PrimaryKey && pk !== null) {
+        return;
+      }
+
+      const value: unknown = Reflect.get(data ?? {}, c.Name);
+      if (c.PrimaryKey && value === undefined) {
+        return;
+      }
+
+      query.andWhere(c.Name, value);
     });
 
     _prepareOrderBy(description, query);
@@ -1843,7 +1887,7 @@ export const MODEL_STATIC_MIXINS = staticMixins({
 
     // check for all unique columns ( unique constrain )
     // skip columns that don't have a value in the provided data
-    description.Columns.filter((c) => c.Unique || c.PrimaryKey).forEach((c) => {
+    description.Columns.filter((c) => c.Unique || c.PrimaryKey || (c.UniqueConstraints?.length ?? 0) > 0).forEach((c) => {
       const value = (data as any)?.[c.Name];
       if (value !== undefined) {
         query.andWhere(c.Name, value);

@@ -21,6 +21,10 @@ For sockets, install `@spinajs/http-socket` too (an optional peer dependency) an
 | [Tenant of a socket connection](03-sockets.md) | `TenantSocketContext`: one tenant per connection, resolved in the handshake and copied into every call |
 | [Configuration](04-configuration.md) | Every `tenancy.http.*` key: the chain, the header, the base domains, the refusal status |
 
+## Recipes
+
+Step-by-step guides for common tasks, from choosing where a request names its tenant to custom domains, operator routes and refusals: [tenancy-http recipes](recipes/README.md).
+
 ## Quick start
 
 Require a tenant on every route, serve tenants on subdomains of `app.example.com` and on their own domains, and keep the health check open.
