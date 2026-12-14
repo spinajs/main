@@ -40,6 +40,10 @@ It needs a configured queue (a transport and the `queue_jobs` table, see [`@spin
 | Worker configuration | `Configuration`, singleton | `FrameworkConfiguration`, or an inline `config` from the payload | [Worker services](07-worker-services.md#worker-configuration) |
 | Page-driven progress | console lines `__spinajs_progress__:{...}` from the page | resource counting | [Progress reporting](04-progress-reporting.md#report-progress-from-the-page) |
 
+## Recipes
+
+Step-by-step guides for common tasks, from a PDF rendered into storage to notifying users when it is ready: [queue-templates-pdf recipes](recipes/README.md).
+
 ## Quick start
 
 ```ts sample

@@ -4,7 +4,7 @@ import * as malformed from '../dep/malformed.js';
 import * as missing from '../dep/missing.js';
 import * as nonliteral from '../dep/nonliteral.js';
 import * as embedded from '../dep/embedded.js';
-import { TPL, CAT, MISSING_KEY } from '../dep/mapped.js';
+import { TPL, CAT, MISSING_KEY, LET_PREFIXED, LET_DEP } from '../dep/mapped.js';
 import { Cache } from './classes.js';
 
 declare function compute(): string;
@@ -33,6 +33,10 @@ export class LetKeyed {}
 @Injectable()
 @Inject(LET_TOKEN as never)
 export class LetToken {}
+
+@Injectable()
+@Inject(LET_PREFIXED as never, LET_DEP as never)
+export class LetInDependency {}
 
 @Injectable()
 @Inject(MISSING_KEY as never)

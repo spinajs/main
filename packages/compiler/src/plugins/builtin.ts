@@ -4,6 +4,7 @@ import { dependencyBases } from '../dependency-bases.js';
 import { accessResources } from '../extractors/access-resources.js';
 import { authzFlowOf, flowPassOf } from '../extractors/authz-flow.js';
 import { authzSectionOf, sourceKey } from '../extractors/authz.js';
+import { cacheModelsOf } from '../extractors/cache-models.js';
 import { extractCommands } from '../extractors/commands.js';
 import { extractConfigModules, extractConfigUsages } from '../extractors/config.js';
 import { extractControllerBases, extractControllers } from '../extractors/controllers.js';
@@ -80,7 +81,16 @@ const migrations: EngineStep = { name: 'engine:migrations', owners: ['@spinajs/o
 const schedules: EngineStep = { name: 'engine:schedules', owners: ['@spinajs/scheduler'], writes: ['schedules'], analyze: (ctx) => ({ schedules: run(ctx, extractSchedules) }) };
 const commands: EngineStep = { name: 'engine:commands', owners: ['@spinajs/cli'], writes: ['commands'], analyze: (ctx) => ({ commands: run(ctx, extractCommands) }) };
 const workflows: EngineStep = { name: 'engine:workflows', owners: ['@spinajs/workflow'], writes: ['workflows'], analyze: (ctx) => ({ workflows: run(ctx, extractWorkflows) }) };
-const models: EngineStep = { name: 'engine:models', owners: ['@spinajs/orm'], writes: ['models'], analyze: (ctx) => ({ models: run(ctx, extractModels) }) };
+const models: EngineStep = {
+  name: 'engine:models',
+  owners: ['@spinajs/orm'],
+  writes: ['models', 'cacheModels'],
+  analyze(ctx) {
+    const models = run(ctx, extractModels);
+    // `cacheModelsOf` needs the entries `extractModels` returned: a reader of `models` gets amended copies without their class declaration.
+    return { models, cacheModels: sortBySource(cacheModelsOf(ctx, ctx.sourceFiles, models)) };
+  },
+};
 
 const tenantModels: EngineStep = {
   name: 'engine:tenant-models',

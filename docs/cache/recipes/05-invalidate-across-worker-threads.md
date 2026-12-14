@@ -2,7 +2,7 @@
 
 Worker threads of one process each boot their own app and hold their own memory cache. An invalidation in one thread must reach the others, or they keep serving the old value until its `ttl` ends. Give the cache a `TagBus` over `BroadcastChannel` of `node:worker_threads`.
 
-This recipe covers worker threads of **one** process only. `@spinajs/cache` ships no bus and no shared store that reach other processes or hosts: for several replicas, implement the same `TagBus` extension point over a shared transport your app provides (a message broker, a pub/sub channel).
+This recipe covers worker threads of **one** process only. For several processes or hosts, [`@spinajs/cache-redis`](../../cache-redis/README.md) provides a shared store (`RedisCacheStore`) and a bus over Redis pub/sub (`RedisTagBus`). For another transport (a message broker), implement the same `TagBus` extension point, as in [Variations](#variations).
 
 ## When to use
 
@@ -74,7 +74,7 @@ See [The tag bus](../01-bus-and-tiers.md#the-tag-bus) for the full rules.
 
 ## Variations
 
-- **Several processes or hosts.** `BroadcastChannel` does not leave the process. Implement the same two methods over a transport every instance reaches. The cache needs only `publish` and `subscribe`; the transport client is yours. In the sample, `AppPubSub` stands for that client, registered by your app:
+- **Several processes or hosts.** `BroadcastChannel` does not leave the process. Over Redis, import `@spinajs/cache-redis` and set `cache.bus` to `RedisTagBus` (see [Tag bus over Redis pub/sub](../../cache-redis/01-tag-bus.md)). For another transport, implement the same two methods over it. The cache needs only `publish` and `subscribe`; the transport client is yours. In the sample, `AppPubSub` stands for that client, registered by your app:
 
 ```ts sample
 import { preferTagBus, TagBus } from '@spinajs/cache';
@@ -110,11 +110,11 @@ preferTagBus(SharedTagBus.name, 20);
 { "cache": { "bus": "WorkerTagBus" } }
 ```
 
-- **A shared store behind a local tier.** `TieredCacheStore` puts a `MemoryCacheStore` (`upper`) in front of a shared store (`lower`). `lower` names a `CacheStore` registered under its class name. `@spinajs/cache` ships no shared store: it must come from your own `CacheStore` implementation, which keeps the version contract described in [Tiered store](../01-bus-and-tiers.md#tiered-store).
+- **A shared store behind a local tier.** `TieredCacheStore` puts a `MemoryCacheStore` (`upper`) in front of a shared store (`lower`). `lower` names a `CacheStore` registered under its class name: `RedisCacheStore` of [`@spinajs/cache-redis`](../../cache-redis/README.md), or your own `CacheStore` that keeps the version contract described in [Tiered store](../01-bus-and-tiers.md#tiered-store).
 
 ## Pitfalls
 
-- **This bus does not reach other processes.** Replicas behind a load balancer, cluster workers and other hosts keep their old values until their `ttl` ends. They need a bus over a shared transport, as in the variation above.
+- **This bus does not reach other processes.** Replicas behind a load balancer, cluster workers and other hosts keep their old values until their `ttl` ends. They need a bus over a shared transport: `RedisTagBus` of `@spinajs/cache-redis`, or your own as in the variation above.
 - **A thread that does not import the bus** falls back to `InProcessTagBus` without an error: it neither sends nor hears bumps. Import the bus module from the entry file of every worker.
 - **`preferTagBus` after the first cache call** changes nothing in that app: the bus is already picked.
 - **A lost message is not sent again.** The other threads keep the old value until its `ttl` ends. Keep `ttl` short for values that must be fresh everywhere.
@@ -126,3 +126,4 @@ preferTagBus(SharedTagBus.name, 20);
 - [Tag bus and tiered stores](../01-bus-and-tiers.md)
 - [Invalidate cached values when data changes](02-invalidate-on-change.md)
 - [Cache per tenant](04-cache-per-tenant.md)
+- [`@spinajs/cache-redis`](../../cache-redis/README.md): shared store and tag bus over Redis
