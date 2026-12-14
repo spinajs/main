@@ -26,9 +26,11 @@ describe('the teams bridge', () => {
     expect(DI.resolve(TeamRootScope)).to.be.instanceOf(TenantTeamRootScope);
   });
 
-  it('lets tenant.admin create root teams at its tenant', () => {
+  it('lets tenant.admin create root teams at its tenant, and team and tenant admins bring people in', () => {
     expect(TEAMS_IN_TENANTS.authz.permissions['team:create'].types).to.deep.eq(['tenant']);
-    expect(TEAMS_IN_TENANTS.authz.rbac.roles['tenant.admin'].grants).to.deep.eq(['team:create']);
+    expect(TEAMS_IN_TENANTS.authz.permissions['team:members.admit'].types).to.deep.eq(['team', 'tenant']);
+    expect(TEAMS_IN_TENANTS.authz.rbac.roles['tenant.admin'].grants).to.deep.eq(['team:create', 'team:members.admit']);
+    expect(TEAMS_IN_TENANTS.authz.rbac.roles['team.admin'].grants).to.deep.eq(['team:members.admit']);
   });
 
   it('loads those grants from its package config file when @spinajs/teams is installed', async () => {
