@@ -258,6 +258,8 @@ graphify-out/
 !/docs/getting-started.md
 !/docs/README.md
 !/docs/whats-new-4.0.md
+# Guide folders (not package docs)
+!/docs/examples/
 
 # Stryker mutation runs ( scripts/coverage/minimal-tests.mjs )
 .stryker-tmp/
