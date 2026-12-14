@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-unsafe-member-access */
-import { IColumnDescriptor, ModelBase, ModelToSqlConverter, OrmException, normalizeSqlType } from '@spinajs/orm';
+import { IColumnDescriptor, ModelBase, ModelToSqlConverter, OrmException, normalizeSqlType, relationKeyColumns } from '@spinajs/orm';
 import { IsoDatetimeValueConverter } from '@spinajs/orm-sql';
 
 // The type names SQLite documents for the INTEGER and REAL affinities, plus NUMERIC and DECIMAL. DATETIME, DATE and
@@ -19,15 +19,13 @@ export class SqliteDatetimeValueConverter extends IsoDatetimeValueConverter {
 export class SqliteModelToSqlConverter extends ModelToSqlConverter {
   public toSql(model: ModelBase<unknown>): unknown {
     const obj = {};
-    const relArr = [...model.ModelDescriptor!.Relations.values()];
-
     // Foreign-key columns are normally written via their relation (`relationForeignKeys()`
     // sets obj[ForeignKey] from the related model). But a FK column with no
     // backing relation on the model (e.g. a plain owner-id column such as
     // user_sessions.UserId) would otherwise never be serialized at all, breaking
     // INSERTs that hit its NOT NULL constraint. So only skip FK columns that an
     // actual relation manages; serialize unrelated FK columns like normal ones.
-    const managedForeignKeys = new Set(relArr.map((r) => r.ForeignKey));
+    const managedForeignKeys = relationKeyColumns(model.ModelDescriptor!);
 
     // `Virtual` entries are filter-only properties with no column behind them, `@Ignore()` ones are
     // not persisted - neither is ever written.

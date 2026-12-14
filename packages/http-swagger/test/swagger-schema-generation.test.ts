@@ -1,6 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import { SchemaProvider } from '@spinajs/validation';
+import { FromBody } from '@spinajs/http';
 import { OpenApiBuilder } from '../src/index.js';
 
 // RelationType: One = 0, Many = 1, ManyToMany = 2
@@ -191,11 +192,16 @@ describe('Swagger schema generation', function () {
 // built from @Schema, so responses documented the write contract - no nullable, none of the
 // database-generated columns, maxLength copied from the column width, and required fields
 // that a response does not contain. So the response path asks for getResponseSchema first.
+/** Built without the DI container, which injects the body handler. */
+class BodyBuilder extends OpenApiBuilder {
+  protected override BodyArg = new FromBody();
+}
+
 describe('Swagger schema generation - response vs request flavour', function () {
   let builder: any;
 
   beforeEach(() => {
-    builder = new OpenApiBuilder({ title: 'Test', version: '1.0.0' } as any);
+    builder = new BodyBuilder({ title: 'Test', version: '1.0.0' } as any);
     builder.SchemaProviders = [new FakeModelSchemaProvider()];
   });
 

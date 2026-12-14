@@ -20,7 +20,7 @@ A value converter turns one column's database value into a JS value and back: a 
    - `DbPropertyHydrator` sets each key that is a model column, through `column.Converter.fromDB(value, row, options)`.
    - `NonDbPropertyHydrator` copies every other key unchanged ( join columns, `selectCondition()` and aggregate aliases ). It runs only on the row path: `fill()` does not run it.
    - `OneToManyRelationHydrator` and `OneToOneRelationHydrator` turn nested relation data into relation objects with hydrated target models. A belongs-to row whose values are all `null` or `undefined` (a `NULL` foreign key) gives a `SingleRelation` with `Value` `undefined` and `Populated` `true`; the rows of belongs-to relations populated under it are checked the same way and do not count as data.
-   - `JunctionModelPropertyHydrator` fills `@JunctionTable()` properties from the row's `JunctionModel` data.
+   - No hydrator fills `@JunctionTable()` properties: both many-to-many populates set the one typed as the relation's junction model to the junction row the list keeps (see [Relations](06-relations.md)). `JunctionModelPropertyHydrator` is deprecated, fills nothing and is no longer registered.
 4. The builder calls `takeSnapshot()`, then, once all rows are models, the `afterHydration()` hooks of all middlewares in parallel.
 
 ```mermaid
@@ -60,7 +60,7 @@ const invoice = new Invoice({ Total: 5, IsAdmin: true } as Partial<Invoice>);
 
 1. `insert()`, `update()`, `archive()` and the unit of work call `model.toSql()`.
 2. `toSql()` resolves `ModelToSqlConverter` from the connection's container. `StandardModelToSqlConverter`:
-   - skips `Virtual` columns and foreign-key columns a relation manages;
+   - skips `Virtual` columns and the foreign-key columns a `@BelongsTo` or recursive relation writes (`relationKeyColumns(descriptor)`). The model's own key is written even when a many-to-many names a column of the same name as its `targetModelPKey`;
    - throws `OrmException` (`Field <name> cannot be null`) for a non-key, non-nullable column holding `null`, `undefined` or `''`;
    - writes `column.Converter.toDB(value, model, column, options)`, or the raw value;
    - writes each `@BelongsTo` foreign key from the related model's join column. Without a related model it writes the raw column; after a detach, `NULL`. The key goes through the foreign-key column's converter like any other column (`NULL` stays `NULL`); a driver's converter gets these keys from the protected `relationForeignKeys(model)` of the `ModelToSqlConverter` base class.
@@ -78,7 +78,7 @@ const invoice = new Invoice({ Total: 5, IsAdmin: true } as Partial<Invoice>);
    - writes `column.Converter.toDB(value, model, column, converterOptions, options)`, then applies `skipNull`, `skipUndefined` and `skipEmptyArray`.
 
    For a model whose table was missing when the Orm read it (`descriptor.TableMissing`), it then adds the model's other own properties as they are, without a converter: a row read after the table appeared hydrates every column it returns, while the descriptor knows only the declared ones. This includes any other key a query put on the model (a joined or aliased column) and any field the application set; declare such a property `@Hidden()` to keep it out. It skips declared columns (an `@Ignore()` property too), `@JunctionTable()` properties, names starting with `_`, relations, functions and names in `omit`, and applies `skipNull`, `skipUndefined` and `skipEmptyArray`. A value comes out as the database returned it: a JSON column without a declared column is its text (`'{"a":1}'`), a SQLite boolean is `0` or `1`.
-3. `StandardModelWithRelationsDehydrator` adds relations. A `@BelongsTo` holding a model (populated or attached) becomes that model, dehydrated recursively; one holding none is absent. A `@HasMany` or many-to-many relation becomes an array, `[]` when empty. Nested models start from an empty `omit` list and apply their own `@Hidden()`.
+3. `StandardModelWithRelationsDehydrator` adds relations. A `@BelongsTo` holding a model (populated or attached) becomes that model, dehydrated recursively; one holding none is absent. A `@HasMany` or many-to-many relation becomes an array, `[]` when empty. Nested models start from an empty `omit` list and apply their own `@Hidden()`. The tree is walked with an explicit stack, so its depth is not limited by the call stack (a 5,000-level parent chain dehydrates). A nested model whose class overrides `dehydrateWithRelations()`, or whose container resolves another dehydrator, is still dehydrated through its own method. A registered subclass that overrides `dehydrate()` is called for every nested model, so its tree recurses. With the standard dehydrator, a relation that leads back to a model it is nested in (a populated back-reference, such as a child's `Parent` after `Children.populate()`) throws `OrmException` naming the relation; omit that relation. Under a subclass that overrides `dehydrate()`, or through models that each override `dehydrateWithRelations()`, the tree recurses and such a cycle ends in `RangeError`, as before. A model met twice without a cycle is dehydrated at both places.
 4. `toJSON()` returns `dehydrate()`, so `JSON.stringify(model)` carries columns only, no relations.
 
 ### Four directions
@@ -181,7 +181,7 @@ To have such a column converted and checked, put `@DateTime()` on its property (
 | `@Int64(as = 'string')` | property typed `string`, `number` or `bigint` | `as`: `'string'`, `'number'` or `'bigint'` | Attaches `Int64ValueConverter` with `{ as }`, so a 64-bit integer column hydrates to the same JS type on every driver (pg returns `int8` as text, sqlite3 and mysql2 as a number). Throws `InvalidArgument` for another mode or a second converter. Named `Int64`, not `BigInt`, so it does not shadow the global. |
 | `@UniversalConverter(typeColumn?)` | property | `typeColumn`, default `'Type'` | Attaches `UniversalValueConverter` with `{ TypeColumn }`. |
 | `@Set()` | property typed as an array | none | Attaches `SetValueConverter`. Throws `Error` for a non-array type, `InvalidArgument` for a second converter. |
-| `@Uuid()` | property | none | Marks the column `Uuid` and attaches `UuidConverter`. The constructor fills the column with a fresh uuid only when the model's columns come from the manifest (`db.Models.Source: 'manifest'`); with columns read from the database the table info replaces the flag and the column stays empty. |
+| `@Uuid()` | property | none | Marks the column `Uuid` and attaches `UuidConverter`. The constructor fills the column with a fresh uuid only when the model's columns come from the manifest (`db.Models.Source: 'manifest'`) and the column is not part of the primary key; with columns read from the database the table info replaces the flag and the column stays empty. |
 | `@CreatedAt()`, `@UpdatedAt()`, `@SoftDelete()`, `@Archived()` | property typed `DateTime` | none | Attach `DatetimeValueConverter` as well as their own feature. See [Models](02-models.md). |
 
 Import `DateTime` and `Set` under an alias (`DateTime as DateTimeColumn`, `Set as SetColumn`) next to luxon's `DateTime` and the global `Set`.
@@ -193,7 +193,7 @@ Import `DateTime` and `Set` under an alias (`DateTime as DateTimeColumn`, `Set a
 | `ValueConverter` | Base class of column converters | none | Subclass it, register it in DI, attach it with a property decorator. |
 | `DatetimeValueConverter`, `TimeValueConverter`, `BooleanValueConverter`, `SetValueConverter` | Dialect-specific converters | the driver's | Subclass the driver and register yours in `resolve()`, after `super.resolve()`. |
 | `__orm_db_value_converters__` | Native type or value class name to converter class | the map above | `DI.register(Converter).asMapValue('__orm_db_value_converters__', '<key>')` before `Orm` resolves. |
-| `ModelHydrator` | Fills a model from a database row ( `hydrate()` ); all registrations run | `DbPropertyHydrator`, `NonDbPropertyHydrator`, `OneToManyRelationHydrator`, `OneToOneRelationHydrator`, `JunctionModelPropertyHydrator` | `@Injectable(ModelHydrator)` on a subclass adds one. |
+| `ModelHydrator` | Fills a model from a database row ( `hydrate()` ); all registrations run | `DbPropertyHydrator`, `NonDbPropertyHydrator`, `OneToManyRelationHydrator`, `OneToOneRelationHydrator` | `@Injectable(ModelHydrator)` on a subclass adds one. |
 | `ModelInputHydrator` | Fills a model from application data ( `fill()` ); all registrations run | `ColumnInputHydrator`, `RelationValueInputHydrator`, `OneToManyRelationInputHydrator`, `OneToOneRelationInputHydrator` | `@Injectable(ModelInputHydrator)` on a subclass adds one. |
 | `StandardModelDehydrator` | `dehydrate()` and `toJSON()` | itself | `DI.register(Sub).as(StandardModelDehydrator)`. |
 | `StandardModelWithRelationsDehydrator` | `dehydrateWithRelations()` | itself | `DI.register(Sub).as(StandardModelWithRelationsDehydrator)`. |

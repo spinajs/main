@@ -6,7 +6,7 @@ import type { ModelBase } from '@spinajs/orm';
 
 import { checkOneTypePerTable } from './ancestors/one-type-per-table.js';
 import { DbChangeLog } from './changelog/db-changelog.js';
-import { entryOf, nameOf, registeredClasses, registeredTypes, requireSingleKey } from './registry.js';
+import { checkTableParents, entryOf, nameOf, registeredClasses, registeredTypes, requireSingleKey } from './registry.js';
 import type { ModelClass } from './registry.js';
 
 /**
@@ -54,6 +54,7 @@ export class AuthzOrmContributor extends AuthzContributor {
     // listTypes and the key and table checks come from the decorators and need no ORM; only the connection check and the coverage do.
     checkResourceKeys();
     checkOneTypePerTable();
+    checkTableParents();
     if (DI.RootContainer.isResolved(Orm)) {
       checkResourceConnections(DI.get(Orm) as Orm);
       const log = changeLog();

@@ -50,3 +50,7 @@ DI.register(ReloadingPrincipals).as(SignalPrincipalFactory);
 ```
 
 An authorizer that throws decides nothing: the signal stays pending, and the next activation asks again.
+
+## Recipes
+
+Task-first guides: approvals by role, four-eyes approvals and checking the signer again. See [authz-workflow recipes](recipes/README.md).

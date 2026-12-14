@@ -206,6 +206,7 @@ export function Migration(connection: string, options?: IMigrationOptions) {
 
     metadata.Connection = connection;
     metadata.Env = options?.Env;
+    metadata.PerPlacement = options?.PerPlacement;
     metadata.SourceFile = sourceFile;
 
     DI.register(target).asToken(MIGRATIONS);
@@ -402,14 +403,20 @@ export function Column(spec: ColumnSpec = {}): PropertyDecorator {
   return decorator;
 }
 
-/** Declares an index over `columns` for the manifest and `migrate-diff`. */
-export function Index(columns: string[], options: { name?: string; unique?: boolean } = {}): ClassDecorator {
+/**
+ * Declares an index over `columns` for the manifest and `migrate-diff`. `nullsNotDistinct` states that a unique index
+ * treats NULLs as equal (PostgreSQL 15+ `NULLS NOT DISTINCT`), so a model upsert with a NULL member still targets it.
+ */
+export function Index(columns: string[], options: { name?: string; unique?: boolean; nullsNotDistinct?: boolean } = {}): ClassDecorator {
   if (columns.length === 0) {
     throw new InvalidArgument('@Index needs at least one column');
   }
+  if (options.nullsNotDistinct && options.unique !== true) {
+    throw new InvalidArgument('@Index nullsNotDistinct needs unique: true');
+  }
 
   const decorator: ClassDecorator = extractDecoratorDescriptor((model: IModelDescriptor) => {
-    const index: ModelIndex = { ...(options.name ? { name: options.name } : {}), columns: [...columns], unique: options.unique === true };
+    const index: ModelIndex = { ...(options.name ? { name: options.name } : {}), columns: [...columns], unique: options.unique === true, ...(options.nullsNotDistinct ? { nullsNotDistinct: true } : {}) };
     model.Indexes = new Map(model.Indexes ?? []).set(options.name ?? columns.join(','), index);
   });
   return decorator;
@@ -493,7 +500,8 @@ export function Ignore() {
 }
 
 /**
- * Marks columns as UUID. Column will be generated ad creation
+ * Marks a column as a 16-byte binary UUID. Under the manifest column source the constructor fills a non-key column; a
+ * `@Primary() @Uuid()` key is left to the database.
  */
 export function Uuid() {
   return extractDecoratorPropertyDescriptor((model: IModelDescriptor, _target: any, propertyKey: string) => {
