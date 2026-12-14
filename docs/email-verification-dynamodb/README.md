@@ -16,6 +16,8 @@ npm install @spinajs/email-verification @spinajs/email-verification-dynamodb
 | --- | --- |
 | [DynamoDB store](01-dynamodb-store.md) | Selection and client config, table creation and TTL, the item layout, chunked list generations, the damaged-source error |
 
+Task-first guides: [Recipes](recipes/README.md).
+
 ## Quick start
 
 ```ts sample

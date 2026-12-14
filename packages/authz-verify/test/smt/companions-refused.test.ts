@@ -7,11 +7,10 @@ import type { SatSolver } from '../../src/index.js';
 import { z3Solver } from '../../src/smt/z3.js';
 import { abacIR } from '../fixtures/abac.js';
 
-const PRINCIPAL_TYPE = "principal.type is not modelled: the ABAC engine also matches a policy's principalTypes against the principal's companions, which the reference evaluator does not have";
 const separated = { kind: 'separated', a: 'doc:read', b: 'doc:update', on: 'same-resource' } as const;
 const unsatisfiable: SatSolver = { solve: () => Promise.resolve(undefined) };
 
-/** Question 10's use case as `abacToIR` compiles it before AB-G: `doc:read` for users (`approvers`), `doc:update` for services (`abacIR`'s `abac_services`, the `payers`). */
+/** `doc:read` for users and `doc:update` for services as `principal.type` conditions (the form `abacToIR` emitted before AB-G, now read as a `when`). */
 function approversAndPayers(companions?: 'refuse'): PolicyIR {
   const ir = abacIR();
   ir.types.doc.permissions.abac_permit_doc_read = { caveat: 'abac_users', of: { intersection: [] } };
@@ -30,9 +29,9 @@ function refusal(ir: PolicyIR, principalType: string): string {
   return 'encoded';
 }
 
-describe("principal.type under authz.principals.companions: 'refuse'", () => {
-  it('stays refused while companions are allowed', () => {
-    expect(refusal(approversAndPayers(), 'service')).to.equal(PRINCIPAL_TYPE);
+describe("principal.type in a condition, with or without authz.principals.companions: 'refuse'", () => {
+  it("reads principal.type in a condition as the principal's own type, companions allowed or not", () => {
+    expect(refusal(approversAndPayers(), 'service')).to.equal('encoded');
   });
 
   it("is the universe's principal type once companions are refused", () => {
@@ -60,18 +59,13 @@ describe("principal.type under authz.principals.companions: 'refuse'", () => {
   });
 
   it('searches each principal type a caveat names, and one type that none names', () => {
-    expect(principalTypes(approversAndPayers())).to.deep.equal(['user']);
+    expect(principalTypes(approversAndPayers())).to.deep.equal(['service', 'user', 'user~']);
     expect(principalTypes(approversAndPayers('refuse'))).to.deep.equal(['service', 'user', 'user~']);
     expect(universes(approversAndPayers('refuse'), 2, 'doc').map((u) => u.principal)).to.deep.equal([
       { type: 'service', id: 's1' },
       { type: 'user', id: 'u1' },
       { type: 'user~', id: 'u1' },
     ]);
-  });
-
-  it('question 10: separated(approvers, payers) is not decided while companions are allowed', async () => {
-    const v = await verifyAssertion(approversAndPayers(), separated, { solver: () => Promise.resolve(unsatisfiable) });
-    expect([v.result, v.message]).to.deep.equal(['unknown', PRINCIPAL_TYPE]);
   });
 
   describe('with z3', function () {

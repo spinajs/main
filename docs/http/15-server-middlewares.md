@@ -105,7 +105,7 @@ Members of `ServerMiddleware`:
 | `handler?(): express.RequestHandler \| null` | A third-party handler mounted in place of `onBefore`/`onAround`. |
 | `resolve()` | `AsyncService` hook, awaited before `HttpServer` mounts the middleware; read and validate configuration here. |
 | `onBefore`, `onAfter`, `onFinish`, `onAround` | The hooks above. |
-| `before()`, `after()` | Removed; see [Migrating from before() and after()](#migrating-from-before-and-after). |
+| `before()`, `after()` | Not hooks: a server middleware, `NotFoundMiddleware` or `ErrorHandlerMiddleware` that defines one fails `HttpServer.resolve()` with an `InvalidOperation` naming the class. |
 
 Choose `Order` by what you need: above 1 for `req.storage.requestId` and `realIp`, below -1 to answer before CORS. `req.storage` exists for every `Order`. Below -3 a middleware runs before `TracingMiddleware`, outside the server span: its log lines carry no trace ids, and a request it answers has no span.
 
@@ -161,29 +161,14 @@ export class QuietAccessLog extends AccessLog {
 DI.register(QuietAccessLog).as(AccessLog);
 ```
 
-### Migrating from `before()` and `after()`
-
-`ServerMiddleware` has no `before()` or `after()` in 4.x. A server middleware, or a `NotFoundMiddleware` or `ErrorHandlerMiddleware` replacement, that still defines one fails `HttpServer.resolve()` with an `InvalidOperation` naming the class, rather than being ignored. A subclass of a shipped middleware that wrapped `super.before()` overrides the hook instead and calls `super.onBefore(ctx)`, or overrides the protected decision method the middleware offers (`allowance()`, `shouldLog()`, `refuse()`, `proxyTrust()`).
-
-| 3.x | 4.x |
-| --- | --- |
-| `before()` returning a handler that calls `next()` | `onBefore(ctx)`; returning nothing goes on |
-| `before()` answering with `res.status().json()` | `onBefore(ctx)` returning a `Response` |
-| `before()` returning `null` when switched off | `isEnabled()` returning `false` |
-| configuration parsed in `before()` | `resolve()` or `isEnabled()` |
-| `res.on('finish')` in `before()` | `onFinish(ctx)`, with `aborted` for a client that went away |
-| a header set by patching `res.end` | `onAfter(ctx)` |
-| `before()` returning a third-party handler | `handler()` |
-| `after()` | `onAfter(ctx)` for a reply, or replace `NotFoundMiddleware` / `ErrorHandlerMiddleware` and override `reply()` |
-
 ## Important behaviour
 
 - The list is read when `HttpServer` resolves. A middleware module imported later never runs.
 - `onBefore` and `onAround` get the route the `RouteIndex` matches before routing, a best-effort match; `onAfter` and `onFinish` get the route the router matched, or the pre-routing match when no route ran (a refusal from an `onBefore`, a 404).
 - Static files and replies an action wrote to `res` itself get `onFinish` only, no `onAfter`: `ResponseTime` and `ServerTiming` headers are missing on them.
-- A static file is served by `StaticFiles` at `http.static.order` (4.5): server middlewares with a higher `Order` (authentication, `PrincipalMiddleware`, `AccessEpochMiddleware`, your own above 4.5) never see it. `Infinity` puts the static files after every server middleware, as in 3.x.
+- A static file is served by `StaticFiles` at `http.static.order` (4.5): server middlewares with a higher `Order` (authentication, `PrincipalMiddleware`, `AccessEpochMiddleware`, your own above 4.5) never see it. `Infinity` puts the static files after every server middleware.
 - `onAfter` runs before the reply is serialised. A header it sets on `res` wins over the `Response`'s own `IResponseOptions.Headers`.
-- The body parsers run at Order 3.5, after `BodyLimits` (3.4): a server middleware below 3.5 sees no `req.body`, one below the cookie parser (0.5) no `req.cookies`. A 400 for a malformed body or a 413 goes to the global error answer; the server middlewares entered before the parser (CORS, `RequestId`, `AccessLog`, ...) see it in `onAfter`/`onFinish`, the ones after it are not entered. A parser left in `http.middlewares` by a 3.x app still runs before every server middleware, and a handler there that the package did not ship moves `http.bodyLimits` before the list; see [Body and cookie parsers](01-http-server.md#body-and-cookie-parsers).
+- The body parsers run at Order 3.5, after `BodyLimits` (3.4): a server middleware below 3.5 sees no `req.body`, one below the cookie parser (0.5) no `req.cookies`. A 400 for a malformed body or a 413 goes to the global error answer; the server middlewares entered before the parser (CORS, `RequestId`, `AccessLog`, ...) see it in `onAfter`/`onFinish`, the ones after it are not entered. A parser listed in `http.middlewares` runs before every server middleware, and a handler there that the package did not ship moves `http.bodyLimits` before the list; see [Body and cookie parsers](01-http-server.md#body-and-cookie-parsers).
 - Server hooks run outside the action's AsyncLocalStorage context: read `ctx.storage`.
 - `Array.ofType` drops `@NewInstance()` registrations: a server middleware decorated `@NewInstance()` never runs.
 - `RequestId` and `ResponseTime` have no configuration switch; the package entry exports them as `RequestIdMiddleware` and `ResponseTime`. `@RequestId()`, `@Ip()` and the access log depend on them.

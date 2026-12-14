@@ -1,6 +1,6 @@
 # Security guarantees
 
-What the package checks on every OIDC login, what is fixed and cannot be turned off, and what 3.0 does not do. Each guarantee names the class that enforces it.
+What the package checks on every OIDC login, what is fixed and cannot be turned off, and what it does not do. Each guarantee names the class that enforces it.
 
 ## How it works
 
@@ -95,7 +95,7 @@ The flow cookie is read from the raw `Cookie` header (`@Header('cookie')`, cappe
 - **The cookie has no server key.** It grants nothing without the IdP's code; a changed cookie yields a state the IdP never saw.
 - **Errors are `@spinajs/exceptions` classes.** A refused callback, ID token, token key or link callback, and a login without a usable subject, throw `AuthenticationFailed`. A provider that answers badly (HTTP status, content type, size, discovery document, JWKS, token or userinfo response) or failed recently throws `UnexpectedServerError`. A bad call argument (an unknown provider name, a non-finite time, a URL the client refuses to fetch) throws `InvalidArgument`. The login and link routes turn each into the one failure answer.
 
-## Limits in 3.0
+## Limits
 
 - No public clients (no client without a secret).
 - No `max_age` or `acr_values` in `authorizationParams`. Only a re-authentication sends `max_age=0` and checks `auth_time`; nothing checks `acr`.

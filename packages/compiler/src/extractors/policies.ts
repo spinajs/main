@@ -1,10 +1,10 @@
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import type { GlobalMiddlewareRef, MiddlewareRef, PolicyRef } from '@spinajs/manifest';
 import type { ExtractorContext } from '../context.js';
-import { decoratorsOf, identifierName, literalValue, propertyInitializer, type DecoratorInfo } from '../decorators.js';
+import { decoratorsOf, identifierName, initializerOf, literalValue, propertyInitializer, type DecoratorInfo } from '../decorators.js';
 import { decoratorOrigin, originOf } from './decorator-origin.js';
 import { fieldsOf } from './fields-read.js';
-import { initializerOf, isPlainJson, objectLiteralOf } from './object-literals.js';
+import { isPlainJson, objectLiteralOf } from './object-literals.js';
 import { unwrapExpression } from '../symbols.js';
 
 const refOf = (expr: ts.Expression | undefined, ctx: ExtractorContext): string => {
@@ -71,7 +71,7 @@ export function accessOf(node: ts.HasDecorators, ctx: ExtractorContext): AccessI
 const HTTP_SOCKET = '@spinajs/http-socket';
 
 /** The array literal `expr` is written as, through wrappers and constants. */
-function arrayLiteralOf(expr: ts.Expression | undefined, ctx: ExtractorContext): ts.ArrayLiteralExpression | undefined {
+export function arrayLiteralOf(expr: ts.Expression | undefined, ctx: ExtractorContext): ts.ArrayLiteralExpression | undefined {
   if (!expr) return undefined;
   if (ts.isArrayLiteralExpression(expr)) return expr;
   const inner = unwrapExpression(expr);
@@ -148,6 +148,7 @@ export const FACTORY_MIDDLEWARES: Readonly<Record<string, FactoryMiddleware>> = 
   TenantRoute: { package: '@spinajs/tenancy-http', type: 'TenantMiddleware' },
   NoTenant: { package: '@spinajs/tenancy-http', type: 'TenantMiddleware' },
   AllTenants: { package: '@spinajs/tenancy-http', type: 'TenantMiddleware' },
+  ResponseCache: { package: '@spinajs/cache-http', type: 'ResponseCacheMiddleware' },
 };
 
 /** The decorator names that mount a middleware, as declared; an import alias of one is not listed. */
