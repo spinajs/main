@@ -6,7 +6,7 @@ Each diagnostic has a severity: `error`, `warning` or `info`. `spinajs doctor` e
 
 In the Output of each page, line numbers count from the first line after the sample's file-name comment.
 
-Pages for the other prefixes (`SOCK`, `AUTHZ`, `WF`, `SQL`, `TEN`, `CMP`, `CLI`, `TYP`) follow; until then their codes are listed in [doctor](../doctor.md#rules) and [the compiler](../README.md#diagnostics).
+Pages for the other prefixes (`AUTHZ`, `WF`, `SQL`, `TEN`, `CMP`, `CLI`, `TYP`) follow; until then their codes are listed in [doctor](../doctor.md#rules) and [the compiler](../README.md#diagnostics).
 
 ## DI: dependency injection
 
@@ -62,3 +62,14 @@ Pages for the other prefixes (`SOCK`, `AUTHZ`, `WF`, `SQL`, `TEN`, `CMP`, `CLI`,
 | [SCH004](SCH004.md) | warning | `spinajs build` | A Standard Schema (such as zod) whose JSON Schema the build cannot read. |
 | [SCH005](SCH005.md) | warning | `spinajs build` | Two different types that derive to one schema `$id`. |
 | [SCH006](SCH006.md) | warning | `spinajs build` | An explicit `@Schema` the build cannot fully evaluate. |
+
+## SOCK: socket contracts
+
+| Code | Severity | Reported by | What it finds |
+| --- | --- | --- | --- |
+| [SOCK001](SOCK001.md) | error | `spinajs doctor` | A command or event of the bound contract with no handler, or a bound contract missing from the manifest. |
+| [SOCK002](SOCK002.md) | warning | `spinajs doctor` | A handler payload that accepts less than the contract lets a client send. |
+| [SOCK003](SOCK003.md) | warning | `spinajs doctor` | A handler result that breaks what the contract promises: a wider type, an unlisted enum value or union member, `null`, or a promised field dropped or made optional. |
+| [SOCK004](SOCK004.md) | warning | `spinajs build` | A bound contract the build cannot resolve; the controller stays unbound. |
+| [SOCK005](SOCK005.md) | error | `spinajs doctor` | Two `defineContract` declarations with one id. |
+| [SOCK006](SOCK006.md) | warning | `spinajs doctor` | A `$data` pointer that names no property, or an optional one. |
