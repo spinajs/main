@@ -116,6 +116,7 @@ export async function analyzePackage(options: AnalyzeOptions): Promise<ManifestF
   const sqlDialects = result.list('sqlDialects');
   const authz = result.keyed('authz');
   const tenancy = result.keyed('tenancy');
+  const cacheModels = result.list('cacheModels');
 
   return {
     manifestVersion: MANIFEST_VERSION,
@@ -145,6 +146,7 @@ export async function analyzePackage(options: AnalyzeOptions): Promise<ManifestF
     ...(workflows.length ? { workflows: marked('workflows', workflows) } : {}),
     ...(sqlQueries.length ? { sqlQueries } : {}),
     ...(sqlDialects.length ? { sqlDialects } : {}),
+    ...(cacheModels.length ? { cacheModels } : {}),
     ...(authz ? { authz } : {}),
     ...(tenancy ? { tenancy } : {}),
     schemas: Object.fromEntries([...Object.entries(ctx.schemas), ...ctx.schemaRegistry].sort(([a], [b]) => compareCodeUnits(a, b))),

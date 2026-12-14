@@ -7,8 +7,9 @@ import { AuthzService, AuthzDomains, DefaultAuthzDomains, SYSTEM } from "@spinaj
 import type { Principal } from "@spinajs/authz";
 import { callOnOrmConnection, callService, callServiceSync } from "../src/ipc-calls.js";
 // Brings the window.ipc global declaration into the type-checked program.
-import type {} from "../src/renderer.js";
+import type { IpcRenderer } from "../src/renderer.js";
 import { ElectronRendererLogger } from "../src/electronRendererLogger.js";
+import { RendererOrmDriverBridge } from "../src/electronRendererOrm.js";
 
 const runs: Array<{ principal: Principal; reason: string }> = [];
 
@@ -181,6 +182,55 @@ describe("electron IPC calls", () => {
       expect(event.returnValue).to.be.instanceOf(Error);
       expect((event.returnValue as Error).message).to.match(/no service named: NoSuchService/);
     });
+  });
+});
+
+describe("electron renderer ORM bridge", () => {
+  const calls: Array<{ connection: string; method: string; args: unknown[] }> = [];
+  const answers = new Map<string, unknown>([
+    ["schemaExists", true],
+    ["tablesIn", new Set(["users", "orders"])],
+  ]);
+  const ipc: IpcRenderer = {
+    __spinaJsIpcBridge: {
+      call: () => Promise.reject(new Error("unexpected call")),
+      callSync: () => {
+        throw new Error("unexpected callSync");
+      },
+      callOnOrmConnection: (connection: string, method: string, ...args: unknown[]) => {
+        calls.push({ connection, method, args });
+        return Promise.resolve(answers.get(method));
+      },
+    },
+  };
+  const bridge = new RendererOrmDriverBridge({ Name: "renderer-db", Driver: "orm-driver-renderer" });
+
+  // node has no window; the bridge reads window.ipc on each call
+  before(() => {
+    Object.defineProperty(globalThis, "window", { value: { ipc }, configurable: true });
+  });
+
+  after(() => {
+    Reflect.deleteProperty(globalThis, "window");
+  });
+
+  beforeEach(() => {
+    calls.length = 0;
+  });
+
+  it("forwards schemaExists to its connection with the schema and returns the answer", async () => {
+    expect(await bridge.schemaExists("tenant_a")).to.eq(true);
+    expect(calls).to.deep.equal([{ connection: "renderer-db", method: "schemaExists", args: ["tenant_a"] }]);
+  });
+
+  it("forwards tablesIn to its connection with the schema and returns the answer", async () => {
+    expect([...(await bridge.tablesIn("tenant_a"))]).to.deep.equal(["users", "orders"]);
+    expect(calls).to.deep.equal([{ connection: "renderer-db", method: "tablesIn", args: ["tenant_a"] }]);
+  });
+
+  it("forwards tablesIn without a schema", async () => {
+    await bridge.tablesIn();
+    expect(calls).to.deep.equal([{ connection: "renderer-db", method: "tablesIn", args: [undefined] }]);
   });
 });
 

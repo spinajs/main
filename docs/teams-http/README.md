@@ -10,6 +10,10 @@ npm install @spinajs/teams-http
 
 Its shipped config adds the controllers to the directory scan.
 
+## Recipes
+
+Step-by-step guides for a team admin screen, the invitation link flow and your own team routes: [teams-http recipes](recipes/README.md).
+
 ## Rate limits
 
 The routes that create teams or send mail carry a [`@RateLimit`](../http/18-throttling.md#the-options-form-configured-limits-answer-headers-key) that is on by default. Each reads `teams.http.rateLimit.<name>` once, when the route is mounted: an object overrides the shipped numbers, `false` takes the limit off the route.

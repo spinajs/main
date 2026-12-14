@@ -20,6 +20,7 @@ export const SECTIONS: { readonly [S in ArraySectionName]: 'list' } & { readonly
   workflows: 'list',
   sqlQueries: 'list',
   sqlDialects: 'list',
+  cacheModels: 'list',
   authz: 'object',
   tenancy: 'object',
 };

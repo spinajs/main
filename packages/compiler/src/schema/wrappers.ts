@@ -102,6 +102,17 @@ function payloadOf(checker: ts.TypeChecker, type: ts.Type, hooks: readonly Schem
   return isDeclaredIn(type.getSymbol()?.declarations?.[0], HTTP) ? args[0] : undefined;
 }
 
+/** `Promise<P> | null` is a payload that may be absent, not a choice between responses: it reads as `P | null`. */
+function nullablePromisePayload(checker: ts.TypeChecker, type: ts.Type, depth: number): ts.Type | undefined {
+  // `type S = Promise<S> | null` is legal: each nested union starts the unwrap again.
+  if (depth > 16 || !type.isUnion() || type.types.some((member) => member.flags & ts.TypeFlags.Void)) return undefined;
+  const members = type.types.filter((member) => !isNullish(member));
+  if (members.length !== 1 || singleWrapperName(checker, members[0]) !== 'Promise') return undefined;
+  const nullish = type.types.reduce((flags: number, member) => flags | (member.flags & (ts.TypeFlags.Null | ts.TypeFlags.Undefined)), 0);
+  const payload = unwrapTransparent(checker, members[0], depth + 1);
+  return payload.flags & ts.TypeFlags.Void ? undefined : checker.getNullableType(payload, nullish);
+}
+
 /** Follows the payload while the type is a wrapper; a wrapper without one, or a union of wrappers, is returned as is. */
 export function unwrapTransparent(checker: ts.TypeChecker, type: ts.Type, hooks: readonly SchemaHooks[] = []): ts.Type {
   let current = type;
@@ -111,5 +122,5 @@ export function unwrapTransparent(checker: ts.TypeChecker, type: ts.Type, hooks:
     if (!payload || (payload.flags & ts.TypeFlags.Any && wrapperName(checker, current, hooks) !== 'Promise')) return current;
     current = payload;
   }
-  return current;
+  return nullablePromisePayload(checker, current, depth) ?? current;
 }

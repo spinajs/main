@@ -24,6 +24,10 @@ npm install @spinajs/orm-sql
 | [Extending an existing dialect](08-extending-an-existing-dialect.md) | Subclass a shipped driver, swap one compiler or statement, select it per connection |
 | [Injecting your own builders](09-injecting-your-own-builders.md) | Replace `SelectQueryBuilder` and the other builders through DI, and keep your class across `clone()` |
 
+## Recipes
+
+Step-by-step guides for common tasks, from checking the SQL a query compiles to, to guarding deletes and adding a WHERE condition of your own: [orm-sql recipes](recipes/README.md).
+
 ## Quick start
 
 Swap one compiler for one connection: SQLite's own `ORDER BY` compiler renders a single sort, the shared one renders all of them.

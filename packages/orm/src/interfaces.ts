@@ -541,6 +541,12 @@ export interface IMigrationOptions {
    * filename suffix says the same thing, and the two must agree.
    */
   Env?: string;
+
+  /**
+   * The migration creates tables that exist once per placement of its connection (a schema per tenant): a run on the
+   * connection skips it, and a run that names a placement connection applies it there. See `IMigrationUpOptions.placement`.
+   */
+  PerPlacement?: boolean;
 }
 
 export interface IMigrationDescriptor {
@@ -553,6 +559,9 @@ export interface IMigrationDescriptor {
    * Environment this migration belongs to - see IMigrationOptions.Env
    */
   Env?: string;
+
+  /** Set by `@Migration(connection, { PerPlacement: true })` - see IMigrationOptions.PerPlacement */
+  PerPlacement?: boolean;
 
   /**
    * Absolute path of the file `@Migration()` was applied in, captured off the V8 stack at
@@ -1878,6 +1887,18 @@ export abstract class TableExistsCompiler implements IQueryCompiler {
   public abstract compile(): ICompilerOutput;
 }
 
+/** Compiles a `SchemaExistsQueryBuilder`: any row means the schema exists. */
+@NewInstance()
+export abstract class SchemaExistsCompiler implements IQueryCompiler {
+  public abstract compile(): ICompilerOutput;
+}
+
+/** Compiles a `TablesInQueryBuilder`: one row per table or view, its name in the column `name`. */
+@NewInstance()
+export abstract class TablesInCompiler implements IQueryCompiler {
+  public abstract compile(): ICompilerOutput;
+}
+
 @NewInstance()
 export abstract class DropTableCompiler implements IQueryCompiler {
   public abstract compile(): ICompilerOutput;
@@ -2393,6 +2414,9 @@ export interface ITransactionContext {
 
   /** Set as the outermost COMMIT or ROLLBACK is sent; work that reaches the driver from then on is late. */
   ending?: boolean;
+
+  /** Settles once `ended` is set: late work waits for it before running outside the transaction. Owned by `OrmDriver`. */
+  end?: Promise<void>;
 }
 
 export type RowLockMode = 'update' | 'share';
