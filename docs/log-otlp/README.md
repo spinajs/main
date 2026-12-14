@@ -23,6 +23,10 @@ Importing the package registers `OtlpLogTarget` in DI under the name `"OtlpLogTa
 | [Extending the OTLP target](05-extending-the-otlp-target.md) | Subclass or replace `OtlpLogTarget`: enrich or redact entries, change the retry policy, customise the HTTP client |
 | [Building your own OTLP exporter](06-building-your-own-otlp-exporter.md) | Reuse `toOtlp`, `toLogRecord`, `anyValue`, `kv`, `isRetryableOtlpError` and `retryAfterMs` in your own target |
 
+## Recipes
+
+Step-by-step guides for shipping logs with trace ids to an OpenTelemetry Collector, and to a hosted backend with an API key, a spill file and a shutdown flush: [log-otlp recipes](recipes/README.md).
+
 ## Quick start
 
 Send every log entry at `info` or above to a local OpenTelemetry Collector. This object is the `logger` section of your configuration.

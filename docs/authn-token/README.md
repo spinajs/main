@@ -29,6 +29,10 @@ Import the package once in the app's bootstrap (`import '@spinajs/authn-token';`
 | [Token profile policy](09-token-profile-policy.md) | `TokenProfilePolicy`: the profiles (role names) an owner may pin a token to. |
 | [Action hooks](10-action-hooks.md) | The `authn.token.*` actions: refuse a create, revoke, rotate or update, narrow what a create or update asks for, or observe a self-revocation, with an `ActionHook`. |
 
+## Recipes
+
+Task-first guides: scoped tokens for integrations, agent tokens, rotation and leaked secrets, and JWTs from CI systems and other issuers. See [authn-token recipes](recipes/README.md).
+
 ## Quick start
 
 ```ts sample

@@ -4,6 +4,8 @@ The ABAC model of SpinaJS authorization: permit and deny policies that target pe
 
 Importing the package registers `AbacModel` under `AuthorizationModel`; a domain checks with it once its `models` list names `'AbacModel'`. The engine, the condition compiler and `AuthzAdmin` live in [`@spinajs/authz`](../authz/README.md); this package adds the model, its stores and its admin handlers.
 
+Task-first guides with working code: [Recipes](recipes/README.md).
+
 ## Install
 
 ```sh

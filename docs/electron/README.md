@@ -35,6 +35,10 @@ The package has three pieces, each for one Electron process.
 | [Renderer ORM bridge](05-renderer-orm.md) | `ElectronRendererOrm` and `RendererOrmDriverBridge`, which forward raw statements and `tableInfo()` to main connections. |
 | [Electron path variables](06-electron-path-variables.md) | The `${electron-path:<name>}` config variable backed by `app.getPath()`. |
 
+## Recipes
+
+Step-by-step guides for common tasks, from booting in the main process to exposing services to the renderer and a SQLite database in the user data folder: [electron recipes](recipes/README.md).
+
 ## Quick start
 
 Main process: import the logger first, then the bridge, then boot your services.

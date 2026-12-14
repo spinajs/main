@@ -51,7 +51,12 @@
     "@spinajs/log-common": "3.0.23"
   },
   "devDependencies": {
-    "@spinajs/authz-testing": "3.0.23"
+    "@spinajs/authz-testing": "3.0.23",
+    "@spinajs/cache-orm": "3.0.23",
+    "@spinajs/log": "3.0.23",
+    "@spinajs/orm": "3.0.23",
+    "@spinajs/orm-sqlite": "3.0.23",
+    "@spinajs/testing": "3.0.23"
   },
   "spinajs": {
     "manifest": "lib/manifest.fragment.json"

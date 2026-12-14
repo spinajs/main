@@ -59,6 +59,10 @@ export async function renameInEnglish(id: number, name: string): Promise<void> {
 
 Import `@spinajs/intl-orm` once at startup. The import registers the models, the migration, `IntlQueryMiddleware` and `DbTranslationSource`, and `IntlQueryExtension`, which `Orm.resolve()` installs as `translate()` on `SelectQueryBuilder`.
 
+## Recipes
+
+Step-by-step guides for common tasks, from translatable columns to translated search and phrases in the database: [intl-orm recipes](recipes/README.md).
+
 ## Related packages
 
 - [`@spinajs/orm`](../orm/README.md): models, query builder, relations and migrations this package builds on.
