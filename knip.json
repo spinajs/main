@@ -11,7 +11,8 @@
   "ignore": [
     "packages/*/lib/**",
     "docs-platform/**",
-    "packages/create-spinajs/templates/**"
+    "packages/create-spinajs/templates/**",
+    "scripts/doc-samples/integrations/**"
   ],
   "typedoc": false,
   "rules": {
