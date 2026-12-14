@@ -1,7 +1,7 @@
 /* eslint-disable prettier/prettier */
 import { useTestApp } from '@spinajs/testing';
 import './../src/bootstrap.js';
-import { ModelHydrator, OneToOneRelationHydrator, JunctionModelPropertyHydrator, ModelInputHydrator, OneToOneRelationInputHydrator } from './../src/hydrators.js';
+import { ModelHydrator, OneToOneRelationHydrator, ModelInputHydrator, OneToOneRelationInputHydrator } from './../src/hydrators.js';
 import { ModelNoConnection } from './mocks/models/ModelNoConnection.js';
 import { ModelNoDescription } from './mocks/models/ModelNoDescription.js';
 import { DeleteQueryBuilder, SelectQueryBuilder } from './../src/builders.js';
@@ -1058,7 +1058,7 @@ describe('General model tests', () => {
     expect(model.UpdatedAt).to.be.not.null;
   });
 
-  it('Model should create uuid', async () => {
+  it('Model leaves a @Primary() @Uuid() key to the database, even when table info keeps the Uuid flag', async () => {
     const tableInfoStub = sinon.stub(FakeSqliteDriver.prototype, 'tableInfo');
     tableInfoStub.withArgs('TestTable6', undefined).returns(
       new Promise((res) => {
@@ -1115,9 +1115,7 @@ describe('General model tests', () => {
       Property6: 'test',
     });
 
-    expect(model.Id).to.be.not.null;
-    expect(model.Id).to.be.a('string');
-
+    expect(model.Id).to.equal(null);
   });
 
   it('Model should refresh', async () => {
@@ -1483,7 +1481,6 @@ describe('Model discrimination tests', () => {
       register: (c) => {
         c.register(OneToOneRelationHydrator).as(ModelHydrator);
         c.register(OneToOneRelationInputHydrator).as(ModelInputHydrator);
-        c.register(JunctionModelPropertyHydrator).as(ModelHydrator);
       },
     }),
   );

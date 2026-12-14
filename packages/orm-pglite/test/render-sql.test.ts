@@ -84,5 +84,16 @@ for (const connection of ['pglite', 'sqlite'] as const) {
       expect(sql.join(' ')).to.match(/CREATE INDEX/i);
       expect(sql.filter((s) => s.endsWith(';'))).to.deep.equal([]);
     });
+
+    (connection === 'pglite' ? it : it.skip)('pglite: records a NULLS NOT DISTINCT index, and a replacement as DROP INDEX before it', async () => {
+      const detail = { name: 'uq_rs_items_Name', columns: ['Name'], unique: true, nullsNotDistinct: true };
+      const create = 'CREATE UNIQUE INDEX "uq_rs_items_Name" ON "rs_items" ("Name") NULLS NOT DISTINCT';
+      expect(await renderSql([{ kind: 'addIndex', table: 'rs_items', detail, destructive: false }], driver, { allowDestructive: false })).to.deep.equal([create]);
+
+      const replace: SchemaChange = { kind: 'addIndex', table: 'rs_items', detail: { ...detail, replaces: 'uq_rs_items_Name' }, destructive: true, reason: 'index uq_rs_items_Name on rs_items changes to NULLS NOT DISTINCT' };
+      expect(await renderSql([replace], driver, { allowDestructive: true })).to.deep.equal(['DROP INDEX "uq_rs_items_Name"', create]);
+      const left = await renderSql([replace], driver, { allowDestructive: false });
+      expect(left.map((l) => l.startsWith('-- DESTRUCTIVE '))).to.deep.equal([true, true]);
+    });
   });
 }

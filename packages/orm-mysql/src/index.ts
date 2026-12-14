@@ -361,6 +361,8 @@ export class MySqlOrmDriver extends SqlDriver {
     this.Container.register(() => new MySqlDatetimeValueConverter(zone.Wall)).as(DatetimeValueConverter);
 
     this.Container.register(MySqlTableExistsCompiler).as(TableExistsCompiler);
+    this.Container.register(MySqlSchemaExistsCompiler).as(SchemaExistsCompiler);
+    this.Container.register(MySqlTablesInCompiler).as(TablesInCompiler);
     this.Container.register(MysqlServerResponseMapper).as(ServerResponseMapper);
 
     // FIND_IN_SET moved here out of @spinajs/orm-sql, where every other driver

@@ -33,6 +33,34 @@ export class MySqlTableExistsCompiler implements TableExistsCompiler {
 }
 
 @NewInstance()
+export class MySqlSchemaExistsCompiler implements SchemaExistsCompiler {
+  constructor(protected builder: SchemaExistsQueryBuilder) {}
+
+  public compile(): ICompilerOutput {
+    return {
+      bindings: [this.builder.Schema],
+      expression: `SELECT 1 AS found FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?`,
+    };
+  }
+}
+
+// MariaDB lists its sequences in information_schema.TABLES too
+const MYSQL_TABLE_TYPES = ['BASE TABLE', 'VIEW', 'SYSTEM VIEW'];
+
+@NewInstance()
+export class MySqlTablesInCompiler implements TablesInCompiler {
+  constructor(protected builder: TablesInQueryBuilder) {}
+
+  public compile(): ICompilerOutput {
+    const schema = this.builder.Schema;
+    return {
+      bindings: schema === undefined ? MYSQL_TABLE_TYPES : [...MYSQL_TABLE_TYPES, schema],
+      expression: `SELECT TABLE_NAME AS name FROM information_schema.TABLES WHERE TABLE_TYPE IN (${MYSQL_TABLE_TYPES.map(() => '?').join(', ')}) AND TABLE_SCHEMA = ${schema === undefined ? 'DATABASE()' : '?'}`,
+    };
+  }
+}
+
+@NewInstance()
 @Inject(Container)
 export class MySqlCreateViewCompiler extends SqlCreateViewQueryCompiler {
   protected Engine = 'mysql';
@@ -91,6 +119,15 @@ export class MySqlInsertQueryCompiler extends SqlInsertQueryCompiler {
     }
 
     return `INSERT${this._builder.Ignore ? ' IGNORE' : ''} INTO ${table}`;
+  }
+
+  // MySQL has no DEFAULT VALUES; an empty column list and an empty row ask for the same.
+  protected keyOnlyColumns(): string {
+    return '()';
+  }
+
+  protected keyOnlyValues(): string {
+    return 'VALUES ()';
   }
 }
 

@@ -248,7 +248,8 @@ describe('SelectQueryBuilder.clone() of a query with a join callback', function 
     expect((await query).map((o) => o.Id)).to.deep.equal([2, 1]);
   });
 
-  it('a sort of a join inside a belongs-to populate callback names the nested alias', () => {
+  // SqlLiteJoinStatement names a join nested under a populate `$Order_UowClient$`: SQLite does not resolve the dotted alias there.
+  it('a sort of a join inside a belongs-to populate callback names the nested alias', async () => {
     const query = UowOrderItem.query().populate('Order', function () {
       this.leftJoin<UowClient>(
         UowClient,
@@ -261,8 +262,8 @@ describe('SelectQueryBuilder.clone() of a query with a join callback', function 
       );
     });
 
-    expect(compiled(query).expression).to.contain('`$Order.UowClient$`.`Name`');
-    expect(compiled(query).expression).to.not.contain('`$UowClient$`.`Name`');
+    expect(compiled(query).expression).to.match(/ ORDER BY `\$Order_UowClient\$`\.`Name` ASC$/);
+    expect((await query).map((i) => i.Sku)).to.deep.equal(['A']);
   });
 
   it('a sort by a select alias that is also a column of the joined model orders by the output column', async () => {
@@ -298,7 +299,7 @@ describe('SelectQueryBuilder.clone() of a query with a join callback', function 
       );
     });
 
-    expect(compiled(query).expression).to.match(/ ORDER BY `\$Order\$`\.`Total` ASC, `\$Order\.UowClient\$`\.`Name` ASC$/);
+    expect(compiled(query).expression).to.match(/ ORDER BY `\$Order\$`\.`Total` ASC, `\$Order_UowClient\$`\.`Name` ASC$/);
   });
 
   describe('with a query extension', () => {

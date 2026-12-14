@@ -257,3 +257,4 @@ A stored reply is not checked again until it ends, `ttl` plus `swr`, at most `ca
 | Page | What |
 |---|---|
 | [Tags and validators](01-tags-and-validators.md) | The reply's `ETag` kept under its tags, 304 before the action, `store: 'validator'`, reads the action reports |
+| [Recipes](recipes/README.md) | Task-first guides: per-user and shared reply caches, 304 before the action, your own key parts |
