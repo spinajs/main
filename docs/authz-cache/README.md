@@ -129,3 +129,4 @@ A value cached with `@spinajs/cache` under decision tags in a store other proces
 - [Caching and change propagation](../authz/06-caching-and-change-propagation.md): what a domain does with a change.
 - [`@spinajs/authz-queue`](../authz-queue/04-queue-change-bus.md): the change bus over a message broker.
 - [`@spinajs/cache`](../cache/README.md): tags, versions and the tag bus.
+- [Recipes](recipes/README.md): task-first guides to this package.

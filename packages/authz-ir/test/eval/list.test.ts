@@ -64,6 +64,15 @@ describe('IREvaluator.listObjects', () => {
     }
     expect(error).to.be.instanceOf(IRLimitExceeded);
   });
+
+  it('lists what a companion holds a marked relation on, and nothing through an unmarked one', async () => {
+    const ir = docsIR();
+    ir.types.$global.relations.admin.companionsHold = true;
+    const principal = { type: 'user', id: 'u4', companions: [user('u9')] };
+    expect(ids(await collect(new IREvaluator(ir, world(ir)).listObjects({ principal, permission: 'folder:read', type: 'folder' })))).to.deep.equal(['f1', 'f2']);
+    // f2 is public (f2#viewer@user:*), so the principal reaches it alone
+    expect(ids(await collect(new IREvaluator(docsIR(), world()).listObjects({ principal, permission: 'folder:read', type: 'folder' })))).to.deep.equal(['f2']);
+  });
 });
 
 describe('IREvaluator.listSubjects', () => {

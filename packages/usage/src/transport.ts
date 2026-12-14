@@ -3,7 +3,7 @@ import { request as httpsRequest } from 'node:https';
 
 export const POSTHOG_ENDPOINT = 'https://eu.i.posthog.com/i/v0/e/';
 /** Public PostHog project key (write-only by design). Empty: the ping is skipped. */
-export const POSTHOG_PROJECT_KEY = '';
+export const POSTHOG_PROJECT_KEY = 'phc_wzV8TfMce6K7VWpLD4GkUgAjy9GiRTWsiVDrLTBJqgvh';
 
 export type Transport = (url: string, body: string) => Promise<boolean>;
 

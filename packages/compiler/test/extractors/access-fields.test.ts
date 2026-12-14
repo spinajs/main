@@ -35,10 +35,53 @@ describe('the fields option of @Access', () => {
     expect([filtered('shorthandLet'), filtered('letOptions')]).to.deep.equal([true, true]);
   });
 
+  it('reads a let named as a value as unread, not as its first initializer', () => {
+    expect(filtered('letValue')).to.equal(true);
+  });
+
   it('notes each fields it cannot read once, at the options', () => {
     const note = (options: string) => `the fields option of @Access cannot be read (${options}): recorded as filtering, AUTHZ008 does not check this route`;
     expect(unreadNotes).to.deep.equal(
-      ['{ fields: MODE }', 'UNREAD_OPTIONS', '{ ...UNREAD_OPTIONS }', "{ fields: 'none', ...SHARED }", "{ [KEY]: 'none' }", 'optionsOf()', '{ fields }', 'OPTIONS'].map(note),
+      ['{ fields: MODE }', 'UNREAD_OPTIONS', '{ ...UNREAD_OPTIONS }', "{ fields: 'none', ...SHARED }", "{ [KEY]: 'none' }", 'optionsOf()', '{ fields }', 'OPTIONS', '{ fields: fields }'].map(note),
     );
+  });
+});
+
+describe('spread arguments of @Access', () => {
+  const unit = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
+  const ctx = createContext(unit, 'unit', 'test/fixtures/unit');
+  const controllers = extractControllers(ctx, unit.sourceFiles.find((f) => f.fileName.endsWith('access-fields-spread.ts'))!);
+  const routes = controllers[0].routes;
+  const route = (handler: string) => routes.find((r) => r.handler === handler)!;
+  const filtered = (handler: string): boolean => route(handler).middlewares.some((m) => m.type === 'AuthzFieldsMiddleware');
+
+  it('reads a const tuple spread as its permission and options', () => {
+    expect([route('tuple').access, filtered('tuple')]).to.deep.equal([['doc:update'], true]);
+    expect(route('tuple').policies).to.deep.equal([[{ type: 'AccessPolicy', options: ['route'] }, { type: 'OwnerPolicy', options: [] }]]);
+    expect([route('plainTuple').access, filtered('plainTuple')]).to.deep.equal([['doc:read'], false]);
+  });
+
+  it('keeps the rule of a spread it cannot read, with no permissions and as filtering', () => {
+    expect([route('unread').access, filtered('unread')]).to.deep.equal([[], true]);
+    expect(route('unread').policies).to.deep.equal([[{ type: 'AccessPolicy', options: ['route'] }]]);
+  });
+
+  it('keeps the rule of a class-level spread it cannot read, with no permissions and as filtering', () => {
+    const cls = controllers.find((c) => c.className === 'UnreadClassController')!;
+    expect([cls.access, cls.middlewares.some((m) => m.type === 'AuthzFieldsMiddleware')]).to.deep.equal([[], true]);
+  });
+
+  it('keeps a literal permission written before an unread spread', () => {
+    expect([route('mixed').access, filtered('mixed')]).to.deep.equal([['doc:read'], true]);
+  });
+
+  it('notes each unread spread once, at the spread, and never writes undefined', () => {
+    const notes = ctx.diagnostics.filter((d) => d.code === 'CMP001' && d.source?.file.endsWith('access-fields-spread.ts')).map((d) => [d.message, d.source?.line]);
+    expect(notes).to.deep.equal([
+      ['the arguments of @Access cannot be read (...UNREAD_ARGS): recorded with unread permissions and as filtering, AUTHZ008 does not check this route', 16],
+      ['an argument of @Access cannot be read (...UNREAD_OPTIONS): recorded as filtering, AUTHZ008 does not check this route', 17],
+      ['the arguments of @Access cannot be read (...UNREAD_ARGS): recorded with unread permissions and as filtering, AUTHZ008 does not check this route', 20],
+    ]);
+    expect(routes.flatMap((r) => r.access ?? [])).to.not.include('undefined');
   });
 });

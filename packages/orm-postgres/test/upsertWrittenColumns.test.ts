@@ -99,14 +99,14 @@ describe('postgres upsert of a model: the conflict clause updates only the colum
     DI.clearCache();
   });
 
-  it('leaves out a null foreign key whose relation is unset', async () => {
-    await new UwcOwned({ id: 1, name: 'a', owner_id: null }).insert(InsertBehaviour.InsertOrUpdate);
+  it('leaves out a foreign key the caller did not set while its relation is unset', async () => {
+    await new UwcOwned({ id: 1, name: 'a' }).insert(InsertBehaviour.InsertOrUpdate);
 
     expect(driver.executed.map((e) => e.stmt)).to.deep.eq(['INSERT INTO "uwc_owned" ("id","name") VALUES (?,?) ON CONFLICT ("id") DO UPDATE SET "name" = EXCLUDED."name" RETURNING *']);
   });
 
   it('a model that writes no column but its key does nothing on conflict', async () => {
-    const owned = new UwcOwned({ id: 1, owner_id: null });
+    const owned = new UwcOwned({ id: 1 });
     Reflect.set(owned, 'name', undefined);
 
     await owned.insert(InsertBehaviour.InsertOrUpdate);

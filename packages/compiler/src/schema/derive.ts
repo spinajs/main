@@ -1,5 +1,5 @@
-import ts from 'typescript';
-import type { Diagnostic, SourceRef } from '@spinajs/manifest';
+import { ts, type DeriveContext, type DeriveOptions, type JsonSchema, type TypeHandler } from '@spinajs/compiler-api';
+import type { Diagnostic } from '@spinajs/manifest';
 import { arrayType, tupleType } from './handlers/array.js';
 import { enumType } from './handlers/enum.js';
 import { modelDataType, modelType } from './handlers/model.js';
@@ -12,19 +12,7 @@ import { addsNull, nullableAliasOf } from './nullable-alias.js';
 import { wellKnown } from './wellknown.js';
 import { intersectionType, unionType } from './handlers/union.js';
 
-export type JsonSchema = { [keyword: string]: unknown };
-
-export interface DeriveOptions {
-  idPrefix: string;
-  maxDepth: number;
-  sourceRef?: (node: ts.Node) => SourceRef;
-  /** Names the declaring type when the node lies outside the analyzed package, so diagnostics can say where the type came from. */
-  foreignOwner?: (node: ts.Node) => string | undefined;
-  /** Members declared here are left out of object schemas (framework base classes). */
-  excludeMembersOf?: (declaration: ts.Declaration) => boolean;
-  /** Which type produced each registry entry, kept across calls to detect id collisions. */
-  owners?: Map<string, ts.Type>;
-}
+export type { DeriveContext, DeriveOptions, JsonSchema, TypeHandler };
 
 export interface DeriveResult {
   schema: JsonSchema;
@@ -32,26 +20,10 @@ export interface DeriveResult {
   diagnostics: Diagnostic[];
 }
 
-export interface DeriveContext {
-  checker: ts.TypeChecker;
-  node: ts.Node;
-  options: DeriveOptions;
-  registry: Map<string, JsonSchema>;
-  diagnostics: Diagnostic[];
-  seen: Map<ts.Type, string>;
-  owners: Map<string, ts.Type>;
-  /** Union and intersection aliases being derived on the current path, and the ones found to refer to themselves. */
-  aliasStack: Set<ts.Type>;
-  recursiveAliases: Set<ts.Type>;
-  depth: number;
-  /** Handlers recurse through this, so they never import this module back. */
-  derive: (ctx: DeriveContext, type: ts.Type) => JsonSchema;
-}
-
-export type TypeHandler = (ctx: DeriveContext, type: ts.Type) => JsonSchema | undefined;
-
-/** Order matters: enum before primitive, model data before intersection, well-known and model before object. */
-const HANDLERS: TypeHandler[] = [enumType, primitive, wellKnown, modelDataType, arrayType, tupleType, unionType, intersectionType, modelType, objectType];
+/** Asked first. Order matters: enum before primitive. */
+const LEAF_HANDLERS: readonly TypeHandler[] = [enumType, primitive, wellKnown];
+/** Asked after the handlers of plugins. Order matters: model data before intersection, model before object. */
+const STRUCTURAL_HANDLERS: readonly TypeHandler[] = [modelDataType, arrayType, tupleType, unionType, intersectionType, modelType, objectType];
 
 export function deriveSchema(checker: ts.TypeChecker, type: ts.Type, node: ts.Node, options: DeriveOptions, registry: Map<string, JsonSchema>): DeriveResult {
   const ctx: DeriveContext = { checker, node, options, registry, diagnostics: [], seen: new Map(), owners: options.owners ?? new Map(), aliasStack: new Set(), recursiveAliases: new Set(), depth: 0, derive: deriveType };
@@ -181,12 +153,16 @@ function unsupported(ctx: DeriveContext, type: ts.Type): JsonSchema {
   return {};
 }
 
-function deriveBody(ctx: DeriveContext, type: ts.Type): JsonSchema {
-  for (const handler of HANDLERS) {
+function firstAnswer(handlers: readonly TypeHandler[], ctx: DeriveContext, type: ts.Type): JsonSchema | undefined {
+  for (const handler of handlers) {
     const schema = handler(ctx, type);
     if (schema) return schema;
   }
-  return unsupported(ctx, type);
+  return undefined;
+}
+
+function deriveBody(ctx: DeriveContext, type: ts.Type): JsonSchema {
+  return firstAnswer(LEAF_HANDLERS, ctx, type) ?? firstAnswer(ctx.options.handlers ?? [], ctx, type) ?? firstAnswer(STRUCTURAL_HANDLERS, ctx, type) ?? unsupported(ctx, type);
 }
 
 function usableExplicit(ctx: DeriveContext, explicit: ExplicitSchema | undefined): ExplicitSchema | undefined {

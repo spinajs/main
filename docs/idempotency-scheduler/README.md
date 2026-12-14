@@ -80,6 +80,10 @@ The HTTP routes need the `scheduler:read`, `scheduler:run` and `scheduler:manage
 
 Call `IdempotencyService.sweep()` yourself until it answers 0, from a timer the app already has.
 
+## Recipes
+
+Task-first guides: [idempotency-scheduler recipes](recipes/README.md).
+
 ## Why a package of its own
 
 `@spinajs/scheduler` depends on `@spinajs/queue`, and the queue's consumer dedup (`queue.deduplicateEvents`) uses
