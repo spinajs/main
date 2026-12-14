@@ -29,6 +29,8 @@ The package config adds its controllers directory to `system.dirs.controllers`, 
 | [Custom admin routes](07-custom-admin-routes.md) | Build your own routes over `AuthzAdmin` with the exported decoding, query and status helpers. |
 | [Rate limits](08-rate-limits.md) | The shipped `@RateLimit` of the command batch and every write route, and their `authz.http.admin.rateLimit.*` keys. |
 
+Task-first guides: [Recipes](recipes/README.md).
+
 ## Quick start
 
 Grant `viewer` on project `p1` to user `42`, as the signed-in caller:

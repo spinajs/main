@@ -6,7 +6,7 @@ import type { StepRow } from './journal.js';
 import { jsonColumn } from './models/converters.js';
 import { WorkflowInstanceModel } from './models/WorkflowInstanceModel.js';
 import { WorkflowStepModel } from './models/WorkflowStepModel.js';
-import type { OrmDriver } from '@spinajs/orm';
+import { scopedWorkflowDriver } from './sql.js';
 
 export interface StepWrite {
   instanceId: string;
@@ -29,7 +29,7 @@ export interface StepWrite {
  * row, so its late writes are discarded instead of overwriting the new owner's progress (semantic 5).
  */
 export class InstanceStore {
-  constructor(public readonly driver: OrmDriver, public readonly lease: RowLease, public readonly owner: string) {}
+  constructor(public readonly lease: RowLease, public readonly owner: string) {}
 
   public target(instanceId: string): RowLeaseTarget {
     return { table: '__workflow', key: { Id: instanceId } };
@@ -44,7 +44,7 @@ export class InstanceStore {
    * (a savepoint inside an open one), and the UPDATE's row lock keeps a new claim out until the commit.
    */
   public fenced<T>(instanceId: string, epoch: number, now: number, work: () => Promise<T>): Promise<T> {
-    return this.driver.transaction(async () => {
+    return scopedWorkflowDriver().transaction(async () => {
       const r = await WorkflowInstanceModel.update({ UpdatedAt: now }).where(this.fence(instanceId, epoch));
       if (r.RowsAffected !== 1) throw new LeaseLostError(instanceId);
       return work();

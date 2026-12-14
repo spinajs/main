@@ -17,7 +17,7 @@ const dialect = (nativeTypes: SqlDialectProfile['nativeTypes'], extra: Partial<S
   ...extra,
 });
 
-const POSTGRES = dialect({ int4: ['integer'], varchar: ['text', 'enum'], text: ['text', 'enum'], timestamptz: ['datetime'], bytea: ['binary', 'uuid'] });
+const POSTGRES = dialect({ int4: ['integer'], varchar: ['text', 'enum'], text: ['text', 'enum'], timestamptz: ['datetime'], bytea: ['binary', 'uuid'] }, { nullsNotDistinct: true });
 
 describe('manifest model source', () => {
   const account = model('Account', 'accounts', [
@@ -77,6 +77,62 @@ describe('manifest model source', () => {
     expect(unique(composite, sqliteLike)).to.deep.equal([]);
     expect(unique(composite, POSTGRES)).to.deep.equal(['TenantId', 'Code']);
     expect(unique(account, { ...POSTGRES, uniquePrimaryKey: 'none' })).to.deep.equal(['Ref']);
+  });
+
+  it('names the unique constraints that hold each column, and flags only the column of a single-column one Unique', () => {
+    const entry = model('Member', 'members', [id(), col('TenantId', { family: 'integer' }), col('Code', { family: 'text' }), col('Email', { family: 'text', unique: true }), col('Slug', { family: 'text' }), col('Name', { family: 'text' })], {
+      indexes: [
+        { columns: ['TenantId', 'Code'], unique: true },
+        { name: 'members_tenant_email', columns: ['TenantId', 'Email'], unique: true },
+        { columns: ['Slug'], unique: true },
+        { columns: ['Name'], unique: false },
+      ],
+    });
+    expect(manifestColumns(entry, POSTGRES).map((c) => [c.Name, c.Unique, c.UniqueConstraints])).to.deep.equal([
+      ['Id', true, undefined],
+      ['TenantId', false, ['uq_members_TenantId_Code', 'members_tenant_email']],
+      ['Code', false, ['uq_members_TenantId_Code']],
+      ['Email', true, ['members_tenant_email', 'uq_members_Email']],
+      ['Slug', true, ['uq_members_Slug']],
+      ['Name', false, undefined],
+    ]);
+  });
+
+  it('lists in NullsNotDistinct only the unique indexes flagged nullsNotDistinct, under their own name', () => {
+    const entry = model('Item', 'items', [id(), col('TenantId', { family: 'integer' }), col('Code', { family: 'text' }), col('Sku', { family: 'text', unique: true })], {
+      indexes: [
+        { name: 'items_tenant_code', columns: ['TenantId', 'Code'], unique: true, nullsNotDistinct: true },
+        { columns: ['Code', 'Sku'], unique: true, nullsNotDistinct: true },
+        { name: 'items_tenant_sku', columns: ['TenantId', 'Sku'], unique: true },
+      ],
+    });
+    expect(manifestColumns(entry, POSTGRES).map((c) => [c.Name, c.UniqueConstraints, c.NullsNotDistinct])).to.deep.equal([
+      ['Id', undefined, undefined],
+      ['TenantId', ['items_tenant_code', 'items_tenant_sku'], ['items_tenant_code']],
+      ['Code', ['items_tenant_code', 'uq_items_Code_Sku'], ['items_tenant_code', 'uq_items_Code_Sku']],
+      ['Sku', ['uq_items_Code_Sku', 'items_tenant_sku', 'uq_items_Sku'], ['uq_items_Code_Sku']],
+    ]);
+  });
+
+  it('fills no NullsNotDistinct on a dialect whose profile has no nullsNotDistinct, where NULLs stay distinct', () => {
+    const entry = model('Item', 'items', [id(), col('TenantId', { family: 'integer' }), col('Code', { family: 'text' })], {
+      indexes: [{ columns: ['TenantId', 'Code'], unique: true, nullsNotDistinct: true }],
+    });
+    for (const profile of [dialect({ integer: ['integer'], text: ['text'] }), undefined]) {
+      expect(manifestColumns(entry, profile).map((c) => [c.Name, c.UniqueConstraints, c.NullsNotDistinct])).to.deep.equal([
+        ['Id', undefined, undefined],
+        ['TenantId', ['uq_items_TenantId_Code'], undefined],
+        ['Code', ['uq_items_TenantId_Code'], undefined],
+      ]);
+    }
+  });
+
+  it('names no unique constraint for a key column that also states unique, as migrate-diff creates none', () => {
+    const entry = model('Tag', 'tags', [col('Id', { family: 'integer', unique: true }, { primary: true }), col('Name', { family: 'text' })]);
+    expect(manifestColumns(entry, POSTGRES).map((c) => [c.Name, c.Unique, c.UniqueConstraints])).to.deep.equal([
+      ['Id', true, undefined],
+      ['Name', false, undefined],
+    ]);
   });
 
   it('reports a declared column missing from the table and a family mismatch, never an undeclared column', () => {

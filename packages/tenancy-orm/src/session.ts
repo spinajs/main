@@ -8,9 +8,14 @@ import type { TenantScope } from '@spinajs/tenancy';
 import { TENANT_RLS_SETTINGS } from './rls.js';
 import { carriesTenantSettings, scopeKey } from './transaction.js';
 
+/** The SQL grammar of `driver`'s dialect (`Sqlite`, `MySQL`, `TransactSQL`, `PostgresQL`), when its class declares one. */
+export function grammarOf(driver: OrmDriver): string | undefined {
+  return sqlDialectOf(driver.constructor as abstract new (...args: never[]) => unknown)?.grammar;
+}
+
 /** PostgreSQL and PGlite: the dialects with transaction-local settings and row level security. */
 export function speaksPostgres(driver: OrmDriver): boolean {
-  return sqlDialectOf(driver.constructor as abstract new (...args: never[]) => unknown)?.grammar === 'PostgresQL';
+  return grammarOf(driver) === 'PostgresQL';
 }
 
 /** A read replica holds its primary's tables and policies, and model selects run on it; the models name the primary. */

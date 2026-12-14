@@ -233,7 +233,7 @@ A migration belongs to every environment unless it is tagged:
 
 ### Discovery directories
 
-`FilesystemMigrationSource` scans the directories in `system.dirs.migrations`. When the key is absent or empty, it scans `DEFAULT_MIGRATION_DIRS`: `src/migrations`, `lib/migrations`, `dist/migrations`, `build/migrations` and `migrations`, under `process.cwd()`.
+`FilesystemMigrationSource` scans the directories in `system.dirs.migrations`. When the key is absent or empty, it scans `DEFAULT_MIGRATION_DIRS`: `src/migrations`, `lib/migrations`, `dist/migrations`, `build/migrations` and `migrations`, under `process.cwd()`. A migration found at the same path, relative to its directory and without the extension, in more than one default directory (`src/migrations/X.ts` and `lib/migrations/X.js`) is imported once, from the first directory whose copy imports. Configured directories are all imported.
 
 In each directory it matches `**/!(*.*).{ts,js,cjs,mjs}` (no environment tag) and `**/*.<env>.{ts,js,cjs,mjs}`. It keeps only exports that extend `OrmMigration` and whose class name carries a timestamp.
 
@@ -248,6 +248,46 @@ In each directory it matches `**/!(*.*).{ts,js,cjs,mjs}` (no environment tag) an
 `ManifestMigrationSource` reads the effective manifest mode and manifest from `effectiveManifestOf(container)`. In `off` mode, or `prefer` without a registered manifest, it returns nothing; `require` without a manifest throws `ManifestMissing`. Otherwise it returns the classes listed in `migrations` through `manifestFileFor`, in the scan's order: files without an environment tag first, then the current environment's, each sorted the way `glob` sorts (locale-aware, unlike the compiler's code-unit order). `system.dirs.migrations` does not apply: the manifest lists every migration of the app and its packages; entries of a listed package that is not installed are skipped.
 
 Like the scan, it never imports a file tagged for another environment and keeps only `OrmMigration` subclasses whose name carries the timestamp. The remaining environment filter (the `@Migration({ Env })` option) stays in `Orm.discoverMigrations()`.
+
+### Migrations per placement
+
+A table that exists once per placement of a connection (one schema per tenant) must not be created on the connection
+itself. Mark its migration:
+
+```ts
+@Migration('default', { PerPlacement: true })
+export class Invoice_2026_12_01_00_00_00 extends OrmMigration {
+  public async up(connection: OrmDriver): Promise<void> {
+    await connection.schema().createTable('invoice', (t) => {
+      t.int('Id').primaryKey();
+    });
+  }
+
+  public down(connection: OrmDriver): Promise<void> {
+    return connection.schema().dropTable('invoice');
+  }
+}
+```
+
+- `migrate-up`, `MigrationRunner.up()`, `status()`, `pending()` and the boot check skip a marked migration on its
+  connection: it is never pending there.
+- A run that names a placement connection applies the marked migrations of `connection`, and only those, on it:
+
+```ts
+const base = orm.Connections.get('default');
+orm.addConnection('default#t_acme', { ...base.Options, Options: { ...base.Options.Options, Schema: ['t_acme'] } });
+await new MigrationRunner(orm).up(undefined, { connection: 'default', placement: 'default#t_acme' });
+await orm.removeConnection('default#t_acme');
+```
+
+- Give the placement connection the placement's schema alone as search path: the tracking table and the lock table
+  are then created in that schema, and the run does not find the shared ones.
+- Inside `up()` and `down()` use the driver you are handed, not model classes: a model looks its connection up, and
+  that is not the placement connection of the run.
+- A failed placement run leaves a FAILED row in the placement's tracking table, and later runs on that placement stop
+  at it. Clear it with `runner.resolve(name, action, { connection, placement })`; without `placement`, `resolve()`
+  does not reach a migration marked `PerPlacement` and throws that its connection is not configured.
+- `@spinajs/tenancy-orm` will run these migrations for every tenant (schema mode, not released yet).
 
 ## Running migrations
 

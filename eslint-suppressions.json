@@ -5524,14 +5524,9 @@
   },
   "packages/orm-postgres/src/index.ts": {
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 11
+      "count": 9
     },
     "@typescript-eslint/no-unsafe-return": {
-      "count": 1
-    }
-  },
-  "packages/orm-postgres/src/statements.ts": {
-    "@typescript-eslint/no-unsafe-member-access": {
       "count": 1
     }
   },
@@ -6460,10 +6455,10 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-call": {
-      "count": 3
+      "count": 2
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 27
+      "count": 25
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 1
@@ -6557,7 +6552,7 @@
       "count": 2
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 32
+      "count": 31
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 13

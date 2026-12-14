@@ -19,6 +19,8 @@ npm install @spinajs/replay
 | [Replay service](03-replay-service.md) | `ReplayService` and `DomainReplayService`: loads a recording, hands the domain's replayer the state at its instant, applies the verdict rules, the limits under `replay.*`. |
 | [A replayable domain](04-replayable-domain.md) | The four parts an application writes to make its own computation replayable, with a complete example. |
 
+Task-first guides: [Recipes](recipes/README.md).
+
 ## Quick start
 
 The state of one role assignment at the instant of a decision, from its row now and its changes after that instant:

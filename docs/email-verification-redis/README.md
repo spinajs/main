@@ -16,6 +16,8 @@ npm install @spinajs/email-verification @spinajs/email-verification-redis ioredi
 | --- | --- |
 | [Redis store](01-redis-store.md) | Selection and connection config, the key layout, verdict TTLs, atomic list replace, shutdown |
 
+Task-first guides: [Recipes](recipes/README.md).
+
 ## Quick start
 
 ```ts sample

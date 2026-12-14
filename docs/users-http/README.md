@@ -28,6 +28,7 @@ Installing is enough. The package's config fragment adds its controller director
 | [Controller overrides](10-controller-overrides.md) | Replace or extend any shipped controller by subclassing it and registering the subclass in DI |
 | [Host services](11-host-services.md) | The services of other packages this one resolves (credential admin rule, account status source, session issuer, token services, ...), and what happens when one is missing |
 | [Rate limits](12-rate-limits.md) | The shipped `@RateLimit` of account creation, lifecycle, list and metadata writes, and their `users.http.rateLimit.*` keys |
+| [Recipes](recipes/README.md) | Task-first guides: an admin user screen, self-service account changes, admin roles with limited fields |
 
 ## Quick start
 
