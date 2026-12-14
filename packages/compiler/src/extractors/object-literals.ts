@@ -1,12 +1,6 @@
 import ts from 'typescript';
-import { literalValue, type LiteralContext } from '../decorators.js';
+import { initializerOf, literalValue, type LiteralContext } from '../decorators.js';
 import { resolveAlias, unwrapExpression } from '../symbols.js';
-
-export function initializerOf(symbol: ts.Symbol | undefined, ctx: LiteralContext): ts.Expression | undefined {
-  const decl = resolveAlias(ctx.checker, symbol)?.valueDeclaration;
-  // a let or var may be reassigned before the decorator runs, so only a const is held to its initializer
-  return decl && ts.isVariableDeclaration(decl) && ts.getCombinedNodeFlags(decl) & ts.NodeFlags.Const ? decl.initializer : undefined;
-}
 
 /** The object literal `expr` is written as, through wrappers and constants. */
 export function objectLiteralOf(expr: ts.Expression, ctx: LiteralContext): ts.ObjectLiteralExpression | undefined {
