@@ -167,7 +167,8 @@ describe('Swagger custom route-arg types (registerOpenApiParamType)', function (
       const schema: unknown = JSON.parse(JSON.stringify(spec.paths['/items/named'].put.requestBody!.content['application/json'].schema));
 
       expect(schema).to.deep.equal({ type: 'object', description: 'Pet' });
-      expect(spec.components).to.not.have.property('schemas');
+      // ProblemDetails is the body of the documented 400.
+      expect(Object.keys(spec.components?.schemas ?? {})).to.deep.equal(['ProblemDetails']);
     });
 
     it('wins over a @body tag', () => {

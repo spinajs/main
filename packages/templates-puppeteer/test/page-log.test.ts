@@ -46,7 +46,10 @@ class LogTestRenderer extends PuppeteerRenderer {
     return '.log-test';
   }
 
-  protected async performRender(_page: Page, _filePath: string): Promise<void> {}
+  // The module import can fail after the load event; the render must not close the page before it is reported.
+  protected async performRender(page: Page, _filePath: string): Promise<void> {
+    await page.waitForFunction('window.importSettled === true');
+  }
 }
 
 class LogTestConf extends FrameworkConfiguration {
@@ -112,7 +115,7 @@ describe('PuppeteerRenderer page logs', function () {
       `<script defer src="two-urls.js"></script>`,
       `<script>console.log('signed ' + new URL('photo.png?X-Amz-Signature=${CONSOLE_TOKEN}', document.baseURI).href);</script>`,
       `<img src="http://${USER}:${PASSWORD}@127.0.0.1:${refusedPort}/private/badge.png">`,
-      `<script type="module">await import('./lazy-module.js?X-Amz-Signature=${IMPORT_TOKEN}');</script>`,
+      `<script type="module">try { await import('./lazy-module.js?X-Amz-Signature=${IMPORT_TOKEN}'); } finally { window.importSettled = true; }</script>`,
       '</body></html>',
     ].join('');
 

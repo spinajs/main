@@ -1,5 +1,5 @@
 import { DI } from '@spinajs/di';
-import { OrmException, QueryContext } from '@spinajs/orm';
+import { OrmException, QueryContext, TransactionAborted } from '@spinajs/orm';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
@@ -56,7 +56,7 @@ describe('postgres commit command tag (unit)', function () {
         await driver.afterCommit(committed);
         return 'the-value';
       }),
-    ).to.be.rejectedWith(OrmException, 'aborted by an earlier failed statement');
+    ).to.be.rejectedWith(TransactionAborted, 'aborted by an earlier failed statement');
     expect(committed.called).to.equal(false);
     expect(fake.statements).to.deep.equal(['BEGIN', 'COMMIT', 'ROLLBACK']);
     expect(fake.release.calledOnce).to.equal(true);
@@ -131,7 +131,7 @@ describe('postgres commit command tag (unit)', function () {
         (e: unknown) => e,
       );
 
-    expect(err).to.be.instanceOf(OrmException);
+    expect(err).to.be.instanceOf(TransactionAborted);
     const inner = (err as OrmException).inner;
     expect(inner).to.be.instanceOf(OrmException);
     expect((inner as OrmException).inner).to.equal(missing);

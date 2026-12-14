@@ -11,7 +11,10 @@ export async function namedService<T>(type: Class<T>, name: string, option: stri
   return DI.RootContainer.resolveNamed(type, name);
 }
 
-/** Every driver once: `Orm.Connections` also lists `default` and the aliases of a driver. */
+/**
+ * Every boot connection once: `Orm.Connections` also lists `default`, the aliases of a driver and the connections added
+ * at run time, which reach the tables of a boot connection (a tenant's connection reads its base's trail tables).
+ */
 export function distinctConnections(): OrmDriver[] {
-  return [...new Set(DI.get(Orm)?.Connections.values() ?? [])];
+  return [...new Set(DI.get(Orm)?.Connections.values() ?? [])].filter((driver) => !driver.Deferred);
 }

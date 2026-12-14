@@ -2,11 +2,11 @@ import * as chai from 'chai';
 import 'mocha';
 
 import { AuthzConfigError } from '@spinajs/authz';
-import { ModelBase, Primary } from '@spinajs/orm';
+import { Model, ModelBase, Primary } from '@spinajs/orm';
 
 import { AccessResource, Parent, entryOf, registerParentSource, typesAbove } from '../src/index.js';
 import type { ParentEntry } from '../src/index.js';
-import { unregisterResource } from '../src/registry.js';
+mport { tableParents, unregisterResource } from '../src/registry.js';
 
 const expect = chai.expect;
 
@@ -23,7 +23,7 @@ describe('authz-orm parent sources', () => {
 
       public tenant_id: string;
     }
-    expect(entryOf(Lease)?.parents).to.deep.eq([TENANT]);
+    expect(entryOf(Lease)?.parents).to.deep.eq([{ ...TENANT, derived: true }]);
   });
 
   it('keep a declared parent of the same type once', () => {
@@ -35,7 +35,7 @@ describe('authz-orm parent sources', () => {
       @Parent('tenant')
       public tenant_id: string;
     }
-    expect(entryOf(DeclaredLease)?.parents.filter((p) => p.type === 'tenant')).to.have.length(1);
+    expect(entryOf(DeclaredLease)?.parents.filter((p) => p.type === 'tenant').map((p) => p.derived)).to.deep.eq([undefined]);
   });
 
   it('refuse a derived parent on a column declared as a parent of another type, naming the model', () => {
@@ -52,6 +52,33 @@ describe('authz-orm parent sources', () => {
     } finally {
       // The registry outlives this file: every later walk over the registered classes would throw on this one.
       unregisterResource(ClashLease);
+    }
+  });
+
+  it('refuse a derived parent of a class without @Parent on a column another class of the table declares as a parent of another type', () => {
+    @Model('clash_rooms')
+    @AccessResource('clash_room')
+    class ClashRoom extends ModelBase<ClashRoom> {
+      @Primary()
+      public Id: number;
+
+      @Parent('org')
+      public tenant_id: string;
+    }
+    @Model('clash_rooms')
+    @AccessResource('clash_room')
+    class ClashRoomLease extends ModelBase<ClashRoomLease> {
+      @Primary()
+      public Id: number;
+
+      public tenant_id: string;
+    }
+    try {
+      expect(() => tableParents(ClashRoomLease, entryOf(ClashRoomLease)!)).to.throw(AuthzConfigError, "ClashRoomLease (resource 'clash_room'): parent column tenant_id is @Parent('org') on ClashRoom and derived as 'tenant' on ClashRoomLease");
+    } finally {
+      // Registered for this file only: the policy compile of a later file reads every registered class.
+      unregisterResource(ClashRoom);
+      unregisterResource(ClashRoomLease);
     }
   });
 

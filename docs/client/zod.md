@@ -25,7 +25,7 @@ export async function writeZod(): Promise<string> {
 | `routeSchemas.<controller>.<handler>.<argument>` | what the server checks for each argument of each route (below) |
 | `replySchemas`, `zodReplies()` | with `--zod-replies`: lenient reply schemas, see [Reply parsing and form errors](reply-parsing-and-forms.md) |
 
-`routeSchemas` follows how the server checks each argument: a whole-body root accepts undeclared keys and drops them (`z.object(X.shape)`), a whole query, path, header or cookie root is closed and coerced (`<Name>Coerced`), a single number or boolean argument is converted first (`z.preprocess(numberArgument, ...)`). A JSON query argument (`?query=<json>`) is parsed, then coerced like any other query value.
+`routeSchemas` follows how the server checks each argument: a whole-body root accepts undeclared keys and drops them (`z.object(X.shape)`), a whole query, path, header or cookie root is closed and coerced (`<Name>Coerced`), a single number or boolean argument is converted first (`z.preprocess(numberArgument, ...)`), and a single bigint argument accepts what `BigInt()` reads (`z.custom(isBigIntArgument)`). An absent number or bigint argument (missing, `null` or `''`) passes, as the server reads it as `undefined`. A JSON query argument (`?query=<json>`) is parsed, then coerced like any other query value.
 
 ## Mapping
 

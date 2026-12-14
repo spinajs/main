@@ -58,10 +58,13 @@ describe('authz-rbac model: fresh requests', () => {
     model.grantIndex();
     const authz = new Authorizer({ domain: 'root', models: [model], registry, log: { error: () => undefined, warn: () => undefined, debug: () => undefined } });
     const all = { kind: 'filter', permit: 'all', deny: [] };
-    expect(await authz.accessPlan(userPrincipal('alice'), 'doc:read', 'doc')).to.deep.equal(all);
+    const read = await authz.accessPlan(userPrincipal('alice'), 'doc:read', 'doc');
+    expect(read).to.deep.include(all);
+    expect(read.cache).to.not.equal(undefined);
+    // Exact: a plan of a fresh permission carries no cache descriptor.
     expect(await authz.accessPlan(userPrincipal('alice'), 'doc:audit', 'doc')).to.deep.equal(all);
     store.remove('v1');
-    expect(await authz.accessPlan(userPrincipal('alice'), 'doc:read', 'doc')).to.deep.equal(all);
+    expect(await authz.accessPlan(userPrincipal('alice'), 'doc:read', 'doc')).to.deep.include(all);
     expect((await authz.accessPlan(userPrincipal('alice'), 'doc:audit', 'doc')).kind).to.equal('none');
   });
 

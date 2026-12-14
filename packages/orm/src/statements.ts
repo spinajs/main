@@ -41,6 +41,18 @@ export interface IQueryStatement {
   // ( SelectQueryBuilder.clone() and WhereBuilder.clone() copy it )
   Scope?: boolean;
 
+  /**
+   * The select that took this statement over from another builder (`mergeBuilder()`, `mergeStatements()`,
+   * `mergeStatementsAsGroup()`): the statement reads that builder's alias, so the select's `clone()` copies it without
+   * rebinding it to the copy.
+   */
+  MergedInto?: SelectQueryBuilder;
+
+  // set by a query middleware on a condition that says which rows exist for the statement at all (a tenant): the
+  // recursive member of a CTE keeps a top-level one, as it keeps the soft-delete and archive filters
+  // ( SelectQueryBuilder.clone() copies it )
+  RowFilter?: boolean;
+
   /** The statements this one holds: a group's conditions, a join's ON conditions and the joins nested in it. */
   nested?(): readonly IQueryStatement[];
 
@@ -60,6 +72,10 @@ export abstract class QueryStatement implements IQueryStatement {
   protected _onJoin: boolean = false;
 
   public Scope = false;
+
+  public MergedInto: SelectQueryBuilder | undefined = undefined;
+
+  public RowFilter = false;
 
   public get TableAlias(): string {
     return this._tableAlias ?? '';
@@ -158,6 +174,11 @@ export abstract class BetweenStatement extends QueryStatement {
   protected _column: string;
   /** What the bounds are converted with, as `where(column, 'between', ...)` converts them; without it they are bound as given. */
   protected _conversion?: { container: IContainer; model?: Constructor<ModelBase> };
+  protected _isAggregate: boolean;
+
+  public get IsAggregate(): boolean {
+    return this._isAggregate;
+  }
 
   constructor(column: string, val: any[], not: boolean, tableAlias: string, conversion?: { container: IContainer; model?: Constructor<ModelBase> }) {
     super(tableAlias);
@@ -166,6 +187,7 @@ export abstract class BetweenStatement extends QueryStatement {
     this._not = not || false;
     this._column = column || '';
     this._conversion = conversion;
+    this._isAggregate = isAggregateColumn(conversion?.model, this._column);
   }
 
   public abstract build(): IQueryStatementResult;
@@ -226,6 +248,23 @@ export abstract class LazyQueryStatement extends QueryStatement {
   public abstract build(): IQueryStatementResult;
 }
 
+/** The descriptor column a where condition names; throws when the model has no such column, key or property. */
+function modelColumn(model: Constructor<ModelBase> | undefined, column: string | Wrap, desc = model ? extractModelDescriptor(model) : undefined): IColumnDescriptor | undefined {
+  if (!model || typeof column !== 'string') {
+    return undefined;
+  }
+
+  const columnDesc = desc?.Columns.find((x) => x.Name === column);
+
+  // Allow primary key columns and any model property even if not explicitly in Columns array
+  // Some properties may be defined without decorators or only with @Primary
+  if (!columnDesc && !desc?.PrimaryKey.includes(column) && !(column in model.prototype)) {
+    throw new InvalidArgument(`column ${column} not exists in model ${model.name}`);
+  }
+
+  return columnDesc;
+}
+
 @NewInstance()
 export abstract class WhereStatement extends QueryStatement {
   protected _column: string | Wrap;
@@ -265,19 +304,7 @@ export abstract class WhereStatement extends QueryStatement {
       throw new InvalidArgument(`a LikeLiteral is an operand of the like operator only, got ${operator}`);
     }
 
-    if (this._model) {
-      const desc = extractModelDescriptor(this._model);
-      const columnName = typeof column === 'string' ? column : null;
-      const columnDesc = columnName && desc ? desc.Columns.find((x) => x.Name === columnName) : null;
-
-      // Allow primary key columns and any model property even if not explicitly in Columns array
-      // Some properties may be defined without decorators or only with @Primary
-      if (columnName && !columnDesc && !desc?.PrimaryKey.includes(columnName) && !(columnName in this._model.prototype)) {
-        throw new InvalidArgument(`column ${columnName} not exists in model ${this._model.name}`);
-      }
-
-      this._isAggregate = columnDesc?.Aggregate ?? false;
-    }
+    this._isAggregate = modelColumn(this._model, column)?.Aggregate ?? false;
   }
 
   public abstract build(): IQueryStatementResult;
@@ -483,12 +510,26 @@ export abstract class JoinStatement extends QueryStatement {
   }
 }
 
+/** A condition on an aggregate column of the model belongs in HAVING. */
+function isAggregateColumn(model: Constructor<ModelBase> | undefined, column: string | Wrap): boolean {
+  if (!model || typeof column !== 'string') {
+    return false;
+  }
+
+  return extractModelDescriptor(model)?.Columns.find((c) => c.Name === column)?.Aggregate ?? false;
+}
+
 @NewInstance()
 export abstract class InStatement extends QueryStatement {
   protected _val: unknown[];
   protected _not: boolean;
   protected _column: string | Wrap;
   protected _builder: SelectQueryBuilder<any>;
+  protected _isAggregate: boolean;
+
+  public get IsAggregate(): boolean {
+    return this._isAggregate;
+  }
 
   constructor(column: string | Wrap, val: any[], not: boolean, builder: SelectQueryBuilder<any>) {
     super();
@@ -498,10 +539,24 @@ export abstract class InStatement extends QueryStatement {
       throw new InvalidArgument(`value cannot be NaN`);
     }
 
+    // `IN (1, NULL)` still matches 1, so only the negated form is refused.
+    if (not && val?.some((v) => v === null || v === undefined)) {
+      throw new InvalidArgument('whereNotIn() cannot exclude null or undefined; filter them out, or for NULL rows group it: where(function () { this.whereNotIn(column, list).orWhere(column, null); })');
+    }
+
+    // Checked only against a column list read from the table, and only when the query reads that table: a
+    // many-to-many populate reads the junction table under the target model.
+    const model = builder?.Model;
+    const desc = model ? extractModelDescriptor(model) : undefined;
+    if (desc?.TableMissing === false && (builder.Table === undefined || builder.Table === desc.TableName)) {
+      modelColumn(model, column, desc);
+    }
+
     this._val = val || [];
     this._not = not || false;
     this._column = column || '';
     this._builder = builder;
+    this._isAggregate = isAggregateColumn(builder?.Model, this._column);
   }
 
   public get Column() {
@@ -565,6 +620,11 @@ export abstract class InQueryStatement extends SelectQueryStatement {
   // from SelectQueryStatement - is the INNER sub-select ). Needed to qualify `_column` with the
   // outer table alias, the same way InStatement's `_builder` is the outer query.
   protected _ownerBuilder: WhereBuilder<any>;
+  protected _isAggregate: boolean;
+
+  public get IsAggregate(): boolean {
+    return this._isAggregate;
+  }
 
   constructor(builder: SelectQueryBuilder, column: string, not: boolean, ownerBuilder: WhereBuilder<any>) {
     super(builder);
@@ -572,6 +632,7 @@ export abstract class InQueryStatement extends SelectQueryStatement {
     this._column = column || '';
     this._not = not || false;
     this._ownerBuilder = ownerBuilder;
+    this._isAggregate = isAggregateColumn(ownerBuilder?.Model, this._column);
   }
 
   /** True for `NOT ( … )` of this sub-select. */
@@ -601,13 +662,21 @@ export abstract class InSetStatement extends QueryStatement {
   protected _val: any[];
   protected _not: boolean;
   protected _column: string;
+  protected _model?: Constructor<ModelBase>;
+  protected _isAggregate: boolean;
 
-  constructor(column: string, val: any[], not: boolean, tableAlias: string) {
+  public get IsAggregate(): boolean {
+    return this._isAggregate;
+  }
+
+  constructor(column: string, val: any[], not: boolean, tableAlias: string, model?: Constructor<ModelBase>) {
     super(tableAlias);
 
     this._val = val || [];
     this._not = not || false;
     this._column = column || '';
+    this._model = model;
+    this._isAggregate = isAggregateColumn(model, this._column);
   }
 
   public abstract build(): IQueryStatementResult;
@@ -663,12 +732,20 @@ export abstract class InSetStatement extends QueryStatement {
 export abstract class StartsWithStatement extends QueryStatement {
   protected _column: string;
   protected _prefix: string;
+  protected _model?: Constructor<ModelBase>;
+  protected _isAggregate: boolean;
 
-  constructor(column: string, prefix: string, tableAlias: string) {
+  public get IsAggregate(): boolean {
+    return this._isAggregate;
+  }
+
+  constructor(column: string, prefix: string, tableAlias: string, model?: Constructor<ModelBase>) {
     super(tableAlias);
 
     this._column = column || '';
     this._prefix = prefix;
+    this._model = model;
+    this._isAggregate = isAggregateColumn(model, this._column);
   }
 
   public abstract build(): IQueryStatementResult;
@@ -690,12 +767,20 @@ export abstract class StartsWithStatement extends QueryStatement {
 export abstract class ExactlyStatement extends QueryStatement {
   protected _column: string;
   protected _value: string;
+  protected _model?: Constructor<ModelBase>;
+  protected _isAggregate: boolean;
 
-  constructor(column: string, value: string, tableAlias: string) {
+  public get IsAggregate(): boolean {
+    return this._isAggregate;
+  }
+
+  constructor(column: string, value: string, tableAlias: string, model?: Constructor<ModelBase>) {
     super(tableAlias);
 
     this._column = column || '';
     this._value = value;
+    this._model = model;
+    this._isAggregate = isAggregateColumn(model, this._column);
   }
 
   public abstract build(): IQueryStatementResult;
