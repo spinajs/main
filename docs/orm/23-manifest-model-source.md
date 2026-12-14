@@ -16,7 +16,7 @@ export default {
 
 With `'manifest'` in any other manifest mode the ORM warns once and keeps reading the database. A model the manifest does not list (a stale manifest) is warned about and keeps the database merge; rebuild the manifest with `spinajs build`. So is a model whose class and table name more than one manifest model has (an app subclass of a package model with the same name): the registered class does not say which entry it is.
 
-`db.Models.Source` is a typed configuration path: apps that keep generated declarations rerun `spinajs generate:config-types` after upgrading, and `config.get('db.Models.Source')` is typed `'database' | 'manifest'`.
+`db.Models.Source` is a typed configuration path: apps that keep generated declarations get it from `spinajs generate:config-types`, and `config.get('db.Models.Source')` is typed `'database' | 'manifest'`.
 
 ## What changes for model JSON schemas
 

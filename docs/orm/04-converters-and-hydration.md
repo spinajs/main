@@ -239,7 +239,7 @@ DI.register(JsonValueConverter).asMapValue('__orm_db_value_converters__', 'json'
 - A row that a converter's `fromDB()` cannot read rejects the whole query, not that row alone.
 - The native-type lookup never attaches a datetime converter: no lowercase datetime key exists in the default map. Declare `@DateTime()` on datetime columns. Without it, text, numbers, `Infinity` and objects are stored as given; see [A datetime column without `@DateTime()`](#a-datetime-column-without-datetime).
 - `@DateTime()` reads the emitted design type. `DateTime | null` emits `Object` and throws at class definition unless the decorator is given `nullable: true`. `@CreatedAt()`, `@UpdatedAt()`, `@SoftDelete()` and `@Archived()` keep the strict check and always use seconds.
-- On SQLite a column declared with a numeric type in any case (`INTEGER`, `BIGINT`, `REAL`, `NUMERIC`, ...) receives Unix seconds from `@DateTime()`, `@CreatedAt()`, `@UpdatedAt()`, `@SoftDelete()` and `@Archived()`; they share `DatetimeValueConverter`. A numeric column that holds ISO text written by an earlier version needs a one-time conversion; see [Migration](../orm-sqlite/04-schema-and-ddl.md#migration).
+- On SQLite a column declared with a numeric type in any case (`INTEGER`, `BIGINT`, `REAL`, `NUMERIC`, ...) receives Unix seconds from `@DateTime()`, `@CreatedAt()`, `@UpdatedAt()`, `@SoftDelete()` and `@Archived()`; they share `DatetimeValueConverter`.
 - A value that is no valid instant throws `InvalidArgument` naming the column (`column ExpiresAt: an Invalid Date is not a valid instant`): an invalid luxon `DateTime` (`DateTime.invalid()`, `DateTime.fromISO('garbage')`), a JS `Invalid Date`, `NaN`, `Infinity`, `-Infinity` and a number outside the range a `DateTime` holds. It throws on every path the converter writes: `insert()`, `update()`, `save()`, upserts, static `insert()` and `update(data)`, `where()`, `whereIn()` and BETWEEN values, `toJSON()` and `dehydrate()`, on every dialect. A raw `executeOnDb` parameter that is a `Date` or `DateTime` is refused too (`parameter: …`); a raw number is bound as given, since nothing says it is a datetime. Only `null`, `undefined` and `''` are written as NULL (on PostgreSQL `undefined` writes the column DEFAULT), so an invalid instant cannot turn an `ExpiresAt` into "never expires". Where NULL is meant for a value that may be invalid, decide it before the write, by the value's type: a luxon `DateTime`: `dt?.isValid ? dt : null`; a JS `Date`: `d && !Number.isNaN(d.getTime()) ? d : null`; a number: `Number.isFinite(n) ? n : null` (a finite number outside the `DateTime` range is refused too). A value read from the database that is no valid datetime still reads as `null`, and `new Model(data)` and `fill(data)` still read their input that way, so an invalid value given there is written as NULL.
 - `@DateTime({ unit: 'milliseconds' })` changes only numeric columns. A fraction of a millisecond is dropped (floored). `toJSON()` and `dehydrate()` still emit ISO 8601, and `dateTimeFormat: 'unix'` still emits seconds.
 - `SqlTimeValueConverter` writes the milliseconds of a span (`00:01:23.456`) and nothing when it has none (`00:01:23`); `toJSON()` and `dehydrate()` emit the same text. A column without fractional precision does not keep them. MySQL `TIME`, which `time()` creates, rounds to the second: `00:00:01.600` is stored as `00:00:02`, where the converter used to store `00:00:01`, and a `where()` with the same span still finds the row. PostgreSQL `time(0)` and MSSQL `time(0)` round as well, and a `where()` with the span no longer finds the rounded row. PostgreSQL `time` and MSSQL `time` (what `time()` creates there) and SQLite text keep the milliseconds. Use `TIME(3)` on MySQL to keep them. No engine rejects the statement for the fraction. PostgreSQL and MSSQL `time` reject a negative span and one of 24 hours or more, with or without milliseconds.
@@ -461,71 +461,6 @@ export class IsoDatesDehydrator extends StandardModelDehydrator {
 // covers dehydrate() and toJSON(); dehydrateWithRelations() resolves StandardModelWithRelationsDehydrator
 DI.register(IsoDatesDehydrator).as(StandardModelDehydrator);
 ```
-
-## Migration
-
-### Datetimes are UTC instants
-
-`fromDB()` returns a `DateTime` in the UTC zone, and `toJSON()` / `dehydrate()` without `dateTimeFormat` emit ISO 8601 in UTC with `Z`. Code that formatted a hydrated datetime as local time, or parsed the serialized SQL text, changes:
-
-```ts
-// Before: DueAt came back in the process zone, toJSON() gave '2026-10-19 14:00:00'
-const label = invoice.DueAt.toFormat('dd.MM.yyyy HH:mm');
-
-// After: DueAt is UTC, toJSON() gives '2026-10-19T12:00:00.000Z'
-const label = invoice.DueAt.setZone('Europe/Warsaw').toFormat('dd.MM.yyyy HH:mm');
-```
-
-Rows written as local wall-clock text keep their value and read as UTC. Rewrite them to UTC before relying on them; see "Check stored datetimes" in the [release notes](../../RELEASE_NOTES.md).
-
-A `@UniversalConverter()` value of type `datetime` follows the same rules: it reads as a `DateTime` in UTC instead of the process zone, and text without an offset reads as UTC. The ORM always wrote it with an offset, so only rows written by hand without one change their instant.
-
-### Static `update(data)` and `whereIn()` convert values
-
-Static `Model.update(data)` and `whereIn()` on a model column run each value through the column converter. Pass JS values, not database text:
-
-```ts
-// Before: the converter was skipped, so the caller serialized by hand
-await Product.update({ Attributes: JSON.stringify(attributes) }).where('Id', id);
-
-// After
-await Product.update({ Attributes: attributes }).where('Id', id);
-```
-
-A `@DateTime` value in `update(data)` must be a `DateTime`, a `Date`, a number of unix seconds (milliseconds under `unit: 'milliseconds'`) or ISO 8601 / SQL text that is a valid instant; anything else, an invalid `DateTime` or `Date`, `NaN` and `±Infinity` included, throws `InvalidArgument` when `update()` is called.
-
-### Foreign keys taken from a relation pass the column converter
-
-A foreign key written from a relation (a `@BelongsTo` target, a junction row of `sync()`, `update()` or `save()`) was stored without its column's converter. Rows written that way keep the unconverted value: on SQLite a `@Uuid()` foreign key holds the dashed text instead of 16 bytes, and `where()` and `populate()` of the parent do not find them.
-
-Repair these rows before the first `sync()`, `update()` or `save()` of such a relation. If you skip the repair, the first `sync()` of an owner deletes every junction row of that owner still in text form, including the rows of the members it keeps, and does not write them again. The read of existing links accepts both forms, so a kept member counts as linked and is not inserted; the orphan delete binds the kept keys as bytes, so it matches the text row. Those links are lost. `update()` and `save()` delete no text row, but `save()` writes a second, converted row for a member linked in text form, so a repair after it leaves that link twice.
-
-On SQLite 3.41 or later, rewrite the rows once per table and column:
-
-```sql
-UPDATE note SET tag_id = unhex(replace(tag_id, '-', '')) WHERE typeof(tag_id) = 'text';
-```
-
-The statement covers `@Uuid()` foreign keys only. A foreign key column with another converter needs its own statement, one that writes what that converter's `toDB()` returns. On MySQL a `BINARY(16)` column never held the 36-character text. In strict mode the write was rejected. Without strict mode the text was truncated to its first 16 characters, and those rows cannot be repaired: the rest of the key is gone.
-
-### A column runs the subclass of a shipped converter it declares
-
-A column that declares a subclass of a shipped converter was converted by the driver's class for its base, or not at all. It now runs the subclass on write and on read, so rows written before keep the driver's form while new rows take the subclass's:
-
-- A subclass of `UuidConverter`: old rows hold the 36-character text, new rows 16 bytes. `where()` binds the bytes, so a lookup by key misses an old row.
-- A subclass of the datetime, boolean or time converter: old rows hold the driver's ISO text, `1` / `0` or `HH:MM:SS`. A subclass with a format of its own reads them wrongly or throws, and a throw rejects the whole query.
-- A subclass of `JsonValueConverter` on SQLite: old rows hold `[object Object]` and read back as that text. Nothing is left to recover from it: write the values again, or set them to NULL.
-- A subclass of `SqlBooleanValueConverter` or `SqlSetConverter`: the column was converted by the driver and now runs the subclass, so old rows hold the driver's `1` / `0` or comma-joined text and are now read by the subclass's `fromDB()`.
-
-Rewrite those rows in the subclass's form, the one its `toDB()` returns. For the JSON case:
-
-```sql
-UPDATE product SET attributes = NULL WHERE attributes = '[object Object]';
-```
-
-An empty subclass of a token (`DatetimeValueConverter`, `BooleanValueConverter`, `TimeValueConverter`, `SetValueConverter`) was converted by the driver's implementation of the token. It now throws `MethodNotImplemented` on write, on read and in `new Model(data)`. Extend the driver's implementation instead, or implement both `toDB()` and `fromDB()`.
-
-`JsonValueConverter.fromDB()` returns a string that is not JSON text as it is, where it threw a `SyntaxError`. A string value written through `@Json()` reads back as written where the driver hands the stored text over (SQLite, MSSQL); where the driver parses JSON itself (PostgreSQL, PGlite, a MySQL `JSON` column) a string that is itself JSON text comes back as its JSON value (`'123'` as `123`), as before.
 
 ## Related
 
