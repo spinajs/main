@@ -137,3 +137,69 @@ roles all sit inside one tenant reaches nothing in another. It holds because of 
 `$global`); it replaces the default. A policy that only has a type named `tenant`, without the rule, gets no default.
 The default runs only for an app that has an assertions file (`authz:verify` needs one to run), and the output does
 not mark the line as a default.
+
+## Rows under their tenant
+
+A row-mode `@Tenant()` model that is also an `@AccessResource` has the parent `tenant` on its tenant column, so a role
+held at `tenant:acme` reaches acme's rows, and a role held at a row's other parents still reaches only those. The parent
+exists in every process that imports `@spinajs/tenancy-orm/authz`, from the import on; no authz boot is needed.
+
+```ts
+@Connection('default') @Model('contract') @Tenant() @AccessResource('contract')
+export class Contract extends ModelBase<Contract> {
+  @Primary() public Id: number;
+  public tenant_id: string;    // parent tenant:<tenant_id>
+  public title: string;
+}
+```
+
+- A tenant column that is already a `@Parent` of another type fails when authz first reads the model, with a message
+  that names it.
+- A schema-mode tenant model cannot be an `@AccessResource`: the authz domain refuses to boot and names the model, and
+  in a process that does not boot authz (a CLI, a worker) the first read of its authz entry fails with the same message.
+  authz keeps one ancestor table for every tenant, and ids repeat across tenant schemas. Keep such a model in row mode.
+- Import the entry in every process that writes such rows (the app, every worker). A process without it cannot move or
+  delete such a row: the write fails (`rows link to tenant, which no @Parent of contract names in this process`) and
+  rolls back, so the tenant links are never lost. A row it inserts has no tenant link until the next rebuild.
+- The CLI has no app entry. Import the entry from a file of your own `system.dirs.cli` folder. The CLI logs that the
+  file exports no command; that is expected. With `system.manifest.mode` `prefer` or `require`, rebuild the manifest
+  after you add the file.
+
+  ```ts
+  // src/cli/tenancy.ts, in a folder listed in system.dirs.cli
+  import '@spinajs/tenancy-orm/authz';
+  ```
+
+## Rows without their tenant link: the upgrade
+
+A row of a tenant model written before this version, or inserted by a process without the entry, has no tenant link
+in `authz_resource_ancestor`. Until it gets one, tenant roles do not reach it, and a role given to a set at that row
+(its parties, a team of it) or to a tenant's set at that row fails with `forbidden`: authz cannot tell the row's
+tenant, so `authz.rbac.setsWithin` refuses instead of guessing.
+
+```text
+authz.rbac.setsWithin: contract:31 has no tenant ancestor, though every contract lies under one; its ancestor link is missing, so the set rule cannot be judged. Rebuild the ancestors of contract (authz:ancestors-rebuild) and grant again
+```
+
+Run once, after the upgrade and after any back-fill of a tenant column by SQL, for every tenant `@AccessResource`
+type, from a CLI that imports the entry:
+
+```bash
+npx spinajs authz:ancestors-verify contract --all-tenants "tenant ancestors after the upgrade"    # contract: missing contract:31>tenant:acme@1
+npx spinajs authz:ancestors-rebuild contract --all-tenants "tenant ancestors after the upgrade"   # contract: <n> rows
+npx spinajs authz:ancestors-verify contract --all-tenants "tenant ancestors after the upgrade"    # contract: ok
+```
+
+In a CLI that does not load the entry the rebuild stops with `contract: rows link to tenant, which no @Parent of
+contract names in this process` and rewrites nothing. `--prune` would delete those links; since such a CLI computes no
+link for `contract` at all, it is refused as well unless `--allow-empty` is added too. On PostgreSQL with row level
+security, run both commands as `tenancy.orm.rlsBypassRole` ([Rebuilding the ancestor table](#rebuilding-the-ancestor-table)):
+under another role the rebuild deletes every link of the type.
+
+The set rule can be trusted for every grant made after the upgrade by a process that imports the entry. The rule
+learns that a row must lie under a tenant from the model's authz entry, and a process without the entry gives a
+`@Tenant()` model no tenant parent, so there a set at a row without its tenant link is still taken as lying under no
+tenant: make set grants only from processes that import the entry. A model whose tenant column is also declared
+`@Parent('tenant')` is checked in every process. Grants made before `authz.rbac.setsWithin` was set are not checked by
+anything, `authz:verify` included (it reads the policy, not the stored grants): review the assignments whose subject is
+a set, and revoke those outside the set's tenant.

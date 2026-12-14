@@ -30,9 +30,13 @@ describe('socket event access options in the manifest', function () {
     expect(entry('lobby.ping')?.access).to.deep.equal(policy('chat:read', { allowAnonymous: true }));
   });
 
-  it('keeps the written socket controller entries without the handler names', () => {
+  it('writes each event of the socket controller entries with its handler', () => {
     const room = fragment.socketControllers.find((c) => c.className === 'RoomSocket');
-    expect(room?.events.map((e) => e.name)).to.deep.equal(['typing', 'relay', 'seen', 'left']);
-    for (const event of room?.events ?? []) expect(event).to.not.have.property('handler');
+    expect(room?.events.map((e) => [e.name, e.handler])).to.deep.equal([
+      ['typing', 'typing'],
+      ['relay', 'relay'],
+      ['seen', 'seen'],
+      ['left', 'onLeave'],
+    ]);
   });
 });

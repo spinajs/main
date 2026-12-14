@@ -49,6 +49,7 @@ These exports are the seams other packages build on:
 
 The other helpers the package exports are marked `@internal`: they serve the package itself and may change in any
 release.
+| [Recipes](recipes/README.md) | task-sized guides: cached lookups and lists, narrow invalidation, outside writes, opaque statements |
 
 Import the package before the Orm boots: the Orm installs the builder methods of the extensions registered when it
 resolves.
