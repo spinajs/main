@@ -126,10 +126,39 @@ describe('Translatable.Language is not a column', function () {
 
   it('is not taken from a row by refresh()', async () => {
     const row = await LangCarrier.where('Id', 1).first();
-    await row.translate('pl_PL');
+    await row.translate('de_DE');
 
     await row.refresh();
 
-    expect(row.heldLanguage()).to.eq('pl_PL');
+    expect(row.heldLanguage()).to.eq('de_DE');
+  });
+
+  it('is not taken from input by the constructor or fill(), as a request body reaches them', () => {
+    const body: object = { Id: 3, Text: 'x', Language: 'en_GB' };
+
+    expect(new LangCarrier(body).heldLanguage()).to.eq(undefined);
+
+    // orm-http's DbModelHydrator: new RuntimeType(), then fill(body)
+    const hydrated = new LangCarrier();
+    hydrated.fill(body);
+    expect(hydrated.heldLanguage()).to.eq(undefined);
+    expect(hydrated.Text).to.eq('x');
+
+    hydrated.setLanguage('pl_PL');
+    hydrated.fill(body);
+    expect(hydrated.heldLanguage()).to.eq('pl_PL');
+  });
+
+  it('is not taken from update() data: an update in the default language writes the row, then and after', async () => {
+    const row = await LangCarrier.where('Id', 1).first();
+    const data: object = { Text: 'zmiana', Language: 'en_GB' };
+
+    await row.update(data);
+    row.Text = 'znowu';
+    await row.update();
+
+    expect(row.heldLanguage()).to.eq(undefined);
+    expect(await storedRow(1)).to.deep.eq({ Text: 'znowu', Language: 'en_GB' });
+    expect(await IntlResource.where('Resource', 'LangCarrier')).to.have.length(0);
   });
 });
