@@ -6,7 +6,7 @@ Each diagnostic has a severity: `error`, `warning` or `info`. `spinajs doctor` e
 
 In the Output of each page, line numbers count from the first line after the sample's file-name comment.
 
-Pages for the other prefixes (`ORM`, `SCH`, `SOCK`, `AUTHZ`, `WF`, `SQL`, `TEN`, `CMP`, `CLI`, `TYP`) follow; until then their codes are listed in [doctor](../doctor.md#rules) and [the compiler](../README.md#diagnostics).
+Pages for the other prefixes (`SOCK`, `AUTHZ`, `WF`, `SQL`, `TEN`, `CMP`, `CLI`, `TYP`) follow; until then their codes are listed in [doctor](../doctor.md#rules) and [the compiler](../README.md#diagnostics).
 
 ## DI: dependency injection
 
@@ -43,3 +43,22 @@ Pages for the other prefixes (`ORM`, `SCH`, `SOCK`, `AUTHZ`, `WF`, `SQL`, `TEN`,
 | Code | Severity | Reported by | What it finds |
 | --- | --- | --- | --- |
 | [BLD001](BLD001.md) | error | `spinajs doctor` | A dependency fragment older than its build output, or missing. |
+
+## ORM: models and queries
+
+| Code | Severity | Reported by | What it finds |
+| --- | --- | --- | --- |
+| [ORM001](ORM001.md) | warning | `spinajs doctor` | A model loaded by `@FromModel` that is not an `@AccessResource`. |
+| [ORM101](ORM101.md) | warning; error with strict columns | `spinajs build` | A relation read inside a loop over rows that never populated it. |
+| [ORM102](ORM102.md) | warning; error with strict columns | `spinajs build` | A query awaited inside a loop (N+1). |
+
+## SCH: schemas
+
+| Code | Severity | Reported by | What it finds |
+| --- | --- | --- | --- |
+| [SCH001](SCH001.md) | warning / info | `spinajs build` | A type with no JSON Schema form, emitted as `{}`. |
+| [SCH002](SCH002.md) | warning | `spinajs build` | A type nested deeper than 20 levels. |
+| [SCH003](SCH003.md) | warning | `spinajs doctor` | An explicit `@Schema` that differs from the schema derived from its class. |
+| [SCH004](SCH004.md) | warning | `spinajs build` | A Standard Schema (such as zod) whose JSON Schema the build cannot read. |
+| [SCH005](SCH005.md) | warning | `spinajs build` | Two different types that derive to one schema `$id`. |
+| [SCH006](SCH006.md) | warning | `spinajs build` | An explicit `@Schema` the build cannot fully evaluate. |

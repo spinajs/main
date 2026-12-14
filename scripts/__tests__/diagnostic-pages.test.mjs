@@ -7,7 +7,7 @@ const ROOT = join(import.meta.dirname, '..', '..');
 const PAGES = join(ROOT, 'docs', 'compiler', 'diagnostics');
 const CODE_CELL = /^\|\s*\[?`?([A-Z]{2,5}\d{3})`?\]?/;
 // Prefixes whose pages later branches of lane dc write; dc-54 empties it.
-const PENDING = new Set(['ORM', 'SCH', 'SOCK', 'AUTHZ', 'WF', 'SQL', 'CMP', 'CLI', 'TYP', 'TEN']);
+const PENDING = new Set(['SOCK', 'AUTHZ', 'WF', 'SQL', 'CMP', 'CLI', 'TYP', 'TEN']);
 
 function firstTableCodes(markdown, heading) {
   const lines = markdown.split(/\r?\n/);
