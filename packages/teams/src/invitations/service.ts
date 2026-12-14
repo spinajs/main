@@ -10,7 +10,7 @@ import { DateTime } from 'luxon';
 
 import { GROUP_MEMBER_ROLE, InvitationMailer, InvitationRefused, InvitationService, VerifiedEmailSource } from '../api.js';
 import type { AcceptedInvitation, CreateInvitationInput, InvitationView, Page, Paged } from '../api.js';
-import { assertAllowed, domainContainer, execute, membershipHook } from '../host.js';
+import { assertAllowed, domainContainer, execute, invitationAcceptance, membershipHook } from '../host.js';
 import { liveGroup, liveTeam } from '../lookup.js';
 import type { Group } from '../models/Group.js';
 import type { Team } from '../models/Team.js';
@@ -137,6 +137,11 @@ export class DefaultInvitationService extends InvitationService {
     const secret = readInvitationSecret(this.Secret);
     if (typeof token !== 'string' || token === '' || token.length > INVITATION_TOKEN_MAX_LENGTH) throw new InvitationRefused('unknown');
     const hash = invitationTokenHash(secret, token);
+    return invitationAcceptance().within(hash, () => this.acceptHashed(principal, hash));
+  }
+
+  /** accept() once the token is hashed, in the scope InvitationAcceptance chose. */
+  protected async acceptHashed(principal: Principal, hash: string): Promise<AcceptedInvitation> {
     const invitation = await TeamInvitation.where('token_hash', hash).first();
     if (!invitation || !hashesEqual(invitation.token_hash, hash)) throw new InvitationRefused('unknown');
 

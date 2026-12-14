@@ -42,3 +42,15 @@ export class NoTeamMembershipHook extends TeamMembershipHook {
     return Promise.resolve([]);
   }
 }
+
+/** Where `InvitationService.accept` runs once it knows the token's hash; the default runs it where the caller is. */
+export abstract class InvitationAcceptance {
+  public abstract within<T>(tokenHash: string, accept: () => Promise<T>): Promise<T>;
+}
+
+@Injectable(InvitationAcceptance)
+export class AmbientInvitationAcceptance extends InvitationAcceptance {
+  public within<T>(_tokenHash: string, accept: () => Promise<T>): Promise<T> {
+    return accept();
+  }
+}
