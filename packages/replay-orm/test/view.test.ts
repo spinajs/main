@@ -168,6 +168,15 @@ describe('HistoryStateView', function () {
           pruned.coveredSince = (e: string): Promise<Date | undefined> => (++reads > 1 ? Promise.resolve(lost) : covered(e));
           expect(await view(t, pruned).select(entity, { owner: 'zed' })).to.deep.equal({ rows: [], gaps: [{ input: entity, reason: coverageGap(t, entity, lost, WINDOW) }] });
         });
+
+        it('for the whole entity when its history cannot be read here', async () => {
+          for (const refusal of [new NotSupported('a history read spans every tenant'), new TenantRequired('needs a tenant scope')]) {
+            const reader = Object.assign(new HistoryChangeReader(), { afterInstant: (): Promise<never> => Promise.reject(refusal) });
+            const reason = `the ${entity} history cannot be read: ${refusal.message}`;
+            expect(shown(await view(t, reader).keys(entity, ['k5']))).to.deep.equal({ k5: { gap: reason } });
+            expect(await view(t, reader).select(entity, { owner: 'zed' })).to.deep.equal({ rows: [], gaps: [{ input: entity, reason }] });
+          }
+        });
       });
 
       describe('reads beside writes (P7)', () => {

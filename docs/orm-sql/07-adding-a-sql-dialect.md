@@ -114,7 +114,7 @@ On top of `SqlDriver.resolve()`. "shared" means the `@spinajs/orm-sql` class, cl
 | `TableAliasCompiler` | (SqlDriver) | (SqlDriver) | `MsSqlTableAliasCompiler` | `PostgresTableAliasCompiler` |
 | `TruncateTableQueryCompiler` | `SqliteTruncateTableQueryCompiler` | shared | shared | shared |
 | `RecursiveQueryCompiler` | shared | shared | — | shared |
-| `TableCloneQueryCompiler` | — | shared | — | — |
+| `TableCloneQueryCompiler` | — | shared | `MsSqlTableCloneQueryCompiler` (throws) | `PostgresTableCloneQueryCompiler` (throws) |
 | `EventQueryCompiler`, `DropEventQueryCompiler` | `Unsupported*` | shared | `Unsupported*` | `Unsupported*` |
 | `CreateViewCompiler` | `SqliteCreateViewCompiler` | `MySqlCreateViewCompiler` | `MsSqlCreateViewCompiler` | `PostgresCreateViewCompiler` |
 | `CreateDatabaseCompiler` | `SqliteCreateDatabaseQueryCompiler` (throws) | (SqlDriver) | `MsSqlCreateDatabaseQueryCompiler` | `PostgresCreateDatabaseQueryCompiler` |
@@ -708,6 +708,7 @@ Resolve the driver directly with a connection entry and assert on `toDB()`; no `
 
 ```ts sample
 import { DI } from '@spinajs/di';
+import { MethodNotImplemented } from '@spinajs/exceptions';
 import { IDriverOptions, OrmDriver } from '@spinajs/orm';
 import { PostgresOrmDriver } from '@spinajs/orm-postgres';
 
@@ -720,9 +721,12 @@ export async function dialectChecks(): Promise<string[]> {
     failures.push(`select: ${compiled.expression}`);
   }
 
-  // deliberately unregistered: MySQL's CREATE TABLE ... LIKE is not valid here
-  if (driver.Container.hasRegistered('TableCloneQueryCompiler')) {
-    failures.push('TableCloneQueryCompiler should not be registered');
+  // refused by name: MySQL's CREATE TABLE ... LIKE is not valid here
+  try {
+    driver.schema().cloneTable((clone) => clone.shallowClone('users', 'users_copy')).toDB();
+    failures.push('a table clone should be refused');
+  } catch (err) {
+    if (!(err instanceof MethodNotImplemented)) failures.push(`table clone: ${String(err)}`);
   }
 
   DI.clearCache();

@@ -107,6 +107,16 @@ export class OrmConnectionMissing extends OrmException {
   }
 }
 
+/** A statement reached a connection that `Orm.removeConnection()` took away. */
+export class OrmConnectionRemoved extends OrmException {
+  constructor(message: string, public readonly connection: string) {
+    super(message);
+  }
+}
+
+/** `Orm.addConnection()` would pass `maxOpen`, and no connection added at run time is idle. */
+export class RuntimeConnectionLimit extends OrmException {}
+
 export class NotAnOrmDriver extends OrmException {}
 
 export class TransactionRequired extends OrmException {}

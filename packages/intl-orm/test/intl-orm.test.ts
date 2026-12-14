@@ -12,7 +12,7 @@ import { DI } from '@spinajs/di';
 
 import { TestConfiguration } from './common.js';
 import { Test } from './models/Test.js';
-import { DbTranslationSource, IntlModelRelation, IntlQueryMiddleware } from '../src/index.js';
+import { DbTranslationSource, IntlModelRelation, IntlQueryMiddleware, IntlResource } from '../src/index.js';
 import { AsyncLocalStorage } from 'async_hooks';
 import { Test2 } from './models/Test2.js';
 import { Untranslated } from './models/Untranslated.js';
@@ -141,6 +141,39 @@ describe('ORM intl tests', function () {
     await result.update({ Text: 'hello from data' });
 
     expect((await Test.where('Id', 1).translate('en_US').first()).Text).to.eq('hello from data');
+    expect((await Test.where('Id', 1).first()).Text).to.eq('witaj');
+  });
+
+  it('a model never loaded writes no translation for a translated column it does not hold', async () => {
+    const spy = sinon.spy(SqliteOrmDriver.prototype, 'executeOnDb');
+    const result = new Test({ Id: 1 });
+    result.setLanguage('en_GB');
+
+    await result.update();
+
+    const translationWrites = spy.args.filter((a) => /intl_resources/.test(String(a[0])) && !/^SELECT/i.test(String(a[0])));
+    expect(translationWrites).to.deep.eq([]);
+    expect((await Test.where('Id', 1).translate('en_GB').first()).Text).to.eq('hello');
+  });
+
+  it('a model never loaded still saves the translation it was given', async () => {
+    const result = new Test({ Id: 1, Text: 'hi' });
+    result.setLanguage('en_GB');
+
+    await result.update();
+
+    expect((await Test.where('Id', 1).translate('en_GB').first()).Text).to.eq('hi');
+    expect((await Test.where('Id', 1).first()).Text).to.eq('witaj');
+  });
+
+  it('a model never loaded writes the null it was given for a translated column', async () => {
+    const result = new Test({ Id: 1 });
+    result.setLanguage('en_GB');
+
+    await result.update({ Text: null });
+
+    const [row] = await IntlResource.where({ ResourceId: 1, Resource: 'Test', Column: 'Text', Lang: 'en_GB' });
+    expect(row.Value).to.eq(null);
     expect((await Test.where('Id', 1).first()).Text).to.eq('witaj');
   });
 

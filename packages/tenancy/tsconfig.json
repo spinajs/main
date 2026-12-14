@@ -18,6 +18,7 @@
     { "path": "../log-common/tsconfig.json" },
     { "path": "../fs/tsconfig.json" },
     { "path": "../scheduler/tsconfig.json" },
+    { "path": "../workflow/tsconfig.json" },
     { "path": "../orm/tsconfig.json" },
     { "path": "../orm-sqlite/tsconfig.json" },
     { "path": "../cli/tsconfig.json" },

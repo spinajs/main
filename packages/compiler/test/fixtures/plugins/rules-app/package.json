@@ -1,0 +1,1 @@
+{ "name": "rules-app", "version": "1.0.0", "type": "module", "private": true, "dependencies": { "@fixture/rules": "1.0.0", "@fixture/unbuilt": "1.0.0", "unlisted-plugin": "1.0.0" }, "spinajs": { "compilerPlugins": ["@fixture/*"] } }

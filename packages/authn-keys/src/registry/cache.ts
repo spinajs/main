@@ -1,5 +1,5 @@
 import { credentialChangeTags, credentialTag, identityTag } from '@spinajs/authn/bus';
-import type { CredentialChangeBus, IdentityRef, KeyRecord } from '@spinajs/authn/contracts';
+import type { CredentialChange, CredentialChangeBus, IdentityRef, KeyRecord } from '@spinajs/authn/contracts';
 import { LruTtlCache } from '@spinajs/util';
 
 import type { KeyCacheOptions } from '../options/options.js';
@@ -22,7 +22,7 @@ export class CachedKeyStore extends KeyStore {
   ) {
     super();
     this.keys = options.ttlSeconds > 0 ? new LruTtlCache<string, KeyRecord>({ maxEntries: options.maxEntries, ttlMs: options.ttlSeconds * 1000, expireOnClockRewind: true }) : null;
-    this.unsubscribe = this.keys && bus ? bus.subscribe((change) => this.evict(credentialChangeTags(change))) : undefined;
+    this.unsubscribe = this.keys && bus ? bus.subscribe((change) => this.changed(change)) : undefined;
   }
 
   public async insert(key: KeyRecord): Promise<'inserted' | 'duplicate'> {
@@ -51,11 +51,19 @@ export class CachedKeyStore extends KeyStore {
   }
 
   public async revoke(owner: IdentityRef, kid: string, at: Date): Promise<'revoked' | 'already' | 'none'> {
+    const tags = [credentialTag('key', kid)];
     try {
-      return await this.inner.revoke(owner, kid, at);
+      const done = await this.inner.revoke(owner, kid, at);
+      // In a caller's transaction a read before the commit stores the old row again.
+      await this.inner.afterCommit(() => this.evict(tags));
+      return done;
     } finally {
-      this.evict([credentialTag('key', kid)]);
+      this.evict(tags);
     }
+  }
+
+  public afterCommit(cb: () => void | Promise<void>): Promise<void> {
+    return this.inner.afterCommit(cb);
   }
 
   public async touch(kid: string, at: Date): Promise<void> {
@@ -76,5 +84,14 @@ export class CachedKeyStore extends KeyStore {
   private evict(tags: string[]): void {
     this.epoch++;
     this.keys?.invalidate(tags);
+  }
+
+  private changed(change: CredentialChange): void {
+    if (change.kind === 'all') {
+      this.epoch++;
+      this.keys?.clear();
+      return;
+    }
+    this.evict(credentialChangeTags(change));
   }
 }

@@ -1,7 +1,11 @@
 import { RouteArgs } from './RouteArgs.js';
 import { IRouteParameter, ParameterType, IRouteCall, IRoute } from '../interfaces.js';
 import * as express from 'express';
-import { Injectable } from '@spinajs/di';
+import { Injectable, isTypedArray } from '@spinajs/di';
+import { DateTime } from 'luxon';
+
+/** Read from the key of their name: the JSON parser is strict by default, so a bare value never arrives as the whole body. */
+const VALUE_TYPES: ReadonlySet<unknown> = new Set([DateTime, String, Number, Boolean, BigInt]);
 
 /**
  * Takes the `sensitive` fields of the option off `req.body`, and the raw bytes with them, once the argument holds its
@@ -48,7 +52,8 @@ export class FromBody extends RouteArgs {
     // would wrongly fall through to passing the whole body).
     const hasNamedField = Object.prototype.hasOwnProperty.call(req.body, param.Name);
     const isSingleBodyParam = [...route.Parameters.values()].filter((p) => p.Type === ParameterType.FromBody).length === 1;
-    const arg = hasNamedField ? (req.body as Record<string, unknown>)[param.Name] : isSingleBodyParam ? req.body : null;
+    const wholeBody = isSingleBodyParam && !this.readsValue(param);
+    const arg = hasNamedField ? (req.body as Record<string, unknown>)[param.Name] : wholeBody ? req.body : null;
 
     try {
       const result = await this.tryHydrateParam(arg, param, route);
@@ -57,5 +62,20 @@ export class FromBody extends RouteArgs {
     } finally {
       dropSensitive(req, param);
     }
+  }
+
+  /**
+   * Whether the only `@Body()` argument is read from the field of its name rather than as the whole body; the OpenAPI
+   * builder documents the body by the same answer. A value ( `ArgHydrator.ReadsValue` ) is never a whole body: a missing
+   * key is an absent value. A `DateTime` or a primitive is one whatever hydrator an app attached to it, as the compiler's
+   * wire format records it.
+   */
+  public readsValue(param: IRouteParameter): boolean {
+    if (VALUE_TYPES.has(param.RuntimeType)) return true;
+    // `getHydrator` answers the element's hydrator for a list, which is never one value.
+    if (isTypedArray(param.RuntimeType)) return false;
+    const metadata: unknown = param.RuntimeType ? this.getHydrator(param) : undefined;
+    const hydrator = typeof metadata === 'object' && metadata !== null && 'hydrator' in metadata ? metadata.hydrator : undefined;
+    return typeof hydrator === 'function' && 'ReadsValue' in hydrator && hydrator.ReadsValue === true;
   }
 }
