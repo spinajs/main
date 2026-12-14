@@ -11,7 +11,7 @@ export class OnDuplicateQueryBuilder {
 
   protected _parent: QueryBuilder;
 
-  protected _columnsToUpdate!: Array<string | RawQuery>;
+  protected _columnsToUpdate: Array<string | RawQuery> = [];
 
   protected _container: IContainer;
 

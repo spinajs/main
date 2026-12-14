@@ -5,13 +5,13 @@ import { className, hasAny, memberKeyName } from './decorators.js';
 /** Route verb decorators of `@spinajs/http`. */
 export const ROUTE_DECORATORS: ReadonlySet<string> = new Set(['Get', 'Post', 'Put', 'Patch', 'Del', 'Head']);
 
-/** Decorators of `@spinajs/authz-http` and `@spinajs/http` that guard a route. */
-export const GUARD_DECORATORS: ReadonlySet<string> = new Set(['Access', 'Policy', 'AllowAnonymous']);
+/** Decorators that guard a route: `Access`, `Policy` and `AllowAnonymous` of `@spinajs/authz-http`, `Public` of `@spinajs/http`. */
+export const GUARD_DECORATORS: ReadonlySet<string> = new Set(['Access', 'Policy', 'AllowAnonymous', 'Public']);
 
 export interface RequireAccessOptions {
   /** Extra decorator names that mark a method as an http route, next to `Get`, `Post`, `Put`, `Patch`, `Del` and `Head`. */
   readonly routeDecorators?: readonly string[];
-  /** Extra decorator names that guard a route, next to `Access`, `Policy` and `AllowAnonymous`. */
+  /** Extra decorator names that guard a route, next to `Access`, `Policy`, `AllowAnonymous` and `Public`. */
   readonly guardDecorators?: readonly string[];
 }
 
@@ -24,12 +24,12 @@ export const requireAccess = createRule<[RequireAccessOptions], RequireAccessMes
   meta: {
     type: 'problem',
     docs: {
-      description: 'Require @Access, @Policy or @AllowAnonymous on every http route method or on its controller class',
+      description: 'Require @Access, @Policy, @AllowAnonymous or @Public on every http route method or on its controller class',
       recommended: true,
       requiresTypeChecking: false,
     },
     messages: {
-      unguardedRoute: '{{controller}}.{{method}} is a route with no @Access, @Policy or @AllowAnonymous on it or on its class.',
+      unguardedRoute: '{{controller}}.{{method}} is a route with no @Access, @Policy, @AllowAnonymous or @Public on it or on its class.',
     },
     schema: [
       {

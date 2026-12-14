@@ -687,7 +687,7 @@ describe('AuthnMiddleware, extractors and principal resolvers (A09, A15, A23)', 
       const token = `spt_${randomBytes(12).toString('base64url')}`;
       s.tokens.set(token, { ok: true, identity: alice, method: 'token' });
       const body = await new Promise<{ status: number; body: { principal: unknown } }>((done, fail) => {
-        const r = http.request({ host: 'localhost', port: appPort(), method: 'GET', path: `${appOrigin()}/${AUTHN_PROBE_PATH}`, headers: { ...sigHeaders(sig), Authorization: `Bearer ${token}`, Accept: 'application/json' } }, (res) => {
+        const r = http.request({ host: '127.0.0.1', port: appPort(), method: 'GET', path: `${appOrigin()}/${AUTHN_PROBE_PATH}`, headers: { ...sigHeaders(sig), Authorization: `Bearer ${token}`, Accept: 'application/json' } }, (res) => {
           let text = '';
           res.on('data', (c) => (text += c));
           res.on('end', () => done({ status: res.statusCode ?? 0, body: JSON.parse(text) }));

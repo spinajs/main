@@ -13,6 +13,7 @@ import { WorkflowInstanceModel } from './models/WorkflowInstanceModel.js';
 import { WorkflowStepModel } from './models/WorkflowStepModel.js';
 import { WorkflowRegistry, type WorkflowDefinition } from './registry.js';
 import { workflowDriver } from './sql.js';
+import { instanceRef, WorkflowTenancy } from './tenancy.js';
 import { currentTraceParent } from './tracing.js';
 
 export interface SignalOptions {
@@ -113,6 +114,8 @@ export class DefaultWorkflowService extends WorkflowService {
 
   public async start<TInput>(workflow: string | Constructor<WorkflowDefinition<TInput>>, input: TInput, opts: StartOptions = {}): Promise<{ id: string; created: boolean }> {
     const def = (await this.registry()).resolveForStart(workflow, opts.version);
+    const tenancy = this.tenancy();
+    const tenant = tenancy.tenantForStart();
     const id = opts.id ?? uuidv4();
     const problem = identifierProblem(id, MAX_ID);
     if (problem) throw new InvalidArgument(`workflow instance id ${problem}`);
@@ -142,20 +145,23 @@ export class DefaultWorkflowService extends WorkflowService {
           UpdatedAt: now,
           FinishedAt: null,
           TraceParent: currentTraceParent(),
+          Tenant: tenant,
         }),
       );
       return { id, created: true };
     } catch (err) {
       const existing = await this.existingWorkflow(id);
       if (existing === undefined) throw err instanceof UniqueViolation ? new WorkflowStartConflict(id) : err;
-      if (existing !== def.name) throw new WorkflowIdConflict(id, existing, def.name);
+      // before the name check: another tenant learns nothing about the instance
+      tenancy.assertWritable({ id, tenant: existing.tenant }, 'start');
+      if (existing.workflow !== def.name) throw new WorkflowIdConflict(id, existing.workflow, def.name);
       return { id, created: false };
     }
   }
 
   public async get(instanceId: string): Promise<WorkflowInstanceView | undefined> {
     const row = await WorkflowInstanceModel.where('Id', instanceId).onPrimary().first();
-    return row ? toView(row) : undefined;
+    return row && this.readable(row) ? toView(row) : undefined;
   }
 
   public async details(instanceId: string): Promise<WorkflowInstanceDetail | undefined> {
@@ -179,9 +185,10 @@ export class DefaultWorkflowService extends WorkflowService {
     const now = await this.now();
     const driver = await workflowDriver();
     return driver.transaction(async () => {
-      const status = await this.lockedStatus(instanceId);
-      if (status === undefined) throw new WorkflowNotFound(instanceId);
-      if (isTerminal(status)) return { accepted: false };
+      const row = await this.lockedInstance(instanceId);
+      if (!row) throw new WorkflowNotFound(instanceId);
+      this.tenancy().assertWritable(instanceRef(row), 'signal');
+      if (isTerminal(row.Status)) return { accepted: false };
       try {
         // a savepoint: on Postgres a failed INSERT would abort the whole transaction
         await driver.transaction(() =>
@@ -209,19 +216,21 @@ export class DefaultWorkflowService extends WorkflowService {
 
   /** WakeAt = now makes a parked instance due at once; a compensating or finished instance is left alone. */
   public async cancel(instanceId: string, reason = 'cancelled'): Promise<void> {
+    const row = await WorkflowInstanceModel.where('Id', instanceId).onPrimary().first();
+    if (!row) throw new WorkflowNotFound(instanceId);
+    this.tenancy().assertWritable(instanceRef(row), 'cancel');
     const now = await this.now();
     // varchar(64) counts code points; cutting UTF-16 units could leave a lone surrogate, which has no UTF-8 encoding
     const stored = Array.from(reason).slice(0, MAX_REASON).join('');
-    const r = await WorkflowInstanceModel.update({ CancelRequested: true, Reason: stored, WakeAt: now, UpdatedAt: now })
+    await WorkflowInstanceModel.update({ CancelRequested: true, Reason: stored, WakeAt: now, UpdatedAt: now })
       .where('Id', instanceId)
       .whereIn('Status', CANCELLABLE);
-    if (r.RowsAffected === 1) return;
-    if (!(await WorkflowInstanceModel.where('Id', instanceId).onPrimary().first())) throw new WorkflowNotFound(instanceId);
   }
 
   public async retry(instanceId: string): Promise<void> {
     const row = await WorkflowInstanceModel.where('Id', instanceId).onPrimary().first();
     if (!row) throw new WorkflowNotFound(instanceId);
+    this.tenancy().assertWritable(instanceRef(row), 'retry');
     if (row.Status !== 'failed') throw new WorkflowNotRetryable(`workflow instance '${instanceId}' is ${row.Status}; only a failed instance can be retried`);
     if (row.Reason === 'timeout') throw new WorkflowNotRetryable(`workflow instance '${instanceId}' passed its deadline; a retry would fail it again at once`);
     const now = await this.now();
@@ -247,6 +256,9 @@ export class DefaultWorkflowService extends WorkflowService {
 
   public async list(filter: ListFilter): Promise<WorkflowInstanceView[]> {
     const query = WorkflowInstanceModel.query();
+    const seen = this.tenancy().visibility();
+    if (seen.kind === 'tenant') query.where('Tenant', seen.id);
+    else if (seen.kind === 'none') query.whereNull('Tenant');
     if (filter.workflow !== undefined) query.where('Workflow', filter.workflow);
     if (filter.status?.length) query.whereIn('Status', filter.status);
     if (filter.after !== undefined) query.where('Id', '>', filter.after);
@@ -266,17 +278,29 @@ export class DefaultWorkflowService extends WorkflowService {
   }
 
   /** Locked until the signal commits, so it is ordered against the activation's fenced status write. */
-  protected async lockedStatus(id: string): Promise<WorkflowStatus | undefined> {
-    return (await WorkflowInstanceModel.where('Id', id).forUpdate().first())?.Status;
+  protected async lockedInstance(id: string): Promise<WorkflowInstanceModel | undefined> {
+    return await WorkflowInstanceModel.where('Id', id).forUpdate().first();
   }
 
   /**
    * Inside a transaction the snapshot can predate a concurrent start that committed this id. A locking read sees
    * the latest committed row on InnoDB and on Postgres READ COMMITTED; Postgres REPEATABLE READ still cannot.
    */
-  protected async existingWorkflow(id: string): Promise<string | undefined> {
+  protected async existingWorkflow(id: string): Promise<{ workflow: string; tenant: string | null } | undefined> {
     const query = WorkflowInstanceModel.where('Id', id);
-    return (await (query.Driver.CurrentTransaction === undefined ? query.onPrimary() : query.forShare()).first())?.Workflow;
+    const row = await (query.Driver.CurrentTransaction === undefined ? query.onPrimary() : query.forShare()).first();
+    return row ? { workflow: row.Workflow, tenant: row.Tenant ?? null } : undefined;
+  }
+
+  /** Resolved per call: a port registered after this singleton was built (`@spinajs/tenancy/workflow`) still applies. */
+  protected tenancy(): WorkflowTenancy {
+    return DI.resolve(WorkflowTenancy);
+  }
+
+  protected readable(row: WorkflowInstanceModel): boolean {
+    const seen = this.tenancy().visibility();
+    if (seen.kind === 'all') return true;
+    return (row.Tenant ?? null) === (seen.kind === 'tenant' ? seen.id : null);
   }
 
   /** Resolved per call: an async registry injected into this sync service could arrive as a promise (doctor DI003). */

@@ -99,6 +99,11 @@ tsconfig.json  tsconfig.test.json
 | [The `api` template](05-api-template.md) | The application `scaffold()` creates: files, routes, configuration, scripts and tests. |
 
 ## Versions
+## Recipes
+
+Step-by-step guides, from the first `npm create spinajs` to CI use and a team creator: [create-spinajs recipes](recipes/README.md).
+
+## Quick start
 
 `create-spinajs` is released in the same fixed group as every `@spinajs/*` package, so it always has the framework's version. The generated `package.json` pins every `@spinajs/*` dependency to exactly that version: `npm create spinajs@4.0.0` gives an app on 4.0.0 packages, tested together; `npm create spinajs@latest` gives the latest release.
 

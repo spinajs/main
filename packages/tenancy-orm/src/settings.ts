@@ -11,12 +11,12 @@ import {
   isTenantId,
   loadTenantSettings,
   overridablePaths,
-  tenantRegistry,
 } from '@spinajs/tenancy';
 import type { TenantRecord } from '@spinajs/tenancy';
 import { KeyedMutex, isPlainObject, jsonValue, withOwnPath, withoutOwnPath } from '@spinajs/util';
 import { DateTime } from 'luxon';
 
+import { announce } from './lifecycle/announce.js';
 import { TenantModel } from './models/TenantModel.js';
 import { toTenantRecord } from './records.js';
 
@@ -101,11 +101,12 @@ export class TenantSettingsService {
     row.settings = next;
     row.updated_at = DateTime.utc();
     await row.update();
-    // The registry cache and this process's settings snapshot would keep the old settings for tenancy.registryCacheMs.
-    (await tenantRegistry()).invalidate(id);
-    // The first load can join a refresh that read the row before this write; the second reads it again.
-    await loadTenantSettings(id);
-    await loadTenantSettings(id);
+    // The registry caches and the settings snapshots of every process would keep the old settings for tenancy.registryCacheMs.
+    await announce(id, async () => {
+      // The first load can join a refresh that read the row before this write; the second reads it again.
+      await loadTenantSettings(id);
+      await loadTenantSettings(id);
+    });
     return toTenantRecord(await this.current(id));
   }
 

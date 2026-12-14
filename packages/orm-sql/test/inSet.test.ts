@@ -2,6 +2,7 @@
 import { expect } from 'chai';
 import 'mocha';
 
+import '@spinajs/log';
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { InvalidArgument } from '@spinajs/exceptions';
