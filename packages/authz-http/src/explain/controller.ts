@@ -1,8 +1,9 @@
-import { AuthzDomains } from '@spinajs/authz';
+import { AuthzDomains, UnknownPermission } from '@spinajs/authz';
 import type { Permission, Principal } from '@spinajs/authz';
 import { BaseController, BasePath, BasePolicy, Get, Ok, Policy } from '@spinajs/http';
 import type { Request } from '@spinajs/http';
 import { Config } from '@spinajs/configuration';
+import { InvalidArgument } from '@spinajs/exceptions';
 import { Autoinject } from '@spinajs/di';
 
 import { AccessDomain } from '../access/domain-arg.js';
@@ -54,7 +55,10 @@ export class ExplainController extends BaseController {
   @Policy(ExplainPolicy)
   public async explain(@AccessDomain() domain: string, @CurrentPrincipal() caller: Principal, @ExplainQueryArg('principal') principal: string, @ExplainQueryArg('permission') permission: string, @ExplainQueryArg('resource') resource?: string, @ExplainQueryArg('format') format?: string) {
     const authz = await this.Domains.service(domain);
-    const decision = await authz.explain(resolveExplainRequest({ principal, permission, resource }), { askedBy: { type: caller.type, id: caller.id } });
+    const decision = await authz.explain(resolveExplainRequest({ principal, permission, resource }), { askedBy: { type: caller.type, id: caller.id } }).catch((err: unknown) => {
+      if (err instanceof UnknownPermission) throw new InvalidArgument('permission is not registered in this domain', 'permission');
+      throw err;
+    });
     return new Ok(format === 'tree' ? explainTree(decision) : decision);
   }
 }

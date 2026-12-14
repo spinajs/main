@@ -1,6 +1,7 @@
 import type { IModelDescriptor } from './interfaces.js';
 import type { ModelBase } from './model.js';
 import { hasPk } from './primary-keys.js';
+import { effectiveForeignKeys } from './relation-keys.js';
 import { baselineValue } from './snapshot.js';
 
 /**
@@ -19,6 +20,12 @@ function isKnownKey(key: unknown): boolean {
   return key !== null && key !== undefined;
 }
 
+function writtenValues(model: ModelBase, changed: readonly string[]): Record<string, unknown> {
+  // A foreign key re-pointed through its relation reaches its column only after the statement; toSql() writes the relation's.
+  const foreignKeys = effectiveForeignKeys(model);
+  return Object.fromEntries(changed.map((column) => [column, foreignKeys.has(column) ? foreignKeys.get(column) : Reflect.get(model, column)]));
+}
+
 /** The hint of a model instance; `changed` names the columns the statement writes, none for a delete. */
 export function modelWriteHints(model: ModelBase, changed?: readonly string[]): WriteHint[] | undefined {
   const descriptor = model.ModelDescriptor;
@@ -29,7 +36,7 @@ export function modelWriteHints(model: ModelBase, changed?: readonly string[]): 
 
   const snapshot = model.Snapshot;
   const before = snapshot === null ? undefined : Object.fromEntries([...snapshot.Columns].map(([column, value]) => [column, baselineValue(value)]));
-  const after = changed === undefined ? undefined : Object.fromEntries(changed.map((column) => [column, Reflect.get(model, column)]));
+  const after = changed === undefined ? undefined : writtenValues(model, changed);
 
   return [{ key, ...(before && { before }), ...(after && { after }) }];
 }

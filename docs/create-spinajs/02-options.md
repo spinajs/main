@@ -105,9 +105,7 @@ Returns `value` typed as a member of `allowed`. Throws `UsageError` with `Unknow
 
 An `Error` subclass with `name` set to `'UsageError'`. It marks a mistake in the command line: an unknown flag or value, a second directory, a template and database that do not fit.
 
-`parseCliArgs()`, `oneOf()`, `checkCombination()` and [`scaffold()`](03-scaffolding.md#errors) throw it. The package does **not** catch it.
-
-<!-- TODO(docs-hook): verify that the command prints a `UsageError` with the help text and exits with code 2; the source comment says so, no code in the package handles the error -->
+`parseCliArgs()`, `oneOf()`, `checkCombination()` and [`scaffold()`](03-scaffolding.md#errors) throw it. The command catches it, prints `create-spinajs: <message>` and the help text, and exits with code 2.
 
 ## Important behaviour
 

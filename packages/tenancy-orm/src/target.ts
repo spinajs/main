@@ -2,8 +2,8 @@ import { InvalidOperation } from '@spinajs/exceptions';
 import { DeleteQueryBuilder, InsertQueryBuilder, QueryMethod, SelectQueryBuilder, TruncateTableQueryBuilder, UpdateQueryBuilder, extractModelDescriptor } from '@spinajs/orm';
 import type { QueryBuilder } from '@spinajs/orm';
 
-import { nameOf, tenantModelOf, tenantTableOf } from './registry.js';
-import type { TenantModelEntry } from './registry.js';
+import { TenantModels, nameOf } from './tenant-models.js';
+import type { TenantModelEntry } from './tenant-models.js';
 
 export interface TenantTarget {
   readonly entry: TenantModelEntry;
@@ -34,10 +34,11 @@ export function targetOf(query: QueryBuilder): TenantTarget | undefined {
   const name = typeof table === 'string' ? table.toLowerCase() : undefined;
   const model = query.Model;
   const owned = name !== undefined && extractModelDescriptor(model)?.TableName.toLowerCase() === name;
-  const byModel = tenantModelOf(model);
+  const models = query.Container.resolve(TenantModels);
+  const byModel = models.of(model);
   if (byModel !== undefined && model !== undefined) return { entry: byModel, owned, model };
   // A model that is no tenant model is refused on a tenant table too: it reads every tenant's rows.
-  const byTable = name === undefined ? undefined : tenantTableOf(name);
+  const byTable = name === undefined ? undefined : models.ofTable(name);
   return byTable === undefined ? undefined : { entry: byTable.entry, owned: false, model: byTable.model };
 }
 

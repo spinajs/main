@@ -1,6 +1,6 @@
 import { entryTenancies, mountsTenantMiddlewareWithOptions } from '@spinajs/manifest';
 import type { Diagnostic, EntryTenancy, Manifest, SourceRef, TenancyReach } from '@spinajs/manifest';
-import { diagnostic, type DoctorRule } from '../rule.js';
+import { diagnostic, type DoctorContext, type DoctorRule } from '../rule.js';
 import { entryName } from './authz-entries.js';
 import { isOwn, withoutTenancyIgnored } from './tenancy-models.js';
 
@@ -11,11 +11,11 @@ const siteKey = (s: SourceRef): string => `${s.package}:${s.file}:${s.line}:${s.
  * The app's reaches with the tenancy their entry point has in the merged manifest. A CLI command takes its scope from
  * `--tenant` or `--all-tenants` at each run, which the build cannot see (J-D10).
  */
-function ownReaches(manifest: Manifest): Array<{ reach: TenancyReach; tenancy: EntryTenancy }> {
+function ownReaches(manifest: Manifest, ctx: Pick<DoctorContext, 'ownPackages'>): Array<{ reach: TenancyReach; tenancy: EntryTenancy }> {
   const tenancies = new Map(entryTenancies(manifest).map((e) => [entryKey(e.source.package, e.kind, e.id), e.tenancy]));
   return (manifest.tenancy?.reaches ?? []).flatMap((reach) => {
     const tenancy = tenancies.get(entryKey(reach.source.package, reach.entry.kind, reach.entry.id));
-    return tenancy === undefined || reach.entry.kind === 'cli' || !isOwn(manifest, reach.source) ? [] : [{ reach, tenancy }];
+    return tenancy === undefined || reach.entry.kind === 'cli' || !isOwn(manifest, ctx, reach.source) ? [] : [{ reach, tenancy }];
   });
 }
 
@@ -41,10 +41,10 @@ function unscopedQuery(reach: TenancyReach, model: string, mountOptions: boolean
 export const flowUnscopedTenantQuery: DoctorRule = {
   code: 'TEN010',
   describe: 'No entry point that runs with no tenant scope reaches a query on a tenant model outside runInTenant(), forEachTenant(), runAcrossTenants() or .acrossTenants(reason), across helpers and injected services',
-  run(manifest) {
+  run(manifest, ctx) {
     const tenantClasses = new Set(manifest.models.filter((m) => m.tenant !== undefined).map((m) => m.className));
     const optioned = mountsTenantMiddlewareWithOptions(manifest.globalRouteMiddlewares);
-    const found = ownReaches(manifest).flatMap(({ reach, tenancy }) =>
+    const found = ownReaches(manifest, ctx).flatMap(({ reach, tenancy }) =>
       reach.kind === 'query' && tenancy === 'none' && reach.model !== undefined && tenantClasses.has(reach.model)
         ? [{ source: reach.source, message: unscopedQuery(reach, reach.model, optioned && reach.entry.kind === 'route') }]
         : [],
@@ -56,8 +56,8 @@ export const flowUnscopedTenantQuery: DoctorRule = {
 export const flowTenantEscape: DoctorRule = {
   code: 'TEN011',
   describe: 'No entry point that runs in one tenant reaches .acrossTenants(reason) or runAcrossTenants(reason, fn)',
-  run(manifest) {
-    const found = ownReaches(manifest).flatMap(({ reach, tenancy }) =>
+  run(manifest, ctx) {
+    const found = ownReaches(manifest, ctx).flatMap(({ reach, tenancy }) =>
       reach.kind === 'escape' && (tenancy === 'required' || tenancy === 'each')
         ? [{ source: reach.source, message: `${entryName(reach.entry)} runs in one tenant and reaches a call that leaves its scope across tenants; path: ${reach.path}` }]
         : [],

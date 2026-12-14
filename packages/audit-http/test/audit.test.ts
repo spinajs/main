@@ -333,7 +333,7 @@ describe('Audit route middleware', function () {
 
   it('records a request the client went away from once its action ended, as aborted and without a status', async () => {
     await new Promise<void>((resolve) => {
-      const r = http.get(`http://localhost:${appPort()}/audited/slow`);
+      const r = http.get(`http://127.0.0.1:${appPort()}/audited/slow`);
       r.on('error', () => resolve());
       setTimeout(() => {
         r.destroy();

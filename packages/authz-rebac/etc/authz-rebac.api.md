@@ -175,9 +175,7 @@ export interface RebacLimits {
 
 ```ts
 import type { ResourceRef } from "@spinajs/authz";
-import type { SubjectSet, Tuple, TupleCaveat, TupleReadOptions, TupleSubject } from "./contracts.js";
-/** The `limit` of a `read` or `reverse`, checked alike for every store; undefined reads everything. */
-export declare function readLimit(options: TupleReadOptions | undefined): number | undefined;
+import type { SubjectSet, Tuple, TupleCaveat, TupleSubject } from "./contracts.js";
 /** Namespace, relation and permission names; keeps ':' and '#' out of keys. */
 export declare const NAME_PATTERN: RegExp;
 export declare const isSubjectSet: (s: TupleSubject) => s is SubjectSet;

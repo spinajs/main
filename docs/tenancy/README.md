@@ -20,6 +20,7 @@ npm install @spinajs/tenancy
 | [Tenant admission and access](04-admission-and-access.md) | `admitTenant` checks that a proposed tenant is known, active and open to the principal; the `TenantAccess` and `TenantResolver` ports |
 | [Running across tenants](05-running-across-tenants.md) | `forEachTenant` runs a job once per tenant, each in its own scope, and reports the failures |
 | [Scheduled runs in a tenant](08-scheduler.md) | `@spinajs/tenancy/scheduler`: a run of a tenant's schedule instance executes inside that tenant, a global run with no scope |
+| [Workflow instances in a tenant](10-workflow.md) | `@spinajs/tenancy/workflow`: an instance runs every activation in the tenant it was started in; who may signal, cancel or retry it |
 | [Configuration](06-configuration.md) | Every `tenancy.*` key, its default and the configuration schema |
 | [CLI commands in a tenant](07-cli.md) | `--tenant <id>` and `--all-tenants <reason>` on every `spinajs` command, through `@spinajs/tenancy/cli` |
 | [Configuration overrides per tenant](08-configuration-overrides.md) | Inside a tenant, the configuration reads the branch `tenant:<id>`: the tenant's settings at the paths of `tenancy.config.overridable`; `loadTenantSettings`, `checkTenantSettings` |

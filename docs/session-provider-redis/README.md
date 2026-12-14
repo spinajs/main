@@ -16,6 +16,7 @@ npm install @spinajs/session-provider-redis @spinajs/authn-session ioredis
 | --- | --- |
 | [Redis session store](01-redis-session-store.md) | `RedisSessionStore`: selection by `authn.session.service`, the connection config, the key layout, save, restore, the compare-and-set touch, revocation by subject, truncate |
 | [Extending the Redis store](03-extending-the-redis-store.md) | Every extension point: the `SessionProvider` token, subclassing `RedisSessionStore`, the `createClient()` hook, the key layout hooks, the expiration strategy |
+| [Recipes](recipes/README.md) | Task-first guides: setting up the Redis store, testing with `ioredis-mock` |
 
 ## Quick start
 

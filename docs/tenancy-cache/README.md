@@ -54,6 +54,10 @@ export async function dashboardOf(tenant: string, load: () => Promise<string[]>)
 }
 ```
 
+## Recipes
+
+Task-first guides: [tenancy-cache recipes](recipes/README.md).
+
 ## Related packages
 
 - [`@spinajs/cache`](../cache/README.md): named caches, tags, the `CacheScope` port.

@@ -986,6 +986,7 @@
       "events": [
         {
           "name": "created",
+          "handler": "created",
           "payload": {
             "text": "UserCreated",
             "schema": "spinajs/pkg-basic/UserCreated",
@@ -998,6 +999,7 @@
         },
         {
           "name": "ping",
+          "handler": "ping",
           "payload": {
             "text": "Ping",
             "schema": "spinajs/pkg-basic/Ping",

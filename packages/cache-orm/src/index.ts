@@ -1,3 +1,18 @@
 export * from './extension.js';
 export type { ReadSet, ReadSetOptions, TableRead } from './read-set.js';
 export { rowTagKey, tagValue } from './tag-value.js';
+export * from './config.js';
+export * from './errors.js';
+export * from './cacheable-models.js';
+export * from './decorators.js';
+export * from './tags.js';
+export * from './recent.js';
+export { statementKey } from './statement-key.js';
+export * from './query.js';
+export * from './result-cache.js';
+export * from './port.js';
+export * from './write-tags.js';
+export * from './transactional-tag-bus.js';
+export * from './publish.js';
+export * from './middleware.js';
+export * from './invalidate.js';

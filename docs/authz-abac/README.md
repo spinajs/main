@@ -4,6 +4,8 @@ The ABAC model of SpinaJS authorization: permit and deny policies that target pe
 
 Importing the package registers `AbacModel` under `AuthorizationModel`; a domain checks with it once its `models` list names `'AbacModel'`. The engine, the condition compiler and `AuthzAdmin` live in [`@spinajs/authz`](../authz/README.md); this package adds the model, its stores and its admin handlers.
 
+Task-first guides with working code: [Recipes](recipes/README.md).
+
 ## Install
 
 ```sh
@@ -58,6 +60,10 @@ authz: {
 ```
 
 To write policies through `AuthzAdmin`, add a `DbPolicyStore` and register it as `PolicyStore` ([Database policy store](06-database-policy-store.md#examples)).
+
+## What it compiles to
+
+For the [policy IR](../authz-ir/README.md), each policy is "every principal" (`{ intersection: [] }`) in `abac_permit_<P>` or `abac_deny_<P>` on the permission's resource type, under the caveat `abac_<id>` when it has `principalTypes`, `actorTypes` or a `when`. A non-global `scope` and an `expiresAt` are opaque terms, condition functions are listed in `opaque`, and with the policy hash's `stored: 'opaque'` each database store is a `stored:abac:<store>` placeholder. See [Compiling models](../authz-ir/02-compiling-models.md#what-each-model-compiles-to) and, for what the verifier can decide about such policies, [Policies for everyone](../authz-verify/01-assertions.md#policies-for-everyone-abac).
 
 ## Related packages
 
