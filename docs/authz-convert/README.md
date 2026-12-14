@@ -22,6 +22,7 @@ The package needs Node.js 16.11 or later.
 | [Grant and role conversion](04-grant-and-role-conversion.md) | How `rbac.grants` and `rbac.roles` become `authz.rbac.roles` and `authz.permissions`. |
 | [Findings and refusals](05-findings-and-refusals.md) | What the converter refuses, and every finding `authz-warnings.md` can list. |
 | [Library API](06-library-api.md) | `convert()`, `convertLayers()` and the building blocks behind the command. |
+| [Recipes](recipes/README.md) | Task-first guides: convert an app's config, check the conversion in CI, preview grant conversion. |
 
 ## Quick start
 

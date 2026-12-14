@@ -22,6 +22,10 @@ npm install @spinajs/http-socket-common
 | [Typed contracts](06-typed-contracts.md) | `defineContract<C>()` and `ContractShape`: one module that types the commands and events of both sides. |
 | [Contract helper types](07-contract-helper-types.md) | `CommandName`, `CommandPayload`, `CommandResult` and friends, for typed handlers, fakes and wrappers of your own. |
 
+## Recipes
+
+Task-by-task guides with working code: [http-socket-common recipes](recipes/README.md).
+
 ## Extension points
 
 The package has no DI services. It is extended by code and types:

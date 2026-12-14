@@ -17,7 +17,30 @@ import { authzStack, grant, person } from './support/stack.js';
 chai.use(chaiAsPromised);
 const expect = chai.expect;
 
-const TENANT_PARENT = { property: 'tenant_id', column: 'tenant_id', type: TENANT_TYPE, nullable: false };
+const TENANT_PARENT = { property: 'tenant_id', column: 'tenant_id', type: TENANT_TYPE, nullable: false, derived: true };
+
+// Decorated at load, before the stack boots in this process: tenant models are declared before the application boots.
+@Connection('default')
+@Model('lease')
+@AccessResource('lease')
+@Tenant()
+class Lease extends ModelBase<Lease> {
+  @Primary()
+  public Id: number;
+
+  public tenant_id: string;
+}
+
+@Connection('default')
+@Model('lease_b')
+@Tenant()
+@AccessResource('lease_b')
+class LeaseB extends ModelBase<LeaseB> {
+  @Primary()
+  public Id: number;
+
+  public tenant_id: string;
+}
 
 describe('the tenant parent of a tenant model that is an @AccessResource', function () {
   this.timeout(60000);
@@ -26,27 +49,7 @@ describe('the tenant parent of a tenant model that is an @AccessResource', funct
     await authzStack();
   });
 
-  it('is the tenant column, known for a class defined after the authz boot, in either decorator order', () => {
-    @Connection('default')
-    @Model('lease')
-    @AccessResource('lease')
-    @Tenant()
-    class Lease extends ModelBase<Lease> {
-      @Primary()
-      public Id: number;
-
-      public tenant_id: string;
-    }
-    @Connection('default')
-    @Model('lease_b')
-    @Tenant()
-    @AccessResource('lease_b')
-    class LeaseB extends ModelBase<LeaseB> {
-      @Primary()
-      public Id: number;
-
-      public tenant_id: string;
-    }
+  it('is the tenant column, in either decorator order', () => {
     expect(entryOf(Lease)?.parents).to.deep.include(TENANT_PARENT);
     expect(entryOf(LeaseB)?.parents).to.deep.include(TENANT_PARENT);
     expect(entryOf(Contract)?.parents).to.deep.include(TENANT_PARENT);

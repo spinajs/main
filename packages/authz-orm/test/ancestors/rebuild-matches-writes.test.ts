@@ -77,8 +77,8 @@ describe('authz:ancestors-rebuild writes what the write observer wrote, for one 
           },
           dialect,
         )) as M;
-        // A second class of the same type on the same table.
-        const DocView = (await db.define({ name: 'DocView', columns: {}, table: db.table(Doc), decorate: (c, p) => { AccessResource('document')(c); Parent('folder')(p, 'folder_id'); } }, dialect)) as M;
+        // A second class of the same type on the same table, with the same @Parent columns (others are refused).
+        const DocView = (await db.define({ name: 'DocView', columns: {}, table: db.table(Doc), decorate: (c, p) => { AccessResource('document')(c); Parent('folder')(p, 'folder_id'); Parent('region', { nullable: true })(p, 'region_id'); } }, dialect)) as M;
 
         await Org.insert([{ id: 'o1' }, { id: 'o2' }]);
         await Project.insert([{ id: 'p1', org_id: 'o1' }, { id: 'p2', org_id: 'o2' }, { id: 'p3', org_id: 'o1' }]);

@@ -25,6 +25,8 @@ npx spinajs authz:compile          # @spinajs/authz-orm: writes authz.ir.json
 | [The reference evaluator](03-reference-evaluator.md) | `IREvaluator`: `check`, `expand`, `listObjects`, `listSubjects`, three-valued answers, caveats and limits. |
 | [OpenFGA](04-openfga.md) | `authz:export` and `authz:import`, what rides in `# spina:` comments, `defineAuthzSchema`. |
 
+Task-first guides with working code: [Recipes](recipes/README.md).
+
 ## Related
 
 - [`@spinajs/authz-verify`](../authz-verify/README.md): assertions over the IR.

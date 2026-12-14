@@ -19,6 +19,8 @@ npm install @spinajs/email-smtp-transport
 | [Send resilience](03-send-resilience.md) | The timeout and retry pipeline around `sendMail`, its config, and the `buildSendPipeline()` hook |
 | [Extending the SMTP sender](04-extending-the-smtp-sender.md) | DI registration, subclassing `EmailSenderSmtp` (transporter, `send()`, pipeline), `nodemailer` plugins, and selecting the subclass per connection |
 
+Task-first guides: [Recipes](recipes/README.md).
+
 ## Quick start
 
 Configure one SMTP connection, import the package once so `EmailSenderSmtp` registers itself, and send through `EmailService`.
