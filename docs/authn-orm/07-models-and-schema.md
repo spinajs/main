@@ -5,7 +5,7 @@ Every store of the package reads and writes through one of six ORM models. Each 
 ## How it works
 
 1. Importing `@spinajs/authn-orm` defines the six models (`@Model`, `@Connection('default')`) and the migration `AuthnInitial_2026_10_02_00_00_00` (`@Migration('default')`).
-2. `Orm.resolve()` binds each model to the driver stored under `default`, which `db.DefaultConnection` creates. With `Migration.OnStartup` on that connection, resolving the `Orm` runs the migration.
+2. `Orm.resolve()` binds each model to the driver stored under `default`, which `db.DefaultConnection` creates. Resolving the `Orm` runs no migration: `npx spinajs migrate-up` applies `AuthnInitial_2026_10_02_00_00_00` as a deploy step, and with `db.MigrationCheck` at `'fail'` (the default) `Orm.resolve()` rejects while it is pending. See [Migrations](../orm/10-migrations.md).
 3. Every store injects the `Orm` (`@Autoinject(Orm)`), so resolving a store resolves the `Orm` and binds the models; a CLI command or a worker needs no explicit `DI.resolve(Orm)`.
 4. Reads hydrate each `@DT()` column into a luxon `DateTime` through the ORM datetime converter. Writes pass `DateTime` values in UTC, computed in Node.
 
@@ -37,10 +37,9 @@ The models use these `@spinajs/orm` decorators:
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `db.DefaultConnection` | `string` | unset | a connection `Name` | Creates the `default` connection every model and the migration use. Required. |
-| `db.Connections[].Migration.OnStartup` | `boolean` | unset (off) | | Runs the migration when the `Orm` resolves, when set on the default connection. |
 | `db.StrictTableCheck` | `boolean` | `true` | `true`, `false` | Fails `Orm.resolve()` when one of the six tables is missing. |
 
-The `db.*` keys are owned by `@spinajs/orm`; see [Connections](../orm/01-connections.md#configuration).
+The `db.*` keys are owned by `@spinajs/orm`; see [Connections](../orm/01-connections.md#configuration). A configuration that sets `db.Connections[].Migration.OnStartup` fails the boot with an `OrmException`.
 
 ```ts
 db: {
