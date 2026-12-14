@@ -87,3 +87,7 @@ v2 ignores `score` and `action`. What `unavailable` does is the check's `onUnava
 | --- | --- | --- |
 | `RecaptchaV3Verifier` | `@Injectable(BotVerifier)`, new instance per `http.bot.verifiers` entry | Subclass, register with `@Injectable(BotVerifier)` and `@NewInstance()`, name your class in `service`. Override `judge(answer, input)` to change the score and action rules. |
 | `RecaptchaV2Verifier` | `@Injectable(BotVerifier)`, new instance per entry | As above. |
+
+## Recipes
+
+Task-by-task guides with working code: [http-bot recipes](recipes/README.md).

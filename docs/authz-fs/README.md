@@ -24,6 +24,8 @@ Import the package before the first file action. The import registers `AuthzFsMi
 | [Uploads and routes](06-uploads-and-routes.md) | `AuthzUploadMiddleware` and `fromFsPath` for `@spinajs/http` routes. |
 | [ACL store](07-acl-store.md) | The `FileAclStore` extension point and `OrmFileAclStore`. |
 
+Task-first guides: [Recipes](recipes/README.md).
+
 ## Quick start
 
 An `uploads` filesystem in `enforce` mode. Every user may create files in their own directory `uploads/avatars/<id>`; the first writer becomes the owner and is the only one who may read a file back.

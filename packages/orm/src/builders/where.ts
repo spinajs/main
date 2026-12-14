@@ -501,12 +501,15 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
       throw new InvalidArgument(`${method} value must be an array or a sub-query builder, got ${typeof val}`);
     }
 
-    // `IN ()` matches no row; compile an empty set to FALSE rather than no condition, which would match every row
-    if (val.length === 0 && !not) {
+    const statement = this._container.resolve<InStatement>(InStatement, [column, val, not, this]);
+
+    // `IN ()` matches no row; compile an empty set to FALSE rather than no condition, which would match every row.
+    // An aggregate column keeps its statement, which compiles the empty list to `1 = 0` in HAVING.
+    if (val.length === 0 && !not && !statement.IsAggregate) {
       return this.addCondition(connector, false, []);
     }
 
-    return this.pushStatement(this._container.resolve<InStatement>(InStatement, [column, val, not, this]), connector);
+    return this.pushStatement(statement, connector);
   }
 
   /** `where(col, '=', null)` is IS NULL; `where(col, '!=' or '<>', null)` is IS NOT NULL. */
@@ -524,7 +527,13 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
 
   /** `{ a: 1, b: 2 }` is `a = 1 AND b = 2`; ORed with what precedes, those keys stay one group. */
   private addObject(connector: WhereBoolean, obj: object): this {
+    const keys = Object.keys(obj);
     const entries: [string, unknown][] = Object.entries(obj).filter(([, value]) => value !== undefined);
+    // Skipping every key would leave no condition: a narrowed delete or update would reach every row.
+    if (keys.length > 0 && entries.length === 0) {
+      throw new InvalidArgument(`where() got an object whose every key is undefined (${keys.join(', ')}); it would match every row. Leave the condition out, or pass null for IS NULL`);
+    }
+
     if (connector === WhereBoolean.OR && entries.length > 1) {
       return this.pushBuilt(WhereBoolean.OR, false, (group) => group.addObject(WhereBoolean.AND, obj));
     }
@@ -557,10 +566,13 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
   /** A related row matching the object exists; for a list, one matching any element. An empty list matches no row. */
   private addRelatedRows(connector: WhereBoolean, relation: IRelationDescriptor, value: object): void {
     const rows: unknown[] = Array.isArray(value) ? value : [value];
-    const conditions = rows.filter((row): row is object => _.isPlainObject(row));
-    if (conditions.length !== rows.length) {
+    const plain = rows.filter((row): row is object => _.isPlainObject(row));
+    if (plain.length !== rows.length) {
       throw new InvalidArgument(`where(): ${relation.Name} takes objects of conditions on ${relation.TargetModel.name}`);
     }
+
+    // a related-row object without values still means "has a related row", as `{}` does
+    const conditions = plain.map((row) => _.omitBy(row, (v) => v === undefined));
 
     this.pushBuilt(connector, false, (group) =>
       group.whereExist(relation.Name, function (this: IWhereBuilder<unknown>) {
@@ -678,12 +690,12 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
   }
 
   public whereInSet(column: string, val: any[]): this {
-    this.pushStatement(this._container.resolve<InSetStatement>(InSetStatement, [column, val, false, this.TableAlias]));
+    this.pushStatement(this._container.resolve<InSetStatement>(InSetStatement, [column, val, false, this.TableAlias, this._model]));
     return this;
   }
 
   public whereNotInSet(column: string, val: any[]): this {
-    this.pushStatement(this._container.resolve<InSetStatement>(InSetStatement, [column, val, true, this.TableAlias]));
+    this.pushStatement(this._container.resolve<InSetStatement>(InSetStatement, [column, val, true, this.TableAlias, this._model]));
     return this;
   }
 
@@ -696,12 +708,12 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
   }
 
   public whereStartsWith(column: string, prefix: string): this {
-    this.pushStatement(this._container.resolve<StartsWithStatement>(StartsWithStatement, [column, prefix, this.TableAlias]));
+    this.pushStatement(this._container.resolve<StartsWithStatement>(StartsWithStatement, [column, prefix, this.TableAlias, this._model]));
     return this;
   }
 
   public whereExactly(column: string, value: string): this {
-    return this.pushStatement(this._container.resolve<ExactlyStatement>(ExactlyStatement, [column, value, this.TableAlias]));
+    return this.pushStatement(this._container.resolve<ExactlyStatement>(ExactlyStatement, [column, value, this.TableAlias, this._model]));
   }
 
   public clearWhere() {

@@ -28,7 +28,7 @@ async function fixtureManifest(): Promise<Manifest> {
 
 @BasePath({ config: 'datetime-optional.missing', default: '' })
 class UnknownRouteController extends BaseController {
-  public noVerb(@Query() a: string) {
+  public noVerb(@Query() a: DateTime | undefined) {
     return new Ok({ a });
   }
 }
@@ -165,15 +165,59 @@ describe('an absent optional DateTime through a route', function () {
         expect(res.body, JSON.stringify(body)).to.deep.eq({ at: 'undefined', note: 'n' });
       }
 
+      for (const body of [{}, { other: 1 }, { at: null }]) {
+        const res = await req().post('datetime-optional/onlyBody').send(body).set('Accept', 'application/json');
+        expect(res.status, res.text).to.eq(200);
+        expect(res.body, JSON.stringify(body)).to.deep.eq({ at: 'undefined' });
+      }
+
       const form = await req().post('datetime-optional/form').field('at', '').set('Accept', 'application/json');
       expect(form.status, form.text).to.eq(200);
       expect(form.body).to.deep.eq({ at: 'undefined' });
     });
 
+    it('reads an argument typed DateTime | undefined, which TypeScript records as Object, as a DateTime', async () => {
+      expect(descriptorParams().some((p) => p.RuntimeType === Object), 'the fixture route keeps its Object metadata').to.eq(true);
+      expect(await received('union?at=2022-06-27T22:05:11.000Z')).to.eq(1656367511000);
+      expect(await received('union?at=1656367511')).to.eq(1656367511000);
+      expect(await received(`union?at=${encodeURIComponent('Date: Mon, 27 Jun 2022 22:05:11 GMT')}`)).to.eq(1656367511000);
+      expect(await received('union')).to.eq('undefined');
+
+      const refused = await req().get('datetime-optional/union?at=true').set('Accept', 'application/json');
+      expect(refused.status, refused.text).to.eq(400);
+    });
+
+    it('leaves an Object argument the manifest does not name DateTime to JSON', async () => {
+      expect(await received(`raw?at=${encodeURIComponent('{"a":1}')}`)).to.deep.eq({ a: 1 });
+    });
+
+    it('does not give luxon DateTime to a JS Date | undefined argument, whose schema is also a date-time', async () => {
+      const res = await req().get('datetime-optional/jsDate?at=2022-06-27T22:05:11.000Z').set('Accept', 'application/json');
+      // as on v4: an Object argument is JSON-parsed
+      expect(res.status, res.text).to.eq(400);
+      expect((res.body as { detail: string }).detail).to.eq("Argument 'at' is invalid JSON");
+    });
+
+    it('leaves an argument typed DateTime | null as it was: null reaches the action', async () => {
+      const res = await req().post('datetime-optional/nullable').send({ at: null, note: 'n' }).set('Accept', 'application/json');
+      expect(res.status, res.text).to.eq(200);
+      expect(res.body).to.deep.eq({ at: 'null', note: 'n' });
+    });
+
+    it('reads an argument typed DateTime | null | undefined as a DateTime, an explicit null as undefined', async () => {
+      const absent = await req().post('datetime-optional/nullableOptional').send({ at: null, note: 'n' }).set('Accept', 'application/json');
+      expect(absent.status, absent.text).to.eq(200);
+      expect(absent.body).to.deep.eq({ at: 'undefined', note: 'n' });
+
+      const sent = await req().post('datetime-optional/nullableOptional').send({ at: '2022-06-27T22:05:11.000Z', note: 'n' }).set('Accept', 'application/json');
+      expect(sent.status, sent.text).to.eq(200);
+      expect(sent.body).to.deep.eq({ at: 1656367511000, note: 'n' });
+    });
+
     it('marks the served routes and leaves the class descriptor, which every boot shares, unmarked', async () => {
       const served = [...(await app!.resolve(OptionalDateTimeController)).Routes.values()].map((r) => [String(r.Method), r.Parameters.get(0)?.Required]);
 
-      expect(Object.fromEntries(served)).to.deep.eq({ optional: false, header: false, defaulted: false, required: true, bodyField: false, form: false });
+      expect(Object.fromEntries(served)).to.deep.eq({ optional: false, union: false, raw: false, jsDate: false, nullable: true, nullableOptional: false, header: false, defaulted: false, required: true, bodyField: false, onlyBody: false, form: false });
       expect(descriptorParams().every((p) => !Object.hasOwn(p, 'Required'))).to.eq(true);
     });
   });

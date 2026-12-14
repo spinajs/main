@@ -5,7 +5,7 @@ import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { InvalidArgument, MethodNotImplemented, ResourceDuplicated } from '@spinajs/exceptions';
-import { IdentifierQuoter, InSetStatement, Orm, OrmException, QueryContext, RawQuery, SelectQueryBuilder } from '@spinajs/orm';
+import { CloneTableQueryBuilder, IdentifierQuoter, InSetStatement, Orm, OrmException, QueryContext, RawQuery, SelectQueryBuilder } from '@spinajs/orm';
 
 import { SqliteOrmDriver } from '../src/index.js';
 import { SqliteInSetStatement } from '../src/statements.js';
@@ -64,13 +64,39 @@ describe('sqlite dialect', function () {
       expect(quoter.quoteQualified('db.users')).to.eq('`db`.`users`');
     });
 
-    /**
-     * SQLite has no `CREATE TABLE ... LIKE`, so this driver deliberately registers no
-     * clone compiler. It used to inherit MySQL's and send it to SQLite; failing here,
-     * by name, is the point of registering only what a dialect can actually do.
-     */
-    it('leaves an unsupported feature unregistered rather than inheriting MySQL SQL', () => {
-      expect(connection.Container.hasRegistered('TableCloneQueryCompiler')).to.eq(false);
+    /** SQLite has no `CREATE TABLE ... LIKE`; a clone fails by name instead of sending MySQL DDL or a TypeError. */
+    describe('a table clone', () => {
+      const refusal = async (run: () => PromiseLike<unknown>) => {
+        try {
+          await run();
+        } catch (err) {
+          return err;
+        }
+        throw new Error('the clone ran');
+      };
+
+      it('is refused for a shallow clone, and no table is created', async () => {
+        const err = await refusal(() => connection.schema().cloneTable((clone) => {
+          clone.shallowClone('dialect_users', 'dialect_users_copy');
+        }));
+
+        expect(err).to.be.instanceOf(MethodNotImplemented);
+        expect((err as Error).message).to.contain('table clone is not supported on sqlite');
+        expect(await connection.schema().tableExists('dialect_users_copy')).to.eq(false);
+      });
+
+      it('is refused for a deep clone with a filter, and no table is created', async () => {
+        const clone = connection.Container.resolve(CloneTableQueryBuilder, [connection]);
+
+        const err = await refusal(async () => {
+          await clone.deepClone('dialect_users', 'dialect_users_copy', (query) => {
+            query.where('Role', 'admin');
+          });
+        });
+
+        expect(err).to.be.instanceOf(MethodNotImplemented);
+        expect(await connection.schema().tableExists('dialect_users_copy')).to.eq(false);
+      });
     });
 
     it('refuses scheduled events, which sqlite does not have', () => {

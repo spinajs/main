@@ -13,6 +13,8 @@ export interface ParentEntry {
   readonly column: string;
   readonly type: ResourceType;
   readonly nullable: boolean;
+  /** Set on a parent a {@link ParentSource} derived: it does not make its class the one that declares the table's parents (`tableParents`). */
+  readonly derived?: true;
 }
 
 export interface ResourceEntry {
@@ -94,6 +96,31 @@ const properties = new WeakMap<ModelClass, PropertyMetadata>();
 // entryOf runs for every query builder; any registry write clears it.
 let entries = new WeakMap<ModelClass, ResourceEntry | null>();
 let version = 0;
+
+/** Parents no decorator declares, derived from the class (`@spinajs/tenancy-orm/authz`: the tenant column). */
+export type ParentSource = (model: ModelClass) => readonly ParentEntry[];
+
+const parentSources: ParentSource[] = [];
+
+/**
+ * The parents `source` derives join every entry built from now on, in the process that called this. Entries are built
+ * when first read, after every decorator of the class ran, so the order of the class decorators does not matter. Every
+ * call clears the built entries, so a module can have them rebuilt after the input of a known source changed.
+ */
+export function registerParentSource(source: ParentSource): void {
+  if (!parentSources.includes(source)) parentSources.push(source);
+  entries = new WeakMap();
+}
+
+function addDerivedParents(model: ModelClass, parents: ParentEntry[], where: string): void {
+  for (const source of parentSources) {
+    for (const p of source(model)) {
+      const same = parents.find((x) => x.column === p.column);
+      if (same && same.type !== p.type) throw new AuthzConfigError(`${where}: parent column ${p.column} is @Parent('${same.type}') and derived as '${p.type}'`);
+      if (!same) parents.push(Object.freeze({ ...p, derived: true }));
+    }
+  }
+}
 
 /** Changes whenever a class is registered or forgotten. */
 export const registryVersion = (): number => version;
@@ -234,6 +261,113 @@ export function namedRelation(entry: ResourceEntry, name: string): OwnerColumns 
   return entry.relations !== undefined && Object.hasOwn(entry.relations, name) ? entry.relations[name] : undefined;
 }
 
+const declaresParents = (entry: ResourceEntry | undefined): boolean => entry?.parents.some((p) => p.derived !== true) ?? false;
+
+/**
+ * The parents of a row's table, and for each parent column the class its changes are logged and named under: of the
+ * classes of the table whose own entry has the column, the one whose name sorts first, so the policy hash does not depend
+ * on registration order.
+ */
+export interface TableParents {
+  readonly entry: ResourceEntry;
+  readonly sources: ReadonlyMap<string, ModelClass>;
+}
+
+/**
+ * The ancestor links and the parent history of a row belong to its table. A class that declares no parent of its own
+ * (`@Parent` or `registerAccessResource`) reads and writes them by the parents of the first class of its type on that
+ * table that declares some; a derived parent declares nothing. Every class there also takes the parents derived for any
+ * class there, so the classes of a table agree whichever registered first.
+ */
+export function withTableParents(model: ModelClass, entry: ResourceEntry): ResourceEntry {
+  return tableParents(model, entry).entry;
+}
+
+interface TableClass {
+  readonly cls: ModelClass;
+  readonly entry: ResourceEntry;
+}
+
+const byName = (a: TableClass, b: TableClass): number => {
+  const x = nameOf(a.cls);
+  const y = nameOf(b.cls);
+  return x < y ? -1 : x > y ? 1 : 0;
+};
+
+/** A parent one declaring class of the table declares and another one neither declares nor derives as the same type. */
+function missingParent(declaring: readonly TableClass[]): string | undefined {
+  for (const a of declaring) {
+    for (const b of declaring) {
+      if (a === b) continue;
+      for (const p of a.entry.parents) {
+        if (p.derived === true) continue;
+        const other = b.entry.parents.find((x) => x.column === p.column);
+        if (other?.type !== p.type) return `${nameOf(a.cls)} declares @Parent ${p.column} ('${p.type}') and ${nameOf(b.cls)} ${other === undefined ? 'has no parent on that column' : `has it as '${other.type}'`}`;
+      }
+    }
+  }
+  return undefined;
+}
+
+const declareAlike = '; declare the same @Parent columns on every class of the type that maps to it, or register a ParentSource that derives the column (is its module imported?)';
+
+const parentOrigin = (p: ParentEntry, from: ModelClass): string => (p.derived === true ? `derived as '${p.type}' on ${nameOf(from)}` : `@Parent('${p.type}') on ${nameOf(from)}`);
+
+/** The rebuild reads registered classes only, so a parent only an unregistered model declares would be linked by its writes only. */
+function requireReadByRebuild(model: ModelClass, entry: ResourceEntry, registered: readonly TableClass[]): void {
+  if (!declaresParents(entry)) return;
+  const read = registered.length > 0 ? tableParents(registered[0].cls, registered[0].entry).entry.parents : [];
+  const lost = entry.parents.find((p) => p.derived !== true && !read.some((r) => r.column === p.column && r.type === p.type));
+  if (lost === undefined) return;
+  const has = `${nameOf(model)} (resource '${entry.type}'): ${nameOf(model)} has @Parent ${lost.column} ('${lost.type}')`;
+  if (registered.length === 0) throw new AuthzConfigError(`${has} and no registered class of the type maps to its table; register ${nameOf(model)} with @AccessResource('${entry.type}') so the rebuild reads its table`);
+  throw new AuthzConfigError(`${has} and ${nameOf(registered[0].cls)}, which the rebuild reads the table by, has no such parent${declareAlike}`);
+}
+
+/** As `withTableParents`, with the class each parent column is logged and named under. */
+export function tableParents(model: ModelClass, entry: ResourceEntry): TableParents {
+  const table = tableKey(model);
+  const onTable = table === undefined ? [] : classesOf(entry.type).filter((c) => tableKey(c) === table);
+  const classes = onTable.flatMap((c) => entryOf(c) ?? []);
+  // A rebuild reads the table by one declaring class, so a parent another one lacks would be linked by its writes only.
+  const others = onTable.flatMap((cls): TableClass[] => {
+    const own = cls === model ? undefined : entryOf(cls);
+    return own === undefined ? [] : [{ cls, entry: own }];
+  });
+  const missing = missingParent([...others, { cls: model, entry }].filter((c) => declaresParents(c.entry)).sort(byName));
+  if (missing !== undefined) throw new AuthzConfigError(`${nameOf(model)} (resource '${entry.type}'): ${missing} on one table${declareAlike}`);
+  if (table !== undefined && !onTable.includes(model)) requireReadByRebuild(model, entry, others);
+  const base = declaresParents(entry) ? entry : (classes.find(declaresParents) ?? entry);
+  const found = new Map<string, { readonly parent: ParentEntry; readonly from: ModelClass }>();
+  const add = (parent: ParentEntry, from: ModelClass): void => {
+    const same = found.get(parent.column);
+    if (same === undefined) found.set(parent.column, { parent, from });
+    else if (same.parent.type !== parent.type) throw new AuthzConfigError(`${nameOf(model)} (resource '${entry.type}'): parent column ${parent.column} is ${parentOrigin(same.parent, same.from)} and ${parentOrigin(parent, from)}`);
+  };
+  for (const p of base.parents) add(p, base.registered);
+  for (const e of [...classes, entry]) for (const p of e.parents) if (p.derived === true) add(p, e.registered);
+  const parents = [...found.values()].map((f) => f.parent);
+  const candidates = [...classes, entry];
+  const sources = new Map(
+    parents.map((p) => [p.column, candidates.filter((e) => e.parents.some((x) => x.column === p.column)).map((e) => e.registered).reduce((a, b) => (nameOf(b) < nameOf(a) ? b : a))]),
+  );
+  const same = parents.length === entry.parents.length && parents.every((p) => entry.parents.includes(p));
+  return { entry: same ? entry : { ...entry, parents }, sources };
+}
+
+const keyed = (c: ModelClass): boolean => (extractModelDescriptor(c)?.PrimaryKey ?? []).length > 0;
+
+/** Fails the boot on a table whose classes disagree on their parents, which a write or a read would refuse later. */
+export function checkTableParents(): void {
+  for (const cls of registeredClasses()) {
+    const table = tableKey(cls);
+    // Key first, as checkResourceKeys: entryOf throws for a model without a primary key, which must not fail the boot.
+    if (table === undefined || !keyed(cls)) continue;
+    const entry = entryOf(cls);
+    if (entry !== undefined && classesOf(entry.type).every((c) => tableKey(c) !== table || keyed(c))) tableParents(cls, entry);
+  }
+}
+
 /** Compared without case: SQLite, MSSQL and MySQL on Windows read `Tasks` and `tasks` as one table. */
 export function tableKey(model: ModelClass): string | undefined {
   const table = extractModelDescriptor(model)?.TableName;
@@ -312,6 +446,7 @@ function buildEntry(model: ModelClass): ResourceEntry | undefined {
     if (same && same.type !== p.type) throw new AuthzConfigError(`${where}: parent column ${p.column} is @Parent('${same.type}') and registered as '${p.type}'`);
     if (!same) parents.push(p);
   }
+  addDerivedParents(model, parents, where);
   if (r.owner !== undefined && owner !== undefined && !sameOwner(r.owner, owner)) throw new AuthzConfigError(`${where}: the owner is @Owner() ${showOwner(owner)} and registered as ${showOwner(r.owner)}`);
   if (r.self !== undefined && self !== undefined && r.self !== self) throw new AuthzConfigError(`${where}: self is @Self() '${self}' and registered as '${r.self}'`);
   for (const [n, c] of Object.entries(r.relations ?? {})) {
@@ -364,14 +499,18 @@ export function registeredClasses(): ModelClass[] {
   return [...registrations.keys()];
 }
 
-/** The parent types of `type`'s classes, transitively, nearest first; `type` itself only when it is its own ancestor type. */
-export function typesAbove(type: ResourceType): ResourceType[] {
+/**
+ * The parent types of `type`'s classes, transitively, nearest first; `type` itself only when it is its own ancestor type.
+ * With `required`, only NOT NULL parents are followed: the types a row of `type` cannot exist without.
+ */
+export function typesAbove(type: ResourceType, options: { readonly required?: boolean } = {}): ResourceType[] {
   const out: ResourceType[] = [];
   const queue: ResourceType[] = [type];
   while (queue.length > 0) {
     const t = queue.shift()!;
     for (const c of classesOf(t)) {
       for (const p of entryOf(c)?.parents ?? []) {
+        if (options.required === true && p.nullable) continue;
         if (out.includes(p.type) || p.type === type) continue;
         out.push(p.type);
         queue.push(p.type);

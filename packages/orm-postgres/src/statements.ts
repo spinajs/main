@@ -2,6 +2,7 @@ import { Container, IContainer, Inject, NewInstance } from '@spinajs/di';
 import { IdentifierQuoter, NowExpression, OrmDriver } from '@spinajs/orm';
 import { SqlDateTimeWrapper, SqlInStatement, SqlJoinStatement, SqlLiteralQuoter } from '@spinajs/orm-sql';
 import pg from 'pg';
+import { hasSearchPathList, searchPathOf } from './search-path.js';
 
 /**
  * PostgreSQL quotes identifiers with the ANSI double quote and escapes an embedded `"` by
@@ -11,6 +12,11 @@ import pg from 'pg';
  */
 export function pgEscapeIdentifier(name: string): string {
   return '"' + String(name).replace(/"/g, '""') + '"';
+}
+
+/** The value of `SET search_path TO`: every schema quoted as an identifier. */
+export function searchPathSql(path: readonly string[]): string {
+  return path.map(pgEscapeIdentifier).join(', ');
 }
 
 /**
@@ -67,8 +73,16 @@ export class PostgresNowExpression extends NowExpression {
  */
 @NewInstance()
 export class PostgresJoinStatement extends SqlJoinStatement {
-  protected tableQualifier(driver: OrmDriver): string | undefined {
-    return driver.Options.Options?.Schema as string | undefined;
+  protected tableQualifier(driver: OrmDriver, executing?: OrmDriver): string | undefined {
+    const own = searchPathOf(driver.Options);
+    if (own === undefined || hasSearchPathList(driver.Options)) {
+      return undefined;
+    }
+
+    // a statement that runs on a connection whose path lists this schema finds the table through the path, and a
+    // table of the same name in a schema ahead of it wins
+    const path = executing !== undefined && hasSearchPathList(executing.Options) ? searchPathOf(executing.Options) : undefined;
+    return path?.includes(own[0]) ? undefined : own[0];
   }
 }
 

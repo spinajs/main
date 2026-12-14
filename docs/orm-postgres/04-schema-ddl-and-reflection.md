@@ -85,7 +85,7 @@ The DDL the schema builder compiles to on PostgreSQL, the DDL this driver refuse
 | `createView(...).algorithm('MERGE')` | throws `MethodNotImplemented` naming `ALGORITHM` | `PostgresCreateViewCompiler` |
 | `dropView('v').ifExists()` | `DROP VIEW IF EXISTS "v"` | shared `SqlDropViewQueryCompiler` |
 | `createEvent(...)`, `dropEvent(...)` | throws `MethodNotImplemented('orm-driver-postgres has no native scheduled events')` | `UnsupportedEventQueryCompiler`, `UnsupportedDropEventQueryCompiler` |
-| `cloneTable(...)` | fails resolving `TableCloneQueryCompiler`, which this driver does not register | none |
+| `cloneTable(...)` | throws `MethodNotImplemented('table clone is not supported on postgres')`, shallow or deep; no statement is sent | `PostgresTableCloneQueryCompiler` |
 
 A view built from a select builder has its bindings inlined as PostgreSQL literals by `PostgresLiteralQuoter`: `WHERE "name" = 'it''s'`. `security_invoker` needs PostgreSQL 15 or later.
 
@@ -114,6 +114,10 @@ A view built from a select builder has its bindings inlined as PostgreSQL litera
 
 `tableIndexes()` reads `pg_index` and `tableForeignKeys()` reads `pg_constraint`, both in the schema `tableInfo()` uses (`Options.Schema`, else `public`; the connection's own database name means that default). Expression parts of an index are left out and mark it `inexact`. `tableInfo()` now reports `MaxLength` from `character_maximum_length` for `varchar(n)` and `char(n)` columns (`-1` for every other type, as before). Model JSON schemas built from such a column carry `maxLength`, so orm-http validation and OpenAPI output reject over-long strings on postgres as they already did on mssql.
 
+`schemaExists(schema)` looks the schema up in `pg_namespace` (`PostgresSchemaExistsCompiler`). `tablesIn(schema?)` reads the tables, partitioned tables, views, materialized views and foreign tables of the schema from `pg_class` (no indexes or sequences, `PostgresTablesInCompiler`); without a schema it reads `current_schema()`, the first schema of the session's search path that exists. PGlite inherits both compilers.
+
+`schemas()` returns the configured search path (`Options.Schema`, one name or a list), `['public']` when the connection names none; it reads the configuration, not the server. `optionsForSchemas(schemas, options = this.Options)` returns a copy of `options` whose `Options.Schema` is `schemas` as a list, also for one schema, so a connection opened from it looks tables up in that order and creates no schema; the other keys of `options` and `options.Options` are kept and the argument is not changed. An empty list, or an empty name in it, throws `InvalidArgument`: an empty search path would be read as unset. PGlite inherits both and refuses options without `Options.Shared` (see [PGlite](../orm-pglite/README.md#one-instance-many-schemas)).
+
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
@@ -130,7 +134,7 @@ A view built from a select builder has its bindings inlined as PostgreSQL litera
 | Recursive CTE compiler | `RecursiveQueryCompiler` | shared `SqlWithRecursiveCompiler` | | Register your own class. |
 | View compiler | `CreateViewCompiler`, `@NewInstance()`, `@Inject(Container)` | `PostgresCreateViewCompiler` | | Subclass; override the [view hooks](../orm-sql/06-view-compiler-hooks.md). |
 | Event compilers | `EventQueryCompiler`, `DropEventQueryCompiler` | `UnsupportedEventQueryCompiler`, `UnsupportedDropEventQueryCompiler` (throw) | | Register a working compiler, e.g. on `pg_cron`. See the [example](07-customizing-dialect-compilers.md#schedule-jobs-with-pg_cron). |
-| Clone compiler | `TableCloneQueryCompiler` | not registered | `SqlTableCloneQueryCompiler` emits MySQL syntax | Register a PostgreSQL implementation in a driver subclass. |
+| Clone compiler | `TableCloneQueryCompiler` | `PostgresTableCloneQueryCompiler` (throws `MethodNotImplemented`) | `SqlTableCloneQueryCompiler` emits MySQL syntax | Register a PostgreSQL implementation (`CREATE TABLE t (LIKE src INCLUDING ALL)`) in a driver subclass. |
 | Reflection | `tableInfo(name, schema?)`, method of the driver | `PostgresOrmDriver.tableInfo()` | | Override in a [driver subclass](06-extending-the-driver.md), e.g. to fill `MaxLength`. |
 
 ## Important behaviour

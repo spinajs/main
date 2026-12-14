@@ -20,6 +20,7 @@ The renderer needs `@spinajs/templates` (the `Templates` facade and the cache), 
 | [Built-in helpers](02-built-in-helpers.md) | Every helper the renderer registers, its arguments, its output and its edge cases |
 | [Custom helpers and partials](03-custom-helpers-and-partials.md) | Adding or overriding helpers and partials on the shared Handlebars environment, and when to register them |
 | [Customizing the renderer](04-customizing-the-renderer.md) | `HandlebarsRenderer` in DI: replacing it, extending `buildContext()`, `compile()` and `resolve()`, serving another extension |
+| [Recipes](recipes/README.md) | Task-first guides: your own helpers and a shared layout, escaping user input and trusted HTML |
 
 ## Extension points at a glance
 

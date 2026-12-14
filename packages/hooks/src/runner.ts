@@ -3,6 +3,7 @@ import { Autoinject, Container, Injectable, isConstructor } from '@spinajs/di';
 import type { Class, Factory, IContainer } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import { Log, Logger } from '@spinajs/log-common';
+import { deepFreeze } from '@spinajs/util';
 
 import { ActionHook, Hooks } from './contracts.js';
 import type { ActionName, ActionPattern, AfterContext, BeforeContext, FailedContext, InputOf, OutputOf, RunOptions } from './contracts.js';
@@ -29,6 +30,50 @@ const isObject = (value: unknown): value is object => typeof value === 'object' 
 function readAsTheRunDoes(input: object, mutable: Set<PropertyKey>): void {
   void { ...input };
   for (const key of mutable) if (Object.hasOwn(input, key)) Reflect.get(input, key);
+}
+
+/**
+ * Not util's frozenCopy: it cuts values nested deeper than 16 levels and does not keep cycles. deepFreeze freezes in
+ * place; its Readonly<T> result would not fit the context's output type.
+ */
+function frozenCopyOf<T>(value: T): T {
+  const copy = structuredClone(value);
+  deepFreeze(copy);
+  return copy;
+}
+
+/** What runAfter learns from one walk of an output. */
+interface OutputWalk {
+  readonly seen: Set<object>;
+  /** Some object in the output is not frozen. */
+  mutable: boolean;
+  /** A frozen Date still has working setters, so the hooks cannot share one copy of an output that holds one. */
+  date: boolean;
+}
+
+/**
+ * True when structuredClone keeps the output whole: plain objects, arrays, Dates without own keys, primitives. A class
+ * instance would lose its prototype, a null-prototype object would gain one, and a frozen Map or Set stays writable.
+ */
+function isPlainData(value: unknown, walk: OutputWalk): boolean {
+  if (typeof value === 'function' || typeof value === 'symbol') return false;
+  if (!isObject(value) || walk.seen.has(value)) return true;
+  walk.seen.add(value);
+  const proto: unknown = Object.getPrototypeOf(value);
+  if (proto === Date.prototype) {
+    walk.date = true;
+    return Reflect.ownKeys(value).length === 0;
+  }
+  if (proto !== Object.prototype && proto !== Array.prototype) return false;
+  if (!Object.isFrozen(value)) walk.mutable = true;
+  return Reflect.ownKeys(value).every((key) => isClonedProperty(value, key, walk));
+}
+
+/** structuredClone copies only enumerable string-keyed data properties (and an array's length). */
+function isClonedProperty(holder: object, key: PropertyKey, walk: OutputWalk): boolean {
+  const property = Object.getOwnPropertyDescriptor(holder, key)!;
+  const cloned = typeof key === 'string' && 'value' in property && (property.enumerable || (key === 'length' && Array.isArray(holder)));
+  return cloned && isPlainData(property.value, walk);
 }
 
 interface HookEntry {
@@ -317,11 +362,26 @@ export class DefaultHooks extends Hooks {
     }
   }
 
+  /**
+   * A plain-data output reaches the after hooks as a frozen copy, so no hook changes what later hooks and the caller
+   * see. The hooks share one copy unless the output holds a Date, whose setters work when frozen: then each gets its own.
+   */
   private async runAfter<A extends ActionName>(entries: HookEntry[], input: InputOf<A>, output: OutputOf<A>, state: RunState<A>): Promise<void> {
-    for (const { entry, hook } of await this.phaseHooks(entries, 'after', state)) {
-      if (!hook.after) continue;
-      const ctx: AfterContext<A> = { action: state.action, input, output, bag: state.bag, depth: state.depth };
+    const resolved = (await this.phaseHooks(entries, 'after', state)).filter(({ hook }) => typeof hook.after === 'function');
+    if (resolved.length === 0) return;
+
+    const walk: OutputWalk = { seen: new Set(), mutable: false, date: false };
+    let copy: OutputOf<A> | undefined;
+    try {
+      if (isPlainData(output, walk) && (walk.mutable || walk.date)) copy = frozenCopyOf(output);
+    } catch {
+      // a Proxy passes the walk and fails to clone, a deep enough output overflows the walk: both go to the hooks as is
+    }
+    for (const [index, { entry, hook }] of resolved.entries()) {
       try {
+        // the output may have changed since the first clone, so a later clone that throws is this hook's failure
+        const own = copy !== undefined && walk.date && index > 0 ? frozenCopyOf(output) : copy ?? output;
+        const ctx: AfterContext<A> = { action: state.action, input, output: own, bag: state.bag, depth: state.depth };
         await this.bounded(state.depth, () => hook.after!(ctx));
       } catch (e) {
         this.logFailure(entry.name, state.action, e);

@@ -4,7 +4,7 @@ import { DateTime } from 'luxon';
 
 import { SessionProvider, UserSession, encodeSessionData, decodeSessionData } from '@spinajs/authn-session';
 import type { ISession } from '@spinajs/authn-session';
-import { principalKey } from '@spinajs/authn/contracts';
+import { parsePrincipalKey, principalKey } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
@@ -40,17 +40,8 @@ const TOUCH_ATTEMPTS = 10;
 
 const sameRef = (a: IdentityRef | undefined, b: IdentityRef) => !!a && a.type === b.type && a.id === b.id;
 
-/** Inverse of principalKey: the type ends at the first ':' and has ':' and '%' escaped. */
-function refOf(key: unknown): IdentityRef | undefined {
-  if (typeof key !== 'string') {
-    return undefined;
-  }
-  const at = key.indexOf(':');
-  if (at <= 0) {
-    return undefined;
-  }
-  return { type: key.slice(0, at).replace(/%(25|3A)/g, (_, code: string) => (code === '25' ? '%' : ':')), id: key.slice(at + 1) };
-}
+/** Inverse of principalKey; undefined for any text principalKey never writes, which a revocation's equality could not match. */
+const refOf = (key: unknown): IdentityRef | undefined => (typeof key === 'string' ? parsePrincipalKey(key) : undefined);
 
 function unreadableRevocationField(stored: IStoredSession): 'Impersonator' | 'ExternalKey' | undefined {
   if (stored.Impersonator !== undefined && !refOf(stored.Impersonator)?.id) {
@@ -258,7 +249,7 @@ export class RedisSessionStore extends SessionProvider {
         found.ids.forEach((id) => seen.add(id));
 
         const multi = this.Client.multi();
-        for (const row of found.rows) {
+        for (const row of [...found.rows, ...found.foreign]) {
           multi.del(this.sessionKey(row.SessionId));
           for (const set of this.indexSetsOf(row)) {
             multi.srem(set.key, row.SessionId);
@@ -267,7 +258,7 @@ export class RedisSessionStore extends SessionProvider {
         this.prune(multi, found.stale);
         const results = await this.exec(multi);
 
-        // Each matched row queued its DEL first, then its SREMs.
+        // Each matched row queued its DEL first, then its SREMs; the foreign rows follow and are not counted.
         let at = 0;
         for (const row of found.rows) {
           if (Number(results[at]) === 1 && !this.isExpired(row)) {
@@ -283,7 +274,7 @@ export class RedisSessionStore extends SessionProvider {
     return this.run(async () => {
       const found = await this.lookup(subject, opts?.includeImpersonations, () => true);
       const live = found.rows.filter((s) => !this.isExpired(s));
-      const expired = found.rows.filter((s) => this.isExpired(s));
+      const expired = [...found.rows.filter((s) => this.isExpired(s)), ...found.foreign];
 
       if (expired.length > 0 || found.stale.length > 0) {
         const multi = this.Client.multi();
@@ -301,7 +292,12 @@ export class RedisSessionStore extends SessionProvider {
     });
   }
 
-  /** List-then-delete over the external set, repeated as deleteBySubject; members whose row is gone or carries another key are pruned. */
+  /**
+   * List-then-delete over the external set, repeated as deleteBySubject. Members whose row is gone or has no key are
+   * pruned. A row that carries another key is deleted without counting it: only a write outside the store leaves one
+   * in this set, or a `save` that changes the owner of an existing id (the session issuer never does; it always saves
+   * under a new id), and the revocation cannot tell which key is the real one.
+   */
   public deleteByExternalKey(externalKey: string): Promise<number> {
     return this.run(async () => {
       const set = this.externalIndexKey(externalKey);
@@ -317,19 +313,23 @@ export class RedisSessionStore extends SessionProvider {
 
         const values = await this.Client.mget(...ids.map((id) => this.sessionKey(id)));
         const rows: ISession[] = [];
+        const foreign: ISession[] = [];
         const stale: [string, string][] = [];
         ids.forEach((id, i) => {
           const raw = values[i];
           const row = raw ? this.toSession(id, raw, true) : null;
           if (row && row.ExternalKey === externalKey) {
             rows.push(row);
-          } else {
-            stale.push([set, id]);
+            return;
           }
+          if (row && row.ExternalKey !== undefined) {
+            foreign.push(row);
+          }
+          stale.push([set, id]);
         });
 
         const multi = this.Client.multi();
-        for (const row of rows) {
+        for (const row of [...rows, ...foreign]) {
           multi.del(this.sessionKey(row.SessionId));
           for (const s of this.indexSetsOf(row)) {
             multi.srem(s.key, row.SessionId);
@@ -389,10 +389,18 @@ export class RedisSessionStore extends SessionProvider {
   /**
    * Members of the subject's sets that pass `accept`, read in one MGET:
    * `rows` are the rows that belong to the subject (expired ones included),
-   * `stale` the memberships whose row is gone, unreadable or no longer the
+   * `foreign` the rows that name another principal in the field of the set
+   * they were found in (only a write outside the store leaves one, or a
+   * `save` that changes the owner of an existing id, which the session
+   * issuer never does as it always saves under a new id; callers delete
+   * them), `stale` the memberships whose row is gone, unreadable or not the
    * subject's.
    */
-  protected async lookup(subject: IdentityRef, includeImpersonations: boolean | undefined, accept: (id: string) => boolean): Promise<{ ids: string[]; rows: ISession[]; stale: [string, string][] }> {
+  protected async lookup(
+    subject: IdentityRef,
+    includeImpersonations: boolean | undefined,
+    accept: (id: string) => boolean,
+  ): Promise<{ ids: string[]; rows: ISession[]; foreign: ISession[]; stale: [string, string][] }> {
     const sets: IIndexSet[] = [{ key: this.indexKey('subject', subject), role: 'subject' }];
     if (includeImpersonations === true) {
       sets.push({ key: this.indexKey('impersonator', subject), role: 'impersonator' });
@@ -409,29 +417,35 @@ export class RedisSessionStore extends SessionProvider {
 
     const ids = [...sources.keys()];
     if (ids.length === 0) {
-      return { ids, rows: [], stale: [] };
+      return { ids, rows: [], foreign: [], stale: [] };
     }
 
     const values = await this.Client.mget(...ids.map((id) => this.sessionKey(id)));
     const rows: ISession[] = [];
+    const foreign: ISession[] = [];
     const stale: [string, string][] = [];
     ids.forEach((id, i) => {
       const raw = values[i];
       const row = raw ? this.toSession(id, raw, true) : null;
       let matched = false;
+      let named = false;
       for (const set of sources.get(id)!) {
-        if (row && sameRef(set.role === 'subject' ? row.Subject : row.Impersonator, subject)) {
+        const ref = set.role === 'subject' ? row?.Subject : row?.Impersonator;
+        if (sameRef(ref, subject)) {
           matched = true;
         } else {
+          named ||= ref !== undefined;
           stale.push([set.key, id]);
         }
       }
       if (matched) {
         rows.push(row!);
+      } else if (named) {
+        foreign.push(row!);
       }
     });
 
-    return { ids, rows, stale };
+    return { ids, rows, foreign, stale };
   }
 
   protected prune(multi: ChainableCommander, stale: [string, string][]): void {

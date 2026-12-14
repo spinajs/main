@@ -41,6 +41,11 @@ function* walk(dir: string, prefix = ''): Generator<string> {
   }
 }
 
+export const occupied = (directory: string): boolean => {
+  const root = resolve(directory);
+  return existsSync(root) && readdirSync(root).length > 0;
+};
+
 export interface ScaffoldResult {
   root: string;
   files: string[];
@@ -48,19 +53,21 @@ export interface ScaffoldResult {
 
 export function scaffold(options: CreateOptions, version = ownVersion()): ScaffoldResult {
   const root = resolve(options.directory);
-  if (existsSync(root) && readdirSync(root).length > 0) {
+  if (occupied(root)) {
     throw new UsageError(`${options.directory} exists and is not empty. Pick a new directory.`);
   }
   // The resolved path, not the argument: `npm create spinajs .` names the app after the current directory.
   const name = appName(root);
   const pm = PM_COMMANDS[options.pm];
-  const tokens = { name, template: options.template, install: pm.install, run: pm.run, exec: pm.exec };
+  const dbStart = options.db === 'postgres' || options.db === 'mysql' ? 'docker compose up -d\n' : '';
+  const tokens = { name, template: options.template, install: pm.install, run: pm.run, exec: pm.exec, dbStart };
   const files = new Map<string, string>();
   let envExample = '';
   for (const layer of layersOf(options.template, options.db)) {
     const dir = join(TEMPLATES_ROOT, layer);
     for (const file of walk(dir)) {
-      const text = readFileSync(join(dir, file), 'utf8');
+      // a Windows checkout made before .gitattributes pinned LF still holds CRLF template files
+      const text = readFileSync(join(dir, file), 'utf8').replace(/\r\n/g, '\n');
       if (file === ENV_EXAMPLE) envExample += text;
       else files.set(targetPath(file), file.endsWith('.md') ? fillTokens(text, tokens) : text);
     }
