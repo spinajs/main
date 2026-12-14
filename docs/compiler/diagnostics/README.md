@@ -6,7 +6,7 @@ Each diagnostic has a severity: `error`, `warning` or `info`. `spinajs doctor` e
 
 In the Output of each page, line numbers count from the first line after the sample's file-name comment.
 
-Pages for the other prefixes (`WF`, `SQL`, `TEN`, `CMP`, `CLI`, `TYP`) follow; until then their codes are listed in [doctor](../doctor.md#rules) and [the compiler](../README.md#diagnostics).
+Pages for the other prefixes (`TEN`, `CMP`, `CLI`, `TYP`) follow; until then their codes are listed in [doctor](../doctor.md#rules) and [the compiler](../README.md#diagnostics).
 
 ## DI: dependency injection
 
@@ -91,3 +91,28 @@ Pages for the other prefixes (`WF`, `SQL`, `TEN`, `CMP`, `CLI`, `TYP`) follow; u
 | [AUTHZ011](AUTHZ011.md) | warning | `spinajs build` | A policy IR file that cannot be read or is not valid. |
 | [AUTHZ012](AUTHZ012.md) | error | `spinajs build` | A class registered twice as an access resource with different options. |
 | [AUTHZ013](AUTHZ013.md) | warning | `spinajs build` | `@Access` or `@Policy` on a socket controller or handler. |
+
+## WF: workflows
+
+| Code | Severity | Reported by | What it finds |
+| --- | --- | --- | --- |
+| [WF001](WF001.md) | error | `spinajs doctor` | Two `@Workflow` classes with one name and version. |
+| [WF002](WF002.md) | warning | `spinajs doctor` | A permissioned signal wait while only `DenyAllSignalAuthorizer` is registered. |
+| [WF003](WF003.md) | info | `spinajs doctor` | More than three registered versions of one workflow. |
+| [WF004](WF004.md) | warning | `spinajs build` | `Date.now()`, `new Date()` or `Math.random()` in `run()` outside a step. |
+| [WF005](WF005.md) | warning | `spinajs build` | A `waitForEvent` name with `#` or `*`. |
+| [WF006](WF006.md) | warning | `spinajs build` | A `@Workflow` name or version the build cannot read. |
+| [WF007](WF007.md) | error | `spinajs build` | A `@Workflow` name or version the registry refuses at start. |
+
+## SQL: `sql` templates
+
+| Code | Severity | Reported by | What it finds |
+| --- | --- | --- | --- |
+| [SQL001](SQL001.md) | error | `spinajs doctor` | A template that does not parse in the dialect of its connection. |
+| [SQL002](SQL002.md) | error | `spinajs doctor` | A table no model maps. |
+| [SQL003](SQL003.md) | error / warning | `spinajs doctor` | A column no model declares (error on an exhaustive model). |
+| [SQL004](SQL004.md) | error | `spinajs doctor` | An unqualified column of more than one table. |
+| [SQL005](SQL005.md) | error | `spinajs doctor` | A declared `sql<R>` row that differs from the query's row. |
+| [SQL006](SQL006.md) | error | `spinajs doctor` | An `INSERT` whose `VALUES` row does not match its column list. |
+| [SQL010](SQL010.md) | info | `spinajs doctor` | A dynamic template, which is not checked. |
+| [SQL011](SQL011.md) | warning | `spinajs doctor` | A connection with templates and no dialect. |

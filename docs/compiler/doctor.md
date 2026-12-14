@@ -50,17 +50,17 @@ A linked code has its own page in [Diagnostic codes](diagnostics/README.md), wit
 | [AUTHZ001](diagnostics/AUTHZ001.md) | warning | No entry point reaches a multi-row read of an access resource without `.accessible()`, `.unscoped(reason)` or `runAs(SYSTEM, reason)`, across helpers and injected services |
 | [AUTHZ002](diagnostics/AUTHZ002.md) | warning | No entry point reaches an update or delete builder of an access resource without `.accessible()`, `.unscoped(reason)` or `runAs(SYSTEM, reason)` |
 | [AUTHZ006](diagnostics/AUTHZ006.md) | warning | Every `runAs(SYSTEM, reason)` an entry point reaches gives a literal reason |
-| WF001 | error | two `@Workflow` classes declare the same name and version |
-| WF002 | warning | a workflow waits for a signal with a `permission`, but no `SignalAuthorizer` other than `DenyAllSignalAuthorizer` is registered: every such signal is rejected |
-| WF003 | info | a workflow has more than three registered versions; remove the ones no instance runs on |
-| SQL001 | error | an `sql` template that does not parse in the dialect of its connection |
-| SQL002 | error | an `sql` template reads a table no model maps |
-| SQL003 | error / warning | an `sql` template reads a column no model declares: an error when the table's model is `columns: 'exhaustive'`, a warning on a partial model (the column may exist unmanaged) |
-| SQL004 | error | an unqualified column that more than one table of the query has |
-| SQL005 | error | the row declared as `sql<R>` differs from the row the query returns (names, types, nullability) |
-| SQL006 | error | an INSERT whose VALUES row has more or fewer values than its column list |
-| SQL010 | info | a dynamic `sql` statement (it interpolates a fragment or `sql.raw`), which is not checked |
-| SQL011 | warning | a connection with `sql` templates has no dialect, or names one no installed driver declares; its templates are checked with the generic mysql grammar and driver-dependent columns are typed `unknown` |
+| [WF001](diagnostics/WF001.md) | error | two `@Workflow` classes declare the same name and version |
+| [WF002](diagnostics/WF002.md) | warning | a workflow waits for a signal with a `permission`, but no `SignalAuthorizer` other than `DenyAllSignalAuthorizer` is registered: every such signal is rejected |
+| [WF003](diagnostics/WF003.md) | info | a workflow has more than three registered versions; remove the ones no instance runs on |
+| [SQL001](diagnostics/SQL001.md) | error | an `sql` template that does not parse in the dialect of its connection |
+| [SQL002](diagnostics/SQL002.md) | error | an `sql` template reads a table no model maps |
+| [SQL003](diagnostics/SQL003.md) | error / warning | an `sql` template reads a column no model declares: an error when the table's model is `columns: 'exhaustive'`, a warning on a partial model (the column may exist unmanaged) |
+| [SQL004](diagnostics/SQL004.md) | error | an unqualified column that more than one table of the query has |
+| [SQL005](diagnostics/SQL005.md) | error | the row declared as `sql<R>` differs from the row the query returns (names, types, nullability) |
+| [SQL006](diagnostics/SQL006.md) | error | an INSERT whose VALUES row has more or fewer values than its column list |
+| [SQL010](diagnostics/SQL010.md) | info | a dynamic `sql` statement (it interpolates a fragment or `sql.raw`), which is not checked |
+| [SQL011](diagnostics/SQL011.md) | warning | a connection with `sql` templates has no dialect, or names one no installed driver declares; its templates are checked with the generic mysql grammar and driver-dependent columns are typed `unknown` |
 | TEN002 | warning | an `sql` template of the app that reads or writes a row-mode tenant table without a predicate on its tenant column: `column = …` or `column IN (…)` as a top-level `AND` term of the `WHERE` or of the table's join `ON`; an `INSERT` that leaves the column out of its column list; a `TRUNCATE` of a tenant table |
 | TEN003 | warning | a unique index, or a unique column, of a row-mode tenant model the app declares or registers that does not include the tenant column: two tenants could not hold the same value. The primary key is not reported |
 | TEN004 | warning | a route, schedule or job of the app that declares no tenancy while the app has tenant models (`@TenantRoute()`, `@NoTenant()`, `@AllTenants(reason)`, `@Schedule(name, { tenancy })`, `@Job({ tenancy })`); a route that `TenantMiddleware` in `http.routes.middlewares` covers, mounted without options, is not reported; under a mount with options `[{ tenancy: 'required' }]` delete the options instead of declaring the routes: `required` is the constructor default, so the run time does not change |
