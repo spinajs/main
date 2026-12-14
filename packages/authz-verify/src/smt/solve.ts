@@ -128,7 +128,8 @@ export function withPrincipalId(s: Scenario, id: string): Scenario {
     if (o.id === was) return { ...o, id };
     return o.id === id ? { ...o, id: moved } : o;
   };
-  return { ...s, principal: named(s.principal), resource: named(s.resource), tuples: s.tuples.map((t) => ({ ...t, object: named(t.object), subject: named(t.subject) })) };
+  const principal = named(s.principal);
+  return { ...s, principal: s.principal.companions === undefined ? principal : { ...principal, companions: s.principal.companions.map(named) }, resource: named(s.resource), tuples: s.tuples.map((t) => ({ ...t, object: named(t.object), subject: named(t.subject) })) };
 }
 
 /**
@@ -167,7 +168,7 @@ async function search(ir: PolicyIR, query: BoundedQuery, u: Universe, solver: Sa
     }
     const tuples = [...encoder.tuples.entries()].filter(([name]) => model.holds.has(name));
     const context = encoder.caveats.context(model);
-    const companions = encoder.caveats.companionsOf(model);
+    const companions = encoder.companionsOf(model);
     const placed: Scenario = {
       principal: { type: u.principal.type, id: u.principal.id, ...(companions.length === 0 ? {} : { companions }) },
       ...(u.actor === undefined ? {} : { actor: { type: u.actor.type, id: encoder.caveats.actorId(model) ?? u.actor.id } }),
@@ -181,7 +182,7 @@ async function search(ir: PolicyIR, query: BoundedQuery, u: Universe, solver: Sa
     if (Object.entries(expected).every(([p, allowed]) => (got[p] === 'allow') === allowed)) {
       return { result: { ...(await minimize(ir, scenario, got)), outcome: got }, opaque, unproven };
     }
-    const blocked = [...encoder.tuples.keys(), ...encoder.caveats.companionVariables()];
+    const blocked = [...encoder.tuples.keys(), ...encoder.companionVariables()];
     formulas.push(not(and(...blocked.map((name): Formula => (model.holds.has(name) ? { var: name } : not({ var: name }))))));
   }
   return { result: 'gave-up', opaque, unproven };
