@@ -35,6 +35,10 @@ import '@spinajs/tenancy-orm';
 | [Row level security](06-row-level-security.md) | `tenant:rls` and `TenantSessionSettings`: PostgreSQL enforces the tenant of a row-mode table |
 | [Tenants in authz](10-authz.md) | `@spinajs/tenancy-orm/authz`: tenant roles, `tenant:enter`, `tenantsOf()` |
 
+## Recipes
+
+Step-by-step guides for common tasks, from tenant-scoped models and their placement to tenant schema migrations and queries across tenants: [tenancy-orm recipes](recipes/README.md).
+
 ## Quick start
 
 ```ts
