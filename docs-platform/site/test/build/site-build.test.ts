@@ -21,7 +21,7 @@ describe('site build over a fixture repository', () => {
 
   it('writes one page per tracked Markdown file at its C3 URL', async () => {
     const files = await listDist(fixture);
-    for (const page of ['index.html', 'whats-new-4.0/index.html', 'upgrading/4.0/index.html', 'alpha/index.html', 'alpha/01-first/index.html', 'beta/index.html']) {
+    for (const page of ['index.html', 'whats-new-4.0/index.html', 'upgrading/4.0/index.html', 'alpha/index.html', 'alpha/01-first/index.html', 'alpha/02-conventions/index.html', 'beta/index.html']) {
       expect(files).toContain(page);
     }
   });
@@ -70,6 +70,22 @@ describe('site build over a fixture repository', () => {
     expect(news).not.toContain('href="/alpha/01-first/"');
     const first = await readDist(fixture, 'alpha/01-first/index.html');
     expect(first).toMatch(/href="\/alpha\/01-first\/"[^>]*aria-current="page"/);
+  });
+
+  it('renders callouts and status badges', async () => {
+    const html = await readDist(fixture, 'alpha/02-conventions/index.html');
+    expect(html).toContain('starlight-aside--danger');
+    expect(html).toContain('dp-badge--experimental');
+    expect(html).toContain('dp-badge--deprecated');
+    expect(html).toContain('id="old-api"');
+    expect(html).not.toContain('[!CAUTION]');
+  });
+
+  it('keeps the conventions as plain Markdown in .md pages and llms-full.txt', async () => {
+    expect(await readDist(fixture, 'alpha/02-conventions.md')).toContain('> [!CAUTION]');
+    const full = await readDist(fixture, 'llms-full.txt');
+    expect(full).toContain('> [!CAUTION]');
+    expect(full).toContain('Status: Deprecated. Use the new one.');
   });
 
   it('renders mermaid fences as code when DOCS_MERMAID=source', async () => {

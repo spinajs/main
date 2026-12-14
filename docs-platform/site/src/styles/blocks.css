@@ -1,0 +1,79 @@
+/* Content blocks of the docs design (D8): callouts from GitHub alerts and status badges. */
+
+.sl-markdown-content .starlight-aside {
+  border-inline-start-width: 2px;
+}
+
+:root[data-theme='light'] .starlight-aside--caution {
+  --sl-color-asides-text-accent: #8f5300;
+}
+
+/* The light danger accent the design ledger raised to AA contrast. */
+:root[data-theme='light'] .starlight-aside--danger {
+  --sl-color-asides-text-accent: #b0222a;
+}
+
+.sl-markdown-content .starlight-aside__title {
+  font-family: var(--sl-font-mono);
+  font-size: var(--sl-text-xs);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.dp-callout-glyph {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  font-size: 0.6875rem;
+  font-style: normal;
+  line-height: 1;
+}
+
+.dp-badge {
+  --dp-badge-text: var(--sl-color-accent-high);
+  --dp-badge-background: var(--sl-color-accent-low);
+  display: inline-block;
+  margin-inline-start: 0.5rem;
+  padding: 0.125rem 0.5rem;
+  border: 1px solid var(--dp-badge-text);
+  border-radius: 999px;
+  background-color: var(--dp-badge-background);
+  color: var(--dp-badge-text);
+  font-family: var(--sl-font-mono);
+  font-size: var(--sl-text-xs);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  line-height: 1.4;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.dp-badge--experimental {
+  --dp-badge-text: var(--sl-color-orange-high);
+  --dp-badge-background: var(--sl-color-orange-low);
+}
+
+.dp-badge--deprecated {
+  --dp-badge-text: var(--sl-color-red-high);
+  --dp-badge-background: var(--sl-color-red-low);
+}
+
+:root[data-theme='light'] .dp-badge--experimental {
+  --dp-badge-text: #8f5300;
+}
+
+:root[data-theme='light'] .dp-badge--deprecated {
+  --dp-badge-text: #b0222a;
+}
+
+/* The page status badge sits on the title line. */
+.dp-page-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}

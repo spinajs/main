@@ -8,6 +8,7 @@
     "preview": "astro preview",
     "sync": "astro sync",
     "typecheck": "astro check",
+    "check:docs": "node scripts/check-docs.ts",
     "test": "vitest run",
     "test:build": "vitest run --config vitest.build.config.ts",
     "measure": "node scripts/measure-build.ts"
