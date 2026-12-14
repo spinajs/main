@@ -1,4 +1,4 @@
-import { DEFAULT_COMPILER_PLUGINS, createMarkerReader, packageList, readFragment, ts, type PackageList, type PluginContext, type PluginOutput } from '@spinajs/compiler-api';
+import { DEFAULT_COMPILER_PLUGINS, createMarkerReader, packageList, readFragment, ts, type PackageList, type PluginContext, type PluginOutput, type SchemaHooks } from '@spinajs/compiler-api';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { Diagnostic, ManifestFragment, SourceRef, TypeRef } from '@spinajs/manifest';
@@ -70,6 +70,8 @@ export interface ContextOptions {
   schemaDerivation?: boolean;
   /** `spinajs.compilerPlugins` of the analysed package; `@spinajs/*` when not given. */
   trusted?: PackageList;
+  /** Schema hooks of the plugins that run, in run-list order. */
+  schemaHooks?: readonly SchemaHooks[];
 }
 
 function closureFragment(root: string, name: string): ManifestFragment | undefined {
@@ -102,6 +104,8 @@ export function createContext(loaded: LoadedProgram, packageName: string, packag
   const diagnostics: Diagnostic[] = [];
   const schemaRegistry = new Map<string, JsonSchema>();
   const schemaDerivation = options.schemaDerivation ?? true;
+  const schemaHooks = options.schemaHooks ?? [];
+  const pluginHandlers = schemaHooks.flatMap((hook) => hook.handlers ?? []);
   const schemaOwners = new Map<string, ts.Type>();
   const hintSources = new Map<string, SourceRef>();
 
@@ -132,11 +136,11 @@ export function createContext(loaded: LoadedProgram, packageName: string, packag
   });
 
   const textOf = (payload: ts.Type): string =>
-    wrapperName(checker, payload) ?? checker.typeToString(payload, undefined, ts.TypeFormatFlags.NoTruncation | ts.TypeFormatFlags.UseAliasDefinedOutsideCurrentScope);
+    wrapperName(checker, payload, schemaHooks) ?? checker.typeToString(payload, undefined, ts.TypeFormatFlags.NoTruncation | ts.TypeFormatFlags.UseAliasDefinedOutsideCurrentScope);
 
   const typeRef = (type: ts.Type, node: ts.Node, nameHint?: string, derive: Pick<DeriveOptions, 'excludeMembersOf'> = {}): TypeRef => {
-    const payload = unwrapTransparent(checker, type);
-    const bare = wrapperName(checker, payload);
+    const payload = unwrapTransparent(checker, type, schemaHooks);
+    const bare = wrapperName(checker, payload, schemaHooks);
     const ref: TypeRef = { text: textOf(payload) };
     if (!schemaDerivation || bare || payload.flags & (ts.TypeFlags.Void | ts.TypeFlags.Undefined)) return ref;
 
@@ -147,7 +151,8 @@ export function createContext(loaded: LoadedProgram, packageName: string, packag
       sourceRef: (n) => sourceRef(inPackage(n) ? n : node),
       foreignOwner: (n) => (inPackage(n) ? undefined : ownerName(n)),
       owners: schemaOwners,
-      excludeMembersOf: isQueueFrameworkMember,
+      excludeMembersOf: (declaration) => isQueueFrameworkMember(declaration) || schemaHooks.some((hook) => hook.excludeMember?.(declaration, checker) === true),
+      handlers: pluginHandlers,
       ...derive,
     };
     const result = deriveSchema(checker, payload, node, derivation, schemaRegistry);
@@ -219,7 +224,7 @@ export function createContext(loaded: LoadedProgram, packageName: string, packag
       schemaRegistry,
       lineComments: new Map(),
       typeRef,
-      plainTypeRef: (type) => ({ text: textOf(unwrapTransparent(checker, type)) }),
+      plainTypeRef: (type) => ({ text: textOf(unwrapTransparent(checker, type, schemaHooks)) }),
       runtimeRef: (type, node) => runtimeTypeFields(type, node).ref,
       runtimeTypeFields,
       publishSchema: (id, published) => {

@@ -20,8 +20,10 @@ export interface DeriveResult {
   diagnostics: Diagnostic[];
 }
 
-/** Order matters: enum before primitive, model data before intersection, well-known and model before object. */
-const HANDLERS: TypeHandler[] = [enumType, primitive, wellKnown, modelDataType, arrayType, tupleType, unionType, intersectionType, modelType, objectType];
+/** Asked first. Order matters: enum before primitive. */
+const LEAF_HANDLERS: readonly TypeHandler[] = [enumType, primitive, wellKnown];
+/** Asked after the handlers of plugins. Order matters: model data before intersection, model before object. */
+const STRUCTURAL_HANDLERS: readonly TypeHandler[] = [modelDataType, arrayType, tupleType, unionType, intersectionType, modelType, objectType];
 
 export function deriveSchema(checker: ts.TypeChecker, type: ts.Type, node: ts.Node, options: DeriveOptions, registry: Map<string, JsonSchema>): DeriveResult {
   const ctx: DeriveContext = { checker, node, options, registry, diagnostics: [], seen: new Map(), owners: options.owners ?? new Map(), aliasStack: new Set(), recursiveAliases: new Set(), depth: 0, derive: deriveType };
@@ -151,12 +153,16 @@ function unsupported(ctx: DeriveContext, type: ts.Type): JsonSchema {
   return {};
 }
 
-function deriveBody(ctx: DeriveContext, type: ts.Type): JsonSchema {
-  for (const handler of HANDLERS) {
+function firstAnswer(handlers: readonly TypeHandler[], ctx: DeriveContext, type: ts.Type): JsonSchema | undefined {
+  for (const handler of handlers) {
     const schema = handler(ctx, type);
     if (schema) return schema;
   }
-  return unsupported(ctx, type);
+  return undefined;
+}
+
+function deriveBody(ctx: DeriveContext, type: ts.Type): JsonSchema {
+  return firstAnswer(LEAF_HANDLERS, ctx, type) ?? firstAnswer(ctx.options.handlers ?? [], ctx, type) ?? firstAnswer(STRUCTURAL_HANDLERS, ctx, type) ?? unsupported(ctx, type);
 }
 
 function usableExplicit(ctx: DeriveContext, explicit: ExplicitSchema | undefined): ExplicitSchema | undefined {
