@@ -19,6 +19,7 @@ Import the package once (for its side effect) so its target class registers in D
 | [Loki target](01-loki-target.md) | The `GraphanaLogTarget` log target: config, labels, stream grouping, the push request. |
 | [Delivery, retry and buffering](02-delivery-and-retry.md) | Batching, retry with backoff and `Retry-After`, the buffer cap, drop hook and flushing. |
 | [Extending the Loki target](03-extending-the-loki-target.md) | Subclass or replace `GraphanaLokiLogTarget`: custom HTTP client, retry policy, payload, instance identity. |
+| [Recipes](recipes/README.md) | Task-first guides: ship logs to Loki or Grafana Cloud with cheap labels, keep logs when Loki is down. |
 
 ## Quick start
 
