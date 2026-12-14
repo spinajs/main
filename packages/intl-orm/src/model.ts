@@ -1,15 +1,36 @@
 import { DI } from '@spinajs/di';
-import { baselineValue, InsertBehaviour, ModelBase, snapshotValue } from '@spinajs/orm';
+import { baselineValue, Ignore, InsertBehaviour, ModelBase, snapshotValue } from '@spinajs/orm';
+import type { IFillOptions } from '@spinajs/orm';
 import _ from 'lodash';
 import { IntlResource } from './models/IntlResource.js';
 import { Configuration } from '@spinajs/configuration-common';
 import { guessLanguage } from '@spinajs/intl';
 import { DateTime } from 'luxon';
 export class Translatable extends ModelBase {
+  // The language the entity holds and saves into, not a column: a table may have a Language column of its own.
+  @Ignore()
   protected Language: string;
 
   /** Set while update() writes the row in a non-default language: the row keeps its default-language text. */
   protected WritingTranslation?: boolean;
+
+  public hydrate(data: Partial<this>) {
+    this.keepingLanguage(data, () => super.hydrate(data));
+  }
+
+  public fill(data: Partial<this>, options?: IFillOptions) {
+    this.keepingLanguage(data, () => super.fill(data, options));
+  }
+
+  // Only translate() and setLanguage() set it: @Ignore() still takes a key of that name from a row or from input,
+  // and a table's Language column or a request body must not choose the language a write lands in.
+  private keepingLanguage(data: Partial<this>, apply: () => void) {
+    const language = this.Language;
+    apply();
+    if ('Language' in data) {
+      this.Language = language;
+    }
+  }
 
   /**
    * Reloads entity with proper translation
@@ -66,14 +87,13 @@ export class Translatable extends ModelBase {
       descriptor.Columns.filter((c) => c.Translate && changed.includes(c.Name)),
       'Name',
     );
+    const snapshotBefore = this.Snapshot;
     // A model never loaded reports every column as changed: a translated column the caller never set ( undefined, or
     // still the constructor's default ) has no translation to save, and writing it would put NULL over the stored one.
-    const unset = this.Snapshot ? [] : this.defaultedColumns();
-    const translations = new Map(
-      translated.filter((c) => this.Snapshot || (Reflect.get(this, c.Name) !== undefined && !unset.includes(c.Name))).map((c): [string, unknown] => [c.Name, Reflect.get(this, c.Name)]),
-    );
+    const unset = snapshotBefore ? [] : this.defaultedColumns();
+    const given = snapshotBefore ? translated : translated.filter((c) => Reflect.get(this, c.Name) !== undefined && !unset.includes(c.Name));
+    const translations = new Map(given.map((c): [string, unknown] => [c.Name, Reflect.get(this, c.Name)]));
 
-    const snapshotBefore = this.Snapshot;
     this.WritingTranslation = true;
     let result;
     try {

@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import { unwrapExpression } from '../symbols.js';
 
 export type IdentifierResolver = (expr: ts.Identifier | ts.PropertyAccessExpression) => string | undefined;

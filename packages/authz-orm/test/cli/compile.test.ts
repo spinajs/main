@@ -8,6 +8,7 @@ import { policyHash } from '@spinajs/authz-ir';
 import type { PolicyIR } from '@spinajs/authz-ir';
 import { StaticModel, testHost } from '@spinajs/authz-testing';
 import { DI } from '@spinajs/di';
+import { Orm } from '@spinajs/orm';
 
 import { CompileCommand } from '../../src/cli/commands/compile.js';
 import { readPolicyVersion } from '../../src/index.js';
@@ -43,8 +44,8 @@ describe('authz:compile', function () {
   });
 
   const file = () => join(dir, 'authz.ir.json');
-  const run = async (opts: Record<string, unknown>) => {
-    const cmd = Object.assign(new CompileCommand(), { Orm: db.orm, Container: DI.RootContainer });
+  const run = async (opts: Record<string, unknown>, orm: Orm = db.orm) => {
+    const cmd = Object.assign(new CompileCommand(), { Orm: orm, Container: DI.RootContainer });
     sinon.stub(cmd as unknown as { out(l: string): void }, 'out').callsFake((l: string) => void out.push(l));
     // The real fail() prints and sets the exit code; the fake keeps the exit code, which the tests assert.
     sinon.stub(cmd as unknown as { fail(l: string): void }, 'fail').callsFake((l: string) => {
@@ -112,6 +113,14 @@ describe('authz:compile', function () {
     expect(process.exitCode).to.equal(1);
     expect(failed('--check')).to.equal(true);
     expect(await readPolicyVersion(hash)).to.equal(undefined);
+  });
+
+  it('refuses to run when the Orm booted before the command imported its records, naming them', async () => {
+    // As when a CLI hook or an earlier command resolved the Orm in this process: it knows only the models of its boot.
+    await run({ record: true }, new Orm());
+    expect(process.exitCode).to.equal(1);
+    expect(failed('PolicyVersionRecord: the Orm was resolved before this command imported')).to.equal(true);
+    expect(out.some((l) => l.startsWith('wrote '))).to.equal(false);
   });
 
   it('--live says its hash is not a policy version', async () => {
