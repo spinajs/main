@@ -25,6 +25,8 @@ Installing the package is enough: `@spinajs/configuration` loads its config file
 | [OpenAPI builder](07-openapi-builder.md) | `OpenApiBuilder`: standalone use, replacing and extending it |
 | [Documentation cache](08-documentation-cache.md) | `SwaggerDocCache`, custom JSDoc tags, the `http:swagger:cache` command |
 
+Task-by-task guides: [Recipes](recipes/README.md).
+
 ## Quick start
 
 ```ts sample

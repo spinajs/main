@@ -9,12 +9,14 @@ miss and nothing else. A delivery opens a configured cache the process has not u
 | Bus | When it is the bus |
 | --- | --- |
 | `InProcessTagBus` | No other package ranks a bus higher. One process only: other replicas keep their entries until they end. |
+| `RedisTagBus` of `@spinajs/cache-redis` | `cache.bus` names it. A bump published while a process is disconnected is lost; after it reconnects, the process drops what its caches hold in memory. |
 | A bus of another package | It is registered under `TagBus` and its package called `preferTagBus('<Class>', rank)` with a rank above 0. |
 | Any registered bus | `cache.bus` names it. A name nobody registered fails the first cache call with `InvalidOption`. |
 
 A bus message carries tags and the stamps of their bumps, never a key or a value, and a bus never re-stamps a bump.
 Tags are not scoped: a bump of `any:invoice` in one tenant bumps that tag for every tenant, which costs misses and
-never shares a value. A failed publish is logged; the local bumps stand. Disposing the container ends the subscription.
+never shares a value. A failed publish is logged; the local bumps stand. A bus that may have lost deliveries reports a gap
+(`TagBus.onGap`); the caches of the process then drop what they hold in memory (`clearLocal`). Disposing the container ends the subscription.
 
 ## Tiered store
 

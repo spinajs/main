@@ -20,6 +20,8 @@ The package needs a configured `@spinajs/queue` connection and `@spinajs/fs` pro
 | [Upload job and worker](02-upload-job-and-worker.md) | `LazyUploadJob`, its queue routing, and the process that consumes it (`fs-lazy:process`). |
 | [Custom uploaders and jobs](03-custom-uploaders-and-jobs.md) | Extension points: subclassing and replacing the uploader in DI, your own uploader and job. |
 
+Task-by-task guides: [Recipes](recipes/README.md).
+
 ## Quick start
 
 ```ts sample

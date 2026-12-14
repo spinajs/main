@@ -72,6 +72,8 @@ export interface IMigrationRunnerHost {
   Connections: Map<string, OrmDriver>;
   /** The models `up()` can report as touched; without it the report names none. */
   Models?: Array<ClassInfo<ModelBase>>;
+  /** Called by `up()` with the touched models; the `Orm` reads their table info again. */
+  reloadTableInfo?(options: { models: Array<Class<ModelBase>> }): Promise<void>;
 }
 
 /** What a run changed, so that only those models get their table info read again. */
@@ -103,6 +105,13 @@ export interface IMigrationUpOptions {
    */
   connection?: string;
 
+  /**
+   * Apply the `PerPlacement` migrations of `connection` on this connection (one registered with
+   * `Orm.addConnection()`, whose search path is one placement) instead of the unmarked ones on `connection`.
+   * Needs `connection`. The placement keeps a tracking table and a lock of its own.
+   */
+  placement?: string;
+
   /** Set by a caller already holding `withRunLock()`; the run then takes no lock of its own. */
   locked?: boolean;
 }
@@ -113,6 +122,9 @@ export interface IMigrationRunnerStatusOptions {
 
   /** Report one connection, by name or alias. A name no connection answers to throws. */
   connection?: string;
+
+  /** Report the `PerPlacement` migrations of `connection` as this placement connection has them. Needs `connection`. */
+  placement?: string;
 }
 
 /** One migration `up()` would apply, or a FAILED one that stops it, as `pending()` reports it. */
@@ -241,12 +253,22 @@ export class MigrationRunner {
    * result from a typo is indistinguishable from "already up to date", so the CLI would exit 0
    * reporting "0 migrations applied" and the operator would believe the schema is current.
    *
+   * Then the host re-reads the table info of the models the applied migrations touched ( `touched.models` ).
+   *
    * The whole call holds one lock per connection ( `withRunLock()` ), taken before anything is read.
    */
   public up(name?: string, options?: IMigrationUpOptions): Promise<IMigrationUpResult> {
     return runAsMigration(async () => {
-      const groups = this.plan(name, options?.connection);
-      return await this.locking(groups, options, () => this.applyUp(groups, options));
+      const groups = this.plan(name, options?.connection, false, options?.placement);
+      return await this.locking(groups, options, async () => {
+        const result = await this.applyUp(groups, options);
+        // since a missing table refuses the model's writes, a model of a table up() created stays unusable until then;
+        // wireRelations() reads no column info, so the relations wired by the Orm's resolve stay valid
+        if (result.touched.models.length > 0) {
+          await this.orm.reloadTableInfo?.({ models: result.touched.models });
+        }
+        return result;
+      });
     });
   }
 
@@ -279,14 +301,14 @@ export class MigrationRunner {
    * first stretch of such a connection, so nothing from there on is listed as applied, on any connection.
    * Read-only: no tracking table is created, no lock is taken and no migration runs.
    */
-  public async pending(name?: string, connection?: string): Promise<IMigrationPlanEntry[]> {
-    const groups = this.plan(name, connection);
+  public async pending(name?: string, connection?: string, placement?: string): Promise<IMigrationPlanEntry[]> {
+    const groups = this.plan(name, connection, false, placement);
     const planned = new Set(groups.map(([driver]) => driver));
     const next = new Map<OrmDriver, number>();
     const failed: IMigrationPlanEntry[] = [];
 
     // every migration of the connection, not only `name`: the batch, and the failed rows that block `name`, follow from all of them
-    for (const [driver, units] of this.plan(undefined, connection, true)) {
+    for (const [driver, units] of this.plan(undefined, connection, true, placement)) {
       const status = await (await this.service(driver)).status(units, { readOnly: true });
       const batch = Math.max(0, ...status.filter((e) => e.applied).map((e) => e.batch ?? 0)) + 1;
       next.set(driver, batch);
@@ -386,7 +408,7 @@ export class MigrationRunner {
    */
   public down(name?: string, options?: IMigrationDownFacadeOptions): Promise<OrmMigration[]> {
     return runAsMigration(async () => {
-      const groups = this.plan(name, options?.connection);
+      const groups = this.plan(name, options?.connection, false, options?.placement);
 
       return await this.locking(groups, options, async () => {
         const executed: OrmMigration[] = [];
@@ -404,7 +426,7 @@ export class MigrationRunner {
   public async status(options: IMigrationRunnerStatusOptions = {}): Promise<IMigrationStatusEntry[]> {
     const entries: IMigrationStatusEntry[] = [];
 
-    for (const [driver, units] of this.plan(undefined, options.connection)) {
+    for (const [driver, units] of this.plan(undefined, options.connection, false, options.placement)) {
       const service = await this.service(driver);
       entries.push(...(await service.status(units, { readOnly: options.readOnly })));
     }
@@ -419,14 +441,20 @@ export class MigrationRunner {
    * forever, so drift is never detectable for that row again.
    *
    * It holds the connection's run lock, so it cannot rewrite a row under a run in progress.
+   *
+   * A `PerPlacement` migration is resolved on a placement connection: pass `connection` and `placement` as to `up()`.
    */
-  public async resolve(name: string, action: MigrationResolveAction): Promise<void> {
-    for (const [driver, units] of this.plan(name)) {
+  public async resolve(name: string, action: MigrationResolveAction, options?: { connection?: string; placement?: string }): Promise<void> {
+    for (const [driver, units] of this.plan(name, options?.connection, false, options?.placement)) {
       const unit = units.find((u) => u.name === name);
 
       if (unit) {
         return await this.holdRunLocks([driver], async () => await (await this.service(driver)).resolve(name, action, unit));
       }
+    }
+
+    if (options?.connection !== undefined || options?.placement !== undefined) {
+      throw new OrmException(`Migration ${name} does not run on ${options.placement ?? options.connection} - a PerPlacement migration is resolved with { connection, placement }, any other one without placement, on the connection it declares`);
     }
 
     // `plan()` already refused an unknown name, so reaching here means the class IS registered and
@@ -458,7 +486,7 @@ export class MigrationRunner {
    *
    * `quiet` drops the skip warnings, for a caller that plans the same run a second time.
    */
-  protected plan(name: string | undefined, connection?: string, quiet = false): Array<[OrmDriver, IMigrationUnit[]]> {
+  protected plan(name: string | undefined, connection?: string, quiet = false, placement?: string): Array<[OrmDriver, IMigrationUnit[]]> {
     const log = quiet ? undefined : this.Log;
 
     // `ClassInfo.name` is the migration's identity everywhere else in the system - it is what the
@@ -510,6 +538,7 @@ export class MigrationRunner {
       }
     }
 
+    const target = placement === undefined ? undefined : this.placementTarget(connection, placement);
     const groups = new Map<OrmDriver, IMigrationUnit[]>();
 
     for (const u of units) {
@@ -526,6 +555,11 @@ export class MigrationRunner {
         continue;
       }
 
+      // a marked migration belongs to the placements of its connection, an unmarked one to the connection itself
+      if ((md.PerPlacement === true) !== (target !== undefined)) {
+        continue;
+      }
+
       const driver = this.orm.Connections.get(md.Connection);
 
       if (!driver) {
@@ -539,15 +573,30 @@ export class MigrationRunner {
         continue;
       }
 
-      const group = groups.get(driver);
+      const runsOn = target ?? driver;
+      const group = groups.get(runsOn);
 
       if (group) {
         group.push(u);
       } else {
-        groups.set(driver, [u]);
+        groups.set(runsOn, [u]);
       }
     }
 
     return [...groups.entries()];
+  }
+
+  protected placementTarget(connection: string | undefined, placement: string): OrmDriver {
+    if (connection === undefined) {
+      throw new OrmException('A placement run applies the PerPlacement migrations of one connection - pass `connection` with `placement`');
+    }
+
+    const target = this.orm.Connections.get(placement);
+
+    if (!target) {
+      throw new OrmException(`Placement connection ${placement} is not registered - add it with Orm.addConnection() first`);
+    }
+
+    return target;
   }
 }

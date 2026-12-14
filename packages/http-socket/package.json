@@ -22,7 +22,7 @@
     "compile": "tsc -b tsconfig.build.json",
     "rimraf": "./node_modules/rimraf/bin.js",
     "clean": "rimraf lib/ && rimraf tsconfig.tsbuildinfo",
-    "test": "node -e \"const run = (c) => require('child_process').spawnSync(c, { shell: true, stdio: 'inherit' }).status; const first = run('ts-mocha -p tsconfig.json test/*.test.ts'); const second = run('ts-mocha -p tsconfig.json --config .mocharc.authz.json'); process.exit(first === 0 && second === 0 ? 0 : 1)\"",
+    "test": "node ../../scripts/run-each.mjs ts-mocha -p tsconfig.json test/*.test.ts --- ts-mocha -p tsconfig.json --config .mocharc.authz.json --",
     "test:e2e": "ts-mocha -p tsconfig.json test/durable-e2e.test.ts",
     "coverage": "c8 npm run test",
     "build-docs": "rimraf docs && typedoc --options typedoc.json src/",

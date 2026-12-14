@@ -28,7 +28,7 @@
     "rimraf": "./node_modules/rimraf/bin.js",
     "clean": "rimraf lib/ && rimraf tsconfig.tsbuildinfo",
     "pretest": "npm run compile",
-    "test": "ts-mocha -p tsconfig.json --exit \"test/*.test.ts\" && ts-mocha -p tsconfig.json --exit \"test/lifecycle/*.test.ts\" && ts-mocha -p tsconfig.json --exit \"test/authz/*.test.ts\"",
+    "test": "ts-mocha -p tsconfig.json --exit \"test/*.test.ts\" && ts-mocha -p tsconfig.json --exit \"test/lifecycle/*.test.ts\" && ts-mocha -p tsconfig.json --exit \"test/authz/*.test.ts\" && ts-mocha -p tsconfig.json --exit \"test/authz-cli/*.test.ts\"",
     "coverage": "c8 npm run test",
     "format": "prettier --write \"src/**/*.ts\"",
     "lint": "cd ../.. && npm run lint -- packages/tenancy-orm",
@@ -60,6 +60,7 @@
     "@spinajs/di": "3.0.23",
     "@spinajs/durable": "3.0.23",
     "@spinajs/exceptions": "3.0.23",
+    "@spinajs/log-common": "3.0.23",
     "@spinajs/orm": "3.0.23",
     "@spinajs/tenancy": "3.0.23",
     "@spinajs/util": "3.0.23",
@@ -90,8 +91,10 @@
     "@spinajs/orm-pglite": "3.0.23",
     "@spinajs/orm-postgres": "3.0.23",
     "@spinajs/orm-sqlite": "3.0.23",
+    "@spinajs/queue": "3.0.23",
     "@spinajs/testing": "3.0.23",
     "@spinajs/testing-orm": "3.0.23",
+    "@spinajs/workflow": "3.0.23",
     "@types/luxon": "^3.4.2"
   },
   "spinajs": {

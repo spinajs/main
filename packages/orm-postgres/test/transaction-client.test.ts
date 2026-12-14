@@ -1,5 +1,5 @@
 import { DI } from '@spinajs/di';
-import { OrmException, QueryContext } from '@spinajs/orm';
+import { OrmException, QueryContext, TransactionAborted } from '@spinajs/orm';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
@@ -104,7 +104,7 @@ describe('postgres transaction client (unit)', function () {
           (e: unknown) => e,
         );
 
-      expect(err).to.be.instanceOf(OrmException).with.property('inner', lost);
+      expect(err).to.be.instanceOf(TransactionAborted).with.property('inner', lost);
       expect((err as OrmException).message).to.contain('ROLLBACK TO SAVEPOINT of a nested transaction failed').and.contain('nothing of it was written');
       expect(fake.statements).to.deep.equal(['BEGIN', 'SAVEPOINT "sp_1"', 'ROLLBACK TO SAVEPOINT "sp_1"', 'ROLLBACK']);
       expect(fake.release.args).to.deep.equal([[true]]);
@@ -208,7 +208,7 @@ describe('postgres transaction client (unit)', function () {
         (e: unknown) => e,
       );
 
-    expect(err).to.be.instanceOf(OrmException);
+    expect(err).to.be.instanceOf(TransactionAborted);
     expect(err).to.have.property('inner', timeout);
     expect(fake.statements).to.deep.equal(['BEGIN', 'SELECT pg_sleep(2)', 'ROLLBACK']);
     expect(fake.release.args).to.deep.equal([[true]]);
@@ -498,6 +498,86 @@ describe('postgres transaction client (unit)', function () {
     }
   });
 
+  /** Holds the client's ROLLBACK until `finish()`. */
+  const slowRollback = (fake: ReturnType<typeof fakeClient>) => {
+    const query = fake.client.query;
+    let sent: () => void = () => undefined;
+    let finish: () => void = () => undefined;
+    const rollbackSent = new Promise<void>((resolve) => (sent = resolve));
+    const done = new Promise<void>((resolve) => (finish = resolve));
+    fake.client.query = (sql: string) => {
+      const answer = query(sql);
+      if (sql !== 'ROLLBACK') return answer;
+      sent();
+      return done.then(() => answer);
+    };
+    return { rollbackSent, finish: () => finish() };
+  };
+
+  it('runs a write that arrives while its ROLLBACK is in flight after the end, so its afterCommit callback runs', async () => {
+    const tx = fakeClient();
+    const own = fakeClient();
+    const clients = [tx.client, own.client];
+    (driver as unknown as { Pool: unknown }).Pool = { connect: () => Promise.resolve(clients.shift()) };
+    const rollback = slowRollback(tx);
+    const ran: string[] = [];
+
+    let late: Promise<void> = Promise.resolve();
+    const outer = driver.transaction(async () => {
+      // started inside the transaction without an await: its UPDATE reaches the driver while the ROLLBACK is in flight
+      late = (async () => {
+        await rollback.rollbackSent;
+        await driver.executeOnDb('UPDATE t SET revoked = true', [], QueryContext.Update);
+        await driver.afterCommit(() => {
+          ran.push('published');
+        });
+      })();
+      throw new Error('body failed');
+    });
+    await rollback.rollbackSent;
+    await new Promise((resolve) => setImmediate(resolve));
+    const before = [...own.statements];
+    rollback.finish();
+    await expect(outer).to.be.rejectedWith('body failed');
+    await late;
+
+    expect(before).to.deep.equal([], 'nothing runs before the ROLLBACK answered');
+    expect(tx.statements).to.deep.equal(['BEGIN', 'ROLLBACK']);
+    expect(own.statements).to.deep.equal(['UPDATE t SET revoked = true']);
+    expect(ran).to.deep.equal(['published']);
+  });
+
+  it('runs a nested transaction that arrives while its ROLLBACK is in flight after the end, so an afterCommit callback after it runs', async () => {
+    const tx = fakeClient();
+    const own = fakeClient();
+    const clients = [tx.client, own.client];
+    (driver as unknown as { Pool: unknown }).Pool = { connect: () => Promise.resolve(clients.shift()) };
+    const rollback = slowRollback(tx);
+    const ran: string[] = [];
+
+    let late: Promise<void> = Promise.resolve();
+    const outer = driver.transaction(async () => {
+      late = (async () => {
+        await rollback.rollbackSent;
+        await driver.transaction(() => driver.executeOnDb('UPDATE t SET revoked = true', [], QueryContext.Update));
+        await driver.afterCommit(() => {
+          ran.push('published');
+        });
+      })();
+      throw new Error('body failed');
+    });
+    await rollback.rollbackSent;
+    await new Promise((resolve) => setImmediate(resolve));
+    const before = [...own.statements];
+    rollback.finish();
+    await expect(outer).to.be.rejectedWith('body failed');
+    await late;
+
+    expect(before).to.deep.equal([], 'nothing runs before the ROLLBACK answered');
+    expect(own.statements).to.deep.equal(['BEGIN', 'UPDATE t SET revoked = true', 'COMMIT']);
+    expect(ran).to.deep.equal(['published']);
+  });
+
   it('runs an afterCommit callback registered after its transaction ended at once', async () => {
     usePool(fakeClient().client);
     let release: () => void = () => undefined;
@@ -517,5 +597,16 @@ describe('postgres transaction client (unit)', function () {
     await late;
 
     expect(ran).to.deep.equal(['late']);
+  });
+
+  it('starts a statement that reaches its turn after its transaction ended in the same step', () => {
+    const turns = driver as unknown as { _afterTurn(ctx: object, level: object, run: () => Promise<void>): Promise<void> };
+    let started = false;
+    void turns._afterTurn({ ended: true, end: Promise.resolve() }, {}, () => {
+      started = true;
+      return Promise.resolve();
+    });
+
+    expect(started).to.equal(true);
   });
 });

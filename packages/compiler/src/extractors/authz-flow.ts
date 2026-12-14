@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import type { AuthzSection, Diagnostic, SourceRef } from '@spinajs/manifest';
 import type { ExtractorContext } from '../context.js';
 import { entryName } from '../doctor/rules/authz-entries.js';
@@ -141,7 +141,7 @@ export function flowPassOf(ctx: ExtractorContext, files: readonly ts.SourceFile[
     const fn = rootOf(entry, at);
     return fn === undefined || fn.body === undefined ? [] : [{ entry, fn }];
   });
-  const { summaries, opaqueCalls, externalCalls } = summarize(graph, ctx.checker, roots.map((r) => r.fn));
+  const { summaries, opaqueCalls, externalCalls } = summarize(graph, ctx.markers, roots.map((r) => r.fn));
   return { graph, roots, summaries, opaqueCalls, externalCalls, unresolvedRoots: entryPoints.length - roots.length };
 }
 

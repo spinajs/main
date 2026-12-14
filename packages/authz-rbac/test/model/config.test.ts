@@ -57,4 +57,13 @@ describe('authz-rbac model configuration through the schema', () => {
     expect(await refused({ groupPrincipal: 'group.member' })).to.include('authz.rbac.groupPrincipal');
     expect(await refused({ groupPrincipal: { name: 'x' } })).to.include('authz.rbac.groupPrincipal.name');
   });
+
+  it('refuses at boot a principalTypes list toIR would refuse', async function () {
+    this.timeout(20000);
+    expect((await boot({ principalTypes: ['user', 'service'] })).get('authz.rbac.principalTypes')).to.deep.equal(['user', 'service']);
+    expect(await refused({ principalTypes: [] })).to.include('authz.rbac.principalTypes');
+    expect(await refused({ principalTypes: ['user', 'user'] })).to.include('authz.rbac.principalTypes');
+    expect(await refused({ principalTypes: ['team#member'] })).to.include('authz.rbac.principalTypes.0');
+    expect(await refused({ principalTypes: ['user:*'] })).to.include('authz.rbac.principalTypes.0');
+  });
 });
