@@ -6,7 +6,7 @@ import { Model, ModelBase, Primary } from '@spinajs/orm';
 
 import { AccessResource, Parent, entryOf, registerParentSource, typesAbove } from '../src/index.js';
 import type { ParentEntry } from '../src/index.js';
-import { tableParents, unregisterResource } from '../src/registry.js';
+mport { tableParents, unregisterResource } from '../src/registry.js';
 
 const expect = chai.expect;
 
@@ -47,7 +47,12 @@ describe('authz-orm parent sources', () => {
       @Parent('org')
       public tenant_id: string;
     }
-    expect(() => entryOf(ClashLease)).to.throw(AuthzConfigError, "ClashLease (resource 'clash_lease'): parent column tenant_id is @Parent('org') and derived as 'tenant'");
+    try {
+      expect(() => entryOf(ClashLease)).to.throw(AuthzConfigError, "ClashLease (resource 'clash_lease'): parent column tenant_id is @Parent('org') and derived as 'tenant'");
+    } finally {
+      // The registry outlives this file: every later walk over the registered classes would throw on this one.
+      unregisterResource(ClashLease);
+    }
   });
 
   it('refuse a derived parent of a class without @Parent on a column another class of the table declares as a parent of another type', () => {
