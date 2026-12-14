@@ -1,0 +1,66 @@
+# Teams inside tenants
+
+`@spinajs/tenancy-orm/teams` puts the teams, groups and invitations of `@spinajs/teams` inside tenants. It imports
+`@spinajs/tenancy-orm/authz` too.
+
+```ts
+import '@spinajs/tenancy-orm';
+import '@spinajs/tenancy-orm/teams';
+```
+
+```json
+{ "teams": { "tenancy": true } }
+```
+
+With `@spinajs/tenancy` imported, `teams.tenancy` must be set: `false` keeps teams global, `true` needs this entry.
+Any other combination fails the authz domain boot.
+
+Import this entry, not only `@spinajs/tenancy-orm/authz`, in the file of your `system.dirs.cli` folder as well: the
+team models become tenant models only here, and without it `authz:ancestors-rebuild` sees no tenant parent of `team`
+and `group` and stops.
+
+## What changes
+
+- `Team`, `Group`, `TeamInvitation` and `TeamInvitationUse` are tenant models on the column `tenant_id`: every team
+  operation needs a tenant scope (`TenantRequired` otherwise) and sees that tenant's rows only. A team of another tenant
+  is "not found" (404 through `@spinajs/teams-http`).
+- A slug is unique per tenant: two tenants can each have a team `sales`.
+- A root team hangs under its tenant in authz, so a role held at `tenant:<id>` reaches every team of the tenant, and
+  `team:create` for a root team is checked at the tenant. `tenant.admin` holds it.
+- A team can move only under a team of the same tenant: a team of another tenant is not found.
+- `purgeDue()` purges the deleted teams of the current tenant: run it per tenant (`forEachTenant`).
+
+## The migration
+
+`TeamsTenancy_2026_12_01_00_00_00` (connection `default`, registered by the entry) adds a nullable `tenant_id` to the
+four tables, indexes it, and replaces the unique `teams.slug` with a unique `(tenant_id, slug)`; on sqlite it rebuilds
+`teams`. It cannot be undone. Teams that existed before belong to no tenant and are seen by none; give them their
+tenant with one statement per tenant, for example:
+
+```sql
+UPDATE teams SET tenant_id = 'acme' WHERE tenant_id IS NULL;
+UPDATE groups SET tenant_id = 'acme' WHERE tenant_id IS NULL;
+UPDATE team_invitations SET tenant_id = 'acme' WHERE tenant_id IS NULL;
+UPDATE team_invitation_uses SET tenant_id = 'acme' WHERE tenant_id IS NULL;
+```
+
+`groups` is a reserved word on MySQL 8: quote it there (`` UPDATE `groups` ... ``).
+
+With several tenants, name the teams of each (`WHERE id IN (...)`) and give a group, an invitation and a use the tenant
+of its team. The statements change no authz data: the members of such a team hold no `tenant.member` yet, so assign it
+to them, and the rows have no tenant ancestor until the ancestor table is rebuilt for `team`, `group` and every type
+below a team.
+
+The column is nullable because teams writes rows as model instances; the tenancy middleware sets it on every insert,
+and no statement can change it afterwards.
+
+The migration runs outside the transaction the migration service may wrap it in (`transaction = false`) and opens
+its own: sqlite ignores `PRAGMA foreign_keys` inside a transaction, and the rebuild of `teams` drops a table that
+`groups` references. When the connection enforces foreign keys, the migration turns them off around its transaction
+and back on after it, also when it fails. If any statement fails, nothing changes.
+
+On sqlite the rebuild keeps only the columns and indexes `@spinajs/teams` creates. Your app may have added a column, an
+index or a trigger to `teams`, or a view or a trigger elsewhere that names `teams`. Then the migration refuses with
+`NotSupported` and names them, before it changes anything: drop them first and create them again after it, or rebuild
+the table by hand. On PostgreSQL and SQL Server it fails when `teams.slug` has no
+unique constraint where `@spinajs/teams` puts it.
