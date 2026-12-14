@@ -72,6 +72,7 @@ export interface TemplateCase {
 export const ALL_CASES: TemplateCase[] = [
   { template: 'api', db: 'none' },
   { template: 'api-orm', db: 'sqlite' },
+  { template: 'full', db: 'sqlite' },
 ];
 
 /** `CREATE_SPINAJS_CASES=api:none,api-orm:sqlite` picks cases; unset runs ALL_CASES. */
