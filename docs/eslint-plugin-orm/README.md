@@ -43,3 +43,7 @@ its `package.json` is not checked.
 Options: `manifest` (path to the manifest, relative to the ESLint working directory; set it when the manifest is not
 above the linted files, as in a monorepo lint from the root) and `dialect` (`postgresql`, `mysql`, `sqlite`,
 `transactsql`; default from `package.json#spinajs.orm.dialects` of the app, else `mysql`).
+
+## Recipes
+
+Step-by-step guides for setting up the rule, fixing what it reports and skipping queries it cannot check: [eslint-plugin-orm recipes](recipes/README.md).

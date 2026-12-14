@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import type ts from 'typescript';
-import { MANIFEST_VERSION, type AuthzSection, type Diagnostic, type ManifestFragment, type ModelEntry, type SourceRef } from '@spinajs/manifest';
+import { MANIFEST_VERSION, type AuthzSection, type CacheModelEntry, type Diagnostic, type ManifestFragment, type ModelEntry, type SourceRef } from '@spinajs/manifest';
 import { compareCodeUnits } from './sort.js';
 import { createProgramFromTsconfig } from './program.js';
 import { createContext, type Extractor, type ExtractorContext } from './context.js';
@@ -24,6 +24,7 @@ import { authzSectionOf, type AuthzInputs } from './extractors/authz.js';
 import { authzFlowOf, flowPassOf, type FlowPass } from './extractors/authz-flow.js';
 import { tenantModelsOf, withTenants } from './extractors/tenant-models.js';
 import { tenancyOf } from './extractors/tenancy.js';
+import { cacheModelsOf } from './extractors/cache-models.js';
 import { extractWorkflows } from './extractors/workflows.js';
 import { extractSqlQueries } from './extractors/sql.js';
 import { extractSqlDialects } from './extractors/sql-dialects.js';
@@ -53,6 +54,10 @@ const compareSource = (a: SourceRef, b: SourceRef): number => compareCodeUnits(a
 
 function sortBySource<T extends { source: SourceRef }>(entries: T[]): T[] {
   return [...entries].sort((a, b) => compareSource(a.source, b.source));
+}
+
+function cacheSection(entries: CacheModelEntry[]): Pick<ManifestFragment, 'cacheModels'> {
+  return entries.length ? { cacheModels: sortBySource(entries) } : {};
 }
 
 function sortDiagnostics(diagnostics: Diagnostic[]): Diagnostic[] {
@@ -142,6 +147,7 @@ export function analyzePackage(options: AnalyzeOptions): Promise<ManifestFragmen
   const tenantModels = tenantModelsOf(ctx, files, extracted);
   const { models: typedModels, resources } = accessResources(ctx, files, extracted);
   const models = withTenants(typedModels, tenantModels);
+  const cacheModels = cacheSection(cacheModelsOf(ctx, files, extracted));
   // The written socket entries drop each event's `handler` (`withoutRetypingHints`); the authz section and the flow pass
   // read the handler's own decorators, so both start from the unstripped entries.
   const socketHandlers = effectiveSockets.slice(0, ownSockets.length).filter((c) => isListed('socketControllers', c));
@@ -179,6 +185,7 @@ export function analyzePackage(options: AnalyzeOptions): Promise<ManifestFragmen
     ...(workflows.length ? { workflows: marked('workflows', workflows) } : {}),
     ...(sqlQueries.length ? { sqlQueries } : {}),
     ...(sqlDialects.length ? { sqlDialects } : {}),
+    ...cacheModels,
     ...(authz ? { authz } : {}),
     ...tenancyOf(ctx, files, { controllers, schedules, queueMessages, authz, models: tenantModels, flow }),
     schemas: Object.fromEntries([...Object.entries(ctx.schemas), ...ctx.schemaRegistry].sort(([a], [b]) => compareCodeUnits(a, b))),

@@ -138,10 +138,12 @@ graphify-out/
 !/docs/cache/
 !/docs/cache-orm/
 !/docs/cache-http/
+!/docs/cache-redis/
 !/docs/cli/
 !/docs/client/
 !/docs/codemods/
 !/docs/compiler/
+!/docs/compiler-api/
 !/docs/configuration/
 !/docs/configuration-aws-secretmanager-protocol/
 !/docs/configuration-common/
@@ -249,6 +251,8 @@ graphify-out/
 # docs-packages-end
 # Release upgrade guides ( not a package docs folder )
 !/docs/upgrading/
+# Cross-package recipes ( not a package docs folder )
+!/docs/recipes/
 # Top-level docs pages
 !/docs/README.md
 !/docs/whats-new-4.0.md

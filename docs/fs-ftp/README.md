@@ -19,6 +19,10 @@ npm install @spinajs/fs-ftp
 | [Extending the FTP provider](03-extending-the-ftp-provider.md) | Subclass `fsFTP`, register it under the `fs` token, select it by `service`, override the `doX` and path hooks |
 | [Middlewares on the FTP provider](04-middlewares-on-the-ftp-provider.md) | How an `FsMiddleware` applies to `fsFTP`: read-only guards, auditing, access control, ordering against `AuthzFsMiddleware` |
 
+## Recipes
+
+Step-by-step guides for connecting over TLS and exchanging files with a partner: [fs-ftp recipes](recipes/README.md).
+
 ## Quick start
 
 Configure a provider named `ftp` next to the `fs-temp` provider it downloads into, then write and read a file.

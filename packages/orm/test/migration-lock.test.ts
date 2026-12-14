@@ -356,6 +356,13 @@ describe('Migration lock', () => {
       expect(migrationLockKey(tenant('tenant_a'), 'spinajs_migration')).to.not.eq(migrationLockKey(tenant('tenant_b'), 'spinajs_migration'));
     });
 
+    it('a search-path list keys on its first schema, where the tracking table is created', () => {
+      const placed = (Schema: string | string[]) => ({ Options: { Database: 'shop', Options: { Schema } } }) as OrmDriver;
+
+      expect(migrationLockKey(placed(['tenant_a', 'shared']), 'spinajs_migration')).to.eq(migrationLockKey(placed('tenant_a'), 'spinajs_migration'));
+      expect(migrationLockKey(placed(['tenant_a', 'shared']), 'spinajs_migration')).to.not.eq(migrationLockKey(placed('tenant_a,shared'), 'spinajs_migration'));
+    });
+
     it('the service takes the lock the driver registered, with the connection key and settings', async () => {
       const driver = await makeDriver();
       driver.Container.register(MigrationLockTest_RecordingLock).as(MigrationLock);

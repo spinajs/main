@@ -47,6 +47,10 @@ Import the package in the app entry, **before** anything resolves `Controllers` 
 | [Webhooks](20-webhooks.md) | `WebhookAuthnEventListener`: signed POSTs of audit events to your endpoints; `WebhookChangeSink` for authz changes. |
 | [Action hooks](23-action-hooks.md) | The route actions (`authn.logout`, `authn.sessions.revoke`, `authn.role.switch`, `authn.admin.credentials`, `authn.registration`, `authn.code.request`, opt-in `authn.request`) and how a refusal of a service answers. |
 
+## Recipes
+
+Step-by-step guides for common tasks, from browser sign-in and route protection to step-up, TOTP, registration and API tokens: [authn-http recipes](recipes/README.md).
+
 ## Quick start
 
 ```ts sample
