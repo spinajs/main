@@ -110,6 +110,7 @@ export const POLICY_IR_SCHEMA = {
       properties: {
         type: { $ref: '#/$defs/name' },
         relation: { $ref: '#/$defs/name' },
+        also: { type: 'object', minProperties: 1, additionalProperties: { $ref: '#/$defs/name' } },
         fields: { type: 'object', additionalProperties: false, properties: { read: { $ref: '#/$defs/strings' }, write: { $ref: '#/$defs/strings' }, hide: { $ref: '#/$defs/strings' } } },
         list: { type: 'boolean' },
         source: { $ref: '#/$defs/sourceRef' },

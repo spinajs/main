@@ -57,11 +57,12 @@ describe('mergeFragments', () => {
     expect(ir.types.doc.permissions.perm_doc_update).to.deep.equal({ priority: [] });
   });
 
-  it('keeps the first of two different definitions and reports the conflict', () => {
+  it('keeps the first of two different definitions and reports the conflict; binds a permission on each type it names', () => {
     const other: IRFragment = { model: 'other', types: { doc: { relations: { viewer: { allowed: ['group#member'], source: tuples } }, permissions: {} } }, permissions: { 'doc:read': { type: 'org', permit: 'member', source } } };
     const { ir, conflicts } = mergeFragments([rebac, other]);
     expect(ir.types.doc.relations.viewer.allowed).to.deep.equal(['user']);
-    expect(conflicts.map((c) => c.path)).to.deep.equal(['types.doc.relations.viewer', 'permissions.doc:read']);
+    expect(conflicts.map((c) => c.path)).to.deep.equal(['types.doc.relations.viewer']);
+    expect(ir.permissions['doc:read'].also).to.deep.equal({ org: 'member' });
   });
 
   it('puts the defaults of a fragment on every type but $global that does not define the name', () => {

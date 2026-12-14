@@ -79,9 +79,23 @@ export interface SourceRef {
 export interface PermissionBinding {
   type: TypeName;
   relation: RelationName;
+  /** The other resource types the permission applies to, each with the relation that grants it there. */
+  also?: Record<TypeName, RelationName>;
   fields?: FieldRules;
   list: boolean;
   source: SourceRef;
+}
+
+/** Every type `binding` applies to: its own type first, then those of `also` by name. */
+export function boundTypes(binding: PermissionBinding): TypeName[] {
+  return [binding.type, ...Object.keys(binding.also ?? {}).sort()];
+}
+
+/** The relation that grants `binding`'s permission on `type`, or undefined where it does not apply. */
+export function relationOn(binding: PermissionBinding, type: TypeName): RelationName | undefined {
+  if (binding.type === type) return binding.relation;
+  const also = binding.also;
+  return also !== undefined && Object.prototype.hasOwnProperty.call(also, type) ? also[type] : undefined;
 }
 
 export type CombineAlgorithmIR = 'deny-overrides' | 'permit-overrides' | 'first-applicable' | { opaque: string };

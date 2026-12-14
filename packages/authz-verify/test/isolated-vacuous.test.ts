@@ -62,4 +62,13 @@ describe('isolated() names what it could not search', function () {
     const [r] = await verifyAssertions(invoicesIR(), isolatedOrg, options);
     expect([r.verdict.result, r.verdict.message]).to.deep.equal(['holds', undefined]);
   });
+
+  it('keeps the note of every view of a permission bound to several types', async () => {
+    const ir = withSettings();
+    ir.types.audit = { relations: { viewer: { allowed: ['user'], source: { kind: 'tuples', store: 'authz_rebac_tuple' } } }, permissions: { read: { computed: 'viewer' } } };
+    ir.permissions['settings:read'] = { ...ir.permissions['settings:read'], also: { audit: 'read' } };
+    const [r] = await verifyAssertions(ir, isolatedOrg, options);
+    expect(r.verdict.result).to.equal('holds');
+    expect(r.verdict.message).to.include('no audit lies under org').and.to.include('no settings lies under org');
+  });
 });
