@@ -20,4 +20,6 @@ export class Consumer {
   @LazyInject(Plain) public lazyExplicit: Plain;
   @LazyInject() public lazyContract: Contract;
   @LazyInject(Plain) public lazyAll: Plain[];
+  @LazyInject(Array.ofType(Contract)) public lazyContracts: Promise<Contract[]>;
+  @LazyInject(Array.ofType(Plain)) public lazyPlains: Promise<Plain[]>;
 }
