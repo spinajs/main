@@ -39,6 +39,7 @@ SpinaJS works with the tools a team already runs. Some have a package of their o
 | Tool | How | What it does | Where |
 | --- | --- | --- | --- |
 | SMTP | Package | The SMTP transport of `@spinajs/email`, with the template engines | [`email-smtp-transport`](../email-smtp-transport/README.md), [`email`](../email/README.md) |
+| Resend, Postmark, SendGrid | Recipe | An `EmailSender` per provider, behind the same `EmailService` | [Email providers](email-providers.md) |
 
 ## Queues and jobs
 
@@ -47,6 +48,7 @@ SpinaJS works with the tools a team already runs. Some have a package of their o
 | RabbitMQ | Package | AMQP transport of `@spinajs/queue` | [`queue-amqp-transport`](../queue-amqp-transport/README.md) |
 | Amazon SQS | Package | SQS transport | [`queue-sqs-transport`](../queue-sqs-transport/README.md) |
 | ActiveMQ, Artemis | Package | STOMP transport | [`queue-stomp-transport`](../queue-stomp-transport/README.md) |
+| BullMQ | Recipe | A BullMQ worker whose job handlers come from the container | [BullMQ](bullmq.md) |
 
 ## Storage and cloud
 
