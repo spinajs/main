@@ -781,7 +781,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
 
   /**
    * Includes soft-deleted rows in the result set by removing the default
-   * `DeletedAt IS NULL` filter added by createQuery for @SoftDelete models.
+   * `DeletedAt IS NULL` filter that createQuery or a relation query adds for @SoftDelete models.
    * A `whereNull(DeletedAt)` the query added itself is a condition of its own and stays.
    */
   public withDeleted(): this {
@@ -790,7 +790,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
 
   /**
    * Includes archived rows in the result set by removing the default `ArchivedAt IS NULL`
-   * filter added by createQuery for @Archived models. Mirror of {@link withDeleted}.
+   * filter that createQuery or a relation query adds for @Archived models. Mirror of {@link withDeleted}.
    */
   public withArchived(): this {
     return this._withoutScope(extractModelDescriptor(this._model)?.Archived?.ArchivedAt);
