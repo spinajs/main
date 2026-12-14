@@ -17,7 +17,7 @@ import { authzStack, grant, person } from './support/stack.js';
 chai.use(chaiAsPromised);
 const expect = chai.expect;
 
-const TENANT_PARENT = { property: 'tenant_id', column: 'tenant_id', type: TENANT_TYPE, nullable: false };
+const TENANT_PARENT = { property: 'tenant_id', column: 'tenant_id', type: TENANT_TYPE, nullable: false, derived: true };
 
 // Decorated at load, before the stack boots in this process: tenant models are declared before the application boots.
 @Connection('default')
