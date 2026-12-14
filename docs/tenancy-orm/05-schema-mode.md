@@ -2,7 +2,8 @@
 
 A model declared `@Tenant({ isolation: 'schema' })` has one table in every tenant's schema and none in the shared
 schema. Inside a tenant the ORM runs every statement of that model's connection on a connection of the tenant, whose
-`search_path` is the tenant's schema followed by the shared ones. Works on PostgreSQL and PGlite.
+`search_path` is the tenant's schema followed by the shared ones. It needs a connection whose ORM driver answers
+schema lookups: PostgreSQL (`@spinajs/orm-postgres`), or PGlite (`@spinajs/orm-pglite`) with `Options.Shared`.
 
 ## How it works
 
@@ -33,6 +34,39 @@ sequenceDiagram
   schema-mode table of that connection: a missing one would resolve to a shared table of the same name.
 - The package creates no tenant schema: provision the schema and run its migrations before the tenant's first
   statement.
+
+## Which connections serve schema mode
+
+```ts
+import '@spinajs/tenancy-orm';
+import '@spinajs/orm-postgres';   // tests on PGlite: '@spinajs/orm-pglite'
+```
+
+`@spinajs/tenancy-orm` holds the tenant rules of schema mode and asks the ORM driver of the base connection for what
+only the database knows. The driver package of the connection is all schema mode needs.
+
+| `OrmDriver` method | What `tenancy-orm` asks |
+| --- | --- |
+| `schemas()` | the schemas the base connection reads, in order |
+| `optionsForSchemas(schemas, options)` | the options of a connection that reads `schemas`, in that order |
+| `schemaExists(schema)` | whether the tenant's schema exists, before the tenant connection opens |
+| `tablesIn(schema)` | the tables of a schema: the tenant's must hold every schema-mode table, a shared one none of them |
+
+| Driver | `schemas()` | `optionsForSchemas()` |
+| --- | --- | --- |
+| PostgreSQL | `Options.Schema` as a list; `['public']` when it names none | the options with `Options.Schema` set to the list, sent as `SET search_path TO ...` |
+| PGlite | as PostgreSQL | as PostgreSQL when the options name `Options.Shared`; otherwise `NotSupported`: an instance of its own cannot be opened a second time |
+| MySQL, MSSQL, SQLite | `NotSupported` | `NotSupported` |
+
+A `NotSupported` from `schemas()` or `optionsForSchemas()` becomes the refusal of schema isolation on that connection:
+
+```text
+NotSupported: tenancy-orm: connection default, which uses orm-driver-sqlite, cannot serve schema isolation: driver SqliteOrmDriver cannot list the schemas it reads (TEN006)
+```
+
+Both are asked when a tenant connection is registered (the first lookup inside a tenant) and when the columns of the
+schema-mode models are read, so a PGlite connection without `Options.Shared` is refused there too. Another database
+serves schema mode once its ORM driver implements the two methods.
 
 ## Declaring a placed model
 
@@ -105,7 +139,7 @@ await forEachTenant(async () => {
 | a tenant whose schema lacks a schema-mode table of the connection | `InvalidOperation` "... is missing in schema ..." each time its connection would open |
 | the read of the columns, when a schema-mode table also exists in the shared schema | `InvalidOperation` naming `PerPlacement` |
 | the first insert or update on a schema-mode model built before the columns were read | `InvalidOperation` once: "... they are read now, run the statement again" |
-| a schema-mode model on a connection that is not PostgreSQL or PGlite, or on PGlite without `Options.Shared` | `NotSupported` (`TEN006`) |
+| a schema-mode model on a connection whose driver cannot list its schemas (MySQL, MSSQL, SQLite), or a PGlite connection without `Options.Shared` | `NotSupported` (`TEN006`): "connection ..., which uses ..., cannot serve schema isolation: <the driver's message>" at the first lookup inside a tenant and at the read of the columns |
 | one more tenant connection than `tenancy.orm.maxOpenPlacements` while every one is busy | `RuntimeConnectionLimit` |
 
 A schema-mode model that is also an `@AccessResource` is not refused yet. Authz keeps its tables in the shared
@@ -170,15 +204,15 @@ the server down for every tenant.
 
 ## Measured
 
-`test/measure/placements.measure.ts` (not part of the suite) opens a tenant connection for each of 500 schemas, with
+`packages/tenancy-orm/test/measure/placements.measure.ts` (not part of the suite) opens a tenant connection for each of 500 schemas, with
 the `tenancy.orm.pool` defaults and every connection kept registered:
 
 ```text
-TD05 {"target":"pglite","schemas":500,"opened":500,"stoppedAt":"all tenants opened","openMsP50":21,"openMsP95":38,"openMsMax":67,"secondPassMs":3800,"registered":500,"serverConnections":0,"heapMb":111,"rssMb":802}
+TD05 {"target":"pglite","schemas":500,"opened":500,"stoppedAt":"all tenants opened","openMsP50":17,"openMsP95":26,"openMsMax":51,"secondPassMs":2227,"registered":500,"serverConnections":0,"heapMb":123,"rssMb":849}
 ```
 
-On one PGlite instance, opening a tenant connection (registry read, schema check, search path, first select) takes
-21 ms at the median and 67 ms at most; 500 registered tenant connections hold 111 MB of heap. The PostgreSQL run is
+On one PGlite instance, opening a tenant connection (registry read, schema and table checks, search path, first select)
+takes 17 ms at the median and 51 ms at most; 500 registered tenant connections hold 123 MB of heap. The PostgreSQL run is
 pending: on a server it stops at half of `max_connections`, since every open tenant connection holds a socket until
 its pool's `IdleTimeout` passes.
 

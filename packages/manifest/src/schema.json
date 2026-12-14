@@ -123,6 +123,12 @@
             "$ref": "#/definitions/SqlDialectEntry"
           }
         },
+        "cacheModels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/CacheModelEntry"
+          }
+        },
         "authz": {
           "$ref": "#/definitions/AuthzSection"
         },
@@ -1954,6 +1960,36 @@
         }
       }
     },
+    "CacheModelEntry": {
+      "type": "object",
+      "properties": {
+        "model": {
+          "type": "string"
+        },
+        "ttl": {
+          "type": [
+            "number",
+            "string"
+          ]
+        },
+        "partitionBy": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "cache": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/definitions/SourceRef"
+        }
+      },
+      "required": [
+        "model",
+        "source"
+      ]
+    },
     "AuthzSection": {
       "type": "object",
       "properties": {
@@ -2584,6 +2620,12 @@
           "type": "array",
           "items": {
             "$ref": "#/definitions/SqlDialectEntry"
+          }
+        },
+        "cacheModels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/CacheModelEntry"
           }
         },
         "authz": {

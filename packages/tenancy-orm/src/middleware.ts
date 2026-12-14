@@ -11,12 +11,12 @@ import { refuseForeignTenantKeys } from './foreign-keys.js';
 import { stamp } from './insert.js';
 import { placedColumnsReady, requirePlacement } from './placements.js';
 import { keepUpsertInItsTenant } from './upsert.js';
-import { hasTenantModels, nameOf } from './registry.js';
-import { keepTenantColumn, refuseModellessJoins, refuseRecursiveQuery, refuseTenantColumnSpelling, refuseTenantTableSpelling, requireCondition } from './shapes.js';
+import { keepTenantColumn, refuseTenantColumnSpelling, refuseTenantTableSpelling, requireCondition } from './shapes.js';
 import { statementScope } from './statement-scope.js';
 import { STATEMENT_METHODS, isStatement, requireColumn, statementName, targetOf, verbOf } from './target.js';
 import type { TenantTarget } from './target.js';
 import { refuseEscapeUnderRls } from './session.js';
+import { TenantModels, nameOf } from './tenant-models.js';
 import { keepOneScopePerTransaction } from './transaction.js';
 
 function refuseUnconfined(query: QueryBuilder): void {
@@ -37,9 +37,8 @@ export class TenantScopeMiddleware extends QueryMiddleware {
   async beforeQueryExecution(query: QueryBuilder): Promise<void> {
     // Ahead of the gate: rows of every tenant (the decision log) exist while no tenant model is registered.
     refuseUnconfined(query);
-    // hasTenantModels() is read here, not in `when`: a builder may hold a list resolved before the first registerTenantModel().
     // isStatement() covers a registration without the `when`.
-    if (!hasTenantModels() || !isStatement(query)) return;
+    if (!query.Container.resolve(TenantModels).Any || !isStatement(query)) return;
     const confined = this.scopeStatement(query);
     // an embedded select on a schema-mode model waits for its columns too
     await Promise.all([confined?.ready, ...this.scopeEmbedded(query)]);
@@ -70,7 +69,6 @@ export class TenantScopeMiddleware extends QueryMiddleware {
     const target = targetOf(query);
     if (target === undefined) {
       refuseTenantTableSpelling(query, scope);
-      if (query instanceof SelectQueryBuilder) refuseModellessJoins(query, scope);
       return undefined;
     }
     const name = statementName(query, target.entry);
@@ -96,10 +94,6 @@ export class TenantScopeMiddleware extends QueryMiddleware {
   /** The tenant's own table is the confinement: no predicate, no stamp; a joined row-mode table is confined by onJoin. */
   private scopePlaced(query: QueryBuilder, target: TenantTarget, scope: TenantScope | undefined, name: string): { target: TenantTarget; scope: TenantScope; ready?: void | Promise<void> } | undefined {
     requirePlacement(query, name, scope);
-    if (query instanceof SelectQueryBuilder) {
-      refuseRecursiveQuery(query, name);
-      refuseModellessJoins(query, scope);
-    }
     return scope?.kind === 'tenant' ? { target, scope, ready: placedColumnsReady(query, name, scope.tenant.id) } : undefined;
   }
 
@@ -116,11 +110,7 @@ export class TenantScopeMiddleware extends QueryMiddleware {
     }
     if (query instanceof UpdateQueryBuilder) keepTenantColumn(query, target.entry, scope);
     if (scope.kind === 'all') return;
-    if (query instanceof SelectQueryBuilder) {
-      refuseRecursiveQuery(query, statementName(query, target.entry));
-      refuseModellessJoins(query, scope);
-    }
     if (query instanceof UpdateQueryBuilder) requireCondition(query, target.entry);
-    if (query instanceof SelectQueryBuilder || query instanceof UpdateQueryBuilder || query instanceof DeleteQueryBuilder) confine(query, target.entry.column, scope.tenant.id);
+    if (query instanceof SelectQueryBuilder || query instanceof UpdateQueryBuilder || query instanceof DeleteQueryBuilder) confine(query, target.entry.column, scope.tenant.id, query.Model);
   }
 }

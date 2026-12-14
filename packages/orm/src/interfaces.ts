@@ -1887,6 +1887,18 @@ export abstract class TableExistsCompiler implements IQueryCompiler {
   public abstract compile(): ICompilerOutput;
 }
 
+/** Compiles a `SchemaExistsQueryBuilder`: any row means the schema exists. */
+@NewInstance()
+export abstract class SchemaExistsCompiler implements IQueryCompiler {
+  public abstract compile(): ICompilerOutput;
+}
+
+/** Compiles a `TablesInQueryBuilder`: one row per table or view, its name in the column `name`. */
+@NewInstance()
+export abstract class TablesInCompiler implements IQueryCompiler {
+  public abstract compile(): ICompilerOutput;
+}
+
 @NewInstance()
 export abstract class DropTableCompiler implements IQueryCompiler {
   public abstract compile(): ICompilerOutput;
@@ -2105,6 +2117,18 @@ function belongsToKey(model: ModelBase<unknown>, relation: IRelationDescriptor):
   return holder && target === null ? { value: null } : undefined;
 }
 
+/**
+ * The columns of `descriptor`'s own table that its relations write: a belongs-to's key and a recursive relation's parent
+ * key. A has-many or many-to-many names a column of the other table, which may share a name with a column here ( `Id` ).
+ */
+export function relationKeyColumns(descriptor: IModelDescriptor): Set<string> {
+  return new Set([...descriptor.Relations.values()].filter(writesOwnKey).map((r) => r.ForeignKey));
+}
+
+function writesOwnKey(relation: IRelationDescriptor): boolean {
+  return relation.Type === RelationType.One || relation.Recursive;
+}
+
 export abstract class ModelToSqlConverter {
   public abstract toSql(model: ModelBase<unknown>): unknown;
 
@@ -2116,7 +2140,7 @@ export abstract class ModelToSqlConverter {
     const descriptor = model.ModelDescriptor!;
     const keys: Record<string, unknown> = {};
 
-    for (const relation of descriptor.Relations.values()) {
+    for (const relation of [...descriptor.Relations.values()].filter(writesOwnKey)) {
       const decided = relation.Type === RelationType.One ? belongsToKey(model, relation) : undefined;
       if (decided) {
         keys[relation.ForeignKey] = columnToDb(descriptor, relation.ForeignKey, decided.value, model);
@@ -2402,6 +2426,9 @@ export interface ITransactionContext {
 
   /** Set as the outermost COMMIT or ROLLBACK is sent; work that reaches the driver from then on is late. */
   ending?: boolean;
+
+  /** Settles once `ended` is set: late work waits for it before running outside the transaction. Owned by `OrmDriver`. */
+  end?: Promise<void>;
 }
 
 export type RowLockMode = 'update' | 'share';

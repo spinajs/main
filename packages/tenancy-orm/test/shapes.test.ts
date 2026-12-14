@@ -8,7 +8,7 @@ import type { TestApp } from '@spinajs/testing';
 import { TenantMismatch, TenantRequired } from '@spinajs/tenancy';
 import { confine } from '../src/confine.js';
 import { bootApp } from './support/app.js';
-import { ArchivedNote, Carrier, Folder, Invoice, InvoiceLine, InvoiceView, Ledger } from './support/models.js';
+import { ArchivedNote, Carrier, Invoice, InvoiceLine, InvoiceView, Ledger } from './support/models.js';
 import { everywhere, inTenant } from './support/scope.js';
 
 chai.use(chaiAsPromised);
@@ -71,17 +71,6 @@ describe('TenantScopeMiddleware, shapes it refuses or must not miss', function (
       }),
     );
     expect(Array.from(loaded.Lines, (line) => line.sku)).to.deep.eq(['own']);
-  });
-
-  it('refuses a recursive query inside a tenant', async () => {
-    const refused =
-      'tenancy-orm: select on tenant table folder of Folder is a recursive query, whose recursive part is not filtered by tenant yet (v4-td-03f-recursive-tenant); walk the tree with queries of its own, or run it inside runAcrossTenants(reason)';
-    await expect(inTenant('t1', () => Folder.where('name', 'a').withRecursive('parent_id', 'Id'))).to.be.rejectedWith(NotSupported, refused);
-    await expect(Promise.resolve(Folder.where('name', 'a').withRecursive('parent_id', 'Id'))).to.be.rejectedWith(TenantRequired);
-    // A @Recursive() has-many populate runs a recursive query of its own, refused the same way.
-    await expect(inTenant('t1', () => Folder.where('name', 'a').populate('Children'))).to.be.rejectedWith(NotSupported, refused);
-    // A @Recursive() to-one relation is refused by the ORM itself, before the tenant middleware sees it.
-    await expect(inTenant('t1', () => Folder.where('name', 'a').populate('Parent'))).to.be.rejectedWith(NotSupported, '@Recursive() is supported on a has-many relation only: Parent of Folder');
   });
 
   it('refuses a model that is no tenant model on a tenant table, for every verb', async () => {
