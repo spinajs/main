@@ -32,7 +32,9 @@ export async function runStep(driver: OrmDriver, step: MigrationStep): Promise<v
       return;
     case 'createIndex': {
       const index = driver.index().table(step.table).name(step.name).columns(step.columns);
-      await (step.unique ? index.unique() : index);
+      if (step.unique) index.unique();
+      if (step.nullsNotDistinct) index.nullsNotDistinct();
+      await index;
       return;
     }
     case 'dropIndex':

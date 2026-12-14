@@ -63,6 +63,7 @@ The DDL the schema builder compiles to on PostgreSQL, the DDL this driver refuse
 | `... t.int('old').rename('new')` | `ALTER TABLE "t" RENAME COLUMN "old" TO "new"` |
 | `alterTable('t', (t) => t.dropColumn('c'))` | `ALTER TABLE "t" DROP COLUMN "c"` |
 | `alterTable('t', (t) => t.rename('t2'))` | `ALTER TABLE "t" RENAME TO "t2"` |
+| `driver.index().unique().nullsNotDistinct().name('i').table('t').columns(['a', 'b'])` | `CREATE UNIQUE INDEX "i" ON "t" ("a","b") NULLS NOT DISTINCT;` (PostgreSQL 15+); the shared `SqlIndexQueryCompiler` of the other dialects throws `NotSupported` |
 | `driver.index().name('i').table('t').drop()` | `DROP INDEX "i"`: index names are schema-wide, so no table is named (`PostgresIndexQueryCompiler`) |
 
 `modify()` keeps MySQL's `MODIFY` semantics: an attribute you do not restate is removed. Omitting `notNull()` drops `NOT NULL`; omitting a default drops the default.
