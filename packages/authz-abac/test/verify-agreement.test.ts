@@ -173,7 +173,7 @@ const bruteForce: SatSolver = {
     [...defs.values(), ...formulas].forEach(scan);
     const names = [...reals.keys()];
     const booleans = [...flags];
-    if (names.length > 4 || booleans.length > 12) throw new Error(`the brute-force solver is for small formulas: ${names.length} numbers, ${booleans.length} booleans`);
+    if (names.length > 5 || booleans.length > 14) throw new Error(`the brute-force solver is for small formulas: ${names.length} numbers, ${booleans.length} booleans`);
     const low = Math.min(...constants) - 1;
     const high = Math.max(...constants) + names.length + 1;
     const steps = (step: number): number[] => Array.from({ length: Math.round((high - low) / step) + 1 }, (_, i) => low + i * step);
@@ -286,6 +286,16 @@ const CASES: readonly Case[] = [
     verdicts: { [CLOSED]: 'unknown' },
   },
   {
+    name: 'an agent policy without principal types is open for an agent acting for anyone',
+    policies: [permit('agents', 'doc:update', { actorTypes: ['agent'] })],
+    verdicts: { [CLOSED]: 'violated' },
+  },
+  {
+    name: 'a deny for agents leaves the permission open for a principal acting itself',
+    policies: [permit('all', 'doc:update'), { id: 'no-agents', effect: 'deny', permissions: ['doc:update'], actorTypes: ['agent'] }],
+    verdicts: { [CLOSED]: 'violated' },
+  },
+  {
     name: 'two permissions whose conditions exclude each other are proved separated',
     policies: [permit('drafts', 'doc:read', { when: { attr: 'resource.status', eq: 'open' } }), permit('archive', 'doc:update', { when: { attr: 'resource.status', eq: 'frozen' } })],
     verdicts: { 'separated(doc:read, doc:update)': 'holds', [CLOSED]: 'violated' },
@@ -305,7 +315,7 @@ function random(seed: number): () => number {
 
 const pick = <T>(next: () => number, xs: readonly T[]): T => xs[Math.floor(next() * xs.length)];
 
-/** One comparison: the grammar the encoder accepts (rolls 0 to 7) and the constructs it refuses (8 to 10; 9 is decided under `'refuse'`). */
+/** One comparison: the grammar the encoder accepts (rolls 0 to 7 and 10) and the constructs it refuses (8 and 9; 9 is decided under `'refuse'`). */
 function leaf(next: () => number): Condition {
   switch (Math.floor(next() * 11)) {
     case 0:

@@ -32,7 +32,6 @@ function nestedAnyone(): PolicyIR {
   return ir;
 }
 
-const ACTOR = 'actor.type is not modelled: the reference evaluator has no actor apart from the principal';
 const PRINCIPAL_TYPE = "principal.type is not modelled: the ABAC engine also matches a policy's principalTypes against the principal's companions, which the reference evaluator does not have";
 const NULL_TEST = 'a null test on resource.archivedAt is not modelled: the encoding gives every attribute a value';
 
@@ -47,10 +46,10 @@ const readThenDelete = { kind: 'implies', a: 'doc:read', b: 'doc:delete' } as co
 const unsatisfiable: SatSolver = { solve: () => Promise.resolve(undefined) };
 const answering = (values: ReadonlyArray<[string, number]>): { solver: () => Promise<SatSolver> } => ({ solver: () => Promise.resolve({ solve: () => Promise.resolve({ holds: new Set<string>(), values: new Map(values) }) }) });
 
-/** Why the encoder refuses the condition, or `encoded`. */
+/** Why the encoder refuses the condition, or `encoded`; in a universe whose principal is a user. */
 function refusal(when: Condition): string {
   try {
-    new CaveatEncoder(updateWhen(when)).formula('abac_services');
+    new CaveatEncoder(updateWhen(when), 'user').formula('abac_services');
   } catch (e) {
     if (e instanceof Unsupported) return e.message;
     throw e;
@@ -69,22 +68,21 @@ describe('the principal in the bounded engine', () => {
   });
 
   it('refuses what the evaluator cannot confirm against the engine, each with its reason', () => {
-    expect(refusal(AS_AGENT)).to.equal(ACTOR);
+    expect(refusal(AS_AGENT)).to.equal('encoded');
     expect(refusal(SERVICES)).to.equal(PRINCIPAL_TYPE);
     expect(refusal({ not: SERVICES })).to.equal(PRINCIPAL_TYPE);
     expect(refusal({ attr: 'resource.kind', eq: { ref: 'principal.type' } })).to.equal(PRINCIPAL_TYPE);
     expect(refusal(ARCHIVED)).to.equal(NULL_TEST);
     expect(refusal({ attr: 'resource.archivedAt', null: true })).to.equal(NULL_TEST);
-    expect(refusal({ attr: 'actor.attributes.onBehalf', null: true })).to.equal('actor.attributes.onBehalf is not modelled: the reference evaluator has no actor apart from the principal');
+    expect(refusal({ attr: 'actor.attributes.onBehalf', null: true })).to.equal('a null test on actor.attributes.onBehalf is not modelled: the encoding gives every attribute a value');
     expect(refusal(IS_ADMIN)).to.equal('encoded');
     expect(refusal(OWNER)).to.equal('encoded');
   });
 
-  it('a policy with principalTypes, with actorTypes or with a null test is not decided, whatever the solver would say', async () => {
+  it('a policy with principalTypes or with a null test is not decided, whatever the solver would say', async () => {
     const cases: Array<[PolicyIR, string]> = [
       [abacIR(), PRINCIPAL_TYPE],
       [updateWhen({ all: [{ attr: 'principal.type', in: ['user'] }, AS_AGENT] }), PRINCIPAL_TYPE],
-      [updateWhen(AS_AGENT), ACTOR],
       [updateWhen(ARCHIVED), NULL_TEST],
     ];
     for (const [ir, message] of cases) {
