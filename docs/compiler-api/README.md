@@ -8,7 +8,8 @@ The contract between `@spinajs/compiler` and the compiler plugins that framework
 
 | Export | What it is |
 | --- | --- |
-| `ts` | The TypeScript module the compiler analyzes with. A plugin must use this one, never its own copy. |
+| `ts` | The TypeScript module the compiler analyzes with. A plugin must use this one, never its own copy. Lint enforces it: a value import of `typescript` is an error in `packages/compiler/src` and in `packages/*/src/compiler/`. |
+| `docText()`, `readFragment()` | `docText()` turns a doc comment into LF text, so a CRLF checkout gives the same manifest. `readFragment()` reads a dependency's manifest fragment, or returns `undefined` when the file is missing, is not JSON, has another manifest version or does not validate. |
 | `CompilerPlugin`, `PluginContext`, `PluginOutput`, `EntryHooks`, `SchemaHooks`, `MarkerReader` | The plugin contract: what a plugin declares and what it receives. |
 | `defineCompilerPlugin()`, `isCompilerPlugin()`, `pluginProblem()`, `API_STAMP` | `defineCompilerPlugin()` stamps a plugin with the identity of the loaded copy of this package. A plugin built against another copy is refused, and the refusal names both copies. |
 | `SECTIONS`, `OBJECT_SECTIONS`, `isSectionName()`, `isArraySectionName()`, `isSectionRef()`, `sectionOf()`, `refsOverlap()` | The manifest sections a plugin may write: list sections and keyed object sections. Each object section has an empty value and a rule for when it counts as present. The functions read section paths such as `authz.entryPoints`. |

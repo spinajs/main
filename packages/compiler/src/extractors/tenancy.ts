@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import { DECLARED_ENTRY_TENANCY, TENANT_MIDDLEWARE, undeclaredTenancy } from '@spinajs/manifest';
 import type { AuthzSection, ControllerEntry, ManifestFragment, QueueMessageEntry, ScheduleEntry, TenancyDeclaration, TenancyEntryPoint, TenancyModel, TenancySection } from '@spinajs/manifest';
 import type { ExtractorContext } from '../context.js';

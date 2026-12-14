@@ -48,3 +48,6 @@ export function classChain(checker: ts.TypeChecker, cls: ts.ClassDeclaration | u
 export function ownMethodOf(cls: ts.ClassDeclaration, name: string): ts.MethodDeclaration | undefined {
   return cls.members.find((m): m is ts.MethodDeclaration => ts.isMethodDeclaration(m) && ts.isIdentifier(m.name) && m.name.text === name);
 }
+
+/** A comment as LF text: a CRLF checkout of the same source must give the same manifest, and so the same hash. */
+export const docText = (text: string): string => text.replace(/\r\n?/g, '\n').trim();

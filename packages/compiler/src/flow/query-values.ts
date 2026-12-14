@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import { symbolMarker } from '../markers.js';
 import { isModelType, modelOf } from '../model-members.js';
 import { unwrapExpression } from '../symbols.js';

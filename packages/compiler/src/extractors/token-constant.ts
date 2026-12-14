@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import type { ExtractorContext } from '../context.js';
 import { identifierName, initializerOf } from '../decorators.js';
 import { unresolvedTokenKey } from '../token-key.js';

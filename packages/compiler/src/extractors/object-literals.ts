@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import { initializerOf, literalValue, type LiteralContext } from '../decorators.js';
 import { resolveAlias, unwrapExpression } from '../symbols.js';
 
