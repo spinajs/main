@@ -12,6 +12,9 @@
   ],
   "references": [
     {
+      "path": "../compiler-api/tsconfig.build.json"
+    },
+    {
       "path": "../manifest/tsconfig.build.json"
     }
   ]

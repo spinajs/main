@@ -23,6 +23,10 @@ npm install @spinajs/orm @spinajs/orm-mssql
 | [Value conversion](07-value-conversion.md) | `IsoDatetimeValueConverter`: `Date`, luxon `DateTime` and datetime strings as ISO 8601 in UTC |
 | [Extending the driver](08-extending-the-driver.md) | Every DI token the driver registers, how to subclass `MsSqlOrmDriver`, replace one token, or replace the driver everywhere |
 
+## Recipes
+
+Step-by-step guides for common tasks, from connecting with TLS to generated keys, `MERGE` upserts and T-SQL migrations: [orm-mssql recipes](recipes/README.md).
+
 ## Quick start
 
 Register the driver and point a connection at it.
@@ -80,7 +84,7 @@ export class AppConfiguration extends FrameworkConfiguration {
 | Datetime columns | `dateTime()` / `timestamp()` create `DATETIMEOFFSET(3)`; values are written as ISO 8601 in UTC |
 | Constraint errors | `UniqueViolation` (2627, 2601), `ConstraintViolation` (515, 547), else `OrmException` |
 | `INSERT IGNORE`, `INSERT OR REPLACE` | Throw `OrmException` |
-| Upsert | `MERGE ... WITH (HOLDLOCK)` on the unique columns, one row per statement: several rows throw `NotSupported` |
+| Upsert | `MERGE ... WITH (HOLDLOCK)` on the unique columns (the primary key when none is unique), one row per statement: several rows throw `NotSupported` |
 | Paging | `OFFSET ? ROWS FETCH NEXT ? ROWS ONLY`; `ORDER BY (SELECT NULL)` when the query has no sort |
 | Column changes | `ALTER COLUMN` for type, collation and nullability; renames through `sp_rename`; no `AFTER` |
 | Multi-column `ORDER BY` | Every sort is rendered |

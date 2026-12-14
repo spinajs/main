@@ -21,6 +21,10 @@ The package pulls in `puppeteer`, which downloads a Chromium build on install. P
 | [`render-image` command](03-render-image-command.md) | CLI command that turns an HTML file or a template into a PNG or JPEG, for CI visual checks |
 | [Custom image renderers](04-custom-image-renderers.md) | Subclass `ImageRenderer`, add renderers for new extensions, replace the default one, override the Puppeteer hooks |
 
+## Recipes
+
+Step-by-step guides for social share images at an exact size and translated, print-size certificates: [templates-image recipes](recipes/README.md).
+
 ## Quick start
 
 A template `templates/welcome-card.pug`:

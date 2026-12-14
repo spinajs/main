@@ -202,6 +202,9 @@ export const StdZodExportedDtoJsonSchema = { type: 'object', properties: { name:
 @Schema(zod4.object({ name: 'string' }))
 export class StdZodMissingDto { public name: string }
 @Schema(zod4.object({ name: 'string' }))
+export class StdZodLetDto { public name: string }
+export let StdZodLetDtoJsonSchema = { type: 'object', properties: { name: { type: 'string' } }, required: ['name'], additionalProperties: false };
+@Schema(zod4.object({ name: 'string' }))
 export class StdZodCallDto { public name: string }
 export const StdZodCallDtoJsonSchema = buildSchema();
 @Schema(zod3.object({ name: 'string' }))

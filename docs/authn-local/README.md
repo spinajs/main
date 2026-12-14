@@ -34,6 +34,10 @@ A working login also needs an `IdentityStore` and a `PasswordCredentialStore` (`
 | [Mail delivery](13-mail-delivery.md) | `AuthnMailDispatcher`, `AuthnMailJob` and `authn.local.mail.delivery`: reset and invite mails delivered from a queue or inline, with no secret waiting anywhere |
 | [Action hooks](16-action-hooks.md) | The `authn.password.*` and `authn.address.verify*` actions: refuse or observe a change, set, reset, invite, expiry or address verification with an `ActionHook` |
 
+## Recipes
+
+Task-first guides: password rules and blocklists, importing old hashes, the pepper, scheduled expiry and login with a mailed code. See [authn-local recipes](recipes/README.md).
+
 ## Quick start
 
 List the strategy in your app config; the package ships no `authn.strategies` entry:

@@ -19,6 +19,10 @@ npm install @spinajs/templates @spinajs/templates-pug
 | [Customizing `PugRenderer`](03-customizing-pug-renderer.md) | The DI registration of `PugRenderer`; replace it with a subclass that adds template helpers or post-processes output. |
 | [Additional pug engines](04-additional-pug-engines.md) | Register more pug-based engines beside the default one: another file extension, or another engine type with its own options. |
 
+## Recipes
+
+Task-first guides: layouts and partials, helpers and safe output. See [templates-pug recipes](recipes/README.md).
+
 ## Quick start
 
 Import the package once, anywhere before `Templates` is first resolved, then render a `.pug` file:

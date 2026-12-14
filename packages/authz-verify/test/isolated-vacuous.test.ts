@@ -52,10 +52,10 @@ describe('isolated() names what it could not search', function () {
 
   it('keeps the reason of an undecided permission beside one it could not search', async () => {
     const ir = withSettings();
-    ir.caveats.agents = { params: {}, expr: { attr: 'actor.type', eq: 'agent' } };
-    ir.types.invoice.permissions.approve = { caveat: 'agents', of: ir.types.invoice.permissions.approve };
+    ir.caveats.archived = { params: {}, expr: { attr: 'resource.archivedAt', null: false } };
+    ir.types.invoice.permissions.approve = { caveat: 'archived', of: ir.types.invoice.permissions.approve };
     const [r] = await verifyAssertions(ir, isolatedOrg, options);
-    expect([r.verdict.result, r.verdict.message]).to.deep.equal(['unknown', 'actor.type is not modelled: the reference evaluator has no actor apart from the principal']);
+    expect([r.verdict.result, r.verdict.message]).to.deep.equal(['unknown', 'a null test on resource.archivedAt is not modelled: the encoding gives every attribute a value']);
   });
 
   it('names nothing where every permission lies under an org', async () => {

@@ -34,6 +34,8 @@ function tupleOfRow(image: unknown): Tuple | undefined {
   }
 }
 
+const unreadable = (image: unknown, tuple: Tuple | undefined): boolean => image !== null && image !== undefined && tuple === undefined;
+
 function requireTuple(image: unknown, what: string): Tuple {
   const t = tupleOfRow(image);
   if (t === undefined) throw new StoreUnreadable(`${what} holds no tuple`);
@@ -84,6 +86,8 @@ export class TupleRowContributor extends RowContributors {
   edges(change: ReplayChange): HistoryEdge[] {
     const after = tupleOfRow(change.payload);
     const before = tupleOfRow(change.before);
+    // Only null is "no image" (an add's before, a forgotten row); an image that does not decode may hide a move.
+    if (unreadable(change.payload, after) || unreadable(change.before, before)) throw new StoreUnreadable(`tuple change seq ${change.seq} holds no tuple`);
     if (after !== undefined && before !== undefined && tupleKey(after) !== tupleKey(before)) throw new StoreUnreadable(`tuple change seq ${change.seq} moved a tuple; reads at an instant before it are not rebuilt`);
     const t = after ?? requireTuple(change.before, `tuple change seq ${change.seq}`);
     return [{ key: change.key, object: { type: t.object.type, id: t.object.id ?? '' }, relation: t.relation, subject: subjectRef(t.subject) }];

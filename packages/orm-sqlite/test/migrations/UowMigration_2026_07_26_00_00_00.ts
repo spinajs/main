@@ -1,9 +1,6 @@
 /* eslint-disable prettier/prettier */
 import { OrmMigration, OrmDriver, Migration } from '@spinajs/orm';
 
-// `.unique()` on every primary key is required for the sync()/upsert paths:
-// InsertQueryBuilder.onDuplicate() derives its conflict columns from descriptor columns
-// flagged Unique, and SqliteOnDuplicateQueryCompiler throws when that list is empty.
 @Migration('sqlite')
 export class UowMigration_2026_07_26_00_00_00 extends OrmMigration {
   public async up(connection: OrmDriver): Promise<void> {

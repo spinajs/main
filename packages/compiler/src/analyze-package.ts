@@ -1,35 +1,16 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
-import type ts from 'typescript';
-import { MANIFEST_VERSION, type AuthzSection, type Diagnostic, type ManifestFragment, type ModelEntry, type SourceRef } from '@spinajs/manifest';
-import { compareCodeUnits } from './sort.js';
+import type { DefinedCompilerPlugin } from '@spinajs/compiler-api';
+import { MANIFEST_VERSION, type Diagnostic, type ManifestFragment } from '@spinajs/manifest';
+import { compareCodeUnits, compareSource } from './sort.js';
 import { createProgramFromTsconfig } from './program.js';
-import { createContext, type Extractor, type ExtractorContext } from './context.js';
-import { extractClassProperties } from './extractors/injections.js';
-import { extractServices, mergeById } from './extractors/services.js';
-import { extractValues } from './extractors/values.js';
-import { extractConfigModules, extractConfigUsages } from './extractors/config.js';
-import { extractControllerBases, extractControllers } from './extractors/controllers.js';
-import { withInheritedRoutes } from './extractors/inherited-routes.js';
-import { withInheritedHandlers, withoutRetypingHints } from './extractors/inherited-sockets.js';
-import { dependencyBases } from './dependency-bases.js';
-import { extractSocketContracts, extractSocketControllerBases, extractSocketControllers } from './extractors/socket.js';
-import { extractModels } from './extractors/models.js';
-import { extractMigrations } from './extractors/migrations.js';
-import { extractSchedules } from './extractors/schedules.js';
-import { extractCommands } from './extractors/commands.js';
-import { extractQueueMessages } from './extractors/queue.js';
-import { accessResources } from './extractors/access-resources.js';
-import { authzSectionOf, type AuthzInputs } from './extractors/authz.js';
-import { authzFlowOf, flowPassOf, type FlowPass } from './extractors/authz-flow.js';
-import { tenantModelsOf, withTenants } from './extractors/tenant-models.js';
-import { tenancyOf } from './extractors/tenancy.js';
-import { extractWorkflows } from './extractors/workflows.js';
-import { extractSqlQueries } from './extractors/sql.js';
-import { extractSqlDialects } from './extractors/sql-dialects.js';
-import { checkNPlusOne } from './extractors/n-plus-one.js';
+import { createContext, pluginContext, type ExtractorContext } from './context.js';
 import { declaredDirsOf, isUnderDeclaredDirs, type DirSection } from './extractors/declared-dirs.js';
 import { discoveredBy, type AppDirs, type ScannedEntry } from './extractors/effective-dirs.js';
+import { ENGINE_STEPS } from './plugins/builtin.js';
+import { loadCompilerPlugins, trustedPackages, type LoadedPlugins } from './plugins/load.js';
+import { orderPlugins } from './plugins/order.js';
+import { PluginRun, guardedSchemaHooks, type Runnable } from './plugins/run.js';
 
 export interface AnalyzeOptions extends Partial<AppDirs> {
   tsconfig: string;
@@ -43,16 +24,10 @@ export interface AnalyzeOptions extends Partial<AppDirs> {
    */
   declaredDirsOnly?: boolean;
   /**
-   * For an app: with `effectiveDirs`, mark a controller, socket controller, schedule, command, migration or workflow
-   * `mountedBy` unless a scan of those dirs brings it in. The dirs map back to the sources through the tsconfig `outDir`
-   * and `rootDir`. Without them nothing is marked.
+   * Run exactly these compiler plugins after the engine's own steps, instead of the ones found in the dependency closure.
+   * For a package's tests of its own plugin.
    */
-}
-
-const compareSource = (a: SourceRef, b: SourceRef): number => compareCodeUnits(a.file, b.file) || a.line - b.line || a.col - b.col;
-
-function sortBySource<T extends { source: SourceRef }>(entries: T[]): T[] {
-  return [...entries].sort((a, b) => compareSource(a.source, b.source));
+  plugins?: readonly DefinedCompilerPlugin[];
 }
 
 function sortDiagnostics(diagnostics: Diagnostic[]): Diagnostic[] {
@@ -88,24 +63,25 @@ export function configFilesOf(packageRoot: string): string[] {
   return out.sort(compareCodeUnits);
 }
 
-/** The extractors' authz facts with the findings and coverage of the flow pass, and the pass, which the tenancy section reads too. */
-function authzOf(ctx: ExtractorContext, files: readonly ts.SourceFile[], inputs: AuthzInputs, handlers: Pick<AuthzInputs, 'controllers' | 'socketControllers'>, models: readonly ModelEntry[]): { authz?: AuthzSection; flow?: FlowPass } {
-  const facts = authzSectionOf(ctx, files, inputs);
-  if (facts === undefined) return {};
-  const flow = flowPassOf(ctx, files, facts.entryPoints, handlers);
-  const found = authzFlowOf(ctx, files, facts, handlers, new Set(models.map((m) => m.className)), flow);
-  // Key order as the fragments on disk have it: findings before ignores.
-  return { authz: { resources: facts.resources, permissions: facts.permissions, entryPoints: facts.entryPoints, findings: found.findings, ignores: facts.ignores, flow: found.flow }, flow };
+function pluginsFor(options: AnalyzeOptions, root: string): Promise<LoadedPlugins> {
+  if (!options.plugins) return loadCompilerPlugins(root);
+  const diagnostics: Diagnostic[] = [];
+  return Promise.resolve({ plugins: [...options.plugins], trusted: trustedPackages(root, diagnostics), diagnostics });
 }
 
-export function analyzePackage(options: AnalyzeOptions): Promise<ManifestFragment> {
+export async function analyzePackage(options: AnalyzeOptions): Promise<ManifestFragment> {
   const root = resolve(options.packageRoot);
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { name: string; version: string; main?: string };
   const loaded = createProgramFromTsconfig(options.tsconfig);
-  const ctx = createContext(loaded, pkg.name, root, { schemaDerivation: options.schemaDerivation });
-  const files = [...loaded.sourceFiles].sort((a, b) => compareCodeUnits(a.fileName, b.fileName));
+  const found = await pluginsFor(options, root);
+  const ordered = orderPlugins<Runnable<ExtractorContext>>([...ENGINE_STEPS, ...found.plugins]);
+  // Reported after the pass: a hook runs while a step derives a schema, and the context does not exist yet here.
+  const hookProblems: Diagnostic[] = [];
+  const schemaHooks = ordered.order.flatMap((plugin) => guardedSchemaHooks(plugin, (diagnostic) => hookProblems.push(diagnostic)) ?? []);
+  const ctx = createContext(loaded, pkg.name, root, { schemaDerivation: options.schemaDerivation, trusted: found.trusted, schemaHooks });
+  ctx.diagnostics.push(...found.diagnostics, ...ordered.diagnostics);
+  const files = ctx.sourceFiles;
 
-  const run = <T extends { source: SourceRef }>(extractor: Extractor<T>): T[] => sortBySource(files.flatMap((f) => extractor(ctx, f)));
   const outDir = outDirOf(root, loaded.program.getCompilerOptions().outDir);
   const declared = options.declaredDirsOnly ? declaredDirsOf(files, root) : undefined;
   const { effectiveDirs, defaultDirs, requireAppDirs, runAppRoot } = options;
@@ -117,41 +93,32 @@ export function analyzePackage(options: AnalyzeOptions): Promise<ManifestFragmen
         (diagnostic) => ctx.diagnostics.push(diagnostic),
       )
     : undefined;
-  const isListed = (section: DirSection, entry: { source: SourceRef }): boolean => !declared || isUnderDeclaredDirs(entry.source.file, section, declared);
-  const scanned = <T extends ScannedEntry>(section: DirSection, extractor: Extractor<T>): T[] => run(extractor).filter((e) => isListed(section, e));
-  // A package's class outside its declared dirs is only a base; an app's class outside its dirs is flagged by `marked`.
-  const external = dependencyBases(ctx);
-  const ownControllers = run(extractControllers);
-  const effective = withInheritedRoutes([...ownControllers, ...run(extractControllerBases)], ctx, external);
-  const allControllers = effective.slice(0, ownControllers.length);
-  const controllerBases = sortBySource([...effective.slice(ownControllers.length), ...allControllers.filter((c) => !isListed('controllers', c))]);
-  const ownSockets = run(extractSocketControllers);
-  const effectiveSockets = withInheritedHandlers([...ownSockets, ...run(extractSocketControllerBases)], ctx, external);
-  const allSocketControllers = effectiveSockets.slice(0, ownSockets.length).map(withoutRetypingHints);
-  const socketControllerBases = sortBySource([...effectiveSockets.slice(ownSockets.length), ...allSocketControllers.filter((c) => !isListed('socketControllers', c))]);
-  const classProperties = run(extractClassProperties);
-  const controllers = allControllers.filter((c) => isListed('controllers', c));
-  const socketControllers = allSocketControllers.filter((c) => isListed('socketControllers', c));
-  const migrations = scanned('migrations', extractMigrations);
-  const schedules = scanned('schedules', extractSchedules);
-  const commands = scanned('commands', extractCommands);
-  const workflows = scanned('workflows', extractWorkflows);
+
+  const result = new PluginRun(ordered.order, {
+    contextFor: (_plugin, sections) => pluginContext(ctx, sections),
+    // A package's class outside its declared dirs is only a base; an app's class outside its dirs is flagged by `marked`.
+    listed: (section, entry) => !declared || isUnderDeclaredDirs(entry.source.file, section, declared),
+    report: (diagnostic) => ctx.diagnostics.push(diagnostic),
+  }).run();
+
+  const controllers = result.list('controllers');
+  const socketControllers = result.list('socketControllers');
+  const migrations = result.list('migrations');
+  const schedules = result.list('schedules');
+  const commands = result.list('commands');
+  const workflows = result.list('workflows');
   discovered?.requireDirs(controllers.length + socketControllers.length + migrations.length + schedules.length + commands.length + workflows.length);
   const marked = <T extends ScannedEntry>(section: DirSection, entries: T[]): T[] => (discovered ? discovered.filter(section, entries) : entries);
-  const extracted = run(extractModels);
-  const tenantModels = tenantModelsOf(ctx, files, extracted);
-  const { models: typedModels, resources } = accessResources(ctx, files, extracted);
-  const models = withTenants(typedModels, tenantModels);
-  // The written socket entries drop each event's `handler` (`withoutRetypingHints`); the authz section and the flow pass
-  // read the handler's own decorators, so both start from the unstripped entries.
-  const socketHandlers = effectiveSockets.slice(0, ownSockets.length).filter((c) => isListed('socketControllers', c));
-  const { authz, flow } = authzOf(ctx, files, { controllers, socketControllers, schedules, commands, resources }, { controllers, socketControllers: socketHandlers }, models);
+  const controllerBases = result.controllerBases();
+  const socketControllerBases = result.socketControllerBases();
+  const classProperties = result.list('classProperties');
+  const sqlQueries = result.list('sqlQueries');
+  const sqlDialects = result.list('sqlDialects');
+  const authz = result.keyed('authz');
+  const tenancy = result.keyed('tenancy');
+  const cacheModels = result.list('cacheModels');
 
-  const sqlQueries = run(extractSqlQueries);
-  const sqlDialects = run(extractSqlDialects);
-  for (const file of files) checkNPlusOne(ctx, file);
-  const queueMessages = run(extractQueueMessages);
-  const fragment: ManifestFragment = {
+  return {
     manifestVersion: MANIFEST_VERSION,
     package: {
       name: pkg.name,
@@ -160,29 +127,29 @@ export function analyzePackage(options: AnalyzeOptions): Promise<ManifestFragmen
       outDir,
       configFiles: configFilesOf(root),
     },
-    services: sortBySource(mergeById(files.flatMap((f) => extractServices(ctx, f)))),
-    values: run(extractValues),
+    services: result.list('services'),
+    values: result.list('values'),
     controllers: marked('controllers', controllers),
     ...(controllerBases.length ? { controllerBases } : {}),
     ...(classProperties.length ? { classProperties } : {}),
     socketControllers: marked('socketControllers', socketControllers),
     ...(socketControllerBases.length ? { socketControllerBases } : {}),
-    socketContracts: run(extractSocketContracts),
-    configModules: run(extractConfigModules),
-    configUsages: run(extractConfigUsages),
-    models,
+    socketContracts: result.list('socketContracts'),
+    configModules: result.list('configModules'),
+    configUsages: result.list('configUsages'),
+    models: result.list('models'),
     migrations: marked('migrations', migrations),
     schedules: marked('schedules', schedules),
     commands: marked('commands', commands),
     ...(discovered?.scanFiles.length ? { scanFiles: discovered.scanFiles } : {}),
-    queueMessages,
+    queueMessages: result.list('queueMessages'),
     ...(workflows.length ? { workflows: marked('workflows', workflows) } : {}),
     ...(sqlQueries.length ? { sqlQueries } : {}),
     ...(sqlDialects.length ? { sqlDialects } : {}),
+    ...(cacheModels.length ? { cacheModels } : {}),
     ...(authz ? { authz } : {}),
-    ...tenancyOf(ctx, files, { controllers, schedules, queueMessages, authz, models: tenantModels, flow }),
+    ...(tenancy ? { tenancy } : {}),
     schemas: Object.fromEntries([...Object.entries(ctx.schemas), ...ctx.schemaRegistry].sort(([a], [b]) => compareCodeUnits(a, b))),
-    diagnostics: sortDiagnostics(ctx.diagnostics),
+    diagnostics: sortDiagnostics([...ctx.diagnostics, ...hookProblems]),
   };
-  return Promise.resolve(fragment);
 }

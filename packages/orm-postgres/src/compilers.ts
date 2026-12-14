@@ -1,8 +1,8 @@
 /* eslint-disable security/detect-object-injection */
 import { NewInstance, Inject, Container, IContainer, Autoinject } from '@spinajs/di';
-import { NotSupported } from '@spinajs/exceptions';
+import { MethodNotImplemented, NotSupported } from '@spinajs/exceptions';
 import { Logger, Log } from '@spinajs/log';
-import { ICompilerOutput, SessionSettingsQueryBuilder, SessionSettingsQueryCompiler, RawQuery, OnDuplicateQueryBuilder, InsertQueryBuilder, TableExistsCompiler, TableExistsQueryBuilder, OrmException, LimitQueryCompiler, LimitBuilder, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, IdentifierQuoter, ColumnQueryCompiler, TableAliasCompiler, CreateViewQueryBuilder } from '@spinajs/orm';
+import { ICompilerOutput, SessionSettingsQueryBuilder, SessionSettingsQueryCompiler, RawQuery, OnDuplicateQueryBuilder, InsertQueryBuilder, TableExistsCompiler, TableExistsQueryBuilder, SchemaExistsCompiler, SchemaExistsQueryBuilder, TablesInCompiler, TablesInQueryBuilder, OrmException, LimitQueryCompiler, LimitBuilder, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, IdentifierQuoter, ColumnQueryCompiler, TableAliasCompiler, CreateViewQueryBuilder, TableCloneQueryCompiler, CloneTableQueryBuilder } from '@spinajs/orm';
 import { SqlInsertQueryCompiler, SqlColumnQueryCompiler, SqlAlterColumnQueryCompiler, SqlOnDuplicateQueryCompiler, SqlDefaultValueBuilder, escapeStringLiteral, assertCharsetName, SqlCreateViewQueryCompiler, SqlIndexQueryCompiler } from '@spinajs/orm-sql';
 import _ from 'lodash';
 import { PostgresNowExpression } from './statements.js';
@@ -30,6 +30,34 @@ export class PostgresTableExistsCompiler implements TableExistsCompiler {
     return {
       bindings: [this.builder.Table],
       expression: `SELECT table_name FROM information_schema.tables WHERE table_name = ? AND table_schema = current_schema() LIMIT 1`,
+    };
+  }
+}
+
+@NewInstance()
+export class PostgresSchemaExistsCompiler implements SchemaExistsCompiler {
+  constructor(protected builder: SchemaExistsQueryBuilder) {}
+
+  public compile(): ICompilerOutput {
+    return {
+      bindings: [this.builder.Schema],
+      expression: `SELECT 1 AS found FROM pg_catalog.pg_namespace WHERE nspname = ?`,
+    };
+  }
+}
+
+// pg_class.relkind of a table, a partitioned table, a view, a materialized view and a foreign table
+const PG_TABLE_KINDS = ['r', 'p', 'v', 'm', 'f'];
+
+@NewInstance()
+export class PostgresTablesInCompiler implements TablesInCompiler {
+  constructor(protected builder: TablesInQueryBuilder) {}
+
+  public compile(): ICompilerOutput {
+    const schema = this.builder.Schema;
+    return {
+      bindings: schema === undefined ? PG_TABLE_KINDS : [...PG_TABLE_KINDS, schema],
+      expression: `SELECT c.relname AS name FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN (${PG_TABLE_KINDS.map(() => '?').join(', ')}) AND n.nspname = ${schema === undefined ? 'current_schema()' : '?'}`,
     };
   }
 }
@@ -494,5 +522,17 @@ export class PostgresSessionSettingsCompiler extends SessionSettingsQueryCompile
       expression: `SELECT ${settings.map(() => 'set_config(?, ?, true)').join(', ')}`,
       bindings: settings.flat(),
     };
+  }
+}
+
+/** The shared compiler writes MySQL `CREATE TABLE ... LIKE`; postgres spells it `LIKE ... INCLUDING ALL` inside the column list, which no compiler here writes yet. */
+@NewInstance()
+export class PostgresTableCloneQueryCompiler extends TableCloneQueryCompiler {
+  constructor(protected builder: CloneTableQueryBuilder) {
+    super();
+  }
+
+  public compile(): ICompilerOutput[] {
+    throw new MethodNotImplemented('table clone is not supported on postgres');
   }
 }

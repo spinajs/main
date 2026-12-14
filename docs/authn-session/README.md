@@ -26,6 +26,10 @@ Add a persistent store for anything beyond one process: [`@spinajs/session-provi
 | [Custom session class](08-custom-session-class.md) | Register a `Session` subclass so `restore` returns typed reads of your own session data |
 | [Extending the session issuer](09-extending-the-session-issuer.md) | Subclass `DefaultSessionIssuer` and register it as `SessionIssuer`; the protected hooks |
 
+## Recipes
+
+Task-first guides: a shared store for production, idle and absolute timeouts, signing out on other devices or everywhere, and your own data on the session. See [authn-session recipes](recipes/README.md).
+
 ## Quick start
 
 Importing the package registers `DefaultSessionIssuer`, `MemorySessionStore` and the three expiration strategies. The package ships this configuration, which the configuration loader merges like every package config file:
