@@ -1,7 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import { DateTime } from 'luxon';
-import { ParameterType, RouteType } from '@spinajs/http';
+import { FromBody, ParameterType, RouteType } from '@spinajs/http';
 import type { IRoute, IRouteParameter } from '@spinajs/http';
 import type { SchemaProvider } from '@spinajs/validation';
 import { OpenApiBuilder } from '../src/openapi-builder.js';
@@ -9,9 +9,10 @@ import type { IMethodDocumentation, IOpenApiOperation } from '../src/interfaces.
 
 type AddedController = Parameters<OpenApiBuilder['addController']>[0];
 
-/** Built without the DI container, which injects the schema providers a named type is looked up in. */
+/** Built without the DI container, which injects the schema providers a named type is looked up in and the body handler. */
 class Builder extends OpenApiBuilder {
   protected override SchemaProviders: SchemaProvider[] = [];
+  protected override BodyArg = new FromBody();
 }
 
 const DATE_TIME = { type: 'string', format: 'date-time' };
