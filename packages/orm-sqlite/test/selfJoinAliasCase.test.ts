@@ -1,5 +1,5 @@
 import { DI } from '@spinajs/di';
-import { BelongsTo, Connection, Model, ModelBase, Primary, SingleRelation } from '@spinajs/orm';
+import { BelongsTo, Connection, HasMany, Model, ModelBase, Primary, Relation, SingleRelation } from '@spinajs/orm';
 import type { ICompilerOutput, ISelectQueryBuilder } from '@spinajs/orm';
 import { expect } from 'chai';
 import 'mocha';
@@ -19,6 +19,24 @@ class SjFolder extends ModelBase {
 
   @BelongsTo('SjFolder', 'parent_id', 'Id')
   public Parent: SingleRelation<SjFolder>;
+
+  @HasMany('SjFolder', { foreignKey: 'parent_id', primaryKey: 'Id' })
+  public Children: Relation<SjFolder, SjFolder>;
+}
+
+// A belongs-to relation named like its model: the populate joins it as `$SjOwner$`.
+@Connection('sqlite')
+@Model('sjfolder')
+class SjOwner extends ModelBase {
+  @Primary()
+  public Id: number;
+
+  public name: string;
+
+  public parent_id: number | null;
+
+  @BelongsTo('SjOwner', 'parent_id', 'Id')
+  public SjOwner: SingleRelation<SjOwner>;
 }
 
 // The table is the class name exactly.
@@ -127,5 +145,47 @@ describe('a self join whose table and model differ only in letter case', functio
       .leftJoin('Parent');
 
     expect(sql(query)).to.match(/ FROM \S+ as `\$sjfolder_2\$` /);
+  });
+
+  // The populate names the query after its model, as the join names the joined side.
+  it('a self relation populated and joined declares no alias twice', () => {
+    const aliases = declaredAliases(sql(SjFolder.query().populate('Parent').leftJoin('Parent')));
+
+    expect(new Set(aliases).size, aliases.join(', ')).to.equal(aliases.length);
+  });
+
+  it('a self relation populated and joined reads each folder with its parent twice', async () => {
+    const rows = await SjFolder.query().select('*').populate('Parent').innerJoin('Parent', anyParent, parentName).asRaw<Array<Record<string, unknown>>>();
+
+    expect(rows.map((r) => [r.Id, r['$Parent$.name'], r.parent_name]).sort()).to.deep.equal([
+      [2, 'root', 'root'],
+      [3, 'docs', 'docs'],
+    ]);
+  });
+
+  it('a populated query steps past every alias its joins took, in any letter case', () => {
+    const join = (joinTableAlias: string) => ({ joinModel: SjFolder, joinTableAlias, joinTableForeignKey: 'parent_id', sourceTablePrimaryKey: 'Id' });
+    const query = SjFolder.query().populate('Parent').leftJoin(join('$sjfolder$')).leftJoin(join('$SJFOLDER_1$'));
+
+    expect(sql(query)).to.match(/ FROM \S+ as `\$SjFolder_2\$` /);
+  });
+
+  it('a self has-many populated and a self relation joined reads each folder with its parent and children', async () => {
+    const rows = await SjFolder.query().select('*').populate('Children').innerJoin('Parent', anyParent, parentName);
+
+    expect(rows.map((r) => [r.Id, r.Children.length]).sort()).to.deep.equal([
+      [2, 1],
+      [3, 0],
+    ]);
+  });
+
+  it('a belongs-to relation named like its model populates', async () => {
+    const rows = await SjOwner.query().populate('SjOwner');
+
+    expect(rows.map((r) => [r.Id, r.SjOwner.Value?.name ?? null]).sort()).to.deep.equal([
+      [1, null],
+      [2, 'root'],
+      [3, 'docs'],
+    ]);
   });
 });
