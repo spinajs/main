@@ -1,6 +1,6 @@
 # `@spinajs/eslint-plugin-authz`
 
-ESLint rules for SpinaJS authorization. `@spinajs/authz/require-accessible` reports multi-row queries on `@AccessResource` models that run without `.accessible(permission)`, `.unscoped(reason)` or an enclosing `runAs(SYSTEM, reason)`. `@spinajs/authz/require-access` reports an http route with no `@Access`, `@Policy` or `@AllowAnonymous` on it or on its class. `@spinajs/authz/no-raw-request` reports a controller that takes `@Req()`/`@Res()` or calls `bodyField()`, so its input skips route-argument validation.
+ESLint rules for SpinaJS authorization. `@spinajs/authz/require-accessible` reports multi-row queries on `@AccessResource` models that run without `.accessible(permission)`, `.unscoped(reason)` or an enclosing `runAs(SYSTEM, reason)`. `@spinajs/authz/require-access` reports an http route with no `@Access`, `@Policy`, `@AllowAnonymous` or `@Public` on it or on its class. `@spinajs/authz/no-raw-request` reports a controller that takes `@Req()`/`@Res()` or calls `bodyField()`, so its input skips route-argument validation.
 
 It does **not** change or fix queries, and it does **not** check writes. It does **not** run on ESLint 8 or read `.eslintrc` files: it targets ESLint 9 or 10 with a flat config. It is the edit-time half of a check whose run-time half is the `@spinajs/authz-orm` query guard, which is off in production ([The runtime guard](../authz-orm/07-runtime-guard.md)).
 
@@ -21,6 +21,10 @@ Peer dependencies: `eslint` `^9.0.0 || ^10.0.0`, `@typescript-eslint/parser` `^8
 | [The `require-access` rule](04-require-access.md) | Which route methods it reports, what guards them, the `routeDecorators` and `guardDecorators` options, and how it relates to the boot report of `@spinajs/authz-http`. |
 | [The `no-raw-request` rule](05-no-raw-request.md) | `@Req()`/`@Res()` parameters and `bodyField()` calls in controllers, the `decorators` and `functions` options, and the one exception in this repository. |
 | [Detection helpers](03-detection-helpers.md) | `isAccessResourceClass()`, `primaryKeyOf()` and the member sets the rule uses, for rules of your own. |
+
+## Recipes
+
+Step-by-step guides from setup to fixing and suppressing findings: [eslint-plugin-authz recipes](recipes/README.md).
 
 ## Quick start
 

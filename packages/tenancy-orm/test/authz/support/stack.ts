@@ -24,7 +24,8 @@ const SILENT = { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [
 export const APP_AUTHZ = {
   models: ['RbacModel'],
   // contract:read declares tenant: the admin guard counts a permission granted at a scope of an undeclared type as not held.
-  permissions: { 'authz:assignments.manage': {}, 'contract:read': { types: ['contract', 'tenant'] } },
+  // authz:assignments.manage declares contract: SYSTEM grants a role at a contract row (set-links.test.ts).
+  permissions: { 'authz:assignments.manage': { types: ['authz', 'contract'] }, 'contract:read': { types: ['contract', 'tenant'] } },
   rbac: {
     stores: { roles: ['ConfigRoleStore'], assignments: ['DbAssignmentStore'] },
     roles: {
@@ -64,7 +65,7 @@ export interface AuthzStack {
 let booted: Promise<AuthzStack> | undefined;
 
 /** Boots the root authz domain over one sqlite database with `authz` merged from `fragments` and the other `config` sections. */
-export function bootAuthzStack(fragments: readonly Record<string, unknown>[], config: Record<string, unknown> = {}): Promise<AuthzStack> {
+export function bootAuthzStack(fragments: readonly Record<string, unknown>[], config: Record<string, unknown> = {}, prepare: () => void = () => undefined): Promise<AuthzStack> {
   return (booted ??= (async () => {
     const cfg = await testHost.installHost();
     cfg.set('logger', SILENT);
@@ -74,6 +75,7 @@ export function bootAuthzStack(fragments: readonly Record<string, unknown>[], co
     const { orm } = await migrateTestDatabase();
     await orm.reloadTableInfo();
     cfg.set('authz', fragments.reduce<Record<string, unknown>>((merged, f) => deepMerge(merged, f), {}));
+    prepare();
     const authz = await DI.resolve<AuthzService>(AuthzService);
     return { orm, authz };
   })());

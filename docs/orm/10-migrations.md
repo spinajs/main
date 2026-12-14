@@ -153,7 +153,8 @@ The CLI commands of other packages that open the database (`@spinajs/authn-keys`
    7. With `fake`, it records every pending migration as applied without calling `up()` and returns.
    8. Otherwise, per migration and inside the [transaction mode](#transaction-modes): it checks the lock (`lock.assertHeld()`), opens the row (`StartedAt`), warns on a checksum mismatch, calls `migration.up(driver)`, then closes the row with `FinishedAt`, `Batch` and `Checksum`.
 6. On failure, the service waits for the transaction to unwind, writes the error message and stack into the row's `Logs`, and throws `OrmException('Migration <name> failed on connection <connection>: ...')` with the original error as `inner`. Later migrations do not run. A lost lock throws `MigrationLockLostException` before the next migration starts and writes no `Logs`. The lock is released in either case.
-7. `up()` resolves with `IMigrationUpResult`: `executed`, the `OrmMigration` instances it applied, and `touched.models` (see [Touched models](#touched-models)).
+7. Still under the run lock, when `touched.models` is not empty, the runner calls the host's `reloadTableInfo({ models: touched.models })` (the `Orm` it was built over; a host without the method reads nothing).
+8. `up()` resolves with `IMigrationUpResult`: `executed`, the `OrmMigration` instances it applied, and `touched.models` (see [Touched models](#touched-models)).
 
 ```mermaid
 sequenceDiagram
@@ -232,7 +233,7 @@ A migration belongs to every environment unless it is tagged:
 
 ### Discovery directories
 
-`FilesystemMigrationSource` scans the directories in `system.dirs.migrations`. When the key is absent or empty, it scans `DEFAULT_MIGRATION_DIRS`: `src/migrations`, `lib/migrations`, `dist/migrations`, `build/migrations` and `migrations`, under `process.cwd()`.
+`FilesystemMigrationSource` scans the directories in `system.dirs.migrations`. When the key is absent or empty, it scans `DEFAULT_MIGRATION_DIRS`: `src/migrations`, `lib/migrations`, `dist/migrations`, `build/migrations` and `migrations`, under `process.cwd()`. A migration found at the same path, relative to its directory and without the extension, in more than one default directory (`src/migrations/X.ts` and `lib/migrations/X.js`) is imported once, from the first directory whose copy imports. Configured directories are all imported.
 
 In each directory it matches `**/!(*.*).{ts,js,cjs,mjs}` (no environment tag) and `**/*.<env>.{ts,js,cjs,mjs}`. It keeps only exports that extend `OrmMigration` and whose class name carries a timestamp.
 
@@ -247,6 +248,46 @@ In each directory it matches `**/!(*.*).{ts,js,cjs,mjs}` (no environment tag) an
 `ManifestMigrationSource` reads the effective manifest mode and manifest from `effectiveManifestOf(container)`. In `off` mode, or `prefer` without a registered manifest, it returns nothing; `require` without a manifest throws `ManifestMissing`. Otherwise it returns the classes listed in `migrations` through `manifestFileFor`, in the scan's order: files without an environment tag first, then the current environment's, each sorted the way `glob` sorts (locale-aware, unlike the compiler's code-unit order). `system.dirs.migrations` does not apply: the manifest lists every migration of the app and its packages; entries of a listed package that is not installed are skipped.
 
 Like the scan, it never imports a file tagged for another environment and keeps only `OrmMigration` subclasses whose name carries the timestamp. The remaining environment filter (the `@Migration({ Env })` option) stays in `Orm.discoverMigrations()`.
+
+### Migrations per placement
+
+A table that exists once per placement of a connection (one schema per tenant) must not be created on the connection
+itself. Mark its migration:
+
+```ts
+@Migration('default', { PerPlacement: true })
+export class Invoice_2026_12_01_00_00_00 extends OrmMigration {
+  public async up(connection: OrmDriver): Promise<void> {
+    await connection.schema().createTable('invoice', (t) => {
+      t.int('Id').primaryKey();
+    });
+  }
+
+  public down(connection: OrmDriver): Promise<void> {
+    return connection.schema().dropTable('invoice');
+  }
+}
+```
+
+- `migrate-up`, `MigrationRunner.up()`, `status()`, `pending()` and the boot check skip a marked migration on its
+  connection: it is never pending there.
+- A run that names a placement connection applies the marked migrations of `connection`, and only those, on it:
+
+```ts
+const base = orm.Connections.get('default');
+orm.addConnection('default#t_acme', { ...base.Options, Options: { ...base.Options.Options, Schema: ['t_acme'] } });
+await new MigrationRunner(orm).up(undefined, { connection: 'default', placement: 'default#t_acme' });
+await orm.removeConnection('default#t_acme');
+```
+
+- Give the placement connection the placement's schema alone as search path: the tracking table and the lock table
+  are then created in that schema, and the run does not find the shared ones.
+- Inside `up()` and `down()` use the driver you are handed, not model classes: a model looks its connection up, and
+  that is not the placement connection of the run.
+- A failed placement run leaves a FAILED row in the placement's tracking table, and later runs on that placement stop
+  at it. Clear it with `runner.resolve(name, action, { connection, placement })`; without `placement`, `resolve()`
+  does not reach a migration marked `PerPlacement` and throws that its connection is not configured.
+- `@spinajs/tenancy-orm` will run these migrations for every tenant (schema mode, not released yet).
 
 ## Running migrations
 
@@ -278,7 +319,7 @@ Call it before anything else resolves the `Orm` in `container`, and in the conta
 
 | Method | Options | Result |
 | --- | --- | --- |
-| `up(name?, options?: IMigrationUpOptions)` | `fake`, `connection`, `locked` | `Promise<IMigrationUpResult>`: `executed` and `touched.models`. Runs no `data()` and reads no table info; use `OrmMigrator.migrate()` for that. |
+| `up(name?, options?: IMigrationUpOptions)` | `fake`, `connection`, `locked` | `Promise<IMigrationUpResult>`: `executed` and `touched.models`. Re-reads the table info of `touched.models`; runs no `data()`, use `OrmMigrator.migrate()` for that. |
 | `down(name?, options?: IMigrationDownFacadeOptions)` | `fake`, `connection`, `locked`, `all` | `Promise<OrmMigration[]>`: the migrations rolled back. |
 | `status(options?: IMigrationRunnerStatusOptions)` | `readOnly`, `connection` | `Promise<IMigrationStatusEntry[]>`, see [Status and resolve](#status-and-resolve) |
 | `pending(name?, connection?)` | as `up()` | `Promise<IMigrationPlanEntry[]>`: what `up()` would apply, in run order; `batch` is one past the connection's highest applied batch. The FAILED migrations of every connection the run would touch follow, with `failed: true`, whatever `name` is: `up()` throws at the first stretch of such a connection, so nothing from there on, on any connection, is listed as applied. `batch` counts registered migrations only, so an applied row whose class is gone, in a higher batch, makes it lower than the one the run records. Read-only. |
@@ -558,7 +599,7 @@ DI.register(MaintenanceWindowMigrationService).as('maintenance-window-migrations
 
 - `Orm.resolve()` never applies a migration and never runs `data()`. With `'fail'` (the default) it refuses to boot until `migrate-up` ran; with `'warn'` or `'off'` it boots on whatever schema it finds.
 - The boot check reads the tracking tables only. An application that changed the database by hand without recording it, or a migration on a connection that is not configured, is not reported.
-- `migrate()` re-reads only the touched models. `Runner.up()` reads no table info: models of the tables it created have no reflected columns, and their writes are refused, until you call `orm.reloadTableInfo()`.
+- `migrate()` and `Runner.up()` re-read only the touched models, once per call: a model of a table `Runner.up()` created can write right after it. `Runner.down()` reads no table info; call `orm.reloadTableInfo()` after it.
 - A re-read model holds what its table holds after the run: a column a migration dropped or renamed leaves the model. See [Models](02-models.md#how-it-works).
 - A migration on a `db.Aliases` name whose target connection does not exist is skipped with a warning, like one on an unknown connection.
 - `data()` runs in `OrmMigrator.migrate()` (`migrate-up`), for the migrations that call applied, never with `fake` or `skipSeed`, and in `OrmMigrator.seed()` (`migrate-seed`). `Runner.up()` never calls it.

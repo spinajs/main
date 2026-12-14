@@ -23,6 +23,7 @@ Add a store package when the verdict cache and the lists must be shared between 
 | [CLI](05-cli.md) | The `email-verification:*` commands |
 | [Choosing a store](06-choosing-a-store.md) | Memory, ORM, Redis or DynamoDB |
 | [Custom verifiers and stores](07-custom-verifiers-and-stores.md) | Write a `DomainVerifier` or an `EmailVerificationStore` and run `storeContract` |
+| [Recipes](recipes/README.md) | Task-first guides: refuse throwaway domains, keep the lists current, add domain-age and API checks, handle a refused address |
 
 ## Quick start
 

@@ -20,6 +20,7 @@ npm install @spinajs/authn-webauthn @spinajs/authn @spinajs/authn-orm @spinajs/o
 | [Second factor](04-second-factor.md) | `WebAuthnMfaStep` (`webauthn`): enrolment, verification, recovery codes |
 | [Stores](05-stores.md) | `WebAuthnCredentialStore`, `WebAuthnChallengeStore`, `WebAuthnRecoveryCodeStore`; the memory and ORM implementations and the migration |
 | [Action hooks](06-action-hooks.md) | The `authn.passkey.register` and `authn.passkey.revoke` actions: refuse or observe a passkey registration or removal with an `ActionHook` |
+| [Recipes](recipes/README.md) | Task-first guides: register a passkey, sign in with it, a security key as second factor, manage passkeys under your rules |
 
 ## Quick start
 

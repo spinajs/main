@@ -1,7 +1,7 @@
-import { AuthzConfigError, SYSTEM, runWithPrincipal } from '@spinajs/authz';
+import { AuthzConfigError } from '@spinajs/authz';
 import type { DecisionRecord } from '@spinajs/authz';
 import { instantOf } from '@spinajs/authz-ir';
-import { AuthzDecisionLogEntry, readDecisionRecord } from '@spinajs/authz-orm/audit';
+import { decisionLogRow, readDecisionRecord } from '@spinajs/authz-orm/audit';
 import { Injectable } from '@spinajs/di';
 import { RecordingSource, RecordingUnreadable } from '@spinajs/replay';
 import type { Recording } from '@spinajs/replay';
@@ -14,15 +14,6 @@ export class DecisionRecording {
     readonly record: DecisionRecord,
     readonly truncated: readonly string[],
   ) {}
-}
-
-/** The plain columns of a logged row, read as SYSTEM on the primary, as the log's own reads are. */
-export async function decisionLogRow(id: string): Promise<AuthzDecisionLogEntry | undefined> {
-  return runWithPrincipal(SYSTEM, async () => {
-    // first() is typed as the model; a missing row is undefined at run time.
-    const row: AuthzDecisionLogEntry | undefined = await AuthzDecisionLogEntry.query().onPrimary().where('id', id).first();
-    return row;
-  });
 }
 
 function recordingOf(record: DecisionRecord, truncated: readonly string[]): Recording {

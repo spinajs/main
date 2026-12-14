@@ -13,6 +13,7 @@ import { extractModelDescriptor, IColumnDescriptor, InsertBehaviour, Orm } from 
 import { InternalLogger } from '@spinajs/internal-logger';
 import { normalizeFileEntryOptions } from './file.js';
 import { asSystem } from './system.js';
+import { ConfiguratioDbSource } from './source.js';
 import { SHARED_SCOPE, isBranchRow, wellScoped } from './branch-rows.js';
 
 /**
@@ -65,7 +66,9 @@ export class DbConfigSourceBotstrapper extends Bootstrapper {
         return;
       }
 
-      // synchronous, so a misdeclared file entry throws out of the registration itself
+      // synchronous, so a misdeclared file entry or an option the source would never load throws out of the registration itself
+      const source = DI.get(ConfiguratioDbSource);
+      source?.refuseExposedApart([v.path]);
       normalizeFileEntryOptions(v.path, v.options.exposeOptions);
 
       if (!this.tableReady) {

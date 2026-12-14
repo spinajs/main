@@ -103,6 +103,35 @@ export class SqliteTableExistsCompiler implements TableExistsCompiler {
   }
 }
 
+@NewInstance()
+export class SqliteSchemaExistsCompiler implements SchemaExistsCompiler {
+  constructor(protected builder: SchemaExistsQueryBuilder) {}
+
+  public compile(): ICompilerOutput {
+    return {
+      bindings: [this.builder.Schema],
+      // pragma_database_list does not list `temp` before its first table
+      expression: `SELECT 1 AS found FROM (SELECT name FROM pragma_database_list UNION SELECT 'temp') WHERE name = ? COLLATE NOCASE`,
+    };
+  }
+}
+
+const SQLITE_TABLE_TYPES = ['table', 'view', 'virtual'];
+
+@NewInstance()
+export class SqliteTablesInCompiler implements TablesInCompiler {
+  constructor(protected builder: TablesInQueryBuilder) {}
+
+  public compile(): ICompilerOutput {
+    return {
+      bindings: [this.builder.Schema ?? 'main', ...SQLITE_TABLE_TYPES],
+      // pragma_table_list spans every attached database, so a schema that is not attached reads no rows instead of
+      // failing as `<schema>.sqlite_master` would
+      expression: `SELECT name FROM pragma_table_list WHERE schema = ? COLLATE NOCASE AND type IN (${SQLITE_TABLE_TYPES.map(() => '?').join(', ')}) AND name NOT LIKE 'sqlite!_%' ESCAPE '!'`,
+    };
+  }
+}
+
 /**
  * SQLite has no server side databases - a database IS the file the connection was opened on,
  * so CREATE / DROP DATABASE has no meaning here. Registered so the statement fails with a
@@ -128,6 +157,21 @@ export class SqliteDropDatabaseQueryCompiler extends DropDatabaseCompiler {
 
   public compile(): ICompilerOutput {
     throw new NotSupported('sqlite does not support DROP DATABASE, delete the database file instead');
+  }
+}
+
+/**
+ * SQLite has no `CREATE TABLE ... LIKE`. `CREATE TABLE ... AS SELECT` would drop keys,
+ * constraints and defaults, so a clone is refused rather than copied lossily.
+ */
+@NewInstance()
+export class SqliteTableCloneQueryCompiler extends TableCloneQueryCompiler {
+  constructor(protected builder: CloneTableQueryBuilder) {
+    super();
+  }
+
+  public compile(): ICompilerOutput[] {
+    throw new MethodNotImplemented('table clone is not supported on sqlite');
   }
 }
 

@@ -15,6 +15,7 @@ The hash is the hash of the **config IR**: the policy declared in configuration 
 | ABAC `ConfigPolicyStore` policies | compiled | compiled |
 | ABAC `DbPolicyStore` / `MemoryPolicyStore` policies | not compiled; `stored:abac:<store>` (for `DbPolicyStore`, `stored:abac:db`) added to `abac_permit_<P>` and `abac_deny_<P>` of every registered permission | compiled |
 | `authz.rebac.namespaces`, `@Parent`, `@Owner`, `@Self`, `@Relation` | compiled | compiled |
+| `authz.principals.companions: 'refuse'` | `principal.companions: 'refuse'`, as the domain's service booted with it; absent while companions are allowed, so the hash of such a domain is unchanged | the same |
 | models without `toIR`, custom combinators | `opaque` entries | the same |
 
 What it does not cover:
@@ -73,7 +74,8 @@ Every node records, not a leader only. During a rolling deploy two policies run 
 spinajs authz:compile [-o authz.ir.json] [--domain <name>] [--live] [--check] [--record]
 ```
 
-The command boots the domain's `AuthzService` and compiles it as a booting app does. It opens the app's database and runs its startup migrations first, `--check` included, so a CI job needs the database configuration; when the process has a `DecisionLog` registered, that boot also records the policy version (or warns that it cannot) as an app boot does.
+The command boots the domain's `AuthzService` and compiles it as a booting app does. It opens the app's database and runs its startup migrations first, `--check` included, so a CI job needs the database configuration; when the process has a `DecisionLog` registered, that boot also records the policy version (or warns that it cannot) as an app boot does. Without `--record` the command does
+not need `authz_policy_version` itself.
 
 | Option | Meaning |
 | --- | --- |
