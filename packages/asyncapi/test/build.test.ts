@@ -87,6 +87,19 @@ describe('manifestToAsyncApi', () => {
     expect(out.operations['chat.history.send']).to.not.have.property('x-authz-permission');
   });
 
+  it("carries the controller's x-authz-permission on a command without its own rule, [] included", () => {
+    const copy = structuredClone(manifest);
+    const chat = copy.socketControllers.find((c) => c.prefix === 'chat')!;
+    chat.access = ['chat:read'];
+    expect(manifestToAsyncApi(copy, options).operations['chat.history.send']['x-authz-permission']).to.deep.equal(['chat:read']);
+    const history = chat.commands.find((c) => c.name === 'history')!;
+    history.access = ['chat:history'];
+    expect(manifestToAsyncApi(copy, options).operations['chat.history.send']['x-authz-permission']).to.deep.equal(['chat:history']);
+    history.access = undefined;
+    chat.access = [];
+    expect(manifestToAsyncApi(copy, options).operations['chat.history.send']['x-authz-permission']).to.deep.equal([]);
+  });
+
   it('adds an error reply message when errorSchemaId is in the manifest', () => {
     const out = manifestToAsyncApi(manifest, { ...options, errorSchemaId: 'spinajs/app-basic/ValidationProblem' });
     expect(out.components.messages['chat.send.error']).to.exist;
