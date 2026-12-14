@@ -41,6 +41,13 @@ export interface IQueryStatement {
   // ( SelectQueryBuilder.clone() and WhereBuilder.clone() copy it )
   Scope?: boolean;
 
+  /**
+   * The select that took this statement over from another builder (`mergeBuilder()`, `mergeStatements()`,
+   * `mergeStatementsAsGroup()`): the statement reads that builder's alias, so the select's `clone()` copies it without
+   * rebinding it to the copy.
+   */
+  MergedInto?: SelectQueryBuilder;
+
   // set by a query middleware on a condition that says which rows exist for the statement at all (a tenant): the
   // recursive member of a CTE keeps a top-level one, as it keeps the soft-delete and archive filters
   // ( SelectQueryBuilder.clone() copies it )
@@ -65,6 +72,8 @@ export abstract class QueryStatement implements IQueryStatement {
   protected _onJoin: boolean = false;
 
   public Scope = false;
+
+  public MergedInto: SelectQueryBuilder | undefined = undefined;
 
   public RowFilter = false;
 
