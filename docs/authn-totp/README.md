@@ -37,6 +37,10 @@ npm install @spinajs/authn-totp @spinajs/authn @spinajs/authn-orm
 | [Wiring and testing](09-wiring-and-testing.md) | How `TotpMfaStep` and `TotpService` find their dependencies, and how to pass them yourself |
 | [Action hooks](10-action-hooks.md) | The `authn.mfa.enrol.*`, `authn.mfa.disable`, `authn.mfa.recovery.regenerate` and `authn.mfa.adminReset` actions: refuse or observe an enrolment change or an admin reset with an `ActionHook` |
 
+## Recipes
+
+Step-by-step guides for key rotation, a lost authenticator and deterministic TOTP tests: [authn-totp recipes](recipes/README.md).
+
 ## Quick start
 
 1. List the step and set the key in your app config:

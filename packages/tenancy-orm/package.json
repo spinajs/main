@@ -12,6 +12,10 @@
     "./authz": {
       "types": "./lib/authz/index.d.ts",
       "import": "./lib/authz/index.js"
+    },
+    "./teams": {
+      "types": "./lib/teams/index.d.ts",
+      "import": "./lib/teams/index.js"
     }
   },
   "type": "module",
@@ -28,7 +32,7 @@
     "rimraf": "./node_modules/rimraf/bin.js",
     "clean": "rimraf lib/ && rimraf tsconfig.tsbuildinfo",
     "pretest": "npm run compile",
-    "test": "ts-mocha -p tsconfig.json --exit \"test/*.test.ts\" && ts-mocha -p tsconfig.json --exit \"test/lifecycle/*.test.ts\" && ts-mocha -p tsconfig.json --exit \"test/authz/*.test.ts\" && ts-mocha -p tsconfig.json --exit \"test/authz-cli/*.test.ts\"",
+    "test": "node ../../scripts/run-each.mjs ts-mocha -p tsconfig.json --exit \"test/*.test.ts\" --- ts-mocha -p tsconfig.json --exit \"test/lifecycle/*.test.ts\" --- ts-mocha -p tsconfig.json --exit \"test/authz/*.test.ts\" --- ts-mocha -p tsconfig.json --exit \"test/authz-cli/*.test.ts\" --",
     "coverage": "c8 npm run test",
     "format": "prettier --write \"src/**/*.ts\"",
     "lint": "cd ../.. && npm run lint -- packages/tenancy-orm",
@@ -60,6 +64,7 @@
     "@spinajs/di": "3.0.23",
     "@spinajs/durable": "3.0.23",
     "@spinajs/exceptions": "3.0.23",
+    "@spinajs/log-common": "3.0.23",
     "@spinajs/orm": "3.0.23",
     "@spinajs/tenancy": "3.0.23",
     "@spinajs/util": "3.0.23",
@@ -67,13 +72,25 @@
   },
   "peerDependencies": {
     "@spinajs/authz": "3.0.23",
-    "@spinajs/authz-orm": "3.0.23"
+    "@spinajs/authz-orm": "3.0.23",
+    "@spinajs/authz-rbac": "3.0.23",
+    "@spinajs/hooks": "3.0.23",
+    "@spinajs/teams": "3.0.23"
   },
   "peerDependenciesMeta": {
     "@spinajs/authz": {
       "optional": true
     },
     "@spinajs/authz-orm": {
+      "optional": true
+    },
+    "@spinajs/authz-rbac": {
+      "optional": true
+    },
+    "@spinajs/hooks": {
+      "optional": true
+    },
+    "@spinajs/teams": {
       "optional": true
     }
   },
@@ -84,13 +101,18 @@
     "@spinajs/authz-rbac": "3.0.23",
     "@spinajs/authz-testing": "3.0.23",
     "@spinajs/authz-verify": "3.0.23",
+    "@spinajs/hooks": "3.0.23",
     "@spinajs/log": "3.0.23",
     "@spinajs/orm-mssql": "3.0.23",
     "@spinajs/orm-mysql": "3.0.23",
     "@spinajs/orm-pglite": "3.0.23",
     "@spinajs/orm-postgres": "3.0.23",
     "@spinajs/orm-sqlite": "3.0.23",
+    "@spinajs/queue": "3.0.23",
+    "@spinajs/teams": "3.0.23",
     "@spinajs/testing": "3.0.23",
+    "@spinajs/testing-orm": "3.0.23",
+    "@spinajs/workflow": "3.0.23",
     "@types/luxon": "^3.4.2"
   },
   "spinajs": {

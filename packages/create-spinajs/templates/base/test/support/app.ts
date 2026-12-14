@@ -1,6 +1,5 @@
 import './env.js';
 import '../../lib/app.js';
-import type { AddressInfo } from 'node:net';
 import { FrameworkConfiguration } from '@spinajs/configuration';
 import { fsService } from '@spinajs/fs';
 import { Controllers, HttpServer } from '@spinajs/http';
@@ -23,5 +22,7 @@ export async function startServer(app: TestApp): Promise<string> {
   await app.resolve(Controllers);
   const server = await app.resolve(HttpServer);
   await server.start();
-  return `http://127.0.0.1:${(server.Server.address() as AddressInfo).port}`;
+  const address = server.Server.address();
+  if (address === null || typeof address === 'string') throw new Error(`the test server listens on no TCP port: ${String(address)}`);
+  return `http://127.0.0.1:${address.port}`;
 }

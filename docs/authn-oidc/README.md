@@ -36,6 +36,10 @@ It depends on `@spinajs/authn`, `@spinajs/authn-session` and `@spinajs/authn-htt
 | [RP-initiated logout](12-rp-initiated-logout.md) | `POST /auth/logout` ends the IdP session too: a redirect to the provider's `end_session_endpoint`, with an optional stored `id_token_hint` |
 | [Programmatic API](10-programmatic-api.md) | `OidcLogin`, `OidcProvider`, `OidcStrategy` and the pure step functions, for custom controllers and tests |
 
+## Recipes
+
+Step-by-step guides for common tasks, from adding Google and Microsoft sign-in to account linking, email matching and group sync: [authn-oidc recipes](recipes/README.md).
+
 ## Quick start
 
 ```ts sample
