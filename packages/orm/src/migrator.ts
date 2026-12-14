@@ -50,12 +50,8 @@ export class OrmMigrator extends AsyncService {
    */
   public async migrate(options: IOrmMigrateOptions = {}): Promise<OrmMigration[]> {
     return await this.Runner.withRunLock(options.connection, async () => {
-      const { executed, touched } = await this.Runner.up(options.name, { ...options, locked: true });
-
-      // wireRelations() reads no column info, so the relations wired by the Orm's resolve stay valid
-      if (touched.models.length > 0) {
-        await this.Orm.reloadTableInfo({ models: touched.models });
-      }
+      // Runner.up() re-reads the table info of the models it touched
+      const { executed } = await this.Runner.up(options.name, { ...options, locked: true });
 
       if (!options.fake && !options.skipSeed) {
         await this.Runner.assertRunLocksHeld();

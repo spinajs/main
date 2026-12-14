@@ -358,3 +358,47 @@ describe('doctor: TEN006, TEN007, TEN013 and TEN014 honour an ignore comment of 
     });
   }
 });
+
+describe('doctor: TEN rules and spinajs.doctor.ownPackages', () => {
+  const lib = (file: string, line: number) => src(file, line, '@x/lib');
+  const listed = ctx({ ownPackages: ['@x/*'] });
+  const other = ctx({ ownPackages: ['@y/*'] });
+  const libInvoice = (tenant: ModelTenant): ModelEntry => tenantModel('Invoice', tenant, { columns: [column('Id', { primary: true }), column('Number'), column('tenant_id')], indexes: [{ columns: ['Number'], unique: true }] }, '@x/lib');
+
+  it('TEN003 and TEN014 judge a tenant model of a listed package as the app judges its own, at the model', () => {
+    const m = manifest([libInvoice({})]);
+    expect(tenantUniqueIndex.run(m, ctx())).to.deep.equal([]);
+    expect(tenantUniqueIndex.run(m, other)).to.deep.equal([]);
+    expect(tenantUniqueIndex.run(m, listed).map((d) => d.source?.package)).to.deep.equal(['@x/lib']);
+    const installed = { sqlDialects: [{ drivers: ['orm-driver-mysql'], profile: { name: 'mysql', grammar: 'PostgresQL', placeholders: 'dollar', families: {}, count: 'string', sum: {}, avg: {}, predicates: 'boolean' }, source: src('src/dialect.ts', 1, '@spinajs/orm-mysql') } as SqlDialectEntry] };
+    const rls = (over: Partial<Parameters<typeof ctx>[0]>) => ctx({ sqlDialects: { default: 'mysql' }, config: { tenancy: { orm: { rls: true } } }, ...over });
+    const lm = manifest([libInvoice({})], {}, installed);
+    expect(rlsWithoutPostgres.run(lm, rls({}))).to.deep.equal([]);
+    expect(rlsWithoutPostgres.run(lm, rls({ ownPackages: ['@x/*'] })).map((d) => d.source?.package)).to.deep.equal(['@x/lib']);
+  });
+
+  it('TEN004 and TEN005 report the entry points and escapes of a listed package', () => {
+    const route: TenancyEntryPoint = { kind: 'route', id: 'GET /lib', tenancy: 'none', source: lib('src/LibController.ts', 3) };
+    const all: TenancyEntryPoint = { kind: 'route', id: 'POST /all', tenancy: 'all', declared: 'AllTenants', source: lib('src/LibController.ts', 7) };
+    const m = manifest([tenantModel('Invoice', {})], { entryPoints: [route, all], escapes: [{ kind: 'runAcrossTenants', source: lib('src/sync.ts', 9) }] });
+    expect(tenancyUndeclared.run(m, ctx())).to.deep.equal([]);
+    expect(tenancyUndeclared.run(m, other)).to.deep.equal([]);
+    expect(tenancyUndeclared.run(m, listed)).to.have.length(1);
+    expect(tenancyEscapeWithoutReason.run(m, ctx())).to.deep.equal([]);
+    expect(tenancyEscapeWithoutReason.run(m, listed)).to.have.length(2);
+  });
+
+  it('TEN010 and TEN011 report what an entry point of a listed package reaches', () => {
+    const open: TenancyEntryPoint = { kind: 'route', id: 'GET /open', tenancy: 'none', source: lib('lib/c.js', 1) };
+    const scoped: TenancyEntryPoint = { kind: 'route', id: 'GET /scoped', tenancy: 'required', declared: 'TenantRoute', source: lib('lib/c.js', 5) };
+    const reaches: TenancyReach[] = [
+      { kind: 'query', entry: { kind: 'route', id: open.id }, model: 'Invoice', path: 'C.open -> S.s (injected)', source: lib('lib/s.js', 10) },
+      { kind: 'escape', entry: { kind: 'route', id: scoped.id }, path: 'C.scoped -> S.s (injected)', source: lib('lib/s.js', 20) },
+    ];
+    const m = manifest([tenantModel('Invoice', {})], { entryPoints: [open, scoped], reaches });
+    expect(flowUnscopedTenantQuery.run(m, ctx())).to.deep.equal([]);
+    expect(flowTenantEscape.run(m, ctx())).to.deep.equal([]);
+    expect(flowUnscopedTenantQuery.run(m, listed)).to.have.length(1);
+    expect(flowTenantEscape.run(m, listed)).to.have.length(1);
+  });
+});

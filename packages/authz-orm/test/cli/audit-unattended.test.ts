@@ -3,6 +3,7 @@ import 'mocha';
 
 import { AUDIT_CONNECTION, AuthzAudit_2026_10_01_00_00_00 } from '../../src/audit/index.js';
 import { AuditUnattendedCommand } from '../../src/cli/commands/audit-unattended.js';
+import { AccessResource, Parent } from '../../src/index.js';
 import { TestDb } from '../support/db.js';
 
 const expect = chai.expect;
@@ -66,6 +67,19 @@ describe('authz:audit-unattended', function () {
         .values({ id: `r${++n}`, at: new Date(), kind: 'deny', principal: 'unattended:unattended', permission: 'x:read', resource, reason });
     }
   };
+
+  it('refuses to run on a table whose classes declare different @Parent columns, though it reads no parents', async () => {
+    const Task = await db.define({ name: 'Task', columns: { project_id: 'TEXT', title: 'TEXT' }, decorate: (c, p) => { AccessResource('task')(c); Parent('project')(p, 'project_id'); } });
+    const TaskByTitle = await db.define({ name: 'TaskByTitle', columns: {}, table: db.table(Task), decorate: (c, p) => { AccessResource('task')(c); Parent('project')(p, 'title'); } });
+    try {
+      await run();
+      expect(io.code()).to.equal(1);
+      expect(io.err.join(' ')).to.contain(`${TaskByTitle.name} declares @Parent title ('project') and ${Task.name} has no parent on that column`);
+      expect(io.out).to.deep.equal([]);
+    } finally {
+      await db.clear();
+    }
+  });
 
   it('counts unattended queries per resource type, the most frequent first', async () => {
     await migration.up(db.driver());

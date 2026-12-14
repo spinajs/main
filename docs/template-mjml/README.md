@@ -19,6 +19,10 @@ npm install @spinajs/templates-mjml @spinajs/templates-handlebars
 | [Rendering MJML templates](01-rendering-mjml-templates.md) | `Templates.render()` on a `.mjml` file: the Handlebars pass, the MJML compile, `templates.mjml` options, validation and `mj-include`. |
 | [Replacing or extending `MjmlRenderer`](02-mjml-renderer-extension.md) | The `TemplateRenderer` plugin registration, the Handlebars pre-pass lookup, swapping the renderer, adding a second MJML variant and MJML-level hooks. |
 
+## Recipes
+
+Step-by-step guides for a responsive mail filled from data and a layout shared by all mails: [template-mjml recipes](recipes/README.md).
+
 ## Extension points at a glance
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |

@@ -25,6 +25,7 @@
     "clean": "rimraf lib/ && rimraf tsconfig.tsbuildinfo",
     "test": "ts-mocha -p tsconfig.json --exit \"test/**/*.test.ts\"",
     "coverage": "c8 npm run test",
+    "mutation": "stryker run stryker.config.json",
     "format": "prettier --write \"src/**/*.ts\"",
     "lint": "cd ../.. && npm run lint -- packages/workflow",
     "preversion": "npm run lint",

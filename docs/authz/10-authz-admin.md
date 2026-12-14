@@ -228,6 +228,8 @@ A guard that compiles the policy "as if committed" passes the batch to every mod
 
 What changes the compiled policy without a command is configuration (roles, the ReBAC schema, config policies): a deployment, judged by `authz:verify` in CI, not by a guard.
 
+`@spinajs/authz-orm` ships one guard, `AssertionWriteGuard`. With `authz.verify.guardAdminWrites` on, it judges each batch against the app's `authz.assertions.js`: [The admin-write guard](../authz-verify/05-admin-write-guard.md).
+
 ### Product rules on commands: a before hook on `authz.admin.command`
 
 ```ts sample

@@ -1,3 +1,4 @@
 {
-  "simulation": 10
+  "http-socket": 30,
+  "simulation": 20
 }

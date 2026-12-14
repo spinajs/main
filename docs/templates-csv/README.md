@@ -19,6 +19,7 @@ It needs `@spinajs/templates` and a resolved `Configuration`, which a normal Spi
 | [Rendering CSV](01-rendering-csv.md) | `Templates.render()`, `renderToFile()`, `compile()` and `compileToFile()` with a `.csv` name or the `csv` type; the `IJsonToCsvOptions` model, accepted data shapes, field paths, errors |
 | [CSV format options](02-csv-format-options.md) | The `templates.csv` config section: delimiter, line ending, header, BOM, default value, transforms and formatters for every render |
 | [Extending and replacing the CSV renderer](03-csv-renderer-service.md) | `Csv` in DI: add a renderer for another format or type (TSV, Excel CSV), pre-process rows, or replace the `.csv` renderer with your own `TemplateRenderer` |
+| [Recipes](recipes/README.md) | Task-first guides: a query result as a CSV download, exports that open correctly in Excel |
 
 ## Extension points at a glance
 

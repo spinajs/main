@@ -12,7 +12,7 @@ Brokers deliver at least once: a consumer that dies before its ack, a broker fai
 
 - Packages: `@spinajs/queue`, `@spinajs/idempotency` (imported in the app entry before the boot, so its model and `__idempotency` migration are registered before the ORM resolves).
 - `db.Aliases.idempotency` pointing at the database that holds `__idempotency` (default `default`).
-- A transport that redelivers a failed event: SQS, STOMP with `options.virtualTopics`, or `MemoryQueueClient` with `options.deferred` in tests. AMQP is refused in this release.
+- A transport that redelivers a failed event: SQS, STOMP with `options.virtualTopics`, AMQP ([Event retries](../../queue-amqp-transport/04-retry-and-dead-letter.md#event-retries)), or `MemoryQueueClient` with `options.deferred` in tests.
 
 ## Steps
 
