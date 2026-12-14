@@ -6,6 +6,7 @@ The Zanzibar-style policy IR that RBAC, ReBAC, ABAC and ORM relations compile in
 - Relations of kind `resolver` (`{ kind: 'resolver', type, relation }`) are answered by a `RelationResolver` of a resource adapter (the file ACL of `@spinajs/authz-fs`). The evaluator reads them through `TupleSource.read`; a source that cannot read one throws `TupleSourceGap`, so the answer is `unknown`. RBAC declares them for the relations its grants name, as `fallbacks` the merge keeps only where no other fragment defines the name.
 - A replay `HistoryContributor` may define `covers(edge, object)` when a row of its store holds on the objects under it.
 - A permission that applies to several resource types (`PermissionDef.types`) is bound on each: `PermissionBinding.type` and `relation` name the first, `also` the others (`{ "dir": "perm_fs_read", "file": "perm_fs_read" }`). `boundTypes(binding)` lists them, `relationOn(binding, type)` reads one; the merge combines the votes of each type through that type's route.
+- `IRFragmentSource` is the DI token of IR fragments no model contributes, such as the scope chain of a resource adapter's refs: register a subclass with `@Injectable(IRFragmentSource)` and `compileDomainPolicy` of `@spinajs/authz-orm` merges its `fragment()` into the hashed policy, ordered by `model` with the ORM fragments.
 - `canonicalize(ir)` and `policyHash(ir)`: stable JSON and its SHA-256.
 - `POLICY_IR_SCHEMA`: JSON Schema (draft 2020-12) of the structure.
 - `validateIR(ir)`: reference checks `IR001`-`IR005`.
