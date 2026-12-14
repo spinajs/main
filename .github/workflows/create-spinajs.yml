@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: ['api:none']
+        case: ['api:none', 'api-orm:sqlite']
     concurrency:
       group: create-spinajs-${{ github.event_name }}-${{ github.ref }}-${{ matrix.case }}
       cancel-in-progress: true
