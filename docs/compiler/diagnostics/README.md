@@ -6,7 +6,7 @@ Each diagnostic has a severity: `error`, `warning` or `info`. `spinajs doctor` e
 
 In the Output of each page, line numbers count from the first line after the sample's file-name comment.
 
-Pages for the other prefixes (`CFG`, `BLD`, `ORM`, `SCH`, `SOCK`, `AUTHZ`, `WF`, `SQL`, `TEN`, `CMP`, `CLI`, `TYP`) follow; until then their codes are listed in [doctor](../doctor.md#rules) and [the compiler](../README.md#diagnostics).
+Pages for the other prefixes (`ORM`, `SCH`, `SOCK`, `AUTHZ`, `WF`, `SQL`, `TEN`, `CMP`, `CLI`, `TYP`) follow; until then their codes are listed in [doctor](../doctor.md#rules) and [the compiler](../README.md#diagnostics).
 
 ## DI: dependency injection
 
@@ -27,3 +27,19 @@ Pages for the other prefixes (`CFG`, `BLD`, `ORM`, `SCH`, `SOCK`, `AUTHZ`, `WF`,
 | [HTTP005](HTTP005.md) | warning | `spinajs doctor` | A whole-body `@Body() x: T` or `@AsModel() x: T` where `T` has a property `x`. |
 | [HTTP006](HTTP006.md) | warning | `spinajs doctor` | A route marked `@Public` that also has `@Access` or `@Policy` on it or on its class. |
 | [HTTP007](HTTP007.md) | warning | `spinajs doctor`, `spinajs build` | A route that returns `Page<T>` or `CursorPage<T>` but has no page parameter. |
+
+## CFG: configuration
+
+| Code | Severity | Reported by | What it finds |
+| --- | --- | --- | --- |
+| [CFG001](CFG001.md) | warning | `spinajs doctor` | A configuration path read in code whose module has no schema. |
+| [CFG002](CFG002.md) | error | `spinajs doctor --config` | A `system.dirs.*` entry that does not exist. |
+| [CFG003](CFG003.md) | info / warning | `spinajs doctor` | A registration whose config condition is unmet (`--config`), or one the compiler could not decide. |
+| [CFG004](CFG004.md) | error | `spinajs doctor` | A name in `http.routes.middlewares` that no registered `RouteMiddleware` has. |
+| [CFG010](CFG010.md) | warning | `spinajs build` | A configuration schema that is not a literal with `$id` and `$configurationModule`. |
+
+## BLD: build
+
+| Code | Severity | Reported by | What it finds |
+| --- | --- | --- | --- |
+| [BLD001](BLD001.md) | error | `spinajs doctor` | A dependency fragment older than its build output, or missing. |
