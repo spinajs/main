@@ -1,0 +1,95 @@
+import 'mocha';
+import { expect } from 'chai';
+import { Configuration } from '@spinajs/configuration';
+import { DI } from '@spinajs/di';
+import { Connection, Migration, Model, Orm, OrmDriver, OrmMigration, Primary, QueryContext } from '@spinajs/orm';
+import { migrateTestDatabase } from '@spinajs/orm/testing';
+import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
+
+import { TestConfiguration } from './common.js';
+import { Translatable, Translate } from '../src/index.js';
+import './migrations/Test_2022_06_28_01_13_00.js';
+
+@Migration('sqlite')
+export class LangCarrier_2026_12_08_00_00_00 extends OrmMigration {
+  public async up(connection: OrmDriver): Promise<void> {
+    await connection.schema().createTable('lang_carrier', (table) => {
+      table.int('Id').primaryKey().notNull();
+      table.string('Text', 32);
+      table.string('Language', 8);
+    });
+    await connection.insert().into('lang_carrier').values({ Id: 1, Text: 'witaj', Language: 'en_GB' });
+  }
+
+  public async down(): Promise<void> {}
+}
+
+// A table that happens to have a Language column: the model's Language is the language it holds, not that column.
+@Connection('sqlite')
+@Model('lang_carrier')
+class LangCarrier extends Translatable {
+  @Primary()
+  public Id: number;
+
+  @Translate()
+  public Text: string;
+}
+
+function driver(): SqliteOrmDriver {
+  return DI.get(Orm)!.Connections.get('sqlite') as SqliteOrmDriver;
+}
+
+/** The SQL `fn` sends. */
+async function sqlOf(fn: () => PromiseLike<unknown>): Promise<string[]> {
+  const sent: string[] = [];
+  const original = driver().execute.bind(driver());
+  driver().execute = (builder) => {
+    const compiled = builder.toDB();
+    for (const c of Array.isArray(compiled) ? compiled : [compiled]) sent.push(c.expression ?? '');
+    return original(builder);
+  };
+  try {
+    await fn();
+  } finally {
+    driver().execute = original;
+  }
+  return sent;
+}
+
+describe('Translatable.Language is not a column', function () {
+  this.timeout(60000);
+
+  before(() => {
+    DI.register(TestConfiguration).as(Configuration);
+    DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
+  });
+
+  beforeEach(async () => {
+    await migrateTestDatabase();
+  });
+
+  afterEach(() => {
+    DI.clearCache();
+  });
+
+  it('is not written by an insert or an update', async () => {
+    const row = new LangCarrier({ Id: 2, Text: 'nowy' });
+    row.setLanguage('pl_PL');
+
+    const inserted = await sqlOf(() => row.insert());
+    row.Text = 'zmiana';
+    const updated = await sqlOf(() => row.update());
+
+    expect([...inserted, ...updated].filter((sql) => sql.includes('lang_carrier'))).to.have.length.greaterThan(0);
+    expect([...inserted, ...updated].join('\n')).to.not.contain('Language');
+    const stored = (await driver().executeOnDb('SELECT Language FROM lang_carrier WHERE Id = 2', [], QueryContext.Select)) as { Language: string | null }[];
+    expect(stored[0].Language).to.eq(null);
+  });
+
+  it('is not emitted by dehydrate()', async () => {
+    const row = await LangCarrier.where('Id', 1).first();
+    row.setLanguage('en_GB');
+
+    expect(row.dehydrate()).to.deep.eq({ Id: 1, Text: 'witaj' });
+  });
+});
