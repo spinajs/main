@@ -39,4 +39,9 @@ describe('appPackageJson', () => {
     expect(pkg.scripts.migrate).to.equal('spinajs migrate-up');
     expect(pkg.scripts['migrate:create']).to.equal('spinajs migrate-create --dir ./src/migrations --name');
   });
+
+  it('installs the driver of the chosen database', () => {
+    expect(appPackageJson(options({ template: 'api-orm', db: 'postgres' }), '4.0.0', 'x').dependencies).to.have.property('@spinajs/orm-postgres', '4.0.0');
+    expect(appPackageJson(options({ template: 'api-orm', db: 'mysql' }), '4.0.0', 'x').dependencies).to.have.property('@spinajs/orm-mysql', '4.0.0');
+  });
 });
