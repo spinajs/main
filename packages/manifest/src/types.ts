@@ -223,7 +223,8 @@ export interface ColumnSqlSpec {
   inferred?: boolean;
 }
 
-export interface ModelIndex { name?: string; columns: string[]; unique: boolean }
+/** `nullsNotDistinct`: a unique index that treats NULLs as equal (PostgreSQL 15+ `NULLS NOT DISTINCT`); absent in fragments older than the field. */
+export interface ModelIndex { name?: string; columns: string[]; unique: boolean; nullsNotDistinct?: boolean }
 
 export interface ModelColumn {
   name: string;
@@ -326,6 +327,8 @@ export interface SqlDialectProfile {
   unboundedText?: boolean;
   /** Altering a column rebuilds the table, which fails while foreign keys are enforced and another table references it. */
   alterColumnRebuildsTable?: boolean;
+  /** A unique index can treat NULLs as equal (PostgreSQL 15+ `NULLS NOT DISTINCT`); only then does an `@Index` flagged `nullsNotDistinct` take part in the upsert target. */
+  nullsNotDistinct?: boolean;
   /**
    * Which primary key columns the driver's `tableInfo()` reports `Unique` (what it reports, not whether the database enforces
    * uniqueness); an untargeted `onDuplicate()` conflicts on the `Unique` columns, or on the key when none is: `all` (default),
