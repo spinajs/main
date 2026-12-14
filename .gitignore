@@ -258,6 +258,7 @@ graphify-out/
 !/docs/getting-started.md
 !/docs/README.md
 !/docs/whats-new-4.0.md
+!/docs/integrations/
 # Guide folders (not package docs)
 !/docs/examples/
 
