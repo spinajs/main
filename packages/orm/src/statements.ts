@@ -41,6 +41,11 @@ export interface IQueryStatement {
   // ( SelectQueryBuilder.clone() and WhereBuilder.clone() copy it )
   Scope?: boolean;
 
+  // set by a query middleware on a condition that says which rows exist for the statement at all (a tenant): the
+  // recursive member of a CTE keeps a top-level one, as it keeps the soft-delete and archive filters
+  // ( SelectQueryBuilder.clone() copies it )
+  RowFilter?: boolean;
+
   /** The statements this one holds: a group's conditions, a join's ON conditions and the joins nested in it. */
   nested?(): readonly IQueryStatement[];
 
@@ -60,6 +65,8 @@ export abstract class QueryStatement implements IQueryStatement {
   protected _onJoin: boolean = false;
 
   public Scope = false;
+
+  public RowFilter = false;
 
   public get TableAlias(): string {
     return this._tableAlias ?? '';

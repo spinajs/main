@@ -120,6 +120,10 @@ const doc = manifestToAsyncApi(manifest, {
 
 `info.x-spinajs-manifest-hash` holds the hash of the manifest, so a committed document can be checked for drift in CI ([A CI recipe](../manifest/diff-and-ci.md#a-ci-recipe)).
 
+## Recipes
+
+Step-by-step guides, from the first document to a CI drift check: [asyncapi recipes](recipes/README.md).
+
 ## Known limits
 
 - Only socket controllers, their commands and events, and queue messages are described. HTTP routes belong to the OpenAPI document.

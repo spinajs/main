@@ -27,6 +27,10 @@ npm install create-spinajs
 | [Generated `package.json`](04-generated-package-json.md) | `appPackageJson()` and `appScripts()`: the scripts and the exactly pinned `@spinajs/*` packages. |
 | [The `api` template](05-api-template.md) | The application `scaffold()` creates: files, routes, configuration, scripts and tests. |
 
+## Recipes
+
+Step-by-step guides, from the first `npm create spinajs` to CI use and a team creator: [create-spinajs recipes](recipes/README.md).
+
 ## Quick start
 
 ```ts sample
