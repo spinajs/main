@@ -75,6 +75,9 @@ class AttributesEmailSource extends VerifiedEmailSource {
  * database and secrets. `test.platform` at $global is how a case gets a user who may create root teams.
  */
 class TeamsHttpTestConfiguration extends FrameworkConfiguration {
+  /** Set by startTeamsApp({ tenancy: true }) before the configuration resolves. */
+  public static tenancy = false;
+
   public async load(): Promise<void> {
     await super.load();
     // Set after the defaults merged: they list the controller dirs of every installed package.
@@ -89,7 +92,7 @@ class TeamsHttpTestConfiguration extends FrameworkConfiguration {
     // boot on an unknown permission, or on a service role, a ladder or a kept holder (tenancy-orm: tenant.*) naming a
     // dropped role.
     const roles = this.get<Record<string, unknown>>(['authz', 'rbac', 'roles']) ?? {};
-    const kept = (name: string) => /^(team|group|test)\./.test(name);
+    const kept = (name: string) => (TeamsHttpTestConfiguration.tenancy ? /^(team|group|test|tenant)\./ : /^(team|group|test)\./).test(name);
     this.set(['authz', 'rbac', 'roles'], Object.fromEntries(Object.entries(roles).filter(([name]) => kept(name))));
     const ladders = this.get<Record<string, { roles: string[] }>>(['authz', 'rbac', 'ladders']) ?? {};
     this.set(['authz', 'rbac', 'ladders'], Object.fromEntries(Object.entries(ladders).filter(([, ladder]) => ladder.roles.every(kept))));
@@ -101,6 +104,14 @@ class TeamsHttpTestConfiguration extends FrameworkConfiguration {
     for (const [name, def] of Object.entries(this.get<Record<string, unknown>>(['authz', 'permissions']) ?? {})) {
       if (/^(team|group):/.test(name)) continue;
       if (typeof def === 'object' && def !== null && (def as { list?: unknown }).list === true) this.set(['authz', 'permissions', name, 'list'], false);
+    }
+    if (TeamsHttpTestConfiguration.tenancy) {
+      this.set(['teams', 'tenancy'], true);
+      this.set(['tenancy', 'tenants'], [{ id: 'acme' }, { id: 'globex' }]);
+      this.set(['tenancy', 'http', 'resolvers'], ['header']);
+      this.set(['db', 'Aliases', 'tenancy'], 'default');
+      // First among the global route middlewares: the scope must exist before any other beforePolicy middleware.
+      this.set(['http', 'routes', 'middlewares'], ['TenantMiddleware', ...(this.get<unknown[]>(['http', 'routes', 'middlewares']) ?? [])]);
     }
   }
 
@@ -152,8 +163,15 @@ let running: { readonly server: HttpServer; readonly port: number } | undefined;
  * SQLite, DbAuthzAdminBackend, authz-orm list helpers), L14's services, fragment and migrations,
  * every teams-http controller, and the `x-user` principal source. Started and stopped by test/hooks.ts.
  */
-export async function startTeamsApp(): Promise<number> {
+export async function startTeamsApp(options: { readonly tenancy?: boolean } = {}): Promise<number> {
   if (running) return running.port;
+  if (options.tenancy === true) {
+    TeamsHttpTestConfiguration.tenancy = true;
+    // The bridges register the tenant models, the root scope and TenantMiddleware at import, before anything resolves.
+    await import('@spinajs/tenancy-orm');
+    await import('@spinajs/tenancy-orm/teams');
+    await import('@spinajs/tenancy-http');
+  }
 
   DI.register(TeamsHttpTestConfiguration).as(Configuration);
   DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
