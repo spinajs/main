@@ -1,4 +1,4 @@
-import { BooleanValueConverter, DatetimeValueConverter, TimeValueConverter } from './interfaces.js';
+import { BooleanValueConverter, DatetimeValueConverter, relationKeyColumns, TimeValueConverter } from './interfaces.js';
 import type { IValueConverter } from './interfaces.js';
 import { checkPendingProperties, effectiveManifestOf } from '@spinajs/configuration';
 import { Configuration, normalizeEnvironment } from '@spinajs/configuration-common';
@@ -286,11 +286,9 @@ export class Orm extends AsyncService {
 
             // mark foreign key columns based on relation decorators ( if not foreign key is set in db explicit )
             // without this update / insert operations with populated data would fail
-            descriptor.Relations.forEach((r) => {
-              const c = d.Columns.find((c) => c.Name === r.ForeignKey);
-              if (c) {
-                c.IsForeignKey = true;
-              }
+            const keyColumns = relationKeyColumns(descriptor);
+            d.Columns.filter((c) => keyColumns.has(c.Name)).forEach((c) => {
+              c.IsForeignKey = true;
             });
 
             /**
@@ -524,8 +522,7 @@ export class Orm extends AsyncService {
    * - env resolution happens per ENTRY, before anything is merged, because it is the entry's FILE
    *   that carries the suffix;
    * - dedupe merges entries sharing a class name - the normal case, since a file discovered on
-   *   disk is also registered through DI by the import that discovered it, and `src` and `lib`
-   *   hold the same class twice;
+   *   disk is also registered through DI by the import that discovered it;
    * - filtering happens here rather than in `MigrationRunner.plan()` so a migration belonging to
    *   another environment never enters `Orm.Migrations` at all, and is therefore absent from
    *   `up`, `down` AND `status` alike.

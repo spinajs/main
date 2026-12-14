@@ -339,6 +339,12 @@ export interface SqlDialectProfile {
 /** `drivers`: the `@Injectable` tokens of the class that declares the profile. */
 export interface SqlDialectEntry { drivers: string[]; profile: SqlDialectProfile; source: SourceRef }
 
+/**
+ * `@Cacheable(options)` or `registerCacheable(Model, options)` of `@spinajs/cache-orm`: the cache tracks writes to the model's
+ * table. `model` is a `ModelEntry.id`, also of a model another package declares; an option is recorded only as a literal.
+ */
+export interface CacheModelEntry { model: string; ttl?: number | string; partitionBy?: string[]; cache?: string; source: SourceRef }
+
 export interface Diagnostic { code: string; severity: 'error' | 'warning' | 'info'; message: string; source?: SourceRef }
 
 /**
@@ -453,6 +459,8 @@ export interface ManifestFragment {
   sqlQueries?: ModelSqlQuery[];
   /** Omitted when the package declares no SQL dialect. */
   sqlDialects?: SqlDialectEntry[];
+  /** Omitted when the package declares no cacheable model. */
+  cacheModels?: CacheModelEntry[];
   /** Omitted when the package declares no resource, permission, entry point or ignore. */
   authz?: AuthzSection;
   /** Omitted when the package declares no tenant model, entry-point tenancy, escape or ignore. */

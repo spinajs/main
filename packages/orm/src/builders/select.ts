@@ -65,6 +65,7 @@ function cloneInto(s: IQueryStatement, into?: SelectQueryBuilder): IQueryStateme
   c.Boolean = s.Boolean;
   c.OnJoin = s.OnJoin;
   c.Scope = s.Scope;
+  c.RowFilter = s.RowFilter;
   if (isRelationGroup(s)) {
     markRelationGroup(c);
   }
@@ -133,10 +134,6 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
   protected _relations: IOrmRelation[] = [];
 
   protected _owner: IOrmRelation | undefined;
-
-  // Statements taken over from another builder by mergeBuilder()/mergeStatements(): they read that
-  // builder's alias, so clone() copies them without rebinding them to the copy.
-  protected _merged = new WeakSet<IQueryStatement>();
 
   /**
    * The outer builder this query is correlated to, set when this query is the sub-select of a
@@ -261,9 +258,11 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     // isNullOrWhitespace is not a type predicate; a false result guarantees a non-blank string
     const resolvedAlias: string = isNullOrWhitespace(alias) ? `${this._driver.Options.AliasSeparator}${this._table}${this._driver.Options.AliasSeparator}` : (alias as string);
 
+    const previous = this._tableAlias;
     this._tableAlias = resolvedAlias;
 
-    this._columns.forEach((c) => (c.TableAlias = resolvedAlias));
+    // A merged column under another builder's alias (a belongs-to populate, a join callback) names that table, not ours.
+    this._columns.filter((c) => !this.isMerged(c) || isNullOrWhitespace(c.TableAlias) || c.TableAlias === previous).forEach((c) => (c.TableAlias = resolvedAlias));
     this._joinStatements.forEach((c) => (c.TableAlias = resolvedAlias));
     this._statements.forEach((c) => (c.TableAlias = resolvedAlias));
 
@@ -309,7 +308,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
       return read;
     }
 
-    const routed = this._driver.CurrentTransaction === undefined && !wroteInScope(this._driver) && read.State === ConnectionState.Connected;
+    const routed = this._driver.TransactionInScope === undefined && !wroteInScope(this._driver) && read.State === ConnectionState.Connected;
     return routed ? read : undefined;
   }
 
@@ -320,7 +319,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
    */
   protected resultCache(): QueryResultCache | undefined {
     const cache = this._container.get<QueryResultCache>(QueryResultCache) ?? undefined;
-    if (cache === undefined || this._pinnedDriver !== undefined || inMigrationRun() || this._driver.CurrentTransaction !== undefined) {
+    if (cache === undefined || this._pinnedDriver !== undefined || inMigrationRun() || this._driver.TransactionInScope !== undefined) {
       return undefined;
     }
 
@@ -425,10 +424,10 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     builder._correlationSource = this._correlationSource;
 
     const copy = (s: IQueryStatement) => {
-      const merged = this._merged.has(s);
+      const merged = this.isMerged(s);
       const c = cloneInto(s, merged ? undefined : builder);
       if (merged) {
-        builder._merged.add(c);
+        c.MergedInto = builder;
       }
       return c;
     };
@@ -437,8 +436,8 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     const joined = this._joinedColumnCopies(builder._joinStatements);
     builder._columns = this._columns.map((s) => {
       const c = joined.get(s);
-      if (c && this._merged.has(s)) {
-        builder._merged.add(c);
+      if (c && this.isMerged(s)) {
+        c.MergedInto = builder;
       }
       return c ?? copy(s);
     });
@@ -660,6 +659,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
       this._statements = this._statements.concat(stms.map((s) => cloneInto(s, this)));
       return;
     }
+    // after the filter: the callback reads builder's own marks, which this overwrites
     this._markMerged(builder._joinStatements);
     this._markMerged(stms);
     this._joinStatements = this._joinStatements.concat(builder._joinStatements);
@@ -696,16 +696,17 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
       return false;
     }
 
-    return !(this._merged.has(statement) && WhereQueryStatement.isGroup(statement) && statement.Boolean === WhereBoolean.AND);
+    return !(this.isMerged(statement) && WhereQueryStatement.isGroup(statement) && statement.Boolean === WhereBoolean.AND);
   }
 
   /**
    * Wraps the WHERE statements this query has so far into one AND group, so that an OR among them cannot widen a
-   * condition added afterwards. HAVING statements, which a WHERE group would drop, and the groups of nested relations
-   * stay beside the group: `( a OR b ) AND ( nested )`, not `( a OR b AND ( nested ) )`.
+   * condition added afterwards. HAVING statements, which a WHERE group would drop, the groups of nested relations and
+   * statements marked `RowFilter` stay beside the group: `( a OR b ) AND ( nested )`, not `( a OR b AND ( nested ) )`.
+   * A marked statement must stay top-level, where the recursive member of a CTE looks for it.
    */
   public groupWhere(): this {
-    const staysBeside = (s: IQueryStatement) => isAggregate(s) || isRelationGroup(s);
+    const staysBeside = (s: IQueryStatement) => isAggregate(s) || isRelationGroup(s) || s.RowFilter === true;
     const conditions = this._statements.filter((s) => !staysBeside(s));
     if (conditions.length === 0) {
       return this;
@@ -770,12 +771,12 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
   }
 
   private _markMerged(statements: IQueryStatement[]) {
-    for (const s of statements) this._merged.add(s);
+    for (const s of statements) s.MergedInto = this;
   }
 
   /** Whether `statement` came from another builder through `mergeBuilder()`, `mergeStatements()` or `mergeStatementsAsGroup()` (a populated to-one relation). */
   public isMerged(statement: IQueryStatement): boolean {
-    return this._merged.has(statement);
+    return statement.MergedInto === this;
   }
 
   /**
@@ -990,7 +991,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     }
 
     const driver = this.executionDriver();
-    if (this._driver.CurrentTransaction === undefined && !this._wantsTransaction() && (await driver.canStreamNatively())) {
+    if (this._driver.TransactionInScope === undefined && !this._wantsTransaction() && (await driver.canStreamNatively())) {
       yield* this._streamFromCursor(driver, batchSize);
       return;
     }

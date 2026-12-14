@@ -61,7 +61,7 @@ Measured with `sqlite3` 5.x (SQLite 3.44.2) on a table `t (Id INTEGER PRIMARY KE
 
 `model.toSql()` resolves `ModelToSqlConverter` from the driver container: `SqliteModelToSqlConverter`. Per column of the model descriptor:
 
-1. Skips `Virtual` columns and foreign-key columns that a relation manages.
+1. Skips `Virtual` and `@Ignore()` columns and the foreign-key columns a `@BelongsTo` or recursive relation writes (`relationKeyColumns(descriptor)`); a column a `@HasMany` or many-to-many names on the other table is written.
 2. Throws `OrmException('Field <col> cannot be null')` for a non-key, non-nullable column holding `null`, `undefined` or `''`.
 3. Leaves out columns whose value is `undefined`, so the table default applies. SQLite does not accept `DEFAULT` inside `VALUES`.
 4. Writes the rest through the column's converter (`toDB`), if any.

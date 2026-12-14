@@ -62,6 +62,6 @@ export class DefaultReplicaRouter extends ReplicaRouter {
   protected needsPrimary(primary: OrmDriver): boolean {
     const options = primary.Options;
     const sticky = (options.StickyPrimary ?? 'context') === 'context';
-    return options.ReadPreference === 'primary' || primary.CurrentTransaction !== undefined || (sticky && wroteInScope(primary));
+    return options.ReadPreference === 'primary' || primary.TransactionInScope !== undefined || (sticky && wroteInScope(primary));
   }
 }

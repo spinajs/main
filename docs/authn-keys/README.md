@@ -28,6 +28,10 @@ Add one ORM driver, for example `@spinajs/orm-sqlite` or `@spinajs/orm-postgres`
 | [Custom key strategies](09-custom-key-strategies.md) | `KeyStrategy`, the helpers and the protected hooks for writing or extending a strategy that verifies registered keys |
 | [Action hooks](11-action-hooks.md) | The `authn.key.register` and `authn.key.revoke` actions: refuse or observe a key registration or a revoke with an `ActionHook` |
 
+## Recipes
+
+Step-by-step guides for services that sign their requests, CLI sign-in with a device key, and tokens other services verify: [authn-keys recipes](recipes/README.md).
+
 ## Quick start
 
 Register a key for a CI runner and build the client assertion it sends as `Authorization: Bearer <jws>`:

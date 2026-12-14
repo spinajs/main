@@ -7,11 +7,13 @@ import type { Edge, StoredRead } from './graph.js';
 import { explore, implies as exactImplies, onlyVia as exactOnlyVia, reachers } from './monotone.js';
 import { namesRelation, selectedReachers } from './select.js';
 import type { Encoder } from './smt/encode.js';
+import { COMPANION } from './smt/caveats.js';
 import { Unsupported, and, not, or } from './smt/formula.js';
 import type { Formula } from './smt/formula.js';
 import { narrowedImplies } from './narrowing.js';
 import { bounded } from './smt/solve.js';
 import type { BoundedOptions, BoundedQuery } from './smt/solve.js';
+import { namesPrincipal } from './smt/universe.js';
 import type { Universe } from './smt/universe.js';
 import { confirm, matchesHolder, opaqueOf } from './verdict.js';
 import type { Counterexample, Verdict } from './verdict.js';
@@ -244,6 +246,14 @@ function merged(type: TypeName, a: readonly Edge[], b: readonly Edge[]): Scenari
   return { principal: x.principal, resource: x.resource, tuples: [...x.tuples, ...y.tuples.map((t) => ({ ...t, subject: rename(t.subject) }))] };
 }
 
+/**
+ * A check entering `state` may read a relation marked `companionsHold`, at any depth, where companions are not refused.
+ * Every read counts: `explore` keeps one path per holder, and a longer one behind it may end on the marked relation.
+ */
+function companionsMayHold(ir: PolicyIR, m: RewriteAutomaton, state: string): boolean {
+  return ir.principal.companions !== 'refuse' && m.readsFrom(state).some((r) => own(ir.types[r.type].relations, r.relation) && ir.types[r.type].relations[r.relation].companionsHold === true);
+}
+
 /** Exact `separated` on the monotone fragment: two paths with one principal type give one principal both permissions. */
 async function exactSeparated(ir: PolicyIR, a: Permission, b: Permission): Promise<Verdict> {
   const m = new RewriteAutomaton(ir);
@@ -252,12 +262,14 @@ async function exactSeparated(ir: PolicyIR, a: Permission, b: Permission): Promi
   const [ea, eb] = [explore(m, sa), explore(m, sb)];
   const opaque = opaqueOf(ir, ea, eb);
   if (!ea.monotone || !eb.monotone) return { result: 'unknown', engine: 'exact', opaque };
+  const companionsMeet = companionsMayHold(ir, m, sa) || companionsMayHold(ir, m, sb);
   let undecided = false;
   for (const x of ea.accepted) {
     for (const y of eb.accepted) {
       const s = merged(ir.permissions[a].type, x.edges, y.edges);
       if (s === undefined) {
-        undecided ||= instantiate(ir.permissions[a].type, x.edges).principal.type === instantiate(ir.permissions[a].type, y.edges).principal.type;
+        // A companion holds a marked relation for the principal, so a principal of another type may meet it.
+        undecided ||= instantiate(ir.permissions[a].type, x.edges).principal.type === instantiate(ir.permissions[a].type, y.edges).principal.type || companionsMeet;
         continue;
       }
       const got = await outcome(ir, s, [a, b]);
@@ -332,7 +344,7 @@ function holderAdmits(ir: PolicyIR, selectors: readonly string[], mode: 'without
       const outside = reach.every((r) => !r.behind.has(key) || readsOf(key).some((x) => namesRelation(ir, r.held, x.type, x.relation)));
       return outside || reach.some((r) => namesRelation(ir, r.held, t.object.type, t.relation) || r.behind.has(at));
     }
-    const names = wildcard || (t.subject.type === u.principal.type && t.subject.id === u.principal.id);
+    const names = wildcard || namesPrincipal(u, t.subject);
     // Here a public tuple on a named relation, or a member behind a subject set on it, still serves that holder.
     return !names || reach.some((r) => onHolder(ir, r.selector, t) || onRelation(ir, r.selector, t) || (r.behind.has(at) && (wildcard || r.selector === r.held)));
   };
@@ -370,7 +382,8 @@ async function isolated(ir: PolicyIR, type: TypeName, except: readonly string[],
 
 /** The object of `type` the principal's grants sit under, and the one the resource lies under: a resource of `type` is its own. */
 function sides(u: Universe, type: TypeName): [ObjectRef, ObjectRef] {
-  const [first, second] = u.objects[type];
+  // A companion appended after the k objects is never a side.
+  const [first, second] = u.objects[type].slice(0, u.k);
   if (second === undefined) throw new Unsupported(`isolated(${type}) needs k >= 2`);
   if (u.resource.type !== type) return [first, second];
   return u.resource.id === first.id ? [second, u.resource] : [first, u.resource];
@@ -382,8 +395,9 @@ function boundary(e: Encoder, u: Universe, type: TypeName): Formula[] {
   // A principal that is itself the resource is inside it: reaching itself crosses nothing.
   const out: Formula[] = [and(e.under(u.resource, t2), not(e.under(u.resource, t1))), not(e.under(u.principal, t2))];
   for (const [name, t] of [...e.tuples]) {
-    if (t.subject.relation === undefined && t.subject.type === u.principal.type && t.subject.id === u.principal.id) out.push(or(not({ var: name }), inside(t.object)));
+    if (t.subject.relation === undefined && namesPrincipal(u, t.subject)) out.push(or(not({ var: name }), inside(t.object)));
   }
+  for (const c of u.companions ?? []) out.push(or(not({ var: `${COMPANION}${c.type}` }), not(e.under(c, t2))));
   return out;
 }
 
