@@ -11,6 +11,9 @@
       "path": "packages/compiler/tsconfig.build.json"
     },
     {
+      "path": "packages/compiler-api/tsconfig.build.json"
+    },
+    {
       "path": "packages/configuration/tsconfig.build.json"
     },
     {
@@ -408,6 +411,9 @@
     },
     {
       "path": "packages/cache/tsconfig.build.json"
+    },
+    {
+      "path": "packages/cache-redis/tsconfig.build.json"
     },
     {
       "path": "packages/cache-orm/tsconfig.build.json"

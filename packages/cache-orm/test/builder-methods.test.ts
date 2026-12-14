@@ -55,6 +55,10 @@ describe('cache-orm select builder methods', function () {
     it('has no tags for an opaque select', () => {
       expect(CoOrder.query().where(RawQuery.create('Total > 1')).cacheTags()).to.eq(undefined);
     });
+
+    it('spells the table in lower case, as the tags a write bumps', () => {
+      expect(sqlite().select().from('CO_ORDER').where('Total', '>', 1).cacheTags()).to.deep.equal([anyTag('co_order')]);
+    });
   });
 
   describe('cacheKey()', () => {

@@ -1,11 +1,11 @@
 import { Log } from '@spinajs/log-common';
 import { Configuration } from '@spinajs/configuration-common';
 /* eslint-disable prettier/prettier */
-import { ModelToSqlConverter, NowExpression, ObjectToSqlConverter } from './interfaces.js';
+import { ModelToSqlConverter, NowExpression, ObjectToSqlConverter, SchemaExistsCompiler, TablesInCompiler } from './interfaces.js';
 import type { IColumnDescriptor, IDriverOptions, IPoolOptions, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionLevel, ITransactionOptions } from './interfaces.js';
 import { SyncService, DI, Container, Autoinject } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { UpdateQueryBuilder, SelectQueryBuilder, IndexQueryBuilder, DeleteQueryBuilder, InsertQueryBuilder, SchemaQueryBuilder, TruncateTableQueryBuilder, RawQuery, SessionSettingsQueryBuilder } from './builders.js';
+import { UpdateQueryBuilder, SelectQueryBuilder, IndexQueryBuilder, DeleteQueryBuilder, InsertQueryBuilder, SchemaQueryBuilder, TruncateTableQueryBuilder, RawQuery, SessionSettingsQueryBuilder, SchemaExistsQueryBuilder, TablesInQueryBuilder } from './builders.js';
 import type { Builder } from './builders.js';
 import { ConnectionSessionSettings } from './session-settings.js';
 import type { SessionSettings } from './session-settings.js';
@@ -99,11 +99,12 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
 
   /**
    * The transaction currently in scope on this async execution path, or `undefined` outside
-   * a transaction.
+   * a transaction. Once its COMMIT or ROLLBACK is sent it is no longer one to join: a `transactional`
+   * middleware or the unit of work opens its own; `TransactionRequired` refuses.
    */
   public get CurrentTransaction(): ITransactionContext | undefined {
     const ctx = this.TransactionStorage.getStore();
-    return ctx?.ended === true ? undefined : ctx;
+    return ctx?.ended === true || (ctx?.ending === true && this.ReroutesEndedTransaction) ? undefined : ctx;
   }
 
   /**
@@ -113,8 +114,14 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
    */
   protected readonly ReroutesEndedTransaction: boolean = true;
 
-  private _joinedTransaction(): ITransactionContext | undefined {
-    return this.ReroutesEndedTransaction ? this.CurrentTransaction : this.TransactionStorage.getStore();
+  /**
+   * The transaction a statement issued now runs in or waits for: `CurrentTransaction`, and also while its COMMIT or
+   * ROLLBACK is in flight. On SQL Server also once the transaction ended, so a read there is refused like every late
+   * statement. A read that must see the transaction's writes routes by it.
+   */
+  public get TransactionInScope(): ITransactionContext | undefined {
+    const ctx = this.TransactionStorage.getStore();
+    return this.ReroutesEndedTransaction && ctx?.ended === true ? undefined : ctx;
   }
 
   private _ansiQuotedIdentifiers: boolean | undefined;
@@ -173,12 +180,7 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
    * under session settings: they are transaction-local, and a cursor runs outside one.
    */
   public async canStreamNatively(): Promise<boolean> {
-    const opening = this.opened();
-    if (opening !== undefined) {
-      await opening;
-    }
-
-    return this.supportedFeatures().streaming === true && this.CurrentTransaction === undefined && (await this.sessionSettings()) === undefined;
+    return this.supportedFeatures().streaming === true && this.TransactionInScope === undefined && (await this.sessionSettings()) === undefined;
   }
 
   /**
@@ -367,6 +369,36 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
 
   /** The table's indexes, primary key included, sorted by name. Absent on a driver that cannot read them. */
   public tableIndexes?(name: string, schema?: string): Promise<LiveIndex[]>;
+
+  /** Whether the schema exists on this connection; on MySQL a schema is a database, on SQLite an attached database. */
+  public async schemaExists(schema: string): Promise<boolean> {
+    if (!this.Container?.hasRegistered(SchemaExistsCompiler)) {
+      throw new NotSupported(`driver ${this.constructor.name} cannot tell whether a schema exists`);
+    }
+
+    const rows: unknown = await new SchemaExistsQueryBuilder(this.Container, this, schema);
+    return Array.isArray(rows) && rows.length > 0;
+  }
+
+  /** Names of the tables and views in the schema, read in one statement; the connection's default schema when none is given. Empty when the schema does not exist. */
+  public async tablesIn(schema?: string): Promise<ReadonlySet<string>> {
+    if (!this.Container?.hasRegistered(TablesInCompiler)) {
+      throw new NotSupported(`driver ${this.constructor.name} cannot list the tables of a schema`);
+    }
+
+    const rows: unknown = await new TablesInQueryBuilder(this.Container, this, schema);
+    return new Set(Array.isArray(rows) ? rows.flatMap((row: { name?: unknown } | null) => (typeof row?.name === 'string' ? [row.name] : [])) : []);
+  }
+
+  /** The schemas this connection reads, in lookup order; on PostgreSQL its search path, `public` when it names none. */
+  public schemas(): string[] {
+    throw new NotSupported(`driver ${this.constructor.name} cannot list the schemas it reads`);
+  }
+
+  /** `options` changed so that a connection of this driver reads `schemas`, in that order; PGlite needs `Options.Shared` in them. */
+  public optionsForSchemas(_schemas: readonly string[], _options: IDriverOptions = this.Options): IDriverOptions {
+    throw new NotSupported(`driver ${this.constructor.name} cannot set the schemas a connection reads`);
+  }
 
   /** The table's foreign keys, one entry per column. Absent on a driver that cannot read them. */
   public tableForeignKeys?(name: string, schema?: string): Promise<LiveForeignKey[]>;
@@ -774,7 +806,7 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
       throw new OrmException(`isolation level ${options.isolation} not supported by driver ${this.Options.Driver}`);
     }
 
-    const active = this._joinedTransaction();
+    const active = this.TransactionInScope;
 
     // already inside a transaction — nest with a savepoint rather than opening a second one
     if (active) {
@@ -790,6 +822,7 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
     if ((active.ended === true || active.ending === true) && this.ReroutesEndedTransaction) {
       // its turn came once the outermost transaction's end statement started: it runs as a call made after the end
       close();
+      await this._afterEnd(active);
       return this._outermost(cb);
     }
     const inner: ITransactionLevel = { transaction: active, parent: level, held: false, waiting: [], running: new Set(), queued: [] };
@@ -908,7 +941,15 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
   /** A statement that reaches its turn once its transaction ended, or while its COMMIT or ROLLBACK is in flight, is late. */
   private _afterTurn<R>(ctx: ITransactionContext, level: ITransactionLevel, run: () => Promise<R>): Promise<R> {
     if (ctx.ended !== true && (ctx.ending !== true || !this.ReroutesEndedTransaction)) return this._track(level, run);
-    return this.ReroutesEndedTransaction ? this.outsideTransaction(() => this.withSessionSettings(run)) : run();
+    if (!this.ReroutesEndedTransaction) return run();
+    const outside = () => this.outsideTransaction(() => this.withSessionSettings(run));
+    // Run once the end settled: a write committed on its own while a ROLLBACK is in flight would otherwise queue its
+    // afterCommit callbacks on the transaction, and the rollback would drop them.
+    return ctx.ended === true || ctx.end === undefined ? outside() : ctx.end.then(outside);
+  }
+
+  private _afterEnd(ctx: ITransactionContext): Promise<void> {
+    return ctx.ended === true || ctx.end === undefined ? Promise.resolve() : ctx.end;
   }
 
   private _track<R>(level: ITransactionLevel, run: () => Promise<R>): Promise<R> {
@@ -970,6 +1011,7 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
    * starts synchronously, so a driver's own statement ordering is unchanged. A connection added at run time opens here first.
    */
   protected withSessionSettings<R>(run: () => Promise<R>): Promise<R> {
+    const active = this.TransactionInScope;
     return this._whenOpen(() => this._withSettings(run));
   }
 
@@ -998,6 +1040,8 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
 
     const ctx = await this._begin(options);
     ctx.depth = 0;
+    let markEnded: () => void = () => undefined;
+    ctx.end = new Promise<void>((resolve) => (markEnded = resolve));
 
     let result: R;
     try {
@@ -1023,6 +1067,7 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
         await this._dispose(ctx);
       } finally {
         ctx.ended = true;
+        markEnded();
       }
     }
 
@@ -1051,7 +1096,7 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
    * savepoint. A callback that throws is logged and never rethrown.
    */
   public async afterCommit(cb: () => void | Promise<void>): Promise<void> {
-    const active = this._joinedTransaction();
+    const active = this.TransactionInScope;
 
     if (!active) {
       await this._runAfterCommit([cb]);

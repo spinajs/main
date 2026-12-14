@@ -17,6 +17,8 @@ npm install @spinajs/fs-onedrive
 | [OneDrive provider](01-onedrive-provider.md) | `fsOneDrive`: provider configuration, the boot flow that creates the Graph client, and the current not-implemented surface |
 | [Extending the provider](02-extending-the-provider.md) | Subclass `fsOneDrive` to implement file operations through Graph, change the Graph endpoint or token, and select the subclass from config |
 
+Task-first guides: [Recipes](recipes/README.md).
+
 ## Quick start
 
 Configure a OneDrive provider next to the temp provider it needs, then resolve it by name.
