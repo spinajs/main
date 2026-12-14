@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import type { ExtractorContext } from '../context.js';
 import { resolveAlias } from '../symbols.js';
 import { calleeName } from '../decorators.js';

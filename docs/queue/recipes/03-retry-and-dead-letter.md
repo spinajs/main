@@ -10,7 +10,7 @@ A job that fails because a remote API timed out should run again after a pause; 
 
 ## What you need
 
-- Packages: `@spinajs/queue`, `@spinajs/durable` (for `NonRetryableError`), and a transport that executes the [delivery decision](../11-delivery-contract.md): STOMP, SQS with `retryMode: 'transport'`, or `MemoryQueueClient` in deferred mode in tests. AMQP retries with its own rules; see [Retry and dead letter](../../queue-amqp-transport/04-retry-and-dead-letter.md).
+- Packages: `@spinajs/queue`, `@spinajs/durable` (for `NonRetryableError`), and a transport that executes the [delivery decision](../11-delivery-contract.md): STOMP, AMQP ([Retry and dead-letter](../../queue-amqp-transport/04-retry-and-dead-letter.md)), SQS with `retryMode: 'transport'`, or `MemoryQueueClient` in deferred mode in tests.
 - Job tracking set up, as in [Run a background job](01-run-a-background-job.md#what-you-need).
 
 ## Steps
@@ -118,7 +118,7 @@ The decision table and every header: [Delivery contract](../11-delivery-contract
 - **`onFailed()` runs on every failed attempt.** Check `ctx.isFinal`, or the alert fires once per retry. Its own errors are logged and swallowed.
 - **`MaxAttempts` is fixed when the worker first receives the job.** Changing `maxRetries` later does not change jobs already in flight.
 - **Without a dead-letter channel** the decision names no channel, and what happens to the message is up to the transport. Give every job connection a `defaultQueueDeadLetterChannel`.
-- **A retried copy of a `dead` job is not run again** (with `queue.deduplicate` on, the default). On a transport that does not yet execute the decision (AMQP retries a `NonRetryableError`), the copy finds the row `dead` and is acked without running, so it never reaches the dead-letter channel. Read the job row instead.
+- **A retried copy of a `dead` job is not run again** (with `queue.deduplicate` on, the default). On a transport that does not yet execute the decision (SQS in its default `'redrive'` mode retries a `NonRetryableError`), the copy finds the row `dead` and is acked without running, so it never reaches the dead-letter channel. Read the job row instead.
 - **An invalid `backoff` or `onEventFailure` fails `consume()`** with `InvalidArgument`, and the configuration schema refuses it at boot.
 
 ## See also

@@ -33,6 +33,10 @@ The main entry imports no Node built-in and uses no Node global; Node-only code 
 | [Typed contracts](07-typed-contracts.md) | `typed()`: command, event and payload types from a contract shared with the server. |
 | [Errors and retries](08-errors-and-retries.md) | Every error the client produces, what `retryable` means, and how to retry. |
 
+## Recipes
+
+Task-by-task guides with working code: [http-socket-client recipes](recipes/README.md).
+
 ## Extension points
 
 The package has no DI registrations. You extend it through these seams:

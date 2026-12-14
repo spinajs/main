@@ -3,6 +3,16 @@
 Monorepo of the SpinaJS framework packages. Each package lives under `packages/` and is
 published independently to npm under the `@spinajs/` scope.
 
+## Start a new app
+
+```bash
+npm create spinajs@latest my-app
+```
+
+[Getting started](docs/getting-started.md) walks through the templates and the build, doctor and test loop.
+
+## Work on the framework
+
 ```bash
 npm install      # install once, at the repo root (npm workspaces)
 npm run build    # build every package
@@ -25,6 +35,7 @@ Spinajs apps send an anonymous usage event at most once a day: a hashed project 
 
 ## Documentation
 
+- [Getting started](docs/getting-started.md): create an app with `npm create spinajs`.
 - [What is new in 4.x](docs/whats-new-4.0.md): the manifest build, validation from types, generators, the typed client, and the path from `npm run build` to a deployed app.
 - [Upgrading to 4.0](docs/upgrading/4.0.md): breaking changes and the codemod.
 - [Documentation index](docs/README.md): every package, grouped by area.

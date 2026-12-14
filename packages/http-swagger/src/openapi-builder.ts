@@ -1,10 +1,11 @@
 import { Autoinject, ClassInfo, NewInstance, isTypedArray, type TypedArray } from '@spinajs/di';
-import { BaseController, IRoute, IRouteParameter, PROBLEM_DETAILS_SCHEMA, ParameterType, RouteType } from '@spinajs/http';
+import { BaseController, FromBody, IRoute, IRouteParameter, PROBLEM_DETAILS_SCHEMA, ParameterType, RouteType } from '@spinajs/http';
 import type { IDocumentedAnswer, IDocumentedHeader, IDocumentedRequestHeader, IRouteMiddlewareDoc, RouteMiddleware } from '@spinajs/http';
 import { Logger, Log } from '@spinajs/log';
 import { SCHEMA_SYMBOL, SchemaProvider } from '@spinajs/validation';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { safeParse } from '@spinajs/util';
+import { DateTime } from 'luxon';
 import {
   IOpenApiDocument,
   IOpenApiExample,
@@ -38,6 +39,9 @@ const INTERNAL_PARAMS = new Set<string>([
   'RequestTypeRouteArgs',
 ]);
 
+/** Header arguments read as sent: RouteArgs never refuses them, and the manifest records them as not sent. */
+const UNREFUSED_PARAMS = new Set<string>([ParameterType.UserAgent, ParameterType.Referer]);
+
 /**
  * ParameterType values that represent request body data
  */
@@ -63,6 +67,9 @@ const BODY_PARAMS = new Set<string>([
   ParameterType.RawBody,
   ParameterType.FromXml,
 ]);
+
+/** A set because `IRouteParameter.Type` is `ParameterType | string`, which no-unsafe-enum-comparison refuses to compare. */
+const FROM_BODY = new Set<string>([ParameterType.FromBody]);
 
 /**
  * Body params that are parsed from a multipart/form upload at runtime (see
@@ -241,6 +248,12 @@ function availablePlaceholders(placeholders: string[]): string {
   return placeholders.length > 0 ? `Available placeholders: ${placeholders.join(', ')}.` : 'The route declares no path placeholders at all.';
 }
 
+const isDateTime = (type: unknown): boolean => type === DateTime;
+
+/** A fresh node every call: `expandNamedSchemas` mutates the nodes it walks. */
+const dateTimeSchema = (): IOpenApiSchema => ({ type: 'string', format: 'date-time' });
+
+
 // Each build documents the current controllers with the current config; a cached builder
 // would carry the previous build's paths, tags and components into the next one.
 @NewInstance()
@@ -249,6 +262,8 @@ export class OpenApiBuilder {
   private document: IOpenApiDocument;
   private tags: Map<string, IOpenApiTag> = new Map();
   private registeredResponses: Set<string> = new Set();
+  /** Standard response components registered with the built-in description, which the first JSDoc text replaces. */
+  private builtInDescriptions: Set<string> = new Set();
   private registeredComponents: Set<string> = new Set();
   /** Per type name: whether its two flavours differ and therefore need two components. */
   private componentClaims: Map<string, { split: boolean }> = new Map();
@@ -259,6 +274,10 @@ export class OpenApiBuilder {
 
   @Autoinject(SchemaProvider)
   protected SchemaProviders!: SchemaProvider[];
+
+  /** The handler that reads `@Body()` arguments, an application's own `.as(FromBody)` included. */
+  @Autoinject(FromBody)
+  protected BodyArg!: FromBody;
 
   @Logger('http-swagger')
   protected Log!: Log;
@@ -288,6 +307,19 @@ export class OpenApiBuilder {
     if (config.security) {
       this.document.security = config.security;
     }
+  }
+
+  /**
+   * The body of a route whose only body argument is `param`: its own schema, or one field of its name, required only with
+   * `@Body({ required: true })`, when the `FromBody` handler reads it as one value. The other body decorators always pass
+   * the whole body.
+   */
+  protected singleBodySchema(param: IRouteParameter, schema: IOpenApiSchema): IOpenApiSchema {
+    if (!FROM_BODY.has(param.Type) || !this.BodyArg.readsValue(param)) return schema;
+    const name = param.Name || `param_${param.Index}`;
+    const options: unknown = param.Options;
+    const required = typeof options === 'object' && options !== null && 'required' in options && options.required === true;
+    return { type: 'object', properties: { [name]: schema }, ...(required ? { required: [name] } : {}) };
   }
 
   /**
@@ -325,7 +357,7 @@ export class OpenApiBuilder {
 
       if (!httpMethod) continue;
 
-      const operation = this.buildOperation(
+      const { operation, readsArguments } = this.buildOperation(
         controller.name,
         methodNameStr,
         route,
@@ -337,6 +369,8 @@ export class OpenApiBuilder {
       if (controller.instance) this.applyAccess(operation, controller.instance, methodNameStr);
       this.applyPolicies(operation, docCache, methodNameStr);
       if (controller.instance) this.applyMiddlewares(operation, controller.instance, methodName, route, `${httpMethod.toUpperCase()} ${fullPath}`);
+      // After the middlewares: a 400 one of them documents (idempotency) says more than the generic one.
+      if (readsArguments) this.implyBadRequest(operation);
 
       if (!this.document.paths[fullPath]) {
         this.document.paths[fullPath] = {};
@@ -596,7 +630,7 @@ ${line}` : line;
     methodDoc: IMethodDocumentation | undefined,
     tagName: string,
     fullPath: string,
-  ): IOpenApiOperation {
+  ): { operation: IOpenApiOperation; readsArguments: boolean } {
     const operation: IOpenApiOperation = {
       operationId: `${controllerName}_${methodName}`,
       tags: methodDoc?.tags || [tagName],
@@ -621,6 +655,9 @@ ${line}` : line;
 
     // Parameters other than path ones, kept in argument order.
     const otherParams: IOpenApiParameter[] = [];
+
+    // Query, header, cookie and @FromModel body arguments RouteArgs can refuse; path and body ones are counted below.
+    let otherReads = 0;
 
     // Process route parameters
     for (const [, param] of route.Parameters) {
@@ -650,6 +687,7 @@ ${line}` : line;
           }
 
           otherParams.push(this.registeredParameter(description, name, paramDoc));
+          otherReads++;
         }
 
         continue;
@@ -690,6 +728,9 @@ ${line}` : line;
 
       if (location) {
         otherParams.push(this.buildParameter(param, location, paramDoc, this.emittedParamName(param)));
+        if (!UNREFUSED_PARAMS.has(param.Type)) otherReads++;
+      } else if (param.Type === 'FromDbModel') {
+        otherReads++;
       }
     }
 
@@ -753,7 +794,16 @@ ${line}` : line;
       delete operation.parameters;
     }
 
-    return operation;
+    // RouteArgs converts, validates and hydrates every argument read from the request; a value that fails answers 400.
+    const readsArguments = declaredPlaceholders.size + otherReads + bodyParams.length + registeredBodies.length > 0;
+    return { operation, readsArguments };
+  }
+
+  /** The 400 of an operation that reads arguments, unless the JSDoc, `@Access` or a middleware documents one. */
+  private implyBadRequest(operation: IOpenApiOperation): void {
+    if (operation.responses['400']) return;
+    const badRequest = this.registerStandardResponse('400');
+    if (badRequest) operation.responses['400'] = { $ref: `#/components/responses/${badRequest}` };
   }
 
   /**
@@ -1474,7 +1524,7 @@ ${line}` : line;
         required: true,
         content: {
           [contentType]: {
-            schema: this.expandNamedSchemas(this.schemaFromParam(bp.param, bp.doc?.type)),
+            schema: this.singleBodySchema(bp.param, this.expandNamedSchemas(this.schemaFromParam(bp.param, bp.doc?.type))),
           },
         },
       };
@@ -1497,7 +1547,13 @@ ${line}` : line;
     // carry their own field name too. A single body param never reaches this branch.
     const formRequired: string[] = [];
 
+    // `FromBody` counts only `@Body()` arguments: the only one is read as the whole body whatever other body arguments
+    // the route has, so its schema is the root and the other arguments are fields next to it.
+    const fromBody = hasFile ? [] : bodyParams.filter((bp) => FROM_BODY.has(bp.param.Type));
+    const wholeBody = fromBody.length === 1 && !this.BodyArg.readsValue(fromBody[0].param) ? fromBody[0] : undefined;
+
     for (const bp of bodyParams) {
+      if (bp === wholeBody) continue;
       const name = bp.param.Name || `param_${bp.param.Index}`;
       const expanded = this.expandNamedSchemas(this.schemaFromParam(bp.param, bp.doc?.type));
       const isForm = bp.param.Type === ParameterType.FromForm || (bp.param.Type as string) === 'FromForm';
@@ -1534,15 +1590,22 @@ ${line}` : line;
         .map((bp) => bp.param.Name || `param_${bp.param.Index}`),
     ];
 
+    const fields: IOpenApiSchema = {
+      type: 'object',
+      properties,
+      ...(required.length > 0 ? { required } : {}),
+    };
+
+    const root = wholeBody ? this.expandNamedSchemas(this.schemaFromParam(wholeBody.param, wholeBody.doc?.type)) : undefined;
+    // A root that is no object (an array, a scalar) leaves no place for the other fields, so it stands alone.
+    const schema = !root ? fields : root.$ref || root.type === 'object' ? { allOf: [root, fields] } : root;
+
     return {
+      ...(wholeBody ? { description: wholeBody.doc?.description } : {}),
       required: true,
       content: {
         [contentType]: {
-          schema: {
-            type: 'object',
-            properties,
-            ...(required.length > 0 ? { required } : {}),
-          },
+          schema,
         },
       },
     };
@@ -1621,9 +1684,8 @@ ${line}` : line;
 
     this.ensureErrorSchema();
 
+    const responses = ((this.document.components ??= {}).responses ??= {});
     if (!this.registeredResponses.has(name)) {
-      const components = (this.document.components ??= {});
-      const responses = (components.responses ??= {});
       responses[name] = {
         description: description || STANDARD_RESPONSE_DESCRIPTIONS[statusCode] || name,
         content: {
@@ -1631,6 +1693,10 @@ ${line}` : line;
         },
       };
       this.registeredResponses.add(name);
+      if (!description) this.builtInDescriptions.add(name);
+    } else if (description && this.builtInDescriptions.has(name)) {
+      responses[name].description = description;
+      this.builtInDescriptions.delete(name);
     }
 
     return name;
@@ -1669,6 +1735,8 @@ ${line}` : line;
 
     // Case 2 — a named-model tag: replace the whole node with a $ref to its component.
     if (this.isNamedTypeTag(schema)) {
+      // The tag http's declaration parser gives a luxon date: no provider has a schema for it.
+      if (schema.description === 'DateTime') return dateTimeSchema();
       const ref = this.registerNamedComponent(schema.description as string, kind);
       if (ref) {
         return { $ref: ref };
@@ -1850,6 +1918,8 @@ ${line}` : line;
     if (runtimeType === Boolean) return { type: 'boolean' };
     if (runtimeType === Array) return { type: 'array', items: { type: 'string' } };
     if (runtimeType === Object) return { type: 'object' };
+    // Sent and answered as ISO text: `DateTimeHydrator` reads it, and luxon's toJSON() writes it.
+    if (isDateTime(runtimeType)) return dateTimeSchema();
 
     // Handle class types (DTO, Model classes) - reference by name
     if (typeof runtimeType === 'function' && runtimeType.name) {
@@ -1890,6 +1960,8 @@ ${line}` : line;
         return { type: 'object' };
       case 'array':
         return { type: 'array', items: { type: 'string' } };
+      case 'datetime':
+        return dateTimeSchema();
       default:
         // Could be a DTO/Model class name
         return { type: 'object', description: cleaned };

@@ -610,7 +610,15 @@ export class SqlUpdateQueryCompiler extends SqlQueryCompiler<UpdateQueryBuilder<
     super(builder, _container);
   }
 
+  /** The where compiler leaves an aggregate condition for HAVING, which an update has not: it would be dropped. */
+  protected refuseAggregateConditions(): void {
+    if (this._builder.Statements.some((s) => 'IsAggregate' in s && s.IsAggregate === true)) {
+      throw new InvalidArgument(`update of ${this._builder.Table} cannot take an aggregate column condition: it has no HAVING`);
+    }
+  }
+
   public compile(): ICompilerOutput {
+    this.refuseAggregateConditions();
     const table = this.table();
     const set = this.set();
     const where = this.where(this._builder);
@@ -684,7 +692,15 @@ export class SqlDeleteQueryCompiler extends SqlQueryCompiler<DeleteQueryBuilder<
     super(builder, _container);
   }
 
+  /** The where compiler leaves an aggregate condition for HAVING, which a delete has not: it would be dropped. */
+  protected refuseAggregateConditions(): void {
+    if (this._builder.Statements.some((s) => 'IsAggregate' in s && s.IsAggregate === true)) {
+      throw new InvalidArgument(`delete of ${this._builder.Table} cannot take an aggregate column condition: it has no HAVING`);
+    }
+  }
+
   public compile() {
+    this.refuseAggregateConditions();
     const _bindings = [];
     const _from = this.from();
     const _limit = this.limit();
@@ -836,8 +852,16 @@ export class SqlIndexQueryCompiler extends IndexQueryCompiler {
 
     return {
       bindings: [],
-      expression: `CREATE ${this._builder.Unique ? 'UNIQUE ' : ''}INDEX ${this.Quoter.quote(this._builder.Name)} ON ${this.Quoter.quote(this._builder.Table)} (${this._builder.Columns.map((c) => this.Quoter.quote(c)).join(',')});`,
+      expression: `CREATE ${this._builder.Unique ? 'UNIQUE ' : ''}INDEX ${this.Quoter.quote(this._builder.Name)} ON ${this.Quoter.quote(this._builder.Table)} (${this._builder.Columns.map((c) => this.Quoter.quote(c)).join(',')})${this._nullsNotDistinct()};`,
     };
+  }
+
+  /** A dialect whose profile declares `nullsNotDistinct` overrides this; elsewhere a plain index would let NULL members duplicate. */
+  protected _nullsNotDistinct(): string {
+    if (this._builder.NullsNotDistinct) {
+      throw new NotSupported(`index ${this._builder.Name}: this dialect cannot create a unique index with NULLS NOT DISTINCT`);
+    }
+    return '';
   }
 
   /** MySQL and MSSQL name the table; dialects with schema-wide index names override. */

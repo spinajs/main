@@ -56,3 +56,7 @@ It is also off when a CI variable is set (`CI`, `GITHUB_ACTIONS`, `GITLAB_CI`, `
 - The request runs in the background with a 2 second timeout. It never delays startup, and every failure is silent. When the collector cannot be reached, process exit can wait up to about 2 seconds for the timeout.
 - Processes that start at the same moment (cluster workers) can each send once.
 - The 24-hour limit and the one-time notice live in `usage.json` in the user's home directory. A container without a persistent home starts with an empty store on every start: it prints the notice and sends once per start (a crash-looping pod sends on every restart). Set `SPINAJS_USAGE_DISABLED=1` in such images, or mount the config directory.
+
+## Recipes
+
+Step-by-step guides for turning the ping off at the scope you need and checking what it would send: [usage recipes](recipes/README.md).
