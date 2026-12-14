@@ -60,7 +60,7 @@ const invoice = new Invoice({ Total: 5, IsAdmin: true } as Partial<Invoice>);
 
 1. `insert()`, `update()`, `archive()` and the unit of work call `model.toSql()`.
 2. `toSql()` resolves `ModelToSqlConverter` from the connection's container. `StandardModelToSqlConverter`:
-   - skips `Virtual` columns and foreign-key columns a relation manages;
+   - skips `Virtual` columns and the foreign-key columns a `@BelongsTo` or recursive relation writes (`relationKeyColumns(descriptor)`). The model's own key is written even when a many-to-many names a column of the same name as its `targetModelPKey`;
    - throws `OrmException` (`Field <name> cannot be null`) for a non-key, non-nullable column holding `null`, `undefined` or `''`;
    - writes `column.Converter.toDB(value, model, column, options)`, or the raw value;
    - writes each `@BelongsTo` foreign key from the related model's join column. Without a related model it writes the raw column; after a detach, `NULL`. The key goes through the foreign-key column's converter like any other column (`NULL` stays `NULL`); a driver's converter gets these keys from the protected `relationForeignKeys(model)` of the `ModelToSqlConverter` base class.
