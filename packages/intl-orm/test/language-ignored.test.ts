@@ -7,7 +7,7 @@ import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 
 import { TestConfiguration } from './common.js';
-import { Translatable, Translate } from '../src/index.js';
+import { IntlResource, Translatable, Translate } from '../src/index.js';
 import './migrations/Test_2022_06_28_01_13_00.js';
 
 @Migration('sqlite')
@@ -33,6 +33,15 @@ class LangCarrier extends Translatable {
 
   @Translate()
   public Text: string;
+
+  public heldLanguage() {
+    return this.Language;
+  }
+}
+
+async function storedRow(id: number) {
+  const rows = (await driver().executeOnDb(`SELECT Text, Language FROM lang_carrier WHERE Id = ${id}`, [], QueryContext.Select)) as { Text: string; Language: string | null }[];
+  return rows[0];
 }
 
 function driver(): SqliteOrmDriver {
@@ -91,5 +100,36 @@ describe('Translatable.Language is not a column', function () {
     row.setLanguage('en_GB');
 
     expect(row.dehydrate()).to.deep.eq({ Id: 1, Text: 'witaj' });
+  });
+
+  it('is not written by an update in another language', async () => {
+    const row = await LangCarrier.where('Id', 1).first();
+    row.setLanguage('en_GB');
+    row.Text = 'hello';
+
+    const sql = await sqlOf(() => row.update());
+
+    expect(sql.some((s) => s.includes('intl_resources'))).to.eq(true);
+    expect(sql.join('\n')).to.not.contain('Language');
+    expect(await storedRow(1)).to.deep.eq({ Text: 'witaj', Language: 'en_GB' });
+  });
+
+  it('is not taken from a row: an update in the default language writes the row', async () => {
+    const row = await LangCarrier.where('Id', 1).first();
+    row.Text = 'zmiana';
+    await row.update();
+
+    expect(await storedRow(1)).to.deep.eq({ Text: 'zmiana', Language: 'en_GB' });
+    expect(await IntlResource.where('Resource', 'LangCarrier')).to.have.length(0);
+    expect(row.heldLanguage()).to.eq(undefined);
+  });
+
+  it('is not taken from a row by refresh()', async () => {
+    const row = await LangCarrier.where('Id', 1).first();
+    await row.translate('pl_PL');
+
+    await row.refresh();
+
+    expect(row.heldLanguage()).to.eq('pl_PL');
   });
 });
