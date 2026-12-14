@@ -57,6 +57,7 @@ The section is read on every action and every run event, so a changed configurat
 | --- | --- |
 | [Operator actions](01-operator-actions.md) | What is recorded, the event, the actor, outcomes, reject trails, masking, limits. |
 | [Run outcomes](02-run-outcomes.md) | Which run events are recorded, the event, the actor, the error, configuration, failures, limits. |
+| [Recipes](recipes/README.md) | Step-by-step guides: record operator actions, keep a history of run outcomes. |
 
 ## Not this package
 

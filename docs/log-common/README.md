@@ -26,6 +26,10 @@ The package uses no `node:*` module. It runs in Node and in the browser.
 | [Batch queue](08-batch-queue.md) | `BatchQueue<T>`: size and interval flushing, a hard cap and requeue, for buffered targets |
 | [Perf instrumentation](09-perf-instrumentation.md) | The `Perf` facade, custom `PerfSink` receivers and the per-request scope backend |
 
+## Recipes
+
+Step-by-step guides for logging from a library and for publishing your own log target: [log-common recipes](recipes/README.md).
+
 ## Extension points at a glance
 
 | Extension point | How you plug in | Page |
