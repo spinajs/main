@@ -109,6 +109,7 @@ graphify-out/
 !/docs/audit-orm/
 !/docs/audit-scheduler/
 !/docs/authn/
+!/docs/authn-cache/
 !/docs/authn-http/
 !/docs/authn-keys/
 !/docs/authn-local/
@@ -131,6 +132,7 @@ graphify-out/
 !/docs/authz-queue/
 !/docs/authz-rbac/
 !/docs/authz-rebac/
+!/docs/authz-replay/
 !/docs/authz-testing/
 !/docs/authz-verify/
 !/docs/authz-workflow/
@@ -142,6 +144,7 @@ graphify-out/
 !/docs/client/
 !/docs/codemods/
 !/docs/compiler/
+!/docs/compiler-api/
 !/docs/configuration/
 !/docs/configuration-aws-secretmanager-protocol/
 !/docs/configuration-common/
@@ -207,6 +210,7 @@ graphify-out/
 !/docs/queue-templates-pdf/
 !/docs/reflection/
 !/docs/replay/
+!/docs/replay-orm/
 !/docs/scheduler/
 !/docs/scheduler-http/
 !/docs/session-provider-db/
@@ -236,6 +240,7 @@ graphify-out/
 !/docs/testing-orm/
 !/docs/threading/
 !/docs/tracing/
+!/docs/tracing-e2e/
 !/docs/upload/
 !/docs/usage/
 !/docs/users/
@@ -247,7 +252,10 @@ graphify-out/
 # docs-packages-end
 # Release upgrade guides ( not a package docs folder )
 !/docs/upgrading/
+# Cross-package recipes ( not a package docs folder )
+!/docs/recipes/
 # Top-level docs pages
+!/docs/getting-started.md
 !/docs/README.md
 !/docs/whats-new-4.0.md
 

@@ -6,9 +6,9 @@ import type { DecisionRecord, HostLog, Principal } from '@spinajs/authz';
 import { StaticModel, testHost } from '@spinajs/authz-testing';
 import { renderTemplate } from '@spinajs/log-common';
 import { DI } from '@spinajs/di';
-import { DefaultMigrationService, MIGRATION_DESCRIPTION_SYMBOL } from '@spinajs/orm';
+import { DefaultMigrationService, MIGRATION_DESCRIPTION_SYMBOL, QueryMiddleware } from '@spinajs/orm';
 import { DateTime } from 'luxon';
-import type { OrmDriver } from '@spinajs/orm';
+import type { OrmDriver, QueryBuilder } from '@spinajs/orm';
 import type { IContainer } from '@spinajs/di';
 
 import { AUDIT_CONNECTION, AuthzDecisionLogFacts_2026_11_06_00_00_00, AuthzDecisionLogTenant_2026_11_26_00_00_00, AuthzDecisionLog_2026_11_04_00_00_00, DECISION_LOG_TABLE, DbDecisionLog, readDecisionRecord } from '../src/audit/index.js';
@@ -191,6 +191,28 @@ describe('authz-orm DbDecisionLog', function () {
         expect(await readDecisionRecord(full.id)).to.deep.equal({ record: full, truncated: [] });
         expect((await readDecisionRecord('0192f0c4-7a10-7c3e-9b2a-1f2e3d4c5b6d'))?.record).to.deep.equal(record({ id: '0192f0c4-7a10-7c3e-9b2a-1f2e3d4c5b6d', durationMs: 1 }));
         expect(await readDecisionRecord('0192f0c4-7a10-7c3e-9b2a-000000000000')).to.equal(undefined);
+      });
+
+      it('marks its read as one no scope confines, which tenancy-orm refuses inside a tenant', async () => {
+        await reset();
+        const seen: string[] = [];
+        class MarkRecorder extends QueryMiddleware {
+          afterQueryCreation(): void {}
+          beforeQueryExecution(query: QueryBuilder): void {
+            seen.push(query.Context.unconfined ?? 'unmarked');
+          }
+          afterQueryExecution(): void {}
+        }
+        DI.register(MarkRecorder).as(QueryMiddleware);
+        DI.uncache(Array.ofType(QueryMiddleware));
+        try {
+          await readDecisionRecord(record().id);
+        } finally {
+          DI.unregister(MarkRecorder);
+          DI.uncache(MarkRecorder);
+          DI.uncache(Array.ofType(QueryMiddleware));
+        }
+        expect(seen).to.deep.equal(['readDecisionRecord']);
       });
 
       it('a captured record read back re-hashes to its inputsHash, with undefined, NaN and a bigint in env', async () => {

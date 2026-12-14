@@ -1,5 +1,6 @@
 import { expect } from 'chai';
 import { readFileSync } from 'node:fs';
+import { readPluginList } from '@spinajs/compiler-api';
 import type { Diagnostic } from '@spinajs/manifest';
 import { createContext } from '../../src/context.js';
 import { checkNPlusOne, isStrictOrm } from '../../src/extractors/n-plus-one.js';
@@ -7,7 +8,7 @@ import { createProgramFromTsconfig } from '../../src/program.js';
 
 function analyze(fixture: string): { strict: boolean; diagnostics: Diagnostic[] } {
   const loaded = createProgramFromTsconfig(`test/fixtures/${fixture}/tsconfig.json`);
-  const ctx = createContext(loaded, fixture, `test/fixtures/${fixture}`);
+  const ctx = createContext(loaded, fixture, `test/fixtures/${fixture}`, { trusted: readPluginList(`test/fixtures/${fixture}`) });
   for (const file of loaded.sourceFiles) checkNPlusOne(ctx, file);
   return { strict: isStrictOrm(loaded.program, loaded.checker), diagnostics: ctx.diagnostics.filter((d) => d.code === 'ORM101' || d.code === 'ORM102') };
 }

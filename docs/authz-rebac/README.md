@@ -4,6 +4,8 @@ The ReBAC model of SpinaJS authorization: access follows relation tuples (`doc:d
 
 It does **not** register the model for you: the app builds a `RebacModel` and registers it next to RBAC or ABAC. The engine and `AuthzAdmin` live in [`@spinajs/authz`](../authz/README.md); this package adds the model, its tuple stores, its list term and its admin commands.
 
+Task-first guides with working code: [Recipes](./recipes/README.md).
+
 ## Install
 
 ```sh
@@ -60,6 +62,10 @@ authz: {
 ```
 
 Write tuples through `AuthzAdmin` (`tuple.write`, [Tuple administration](05-tuple-administration.md)) or the store, and run the migrations `AuthzRebac_2026_10_21_00_00_00` and `AuthzRebacCaveats_2026_11_06_00_00_00` on the `authz` connection.
+
+## What it compiles to
+
+For the [policy IR](../authz-ir/README.md), namespaces map onto IR types almost one to one: relations are stored tuples of `authz_rebac_tuple`, a conditional subject type is admitted under its caveat, and permissions keep their rewrite. An OpenFGA model can be exported from the IR and imported as an `authz.rebac` config ([OpenFGA](../authz-ir/04-openfga.md)). See [Compiling models](../authz-ir/02-compiling-models.md#what-each-model-compiles-to).
 
 ## Related packages
 
