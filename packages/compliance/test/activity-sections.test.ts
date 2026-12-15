@@ -13,6 +13,7 @@ import { DeletionsSource, DenialsSource, IntegritySource, PersonalReadsSource, S
 import type { EvidenceOptions } from '../src/index.js';
 import { MemoryDecisionLog, REPORT, REPORTS, decision, event, inTenant, seed } from './fixtures/logs.js';
 import { manifestWith } from './fixtures/manifest.js';
+import { auditModule, eachPage, notInstalled } from '../src/sections/trails.js';
 
 const window = { from: new Date('2026-10-01T00:00:00Z'), to: new Date('2026-12-31T23:59:59Z') };
 const all: EvidenceOptions = { scope: 'all' };
@@ -65,16 +66,17 @@ describe('activity evidence sections', function () {
       { subjectType: 'invoices', count: 2 },
       { subjectType: 'users', count: 1 },
     ]);
-    expect(data.subjectErasures.map((e) => [e.trail, e.subject?.id, e.actor, e.redacted])).to.deep.equal([['history', '9', 'user:admin', 4]]);
-    expect(data.dataSubjectErasures.map((e) => [e.trail, e.subject?.id, e.redacted, e.at])).to.deep.equal([['default', 'users:42', 2, '2026-11-15T10:00:00.000Z']]);
-    expect(data.privacyErasures.map((e) => [e.subject?.id, e.actor])).to.deep.equal([['users:42', 'user:dpo']]);
+    expect(data.subjectErasures.map((e) => [e.trail, e.subjectType, e.actor, e.redacted])).to.deep.equal([['history', 'users', 'user:admin', 4]]);
+    expect(data.dataSubjectErasures.map((e) => [e.trail, e.subjectType, e.redacted, e.at])).to.deep.equal([['default', 'data_subject', 2, '2026-11-15T10:00:00.000Z']]);
+    expect(data.dataSubjectErasures[0]).to.not.have.property('subject');
+    expect(data.privacyErasures.map((e) => [e.subjectType, e.actor])).to.deep.equal([['data_subject', 'user:dpo']]);
     expect(data.unreadable.map((u) => u.trail)).to.deep.equal(['logged', 'orphan']);
   });
 
   it('personal-reads: counts read events per subject type and actor type, every page of the window', async () => {
-    const many = Array.from({ length: 1001 }, (_, i) => event({ kind: 'read', action: 'patient.read', subject: { type: 'patients', id: String(i) }, actor: 'user:7' }));
+    const many = Array.from({ length: 1001 }, (_, i) => event({ kind: 'read', action: 'patient.read', subject: { type: 'patients', id: String(i) }, actor: 'user:7', data: { email: 'a@b.c' } }));
     await seed('default', many);
-    await seed('history', [event({ kind: 'read', action: 'invoice.read', subject: { type: 'invoices', id: '1' }, actor: 'service:billing' }), event({ kind: 'action', action: 'invoice.export' })]);
+    await seed('history', [event({ kind: 'read', action: 'invoice.read', subject: { type: 'invoices', id: '1' }, actor: 'service:billing', at: new Date('2026-10-02T00:00:00Z') }), event({ kind: 'action', action: 'invoice.export' })]);
 
     const data = (await new PersonalReadsSource().collect(manifest, window, all))!.data;
 
@@ -84,7 +86,27 @@ describe('activity evidence sections', function () {
       { subjectType: 'patients', actorType: 'user', count: 1001 },
     ]);
     expect(data.first).to.have.length(100);
-    expect(data.first[0]).to.include({ trail: 'default', action: 'patient.read', actor: 'user:7' });
+    expect(data.first[0]).to.include({ trail: 'history', action: 'invoice.read', actor: 'service:billing' });
+    expect(data.first[1]).to.include({ trail: 'default', action: 'patient.read', actor: 'user:7' });
+    expect(data.first[1]).to.not.have.property('data');
+
+    const audit = (await auditModule())!;
+    const pages: Array<[string, number]> = [];
+    await eachPage(audit, window, all, { kinds: ['read'] }, (trail, page) => {
+      if (page.length > 0) pages.push([trail, page.length]);
+    });
+    expect(pages).to.deep.equal([
+      ['default', 1000],
+      ['default', 1],
+      ['history', 1],
+    ]);
+  });
+
+  it('optional @spinajs/audit: only a missing @spinajs/audit itself means not installed', () => {
+    const missing = (message: string) => Object.assign(new Error(message), { code: 'ERR_MODULE_NOT_FOUND' });
+    expect(notInstalled(missing("Cannot find package '@spinajs/audit' imported from /app/node_modules/@spinajs/compliance/lib/sections/trails.js"))).to.equal(true);
+    expect(notInstalled(missing("Cannot find package 'luxon' imported from /app/node_modules/@spinajs/audit/lib/audit.js"))).to.equal(false);
+    expect(notInstalled(new Error("Cannot find package '@spinajs/audit'"))).to.equal(false);
   });
 
   it('security: counts security events by action and outcome', async () => {
@@ -119,12 +141,12 @@ describe('activity evidence sections', function () {
     expect((await collectEvidence(manifest, window)).notes).to.include('denials: no DecisionLogReader is registered (import @spinajs/authz-orm/audit with a database decision log)');
 
     DI.register(MemoryDecisionLog).as(DecisionLogReader);
-    MemoryDecisionLog.records = [{ record: decision({ id: 'd1', allowed: true, permission: 'invoice:read' }) }, { record: decision({ id: 'd2', allowed: false, permission: 'invoice:approve', reason: 'not an accountant', facts: { principal: { type: 'user', id: '1' } } }) }, { record: decision({ id: 'd3', allowed: false, permission: 'invoice:approve', at: '2027-01-01T00:00:00.000Z' }) }];
+    MemoryDecisionLog.records = [{ record: decision({ id: 'd1', allowed: true, permission: 'invoice:read' }) }, { record: decision({ id: 'd2', allowed: false, permission: 'invoice:approve', reason: 'not an accountant', tenant: 'acme', facts: { principal: { type: 'user', id: '1' } } }) }, { record: decision({ id: 'd3', allowed: false, permission: 'invoice:approve', at: '2027-01-01T00:00:00.000Z' }) }];
 
     const data = (await new DenialsSource().collect(manifest, window, all))!.data;
 
     expect(data.summary).to.deep.equal({ total: 2, denied: 1, byPermission: { 'invoice:read': { allowed: 1, denied: 0 }, 'invoice:approve': { allowed: 0, denied: 1 } } });
-    expect(data.first).to.deep.equal([{ id: 'd2', at: '2026-11-15T10:00:00.000Z', domain: 'default', principal: 'user:1', permission: 'invoice:approve', resource: { type: 'invoice', id: '7' }, reason: 'not an accountant', policyHash: 'p' }]);
+    expect(data.first).to.deep.equal([{ id: 'd2', at: '2026-11-15T10:00:00.000Z', domain: 'default', principal: 'user:1', permission: 'invoice:approve', resource: { type: 'invoice', id: '7' }, reason: 'not an accountant', tenant: 'acme', policyHash: 'p' }]);
   });
 
   it("two tenants: scope 'current' inside acme reads acme's records only; scope 'all' inside acme fails naming --all-tenants", async () => {

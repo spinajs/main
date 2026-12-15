@@ -2,8 +2,8 @@ import { Injectable } from '@spinajs/di';
 
 import { EvidenceSource } from '../bundle.js';
 import type { EvidenceOptions, EvidenceSection, EvidenceWindow } from '../bundle.js';
-import { MISSING_AUDIT, auditModule, flat, readFailed, readTrails } from './trails.js';
-import type { UnreadableTrail } from './trails.js';
+import type { UnreadableTrail } from './refs.js';
+import { MISSING_AUDIT, Tally, auditModule, eachPage, readFailed } from './trails.js';
 
 export interface SecurityData {
   readonly total: number;
@@ -21,16 +21,12 @@ export class SecuritySource extends EvidenceSource {
   public async collect(_manifest: unknown, window: EvidenceWindow, options: EvidenceOptions): Promise<EvidenceSection<SecurityData> | undefined> {
     const audit = await auditModule();
     if (audit === undefined) return undefined;
-    const { read, unreadable } = await readTrails(audit, window, options, { kinds: ['security'] }).catch(readFailed(this.id, options));
-    const events = flat(read);
-    const counts = new Map<string, { action: string; outcome: string; count: number }>();
-    for (const [, e] of events) {
-      const key = JSON.stringify([e.action, e.outcome]);
-      const row = counts.get(key) ?? { action: e.action, outcome: e.outcome, count: 0 };
-      row.count += 1;
-      counts.set(key, row);
-    }
-    const sorted = [...counts].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, row]) => row);
-    return { id: this.id, title: 'Security events', data: { total: events.length, counts: sorted, unreadable }, sources: ['audit-log'] };
+    const counts = new Tally<{ action: string; outcome: string }>();
+    let total = 0;
+    const unreadable = await eachPage(audit, window, options, { kinds: ['security'] }, (_trail, page) => {
+      total += page.length;
+      for (const e of page) counts.add([e.action, e.outcome], () => ({ action: e.action, outcome: e.outcome }));
+    }).catch(readFailed(this.id, options));
+    return { id: this.id, title: 'Security events', data: { total, counts: counts.sorted(), unreadable }, sources: ['audit-log'] };
   }
 }
