@@ -8,11 +8,11 @@ import type { CaptureInterest, CapturedWrite, OrmDriver, QueryBuilder } from '@s
 
 import { ErasureFailed, PrivacyConfigError, PrivacyListener, privacy } from '../src/index.js';
 import type { ErasureReport, PrivacyEvent } from '../src/index.js';
-import { Alias, LetterPart, NewsletterLink, NewsletterTag, RemoteLetter, RemoteNote } from './models/erase.js';
+import { Alias, LetterPart, MailPart, NewsletterLink, NewsletterTag, RemoteLetter, RemoteMail, RemoteNote, Stamp } from './models/erase.js';
 import { Address, GRAPH_MODELS, Team, TeamMember } from './models/graph.js';
 import { Holder, Spot } from './models/keys.js';
 import { Seat } from './models/refused.js';
-import { boot, shutdown } from './support/db.js';
+import { CONFIG, boot, shutdown } from './support/db.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -333,6 +333,27 @@ describe('erase across two connections through deleted rows', function () {
     failUsers = false;
     await eraseUser(42);
     expect(await row('letter_parts', 1)).to.include({ Text: null, LetterId: null });
+  });
+});
+
+describe('erase across three connections through deleted rows', function () {
+  this.timeout(30000);
+
+  before(async () => {
+    const db = { ...CONFIG.db, Connections: [...CONFIG.db.Connections, { Driver: 'orm-driver-sqlite', Name: 'third', Filename: ':memory:' }] };
+    await boot({ config: { db }, extra: [RemoteMail, Stamp, MailPart], register: (c: IContainer) => c.register(FailsUserWrites).as(QueryMiddleware) });
+    await seed({ users: [{ Id: 42, Email: 'ann@example.com', Name: 'Ann' }], stamps: [{ Id: 1, Code: 'secret-stamp' }] });
+    await (await sqlite('remote')).insert().into('remote_mails').values([{ Id: 1, UserId: 42, Subject: 'hello' }]);
+    await (await sqlite('third')).insert().into('mail_parts').values([{ Id: 1, MailId: 1, StampId: 1, Text: 'secret' }]);
+  });
+  after(shutdown);
+
+  it('commits an outward row reached through a deleted row and a nullified key before both, so a rerun finds it', async () => {
+    failUsers = true;
+    await expect(eraseUser(42)).to.be.rejectedWith(ErasureFailed, /users table locked/);
+    failUsers = false;
+    await eraseUser(42);
+    expect(await row('stamps', 1)).to.include({ Code: null });
   });
 });
 
