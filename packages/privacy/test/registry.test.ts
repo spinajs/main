@@ -5,7 +5,7 @@ import { ModelBase } from '@spinajs/orm';
 
 import { DataSubject, PrivacyConfigError, dataSubjectKey, registerPersonalData } from '../src/index.js';
 import type { PersonalDataRegistry } from '../src/index.js';
-import { BadDuration, BadNotNull, ConstantUniqueEmail, GhostColumn, IndexedNickname, NoTimestamps } from './models/refused.js';
+import { BadDuration, BadNotNull, BadRetentionFrom, ConstantUniqueEmail, DeletedNotNull, GhostColumn, IndexedNickname, Keyless, NoTimestamps, SecondUsers, Staff, TableUniqueNullable } from './models/refused.js';
 import { Device, Newsletter, Order, OrderNote, Phonebook, User } from './models/shop.js';
 import { boot, shutdown } from './support/db.js';
 
@@ -53,9 +53,9 @@ describe('personal-data registry', function () {
       expect(registry().personal(OrderNote)!.columns.map((c) => [c.column, c.purpose])).to.deep.eq([['Text', 'delivery instructions']]);
     });
 
-    it('lets a model erased by delete keep a NOT NULL personal column without erasedValue', () => {
+    it('resolves model-level retention', () => {
       const spec = registry().personal(Newsletter)!;
-      expect([spec.erase, spec.columns[0].column, spec.columns[0].nullable]).to.deep.eq(['delete', 'Email', false]);
+      expect([spec.erase, spec.retention]).to.deep.eq(['delete', { ms: 365 * DAY, from: 'SubscribedAt' }]);
     });
 
     it('lists every personal model the ORM loaded', () => {
@@ -98,6 +98,32 @@ describe('personal-data registry', function () {
 
     it('refuses a retention it cannot parse', async () => {
       await expect(boot({ extra: BadDuration })).to.be.rejectedWith(PrivacyConfigError, /BadDuration\.Phone.*soon/);
+    });
+
+    it('refuses a NOT NULL column without erasedValue on a model erased by delete', async () => {
+      await expect(boot({ extra: DeletedNotNull })).to.be.rejectedWith(PrivacyConfigError, /DeletedNotNull\.Email.*erasedValue/);
+    });
+
+    it('refuses the default erased value on a column the table declares unique', async () => {
+      await expect(boot({ extra: TableUniqueNullable })).to.be.rejectedWith(PrivacyConfigError, /TableUniqueNullable\.Email.*unique/);
+    });
+
+    it('refuses retentionFrom naming a column the table lacks', async () => {
+      await expect(boot({ extra: BadRetentionFrom })).to.be.rejectedWith(PrivacyConfigError, /retentionFrom names ChangedAt/);
+    });
+
+    it('refuses a personal model without a single-column key', async () => {
+      await expect(boot({ extra: Keyless })).to.be.rejectedWith(PrivacyConfigError, /Keyless.*single-column primary key/);
+    });
+
+    it('refuses two data subjects of one type', async () => {
+      await expect(boot({ extra: SecondUsers })).to.be.rejectedWith(PrivacyConfigError, /type users is taken by/);
+    });
+
+    it('does not inherit a data subject mark', async () => {
+      const staff = await boot({ extra: Staff });
+      expect(staff.subjects().map((s) => s.id)).to.deep.eq(['User']);
+      expect(staff.personal(Staff)!.table).to.eq('staff');
     });
   });
 

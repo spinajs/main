@@ -19,7 +19,7 @@ export class Order extends ModelBase<Order> {
 | --- | --- | --- |
 | `category` | `identity`, `contact`, `address`, `financial`, `health`, `location`, `behaviour`, `credential` or `other` | required |
 | `erasedValue` | what erasure writes into the column: a constant, `null`, or `'unique'` | `null` |
-| `retention` | how long the value is kept: `90d`, `26w`, `2y` (units `ms`, `s`, `m`, `h`, `d`, `w`, `y`; a year is 365 days) | kept |
+| `retention` | how long the value is kept: `90d`, `26w`, `2y` (units `ms`, `s`, `m`, `h`, `d`, `w`, `y`; a year is 365 days, whole years only) | kept |
 | `retentionFrom` | the column the retention counts from | the model's `@CreatedAt` column |
 | `purpose` | free text for the data map (purpose of processing) | none |
 
@@ -36,7 +36,7 @@ again replaces its options.
 export class Newsletter extends ModelBase<Newsletter> {
   @Primary() public Id: number;
   public UserId: number;
-  @PersonalData({ category: 'contact' }) public Email: string;
+  @PersonalData({ category: 'contact', erasedValue: '' }) public Email: string;
 }
 ```
 
@@ -48,7 +48,8 @@ export class Newsletter extends ModelBase<Newsletter> {
 
 Blanking is the default because the law often requires a row to stay (an invoice, an order) while the person's data
 in it goes, and because the foreign keys of other rows stay valid. Mark a model `erase: 'delete'` when its rows have
-no meaning without the person (a newsletter subscription).
+no meaning without the person (a newsletter subscription). Its personal columns still need an erased value the
+column accepts: a row reached from another person's data is blanked, not deleted.
 
 ## `@DataSubject` on the model of people
 
@@ -85,12 +86,15 @@ registerPersonalData(User, 'Email', { category: 'contact', erasedValue: 'unique'
   so a unique index stays satisfied after the second erasure. Use it on a text column.
 
 The registry reads a column as unique when the table says so (a `UNIQUE` constraint or unique index the driver
-reports), when its `@Column({ unique: true })` says so, or when a unique `@Index` of the model holds the column. On SQL
-Server a unique nullable column admits one `NULL` only: that is the driver's rule, and `'unique'` avoids it.
+reports), when its `@Column({ unique: true })` says so, or when a unique `@Index` of the model holds the column.
+`null` is refused on a unique column on every driver: SQL Server admits one `NULL` per unique index and PostgreSQL 15+
+`NULLS NOT DISTINCT` none, and the registry does not look at the driver; use `'unique'`.
 
 ## Start-up refusals
 
-`PersonalDataRegistry` throws `PrivacyConfigError` when it resolves, naming the model and column, for:
+`PersonalDataRegistry` throws `PrivacyConfigError` when it is first resolved, naming the model and column. Resolve it
+once at boot (`await DI.resolve(PersonalDataRegistry)`) to fail at start-up rather than at the first export or erasure.
+It refuses:
 
 1. a personal column the model's table does not have;
 2. a constant `erasedValue` (or the default `null`) on a column under a unique index: use `erasedValue: 'unique'`;
@@ -100,13 +104,12 @@ Server a unique nullable column admits one `NULL` only: that is the driver's rul
 5. a personal model or data subject without a single-column primary key;
 6. two data subjects with the same type.
 
-A column of a model erased by `delete` is never written by erasure, so 2 and 4 apply to it only when it has a
-`retention` of its own. An unknown `category`, and a data subject type that is empty or holds `:`, are refused when the
-mark is made.
+An unknown `category`, and a data subject type that is empty or holds `:`, are refused when the mark is made.
 
 ### Nullability known only from the table
 
 Whether a column is nullable is known only once the ORM read the table: before that, a column a decorator declared
 reports `Nullable: false` whatever the database says (the same rule `@spinajs/orm` applies to orphan policies). When the
 table info is not loaded (the table does not exist yet, or the ORM booted without reading it), the column's spec holds
-`nullable: undefined`, refusals 1 and 4 are not made, and the check moves to the first erasure of that model.
+`nullable: undefined`, and refusal 1, the `retentionFrom` check of 3, the table-reported unique indexes of 2 and
+refusal 4 are not made; the first erasure of that model re-checks nullability only.

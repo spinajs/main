@@ -98,8 +98,8 @@ function columnSpec(d: IModelDescriptor, column: string, o: PersonalDataOptions,
   // As resolveOrphanPolicy of @spinajs/orm: only a column the database described (NativeType) has a known Nullable.
   const nullable = c?.NativeType ? c.Nullable : undefined;
   const erased: ErasedValue = o.erasedValue === 'unique' ? { kind: 'unique' } : { kind: 'value', value: o.erasedValue ?? null };
-  // A row erased by delete never has its columns written, unless retention blanks them first.
-  if ((model?.erase ?? 'blank') === 'blank' || o.retention !== undefined) assertWritable(at, erased, isUnique(d, column, c), nullable);
+  // Also for a model erased by delete: its rows are blanked when reached outward from a subject or step.
+  assertWritable(at, erased, isUnique(d, column, c), nullable);
   return {
     column,
     category: o.category,

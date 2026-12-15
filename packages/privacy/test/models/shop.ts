@@ -33,13 +33,14 @@ export class OrderNote extends ModelBase<OrderNote> {
 // As a model of another package is marked: without a decorator on the class.
 registerPersonalData(OrderNote, 'Text', { category: 'other', purpose: 'delivery instructions' });
 
-@PersonalData.Model({ erase: 'delete' })
+@PersonalData.Model({ erase: 'delete', retention: '1y', retentionFrom: 'SubscribedAt' })
 @Connection('sqlite')
 @Model('newsletters')
 export class Newsletter extends ModelBase<Newsletter> {
   @Primary() public Id: number;
   public UserId: number;
-  @PersonalData({ category: 'contact' }) public Email: string;
+  @PersonalData({ category: 'contact', erasedValue: '' }) public Email: string;
+  public SubscribedAt: DateTime;
 }
 
 // @Uuid() declares its column before the table is read: a column the ORM knows whose nullability it does not.
@@ -80,6 +81,7 @@ export const TABLES: Readonly<Record<string, (t: TableQueryBuilder) => void>> = 
   newsletters: (t) => {
     t.int('UserId').notNull();
     t.text('Email').notNull();
+    t.dateTime('SubscribedAt').notNull();
   },
   devices: (t) => {
     t.int('UserId').notNull();
@@ -97,5 +99,13 @@ export const TABLES: Readonly<Record<string, (t: TableQueryBuilder) => void>> = 
   bad_duration: (t) => {
     t.text('Phone');
     t.dateTime('CreatedAt').notNull();
+  },
+  deleted_not_null: (t) => t.text('Email').notNull(),
+  second_users: (t) => t.text('Email'),
+  bad_retention_from: (t) => t.text('Phone'),
+  table_unique_nullable: (t) => t.text('Email').unique(),
+  staff: (t) => {
+    t.text('Email').notNull().unique();
+    t.text('Name');
   },
 };
