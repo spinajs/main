@@ -33,6 +33,10 @@ describe('a tenant connection opens only on the schema marked for its row', func
     await clearTenants();
   });
 
+  afterEach(async () => {
+    await placed.base.executeOnDb('DROP SCHEMA IF EXISTS t_acme, t_delta, t_eps, t_zeta CASCADE', [], QueryContext.Schema);
+  });
+
   const refusal = (tenant: string): Promise<unknown> =>
     runInTenant(tenant, async () => await LcpDocument.all()).then(
       () => undefined,

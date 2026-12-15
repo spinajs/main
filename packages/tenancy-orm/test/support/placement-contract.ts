@@ -6,7 +6,9 @@ import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 
+import { TENANT_SCHEMA_MARK } from '../../src/index.js';
 import { TestTenantModels } from './tenant-models.js';
+import { SUITE_TOKEN } from './tenants.js';
 
 /** A shared table of connection `pc`. The connection exists only in the apps of `bootContractApp()`. */
 @Connection('pc')
@@ -46,15 +48,22 @@ export class FakeSchemas {
   }
 }
 
-/** The catalog the sqlite connection `pc` answers with once `install()`ed: `tables` in each of `schemas`, nothing elsewhere. */
+/**
+ * The catalog the sqlite connection `pc` answers with once `install()`ed: `tables` in each of `schemas`, nothing
+ * elsewhere; while `marked`, each of `schemas` carries the mark of the tenant `t_<id>` names, as seedTenant() writes it.
+ */
 export class FakeCatalog {
   public schemas = new Set<string>(['t_acme']);
 
   public tables = new Set<string>(['pc_docs']);
 
+  public marked = true;
+
   public install(driver: OrmDriver): void {
+    const comment = driver.schemaComment.bind(driver);
     driver.schemaExists = (schema) => Promise.resolve(this.schemas.has(schema));
     driver.tablesIn = (schema) => Promise.resolve(schema !== undefined && this.schemas.has(schema) ? this.tables : new Set<string>());
+    driver.schemaComment = (schema) => (this.marked && this.schemas.has(schema) ? Promise.resolve(`${TENANT_SCHEMA_MARK}${schema.replace(/^t_/, '')}:${SUITE_TOKEN}`) : comment(schema));
   }
 }
 

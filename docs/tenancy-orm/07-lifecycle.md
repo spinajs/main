@@ -122,6 +122,39 @@ being deleted. The drop names the schema again when it drops it, so do not renam
 name, while the tenant is being deleted. When the drop names a shared object that other shared objects depend on (a
 view over that view), remove those first.
 
+## Migrating every tenant
+
+```bash
+spinajs migrate-up --all-tenants "release 4.1"   # the shared migrations, then every active and suspended tenant
+spinajs migrate-up --tenant acme                  # the shared migrations, then acme's schema
+```
+
+`migrate-up` prints one line per tenant (`migrated`, `current`, `skipped`, `FAILED - <reason>`) and exits with 1 when
+one failed. `tenancy.migrations.concurrency` (default 4) tenants run at once, each on a connection of its own. One
+row of the tenant table that cannot be read stops the tenant part before any tenant is migrated, and the report
+names it. `--name`, `--connection` and `--fake` migrate no tenant. `migrate-up --dry-run` prints the shared plan only
+and looks at no tenant.
+
+A migration that FAILED in a tenant's schema blocks that tenant until its outcome is recorded:
+`DefaultTenantLifecycle.resolveMigration(id, name, 'applied' | 'rolled-back')`. It also works for a tenant that is
+still `provisioning`: resolve the migration, then call `provision()` again. For an active or suspended tenant, run
+`tenant:migrate` (or `migrate-up --tenant <id>`) after the resolve: it writes down what the schema holds now, which is
+what the check below reads.
+
+## Opening a tenant's connection
+
+A tenant connection opens only when the tenant is not `deleting` or `deleted`, its schema carries this row's mark, and
+the schema holds no copy of a table of the shared schema. Otherwise the statement fails with `TenantUnavailable`
+(reason `inactive`) naming what is wrong. The check runs once per open of the connection, on the base connection: a
+read of the tenant row, of the schema's comment and of the tables of the shared schemas and of the tenant's.
+
+With `tenancy.migrations.onPending: 'reject'` (the default) a tenant whose schema misses a `PerPlacement` migration of
+the running code is refused the same way, until `migrate-up --tenant <id>` or `--all-tenants` migrated it. Run the
+migrations before the new code serves. `'serve'` lets such a tenant in.
+
+Every process that the `TenantChangeBus` reaches closes the connections of a tenant that was suspended, deleted or
+given another schema when the change is announced; the next statement of an active tenant opens it again.
+
 ## Domains
 
 `provision({ domains })` and `TenantDomainService.set(id, domains)` lower-case the host names and refuse one that
@@ -172,7 +205,8 @@ reads, those reads must still go to the primary, or a call is refused as a confl
 
 - The process that suspended the tenant refuses every new request, job and socket handshake of it once `suspend()`
   returned: the call announces the tenant with `tenantChanged(id)`, which forgets it in this process's registry cache.
-- A process the `TenantChangeBus` reaches refuses them at once too; with the default bus that is no other process.
+- A process the `TenantChangeBus` reaches refuses them at once too, and closes its open connections of the tenant's
+  schema; with the default bus that is no other process.
 - Every other process refuses them when its own cache entry of the tenant expires, at most `tenancy.registryCacheMs`
   (5000 ms by default) after `suspend()` returned. Until then it still admits new requests, jobs and socket handshakes
   of the tenant. Lower the setting where that window matters more than the reads the cache saves.

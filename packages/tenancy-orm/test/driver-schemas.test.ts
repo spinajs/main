@@ -83,10 +83,14 @@ describe('schema mode asks the driver of the connection', function () {
     it('refuses to create, read the mark of or drop a tenant schema when the driver has no schema operations (TEN006)', async () => {
       const provisioner = new SchemaTenantProvisioner();
       const refusal = 'tenancy-orm: connection pc, which uses orm-driver-sqlite, cannot serve schema isolation: driver SqliteOrmDriver cannot create, comment or drop schemas (TEN006)';
-
-      await expect(provisioner.owner(ormConnection('pc'), 't_acme')).to.be.rejectedWith(NotSupported, refusal);
-      await expect(provisioner.create(ormConnection('pc'), 't_acme', 'acme', T1)).to.be.rejectedWith(NotSupported, refusal);
-      await expect(provisioner.drop(ormConnection('pc'), 't_acme', 'acme', T1)).to.be.rejectedWith(NotSupported, refusal);
+      catalog.marked = false;
+      try {
+        await expect(provisioner.owner(ormConnection('pc'), 't_acme')).to.be.rejectedWith(NotSupported, refusal);
+        await expect(provisioner.create(ormConnection('pc'), 't_acme', 'acme', T1)).to.be.rejectedWith(NotSupported, refusal);
+        await expect(provisioner.drop(ormConnection('pc'), 't_acme', 'acme', T1)).to.be.rejectedWith(NotSupported, refusal);
+      } finally {
+        catalog.marked = true;
+      }
     });
 
     it('passes an error of another class from the driver on unchanged', async () => {

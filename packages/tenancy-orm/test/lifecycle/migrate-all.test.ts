@@ -37,6 +37,10 @@ describe('migrate-up for the tenants', function () {
     await clearTenants();
   });
 
+  afterEach(async () => {
+    await placed.base.executeOnDb('DROP SCHEMA IF EXISTS t_acme, t_beta, t_gamma, t_delta, t_iota, t_kappa CASCADE', [], QueryContext.Schema);
+  });
+
   it('is what the ORM asks, and asks for nothing without a tenant scope', async () => {
     expect(placements).to.be.instanceOf(TenantPlacementMigrations);
     expect(placements.requested()).to.eq(false);
@@ -73,7 +77,7 @@ describe('migrate-up for the tenants', function () {
   });
 
   it('migrates no tenant when one row of the tenant table cannot be read, and names it', async () => {
-    await lifecycle.provision({ id: 'acme', slug: 'acme', name: 'Acme' });
+    await lifecycle.provision({ id: 'iota', slug: 'iota', name: 'Iota' });
     await seedTenant({ id: 't9' });
     await placed.base.executeOnDb(`UPDATE ${TENANTS_TABLE} SET placement = '[]' WHERE id = 't9'`, [], QueryContext.Update);
 
@@ -83,11 +87,11 @@ describe('migrate-up for the tenants', function () {
   });
 
   it('resolves a migration of one tenant schema and refuses a name that is not a PerPlacement migration', async () => {
-    await lifecycle.provision({ id: 'acme', slug: 'acme', name: 'Acme' });
+    await lifecycle.provision({ id: 'kappa', slug: 'kappa', name: 'Kappa' });
     const defaults = lifecycle instanceof DefaultTenantLifecycle ? lifecycle : undefined;
     if (defaults === undefined) throw new Error('the lifecycle is not the default one');
-    await expect(defaults.resolveMigration('acme', 'LcpShared_2026_12_01_00_00_00', 'applied')).to.be.rejectedWith(InvalidArgument, 'is not a PerPlacement migration of this application');
+    await expect(defaults.resolveMigration('kappa', 'LcpShared_2026_12_01_00_00_00', 'applied')).to.be.rejectedWith(InvalidArgument, 'is not a PerPlacement migration of this application');
     // Not a failed migration: the service of the tenant schema's tracking table refuses it, so the call reached that table.
-    await expect(defaults.resolveMigration('acme', 'LcpDocuments_2026_12_01_00_00_01', 'applied')).to.be.rejectedWith(Error);
+    await expect(defaults.resolveMigration('kappa', 'LcpDocuments_2026_12_01_00_00_01', 'applied')).to.be.rejectedWith(Error);
   });
 });

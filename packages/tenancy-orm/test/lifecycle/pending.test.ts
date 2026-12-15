@@ -1,6 +1,7 @@
 import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
+import { QueryContext } from '@spinajs/orm';
 import { TenantUnavailable, runInTenant } from '@spinajs/tenancy';
 
 import { SchemaTenantProvisioner, TenantLifecycle } from '../../src/index.js';
@@ -32,6 +33,10 @@ describe('a tenant whose schema misses a migration (tenancy.migrations.onPending
   beforeEach(async () => {
     await clearTenants();
     placed.app.config.set(['tenancy', 'migrations', 'onPending'], 'reject');
+  });
+
+  afterEach(async () => {
+    await placed.base.executeOnDb('DROP SCHEMA IF EXISTS t_acme, t_beta, t_gamma CASCADE', [], QueryContext.Schema);
   });
 
   // A schema with the table but nothing recorded: what a tenant migrated by other means, or before a new migration, looks like.

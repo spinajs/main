@@ -97,14 +97,28 @@ describe('columns of a schema-mode model', function () {
     await provisionSchema(placed.orm, placed.base, 't_globex', 'globex');
     await refreshPlacedColumns('t_acme');
 
-    let refreshed = false;
-    const refresh = (async () => {
-      await refreshPlacedColumns('t_acme');
-      refreshed = true;
-    })();
-    await inTenant('globex', () => PlacedInvoice.where('Id', '>', 0));
-    expect(refreshed).to.equal(false);
-    await refresh;
+    // The refresh reads no column until the open finished: an open that waited for it would time out here.
+    let release = (): void => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const tableInfo = placed.base.tableInfo.bind(placed.base);
+    placed.base.tableInfo = async (name, schema) => {
+      await gate;
+      return tableInfo(name, schema);
+    };
+    try {
+      let refreshed = false;
+      const refresh = (async () => {
+        await refreshPlacedColumns('t_acme');
+        refreshed = true;
+      })();
+      await inTenant('globex', () => PlacedInvoice.where('Id', '>', 0));
+      expect(refreshed).to.equal(false);
+      release();
+      await refresh;
+    } finally {
+      placed.base.tableInfo = tableInfo;
+      release();
+    }
   });
 });
 
