@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { InvalidArgument } from '@spinajs/exceptions';
@@ -8,12 +8,39 @@ import type { EvidenceBundle, EvidenceSection } from './bundle.js';
 import { controlsOf } from './controls.js';
 
 const SECTION_ID = /^[a-z0-9][a-z0-9-]*$/;
+// `index` is the listing's own name; the others are Windows device names, which no file can take.
+const RESERVED = /^(index|con|prn|aux|nul|com[0-9]|lpt[0-9])$/;
 const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
 const json = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
-const cell = (text: string): string => text.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+const cell = (text: string): string => text.replace(/[|[\]]/g, (c) => `\\${c}`).replace(/\r?\n/g, ' ');
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** Trails a section could not read (`unreadable`), or, for `integrity`, could not verify or are not sealed. */
+function gapsOf(section: EvidenceSection): string[] {
+  const data: unknown = section.data;
+  if (isRecord(data) && Array.isArray(data.unreadable)) return data.unreadable.flatMap((u: unknown) => (isRecord(u) && typeof u.trail === 'string' ? [`${u.trail} unreadable`] : []));
+  if (Array.isArray(data)) return data.flatMap((r: unknown) => (isRecord(r) && typeof r.trail === 'string' && (r.sealed === false || r.verified === false) ? [`${r.trail} ${r.sealed === false ? 'not sealed' : 'not verified'}`] : []));
+  return [];
+}
+
+/**
+ * Whether a section with gaps still carries something: an event counted or listed, or a verified trail. A section whose
+ * readable trails held no event is counted as read nothing, which says less than it may, never more.
+ */
+function carries(section: EvidenceSection): boolean {
+  const data: unknown = section.data;
+  if (Array.isArray(data)) return data.some((r: unknown) => isRecord(r) && r.verified === true);
+  if (!isRecord(data)) return true;
+  return Object.entries(data).some(([key, v]) => key !== 'unreadable' && ((typeof v === 'number' && v > 0) || (Array.isArray(v) && v.length > 0)));
+}
+
+function row(s: EvidenceSection): string {
+  const gaps = gapsOf(s);
+  const controls = gaps.length > 0 && !carries(s) ? 'no evidence' : controlsOf(s.id).map((c) => `${c.framework} ${c.id}`).join(', ') || '-';
+  return `| [${cell(s.title)}](${s.id}.json) | ${s.sources.join(', ')} | ${controls} | ${cell(gaps.join(', ')) || '-'} |`;
+}
 
 function readme(bundle: EvidenceBundle): string {
-  const rows = bundle.sections.map((s: EvidenceSection) => `| [${cell(s.title)}](${s.id}.json) | ${s.sources.join(', ')} | ${controlsOf(s.id).map((c) => `${c.framework} ${c.id}`).join(', ') || '-'} |`);
   return [
     '# Compliance evidence',
     '',
@@ -21,9 +48,11 @@ function readme(bundle: EvidenceBundle): string {
     '',
     'This bundle is evidence for the controls listed below, collected from the application. It is not a certification and not an audit opinion.',
     '',
-    '| Section | Sources | Controls |',
-    '| --- | --- | --- |',
-    ...rows,
+    'A section with gaps is evidence for its controls only for the trails it could read. A section that read nothing is marked no evidence and claims no control.',
+    '',
+    '| Section | Sources | Controls | Gaps |',
+    '| --- | --- | --- | --- |',
+    ...bundle.sections.map(row),
     '',
     ...(bundle.notes.length === 0 ? [] : ['## Not collected', '', ...bundle.notes.map((n) => `- ${cell(n)}`), '']),
     '`index.json` holds the SHA-256 of every file.',
@@ -31,14 +60,27 @@ function readme(bundle: EvidenceBundle): string {
   ].join('\n');
 }
 
-/** Writes `<section>.json` per section, `README.md` (the controls table) and `index.json` (window, hashes, sha256 per file, notes) into `dir`. */
+function checkIds(bundle: EvidenceBundle): void {
+  const seen = new Set<string>();
+  for (const { id } of bundle.sections) {
+    // A section id names a file: one from a custom source must not reach outside `dir` or take another file's name.
+    if (!SECTION_ID.test(id) || RESERVED.test(id)) throw new InvalidArgument(`compliance: section id ${JSON.stringify(id)} cannot name a file; use lower-case letters, digits and dashes, and not index or a device name`);
+    if (seen.has(id)) throw new InvalidArgument(`compliance: two sections have the id ${JSON.stringify(id)}`);
+    seen.add(id);
+  }
+}
+
+/**
+ * Writes `<section>.json` per section, `README.md` (the controls table) and `index.json` (window, hashes, sha256 per file,
+ * notes) into `dir`, which must be missing or empty: a file left from an earlier bundle would read as part of this one.
+ */
 export async function writeEvidence(bundle: EvidenceBundle, dir: string): Promise<{ readonly files: readonly string[] }> {
-  // A section id names a file: one from a custom source must not reach outside `dir`.
-  const unsafe = bundle.sections.find((s) => !SECTION_ID.test(s.id));
-  if (unsafe !== undefined) throw new InvalidArgument(`compliance: section id ${JSON.stringify(unsafe.id)} cannot name a file; use lower-case letters, digits and dashes`);
+  checkIds(bundle);
   await mkdir(dir, { recursive: true });
+  if ((await readdir(dir)).length > 0) throw new InvalidArgument(`compliance: ${dir} is not empty; write each bundle into a new directory`);
   const contents: Array<[string, string]> = [...bundle.sections.map((s): [string, string] => [`${s.id}.json`, json(s)]), ['README.md', readme(bundle)]];
-  for (const [file, text] of contents) await writeFile(join(dir, file), text, 'utf8');
+  // `wx` refuses a file, or a link, that appeared after the check.
+  for (const [file, text] of contents) await writeFile(join(dir, file), text, { encoding: 'utf8', flag: 'wx' });
   const index = {
     window: { from: bundle.window.from.toISOString(), to: bundle.window.to.toISOString() },
     generatedAt: bundle.generatedAt,
@@ -47,6 +89,6 @@ export async function writeEvidence(bundle: EvidenceBundle, dir: string): Promis
     files: contents.map(([file, text]) => ({ file, sha256: sha256(text) })),
     notes: bundle.notes,
   };
-  await writeFile(join(dir, 'index.json'), json(index), 'utf8');
+  await writeFile(join(dir, 'index.json'), json(index), { encoding: 'utf8', flag: 'wx' });
   return { files: [...contents.map(([file]) => file), 'index.json'] };
 }

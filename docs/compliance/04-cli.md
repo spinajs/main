@@ -12,7 +12,7 @@ spinajs compliance:evidence --from 2026-10-01 --to 2026-12-31 --out ./evidence -
 | --- | --- | --- |
 | `--from <date>` | required | Start of the window: an ISO 8601 date or time. A date alone is midnight UTC. |
 | `--to <date>` | required | End of the window, included. `2026-12-31` is the first instant of that day: give `2026-12-31T23:59:59Z` to include the day. |
-| `-o, --out <dir>` | required | The directory the files are written to; created when missing. |
+| `-o, --out <dir>` | required | The directory the files are written to: created when missing, and refused when it is not empty. |
 | `-m, --manifest <path>` | `app.manifest.json` | The manifest `spinajs build` wrote. |
 | `--tenant <id>` | | `@spinajs/tenancy`: collect one tenant's evidence (`scope: 'current'`). |
 | `--all-tenants <reason>` | | `@spinajs/tenancy`: collect every tenant's evidence; the reason is logged. |

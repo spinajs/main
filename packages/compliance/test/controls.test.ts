@@ -10,6 +10,12 @@ import { InvalidArgument } from '@spinajs/exceptions';
 import { CONTROL_MAP, EvidenceSource, controlsOf, writeEvidence } from '../src/index.js';
 import type { EvidenceBundle } from '../src/index.js';
 
+const refused = (work: Promise<unknown>): Promise<unknown> =>
+  work.then(
+    () => expect.fail('resolved'),
+    (e: unknown) => e,
+  );
+
 const isListing = (v: unknown): v is { files: Array<{ file: string; sha256: string }> } => typeof v === 'object' && v !== null && 'files' in v && Array.isArray(v.files);
 
 const bundle: EvidenceBundle = {
@@ -19,7 +25,7 @@ const bundle: EvidenceBundle = {
   policyHash: 'b'.repeat(64),
   sections: [
     { id: 'deletions', title: 'What was deleted when', data: { deletes: [{ subjectType: 'users', count: 2 }] }, sources: ['audit-log'] },
-    { id: 'entry-points', title: 'Entry points | access', data: [], sources: ['manifest'] },
+    { id: 'entry-points', title: 'Entry points | [access]', data: [], sources: ['manifest'] },
   ],
   notes: ['denials: no DecisionLogReader is registered'],
 };
@@ -71,9 +77,37 @@ describe('control map and evidence writer', () => {
     await writeEvidence(bundle, dir);
     const readme = await readFile(join(dir, 'README.md'), 'utf8');
 
-    expect(readme).to.contain('| [What was deleted when](deletions.json) | audit-log | GDPR Art. 17, ISO 27001 A.8.10, SOC 2 CC6.5 |');
-    expect(readme).to.contain('| [Entry points \\| access](entry-points.json) | manifest | SOC 2 CC6.1, ISO 27001 A.8.3 |');
+    expect(readme).to.contain('| [What was deleted when](deletions.json) | audit-log | GDPR Art. 17, ISO 27001 A.8.10, SOC 2 CC6.5 | - |');
+    expect(readme).to.contain('| [Entry points \\| \\[access\\]](entry-points.json) | manifest | SOC 2 CC6.1, ISO 27001 A.8.3 | - |');
     expect(readme).to.contain('- denials: no DecisionLogReader is registered');
     expect(readme).to.contain('not a certification');
+  });
+
+  it('writes only into a missing or empty directory, so no file of an earlier bundle stays beside this one', async () => {
+    await writeEvidence(bundle, dir);
+    expect(await refused(writeEvidence({ ...bundle, sections: [bundle.sections[1]] }, dir))).to.be.instanceOf(InvalidArgument);
+    expect((await readdir(dir)).sort()).to.deep.equal(['README.md', 'deletions.json', 'entry-points.json', 'index.json']);
+  });
+
+  it('refuses a section id index, a device name, or two sections of one id, before writing anything', async () => {
+    const out = join(dir, 'evidence');
+    for (const sections of [[{ id: 'index', title: 'x', data: {}, sources: [] }], [{ id: 'nul', title: 'x', data: {}, sources: [] }], [bundle.sections[0], bundle.sections[0]]]) {
+      expect(await refused(writeEvidence({ ...bundle, sections }, out)), sections[0].id).to.be.instanceOf(InvalidArgument);
+    }
+    expect(await readdir(dir)).to.deep.equal([]);
+  });
+
+  it('README.md lists the gaps of a section, and claims no control for a section that read nothing', async () => {
+    const sections = [
+      { id: 'security', title: 'Security events', data: { total: 0, counts: [], unreadable: [{ trail: 'security', reason: 'no reader' }] }, sources: ['audit-log' as const] },
+      { id: 'personal-reads', title: 'What was accessed', data: { total: 2, counts: [], first: [], unreadable: [{ trail: 'logged', reason: 'no reader' }] }, sources: ['audit-log' as const] },
+      { id: 'integrity', title: 'Audit log integrity', data: [{ trail: 'default', sealed: false }], sources: ['audit-log' as const] },
+    ];
+    await writeEvidence({ ...bundle, sections }, dir);
+    const readme = await readFile(join(dir, 'README.md'), 'utf8');
+
+    expect(readme).to.contain('| [Security events](security.json) | audit-log | no evidence | security unreadable |');
+    expect(readme).to.contain('| [What was accessed](personal-reads.json) | audit-log | GDPR Art. 30, GDPR Art. 32, SOC 2 CC7.2, ISO 27001 A.8.15 | logged unreadable |');
+    expect(readme).to.contain('| [Audit log integrity](integrity.json) | audit-log | no evidence | default not sealed |');
   });
 });

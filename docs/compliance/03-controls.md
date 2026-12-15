@@ -26,12 +26,16 @@ const bundle = await collectEvidence(manifest, { from, to });
 const { files } = await writeEvidence(bundle, './evidence');
 ```
 
-`writeEvidence(bundle, dir)` creates `dir` and writes:
+`writeEvidence(bundle, dir)` creates `dir` and writes into it. `dir` must be missing or empty: a file left from an earlier bundle carries no window and would read as part of this one. Each file is created with the `wx` flag, so a file that appears meanwhile is never overwritten.
 
 | File | Content |
 | --- | --- |
 | `<section>.json` | The section: `id`, `title`, `data`, `sources`. |
-| `README.md` | The window, the two hashes, one row per section with its sources and controls, the notes, and the statement that it is not a certification. |
+| `README.md` | The window, the two hashes, one row per section with its sources, controls and gaps, the notes, and the statement that it is not a certification. |
 | `index.json` | `window`, `generatedAt`, `manifestHash`, `policyHash`, `files` (each file with its SHA-256) and `notes`. |
 
-A section id names its file, so it must be lower-case letters, digits and dashes; `writeEvidence` refuses any other id with `InvalidArgument` before it writes anything. `index.json` is written last, and its hashes let a reader check that no section file or README was changed after the bundle was written. Keep a copy of `index.json`, or its own hash, outside the folder you hand over.
+A section id names its file, so it must be lower-case letters, digits and dashes, and neither `index` nor a Windows device name (`con`, `nul`, `com1`...); two sections may not share an id. `writeEvidence` refuses any other id with `InvalidArgument` before it writes anything. `index.json` is written last, and its hashes let a reader check that no section file or README was changed after the bundle was written. Keep a copy of `index.json`, or its own hash, outside the folder you hand over.
+
+### Gaps
+
+The README's Gaps column lists the trails a section could not read (`<trail> unreadable`) and, for `integrity`, the trails that are not sealed or could not be verified. A section with gaps is evidence for its controls only for the trails it could read. A section with gaps that holds no event and no verified trail is marked `no evidence` and claims no control: in a default app the built-in `security` trail is a `LogAuditStore` with no reader, so its row reads `no evidence | security unreadable` until the trail is moved to a table store.
