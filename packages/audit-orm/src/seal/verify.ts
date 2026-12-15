@@ -3,7 +3,7 @@ import type { AuditPinnedHead, AuditSubject, AuditTamper, AuditUncoveredRow, Aud
 import { InvalidOperation } from '@spinajs/exceptions';
 import type { OrmDriver, SelectQueryBuilder } from '@spinajs/orm';
 
-import { erasureRecords, rowsOf, toStored } from '../rows.js';
+import { DATA_SUBJECT_TYPE, erasureRecords, rowsOf, toStored } from '../rows.js';
 import type { AuditRow } from '../rows.js';
 import { keylessUpToFor, sealConfig } from './config.js';
 import type { SealKey } from './config.js';
@@ -196,7 +196,7 @@ async function dataSubjectErasures(driver: OrmDriver, table: string, redactions:
   // spinajs-orm-ignore ORM102: deliberate batching, one SELECT per SUBJECT_CHUNK erased data subjects
   for (let i = 0; i < people.length; i += SUBJECT_CHUNK) {
     const chunk = people.slice(i, i + SUBJECT_CHUNK);
-    const select = driver.select().from(table).where(erasureRecords).whereExactly('subject_type', 'data_subject').whereIn('data_subject', chunk);
+    const select = driver.select().from(table).where(erasureRecords).whereExactly('subject_type', DATA_SUBJECT_TYPE).whereIn('data_subject', chunk);
     for (const erasure of rowsOf(await select).map(toStored)) {
       if (erasure.dataSubject === undefined || !chunk.includes(erasure.dataSubject) || !vouched(erasure, v)) continue;
       erasedAt.set(erasure.dataSubject, Math.max(erasedAt.get(erasure.dataSubject) ?? Number.NEGATIVE_INFINITY, erasure.at.getTime()));

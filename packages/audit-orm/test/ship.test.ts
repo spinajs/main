@@ -2,7 +2,7 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
 import { AuditConfigError, AuditEventSink, AuditNotSupported, AuditReader, AuditWriteFailed, audit, trailConfig } from '@spinajs/audit';
-import type { AuditBatch, AuditInput, AuditSubject, StoredAuditEvent, TrailConfig } from '@spinajs/audit';
+import type { AuditBatch, AuditEvent, AuditInput, AuditSubject, StoredAuditEvent, TrailConfig } from '@spinajs/audit';
 import { DI } from '@spinajs/di';
 import { FrameworkLogger } from '@spinajs/log';
 import type { OrmDriver } from '@spinajs/orm';
@@ -466,6 +466,90 @@ describe('audit shipping', function () {
       } finally {
         await new ShippedArchiveMigration().down(sqlite());
       }
+    });
+
+    describe('erasure by data subject', () => {
+      const archive = (): TrailConfig => trail('ArchiveAuditSink', { reader: 'ArchiveAuditReader', table: SHIPPED_ARCHIVE, archiveConnection: 'sqlite' });
+      const archivedRows = async (): Promise<unknown[][]> => (await tableRows(sqlite(), SHIPPED_ARCHIVE)).map((r) => [r.source, r.action, r.subject_id, r.data_subject, r.data]);
+      const deliver = (source: string, ...events: AuditEvent[]): Promise<void> => DI.resolve(ArchiveAuditSink).deliver({ trail: 'shipped', source, events });
+      const of = (n: number, dataSubject: string, extra: Partial<AuditEvent> = {}): AuditEvent => event(n, { dataSubject, ...extra });
+
+      beforeEach(async () => {
+        await new ShippedArchiveMigration().up(sqlite());
+      });
+
+      afterEach(async () => {
+        await new ShippedArchiveMigration().down(sqlite());
+      });
+
+      it('forgets a data subject before shipping: its buffered events reach the archive blanked', async () => {
+        const t = archive();
+        await store().append({ trail: t, events: [of(1, 'users:42'), of(2, 'users:7')] });
+        await store().append({ trail: t, events: [of(3, 'users:42')], connection: 'pglite' });
+
+        expect(await audit().trail('shipped').forgetDataSubject('users:42')).to.eq(2);
+        await shipAudit();
+        expect((await archivedRows()).filter(([, action]) => action !== 'erasure')).to.deep.eq([
+          ['sqlite', 'contract.signed', 'c1', 'users:42', ''],
+          ['sqlite', 'contract.signed', 'c2', 'users:7', '{"version":2}'],
+          ['pglite', 'contract.signed', 'c3', 'users:42', ''],
+        ]);
+        expect((await archivedRows()).filter(([, action]) => action === 'erasure')).to.deep.eq([['sqlite', 'erasure', 'users:42', 'users:42', '{"redacted":2}']]);
+      });
+
+      it('forgets a data subject while a delivery is in flight: the delivered rows are blanked at the archive', async () => {
+        const entered = new Promise<void>((resolve) => (GateSink.entered = resolve));
+        let release = (): void => undefined;
+        GateSink.release = new Promise<void>((resolve) => (release = resolve));
+        trail('GateArchiveSink', { reader: 'ArchiveAuditReader', table: SHIPPED_ARCHIVE, archiveConnection: 'sqlite' });
+        await store().append({ trail: trailConfig('shipped'), events: [of(1, 'users:42'), of(2, 'users:7')] });
+
+        const run = shipAudit();
+        await entered;
+        expect(await audit().trail('shipped').forgetDataSubject('users:42')).to.eq(1);
+        release();
+        await run;
+        expect((await archivedRows()).filter(([, action]) => action !== 'erasure').map((r) => r.slice(2))).to.deep.eq([
+          ['c1', 'users:42', ''],
+          ['c2', 'users:7', '{"version":2}'],
+        ]);
+      });
+
+      it('forgets many subjects on a shipping trail, adding the buffered and the archived count of each', async () => {
+        const t = archive();
+        await deliver('sqlite', event(1, { subject: c1 }), event(2, { subject: c1 }), event(5));
+        await store().append({ trail: t, events: [event(3, { subject: c1 }), event(4)] });
+
+        expect(await audit().trail('shipped').forgetSubjects('contract', ['c1', 'c4', 'c9'])).to.eq(4);
+        expect((await archivedRows()).map((r) => [r[2], r[4]])).to.deep.eq([
+          ['c1', ''],
+          ['c1', ''],
+          ['c5', '{"version":5}'],
+        ]);
+        const buffer = await tableRows(sqlite(), 'audit_outbox');
+        expect(buffer.filter((r) => r.action !== 'erasure').map((r) => [r.subject_id, r.data])).to.deep.eq([
+          ['c1', ''],
+          ['c4', ''],
+        ]);
+        expect(buffer.filter((r) => r.action === 'erasure').map((r) => [r.subject_id, r.data])).to.deep.eq([
+          ['c1', '{"redacted":3}'],
+          ['c4', '{"redacted":1}'],
+        ]);
+      });
+
+      it('forgets a data subject on the archive rows of the source it names, and on that buffer only', async () => {
+        const t = archive();
+        await deliver('sqlite', of(1, 'users:42'));
+        await deliver('pglite', of(2, 'users:42'));
+        await store().append({ trail: t, events: [of(3, 'users:42')], connection: 'pglite' });
+
+        expect(await audit().trail('shipped').forgetDataSubject('users:42', 'sqlite')).to.eq(1);
+        expect((await archivedRows()).map((r) => [r[0], r[2], r[4]])).to.deep.eq([
+          ['sqlite', 'c1', ''],
+          ['pglite', 'c2', '{"version":2}'],
+        ]);
+        expect((await tableRows(db.driver('pglite'), 'audit_outbox')).map((r) => r.data)).to.deep.eq(['{"version":3}']);
+      });
     });
 
     it('starts no batch once the run budget is used up, and says what it left', async () => {

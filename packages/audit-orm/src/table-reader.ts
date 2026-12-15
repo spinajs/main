@@ -3,7 +3,7 @@ import type { AuditFilter, AuditPage, AuditPinnedHead, AuditRedaction, AuditSubj
 import { Injectable } from '@spinajs/di';
 import type { BuilderContext, IWhereBuilder, OrmDriver, SelectQueryBuilder } from '@spinajs/orm';
 
-import { ID_CHUNK, REDACTED_DATA, SCOPE_COLUMN, blankIds, exceptErasureRecords, auditConnection, findConnection, ofDataSubject, ofSubject, rowsOf, toStored } from './rows.js';
+import { REDACTED_DATA, SCOPE_COLUMN, blankIds, blankSubjects, exceptErasureRecords, auditConnection, findConnection, ofDataSubject, ofSubject, rowsOf, toStored } from './rows.js';
 import { pruneSealed } from './seal/prune.js';
 import { ARCHIVE_CLOCK_SKEW_MS, verifyTable } from './seal/verify.js';
 import { distinctConnections } from './ship/services.js';
@@ -189,28 +189,11 @@ export class TableAuditReader extends AuditReader {
     return RowsAffected;
   }
 
-  // whereIn and a group by follow the column collation, case-insensitive on MySQL by default: the rows are matched and
-  // counted in JS, byte for byte, and blanked by id.
-  private async redactSubjectsOn(driver: OrmDriver, trail: TrailConfig, type: string, ids: readonly string[], source?: string): Promise<ReadonlyMap<string, number>> {
-    const table = this.table(trail);
-    const redacted = new Map<string, number>();
-    // spinajs-orm-ignore ORM102: deliberate batching, one SELECT per ID_CHUNK keys
-    for (let i = 0; i < ids.length; i += ID_CHUNK) {
-      const chunk = ids.slice(i, i + ID_CHUNK);
-      const wanted = new Set(chunk);
-      const select: Select = driver.select().from(table).columns(['id', 'subject_id']);
+  private redactSubjectsOn(driver: OrmDriver, trail: TrailConfig, type: string, ids: readonly string[], source?: string): Promise<ReadonlyMap<string, number>> {
+    return blankSubjects(driver, this.table(trail), type, ids, (select) => {
       select.Context.scopedBy = SCOPE_COLUMN;
       if (source !== undefined && this.hasSourceColumn()) select.where('source', source);
-      select.whereExactly('subject_type', type).whereIn('subject_id', chunk).where(exceptErasureRecords).where('data', '<>', REDACTED_DATA);
-      const blank: string[] = [];
-      for (const row of rowsOf(await select)) {
-        if (typeof row.id !== 'string' || typeof row.subject_id !== 'string' || !wanted.has(row.subject_id)) continue;
-        blank.push(row.id);
-        redacted.set(row.subject_id, (redacted.get(row.subject_id) ?? 0) + 1);
-      }
-      await blankIds(driver, table, blank);
-    }
-    return redacted;
+    });
   }
 
   private async redactOn(driver: OrmDriver, trail: TrailConfig, subject: AuditSubject, source?: string): Promise<number> {
