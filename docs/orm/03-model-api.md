@@ -32,7 +32,7 @@ sequenceDiagram
 
 ### Static methods
 
-Every method below is bound by `Orm`. Before `Orm` resolves, or on a class without `@Model()`, the `ModelBase` stub throws `Not implemented`.
+Every method below is bound by `Orm`. Before `Orm` resolves, or on a class without `@Model()` or registered after `Orm` resolved, the `ModelBase` stub throws an `OrmException` naming the model and the method.
 
 | Method | Returns | Behaviour |
 | --- | --- | --- |

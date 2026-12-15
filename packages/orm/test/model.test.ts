@@ -30,6 +30,7 @@ import { SqlOperator } from '../src/enums.js';
 import { DateTime } from 'luxon';
 import { UuidConverter } from '../src/converters.js';
 import { _update } from '../src/fp.js';
+import { OrmException } from '../src/exceptions.js';
 
 chai.use(chaiAsPromised);
 chai.use(chaiSubset);
@@ -90,7 +91,41 @@ describe('General model tests', () => {
 
     expect(() => {
       ModelNoDescription.where('1', 1);
-    }).to.throw('Not implemented');
+    }).to.throw(OrmException, 'ModelNoDescription.where(): the Orm has not installed the model methods of ModelNoDescription; decorate it with @Model(), import it before DI.resolve(Orm) and await that resolve before the call');
+  });
+
+  it('names a model registered after the Orm resolved', async () => {
+    await db();
+
+    @Model('late_registered_model')
+    class LateRegisteredModel extends ModelBase {}
+
+    const notRegistered = (method: string) => `LateRegisteredModel.${method}(): the Orm has not installed the model methods of LateRegisteredModel; decorate it with @Model(), import it before DI.resolve(Orm) and await that resolve before the call`;
+    expect(() => LateRegisteredModel.where('Id', 1)).to.throw(OrmException, notRegistered('where'));
+    expect(() => LateRegisteredModel.get(1)).to.throw(OrmException, notRegistered('get'));
+    expect(() => LateRegisteredModel.select()).to.throw(OrmException, notRegistered('select'));
+  });
+
+  it('warns when a model is declared after the Orm resolved', async () => {
+    const orm = await db();
+    const warn = sinon.spy(orm['Log'], 'warn');
+
+    @Model('late_warned_model')
+    class LateWarnedModel extends ModelBase {}
+
+    expect(warn.calledOnceWith(sinon.match({ model: 'LateWarnedModel' }), sinon.match('was registered after the Orm resolved'))).to.be.true;
+    expect(orm.Models.map((m) => m.name)).to.not.include(LateWarnedModel.name);
+  });
+
+  it('does not warn for a model declared before the Orm resolves', async () => {
+    const late = sinon.spy(Orm.prototype, 'lateModel');
+
+    @Model('early_model')
+    class EarlyModel extends ModelBase {}
+
+    const orm = await db();
+    expect(late.called).to.be.false;
+    expect(orm.Models.map((m) => m.name)).to.include(EarlyModel.name);
   });
 
   it('Model should throw if invalid connection', async () => {
