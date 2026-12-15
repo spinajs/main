@@ -1,5 +1,7 @@
 import { SyncService } from '@spinajs/di';
 
+import { AuditNotSupported } from './errors.js';
+
 export type AuditKind = 'data' | 'read' | 'action' | 'security' | 'custom';
 export type AuditOutcome = 'ok' | 'denied' | 'failed' | 'attempt';
 export const AUDIT_KINDS: readonly AuditKind[] = ['data', 'read', 'action', 'security', 'custom'];
@@ -131,6 +133,8 @@ export interface AuditFilter {
   readonly subjectType?: string;
   readonly actor?: string;
   readonly traceId?: string;
+  /** The person the events are about; compared exactly, as `subject`. */
+  readonly dataSubject?: string;
   readonly afterSeq?: number;
   readonly from?: Date;
   readonly to?: Date;
@@ -225,6 +229,14 @@ export interface AuditRedaction {
   readonly redacted: number;
 }
 
+/** What `redactSubjects` blanked on one connection: the events blanked per subject id, for the ids that had any. */
+export interface AuditSubjectsRedaction {
+  readonly connection: string | undefined;
+  readonly redacted: ReadonlyMap<string, number>;
+}
+
+const unsupported = (reader: AuditReader, operation: string): Promise<never> => Promise.reject(new AuditNotSupported(`audit: the reader ${reader.constructor.name} cannot ${operation}`));
+
 export abstract class AuditReader {
   abstract list(trail: TrailConfig, filter: AuditFilter): Promise<readonly StoredAuditEvent[]>;
   /** Blanks the payload of every event of one subject, erasure records (`custom`/`erasure`) excepted, and keeps its hash; returns how many. */
@@ -236,6 +248,22 @@ export abstract class AuditReader {
    */
   async *redactEach(trail: TrailConfig, subject: AuditSubject, source?: string): AsyncGenerator<AuditRedaction> {
     yield { connection: source, redacted: await this.redact(trail, subject, source) };
+  }
+  /** Blanks every event whose data subject is `dataSubject`, erasure records excepted, and keeps their hashes; returns how many. By default refused. */
+  redactDataSubject(_trail: TrailConfig, _dataSubject: string, _source?: string): Promise<number> {
+    return unsupported(this, 'redact by data subject');
+  }
+  /** As `redactEach`, for `forgetDataSubject`. By default `redactDataSubject` on `source`. */
+  async *redactDataSubjectEach(trail: TrailConfig, dataSubject: string, source?: string): AsyncGenerator<AuditRedaction> {
+    yield { connection: source, redacted: await this.redactDataSubject(trail, dataSubject, source) };
+  }
+  /** Blanks the events of every subject `type`/`ids[i]`, erasure records excepted, and keeps their hashes. By default refused. */
+  redactSubjects(_trail: TrailConfig, _type: string, _ids: readonly string[], _source?: string): Promise<ReadonlyMap<string, number>> {
+    return unsupported(this, 'redact many subjects');
+  }
+  /** As `redactEach`, for `forgetSubjects`. By default `redactSubjects` on `source`. */
+  async *redactSubjectsEach(trail: TrailConfig, type: string, ids: readonly string[], source?: string): AsyncGenerator<AuditSubjectsRedaction> {
+    yield { connection: source, redacted: await this.redactSubjects(trail, type, ids, source) };
   }
   abstract prune(trail: TrailConfig, before: Date, source?: string): Promise<number>;
   /** Optional: recomputes the seals of the trail's table; a pinned head must be met on the chain. A reader that cannot leaves it out. */
@@ -282,6 +310,15 @@ export interface AuditTrail {
   since(seq: number, query?: AuditQuery): Promise<readonly StoredAuditEvent[]>;
   /** Redacts one subject and records an 'erasure' event beside what it redacted (`AuditReader.redactEach`); returns how many events it blanked. */
   forget(subject: AuditSubject, source?: string): Promise<number>;
+  /** The events about one person (`AuditEvent.dataSubject`), compared exactly; on a trail that hashes `dataSubject`, by its keyed hash. */
+  about(dataSubject: string, query?: AuditQuery): Promise<readonly StoredAuditEvent[]>;
+  /**
+   * Redacts every event about the person and records one erasure record per connection it redacted on, with
+   * `subject: { type: 'data_subject', id }` (`id` the hash on a trail that hashes `dataSubject`) and `dataSubject` set.
+   */
+  forgetDataSubject(dataSubject: string, source?: string): Promise<number>;
+  /** Redacts the events of many subjects of one type; one erasure record per subject that had events, per connection. Returns how many events it blanked. */
+  forgetSubjects(type: string, ids: readonly string[], source?: string): Promise<number>;
   /** Recomputes the seals of a sealed trail; throws AuditNotSupported when the trail is not sealed, has no reader, or its reader cannot verify. */
   verify(source?: string, pinned?: AuditPinnedHead): Promise<AuditVerifyReport>;
 }

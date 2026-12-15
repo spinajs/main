@@ -216,6 +216,18 @@ class PadSpaceTrail implements AuditTrail {
     throw new Error('not read by latest()');
   }
 
+  public about(): Promise<readonly StoredAuditEvent[]> {
+    throw new Error('not read by latest()');
+  }
+
+  public forgetDataSubject(): Promise<number> {
+    throw new Error('not read by latest()');
+  }
+
+  public forgetSubjects(): Promise<number> {
+    throw new Error('not read by latest()');
+  }
+
   public verify(): Promise<AuditVerifyReport> {
     throw new Error('not read by latest()');
   }

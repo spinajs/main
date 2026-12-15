@@ -1,0 +1,190 @@
+import * as chai from 'chai';
+import chaiAsPromised from 'chai-as-promised';
+import 'mocha';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import '@spinajs/log';
+import { DI } from '@spinajs/di';
+import { createTestApp } from '@spinajs/testing';
+import type { TestApp } from '@spinajs/testing';
+import { AuditConfigError, AuditNotSupported, AuditReader, AuditStore, audit, auditHash, isErasureRecord } from '../src/index.js';
+import type { AuditFilter, AuditInput, StoredAuditEvent, TrailConfig } from '../src/index.js';
+import { MemoryAuditStore } from '../src/testing.js';
+
+chai.use(chaiAsPromised);
+const expect = chai.expect;
+
+const SILENT = { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] };
+const SECRET = 'data-subject-reads-test-secret-of-32-characters';
+
+// A reader written before data subjects existed: it inherits the refusing defaults.
+class BareReader extends AuditReader {
+  list(_trail: TrailConfig, _filter: AuditFilter): Promise<readonly StoredAuditEvent[]> {
+    return Promise.resolve([]);
+  }
+  redact(): Promise<number> {
+    return Promise.resolve(0);
+  }
+  prune(): Promise<number> {
+    return Promise.resolve(0);
+  }
+}
+
+class BareStore extends MemoryAuditStore {
+  override reader(): Promise<AuditReader | undefined> {
+    return Promise.resolve(new BareReader());
+  }
+}
+
+const TRAILS = {
+  default: { store: 'MemoryAuditStore' },
+  bare: { store: 'BareStore' },
+  masked: { store: 'MemoryAuditStore', mask: ['dataSubject'] },
+  omitted: { store: 'MemoryAuditStore', omit: ['dataSubject'] },
+  hashed: { store: 'MemoryAuditStore', hash: ['dataSubject'] },
+};
+
+const order = (id: string, dataSubject?: string): AuditInput => ({ kind: 'data', action: 'update', subject: { type: 'orders', id }, dataSubject, data: { after: { Note: `n${id}` } } });
+
+const inTenant = (tenant: string, fn: () => Promise<void>): Promise<void> => (DI.resolve(AsyncLocalStorage) as AsyncLocalStorage<Record<string, unknown>>).run({ Tenant: { kind: 'tenant', tenant: { id: tenant } } }, fn);
+
+describe('audit().trail data subjects', function () {
+  this.timeout(15000);
+  let app: TestApp | undefined;
+
+  const boot = async (hashKey?: string): Promise<void> => {
+    app = await createTestApp({
+      config: { logger: SILENT, audit: { trails: TRAILS, ...(hashKey === undefined ? {} : { hashKey: { secret: hashKey } }) } },
+      register: (container) => {
+        container.register(BareStore).as(AuditStore);
+      },
+    });
+  };
+
+  const record = (inputs: readonly AuditInput[], trail?: string): Promise<void> => audit().record(inputs, { mode: 'confirmed', trail });
+  const erasures = (trail = 'default'): readonly StoredAuditEvent[] => MemoryAuditStore.events(trail).filter(isErasureRecord);
+
+  beforeEach(() => {
+    MemoryAuditStore.reset();
+  });
+
+  afterEach(async () => {
+    await app?.dispose();
+    app = undefined;
+  });
+
+  it('reads the events about one person, in seq order, honouring limit', async () => {
+    await boot();
+    await record([order('1', 'users:42'), order('2', 'users:7'), order('3', 'users:42'), order('4', 'users:42')]);
+    const trail = audit().trail();
+    expect((await trail.about('users:42')).map((e) => e.subject?.id)).to.deep.eq(['1', '3', '4']);
+    expect((await trail.about('users:42', { limit: 2 })).map((e) => e.seq)).to.deep.eq([1, 3]);
+    expect((await trail.about('users:42', { order: 'desc', limit: 1 })).map((e) => e.seq)).to.deep.eq([4]);
+    expect(await trail.about('users:1')).to.deep.eq([]);
+  });
+
+  it('forgets a person: blanks their events and records one erasure record', async () => {
+    await boot();
+    await record([order('1', 'users:42'), order('2', 'users:7'), order('3', 'users:42')]);
+    expect(await audit().trail().forgetDataSubject('users:42')).to.eq(2);
+    expect(MemoryAuditStore.events().map((e) => [e.subject?.id, e.redacted, e.data])).to.deep.eq([
+      ['1', true, {}],
+      ['2', false, { after: { Note: 'n2' } }],
+      ['3', true, {}],
+      ['users:42', false, { redacted: 2 }],
+    ]);
+    expect(erasures().map((e) => [e.subject, e.dataSubject])).to.deep.eq([[{ type: 'data_subject', id: 'users:42' }, 'users:42']]);
+  });
+
+  it('forgets a person again: blanks nothing, keeps the first record and records again', async () => {
+    await boot();
+    await record([order('1', 'users:42')]);
+    const trail = audit().trail();
+    await trail.forgetDataSubject('users:42');
+    expect(await trail.forgetDataSubject('users:42')).to.eq(0);
+    expect(erasures().map((e) => [e.redacted, e.data])).to.deep.eq([
+      [false, { redacted: 1 }],
+      [false, { redacted: 0 }],
+    ]);
+  });
+
+  it('refuses to forget a person on a reader that cannot redact by data subject', async () => {
+    await boot();
+    await expect(audit().trail('bare').forgetDataSubject('users:42')).to.be.rejectedWith(AuditNotSupported, 'BareReader');
+    await expect(audit().trail('bare').forgetSubjects('orders', ['1'])).to.be.rejectedWith(AuditNotSupported, 'BareReader');
+    expect(erasures('bare')).to.deep.eq([]);
+  });
+
+  it('forgets many subjects of one type and records one erasure record per subject that had events', async () => {
+    await boot();
+    await record([order('1'), order('3'), order('3'), order('4'), { kind: 'data', action: 'update', subject: { type: 'invoices', id: '2' }, data: { n: 1 } }]);
+    expect(await audit().trail().forgetSubjects('orders', ['1', '2', '3'])).to.eq(3);
+    expect(MemoryAuditStore.events().filter((e) => !isErasureRecord(e)).map((e) => [e.subject?.type, e.subject?.id, e.redacted])).to.deep.eq([
+      ['orders', '1', true],
+      ['orders', '3', true],
+      ['orders', '3', true],
+      ['orders', '4', false],
+      ['invoices', '2', false],
+    ]);
+    expect(erasures().map((e) => [e.subject, e.dataSubject, e.data])).to.deep.eq([
+      [{ type: 'orders', id: '1' }, undefined, { redacted: 1 }],
+      [{ type: 'orders', id: '3' }, undefined, { redacted: 2 }],
+    ]);
+  });
+
+  it('refuses to read or forget by data subject on a trail that masks or omits it', async () => {
+    await boot();
+    for (const name of ['masked', 'omitted']) {
+      const message = `audit: trail "${name}" masks or omits dataSubject; it cannot be read or erased by data subject`;
+      await expect(audit().trail(name).about('users:42')).to.be.rejectedWith(AuditConfigError, message);
+      await expect(audit().trail(name).forgetDataSubject('users:42')).to.be.rejectedWith(AuditConfigError, message);
+      expect(erasures(name)).to.deep.eq([]);
+    }
+  });
+
+  it('looks a hashed data subject up by its keyed hash, and records the hash only', async () => {
+    await boot(SECRET);
+    await record([order('1', 'users:42'), order('2', 'users:7')], 'hashed');
+    const hash = auditHash('users:42');
+    const trail = audit().trail('hashed');
+    expect((await trail.about('users:42')).map((e) => [e.subject?.id, e.dataSubject])).to.deep.eq([['1', hash]]);
+    expect(await trail.forgetDataSubject('users:42')).to.eq(1);
+    expect(erasures('hashed').map((e) => [e.subject, e.dataSubject])).to.deep.eq([[{ type: 'data_subject', id: hash }, hash]]);
+  });
+
+  it('refuses a hashed data subject without audit.hashKey.secret', async () => {
+    await boot();
+    const message = 'audit: trail "hashed" hashes dataSubject without audit.hashKey.secret; a key that is random per process cannot find the events, so it cannot be read or erased by data subject';
+    await expect(audit().trail('hashed').about('users:42')).to.be.rejectedWith(AuditConfigError, message);
+    await expect(audit().trail('hashed').forgetDataSubject('users:42')).to.be.rejectedWith(AuditConfigError, message);
+  });
+
+  it('forgets a person inside a tenant on that tenant only', async () => {
+    await boot();
+    await inTenant('acme', () => record([order('1', 'users:42')]));
+    await inTenant('globex', () => record([order('2', 'users:42')]));
+    await inTenant('acme', async () => {
+      expect((await audit().trail().about('users:42')).map((e) => e.tenant)).to.deep.eq(['acme']);
+      expect(await audit().trail().forgetDataSubject('users:42')).to.eq(1);
+    });
+    expect(MemoryAuditStore.events().map((e) => [e.tenant, e.subject?.id, e.redacted])).to.deep.eq([
+      ['acme', '1', true],
+      ['globex', '2', false],
+      ['acme', 'users:42', false],
+    ]);
+    expect((await audit().trail().about('users:42')).map((e) => e.tenant)).to.deep.eq(['acme', 'globex', 'acme']);
+  });
+
+  it('forgets many subjects inside a tenant on that tenant only', async () => {
+    await boot();
+    await inTenant('acme', () => record([order('1')]));
+    await inTenant('globex', () => record([order('1')]));
+    await inTenant('globex', async () => {
+      expect(await audit().trail().forgetSubjects('orders', ['1'])).to.eq(1);
+    });
+    expect(MemoryAuditStore.events().map((e) => [e.tenant, e.redacted, isErasureRecord(e)])).to.deep.eq([
+      ['acme', false, false],
+      ['globex', true, false],
+      ['globex', false, true],
+    ]);
+  });
+});

@@ -37,3 +37,49 @@ What a resolver must know:
 ## Kept after an erasure
 
 `dataSubject` is a sealed field ([Integrity and verification](07-integrity-and-verification.md)): an erasure blanks the payload and keeps the string, as it keeps `subject` and `actor`. Choose data-subject keys that are not themselves personal data you must erase, such as surrogate ids.
+
+## Reading the events about a person
+
+`audit().trail(name).about(dataSubject, query?)` reads the events whose `dataSubject` is exactly that string, by `seq`, with the options of every other read (`limit`, `order`, `kinds`, `from`, `to`, `source`, `allScopes`).
+
+```ts sample
+import { audit } from '@spinajs/audit';
+
+export async function historyOfUser(id: number) {
+  return audit().trail().about(`users:${id}`, { limit: 500 });
+}
+```
+
+## Forgetting a person
+
+`forgetDataSubject(dataSubject, source?)` blanks the payload of every event about the person, erasure records excepted, and keeps their hashes, exactly as `forget(subject)` does for one subject ([Erasure](08-erasure.md)). It then records one erasure record per connection it redacted on: `kind: 'custom'`, `action: 'erasure'`, `subject: { type: 'data_subject', id: <dataSubject> }`, `dataSubject` set, `data: { redacted: <count> }`. It returns how many events it blanked; running it again blanks nothing and records again.
+
+`forgetSubjects(type, ids, source?)` erases many subjects of one type in one call, for the rows an erasure deleted or blanked: the events of `{ type, id }` for every listed id are blanked, and one erasure record is written per subject that had events, per connection, in one write. It returns how many events it blanked.
+
+```ts sample
+import { audit } from '@spinajs/audit';
+
+export async function eraseUser(id: number, orderIds: readonly string[]): Promise<number> {
+  const trail = audit().trail('history');
+  return (await trail.forgetDataSubject(`users:${id}`)) + (await trail.forgetSubjects('orders', orderIds));
+}
+```
+
+A reader written for an earlier version refuses both with `AuditNotSupported` (the defaults of `redactDataSubject` and `redactSubjects` on `AuditReader`). `MemoryAuditReader` of `@spinajs/audit/testing` answers both.
+
+### Masked, omitted and hashed data subjects
+
+The trail's own `omit`, `mask` and `hash` lists decide what `data_subject` holds:
+
+| The trail lists `dataSubject` in | `about` and `forgetDataSubject` |
+| --- | --- |
+| nothing | match the string as given |
+| `omit` or `mask` | refuse with `AuditConfigError`: the column holds nothing or `***` |
+| `hash`, with `audit.hashKey.secret` set | match its keyed hash; the erasure record's `subject.id` is that hash, never the raw string |
+| `hash`, without `audit.hashKey.secret` | refuse with `AuditConfigError`: the key is random per process, so a look-up in another process would match nothing and read as "erased" |
+
+A `mask` or `hash` given on one `record()` call is not known to the trail: events written that way are not found.
+
+### Tenants
+
+Reads and erasures by data subject run in the caller's scope. Inside a tenant scope they see and blank that tenant's events only, and the erasure record is written in that tenant; events of the person written in another tenant, across all tenants or with no scope stay. A table trail confines them through `@spinajs/tenancy-orm`, `MemoryAuditReader` by the event's `tenant`. Pass `{ allScopes: true }` to `about` to read every tenant's events.
