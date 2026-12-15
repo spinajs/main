@@ -217,6 +217,9 @@ export const manifestSchema: Record<string, any> = {
             "$ref": "#/definitions/GlobalMiddlewareRef"
           }
         },
+        "tenancyDefaults": {
+          "$ref": "#/definitions/ModelTenant"
+        },
         "compilerVersion": {
           "type": "string"
         },

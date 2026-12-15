@@ -118,7 +118,7 @@ export class Build extends CliCommand {
     const policyFile = relative(appRoot, policyPath).replaceAll(sep, '/');
     let built: Awaited<ReturnType<Compiler['buildAppManifest']>>;
     try {
-      built = await buildAppManifest({ tsconfig, appRoot, out: resolve(options.out), schemaDerivation: options.schemas !== false, buildEnv: this.Config?.get<string | undefined>('process.env.APP_ENV', undefined), globalRouteMiddlewares: this.Config?.get<unknown>('http.routes.middlewares', undefined), ...this.appDirs(options), ...(policy ? { policy } : {}), policyFile });
+      built = await buildAppManifest({ tsconfig, appRoot, out: resolve(options.out), schemaDerivation: options.schemas !== false, buildEnv: this.Config?.get<string | undefined>('process.env.APP_ENV', undefined), globalRouteMiddlewares: this.Config?.get<unknown>('http.routes.middlewares', undefined), tenancyOrm: this.Config?.get<unknown>('tenancy.orm', undefined), ...this.appDirs(options), ...(policy ? { policy } : {}), policyFile });
     } catch (e) {
       if (!(e instanceof NoAppDirs)) throw e;
       this.write([...cwdWarnings, `error CMP007 - ${e.message}. ${NO_DIRS_FIX}`, ''].join('\n'));

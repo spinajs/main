@@ -10,6 +10,7 @@ export interface MergeMeta {
   buildEnv?: string;
   schemaDerivation?: false;
   globalRouteMiddlewares?: Manifest['globalRouteMiddlewares'];
+  tenancyDefaults?: Manifest['tenancyDefaults'];
   compilerVersion?: string;
 }
 
@@ -117,11 +118,12 @@ function withRegisteredTenants(models: ModelEntry[], tenancy: TenancySection | u
   return models.map((m) => (m.tenant === undefined && tenants.has(m.id) ? { ...m, tenant: tenants.get(m.id) } : m));
 }
 
-function buildFields(meta: MergeMeta): Pick<Manifest, 'buildEnv' | 'schemaDerivation' | 'globalRouteMiddlewares' | 'compilerVersion'> {
+function buildFields(meta: MergeMeta): Pick<Manifest, 'buildEnv' | 'schemaDerivation' | 'globalRouteMiddlewares' | 'tenancyDefaults' | 'compilerVersion'> {
   return {
     ...(meta.buildEnv ? { buildEnv: meta.buildEnv } : {}),
     ...(meta.schemaDerivation === false ? { schemaDerivation: false as const } : {}),
     ...(meta.globalRouteMiddlewares?.length ? { globalRouteMiddlewares: meta.globalRouteMiddlewares } : {}),
+    ...(meta.tenancyDefaults && Object.keys(meta.tenancyDefaults).length > 0 ? { tenancyDefaults: meta.tenancyDefaults } : {}),
     ...(meta.compilerVersion ? { compilerVersion: meta.compilerVersion } : {}),
   };
 }
