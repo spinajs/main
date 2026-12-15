@@ -176,6 +176,8 @@ adds the author's own tags.
 Each message names the line that called `.cache()`. A populate select that only inherited `.cache()` never throws: it
 runs uncached and `cache.skip` is counted with the reason (`untracked`, `opaque` or `principal`).
 
+`spinajs build` reports the refusals it can see in the source as `CACHE005` warnings, and `spinajs doctor` repeats them, so most of them fail CI before they fail a request (see [the doctor rules](../compiler/doctor.md)).
+
 ## Transactions
 
 Inside a transaction the cache is not used: a select there is neither answered from the cache nor stored in it, and
