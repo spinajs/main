@@ -1,8 +1,8 @@
 import { PermissionRegistryImpl } from '@spinajs/authz';
-import type { AccessPlan, ModelListPlan, Permission, Principal } from '@spinajs/authz';
+import type { AccessPlan, ModelListPlan, Permission, Principal, ResourceFilter } from '@spinajs/authz';
 import { RelationOwnerTerm, generateRls, planFilter } from '@spinajs/authz-orm';
 import type { PlanTermCompiler, RlsResource } from '@spinajs/authz-orm';
-import { fakeEvaluationContext, fakeModelInitContext, rlsConformance, userPrincipal } from '@spinajs/authz-testing';
+import { FakeScopeResolver, fakeEvaluationContext, fakeModelInitContext, rlsConformance, userPrincipal } from '@spinajs/authz-testing';
 import { Wrapper } from '@spinajs/orm';
 import type { IWhereBuilder } from '@spinajs/orm';
 import { expect } from 'chai';
@@ -28,6 +28,7 @@ const ROLES = [
   role('member', [{ permission: 'doc:read', relation: 'owner' }]),
   role('billing', [{ permission: 'doc:read', requiresTag: 'paid' }]),
   { ...role('blocked', ['doc:read']), deny: true },
+  { ...role('muted', ['note:read']), deny: true },
   role('team.member', [], { subjectSet: true, scopeTypes: ['team'] }),
 ];
 
@@ -44,21 +45,53 @@ interface World {
 
 const scopes = fc.constantFrom({ type: '$global' }, { type: 'org', id: 'o1' }, { type: 'org', id: 'o2' }, { type: 'project', id: 'p1' }, { type: 'project', id: 'p3' }, { type: 'project' }, { type: 'doc', id: 'd2' }, { type: 'doc', id: 'd5' });
 
-// Only assignments a store accepts: pm at its scope types, team.member at the team; a tag on billing or at $global
-// (a tag carried apart from its role makes the list plan refuse, as for any list).
+// Only assignments a store accepts: pm at its scope types, team.member at the team. A tag may sit on any assignment but a
+// membership, a deny role's included; where a tag is carried apart from its role the list is refused, and the kit
+// compares the policy with check() instead.
 const assignment = fc
-  .record({ subject: fc.oneof(fc.constantFrom(...USERS).map((id): AssignmentSubject => ({ type: 'user', id })), fc.constant(TEAM)), role: fc.constantFrom('viewer', 'editor', 'pm', 'member', 'billing', 'blocked', 'team.member'), scope: scopes, tagged: fc.boolean() })
+  .record({ subject: fc.oneof(fc.constantFrom(...USERS).map((id): AssignmentSubject => ({ type: 'user', id })), fc.constant(TEAM)), role: fc.constantFrom('viewer', 'editor', 'pm', 'member', 'billing', 'blocked', 'muted', 'team.member'), scope: scopes, tagged: fc.boolean() })
   .filter((a) => (a.role !== 'pm' || ['project', 'org'].includes(a.scope.type)) && (a.role !== 'team.member' || ('type' in a.subject && a.scope.type === '$global')))
-  .map((a) => ({ ...a, scope: a.role === 'team.member' ? { type: 'team', id: 't1' } : a.scope, tags: a.tagged && (a.role === 'billing' || (a.scope.type === '$global' && a.role !== 'team.member')) ? ['paid'] : [] }));
+  .map((a) => ({ ...a, scope: a.role === 'team.member' ? { type: 'team', id: 't1' } : a.scope, tags: a.tagged && a.role !== 'team.member' ? ['paid'] : [] }));
 
-const world: fc.Arbitrary<World> = fc.record({
-  owners: fc.record(Object.fromEntries(Object.keys(PROJECT_OF).map((d) => [d, fc.constantFrom<string | null>(null, ...USERS)]))),
-  assignments: fc.uniqueArray(assignment, { maxLength: 8, selector: (a) => JSON.stringify([a.subject, a.role, a.scope]) }).map((list) => list.map((a, i): Assignment => ({ id: `a${i}`, subject: a.subject, role: a.role, scope: a.scope.type === '$global' ? { type: '$global' } : a.scope, ...(a.tags.length ? { tags: a.tags } : {}), source: 'db' }))),
-});
+interface Drawn {
+  readonly subject: AssignmentSubject;
+  readonly role: string;
+  readonly scope: { readonly type: string; readonly id?: string };
+  readonly tags: readonly string[];
+}
+
+// The tag cases the random draw rarely meets: one user's tagless billing next to a tag carried by another assignment.
+const carrier = fc.constantFrom(
+  { role: 'muted', scope: { type: '$global' } },
+  { role: 'pm', scope: { type: 'org', id: 'o1' } },
+  { role: 'member', scope: { type: 'project', id: 'p1' } },
+  { role: 'blocked', scope: { type: 'org', id: 'o2' } },
+  { role: 'viewer', scope: { type: 'doc', id: 'd5' } },
+);
+const tagPair = fc.record({ user: fc.constantFrom(...USERS), billing: scopes, carrier }).map(({ user, billing, carrier: c }): Drawn[] => [
+  { subject: { type: 'user', id: user }, role: 'billing', scope: billing, tags: [] },
+  { subject: { type: 'user', id: user }, role: c.role, scope: c.scope, tags: ['paid'] },
+]);
+
+const world: fc.Arbitrary<World> = fc
+  .record({
+    owners: fc.record(Object.fromEntries(Object.keys(PROJECT_OF).map((d) => [d, fc.constantFrom<string | null>(null, ...USERS)]))),
+    pair: fc.option(tagPair, { freq: 2 }),
+    rest: fc.uniqueArray(assignment, { maxLength: 6, selector: (a) => JSON.stringify([a.subject, a.role, a.scope]) }),
+  })
+  .map(({ owners, pair, rest }) => {
+    const drawn = new Map<string, Drawn>();
+    for (const a of [...(pair ?? []), ...rest]) {
+      const key = JSON.stringify([a.subject, a.role, a.scope]);
+      if (!drawn.has(key)) drawn.set(key, a);
+    }
+    const assignments = [...drawn.values()].map((a, i): Assignment => ({ id: `a${i}`, subject: a.subject, role: a.role, scope: a.scope.type === '$global' ? { type: '$global' } : a.scope, ...(a.tags.length ? { tags: [...a.tags] } : {}), source: 'db' }));
+    return { owners, assignments };
+  });
 
 function registry() {
   const r = new PermissionRegistryImpl();
-  r.register(['doc:read', 'doc:update', 'doc:delete'].map((name) => ({ name, types: ['doc'], list: true })), 'test');
+  r.register([...['doc:read', 'doc:update', 'doc:delete'].map((name) => ({ name, types: ['doc'], list: true })), { name: 'note:read', types: ['note'] }], 'test');
   r.freeze();
   return r;
 }
@@ -69,6 +102,7 @@ const asPlan = (p: ModelListPlan): AccessPlan | undefined => (p.kind === 'all' ?
  * R3 for RBAC: the policy `authz:rls` generates for the docs table returns, under each principal's session settings
  * and a role RLS applies to, the rows the RBAC list plan of `.accessible('doc:read')` selects (the engine combines one
  * routed model's plan as is). An assignment at a type-only scope of an ancestor type reaches no row on either side.
+ * Where the list plan is refused (a tag carried apart from its role) the policy shows the rows check() allows.
  */
 describe('RLS conformance: RBAC (postgres)', function () {
   this.timeout(600_000);
@@ -124,7 +158,10 @@ describe('RLS conformance: RBAC (postgres)', function () {
     await db.dispose();
   });
 
+  let owners: World['owners'] = {};
+
   async function load(w: World): Promise<void> {
+    owners = w.owners;
     await rawQuery(db.driver, `DELETE FROM "${DOCS}"`);
     await rawQuery(db.driver, `DELETE FROM "${AUTHZ_ASSIGNMENT_TABLE}"`);
     await db.driver
@@ -133,12 +170,27 @@ describe('RLS conformance: RBAC (postgres)', function () {
       .values(Object.entries(w.owners).map(([id, owner]) => ({ id, owner_id: owner })));
     for (const a of w.assignments) await insertAssignment(db, a);
     await rebuildModel(w.assignments);
+    refused.clear();
+    for (const id of USERS) if ((await listPlan(userPrincipal(id), 'doc:read')) === undefined) refused.add(id);
   }
 
   const ids = (rows: { id: unknown }[]): string[] => rows.map((r) => String(r.id)).sort();
 
+  const refused = new Set<string>();
+
+  /** The list plan, or undefined where the model refuses to plan it (a tag carried apart from its role): `.accessible()` then returns no row. */
+  async function listPlan(principal: Principal, permission: Permission): Promise<ModelListPlan | undefined> {
+    try {
+      return await model.listPlan({ principal, permission: reg.require(permission), type: 'doc', env: { now: NOW } }, fakeEvaluationContext({ now: NOW }));
+    } catch (e) {
+      if (e instanceof Error && e.message.includes('carried apart')) return undefined;
+      throw e;
+    }
+  }
+
   async function accessible(principal: Principal, permission: Permission): Promise<readonly string[]> {
-    const plan = asPlan(await model.listPlan({ principal, permission: reg.require(permission), type: 'doc', env: { now: NOW } }, fakeEvaluationContext({ now: NOW })));
+    const listed = await listPlan(principal, permission);
+    const plan = listed === undefined ? undefined : asPlan(listed);
     if (plan === undefined) return [];
     const filter = planFilter(plan, { type: 'doc', id: Wrapper.Text('id'), relation: relations, ancestorTable: ANCESTORS, now: () => db.driver.now(), from: (table, alias) => db.driver.select<unknown>().from(table, alias) }, compilers);
     if (filter.kind === 'none') return [];
@@ -160,6 +212,47 @@ describe('RLS conformance: RBAC (postgres)', function () {
     return ids(rows);
   }
 
+  const scopes = new FakeScopeResolver({
+    types: ['org', 'project', 'doc'],
+    nodes: [
+      ...[...new Set(Object.values(ORG_OF))].map((id) => ({ ref: { type: 'org', id } })),
+      ...Object.entries(ORG_OF).map(([id, org]) => ({ ref: { type: 'project', id }, parent: { type: 'org', id: org } })),
+      ...Object.entries(PROJECT_OF).map(([id, project]) => ({ ref: { type: 'doc', id }, parent: { type: 'project', id: project } })),
+    ],
+  });
+
+  /** A vote's condition on one doc; `relation owner` (the member role's grant) is the only residual these roles leave. */
+  function conditionHolds(f: ResourceFilter, doc: string, principal: Principal): boolean {
+    switch (f.op) {
+      case 'true':
+        return true;
+      case 'false':
+        return false;
+      case 'and':
+        return f.args.every((a) => conditionHolds(a, doc, principal));
+      case 'or':
+        return f.args.some((a) => conditionHolds(a, doc, principal));
+      case 'not':
+        return !conditionHolds(f.arg, doc, principal);
+      case 'relation':
+        if (f.relation !== 'owner') throw new Error(`unexpected relation ${f.relation}`);
+        return owners[doc] === principal.id;
+      default:
+        throw new Error(`unexpected residual ${JSON.stringify(f)}`);
+    }
+  }
+
+  /** The docs a `doc:read` check allows, one request per row. */
+  async function checked(principal: Principal): Promise<string[]> {
+    const out: string[] = [];
+    for (const id of Object.keys(PROJECT_OF)) {
+      const vote = await model.evaluate({ principal, permission: 'doc:read', resource: { type: 'doc', id } }, fakeEvaluationContext({ now: NOW, scopeResolvers: [scopes] }));
+      if (vote.error !== undefined) throw new Error(`doc:read on ${id}: ${JSON.stringify(vote.error)}`);
+      if (conditionHolds(vote.permitWhen, id, principal) && !conditionHolds(vote.denyWhen, id, principal)) out.push(id);
+    }
+    return out;
+  }
+
   it('a type-only scope of an ancestor type reaches no row, in the policy as in the list plan', async () => {
     const [u1, u2] = USERS.map((id) => userPrincipal(id));
     const all = Object.keys(PROJECT_OF);
@@ -177,12 +270,39 @@ describe('RLS conformance: RBAC (postgres)', function () {
     expect(await rls(u2)).to.deep.equal(all);
   });
 
-  it('shows each principal the rows .accessible() lists, on random assignments and owners', async () => {
+  const nobodyOwns = Object.fromEntries(Object.keys(PROJECT_OF).map((d) => [d, null]));
+  const tagged = userPrincipal('u1');
+  const holds = (id: string, name: string, scope: Assignment['scope'], tags?: string[]): Assignment => ({ id, subject: { type: 'user', id: 'u1' }, role: name, scope, ...(tags ? { tags } : {}), source: 'db' });
+
+  it('a tag on a deny role assignment is no tag: the policy shows no row check() denies', async () => {
+    await load({ owners: nobodyOwns, assignments: [holds('a0', 'billing', { type: 'project', id: 'p1' }), holds('a1', 'muted', { type: '$global' }, ['paid'])] });
+    expect(await checked(tagged)).to.deep.equal([]);
+    expect(await accessible(tagged, 'doc:read')).to.deep.equal([]);
+    expect(await rls(tagged)).to.deep.equal([]);
+  });
+
+  it('a tag carried by another role above the row counts: the policy shows the rows .accessible() lists', async () => {
+    await load({ owners: nobodyOwns, assignments: [holds('a0', 'billing', { type: '$global' }), holds('a1', 'pm', { type: 'org', id: 'o1' }, ['paid'])] });
+    const underO1 = ['d1', 'd2', 'd3', 'd4'];
+    expect(await checked(tagged)).to.deep.equal(underO1);
+    expect(await accessible(tagged, 'doc:read')).to.deep.equal(underO1);
+    expect(await rls(tagged)).to.deep.equal(underO1);
+  });
+
+  it('where the list is refused (a tag carried apart) the policy shows the rows check() allows', async () => {
+    await load({ owners: nobodyOwns, assignments: [holds('a0', 'billing', { type: 'project', id: 'p1' }), holds('a1', 'pm', { type: 'org', id: 'o1' }, ['paid'])] });
+    expect(refused.has('u1')).to.equal(true);
+    expect(await accessible(tagged, 'doc:read')).to.deep.equal([]);
+    expect(await checked(tagged)).to.deep.equal(['d1', 'd2']);
+    expect(await rls(tagged)).to.deep.equal(['d1', 'd2']);
+  });
+
+  it('shows each principal the rows .accessible() lists, or check() allows where the list is refused, on random assignments and owners', async () => {
     await rlsConformance<World>({
       world,
       load,
       comparisons: () => USERS.map((id) => ({ principal: userPrincipal(id), permission: 'doc:read' })),
-      accessible,
+      accessible: (p, permission) => (refused.has(p.id) ? checked(p) : accessible(p, permission)),
       rls,
       numRuns: Number(process.env.RLS_CONFORMANCE_RUNS ?? 40),
     });

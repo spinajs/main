@@ -45,6 +45,7 @@ sequenceDiagram
 | `subjects` | `string[]` | Subject keys whose assignments count: the principal (`type:id`), the wildcard (`type:*`) and every set it reaches (`type:id#role`). A term carries every subject. |
 | `roles` | `RbacPlanRole[]` | Roles that grant (permit term) or deny (deny term) the permission. |
 | `global` | `boolean` | `true`: assignments at `$global` count too. Deny terms set it; permit terms do not. |
+| `tagHolders` | `{ roles: string[]; scopeTypes?: string[] }[]` | Row level security only. Whose live assignments on the row's path carry a role's `tag` besides the granting assignment: the permit roles, grouped by the scope types they may be held at. `.accessible()` plans do not set it; without it only the granting assignment's own tag counts. |
 
 `RbacPlanRole`:
 
@@ -56,7 +57,7 @@ sequenceDiagram
 | `descendantsOnly` | `true` | At the row's ancestors only, never at the row (`implies` with `at: 'descendants'`). |
 | `relation` | `'owner' \| 'self'` | And the row's owner (or self) column names one of the principals among `subjects`. |
 
-`rbacPlanArgs(args)` returns the canonical form: subjects and scope types sorted and deduplicated, roles deduplicated and sorted. Equal plans are equal JSON, which keeps cache keys stable.
+`rbacPlanArgs(args)` returns the canonical form: subjects and scope types sorted and deduplicated, roles deduplicated and sorted, tag holder groups sorted and deduplicated. Equal plans are equal JSON, which keeps cache keys stable.
 
 ### Conditions it adds
 
