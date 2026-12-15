@@ -249,6 +249,7 @@
   "SLOW_QUERY_SINK_TIMEOUT_MS",
   "SchemaExistsCompiler",
   "SchemaExistsQueryBuilder",
+  "SchemaOperations",
   "SchemaQueryBuilder",
   "SelectQueryBuilder",
   "SelectQueryBuilderC",
