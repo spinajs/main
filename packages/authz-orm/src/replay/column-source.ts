@@ -7,7 +7,7 @@ import { Injectable, Singleton } from '@spinajs/di';
 import { HorizonRecord, columnFingerprint } from '../changelog/horizon.js';
 import { driverOf, idLookup, idText, tableOf } from '../ids.js';
 import { selectFrom } from '../records.js';
-import { changelogColumns, classesOf, entryOf, nameOf, registeredClasses } from '../registry.js';
+import { changelogColumns, classesOf, entryOf, nameOf, registeredClasses, tableKey, withTableParents } from '../registry.js';
 import type { ModelClass, RelationColumn, ResourceEntry } from '../registry.js';
 
 type Source = RelationDef['source'];
@@ -36,8 +36,25 @@ function columnOf(model: string, column: string): Column | undefined {
   return cls === undefined || entry === undefined || found === undefined ? undefined : { model: cls, entry, column: found };
 }
 
-/** The relation `ormToIR` names the column: `parent_<column>` when the model has several `@Parent` columns. */
-const irRelation = (c: Column): RelationName => (c.column.relation === 'parent' && c.entry.parents.length > 1 ? `parent_${c.column.column}` : c.column.relation);
+/**
+ * One relation column of a type's table, whichever class of the type a change was written through: the policy IR keeps
+ * one class's source when several declare the column, and a change logged under another class is still that column.
+ */
+function sameColumn(a: Column, b: Column): boolean {
+  const table = tableKey(a.model);
+  return a.entry.type === b.entry.type && table !== undefined && table === tableKey(b.model) && a.column.column === b.column.column && a.column.relation === b.column.relation;
+}
+
+function changeOf(p: Record<string, unknown>, source: Source): boolean {
+  if (source.kind !== 'column' || typeof p.model !== 'string' || typeof p.column !== 'string') return false;
+  if (p.model === source.model && p.column === source.column) return true;
+  const written = columnOf(p.model, p.column);
+  const read = columnOf(source.model, source.column);
+  return written !== undefined && read !== undefined && sameColumn(written, read);
+}
+
+/** The relation `ormToIR` names the column: `parent_<column>` when the model writes by several parent columns. */
+const irRelation = (c: Column): RelationName => (c.column.relation === 'parent' && withTableParents(c.model, c.entry).parents.length > 1 ? `parent_${c.column.column}` : c.column.relation);
 
 /** As the column capture reads a row: a type column that holds no string gives type `''`. */
 function targetOf(c: RelationColumn, row: Row): ColumnImage['new'] {
@@ -69,7 +86,8 @@ export class ColumnHistoryContributor extends HistoryContributors {
   parts(type: TypeName, _relation: RelationName, source: Source): RelationName[] | undefined {
     if (source.kind !== 'ancestor') return undefined;
     const parts = classesOf(type).flatMap((m) => {
-      const parents = entryOf(m)?.parents ?? [];
+      const own = entryOf(m);
+      const parents = own === undefined ? [] : withTableParents(m, own).parents;
       return parents.length > 1 ? parents.map((p) => `parent_${p.column}`) : [];
     });
     // None when the IR was compiled while a model of the type had several: the read is then a gap.
@@ -121,7 +139,7 @@ export class ColumnHistoryContributor extends HistoryContributors {
   /** The change as one column's image: a put from `null` adds a target, a put to `null` removes it. */
   project(change: ChangeRecord, source: Source): ChangeRecord | undefined {
     const p = change.payload;
-    if (source.kind !== 'column' || !isRecord(p) || p.model !== source.model || p.column !== source.column) return undefined;
+    if (source.kind !== 'column' || !isRecord(p) || !changeOf(p, source)) return undefined;
     const image = (target: unknown): ColumnImage => ({ model: source.model, column: source.column, new: isRecord(target) ? { type: String(target.type), id: String(target.id) } : null });
     if (!isRecord(p.old)) return { ...change, op: 'add', payload: image(p.new), before: null };
     if (!isRecord(p.new)) return { ...change, op: 'remove', payload: image(p.old), before: image(p.old) };

@@ -27,7 +27,7 @@ export const listPackagesTool: DocsFeature = {
         const text = [
           `SpinaJS docs index: ${String(index.pageCount)} pages, ${String(index.sectionCount)} sections, commit ${index.commit.slice(0, 12)}, built ${index.generatedAt}.`,
           '',
-          ...packages.map((pkg) => `- ${pkg.package}: ${pkg.title} (${String(pkg.pageCount)} pages) ${pkg.siteUrl}`),
+          ...packages.map((pkg) => `- ${pkg.package}${pkg.kind === undefined ? '' : ` [${pkg.kind}]`}: ${pkg.title} (${String(pkg.pageCount)} pages) ${pkg.siteUrl}`),
           '',
           'Pass a package name as search_docs { package } to search one package; a package README has the package name as its page id.',
         ].join('\n');

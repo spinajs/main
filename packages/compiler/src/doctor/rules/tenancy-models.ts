@@ -23,15 +23,17 @@ export interface TenantFacts {
   readonly registered: SourceRef;
 }
 
-function configured(ctx: DoctorContext): Pick<TenantFacts, 'isolation' | 'column' | 'rls'> {
-  const isolation = configAt(ctx.config, 'tenancy.orm.isolation');
-  const column = configAt(ctx.config, 'tenancy.orm.column');
-  return { isolation: isolation === 'schema' ? 'schema' : 'row', column: typeof column === 'string' || column === false ? column : DEFAULT_COLUMN, rls: configAt(ctx.config, 'tenancy.orm.rls') === true };
+/** `tenancy.orm` of `--config`, also where it leaves a key out; without `--config` what `spinajs build` recorded of it. */
+function configured(manifest: Manifest, ctx: DoctorContext): Pick<TenantFacts, 'isolation' | 'column' | 'rls'> {
+  const read = (key: keyof ModelTenant): unknown => (ctx.config === undefined ? manifest.tenancyDefaults?.[key] : configAt(ctx.config, `tenancy.orm.${key}`));
+  const isolation = read('isolation');
+  const column = read('column');
+  return { isolation: isolation === 'schema' ? 'schema' : 'row', column: typeof column === 'string' || column === false ? column : DEFAULT_COLUMN, rls: read('rls') === true };
 }
 
 /** The tenant models the merged manifest lists, once each, in the order of `tenancy.models`; a row without a model entry is skipped. */
 export function tenantModels(manifest: Manifest, ctx: DoctorContext): TenantFacts[] {
-  const defaults = configured(ctx);
+  const defaults = configured(manifest, ctx);
   const byId = new Map(manifest.models.map((m) => [m.id, m]));
   const out = new Map<string, TenantFacts>();
   for (const row of manifest.tenancy?.models ?? []) {

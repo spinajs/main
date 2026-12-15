@@ -1,10 +1,9 @@
 import { Column, Connection, Migration, Model, ModelBase, OrmMigration, Primary } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 
-import { registerTenantModel } from '../../src/index.js';
-import { unregisterTenantModel } from '../../src/registry.js';
+import type { TestTenantModels } from './tenant-models.js';
 
-// Tenant models only between declareRlsModels() and forgetRlsModels(): other suites count the models with rls.
+// Tenant models only where declareRlsModels() declared them: other suites count the models with rls.
 @Connection('rls')
 @Model('rls_invoice')
 export class RlsInvoice extends ModelBase<RlsInvoice> {
@@ -59,12 +58,12 @@ export class TenancyRlsTest_2026_11_25_00_00_00 extends OrmMigration {
   }
 }
 
-export function declareRlsModels(): void {
-  registerTenantModel(RlsInvoice, { rls: true });
-  registerTenantModel(RlsMemo, { rls: true });
+export function declareRlsModels(models: TestTenantModels): void {
+  models.declare(RlsInvoice, { rls: true });
+  models.declare(RlsMemo, { rls: true });
 }
 
-export function forgetRlsModels(): void {
-  unregisterTenantModel(RlsInvoice);
-  unregisterTenantModel(RlsMemo);
+export function forgetRlsModels(models: TestTenantModels): void {
+  models.forget(RlsInvoice);
+  models.forget(RlsMemo);
 }

@@ -81,11 +81,22 @@ describe('buildAppManifest', () => {
     const { manifest } = await buildAppManifest(APP);
     expect(manifest).to.not.have.property('schemaDerivation');
     expect(manifest).to.not.have.property('globalRouteMiddlewares');
+    expect(manifest).to.not.have.property('tenancyDefaults');
   });
 
   it('records the http.routes.middlewares of the configuration it was given', async () => {
     const { manifest } = await buildAppManifest({ ...APP, schemaDerivation: false, globalRouteMiddlewares: ['RouteTiming', { service: 'Audit', options: [1] }] });
     expect(manifest.globalRouteMiddlewares).to.deep.equal([{ type: 'RouteTiming' }, { type: 'Audit', withOptions: true }]);
+  });
+
+  it('records isolation, column and rls of the tenancy.orm it was given, only with their own types', async () => {
+    const { manifest } = await buildAppManifest({ ...APP, schemaDerivation: false, tenancyOrm: { isolation: 'schema', column: false, rls: 'yes', rlsBypassRole: 'bypass' } });
+    expect(manifest.tenancyDefaults).to.deep.equal({ isolation: 'schema', column: false });
+  });
+
+  it('records no tenancy defaults when every value of tenancy.orm has the wrong type', async () => {
+    const { manifest } = await buildAppManifest({ ...APP, schemaDerivation: false, tenancyOrm: { isolation: 'tenant', column: true } });
+    expect(manifest).to.not.have.property('tenancyDefaults');
   });
 
   it('merges the app and its dependency fragments without a schema $id collision', async () => {

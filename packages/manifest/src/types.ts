@@ -223,7 +223,8 @@ export interface ColumnSqlSpec {
   inferred?: boolean;
 }
 
-export interface ModelIndex { name?: string; columns: string[]; unique: boolean }
+/** `nullsNotDistinct`: a unique index that treats NULLs as equal (PostgreSQL 15+ `NULLS NOT DISTINCT`); absent in fragments older than the field. */
+export interface ModelIndex { name?: string; columns: string[]; unique: boolean; nullsNotDistinct?: boolean }
 
 export interface ModelColumn {
   name: string;
@@ -248,7 +249,7 @@ export interface ModelRelation {
   junction?: { model: string; sourceKey: string; targetKey: string };
 }
 
-/** What `@Tenant(options)` or `registerTenantModel(Model, options)` states. An absent member is the app's `tenancy.orm.*` default, which the build does not know. */
+/** What `@Tenant(options)` or `registerTenantModel(Model, options)` states. An absent member is the app's `tenancy.orm.*` default (`Manifest.tenancyDefaults`). */
 export interface ModelTenant {
   isolation?: 'row' | 'schema';
   /** `false`: the model has no tenant column. */
@@ -326,6 +327,8 @@ export interface SqlDialectProfile {
   unboundedText?: boolean;
   /** Altering a column rebuilds the table, which fails while foreign keys are enforced and another table references it. */
   alterColumnRebuildsTable?: boolean;
+  /** A unique index can treat NULLs as equal (PostgreSQL 15+ `NULLS NOT DISTINCT`); only then does an `@Index` flagged `nullsNotDistinct` take part in the upsert target, and `migrate-diff` create such an index. */
+  nullsNotDistinct?: boolean;
   /**
    * Which primary key columns the driver's `tableInfo()` reports `Unique` (what it reports, not whether the database enforces
    * uniqueness); an untargeted `onDuplicate()` conflicts on the `Unique` columns, or on the key when none is: `all` (default),
@@ -338,6 +341,12 @@ export interface SqlDialectProfile {
 
 /** `drivers`: the `@Injectable` tokens of the class that declares the profile. */
 export interface SqlDialectEntry { drivers: string[]; profile: SqlDialectProfile; source: SourceRef }
+
+/**
+ * `@Cacheable(options)` or `registerCacheable(Model, options)` of `@spinajs/cache-orm`: the cache tracks writes to the model's
+ * table. `model` is a `ModelEntry.id`, also of a model another package declares; an option is recorded only as a literal.
+ */
+export interface CacheModelEntry { model: string; ttl?: number | string; partitionBy?: string[]; cache?: string; source: SourceRef }
 
 export interface Diagnostic { code: string; severity: 'error' | 'warning' | 'info'; message: string; source?: SourceRef }
 
@@ -453,6 +462,8 @@ export interface ManifestFragment {
   sqlQueries?: ModelSqlQuery[];
   /** Omitted when the package declares no SQL dialect. */
   sqlDialects?: SqlDialectEntry[];
+  /** Omitted when the package declares no cacheable model. */
+  cacheModels?: CacheModelEntry[];
   /** Omitted when the package declares no resource, permission, entry point or ignore. */
   authz?: AuthzSection;
   /** Omitted when the package declares no tenant model, entry-point tenancy, escape or ignore. */
@@ -474,6 +485,8 @@ export interface Manifest extends Omit<ManifestFragment, 'package'> {
    * values may hold secrets or objects that do not serialize), only `withOptions`. Omitted by a build without configuration or with none.
    */
   globalRouteMiddlewares?: GlobalMiddlewareRef[];
+  /** `isolation`, `column` and `rls` of `tenancy.orm` in the build's configuration: what a tenant model that states none gets. Omitted by a build without configuration or with none of them. */
+  tenancyDefaults?: ModelTenant;
   /** Version of `@spinajs/compiler` that built the manifest; `manifest:diff` warns when base and head differ. Absent in manifests older than the field. */
   compilerVersion?: string;
   generatedAt: string;

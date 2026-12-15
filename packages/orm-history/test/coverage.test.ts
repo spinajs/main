@@ -3,7 +3,8 @@ import 'mocha';
 import { AuditConfigError, audit } from '@spinajs/audit';
 import type { AuditInput } from '@spinajs/audit';
 import { DI } from '@spinajs/di';
-import { InsertQueryBuilder, Orm, createQuery } from '@spinajs/orm';
+import { InsertQueryBuilder, Orm, QueryMiddleware, createQuery } from '@spinajs/orm';
+import type { QueryBuilder } from '@spinajs/orm';
 
 import { TableHistoryCoverage } from '../src/coverage.js';
 import { HISTORY_COVERAGE_TABLE } from '../src/coverage-table.js';
@@ -111,6 +112,31 @@ describe('history coverage', function () {
         await coverage.record(undefined, T(10));
         await write([lost('invoice', 30), lost('invoice', 20)]);
         expect(await since('invoice')).to.deep.eq(T(30));
+      });
+
+      it('reads its lost markers as a read of every scope', async () => {
+        await invoice();
+        await coverage.record(undefined, T(10));
+        class RefuseUnconfined extends QueryMiddleware {
+          afterQueryCreation(): void {}
+          beforeQueryExecution(query: QueryBuilder): void {
+            if (query.Context.unconfined !== undefined) throw new Error(`refused: ${query.Context.unconfined}`);
+          }
+          afterQueryExecution(): void {}
+        }
+        DI.register(RefuseUnconfined).as(QueryMiddleware);
+        DI.uncache(Array.ofType(QueryMiddleware));
+        try {
+          const refused = await since('invoice').then(
+            () => undefined,
+            (e: unknown) => (e instanceof Error ? e.message : String(e)),
+          );
+          expect(refused).to.eq('refused: audit trail "history"');
+        } finally {
+          DI.unregister(RefuseUnconfined);
+          DI.uncache(RefuseUnconfined);
+          DI.uncache(Array.ofType(QueryMiddleware));
+        }
       });
 
       it('does not cover a write made before the pass', async () => {

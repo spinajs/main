@@ -9,6 +9,7 @@ import { QueryMiddleware } from '@spinajs/orm';
 import type { OrmDriver, QueryBuilder } from '@spinajs/orm';
 import { TableAuditReader, auditEventColumns, insertRows, rowsOf, storedColumns } from '../src/index.js';
 import { DIALECTS, TestDb } from './support/db.js';
+import { confinedToAcme, inTenant } from './support/scope.js';
 import { trailTableOn } from '../src/trail-tables.js';
 import type { Dialect } from './support/db.js';
 
@@ -106,15 +107,16 @@ describe('TableAuditReader', function () {
     await db.drop('pglite', tableOf('sqlite'));
   });
 
-  it('marks each statement that reads or erases trail events as one no scope confines, and no write', async function () {
+  it('marks each statement that reads or erases trail events with the column of its scope, a read of every scope as unconfined, and no write', async function () {
     if (!db.has('pglite')) this.skip();
     const trail = trailOf('sqlite');
     const table = tableOf('sqlite');
     const seen: string[] = [];
+    const markOf = (query: QueryBuilder): string => `${query.Context.scopedBy ?? '-'}/${query.Context.unconfined ?? '-'}`;
     class MarkRecorder extends QueryMiddleware {
       afterQueryCreation(): void {}
       beforeQueryExecution(query: QueryBuilder): void {
-        if (query.Table === table) seen.push(`${query.constructor.name} ${query.Context.unconfined ?? 'unmarked'}`);
+        if (query.Table === table) seen.push(`${query.constructor.name} ${markOf(query)}`);
       }
       afterQueryExecution(): void {}
     }
@@ -125,16 +127,35 @@ describe('TableAuditReader', function () {
     try {
       await audit().record({ kind: 'data', action: 'update', subject: patient, data: { n: 1 }, at: day(1) }, { trail });
       await audit().trail(trail).since(0);
+      await audit().trail(trail).since(0, { allScopes: true });
       await audit().trail(trail).forget({ type: 'patient', id: '99' });
-      const marked = (builder: string): string => `${builder} audit trail "${trail}"`;
-      // record, since, then forget: redact here, record the erasure, redact on pglite, look for the subject there
-      expect(seen).to.deep.eq(['InsertQueryBuilder unmarked', marked('SelectQueryBuilder'), marked('UpdateQueryBuilder'), 'InsertQueryBuilder unmarked', marked('UpdateQueryBuilder'), marked('SelectQueryBuilder')]);
+      const scoped = (builder: string): string => `${builder} tenant/-`;
+      // record, since, since of every scope, then forget: redact here, record the erasure, redact on pglite, look for the subject there
+      expect(seen).to.deep.eq(['InsertQueryBuilder -/-', scoped('SelectQueryBuilder'), `SelectQueryBuilder -/audit trail "${trail}"`, scoped('UpdateQueryBuilder'), 'InsertQueryBuilder -/-', scoped('UpdateQueryBuilder'), scoped('SelectQueryBuilder')]);
     } finally {
       DI.unregister(MarkRecorder);
       DI.uncache(MarkRecorder);
       DI.uncache(Array.ofType(QueryMiddleware));
       await db.drop('sqlite', table);
       await db.drop('pglite', table);
+    }
+  });
+
+  it('reads and erases only the events of one scope under a package that confines scoped statements', async () => {
+    const trail = trailOf('sqlite');
+    const table = tableOf('sqlite');
+    await db.migrate('sqlite', table);
+    try {
+      await inTenant('acme', () => audit().record({ kind: 'data', action: 'update', subject: patient, data: { n: 1 }, at: day(1) }, { trail }));
+      await inTenant('globex', () => audit().record({ kind: 'data', action: 'update', subject: patient, data: { n: 2 }, at: day(2) }, { trail }));
+      await confinedToAcme(async () => {
+        expect((await audit().trail(trail).of(patient)).map((e) => [e.tenant, e.data])).to.deep.eq([['acme', { n: 1 }]]);
+        expect(await audit().trail(trail).forget(patient)).to.eq(1);
+      });
+      const rows = (await db.rows('sqlite', table)).map((r) => [r.tenant, r.action, r.data === '' ? 'blank' : 'kept']);
+      expect(rows).to.deep.eq([['acme', 'update', 'blank'], ['globex', 'update', 'kept'], [null, 'erasure', 'kept']]);
+    } finally {
+      await db.drop('sqlite', table);
     }
   });
 

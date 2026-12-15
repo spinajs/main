@@ -10,7 +10,7 @@ import { DateTime } from 'luxon';
 
 import { GROUP_MEMBER_ROLE, InvitationMailer, InvitationRefused, InvitationService, VerifiedEmailSource } from '../api.js';
 import type { AcceptedInvitation, CreateInvitationInput, InvitationView, Page, Paged } from '../api.js';
-import { assertAllowed, domainContainer, execute } from '../host.js';
+import { assertAllowed, domainContainer, execute, invitationAcceptance, membershipHook } from '../host.js';
 import { liveGroup, liveTeam } from '../lookup.js';
 import type { Group } from '../models/Group.js';
 import type { Team } from '../models/Team.js';
@@ -137,6 +137,11 @@ export class DefaultInvitationService extends InvitationService {
     const secret = readInvitationSecret(this.Secret);
     if (typeof token !== 'string' || token === '' || token.length > INVITATION_TOKEN_MAX_LENGTH) throw new InvitationRefused('unknown');
     const hash = invitationTokenHash(secret, token);
+    return invitationAcceptance().within(hash, () => this.acceptHashed(principal, hash));
+  }
+
+  /** accept() once the token is hashed, in the scope InvitationAcceptance chose. */
+  protected async acceptHashed(principal: Principal, hash: string): Promise<AcceptedInvitation> {
     const invitation = await TeamInvitation.where('token_hash', hash).first();
     if (!invitation || !hashesEqual(invitation.token_hash, hash)) throw new InvitationRefused('unknown');
 
@@ -217,7 +222,16 @@ export class DefaultInvitationService extends InvitationService {
       const held = await ((await container.resolve(AssignmentStore)) as AssignmentStore).forSubjects([member], new Date());
       if (held.some((a) => a.role === invitation.role && a.scope.type === scope.type && a.scope.id === scope.id)) return;
     }
-    await execute(SYSTEM, [acceptCommand(member, invitation.role, invitation.team_id, invitation.group_id ?? null)], `invitation:${invitation.id}`);
+    const inviter = inviterOf(invitation.created_by);
+    if (!inviter) throw new InvitationRefused('inviter_lost_authority');
+    let admitted: readonly AuthzCommand[];
+    try {
+      admitted = await membershipHook().admit({ actor: inviter, subject: member, teamId: invitation.team_id });
+    } catch (e) {
+      if (e instanceof AccessDenied) throw new InvitationRefused('inviter_lost_authority');
+      throw e;
+    }
+    await execute(SYSTEM, [...admitted, acceptCommand(member, invitation.role, invitation.team_id, invitation.group_id ?? null)], `invitation:${invitation.id}`);
   }
 
   /** Teams ships no VerifiedEmailSource (Principal carries no verified email); the app registers one. */
