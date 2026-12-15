@@ -3,21 +3,31 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { InvalidArgument, InvalidOperation, ResourceDuplicated } from '@spinajs/exceptions';
 import type { TestApp } from '@spinajs/testing';
-import { TenantDataPart, TenantExportStore, runInTenant } from '@spinajs/tenancy';
+import { TenantDataPart, TenantExportStore, TenantSwitchDenied, currentTenant, runInTenant } from '@spinajs/tenancy';
 import type { TenantDataPartContext, TenantExportTarget, TenantExportWriter } from '@spinajs/tenancy';
 
-import { DefaultTenantLifecycle, EXPORT_FORMAT, TenantLifecycle, TenantModel } from '../../src/index.js';
+import { DefaultTenantLifecycle, EXPORT_FORMAT, TenantLifecycle, TenantModel, TenantSystemScope } from '../../src/index.js';
 import type { LifecycleLease } from '../../src/lifecycle/lease.js';
-import { requireRow } from '../../src/lifecycle/record.js';
+import { requireRow, tenancyDriver } from '../../src/lifecycle/record.js';
 import { clearTenants, seedTenant } from '../support/tenants.js';
 import { bootRowApp } from './support/app.js';
 import { MemoryTenantExportStore } from './support/export-store.js';
-import { LcCustomer, LcOrder, LcOrderLine } from './support/models.js';
+import { LcCustomer, LcMemo, LcOrder, LcOrderLine } from './support/models.js';
+
+class RecordingSystemScope extends TenantSystemScope {
+  public static readonly entered: string[] = [];
+
+  public run<T>(fn: () => Promise<T>): Promise<T> {
+    RecordingSystemScope.entered.push(currentTenant()?.id ?? '-');
+    return fn();
+  }
+}
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
 
 class NotesPart extends TenantDataPart {
+  public static fail = false;
   public readonly name = 'notes';
   public readonly order = 1;
   public readonly module = 'test:notes';
@@ -27,6 +37,7 @@ class NotesPart extends TenantDataPart {
   }
 
   public override async export(context: TenantDataPartContext, _target: TenantExportTarget, writer: TenantExportWriter): Promise<number> {
+    if (NotesPart.fail) throw new Error('notes failed');
     await writer.write('parts/notes.json', JSON.stringify({ tenant: context.tenant.id }));
     return 2;
   }
@@ -53,6 +64,7 @@ describe('exporting a tenant', function () {
     app = await bootRowApp({}, (c) => {
       c.register(MemoryTenantExportStore).as(TenantExportStore);
       c.register(NotesPart).as(TenantDataPart);
+      c.register(RecordingSystemScope).as(TenantSystemScope);
     });
     lifecycle = await app.resolve(TenantLifecycle);
   });
@@ -65,6 +77,10 @@ describe('exporting a tenant', function () {
     await clearTenants();
     MemoryTenantExportStore.clear();
     for (const model of [LcOrderLine, LcOrder, LcCustomer]) await model.destroy().where(true).acrossTenants('test cleanup');
+    // destroy() of a @SoftDelete model only marks the rows
+    const driver = await tenancyDriver();
+    for (const tenant of ['acme', 'globex']) await runInTenant(tenant, async () => void (await driver.del().from('lc_memo')));
+    RecordingSystemScope.entered.length = 0;
   });
 
   it('writes one JSON Lines file per tenant model with the rows of that tenant only, the parts, then the manifest', async () => {
@@ -78,8 +94,10 @@ describe('exporting a tenant', function () {
     expect(report.models).to.deep.eq([
       { model: 'LcCustomer', file: 'models/LcCustomer.jsonl', rows: 1 },
       { model: 'LcOrder', file: 'models/LcOrder.jsonl', rows: 1 },
+      { model: 'LcMemo', file: 'models/LcMemo.jsonl', rows: 0 },
       { model: 'LcOrderLine', file: 'models/LcOrderLine.jsonl', rows: 1201 },
     ]);
+    expect(RecordingSystemScope.entered).to.deep.eq(['-']);
     expect(report.parts).to.deep.eq([{ part: 'notes', items: 2 }]);
     const exported = lines('exports:acme-final/models/LcOrderLine.jsonl').map((line) => JSON.parse(line) as { tenant_id: string; sku: string });
     expect(exported).to.have.length(1201);
@@ -97,6 +115,9 @@ describe('exporting a tenant', function () {
     await seedTenant({ id: 'acme' });
     await lifecycle.export('acme', { fs: 'exports', path: 'acme' });
     await expect(lifecycle.export('acme', { fs: 'exports', path: 'acme' })).to.be.rejectedWith(ResourceDuplicated);
+    await lifecycle.export('acme', { fs: 'exports', path: 'acme-2' });
+    expect((await requireRow('acme')).lifecycleRecord().exports?.map((e) => e.path)).to.deep.eq(['acme', 'acme-2']);
+    await expect(runInTenant('acme', () => lifecycle.export('acme', { fs: 'exports', path: 'x' }))).to.be.rejectedWith(TenantSwitchDenied);
     await expect(lifecycle.export('acme', { fs: 'exports', path: '../other' })).to.be.rejectedWith(InvalidArgument, 'an export path is relative and stays inside its provider');
     await expect(lifecycle.export('acme', { fs: '', path: 'x' })).to.be.rejectedWith(InvalidArgument, 'an export names a file provider');
   });
@@ -117,5 +138,38 @@ describe('exporting a tenant', function () {
     await expect(new DeletedMeanwhile().export('acme', { fs: 'exports', path: 'late' })).to.be.rejectedWith(InvalidOperation, 'tenant "acme" is deleting');
     expect(MemoryTenantExportStore.files.size).to.eq(0);
     expect((await requireRow('acme')).lifecycleRecord().exports).to.eq(undefined);
+  });
+
+  it('leaves no manifest when a step fails, and never writes into the folder of a stopped export', async () => {
+    await seedTenant({ id: 'acme', state: 'suspended' });
+    await fill('acme', 3);
+    NotesPart.fail = true;
+    try {
+      await expect(lifecycle.export('acme', { fs: 'exports', path: 'stopped' })).to.be.rejectedWith('notes failed');
+    } finally {
+      NotesPart.fail = false;
+    }
+    expect(MemoryTenantExportStore.files.has('exports:stopped/manifest.json')).to.eq(false);
+    expect((await requireRow('acme')).lifecycleRecord().exports).to.eq(undefined);
+    await expect(lifecycle.export('acme', { fs: 'exports', path: 'stopped' })).to.be.rejectedWith(ResourceDuplicated);
+  });
+
+  it('exports the soft-deleted rows of the tenant too', async () => {
+    await seedTenant({ id: 'acme', state: 'suspended' });
+    await seedTenant({ id: 'globex' });
+    await runInTenant('globex', () => LcMemo.insert({ text: 'globex' }));
+    await runInTenant('acme', async () => {
+      await LcMemo.insert([{ text: 'kept' }, { text: 'gone' }]);
+      const [, gone] = await LcMemo.all();
+      await gone.destroy();
+    });
+
+    await lifecycle.export('acme', { fs: 'exports', path: 'memos' });
+
+    const memos = lines('exports:memos/models/LcMemo.jsonl').map((line) => JSON.parse(line) as { text: string; DeletedAt: string | null });
+    expect(memos.map((m) => [m.text, m.DeletedAt === null])).to.deep.eq([
+      ['kept', true],
+      ['gone', false],
+    ]);
   });
 });

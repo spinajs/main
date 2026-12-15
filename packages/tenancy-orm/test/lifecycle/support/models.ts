@@ -1,5 +1,6 @@
-import { BelongsTo, Column, Connection, Migration, Model, ModelBase, OrmMigration, Primary } from '@spinajs/orm';
+import { BelongsTo, Column, Connection, Migration, Model, ModelBase, OrmMigration, Primary, SoftDelete } from '@spinajs/orm';
 import type { OrmDriver, SingleRelation } from '@spinajs/orm';
+import { DateTime } from 'luxon';
 
 import { Tenant } from '../../../src/index.js';
 
@@ -81,6 +82,23 @@ export class LcAuditNote extends ModelBase<LcAuditNote> {
   public Order: SingleRelation<LcOrder>;
 }
 
+/** Soft-deleted rows of a tenant are exported and deleted with it. */
+@Connection('lc')
+@Model('lc_memo')
+@Tenant()
+export class LcMemo extends ModelBase<LcMemo> {
+  @Primary()
+  public Id: number;
+
+  @Column({ family: 'text', length: 64 })
+  public tenant_id: string;
+
+  public text: string;
+
+  @SoftDelete()
+  public DeletedAt: DateTime;
+}
+
 @Migration('lc')
 export class LcTables_2026_12_01_00_00_00 extends OrmMigration {
   public async up(connection: OrmDriver): Promise<void> {
@@ -110,6 +128,12 @@ export class LcTables_2026_12_01_00_00_00 extends OrmMigration {
       t.int('Id').primaryKey().autoIncrement();
       t.int('order_id');
       t.string('text', 64).notNull();
+    });
+    await connection.schema().createTable('lc_memo', (t) => {
+      t.int('Id').primaryKey().autoIncrement();
+      t.string('tenant_id', 64).notNull();
+      t.string('text', 64).notNull();
+      t.dateTime('DeletedAt');
     });
   }
 
