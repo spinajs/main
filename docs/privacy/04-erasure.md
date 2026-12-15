@@ -38,15 +38,16 @@ tenant confinement see it.
 
 Every key is collected first, inside `captureReadScope()`, so authorization filters of the ORM hide none of the
 person's rows. Then the writes run as the caller, one `transaction()` per connection: nullify first, then the steps in
-plan order, then the outward rows. A connection whose rows are reached through rows another connection deletes (a
-`LetterPart` on `sqlite` found through a `RemoteLetter` deleted on `remote`) commits first; when two connections
+plan order, then the outward rows. A connection whose rows are reached through rows another connection deletes, or
+through a key it nullifies (a `LetterPart` on `sqlite` found through a `RemoteLetter` deleted on `remote`, or a
+`Stamp` found through a `MailPart` whose `MailId` a third connection nullifies), commits first; when two connections
 need each other first, the erasure is refused before any write. Otherwise connections run in the order of their first
 write, the subject's connection as late as it can, so a failure elsewhere leaves the subject row for a rerun.
 
 A failure on one connection stops the run. The connections that committed stay committed: before `ErasureFailed` is
 raised, the `erased` listeners are told about the committed part, so the history of rows already deleted is still
-forgotten; when nothing committed, they are not told. `ErasureFailed.report` lists every step with its `keys` and `committed`. Rerun the erasure: blanking is
-idempotent and deleted rows are gone.
+forgotten; when nothing committed, they are not told. `ErasureFailed.report` lists every step with its `keys` and
+`committed`. Rerun the erasure: blanking is idempotent and deleted rows are gone.
 
 After the last commit `erased` is told and awaited, and the listeners' audit outcomes are merged into `report.audit`.
 A listener with `required = true` that fails turns the result into `ErasureFailed` with the whole report and
@@ -92,7 +93,8 @@ A dry run applies the refusals and collects the keys, then returns. It writes no
 
 ## Refusals
 
-Each refusal is a `PrivacyConfigError`, raised before any row is read or written.
+Each refusal is a `PrivacyConfigError`, raised before any row is read or written; the connection-order refusal comes
+after the keys are read, before any write.
 
 | Cause | Message |
 | --- | --- |
@@ -104,6 +106,7 @@ Each refusal is a `PrivacyConfigError`, raised before any row is read or written
 | a global subject with rows in tenant models, inside one tenant | `people:5 has rows in tenant models (Ticket); erase it across tenants: runAcrossTenants(reason) or --all-tenants <reason>` |
 | a tenant-model subject whose erasure writes rows of a global model (step, nullify or outward), or whose export reads a global step model | `members:42 is a row of the tenant model Member and would write rows of the global models MemberNote, whose keys can name rows of other tenants; make them tenant models` |
 | `@spinajs/tenancy-orm` is installed and `@spinajs/privacy/tenancy` is not imported | `@spinajs/tenancy-orm is installed: import @spinajs/privacy/tenancy so privacy can tell tenant models apart` |
+| two connections each delete or nullify rows the other's rows are reached through | `privacy: erasure of users:42 deletes or nullifies rows on connections sqlite, remote through which each other's rows are reached; no order of their commits lets a rerun find them` |
 | a history-keeping `WriteObserver` takes the writes, and no required listener erases audit | `erasure would leave personal data in the history trail (User, Order); import @spinajs/privacy/audit` |
 
 `otherSubjects` never refuses. `allowUnreachable: true` erases although some personal models are unreachable:
