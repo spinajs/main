@@ -14,7 +14,7 @@ A command declared `idempotent` runs once per idempotency key, however often the
    - completed: the stored reply is answered (a stored error is thrown again, with its `errorId`);
    - running on this instance: the call waits for that run's reply, or claims again if that run released the key;
    - running elsewhere: `unavailable` with `retryAfterMs` set to the rest of the claim's lease (`1000` on a store of the deprecated contract below, which has no lease).
-   On a claim the stage sets `ctx.drainGrace`, so the shutdown drain gives the handler its grace, and adds the claim as an outcome recorder (`ctx.addOutcomeRecorder`). A replay or a join does neither.
+   On a claim the stage sets `ctx.drainGrace`, so the shutdown drain gives the handler its grace, adds the claim as an outcome recorder (`ctx.addOutcomeRecorder`), and puts the scoped key on the call store as `IdempotencyKey` (the hash above, never the client's key; unset on a store of the deprecated contract, whose key holds the client's text). It is there for the audit trail, as http's `req.storage.IdempotencyKey` is. A replay or a join does none of this.
 4. When the handler settles, the claim records the outcome once. Inside an `ordered` queue place the ordering stage records it, through `ctx.recordOutcome`; otherwise the idempotency stage does:
    - a result is stored in its wire (JSON) form, and the reply is that form, so a live reply and every replay are the same payload;
    - a non-retryable error is stored;
