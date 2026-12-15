@@ -19,6 +19,10 @@ npm install @spinajs/queue-sqs-transport
 | [Consuming messages](03-consuming-messages.md) | `subscribe()`: the long-poll loop, ack by delete, the two retry modes (redelivery and dead-lettering through SQS, or by the transport with `retryMode: 'transport'`), receive-error backoff, `unsubscribe()` and `dispose()` |
 | [Extending the SQS client](04-extending-the-sqs-client.md) | DI registration and lifetime, registering a factory, subclassing `SqsQueueClient` (the send seams, a custom FIFO group, SNS unwrapping, rotating credentials), writing your own `QueueClient` |
 
+## Recipes
+
+Step-by-step guides for common tasks, from credentials and LocalStack to FIFO ordering and dead-letter queues: [queue-sqs-transport recipes](recipes/README.md).
+
 ## Quick start
 
 Configure one SQS connection, route a job to its queue URL, import the package once so `SqsQueueClient` registers, then emit and consume through `QueueService`.

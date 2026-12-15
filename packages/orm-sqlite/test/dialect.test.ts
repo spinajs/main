@@ -4,7 +4,7 @@ import { expect } from 'chai';
 
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
-import { InvalidArgument, MethodNotImplemented, ResourceDuplicated } from '@spinajs/exceptions';
+import { InvalidArgument, MethodNotImplemented, NotSupported, ResourceDuplicated } from '@spinajs/exceptions';
 import { CloneTableQueryBuilder, IdentifierQuoter, InSetStatement, Orm, OrmException, QueryContext, RawQuery, SelectQueryBuilder } from '@spinajs/orm';
 
 import { SqliteOrmDriver } from '../src/index.js';
@@ -338,6 +338,14 @@ describe('sqlite dialect', function () {
       await outside;
 
       expect((await rows('SELECT Amount FROM ledger')).map((r) => r.Amount)).to.deep.eq([2]);
+    });
+  });
+
+  describe('an index', () => {
+    it('refuses NULLS NOT DISTINCT, which sqlite cannot create, and compiles the same index without it', () => {
+      const index = () => connection.index().unique().table('t').name('i').columns(['a']);
+      expect(index().toDB().expression).to.eq('CREATE UNIQUE INDEX `i` ON `t` (`a`);');
+      expect(() => index().nullsNotDistinct().toDB()).to.throw(NotSupported, 'NULLS NOT DISTINCT');
     });
   });
 

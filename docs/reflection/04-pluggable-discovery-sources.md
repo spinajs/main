@@ -30,7 +30,7 @@ sequenceDiagram
 | --- | --- | --- | --- | --- |
 | Your discovery source | Your abstract class; each implementation registered with `@Injectable(Base)`, singleton; resolved as `Array.ofType(Base)` | Your filesystem source | Static, database or DI-registry sources | Add one with `@Injectable(Base)`. Remove one with `DI.unregister(Impl)` before the first list resolve. Extend by subclassing and overriding the discovery method |
 | `ControllerSource` (`@spinajs/http`) | `Array.ofType(ControllerSource)` | `FilesystemControllerSource`, `DiRegistryControllerSource` | `ExplainControllerSource` in `@spinajs/authz-http` | See [Controller discovery](../http/03-controller-discovery.md#services-and-extension-points) |
-| `Cli.Commands` (`@spinajs/cli`) | A `@ListFromFiles` property on `Cli` | Scans `system.dirs.cli` | none | See [Command discovery](../cli/05-command-discovery.md) |
+| `Cli.Commands` (`@spinajs/cli`) | A getter over the `@ListFromFiles` property `Cli.Listed`; keeps the `@Command` classes, each once | Scans `system.dirs.cli` | none | See [Command discovery](../cli/05-command-discovery.md) |
 
 ### Discovery source: custom implementation
 

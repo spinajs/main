@@ -61,6 +61,7 @@ Every token is an abstract class with `compile(): ICompilerOutput` (or `ICompile
 | `TableCloneQueryCompiler` | `CloneTableQueryBuilder.toDB()` | `ICompilerOutput[]` |
 | `TruncateTableQueryCompiler` | `TruncateTableQueryBuilder.toDB()` | `ICompilerOutput` |
 | `TableExistsCompiler` | `TableExistsQueryBuilder.toDB()` | `ICompilerOutput` |
+| `SchemaExistsCompiler`, `TablesInCompiler` | `SchemaExistsQueryBuilder.toDB()`, `TablesInQueryBuilder.toDB()` | `ICompilerOutput` |
 | `DropTableCompiler`, `DropViewCompiler`, `CreateViewCompiler` | the matching schema builders | `ICompilerOutput` |
 | `CreateDatabaseCompiler`, `DropDatabaseCompiler` | the matching schema builders | `ICompilerOutput` |
 | `EventQueryCompiler`, `DropEventQueryCompiler` | the matching schema builders | `ICompilerOutput` |
@@ -70,14 +71,14 @@ Every token is an abstract class with `compile(): ICompilerOutput` (or `ICompile
 | `OnDuplicateQueryCompiler` | the dialect's insert compiler, for an upsert | `ICompilerOutput` |
 | `ColumnQueryCompiler`, `ForeignKeyQueryCompiler` | the dialect's table compilers | `ICompilerOutput` |
 | `AlterColumnQueryCompiler` | the dialect's alter-table compiler | `ICompilerOutput` |
-| `RecursiveQueryCompiler`, `GroupByQueryCompiler` | registered by the shipped drivers; the `@spinajs/orm-sql` select compiler mixes in `SqlWithRecursiveCompiler` and `SqlGroupByCompiler` directly | `ICompilerOutput` |
+| `RecursiveQueryCompiler`, `GroupByQueryCompiler` | deprecated (removed in 5.0), registered and resolved by nothing; the `@spinajs/orm-sql` select compiler mixes in `SqlWithRecursiveCompiler` and `SqlGroupByCompiler` directly | `ICompilerOutput` |
 | `JoinQueryCompiler` | declared; nothing in this repository registers or resolves it | |
 
 The per-clause interfaces `IColumnsCompiler`, `IWhereCompiler`, `IHavingCompiler`, `IJoinCompiler`, `ILimitCompiler`, `IGroupByCompiler` and `IRecursiveCompiler` describe the methods a dialect compiler mixes in. `ICompilerOutput.expression` and `bindings` are both nullable.
 
 ### Statement classes
 
-Every statement extends `QueryStatement` (`IQueryStatement`): `TableAlias`, `Boolean` (the `AND` / `OR` connector before it), `OnJoin`, `build(): IQueryStatementResult` and `clone(parent?)`. `IQueryStatementResult` is `{ Statements: string[]; Bindings: any[] }`.
+Every statement extends `QueryStatement` (`IQueryStatement`): `TableAlias`, `Boolean` (the `AND` / `OR` connector before it), `OnJoin`, `RowFilter` (set by a query middleware on a condition every row of the statement meets; the recursive member of a CTE keeps it), `build(): IQueryStatementResult` and `clone(parent?)`. `IQueryStatementResult` is `{ Statements: string[]; Bindings: any[] }`.
 
 | Abstract statement | Created by | Constructor arguments |
 | --- | --- | --- |

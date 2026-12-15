@@ -2,6 +2,7 @@ import { Bootstrapper, DI } from '@spinajs/di';
 import { Cli } from './index.js';
 import { Configuration } from '@spinajs/configuration-common';
 import { reportFatal, resolveCliLog } from './cliLog.js';
+import { importCliModules } from './imports.js';
 import './args.js';
 
 async function cli() {
@@ -12,7 +13,13 @@ async function cli() {
       await b.bootstrap();
     }
 
-    await DI.resolve(Configuration);
+    await importCliModules(await DI.resolve(Configuration));
+
+    // The listed modules load after the first round, so the Bootstrappers they register would otherwise never run.
+    const ran = new Set<Bootstrapper>(bootstrappers);
+    for (const b of DI.resolve(Array.ofType(Bootstrapper))) {
+      if (!ran.has(b)) await b.bootstrap();
+    }
 
     const log = resolveCliLog();
 

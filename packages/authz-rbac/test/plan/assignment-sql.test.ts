@@ -81,6 +81,13 @@ describe('rbac.assignment as RLS SQL (postgres)', function () {
         assignment('a9', 'user:dave', 'auditor', 'project', ''),
         assignment('a10', 'user:erin', 'billing', 'project', 'p4'),
         assignment('a11', 'user:erin', 'payer', '$global', '', { tags: 'paid' }),
+        assignment('a12', 'user:fay', 'auditor', 'task', ''),
+        assignment('a13', 'user:gus', 'billing', 'project', 'p1'),
+        assignment('a14', 'user:gus', 'member', 'org', 'o1', { tags: 'paid' }),
+        assignment('a15', 'user:hal', 'billing', 'project', 'p1'),
+        assignment('a16', 'user:hal', 'blocked', '$global', '', { tags: 'paid' }),
+        assignment('a17', 'user:ivy', 'billing', 'project', 'p1'),
+        assignment('a18', 'user:ivy', 'pm', 'org', 'o1', { tags: 'paid' }),
       ]);
   });
 
@@ -124,8 +131,14 @@ describe('rbac.assignment as RLS SQL (postgres)', function () {
     expect(await rls(['user:carol'], args({ roles: [{ role: 'viewer' }], global: true }))).to.deep.equal([1, 2, 3, 4, 5, 6]);
   });
 
-  it('counts an assignment at the bare type of an ancestor for every row under it, as checks do', async () => {
-    expect(await rls(['user:dave'], args({ roles: [{ role: 'auditor' }] }))).to.deep.equal([1, 2, 3, 5, 6]);
+  it("reads a type-only scope as checks and lists do: the rows of its own type, never an ancestor's type", async () => {
+    const auditor = args({ roles: [{ role: 'auditor' }] });
+    // dave holds auditor at { type: 'project' }: no task is a project.
+    expect(await rls(['user:dave'], auditor)).to.deep.equal([]);
+    expect(await rls(['user:dave'], auditor)).to.deep.equal(await builder(rbacPlanArgs({ ...auditor, subjects: ['user:dave'] })));
+    expect(await rls(['user:dave'], args({ roles: [{ role: 'auditor' }], global: true }))).to.deep.equal([]);
+    // fay holds it at { type: 'task' }: every task, with or without ancestors.
+    expect(await rls(['user:fay'], auditor)).to.deep.equal([1, 2, 3, 4, 5, 6]);
   });
 
   it('drops a permit assignment whose expires_at is infinity and keeps such a deny in force, as the query-builder form', async () => {
@@ -137,9 +150,18 @@ describe('rbac.assignment as RLS SQL (postgres)', function () {
     expect(await rls(['user:frank'], args({ roles: [{ role: 'blocked' }], global: true, deny: true }))).to.deep.equal(await builder(rbacPlanArgs({ ...args({ roles: [{ role: 'blocked' }], global: true, deny: true }), subjects: ['user:frank'] })));
   });
 
-  it("reads a tag from the granting assignment or the principal's live tag set at $global", async () => {
-    const billing = args({ roles: [{ role: 'billing', tag: 'paid' }] });
+  it("reads a tag from the granting assignment or from a permit role's live assignment on the row's path, and from no other", async () => {
+    const tagHolders = [{ roles: ['billing', 'member', 'payer'] }, { roles: ['pm'], scopeTypes: ['project'] }];
+    const billing = args({ roles: [{ role: 'billing', tag: 'paid' }], tagHolders });
     expect(await rls(['user:alice'], billing)).to.deep.equal([2]);
     expect(await rls(['user:erin'], billing)).to.deep.equal([6]);
+    // gus: billing at p1, the tag on member at o1, which is above tasks 1 and 5
+    expect(await rls(['user:gus'], billing)).to.deep.equal([1, 5]);
+    // hal: the tag sits on a deny role at $global; ivy: on pm at an org, where pm may not be held
+    expect(await rls(['user:hal'], billing)).to.deep.equal([]);
+    expect(await rls(['user:ivy'], billing)).to.deep.equal([]);
+    const own = args({ roles: [{ role: 'billing', tag: 'paid' }] });
+    expect(await rls(['user:alice'], own)).to.deep.equal([2]);
+    expect(await rls(['user:erin'], own)).to.deep.equal([]);
   });
 });

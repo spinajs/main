@@ -42,6 +42,10 @@ The import registers `OrmResourceAdapter`, `AuthzOrmContributor`, the write obse
 
 New to the package: read [Declaring access resources](04-access-resources.md), then [Single-object checks](05-single-object-checks.md) and [Access lists](01-access-lists.md).
 
+## Recipes
+
+Step-by-step solutions for common tasks, from filtered lists to grants on a resource tree: see [authz-orm recipes](recipes/README.md).
+
 ## How it fits together
 
 ### A check on one row

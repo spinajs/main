@@ -23,17 +23,15 @@ function withUsers(ir: PolicyIR): PolicyIR {
   return ir;
 }
 
-/** `doc:update` is everyone while the doc is open, minus its readers; no relation names a principal type. */
+/** `doc:update` is everyone while the doc is open, minus its readers; no relation or caveat names a principal type. */
 function nestedAnyone(): PolicyIR {
   const ir = abacIR();
-  ir.caveats.abac_open = { params: { 'resource.status': 'string' }, expr: { attr: 'resource.status', eq: 'open' } };
+  ir.caveats = { abac_open: { params: { 'resource.status': 'string' }, expr: { attr: 'resource.status', eq: 'open' } } };
   ir.types.doc.permissions = { readers: { computed: 'parent' }, open_update: { exclusion: { base: { caveat: 'abac_open', of: { intersection: [] } }, subtract: { computed: 'readers' } } } };
   ir.permissions = { 'doc:update': { type: 'doc', relation: 'open_update', list: false, source: { origin: 'test' } } };
   return ir;
 }
 
-const ACTOR = 'actor.type is not modelled: the reference evaluator has no actor apart from the principal';
-const PRINCIPAL_TYPE = "principal.type is not modelled: the ABAC engine also matches a policy's principalTypes against the principal's companions, which the reference evaluator does not have";
 const NULL_TEST = 'a null test on resource.archivedAt is not modelled: the encoding gives every attribute a value';
 
 const SERVICES: Condition = { attr: 'principal.type', in: ['service'] };
@@ -47,10 +45,10 @@ const readThenDelete = { kind: 'implies', a: 'doc:read', b: 'doc:delete' } as co
 const unsatisfiable: SatSolver = { solve: () => Promise.resolve(undefined) };
 const answering = (values: ReadonlyArray<[string, number]>): { solver: () => Promise<SatSolver> } => ({ solver: () => Promise.resolve({ solve: () => Promise.resolve({ holds: new Set<string>(), values: new Map(values) }) }) });
 
-/** Why the encoder refuses the condition, or `encoded`. */
+/** Why the encoder refuses the condition, or `encoded`; in a universe whose principal is a user. */
 function refusal(when: Condition): string {
   try {
-    new CaveatEncoder(updateWhen(when)).formula('abac_services');
+    new CaveatEncoder(updateWhen(when), 'user').formula('abac_services');
   } catch (e) {
     if (e instanceof Unsupported) return e.message;
     throw e;
@@ -61,32 +59,30 @@ function refusal(when: Condition): string {
 describe('the principal in the bounded engine', () => {
   it('searches with the principal types relations name, and with a user when they name none', () => {
     expect(principalTypes(invoicesIR())).to.deep.equal(['org', 'project', 'user']);
-    expect(principalTypes(abacIR())).to.deep.equal(['user']);
-    expect(universes(abacIR(), 2, 'doc').map((u) => [u.principal, u.resource])).to.deep.equal([[{ type: 'user', id: 'u1' }, { type: 'doc', id: 'd1' }]]);
+    expect(principalTypes(abacIR())).to.deep.equal(['service', 'user']);
+    expect(universes(abacIR(), 2, 'doc').map((u) => [u.principal, u.resource])).to.deep.equal([
+      [{ type: 'service', id: 's1' }, { type: 'doc', id: 'd1' }],
+      [{ type: 'user', id: 'u1' }, { type: 'doc', id: 'd1' }],
+    ]);
     expect(principalTypes(nestedAnyone())).to.deep.equal(['user']);
     // A named type stands for every other one: no type is added beside it.
-    expect(principalTypes(withUsers(abacIR()))).to.deep.equal(['user']);
+    expect(principalTypes(withUsers(nestedAnyone()))).to.deep.equal(['user']);
   });
 
   it('refuses what the evaluator cannot confirm against the engine, each with its reason', () => {
-    expect(refusal(AS_AGENT)).to.equal(ACTOR);
-    expect(refusal(SERVICES)).to.equal(PRINCIPAL_TYPE);
-    expect(refusal({ not: SERVICES })).to.equal(PRINCIPAL_TYPE);
-    expect(refusal({ attr: 'resource.kind', eq: { ref: 'principal.type' } })).to.equal(PRINCIPAL_TYPE);
+    expect(refusal(AS_AGENT)).to.equal('encoded');
+    expect(refusal(SERVICES)).to.equal('encoded');
+    expect(refusal({ not: SERVICES })).to.equal('encoded');
+    expect(refusal({ attr: 'resource.kind', eq: { ref: 'principal.type' } })).to.equal('principal.type compared with resource.kind is not modelled: the search covers the principal types a caveat names as literals');
     expect(refusal(ARCHIVED)).to.equal(NULL_TEST);
     expect(refusal({ attr: 'resource.archivedAt', null: true })).to.equal(NULL_TEST);
-    expect(refusal({ attr: 'actor.attributes.onBehalf', null: true })).to.equal('actor.attributes.onBehalf is not modelled: the reference evaluator has no actor apart from the principal');
+    expect(refusal({ attr: 'actor.attributes.onBehalf', null: true })).to.equal('a null test on actor.attributes.onBehalf is not modelled: the encoding gives every attribute a value');
     expect(refusal(IS_ADMIN)).to.equal('encoded');
     expect(refusal(OWNER)).to.equal('encoded');
   });
 
-  it('a policy with principalTypes, with actorTypes or with a null test is not decided, whatever the solver would say', async () => {
-    const cases: Array<[PolicyIR, string]> = [
-      [abacIR(), PRINCIPAL_TYPE],
-      [updateWhen({ all: [{ attr: 'principal.type', in: ['user'] }, AS_AGENT] }), PRINCIPAL_TYPE],
-      [updateWhen(AS_AGENT), ACTOR],
-      [updateWhen(ARCHIVED), NULL_TEST],
-    ];
+  it('a policy with a null test is not decided, whatever the solver would say', async () => {
+    const cases: Array<[PolicyIR, string]> = [[updateWhen(ARCHIVED), NULL_TEST]];
     for (const [ir, message] of cases) {
       const v = await verifyAssertion(ir, publicUpdate, { solver: () => Promise.resolve(unsatisfiable) });
       expect([v.result, v.engine, v.code, v.message]).to.deep.equal(['unknown', 'bounded', undefined, message]);

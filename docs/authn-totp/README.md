@@ -37,6 +37,10 @@ npm install @spinajs/authn-totp @spinajs/authn @spinajs/authn-orm
 | [Wiring and testing](09-wiring-and-testing.md) | How `TotpMfaStep` and `TotpService` find their dependencies, and how to pass them yourself |
 | [Action hooks](10-action-hooks.md) | The `authn.mfa.enrol.*`, `authn.mfa.disable`, `authn.mfa.recovery.regenerate` and `authn.mfa.adminReset` actions: refuse or observe an enrolment change or an admin reset with an `ActionHook` |
 
+## Recipes
+
+Step-by-step guides for key rotation, a lost authenticator and deterministic TOTP tests: [authn-totp recipes](recipes/README.md).
+
 ## Quick start
 
 1. List the step and set the key in your app config:
@@ -74,12 +78,6 @@ export async function startTotpEnrolment(session: SessionHandle, ip: string): Pr
 ```
 
 With `@spinajs/authn-http` loaded, the same flow runs over `POST user/mfa` and `POST user/mfa/confirm`; see [Enrolment](02-enrolment.md#http-routes).
-
-## Migration from 2.x
-
-- The 2.x `rbac:user-enable-2fa` command and the `EnableUser2Fa` export are gone: they handed a TOTP secret to the operator. Use `authn:mfa-reset <login>` and let the user enrol again; see [CLI and QR codes](08-cli-and-qr.md).
-- The QR command is `authn:mfa-qr`; `rbac:2fa-qr` is an alias of it. `buildOtpAuthUrl` keeps its name.
-- 2.x `rbac.twoFactorAuth.*` settings become `authn.mfa.*`. The package ships no `rbac.twoFactorAuth.*` key. See [the migration guide](../authz/migration-guide.md).
 
 ## Related packages
 
