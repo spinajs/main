@@ -102,7 +102,6 @@ Overridable members:
 | `JsonValueConverter` | `PostgresJsonValueConverter` | this package | [Queries and inserts](03-queries-and-inserts.md#datetime-values) |
 | `DropDatabaseCompiler` | `SqlDropDatabaseQueryCompiler` | shared, claimed | |
 | `TruncateTableQueryCompiler` | `SqlTruncateTableQueryCompiler` | shared, claimed | |
-| `RecursiveQueryCompiler` | `SqlWithRecursiveCompiler` | shared, claimed | |
 | `AlterTableQueryCompiler` | `SqlAlterTableQueryCompiler` | shared, claimed | |
 | `IndexQueryCompiler` | `PostgresIndexQueryCompiler` (`DROP INDEX` without a table) | this package | [Schema DDL](04-schema-ddl-and-reflection.md#altering-a-table) |
 | `SqlExpressions` | `PostgresSqlExpressions` | this package | [SQL helpers](../orm/17-sql-helpers.md#dialect-expressions) |

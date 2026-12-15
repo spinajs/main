@@ -51,7 +51,8 @@ export interface SchedulerInstanceOptions {
 }
 
 // A tick owes nothing to the request or command that woke it: no request store (tenant, principal, authz answers), no trace parent.
-function detached<T>(loop: (fn: () => T) => T, fn: () => T): T {
+// T comes from `fn` alone: @types/node 18 declares the snapshot as an intersection, from which T infers as unknown.
+function detached<T>(loop: ReturnType<typeof AsyncLocalStorage.snapshot>, fn: () => T): T {
   return loop(() => DI.resolve(AsyncLocalStorage).exit(() => context.with(ROOT_CONTEXT, fn)));
 }
 

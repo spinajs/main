@@ -8,17 +8,17 @@
   },
   "include": ["test/**/*"],
   "references": [
-    { "path": "../authz/tsconfig.json" },
-    { "path": "../authz-http/tsconfig.json" },
-    { "path": "../authz-testing/tsconfig.json" },
-    { "path": "../configuration/tsconfig.json" },
-    { "path": "../di/tsconfig.json" },
-    { "path": "../fs/tsconfig.json" },
-    { "path": "../http/tsconfig.json" },
-    { "path": "../log/tsconfig.json" },
-    { "path": "../orm/tsconfig.json" },
-    { "path": "../orm-sqlite/tsconfig.json" },
-    { "path": "../queue/tsconfig.json" },
-    { "path": "../tracing/tsconfig.json" }
+    { "path": "../authz/tsconfig.build.json" },
+    { "path": "../authz-http/tsconfig.build.json" },
+    { "path": "../authz-testing/tsconfig.build.json" },
+    { "path": "../configuration/tsconfig.build.json" },
+    { "path": "../di/tsconfig.build.json" },
+    { "path": "../fs/tsconfig.build.json" },
+    { "path": "../http/tsconfig.build.json" },
+    { "path": "../log/tsconfig.build.json" },
+    { "path": "../orm/tsconfig.build.json" },
+    { "path": "../orm-sqlite/tsconfig.build.json" },
+    { "path": "../queue/tsconfig.build.json" },
+    { "path": "../tracing/tsconfig.build.json" }
   ]
 }

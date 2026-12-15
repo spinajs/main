@@ -7,7 +7,7 @@ import { localhostHostValidation, localhostOriginValidation } from '@modelcontex
 
 import type { LocalFeatureContext } from './context.ts';
 import { localFeatures } from './features.ts';
-import { LOCAL_INSTRUCTIONS } from './instructions.ts';
+import { LOCAL_IDENTITY, type ServerIdentity } from './instructions.ts';
 
 export const MCP_PATH = '/mcp';
 export const HEALTH_PATH = '/mcp/health';
@@ -32,9 +32,14 @@ export function healthResponse(live: LiveDocs): Response {
   );
 }
 
-export async function serveDocsOverHttp(context: LocalFeatureContext, live: LiveDocs, port: number): Promise<HttpServerHandle> {
+export async function serveDocsOverHttp(
+  context: LocalFeatureContext,
+  live: LiveDocs,
+  port: number,
+  identity: ServerIdentity = LOCAL_IDENTITY,
+): Promise<HttpServerHandle> {
   const handler = createDocsMcpHandler(() => context, localFeatures, {
-    instructions: LOCAL_INSTRUCTIONS,
+    ...identity,
     onerror: (error) => {
       context.log.error('mcp', error);
     },

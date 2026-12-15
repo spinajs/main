@@ -5,7 +5,7 @@ import _ from 'lodash';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { NotSupported } from '@spinajs/exceptions';
-import { Connection, HasMany, IColumnDescriptor, Model, ModelBase, Orm, OrmDriver, Primary, Recursive, Relation, SelectQueryBuilder, _prepareColumnDesc } from '@spinajs/orm';
+import { Connection, HasMany, IColumnDescriptor, Model, ModelBase, Orm, OrmDriver, Primary, Recursive, Relation, SchemaQueryBuilder, SelectQueryBuilder, _prepareColumnDesc } from '@spinajs/orm';
 import '@spinajs/log';
 
 import { MsSqlOrmDriver } from '../src/index.js';
@@ -86,6 +86,54 @@ describe('mssql recursive CTE compile', function () {
     const builder = query(await mssqlDriver()).withRecursive('parent_id', 'Id').from('categories').columns(['Id', 'parent_id']).distinct();
 
     expect(() => builder.toDB()).to.throw(NotSupported, 'distinct() is not supported on a recursive CTE query of categories on SQL Server, which forbids DISTINCT in the recursive member: remove duplicate rows in code');
+  });
+});
+
+describe('mssql recursive CTE inside another statement', function () {
+  this.timeout(15000);
+
+  afterEach(() => {
+    DI.clearCache();
+  });
+
+  const walk = (driver: MsSqlOrmDriver) => query(driver).withRecursive('parent_id', 'Id').from('categories').columns(['Id']).where('Id', 1);
+
+  it('keeps the recursion limit on a recursive select that is the statement', async () => {
+    const result = walk(await mssqlDriver()).toDB();
+
+    expect(result.expression).to.match(/^WITH recursive_cte\(\[Id\]\) AS \( .* \) SELECT \* FROM recursive_cte OPTION \(MAXRECURSION 1000\)$/);
+  });
+
+  it('refuses a recursive select as a whereIn() sub-select, where T-SQL allows no WITH', async () => {
+    const driver = await mssqlDriver();
+    const outer = query(driver).from('products').whereIn('category_id', walk(driver));
+
+    expect(() => outer.toDB()).to.throw(NotSupported, 'a recursive CTE query of categories cannot be a sub-select (whereIn / whereExist) on SQL Server');
+  });
+
+  it('refuses a recursive select as a whereExist() sub-select', async () => {
+    const driver = await mssqlDriver();
+    const outer = query(driver).from('products').whereExist(walk(driver));
+
+    expect(() => outer.toDB()).to.throw(NotSupported, 'cannot be a sub-select (whereIn / whereExist) on SQL Server');
+  });
+
+  it('refuses a recursive select in a clone of the outer query', async () => {
+    const driver = await mssqlDriver();
+    const outer = query(driver).from('products').whereIn('category_id', walk(driver)).clone();
+
+    expect(() => outer.toDB()).to.throw(NotSupported, 'cannot be a sub-select (whereIn / whereExist) on SQL Server');
+  });
+
+  it('refuses a recursive select as a view body, which cannot carry the recursion limit', async () => {
+    const driver = await mssqlDriver();
+    const view = driver.Container.resolve(SchemaQueryBuilder, [driver]).createView('category_tree', (v) => {
+      v.as((select) => {
+        select.withRecursive('parent_id', 'Id').from('categories').columns(['Id']);
+      });
+    });
+
+    expect(() => view.toDB()).to.throw(NotSupported, 'a recursive CTE query of categories cannot be the body of view category_tree on SQL Server');
   });
 });
 

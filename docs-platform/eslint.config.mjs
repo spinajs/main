@@ -6,7 +6,7 @@ import { builtinModules } from 'node:module';
 import tseslint from 'typescript-eslint';
 
 export default defineConfig(
-  globalIgnores(['**/node_modules/', '**/dist/', '**/.astro/', '**/.cache/', 'mcp/.wrangler/']),
+  globalIgnores(['**/node_modules/', '**/dist/', '**/.astro/', '**/.cache/', '**/.stage/', 'mcp/.wrangler/']),
   {
     files: ['**/*.{ts,mts}'],
     extends: [js.configs.recommended, tseslint.configs.strictTypeChecked],

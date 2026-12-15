@@ -128,11 +128,11 @@ Password resets call it when `authn.local.reset.revokeTokens` is on (the default
 
 1. A hit runs no query and no `IdentityStore.status` read. The token's own `expiresAt` is still checked against `ctx.now`.
 2. A miss reads the token row and its owner through `TokenOwnerResolver.tokenByHash` (one statement under the default resolver, which joins `users` and matches the current or the previous hash), then reads the status. A secret in grace is cached no longer than its grace.
-3. `revoke`, `revokeById`, `revokeByPlaintext`, `revokeAllFor`, `rotate` and `update` evict in this process at once. Every change the `CredentialChangeBus` delivers evicts too: `{ kind: 'token', id }` that token, `{ kind: 'identity', identity }` every token of that owner, agent tokens acting for it included.
+3. `revoke`, `revokeById`, `revokeByPlaintext`, `revokeAllFor`, `rotate` and `update` evict in this process at once. Every change the `CredentialChangeBus` delivers evicts too: `{ kind: 'token', id }` that token, `{ kind: 'identity', identity }` every token of that owner, agent tokens acting for it included, `{ kind: 'all' }` every entry.
 4. A validation that a revoke overtook while it was reading stores nothing.
 5. `touch` updates the cached `lastUsedAt`, so `TokenStrategy` does not stamp a cached token on every request.
 
-The default bus, `InProcessCredentialChangeBus`, only reaches this process (decision D9). Another process sees a revocation, a ban or a profile change within `ttlSeconds`. `ttlSeconds: 0` turns the cache off.
+The default bus, `InProcessCredentialChangeBus`, only reaches this process (decision D9). Another process sees a revocation, a ban or a profile change within `ttlSeconds`. With [`@spinajs/authn-cache`](../authn-cache/README.md) imported by both processes, a published change (a revocation, a ban through `@spinajs/users`) usually arrives within the cache tag bus delay; `ttlSeconds` stays the bound for one that does not arrive and for a change nothing publishes. `ttlSeconds: 0` turns the cache off.
 
 A revocation made inside your own transaction (on the connection of the token tables) is published, and evicted from this process's cache again, after that transaction commits, the outermost one when transactions nest; a rolled-back one publishes nothing. When the publish fails after the commit, the revocation stays committed and `revoke` answers as usual: the error is logged with the token id (or the identity, for an identity change), this process refuses the token at once, and another process keeps its cached result for at most `ttlSeconds`.
 

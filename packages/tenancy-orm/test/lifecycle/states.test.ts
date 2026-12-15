@@ -4,7 +4,7 @@ import chaiAsPromised from 'chai-as-promised';
 import { DbTimeSource, SqlDbTimeSource } from '@spinajs/durable';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import type { TestApp } from '@spinajs/testing';
-import { CachedTenantRegistry, TenantSwitchDenied, TenantUnavailable, admitTenant, runInTenant, tenantRegistry } from '@spinajs/tenancy';
+import { CachedTenantRegistry, TenantChangeBus, TenantSwitchDenied, TenantUnavailable, admitTenant, runInTenant, tenantRegistry } from '@spinajs/tenancy';
 
 import { TENANTS_TABLE, TenantLifecycle, TenantSeeder } from '../../src/index.js';
 import { claimLifecycle } from '../../src/lifecycle/lease.js';
@@ -72,6 +72,39 @@ describe('suspending and resuming a tenant', function () {
     await LcCustomer.destroy().where('Id', '>', 0).acrossTenants('test cleanup');
     (await tenantRegistry()).invalidate();
     Held.hold = undefined;
+  });
+
+  it('announces a suspension on the TenantChangeBus', async () => {
+    await seedTenant({ id: 'acme' });
+    const seen: Array<string | undefined> = [];
+    const stop = (await app.resolve(TenantChangeBus)).subscribe((change) => seen.push(change.tenant));
+    try {
+      await lifecycle.suspend('acme', 'unpaid');
+    } finally {
+      stop();
+    }
+    expect(seen).to.deep.eq(['acme']);
+  });
+
+  it('provisions inside a caller transaction a tenant whose id this process looked up before', async () => {
+    expect(await (await tenantRegistry()).get('newco')).to.eq(undefined);
+
+    const newco = await (await tenancyDriver()).transaction(() => lifecycle.provision({ id: 'newco', slug: 'newco', name: 'New Co' }));
+
+    expect(newco.state).to.eq('active');
+  });
+
+  it('announces a repeated suspension at once, also inside a transaction that its refusal rolls back', async () => {
+    await seedTenant({ id: 'acme' });
+    await lifecycle.suspend('acme', 'unpaid');
+    const seen: Array<string | undefined> = [];
+    const stop = (await app.resolve(TenantChangeBus)).subscribe((change) => seen.push(change.tenant));
+    try {
+      await expect((await tenancyDriver()).transaction(() => lifecycle.suspend('acme', 'unpaid'))).to.be.rejectedWith(InvalidOperation, 'already suspended');
+    } finally {
+      stop();
+    }
+    expect(seen).to.deep.eq(['acme']);
   });
 
   it('suspends with a reason in database time, refuses admission, and resumes', async () => {
