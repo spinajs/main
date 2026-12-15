@@ -14,10 +14,12 @@ const manifest = manifestWith({
     model('app:Order', 'orders', { tenant: { isolation: 'schema' } }),
     model('app:Newsletter', 'newsletters'),
     model('app:Product', 'products'),
+    model('app:Customer', 'customers'),
   ],
   personalData: [
     row('crm:User', { subject: true }),
-    row('crm:User', { column: 'Phone', category: 'contact', purpose: 'support | sales' }),
+    row('app:Customer', { subject: true }),
+    row('crm:User', { column: 'Phone', category: 'contact', purpose: 'support | sales\nteam' }),
     row('crm:User', { column: 'Email', category: 'contact', erasedValue: 'unique', retention: '2y' }),
     row('app:Order', { column: 'DeliveryAddress' }),
     row('app:Newsletter', { erase: 'delete', retention: '90d', purpose: 'marketing' }),
@@ -25,9 +27,12 @@ const manifest = manifestWith({
 });
 
 describe('data map', () => {
-  it('lists the data subjects and the personal models sorted by model id, with facts copied from the models', () => {
+  it('lists the data subjects and the personal models sorted by model id, with facts copied from the models, and no subject-only model', () => {
     expect(dataMap(manifest)).to.deep.equal({
-      subjects: [{ model: 'crm:User', type: 'users' }],
+      subjects: [
+        { model: 'app:Customer', type: 'customers' },
+        { model: 'crm:User', type: 'users' },
+      ],
       models: [
         { model: 'app:Newsletter', table: 'newsletters', erase: 'delete', columns: [], retention: '90d', purpose: 'marketing' },
         { model: 'app:Order', table: 'orders', erase: 'blank', columns: [{ column: 'DeliveryAddress', category: '?' }], tenant: true },
@@ -38,7 +43,7 @@ describe('data map', () => {
           erase: 'blank',
           columns: [
             { column: 'Email', category: 'contact', retention: '2y' },
-            { column: 'Phone', category: 'contact', purpose: 'support | sales' },
+            { column: 'Phone', category: 'contact', purpose: 'support | sales\nteam' },
           ],
           accessResource: 'user',
         },
@@ -76,6 +81,7 @@ describe('data map', () => {
         '',
         '| Model | Type |',
         '| --- | --- |',
+        '| app:Customer | customers |',
         '| crm:User | users |',
         '',
         '## app:Newsletter',
@@ -105,7 +111,7 @@ describe('data map', () => {
         '| Column | Category | Retention | Purpose |',
         '| --- | --- | --- | --- |',
         '| Email | contact | 2y |  |',
-        '| Phone | contact |  | support \\| sales |',
+        '| Phone | contact |  | support \\| sales team |',
         '',
       ].join('\n'),
     );
