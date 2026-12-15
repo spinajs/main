@@ -2,6 +2,7 @@ import { DI } from '@spinajs/di';
 import type { Log } from '@spinajs/log-common';
 
 import type { StepAction } from './plan.js';
+import type { ErasureScope } from './scope.js';
 
 export interface ErasureStepReport {
   readonly model: string;
@@ -25,6 +26,8 @@ export interface AuditErasureOutcome {
 export interface ErasureReport {
   readonly subject: string;
   readonly dryRun: boolean;
+  /** The tenant scope the erasure ran in, from PersonalDataScope. */
+  readonly scope: ErasureScope;
   readonly steps: readonly ErasureStepReport[];
   /** Filled from the listeners that erase audit payloads. */
   readonly audit?: AuditErasureOutcome;

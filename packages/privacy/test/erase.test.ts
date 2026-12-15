@@ -1,0 +1,327 @@
+import * as chai from 'chai';
+import chaiAsPromised from 'chai-as-promised';
+import 'mocha';
+import { DI } from '@spinajs/di';
+import type { IContainer } from '@spinajs/di';
+import { Orm, QueryMiddleware, UpdateQueryBuilder, WriteObserver } from '@spinajs/orm';
+import type { CaptureInterest, CapturedWrite, OrmDriver, QueryBuilder } from '@spinajs/orm';
+import { runAcrossTenants, runInTenant } from '@spinajs/tenancy';
+
+import { ErasureFailed, PrivacyConfigError, PrivacyListener, privacy } from '../src/index.js';
+import type { ErasureReport, PrivacyEvent } from '../src/index.js';
+import { NewsletterLink, NewsletterTag, RemoteNote } from './models/erase.js';
+import { GRAPH_MODELS } from './models/graph.js';
+import { boot, shutdown } from './support/db.js';
+
+chai.use(chaiAsPromised);
+const expect = chai.expect;
+
+type Row = Record<string, unknown>;
+
+const SEED: Record<string, Row[]> = {
+  addresses: [
+    { Id: 1, Street: 'Main 1', DoorCode: '1234', Internal: 'x' },
+    { Id: 3, Street: 'Shared 3', DoorCode: '5678', Internal: 'y' },
+  ],
+  users: [
+    { Id: 42, Email: 'ann@example.com', Name: 'Ann', ManagerId: null, TeamId: 5, AddressId: 1 },
+    { Id: 7, Email: 'bob@example.com', Name: 'Bob', ManagerId: 42, TeamId: 5, AddressId: 3 },
+    { Id: 9, Email: 'cid@example.com', Name: 'Cid', ManagerId: null, TeamId: 5, AddressId: null },
+    { Id: 43, Email: 'dan@example.com', Name: 'Dan', ManagerId: null, TeamId: null, AddressId: 3 },
+    { Id: 44, Email: 'eve@example.com', Name: 'Eve', ManagerId: null, TeamId: null, AddressId: null },
+    { Id: 45, Email: 'fay@example.com', Name: 'Fay', ManagerId: null, TeamId: null, AddressId: null },
+  ],
+  teams: [{ Id: 5, OwnerId: 42 }],
+  team_members: [
+    { Id: 1, TeamId: 5, UserId: 42, Nickname: 'ann' },
+    { Id: 2, TeamId: 5, UserId: 9, Nickname: 'cid' },
+  ],
+  orders: [
+    { Id: 10, UserId: 42, DeliveryAddress: 'Main 1', Amount: 5 },
+    { Id: 12, UserId: 7, DeliveryAddress: 'Side 2', Amount: 7 },
+  ],
+  order_notes: [
+    { Id: 100, OrderId: 10, ReplyToId: null, Text: 'ring twice' },
+    { Id: 101, OrderId: 12, ReplyToId: null, Text: 'leave at door' },
+  ],
+  newsletters: [
+    { Id: 20, UserId: 42, Email: 'ann@example.com', SubscribedAt: '2026-01-01 00:00:00' },
+    { Id: 21, UserId: 7, Email: 'bob@example.com', SubscribedAt: '2026-01-01 00:00:00' },
+  ],
+  newsletter_tags: [
+    { Id: 1, NewsletterId: 20, Label: 'vip' },
+    { Id: 2, NewsletterId: 21, Label: 'new' },
+  ],
+  messages: [
+    { Id: 30, SenderId: 42, RecipientId: 7, Body: 'hi Bob' },
+    { Id: 31, SenderId: 7, RecipientId: 9, Body: 'hi Cid' },
+  ],
+};
+
+async function sqlite(name = 'sqlite'): Promise<OrmDriver> {
+  const driver = (await DI.resolve(Orm)).Connections.get(name);
+  if (!driver) throw new Error(`no ${name} connection`);
+  return driver;
+}
+
+async function seed(tables: Record<string, Row[]>): Promise<void> {
+  const driver = await sqlite();
+  for (const [table, rows] of Object.entries(tables)) if (rows.length > 0) await driver.insert().into(table).values(rows);
+}
+
+async function row(table: string, id: number): Promise<Row | undefined> {
+  return (await (await sqlite()).select<Row[]>().from(table).where('Id', id))[0];
+}
+
+// Device and Phonebook (shop.ts) are personal models no relation reaches.
+const eraseUser = (id: number): Promise<ErasureReport> => privacy().erase({ type: 'users', id }, { allowUnreachable: true });
+
+const step = (report: ErasureReport, model: string, action?: string) => report.steps.find((s) => s.model === model && (action === undefined || s.action === action));
+
+describe('erase', function () {
+  this.timeout(30000);
+
+  let first: ErasureReport;
+
+  before(async () => {
+    await boot({ extra: [...GRAPH_MODELS.keys(), NewsletterTag] });
+    await seed(SEED);
+    first = await eraseUser(42);
+  });
+  after(shutdown);
+
+  it('blanks the personal columns of user 42, deletes the newsletters after nullifying their tags, and reports keys', async () => {
+    expect(await row('orders', 10)).to.include({ DeliveryAddress: null, Amount: 5 });
+    expect(await row('order_notes', 100)).to.include({ Text: null });
+    expect(await row('users', 42)).to.include({ Email: 'erased:users:42', Name: null });
+    expect(await row('addresses', 1)).to.include({ Street: null, DoorCode: null, Internal: 'x' });
+    expect(await row('newsletters', 20)).to.eq(undefined);
+    expect(await row('newsletter_tags', 1)).to.include({ NewsletterId: null, Label: 'vip' });
+    expect(await row('messages', 30)).to.include({ Body: null });
+    expect(await row('users', 7)).to.include({ Email: 'bob@example.com' });
+    expect(first.steps.map((s) => [s.model, s.action, s.rows, s.keys, s.committed])).to.deep.include.members([
+      ['NewsletterTag', 'nullify', 1, ['1'], true],
+      ['Newsletter', 'delete', 1, ['20'], true],
+      ['Order', 'blank', 1, ['10'], true],
+      ['User', 'blank', 1, ['42'], true],
+      ['Address', 'outward', 1, ['1'], true],
+    ]);
+    expect(first.steps[0].action).to.eq('nullify');
+    expect(first.scope).to.deep.eq({ acrossTenants: false });
+  });
+
+  it('erases two users in a row under a unique email', async () => {
+    await eraseUser(44);
+    await eraseUser(45);
+    expect([(await row('users', 44))?.Email, (await row('users', 45))?.Email]).to.deep.eq(['erased:users:44', 'erased:users:45']);
+  });
+
+  it('does not reach other people: the managed user and a member of the owned team', async () => {
+    expect(await row('users', 7)).to.include({ Email: 'bob@example.com', Name: 'Bob' });
+    expect(await row('users', 9)).to.include({ Email: 'cid@example.com' });
+    expect(await row('team_members', 2)).to.include({ Nickname: 'cid' });
+    expect(await row('team_members', 1)).to.include({ Nickname: null });
+    expect(await row('messages', 31)).to.include({ Body: 'hi Cid' });
+  });
+
+  it('leaves an outward row another person references and reports it shared', async () => {
+    const report = await eraseUser(43);
+    expect(step(report, 'Address', 'shared')).to.deep.include({ keys: ['3'], rows: 1 });
+    expect(step(report, 'Address', 'outward')).to.eq(undefined);
+    expect(await row('addresses', 3)).to.include({ Street: 'Shared 3' });
+  });
+
+  it('runs again: blanking is idempotent, the deleted rows are gone', async () => {
+    const again = await eraseUser(42);
+    expect(step(again, 'User')).to.deep.include({ action: 'blank', rows: 1 });
+    expect(step(again, 'Newsletter')).to.deep.include({ action: 'delete', rows: 0 });
+  });
+});
+
+const seen: string[] = [];
+
+class History extends WriteObserver {
+  public readonly keepsHistory = true;
+
+  public interest(): CaptureInterest {
+    return { columns: '*', transactional: false, unrecorded: [] };
+  }
+
+  public observe(write: CapturedWrite): Promise<void> {
+    seen.push(`${write.kind} ${write.model.name}`);
+    return Promise.resolve();
+  }
+}
+
+class RequiredOnly extends PrivacyListener {
+  public readonly required = true;
+
+  public on(): Promise<void> {
+    return Promise.resolve();
+  }
+}
+
+class AuditEraser extends RequiredOnly {
+  public readonly erasesAudit = true;
+}
+
+async function bootHistory(listener?: typeof RequiredOnly): Promise<void> {
+  await boot({
+    register: (c: IContainer) => {
+      c.register(History).as(WriteObserver);
+      if (listener) c.register(listener).as(PrivacyListener);
+    },
+  });
+  await seed({ users: [{ Id: 42, Email: 'ann@example.com', Name: 'Ann' }], orders: [{ Id: 10, UserId: 42, DeliveryAddress: 'Main 1', Amount: 5 }] });
+}
+
+describe('erase with a history trail', function () {
+  this.timeout(30000);
+
+  afterEach(shutdown);
+
+  it('refuses unless a required listener erases the audit, and writes nothing', async () => {
+    for (const listener of [undefined, RequiredOnly]) {
+      await bootHistory(listener);
+      await expect(eraseUser(42)).to.be.rejectedWith(PrivacyConfigError, /history trail \(.*User.*\); import @spinajs\/privacy\/audit/);
+      expect(await row('users', 42)).to.include({ Email: 'ann@example.com' });
+    }
+  });
+
+  it('runs with a required listener that erases the audit; the observer sees one update per blanked table', async () => {
+    await bootHistory(AuditEraser);
+    seen.length = 0;
+    await eraseUser(42);
+    expect(seen.sort()).to.deep.eq(['update Order', 'update User']);
+  });
+});
+
+let down = true;
+const told: PrivacyEvent[] = [];
+
+class RequiredRecorder extends PrivacyListener {
+  public readonly required = true;
+
+  public on(event: PrivacyEvent): Promise<void> {
+    told.push(event);
+    return down ? Promise.reject(new Error('audit store down')) : Promise.resolve();
+  }
+}
+
+describe('erase with a failing required listener', function () {
+  this.timeout(30000);
+
+  before(async () => {
+    await boot({ register: (c: IContainer) => c.register(RequiredRecorder).as(PrivacyListener) });
+    await seed({
+      users: [
+        { Id: 42, Email: 'ann@example.com', Name: 'Ann' },
+        { Id: 43, Email: 'dan@example.com', Name: 'Dan' },
+      ],
+      orders: [{ Id: 10, UserId: 42, DeliveryAddress: 'Main 1', Amount: 5 }],
+    });
+  });
+  after(shutdown);
+
+  it('rejects with the whole report, and forgetAudit tells the listener again', async () => {
+    down = true;
+    const err: unknown = await eraseUser(42).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    if (!(err instanceof ErasureFailed)) throw new Error('expected ErasureFailed');
+    expect(err.audit.map((a) => a.listener)).to.deep.eq(['RequiredRecorder']);
+    expect(err.report.steps.every((s) => s.committed)).to.eq(true);
+    expect(step(err.report, 'Order')?.keys).to.deep.eq(['10']);
+    down = false;
+    told.length = 0;
+    const replayed = await privacy().forgetAudit(err.report);
+    expect(told.map((e) => e.type)).to.deep.eq(['erased']);
+    expect(replayed.subject).to.eq('users:42');
+  });
+
+  it('replays a report only in the tenant scope it was made in', async () => {
+    down = true;
+    const err: unknown = await runInTenant('acme', () => eraseUser(43)).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    if (!(err instanceof ErasureFailed)) throw new Error('expected ErasureFailed');
+    expect(err.report.scope).to.deep.eq({ tenant: 'acme', acrossTenants: false });
+    down = false;
+    await expect(privacy().forgetAudit(err.report)).to.be.rejectedWith(PrivacyConfigError, /made inside tenant acme and is replayed outside any tenant scope/);
+    await expect(runAcrossTenants('test', () => privacy().forgetAudit(err.report))).to.be.rejectedWith(PrivacyConfigError, /replayed across tenants/);
+    await runInTenant('acme', () => privacy().forgetAudit(err.report));
+  });
+});
+
+let failUsers = false;
+
+class FailsUserWrites extends QueryMiddleware {
+  public beforeQueryExecution(query: QueryBuilder): void {
+    if (failUsers && query instanceof UpdateQueryBuilder && query.Model?.name === 'User') throw new Error('users table locked');
+  }
+}
+
+class Recording extends PrivacyListener {
+  public on(event: PrivacyEvent): Promise<void> {
+    told.push(event);
+    return Promise.resolve();
+  }
+}
+
+describe('erase across two connections', function () {
+  this.timeout(30000);
+
+  before(async () => {
+    await boot({
+      extra: RemoteNote,
+      register: (c: IContainer) => {
+        c.register(FailsUserWrites).as(QueryMiddleware);
+        c.register(Recording).as(PrivacyListener);
+      },
+    });
+    await seed({ users: [{ Id: 42, Email: 'ann@example.com', Name: 'Ann' }], orders: [{ Id: 10, UserId: 42, DeliveryAddress: 'Main 1', Amount: 5 }] });
+    await (await sqlite('remote')).insert().into('remote_notes').values([{ Id: 1, UserId: 42, Text: 'remote' }]);
+  });
+  after(shutdown);
+
+  it('reports the committed connection and tells it before raising', async () => {
+    failUsers = true;
+    told.length = 0;
+    const err: unknown = await eraseUser(42).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    failUsers = false;
+    if (!(err instanceof ErasureFailed)) throw new Error('expected ErasureFailed');
+    expect(err.message).to.match(/failed on connection sqlite \(users table locked\)/);
+    expect(err.report.steps.map((s) => [s.model, s.committed])).to.deep.include.members([
+      ['RemoteNote', true],
+      ['Order', false],
+      ['User', false],
+    ]);
+    const event = told.find((e) => e.type === 'erased');
+    expect(event?.type === 'erased' ? event.report.steps.map((s) => s.model) : []).to.deep.eq(['RemoteNote']);
+    expect(await row('orders', 10)).to.include({ DeliveryAddress: 'Main 1' });
+  });
+});
+
+describe('erase refusals', function () {
+  this.timeout(30000);
+
+  afterEach(shutdown);
+
+  it('refuses a blocked plan', async () => {
+    await boot({ extra: [NewsletterTag, NewsletterLink] });
+    await expect(eraseUser(42)).to.be.rejectedWith(PrivacyConfigError, /blocked by NewsletterLink\.NewsletterId \(references-deleted-rows\)/);
+  });
+
+  it('refuses an unreachable personal model unless allowed; another subject type does not refuse', async () => {
+    await boot({ extra: [...GRAPH_MODELS.keys()] });
+    await seed({ users: [{ Id: 42, Email: 'ann@example.com', Name: 'Ann' }] });
+    await expect(privacy().erase({ type: 'users', id: 42 })).to.be.rejectedWith(PrivacyConfigError, /no data subject's plan reaches the personal models Device, Phonebook/);
+    expect(privacy().plan('users').otherSubjects).to.include('CustomerNote');
+    expect(step(await eraseUser(42), 'User')).to.deep.include({ rows: 1 });
+  });
+});

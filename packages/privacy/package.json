@@ -53,6 +53,18 @@
     "@spinajs/log-common": "3.0.23",
     "@spinajs/orm": "3.0.23"
   },
+  "peerDependencies": {
+    "@spinajs/tenancy": "3.0.23",
+    "@spinajs/tenancy-orm": "3.0.23"
+  },
+  "peerDependenciesMeta": {
+    "@spinajs/tenancy": {
+      "optional": true
+    },
+    "@spinajs/tenancy-orm": {
+      "optional": true
+    }
+  },
   "devDependencies": {
     "@spinajs/log": "3.0.23",
     "@spinajs/orm-sqlite": "3.0.23",

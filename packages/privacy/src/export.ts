@@ -33,10 +33,12 @@ export interface SubjectRows {
   readonly steps: ReadonlyMap<string, readonly unknown[]>;
   /** The rows of outward models that no row outside these key sets references (rule 9), by model. */
   readonly outward: ReadonlyMap<string, readonly Row[]>;
+  /** The rows of outward models that a row outside them references too: left as they are. */
+  readonly shared: ReadonlyMap<string, readonly Row[]>;
 }
 
-/** Candidate rows of an outward step that only rows of this subject reference: a row referenced from outside is shared. */
-async function unsharedRows(rows: ModelRows, graph: RelationGraph, o: OutwardStep, steps: ReadonlyMap<string, readonly unknown[]>): Promise<Row[]> {
+/** The rows an outward step reaches, split by whether a row outside this subject's key sets references them too. */
+async function outwardRows(rows: ModelRows, graph: RelationGraph, o: OutwardStep, steps: ReadonlyMap<string, readonly unknown[]>): Promise<{ readonly own: Row[]; readonly shared: Row[] }> {
   const refs = (await rows.where(o.edge.from, rows.pk(o.edge.from), steps.get(o.edge.from) ?? [], [o.edge.column])).map((r) => valueOf(r, o.edge.column));
   const candidates = await rows.where(o.model, o.edge.toColumn, distinct(refs));
   const pk = rows.pk(o.model);
@@ -51,7 +53,8 @@ async function unsharedRows(rows: ModelRows, graph: RelationGraph, o: OutwardSte
     const outside = new Set(referencing.filter((r) => !fromPk || !own.has(keyText(valueOf(r, fromPk)))).map((r) => keyText(valueOf(r, e.column))));
     for (const c of candidates) if (outside.has(keyText(valueOf(c, e.toColumn)))) shared.add(keyText(valueOf(c, pk)));
   }
-  return candidates.filter((c) => !shared.has(keyText(valueOf(c, pk))));
+  const isShared = (c: Row): boolean => shared.has(keyText(valueOf(c, pk)));
+  return { own: candidates.filter((c) => !isShared(c)), shared: candidates.filter(isShared) };
 }
 
 /** The rows of one subject the plan reaches: run it inside `captureReadScope().run()`. */
@@ -60,13 +63,25 @@ export async function subjectRows(rows: ModelRows, graph: RelationGraph, plan: E
   const steps = new Map<string, unknown[]>();
   for (const step of plan.steps) steps.set(step.model, await rows.keysAlong(step, subjectPk, key));
   const outward = new Map<string, Row[]>();
-  for (const o of plan.outward) {
-    const pk = rows.pk(o.model);
-    const known = outward.get(o.model) ?? [];
+  const shared = new Map<string, Row[]>();
+  const add = (into: Map<string, Row[]>, model: string, found: readonly Row[]): void => {
+    const pk = rows.pk(model);
+    const known = into.get(model) ?? [];
     const seen = new Set(known.map((r) => keyText(valueOf(r, pk))));
-    outward.set(o.model, [...known, ...(await unsharedRows(rows, graph, o, steps)).filter((r) => !seen.has(keyText(valueOf(r, pk))))]);
+    into.set(model, [...known, ...found.filter((r) => !seen.has(keyText(valueOf(r, pk))))]);
+  };
+  for (const o of plan.outward) {
+    const found = await outwardRows(rows, graph, o, steps);
+    add(outward, o.model, found.own);
+    add(shared, o.model, found.shared);
   }
-  return { steps, outward };
+  // Shared through one key, own through another: shared.
+  for (const [model, list] of outward) {
+    const pk = rows.pk(model);
+    const elsewhere = new Set((shared.get(model) ?? []).map((r) => keyText(valueOf(r, pk))));
+    outward.set(model, list.filter((r) => !elsewhere.has(keyText(valueOf(r, pk)))));
+  }
+  return { steps, outward, shared };
 }
 
 /** Columns an export leaves out of a model's rows: `@Hidden` ones, and personal columns of category `credential`. */

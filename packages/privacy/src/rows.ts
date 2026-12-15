@@ -1,9 +1,9 @@
-import type { Class } from '@spinajs/di';
+import type { Constructor } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 
 import { PrivacyConfigError } from './errors.js';
 import { SelectQueryBuilder, captureKeyText, createQuery, extractModelDescriptor } from '@spinajs/orm';
-import type { IModelDescriptor, ModelBase, Orm } from '@spinajs/orm';
+import type { IModelDescriptor, ModelBase, Orm, OrmDriver } from '@spinajs/orm';
 
 import type { GraphEdge } from './graph.js';
 import type { PlanStep } from './plan.js';
@@ -27,7 +27,7 @@ export const valueOf = (row: Row, column: string): unknown => Reflect.get(row, c
  * confinement among them) apply. Callers run it inside `captureReadScope().run()`.
  */
 export class ModelRows {
-  private readonly byId = new Map<string, { readonly model: Class<ModelBase>; readonly descriptor: IModelDescriptor }>();
+  private readonly byId = new Map<string, { readonly model: Constructor<ModelBase>; readonly descriptor: IModelDescriptor }>();
 
   constructor(
     orm: Orm,
@@ -39,10 +39,25 @@ export class ModelRows {
     }
   }
 
-  private entry(id: string): { readonly model: Class<ModelBase>; readonly descriptor: IModelDescriptor } {
+  private entry(id: string): { readonly model: Constructor<ModelBase>; readonly descriptor: IModelDescriptor } {
     const entry = this.byId.get(id);
     if (!entry) throw new InvalidArgument(`privacy: ${id} is no model the ORM loaded`);
     return entry;
+  }
+
+  public model(id: string): Constructor<ModelBase> {
+    return this.entry(id).model;
+  }
+
+  /** The connection the model's builders run on. */
+  public driver(id: string): OrmDriver {
+    return createQuery(this.entry(id).model, SelectQueryBuilder).query.Driver;
+  }
+
+  public chunks<T>(values: readonly T[]): T[][] {
+    const out: T[][] = [];
+    for (let at = 0; at < values.length; at += this.chunk) out.push(values.slice(at, at + this.chunk));
+    return out;
   }
 
   public descriptor(id: string): IModelDescriptor {
@@ -60,11 +75,11 @@ export class ModelRows {
   public async where(id: string, column: string, values: readonly unknown[], columns?: readonly string[]): Promise<Row[]> {
     const { model } = this.entry(id);
     const rows: Row[] = [];
-    for (let at = 0; at < values.length; at += this.chunk) {
+    for (const chunk of this.chunks(values)) {
       const { query } = createQuery(model, SelectQueryBuilder);
       query.withDeleted().withArchived();
       if (columns) query.columns([...columns]);
-      query.whereIn(column, values.slice(at, at + this.chunk));
+      query.whereIn(column, chunk);
       rows.push(...(await query.asRaw<Row[]>()));
     }
     return rows;

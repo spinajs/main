@@ -20,9 +20,27 @@ export class Purchase extends ModelBase<Purchase> {
   @BelongsTo(Member, 'MemberId', 'Id') public Member: SingleRelation<Member>;
 }
 
+/** A global subject: no tenant_id. */
+@DataSubject({ type: 'people' })
+export class Person extends ModelBase<Person> {
+  @Primary() public Id: number;
+  @PersonalData({ category: 'identity' }) public Name: string | null;
+}
+
+/** A tenant model that references the global subject. */
+export class Ticket extends ModelBase<Ticket> {
+  @Primary() public Id: number;
+  @Column({ family: 'text', length: 64 }) public tenant_id: string;
+  public PersonId: number;
+  @PersonalData({ category: 'other' }) public Note: string | null;
+  @BelongsTo(Person, 'PersonId', 'Id') public Person: SingleRelation<Person>;
+}
+
 export const TENANT_MODELS: ReadonlyMap<ModelBaseClass, string> = new Map<ModelBaseClass, string>([
   [Member, 'members'],
   [Purchase, 'purchases'],
+  [Person, 'people'],
+  [Ticket, 'tickets'],
 ]);
 
 export const TENANT_TABLES: Readonly<Record<string, (t: TableQueryBuilder) => void>> = {
@@ -37,5 +55,15 @@ export const TENANT_TABLES: Readonly<Record<string, (t: TableQueryBuilder) => vo
     t.text('tenant_id').notNull();
     t.int('MemberId').notNull();
     t.text('ShipTo');
+  },
+  people: (t) => {
+    t.int('Id').primaryKey().autoIncrement();
+    t.text('Name');
+  },
+  tickets: (t) => {
+    t.int('Id').primaryKey().autoIncrement();
+    t.text('tenant_id').notNull();
+    t.int('PersonId').notNull();
+    t.text('Note');
   },
 };

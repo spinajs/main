@@ -8,15 +8,24 @@ import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 
-import { PersonalDataRegistry } from '../../src/index.js';
+import { PersonalDataRegistry, PersonalDataScope } from '../../src/index.js';
+import { ERASE_MODELS, ERASE_TABLES, REMOTE_MODELS, REMOTE_TABLES } from '../models/erase.js';
 import { GRAPH_MODELS, GRAPH_TABLES } from '../models/graph.js';
 import { REFUSED_TABLES } from '../models/refused.js';
 import { TABLES } from '../models/shop.js';
 import { TENANT_MODELS, TENANT_TABLES } from '../models/tenancy.js';
+import { TestPersonalDataScope } from './scope.js';
 
 const CONFIG = {
   logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
-  db: { DefaultConnection: 'sqlite', StrictTableCheck: false, Connections: [{ Driver: 'orm-driver-sqlite', Name: 'sqlite', Filename: ':memory:' }] },
+  db: {
+    DefaultConnection: 'sqlite',
+    StrictTableCheck: false,
+    Connections: [
+      { Driver: 'orm-driver-sqlite', Name: 'sqlite', Filename: ':memory:' },
+      { Driver: 'orm-driver-sqlite', Name: 'remote', Filename: ':memory:' },
+    ],
+  },
 };
 
 /** Applies a decorator of `@spinajs/orm` by hand: its factories return `any`, which no-unsafe-call refuses to call. */
@@ -28,10 +37,12 @@ function applyDecorator(decorator: unknown, target: object): void {
 export interface BootOptions {
   /** Create the tables and read their info; default true. Without them the ORM knows only the declared columns. */
   readonly tables?: boolean;
-  /** Models of `models/refused.ts`, `models/graph.ts` or `models/tenancy.ts` loaded in this boot only. */
+  /** Models of `models/refused.ts`, `models/graph.ts`, `models/erase.ts` or `models/tenancy.ts` loaded in this boot only. */
   readonly extra?: ModelBaseClass | readonly ModelBaseClass[];
   /** Registrations made before the ORM boots. */
   readonly register?: (container: IContainer) => void;
+  /** Register TestPersonalDataScope; default true. */
+  readonly scope?: boolean;
 }
 
 let app: TestApp | undefined;
@@ -39,24 +50,38 @@ let app: TestApp | undefined;
 /** An ORM over sqlite `:memory:` with the fixture models, and the registry resolved over it. */
 export async function boot(options: BootOptions = {}): Promise<PersonalDataRegistry> {
   await shutdown();
-  app = await createTestApp({ config: CONFIG, ...(options.register ? { register: options.register } : {}) });
+  app = await createTestApp({
+    config: CONFIG,
+    register: (container) => {
+      if (options.scope !== false) container.register(TestPersonalDataScope).as(PersonalDataScope);
+      options.register?.(container);
+    },
+  });
   // Mounted inside the app: its dispose restores the root registrations, which drops the model again.
-  const tables = new Map([...REFUSED_TABLES, ...GRAPH_MODELS, ...TENANT_MODELS]);
+  const tables = new Map([...REFUSED_TABLES, ...GRAPH_MODELS, ...TENANT_MODELS, ...ERASE_MODELS]);
   for (const model of [options.extra ?? []].flat()) {
-    applyDecorator(Connection('sqlite'), model);
+    applyDecorator(Connection(REMOTE_MODELS.has(model) ? 'remote' : 'sqlite'), model);
     applyDecorator(Model(tables.get(model) ?? ''), model);
   }
   const { orm } = await migrateTestDatabase(app.container);
   if (options.tables !== false) {
     const driver = orm.Connections.get('sqlite');
     if (!driver) throw new Error('boot: no sqlite connection');
-    for (const [table, columns] of Object.entries({ ...TABLES, ...GRAPH_TABLES })) {
+    for (const [table, columns] of Object.entries({ ...TABLES, ...GRAPH_TABLES, ...ERASE_TABLES })) {
       await driver.schema().createTable(table, (t) => {
         t.int('Id').primaryKey().autoIncrement();
         columns(t);
       });
     }
     for (const [table, create] of Object.entries(TENANT_TABLES)) await driver.schema().createTable(table, create);
+    const remote = orm.Connections.get('remote');
+    if (!remote) throw new Error('boot: no remote connection');
+    for (const [table, columns] of Object.entries(REMOTE_TABLES)) {
+      await remote.schema().createTable(table, (t) => {
+        t.int('Id').primaryKey().autoIncrement();
+        columns(t);
+      });
+    }
     await orm.reloadTableInfo();
   }
   return DI.resolve(PersonalDataRegistry);

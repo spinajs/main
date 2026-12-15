@@ -1,0 +1,52 @@
+import { BelongsTo, ModelBase, Primary } from '@spinajs/orm';
+import type { ModelBaseClass, SingleRelation, TableQueryBuilder } from '@spinajs/orm';
+
+import { PersonalData } from '../../src/index.js';
+import { Newsletter, User } from './shop.js';
+
+// No @Model here: the erasure tests mount these through support/db.ts.
+
+export class NewsletterTag extends ModelBase<NewsletterTag> {
+  @Primary() public Id: number;
+  public NewsletterId: number | null;
+  public Label: string;
+  @BelongsTo(Newsletter, 'NewsletterId', 'Id') public Newsletter: SingleRelation<Newsletter>;
+}
+
+/** A NOT NULL key into the deleted newsletters: the plan blocks. */
+export class NewsletterLink extends ModelBase<NewsletterLink> {
+  @Primary() public Id: number;
+  public NewsletterId: number;
+  @BelongsTo(Newsletter, 'NewsletterId', 'Id') public Newsletter: SingleRelation<Newsletter>;
+}
+
+/** On the second connection. */
+export class RemoteNote extends ModelBase<RemoteNote> {
+  @Primary() public Id: number;
+  public UserId: number;
+  @PersonalData({ category: 'other' }) public Text: string | null;
+  @BelongsTo(User, 'UserId', 'Id') public Author: SingleRelation<User>;
+}
+
+export const ERASE_MODELS: ReadonlyMap<ModelBaseClass, string> = new Map<ModelBaseClass, string>([
+  [NewsletterTag, 'newsletter_tags'],
+  [NewsletterLink, 'newsletter_links'],
+  [RemoteNote, 'remote_notes'],
+]);
+
+export const REMOTE_MODELS: ReadonlySet<ModelBaseClass> = new Set<ModelBaseClass>([RemoteNote]);
+
+export const ERASE_TABLES: Readonly<Record<string, (t: TableQueryBuilder) => void>> = {
+  newsletter_tags: (t) => {
+    t.int('NewsletterId');
+    t.text('Label').notNull();
+  },
+  newsletter_links: (t) => t.int('NewsletterId').notNull(),
+};
+
+export const REMOTE_TABLES: Readonly<Record<string, (t: TableQueryBuilder) => void>> = {
+  remote_notes: (t) => {
+    t.int('UserId').notNull();
+    t.text('Text');
+  },
+};
