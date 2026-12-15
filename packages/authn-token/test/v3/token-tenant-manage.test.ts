@@ -75,20 +75,23 @@ describe('managing tokens inside a tenant', function () {
   });
 
   it('revokeTenant revokes the live tokens of one tenant and no other, and the cached validations with them', async () => {
+    // Tenants of its own: the rows other tests leave in the shared database never count.
+    const doomed = `doomed-${randomUUID().slice(0, 8)}`;
+    const kept = `kept-${randomUUID().slice(0, 8)}`;
     const a = await owner();
     const b = await owner();
-    const acme1 = await inScope(tenant('acme'), () => pat(a));
-    const acme2 = await inScope(tenant('acme'), () => pat(b));
-    const globex = await inScope(tenant('globex'), () => pat(a));
+    const doomed1 = await inScope(tenant(doomed), () => pat(a));
+    const doomed2 = await inScope(tenant(doomed), () => pat(b));
+    const other = await inScope(tenant(kept), () => pat(a));
     const across = await inScope({ kind: 'all', reason: 'support' }, () => pat(a));
     const unbound = await pat(a);
-    expect((await tokens.validate(acme1.plaintext, ctx())).ok, 'cached before the revocation').to.equal(true);
+    expect((await tokens.validate(doomed1.plaintext, ctx())).ok, 'cached before the revocation').to.equal(true);
 
-    expect(await tokens.revokeTenant('acme', ctx())).to.equal(2);
+    expect(await tokens.revokeTenant(doomed, ctx())).to.equal(2);
 
-    for (const t of [acme1, acme2]) expect(await tokens.validate(t.plaintext, ctx())).to.deep.equal({ ok: false, reason: 'revoked' });
-    for (const t of [globex, across, unbound]) expect((await tokens.validate(t.plaintext, ctx())).ok).to.equal(true);
-    expect(await tokens.revokeTenant('acme', ctx()), 'nothing left').to.equal(0);
+    for (const t of [doomed1, doomed2]) expect(await tokens.validate(t.plaintext, ctx())).to.deep.equal({ ok: false, reason: 'revoked' });
+    for (const t of [other, across, unbound]) expect((await tokens.validate(t.plaintext, ctx())).ok).to.equal(true);
+    expect(await tokens.revokeTenant(doomed, ctx()), 'nothing left').to.equal(0);
   });
 
   it("refuses '*' and a value that is no tenant id", async () => {
