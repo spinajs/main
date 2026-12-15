@@ -2032,6 +2032,13 @@ export const manifestSchema: Record<string, any> = {
             "delete"
           ]
         },
+        "erasedValue": {
+          "type": "string",
+          "enum": [
+            "unique",
+            "constant"
+          ]
+        },
         "retention": {
           "type": "string"
         },

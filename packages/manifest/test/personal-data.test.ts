@@ -11,7 +11,8 @@ describe('personalData', () => {
   it('validates a fragment with subjects, personal models and personal columns', () => {
     const rows = [
       row('crm:User', { subject: true, subjectType: 'customer' }),
-      row('crm:User', { column: 'Email', category: 'contact', retention: '2y', retentionFrom: 'UpdatedAt', purpose: 'login' }),
+      row('crm:User', { column: 'Email', category: 'contact', erasedValue: 'unique', retention: '2y', retentionFrom: 'CreatedAt', purpose: 'login' }),
+      row('crm:User', { column: 'Name', category: 'identity', erasedValue: 'constant' }),
       row('crm:Newsletter', { erase: 'delete', retention: '90d' }),
     ];
     expect(validateFragment(fragment('crm', { personalData: rows }))).to.deep.equal([]);
@@ -19,6 +20,11 @@ describe('personalData', () => {
 
   it('refuses an erase mode other than blank or delete', () => {
     const bad: unknown = { ...fragment('crm'), personalData: [{ model: 'crm:Newsletter', erase: 'archive', source: src('crm') }] };
+    expect(validateFragment(bad)).to.not.deep.equal([]);
+  });
+
+  it('refuses an erased value recorded as anything but unique or constant', () => {
+    const bad: unknown = { ...fragment('crm'), personalData: [{ model: 'crm:User', column: 'Email', erasedValue: 'erased', source: src('crm') }] };
     expect(validateFragment(bad)).to.not.deep.equal([]);
   });
 

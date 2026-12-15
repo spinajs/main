@@ -352,6 +352,7 @@ export interface CacheModelEntry { model: string; ttl?: number | string; partiti
  * A personal-data declaration of `@spinajs/privacy`: `@PersonalData(options)` or `registerPersonalData(Model, column, options)`
  * when `column` is set; `@PersonalData.Model(options)` or `@DataSubject(options)` (`subject: true`) when it is absent.
  * `model` is a `ModelEntry.id`, also of a model another package declares; an option is recorded only as a literal.
+ * `erasedValue` says only whether erasure writes a value per row (`unique`) or one literal value (`constant`), never the value.
  */
 export interface PersonalDataEntry {
   model: string;
@@ -360,6 +361,7 @@ export interface PersonalDataEntry {
   subjectType?: string;
   category?: string;
   erase?: 'blank' | 'delete';
+  erasedValue?: 'unique' | 'constant';
   retention?: string;
   retentionFrom?: string;
   purpose?: string;

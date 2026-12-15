@@ -2031,6 +2031,13 @@
             "delete"
           ]
         },
+        "erasedValue": {
+          "type": "string",
+          "enum": [
+            "unique",
+            "constant"
+          ]
+        },
         "retention": {
           "type": "string"
         },

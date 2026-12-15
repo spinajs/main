@@ -214,7 +214,9 @@ A tool that reads the section uses the same rules the merge does: `entryTenancie
 |---|---|
 | `@DataSubject(options)`, `registerDataSubject(Model, options)` | `subject: true`, `subjectType` |
 | `@PersonalData.Model(options)` | no `column`; `erase`, `retention`, `retentionFrom`, `purpose` |
-| `@PersonalData(options)` on a column, `registerPersonalData(Model, column, options)` | `column`, `category`, `retention`, `retentionFrom`, `purpose` |
+| `@PersonalData(options)` on a column, `registerPersonalData(Model, column, options)` | `column`, `category`, `erasedValue`, `retention`, `retentionFrom`, `purpose` |
+
+`erasedValue` is `unique` for `erasedValue: 'unique'` (erasure writes a value per row, for a column under a unique index) and `constant` for any other literal; the value itself is not recorded.
 
 An option is recorded only when the source states it as a literal. `mergeFragments` lists the entries of the dependencies first, then the app's. A fragment has the section only when its package declares personal data, so the manifest of an app without `@spinajs/privacy` is unchanged, hash included, and `manifestVersion` stays 2.
 
