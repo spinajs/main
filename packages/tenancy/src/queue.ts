@@ -3,11 +3,12 @@ import { DI, Injectable } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
 import { SYSTEM } from '@spinajs/principal';
 import type { Principal } from '@spinajs/principal';
-import { PermanentJobFailure, QueueHeaders, QueueMessageHook, jobOptions } from '@spinajs/queue';
+import { PermanentJobFailure, QueueHeaders, QueueMessageHook, deleteOutboxMessages, jobOptions } from '@spinajs/queue';
 import type { IQueueMessage } from '@spinajs/queue';
 import type { TenantScope } from './contracts.js';
+import type { TenantDataPartContext } from './index.js';
 import { TenantUnavailable } from './errors.js';
-import { admitTenant, allTenantsScope, currentTenant, isTenantId, tenantAccess, tenantRegistry, tenantScope, tenantScopeOf } from './index.js'; // the entry registers the registries: a consumer may load nothing else
+import { TenantDataPart, admitTenant, allTenantsScope, assertDeletingTenant, currentTenant, isTenantId, tenantAccess, tenantRegistry, tenantScope, tenantScopeOf } from './index.js'; // the entry registers the registries: a consumer may load nothing else
 import { establishTenantScope } from './scope.js';
 
 const ALL = '*:';
@@ -68,6 +69,15 @@ export class TenantQueueHook extends QueueMessageHook {
     return establishTenantScope(scope, next);
   }
 
+  /** The outbox relay sends no message of a tenant that is deleting or deleted, whenever the row was written. */
+  public override async beforeRelay(message: IQueueMessage): Promise<boolean> {
+    const raw: unknown = message.Headers?.[QueueHeaders.Tenant];
+    const scope = typeof raw === 'string' ? decodeTenantHeader(raw) : undefined;
+    if (scope?.kind !== 'tenant') return true;
+    const state = (await (await tenantRegistry()).get(scope.tenant.id))?.state;
+    return state !== 'deleting' && state !== 'deleted';
+  }
+
   // The header says which tenant, the registry whether it may run now: the tenant can be suspended or gone since the emit.
   private async admit(message: IQueueMessage, tenant: string): Promise<void> {
     try {
@@ -120,5 +130,32 @@ export class TenantInitiatorQueueHook extends QueueMessageHook {
       throw new PermanentJobFailure('tenant_forbidden', `${message.Name} runs as ${principal.type}:${principal.id}, who may no longer enter tenant "${tenant.id}"`);
     }
     return next();
+  }
+}
+
+/** The outbox rows of a deleted tenant are dropped, not sent (owner answer TL-16 = A). */
+@Injectable(TenantDataPart)
+export class TenantOutboxPart extends TenantDataPart {
+  public readonly name = 'outbox';
+
+  public readonly order = 900;
+
+  public readonly module = '@spinajs/tenancy/queue';
+
+  /** A message emitted inside tenant `id`; the cross-tenant scope is no tenant's. */
+  public static isOf(id: string): (message: IQueueMessage) => boolean {
+    return (message) => {
+      const scope = decodeTenantHeader(message.Headers?.[QueueHeaders.Tenant]);
+      return scope?.kind === 'tenant' && scope.tenant.id === id;
+    };
+  }
+
+  public async purge(context: TenantDataPartContext): Promise<void> {
+    await this.sweep(context);
+  }
+
+  public override sweep(context: TenantDataPartContext): Promise<number> {
+    assertDeletingTenant(context, 'the outbox messages');
+    return deleteOutboxMessages(TenantOutboxPart.isOf(context.tenant.id));
   }
 }

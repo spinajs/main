@@ -176,6 +176,8 @@ trails that record what happened:
 What acts for the tenant goes, each through the data part of the package that keeps it. These parts delete; they
 write nothing into an export.
 
+- `@spinajs/tenancy/queue` (part `outbox`, order 900): every outbox row of a message emitted inside the tenant; an unsent one is dropped, never sent. A row written later for a deleting or deleted tenant is not sent either: the outbox relay asks `TenantQueueHook` before it publishes a row, and drops it. This holds in every process that runs the outbox relay (`queue.outbox.relay`) and imports `@spinajs/tenancy/queue`; a relay process without it sends the row.
+
 <!-- one line per control-plane part; the branches v4-tl-05a to v4-tl-05e each add theirs -->
 
 The tenant is `deleting` from the first step: no request, job or command of it is admitted, at once in a process that
