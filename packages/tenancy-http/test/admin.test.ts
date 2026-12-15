@@ -130,11 +130,13 @@ describe('the tenant admin routes', function () {
     expect((await service.suspend('acme', { reason: 'unpaid' })).id).to.eq('acme');
     await service.export('acme', { fs: 'exports', path: 'acme' });
     await service.delete('acme', { reason: 'gone', confirm: 'acme', keepExport: true });
+    await service.delete('acme', { reason: 'gone', confirm: 'acme', keepExport: 'yes' });
     expect(calls).to.deep.eq([
       ['provision', { id: 'acme', slug: 'acme', name: 'Acme', domains: ['acme.example'] }],
       ['suspend', 'acme', 'unpaid'],
       ['export', 'acme', { fs: 'exports', path: 'acme' }],
       ['delete', 'acme', { reason: 'gone', keepExport: true }],
+      ['delete', 'acme', { reason: 'gone', keepExport: false }],
     ]);
 
     calls.length = 0;
