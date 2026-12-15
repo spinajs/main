@@ -163,7 +163,8 @@ Refused, with the row left as it was:
   by the state it then finds;
 - a resume of a tenant whose `lifecycle` record was written past tenancy-orm in another JSON form (spacing, key order):
   it never equals what the resume compares, so every resume fails (`InvalidOperation` "is not in the form tenancy-orm
-  writes"). Set the column to `NULL` while no lifecycle operation holds the tenant.
+  writes"). Write it back as compact JSON (the form `JSON.stringify` gives) while no lifecycle operation holds the
+  tenant; set it to `NULL` only when it holds no schema token, bridges or exports you need.
 
 The reads before the statement only choose the message; the statement's condition decides. Once read replicas serve
 reads, those reads must still go to the primary, or a call is refused as a conflict instead of by its reason.
