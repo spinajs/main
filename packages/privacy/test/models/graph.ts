@@ -1,5 +1,6 @@
-import { BelongsTo, HasMany, HasManyToMany, Hidden, ModelBase, Primary, Relation } from '@spinajs/orm';
+import { Archived, BelongsTo, HasMany, HasManyToMany, Hidden, ModelBase, Primary, Relation, SoftDelete } from '@spinajs/orm';
 import type { ModelBaseClass, SingleRelation, TableQueryBuilder } from '@spinajs/orm';
+import { DateTime } from 'luxon';
 
 import { DataSubject, PersonalData } from '../../src/index.js';
 import { Order, User } from './shop.js';
@@ -72,6 +73,29 @@ export class Address extends ModelBase<Address> {
   @HasMany(User, { foreignKey: 'AddressId', primaryKey: 'Id' }) public Residents: Relation<User, Address>;
 }
 
+/** Not personal and not reached by any plan: its rows are outside every erasure's key sets. */
+export class Depot extends ModelBase<Depot> {
+  @Primary() public Id: number;
+  public AddressId: number | null;
+  @BelongsTo(Address, 'AddressId', 'Id') public Site: SingleRelation<Address>;
+}
+
+export class Login extends ModelBase<Login> {
+  @Primary() public Id: number;
+  public UserId: number;
+  @PersonalData({ category: 'other' }) public Ip: string | null;
+  @SoftDelete() public DeletedAt: DateTime;
+  @BelongsTo(User, 'UserId', 'Id') public Owner: SingleRelation<User>;
+}
+
+export class Draft extends ModelBase<Draft> {
+  @Primary() public Id: number;
+  public UserId: number;
+  @PersonalData({ category: 'other' }) public Body: string | null;
+  @Archived() public ArchivedAt: DateTime;
+  @BelongsTo(User, 'UserId', 'Id') public Author: SingleRelation<User>;
+}
+
 export const GRAPH_MODELS: ReadonlyMap<ModelBaseClass, string> = new Map<ModelBaseClass, string>([
   [TeamMember, 'team_members'],
   [Team, 'teams'],
@@ -81,6 +105,9 @@ export const GRAPH_MODELS: ReadonlyMap<ModelBaseClass, string> = new Map<ModelBa
   [CustomerNote, 'customer_notes'],
   [OrderItem, 'order_items'],
   [Address, 'addresses'],
+  [Depot, 'depots'],
+  [Login, 'logins'],
+  [Draft, 'drafts'],
 ]);
 
 export const GRAPH_TABLES: Readonly<Record<string, (t: TableQueryBuilder) => void>> = {
@@ -113,5 +140,16 @@ export const GRAPH_TABLES: Readonly<Record<string, (t: TableQueryBuilder) => voi
     t.text('Street');
     t.text('DoorCode');
     t.text('Internal');
+  },
+  depots: (t) => t.int('AddressId'),
+  logins: (t) => {
+    t.int('UserId').notNull();
+    t.text('Ip');
+    t.dateTime('DeletedAt');
+  },
+  drafts: (t) => {
+    t.int('UserId').notNull();
+    t.text('Body');
+    t.dateTime('ArchivedAt');
   },
 };

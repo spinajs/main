@@ -2,7 +2,7 @@ import * as chai from 'chai';
 import 'mocha';
 import { DI } from '@spinajs/di';
 import { Orm } from '@spinajs/orm';
-import { runAcrossTenants, runInTenant } from '@spinajs/tenancy';
+import { runInTenant } from '@spinajs/tenancy';
 import { Tenant } from '@spinajs/tenancy-orm';
 
 import { privacy } from '../src/index.js';
@@ -49,10 +49,5 @@ describe('privacy export, two tenants', function () {
     const found = await runInTenant('acme', () => privacy().export({ type: 'members', id: 42 }));
     expect(found.models.Member).to.deep.eq([{ Id: 42, tenant_id: 'acme', Email: 'ann@acme.example' }]);
     expect(found.models.Purchase).to.deep.eq([{ Id: 1, tenant_id: 'acme', MemberId: 42, ShipTo: 'Acme street 1' }]);
-  });
-
-  it('holds both tenants\' rows only when run across tenants', async () => {
-    const found = await runAcrossTenants('test export', () => privacy().export({ type: 'members', id: 42 }));
-    expect(found.models.Purchase.map((p) => p.tenant_id)).to.have.members(['acme', 'globex']);
   });
 });

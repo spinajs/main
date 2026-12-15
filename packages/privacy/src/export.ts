@@ -57,8 +57,11 @@ async function unsharedRows(rows: ModelRows, graph: RelationGraph, o: OutwardSte
 /** The rows of one subject the plan reaches: run it inside `captureReadScope().run()`. */
 export async function subjectRows(rows: ModelRows, graph: RelationGraph, plan: ErasurePlan, key: unknown): Promise<SubjectRows> {
   const subjectPk = rows.pk(plan.subject);
+  // The caller names the subject by its model value (a `@Uuid()` key as text); rows are compared by their stored keys.
+  const [stored] = await rows.where(plan.subject, subjectPk, [key], [subjectPk]);
+  const raw = stored ? valueOf(stored, subjectPk) : key;
   const steps = new Map<string, unknown[]>();
-  for (const step of plan.steps) steps.set(step.model, await rows.keysAlong(step, subjectPk, key));
+  for (const step of plan.steps) steps.set(step.model, await rows.keysAlong(step, subjectPk, raw));
   const outward = new Map<string, Row[]>();
   for (const o of plan.outward) {
     const pk = rows.pk(o.model);
@@ -82,7 +85,7 @@ export async function exportedRows(rows: ModelRows, registry: PersonalDataRegist
   const models = new Map<string, Row[]>();
   for (const step of plan.steps) models.set(step.model, await rows.where(step.model, rows.pk(step.model), found.steps.get(step.model) ?? []));
   for (const [model, outward] of found.outward) models.set(model, [...outward]);
-  return Object.fromEntries([...models].map(([model, list]) => [model, list.map((row) => without(row, omitted(rows, registry, model)))]));
+  return Object.fromEntries([...models].map(([model, list]) => [model, list.map((row) => rows.readable(model, without(row, omitted(rows, registry, model))))]));
 }
 
 export async function contributions(subject: string): Promise<Record<string, unknown>> {

@@ -1,4 +1,4 @@
-import type { Class } from '@spinajs/di';
+import type { Constructor } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 
 import { PrivacyConfigError } from './errors.js';
@@ -27,7 +27,7 @@ export const valueOf = (row: Row, column: string): unknown => Reflect.get(row, c
  * confinement among them) apply. Callers run it inside `captureReadScope().run()`.
  */
 export class ModelRows {
-  private readonly byId = new Map<string, { readonly model: Class<ModelBase>; readonly descriptor: IModelDescriptor }>();
+  private readonly byId = new Map<string, { readonly model: Constructor<ModelBase>; readonly descriptor: IModelDescriptor }>();
 
   constructor(
     orm: Orm,
@@ -39,10 +39,15 @@ export class ModelRows {
     }
   }
 
-  private entry(id: string): { readonly model: Class<ModelBase>; readonly descriptor: IModelDescriptor } {
+  private entry(id: string): { readonly model: Constructor<ModelBase>; readonly descriptor: IModelDescriptor } {
     const entry = this.byId.get(id);
     if (!entry) throw new InvalidArgument(`privacy: ${id} is no model the ORM loaded`);
     return entry;
+  }
+
+  /** The loaded models that have a descriptor. */
+  public models(): Constructor<ModelBase>[] {
+    return [...this.byId.values()].map((e) => e.model);
   }
 
   public descriptor(id: string): IModelDescriptor {
@@ -54,6 +59,18 @@ export class ModelRows {
     const keys = this.descriptor(id).PrimaryKey;
     if (keys.length !== 1) throw new PrivacyConfigError(`privacy: ${id} has ${keys.length === 0 ? 'no primary key' : `a composite primary key (${keys.join(', ')})`}; export and erasure need a single-column key on every model they read`);
     return keys[0];
+  }
+
+  /** A raw row with its bytes readable: a column with a converter (a `@Uuid()` key) as the model holds it, other bytes as base64. */
+  public readable(id: string, row: Row): Row {
+    const descriptor = this.descriptor(id);
+    return Object.fromEntries(
+      Object.entries(row).map(([column, value]) => {
+        if (!Buffer.isBuffer(value)) return [column, value];
+        const converter = descriptor.Columns.find((c) => c.Name === column)?.Converter;
+        return [column, converter ? converter.fromDB(value, row, descriptor.Converters.get(column)?.Options) : value.toString('base64')];
+      }),
+    );
   }
 
   /** Rows of `id` whose `column` holds one of `values`, `chunk` values per statement; soft-deleted and archived rows included. */

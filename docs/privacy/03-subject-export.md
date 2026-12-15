@@ -38,6 +38,12 @@ Left out of every row: the model's `@Hidden` columns and the columns marked `@Pe
 (password hashes, tokens, door codes). This is GV-Q13 A; with B an export would hold only the marked columns and the
 keys, and miss data that relates to the person without being marked.
 
+Every other column goes out to the person. Mark each secret column `@Hidden` or `credential`, among them reset
+tokens, TOTP secrets and API key hashes, or the export hands it over.
+
+Values are the stored ones, with one change: bytes are made readable. A column with a converter (a `@Uuid()` key) is
+exported as the model holds it, other bytes as base64.
+
 The rows of a step are found by walking the plan's paths from the subject's key, one statement per hop and per
 `privacy.erase.chunk` keys (default 500), through the model's query builder; no joins. Every model on the way needs a
 single-column primary key: a model with none or with a composite key is refused with `PrivacyConfigError`, because
@@ -62,8 +68,9 @@ const data = await runInTenant('acme', () => privacy().export({ type: 'members',
 // only acme's rows of member 42, even when globex holds rows that name member 42 too
 ```
 
-Outside any tenant scope, a statement on a tenant model is refused by tenancy-orm. `runAcrossTenants(reason, …)`
-reads every tenant's rows.
+Outside any tenant scope, a statement on a tenant model is refused by tenancy-orm. Export a tenant-model subject inside
+its tenant only: under schema isolation member 42 of `acme` and member 42 of `globex` are two people.
+`runAcrossTenants(reason, …)` is for a global subject whose rows live in tenant models.
 
 ## Listeners and contributors
 
@@ -93,4 +100,4 @@ DI.register(Consents).as(SubjectExportContributor);
 
 A listener is told `{ type: 'exported', subject, rows }` after the export, in the caller's async context. Its error is
 logged on the `privacy` logger, never raised: the export already happened. A contributor's error fails the export.
-`@spinajs/privacy/audit` adds the person's audit events as a contributor named `audit`.
+A later release adds `@spinajs/privacy/audit`, which will add the person's audit events as a contributor named `audit`.

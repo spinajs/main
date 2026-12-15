@@ -4,7 +4,6 @@ import type { IContainer } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { Log } from '@spinajs/log-common';
 import { Orm, captureReadScope } from '@spinajs/orm';
-import type { ModelBaseClass } from '@spinajs/orm';
 
 import { contributions, exportedRows, subjectRows } from './export.js';
 import type { SubjectExport, SubjectRef } from './export.js';
@@ -25,9 +24,6 @@ export abstract class PrivacyService {
   public abstract export(subject: SubjectRef): Promise<SubjectExport>;
 }
 
-// ClassInfo.type is any.
-const isModelClass = (type: unknown): type is ModelBaseClass => typeof type === 'function';
-
 export function personalModelsOf(registry: PersonalDataRegistry): PersonalModels {
   return {
     subjects: new Set(registry.subjects().map((s) => s.id)),
@@ -47,13 +43,14 @@ export class DefaultPrivacyService extends PrivacyService {
     return (this.logger ??= DI.resolve(Log, ['privacy']));
   }
 
-  protected planned(subjectType: string): { readonly plan: ErasurePlan; readonly graph: RelationGraph; readonly registry: PersonalDataRegistry; readonly orm: Orm } {
+  protected planned(subjectType: string): { readonly plan: ErasurePlan; readonly graph: RelationGraph; readonly registry: PersonalDataRegistry; readonly rows: ModelRows } {
     const registry = DI.get(PersonalDataRegistry);
     const orm = DI.get(Orm);
     if (!registry || !orm) throw new InvalidOperation('privacy: the ORM and PersonalDataRegistry are not resolved yet; resolve PersonalDataRegistry once at boot');
     const subject = registry.subject(subjectType);
-    const graph = graphFromOrm(orm.Models.map((m): unknown => m.type).filter(isModelClass));
-    return { plan: cascadePlan(graph, subject.id, personalModelsOf(registry)), graph, registry, orm };
+    const rows = new ModelRows(orm, this.chunk);
+    const graph = graphFromOrm(rows.models());
+    return { plan: cascadePlan(graph, subject.id, personalModelsOf(registry)), graph, registry, rows };
   }
 
   public plan(subjectType: string): ErasurePlan {
@@ -62,8 +59,7 @@ export class DefaultPrivacyService extends PrivacyService {
 
   public async export(subject: SubjectRef): Promise<SubjectExport> {
     await DI.resolve(PersonalDataRegistry);
-    const { plan, graph, registry, orm } = this.planned(subject.type);
-    const rows = new ModelRows(orm, this.chunk);
+    const { plan, graph, registry, rows } = this.planned(subject.type);
     const models = await captureReadScope().run(async () => exportedRows(rows, registry, plan, await subjectRows(rows, graph, plan, subject.id)));
     const key = dataSubjectKey(registry.subject(subject.type).type, subject.id);
     const extra = await contributions(key);
