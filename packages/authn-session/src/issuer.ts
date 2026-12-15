@@ -56,6 +56,12 @@ function bindTenant(data: Map<string, unknown>): void {
   if (tenant !== undefined) data.set(TENANT_KEY, tenant);
 }
 
+/** ISession.Tenant of a row holding `data`: the bound tenant id; none for no binding and for '*'. */
+function tenantOfData(data: ReadonlyMap<string, unknown>): string | undefined {
+  const tenant = data.get(TENANT_KEY);
+  return typeof tenant === 'string' && TENANT_ID.test(tenant) ? tenant : undefined;
+}
+
 /** Typed row members. */
 const REFUSED_KEYS = new Set(['Subject', 'State', 'Impersonator']);
 
@@ -184,6 +190,7 @@ export class DefaultSessionIssuer extends SessionIssuer {
         Expiration: pending ? now.plus({ seconds: this.PendingTtlSeconds }) : undefined,
         Data: data,
         ExternalKey: externalKeyOfStored(readStored(data.get(FACTS_KEY))),
+        Tenant: tenantOfData(data),
       }),
     );
     return { id: rawId, state: pending ? 'pending' : 'active' };
@@ -358,6 +365,14 @@ export class DefaultSessionIssuer extends SessionIssuer {
     return this.Store.deleteByExternalKey(externalKeyOf(provider, sid));
   }
 
+  /** Ends every session bound to tenant `tenant` (a deleted tenant's); answers how many live ones it ended. */
+  public async revokeTenant(tenant: string): Promise<number> {
+    if (typeof tenant !== 'string' || !TENANT_ID.test(tenant)) {
+      throw new InvalidArgument(`authn-session: ${JSON.stringify(tenant)} is not a tenant id; the sessions bound across all tenants are not revoked by tenant`);
+    }
+    return this.Store.deleteByTenant(tenant);
+  }
+
   protected factsOf(session: ISession, stored: StoredFacts): AuthnFacts {
     const external = externalOf(stored.external);
     const tenant = session.Data.get(TENANT_KEY);
@@ -454,6 +469,7 @@ export class DefaultSessionIssuer extends SessionIssuer {
       Expiration: session.Expiration,
       Data: data,
       ExternalKey: externalKeyOfStored(readStored(data.get(FACTS_KEY))),
+      Tenant: tenantOfData(data),
       ...over,
     });
     await this.Store.save(moved);

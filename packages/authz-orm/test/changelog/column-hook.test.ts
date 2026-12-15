@@ -10,8 +10,10 @@ import { InsertQueryBuilder, QueryMiddleware, SelectQueryBuilder, WriteObserver,
 import type { ModelBase, OrmDriver, QueryBuilder } from '@spinajs/orm';
 
 import { ColumnChangeObserver } from '../../src/changelog/column-hook.js';
+import { ColumnHistoryContributor } from '../../src/replay/column-source.js';
 import { ormLog } from '../../src/host.js';
-import { AccessResource, Owner, Parent, Relation, recordCoverage, registerAccessResource } from '../../src/index.js';
+import { AccessResource, Owner, Parent, Relation, recordCoverage, registerAccessResource, registerParentSource } from '../../src/index.js';
+import type { ParentSource } from '../../src/index.js';
 import { createAncestorTable, dropAncestorTable } from '../support/ancestors.js';
 import { TestDb } from '../support/db.js';
 import type { Dialect } from '../support/db.js';
@@ -105,6 +107,96 @@ describe('ColumnChangeObserver', function () {
           ['add', 'doc:d1#editor', null, { type: 'group', id: 'g1' }],
         ]);
         expect((await logged())[0].payload).to.deep.include({ column: 'folder_id' });
+      });
+
+      it('a write through a class of the type without @Parent on the same table logs the parent column of the class that declares it', async () => {
+        const DocView = (await db.define({ name: 'DocView', columns: {}, table: db.table(Doc), decorate: (c) => AccessResource('doc')(c) }, dialect)) as M;
+        await DocView.insert(D1);
+        await DocView.update({ folder_id: 'f2' }).where('id', 'd1');
+        const log = await logged();
+        // Only the parents are borrowed: the owner and relation columns DocView does not declare stay out.
+        expect(summary(log)).to.deep.equal([
+          ['add', 'doc:d1#parent', null, { type: 'folder', id: 'f1' }],
+          ['put', 'doc:d1#parent', { type: 'folder', id: 'f1' }, { type: 'folder', id: 'f2' }],
+        ]);
+        // Logged as a write through Doc, the class the IR names the parent source after, so replay reads them.
+        expect(log.map((r) => r.payload)).to.deep.include.members([
+          { model: Doc.name, column: 'folder_id', old: null, new: { type: 'folder', id: 'f1' } },
+          { model: Doc.name, column: 'folder_id', old: { type: 'folder', id: 'f1' }, new: { type: 'folder', id: 'f2' } },
+        ]);
+        const replay = new ColumnHistoryContributor();
+        const put = log.find((r) => r.op === 'put')!;
+        expect(replay.edges(put).map((e) => e.subject)).to.deep.equal([{ type: 'folder', id: 'f1' }, { type: 'folder', id: 'f2' }]);
+        expect(replay.project(put, { kind: 'column', model: Doc.name, column: 'folder_id' })?.before).to.deep.include({ new: { type: 'folder', id: 'f1' } });
+      });
+
+      /** Job `@Parent('project')` and a parentless JobView on its table; the tenant column is derived for `derivedFor`. */
+      async function withTenantJobs(derivedFor: 'JobView' | 'both', body: (Job: M, JobView: M) => Promise<void>): Promise<void> {
+        const derived = new Set<unknown>();
+        // As @spinajs/tenancy-orm/authz derives the tenant column for the classes of a tenant model.
+        const tenantColumn: ParentSource = (model) => (derived.has(model) ? [{ property: 'tenant', column: 'tenant', type: 'tenant', nullable: true }] : []);
+        registerParentSource(tenantColumn);
+        try {
+          const Job = (await db.define({ name: 'Job', columns: { project_id: 'TEXT', tenant: 'TEXT' }, decorate: (c, p) => { AccessResource('job')(c); Parent('project')(p, 'project_id'); } }, dialect)) as M;
+          const JobView = (await db.define({ name: 'JobView', columns: {}, table: db.table(Job), decorate: (c) => AccessResource('job')(c) }, dialect)) as M;
+          derived.add(JobView);
+          if (derivedFor === 'both') derived.add(Job);
+          // Again: clears the entries built while defining, before `derived` named the classes.
+          registerParentSource(tenantColumn);
+          await body(Job, JobView);
+        } finally {
+          derived.clear();
+          registerParentSource(tenantColumn);
+        }
+      }
+
+      it('a parent column update through a class with only derived parents is logged under the class that declares the parents', async () => {
+        await withTenantJobs('both', async (Job, JobView) => {
+          await Job.insert({ id: 'j1', project_id: 'p1', tenant: 't1' });
+          await JobView.update({ project_id: 'p2' }).where('id', 'j1');
+          const put = (await logged()).filter((r) => r.op === 'put');
+          expect(summary(put)).to.deep.equal([['put', 'job:j1#parent', { type: 'project', id: 'p1' }, { type: 'project', id: 'p2' }]]);
+          expect(put[0].payload).to.deep.equal({ model: Job.name, column: 'project_id', old: { type: 'project', id: 'p1' }, new: { type: 'project', id: 'p2' } });
+          expect(new ColumnHistoryContributor().edges(put[0]).map((e) => e.subject)).to.deep.equal([{ type: 'project', id: 'p1' }, { type: 'project', id: 'p2' }]);
+        });
+      });
+
+      it('a parent derived for one class of the table only is logged under that class, whichever class writes it', async () => {
+        await withTenantJobs('JobView', async (Job, JobView) => {
+          for (const [id, writer] of [['j1', Job], ['j2', JobView]] as const) {
+            await writer.insert({ id, project_id: 'p1', tenant: 't1' });
+            const log = (await logged()).filter((r) => r.key.startsWith(`job:${id}#`));
+            expect(log.map((r) => r.payload as { model: string; column: string }).map((p) => [p.model, p.column]), writer.name).to.deep.equal([
+              [Job.name, 'project_id'],
+              [JobView.name, 'tenant'],
+            ]);
+            const replay = new ColumnHistoryContributor();
+            expect(log.map((r) => replay.edges(r).map((e) => e.relation)), writer.name).to.deep.equal([['parent_project_id'], ['parent_tenant']]);
+          }
+        });
+      });
+
+      it('replay reads a relation column change written through another class of the type that declares the same column on the table', async () => {
+        // The policy IR keeps one class's source for owner; a change written through the other class is the same column.
+        const DocOwner = (await db.define({ name: 'DocOwner', columns: {}, table: db.table(Doc), decorate: (c, p) => { AccessResource('doc')(c); Owner()(p, 'owner_id'); } }, dialect)) as M;
+        await Doc.insert(D1);
+        await DocOwner.update({ owner_id: 'u2' }).where('id', 'd1');
+        const put = (await logged()).find((r) => r.op === 'put' && r.key === 'doc:d1#owner')!;
+        expect(put.payload).to.deep.include({ model: DocOwner.name, column: 'owner_id' });
+
+        const replay = new ColumnHistoryContributor();
+        expect(replay.project(put, { kind: 'column', model: Doc.name, column: 'owner_id' })?.before).to.deep.include({ new: { type: 'user', id: 'u1' } });
+        expect(replay.project(put, { kind: 'column', model: Doc.name, column: 'folder_id' })).to.equal(undefined);
+      });
+
+      it('replay does not read a change of a same-named column of the type on another table as the source column', async () => {
+        const DocArchive = (await db.define({ name: 'DocArchive', columns: { owner_id: 'TEXT' }, decorate: (c, p) => { AccessResource('doc')(c); Owner()(p, 'owner_id'); } }, dialect)) as M;
+        await DocArchive.insert({ id: 'a1', owner_id: 'u1' });
+        await DocArchive.update({ owner_id: 'u2' }).where('id', 'a1');
+        const put = (await logged()).find((r) => r.op === 'put' && r.key === 'doc:a1#owner')!;
+        expect(put.payload).to.deep.include({ model: DocArchive.name, column: 'owner_id' });
+
+        expect(new ColumnHistoryContributor().project(put, { kind: 'column', model: Doc.name, column: 'owner_id' })).to.equal(undefined);
       });
 
       it('an update logs the old and new value of each relation column it changed, and nothing for other columns', async () => {

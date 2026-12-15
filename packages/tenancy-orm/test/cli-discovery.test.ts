@@ -10,7 +10,7 @@ import tenancyOrmCli from '../src/config/tenancy-orm-cli.js';
 
 const PKG_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
-// The built files run in a process of their own: this one holds the src copy of the package, and once.ts refuses a second.
+// The built files run in a process of their own: this one holds the src copy of the package, and DI keeps one class per name.
 const FIRST_EXPORTS = `
 import { META_COMMAND } from '@spinajs/cli';
 import { readdirSync } from 'node:fs';

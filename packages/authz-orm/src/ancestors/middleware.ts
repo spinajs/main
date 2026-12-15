@@ -8,7 +8,7 @@ import { idText } from '../ids.js';
 
 import { ormLog } from '../host.js';
 import { requireConnection } from '../records.js';
-import { entryOf, hasChildTypes, isResourceModel, nameOf } from '../registry.js';
+import { entryOf, hasChildTypes, isResourceModel, nameOf, withTableParents } from '../registry.js';
 import type { ModelClass, ResourceEntry } from '../registry.js';
 import { cleanupDeleted } from './cleanup.js';
 import { ensureLockRows, lockRows, locksRows } from './lock.js';
@@ -31,8 +31,9 @@ interface Work {
 
 function workOf(statement: WriteStatement): Work | undefined {
   const { model } = statement;
-  const entry = entryOf(model);
-  if (!entry) return undefined;
+  const own = entryOf(model);
+  if (!own) return undefined;
+  const entry = withTableParents(model, own);
   if (statement.kind === 'delete') return { kind: 'delete', model, entry, transactional: true, upsert: false, held: noLocksHeld() };
   if (statement.kind === 'update') {
     const written = Object.keys(statement.query.Value ?? {});
@@ -50,6 +51,22 @@ function workOf(statement: WriteStatement): Work | undefined {
   const upsert = query.Ignore === true || query.Replace || query.Update;
   // Row locks end with their statement outside a transaction: an insert that takes them must hold them until it commits.
   return { kind: 'insert', model, entry, upsert, transactional: upsert || locksRows(query.Driver), held: noLocksHeld() };
+}
+
+/**
+ * The `@Parent` values of the written rows as the capture's locking after-read saw them, by resource key. A row whose
+ * after-image lacks a `@Parent` column is left out, for `readParents` to read: a missing key is not "no parent".
+ */
+export function parentsOf(entry: Pick<ResourceEntry, 'type' | 'parents'>, rows: readonly RowChange[]): Map<string, ResourceRef[]> {
+  const out = new Map<string, ResourceRef[]>();
+  for (const { id, after } of rows) {
+    if (after === undefined || !entry.parents.every((p) => p.column in after)) continue;
+    out.set(resourceKey({ type: entry.type, id }), entry.parents.flatMap((p) => {
+      const parentId = idText(after[p.column]);
+      return parentId === undefined ? [] : [{ type: p.type, id: parentId }];
+    }));
+  }
+  return out;
 }
 
 /** An upsert that may set or clear a visibility column of a row that exists: a replace rewrites the whole row, a raw update column anything. */
@@ -149,7 +166,7 @@ export class AncestorObserver extends WriteObserver {
       if (write.kind !== 'insert') return;
     }
     if (work.kind === 'update') {
-      await rebuildFrom(write.driver, refsOf(write.rows.map((r) => r.id)), new Set(), work.held);
+      await rebuildFrom(write.driver, refsOf(write.rows.map((r) => r.id)), new Set(), work.held, parentsOf(work.entry, write.rows));
       await publishMoved(write.driver, refsOf([...new Set([...movedRows(work.entry, write.rows), ...visibilityChangedRows(work.entry, write.rows)])]));
       return;
     }

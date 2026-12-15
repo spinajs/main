@@ -1,4 +1,4 @@
-import type ts from 'typescript';
+import type { ts } from '@spinajs/compiler-api';
 import type { ExtractorContext } from '../context.js';
 import { decoratorsOf, literalValue } from '../decorators.js';
 import { decoratorOrigin } from './decorator-origin.js';

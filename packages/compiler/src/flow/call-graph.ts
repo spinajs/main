@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import { findDecorator } from '../decorators.js';
 import { resolveAlias, unwrapExpression } from '../symbols.js';
 

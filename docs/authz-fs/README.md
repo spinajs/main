@@ -10,7 +10,7 @@ It does **not** wrap providers, build models or create domains: `getFs(name)` is
 npm install @spinajs/authz-fs
 ```
 
-Import the package before the first file action. The import registers `AuthzFsMiddleware` (order 100), the resource adapter for the `fs:*` permissions and the ACL relations, `OrmFileAclStore`, the `fs_acl` model `FsAclRecord` with its migrations and `AuthzUploadMiddleware`. The order against `fsService` does not matter: the middleware is resolved on every action.
+Import the package before the first file action. The import registers `AuthzFsMiddleware` (order 100), the resource adapter for the `fs:*` permissions and the ACL relations, the scope chain of fs refs for the policy IR (`FsIRFragmentSource`), `OrmFileAclStore`, the `fs_acl` model `FsAclRecord` with its migrations and `AuthzUploadMiddleware`. The order against `fsService` does not matter: the middleware is resolved on every action.
 
 ## Features
 
@@ -23,6 +23,8 @@ Import the package before the first file action. The import registers `AuthzFsMi
 | [Managing ACL rows](05-managing-acl-rows.md) | `FsAcl`: grant, revoke and list rows as the current principal. |
 | [Uploads and routes](06-uploads-and-routes.md) | `AuthzUploadMiddleware` and `fromFsPath` for `@spinajs/http` routes. |
 | [ACL store](07-acl-store.md) | The `FileAclStore` extension point and `OrmFileAclStore`. |
+
+Task-first guides: [Recipes](recipes/README.md).
 
 ## Quick start
 

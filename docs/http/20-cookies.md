@@ -4,7 +4,7 @@ The package parses request cookies with `cookie-parser`, bound to `http.cookie.s
 
 ## How it works
 
-**Parsing.** The `CookieParserMiddleware` server middleware (Order 0.5) mounts `cookieParser(secret, options)` with `http.cookie.secret` and the options of `http.bodyParsers.cookies`, read when `HttpServer` resolves. It fills `req.cookies`, `req.signedCookies` and `req.secret` before `IntlHttpMiddleware` (Order 1), authentication and the CSRF guard. `http.bodyParsers.cookies.enabled: false` mounts nothing. `configuredCookieParser` (the 3.x handler, still exported) reads the secret on the first request; a 3.x `http.middlewares` list holding it, or a `cookieParser(...)`, keeps working and the built-in is not mounted (one warning).
+**Parsing.** The `CookieParserMiddleware` server middleware (Order 0.5) mounts `cookieParser(secret, options)` with `http.cookie.secret` and the options of `http.bodyParsers.cookies`, read when `HttpServer` resolves. It fills `req.cookies`, `req.signedCookies` and `req.secret` before `IntlHttpMiddleware` (Order 1), authentication and the CSRF guard. `http.bodyParsers.cookies.enabled: false` mounts nothing. `configuredCookieParser` (exported) reads the secret on the first request; an `http.middlewares` list holding it, or a `cookieParser(...)`, keeps working and the built-in is not mounted (one warning).
 
 **Reading with `@Cookie(secure)`** (`FromCookie`):
 
@@ -54,7 +54,7 @@ The `http.configuration` schema refuses an empty `secret`.
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | `FromCookie` | Route argument, DI name `'FromCookie'`, singleton; reads `http.cookie.secret` in its constructor | `FromCookie` | | Subclass and `DI.register(Mine).as(FromCookie)` before the first request. |
-| Cookie parser | `@Injectable(ServerMiddleware)`, singleton | `CookieParserMiddleware`, exported | `configuredCookieParser` or `cookieParser(secret)` in `http.middlewares` (3.x) | Subclass and override `parser(options)`, or set `http.bodyParsers.cookies.enabled: false` and mount your own. |
+| Cookie parser | `@Injectable(ServerMiddleware)`, singleton | `CookieParserMiddleware`, exported | `configuredCookieParser` or `cookieParser(secret)` in `http.middlewares` | Subclass and override `parser(options)`, or set `http.bodyParsers.cookies.enabled: false` and mount your own. |
 | Response cookies | `_setCoockies(res, options)`, exported, called by every response class | | | Call it from your own `Response.execute()` to keep the defaults and signing. |
 
 ### `FromCookie`: custom implementation

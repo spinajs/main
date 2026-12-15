@@ -8,8 +8,7 @@ import type { PropertyRunOptions } from './common.js';
 
 /**
  * `'equal'`: the policy and `.accessible()` return the same rows. `'superset'`: the policy may return more,
- * never fewer (`rls: 'partial'`, and what the session cannot carry: ceilings, delegation, bare-type ancestor
- * assignments, which checks honour and list plans do not).
+ * never fewer (`rls: 'partial'`, and what the session cannot carry: ceilings, delegation).
  */
 export type RlsExpectation = 'equal' | 'superset';
 
