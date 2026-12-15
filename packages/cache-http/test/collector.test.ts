@@ -3,10 +3,11 @@ import { expect } from 'chai';
 import 'mocha';
 import sinon from 'sinon';
 import { cache } from '@spinajs/cache';
-import { CacheableModels } from '@spinajs/cache-orm';
+import type { TagBump } from '@spinajs/cache';
+import { CacheableModels, recentBumps } from '@spinajs/cache-orm';
 import { DI } from '@spinajs/di';
 import type { IActionLocalStoregeContext } from '@spinajs/http';
-import { QueryResultCache, executeSql, sql } from '@spinajs/orm';
+import { QueryResultCache, SelectQueryBuilder, executeSql, sql } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 import { ResponseReads } from '../src/index.js';
 import { ResponseReadCollector } from '../src/orm/index.js';
@@ -46,11 +47,31 @@ describe('ResponseReadCollector', function () {
     expect(reads.refusal()).to.eq(undefined);
   });
 
-  it('records nothing for a select outside a collecting request', async () => {
+  it('records nothing for a select outside a collecting request, also while one is open', async () => {
     const reads = new ResponseReads(cache(), 'response', []);
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const inside = collecting(() => gate, reads);
     await TagInvoice.where('customer_id', 1);
+    release();
+    await inside;
 
     expect(reads.seen).to.eq(false);
+  });
+
+  it('reads the primary when a tag of the select was bumped within replicaGuardMs', async () => {
+    const bump: TagBump = { tag: 'part:tag_invoice:customer_id=1', version: 'x' };
+    recentBumps.record([bump]);
+    const onPrimary = sinon.spy(SelectQueryBuilder.prototype, 'onPrimary');
+    try {
+      await collecting(async () => {
+        await TagInvoice.where('customer_id', 1);
+      });
+
+      expect(onPrimary.called).to.eq(true);
+    } finally {
+      onPrimary.restore();
+    }
   });
 
   it('notices raw SQL, which never reaches the result cache', async () => {
@@ -78,6 +99,34 @@ describe('ResponseReadCollector', function () {
     });
 
     expect(reads.refusal()).to.eq('principal');
+  });
+
+  it('refuses principal-scoped rows read on the primary, also when the route names tags', async () => {
+    const reads = await collecting(async () => {
+      const query = TagInvoice.where('customer_id', 1).onPrimary();
+      query.Context.principalScopes = ['test'];
+      await query;
+    }, new ResponseReads(cache(), 'response', ['any:tag_invoice']));
+
+    expect(reads.refusal()).to.eq('principal');
+  });
+
+  it('refuses principal-scoped rows read under a row lock, also when the route names tags', async () => {
+    const reads = await collecting(async () => {
+      const query = TagInvoice.where('customer_id', 1).forUpdate();
+      query.Context.principalScopes = ['test'];
+      await query;
+    }, new ResponseReads(cache(), 'response', ['any:tag_invoice']));
+
+    expect(reads.refusal()).to.eq('principal');
+  });
+
+  it('notices a sub-select, whose before hooks run but which never reaches the result cache', async () => {
+    const reads = await collecting(async () => {
+      await TagInvoice.query().whereIn('customer_id', TagCustomer.query().select('Id'));
+    });
+
+    expect(reads.refusal()).to.eq('unseen');
   });
 
   it('refuses rows its own transaction wrote', async () => {

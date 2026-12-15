@@ -65,6 +65,13 @@ export class UnseenReadGuard extends QueryMiddleware {
     // before it. TransactionInScope is the test the ORM skips its result cache by.
     if (query.Driver.TransactionInScope !== undefined) await reads.record(UNCOMMITTED);
   }
+
+  // After the hooks, so the scopes of a principal filter and of an embedded select are set, also on a select that
+  // skipped the result cache. Not through record(): that would count it as described and hide an unseen select.
+  public afterQueryExecution(query: QueryBuilder): void {
+    if (query.QueryContext !== QueryContext.Select || query.Context.principalScopes === undefined) return;
+    collectingReads()?.scopedByPrincipal();
+  }
 }
 
 // The Orm resolves its result cache once, at the end of its boot: a subclass imported after that is consulted only once

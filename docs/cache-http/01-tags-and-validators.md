@@ -99,10 +99,10 @@ Nothing is kept for the request (no `ETag`, no stored body) when one of these ho
 
 | Reason | When |
 |---|---|
-| `unseen` | a select skipped the result cache: `executeSql`, `onPrimary()`, a row lock, a stream, or a select that loads relations for one of these |
-| `opaque` | a select holds a raw fragment, a sub-select or a relation callback |
+| `unseen` | a select skipped the result cache: `executeSql`, `onPrimary()`, a row lock, a stream, a sub-select (`whereIn` / `whereExist` with a query), or a select that loads relations for one of these |
+| `opaque` | a select holds a raw fragment or a relation callback |
 | `untracked` | a select read the table of a model that is not `@Cacheable` |
-| `principal` | a select was filtered by who is asking (`.accessible()`, `.withAccess()`, `.withFields()`, `.within()`), also when the route names `tags`; logged once per route |
+| `principal` | a select was filtered by who is asking (`.accessible()`, `.withAccess()`, `.withFields()`, `.within()`), also one that skipped the result cache and also when the route names `tags`; logged once per route |
 | `uncommitted` | a select ran inside a transaction, also one that wrote nothing |
 | `moved` | a tag was bumped while the action ran |
 | `empty` | the action ran no ORM select and the route names no `tags` |
