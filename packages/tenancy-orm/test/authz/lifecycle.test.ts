@@ -1,6 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import { SYSTEM, currentPrincipal, runWithPrincipal } from '@spinajs/authz';
+import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { TenantDataPart } from '@spinajs/tenancy';
 
@@ -55,6 +56,33 @@ describe('authz in the deletion of a tenant', function () {
 
     expect(await inTenant('acme', () => authz.can(reader, 'contract:read', contract))).to.eq(false);
     expect(await inTenant('acme', () => authz.can(reader, 'contract:read', kept))).to.eq(true);
+  });
+
+  it('forgets every row of a tenant that holds more rows than one batch', async () => {
+    const cfg = DI.get(Configuration);
+    if (cfg === null || cfg === undefined) throw new Error('the authz stack has no configuration');
+    cfg.set(['authz', 'admin', 'maxBatch'], 2);
+    try {
+      const reader = person('batch-reader');
+      const ids = [5101, 5102, 5103, 5104, 5105];
+      for (const id of ids) {
+        await inTenant('initech', () => runWithPrincipal(SYSTEM, () => Contract.insert({ Id: id, title: `initech ${id}` })));
+        await grant(reader, CONTRACT_READER, { type: 'contract', id: String(id) });
+      }
+
+      await inTenant('initech', () => new TenantAuthzPart().purge(deleting('initech')));
+      const driver = (await authzStack()).orm.Connections.get('sqlite');
+      if (driver === undefined) throw new Error('the authz stack has no sqlite connection');
+      await everywhere(() => driver.del().from('contract').whereIn('Id', ids));
+
+      const authz = await tenancyAuthz();
+      for (const id of ids) {
+        await inTenant('acme', () => runWithPrincipal(SYSTEM, () => Contract.insert({ Id: id, title: `acme ${id}` })));
+        expect(await inTenant('acme', () => authz.can(reader, 'contract:read', { type: 'contract', id: String(id) })), `contract ${id}`).to.eq(false);
+      }
+    } finally {
+      cfg.set(['authz', 'admin', 'maxBatch'], 100);
+    }
   });
 
   it('refuses a tenant that is not deleting, or another scope', async () => {

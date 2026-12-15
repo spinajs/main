@@ -23,8 +23,11 @@ like any role.
 | `tenant.admin` | `tenant.member`, `tenant:members.add`, `tenant:members.remove`, `tenant:settings.manage` | `tenant` |
 | `tenant.owner` | `tenant.admin`; the last owner of a tenant cannot be removed | `tenant` |
 
+`tenant:forget` is held by no role: the deletion of a tenant forgets what authz holds at it as SYSTEM.
+
 At a `tenant` scope `AuthzAdmin` checks a grant with `tenant:members.add`, any other assignment or set change with
-`tenant:members.remove`, and a scope attribute change with `tenant:settings.manage`.
+`tenant:members.remove`, a scope attribute change with `tenant:settings.manage`, and `scope.forget` with
+`tenant:forget`.
 
 ```ts
 await authz.admin().execute(owner, [{ kind: 'assignment.grant', subject: { type: 'user', id: 'u7' }, role: 'tenant.admin', scope: { type: 'tenant', id: 'acme' } }], { reason: 'onboarding' });
@@ -213,6 +216,7 @@ a set, and revoke those outside the set's tenant.
 ## Deleting a tenant
 
 The entry registers `TenantAuthzPart`, the data part `authz` of a tenant's deletion: it forgets what authz holds at
-`tenant:<id>` and at every row of the tenant's `@AccessResource` models, so a key another tenant's row takes later
-inherits no grant. It also registers `AuthzTenantSystemScope`, so an export and a deletion read and write as SYSTEM.
-Declare `authz:scope.forget` for the tenant and resource types ([Export and deletion](08-export-and-delete.md#the-bridges)).
+`tenant:<id>` and at every row of the tenant's `@AccessResource` models, so the key of a row present then inherits
+no grant when another tenant's row takes it later. It also registers `AuthzTenantSystemScope`, so an export and a deletion read and write as SYSTEM.
+Declare `authz:scope.forget` for the `@AccessResource` types of your row-mode tenant models
+([Export and deletion](08-export-and-delete.md#the-bridges)).

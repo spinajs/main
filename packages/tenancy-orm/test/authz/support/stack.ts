@@ -25,10 +25,10 @@ export const APP_AUTHZ = {
   models: ['RbacModel'],
   // contract:read declares tenant: the admin guard counts a permission granted at a scope of an undeclared type as not held.
   // authz:assignments.manage declares contract: SYSTEM grants a role at a contract row (set-links.test.ts).
-  // authz:scope.forget: the deletion's authz part forgets tenant:<id> and every contract row of the tenant (lifecycle.test.ts).
+  // authz:scope.forget: the deletion's authz part forgets every contract row of the tenant (lifecycle.test.ts); tenant:<id> is mapped by the fragment.
   permissions: {
     'authz:assignments.manage': { types: ['authz', 'contract'] },
-    'authz:scope.forget': { types: ['tenant', 'contract'] },
+    'authz:scope.forget': { types: ['contract'] },
     'contract:read': { types: ['contract', 'tenant'] },
   },
   rbac: {

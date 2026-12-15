@@ -200,15 +200,20 @@ installed but the bridge not imported, a row-level filter of authz could leave r
 
 The `authz` part runs before the `rows:` steps, while the rows still name their keys: for every row-mode tenant model
 that is an `@AccessResource`, it reads the tenant's rows (soft-deleted ones too) as SYSTEM and sends `scope.forget` for
-each one, in batches of `authz.admin.maxBatch`, then for `tenant:<id>`. A key of a deleted row that another tenant's
-row takes later inherits no grant. The commands run as SYSTEM through `AuthzAdmin`, which checks
-`authz:scope.forget` at each node; the core declares no admin permission, so declare it for `tenant` and for every
-resource type of your tenant models, or the deletion stops at `part:authz`:
+each one, in batches of `authz.admin.maxBatch`, then for `tenant:<id>`. A key of a row present when the part runs
+inherits no grant when another tenant's row takes it later. A row written after the part ran (by work admitted before
+the suspension) is removed by `rows:verify`, and authz-orm's delete observer forgets its node: in the delete's own
+transaction with `DbAuthzAdminBackend`, after the commit and best effort with another backend.
+
+The commands run as SYSTEM through `AuthzAdmin`, which checks a permission at each node. At `tenant:<id>` the package's
+configuration maps `scope.forget` to `tenant:forget`, a permission no role grants. At a row the command needs
+`authz:scope.forget`, which the core does not declare: declare it for the `@AccessResource` types of your row-mode
+tenant models, or the deletion stops at `part:authz`:
 
 ```ts
 export default {
   authz: {
-    permissions: { 'authz:scope.forget': { types: ['tenant', 'contract'] } },
+    permissions: { 'authz:scope.forget': { types: ['contract'] } },
   },
 };
 ```

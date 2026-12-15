@@ -34,7 +34,7 @@ export class TenantAuthzPart extends TenantDataPart {
       executeAll(authz, SYSTEM, scopes.map((scope): AuthzCommand => ({ kind: 'scope.forget', scope })), REASON);
     // The ref authz-orm keys the row's grants by; a key it cannot name throws rather than leave the grants behind.
     const adapter = DI.resolve(OrmResourceAdapter);
-    const batch = maxBatch();
+    const batch = await maxBatch();
     const models = tenantDataPlan(await DI.resolve(Orm)).models;
     let nodes: ResourceRef[] = [];
     // As SYSTEM: a read filter of authz must not hide a row whose node would then keep its grants.
