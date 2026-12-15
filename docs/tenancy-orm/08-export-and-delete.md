@@ -81,6 +81,7 @@ If the application no longer has a bridge it once had, name it:
 await lifecycle.delete('acme', { reason: 'contract ended', leaveBridges: ['@spinajs/tenancy-orm/teams'] });
 ```
 
+From the CLI: `spinajs tenant:delete acme --reason "contract ended" --confirm acme --leave-bridge @spinajs/tenancy-orm/teams`.
 The data of a left bridge stays where it is, and the `attempt` event lists the left modules (`data.left`).
 
 **A limit: leaving a bridge rests on your word.** The deletion accepts a left module only when the tenant or the
@@ -96,7 +97,7 @@ What the left bridge's part would have removed of the tenant stays. The table ke
 deletion needs the same `leaveBridges`.
 
 The `spinajs` CLI loads its command files, not the application's imports: import the bridges in a file of the
-application's own `system.dirs.cli`. A tenant whose deletion failed stays `deleting`, which refuses every request, job
+application's own `system.dirs.cli` (see [Bridges in the CLI](09-admin-cli.md#bridges-in-the-cli)). A tenant whose deletion failed stays `deleting`, which refuses every request, job
 and command; calling `delete()` again continues with the step that failed.
 
 Before anything is removed, the event `tenant.delete` with outcome `attempt` goes to the registered
@@ -124,7 +125,7 @@ tenancy-orm: the deletion of tenant "acme" stopped at step schema: objects outsi
 | `schema` | a unit of work still holds a table of the schema (a request or job admitted before the suspension, a session idle in a transaction), so the drop did not get its lock within 30 seconds; nothing was dropped | let that work end (`pg_stat_activity` shows the session) and run the deletion again |
 | `schema` | the schema carries the mark of another row: another installation on the same database, another tenant, or this tenant's row rewritten without its token | if the data is this tenant's, run the `COMMENT ON SCHEMA` statement the message prints; if it is someone else's, this row names the wrong schema: `UPDATE tenants SET placement = NULL WHERE id = '<id>'`; then run the deletion again |
 | `schema` | the schema carries no tenant mark (created by hand or before the lifecycle); nothing was dropped | if it is this tenant's, run the `COMMENT ON SCHEMA` statement the message prints, then run the deletion again |
-| `drain` | the tenant was suspended less than `tenancy.lifecycle.drainMs` ago; its data is removed already. Nothing waits and nothing runs the rest for you: the call ends with the stop, and the tenant stays `deleting`, refused everywhere, until the deletion runs again | run the same deletion again after the time the message names: `delete(id, { reason })`; started and left alone, the tenant stays `deleting` for good |
+| `drain` | the tenant was suspended less than `tenancy.lifecycle.drainMs` ago; its data is removed already. Nothing waits and nothing runs the rest for you: the call ends with the stop, and the tenant stays `deleting`, refused everywhere, until the deletion runs again | run the same deletion again after the time the message names: `delete(id, { reason })`, or `spinajs tenant:delete <id> --reason <reason> --confirm <id>` ([Tenant commands](09-admin-cli.md)); started and left alone, the tenant stays `deleting` for good |
 | `rows:verify`, `parts:verify` | something keeps writing for the tenant | find what still runs for it (a long job, a socket, code that enters the tenant without admitting it) and run the deletion again when it ended |
 
 Set `tenancy.lifecycle.drainMs` to the longest time a request, job or command of the application runs:
