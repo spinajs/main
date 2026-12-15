@@ -23,7 +23,7 @@ async function lastOwn(trail: AuditTrail, subject: AuditSubject, query: AuditQue
  * `(subject_type, subject_id, seq)` index: an audit reader filters by one subject and has no grouped read.
  */
 export async function latestOf(trail: AuditTrail, entity: string, source: string, ids: readonly string[], to?: Date): Promise<ReadonlyMap<string, HistoryEntry>> {
-  const query: AuditQuery = { source, kinds: ['data'], actions: ROW_OPS, order: 'desc', limit: 1, ...(to === undefined ? {} : { to }) };
+  const query: AuditQuery = { source, kinds: ['data'], actions: ROW_OPS, order: 'desc', limit: 1, allScopes: true, ...(to === undefined ? {} : { to }) };
   const out = new Map<string, HistoryEntry>();
   for (const id of new Set(ids)) {
     const event = await lastOwn(trail, { type: entity, id }, query);
