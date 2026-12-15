@@ -176,6 +176,13 @@ trails that record what happened:
 What acts for the tenant goes, each through the data part of the package that keeps it. These parts delete; they
 write nothing into an export.
 
+- `@spinajs/tenancy/sessions` (part `sessions`, order 10, first; `@spinajs/authn-session` installed): with it imported,
+  deleting a tenant ends every session bound to it. The next request of one is refused on every process, an open
+  socket of one closes at its next revalidation (`http.socket.auth.revalidateMs`; never when it is `0`). A socket
+  opened without a session, a session issued outside any tenant and one issued across all tenants are not ended by
+  this part. A session store of another package that cannot delete by tenant stops the deletion at this part
+  (`NotSupported`) until the store implements `deleteByTenant`.
+
 <!-- one line per control-plane part; the branches v4-tl-05a to v4-tl-05e each add theirs -->
 
 The tenant is `deleting` from the first step: no request, job or command of it is admitted, at once in a process that
