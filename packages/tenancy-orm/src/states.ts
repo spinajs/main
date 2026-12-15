@@ -5,6 +5,7 @@ import type { TenantRecord, TenantState } from '@spinajs/tenancy';
 import { DateTime } from 'luxon';
 
 import { announce } from './lifecycle/announce.js';
+import { lifecycleTextIsForeign } from './lifecycle/record.js';
 import { TenantModel } from './models/TenantModel.js';
 import { toTenantRecord } from './records.js';
 import { canTransition } from './state-machine.js';
@@ -33,6 +34,9 @@ export class TenantStateService {
     if (result.RowsAffected !== 1) {
       if (resuming && (await this.current(id)).lifecycleRecord().operation?.kind === 'delete') {
         throw new ConcurrencyConflict(`tenancy-orm: the deletion of tenant "${id}" started while it was resumed; the deletion goes on and the tenant stays suspended`);
+      }
+      if (resuming && (await lifecycleTextIsForeign(id))) {
+        throw new InvalidOperation(`tenancy-orm: the lifecycle record of tenant "${id}" is not in the form tenancy-orm writes, so a move to active cannot compare it; write it back as compact JSON (the form JSON.stringify gives) while no lifecycle operation holds the tenant, then move it again`);
       }
       const rewritten = resuming ? ' or had its lifecycle record rewritten' : '';
       throw new ConcurrencyConflict(`tenancy-orm: tenant "${id}" left state ${from}${rewritten} while it was moved to ${to}`);

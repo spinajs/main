@@ -91,8 +91,8 @@ checks neither the state machine nor a started deletion. To suspend a tenant wit
 gives (a deletion that started is finished, never undone), and a lifecycle record it cannot read is refused the same
 way. A move from `suspended` to `active` also has the lifecycle record as read as a condition of its statement: a
 deletion that records itself after the move read the row makes it fail with `ConcurrencyConflict` ("the deletion of
-tenant ... started while it was resumed"), the tenant stays `suspended` and the deletion goes on. A move to `active`
-clears the suspension record.
+tenant ... started while it was resumed"), the tenant stays `suspended` and the deletion goes on. A record written by
+hand in another JSON form is refused as `resume()` refuses it. A move to `active` clears the suspension record.
 `suspend()` / `resume()` do not call `transition`, so an override of it does not see them.
 
 `nextStates(from)` lists the states a tenant may move to, `canTransition(from, to)` checks one step, and

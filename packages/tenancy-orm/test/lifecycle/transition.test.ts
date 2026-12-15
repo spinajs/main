@@ -5,9 +5,9 @@ import { ConcurrencyConflict, InvalidOperation } from '@spinajs/exceptions';
 import type { TestApp } from '@spinajs/testing';
 import { TenantUnavailable, admitTenant, tenantRegistry } from '@spinajs/tenancy';
 
-import { TenantLifecycle, TenantModel, TenantStateService } from '../../src/index.js';
+import { TENANTS_TABLE, TenantLifecycle, TenantModel, TenantStateService } from '../../src/index.js';
 import type { TenantLifecycleState } from '../../src/index.js';
-import { requireRow } from '../../src/lifecycle/record.js';
+import { requireRow, tenancyDriver } from '../../src/lifecycle/record.js';
 import { clearTenants, seedTenant } from '../support/tenants.js';
 import { bootRowApp, seedLifecycle } from './support/app.js';
 
@@ -117,6 +117,15 @@ describe('moving a tenant through TenantStateService while its deletion started'
 
     await lifecycle.delete('acme', { reason: 'contract ended' });
     expect((await requireRow('acme')).state).to.eq('deleted');
+  });
+
+  it('names a lifecycle record written by hand in another JSON form instead of asking for a retry', async () => {
+    await seedTenant({ id: 'acme' });
+    await lifecycle.suspend('acme', 'unpaid');
+    await (await tenancyDriver()).update().in(TENANTS_TABLE).update({ lifecycle: '{"migrated": ["Docs_2026_12_01_00_00_01"]}' }).where('id', 'acme');
+
+    await expect(states.transition('acme', 'active')).to.be.rejectedWith(InvalidOperation, 'is not in the form tenancy-orm writes');
+    expect((await requireRow('acme')).state).to.eq('suspended');
   });
 
   it('keeps the conflict for a tenant another call moved first', async () => {
