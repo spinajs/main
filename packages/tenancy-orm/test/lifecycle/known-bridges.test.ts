@@ -61,7 +61,7 @@ class LateD extends Late {
 /** The record is written in the background; it holds `modules` within two seconds. */
 async function recorded(...modules: string[]): Promise<void> {
   for (let round = 0; round < 40; round++) {
-    const known = await knownBridges().catch(() => []);
+    const known = await knownBridges().catch((): string[] => []);
     if (modules.every((module) => known.includes(module))) return;
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
@@ -150,7 +150,8 @@ describe('the bridges an installation knows (READ-H-4)', function () {
       await seedTenant({ id: 'acme', state: 'suspended' });
 
       await lifecycle.delete('acme', { reason: 'contract ended' });
-      expect(Present.seen).to.deep.eq(['acme@acme']);
+      // Its step, then parts:verify: a part without a sweep of its own is purged again.
+      expect(Present.seen).to.deep.eq(['acme@acme', 'acme@acme']);
       expect((await requireRow('acme')).state).to.eq('deleted');
     });
 
