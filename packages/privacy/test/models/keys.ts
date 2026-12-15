@@ -10,6 +10,7 @@ export class Holder extends ModelBase<Holder> {
   @Primary() @Uuid() public Id: string;
   public SpotId: number | null;
   @PersonalData({ category: 'identity' }) public Name: string | null;
+  @PersonalData({ category: 'contact', erasedValue: 'unique' }) public Handle: string | null;
 }
 
 export class Spot extends ModelBase<Spot> {
@@ -26,6 +27,7 @@ export const KEY_TABLES: Readonly<Record<string, (t: TableQueryBuilder) => void>
     t.uuid('Id').primaryKey();
     t.int('SpotId');
     t.text('Name');
+    t.text('Handle');
   },
   spots: (t) => {
     t.int('Id').primaryKey().autoIncrement();
