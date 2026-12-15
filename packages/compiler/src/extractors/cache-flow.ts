@@ -41,7 +41,10 @@ export function reportSharedScopedReads(ctx: ExtractorContext, controllers: Cont
   const entries = entryPoints.filter((e) => e.kind === 'route' && cached.has(e.id));
   if (entries.length === 0) return;
   const pass = flowPassOf(ctx, ctx.sourceFiles, entries, { controllers, socketControllers: [] });
+  const done = new Set<string>();
   for (const { entry, fn } of pass.roots) {
+    if (done.has(entry.id)) continue;
+    done.add(entry.id);
     const route = cached.get(entry.id);
     const read = pass.summaries.get(fn)?.effects.find(isScopedRead);
     if (route !== undefined && read !== undefined) ctx.diagnostics.push(diagnostic('CACHE010', 'warning', messageOf(route, read.model, pathText(pass.graph, fn, read.path)), reportedAt(route.c, route.r)));

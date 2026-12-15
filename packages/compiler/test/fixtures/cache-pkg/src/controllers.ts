@@ -28,4 +28,33 @@ export class ReportsController extends BaseController {
   public async team() {
     return new Ok(await Invoice.query().accessible('invoice:read'));
   }
+
+  @Get('write')
+  @ResponseCache({ ttl: '1m', scope: 'shared', sharedBecause: 'one report for all' })
+  public async write() {
+    await Invoice.update({ customer_id: 2 }).accessible('invoice:update');
+    return new Ok(await Invoice.query().unscoped('one report for all'));
+  }
+
+  @Get('served')
+  @ResponseCache({ ttl: '1m' })
+  public async served() {
+    return new Ok(await scopedInvoices());
+  }
 }
+
+async function scopedInvoices() {
+  return Invoice.query().accessible('invoice:read');
+}
+
+@BasePath('dup')
+export class DupBase extends BaseController {
+  @Get('list')
+  @ResponseCache({ ttl: '1m', scope: 'shared', sharedBecause: 'one report for all' })
+  public async list() {
+    return new Ok(await Invoice.query().accessible('invoice:read'));
+  }
+}
+
+@BasePath('dup')
+export class DupSub extends DupBase {}

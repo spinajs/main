@@ -258,7 +258,7 @@ The build finds `.cache()` by its marker (`@spinajs cache-query`, see [Declarati
 
 ### CACHE010 details
 
-The build walks the handlers of the routes whose `@ResponseCache` options are literals, the way the authz flow walk does for `AUTHZ001`, and reports the first read of each that `.accessible()` filters, with its path. Not seen: `.withAccess()`, `.withFields()` and `.within()`, which `@spinajs/cache-http/orm` also refuses; a read the walk cannot follow (a builder handed between functions, a callback); and a `@ResponseCache` whose options are not literals.
+The build walks the handlers of the routes whose `@ResponseCache` options are literals, the way the authz flow walk does for `AUTHZ001`, and reports the first read of each that `.accessible()` filters, with its path. Not seen: `.withAccess()`, `.withFields()` and `.within()`, which `@spinajs/cache-http/orm` also refuses; a read the walk cannot follow (a builder passed into a callback, or stored and read elsewhere); a builder that is `.accessible()` on only one branch of a choice (`flag ? q.accessible(p) : q`); a route inherited from a dependency's controller, whose handler has no body the build can read; and a `@ResponseCache` whose options are not literals. A builder a helper returns is followed.
 
 ## Output formats
 
