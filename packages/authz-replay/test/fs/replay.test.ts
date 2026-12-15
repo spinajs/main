@@ -124,7 +124,7 @@ for (const dialect of DIALECTS) {
         expect([a.replay, a.outcome.replayed]).to.deep.equal(['unreplayable', 'unknown']);
       }));
 
-    it('a deny made before a row moved onto the path is unreplayable, never divergent (FSACL-R2)', () =>
+    it('a deny made before a row moved onto the path replays faithful (FSACL-R2 B)', () =>
       frozen(async (clock) => {
         const ir = fsIR({ permission: 'fs:read', relation: 'viewer' });
         await reader('alice');
@@ -135,8 +135,21 @@ for (const dialect of DIALECTS) {
         await acl.movePath('uploads', 'other', 'uploads', 'reports');
         clock.tick(3 * WINDOW);
         const d = await replayDecision(denied, deps(ir));
-        expect([d.replay, d.outcome.replayed]).to.deep.equal(['unreplayable', 'unknown']);
-        expect(d.missing.map((m) => m.reason).join(' ')).to.match(/moved a row|no file ACL row/);
+        expect([d.replay, d.outcome]).to.deep.equal(['faithful', { recorded: 'deny', replayed: 'deny' }]);
+      }));
+
+    it('an allow made before its row moved off the path replays faithful', () =>
+      frozen(async (clock) => {
+        const ir = fsIR({ permission: 'fs:read', relation: 'viewer' });
+        await reader('alice');
+        await acl.grant({ fs: 'uploads', path: 'reports', subject: user('alice'), relation: 'viewer' });
+        clock.tick(3 * WINDOW);
+        const allowed = await recordOf(ir, 'alice', 'fs:read', Q3, true);
+        clock.tick(3 * WINDOW);
+        await acl.movePath('uploads', 'reports', 'uploads', 'other');
+        clock.tick(3 * WINDOW);
+        const a = await replayDecision(allowed, deps(ir));
+        expect([a.replay, a.outcome]).to.deep.equal(['faithful', { recorded: 'allow', replayed: 'allow' }]);
       }));
 
     it('an allow by a row that expired after the decision replays faithful; a deny after its expiry too', () =>
