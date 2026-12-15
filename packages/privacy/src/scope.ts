@@ -67,14 +67,21 @@ export interface ScopedModel {
  * Refusals 1e and 1f: a tenant-model subject only inside its tenant, a global subject with rows in tenant models not
  * inside one tenant. Under schema isolation `users:42` of two tenants are two people, and a global subject erased inside
  * one tenant keeps its rows in the others.
+ *
+ * Erasing a tenant-model subject is also refused when it blanks outward rows of a global model: whether a row is shared
+ * is read inside the tenant, which hides the rows of other tenants that reference it too.
  */
-export function tenantScopeCheck(scope: PersonalDataScope, verb: 'erase' | 'export', subject: string, subjectModel: ScopedModel, written: readonly ScopedModel[]): void {
+export function tenantScopeCheck(scope: PersonalDataScope, verb: 'erase' | 'export', subject: string, subjectModel: ScopedModel, written: readonly ScopedModel[], blanked: readonly ScopedModel[] = []): void {
   if (scope instanceof NoPersonalDataScope && scope.tenancyPresent()) {
     throw new PrivacyConfigError('@spinajs/tenancy-orm is installed: import @spinajs/privacy/tenancy so privacy can tell tenant models apart');
   }
   if (scope.isTenantModel(subjectModel.model)) {
     if (scope.currentTenant() === undefined || scope.acrossTenants()) {
       throw new PrivacyConfigError(`${subject} is a row of the tenant model ${subjectModel.id}: ${verb} it inside its tenant, runInTenant(id, ...) or --tenant <id>`);
+    }
+    const global = [...new Set(blanked.filter((m) => !scope.isTenantModel(m.model)).map((m) => m.id))];
+    if (global.length > 0) {
+      throw new PrivacyConfigError(`${subject} is a row of the tenant model ${subjectModel.id} and would blank rows of the global models ${global.join(', ')}, which rows of other tenants may reference unseen; make them tenant models`);
     }
     return;
   }

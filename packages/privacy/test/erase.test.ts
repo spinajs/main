@@ -11,6 +11,7 @@ import { ErasureFailed, PrivacyConfigError, PrivacyListener, privacy } from '../
 import type { ErasureReport, PrivacyEvent } from '../src/index.js';
 import { NewsletterLink, NewsletterTag, RemoteNote } from './models/erase.js';
 import { GRAPH_MODELS } from './models/graph.js';
+import { Holder, Spot } from './models/keys.js';
 import { boot, shutdown } from './support/db.js';
 
 chai.use(chaiAsPromised);
@@ -323,5 +324,25 @@ describe('erase refusals', function () {
     await expect(privacy().erase({ type: 'users', id: 42 })).to.be.rejectedWith(PrivacyConfigError, /no data subject's plan reaches the personal models Device, Phonebook/);
     expect(privacy().plan('users').otherSubjects).to.include('CustomerNote');
     expect(step(await eraseUser(42), 'User')).to.deep.include({ rows: 1 });
+  });
+});
+
+const UUID = '3f1d2c4b-5a6e-4f70-8a9b-0c1d2e3f4a5b';
+
+describe('erase of a subject with a uuid key', function () {
+  this.timeout(30000);
+
+  before(async () => {
+    await boot({ extra: [Holder, Spot] });
+    await seed({ spots: [{ Id: 1, Street: 'Main 1' }] });
+    await seed({ holders: [{ Id: Buffer.from(UUID.split('-').join(''), 'hex'), SpotId: 1, Name: 'Ann' }] });
+  });
+  after(shutdown);
+
+  it('blanks its outward row and reports its key as the model text', async () => {
+    const report = await privacy().erase({ type: 'holders', id: UUID }, { allowUnreachable: true });
+    expect(report.steps.find((s) => s.model === 'Holder')?.keys).to.deep.eq([UUID]);
+    expect(report.steps.find((s) => s.model === 'Spot')?.keys).to.deep.eq(['1']);
+    expect((await row('spots', 1))?.Street).to.eq(null);
   });
 });

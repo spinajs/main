@@ -76,6 +76,12 @@ export class ModelRows {
     return keys[0];
   }
 
+  /** A row key as the model holds it, the text history stores: a `@Uuid()` key by its text, not its bytes. */
+  public keyTextOf(id: string, value: unknown): string {
+    const pk = this.pk(id);
+    return captureKeyText(valueOf(this.readable(id, { [pk]: value }), pk)) ?? keyText(value);
+  }
+
   /** A raw row with its bytes readable: a column with a converter (a `@Uuid()` key) as the model holds it, other bytes as base64. */
   public readable(id: string, row: Row): Row {
     const descriptor = this.descriptor(id);

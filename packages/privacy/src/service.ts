@@ -71,11 +71,11 @@ export class DefaultPrivacyService extends PrivacyService {
     return this.planned(subjectType).plan;
   }
 
-  /** Refusals 1e and 1f. */
+  /** Refusals 1e and 1f, and outward rows a tenant cannot tell are shared. */
   protected checkScope(verb: 'erase' | 'export', key: string, plan: ErasurePlan, rows: ModelRows, written: readonly string[]): PersonalDataScope {
     const scope = DI.resolve(PersonalDataScope);
     const scoped = (id: string) => ({ id, model: rows.model(id) });
-    tenantScopeCheck(scope, verb, key, scoped(plan.subject), written.map(scoped));
+    tenantScopeCheck(scope, verb, key, scoped(plan.subject), written.map(scoped), verb === 'erase' ? plan.outward.map((o) => scoped(o.model)) : []);
     return scope;
   }
 

@@ -4,9 +4,11 @@ import 'mocha';
 import { DI } from '@spinajs/di';
 import { Orm } from '@spinajs/orm';
 import { runAcrossTenants, runInTenant } from '@spinajs/tenancy';
+import { Tenant } from '@spinajs/tenancy-orm';
 
 import { PrivacyConfigError, privacy } from '../src/index.js';
-import { shutdown } from './support/db.js';
+import { Guest, Home } from './models/tenancy.js';
+import { boot, shutdown } from './support/db.js';
 import { bootTenants } from './support/tenants.js';
 
 chai.use(chaiAsPromised);
@@ -17,9 +19,14 @@ type Row = Record<string, unknown>;
 // Device and Phonebook (shop.ts) are personal models no relation reaches.
 const options = { allowUnreachable: true };
 
-async function stored(table: string): Promise<Row[]> {
+async function sqlite() {
   const driver = (await DI.resolve(Orm)).Connections.get('sqlite');
   if (!driver) throw new Error('no sqlite connection');
+  return driver;
+}
+
+async function stored(table: string): Promise<Row[]> {
+  const driver = await sqlite();
   return runAcrossTenants('test read', async () => await driver.select<Row[]>().from(table).orderBy('tenant_id'));
 }
 
@@ -53,5 +60,23 @@ describe('erase, two tenants', function () {
     const report = await runAcrossTenants('erasure request 17', () => privacy().erase({ type: 'people', id: 5 }, options));
     expect(report.scope).to.deep.eq({ acrossTenants: true });
     expect((await stored('tickets')).map((t) => t.Note)).to.deep.eq([null, null]);
+  });
+});
+
+describe('erase of a tenant-model subject with a global outward row', function () {
+  this.timeout(30_000);
+
+  before(async () => {
+    await boot({ extra: [Guest, Home], register: () => Tenant()(Guest) });
+    const driver = await sqlite();
+    await driver.insert().into('homes').values([{ Id: 1, Street: 'Shared 1' }]);
+    for (const tenant of ['acme', 'globex']) await runInTenant(tenant, async () => await driver.insert().into('guests').values([{ Id: tenant === 'acme' ? 1 : 2, tenant_id: tenant, HomeId: 1, Name: tenant }]));
+  });
+  after(shutdown);
+
+  it("is refused inside its tenant, which cannot see the other tenant's references", async () => {
+    await expect(runInTenant('acme', () => privacy().erase({ type: 'guests', id: 1 }, options))).to.be.rejectedWith(PrivacyConfigError, /guests:1 is a row of the tenant model Guest and would blank rows of the global models Home/);
+    expect((await (await sqlite()).select<Row[]>().from('homes')).map((h) => h.Street)).to.deep.eq(['Shared 1']);
+    expect((await runInTenant('acme', () => privacy().export({ type: 'guests', id: 1 }))).models.Guest).to.have.length(1);
   });
 });

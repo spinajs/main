@@ -12,7 +12,7 @@ import { tellPrivacyListeners } from './listener.js';
 import type { ErasureReport, ErasureStepReport } from './listener.js';
 import type { ErasurePlan, NullifyStep } from './plan.js';
 import type { PersonalDataRegistry } from './registry.js';
-import { distinct, keyText, valueOf } from './rows.js';
+import { distinct, valueOf } from './rows.js';
 import type { ModelRows } from './rows.js';
 import type { ErasureScope } from './scope.js';
 
@@ -105,7 +105,7 @@ function blank(e: Erasure, model: string, keys: readonly unknown[]): Promise<num
   if (!spec) return Promise.resolve(0);
   // A unique erased value differs per row: one statement per row.
   const perRow = spec.columns.some((c) => c.erased.kind === 'unique');
-  return update(e, model, keys, (key) => Object.fromEntries(spec.columns.map((c) => [c.column, e.registry.erasedValueOf(spec, c, keyText(key))])), perRow);
+  return update(e, model, keys, (key) => Object.fromEntries(spec.columns.map((c) => [c.column, e.registry.erasedValueOf(spec, c, e.rows.keyTextOf(model, key))])), perRow);
 }
 
 async function remove(e: Erasure, model: string, keys: readonly unknown[]): Promise<number> {
@@ -186,7 +186,7 @@ export async function erase(e: Erasure): Promise<ErasureReport> {
     rows: w.run ? (written.get(w) ?? 0) : w.keys.length,
     connection: e.graph.models.get(w.model)?.connection,
     committed: !w.run || written.has(w),
-    keys: w.keys.map(keyText),
+    keys: w.keys.map((k) => e.rows.keyTextOf(w.model, k)),
   }));
   const report: ErasureReport = { subject: e.subject, dryRun: false, scope: e.scope, steps };
 
