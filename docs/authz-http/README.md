@@ -29,6 +29,10 @@ Importing the package registers its server middlewares, principal sources, field
 | [Rate limits](11-rate-limits.md) | The shipped `@RateLimit` of `POST /user/access/checks`, `GET /user/access/events` and `GET /authz/explain`, and their `authz.http.rateLimit.*` keys |
 | [Slot access policies](12-slot-access-policy.md) | `SlotAccessPolicy`, `SlotAccessContributor`, `skipsAuthInDevelopment`: endpoints of a package guarded by a configuration slot `<module>.auth.policies.<endpoint>` |
 
+## Recipes
+
+Task-by-task guides with working code: [authz-http recipes](recipes/README.md).
+
 ## Quick start
 
 A controller whose routes need `invoice:list` and `invoice:read`:

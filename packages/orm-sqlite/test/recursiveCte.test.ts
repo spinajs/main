@@ -1,7 +1,7 @@
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { NotSupported } from '@spinajs/exceptions';
-import { Connection, extractModelDescriptor, HasMany, Model, ModelBase, Orm, Primary, QueryContext, QueryMiddleware, Recursive, Relation, SelectQueryBuilder, SortOrder } from '@spinajs/orm';
+import { Connection, extractModelDescriptor, GroupByQueryCompiler, HasMany, Model, ModelBase, Orm, Primary, QueryContext, QueryMiddleware, Recursive, RecursiveQueryCompiler, Relation, SelectQueryBuilder, SortOrder } from '@spinajs/orm';
 import type { QueryBuilder } from '@spinajs/orm';
 import { expect } from 'chai';
 import 'mocha';
@@ -437,5 +437,31 @@ describe('sqlite recursive CTE whose anchor holds a sub-query', function () {
 
     expect(rows.map((r) => r.Id).sort()).to.deep.eq([2, 4]);
     expect(embeddedTables).to.deep.eq(['rc_category']);
+  });
+});
+
+describe('sqlite driver sub-compiler tokens', function () {
+  this.timeout(25000);
+
+  let connection: SqliteOrmDriver;
+
+  beforeEach(async () => {
+    const booted = await bootWithTree(undefined);
+    connection = booted.connection;
+    await booted.orm.reloadTableInfo({ models: [RcCategory] });
+  });
+
+  afterEach(() => {
+    DI.clearCache();
+  });
+
+  it('registers no RecursiveQueryCompiler or GroupByQueryCompiler: the select compiler mixes both in', async () => {
+    expect(connection.Container.hasRegistered(RecursiveQueryCompiler, false)).to.eq(false);
+    expect(connection.Container.hasRegistered(GroupByQueryCompiler, false)).to.eq(false);
+
+    const roots = await RcCategory.query().where('Id', 1).populate('Children');
+    expect(roots.flatMap(names).sort()).to.deep.eq(['a', 'a1', 'b', 'root']);
+    const groups = await connection.select().from('rc_category').columns(['parent_id']).groupBy('parent_id').asRaw<Array<{ parent_id: number | null }>>();
+    expect(groups.map((r) => r.parent_id)).to.have.members([null, 1, 2]);
   });
 });

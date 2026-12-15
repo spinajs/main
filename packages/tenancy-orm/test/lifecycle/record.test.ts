@@ -53,6 +53,19 @@ describe('tenant lifecycle record and lease', function () {
     expect(() => suspended.suspensionRecord()).to.throw(InvalidOperation, 'tenancy-orm: tenant "t1" has an unreadable suspension record');
   });
 
+  it("keeps the schema token across a write, and refuses one that is not 32 hex characters", async () => {
+    await seedTenant({ id: 't1' });
+    const token = '0123456789abcdef0123456789abcdef';
+    const lease = await claimLifecycle('t1', () => Date.now());
+    await writeLifecycle('t1', { schemaToken: token }, lease.fence);
+    await lease.release();
+    expect((await requireRow('t1')).lifecycleRecord()).to.deep.eq({ schemaToken: token });
+
+    await (await tenancyDriver()).update().in(TENANTS_TABLE).update({ lifecycle: '{"schemaToken":"xyz"}' }).where('id', 't1');
+    const row = await requireRow('t1');
+    expect(() => row.lifecycleRecord()).to.throw(InvalidOperation, 'has an unreadable lifecycle record');
+  });
+
   it('lets one operation hold a tenant, and frees it when released or expired', async () => {
     await seedTenant({ id: 't1' });
     const start = Date.now();

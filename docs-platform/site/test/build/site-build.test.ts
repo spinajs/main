@@ -21,7 +21,7 @@ describe('site build over a fixture repository', () => {
 
   it('writes one page per tracked Markdown file at its C3 URL', async () => {
     const files = await listDist(fixture);
-    for (const page of ['index.html', 'whats-new-4.0/index.html', 'upgrading/4.0/index.html', 'alpha/index.html', 'alpha/01-first/index.html', 'beta/index.html']) {
+    for (const page of ['index.html', 'whats-new-4.0/index.html', 'upgrading/4.0/index.html', 'alpha/index.html', 'alpha/01-first/index.html', 'alpha/02-conventions/index.html', 'beta/index.html']) {
       expect(files).toContain(page);
     }
   });
@@ -70,6 +70,40 @@ describe('site build over a fixture repository', () => {
     expect(news).not.toContain('href="/alpha/01-first/"');
     const first = await readDist(fixture, 'alpha/01-first/index.html');
     expect(first).toMatch(/href="\/alpha\/01-first\/"[^>]*aria-current="page"/);
+  });
+
+  it('renders callouts and status badges', async () => {
+    const html = await readDist(fixture, 'alpha/02-conventions/index.html');
+    expect(html).toContain('starlight-aside--danger');
+    expect(html).toContain('dp-badge--experimental');
+    expect(html).toContain('dp-badge--deprecated');
+    expect(html).toContain('id="old-api"');
+    expect(html).not.toContain('[!CAUTION]');
+  });
+
+  it('shows the package kind on the package overview only and in the llms.txt set description', async () => {
+    expect(await readDist(fixture, 'alpha/index.html')).toMatch(/<span class="dp-kind"[^>]*>Core<\/span>/);
+    expect(await readDist(fixture, 'alpha/01-first/index.html')).not.toContain('dp-kind');
+    expect(await readDist(fixture, 'llms.txt')).toContain('Core. The alpha package');
+  });
+
+  it('keeps the conventions as plain Markdown in .md pages and llms-full.txt', async () => {
+    expect(await readDist(fixture, 'alpha/02-conventions.md')).toContain('> [!CAUTION]');
+    const full = await readDist(fixture, 'llms-full.txt');
+    expect(full).toContain('> [!CAUTION]');
+    expect(full).toContain('Status: Deprecated. Use the new one.');
+  });
+
+  it('renders tabs, steps and file trees, and loads the tabs script', async () => {
+    const html = await readDist(fixture, 'alpha/02-conventions/index.html');
+    expect(html).toContain('dp-code-tabs');
+    expect(html).toContain('role="tab"');
+    expect(html).toContain('class="dp-steps"');
+    expect(html).toContain('dp-file-tree');
+    // Starlight and the Markdown actions bring module scripts of their own; only the tabs script names .dp-code-tabs.
+    const inline = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((match) => match[1] ?? '');
+    const bundled = await Promise.all([...html.matchAll(/<script[^>]*src="\/([^"]+)"/g)].map((match) => readDist(fixture, match[1] ?? '')));
+    expect([...inline, ...bundled].some((script) => script.includes('.dp-code-tabs'))).toBe(true);
   });
 
   it('renders mermaid fences as code when DOCS_MERMAID=source', async () => {
