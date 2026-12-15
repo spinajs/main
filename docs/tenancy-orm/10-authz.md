@@ -209,3 +209,10 @@ tenant: make set grants only from processes that import the entry. A model whose
 `@Parent('tenant')` is checked in every process. Grants made before `authz.rbac.setsWithin` was set are not checked by
 anything, `authz:verify` included (it reads the policy, not the stored grants): review the assignments whose subject is
 a set, and revoke those outside the set's tenant.
+
+## Deleting a tenant
+
+The entry registers `TenantAuthzPart`, the data part `authz` of a tenant's deletion: it forgets what authz holds at
+`tenant:<id>` and at every row of the tenant's `@AccessResource` models, so a key another tenant's row takes later
+inherits no grant. It also registers `AuthzTenantSystemScope`, so an export and a deletion read and write as SYSTEM.
+Declare `authz:scope.forget` for the tenant and resource types ([Export and deletion](08-export-and-delete.md#the-bridges)).
