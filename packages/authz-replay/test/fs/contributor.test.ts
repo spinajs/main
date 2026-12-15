@@ -1,0 +1,99 @@
+import 'mocha';
+import { expect } from 'chai';
+import '@spinajs/log';
+import '@spinajs/orm-sqlite';
+import { FS_ACL_CONNECTION, FS_ACL_TABLE, FsAclRecord, OrmFileAclStore } from '@spinajs/authz-fs';
+import { StoreUnreadable, TupleSourceGap } from '@spinajs/authz-ir';
+import type { ReplayChange } from '@spinajs/authz-ir';
+import { roleRelation } from '@spinajs/authz-rbac';
+import { DI } from '@spinajs/di';
+import { migrateTestDatabase } from '@spinajs/orm/testing';
+import { HistoryCoverage } from '@spinajs/orm-history';
+import { useTestApp } from '@spinajs/testing';
+
+import { RowContributors } from '../../src/index.js';
+import { FsAclRowContributor } from '../../src/fs/index.js';
+import { TEST_CONFIG } from '../support/db.js';
+
+const ALICE = { type: 'user', id: 'alice' };
+const Q3 = { type: 'file', id: 'uploads:reports/q3.pdf' };
+const rejection = (p: Promise<unknown>): Promise<unknown> => p.then(() => undefined, (e: unknown) => e);
+
+const config = {
+  ...TEST_CONFIG,
+  db: { ...TEST_CONFIG.db, Aliases: { ...TEST_CONFIG.db.Aliases, [FS_ACL_CONNECTION]: 'sqlite' } },
+  authz: { fsAcl: { connection: 'sqlite' } },
+};
+
+const image = (path: string, over: Record<string, unknown> = {}): Record<string, unknown> => ({
+  id: 'r1', fs: 'uploads', path, path_hash: 'h', subject_key: 'user:alice', relation: 'viewer', expires_at: null, granted_by: null, created_at: '2026-11-17T11:00:00.000Z', ...over,
+});
+
+const changeOf = (payload: unknown, before: unknown): ReplayChange => ({ seq: 4, at: new Date('2026-11-17T12:00:00.000Z'), kind: 'acl', op: 'put', key: 'r1', payload, before, traceId: null });
+
+describe('FsAclRowContributor', function () {
+  this.timeout(180_000);
+  const app = useTestApp(() => ({ config }));
+  let store: OrmFileAclStore;
+
+  beforeEach(async () => {
+    await migrateTestDatabase(app().container);
+    await DI.resolve(HistoryCoverage).record([FsAclRecord]);
+    store = new OrmFileAclStore();
+  });
+
+  it('is the acl row part over fs_acl and serves the resolver relations of fs types it knows', () => {
+    expect(DI.getRegisteredTypes(RowContributors)).to.include(FsAclRowContributor);
+    const c = new FsAclRowContributor();
+    const served = [
+      c.serves({ kind: 'resolver', type: 'file', relation: 'viewer' }),
+      c.serves({ kind: 'resolver', type: 'fs', relation: 'owner' }),
+      c.serves({ kind: 'resolver', type: 'file', relation: 'approver' }),
+      c.serves({ kind: 'resolver', type: 'invoice', relation: 'viewer' }),
+      c.serves({ kind: 'tuples', store: FS_ACL_TABLE }),
+    ];
+    expect([c.kind, c.layout.entities(), c.layout.keyOf(FS_ACL_TABLE, 'r1'), served]).to.deep.equal(['acl', [FS_ACL_TABLE], 'r1', [true, true, false, false, false]]);
+  });
+
+  it('reads the rows of the path, of its parent directories and of the root, of the relation asked', async () => {
+    await store.grant({ fs: 'uploads', path: '', subject: { type: 'user', id: '*' }, relation: 'viewer' });
+    await store.grant({ fs: 'uploads', path: 'reports', subject: ALICE, relation: 'viewer' });
+    await store.grant({ fs: 'uploads', path: 'reports/q3.pdf', subject: { set: { role: 'member', scope: { type: 'team', id: 't7' } } }, relation: 'viewer' });
+    await store.grant({ fs: 'uploads', path: 'other', subject: ALICE, relation: 'viewer' });
+    await store.grant({ fs: 'uploads', path: 'reports', subject: ALICE, relation: 'editor' });
+    await store.grant({ fs: 'archive', path: 'reports', subject: ALICE, relation: 'viewer' });
+    const items = await new FsAclRowContributor().current(Q3, 'viewer');
+    expect(items.map((i) => i.subject)).to.have.deep.members([{ type: 'user', id: '*' }, ALICE, { type: 'team', id: 't7', relation: roleRelation('member') }]);
+    expect(await new FsAclRowContributor().current({ type: 'file', id: 'not a ref' }, 'viewer')).to.deep.equal([]);
+  });
+
+  it('decodes a change into the path of its row, which covers what is under it, and refuses a move', () => {
+    const c = new FsAclRowContributor();
+    const [reports] = c.edges(changeOf(image('reports'), null));
+    expect([reports.key, reports.object, reports.relation, reports.subject]).to.deep.equal(['r1', { type: 'dir', id: 'uploads:reports' }, 'viewer', ALICE]);
+    const [archive] = c.edges(changeOf(null, image('archive')));
+    expect([c.covers(reports, Q3), c.covers(archive, Q3), c.covers(reports, { type: 'file', id: 'other:reports/q3.pdf' })]).to.deep.equal([true, false, false]);
+    expect(c.covers(c.edges(changeOf(image(''), null))[0], Q3)).to.equal(true);
+    expect(c.edges(changeOf(image('reports', { expires_at: '2027-01-01T00:00:00.000Z' }), image('reports')))).to.have.length(1);
+    expect(() => c.edges(changeOf(image('archive'), image('reports')))).to.throw(StoreUnreadable, /acl change seq 4 moved a row/);
+    expect(() => c.edges(changeOf(image('reports', { fs: 'archive' }), image('reports')))).to.throw(StoreUnreadable, /moved a row/);
+    expect(() => c.edges(changeOf({ id: 'r1' }, null))).to.throw(StoreUnreadable, /acl change seq 4 holds an image that is no file ACL row/);
+    expect(() => c.edges(changeOf(image('reports'), { path: 'other' }))).to.throw(StoreUnreadable, /no file ACL row/);
+  });
+
+  it('judges a row live at T on expires_at, and reads an image it cannot decode as unreadable', () => {
+    const c = new FsAclRowContributor();
+    const T = new Date('2026-11-17T12:00:00.000Z');
+    expect(c.subjectAt(image('reports', { expires_at: '2026-11-17T12:00:00.001Z' }), T)).to.deep.equal(ALICE);
+    expect(c.subjectAt(image('reports', { expires_at: '2026-11-17T12:00:00.000Z' }), T)).to.equal(undefined);
+    expect(c.subjectAt(image('reports', { subject_key: 'user:*' }), T)).to.deep.equal({ type: 'user', id: '*' });
+    expect(() => c.subjectAt(image('reports', { expires_at: 'soon' }), T)).to.throw(StoreUnreadable);
+    expect(() => c.subjectAt(image('reports', { subject_key: 'not a key' }), T)).to.throw(StoreUnreadable);
+    const { expires_at: _masked, ...withoutExpiry } = image('reports');
+    expect(() => c.subjectAt(withoutExpiry, T)).to.throw(StoreUnreadable);
+  });
+
+  it('answers a reverse read as a gap: a row holds on paths no row lists', async () => {
+    expect(await rejection(new FsAclRowContributor().currentReverse(ALICE, 'viewer', 'file'))).to.be.instanceOf(TupleSourceGap);
+  });
+});
