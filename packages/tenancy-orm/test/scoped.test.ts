@@ -5,9 +5,9 @@ import { InvalidOperation, NotSupported } from '@spinajs/exceptions';
 import { Orm } from '@spinajs/orm';
 import type { OrmDriver, QueryBuilder } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
-import { hasTenantModels, withoutTenantModels } from '../src/registry.js';
 import { bootApp } from './support/app.js';
 import { everywhere, inTenant } from './support/scope.js';
+import { TestTenantModels } from './support/tenant-models.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -74,12 +74,13 @@ describe('TenantScopeMiddleware, statements on rows that record their scope', fu
   });
 
   it('confines them inside a tenant while no tenant model is registered', async () => {
-    const restore = withoutTenantModels();
+    const models = await app.resolve(TestTenantModels);
+    models.hideAll(true);
     try {
-      expect(hasTenantModels()).to.eq(false);
+      expect(models.Any).to.eq(false);
       expect(tenantsOf(await inTenant('t1', read))).to.deep.eq(['t1']);
     } finally {
-      restore();
+      models.hideAll(false);
     }
   });
 

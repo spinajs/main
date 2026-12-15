@@ -32,7 +32,9 @@ function confineScoped(query: QueryBuilder): void {
   if (scope?.kind !== 'tenant') return;
   const table = String(query.Table);
   if (query instanceof SelectQueryBuilder) {
-    refusePartlyFiltered(query, `select on ${table}`);
+    if (query.CteRecursive !== undefined) {
+      throw new NotSupported(`tenancy-orm: select on ${table} is a recursive query, which Context.scopedBy does not confine; walk the tree with queries of its own, or run it inside runAcrossTenants(reason)`);
+    }
   } else if (query instanceof UpdateQueryBuilder) {
     keepTenantColumn(query, { table, column }, scope);
     requireCondition(query, { table });
