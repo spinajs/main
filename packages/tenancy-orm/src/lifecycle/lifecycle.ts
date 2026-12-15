@@ -9,6 +9,7 @@ import { isDeepStrictEqual } from 'node:util';
 
 import { TenantModel } from '../models/TenantModel.js';
 import { toTenantRecord } from '../records.js';
+import { storableSettings } from '../settings.js';
 import { canTransition } from '../state-machine.js';
 import { TenantStateService } from '../states.js';
 import { announce, inTenant, messageOf, reasonOf, refuseTenantScope } from './announce.js';
@@ -155,7 +156,7 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
       checkTenantSchema(placement.schema, bases);
     }
     if (input.settings !== undefined && !isRecord(input.settings)) throw new InvalidArgument('tenancy-orm: the settings of a tenant are an object', 'settings');
-    return { id, slug: input.slug, name, domains: normalizeDomains(input.domains ?? []), settings: { ...(input.settings ?? {}) }, placement };
+    return { id, slug: input.slug, name, domains: normalizeDomains(input.domains ?? []), settings: storableSettings(id, input.settings ?? {}), placement: undefined };
   }
 
   /** A retry repairs a provisioning that did not finish; it does not edit it. */
