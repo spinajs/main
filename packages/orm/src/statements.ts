@@ -379,22 +379,27 @@ const FIELD_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
  */
 @NewInstance()
 export abstract class SessionSettingStatement extends QueryStatement {
+  public readonly Match: SessionSettingMatch;
+
   constructor(
     public readonly Setting: string,
-    public readonly Match: SessionSettingMatch,
+    match: SessionSettingMatch,
     protected _builder: WhereBuilder<any>,
   ) {
     super();
+
+    // Copied, so a key the caller adds to its own object later never reaches SQL text unvalidated.
+    this.Match = match.kind === 'records' ? Object.freeze({ kind: 'records', fields: Object.freeze({ ...match.fields }), where: Object.freeze({ ...match.where }) }) : match;
 
     if (!SETTING_NAME.test(Setting)) {
       throw new InvalidArgument(`a session setting name is a dotted identifier such as 'app.user', got '${Setting}'`);
     }
 
-    if (Match.kind === 'records') {
-      if (Object.keys(Match.fields).length === 0) {
+    if (this.Match.kind === 'records') {
+      if (Object.keys(this.Match.fields).length === 0) {
         throw new InvalidArgument('whereInSessionRecords(): name at least one field');
       }
-      for (const name of [...Object.keys(Match.fields), ...Object.keys(Match.where)]) {
+      for (const name of [...Object.keys(this.Match.fields), ...Object.keys(this.Match.where)]) {
         if (!FIELD_NAME.test(name)) {
           throw new InvalidArgument(`a session record field is an identifier, got '${name}'`);
         }

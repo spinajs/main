@@ -146,7 +146,7 @@ query.whereInSessionRecords({ type: 'OwnerType', id: Wrapper.Text('OwnerId') }, 
 query.whereSessionSetting('app.bypass', 'on');
 ```
 
-`fields` maps a field of each object to a column; the column is compared with the field's text, so wrap a non-text column with `Wrapper.Text()`. `where` names field values the object must have; they are bound. Columns are qualified like `whereColumn()` columns. An unset or empty list setting is an empty list and matches no row. A setting name is a dotted identifier (`app.user`) and a field name an identifier; anything else, or `whereInSessionRecords()` with no field, throws `InvalidArgument`.
+Both list conditions compare text, since the setting holds JSON strings: wrap a non-text column with `Wrapper.Text()`, or Postgres fails on a uuid or integer column. `fields` maps a field of each object to a column. `where` names field values the object must have; they are bound. Columns are qualified like `whereColumn()` columns. An unset or empty list setting is an empty list and matches no row. A setting name is a dotted identifier (`app.user`) and a field name an identifier; anything else, or `whereInSessionRecords()` with no field, throws `InvalidArgument`.
 
 ### Columns and aggregates
 

@@ -47,6 +47,37 @@ describe('postgres session setting conditions', function () {
     expect(q.bindings).to.deep.eq(['on']);
   });
 
+  it('compiles only the field names it validated when the caller changes its objects later', () => {
+    const fields: Record<string, string> = { id: 'owner_id' };
+    const where: Record<string, string> = { type: 'user' };
+    const q = driver.select().from('docs').whereInSessionRecords(fields, 'app.people', where);
+    fields["x') OR true --"] = 'owner_type';
+    where["y') OR true --"] = 'admin';
+
+    const out = q.toDB();
+    expect(out.expression).to.not.include("') OR true");
+    expect(out.expression).to.eq(`SELECT * FROM "docs" WHERE "docs"."owner_id" IN (SELECT e->>'id' FROM jsonb_array_elements(${PEOPLE}) AS e WHERE e->>'type' = ?)`);
+    expect(out.bindings).to.deep.eq(['user']);
+  });
+
+  it('qualifies a wrapped list column and a condition in a nested group, also in a clone', () => {
+    const q = driver
+      .select()
+      .from('docs', 'd')
+      .whereInSessionList(Wrapper.Text('id'), 'app.keys')
+      .where(function () {
+        this.whereInSessionRecords({ id: Wrapper.Text('owner_id') }, 'app.people', { type: 'user' });
+        this.orWhere('public', true);
+      });
+
+    const expected = `SELECT * FROM "docs" as "d" WHERE CAST("d"."id" AS TEXT) IN (SELECT jsonb_array_elements_text(${LIST})) AND ( CAST("d"."owner_id" AS TEXT) IN (SELECT e->>'id' FROM jsonb_array_elements(${PEOPLE}) AS e WHERE e->>'type' = ?) OR "d"."public" = ? )`;
+    const original = q.toDB();
+    const copy = q.clone().toDB();
+    expect(original.expression).to.eq(expected);
+    expect(copy.expression).to.eq(expected);
+    expect(copy.bindings).to.deep.eq(original.bindings);
+  });
+
   it('refuses a setting or field name it would have to quote', () => {
     expect(() => driver.select().from('docs').whereInSessionList('owner', "app.x'; --")).to.throw(InvalidArgument);
     expect(() => driver.select().from('docs').whereInSessionList('owner', 'nodot')).to.throw(InvalidArgument);

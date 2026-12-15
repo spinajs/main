@@ -1460,7 +1460,7 @@ export interface IWhereBuilder<T> {
   whereInSet<C extends ColumnRef<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>, val: unknown[]): this;
   whereNotInSet(column: DeclaredColumn<Unbox<T>>, val: unknown[]): this;
   whereNotInSet<C extends ColumnRef<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>, val: unknown[]): this;
-  /** `column` equals one element of the JSON array of strings in the transaction-local session setting `setting`. */
+  /** `column` equals, as text, one element of the JSON array of strings in the transaction-local session setting `setting`; wrap a non-text column with `Wrapper.Text()`. */
   whereInSessionList(column: DeclaredColumn<Unbox<T>> | Wrap, setting: string): this;
   whereInSessionList<C extends ColumnRef<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>, setting: string): this;
   /** The columns equal, as text, the fields of one object of the JSON array in `setting`; `where` names field values that object must have. */

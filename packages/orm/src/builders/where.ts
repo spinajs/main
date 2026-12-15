@@ -699,7 +699,7 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
     return this;
   }
 
-  /** `column` equals one element of the JSON array of strings in the transaction-local session setting `setting`. */
+  /** `column` equals, as text, one element of the JSON array of strings in the transaction-local session setting `setting`; wrap a non-text column with `Wrapper.Text()`. */
   public whereInSessionList(column: string | Wrap, setting: string): this {
     return this.pushStatement(this._container.resolve<SessionSettingStatement>(SessionSettingStatement, [setting, { kind: 'list', column }, this]));
   }
