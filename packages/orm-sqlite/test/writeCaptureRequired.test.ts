@@ -342,7 +342,7 @@ describe('db.WriteCapture.Required on sqlite', function () {
       expect(await names('uow_tag')).to.deep.eq(['red']);
     });
 
-    it("refuses a model builder pointed at a dotted name of its table, and takes its own table named in another case", async () => {
+    it("refuses a model builder pointed at any other spelling of its table name, and takes the model's own name", async () => {
       await requireTables(['uow_tag']);
       await UowTag.insert({ Name: 'red' });
       const { statements, restore } = captureStatements();
@@ -350,13 +350,14 @@ describe('db.WriteCapture.Required on sqlite', function () {
         await expect(UowTag.update({ Name: 'x' }).in('archive.uow_tag').where('Id', 1)).to.be.rejectedWith(WriteCaptureRequired, unseen('an update', 'archive.uow_tag'));
         await expect(UowTag.destroy().from('"archive"."UOW_TAG"').where('Id', 1)).to.be.rejectedWith(WriteCaptureRequired, unseen('a delete', '"archive"."UOW_TAG"'));
         await expect(UowTag.update({ Name: 'x' }).in('"uow_tag"').where('Id', 1)).to.be.rejectedWith(WriteCaptureRequired, unseen('an update', '"uow_tag"'));
+        await expect(UowTag.update({ Name: 'x' }).in('UOW_TAG').where('Id', 1)).to.be.rejectedWith(WriteCaptureRequired, unseen('an update', 'UOW_TAG'));
       } finally {
         restore();
       }
 
       expect(statements).to.deep.eq([]);
 
-      await UowTag.update({ Name: 'green' }).in('UOW_TAG').where('Id', 1);
+      await UowTag.update({ Name: 'green' }).in('uow_tag').where('Id', 1);
       expect(observed.writes.map((w) => w.kind)).to.deep.eq(['insert', 'update']);
       expect(await names('uow_tag')).to.deep.eq(['green']);
     });
