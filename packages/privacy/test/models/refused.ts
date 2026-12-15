@@ -2,7 +2,8 @@ import { CreatedAt, Index, ModelBase, Primary } from '@spinajs/orm';
 import type { ModelBaseClass } from '@spinajs/orm';
 import { DateTime } from 'luxon';
 
-import { PersonalData } from '../../src/index.js';
+import { DataSubject, PersonalData } from '../../src/index.js';
+import { User } from './shop.js';
 
 // No @Model here: support/db.ts mounts one of these at a time, so the other boots never load them.
 
@@ -38,6 +39,34 @@ export class BadDuration extends ModelBase<BadDuration> {
   @CreatedAt() public CreatedAt: DateTime;
 }
 
+@PersonalData.Model({ erase: 'delete' })
+export class DeletedNotNull extends ModelBase<DeletedNotNull> {
+  @Primary() public Id: number;
+  @PersonalData({ category: 'contact' }) public Email: string;
+}
+
+@DataSubject({ type: 'users' })
+export class SecondUsers extends ModelBase<SecondUsers> {
+  @Primary() public Id: number;
+  public Email: string | null;
+}
+
+export class Keyless extends ModelBase<Keyless> {
+  @PersonalData({ category: 'contact' }) public Email: string | null;
+}
+
+export class BadRetentionFrom extends ModelBase<BadRetentionFrom> {
+  @Primary() public Id: number;
+  @PersonalData({ category: 'contact', retention: '90d', retentionFrom: 'ChangedAt' }) public Phone: string | null;
+}
+
+export class TableUniqueNullable extends ModelBase<TableUniqueNullable> {
+  @Primary() public Id: number;
+  @PersonalData({ category: 'contact' }) public Email: string | null;
+}
+
+export class Staff extends User {}
+
 export const REFUSED_TABLES = new Map<ModelBaseClass, string>([
   [BadNotNull, 'bad_not_null'],
   [ConstantUniqueEmail, 'constant_unique_email'],
@@ -45,4 +74,10 @@ export const REFUSED_TABLES = new Map<ModelBaseClass, string>([
   [NoTimestamps, 'no_timestamps'],
   [GhostColumn, 'ghost_column'],
   [BadDuration, 'bad_duration'],
+  [DeletedNotNull, 'deleted_not_null'],
+  [SecondUsers, 'second_users'],
+  [Keyless, 'keyless'],
+  [BadRetentionFrom, 'bad_retention_from'],
+  [TableUniqueNullable, 'table_unique_nullable'],
+  [Staff, 'staff'],
 ]);
