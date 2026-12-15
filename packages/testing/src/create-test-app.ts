@@ -1,4 +1,4 @@
-import { DI, Bootstrapper } from '@spinajs/di';
+import { DI, Bootstrapper, Service } from '@spinajs/di';
 import type { Class, IContainer, ContainerSnapshot } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { CONFIGURATION_SCHEMA } from '@spinajs/configuration-common';
@@ -221,7 +221,33 @@ async function createRootApp(options: TestAppOptions): Promise<TestApp> {
   return app;
 }
 
+/**
+ * Code that calls `DI.resolve()` caches root-registered singletons in root, past a child's isolation, and a later root
+ * app's snapshot would keep them. A root app or a sibling child may still use them, so only the last open app drops
+ * them: uncached first, then disposed, latest first, as a root restore does.
+ */
+async function dropRootSingletonsSince(before: ReadonlyMap<string, unknown[]>): Promise<void> {
+  if (rootClaim || open.size > 0) {
+    return;
+  }
+  const root = DI.RootContainer;
+  const added = [...root.Cache].filter(({ key }) => !before.has(key)).reverse();
+  for (const key of new Set(added.map((entry) => entry.key))) {
+    root.uncache(key);
+  }
+  const errors: unknown[] = [];
+  for (const { value } of added) {
+    if (value instanceof Service) {
+      await value.dispose().catch((err: unknown) => errors.push(err));
+    }
+  }
+  if (errors.length > 0) {
+    throw errors[0];
+  }
+}
+
 async function createChildApp(options: TestAppOptions): Promise<TestApp> {
+  const rootBefore = DI.RootContainer.Cache.snapshotState();
   const container = DI.RootContainer.child({ isolateSingletons: true });
 
   const contract = await contractOf(options);
@@ -230,6 +256,7 @@ async function createChildApp(options: TestAppOptions): Promise<TestApp> {
     configuration = await boot(container, options, { abandoned: false }, contract);
   } catch (err) {
     await container.dispose({ plainOwners: true }).catch(() => undefined);
+    await dropRootSingletonsSince(rootBefore).catch(() => undefined);
     throw err;
   }
 
@@ -242,7 +269,10 @@ async function createChildApp(options: TestAppOptions): Promise<TestApp> {
     dispose: () =>
       (disposed ??= (() => {
         open.delete(app);
-        return finishContractTesting(() => container.dispose({ plainOwners: true }), contract);
+        return finishContractTesting(async () => {
+          await container.dispose({ plainOwners: true });
+          await dropRootSingletonsSince(rootBefore);
+        }, contract);
       })()),
   };
   open.add(app);
