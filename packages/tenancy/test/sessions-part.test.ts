@@ -38,7 +38,7 @@ describe('the sessions part of a deletion', function () {
     await (await DI.resolve(MemorySessionStore)).truncate();
   });
 
-  it('is registered by importing @spinajs/tenancy/sessions, first of the parts, and names that import', async () => {
+  it('registers on import, first of the parts, and names its import', async () => {
     const parts: unknown = await DI.resolve(Array.ofType(TenantDataPart));
     const part = Array.isArray(parts) ? parts.find((p: unknown) => p instanceof TenantSessionsPart) : undefined;
     expect(part).to.include({ name: 'sessions', order: 10, module: '@spinajs/tenancy/sessions' });
