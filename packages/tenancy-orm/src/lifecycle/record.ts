@@ -3,6 +3,7 @@ import { ConcurrencyConflict, InvalidOperation } from '@spinajs/exceptions';
 import { Orm } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 import { TenantUnavailable, isTenantId } from '@spinajs/tenancy';
+import type { TenantState } from '@spinajs/tenancy';
 
 import { TENANCY_CONNECTION, TENANTS_TABLE } from '../connection.js';
 import { TenantModel } from '../models/TenantModel.js';
@@ -37,14 +38,18 @@ export async function lifecycleTextIsForeign(id: string): Promise<boolean> {
   }
 }
 
-/** Throws the refusal that names why a move from suspended to active wrote nothing, when one applies; `current` is the row read after it. */
-export async function refuseOvertakenResume(current: TenantModel): Promise<void> {
+/**
+ * Throws the refusal that names why a move from `from` (suspended or provisioning) to active wrote nothing, when one
+ * applies; `current` is the row read after it.
+ */
+export async function refuseOvertakenActivation(current: TenantModel, from: TenantState): Promise<void> {
+  const resume = from === 'suspended';
   if (current.lifecycleRecord().operation?.kind === 'delete') {
-    throw new ConcurrencyConflict(`tenancy-orm: the deletion of tenant "${current.id}" started while it was resumed; the deletion goes on and the tenant stays suspended`);
+    throw new ConcurrencyConflict(`tenancy-orm: the deletion of tenant "${current.id}" started while it was ${resume ? 'resumed' : 'activated'}; the deletion goes on and the tenant stays ${from}`);
   }
   // A record written past tenancy-orm in another JSON form never equals the statement's value, so no retry helps.
   if (await lifecycleTextIsForeign(current.id)) {
-    throw new InvalidOperation(`tenancy-orm: the lifecycle record of tenant "${current.id}" is not in the form tenancy-orm writes, so a resume cannot compare it; write it back as compact JSON (the form JSON.stringify gives) while no lifecycle operation holds the tenant, then resume it`);
+    throw new InvalidOperation(`tenancy-orm: the lifecycle record of tenant "${current.id}" is not in the form tenancy-orm writes, so a ${resume ? 'resume' : 'move to active'} cannot compare it; write it back as compact JSON (the form JSON.stringify gives) while no lifecycle operation holds the tenant, then ${resume ? 'resume it' : 'move it again'}`);
   }
 }
 

@@ -78,9 +78,26 @@ export class TenantModel extends ModelBase<TenantModel> {
   public async writeSuspension(to: 'active' | 'suspended', suspension: TenantSuspension | null): Promise<boolean> {
     if (to === 'active') this.assertDeletionNotStarted();
     const from: TenantState = to === 'suspended' ? 'active' : 'suspended';
+    if (!(await this.move(from, to, suspension))) return false;
+    this.suspension = suspension;
+    return true;
+  }
+
+  /**
+   * Moves a provisioning tenant to active, under the same conditions as a resume: false when it left `provisioning` or
+   * its lifecycle record changed since this row was read; `InvalidOperation` once a deletion took it over.
+   */
+  public async writeActivation(): Promise<boolean> {
+    this.assertDeletionNotStarted();
+    if (!(await this.move('provisioning', 'active', null))) return false;
+    this.suspension = null;
+    return true;
+  }
+
+  private async move(from: TenantState, to: TenantState, suspension: TenantSuspension | null): Promise<boolean> {
     const query = TenantModel.update({ state: to, suspension, updated_at: DateTime.utc() }).where('id', this.id).where('state', from);
-    // A deletion writes its record under its lease while the tenant is still suspended; a resume takes no lease, so the
-    // record as read is a condition too (RC-7); the column's converter writes it in writeLifecycle's JSON.stringify form.
+    // A deletion writes its record under its lease while the tenant is still suspended or provisioning; a move to active
+    // without that lease checks the record as read too (RC-7); the converter writes it in writeLifecycle's JSON.stringify form.
     if (to === 'active') {
       if (this.lifecycle === null || this.lifecycle === undefined) query.whereNull('lifecycle');
       else query.where('lifecycle', this.lifecycle);
@@ -88,7 +105,6 @@ export class TenantModel extends ModelBase<TenantModel> {
     const result = await query;
     if (result.RowsAffected !== 1) return false;
     this.state = to;
-    this.suspension = suspension;
     return true;
   }
 }

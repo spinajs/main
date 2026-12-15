@@ -27,6 +27,15 @@ class DeletionStartsMeanwhile extends TenantStateService {
   }
 }
 
+/** A deletion takes over an abandoned provisioning after this call read the row and before its update. */
+class TakenOverMeanwhile extends TenantStateService {
+  protected override async current(id: string): Promise<TenantModel> {
+    const row = await super.current(id);
+    if (row.state === 'provisioning') await seedLifecycle(id, DELETION);
+    return row;
+  }
+}
+
 /** An export writes its record after this call read the row and before its update. */
 class ExportedMeanwhile extends TenantStateService {
   public static pending = false;
@@ -88,6 +97,17 @@ describe('moving a tenant through TenantStateService while its deletion started'
 
     await expect(states.transition('acme', 'active')).to.be.rejectedWith(InvalidOperation, STARTED);
     expect((await requireRow('acme')).state).to.eq('provisioning');
+  });
+
+  it('refuses the move of a provisioning to active when a deletion took it over after the move read the row', async () => {
+    await seedTenant({ id: 'acme', state: 'provisioning' });
+
+    await expect(new TakenOverMeanwhile().transition('acme', 'active')).to.be.rejectedWith(ConcurrencyConflict, 'the deletion of tenant "acme" started while it was activated; the deletion goes on and the tenant stays provisioning');
+    const after = await requireRow('acme');
+    expect([after.state, after.lifecycleRecord().operation?.kind]).to.deep.eq(['provisioning', 'delete']);
+
+    await lifecycle.delete('acme', { reason: 'contract ended' });
+    expect((await requireRow('acme')).state).to.eq('deleted');
   });
 
   it('refuses the same move through the model', async () => {
