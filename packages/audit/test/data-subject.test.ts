@@ -3,7 +3,7 @@ import 'mocha';
 import '@spinajs/log';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import { AUDIT_WIDTHS, DataSubjectResolver, audit, dataSubjectOf } from '../src/index.js';
+import { AUDIT_WIDTHS, DataSubjectResolver, SECURITY_HASH_PATHS, audit, auditHash, dataSubjectOf } from '../src/index.js';
 import type { AuditInput } from '../src/index.js';
 import { MemoryAuditStore } from '../src/testing.js';
 
@@ -14,6 +14,7 @@ const SILENT = { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [
 const TRAILS = {
   default: { store: 'MemoryAuditStore' },
   masked: { store: 'MemoryAuditStore', mask: ['data.after.UserId'] },
+  secure: { store: 'MemoryAuditStore', hash: SECURITY_HASH_PATHS },
 };
 
 class UsersResolver extends DataSubjectResolver {
@@ -27,6 +28,13 @@ class UsersResolver extends DataSubjectResolver {
 class SilentResolver extends DataSubjectResolver {
   of(): string | undefined {
     return '';
+  }
+}
+
+// Answers for orders too: registered after UsersResolver, it must never be asked first.
+class LateResolver extends DataSubjectResolver {
+  of(input: AuditInput): string | undefined {
+    return input.subject?.type === 'orders' ? 'late:1' : undefined;
   }
 }
 
@@ -49,6 +57,7 @@ describe('DataSubjectResolver', function () {
       register: (container) => {
         container.register(SilentResolver).as(DataSubjectResolver);
         container.register(UsersResolver).as(DataSubjectResolver);
+        container.register(LateResolver).as(DataSubjectResolver);
         container.register(LongResolver).as(DataSubjectResolver);
       },
     });
@@ -74,6 +83,13 @@ describe('DataSubjectResolver', function () {
     const after: unknown = event.data.after;
     expect(event.dataSubject).to.eq('users:42');
     expect(isRecord(after) ? after.UserId : undefined).to.eq('***');
+  });
+
+  it('hashes a resolved data subject on a trail that hashes the security identifiers', async () => {
+    await audit().record(order(42), { mode: 'confirmed', trail: 'secure' });
+    const events = MemoryAuditStore.events('secure');
+    expect(events[0].dataSubject).to.eq(auditHash('users:42'));
+    expect(JSON.stringify(events)).to.not.include('users:42');
   });
 
   it('leaves an event about no known person without a data subject', async () => {

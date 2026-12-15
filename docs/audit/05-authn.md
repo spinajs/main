@@ -32,7 +32,7 @@ A trail that does not exist, or whose store is not registered, fails the boot: t
 With `audit.authn.trail` unset, events go to the built-in `security` trail: `LogAuditStore`, one line per event on the logger `audit.security`. Its `hash` list is `SECURITY_HASH_PATHS` of `@spinajs/audit`:
 
 ```
-actor, onBehalfOf, origin, data.identity, data.actor, data.ip, data.session
+actor, onBehalfOf, origin, dataSubject, data.identity, data.actor, data.ip, data.session
 ```
 
 Each is written as a keyed hash made with `audit.hashKey.secret`, so the log can join the events of one account or address without holding them in clear. Set the secret: without it the key is random per process, and the hashes of two processes or restarts do not match. On a log store the recorder also drops `data.userAgent` and `data.detail`, and hashes an identity or actor id that holds `@` (it may be an email) even when the trail's hash list was emptied; `logRedaction` gives those paths for an event.

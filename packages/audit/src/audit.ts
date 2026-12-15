@@ -9,7 +9,8 @@ import { Log } from '@spinajs/log-common';
 
 import { auditContext } from './context.js';
 import { AUDIT_KINDS, AUDIT_OUTCOMES, AUDIT_WIDTHS, AuditService } from './contracts.js';
-import { dataSubjectOf } from './data-subject.js';
+import { dataSubjectResolvers, firstDataSubject } from './data-subject.js';
+import type { DataSubjectResolver } from './data-subject.js';
 import type { AuditEvent, AuditInput, AuditStore, AuditTrail, AuditWriteMode, AuditWriteOptions, TrailConfig } from './contracts.js';
 import { ERASURE } from './erasure.js';
 import type { RecordErasure } from './erasure.js';
@@ -93,9 +94,11 @@ function stamped(inputs: readonly AuditInput[], container: IContainer): AuditEve
     idempotencyKey: ctx.idempotencyKey()?.slice(0, W.idempotency_key),
   };
   const now = new Date();
+  let resolvers: readonly DataSubjectResolver[] | undefined;
   return inputs.map((input) => {
     check(input);
-    return { id: randomUUID(), at: input.at ?? now, kind: input.kind, action: input.action, subject: input.subject, outcome: input.outcome ?? 'ok', ...who, dataSubject: input.dataSubject ?? dataSubjectOf(input, container), data: input.data ?? {} };
+    const dataSubject = input.dataSubject ?? firstDataSubject((resolvers ??= dataSubjectResolvers(container)), input);
+    return { id: randomUUID(), at: input.at ?? now, kind: input.kind, action: input.action, subject: input.subject, outcome: input.outcome ?? 'ok', ...who, dataSubject, data: input.data ?? {} };
   });
 }
 

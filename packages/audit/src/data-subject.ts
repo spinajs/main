@@ -10,12 +10,21 @@ export abstract class DataSubjectResolver {
   abstract of(input: AuditInput): string | undefined;
 }
 
-/** Every registered resolver in the lineage of `container`, in registration order; the first answer wins. */
-export function dataSubjectOf(input: AuditInput, container: IContainer = DI.RootContainer): string | undefined {
-  if (!container.hasRegistered(DataSubjectResolver)) return undefined;
-  for (const resolver of container.resolve(Array.ofType(DataSubjectResolver))) {
+/** The resolvers registered in the lineage of `container`, in registration order. */
+export function dataSubjectResolvers(container: IContainer): readonly DataSubjectResolver[] {
+  return container.hasRegistered(DataSubjectResolver) ? container.resolve(Array.ofType(DataSubjectResolver)) : [];
+}
+
+/** The first answer of `resolvers` that is not undefined or empty, cut to the column width. */
+export function firstDataSubject(resolvers: readonly DataSubjectResolver[], input: AuditInput): string | undefined {
+  for (const resolver of resolvers) {
     const found = resolver.of(input);
     if (found !== undefined && found !== '') return found.slice(0, AUDIT_WIDTHS.data_subject);
   }
   return undefined;
+}
+
+/** Every registered resolver in the lineage of `container`, in registration order; the first answer wins. */
+export function dataSubjectOf(input: AuditInput, container: IContainer = DI.RootContainer): string | undefined {
+  return firstDataSubject(dataSubjectResolvers(container), input);
 }
