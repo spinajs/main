@@ -2,7 +2,7 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
 
-import { DecisionLogReader } from '@spinajs/authz';
+import { DecisionLogReader, authzStorage } from '@spinajs/authz';
 import type { DecisionRecord } from '@spinajs/authz';
 import { DI } from '@spinajs/di';
 import { InvalidArgument, NotSupported } from '@spinajs/exceptions';
@@ -46,15 +46,18 @@ const day = { from: new Date('2026-12-01T00:00:00.000Z'), to: new Date('2026-12-
 const refusal = (builtBy: string): string =>
   `tenancy-orm: ${builtBy} reads or changes the rows of every tenant, which a tenant scope cannot confine; run it outside the tenant scope, or inside runAcrossTenants(reason)`;
 
+// The tenant scope tenancy keeps on the shared request store; identity survives runWithPrincipal's copy of the store.
+const ACME = { kind: 'tenant', tenant: { id: 'acme' } };
+
 /**
- * Stands in for tenancy-orm inside tenant acme (authz-orm cannot depend on it: tenancy-orm depends on authz-orm). Its
- * two rules for rows no tenant model owns: a statement marked `unconfined` is refused, one marked `scopedBy` is
- * confined to the tenant.
+ * Stands in for tenancy-orm (authz-orm cannot depend on it: tenancy-orm depends on authz-orm). Only while the request
+ * store holds tenant acme's scope, it applies tenancy-orm's two rules for rows no tenant model owns: a statement marked
+ * `unconfined` is refused, one marked `scopedBy` is confined to the tenant. Outside the scope it changes nothing.
  */
 class AcmeScope extends QueryMiddleware {
   afterQueryCreation(): void {}
   beforeQueryExecution(query: QueryBuilder): void {
-    if (query.Table !== DECISION_LOG_TABLE) return;
+    if (query.Table !== DECISION_LOG_TABLE || authzStorage().getStore()?.Tenant !== ACME) return;
     if (query.Context.unconfined !== undefined) throw new NotSupported(refusal(query.Context.unconfined));
     const column = query.Context.scopedBy;
     if (column !== undefined && query instanceof SelectQueryBuilder) query.where(column, 'acme');
@@ -62,7 +65,7 @@ class AcmeScope extends QueryMiddleware {
   afterQueryExecution(): void {}
 }
 
-async function insideAcme<T>(fn: () => Promise<T>): Promise<T> {
+async function withAcmeScope<T>(fn: () => Promise<T>): Promise<T> {
   DI.register(AcmeScope).as(QueryMiddleware);
   DI.uncache(Array.ofType(QueryMiddleware));
   try {
@@ -73,6 +76,8 @@ async function insideAcme<T>(fn: () => Promise<T>): Promise<T> {
     DI.uncache(Array.ofType(QueryMiddleware));
   }
 }
+
+const insideAcme = <T>(fn: () => Promise<T>): Promise<T> => withAcmeScope(() => authzStorage().run({ Tenant: ACME }, fn));
 
 describe('authz-orm DbDecisionLogReader', function () {
   this.timeout(120000);
@@ -193,9 +198,15 @@ describe('authz-orm DbDecisionLogReader', function () {
       await expect(insideAcme(() => reader.summary({ ...day, allScopes: true }))).to.be.rejectedWith(NotSupported, refusal('DecisionLogReader'));
     });
 
-    it("outside a tenant scope, allScopes returns every tenant's records", async () => {
-      expect(await reader.list({ ...day, limit: 10, allScopes: true })).to.deep.equal([...acme, ...globex, ...unscoped]);
-      expect(await reader.summary({ ...day, allScopes: true })).to.deep.equal({ total: 6, denied: 2, byPermission: { 'doc:read': { allowed: 3, denied: 2 }, 'doc:write': { allowed: 1, denied: 0 } } });
+    it("outside a tenant scope, a read with or without allScopes returns every tenant's records", async () => {
+      const all = [...acme, ...globex, ...unscoped];
+      const counts = { total: 6, denied: 2, byPermission: { 'doc:read': { allowed: 3, denied: 2 }, 'doc:write': { allowed: 1, denied: 0 } } };
+      await withAcmeScope(async () => {
+        expect(await reader.list({ ...day, limit: 10, allScopes: true })).to.deep.equal(all);
+        expect(await reader.summary({ ...day, allScopes: true })).to.deep.equal(counts);
+        expect(await reader.list({ ...day, limit: 10 })).to.deep.equal(all);
+        expect(await reader.summary(day)).to.deep.equal(counts);
+      });
     });
   });
 });

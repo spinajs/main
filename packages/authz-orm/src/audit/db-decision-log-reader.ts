@@ -23,7 +23,7 @@ function instants(range: Range): { from: DateTime; to: DateTime } {
 /** A read of every tenant's records is marked so a package that confines statements refuses it inside a narrower scope. */
 function markScope(query: { readonly Context: BuilderContext }, range: Range): void {
   if (range.allScopes) query.Context.unconfined = 'DecisionLogReader';
-  else query.Context.scopedBy = 'tenant';
+  else query.Context.scopedBy = 'tenant' satisfies keyof AuthzDecisionLogEntry;
 }
 
 const isFlag = (v: unknown): boolean => v === true || v === 1;
@@ -60,11 +60,12 @@ export class DbDecisionLogReader extends DecisionLogReader {
       markScope(select, range);
       return await select.asRaw<{ permission: string; allowed: unknown; n: number | string }[]>();
     });
-    const byPermission: Record<string, { allowed: number; denied: number }> = {};
+    // No prototype: a permission named like an Object.prototype member stays a plain key.
+    const byPermission: Record<string, { allowed: number; denied: number }> = Object.create(null);
     let total = 0;
     let denied = 0;
     for (const group of groups) {
-      // Postgres returns COUNT(*) as a bigint string.
+      // Postgres returns a count as a bigint string.
       const n = Number(group.n);
       const counts = (byPermission[group.permission] ??= { allowed: 0, denied: 0 });
       if (isFlag(group.allowed)) counts.allowed += n;

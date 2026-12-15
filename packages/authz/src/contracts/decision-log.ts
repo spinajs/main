@@ -91,8 +91,10 @@ export interface DecisionLogSummary {
 
 /**
  * Reads the decision log by time. Confined to the tenant scope it runs in: inside a tenant it reads that tenant's
- * records only (not those logged outside any scope or across tenants); `allScopes` reads every tenant's. The
- * confinement is `@spinajs/tenancy-orm`'s; without it every read sees every tenant. Not registered by `@spinajs/authz`.
+ * records only (not those logged outside any scope or across tenants). Outside any tenant scope (and inside
+ * `runAcrossTenants`) every read sees every tenant's records; `allScopes` states that intent and is refused inside a
+ * tenant. The confinement is `@spinajs/tenancy-orm`'s; without it every read sees every tenant. Not registered by
+ * `@spinajs/authz`.
  */
 export abstract class DecisionLogReader {
   /** Ordered by id: UUIDv7, so by the time the decision was made. */
