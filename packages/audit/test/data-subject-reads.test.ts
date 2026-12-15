@@ -149,6 +149,7 @@ describe('audit().trail data subjects', function () {
     expect((await trail.about('users:42')).map((e) => [e.subject?.id, e.dataSubject])).to.deep.eq([['1', hash]]);
     expect(await trail.forgetDataSubject('users:42')).to.eq(1);
     expect(erasures('hashed').map((e) => [e.subject, e.dataSubject])).to.deep.eq([[{ type: 'data_subject', id: hash }, hash]]);
+    expect(JSON.stringify(MemoryAuditStore.events('hashed'))).to.not.include('users:42');
   });
 
   it('refuses a hashed data subject without audit.hashKey.secret', async () => {
