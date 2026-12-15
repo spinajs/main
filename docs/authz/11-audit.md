@@ -80,6 +80,7 @@ Select it with `authz: { audit: { service: 'SiemDecisionAudit' } }`. One sink se
 - **Log lines are injection-safe.** `LogDecisionAudit` passes values as log fields, so user input cannot forge a field or a line.
 - **`summary()` and `covers()` checks are quiet**: they audit nothing, but a denial they cached is audited by the first audited check that reuses it.
 - **`inspect()` is never audited** ([Holders](13-holders.md#inspect)).
+- **Decision ids.** While a `DecisionTap` is registered (the decision log registers one when a `DecisionLog` is registered and `authz.decisionLog.mode` is not `'off'`), every top-level decision carries `Decision.id`, a UUIDv7, allow or deny; a decision served from L1 or L2 gets a new one, so two checks never share an id. The decision log stores its record under that id and the 403 of a denial carries it as `decisionId`. A record exists only when the log keeps the decision: under the default mode `'deny'` an allow's id names no record, under `'sampled'` only a sampled allow's does. With no `DecisionLog` registered, or with mode `'off'`, there is no tap and no decision has an id; nested checks never have one.
 - **Unattended queries show in the audit.** With `DbDecisionAudit`, `authz:audit-unattended` (`@spinajs/authz-orm`) counts the `authz_audit` rows with the reason `unattended` by resource type, the most frequent first. It reads the table on the `authz-audit` connection that `DbDecisionAudit` writes, and fails when the ORM has no such connection or the table does not exist.
 
 ## Related

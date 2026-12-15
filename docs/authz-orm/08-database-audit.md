@@ -63,7 +63,7 @@ Migrations `AuthzAudit_2026_10_01_00_00_00` and `AuthzAuditSubject_2026_12_03_00
 
 | Column | Type | Meaning |
 | --- | --- | --- |
-| `id` | varchar(36), PK | The decision's UUIDv7, the `decisionId` of its 403. |
+| `id` | varchar(36), PK | The decision's UUIDv7 (`Decision.id`, allow or deny), the `decisionId` of a denial's 403. |
 | `at`, `trace_id`, `span_id`, `domain`, `principal`, `actor`, `permission`, `resource`, `allowed`, `reason`, `cached`, `policy_hash`, `model_versions`, `inputs_hash` | | The record's fields. `principal` and `actor` are cut to 100 characters, `resource` to 255; a cut key is not replayed. |
 | `inputs` | text, null | The captured inputs as JSON, only with `authz.decisionLog.captureInputs`. |
 | `facts` | text, null | The principal facts as JSON: type, id, ceiling, `onBehalfOf` chain, delegation, companion keys; never attributes or authn. |
