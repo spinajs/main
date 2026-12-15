@@ -63,7 +63,7 @@ The first rule that applies wins:
 5. The schema given to the decorator, eg. `@Query({ type: 'integer', minimum: 1 })`.
 6. The primitive schema `@spinajs/http` derives for the argument.
 7. `@Schema` metadata on the argument's class, or on the item class of a typed array. A DTO with orm-http `@Relation` fields gets `x-relation: { model, by }` and a note on each of them.
-8. The runtime type: `String`, `Number`, `Boolean`, `Array` (of strings), `Object`; another class becomes a named type; no type becomes `string`.
+8. The runtime type: `String`, `Number`, `Boolean`, `Array` (of strings), `Object`; a luxon `DateTime` becomes `{ type: 'string', format: 'date-time' }`; another class becomes a named type; no type becomes `string`.
 
 ## Path parameters
 
@@ -81,7 +81,9 @@ A placeholder without an argument is still documented, so a handler that never r
 | Body arguments | Content type | Schema |
 | --- | --- | --- |
 | One, not a form or file | `application/json` | That argument's schema; `description` from its `@param`; `required: true` |
+| One `@Body()` a primitive (`string`, `number`, `boolean`, `bigint`), a `DateTime` or a type whose hydrator declares `ReadsValue` | `application/json` | `{ type: 'object', properties: { <name>: schema } }`, with `required: [<name>]` only for `@Body({ required: true })`, as `FromBody` reads `body[name]` |
 | Several, none a form or file | `application/json` | `{ type: 'object', properties }`, one property per argument name |
+| Several, none a form or file, exactly one of them `@Body()`, not read as one value | `application/json` | `{ allOf: [<its schema>, { type: 'object', properties }] }`: `FromBody` counts only `@Body()` arguments, so it reads that one as the whole body; the other arguments are one property per name; `description` from its `@param`. A root that is not an object (an array, a scalar) is the whole schema alone, since no request carries other fields next to it |
 | Any `@File()`, `@Files()`, `@Form()`, `@FormField()`, `@CsvFile()`, `@JsonFile()` | `multipart/form-data` | `{ type: 'object', properties }`, one property per argument name |
 | Any `@FromXml()`, none a form or file | `application/xml` | As for JSON |
 | One registered body, eg. `@RequestStream()` | the registration's `contentType`, eg. `application/octet-stream` | the registration's schema; `required` from the registration, default `true` |

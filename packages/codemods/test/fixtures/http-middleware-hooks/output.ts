@@ -4,12 +4,12 @@ import { ErrorHandlerMiddleware, NotFoundMiddleware, RouteMiddleware, ServerMidd
 export class Stamp extends ServerMiddleware {
   public Order = 2;
 
-  // TODO(spinajs-4): before()/after() are removed, use onBefore(ctx), onAfter(ctx), onFinish(ctx) or handler(), see docs/http/15-server-middlewares.md#migrating-from-before-and-after
+  // TODO(spinajs-4): before()/after() are removed, use onBefore(ctx), onAfter(ctx), onFinish(ctx) or handler(), see docs/http/15-server-middlewares.md#how-it-works
   public before() {
     return (_req: unknown, _res: unknown, next: () => void) => next();
   }
 
-  // TODO(spinajs-4): before()/after() are removed, use onBefore(ctx), onAfter(ctx), onFinish(ctx) or handler(), see docs/http/15-server-middlewares.md#migrating-from-before-and-after
+  // TODO(spinajs-4): before()/after() are removed, use onBefore(ctx), onAfter(ctx), onFinish(ctx) or handler(), see docs/http/15-server-middlewares.md#how-it-works
   public after = () => null;
 
   public isEnabled() {
@@ -18,7 +18,7 @@ export class Stamp extends ServerMiddleware {
 }
 
 export class Qualified extends http.ServerMiddleware {
-  // TODO(spinajs-4): before()/after() are removed, use onBefore(ctx), onAfter(ctx), onFinish(ctx) or handler(), see docs/http/15-server-middlewares.md#migrating-from-before-and-after
+  // TODO(spinajs-4): before()/after() are removed, use onBefore(ctx), onAfter(ctx), onFinish(ctx) or handler(), see docs/http/15-server-middlewares.md#how-it-works
   public before() {
     return null;
   }
@@ -27,21 +27,21 @@ export class Qualified extends http.ServerMiddleware {
 class LocalBase extends ServerMiddleware {}
 
 export class Inherited extends LocalBase {
-  // TODO(spinajs-4): before()/after() are removed, use onBefore(ctx), onAfter(ctx), onFinish(ctx) or handler(), see docs/http/15-server-middlewares.md#migrating-from-before-and-after
+  // TODO(spinajs-4): before()/after() are removed, use onBefore(ctx), onAfter(ctx), onFinish(ctx) or handler(), see docs/http/15-server-middlewares.md#how-it-works
   public after() {
     return null;
   }
 }
 
 export class Missing extends NotFoundMiddleware {
-  // TODO(spinajs-4): before()/after() are removed, override reply() and return the Response, see docs/http/15-server-middlewares.md#migrating-from-before-and-after
+  // TODO(spinajs-4): before()/after() are removed, override reply() and return the Response, see docs/http/15-server-middlewares.md#how-it-works
   public before() {
     return null;
   }
 }
 
 export class Failing extends ErrorHandlerMiddleware {
-  // TODO(spinajs-4): before()/after() are removed, override reply() and return the Response, see docs/http/15-server-middlewares.md#migrating-from-before-and-after
+  // TODO(spinajs-4): before()/after() are removed, override reply() and return the Response, see docs/http/15-server-middlewares.md#how-it-works
   public after() {
     return null;
   }
@@ -52,7 +52,7 @@ export class Positional extends RouteMiddleware {
     return true;
   }
 
-  // TODO(spinajs-4): route middleware hooks take one context, onBefore(ctx) / onAfter(ctx), see docs/http/14-route-middlewares.md#migrating-from-the-positional-hooks
+  // TODO(spinajs-4): route middleware hooks take one context, onBefore(ctx) / onAfter(ctx), see docs/http/14-route-middlewares.md#hooks
   public async onBefore(req: unknown, res: unknown) {
     void req;
     void res;
@@ -62,7 +62,7 @@ export class Positional extends RouteMiddleware {
     void ctx;
   }
 
-  // TODO(spinajs-4): onResponse is removed, move it to onAfter(ctx) (the reply is ctx.response), see docs/http/14-route-middlewares.md#migrating-from-the-positional-hooks
+  // TODO(spinajs-4): onResponse is removed, move it to onAfter(ctx) (the reply is ctx.response), see docs/http/14-route-middlewares.md#hooks
   public async onResponse(data: unknown) {
     void data;
   }

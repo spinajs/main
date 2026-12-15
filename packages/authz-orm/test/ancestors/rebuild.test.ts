@@ -101,10 +101,14 @@ describe('ancestor rebuild', function () {
         ]);
         expect(await ancestorLinks(d)).to.deep.equal(['folder:f1>org:o1@2', 'folder:f1>project:p1@1', 'folder:f2>folder:f1@1', 'folder:f2>org:o1@2', 'folder:f2>project:p1@1', 'project:p1>org:o1@1', 'task:1>folder:f1@2', 'task:1>folder:f2@1', 'task:1>org:o1@3', 'task:1>project:p1@2'].sort());
 
-        // move both folders to p2: the subtree (f2, task 1) follows f1
+        // move both folders to p2: the UPDATE wrote both rows, so both are roots, as AncestorObserver passes them; task 1
+        // follows as a descendant. On a locking dialect a descendant's parents come from its depth-1 rows, not its columns.
         await db.raw(`UPDATE "${db.table(Folder)}" SET project_id = 'p2'`, [], dialect);
         await rebuildFrom(d, [{ type: 'project', id: 'p2' }]);
-        await rebuildFrom(d, [{ type: 'folder', id: 'f1' }]);
+        await rebuildFrom(d, [
+          { type: 'folder', id: 'f1' },
+          { type: 'folder', id: 'f2' },
+        ]);
         const links = await ancestorLinks(d);
         expect(links).to.include.members(['folder:f1>project:p2@1', 'folder:f1>org:o2@2', 'task:1>project:p2@2', 'task:1>org:o2@3']);
         expect(links.some((l) => l.includes('>project:p1@') || (l.startsWith('folder:') && l.includes('>org:o1@')) || l.startsWith('task:1>org:o1'))).to.equal(false);

@@ -1,10 +1,10 @@
 import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
-import { Configuration } from '@spinajs/configuration';
+import { Configuration, InvalidConfiguration, registerConfigurationSchema } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { DbTimeSource, SqlDbTimeSource } from '@spinajs/durable';
-import { ConcurrencyConflict, InvalidArgument, InvalidOperation, NotSupported, ResourceDuplicated } from '@spinajs/exceptions';
+import { ConcurrencyConflict, InvalidArgument, InvalidOperation, ResourceDuplicated } from '@spinajs/exceptions';
 import type { TestApp } from '@spinajs/testing';
 import { TenancyServices, TenantSwitchDenied, TenantUnavailable, currentTenant, runAcrossTenants, runInTenant, tenantRegistry } from '@spinajs/tenancy';
 
@@ -134,6 +134,32 @@ describe('provisioning a row-mode tenant', function () {
     expect((await (await tenantRegistry()).find({ domain: 'acme.example' }))?.id).to.eq('acme');
   });
 
+  it('refuses settings without a JSON form, before it writes the tenant', async () => {
+    const refused = await lifecycle.provision({ ...ACME, settings: { rate: Number.NaN } }).catch((e: unknown) => e);
+    expect(refused).to.be.instanceOf(InvalidArgument).with.property('fieldName', 'settings');
+    expect(refused instanceof Error ? refused.message : '').to.include('NaN');
+    expect(await TenantModel.where('id', 'acme').first()).to.eq(undefined);
+    expect(ran).to.deep.eq([]);
+  });
+
+  it('refuses settings over 65,535 bytes of JSON, before it writes the tenant', async () => {
+    const refused = await lifecycle.provision({ ...ACME, settings: { blob: 'x'.repeat(65_536) } }).catch((e: unknown) => e);
+    expect(refused).to.be.instanceOf(InvalidArgument).with.property('fieldName', 'settings');
+    expect(refused instanceof Error ? refused.message : '').to.include('the limit is 65535');
+    expect(await TenantModel.where('id', 'acme').first()).to.eq(undefined);
+    expect(ran).to.deep.eq([]);
+  });
+
+  it('compares a retry by the JSON form of the settings, so a Date resumes the provisioning it started', async () => {
+    const input = { ...ACME, settings: { since: new Date('2026-12-09T10:00:00.000Z') } };
+    Flaky.failures = 1;
+    await expect(lifecycle.provision(input)).to.be.rejectedWith(InvalidOperation);
+
+    const acme = await lifecycle.provision(input);
+    expect(acme.state).to.eq('active');
+    expect(acme.settings).to.deep.eq({ since: '2026-12-09T10:00:00.000Z' });
+  });
+
   it('leaves a failed provisioning inactive and free, names the seeder, and does not run the finished seeders again', async () => {
     Flaky.failures = 1;
     await expect(lifecycle.provision(ACME))
@@ -178,7 +204,7 @@ describe('provisioning a row-mode tenant', function () {
     await expect(lifecycle.provision({ id: 'acme', slug: 'Acme Ltd', name: 'A' })).to.be.rejectedWith(InvalidArgument, 'a slug is 1 to 64 characters');
     await expect(lifecycle.provision({ id: 'acme', slug: 'acme', name: ' ' })).to.be.rejectedWith(InvalidArgument, 'a tenant name is 1 to 128 characters');
     await expect(lifecycle.provision({ ...ACME, domains: ['*.acme.example'] })).to.be.rejectedWith(InvalidArgument, 'is not a host name a tenant can answer to');
-    await expect(lifecycle.provision({ ...ACME, placement: { kind: 'schema', schema: 't_acme' } })).to.be.rejectedWith(NotSupported, 'v4-tl-02b-provision-schema');
+    await expect(lifecycle.provision({ ...ACME, placement: { kind: 'schema', schema: 't_acme' } })).to.be.rejectedWith(InvalidArgument, 'the application has no schema-mode model');
     expect(await (await tenantRegistry()).get('acme')).to.eq(undefined);
   });
 
@@ -245,6 +271,8 @@ describe('provisioning a row-mode tenant', function () {
 
 const currency = (): string | undefined => DI.get(Configuration)?.get<string | undefined>('shop.currency');
 
+const SHOP_SCHEMA = { $id: 'test-tenancy-orm-shop', $configurationModule: 'shop', type: 'object', properties: { currency: { type: 'string', pattern: '^[A-Z]{3}$' } } };
+
 class Currency extends TenantSeeder {
   public static seen: string[] = [];
   public readonly name = 'currency';
@@ -262,6 +290,7 @@ describe('entering a tenant for a lifecycle step', function () {
 
   before(async () => {
     app = await bootRowApp({ config: { overridable: ['shop.currency'] } }, (c) => {
+      registerConfigurationSchema(SHOP_SCHEMA, c);
       c.register(Currency).as(TenantSeeder);
     });
     lifecycle = await app.resolve(TenantLifecycle);
@@ -281,6 +310,15 @@ describe('entering a tenant for a lifecycle step', function () {
     await lifecycle.provision({ id: 'globex', slug: 'globex', name: 'Globex', settings: { shop: { currency: 'EUR' } } });
 
     expect(Currency.seen).to.deep.eq(['acme:PLN', 'globex:EUR']);
+  });
+
+  it('refuses settings the configuration schema refuses at an overridable path, before it writes the tenant', async () => {
+    await expect(lifecycle.provision({ id: 'acme', slug: 'acme', name: 'Acme', settings: { shop: { currency: 'zloty' } } })).to.be.rejectedWith(InvalidConfiguration, 'shop.currency');
+    expect(await TenantModel.where('id', 'acme').first()).to.eq(undefined);
+    expect(Currency.seen).to.deep.eq([]);
+
+    const acme = await lifecycle.provision({ id: 'acme', slug: 'acme', name: 'Acme', settings: { shop: { currency: 'PLN' }, plan: 'free-form' } });
+    expect(acme.state).to.eq('active');
   });
 
   it('runs no seeder of a suspended tenant: the state is checked before its settings are loaded', async () => {

@@ -1,7 +1,7 @@
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { NotSupported } from '@spinajs/exceptions';
-import { Connection, extractModelDescriptor, HasMany, Model, ModelBase, Orm, Primary, QueryContext, QueryMiddleware, Recursive, Relation, SelectQueryBuilder, SortOrder } from '@spinajs/orm';
+import { Connection, extractModelDescriptor, GroupByQueryCompiler, HasMany, Model, ModelBase, Orm, Primary, QueryContext, QueryMiddleware, Recursive, RecursiveQueryCompiler, Relation, SelectQueryBuilder, SortOrder } from '@spinajs/orm';
 import type { QueryBuilder } from '@spinajs/orm';
 import { expect } from 'chai';
 import 'mocha';

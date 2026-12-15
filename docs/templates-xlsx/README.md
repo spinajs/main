@@ -17,6 +17,10 @@ npm install @spinajs/templates-xlsx
 | [Rendering XLSX files](01-rendering-xlsx-files.md) | `Templates.renderToFile()` with a `.xlsx` template: the flow, template cell syntax, errors and limits. |
 | [Custom XLSX renderer](02-custom-xlsx-renderer.md) | The `TemplateRenderer` slot `XlsxRenderer` fills: replace it, subclass it, add progress reporting or custom cell commands. |
 
+## Recipes
+
+Step-by-step guides for common tasks, from an Excel download with live totals to a workbook with one sheet per group: [templates-xlsx recipes](recipes/README.md).
+
 ## Quick start
 
 Import the package once so its `@Injectable(TemplateRenderer)` decorator runs, then render through `Templates`:

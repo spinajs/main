@@ -238,7 +238,10 @@ describe('served route paths and argument binding', function () {
     expect(await status('GET', '/users/list')).to.deep.equal([200, 'list']);
     expect(await status('GET', '/users')).to.deep.equal([200, 'root']);
     expect(await status('POST', '/users/create')).to.deep.equal([200, 'create']);
-    expect((await status('POST', '/users'))[0]).to.equal(404);
+    // GET serves /users, so POST there is a wrong method (405 with Allow), not a missing path.
+    const post = await fetch(base + '/users', { method: 'POST', headers: { accept: 'application/json' } });
+    expect(post.status).to.equal(405);
+    expect(post.headers.get('allow')).to.equal('GET, HEAD');
     expect(await status('GET', '/nobaseroutecontroller/pong')).to.deep.equal([200, 'pong']);
     expect(await status('GET', '/api/v2/things/all')).to.deep.equal([200, 'all']);
     expect((await status('GET', '/lead/x'))[0]).to.equal(404);

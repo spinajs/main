@@ -18,3 +18,13 @@ export async function listDocFiles(repoRoot: string): Promise<string[]> {
   }
   return [...files].sort();
 }
+
+export async function listPackageFolders(repoRoot: string): Promise<Set<string>> {
+  const { stdout } = await run('git', ['ls-files', '-z', '--', 'packages/*/package.json'], { cwd: repoRoot, maxBuffer: 16 * 1024 * 1024 });
+  const folders = new Set<string>();
+  for (const path of stdout.split('\0')) {
+    const [root, folder, file] = path.split('/');
+    if (root === 'packages' && folder !== undefined && file === 'package.json') folders.add(folder);
+  }
+  return folders;
+}

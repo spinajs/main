@@ -24,6 +24,8 @@ export interface ReadSet {
 export interface ReadSetOptions {
   /** The columns of `table` a `part` read may name; every column when this is absent or answers undefined. */
   readonly partitions?: (table: string) => readonly string[] | undefined;
+  /** Top-level statements to leave out: the filters a source described (`BuilderContext.principalReads`). */
+  readonly ignore?: readonly IQueryStatement[];
 }
 
 /** What `where(true)`, `where(false)` and `whereIn(column, [])` compile to. */
@@ -34,14 +36,16 @@ export function readSet(query: SelectQueryBuilder, options: ReadSetOptions = {})
   // Compiling turns a populated to-one relation into a join; inside an execution it returns the kept compilation.
   query.toDB();
 
+  const ignored = new Set(options.ignore ?? []);
+  const statements = query.Statements.filter((statement) => !ignored.has(statement));
   const walk = new ReadWalk();
   if (isNullOrWhitespace(query.Table)) {
     walk.opaque = true;
   } else {
-    walk.add(mainRead(query, options));
+    walk.add(mainRead(query, statements, options));
   }
 
-  walk.statements(query.Statements);
+  walk.statements(statements);
   walk.statements(query.getColumns());
   walk.statements(query.GroupStatements);
   walk.statements(query.JoinStatements);
@@ -129,9 +133,9 @@ function isTransparent(statement: IQueryStatement): boolean {
   return statement instanceof InStatement || statement instanceof BetweenStatement || statement instanceof InSetStatement || statement instanceof StartsWithStatement || statement instanceof ExactlyStatement || statement instanceof ColumnCompareStatement;
 }
 
-function mainRead(query: SelectQueryBuilder, options: ReadSetOptions): TableRead {
+function mainRead(query: SelectQueryBuilder, statements: readonly IQueryStatement[], options: ReadSetOptions): TableRead {
   const table = query.Table;
-  const terms = conjunctTerms(query, query.Statements);
+  const terms = conjunctTerms(query, statements);
 
   const descriptor = extractModelDescriptor(query.Model);
   const keyColumns = descriptor?.TableName === table ? pkColumns(descriptor) : [];

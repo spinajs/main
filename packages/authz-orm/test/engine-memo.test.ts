@@ -53,6 +53,8 @@ describe('AuthzService.check beside a nested transaction of the same request (th
   let db: TestDb;
 
   before(async () => {
+    // A file before this one may leave the root domain booted (one whose database hook failed): `task` must be listed before the boot.
+    await testHost.resetRoot();
     db = await TestDb.open({ pglite: true });
   });
 

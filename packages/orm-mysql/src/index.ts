@@ -6,15 +6,15 @@ import { Injectable, NewInstance } from '@spinajs/di';
 // emit the same query twice. QueryBuilder / TransactionCallback / ITransaction are gone with
 // the old `{ commit, rollback }` transaction shape this branch replaced. ConnectionState /
 // IPoolMetrics are orm-infra's connection-resilience + pool-telemetry work.
-import { QueryContext, OrmDriver, IColumnDescriptor, TableExistsCompiler, OrmException, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, InSetStatement, IdentifierQuoter, OnDuplicateQueryCompiler, ColumnQueryCompiler, AlterColumnQueryCompiler, AlterTableQueryCompiler, TableCloneQueryCompiler, LimitQueryCompiler, TruncateTableQueryCompiler, RecursiveQueryCompiler, DefaultValueBuilder, DropEventQueryCompiler, EventQueryCompiler, CreateViewCompiler, LiteralQuoter, InsertQueryCompiler, NowExpression, TextWrapper, SqlExpressions, LiveForeignKey, LiveIndex, groupIndexColumns, referentialRule, SqlDialect, MigrationLock, DatetimeValueConverter, TransactionAborted } from '@spinajs/orm';
+import { QueryContext, OrmDriver, IColumnDescriptor, TableExistsCompiler, OrmException, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, InSetStatement, IdentifierQuoter, OnDuplicateQueryCompiler, ColumnQueryCompiler, SelectQueryCompiler, AlterColumnQueryCompiler, AlterTableQueryCompiler, TableCloneQueryCompiler, LimitQueryCompiler, TruncateTableQueryCompiler, DefaultValueBuilder, DropEventQueryCompiler, EventQueryCompiler, CreateViewCompiler, LiteralQuoter, InsertQueryCompiler, NowExpression, TextWrapper, SqlExpressions, LiveForeignKey, LiveIndex, groupIndexColumns, referentialRule, SqlDialect, MigrationLock, DatetimeValueConverter, TransactionAborted } from '@spinajs/orm';
 import { MYSQL_SQL_DIALECT } from './sql-dialect.js';
 export { MYSQL_SQL_DIALECT } from './sql-dialect.js';
-import { BacktickIdentifierQuoter, SqlAlterColumnQueryCompiler, SqlAlterTableQueryCompiler, SqlDefaultValueBuilder, SqlDropEventQueryCompiler, SqlEventQueryCompiler, SqlLimitQueryCompiler, SqlOnDuplicateQueryCompiler, SqlTableCloneQueryCompiler, SqlTruncateTableQueryCompiler, SqlWithRecursiveCompiler, escapeIdentifier, SqlDriver, RowQueue } from '@spinajs/orm-sql';
+import { BacktickIdentifierQuoter, SqlAlterColumnQueryCompiler, SqlAlterTableQueryCompiler, SqlDefaultValueBuilder, SqlDropEventQueryCompiler, SqlEventQueryCompiler, SqlLimitQueryCompiler, SqlOnDuplicateQueryCompiler, SqlTableCloneQueryCompiler, SqlTruncateTableQueryCompiler, escapeIdentifier, SqlDriver, RowQueue } from '@spinajs/orm-sql';
 import * as mysql from 'mysql2';
 import { ConnectionOptions, OkPacket, PoolConnection, PoolOptions } from 'mysql2';
 import type { Connection as PromiseConnection } from 'mysql2/promise';
 import { MySqlMigrationLock } from './migration-lock.js';
-import { MySqlColumnQueryCompiler, MySqlCreateViewCompiler, MySqlInsertQueryCompiler, MySqlTableExistsCompiler } from './compilers.js';
+import { MySqlColumnQueryCompiler, MySqlCreateViewCompiler, MySqlInsertQueryCompiler, MySqlSelectQueryCompiler, MySqlTableExistsCompiler } from './compilers.js';
 import { MySqlInSetStatement, MySqlLiteralQuoter, MySqlNowExpression, MySqlSessionNowExpression, MySqlTextWrapper } from './statements.js';
 import { MySqlDatetimeValueConverter } from './converters.js';
 import { IMySqlSessionZone, mySqlSessionZone } from './time-zone.js';
@@ -57,6 +57,9 @@ export interface IMySqlTransactionContext extends ITransactionContext {
  * row stays text - a rarer and worse inconsistency than the one this fixes.
  */
 const MYSQL_NUMERIC_DEFAULT_TYPES = new Set(['tinyint', 'smallint', 'mediumint', 'int', 'integer', 'bigint', 'float', 'double']);
+
+// A non-utf8mb4 database keeps the session as it is: a latin1 collation_connection would make the literals latin1.
+const SET_SESSION_COLLATION = "SET collation_connection = IF(@@character_set_database = 'utf8mb4', @@collation_database, @@collation_connection)";
 
 // InnoDB rolls the whole transaction back on a deadlock and on a full lock table (ha_innodb.cc marks both for rollback);
 // on a lock wait timeout only under innodb_rollback_on_timeout. Every other error undoes the failed statement only.
@@ -361,6 +364,8 @@ export class MySqlOrmDriver extends SqlDriver {
     this.Container.register(() => new MySqlDatetimeValueConverter(zone.Wall)).as(DatetimeValueConverter);
 
     this.Container.register(MySqlTableExistsCompiler).as(TableExistsCompiler);
+    this.Container.register(MySqlSchemaExistsCompiler).as(SchemaExistsCompiler);
+    this.Container.register(MySqlTablesInCompiler).as(TablesInCompiler);
     this.Container.register(MysqlServerResponseMapper).as(ServerResponseMapper);
 
     // FIND_IN_SET moved here out of @spinajs/orm-sql, where every other driver
@@ -386,7 +391,6 @@ export class MySqlOrmDriver extends SqlDriver {
     this.Container.register(SqlTableCloneQueryCompiler).as(TableCloneQueryCompiler);
     this.Container.register(SqlLimitQueryCompiler).as(LimitQueryCompiler);
     this.Container.register(SqlTruncateTableQueryCompiler).as(TruncateTableQueryCompiler);
-    this.Container.register(SqlWithRecursiveCompiler).as(RecursiveQueryCompiler);
     this.Container.register(SqlDefaultValueBuilder).as(DefaultValueBuilder);
     this.Container.register(zone.Wall === 'utc' ? MySqlNowExpression : MySqlSessionNowExpression).as(NowExpression);
     this.Container.register(SqlDropEventQueryCompiler).as(DropEventQueryCompiler);
@@ -394,6 +398,7 @@ export class MySqlOrmDriver extends SqlDriver {
 
     this.Container.register(MySqlCreateViewCompiler).as(CreateViewCompiler);
     this.Container.register(MySqlInsertQueryCompiler).as(InsertQueryCompiler);
+    this.Container.register(MySqlSelectQueryCompiler).as(SelectQueryCompiler);
     this.Container.register(MySqlLiteralQuoter).as(LiteralQuoter);
 
     this.Container.register(MySqlMigrationLock).as(MigrationLock);
@@ -479,6 +484,14 @@ export class MySqlOrmDriver extends SqlDriver {
     const promised = connection.promise();
     await promised.connect();
 
+    if (!options.charset) {
+      try {
+        await promised.query(SET_SESSION_COLLATION);
+      } catch (err) {
+        this.warnSessionCollation(err);
+      }
+    }
+
     const zone = this.SessionZone.Session;
     if (zone) {
       try {
@@ -513,6 +526,34 @@ export class MySqlOrmDriver extends SqlDriver {
         new Promise((resolve) => connection.query(`SET time_zone = '${zone}'`, (err) => resolve(err ?? null))),
       );
     });
+  }
+
+  /**
+   * Without a `charset` mysql2 opens the session in utf8mb4_unicode_ci, while columns created without COLLATE get the
+   * database's default collation (utf8mb4_0900_ai_ci on a default MySQL 8). A CAST(… AS CHAR) takes the session
+   * collation, and comparing it with such a column fails with "Illegal mix of collations", so the session follows the
+   * database's default collation instead.
+   *
+   * The SET is queued from the pool's synchronous 'connection' event, ahead of the borrower's statements. A failed SET
+   * leaves the connection as mysql2 opened it rather than destroying it: that is the session every connection had
+   * before, and only its mixed-collation compares can fail.
+   */
+  protected pinSessionCollation(pool: mysql.Pool, config: PoolOptions): void {
+    if (config.charset) {
+      return;
+    }
+
+    pool.on('connection', (connection) => {
+      connection.query(SET_SESSION_COLLATION, (err) => {
+        if (err) {
+          this.warnSessionCollation(err);
+        }
+      });
+    });
+  }
+
+  private warnSessionCollation(err: unknown): void {
+    this.Log?.warn({ error: err, connection: this.Options.Name }, `could not set the session collation of connection ${this.Options.Name}; a compare of a cast to text with a column may fail on this connection`);
   }
 
   /**
@@ -571,6 +612,7 @@ export class MySqlOrmDriver extends SqlDriver {
   protected openPool(config: PoolOptions): Promise<mysql.Pool> {
     return new Promise((resolve, reject) => {
       const pool = mysql.createPool(config);
+      this.pinSessionCollation(pool, config);
       this.pinSessionZone(pool);
       this.trackAutoIncrementStep(pool);
 

@@ -47,9 +47,9 @@ The identity is the subject only on a trail that leaves `data.identity` alone. A
 - Events never carry passwords, tokens, secrets or raw session ids, so the trail holds none.
 - A trail with `onFailure: 'reject'` makes the recorder blocking: a login whose event cannot be written fails with HTTP 503. See [Blocking listeners](../authn/06-audit-events.md#blocking-listeners).
 
-## The `authn_audit` table of 3.x
+## An existing `authn_audit` table
 
-3.x wrote one `authn_audit` row per event through `DbAuthnAuditSink`. 4.0 removes the sink, the `AuthnAudit` model, `AuthnAuditRetention` and `authn:audit-purge`. The initial migration no longer creates the table, and a database that already has it keeps it, unwritten and unpruned, with its rows. Drop it by hand once its history is no longer needed: see [Removed: the `authn_audit` table](../upgrading/4.0.md#removed-the-authn_audit-table-of-spinajsauthn-orm).
+`@spinajs/authn-orm` does not create, write or prune an `authn_audit` table, and ships no migration that drops one. A database that already has it keeps it with its rows. Drop it by hand once its history is no longer needed (`DROP TABLE IF EXISTS authn_audit`); its indexes go with it.
 
 ## Related
 

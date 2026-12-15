@@ -61,6 +61,38 @@ Which tag bus carries the changes is the choice of `@spinajs/cache`:
 | `@spinajs/cache-orm`, migrated | `DbTagBus` | every process on the same database, within `cache.orm.tagLog.pollMs` |
 | any `TagBus` named by `cache.bus` | that bus | what that bus reaches |
 
+## Cached access lists
+
+The package registers `TagBusCacheTags`, the `AuthzCacheTags` of `@spinajs/authz`: it renders the tags of an access plan
+as decision tags under the plan's domain, each of its ancestors and `*`, the domains whose changes reach it. Every change
+`TagBusChangeBus` publishes that could change the plan bumps one of them. `@spinajs/authz-orm` puts the rendered tags into
+the record an `.accessible()` statement leaves for a result cache
+([what a filtered statement records](../authz-orm/01-access-lists.md#what-a-filtered-statement-records)).
+
+```ts
+const query = Task.query().accessible('task:read');
+await query;
+query.Context.principalReads?.authz;   // { kind: 'read', tags: ['authz:root:*', 'authz:*:*', 'authz:root:subject:user:alice', …], … }
+```
+
+It renders nothing unless the list's domain and every ancestor of it booted with `TagBusChangeBus` (`authz.bus.service`);
+the record is then `uncached`, naming the reason, which a result cache asked to keep the rows reports.
+
+## With `@spinajs/cache-orm`
+
+`DbTagBus` is the tag bus as soon as `@spinajs/cache-orm` is installed and its migration has run ([the tag log](../cache-orm/03-tag-log.md)):
+
+- `publish` appends one row per tag on `cache.orm.tagLog.connection`. Outside a transaction the rows commit at once, and the change reaches every other process on its next poll (`cache.orm.tagLog.pollMs`, default one second).
+- Inside a transaction on that connection, the rows commit or roll back with it: other processes hear a change only once it has committed. The process that published still hears it at once. If the transaction stays open longer than `cache.orm.tagLog.lagWindowMs` (30 seconds) after the publish, the other processes' readers may pass it over.
+- A process that starts listening hears every change committed after its subscription: its first read of the log reaches back `lagWindowMs`. Keep `lagWindowMs` well above `pollMs` plus the clock skew between hosts: rows carry the writer's clock and the cut-off is the reader's. The defaults, 30 s against 1 s, leave that room. Changes from before the subscription are covered by the local re-sync (see "Important behaviour").
+- The change is durable once its rows are appended. The other processes do not learn of it if the process stops between the admin's commit and the append, or if the append fails. `@spinajs/cache-orm` counts a failed append as `cache.error`, `op: 'publish'`; this bus is not told. See "What a missed change costs".
+- Without the `cache_tag_log` table (the migration has not run), nothing is appended and a change stays on the process that made it. `@spinajs/cache-orm` warns once per connection.
+
+```ts
+// two processes, one database: process B drops alice's decisions on its next poll
+await admin.assign(actor, { subject: { type: 'user', id: 'alice' }, role: 'editor', scope: { type: 'project', id: '7' } });
+```
+
 ## Configuration
 
 The package has no key of its own.
@@ -91,6 +123,7 @@ await cache().set(key, value, { ttl: '5m', tags });
 - **The publishing process hears a change once**, before the tag bus round trip.
 - **A publish the tag bus refuses does not fail, and is not sent again.** The local subscribers heard the change and the local cache stores applied it; the failure is counted (`cache.error`, `op: 'publish'`) and logged. Other processes keep the old answer as long as "What a missed change costs" says.
 - **A process re-syncs once when it starts listening.** Its domains subscribe at boot, before the bus listens on the tag bus; once it listens (at once, or after retries every 5 seconds when the cache could not start), its domains drop every cached decision and reload their models once: changes published meanwhile may have passed it by. This "everything changed" is marked `local`: it is not sent to other processes, and the webhook sink of `@spinajs/authz-http` does not forward it. A subscriber of your own that forwards changes out of the process should skip `change.local` too.
+- **A tag bus that may have lost deliveries re-syncs the process the same way.** When the tag bus reports a gap (`TagBus.onGap`: `RedisTagBus` after a reconnect, and on its first subscription), every domain of the process drops its cached decisions and reloads its models once, with the same `local` "everything changed". `DbTagBus` and `InProcessTagBus` report no gaps. With `RedisTagBus` a process re-syncs up to twice at start (when this bus subscribes and when Redis confirms): one more model load per domain, while no decision is cached yet. Each later reconnect costs one model reload per domain and one "refetch everything" push to every session of this process (`AccessPushTransport`); when Redis fails over, every process does this at once.
 - **The bus ends with its container**: `dispose()` runs on the `di.dispose` event of the container that resolved it, so `DI.dispose()` stops its retry and leaves the tag bus. A change published after that is not sent.
 - **Other processes receive the tags, not the actor.** `at` is the time the change arrived, and changes of one delivery to one domain arrive as one change.
 - **A change is delivered locally at once, also inside a transaction.** Every publisher of the framework publishes after its commit. Do the same in your own code: a process that hears a change before its commit reads the old state again and keeps it.
@@ -114,3 +147,4 @@ A value cached with `@spinajs/cache` under decision tags in a store other proces
 - [Caching and change propagation](../authz/06-caching-and-change-propagation.md): what a domain does with a change.
 - [`@spinajs/authz-queue`](../authz-queue/04-queue-change-bus.md): the change bus over a message broker.
 - [`@spinajs/cache`](../cache/README.md): tags, versions and the tag bus.
+- [Recipes](recipes/README.md): task-first guides to this package.
