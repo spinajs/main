@@ -29,3 +29,5 @@ export class Newsletter extends ModelBase<Newsletter> {
 - Configuration lives under `privacy.*` (`audit.keep`, `audit.reads`, `retention.batch`, `erase.chunk`).
 
 Subject export, erasure along a cascade plan and retention on the scheduler build on this registry.
+
+Full documentation: [`docs/privacy`](../../docs/privacy/README.md).
