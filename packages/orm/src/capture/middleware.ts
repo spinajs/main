@@ -10,7 +10,7 @@ import type { LiveIndex } from '../introspection.js';
 import { WriteCaptureLimitExceeded, WriteCaptureRequired } from '../exceptions.js';
 import { QueryMethod } from '../enums.js';
 import { QueryMiddleware, ValueConverter } from '../interfaces.js';
-import { forQueries, sameQualifiedTable, sameTable, tablePart } from '../query-target.js';
+import { forQueries, sameTable, tablePart } from '../query-target.js';
 import { sqlDialectOf } from '../sql-dialect.js';
 import { WriteObserver } from './contracts.js';
 import type { CaptureInterest, CapturedRow, RowChange, WriteStatement } from './contracts.js';
@@ -116,7 +116,8 @@ function refusePastModel(query: QueryBuilder): void {
 
 function writesOwnTable({ model, query }: WriteStatement): boolean {
   const table = extractModelDescriptor(model)?.TableName;
-  return table !== undefined && sameQualifiedTable(table, query.Table);
+  // Compilers send the name as one identifier: `archive.invoice` and `"invoice"` are other tables, case aside.
+  return table !== undefined && table.toLowerCase() === query.Table.toLowerCase();
 }
 
 function planOf(query: QueryBuilder): Plan | undefined {

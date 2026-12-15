@@ -24,24 +24,19 @@ export interface IQueryTargetFilter {
 // One part of a table name, bare or quoted the way one of the dialects quotes.
 const NAME_PART = /"([^"]*)"|`([^`]*)`|\[([^\]]*)\]|([^."`[\]]+)/y;
 
-function nameParts(name: string): string[] | undefined {
-  const parts: string[] = [];
+/** The table of a name (`invoice`, `public.invoice`, `"dbo"."invoice"`); undefined when no table part can be read. */
+export function tablePart(name: string): string | undefined {
   for (let at = 0; ; at += 1) {
     NAME_PART.lastIndex = at;
     const part = NAME_PART.exec(name);
     if (!part) return undefined;
-    parts.push(part.slice(1).find((group) => group !== undefined)?.trim() ?? '');
     at = NAME_PART.lastIndex;
-    if (at === name.length) return parts;
+    if (at === name.length) {
+      const table = part.slice(1).find((group) => group !== undefined)?.trim();
+      return table === '' ? undefined : table;
+    }
     if (name.charAt(at) !== '.') return undefined;
   }
-}
-
-/** The table of a name (`invoice`, `public.invoice`, `"dbo"."invoice"`); undefined when no table part can be read. */
-export function tablePart(name: string): string | undefined {
-  const parts = nameParts(name);
-  const table = parts?.[parts.length - 1];
-  return table === '' ? undefined : table;
 }
 
 // Without case: MySQL, MSSQL and SQLite take `Invoice` and `invoice` for one table, so an exact match would fail open.
@@ -49,17 +44,6 @@ export function tablePart(name: string): string | undefined {
 const tableKey = (name: string): string => (tablePart(name) ?? name).toLowerCase();
 export function sameTable(a: string, b: string): boolean {
   return a === b || tableKey(a) === tableKey(b);
-}
-
-/** Like {@link sameTable}, but the schema counts: `archive.invoice` is not `invoice`. */
-const qualifiedKey = (name: string): string | undefined => {
-  const parts = nameParts(name);
-  return parts && JSON.stringify(parts.map((part) => part.toLowerCase()));
-};
-export function sameQualifiedTable(a: string, b: string): boolean {
-  if (a === b) return true;
-  const key = qualifiedKey(a);
-  return key !== undefined && key === qualifiedKey(b);
 }
 
 function modelMatches(models: NonNullable<IQueryTargetFilter['models']>, model: Constructor<ModelBase> | undefined): boolean {
