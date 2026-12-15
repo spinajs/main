@@ -76,7 +76,7 @@ function fields(v: unknown, keys: readonly string[], path: string): Record<strin
 function list(v: unknown, path: string): RebacRlsExpr[] {
   if (!Array.isArray(v)) refuse(path, 'must be an array');
   const items: unknown[] = v;
-  // Array.from visits holes, which map would skip: a hole fails the parse instead of leaving the term.
+  // Array.from visits holes, which map would skip: a hole fails the parse here instead of reaching apply() as undefined.
   return Array.from(items, (item, i) => parseRebacRlsExpr(item, `${path}[${i}]`));
 }
 
@@ -126,13 +126,13 @@ function apply(e: RebacRlsExpr, where: IWhereBuilder<unknown>, ns: string, id: O
     where.whereExist(p);
     return;
   }
-  const [list, any] = 'any' in e ? [e.any, true] : [e.all, false];
-  if (list.length === 0) {
+  const [parts, any] = 'any' in e ? [e.any, true] : [e.all, false];
+  if (parts.length === 0) {
     where.where(!any);
     return;
   }
   where.where(function () {
-    for (const part of list) {
+    for (const part of parts) {
       const add = function (this: IWhereBuilder<unknown>) {
         apply(part, this, ns, id, row, next);
       };
