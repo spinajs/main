@@ -51,6 +51,7 @@ describe('DbDecisionLogReader under TenantScopeMiddleware', function () {
     if (!sqlite) throw new Error('no sqlite connection');
     driver = sqlite;
     orm.Connections.set(AUDIT_CONNECTION, driver);
+    await migrations[0].down(driver);
     for (const m of migrations) await m.up(driver);
     await orm.reloadTableInfo();
     await new DbDecisionLog().write(rows);
