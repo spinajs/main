@@ -14,7 +14,7 @@ import { requestHost } from './host.js';
 // a socket-only app imports only this entry, and its connections' idempotency keys must stay in their tenant too
 import './idempotency.js';
 import { tenantResolvers } from './resolvers.js';
-import { assertSessionTenant } from './session.js';
+import { assertCredentialTenant } from './credential.js';
 import type { TenantRequestSource } from './source.js';
 
 const NO_PROXY: ProxyTrust = Object.freeze({ hops: 0 });
@@ -77,7 +77,7 @@ export class TenantSocketContext extends SocketConnectionContext {
     if (tenant === undefined) return true;
     try {
       await admitTenant(tenant, principal, this.Container);
-      assertSessionTenant(principal, tenant);
+      assertCredentialTenant(principal, tenant);
       return true;
     } catch (err) {
       if (!(err instanceof TenantUnavailable)) this.Log.warn({ error: err, tenant }, 'Socket recovery refused: the tenant registry failed to look up tenant ${tenant}');
@@ -98,7 +98,7 @@ export class TenantSocketContext extends SocketConnectionContext {
     try {
       const tenant = await resolveTenant(await this.chain, socketSource(handshake, principal, this.Header, await this.trust), this.Container);
       if (!tenant) return undefined;
-      assertSessionTenant(principal, tenant.id);
+      assertCredentialTenant(principal, tenant.id);
       return tenantScopeOf(tenant);
     } catch (err) {
       if (!(err instanceof TenantUnavailable)) throw err;

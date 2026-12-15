@@ -115,6 +115,7 @@ function checkOutcome(o: unknown): StrategyOutcome | null {
   if (o.delegation !== undefined && !(isPlainObject(o.delegation) && isRef(o.delegation.onBehalfOf) && (o.delegation.mode === 'inherit' || o.delegation.mode === 'intersect'))) return null;
   if ((o.ceiling !== undefined && !isPlainObject(o.ceiling)) || (o.attributes !== undefined && !isPlainObject(o.attributes))) return null;
   if (o.assurance !== undefined && o.assurance !== 'aal1' && o.assurance !== 'aal2') return null;
+  if (o.tenant !== undefined && !isNonEmptyString(o.tenant)) return null;
   return o as StrategyOutcome;
 }
 
@@ -590,7 +591,7 @@ export class DefaultAuthnService extends AuthnService {
     if (!s.interactive) {
       if (!clean) await this.Throttle.succeed(keys, 'login');
       this.Auditor.publishDetached(ctx, { type: this.eventOf(s), outcome: 'success', strategy: s.name, identity: id });
-      return { status: 'success', identity: id, facts, ...extra };
+      return { status: 'success', identity: id, facts: r.tenant !== undefined ? { ...facts, tenant: r.tenant } : facts, ...extra };
     }
 
     const sessions = this.Sessions;

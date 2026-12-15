@@ -1340,7 +1340,7 @@ export interface AuthnFacts {
         readonly provider: string;
         readonly sid?: string;
     };
-    /** The tenant scope the session was issued, rotated, elevated or reissued in: a tenant id, '*' across all tenants; absent when bound to none. */
+    /** The tenant the session or per-request credential is bound to: a tenant id, '*' across all tenants; absent when bound to none. */
     readonly tenant?: string;
 }
 

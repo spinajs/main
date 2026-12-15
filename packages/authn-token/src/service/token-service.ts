@@ -26,6 +26,7 @@ import type { TokenCacheConfig, ValidatedToken } from './cache.js';
 import { TokenOwnerResolver } from './owner-resolver.js';
 import { TokenProfilePolicy } from './profile-policy.js';
 import { PROFILE_REFUSED } from './profile-hook.js';
+import { ambientTenant, isTokenTenant } from './tenant.js';
 
 const MAX_NAME_LENGTH = 128;
 const MAX_TOKEN_CACHE_SECONDS = 300;
@@ -348,6 +349,7 @@ export class DbTokenService extends TokenService {
     const generated = await this.Generator.generate();
     this.checkGenerated(generated?.Plaintext);
 
+    const tenant = ambientTenant();
     const token = new AccessToken({
       Name: name,
       Token: generated.Hash,
@@ -358,6 +360,7 @@ export class DbTokenService extends TokenService {
       user_id: rowId,
       ...(profile !== undefined ? { Profile: profile } : {}),
       ...(scope !== undefined ? { Scope: scope } : {}),
+      ...(tenant !== undefined ? { Tenant: tenant } : {}),
     });
     await token.insert();
 
@@ -695,6 +698,11 @@ export class DbTokenService extends TokenService {
     if (scope === null || (agent && ((token.Roles ?? []).some(isNonEmptyString) || !!token.Profile))) {
       return fail('invalid_credentials');
     }
+    // Read as no binding, a hand-written value would let the token act in every tenant.
+    const bound: unknown = token.Tenant;
+    if (bound !== undefined && bound !== null && !isTokenTenant(bound)) {
+      return fail('invalid_credentials');
+    }
 
     if (owner === null) {
       return fail('invalid_credentials');
@@ -796,6 +804,7 @@ export class DbTokenService extends TokenService {
       expiresAt: toDate(t.ExpiresAt) ?? createdAt,
       ...(lastUsedAt !== null ? { lastUsedAt } : {}),
       ...(t.LastUsedIp ? { lastUsedIp: t.LastUsedIp } : {}),
+      ...(isTokenTenant(t.Tenant) ? { tenant: t.Tenant } : {}),
     };
   }
 
