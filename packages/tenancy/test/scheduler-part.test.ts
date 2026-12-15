@@ -14,7 +14,7 @@ import { TenantDataPart, runInTenant } from '../src/index.js';
 import type { TenantDataPartContext } from '../src/index.js';
 import { TenantSchedulerPart } from '../src/scheduler.js';
 
-const acme = (state: 'active' | 'deleting'): TenantDataPartContext => ({ tenant: { id: 'acme', slug: 'acme', name: 'Acme', state, domains: [], settings: {} }, keep: [] });
+const acme = (state: 'active' | 'deleting'): TenantDataPartContext => ({ tenant: { id: 't-acme', slug: 'acme', name: 'Acme', state, domains: [], settings: {} }, keep: [] });
 const sqlite = (name: string) => ({ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: name, Migration: { Table: 'orm_migrations', Transaction: { Mode: MigrationTransactionMode.PerMigration } } });
 
 const instance = (tenant: string): Promise<ScheduleModel> =>
@@ -33,7 +33,7 @@ describe('the scheduler part of a deletion', function () {
   });
 
   it('refuses a tenant that is not deleting', async () => {
-    const refused: unknown = await runInTenant('acme', () => new TenantSchedulerPart().purge(acme('active'))).then(
+    const refused: unknown = await runInTenant('t-acme', () => new TenantSchedulerPart().purge(acme('active'))).then(
       () => undefined,
       (err: unknown) => err,
     );
@@ -57,26 +57,26 @@ describe('the scheduler part of a deletion', function () {
     afterEach(() => app.dispose());
 
     it('removes the instances and runs of the deleting tenant and answers how many, leaving another tenant', async () => {
-      for (const tenant of ['acme', 'globex']) {
+      for (const tenant of ['t-acme', 'globex']) {
         await instance(tenant);
         await queued(tenant);
       }
       const part = new TenantSchedulerPart();
-      expect(await runInTenant('acme', () => part.sweep(acme('deleting')))).to.eq(2);
-      expect(await runInTenant('acme', () => part.sweep(acme('deleting')))).to.eq(0);
+      expect(await runInTenant('t-acme', () => part.sweep(acme('deleting')))).to.eq(2);
+      expect(await runInTenant('t-acme', () => part.sweep(acme('deleting')))).to.eq(0);
       expect((await ScheduleModel.all()).map((s) => s.Tenant)).to.deep.eq(['globex']);
       expect((await RunModel.all()).map((r) => r.Tenant)).to.deep.eq(['globex']);
     });
 
     it('purges inside the tenant, and refuses a sweep from another tenant', async () => {
-      await instance('acme');
+      await instance('t-acme');
       const refused: unknown = await runInTenant('globex', () => new TenantSchedulerPart().sweep(acme('deleting'))).then(
         () => undefined,
         (err: unknown) => err,
       );
       expect(refused).to.be.instanceOf(InvalidOperation);
       expect(await ScheduleModel.all()).to.have.length(1);
-      await runInTenant('acme', () => new TenantSchedulerPart().purge(acme('deleting')));
+      await runInTenant('t-acme', () => new TenantSchedulerPart().purge(acme('deleting')));
       expect(await ScheduleModel.all()).to.deep.eq([]);
     });
   });

@@ -1,6 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import { InvalidArgument } from '@spinajs/exceptions';
+import { MigrationTransactionMode } from '@spinajs/orm';
 
 import { RunAttemptModel, RunLogModel, RunModel, RunStepModel, ScheduleModel, appendJournalRow, deleteScheduleTenantRows } from '../src/index.js';
 import { bootTestEnv, disposeTestEnv } from './support/env.js';
@@ -64,5 +65,45 @@ describe('the scheduler rows of a deleted tenant', function () {
     );
     expect(refused).to.be.instanceOf(InvalidArgument);
     expect(await ScheduleModel.where('Tenant', '')).to.have.length(1);
+  });
+
+  it('removes and counts in the final pass what a run in flight wrote after its run was deleted', async () => {
+    await instance('late', 'acme');
+    const run = await queuedRun('late', T, { Tenant: 'acme', Status: 'running' });
+    expect(await deleteScheduleTenantRows('acme')).to.eq(2);
+    // what RunExecutor.attempt() and RunContext.step() still write
+    await withChildren(run);
+    expect(await deleteScheduleTenantRows('acme')).to.eq(3);
+    expect(await deleteScheduleTenantRows('acme')).to.eq(0);
+    for (const model of [RunAttemptModel, RunStepModel, RunLogModel]) expect(await runIdsOf(model)).to.not.include(run.Id);
+    expect(await runIdsOf(RunAttemptModel)).to.have.length(2);
+  });
+
+  it('removes more than one page of runs in one call', async () => {
+    for (let i = 0; i < 501; i++) await queuedRun('report', T, { Tenant: 'paged' });
+    expect(await deleteScheduleTenantRows('paged')).to.eq(501);
+    expect((await RunModel.all()).filter((r) => r.Tenant === 'paged')).to.deep.eq([]);
+  });
+});
+
+describe('the scheduler rows of a deleted tenant, with a read replica', function () {
+  this.timeout(30_000);
+
+  const sqlite = (name: string) => ({ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: name, Migration: { Table: 'orm_migrations', Transaction: { Mode: MigrationTransactionMode.PerMigration } } });
+
+  before(async () => {
+    // the replica is an empty database of its own: a select routed to it fails on the missing table
+    await bootTestEnv({ extra: { db: { DefaultConnection: 'sqlite', Connections: [{ ...sqlite('sqlite'), Replicas: [{ Name: 'sqlite-replica' }] }, sqlite('queue')] } } });
+  });
+
+  after(async () => {
+    await disposeTestEnv();
+  });
+
+  it('reads the runs on the primary, where they were written', async () => {
+    await instance('report', 'acme');
+    const run = await withChildren(await queuedRun('report', T, { Tenant: 'acme' }));
+    expect(await deleteScheduleTenantRows('acme')).to.eq(2);
+    expect(await RunModel.where('Id', run.Id).onPrimary()).to.deep.eq([]);
   });
 });
