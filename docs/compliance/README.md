@@ -15,6 +15,8 @@ for (const section of bundle.sections) console.log(section.id, section.title);
 for (const note of bundle.notes) console.log('missing:', note);
 ```
 
+From the command line: `spinajs compliance:evidence --from 2026-10-01 --to 2026-12-31 --out ./evidence` ([04-cli.md](04-cli.md)); `writeEvidence(bundle, dir)` writes the same files from code.
+
 Importing the package registers the sections below. `collectEvidence` asks every registered `EvidenceSource`, in id order; a source whose input the manifest lacks adds a note instead of its section, and the bundle is still produced.
 
 ## Sections
@@ -36,6 +38,8 @@ Importing the package registers the sections below. `collectEvidence` asks every
 | --- | --- |
 | [The evidence bundle](01-evidence-bundle.md) | The bundle, the window, notes, the three manifest sections, adding a source. |
 | [Activity sections](02-activity-sections.md) | The audit and decision log sections, tenant scope, unreadable trails. |
+| [Controls](03-controls.md) | The SOC 2, GDPR and ISO 27001 controls per section, and the files `writeEvidence` writes. |
+| [`spinajs compliance:evidence`](04-cli.md) | The command, its options, tenant scope and exit code. |
 
 ## Scope
 
