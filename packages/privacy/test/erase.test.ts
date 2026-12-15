@@ -242,8 +242,9 @@ describe('erase with a failing required listener', function () {
     expect(step(err.report, 'Order')?.keys).to.deep.eq(['10']);
     down = false;
     told.length = 0;
-    const replayed = await privacy().forgetAudit(err.report);
-    expect(told.map((e) => e.type)).to.deep.eq(['erased']);
+    const partial = { ...err.report, steps: err.report.steps.map((s, at) => (at === 0 ? { ...s, committed: false } : s)) };
+    const replayed = await privacy().forgetAudit(partial);
+    expect(told.map((e) => (e.type === 'erased' ? e.report.steps.length : -1))).to.deep.eq([err.report.steps.length - 1]);
     expect(replayed.subject).to.eq('users:42');
   });
 
@@ -259,6 +260,7 @@ describe('erase with a failing required listener', function () {
     await expect(privacy().forgetAudit(err.report)).to.be.rejectedWith(PrivacyConfigError, /made inside tenant acme and is replayed outside any tenant scope/);
     await expect(runAcrossTenants('test', () => privacy().forgetAudit(err.report))).to.be.rejectedWith(PrivacyConfigError, /replayed across tenants/);
     await runInTenant('acme', () => privacy().forgetAudit(err.report));
+    await expect(privacy().forgetAudit({ ...err.report, scope: { acrossTenants: true } })).to.be.rejectedWith(PrivacyConfigError, /made across tenants and is replayed outside any tenant scope/);
   });
 });
 

@@ -7,6 +7,7 @@ import { ModelBase } from '@spinajs/orm';
 import { Tenant } from '@spinajs/tenancy-orm';
 
 import { NoPersonalDataScope, PersonalDataScope, PrivacyConfigError, privacy } from '../src/index.js';
+import { tenantScopeCheck } from '../src/scope.js';
 import { boot, shutdown } from './support/db.js';
 
 chai.use(chaiAsPromised);
@@ -51,5 +52,26 @@ describe('the default PersonalDataScope with tenancy-orm present', function () {
   it('lets them run without tenancy-orm', async () => {
     await boot({ scope: false, register: (c: IContainer) => c.register(BundledScope).as(PersonalDataScope) });
     expect((await privacy().export({ type: 'users', id: 42 })).subject).to.eq('users:42');
+  });
+});
+
+/** A scope that reports a tenant while running across tenants. */
+class TenantAndAll extends PersonalDataScope {
+  public isTenantModel(): boolean {
+    return true;
+  }
+
+  public currentTenant(): string | undefined {
+    return 'acme';
+  }
+
+  public acrossTenants(): boolean {
+    return true;
+  }
+}
+
+describe('tenantScopeCheck', () => {
+  it('refuses a tenant-model subject across tenants even when a tenant is reported', () => {
+    expect(() => tenantScopeCheck(new TenantAndAll(), 'erase', 'members:42', { id: 'Unmapped', model: Unmapped }, [])).to.throw(PrivacyConfigError, /erase it inside its tenant/);
   });
 });
