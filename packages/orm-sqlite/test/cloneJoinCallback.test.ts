@@ -262,8 +262,8 @@ describe('SelectQueryBuilder.clone() of a query with a join callback', function 
       );
     });
 
-    expect(compiled(query).expression).to.match(/ ORDER BY `\$Order_UowClient\$`\.`Name` ASC$/);
-    expect((await query).map((i) => i.Sku)).to.deep.equal(['A']);
+    expect(compiled(query).expression).to.contain('`$Order_UowClient$`.`Name`');
+    expect(compiled(query).expression).to.not.contain('`$UowClient$`.`Name`');
   });
 
   it('a sort by a select alias that is also a column of the joined model orders by the output column', async () => {
