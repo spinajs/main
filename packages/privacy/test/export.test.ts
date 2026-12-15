@@ -10,7 +10,8 @@ import type { QueryBuilder } from '@spinajs/orm';
 
 import { PrivacyConfigError, PrivacyListener, privacy, tellPrivacyListeners } from '../src/index.js';
 import type { PrivacyEvent } from '../src/index.js';
-import { GRAPH_MODELS } from './models/graph.js';
+import { GRAPH_MODELS, Login } from './models/graph.js';
+import { Holder, Spot } from './models/keys.js';
 import { Seat } from './models/refused.js';
 import { Order } from './models/shop.js';
 import { boot, shutdown } from './support/db.js';
@@ -97,39 +98,65 @@ const SEED: Record<string, Record<string, unknown>[]> = {
     { Id: 31, SenderId: 7, RecipientId: 42, Body: 'hi Ann' },
     { Id: 32, SenderId: 7, RecipientId: 7, Body: 'note to self' },
   ],
+  logins: [
+    { Id: 40, UserId: 42, Ip: '10.0.0.1', DeletedAt: '2026-01-01 00:00:00' },
+    { Id: 41, UserId: 42, Ip: '10.0.0.2', DeletedAt: null },
+  ],
+  drafts: [{ Id: 50, UserId: 42, Body: 'old', ArchivedAt: '2026-01-01 00:00:00' }],
 };
 
 const ids = (rows: readonly Readonly<Record<string, unknown>>[] | undefined): unknown[] => (rows ?? []).map((r) => r.Id);
 
+const driver = async () => {
+  const connection = (await DI.resolve(Orm)).Connections.get('sqlite');
+  if (!connection) throw new Error('no sqlite connection');
+  return connection;
+};
+
+async function bootSeeded(config?: Readonly<Record<string, unknown>>): Promise<void> {
+  await boot({ extra: [...GRAPH_MODELS.keys()], register, ...(config ? { config } : {}) });
+  const sqlite = await driver();
+  for (const [table, rows] of Object.entries(SEED)) await sqlite.insert().into(table).values(rows);
+}
+
+async function rowsOf42(): Promise<void> {
+  const out = await privacy().export({ type: 'users', id: 42 });
+  expect(out.subject).to.eq('users:42');
+  expect(ids(out.models.User)).to.deep.eq([42]);
+  expect(ids(out.models.Order)).to.have.members([10, HIDDEN_ORDER]);
+  expect(ids(out.models.OrderNote)).to.deep.eq([100]);
+  expect(ids(out.models.Newsletter)).to.deep.eq([20]);
+  expect(ids(out.models.TeamMember)).to.deep.eq([1]);
+  expect(ids(out.models.Message)).to.have.members([30, 31]);
+  expect(out.models.Address).to.deep.eq([{ Id: 1, Street: 'Main 1' }]);
+}
+
 describe('subject export', function () {
   this.timeout(30000);
 
-  const driver = async () => {
-    const connection = (await DI.resolve(Orm)).Connections.get('sqlite');
-    if (!connection) throw new Error('no sqlite connection');
-    return connection;
-  };
-
-  before(async () => {
-    await boot({ extra: [...GRAPH_MODELS.keys()], register });
-    const sqlite = await driver();
-    for (const [table, rows] of Object.entries(SEED)) await sqlite.insert().into(table).values(rows);
-  });
+  before(() => bootSeeded());
   after(shutdown);
   beforeEach(() => {
     told.length = 0;
   });
 
-  it('returns the rows of user 42 and no row of user 7', async () => {
-    const out = await privacy().export({ type: 'users', id: 42 });
-    expect(out.subject).to.eq('users:42');
-    expect(ids(out.models.User)).to.deep.eq([42]);
-    expect(ids(out.models.Order)).to.have.members([10, HIDDEN_ORDER]);
-    expect(ids(out.models.OrderNote)).to.deep.eq([100]);
-    expect(ids(out.models.Newsletter)).to.deep.eq([20]);
-    expect(ids(out.models.TeamMember)).to.deep.eq([1]);
-    expect(ids(out.models.Message)).to.have.members([30, 31]);
-    expect(out.models.Address).to.deep.eq([{ Id: 1, Street: 'Main 1' }]);
+  it('returns the rows of user 42 and no row of user 7', rowsOf42);
+
+  it('holds soft-deleted and archived rows', async () => {
+    expect((await Login.query().where('UserId', 42)).map((l) => l.Id)).to.deep.eq([41]);
+    const found = await privacy().export({ type: 'users', id: 42 });
+    expect(ids(found.models.Login)).to.have.members([40, 41]);
+    expect(ids(found.models.Draft)).to.deep.eq([50]);
+  });
+
+  it('leaves out an outward row that a row outside the plan references', async () => {
+    const sqlite = await driver();
+    await sqlite.insert().into('depots').values([{ Id: 1, AddressId: 1 }]);
+    try {
+      expect((await privacy().export({ type: 'users', id: 42 })).models.Address).to.deep.eq([]);
+    } finally {
+      await sqlite.del().from('depots').where('Id', 1);
+    }
   });
 
   it('does not reach rows of other subjects through a shared table', async () => {
@@ -184,5 +211,34 @@ describe('subject export of a model with a composite key', function () {
 
   it('refuses to read its rows by one part of the key', async () => {
     await expect(privacy().export({ type: 'users', id: 42 })).to.be.rejectedWith(PrivacyConfigError, /Seat has a composite primary key \(TeamId, UserId\)/);
+  });
+});
+
+describe('subject export one key per statement', function () {
+  this.timeout(30000);
+
+  before(() => bootSeeded({ privacy: { erase: { chunk: 1 } } }));
+  after(shutdown);
+
+  it('returns the same rows of user 42', rowsOf42);
+});
+
+const UUID = '3f1d2c4b-5a6e-4f70-8a9b-0c1d2e3f4a5b';
+
+describe('subject export of a subject with a uuid key', function () {
+  this.timeout(30000);
+
+  before(async () => {
+    await boot({ extra: [Holder, Spot] });
+    const sqlite = await driver();
+    await sqlite.insert().into('spots').values([{ Id: 1, Street: 'Main 1' }]);
+    await sqlite.insert().into('holders').values([{ Id: Buffer.from(UUID.split('-').join(''), 'hex'), SpotId: 1, Name: 'Ann' }]);
+  });
+  after(shutdown);
+
+  it('exports the outward row and the key as the model writes it', async () => {
+    const found = await privacy().export({ type: 'holders', id: UUID });
+    expect(found.models.Holder).to.deep.eq([{ Id: UUID, SpotId: 1, Name: 'Ann' }]);
+    expect(ids(found.models.Spot)).to.deep.eq([1]);
   });
 });

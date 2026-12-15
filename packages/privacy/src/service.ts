@@ -4,7 +4,6 @@ import type { IContainer } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { Log } from '@spinajs/log-common';
 import { Orm, captureReadScope } from '@spinajs/orm';
-import type { ModelBaseClass } from '@spinajs/orm';
 
 import { erase, refusals, tellErased, touchedModels } from './erase.js';
 import type { EraseOptions } from './erase.js';
@@ -37,9 +36,6 @@ export abstract class PrivacyService {
   public abstract forgetAudit(report: ErasureReport): Promise<ErasureReport>;
 }
 
-// ClassInfo.type is any.
-const isModelClass = (type: unknown): type is ModelBaseClass => typeof type === 'function';
-
 const described = (scope: ErasureScope): string => (scope.acrossTenants ? 'across tenants' : scope.tenant !== undefined ? `inside tenant ${scope.tenant}` : 'outside any tenant scope');
 
 export function personalModelsOf(registry: PersonalDataRegistry): PersonalModels {
@@ -61,13 +57,14 @@ export class DefaultPrivacyService extends PrivacyService {
     return (this.logger ??= DI.resolve(Log, ['privacy']));
   }
 
-  protected planned(subjectType: string): { readonly plan: ErasurePlan; readonly graph: RelationGraph; readonly registry: PersonalDataRegistry; readonly orm: Orm } {
+  protected planned(subjectType: string): { readonly plan: ErasurePlan; readonly graph: RelationGraph; readonly registry: PersonalDataRegistry; readonly rows: ModelRows } {
     const registry = DI.get(PersonalDataRegistry);
     const orm = DI.get(Orm);
     if (!registry || !orm) throw new InvalidOperation('privacy: the ORM and PersonalDataRegistry are not resolved yet; resolve PersonalDataRegistry once at boot');
     const subject = registry.subject(subjectType);
-    const graph = graphFromOrm(orm.Models.map((m): unknown => m.type).filter(isModelClass));
-    return { plan: cascadePlan(graph, subject.id, personalModelsOf(registry)), graph, registry, orm };
+    const rows = new ModelRows(orm, this.chunk);
+    const graph = graphFromOrm(rows.models());
+    return { plan: cascadePlan(graph, subject.id, personalModelsOf(registry)), graph, registry, rows };
   }
 
   public plan(subjectType: string): ErasurePlan {
@@ -84,8 +81,7 @@ export class DefaultPrivacyService extends PrivacyService {
 
   public async export(subject: SubjectRef): Promise<SubjectExport> {
     await DI.resolve(PersonalDataRegistry);
-    const { plan, graph, registry, orm } = this.planned(subject.type);
-    const rows = new ModelRows(orm, this.chunk);
+    const { plan, graph, registry, rows } = this.planned(subject.type);
     this.checkScope('export', dataSubjectKey(registry.subject(subject.type).type, subject.id), plan, rows, [...plan.steps.map((s) => s.model), ...plan.outward.map((o) => o.model)]);
     const models = await captureReadScope().run(async () => exportedRows(rows, registry, plan, await subjectRows(rows, graph, plan, subject.id)));
     const key = dataSubjectKey(registry.subject(subject.type).type, subject.id);
@@ -96,8 +92,7 @@ export class DefaultPrivacyService extends PrivacyService {
 
   public async erase(subject: SubjectRef, options: EraseOptions = {}): Promise<ErasureReport> {
     await DI.resolve(PersonalDataRegistry);
-    const { plan, graph, registry, orm } = this.planned(subject.type);
-    const rows = new ModelRows(orm, this.chunk);
+    const { plan, graph, registry, rows } = this.planned(subject.type);
     const key = dataSubjectKey(registry.subject(subject.type).type, subject.id);
     const scope = this.checkScope('erase', key, plan, rows, touchedModels(plan));
     const erasure = { rows, registry, graph, plan, subject: key, key: subject.id, scope: scopeOf(scope), log: this.log };

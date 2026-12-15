@@ -60,6 +60,11 @@ export class ModelRows {
     return out;
   }
 
+  /** The loaded models that have a descriptor. */
+  public models(): Constructor<ModelBase>[] {
+    return [...this.byId.values()].map((e) => e.model);
+  }
+
   public descriptor(id: string): IModelDescriptor {
     return this.entry(id).descriptor;
   }
@@ -69,6 +74,18 @@ export class ModelRows {
     const keys = this.descriptor(id).PrimaryKey;
     if (keys.length !== 1) throw new PrivacyConfigError(`privacy: ${id} has ${keys.length === 0 ? 'no primary key' : `a composite primary key (${keys.join(', ')})`}; export and erasure need a single-column key on every model they read`);
     return keys[0];
+  }
+
+  /** A raw row with its bytes readable: a column with a converter (a `@Uuid()` key) as the model holds it, other bytes as base64. */
+  public readable(id: string, row: Row): Row {
+    const descriptor = this.descriptor(id);
+    return Object.fromEntries(
+      Object.entries(row).map(([column, value]) => {
+        if (!Buffer.isBuffer(value)) return [column, value];
+        const converter = descriptor.Columns.find((c) => c.Name === column)?.Converter;
+        return [column, converter ? converter.fromDB(value, row, descriptor.Converters.get(column)?.Options) : value.toString('base64')];
+      }),
+    );
   }
 
   /** Rows of `id` whose `column` holds one of `values`, `chunk` values per statement; soft-deleted and archived rows included. */
