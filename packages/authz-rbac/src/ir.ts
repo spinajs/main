@@ -48,7 +48,8 @@ const reach = (name: string): Rewrite => ({ tupleToUserset: { tupleset: 'parent'
  * at any node. A role whose assignment makes a set member is read at exactly its scope; a subject set is the holders
  * of the role, or of a role that holds it, at the set's scope. Each permission `P` gets `can_P` on every type: the
  * roles granting it plainly at that node, or the parent's `can_P` (merge's `defaults` puts `parent->can_P` on the types this model does not know). Grants
- * with `relation` become `role ∩ relation` at the resource type; deny roles the deny side. What the IR cannot express
+ * with `relation` become `role ∩ relation` at each resource type of the permission; the relation is declared as one a `RelationResolver`
+ * answers wherever no other fragment defines it; deny roles the deny side. What the IR cannot express
  * (`on`, `requiresTag`, `grantedAt`, implied roles, ladder resource types, rules) is an `opaque` term, so the answer
  * there is `unknown`, never a guess.
  */
@@ -61,7 +62,7 @@ export function rbacToIR(graph: RoleGraph, grants: GrantIndex, registry: Permiss
     const b = c.permission(p);
     if (b !== undefined) permissions[p] = { ...b, list: registry.get(p)?.list === true, source: { origin: `config:authz.${model}.roles` } };
   }
-  return { model, types: c.types, defaults: c.defaults, permissions, roles: c.roles, opaque: c.opaque };
+  return { model, types: c.types, defaults: c.defaults, permissions, roles: c.roles, opaque: c.opaque, ...(Object.keys(c.fallbacks).length === 0 ? {} : { fallbacks: c.fallbacks }) };
 }
 
 class Compiler {
@@ -69,6 +70,7 @@ class Compiler {
   readonly defaults: TypeDef = { relations: {}, permissions: {} };
   readonly roles: Record<string, Array<{ type: string; relation: string }>> = {};
   readonly opaque: Array<{ kind: 'rewrite'; name: string }> = [];
+  readonly fallbacks: Record<string, Record<string, RelationDef>> = {};
   private readonly source: RelationDef['source'];
   /** Roles whose assignment makes a member of a set: a subjectSet role and every role that holds one in its closure. Their names are read at exactly one scope. */
   private readonly exact: ReadonlySet<string>;
@@ -170,24 +172,39 @@ class Compiler {
     return [...names].sort();
   }
 
-  /** The permit and deny relations of `p` on its resource type, with `can_p` laid along the scope chain. */
+  /** The permit and deny relations of `p` on every resource type of its definition, with `can_p` laid along the scope chain. */
   permission(p: Permission): Omit<FragmentBinding, 'source' | 'list'> | undefined {
-    const resourceType = this.registry.get(p)?.types[0];
-    if (resourceType === undefined) return undefined;
+    const types = this.registry.get(p)?.types ?? [];
+    if (types.length === 0) return undefined;
+    const resourceType = types[0];
+    this.relationsOf(p, types);
+    for (const t of types) this.type(t);
     const can = canRelation(p);
     const { plain, local, anywhere } = this.grantsOf(p);
     for (const [t, terms] of plain) this.type(t).permissions[can] = t === GLOBAL_TYPE ? union(dedupe(terms)) : { union: [...dedupe([...terms, ...anywhere]), reach(can)] };
     this.types[GLOBAL_TYPE].permissions[can] ??= { priority: [] };
     this.defaults.permissions[can] = anywhere.length === 0 ? reach(can) : { union: [...dedupe(anywhere), reach(can)] };
-    const out: Omit<FragmentBinding, 'source' | 'list'> = { type: resourceType };
-    if (this.grants.granted(p)) out.permit = this.permitRelation(p, resourceType, can, local);
+    const out: Omit<FragmentBinding, 'source' | 'list'> = { type: resourceType, ...(types.length > 1 ? { also: types.slice(1) } : {}) };
+    if (this.grants.granted(p)) out.permit = this.permitRelation(p, types, can, local);
     const deny = this.denyTerms(p);
     if (deny.length > 0) {
       const name = rbacDenyRelation(p);
-      this.type(resourceType).permissions[name] = union(deny);
+      for (const t of types) this.type(t).permissions[name] = union(deny);
       out.deny = name;
     }
     return out;
+  }
+
+  /** Each relation a grant of `p` names, on each type `p` is bound to: a `RelationResolver` answers it unless a fragment defines it. */
+  private relationsOf(p: Permission, types: readonly ResourceType[]): void {
+    const relations = new Set(this.graph.names.filter((r) => this.graph.get(r)!.def.deny !== true).flatMap((r) => this.grants.grants(r, p).flatMap((g) => g.relations ?? [])));
+    for (const t of types) for (const relation of relations) this.resolved(t, relation);
+  }
+
+  /** Rows a RelationResolver reads may name principals, their type wildcards and subject sets. */
+  private resolved(t: ResourceType, relation: string): void {
+    const at = (this.fallbacks[t] ??= {});
+    at[relation] ??= { allowed: this.subjects(), source: { kind: 'resolver', type: t, relation } };
   }
 
   /** Plain grants of `p` by the scope types they sit at, those of roles held anywhere, and the restricted terms at the resource type. */
@@ -212,12 +229,12 @@ class Compiler {
     return { plain, local, anywhere };
   }
 
-  private permitRelation(p: Permission, resourceType: ResourceType, can: string, local: Rewrite[]): string {
+  private permitRelation(p: Permission, types: readonly ResourceType[], can: string, local: Rewrite[]): string {
     const ladders = this.graph.ladders.filter((l) => l.resourceTypes !== undefined && l.roles.some((r) => this.grants.grants(r, p).length > 0));
     const extra = [...local, ...ladders.map((l) => this.opaqueTerm(`rbac ladder ${l.name} resourceTypes`))];
     if (extra.length === 0) return can;
     const name = `rbac_${can.slice(4)}`;
-    this.type(resourceType).permissions[name] = { union: [{ computed: can }, ...extra] };
+    for (const t of types) this.type(t).permissions[name] = { union: [{ computed: can }, ...extra] };
     return name;
   }
 

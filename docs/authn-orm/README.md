@@ -21,8 +21,12 @@ Add one ORM driver, for example `@spinajs/orm-sqlite` or `@spinajs/orm-postgres`
 | [Identity links](03-identity-links.md) | `DbIdentityLinkStore`: external subjects (OIDC, JWT issuers) linked to identities in `authn_identity` |
 | [Nonce store](04-nonce-store.md) | `DbNonceStore`, and the re-exported `NonceStore` and `MemoryNonceStore` of `@spinajs/authn`: values claimed exactly once until they expire, in `authn_nonce` |
 | [MFA store](05-mfa-store.md) | `DbMfaStore`, `DbMfaEnrolments` and the MFA cipher: encrypted MFA secrets, replay-safe time steps and recovery codes in `authn_mfa` and `authn_recovery_code` |
-| [Login history](06-audit-sink.md) | No store here: a login history is a table trail of `@spinajs/audit-authn`; what became of the 3.x `authn_audit` table |
+| [Login history](06-audit-sink.md) | No store here: a login history is a table trail of `@spinajs/audit-authn`; an existing `authn_audit` table |
 | [Models and schema](07-models-and-schema.md) | The six models, their tables and columns, the migration, the `default` connection, identity keys, datetimes and driver support |
+
+## Recipes
+
+Step-by-step guides for common tasks, from putting the stores on your database to single-use confirmation links and replay-safe webhooks: [authn-orm recipes](recipes/README.md).
 
 ## Where the stores run in the authn flow
 
@@ -76,7 +80,7 @@ export async function issueResetSecret(userUuid: string): Promise<string> {
 }
 ```
 
-Importing `@spinajs/authn-orm` registers the stores, the six models and the migration `AuthnInitial_2026_10_02_00_00_00`. `db.DefaultConnection` creates the `default` connection the models and the migration use. With `Migration.OnStartup`, resolving the `Orm` creates the tables, also when a store resolves it. With `authn.throttle.service` unset, the authn core picks `DbAuthnThrottle`, the only registered throttle besides `MemoryAuthnThrottle`.
+Importing `@spinajs/authn-orm` registers the stores, the six models and the migration `AuthnInitial_2026_10_02_00_00_00`. `db.DefaultConnection` creates the `default` connection the models and the migration use. `npx spinajs migrate-up` creates the tables; resolving the `Orm`, also through a store, runs no migration. With `authn.throttle.service` unset, the authn core picks `DbAuthnThrottle`, the only registered throttle besides `MemoryAuthnThrottle`.
 
 ## Supported databases
 

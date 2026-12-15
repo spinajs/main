@@ -146,7 +146,7 @@ The `Accept` header is matched with Express's `req.accepts()`, which honours lis
 With `@Consumes` on both the controller and a route, the route's declaration replaces the controller's on that route.
 
 ```ts sample
-import { BaseController, BasePath, Body, Consumes, Ok, Post } from '@spinajs/http';
+import { BaseController, BasePath, Body, BodyField, Consumes, Ok, Post } from '@spinajs/http';
 
 @BasePath('imports')
 @Consumes('application/json')
@@ -158,7 +158,8 @@ export class ImportsController extends BaseController {
 
   @Post('csv')
   @Consumes('text/csv')
-  public csv(@Body() rows: string) {
+  // The text parser reads text/csv only when http.bodyParsers.text.type lists it; @BodyField() takes that text whole.
+  public csv(@BodyField() rows: string) {
     return new Ok({ size: rows.length });
   }
 }
@@ -558,7 +559,7 @@ export class SearchController extends BaseController {
 | `immutable: true` | `immutable` (RFC 8246) |
 | `vary: ['Cookie', 'Accept-Language']` | `Vary: Cookie, Accept-Language` on every reply except an error reply `CacheControl` marks `no-store`, added to what CORS, the answer or another hook already put in `Vary`, each field once. `['*']` alone sends `Vary: *` |
 
-`maxAge` and `staleWhileRevalidate` must be non-negative integers, and `public` and `private` exclude each other; another value throws `InvalidArgument` when the route is built. A `Cache-Control` the answer set itself (`IResponseOptions.Headers`) or an earlier step set on `res` (the `no-store` of an authenticated request) is kept. With `CacheControl` on both the controller and the route, the route's wins: its `onAfter` runs first. A reply that depends on a request header (a session cookie, `Accept-Language`) must name it in `vary`, or a shared cache serves one client's reply to another. A field name that is not an HTTP token, an empty string, or `*` next to a name throws `InvalidArgument` when the route is built. In your own `onAfter` hook, `appendVary(res, ctx.response, ['X-Tenant'])` adds fields the same way.
+`maxAge` and `staleWhileRevalidate` must be non-negative integers, and `public` and `private` exclude each other; another value throws `InvalidArgument` when the route is built. A `Cache-Control` the answer set itself (`IResponseOptions.Headers`) or an earlier step set on `res` (the `no-store` of an authenticated request) is kept. With `CacheControl` on both the controller and the route, the route's wins: its `onAfter` runs first. A reply that depends on a request header (a session cookie, `Accept-Language`) must name it in `vary`, or a shared cache serves one client's reply to another. A field name that is not an HTTP token, an empty string, or `*` next to a name throws `InvalidArgument` when the route is built. In your own `onAfter` hook, `appendVary(res, ctx.response, ['X-Tenant'])` adds fields the same way. `spinajs doctor` reports `CacheControl` where it never runs or has nothing to cache (`CACHE001`), and `public: true` on a route with `@Access` or `@Policy` that names no `vary` (`CACHE004`).
 
 `NoStore` sets `Cache-Control: no-store` and `Pragma: no-cache` on every reply of the route: in `onBefore`, so a reply the action writes to `res` itself has them, and again in `onAfter`, so they win over a `Cache-Control` the answer set itself and go out with error replies. Use it for answers that hold a secret: a token, a share link. A refusal of the policy gate comes before it and does not get them.
 
@@ -635,20 +636,7 @@ The route documentation says so too:
 - `onFinish` runs exactly once per request, after `finish`, or after `close` when the client went away (`ctx.aborted: true`). A streamed reply (SSE, a pipe) the client closed is `aborted` too, although its status and headers were sent: `ctx.res.headersSent` is then `true`.
 - `ctx.settled` resolves once the action ended, with `error` set when it threw. After `aborted` the response is gone but the action runs on: `await ctx.settled` to learn whether it committed. A request whose action did not run (a policy or `onBefore` refusal, an early answer, a replay, a client gone before an `onAround` could proceed) resolves once the chain answered or stopped without it, with the error it answered. A deadline 504 sent in place of a running action does not resolve it: the action does. It is the same promise for every hook of the request, and it never rejects. An `onFinish` that waits on it should bound the wait: an action may never end.
 - A singleton middleware resolved with different options keeps the first ones; use `@NewInstance()` for configurable middlewares. This holds across a global entry and a `@Middleware` of the same class too.
-
-## Migrating from the positional hooks
-
-The 4.x hooks take one context object; the positional arguments and `onResponse` are gone. A middleware that still defines `onResponse`, itself or through a base class, fails the route registration with `RouteRegistrationException`: it would otherwise compile and never run.
-
-| Before | Now |
-| --- | --- |
-| `onBefore(req, res, route, controller)` | `onBefore({ req, res, route, controller, path, storage })`; may return a `Response` |
-| `onResponse(response, route, controller)` | `onAfter(ctx)` with `ctx.response`; it now also runs for error replies: return early when `ctx.error !== undefined` to keep success-only behaviour. A leftover `onResponse` fails the registration |
-| `onAfter(req, res, route, controller)`, success only | `onAfter(ctx)`, for every reply, before it is sent |
-| `res.on('finish', …)` registered in `onBefore` | `onFinish(ctx)` |
-| `(response as any).responseData = …` | `ctx.response.data = …`; `ctx.response.statusCode = …`; `ctx.response.setHeader(…)` |
-| `onAfter` order: inner stage first, declaration order within a stage | the exact reverse of the entry order: a route's middleware before the controller's, the last declared before the first |
-| `@Accepts` mounted an anonymous class | it mounts `AcceptsMiddleware` |
+- `onResponse` is not a hook. A middleware that defines it, itself or through a base class, fails the route registration with `RouteRegistrationException`: it would otherwise compile and never run.
 
 ## Best practices
 

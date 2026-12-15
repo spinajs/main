@@ -1,13 +1,14 @@
 import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
+import { DI } from '@spinajs/di';
 import { ConcurrencyConflict, InvalidOperation } from '@spinajs/exceptions';
 import { Orm } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
-import { admitTenant, tenantRegistry } from '@spinajs/tenancy';
+import { TenantChangeBus, admitTenant, tenantRegistry } from '@spinajs/tenancy';
 import type { TenantRecord, TenantState } from '@spinajs/tenancy';
 import { DateTime } from 'luxon';
-import { DbTenantRegistry, TENANCY_CONNECTION, TENANTS_TABLE, TenantModel, TenantStateService, tenantModels } from '../src/index.js';
+import { DbTenantRegistry, TENANCY_CONNECTION, TENANTS_TABLE, TenantModel, TenantModels, TenantStateService } from '../src/index.js';
 import { bootApp } from './support/app.js';
 import { everywhere, inTenant } from './support/scope.js';
 import { clearTenants, seedTenant } from './support/tenants.js';
@@ -95,6 +96,44 @@ describe('DbTenantRegistry', function () {
     expect((await cached.get('t1'))?.name).to.eq('Acme');
   });
 
+  it('publishes the moved tenant on the TenantChangeBus, and nothing for a move that fails', async () => {
+    const seen: Array<string | undefined> = [];
+    const stop = (await app.resolve(TenantChangeBus)).subscribe((change) => seen.push(change.tenant));
+    try {
+      const states = await app.resolve(TenantStateService);
+      await states.transition('t1', 'suspended');
+      await expect(states.transition('t1', 'deleted')).to.be.rejectedWith(InvalidOperation);
+    } finally {
+      stop();
+    }
+    expect(seen).to.deep.eq(['t1']);
+  });
+
+  it('announces a move made inside a transaction once it commits, and nothing when it rolls back', async () => {
+    const driver = (await app.resolve(Orm)).Connections.get(TENANCY_CONNECTION);
+    if (!driver) throw new Error('no tenancy connection');
+    const states = await app.resolve(TenantStateService);
+    const seen: Array<string | undefined> = [];
+    const stop = (await app.resolve(TenantChangeBus)).subscribe((change) => seen.push(change.tenant));
+    try {
+      await driver.transaction(async () => {
+        await states.transition('t1', 'suspended');
+        expect(seen).to.deep.eq([]);
+      });
+      expect(seen).to.deep.eq(['t1']);
+
+      const rolledBack = driver.transaction(async () => {
+        await states.transition('t1', 'active');
+        throw new Error('rolled back');
+      });
+      await expect(rolledBack).to.be.rejectedWith('rolled back');
+    } finally {
+      stop();
+    }
+    expect(seen).to.deep.eq(['t1']);
+    expect((await TenantModel.where('id', 't1').first())?.state).to.eq('suspended');
+  });
+
   it('still moves a tenant whose row it cannot read, drops it from the cache, then refuses the row', async () => {
     const cached = await tenantRegistry();
     expect((await cached.get('t1'))?.state).to.eq('active');
@@ -108,8 +147,9 @@ describe('DbTenantRegistry', function () {
   });
 
   it('gets a tenant by id, with no tenant scope although tenant models are declared', async () => {
-    expect(tenantModels().length).to.be.greaterThan(0);
-    expect(tenantModels().map((entry) => entry.model)).not.to.include(TenantModel);
+    const declared = DI.resolve(TenantModels).all();
+    expect(declared.length).to.be.greaterThan(0);
+    expect(declared.map((entry) => entry.model)).not.to.include(TenantModel);
     expect(await registry.get('t1')).to.deep.eq({ id: 't1', slug: 'acme', name: 'Acme', state: 'active', domains: ['acme.example', 'www.acme.example'], settings: {} });
     expect((await registry.get('t2'))?.placement).to.deep.eq({ kind: 'schema', schema: 't_t2' });
     expect(await registry.get('nope')).to.eq(undefined);

@@ -1,5 +1,5 @@
 import type { DocFileInfo } from '@docs-platform/model/content-rules';
-import type { IndexGroup } from '../navigation/index-groups.ts';
+import type { IndexGroup } from '@docs-platform/model/index-groups';
 
 export interface LlmsCustomSet {
   label: string;
@@ -19,7 +19,9 @@ export const LLMS_DETAILS = [
 export function packageSets(pages: readonly DocFileInfo[], groups: readonly IndexGroup[]): LlmsCustomSet[] {
   const descriptions = new Map<string, string>();
   for (const member of groups.flatMap((group) => group.members)) {
-    if (member.kind === 'package' && member.description !== undefined) descriptions.set(member.name, member.description);
+    if (member.kind !== 'package') continue;
+    const description = [member.packageKind, member.description].filter((part) => part !== undefined).join('. ');
+    if (description !== '') descriptions.set(member.name, description);
   }
   const ids = new Map<string, string[]>();
   for (const page of pages) ids.set(page.package, [...(ids.get(page.package) ?? []), page.id]);

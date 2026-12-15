@@ -90,7 +90,7 @@ describe('sqlite tableExists of a table in an attached database', function () {
     });
 
     it('reads sqlite_master of that schema after checking it is attached', async () => {
-      expect(await statementsDuring(() => exists('t_s', 's'))).to.deep.equal(['SELECT 1 FROM pragma_database_list WHERE name = ? COLLATE NOCASE', "SELECT name FROM `s`.sqlite_master WHERE type='table' AND name=? LIMIT 1;"]);
+      expect(await statementsDuring(() => exists('t_s', 's'))).to.deep.equal(["SELECT 1 AS found FROM (SELECT name FROM pragma_database_list UNION SELECT 'temp') WHERE name = ? COLLATE NOCASE", "SELECT name FROM `s`.sqlite_master WHERE type='table' AND name=? LIMIT 1;"]);
     });
 
     it('reads main when main is named', async () => {

@@ -63,4 +63,3 @@ A detached event, such as the `token.use` of a request authenticated by a token,
 
 - [Audit events of `@spinajs/authn`](../authn/06-audit-events.md): the events, listeners, blocking rules and the full mapping.
 - [Trails and guarantees](01-trails-and-guarantees.md): built-in trails, write modes and masking.
-- [Upgrading to 4.0](../upgrading/4.0.md#spinajsauthn-no-longer-logs-authentication-events): what replaced `AuthnEventSink` and the `authn_audit` table.

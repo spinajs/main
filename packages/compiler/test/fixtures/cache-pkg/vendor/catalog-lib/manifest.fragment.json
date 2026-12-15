@@ -1,0 +1,21 @@
+{
+  "manifestVersion": 2,
+  "package": { "name": "catalog-lib", "version": "1.0.0", "entry": "index.js", "outDir": "." },
+  "services": [],
+  "values": [],
+  "controllers": [],
+  "socketControllers": [],
+  "socketContracts": [],
+  "configModules": [],
+  "configUsages": [],
+  "models": [
+    { "id": "catalog-lib:Product", "className": "Product", "tableName": "products", "columns": [], "relations": [], "source": { "file": "src/index.ts", "line": 3, "col": 1, "package": "catalog-lib" } }
+  ],
+  "migrations": [],
+  "schedules": [],
+  "commands": [],
+  "queueMessages": [],
+  "cacheModels": [{ "model": "catalog-lib:Product", "ttl": "1h", "source": { "file": "src/index.ts", "line": 2, "col": 1, "package": "catalog-lib" } }],
+  "schemas": {},
+  "diagnostics": []
+}

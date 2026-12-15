@@ -23,6 +23,10 @@ npm install @spinajs/orm @spinajs/orm-mssql
 | [Value conversion](07-value-conversion.md) | `IsoDatetimeValueConverter`: `Date`, luxon `DateTime` and datetime strings as ISO 8601 in UTC |
 | [Extending the driver](08-extending-the-driver.md) | Every DI token the driver registers, how to subclass `MsSqlOrmDriver`, replace one token, or replace the driver everywhere |
 
+## Recipes
+
+Step-by-step guides for common tasks, from connecting with TLS to generated keys, `MERGE` upserts and T-SQL migrations: [orm-mssql recipes](recipes/README.md).
+
 ## Quick start
 
 Register the driver and point a connection at it.

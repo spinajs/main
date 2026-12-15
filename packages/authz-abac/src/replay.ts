@@ -1,6 +1,6 @@
 import { AuthzConfigError, PermissionRegistryImpl, parseCondition } from '@spinajs/authz';
 import type { ChangeRecord } from '@spinajs/authz';
-import { StoreUnreadable, StoredPolicySplicers, parseStoredPolicyName, stableStringify, storedPolicyName } from '@spinajs/authz-ir';
+import { StoreUnreadable, StoredPolicySplicers, boundTypes, parseStoredPolicyName, relationOn, stableStringify, storedPolicyName } from '@spinajs/authz-ir';
 import type { CaveatDef, KeyState, OpaqueRef, PolicyIR, RelationName, Rewrite, StoredEdge, StoredPlaceholder, TypeName } from '@spinajs/authz-ir';
 import { Injectable, Singleton } from '@spinajs/di';
 
@@ -28,7 +28,7 @@ const anyOf = (terms: Rewrite[]): Rewrite => (terms.length === 0 ? { priority: [
 function registryOf(ir: PolicyIR): PermissionRegistryImpl {
   const registry = new PermissionRegistryImpl();
   registry.register(
-    Object.entries(ir.permissions).map(([name, b]) => ({ name, types: [b.type] })),
+    Object.entries(ir.permissions).map(([name, b]) => ({ name, types: boundTypes(b) })),
     'replay',
   );
   registry.freeze();
@@ -82,9 +82,9 @@ export class PolicySplicer extends StoredPolicySplicers {
 
   locate(opaqueName: string, type: TypeName, relation: RelationName, ir: PolicyIR): StoredPlaceholder | undefined {
     const stored = parseStoredPolicyName(opaqueName);
-    const found = Object.entries(ir.permissions).flatMap(([permission, b]) => (['permit', 'deny'] as const).filter((side) => b.type === type && abacRelation(side, permission) === relation).map((side) => ({ permission, side })));
+    const found = Object.entries(ir.permissions).flatMap(([permission, b]) => (['permit', 'deny'] as const).filter((side) => relationOn(b, type) !== undefined && abacRelation(side, permission) === relation).map((side) => ({ permission, side })));
     // Two permissions whose names differ only in the characters a relation name cannot hold share the relation.
-    return stored === undefined || found.length !== 1 ? undefined : { ...stored, ...found[0] };
+    return stored === undefined || found.length !== 1 ? undefined : { ...stored, ...found[0], type };
   }
 
   async current(store: string): Promise<Array<{ key: string; image: unknown }>> {
@@ -107,7 +107,7 @@ export class PolicySplicer extends StoredPolicySplicers {
     if (at.store !== DB_POLICY_STORE_NAME) return placeholder;
     const compiled = this.compile(items, ir);
     if (compiled === undefined) return placeholder;
-    const own = (at.side === 'permit' ? compiled.permit : compiled.deny).get(at.permission) ?? [];
+    const own = (at.type === undefined ? (at.side === 'permit' ? compiled.permit : compiled.deny).get(at.permission) : (at.side === 'permit' ? compiled.permitAt : compiled.denyAt).get(at.permission)?.get(at.type)) ?? [];
     return { term: anyOf([...own, ...compiled.unknown]), caveats: compiled.caveats, opaque: compiled.opaque };
   }
 

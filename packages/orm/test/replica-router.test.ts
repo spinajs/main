@@ -4,7 +4,7 @@ import { ConnectionState, DefaultReplicaRouter, IDriverOptions, markWrite, OrmDr
 import { readRouteOf, withReadRoute } from '../src/read-route.js';
 
 function driver(name: string, options: Partial<IDriverOptions> = {}, state = ConnectionState.Connected): OrmDriver {
-  return { Options: { Name: name, Driver: 'fake', ...options }, State: state, CurrentTransaction: undefined } as unknown as OrmDriver;
+  return { Options: { Name: name, Driver: 'fake', ...options }, State: state, TransactionInScope: undefined } as unknown as OrmDriver;
 }
 
 const query = {} as QueryBuilder;
@@ -47,7 +47,7 @@ describe('DefaultReplicaRouter', () => {
   });
 
   it('answers the primary inside a transaction', () => {
-    const primary = { ...driver('main'), CurrentTransaction: { depth: 0 } } as unknown as OrmDriver;
+    const primary = { ...driver('main'), TransactionInScope: { depth: 0 } } as unknown as OrmDriver;
 
     expect(routerWith(primary, [driver('r1')]).pick(primary, query)).to.eq(primary);
   });
