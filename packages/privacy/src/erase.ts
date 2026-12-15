@@ -43,7 +43,6 @@ interface Write {
   readonly keys: readonly unknown[];
   /** undefined: nothing is written (a shared outward row). */
   readonly run?: () => Promise<number>;
-  /** The self-check of the step, after `run` in its transaction. */
   readonly check?: () => Promise<void>;
 }
 
@@ -203,10 +202,12 @@ function withAudit(report: ErasureReport, audit: ErasureReport['audit']): Erasur
 /** Collects every key inside the capture read scope, then writes as the caller, one transaction per connection. */
 export async function erase(e: Erasure, options: EraseOptions = {}): Promise<ErasureReport> {
   const writes = await captureReadScope().run(async () => writesOf(e, await subjectRows(e.rows, e.graph, e.plan, e.key)));
+  // Before the dry-run return: the connection order refuses too.
+  const groups = byConnection(e, writes);
   if (options.dryRun === true) return { subject: e.subject, dryRun: true, scope: e.scope, steps: writes.map((w) => stepReport(e, w, w.keys.length, false)) };
   const written = new Map<Write, number>();
   let failure: { readonly connection: string; readonly error: unknown } | undefined;
-  for (const [driver, group] of byConnection(e, writes)) {
+  for (const [driver, group] of groups) {
     try {
       const counts = await driver.transaction(async () => {
         const out: number[] = [];

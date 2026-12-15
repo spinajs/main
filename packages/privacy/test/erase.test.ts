@@ -9,7 +9,7 @@ import { runAcrossTenants, runInTenant } from '@spinajs/tenancy';
 
 import { ErasureFailed, PrivacyConfigError, PrivacyListener, privacy } from '../src/index.js';
 import type { ErasureReport, PrivacyEvent } from '../src/index.js';
-import { Alias, LetterPart, MailPart, NewsletterLink, NewsletterTag, RemoteLetter, RemoteNote, Stamp } from './models/erase.js';
+import { Alias, LetterPart, MailPart, NewsletterLink, NewsletterTag, RemoteLetter, RemoteNote, RemoteTag, Stamp } from './models/erase.js';
 import { Address, GRAPH_MODELS, Team, TeamMember } from './models/graph.js';
 import { Holder, Spot } from './models/keys.js';
 import { Seat } from './models/refused.js';
@@ -325,6 +325,22 @@ describe('erase across two connections through deleted rows', function () {
     failUsers = false;
     await eraseUser(42);
     expect(await row('letter_parts', 1)).to.include({ Text: null, LetterId: null });
+  });
+});
+
+describe('erase across two connections that each delete rows the other reaches through', function () {
+  this.timeout(30000);
+
+  before(async () => {
+    await boot({ extra: [RemoteLetter, LetterPart, RemoteTag] });
+    await seed({ users: [{ Id: 42, Email: 'ann@example.com', Name: 'Ann' }], newsletters: [{ Id: 20, UserId: 42, Email: 'a', SubscribedAt: '2026-01-01 00:00:00' }], letter_parts: [{ Id: 1, LetterId: 1, Text: 'secret' }] });
+    await (await sqlite('remote')).insert().into('remote_tags').values([{ Id: 1, NewsletterId: 20, Text: 'tag' }]);
+    await (await sqlite('remote')).insert().into('remote_letters').values([{ Id: 1, UserId: 42, Subject: 'hello' }]);
+  });
+  after(shutdown);
+
+  it('refuses a dry run as it refuses the real run', async () => {
+    for (const dryRun of [false, true]) await expect(privacy().erase({ type: 'users', id: 42 }, { allowUnreachable: true, dryRun })).to.be.rejectedWith(PrivacyConfigError, /no order of their commits/);
   });
 });
 

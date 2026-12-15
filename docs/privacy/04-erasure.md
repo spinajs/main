@@ -86,10 +86,12 @@ that committed before stay committed, as for any other failure.
 ```ts
 const report = await privacy().erase({ type: 'users', id: 42 }, { dryRun: true });
 report.dryRun; // true
-report.steps; // the same models, actions, keys and row counts a real run reports, every step committed: false
+report.steps; // the models, actions and keys a real run writes, every step committed: false
 ```
 
-A dry run applies the refusals and collects the keys, then returns. It writes nothing and tells no listener.
+A dry run applies the refusals, the connection order's included, and collects the keys and the number of rows each step
+would write, then returns. It writes nothing and tells no listener; as it runs no write, a self-check failure shows only
+in a real run.
 
 ## Refusals
 

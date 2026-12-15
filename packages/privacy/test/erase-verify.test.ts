@@ -73,7 +73,8 @@ describe('erase self-check and dry runs', function () {
     });
     const driver = (await DI.resolve(Orm)).Connections.get('sqlite');
     if (!driver) throw new Error('no sqlite connection');
-    await driver.insert().into('users').values([{ Id: 42, Email: 'ann@example.com', Name: 'Ann' }]);
+    await driver.insert().into('addresses').values([{ Id: 1, Street: 'Main 1' }]);
+    await driver.insert().into('users').values([{ Id: 42, Email: 'ann@example.com', Name: 'Ann', AddressId: 1 }]);
     await driver.insert().into('orders').values([
       { Id: 10, UserId: 42, DeliveryAddress: 'Main 1', Amount: 5 },
       { Id: 11, UserId: 42, DeliveryAddress: 'Main 1', Amount: 6 },
@@ -87,6 +88,7 @@ describe('erase self-check and dry runs', function () {
     ['Order', 11, 'still hold personal data'],
     ['Newsletter', 20, 'are not deleted'],
     ['NewsletterTag', 1, 'still reference deleted rows through NewsletterId'],
+    ['Address', 1, 'still hold personal data'],
   ];
   for (const [model, id, what] of cases) {
     it(`fails the step when a filter hid ${model} ${id} from the write, and rolls its connection back`, async () => {
@@ -107,11 +109,13 @@ describe('erase self-check and dry runs', function () {
     expect((await row('users', 42))?.Email).to.eq('erased:users:42');
   });
 
-  it('reports the counts of a real run without writing or telling listeners', async () => {
+  it('reports the keys a real run writes without writing or telling listeners', async () => {
     const dry = await erase42(true);
     expect(dry.dryRun).to.eq(true);
     expect(told).to.deep.eq([]);
     expect((await row('orders', 10))?.DeliveryAddress).to.eq('Main 1');
+    expect(await row('newsletters', 20)).to.not.eq(undefined);
+    expect((await row('newsletter_tags', 1))?.NewsletterId).to.eq(20);
     expect(counts(await erase42())).to.deep.eq(counts(dry));
   });
 });

@@ -4,10 +4,9 @@ import type { Erasure } from './erase.js';
 import type { Row } from './rows.js';
 import { valueOf } from './rows.js';
 
-/**
- * The self-check after each step, run inside the step's transaction and the capture read scope. The writes run as the
- * caller, so a filter of the app may have kept a row from them; the check reads past it and fails the step instead.
- */
+// The self-check after each step, run inside the step's transaction and the capture read scope. The writes run as the
+// caller, so a filter of the app may have kept a row from them; the check reads past it and fails the step instead.
+
 function unchanged(e: Erasure, model: string, left: readonly Row[], what: string): InvalidOperation {
   const pk = e.rows.pk(model);
   const keys = left.map((r) => e.rows.keyTextOf(model, valueOf(r, pk)));
@@ -16,7 +15,8 @@ function unchanged(e: Erasure, model: string, left: readonly Row[], what: string
 
 /** Drivers return booleans as 0/1 and may return numbers as text. */
 function holds(stored: unknown, erased: string | number | boolean | null): boolean {
-  if (erased === null) return stored === null || stored === undefined;
+  // undefined: the column did not come back, which proves nothing.
+  if (erased === null) return stored === null;
   if (typeof erased === 'boolean') return stored === erased || stored === Number(erased);
   return stored === erased || String(stored) === String(erased);
 }
@@ -38,6 +38,6 @@ export async function checkDeleted(e: Erasure, model: string, keys: readonly unk
 
 export async function checkNullified(e: Erasure, model: string, column: string, keys: readonly unknown[]): Promise<void> {
   const pk = e.rows.pk(model);
-  const left = (await e.rows.where(model, pk, keys, [pk, column])).filter((r) => valueOf(r, column) !== null && valueOf(r, column) !== undefined);
+  const left = (await e.rows.where(model, pk, keys, [pk, column])).filter((r) => valueOf(r, column) !== null);
   if (left.length > 0) throw unchanged(e, model, left, `still reference deleted rows through ${column}`);
 }
