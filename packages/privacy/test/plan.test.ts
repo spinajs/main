@@ -1,11 +1,18 @@
 import 'mocha';
 import { expect } from 'chai';
+import { ModelBase, Primary } from '@spinajs/orm';
 
 import { cascadePlan, graphFromOrm } from '../src/index.js';
 import type { GraphEdge, PersonalModels, RelationGraph } from '../src/index.js';
 import { Order, OrderNote, User, Newsletter } from './models/shop.js';
 import { Customer, CustomerNote, GRAPH_MODELS, Message, OrderItem, Team, TeamMember, TeamSettings } from './models/graph.js';
+import { byText } from '../src/graph.js';
 import { boot, shutdown } from './support/db.js';
+
+class Seat extends ModelBase<Seat> {
+  @Primary() public TeamId: number;
+  @Primary() public UserId: number;
+}
 
 const TABLE = new Map(
   Object.entries({
@@ -223,5 +230,14 @@ describe('graphFromOrm', () => {
     await boot({ extra: [...GRAPH_MODELS.keys()] });
     const allFixtureModels = [User, Order, OrderNote, Newsletter, Team, TeamMember, TeamSettings, Message, Customer, CustomerNote, OrderItem];
     expect(normalise(graphFromOrm(allFixtureModels))).to.deep.eq(normalise(fullGraph));
+  });
+
+  it('gives a model with a composite primary key no pk', () => {
+    const models = graphFromOrm([Seat, Order]).models;
+    expect([models.get('Seat')?.pk, models.get('Order')?.pk]).to.deep.eq(['', 'Id']);
+  });
+
+  it('sorts in code-point order, whatever the host locale', () => {
+    expect(['b', 'B', 'a', 'ch', 'h'].sort(byText)).to.deep.eq(['B', 'a', 'b', 'ch', 'h']);
   });
 });
