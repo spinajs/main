@@ -20,6 +20,14 @@ export class NewsletterLink extends ModelBase<NewsletterLink> {
   @BelongsTo(Newsletter, 'NewsletterId', 'Id') public Newsletter: SingleRelation<Newsletter>;
 }
 
+/** Several rows per user under a unique erased value: one statement per row. */
+export class Alias extends ModelBase<Alias> {
+  @Primary() public Id: number;
+  public UserId: number;
+  @PersonalData({ category: 'contact', erasedValue: 'unique' }) public Handle: string;
+  @BelongsTo(User, 'UserId', 'Id') public Owner: SingleRelation<User>;
+}
+
 /** On the second connection. */
 export class RemoteNote extends ModelBase<RemoteNote> {
   @Primary() public Id: number;
@@ -32,6 +40,7 @@ export const ERASE_MODELS: ReadonlyMap<ModelBaseClass, string> = new Map<ModelBa
   [NewsletterTag, 'newsletter_tags'],
   [NewsletterLink, 'newsletter_links'],
   [RemoteNote, 'remote_notes'],
+  [Alias, 'aliases'],
 ]);
 
 export const REMOTE_MODELS: ReadonlySet<ModelBaseClass> = new Set<ModelBaseClass>([RemoteNote]);
@@ -42,6 +51,10 @@ export const ERASE_TABLES: Readonly<Record<string, (t: TableQueryBuilder) => voi
     t.text('Label').notNull();
   },
   newsletter_links: (t) => t.int('NewsletterId').notNull(),
+  aliases: (t) => {
+    t.int('UserId').notNull();
+    t.text('Handle').notNull().unique();
+  },
 };
 
 export const REMOTE_TABLES: Readonly<Record<string, (t: TableQueryBuilder) => void>> = {

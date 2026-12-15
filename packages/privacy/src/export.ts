@@ -78,12 +78,6 @@ export async function subjectRows(rows: ModelRows, graph: RelationGraph, plan: E
     add(outward, o.model, found.own);
     add(shared, o.model, found.shared);
   }
-  // Shared through one key, own through another: shared.
-  for (const [model, list] of outward) {
-    const pk = rows.pk(model);
-    const elsewhere = new Set((shared.get(model) ?? []).map((r) => keyText(valueOf(r, pk))));
-    outward.set(model, list.filter((r) => !elsewhere.has(keyText(valueOf(r, pk)))));
-  }
   return { steps, outward, shared };
 }
 

@@ -15,6 +15,8 @@ report.steps;
 //  { model: 'Address', action: 'outward', rows: 1, keys: ['1'], … }]
 ```
 
+`keys` are the primary keys of the rows each step reached, as text: a `@Uuid()` key as the model holds it.
+
 ## What it writes
 
 - **`blank`**: the personal columns of the step's rows get their erased value (`null` by default, the model's

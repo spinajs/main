@@ -8,9 +8,10 @@ import type { CaptureInterest, CapturedWrite, OrmDriver, QueryBuilder } from '@s
 
 import { ErasureFailed, PrivacyConfigError, PrivacyListener, privacy } from '../src/index.js';
 import type { ErasureReport, PrivacyEvent } from '../src/index.js';
-import { NewsletterLink, NewsletterTag, RemoteNote } from './models/erase.js';
-import { GRAPH_MODELS } from './models/graph.js';
+import { Alias, NewsletterLink, NewsletterTag, RemoteNote } from './models/erase.js';
+import { GRAPH_MODELS, Team, TeamMember } from './models/graph.js';
 import { Holder, Spot } from './models/keys.js';
+import { Seat } from './models/refused.js';
 import { boot, shutdown } from './support/db.js';
 
 chai.use(chaiAsPromised);
@@ -84,8 +85,12 @@ describe('erase', function () {
   let first: ErasureReport;
 
   before(async () => {
-    await boot({ extra: [...GRAPH_MODELS.keys(), NewsletterTag] });
+    await boot({ extra: [...GRAPH_MODELS.keys(), NewsletterTag, Alias] });
     await seed(SEED);
+    await seed({ aliases: [
+      { Id: 1, UserId: 42, Handle: 'ann' },
+      { Id: 2, UserId: 42, Handle: 'annie' },
+    ] });
     first = await eraseUser(42);
   });
   after(shutdown);
@@ -97,6 +102,7 @@ describe('erase', function () {
     expect(await row('addresses', 1)).to.include({ Street: null, DoorCode: null, Internal: 'x' });
     expect(await row('newsletters', 20)).to.eq(undefined);
     expect(await row('newsletter_tags', 1)).to.include({ NewsletterId: null, Label: 'vip' });
+    expect([(await row('aliases', 1))?.Handle, (await row('aliases', 2))?.Handle]).to.deep.eq(['erased:aliases:1', 'erased:aliases:2']);
     expect(await row('messages', 30)).to.include({ Body: null });
     expect(await row('users', 7)).to.include({ Email: 'bob@example.com' });
     expect(first.steps.map((s) => [s.model, s.action, s.rows, s.keys, s.committed])).to.deep.include.members([
@@ -256,13 +262,14 @@ describe('erase across two connections', function () {
 
   before(async () => {
     await boot({
-      extra: RemoteNote,
+      // TeamMember is written before RemoteNote in plan order: the subject's connection still runs last.
+      extra: [RemoteNote, TeamMember, Team],
       register: (c: IContainer) => {
         c.register(FailsUserWrites).as(QueryMiddleware);
         c.register(Recording).as(PrivacyListener);
       },
     });
-    await seed({ users: [{ Id: 42, Email: 'ann@example.com', Name: 'Ann' }], orders: [{ Id: 10, UserId: 42, DeliveryAddress: 'Main 1', Amount: 5 }] });
+    await seed({ users: [{ Id: 42, Email: 'ann@example.com', Name: 'Ann' }], orders: [{ Id: 10, UserId: 42, DeliveryAddress: 'Main 1', Amount: 5 }], team_members: [{ Id: 1, TeamId: 5, UserId: 42, Nickname: 'ann' }] });
     await (await sqlite('remote')).insert().into('remote_notes').values([{ Id: 1, UserId: 42, Text: 'remote' }]);
   });
   after(shutdown);
@@ -279,6 +286,7 @@ describe('erase across two connections', function () {
     expect(err.message).to.match(/failed on connection sqlite \(users table locked\)/);
     expect(err.report.steps.map((s) => [s.model, s.committed])).to.deep.include.members([
       ['RemoteNote', true],
+      ['TeamMember', false],
       ['Order', false],
       ['User', false],
     ]);
@@ -304,6 +312,23 @@ describe('erase refusals', function () {
     await expect(privacy().erase({ type: 'users', id: 42 })).to.be.rejectedWith(PrivacyConfigError, /no data subject's plan reaches the personal models Device, Phonebook/);
     expect(privacy().plan('users').otherSubjects).to.include('CustomerNote');
     expect(step(await eraseUser(42), 'User')).to.deep.include({ rows: 1 });
+  });
+
+  it('refuses a model without a single-column primary key', async () => {
+    await boot({ extra: Seat });
+    await expect(eraseUser(42)).to.be.rejectedWith(PrivacyConfigError, /Seat has no single-column primary key; erasure writes rows by one key column/);
+  });
+
+  it('refuses a column found NOT NULL after the registry was built, erased to null', async () => {
+    await boot({ tables: false });
+    const orm = await DI.resolve(Orm);
+    await (await sqlite()).schema().createTable('orders', (t) => {
+      t.int('Id').primaryKey().autoIncrement();
+      t.int('UserId').notNull();
+      t.text('DeliveryAddress').notNull();
+    });
+    await orm.reloadTableInfo();
+    await expect(eraseUser(42)).to.be.rejectedWith(PrivacyConfigError, /Order.DeliveryAddress: the column is NOT NULL, so erasure needs an erasedValue/);
   });
 });
 
