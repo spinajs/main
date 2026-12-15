@@ -51,6 +51,14 @@ export class Guest extends ModelBase<Guest> {
   @BelongsTo(Home, 'HomeId', 'Id') public Home: SingleRelation<Home>;
 }
 
+/** Global, and keyed by a member id that names a member in every tenant. */
+export class MemberNote extends ModelBase<MemberNote> {
+  @Primary() public Id: number;
+  public MemberId: number;
+  @PersonalData({ category: 'other' }) public Text: string | null;
+  @BelongsTo(Member, 'MemberId', 'Id') public Member: SingleRelation<Member>;
+}
+
 export const TENANT_MODELS: ReadonlyMap<ModelBaseClass, string> = new Map<ModelBaseClass, string>([
   [Member, 'members'],
   [Purchase, 'purchases'],
@@ -58,6 +66,7 @@ export const TENANT_MODELS: ReadonlyMap<ModelBaseClass, string> = new Map<ModelB
   [Ticket, 'tickets'],
   [Home, 'homes'],
   [Guest, 'guests'],
+  [MemberNote, 'member_notes'],
 ]);
 
 export const TENANT_TABLES: Readonly<Record<string, (t: TableQueryBuilder) => void>> = {
@@ -76,6 +85,11 @@ export const TENANT_TABLES: Readonly<Record<string, (t: TableQueryBuilder) => vo
   people: (t) => {
     t.int('Id').primaryKey().autoIncrement();
     t.text('Name');
+  },
+  member_notes: (t) => {
+    t.int('Id').primaryKey().autoIncrement();
+    t.int('MemberId').notNull();
+    t.text('Text');
   },
   homes: (t) => {
     t.int('Id').primaryKey().autoIncrement();
