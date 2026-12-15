@@ -1,5 +1,7 @@
 import type { Class } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
+
+import { PrivacyConfigError } from './errors.js';
 import { SelectQueryBuilder, captureKeyText, createQuery, extractModelDescriptor } from '@spinajs/orm';
 import type { IModelDescriptor, ModelBase, Orm } from '@spinajs/orm';
 
@@ -47,8 +49,11 @@ export class ModelRows {
     return this.entry(id).descriptor;
   }
 
+  /** Rows are read and written by one key column: a part of a composite key would also name other people's rows. */
   public pk(id: string): string {
-    return this.descriptor(id).PrimaryKey[0];
+    const keys = this.descriptor(id).PrimaryKey;
+    if (keys.length !== 1) throw new PrivacyConfigError(`privacy: ${id} has ${keys.length === 0 ? 'no primary key' : `a composite primary key (${keys.join(', ')})`}; export and erasure need a single-column key on every model they read`);
+    return keys[0];
   }
 
   /** Rows of `id` whose `column` holds one of `values`, `chunk` values per statement; soft-deleted and archived rows included. */

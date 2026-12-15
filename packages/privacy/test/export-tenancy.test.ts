@@ -14,7 +14,7 @@ const expect = chai.expect;
 const SEED: Record<string, Record<string, unknown>[]> = {
   members: [
     { Id: 42, tenant_id: 'acme', Email: 'ann@acme.example' },
-    { Id: 43, tenant_id: 'globex', Email: 'bob@globex.example' },
+    { Id: 42, tenant_id: 'globex', Email: 'ann@globex.example' },
   ],
   purchases: [
     { Id: 1, tenant_id: 'acme', MemberId: 42, ShipTo: 'Acme street 1' },
@@ -36,9 +36,11 @@ describe('privacy export, two tenants', function () {
     });
     const driver = (await DI.resolve(Orm)).Connections.get('sqlite');
     if (!driver) throw new Error('no sqlite connection');
-    await runAcrossTenants('test seed', async () => {
-      for (const [table, rows] of Object.entries(SEED)) await driver.insert().into(table).values(rows);
-    });
+    for (const tenant of ['acme', 'globex']) {
+      await runInTenant(tenant, async () => {
+        for (const [table, rows] of Object.entries(SEED)) await driver.insert().into(table).values(rows.filter((r) => r.tenant_id === tenant));
+      });
+    }
   });
 
   after(shutdown);
@@ -47,5 +49,10 @@ describe('privacy export, two tenants', function () {
     const found = await runInTenant('acme', () => privacy().export({ type: 'members', id: 42 }));
     expect(found.models.Member).to.deep.eq([{ Id: 42, tenant_id: 'acme', Email: 'ann@acme.example' }]);
     expect(found.models.Purchase).to.deep.eq([{ Id: 1, tenant_id: 'acme', MemberId: 42, ShipTo: 'Acme street 1' }]);
+  });
+
+  it('holds both tenants\' rows only when run across tenants', async () => {
+    const found = await runAcrossTenants('test export', () => privacy().export({ type: 'members', id: 42 }));
+    expect(found.models.Purchase.map((p) => p.tenant_id)).to.have.members(['acme', 'globex']);
   });
 });

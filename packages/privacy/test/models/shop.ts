@@ -122,4 +122,8 @@ export const TABLES: Readonly<Record<string, (t: TableQueryBuilder) => void>> = 
     t.text('Email').notNull().unique();
     t.text('Name');
   },
+  seats: (t) => {
+    t.int('TeamId').notNull();
+    t.int('UserId').notNull();
+  },
 };

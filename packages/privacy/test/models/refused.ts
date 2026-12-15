@@ -1,5 +1,5 @@
-import { CreatedAt, Index, ModelBase, Primary } from '@spinajs/orm';
-import type { ModelBaseClass } from '@spinajs/orm';
+import { BelongsTo, CreatedAt, Index, ModelBase, Primary } from '@spinajs/orm';
+import type { ModelBaseClass, SingleRelation } from '@spinajs/orm';
 import { DateTime } from 'luxon';
 
 import { DataSubject, PersonalData } from '../../src/index.js';
@@ -67,6 +67,13 @@ export class TableUniqueNullable extends ModelBase<TableUniqueNullable> {
 
 export class Staff extends User {}
 
+/** No personal column, so the registry takes it; export refuses to read its rows by one part of the key. */
+export class Seat extends ModelBase<Seat> {
+  @Primary() public TeamId: number;
+  @Primary() public UserId: number;
+  @BelongsTo(User, 'UserId', 'Id') public Holder: SingleRelation<User>;
+}
+
 export const REFUSED_TABLES = new Map<ModelBaseClass, string>([
   [BadNotNull, 'bad_not_null'],
   [ConstantUniqueEmail, 'constant_unique_email'],
@@ -80,4 +87,5 @@ export const REFUSED_TABLES = new Map<ModelBaseClass, string>([
   [BadRetentionFrom, 'bad_retention_from'],
   [TableUniqueNullable, 'table_unique_nullable'],
   [Staff, 'staff'],
+  [Seat, 'seats'],
 ]);

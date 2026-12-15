@@ -11,6 +11,7 @@ import type { QueryBuilder } from '@spinajs/orm';
 import { PrivacyConfigError, PrivacyListener, privacy } from '../src/index.js';
 import type { PrivacyEvent } from '../src/index.js';
 import { GRAPH_MODELS } from './models/graph.js';
+import { Seat } from './models/refused.js';
 import { Order } from './models/shop.js';
 import { boot, shutdown } from './support/db.js';
 
@@ -142,5 +143,16 @@ describe('subject export', function () {
   it('reads past a filter that hides rows outside the capture read scope', async () => {
     expect((await Order.query().where('UserId', 42)).map((o) => o.Id)).to.deep.eq([10]);
     expect(ids((await privacy().export({ type: 'users', id: 42 })).models.Order)).to.include(HIDDEN_ORDER);
+  });
+});
+
+describe('subject export of a model with a composite key', function () {
+  this.timeout(30000);
+
+  before(() => boot({ extra: Seat }));
+  after(shutdown);
+
+  it('refuses to read its rows by one part of the key', async () => {
+    await expect(privacy().export({ type: 'users', id: 42 })).to.be.rejectedWith(PrivacyConfigError, /Seat has a composite primary key \(TeamId, UserId\)/);
   });
 });

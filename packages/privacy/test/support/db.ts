@@ -50,12 +50,13 @@ export async function boot(options: BootOptions = {}): Promise<PersonalDataRegis
   if (options.tables !== false) {
     const driver = orm.Connections.get('sqlite');
     if (!driver) throw new Error('boot: no sqlite connection');
-    for (const [table, columns] of Object.entries({ ...TABLES, ...GRAPH_TABLES, ...TENANT_TABLES })) {
+    for (const [table, columns] of Object.entries({ ...TABLES, ...GRAPH_TABLES })) {
       await driver.schema().createTable(table, (t) => {
         t.int('Id').primaryKey().autoIncrement();
         columns(t);
       });
     }
+    for (const [table, create] of Object.entries(TENANT_TABLES)) await driver.schema().createTable(table, create);
     await orm.reloadTableInfo();
   }
   return DI.resolve(PersonalDataRegistry);

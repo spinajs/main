@@ -26,11 +26,14 @@ export const TENANT_MODELS: ReadonlyMap<ModelBaseClass, string> = new Map<ModelB
 ]);
 
 export const TENANT_TABLES: Readonly<Record<string, (t: TableQueryBuilder) => void>> = {
+  // No primary key in the table: member 42 of acme and member 42 of globex are two rows.
   members: (t) => {
+    t.int('Id').notNull();
     t.text('tenant_id').notNull();
     t.text('Email');
   },
   purchases: (t) => {
+    t.int('Id').primaryKey().autoIncrement();
     t.text('tenant_id').notNull();
     t.int('MemberId').notNull();
     t.text('ShipTo');

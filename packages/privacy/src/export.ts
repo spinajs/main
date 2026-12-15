@@ -42,10 +42,13 @@ async function unsharedRows(rows: ModelRows, graph: RelationGraph, o: OutwardSte
   const pk = rows.pk(o.model);
   const shared = new Set<string>();
   for (const e of graph.edges.filter((x) => x.to === o.model)) {
-    const own = new Set((steps.get(e.from) ?? []).map(keyText));
-    const fromPk = rows.pk(e.from);
-    const referencing = await rows.where(e.from, e.column, distinct(candidates.map((c) => valueOf(c, e.toColumn))), [fromPk, e.column]);
-    const outside = new Set(referencing.filter((r) => !own.has(keyText(valueOf(r, fromPk)))).map((r) => keyText(valueOf(r, e.column))));
+    const values = distinct(candidates.map((c) => valueOf(c, e.toColumn)));
+    const keys = steps.get(e.from);
+    // Every row of a model outside the plan is outside it; only a step's rows need their keys, so only steps need a pk.
+    const fromPk = keys ? rows.pk(e.from) : undefined;
+    const own = new Set((keys ?? []).map(keyText));
+    const referencing = await rows.where(e.from, e.column, values, fromPk ? [fromPk, e.column] : [e.column]);
+    const outside = new Set(referencing.filter((r) => !fromPk || !own.has(keyText(valueOf(r, fromPk)))).map((r) => keyText(valueOf(r, e.column))));
     for (const c of candidates) if (outside.has(keyText(valueOf(c, e.toColumn)))) shared.add(keyText(valueOf(c, pk)));
   }
   return candidates.filter((c) => !shared.has(keyText(valueOf(c, pk))));
