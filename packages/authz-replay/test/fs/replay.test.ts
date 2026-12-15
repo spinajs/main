@@ -2,7 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { DecisionLogTap, FALSE, GLOBAL, PermissionRegistryImpl, TRUE } from '@spinajs/authz';
 import type { ChangeKind, DecisionLog, DecisionRecord } from '@spinajs/authz';
-import { FS_ACL_CONNECTION, FS_ACL_TABLE, FS_PERMISSIONS, FsAclRecord, OrmFileAclStore } from '@spinajs/authz-fs';
+import { FS_ACL_CONNECTION, FS_ACL_TABLE, FS_PERMISSIONS, FsAclRecord, OrmFileAclStore, fsToIR } from '@spinajs/authz-fs';
 import { canonicalize, mergeFragments, policyHash, replayDecision } from '@spinajs/authz-ir';
 import type { PolicyIR, ReplayDeps } from '@spinajs/authz-ir';
 import { AUTHZ_ASSIGNMENT_TABLE, AssignmentRecord, DbAssignmentStore, compileGrants, compileRoles, rbacToIR } from '@spinajs/authz-rbac';
@@ -32,13 +32,13 @@ function configFor(dialect: Dialect): Record<string, unknown> {
   };
 }
 
-/** What RbacModel.toIR compiles for one role `reader` holding `grant`, with the fs permissions registered. */
+/** What RbacModel.toIR and `@spinajs/authz-fs` compile for one role `reader` holding `grant`, with the fs permissions registered. */
 function fsIR(grant: GrantDef): PolicyIR {
   const registry = new PermissionRegistryImpl();
   registry.register(FS_PERMISSIONS, 'adapter:fs');
   registry.freeze();
   const graph = compileRoles([{ name: 'reader', extends: [], assignable: true, source: 'test', grants: [grant] }]);
-  const { ir, conflicts } = mergeFragments([rbacToIR(graph, compileGrants(graph, registry), registry)]);
+  const { ir, conflicts } = mergeFragments([rbacToIR(graph, compileGrants(graph, registry), registry), fsToIR()]);
   expect(conflicts).to.deep.equal([]);
   return ir;
 }

@@ -2,7 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import '@spinajs/log';
 import '@spinajs/orm-sqlite';
-import { FS_ACL_CONNECTION, FS_ACL_TABLE, FsAclRecord, OrmFileAclStore } from '@spinajs/authz-fs';
+import { FS_ACL_CONNECTION, FS_ACL_TABLE, FS_ANCESTRY, FsAclRecord, OrmFileAclStore } from '@spinajs/authz-fs';
 import { StoreUnreadable, TupleSourceGap } from '@spinajs/authz-ir';
 import type { ReplayChange } from '@spinajs/authz-ir';
 import { roleRelation } from '@spinajs/authz-rbac';
@@ -95,5 +95,23 @@ describe('FsAclRowContributor', function () {
 
   it('answers a reverse read as a gap: a row holds on paths no row lists', async () => {
     expect(await rejection(new FsAclRowContributor().currentReverse(ALICE, 'viewer', 'file'))).to.be.instanceOf(TupleSourceGap);
+  });
+});
+
+describe('FsAclRowContributor: the parents of fs refs', () => {
+  const c = new FsAclRowContributor();
+  const PARENT = { kind: 'ancestor', via: FS_ANCESTRY } as const;
+
+  it('serves the parent authz-fs declares and derives it from the path, nearest step first', () => {
+    expect([c.serves(PARENT), c.serves({ kind: 'ancestor', via: 'orm' }), c.serves({ kind: 'ancestor', via: '$global' })]).to.deep.equal([true, false, false]);
+    expect(c.derived({ type: 'file', id: 'uploads:reports/2026/q3.pdf' }, 'parent', PARENT)).to.deep.equal([{ type: 'dir', id: 'uploads:reports/2026' }]);
+    expect(c.derived({ type: 'dir', id: 'uploads:reports' }, 'parent', PARENT)).to.deep.equal([{ type: 'fs', id: 'uploads' }]);
+    expect(c.derived({ type: 'file', id: 'uploads:a.txt' }, 'parent', PARENT)).to.deep.equal([{ type: 'fs', id: 'uploads' }]);
+    expect(c.derived({ type: 'file', id: 'uploads:reports/q3.pdf' }, 'viewer', { kind: 'resolver', type: 'file', relation: 'viewer' })).to.equal(undefined);
+  });
+
+  it('refuses a ref that is no file or directory in the form fsRef builds', () => {
+    expect(() => c.derived({ type: 'file', id: 'no fs name' }, 'parent', PARENT)).to.throw(StoreUnreadable, /not a file or directory ref/);
+    expect(() => c.derived({ type: 'fs', id: 'uploads' }, 'parent', PARENT)).to.throw(StoreUnreadable, /not a file or directory ref/);
   });
 });
