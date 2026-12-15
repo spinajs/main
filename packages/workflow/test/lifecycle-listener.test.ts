@@ -6,7 +6,7 @@ import { DI } from '@spinajs/di';
 import { FaultInjector } from '@spinajs/durable';
 import type { FakeClock } from '@spinajs/durable/testing';
 import type { Log } from '@spinajs/log-common';
-import { Workflow, WorkflowDefinition, workflowDriver, WorkflowLifecycleListener, WorkflowService, type WorkflowContext, type WorkflowLifecycleEvent } from '../src/index.js';
+import { instanceSnapshot, Workflow, WorkflowDefinition, workflowDriver, WorkflowLifecycleListener, WorkflowService, type WorkflowContext, type WorkflowLifecycleEvent } from '../src/index.js';
 import { engine } from './support/engine.js';
 import { bootTestEnv, disposeTestEnv } from './support/env.js';
 import { TestCrash, TestFaults } from './support/faults.js';
@@ -98,6 +98,13 @@ export class LcWait extends WorkflowDefinition<null, unknown> {
   }
 }
 
+@Workflow('lc-tx-ok')
+export class LcTxOk extends WorkflowDefinition<null, string> {
+  public run(ctx: WorkflowContext<null>): Promise<string> {
+    return ctx.step('book', () => 'booked', { transactional: true });
+  }
+}
+
 const types = () => told.map((t) => t.event.type);
 const stepEvents = () => told.map((t) => t.event).filter((e) => e.type === 'step.finished');
 
@@ -177,6 +184,22 @@ describe('WorkflowLifecycleListener', () => {
     expect(types()).to.deep.equal(['instance.started']);
   });
 
+  it('tells a committed transactional step once, outside its transaction', async () => {
+    const driver = await workflowDriver();
+    const inTransaction: boolean[] = [];
+    const on = RecordingListener.prototype.on.bind(RecordingListener.prototype);
+    sinon.stub(RecordingListener.prototype, 'on').callsFake((event: WorkflowLifecycleEvent) => {
+      inTransaction.push(driver.CurrentTransaction !== undefined);
+      return on(event);
+    });
+    const { id } = await service.start('lc-tx-ok', null);
+    await (await engine()).tick();
+    expect((await instance(id)).Status).to.equal('completed');
+    expect(stepEvents()).to.have.length(1);
+    expect(stepEvents()[0]).to.deep.include({ step: 'book', kind: 'step', status: 'succeeded', attempt: 1 });
+    expect(inTransaction).to.not.include(true);
+  });
+
   it('tells no instance.finished while the instance is parked', async () => {
     const { id } = await service.start('lc-nap', null);
     const r1 = await engine();
@@ -230,6 +253,33 @@ describe('WorkflowLifecycleListener', () => {
     expect(told.map((t) => [t.event.type, t.event.instance.id, t.marker])).to.deep.equal([['instance.retry-requested', id, 'operator']]);
   });
 
+  it("retry() and signal() inside a caller's transaction tell nothing after its rollback", async () => {
+    const driver = await workflowDriver();
+    const { id } = await service.start('lc-fail', null);
+    const r1 = await engine();
+    await r1.tick();
+    clock.set(T0 + 1000);
+    await r1.tick();
+    told.length = 0;
+    await rejects(
+      driver.transaction(async () => {
+        await service.retry(id);
+        throw new Error('rollback');
+      }),
+    );
+    expect(types()).to.deep.equal([]);
+    const w = await service.start('lc-wait', null);
+    await (await engine()).tick();
+    told.length = 0;
+    await rejects(
+      driver.transaction(async () => {
+        await service.signal(w.id, 'go', null);
+        throw new Error('rollback');
+      }),
+    );
+    expect(types()).to.deep.equal([]);
+  });
+
   it('a listener that throws does not fail the workflow and is logged', async () => {
     mode = 'throw';
     const eng = await engine();
@@ -258,5 +308,12 @@ describe('WorkflowLifecycleListener', () => {
     told.length = 0;
     await service.cancel(id);
     expect(types()).to.deep.equal([]);
+    expect((await service.signal(id, 'go', null)).accepted).to.equal(false);
+    expect(types()).to.deep.equal([]);
+  });
+
+  it('a snapshot carries the instance tenant and trace parent', () => {
+    const traceParent = '00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01';
+    expect(instanceSnapshot({ Id: 'i', Workflow: 'w', Version: 2, Tenant: 'acme', TraceParent: traceParent })).to.deep.equal({ id: 'i', workflow: 'w', version: 2, tenant: 'acme', traceParent });
   });
 });
