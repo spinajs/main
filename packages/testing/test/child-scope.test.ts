@@ -1,6 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
-import { DI, AsyncService } from '@spinajs/di';
+import { DI, AsyncService, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { createTestApp, disposeTestApps } from '../src/index.js';
 
@@ -25,6 +25,37 @@ class ReachesRoot extends AsyncService {
   public async resolve(): Promise<void> {
     this.root = await DI.resolve(RootSvc);
     await super.resolve();
+  }
+}
+
+class ListedBase extends AsyncService {}
+
+@Injectable(ListedBase)
+class Listed extends ListedBase {
+  public disposals = 0;
+  public async dispose(): Promise<void> {
+    this.disposals++;
+  }
+}
+
+/** One root instance per name: a second name appends to the key the first one created. */
+@PerInstanceCheck()
+class Checked extends AsyncService {
+  public disposed = false;
+  constructor(public readonly name: string) {
+    super();
+  }
+  public __checkInstance__(options: unknown[]): boolean {
+    return options[0] === this.name;
+  }
+  public async dispose(): Promise<void> {
+    this.disposed = true;
+  }
+}
+
+class FailingRootSvc extends AsyncService {
+  public async dispose(): Promise<void> {
+    throw new Error('cannot close twice');
   }
 }
 
@@ -91,6 +122,64 @@ describe('createTestApp (child scope)', () => {
       expect(shared.disposed).to.be.true;
     } finally {
       DI.unregister(RootSvc);
+    }
+  });
+
+  it('disposes a root singleton cached under its class and a list key once', async () => {
+    const child = await createTestApp({ scope: 'child', bootstrap: false, config: {} });
+    const [listed] = await DI.resolve(Array.ofType(ListedBase));
+    await child.dispose();
+    expect((listed as Listed).disposals).to.equal(1);
+  });
+
+  it('drops an instance appended to a root key that existed before it, and keeps the older one', async () => {
+    DI.register(Checked).asSelf();
+    try {
+      const old = await DI.resolve(Checked, ['old']);
+      const child = await createTestApp({ scope: 'child', bootstrap: false, config: {} });
+      const added = await DI.resolve(Checked, ['new']);
+      await child.dispose();
+      expect(DI.RootContainer.Cache.get(Checked)).to.deep.equal([old]);
+      expect([old.disposed, added.disposed]).to.deep.equal([false, true]);
+    } finally {
+      DI.RootContainer.uncache(Checked);
+      DI.unregister(Checked);
+    }
+  });
+
+  it('leaves root singletons alone while a root app is booting', async () => {
+    DI.register(RootSvc).asSelf();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    try {
+      const child = await createTestApp({ scope: 'child', bootstrap: false, config: {}, resolve: [ReachesRoot] });
+      const leaked = child.container.get(ReachesRoot)!.root!;
+      const booting = createTestApp({ bootstrap: false, config: {}, register: () => gate });
+      await child.dispose();
+      expect(leaked.disposed).to.be.false;
+      release();
+      await (await booting).dispose();
+    } finally {
+      release();
+      DI.RootContainer.uncache(RootSvc);
+      DI.unregister(RootSvc);
+    }
+  });
+
+  it('warns about a root singleton that fails to dispose instead of failing the dispose, as a root restore does', async () => {
+    DI.register(FailingRootSvc).asSelf();
+    const warn = console.warn;
+    const warned: unknown[][] = [];
+    console.warn = (...args: unknown[]) => void warned.push(args);
+    try {
+      const child = await createTestApp({ scope: 'child', bootstrap: false, config: {} });
+      await DI.resolve(FailingRootSvc);
+      await child.dispose();
+      expect(warned).to.have.length(1);
+      expect(DI.RootContainer.Cache.has(FailingRootSvc)).to.be.false;
+    } finally {
+      console.warn = warn;
+      DI.unregister(FailingRootSvc);
     }
   });
 

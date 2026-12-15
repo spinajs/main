@@ -224,25 +224,29 @@ async function createRootApp(options: TestAppOptions): Promise<TestApp> {
 /**
  * Code that calls `DI.resolve()` caches root-registered singletons in root, past a child's isolation, and a later root
  * app's snapshot would keep them. A root app or a sibling child may still use them, so only the last open app drops
- * them: uncached first, then disposed, latest first, as a root restore does.
+ * them: uncached first, then disposed once each, latest first, with failures warned about, as a root restore does.
  */
 async function dropRootSingletonsSince(before: ReadonlyMap<string, unknown[]>): Promise<void> {
   if (rootClaim || open.size > 0) {
     return;
   }
-  const root = DI.RootContainer;
-  const added = [...root.Cache].filter(({ key }) => !before.has(key)).reverse();
-  for (const key of new Set(added.map((entry) => entry.key))) {
-    root.uncache(key);
+  const cache = DI.RootContainer.Cache;
+  await cache.settle(10);
+  const dropped = cache.droppedSince(before);
+  if (dropped.length === 0) {
+    return;
   }
+  const gone = new Set(dropped);
+  const kept = [...cache.snapshotState()].map(([key, list]): [string, unknown[]] => [key, list.filter((value) => !gone.has(value))]);
+  cache.restoreState(new Map(kept.filter(([, list]) => list.length > 0)));
   const errors: unknown[] = [];
-  for (const { value } of added) {
+  for (const value of dropped) {
     if (value instanceof Service) {
       await value.dispose().catch((err: unknown) => errors.push(err));
     }
   }
   if (errors.length > 0) {
-    throw errors[0];
+    console.warn(`${errors.length} root services failed to dispose properly after the last child test app:`, errors);
   }
 }
 
