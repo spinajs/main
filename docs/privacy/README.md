@@ -42,9 +42,9 @@ registry.personal(Order)?.columns; // [{ column: 'DeliveryAddress', category: 'a
 | Page | Covers |
 | --- | --- |
 | [Marking personal data](01-marking-personal-data.md) | `@PersonalData`, `@PersonalData.Model`, `@DataSubject`, `registerPersonalData`, erased values, retention, the start-up refusals, configuration |
+| [The cascade plan](02-cascade-plan.md) | `graphFromOrm`, `cascadePlan`: which rows belong to a data subject, and in which order they are erased |
 
-The package grows in steps. Coming next on top of the registry: a cascade plan from a data subject to every row that
-belongs to it, subject export, erasure, and retention on the scheduler. Integrations come as subpaths with optional
+The package grows in steps. Coming next: subject export, erasure, and retention on the scheduler. Integrations come as subpaths with optional
 peer dependencies, so an app installs only what it uses:
 
 | Subpath | Needs | Does |
