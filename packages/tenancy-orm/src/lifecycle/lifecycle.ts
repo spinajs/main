@@ -189,11 +189,12 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
     try {
       // The state and the bridges again under the lease, before the delete record is written: a resume, or an export
       // that recorded a bridge, between the read above and the claim must not leave a started deletion on the row.
-      const admit = (current: TenantModel): void => {
+      const admit = async (current: TenantModel): Promise<void> => {
         assertDeletable(current);
-        assertBridges(id, 'delete', current.lifecycleRecord(), here, known, leave);
+        const again = await installationBridges(id, 'delete');
+        assertBridges(id, 'delete', current.lifecycleRecord(), again.here, again.known, leave);
       };
-      await this.operate(id, 'delete', reason, (steps) => this.deleteSteps(id, record, plan, keepExport, leave, steps), admit);
+      await this.operate(id, 'delete', reason, (steps) => this.deleteSteps(id, record, plan, keepExport, steps), admit);
     } catch (err) {
       const stopped = err instanceof TenantDeletionStopped ? { stopped: { step: err.step, objects: err.objects } } : {};
       await recordLifecycleEvent({ action: 'tenant.delete', tenant: id, outcome: 'failed', reason, data: { ...data, error: messageOf(err), ...stopped } }).catch(() => undefined);
@@ -282,13 +283,10 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
   }
 
   /** TL-7: deleting, every data part, the schema, the rows children first, the drain, the final pass, deleted. */
-  protected async deleteSteps(id: string, record: TenantRecord, plan: TenantDataPlan, keepExport: boolean, leave: readonly string[], steps: LifecycleSteps): Promise<void> {
+  protected async deleteSteps(id: string, record: TenantRecord, plan: TenantDataPlan, keepExport: boolean, steps: LifecycleSteps): Promise<void> {
     const orm = await DI.resolve(Orm);
     // Read again under the lease: an export that ended between delete()'s first read and the claim is kept.
     const held = (await requireRow(id)).lifecycleRecord();
-    // Another process may have recorded a bridge since delete() read the installation's record; it is written and read again.
-    const again = await installationBridges(id, 'delete');
-    assertBridges(id, 'delete', held, again.here, again.known, leave);
     const keep: TenantExportTarget[] = keepExport ? (held.exports ?? []).map((e) => ({ fs: e.fs, path: e.path })) : [];
     await steps.step('deleting', async () => {
       if ((await requireRow(id)).state !== 'deleting') await (await this.states()).transition(id, 'deleting');
@@ -496,11 +494,11 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
    * step that throws is written down as failed, and the record of the operation goes when `body` returns. `admit`
    * checks the row again once the lease is held: what was read before may have changed until then.
    */
-  protected operate<T>(id: string, kind: LifecycleOperationKind, reason: string | undefined, body: (steps: LifecycleSteps) => Promise<T>, admit?: (row: TenantModel) => void): Promise<T> {
+  protected operate<T>(id: string, kind: LifecycleOperationKind, reason: string | undefined, body: (steps: LifecycleSteps) => Promise<T>, admit?: (row: TenantModel) => void | Promise<void>): Promise<T> {
     return this.leased(id, async (lease) => {
       const here = await lifecycleBridges();
       const row = await requireRow(id);
-      admit?.(row);
+      await admit?.(row);
       let state = row.lifecycleRecord();
       const running = state.operation;
       // A deletion may take over a provisioning that failed for good; nothing else takes over.
