@@ -1,0 +1,97 @@
+import 'mocha';
+import { expect } from 'chai';
+import { accessOf, permissionMatrix } from '@spinajs/authz-verify';
+import { InvalidArgument } from '@spinajs/exceptions';
+import { dataMap } from '@spinajs/manifest';
+import type { ModelEntry } from '@spinajs/manifest';
+
+import { AccessMatrixSource, EntryPointsSource, collectEvidence, manifestPolicy } from '../src/index.js';
+import type { EvidenceBundle } from '../src/index.js';
+import { authzSection, manifestWith, src, twoRoleIR, withPolicy } from './fixtures/manifest.js';
+
+const window = { from: new Date('2026-10-01T00:00:00Z'), to: new Date('2026-12-31T23:59:59Z') };
+const section = (bundle: EvidenceBundle, id: string): unknown => bundle.sections.find((s) => s.id === id)?.data;
+const model = (id: string, tableName: string): ModelEntry => ({ id, className: id.slice(id.indexOf(':') + 1), tableName, columns: [], relations: [], source: src() });
+
+describe('static evidence sections', () => {
+  it('access-matrix: rates every role against every permission as accessOf does', async () => {
+    const ir = twoRoleIR();
+    const manifest = manifestWith({ authz: withPolicy(ir) });
+    const data = (await new AccessMatrixSource().collect(manifest))!.data;
+    expect(section(await collectEvidence(manifest, window), 'access-matrix')).to.deep.equal(data);
+    const matrix = permissionMatrix(ir);
+    expect(data.roles).to.deep.equal(['accountant', 'clerk']);
+    expect(data.permissions).to.deep.equal(['invoice:approve', 'invoice:read']);
+    for (const role of data.roles) for (const p of data.permissions) expect(data.cells[role][p], `${role} ${p}`).to.equal(accessOf(matrix, `role:${role}`, p));
+    expect(data.cells).to.deep.equal({ accountant: { 'invoice:approve': 'always', 'invoice:read': 'always' }, clerk: { 'invoice:approve': 'never', 'invoice:read': 'always' } });
+    expect(data.everyone).to.deep.equal({});
+  });
+
+  it('access-matrix: a manifest without a policy IR omits the section and says why', async () => {
+    const bundle = await collectEvidence(manifestWith({ authz: authzSection() }), window);
+    expect(bundle.sections.map((s) => s.id)).to.not.include('access-matrix');
+    expect(bundle.notes).to.include('access-matrix: the manifest has no policy IR: run spinajs authz:compile, then spinajs build');
+  });
+
+  it('access-matrix: an IR that is not a valid policy IR is refused', () => {
+    expect(() => manifestPolicy('{"version":1}')).to.throw(InvalidArgument, 'not a policy IR');
+    const ir = twoRoleIR();
+    ir.permissions['invoice:read'] = { type: 'invoice', relation: 'missing', list: true, source: { origin: 'config:authz' } };
+    expect(() => manifestPolicy(JSON.stringify(ir))).to.throw(InvalidArgument, 'invalid');
+  });
+
+  it('entry-points: lists every entry point with its access, public ones flagged', async () => {
+    const authz = authzSection({
+      entryPoints: [
+        { kind: 'route', id: 'GET /health', access: [[{ type: 'Public', options: ['load balancer probe'] }]], source: src() },
+        { kind: 'route', id: 'POST /invoices', access: [[{ type: 'AccessPolicy', options: ['invoice:approve'] }]], source: src() },
+        { kind: 'route', id: 'GET /invoices', access: [[{ type: 'AccessPolicy', options: ['invoice:read', { allowAnonymous: true }] }]], source: src() },
+        { kind: 'route', id: 'GET /status', access: [[{ type: 'AccessPolicy', options: ['invoice:read'] }], [{ type: 'AllowAnonymous' }]], source: src() },
+        { kind: 'cli', id: 'invoices:close', access: [], system: 'unattended', source: src() },
+      ],
+    });
+    const rows = (await new EntryPointsSource().collect(manifestWith({ authz })))!.data;
+    expect(section(await collectEvidence(manifestWith({ authz }), window), 'entry-points')).to.deep.equal(rows);
+    expect(rows.map((r) => [r.kind, r.id, r.public, r.anonymous])).to.deep.equal([
+      ['cli', 'invoices:close', true, true],
+      ['route', 'GET /health', true, true],
+      ['route', 'GET /invoices', false, true],
+      ['route', 'GET /status', true, true],
+      ['route', 'POST /invoices', false, false],
+    ]);
+    expect(rows[0].system).to.equal('unattended');
+    expect(rows[1].access).to.deep.equal([[{ type: 'Public', options: ['load balancer probe'] }]]);
+  });
+
+  it('data-map: equals dataMap(manifest), and is omitted with a note when nothing is personal', async () => {
+    const manifest = manifestWith({ models: [model('app:User', 'users')], personalData: [{ model: 'app:User', subject: true, source: src() }, { model: 'app:User', column: 'Email', category: 'contact', source: src() }] });
+    expect(section(await collectEvidence(manifest, window), 'data-map')).to.deep.equal(dataMap(manifest));
+    const none = await collectEvidence(manifestWith(), window);
+    expect(none.sections).to.deep.equal([]);
+    expect(none.notes).to.deep.equal([
+      'access-matrix: the manifest has no policy IR: run spinajs authz:compile, then spinajs build',
+      'data-map: the manifest has no personalData section: no package declares @PersonalData or a data subject',
+      'entry-points: the manifest has no authz section: no package declares a resource, permission or entry point',
+    ]);
+  });
+
+  it('collectEvidence copies the manifest and policy hashes, orders sections by id and refuses a window that ends first', async () => {
+    const ir = twoRoleIR();
+    const manifest = manifestWith({ hash: 'b'.repeat(64), authz: withPolicy(ir), models: [model('app:User', 'users')], personalData: [{ model: 'app:User', subject: true, source: src() }] });
+    const bundle = await collectEvidence(manifest, window);
+    expect(bundle.manifestHash).to.equal('b'.repeat(64));
+    expect(bundle.policyHash).to.equal(manifest.authz?.policyHash);
+    expect(bundle.window).to.equal(window);
+    expect(bundle.sections.map((s) => [s.id, s.sources])).to.deep.equal([
+      ['access-matrix', ['manifest']],
+      ['data-map', ['manifest']],
+      ['entry-points', ['manifest']],
+    ]);
+    expect(bundle.notes).to.deep.equal([]);
+    expect((await collectEvidence(manifestWith(), window)).policyHash).to.equal(undefined);
+    await collectEvidence(manifest, { from: window.to, to: window.from }).then(
+      () => expect.fail('resolved'),
+      (e: unknown) => expect(e).to.be.instanceOf(InvalidArgument),
+    );
+  });
+});
