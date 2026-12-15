@@ -3,9 +3,10 @@ import { expect } from 'chai';
 import { audit } from '@spinajs/audit';
 import type { StoredAuditEvent } from '@spinajs/audit';
 import { MemoryAuditStore } from '@spinajs/audit/testing';
-import { AuthorizationModel, DecisionLog, FALSE, TRUE } from '@spinajs/authz';
+import { AuthorizationModel, DecisionLog, DefaultAuthzDomains, DefaultAuthzService, FALSE, TRUE } from '@spinajs/authz';
 import type { DecisionRecord, DecisionRequest, ModelCapabilities, Vote } from '@spinajs/authz';
 import { Access } from '@spinajs/authz-http';
+import { DI } from '@spinajs/di';
 import { BaseController, BasePath, Middleware, Ok, Param, Patch, RouteMiddleware } from '@spinajs/http';
 import type { IMiddlewareContext, MiddlewareStage } from '@spinajs/http';
 import type { TestApp } from '@spinajs/testing';
@@ -88,6 +89,16 @@ describe('Audit route middleware: the decision link', function () {
   this.timeout(20000);
 
   let app: TestApp | undefined;
+
+  // A child-container app (audit.test.ts has one) resolves the root AuthzService into the root cache, booted on a
+  // configuration without these permissions; a root app's snapshot then keeps it.
+  before(async () => {
+    const root = DI.RootContainer;
+    const stale = root.Cache.has(DefaultAuthzService) ? root.get(DefaultAuthzService) : undefined;
+    root.uncache(DefaultAuthzService);
+    root.uncache(DefaultAuthzDomains);
+    await stale?.dispose();
+  });
 
   beforeEach(() => {
     MemoryAuditStore.clear();
