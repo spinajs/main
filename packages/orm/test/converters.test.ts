@@ -216,6 +216,19 @@ describe('Orm converters', () => {
       expect(result).to.have.property('UserId', 42);
     });
 
+    it('writes a column that a has-many or many-to-many names as the foreign key of the other table', () => {
+      const model = mockModel(
+        [column('Id', { PrimaryKey: true, Nullable: false, IsForeignKey: true }), column('owner_id', { IsForeignKey: true })],
+        [
+          { Name: 'Members', ForeignKey: 'Id', Type: RelationType.ManyToMany, PrimaryKey: 'Id', Recursive: false },
+          { Name: 'Posts', ForeignKey: 'owner_id', Type: RelationType.Many, PrimaryKey: 'Id', Recursive: false },
+        ],
+        { Id: 5, owner_id: 3 },
+      );
+
+      expect(new StandardModelToSqlConverter().toSql(model)).to.deep.eq({ Id: 5, owner_id: 3 });
+    });
+
     it('passes a FK value a relation decides through the FK column converter', () => {
       const key = '0db8f7f5-56cd-4801-ac23-ad6d78bfec3f';
       const columns = [column('Id', { PrimaryKey: true, Nullable: false }), column('tag_id', { IsForeignKey: true, Converter: new UuidConverter() })];

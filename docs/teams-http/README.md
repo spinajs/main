@@ -10,6 +10,10 @@ npm install @spinajs/teams-http
 
 Its shipped config adds the controllers to the directory scan.
 
+## Recipes
+
+Step-by-step guides for a team admin screen, the invitation link flow and your own team routes: [teams-http recipes](recipes/README.md).
+
 ## Rate limits
 
 The routes that create teams or send mail carry a [`@RateLimit`](../http/18-throttling.md#the-options-form-configured-limits-answer-headers-key) that is on by default. Each reads `teams.http.rateLimit.<name>` once, when the route is mounted: an object overrides the shipped numbers, `false` takes the limit off the route.
@@ -44,6 +48,21 @@ export default config;
 ```
 
 An entry is `{ limit?, windowSeconds?, by?, headers? }` merged over the default (`by` is `'ip'` or `'principal'`), or `false`. The schema (module `teams.http.rateLimit`, registered by this package) refuses an unknown name and a value the middleware cannot enforce at boot.
+
+## Teams inside tenants
+
+With `@spinajs/tenancy-orm/teams` and `teams.tenancy: true`, mount `TenantMiddleware` (`@spinajs/tenancy-http`) on the
+team routes, for example globally with `http.routes.middlewares: ['TenantMiddleware']`. Every route then runs inside the
+request's tenant. A team, group or invitation of another tenant gets the answer of one that does not exist, and
+`GET /teams` lists the tenant's teams only. `POST /teams` for a root team checks `team:create` at the tenant, which
+`tenant.admin` holds.
+
+Import `@spinajs/teams-http/tenancy` as well: it marks `POST /invitations/accept` `@NoTenant()`, since a newcomer is in
+no tenant yet and the token is the authorisation; the acceptance then runs inside the invitation's tenant. Import it
+before the HTTP server mounts the controllers: a later import is not seen, and the route stays tenant-required (404, or 403 with
+`tenancy.http.unknownTenant: 403`).
+A session bound to another tenant also passes this route and joins the invitation's tenant; that is intended, since the
+token is the authorisation.
 
 ## Related packages
 

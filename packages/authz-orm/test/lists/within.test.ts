@@ -7,6 +7,7 @@ import type { AccessPlan, AuthzService, Principal, ResourceRef } from '@spinajs/
 import { testHost } from '@spinajs/authz-testing';
 import type { BuilderContext, ModelBase } from '@spinajs/orm';
 
+import { AUTHZ_RESOURCE_ANCESTOR_TABLE, AuthzResourceAncestor_2026_10_14_00_00_00 } from '../../src/ancestors/index.js';
 import { AccessResource, PlanTermCompiler } from '../../src/index.js';
 import { TestDb } from '../support/db.js';
 import type { Dialect } from '../support/db.js';
@@ -42,13 +43,15 @@ describe('.within()', function () {
   this.timeout(60000);
   let db: TestDb;
   let pg = false;
+  let my = false;
   let service: AuthzService;
   let plan: sinon.SinonStub;
   const undo: (() => void)[] = [];
 
   before(async () => {
     pg = await TestDb.postgresReachable();
-    db = await TestDb.open({ postgres: pg });
+    my = await TestDb.mysqlReachable();
+    db = await TestDb.open({ postgres: pg, mysql: my, mysqlShared: my });
   });
 
   after(async () => {
@@ -155,4 +158,43 @@ describe('.within()', function () {
       });
     });
   }
+
+  // The statement runs on 'mysql'; the authz connection is 'mysql-b', another database of the same server.
+  describe('mysql, the authz connection another database of the same server', () => {
+    let Doc: M;
+
+    before(function () {
+      if (!my) this.skip();
+    });
+
+    beforeEach(async () => {
+      const authz = db.driver('mysql-b');
+      await new AuthzResourceAncestor_2026_10_14_00_00_00().up(authz);
+      await insertLinks(authz, LINKS);
+      // The statement's own database has an ancestor table too, which AncestorRecord never writes.
+      await createAncestorTable(db, 'mysql');
+      await insertLinks(db.driver('mysql'), ['doc:d4>team:t1@1']);
+      Doc = await db.define({ name: 'Doc', columns: { flag: 'TEXT', title: 'TEXT' }, rows: ROWS, decorate: (c) => AccessResource('doc')(c) }, 'mysql');
+      await db.useAuthz('mysql-b');
+    });
+
+    afterEach(async () => {
+      await db.useAuthz('sqlite');
+      await db.clear();
+      await dropAncestorTable(db, 'mysql');
+      await db.raw(`DROP TABLE IF EXISTS \`${String(db.driver('mysql-b').Options.Database)}\`.${AUTHZ_RESOURCE_ANCESTOR_TABLE}`, [], 'mysql');
+    });
+
+    const listed = (q: () => Q) => runWithPrincipal(alice, async () => ids(await q().unscoped('within test')));
+
+    it('reads the ancestor table AncestorRecord writes, not the one of the statement connection', async () => {
+      expect(await listed(() => Doc.query().within(T1))).to.deep.equal(['d1', 'd2', 'd5']);
+      expect(await listed(() => Doc.query().within(G1))).to.deep.equal(['d2']);
+    });
+
+    it('reads its own database when AncestorRecord is on the statement connection', async () => {
+      await db.useAuthz('mysql');
+      expect(await listed(() => Doc.query().within(T1))).to.deep.equal(['d4']);
+    });
+  });
 });

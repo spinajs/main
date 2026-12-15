@@ -37,15 +37,22 @@ describe('@Column, @Index and @Model options', () => {
   it('@Index records indexes by name or by column list', () => {
     @Index(['Email'], { unique: true, name: 'people_email' })
     @Index(['LastName', 'FirstName'])
+    @Index(['TenantId', 'Code'], { unique: true, nullsNotDistinct: true })
     class Person extends ModelBase {}
     expect(Object.fromEntries(extractModelDescriptor(Person)!.Indexes!)).to.deep.equal({
       people_email: { name: 'people_email', columns: ['Email'], unique: true },
       'LastName,FirstName': { columns: ['LastName', 'FirstName'], unique: false },
+      'TenantId,Code': { columns: ['TenantId', 'Code'], unique: true, nullsNotDistinct: true },
     });
   });
 
   it('@Index needs a column', () => {
     expect(() => Index([])).to.throw(InvalidArgument, '@Index needs at least one column');
+  });
+
+  it('@Index nullsNotDistinct needs a unique index', () => {
+    expect(() => Index(['Code'], { nullsNotDistinct: true })).to.throw(InvalidArgument, '@Index nullsNotDistinct needs unique: true');
+    expect(() => Index(['Code'], { unique: false, nullsNotDistinct: true })).to.throw(InvalidArgument, '@Index nullsNotDistinct needs unique: true');
   });
 
   describe('@Model options', () => {

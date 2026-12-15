@@ -4,7 +4,7 @@ import chaiAsPromised from 'chai-as-promised';
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { DbTimeSource, SqlDbTimeSource } from '@spinajs/durable';
-import { ConcurrencyConflict, InvalidArgument, InvalidOperation, NotSupported, ResourceDuplicated } from '@spinajs/exceptions';
+import { ConcurrencyConflict, InvalidArgument, InvalidOperation, ResourceDuplicated } from '@spinajs/exceptions';
 import type { TestApp } from '@spinajs/testing';
 import { TenancyServices, TenantSwitchDenied, TenantUnavailable, currentTenant, runAcrossTenants, runInTenant, tenantRegistry } from '@spinajs/tenancy';
 
@@ -178,7 +178,7 @@ describe('provisioning a row-mode tenant', function () {
     await expect(lifecycle.provision({ id: 'acme', slug: 'Acme Ltd', name: 'A' })).to.be.rejectedWith(InvalidArgument, 'a slug is 1 to 64 characters');
     await expect(lifecycle.provision({ id: 'acme', slug: 'acme', name: ' ' })).to.be.rejectedWith(InvalidArgument, 'a tenant name is 1 to 128 characters');
     await expect(lifecycle.provision({ ...ACME, domains: ['*.acme.example'] })).to.be.rejectedWith(InvalidArgument, 'is not a host name a tenant can answer to');
-    await expect(lifecycle.provision({ ...ACME, placement: { kind: 'schema', schema: 't_acme' } })).to.be.rejectedWith(NotSupported, 'v4-tl-02b-provision-schema');
+    await expect(lifecycle.provision({ ...ACME, placement: { kind: 'schema', schema: 't_acme' } })).to.be.rejectedWith(InvalidArgument, 'the application has no schema-mode model');
     expect(await (await tenantRegistry()).get('acme')).to.eq(undefined);
   });
 

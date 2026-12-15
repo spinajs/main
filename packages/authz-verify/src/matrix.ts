@@ -6,6 +6,7 @@ import type { HolderRef, StoredRead } from './graph.js';
 import { explore, reachersOf } from './monotone.js';
 import type { Reacher } from './monotone.js';
 import { selectedReachers } from './select.js';
+import { bindingViews } from './views.js';
 import { matchesHolder } from './verdict.js';
 
 /**
@@ -97,7 +98,31 @@ function selectorRows(ir: PolicyIR): Array<[HolderRef, string]> {
   return [...rows.values()];
 }
 
+/** Per holder and permission, the strongest access over every type the permission is bound to. */
 export function permissionMatrix(ir: PolicyIR): PermissionMatrix {
+  const views = bindingViews(ir);
+  return views.length === 1 ? matrixOf(views[0]) : views.map(matrixOf).reduce(mergeMatrices);
+}
+
+function mergeMatrices(a: PermissionMatrix, b: PermissionMatrix): PermissionMatrix {
+  const holders = new Map([...a.holders, ...b.holders].map((h): [string, HolderRef] => [holderKey(h), h]));
+  const keys = [...holders.keys()].sort();
+  const permissions = [...new Set([...a.permissions, ...b.permissions])].sort();
+  const cell = (m: PermissionMatrix, h: string, p: Permission): Access => (own(m.cells, h) && own(m.cells[h], p) ? m.cells[h][p] : 'never');
+  const cells: Record<string, Record<Permission, Access>> = {};
+  for (const h of keys) cells[h] = Object.fromEntries(permissions.map((p) => [p, stronger(cell(a, h, p), cell(b, h, p))]));
+  const everyone: Record<Permission, Access> = {};
+  const opaque: Record<Permission, OpaqueRef[]> = {};
+  for (const p of permissions) {
+    const e = stronger(own(a.everyone, p) ? a.everyone[p] : 'never', own(b.everyone, p) ? b.everyone[p] : 'never');
+    if (e !== 'never') everyone[p] = e;
+    const refs = [...(own(a.opaque, p) ? a.opaque[p] : []), ...(own(b.opaque, p) ? b.opaque[p] : [])].filter((o, i, all) => all.findIndex((x) => x.kind === o.kind && x.name === o.name) === i);
+    if (refs.length > 0) opaque[p] = refs;
+  }
+  return { holders: keys.map((k) => holders.get(k)!), permissions, cells, everyone, opaque };
+}
+
+function matrixOf(ir: PolicyIR): PermissionMatrix {
   const a = new RewriteAutomaton(ir);
   const permissions = Object.keys(ir.permissions).sort();
   const holders = new Map<string, HolderRef>();

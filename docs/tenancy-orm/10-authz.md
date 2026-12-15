@@ -131,12 +131,18 @@ To let people of a partner tenant in, give them the role one by one, or use a se
 ## `authz:verify`
 
 When the policy states the rule above (`setsWithin: ['tenant']` on the role relations, which this package's
-configuration gives every app that installs it), `authz:verify` also checks `isolated('tenant')`: a principal whose
-roles all sit inside one tenant reaches nothing in another. It holds because of that rule. State your own
-`isolated('tenant', { except: [...] })` in the assertions file to list the holders that may cross (support staff at
-`$global`); it replaces the default. A policy that only has a type named `tenant`, without the rule, gets no default.
-The default runs only for an app that has an assertions file (`authz:verify` needs one to run), and the output does
-not mark the line as a default.
+configuration gives every app that installs it), `authz:verify` also checks `isolated('tenant', { except: ['public'] })`:
+a principal whose roles all sit inside one tenant reaches nothing in another. It holds because of that rule. A grant
+to everyone (`user:*`) reaches every principal by definition, so the default excuses it. Because every RBAC role
+relation admits `user:*`, the policy cannot show whether anyone made such a grant inside a tenant: `never(public, P)`
+is violated for every permission a role grants. Find grants to `user:*` at tenant scopes among the stored
+assignments. `public` also matches an anyone term (an ABAC permit to everyone): the default reports each permission
+one reaches as not decided (`AZV003`) and does not search it. State your own `isolated('tenant', …)` in the
+assertions file to list the holders that may cross (support staff at `$global`); it replaces the default. List
+`'public'` in it too, as the default does, or every role is a counterexample:
+`isolated('tenant', { except: ['public', 'role:support@$global'] })`. A policy that only has a type named `tenant`, without the rule, gets no default.
+The default runs only for an app that has an assertions file (`authz:verify` needs one to run), and the output lists
+it as `isolated(tenant, except public)`.
 
 ## Rows under their tenant
 
@@ -170,9 +176,9 @@ export class Contract extends ModelBase<Contract> {
   import '@spinajs/tenancy-orm/authz';
   ```
 
-## Rows without their tenant link: the upgrade
+## Rows without their tenant link
 
-A row of a tenant model written before this version, or inserted by a process without the entry, has no tenant link
+A row of a tenant model written before the entry was imported, or inserted by a process without it, has no tenant link
 in `authz_resource_ancestor`. Until it gets one, tenant roles do not reach it, and a role given to a set at that row
 (its parties, a team of it) or to a tenant's set at that row fails with `forbidden`: authz cannot tell the row's
 tenant, so `authz.rbac.setsWithin` refuses instead of guessing.
@@ -181,13 +187,13 @@ tenant, so `authz.rbac.setsWithin` refuses instead of guessing.
 authz.rbac.setsWithin: contract:31 has no tenant ancestor, though every contract lies under one; its ancestor link is missing, so the set rule cannot be judged. Rebuild the ancestors of contract (authz:ancestors-rebuild) and grant again
 ```
 
-Run once, after the upgrade and after any back-fill of a tenant column by SQL, for every tenant `@AccessResource`
+Run once after you add the entry, and after any back-fill of a tenant column by SQL, for every tenant `@AccessResource`
 type, from a CLI that imports the entry:
 
 ```bash
-npx spinajs authz:ancestors-verify contract --all-tenants "tenant ancestors after the upgrade"    # contract: missing contract:31>tenant:acme@1
-npx spinajs authz:ancestors-rebuild contract --all-tenants "tenant ancestors after the upgrade"   # contract: <n> rows
-npx spinajs authz:ancestors-verify contract --all-tenants "tenant ancestors after the upgrade"    # contract: ok
+npx spinajs authz:ancestors-verify contract --all-tenants "tenant ancestors after adding the entry"    # contract: missing contract:31>tenant:acme@1
+npx spinajs authz:ancestors-rebuild contract --all-tenants "tenant ancestors after adding the entry"   # contract: <n> rows
+npx spinajs authz:ancestors-verify contract --all-tenants "tenant ancestors after adding the entry"    # contract: ok
 ```
 
 In a CLI that does not load the entry the rebuild stops with `contract: rows link to tenant, which no @Parent of
@@ -196,7 +202,7 @@ link for `contract` at all, it is refused as well unless `--allow-empty` is adde
 security, run both commands as `tenancy.orm.rlsBypassRole` ([Rebuilding the ancestor table](#rebuilding-the-ancestor-table)):
 under another role the rebuild deletes every link of the type.
 
-The set rule can be trusted for every grant made after the upgrade by a process that imports the entry. The rule
+The set rule can be trusted for every grant made by a process that imports the entry. The rule
 learns that a row must lie under a tenant from the model's authz entry, and a process without the entry gives a
 `@Tenant()` model no tenant parent, so there a set at a row without its tenant link is still taken as lying under no
 tenant: make set grants only from processes that import the entry. A model whose tenant column is also declared

@@ -2,8 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { PGlite, type PGliteOptions } from '@electric-sql/pglite';
 import { Injectable, NewInstance } from '@spinajs/di';
-import { ConnectionState, MigrationLock, OrmException, QueryContext, SqlDialect, type ISupportedFeature, type OrmDriver } from '@spinajs/orm';
-import { PostgresMigrationLock, PostgresOrmDriver, pgEscapeIdentifier } from '@spinajs/orm-postgres';
+import { NotSupported } from '@spinajs/exceptions';
+import { ConnectionState, MigrationLock, OrmException, QueryContext, SqlDialect, type IDriverOptions, type ISupportedFeature, type OrmDriver } from '@spinajs/orm';
+import { PostgresMigrationLock, PostgresOrmDriver, hasSearchPathList, pgEscapeIdentifier, searchPathOf, searchPathSql } from '@spinajs/orm-postgres';
 import type pg from 'pg';
 
 import { PglitePool, PglitePoolView, pgCompatibleParsers } from './pool-adapter.js';
@@ -16,8 +17,11 @@ export { PGLITE_SQL_DIALECT } from './sql-dialect.js';
 
 /** `Options` of a PGlite connection entry. */
 export interface IPgliteDriverOptions {
-  /** Created when missing and made the session's search_path, as `Options.Schema` does on a server. */
-  Schema?: string;
+  /**
+   * One schema: created when missing and made the session's search_path, as `Options.Schema` does on a server. A list:
+   * the search path in order; nothing is created.
+   */
+  Schema?: string | string[];
   /** A `dumpDataDir()` tarball to start from: a file path ( JSON-safe ) or the Blob itself. */
   LoadDataDir?: string | Blob;
   /** PGlite's relaxedDurability: a query does not wait for the file system flush. */
@@ -80,7 +84,7 @@ export class PgliteOrmDriver extends PostgresOrmDriver {
 
     const options = (this.Options.Options ?? {}) as IPgliteDriverOptions;
     if (options.Shared) {
-      await this.connectShared(options.Shared, options.Schema ?? 'public');
+      await this.connectShared(options.Shared, searchPathOf(this.Options) ?? ['public'], !hasSearchPathList(this.Options));
     } else {
       await this.connectOwn(options);
     }
@@ -94,6 +98,16 @@ export class PgliteOrmDriver extends PostgresOrmDriver {
     this.setState(ConnectionState.Disconnected);
     await this.closePool();
     return this;
+  }
+
+  public optionsForSchemas(schemas: readonly string[], options: IDriverOptions = this.Options): IDriverOptions {
+    const extra: unknown = options.Options;
+    const shared: unknown = extra !== null && typeof extra === 'object' ? Reflect.get(extra, 'Shared') : undefined;
+    if (typeof shared !== 'string' || shared === '') {
+      throw new NotSupported(`driver ${this.constructor.name} cannot set the schemas of connection ${options.Name}: it names no Options.Shared, and a PGlite instance of its own cannot be opened a second time`);
+    }
+
+    return super.optionsForSchemas(schemas, options);
   }
 
   /** The database as a tarball for `Options.LoadDataDir`. Waits for the session, so never call it inside a transaction. */
@@ -117,9 +131,10 @@ export class PgliteOrmDriver extends PostgresOrmDriver {
     try {
       // A server session gets both from the pool's connection options.
       await db.exec(`SET TimeZone TO 'UTC'`);
-      if (options.Schema) {
-        const schema = pgEscapeIdentifier(options.Schema);
-        await db.exec(`CREATE SCHEMA IF NOT EXISTS ${schema}; SET search_path TO ${schema}`);
+      const path = searchPathOf(this.Options);
+      if (path) {
+        const create = hasSearchPathList(this.Options) ? '' : `CREATE SCHEMA IF NOT EXISTS ${pgEscapeIdentifier(path[0])}; `;
+        await db.exec(`${create}SET search_path TO ${searchPathSql(path)}`);
       }
 
       this.Pool = new PglitePool(db, await pgCompatibleParsers(db), this.resolvedPoolOptions().AcquireTimeout) as unknown as pg.Pool;
@@ -129,23 +144,24 @@ export class PgliteOrmDriver extends PostgresOrmDriver {
     }
   }
 
-  private async connectShared(name: string, schema: string): Promise<void> {
+  private async connectShared(name: string, path: readonly string[], create: boolean): Promise<void> {
     const { pool, release } = await acquireSharedPglite(name, this.resolvedPoolOptions().AcquireTimeout);
-    const searchPath = pgEscapeIdentifier(schema);
 
     try {
-      const client = await pool.connect();
-      try {
-        await client.query(`CREATE SCHEMA IF NOT EXISTS ${searchPath}`);
-      } finally {
-        client.release();
+      if (create) {
+        const client = await pool.connect();
+        try {
+          await client.query(`CREATE SCHEMA IF NOT EXISTS ${pgEscapeIdentifier(path[0])}`);
+        } finally {
+          client.release();
+        }
       }
     } catch (err) {
       release();
       throw err;
     }
 
-    this.Pool = new PglitePoolView(pool, searchPath, release) as unknown as pg.Pool;
+    this.Pool = new PglitePoolView(pool, searchPathSql(path), release) as unknown as pg.Pool;
   }
 
   private async closePool(): Promise<void> {

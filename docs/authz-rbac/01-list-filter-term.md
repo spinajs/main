@@ -45,6 +45,7 @@ sequenceDiagram
 | `subjects` | `string[]` | Subject keys whose assignments count: the principal (`type:id`), the wildcard (`type:*`) and every set it reaches (`type:id#role`). A term carries every subject. |
 | `roles` | `RbacPlanRole[]` | Roles that grant (permit term) or deny (deny term) the permission. |
 | `global` | `boolean` | `true`: assignments at `$global` count too. Deny terms set it; permit terms do not. |
+| `tagHolders` | `{ roles: string[]; scopeTypes?: string[] }[]` | Row level security only. Whose live assignments on the row's path carry a role's `tag` besides the granting assignment: the permit roles, grouped by the scope types they may be held at. `.accessible()` plans do not set it; without it only the granting assignment's own tag counts. |
 
 `RbacPlanRole`:
 
@@ -56,7 +57,7 @@ sequenceDiagram
 | `descendantsOnly` | `true` | At the row's ancestors only, never at the row (`implies` with `at: 'descendants'`). |
 | `relation` | `'owner' \| 'self'` | And the row's owner (or self) column names one of the principals among `subjects`. |
 
-`rbacPlanArgs(args)` returns the canonical form: subjects and scope types sorted and deduplicated, roles deduplicated and sorted. Equal plans are equal JSON, which keeps cache keys stable.
+`rbacPlanArgs(args)` returns the canonical form: subjects and scope types sorted and deduplicated, roles deduplicated and sorted, tag holder groups sorted and deduplicated. Equal plans are equal JSON, which keeps cache keys stable.
 
 ### Conditions it adds
 
@@ -194,49 +195,6 @@ await authz().admin().assign(actor, { subject: { type: 'user', id: '42' }, role:
 const tasks = await Task.where('status', 'open').accessible('task:read');
 // rbac.assignment { subjects: ['user:42'], roles: [{ role: 'project.viewer', scopeTypes: ['project'] }], global: false }
 // matches tasks under a project where user 42 holds a live project.viewer assignment
-```
-
-## Migration
-
-The SQL-text term API is gone. A custom term builds ORM conditions instead.
-
-| Removed | Use instead |
-| --- | --- |
-| `RbacAssignmentSql` | `RbacAssignmentTerm` |
-| `rbacAssignmentSql(args, row)` | `applyRbacAssignment(args, where, row)` |
-| `sqliteDateTime` | nothing; the term compares with `row.now()` |
-| `DEFAULT_MAX_PLAN_SUBJECTS`, `authz.rbac.maxPlanSubjects` | nothing; every subject is carried |
-| `RELATION_OWNER_OP`, `RELATION_SELF_OP`, `RelationPlanArgs` from `@spinajs/authz-rbac` | the same names from `@spinajs/authz-orm/plan` |
-
-Before:
-
-```ts
-import { PlanTermSql } from '@spinajs/authz';
-import type { SqlFragment, SqlRowContext } from '@spinajs/authz';
-import { RELATION_OWNER_OP, parseRbacPlanArgs, rbacAssignmentSql } from '@spinajs/authz-rbac';
-
-export class AuditedAssignmentSql extends PlanTermSql {
-  readonly op = 'rbac.assignment';
-  toSql(args: unknown, row: SqlRowContext): SqlFragment {
-    return rbacAssignmentSql(parseRbacPlanArgs(args), row);
-  }
-}
-```
-
-After:
-
-```ts
-import { PlanTermCompiler, RELATION_OWNER_OP } from '@spinajs/authz-orm/plan';
-import type { PlanRow } from '@spinajs/authz-orm/plan';
-import { applyRbacAssignment, parseRbacPlanArgs } from '@spinajs/authz-rbac';
-import type { IWhereBuilder } from '@spinajs/orm';
-
-export class AuditedAssignmentTerm extends PlanTermCompiler {
-  readonly op = 'rbac.assignment';
-  apply(args: unknown, where: IWhereBuilder<unknown>, row: PlanRow): void {
-    applyRbacAssignment(parseRbacPlanArgs(args), where, row);
-  }
-}
 ```
 
 ## Related

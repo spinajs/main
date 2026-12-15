@@ -208,6 +208,18 @@ describe('replayDecision', function () {
       expect(report.replay).to.equal('faithful');
       expect(report.reads.map((r) => r.key)).to.not.include('rc');
     });
+
+    it('splices from the binding of the record type', async () => {
+      const ir = irOf();
+      ir.types.page = { relations: {}, permissions: { open: { opaque: 'stored:abac:c' } } };
+      ir.permissions['doc:edit'] = { ...ir.permissions['doc:edit'], also: { page: 'open' } };
+      const w = await world(ir);
+      const switches = new Switches(w.log);
+      w.deps = { ...w.deps, splicers: [switches] };
+      await switches.set('rc', { store: 'c', open: true }, ms(-HOUR));
+      const report = await replayDecision(w.record({ ...u9, resource: { type: 'page', id: 'p1' } }), w.deps);
+      expect([report.replay, report.outcome, report.reads.map((r) => r.key)]).to.deep.equal(['faithful', { recorded: 'allow', replayed: 'allow' }, ['rc']]);
+    });
   });
 
   it('splices stored items: none at T replays an allow faithfully, a gap item stays opaque and is named', async () => {
