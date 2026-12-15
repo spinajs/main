@@ -9,7 +9,7 @@ import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 
 import { PersonalDataRegistry, PersonalDataScope } from '../../src/index.js';
-import { ERASE_MODELS, ERASE_TABLES, REMOTE_MODELS, REMOTE_TABLES } from '../models/erase.js';
+import { ERASE_MODELS, ERASE_TABLES, REMOTE_MODELS, REMOTE_TABLES, THIRD_MODELS, THIRD_TABLES } from '../models/erase.js';
 import { GRAPH_MODELS, GRAPH_TABLES } from '../models/graph.js';
 import { REFUSED_TABLES } from '../models/refused.js';
 import { TABLES } from '../models/shop.js';
@@ -17,7 +17,7 @@ import { KEY_MODELS, KEY_TABLES } from '../models/keys.js';
 import { TENANT_MODELS, TENANT_TABLES } from '../models/tenancy.js';
 import { TestPersonalDataScope } from './scope.js';
 
-const CONFIG = {
+export const CONFIG = {
   logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
   db: {
     DefaultConnection: 'sqlite',
@@ -63,7 +63,7 @@ export async function boot(options: BootOptions = {}): Promise<PersonalDataRegis
   // Mounted inside the app: its dispose restores the root registrations, which drops the model again.
   const tables = new Map([...REFUSED_TABLES, ...GRAPH_MODELS, ...TENANT_MODELS, ...ERASE_MODELS, ...KEY_MODELS]);
   for (const model of [options.extra ?? []].flat()) {
-    applyDecorator(Connection(REMOTE_MODELS.has(model) ? 'remote' : 'sqlite'), model);
+    applyDecorator(Connection(THIRD_MODELS.has(model) ? 'third' : REMOTE_MODELS.has(model) ? 'remote' : 'sqlite'), model);
     applyDecorator(Model(tables.get(model) ?? ''), model);
   }
   const { orm } = await migrateTestDatabase(app.container);
@@ -77,13 +77,15 @@ export async function boot(options: BootOptions = {}): Promise<PersonalDataRegis
       });
     }
     for (const [table, create] of Object.entries({ ...TENANT_TABLES, ...KEY_TABLES })) await driver.schema().createTable(table, create);
-    const remote = orm.Connections.get('remote');
-    if (!remote) throw new Error('boot: no remote connection');
-    for (const [table, columns] of Object.entries(REMOTE_TABLES)) {
-      await remote.schema().createTable(table, (t) => {
-        t.int('Id').primaryKey().autoIncrement();
-        columns(t);
-      });
+    // `third` exists only in a boot that configures it.
+    for (const [name, tables] of [['remote', REMOTE_TABLES], ['third', THIRD_TABLES]] as const) {
+      const other = orm.Connections.get(name);
+      for (const [table, columns] of other ? Object.entries(tables) : []) {
+        await other?.schema().createTable(table, (t) => {
+          t.int('Id').primaryKey().autoIncrement();
+          columns(t);
+        });
+      }
     }
     await orm.reloadTableInfo();
   }

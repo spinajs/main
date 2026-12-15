@@ -5,7 +5,7 @@ import type { Log } from '@spinajs/log-common';
 import { ErasureFailed, PrivacyConfigError } from './errors.js';
 import { subjectRows } from './export.js';
 import type { SubjectRows } from './export.js';
-import type { RelationGraph } from './graph.js';
+import type { GraphEdge, RelationGraph } from './graph.js';
 import { historyCheck } from './history-check.js';
 import type { PlannedStatement } from './history-check.js';
 import { tellPrivacyListeners } from './listener.js';
@@ -140,19 +140,26 @@ async function writesOf(e: Erasure, found: SubjectRows): Promise<Write[]> {
   return writes;
 }
 
-/** Model pairs [first, then]: rows of `first` are reached only through rows `then` deletes. */
+/**
+ * Model pairs [first, then]: rows of `first` are reached only through rows `then` writes away, by deleting a row a path
+ * enters or by nullifying a key a path walks.
+ */
 function reachedThroughDeletes(plan: ErasurePlan): [string, string][] {
   const deleted = new Set(plan.steps.filter((s) => s.action === 'delete').map((s) => s.model));
+  const nullified = (edge: GraphEdge) => plan.nullify.some((n) => n.edge.from === edge.from && n.edge.column === edge.column && n.edge.to === edge.to);
+  const cutters = (model: string): string[] =>
+    (plan.steps.find((s) => s.model === model)?.paths ?? []).flat().flatMap((edge) => [...(deleted.has(edge.to) ? [edge.to] : []), ...(nullified(edge) ? [edge.from] : [])]);
   const pairs: [string, string][] = plan.nullify.map((n) => [n.model, n.edge.to]);
-  for (const s of plan.steps) for (const path of s.paths) for (const edge of path) if (edge.to !== s.model && deleted.has(edge.to)) pairs.push([s.model, edge.to]);
-  for (const o of plan.outward) if (deleted.has(o.edge.from)) pairs.push([o.model, o.edge.from]);
+  for (const s of plan.steps) for (const c of new Set(cutters(s.model))) if (c !== s.model) pairs.push([s.model, c]);
+  for (const o of plan.outward) for (const c of new Set([...(deleted.has(o.edge.from) ? [o.edge.from] : []), ...cutters(o.edge.from)])) pairs.push([o.model, c]);
   return pairs;
 }
 
 /**
- * One transaction per connection. A connection whose rows are reached through rows another connection deletes commits
- * first: otherwise a failure between the two leaves rows a rerun cannot find. Among the rest, the order of their first
- * write, with the subject's connection as late as it can go, so a failure elsewhere leaves the subject row for a rerun.
+ * One transaction per connection. A connection whose rows are reached through rows another connection deletes or
+ * unlinks commits first: otherwise a failure between the two leaves rows a rerun cannot find. Among the rest, the order
+ * of their first write, with the subject's connection as late as it can go, so a failure elsewhere leaves the subject row
+ * for a rerun.
  */
 function byConnection(e: Erasure, writes: readonly Write[]): Map<OrmDriver, Write[]> {
   const groups = new Map<OrmDriver, Write[]>();
@@ -171,7 +178,7 @@ function byConnection(e: Erasure, writes: readonly Write[]): Map<OrmDriver, Writ
   while (left.length > 0) {
     const ready = left.filter((d) => [...(before.get(d) ?? [])].every((b) => order.includes(b)));
     if (ready.length === 0) {
-      throw new PrivacyConfigError(`privacy: erasure of ${e.subject} deletes rows on connections ${left.map((d) => d.Options.Name).join(', ')} through which each other's rows are reached; no order of their commits lets a rerun find them`);
+      throw new PrivacyConfigError(`privacy: erasure of ${e.subject} deletes or nullifies rows on connections ${left.map((d) => d.Options.Name).join(', ')} through which each other's rows are reached; no order of their commits lets a rerun find them`);
     }
     const next = ready.find((d) => d !== subject) ?? ready[0];
     order.push(next);
