@@ -7,8 +7,8 @@ import { WhereBoolean, SqlOperator } from '../enums.js';
 import type { Op } from '../enums.js';
 import { RelationType } from '../interfaces.js';
 import type { IWhereBuilder, ISelectQueryBuilder, IRelationDescriptor, WhereBranch } from '../interfaces.js';
-import { BetweenStatement, ExactlyStatement, ExistsQueryStatement, InQueryStatement, InSetStatement, InStatement, StartsWithStatement, RawQueryStatement, WhereQueryStatement, WhereStatement, Wrap, LazyQueryStatement, ColumnCompareStatement, SessionSettingStatement } from '../statements.js';
-import type { ConcatExpression, IQueryStatement, OuterColumn } from '../statements.js';
+import { BetweenStatement, ExactlyStatement, ExistsQueryStatement, InQueryStatement, InSetStatement, InStatement, StartsWithStatement, RawQueryStatement, WhereQueryStatement, WhereStatement, Wrap, LazyQueryStatement, ColumnCompareStatement, SessionSettingStatement, RoleMembershipStatement, PolicyExistsStatement } from '../statements.js';
+import type { ConcatExpression, IQueryStatement, OuterColumn, PolicyFilter } from '../statements.js';
 import type { ModelDataWithRelationDataSearchable, PickRelations, Unbox, WhereFunction } from '../types.js';
 import type { ModelBase } from '../model.js';
 import { Lazy, isNullOrWhitespace } from '@spinajs/util';
@@ -712,6 +712,21 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
   /** The text of the transaction-local session setting `setting` is `value`. */
   public whereSessionSetting(setting: string, value: string): this {
     return this.pushStatement(this._container.resolve<SessionSettingStatement>(SessionSettingStatement, [setting, { kind: 'equals', value }, this]));
+  }
+
+  /** `column` equals the text of the transaction-local session setting `setting`; an unset or empty setting matches no row. */
+  public whereColumnIsSessionSetting(column: string | Wrap, setting: string): this {
+    return this.pushStatement(this._container.resolve<SessionSettingStatement>(SessionSettingStatement, [setting, { kind: 'column', column }, this]));
+  }
+
+  /** The database user running the statement is a member of `role`, directly or through other roles. */
+  public whereMemberOfRole(role: string): this {
+    return this.pushStatement(this._container.resolve<RoleMembershipStatement>(RoleMembershipStatement, [role, this]));
+  }
+
+  /** `table` has a row level security policy that `filter` keeps; `whereNot()` around it asks for none. */
+  public wherePolicyExists(table: string, filter: PolicyFilter = {}): this {
+    return this.pushStatement(this._container.resolve<PolicyExistsStatement>(PolicyExistsStatement, [table, filter, this]));
   }
 
   public whereColumn(left: string | Wrap, operator: Op, right: string | Wrap | OuterColumn | ConcatExpression): this {

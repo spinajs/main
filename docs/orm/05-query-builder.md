@@ -132,21 +132,46 @@ All four except `orderByPk` throw `OrmException` for a model without a primary k
 
 #### Conditions on session settings
 
-Three conditions read a setting that `ConnectionSessionSettings` set for the transaction. They are meant for SQL the database stores and runs later for every session, such as a row level security policy. Postgres and PGlite only; other drivers throw `NotSupported` when the query compiles.
+Four conditions read a setting that `ConnectionSessionSettings` set for the transaction. They are meant for SQL the database stores and runs later for every session, such as a row level security policy. Postgres and PGlite only; other drivers throw `NotSupported` when the query compiles.
 
 | Method | Setting holds | Emits on PostgreSQL |
 | --- | --- | --- |
 | `whereInSessionList(column, setting)` | a JSON array of strings, `["a", "b"]` | `column IN (SELECT jsonb_array_elements_text(...))` |
 | `whereInSessionRecords(fields, setting, where?)` | a JSON array of objects, `[{ "type": "user", "id": "7" }]` | `(col1, col2) IN (SELECT e->>'type', e->>'id' FROM jsonb_array_elements(...) AS e WHERE e->>'kind' = ?)` |
 | `whereSessionSetting(setting, value)` | text | `current_setting(setting, true) = ?` |
+| `whereColumnIsSessionSetting(column, setting)` | text | `column = NULLIF(current_setting(setting, true), '')` |
 
 ```ts
 query.whereInSessionList('OwnerKey', 'app.subject_keys');
 query.whereInSessionRecords({ type: 'OwnerType', id: Wrapper.Text('OwnerId') }, 'app.principals', { tenant: 't1' });
 query.whereSessionSetting('app.bypass', 'on');
+query.whereColumnIsSessionSetting('TenantId', 'app.tenant');
 ```
 
-Both list conditions compare text, since the setting holds JSON strings: wrap a non-text column with `Wrapper.Text()`, or Postgres fails on a uuid or integer column. `fields` maps a field of each object to a column. `where` names field values the object must have; they are bound. Columns are qualified like `whereColumn()` columns. An unset or empty list setting is an empty list and matches no row. A setting name is a dotted identifier (`app.user`) and a field name an identifier; anything else, or `whereInSessionRecords()` with no field, throws `InvalidArgument`.
+Both list conditions compare text, since the setting holds JSON strings: wrap a non-text column with `Wrapper.Text()`, or Postgres fails on a uuid or integer column. `fields` maps a field of each object to a column. `where` names field values the object must have; they are bound. Columns are qualified like `whereColumn()` columns. An unset or empty list setting is an empty list and matches no row. `whereColumnIsSessionSetting()` compares the column with the setting's text, so it needs `Wrapper.Text()` on a uuid or integer column too; a wrapped column can no longer use an index on it. An unset or empty setting matches no row. A setting name is a dotted identifier (`app.user`) and a field name an identifier; anything else, or `whereInSessionRecords()` with no field, throws `InvalidArgument`.
+
+#### Conditions on the database role and the policy catalog
+
+Two more conditions read the database, not a setting the application sends, so a session cannot claim them. Like the session conditions they suit SQL the database stores, such as a row level security policy.
+
+| Method | True when | Emits on PostgreSQL |
+| --- | --- | --- |
+| `whereMemberOfRole(role)` | the database user running the statement is a member of `role`, directly or through other roles | `pg_has_role(?, 'MEMBER')` |
+| `wherePolicyExists(table, { permissive?, except? })` | `table` has a row level security policy that the filter keeps | `EXISTS (SELECT 1 FROM pg_catalog.pg_policy WHERE polrelid = ?::regclass ...)` |
+
+```ts
+// the all-tenants switch counts only for members of app_ops
+query.where(function () {
+  this.whereSessionSetting('app.tenant_all', 'on').whereMemberOfRole('app_ops');
+});
+
+// no permissive policy on invoice other than invoice_open
+query.whereNot(function () {
+  this.wherePolicyExists('invoice', { permissive: true, except: ['invoice_open'] });
+});
+```
+
+The role test is on `current_user`, which inside a `SECURITY DEFINER` function is the function's owner. A superuser is a member of every role. A role that does not exist makes the statement fail when the condition is evaluated; Postgres does not check it at `CREATE POLICY`. `permissive: true` counts only permissive policies, `false` only restrictive ones, unset both; `except` leaves policies out by name. For "no such policy" wrap the condition in `whereNot()`. `table` is a table name, not schema-qualified, resolved through the search path when the statement runs (when the policy is created, inside a policy); a table that does not exist fails the statement. An empty role or table name, an `except` that is not a list of non-empty names, or a `permissive` that is not a boolean throws `InvalidArgument`. Postgres and PGlite only; other drivers throw `NotSupported`.
 
 ### Columns and aggregates
 

@@ -367,7 +367,8 @@ export function outer(column: string | Wrap, levels = 1): OuterColumn {
 export type SessionSettingMatch =
   | { readonly kind: 'equals'; readonly value: string }
   | { readonly kind: 'list'; readonly column: string | Wrap }
-  | { readonly kind: 'records'; readonly fields: Readonly<Record<string, string | Wrap>>; readonly where: Readonly<Record<string, string>> };
+  | { readonly kind: 'records'; readonly fields: Readonly<Record<string, string | Wrap>>; readonly where: Readonly<Record<string, string>> }
+  | { readonly kind: 'column'; readonly column: string | Wrap };
 
 // The dialects write these names into SQL text, so only names that need no quoting pass.
 const SETTING_NAME = /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+$/;
@@ -375,7 +376,8 @@ const FIELD_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 /**
  * A condition on a setting that `ConnectionSessionSettings` set for the transaction: `equals` compares its text,
- * `list` and `records` read it as a JSON array of strings or of objects. An unset or empty setting is an empty list.
+ * `list` and `records` read it as a JSON array of strings or of objects (an unset or empty setting is an empty list),
+ * `column` compares a column with its text.
  */
 @NewInstance()
 export abstract class SessionSettingStatement extends QueryStatement {
@@ -404,6 +406,59 @@ export abstract class SessionSettingStatement extends QueryStatement {
           throw new InvalidArgument(`a session record field is an identifier, got '${name}'`);
         }
       }
+    }
+  }
+
+  public abstract build(): IQueryStatementResult;
+}
+
+/** The database user running the statement is a member of `Role`, directly or through other roles. */
+@NewInstance()
+export abstract class RoleMembershipStatement extends QueryStatement {
+  constructor(
+    public readonly Role: string,
+    protected _builder: WhereBuilder<any>,
+  ) {
+    super();
+    if (typeof Role !== 'string' || Role === '') {
+      throw new InvalidArgument('whereMemberOfRole(): name the role');
+    }
+  }
+
+  public abstract build(): IQueryStatementResult;
+}
+
+/** Which policies {@link PolicyExistsStatement} counts: `permissive` true or false narrows to that kind, `except` leaves names out. */
+export interface PolicyFilter {
+  readonly permissive?: boolean;
+  readonly except?: readonly string[];
+}
+
+/** `Table` has a row level security policy that `Filter` keeps, read from the engine's catalog when the statement runs. */
+@NewInstance()
+export abstract class PolicyExistsStatement extends QueryStatement {
+  public readonly Filter: PolicyFilter;
+
+  constructor(
+    public readonly Table: string,
+    filter: PolicyFilter,
+    protected _builder: WhereBuilder<any>,
+  ) {
+    super();
+    if (typeof Table !== 'string' || Table === '') {
+      throw new InvalidArgument('wherePolicyExists(): name the table');
+    }
+    if (filter.except !== undefined && !Array.isArray(filter.except)) {
+      throw new InvalidArgument('wherePolicyExists(): except is a list of policy names');
+    }
+    this.Filter = Object.freeze({ ...filter, ...(filter.except !== undefined ? { except: Object.freeze([...filter.except]) } : {}) });
+
+    // A null name would make `polname NOT IN (NULL)`, never true, so a negated read would pass whatever policies exist.
+    if (this.Filter.except?.some((name) => typeof name !== 'string' || name === '')) {
+      throw new InvalidArgument('wherePolicyExists(): a policy name in except is a non-empty string');
+    }
+    if (this.Filter.permissive !== undefined && typeof this.Filter.permissive !== 'boolean') {
+      throw new InvalidArgument(`wherePolicyExists(): permissive is true, false or left out, got ${String(this.Filter.permissive)}`);
     }
   }
 
