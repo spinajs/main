@@ -24,6 +24,19 @@ export async function requireRow(id: string): Promise<TenantModel> {
   return row;
 }
 
+/** True when the stored `lifecycle` text of `id` is JSON in a form other than the one JSON.stringify gives. */
+export async function lifecycleTextIsForeign(id: string): Promise<boolean> {
+  const rows: unknown = await (await tenancyDriver()).select().from(TENANTS_TABLE).columns(['lifecycle']).where('id', id);
+  const first: unknown = Array.isArray(rows) ? rows[0] : undefined;
+  const text: unknown = first !== null && typeof first === 'object' && 'lifecycle' in first ? first.lifecycle : undefined;
+  if (typeof text !== 'string') return false;
+  try {
+    return JSON.stringify(JSON.parse(text)) !== text;
+  } catch {
+    return false;
+  }
+}
+
 const rowsAffected = (result: unknown): number =>
   result !== null && typeof result === 'object' && 'RowsAffected' in result && typeof result.RowsAffected === 'number' ? result.RowsAffected : 0;
 
