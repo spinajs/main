@@ -152,13 +152,10 @@ Refused, with the row left as it was:
 - a `provisioning`, `deleting` or `deleted` tenant (`InvalidOperation` "cannot go from ... to suspended"). A running
   provisioning is not interrupted; its tenant is refused traffic until it is active anyway;
 - a resume of a tenant that is not `suspended`, a `deleting` one included, and of a suspended tenant whose lifecycle
-  record names a deletion (`InvalidOperation`): a deletion that started is finished, never undone by a resume. The
-  record is read before the statement, so a deletion that records itself while the resume runs is not seen by it and
-  the resume is done. Such a deletion is refused by the state instead: its first step, before it removes anything, is
-  the move from `suspended` to `deleting` (`delete()` is not built in this version). Nothing is removed, but the tenant
-  then stays `active` with the deletion's record: after any later suspension it cannot be resumed until the deletion is
-  run again or the record is cleared (an operator sets the row's `lifecycle` column to `NULL` while no lifecycle
-  operation holds the tenant);
+  record names a deletion (`InvalidOperation`): a deletion that started is finished, never undone by a resume;
+- a resume that a deletion overtook: the deletion wrote its record after the resume read the row (`ConcurrencyConflict`
+  "the deletion of tenant ... started while it was resumed"). The lifecycle record as read is a condition of the
+  resume's statement, so nothing is written, the tenant stays `suspended` and the deletion goes on;
 - a concurrent suspend and resume that moved the tenant between the read and the statement (`ConcurrencyConflict`
   "tenant ... changed while it was moved to ...; try again"): the row is as the other call left it. Nothing was
   written, so calling again is safe; the next call is done or refused by the state it then finds.

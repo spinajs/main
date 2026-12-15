@@ -413,7 +413,11 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
     const row = await requireRow(id);
     await this.admitSuspension(row, to);
     if (!(await row.writeSuspension(to, suspension))) {
-      await this.admitSuspension(await requireRow(id), to);
+      const current = await requireRow(id);
+      if (to === 'active' && current.lifecycleRecord().operation?.kind === 'delete') {
+        throw new ConcurrencyConflict(`tenancy-orm: the deletion of tenant "${id}" started while it was resumed; the deletion goes on and the tenant stays suspended`);
+      }
+      await this.admitSuspension(current, to);
       throw new ConcurrencyConflict(`tenancy-orm: tenant "${id}" changed while it was moved to ${to}; try again`);
     }
     await announce(id);
