@@ -2,7 +2,7 @@ import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { accessDescriptorOf, extractorType } from '@spinajs/authz-http';
-import { InvalidArgument } from '@spinajs/exceptions';
+import { InvalidArgument, ResourceNotFound } from '@spinajs/exceptions';
 import type { Principal, PrincipalRef } from '@spinajs/principal';
 import type { TenantRecord } from '@spinajs/tenancy';
 import { TenantMembership } from '@spinajs/tenancy-orm/authz';
@@ -11,7 +11,7 @@ import type { ExportReport, MigrationReport, TenantProvisionInput } from '@spina
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 
-import { TenantAdminService, TenantsAdmin } from '../src/admin/index.js';
+import { TenantAdminService, TenantStateConflict, TenantsAdmin } from '../src/admin/index.js';
 import { SILENT_LOGGER, seedTenants } from './support/source.js';
 
 chai.use(chaiAsPromised);
@@ -129,14 +129,14 @@ describe('the tenant admin routes', function () {
     await service.create({ id: 'acme', name: 'Acme', domains: ['acme.example'] });
     expect((await service.suspend('acme', { reason: 'unpaid' })).id).to.eq('acme');
     await service.export('acme', { fs: 'exports', path: 'acme' });
-    await service.delete('acme', { reason: 'gone', confirm: 'acme', keepExport: true });
-    await service.delete('acme', { reason: 'gone', confirm: 'acme', keepExport: 'yes' });
+    await service.delete('frozen', { reason: 'gone', confirm: 'frozen', keepExport: true });
+    await service.delete('frozen', { reason: 'gone', confirm: 'frozen', keepExport: 'yes' });
     expect(calls).to.deep.eq([
       ['provision', { id: 'acme', slug: 'acme', name: 'Acme', domains: ['acme.example'] }],
       ['suspend', 'acme', 'unpaid'],
       ['export', 'acme', { fs: 'exports', path: 'acme' }],
-      ['delete', 'acme', { reason: 'gone', keepExport: true }],
-      ['delete', 'acme', { reason: 'gone', keepExport: false }],
+      ['delete', 'frozen', { reason: 'gone', keepExport: true }],
+      ['delete', 'frozen', { reason: 'gone', keepExport: false }],
     ]);
 
     calls.length = 0;
@@ -145,6 +145,12 @@ describe('the tenant admin routes', function () {
     await expect(service.delete('acme', { reason: 'gone', confirm: 'globex' })).to.be.rejectedWith(InvalidArgument, 'confirm the deletion with "confirm": "acme"');
     await expect(service.delete('acme', { reason: 'gone' })).to.be.rejectedWith(InvalidArgument, 'confirm the deletion');
     await expect(service.delete('acme', { confirm: 'acme' })).to.be.rejectedWith(InvalidArgument, 'the body needs reason');
+    // Only a suspended tenant is deleted or resumed; an unknown one is not found.
+    await expect(service.delete('acme', { reason: 'gone', confirm: 'acme' })).to.be.rejectedWith(TenantStateConflict, 'tenant "acme" is active, not suspended');
+    await expect(service.resume('acme')).to.be.rejectedWith(TenantStateConflict);
+    for (const run of [() => service.suspend('nope', { reason: 'x' }), () => service.resume('nope'), () => service.migrate('nope'), () => service.export('nope', { fs: 'f', path: 'p' }), () => service.delete('nope', { reason: 'x', confirm: 'nope' })]) {
+      await expect(run()).to.be.rejectedWith(ResourceNotFound);
+    }
     expect(calls).to.deep.eq([]);
   });
 

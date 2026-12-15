@@ -17,8 +17,8 @@ the routes act through `TenantLifecycle`, `TenantDomainService`, `TenantSettings
 | `POST /tenants/:tenant/export` `{ "fs", "path" }` | `tenant:export` at the global scope |
 | `POST /tenants/:tenant/delete` `{ "reason", "confirm": "<tenant>", "keepExport"? }` | `tenant:delete` at the global scope |
 | `PUT /tenants/:tenant/domains` `{ "domains" }` | `tenant:settings.manage` at the global scope |
-| `PUT /tenants/:tenant/settings` `{ "path", "value" }`, `DEL /tenants/:tenant/settings?path=` | `tenant:settings.manage` at `tenant:<tenant>` |
-| `POST /tenants/:tenant/members` `{ "type", "id" }`, `DEL /tenants/:tenant/members/:type/:member` | `tenant:members.add` / `tenant:members.remove` at `tenant:<tenant>` |
+| `PUT /tenants/:tenant/settings` `{ "path", "value" }`, `DELETE /tenants/:tenant/settings?path=` | `tenant:settings.manage` at `tenant:<tenant>` |
+| `POST /tenants/:tenant/members` `{ "type", "id" }`, `DELETE /tenants/:tenant/members/:type/:member` | `tenant:members.add` / `tenant:members.remove` at `tenant:<tenant>` |
 
 The routes run with no tenant scope (`@NoTenant()`): they name the tenant they act on. The lifecycle permissions
 (`tenant:read` to `tenant:delete`) are checked at the global scope, and no role grants them by default: give them to
@@ -26,13 +26,21 @@ a role of the platform's operators and assign that role at the global scope. A r
 single tenant passes none of these routes, also not for its own tenant. The host names of a tenant are the
 platform's to hand out: `PUT /tenants/:tenant/domains` needs `tenant:settings.manage` at the global scope.
 
+`GET /tenants/:tenant` returns `settings` only to a caller who holds `tenant:settings.manage` at that tenant or
+`tenant:read` at the global scope; any other member gets the record without them. The routes expect tenancy-orm's
+tenant registry: `GET /tenants/:tenant` reads `tenantRegistry()` and `GET /tenants` reads the tenant table, so with
+another registry the two can disagree.
+
 ```json
 { "authz": { "rbac": { "roles": { "platform.operator": { "scopeTypes": ["$global"], "grants": ["tenant:read", "tenant:create", "tenant:suspend", "tenant:resume", "tenant:migrate", "tenant:export", "tenant:delete", "tenant:settings.manage"] } } } } }
 ```
 
 A deletion needs a suspended tenant, a `reason`, and `confirm` repeating the tenant id; a body without them is
-refused before the lifecycle is called. The deletion takes no `leaveBridges` over HTTP: leave a bridge with
+refused before the lifecycle is called. Deleting or resuming a tenant that is not suspended answers 409, and a
+tenant the registry does not know answers 404. The deletion takes no `leaveBridges` over HTTP: leave a bridge with
 `spinajs tenant:delete --leave-bridge` (see [Tenant commands](../tenancy-orm/09-admin-cli.md)).
 
 The member routes act as the caller: the authz admin checks that the caller may change the members of that tenant.
+A change it refuses answers 403 (for example a tenant admin removing a tenant owner), 404 or 409 by its code, as on
+the routes of `@spinajs/authz-http-admin`.
 With `@spinajs/tenancy-orm/teams` imported, removing a member also takes it out of the tenant's teams and groups.

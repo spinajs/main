@@ -3,7 +3,7 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { AccessDenied, AuthzAdminFailure } from '@spinajs/authz';
 
-import { TENANT_ADMIN_ROLE, TenantMembership, tenancyAuthz, tenantResource } from '../../src/authz/index.js';
+import { TENANT_ADMIN_ROLE, TENANT_OWNER_ROLE, TenantMembership, tenancyAuthz, tenantResource } from '../../src/authz/index.js';
 import { authzStack, grant, person } from './support/stack.js';
 
 chai.use(chaiAsPromised);
@@ -26,6 +26,7 @@ describe('the members of a tenant', function () {
 
     await members.add(admin, 'acme', member);
     expect(await authz.can(member, 'tenant:enter', tenantResource('acme'))).to.eq(true);
+    expect(await authz.can(member, 'tenant:members.add', tenantResource('acme'))).to.eq(false);
     await expect(members.add(outsider, 'acme', person('x'))).to.be.rejectedWith(AuthzAdminFailure);
     await expect(members.remove(outsider, 'acme', member)).to.be.rejectedWith(AccessDenied);
 
@@ -35,5 +36,15 @@ describe('the members of a tenant', function () {
 
     await members.remove(admin, 'acme', member);
     expect(await authz.can(member, 'tenant:enter', tenantResource('acme'))).to.eq(false);
+  });
+
+  it('takes every role the member holds at the tenant', async () => {
+    const owner = person('acme-owner');
+    const deputy = person('acme-deputy');
+    await grant(owner, TENANT_OWNER_ROLE, tenantResource('acme'));
+    await grant(deputy, TENANT_ADMIN_ROLE, tenantResource('acme'));
+    await new TenantMembership().remove(owner, 'acme', deputy);
+    const authz = await tenancyAuthz();
+    expect(await authz.can(deputy, 'tenant:enter', tenantResource('acme'))).to.eq(false);
   });
 });
