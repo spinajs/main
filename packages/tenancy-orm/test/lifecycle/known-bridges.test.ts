@@ -4,12 +4,13 @@ import chaiAsPromised from 'chai-as-promised';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import type { TestApp } from '@spinajs/testing';
 import { TenantDataPart, TenantExportStore, currentTenant, runInTenant } from '@spinajs/tenancy';
-import type { TenantDataPartContext, TenantRecord } from '@spinajs/tenancy';
+import type { TenantDataPartContext } from '@spinajs/tenancy';
 
 import { DefaultTenantLifecycle, TENANCY_BRIDGES_TABLE, TenancyBridges_2026_12_03_00_00_00, TenantLifecycle, TenantLifecycleEvents, knownBridges, recordProcessBridges } from '../../src/index.js';
-import type { LifecycleSteps, TenantDataPlan } from '../../src/index.js';
+import type { LifecycleOperationKind, LifecycleSteps } from '../../src/index.js';
 import { recordKnownBridges } from '../../src/lifecycle/known-bridges.js';
 import { requireRow, tenancyDriver } from '../../src/lifecycle/record.js';
+import type { TenantModel } from '../../src/models/TenantModel.js';
 import { clearTenants, seedTenant } from '../support/tenants.js';
 import { bootRowApp } from './support/app.js';
 import { RecordedEvents } from './support/events.js';
@@ -30,11 +31,11 @@ class Present extends TenantDataPart {
   }
 }
 
-/** Another process records a bridge after delete() read the installation's record, before the steps run. */
+/** Another process records a bridge after delete() read the installation's record, before the lease is claimed. */
 class RecordedMeanwhile extends DefaultTenantLifecycle {
-  protected override async deleteSteps(id: string, record: TenantRecord, plan: TenantDataPlan, keepExport: boolean, leave: readonly string[], steps: LifecycleSteps): Promise<void> {
+  protected override async operate<T>(id: string, kind: LifecycleOperationKind, reason: string | undefined, body: (steps: LifecycleSteps) => Promise<T>, admit?: (row: TenantModel) => void | Promise<void>): Promise<T> {
     await recordKnownBridges(['test:meanwhile'], Date.now());
-    return super.deleteSteps(id, record, plan, keepExport, leave, steps);
+    return super.operate(id, kind, reason, body, admit);
   }
 }
 
@@ -168,7 +169,24 @@ describe('the bridges an installation knows (READ-H-4)', function () {
       await seedTenant({ id: 'acme', state: 'suspended' });
       await expect(new RecordedMeanwhile().delete('acme', { reason: 'x' })).to.be.rejectedWith(InvalidOperation, 'was served with test:meanwhile');
       expect(Present.seen).to.deep.eq([]);
-      expect((await requireRow('acme')).state).to.eq('suspended');
+      const row = await requireRow('acme');
+      expect(row.state).to.eq('suspended');
+      // No started deletion stays on the row, so the tenant can still be resumed.
+      expect(row.lifecycleRecord().operation).to.eq(undefined);
+    });
+
+    it('refuses when the record does not hold the bridges of this process after the write, and names the table', async () => {
+      await seedTenant({ id: 'acme', state: 'suspended' });
+      const driver = await tenancyDriver();
+      // A write that reports success and keeps nothing.
+      await driver.schema().raw(`CREATE TRIGGER lc_forget AFTER INSERT ON ${TENANCY_BRIDGES_TABLE} BEGIN DELETE FROM ${TENANCY_BRIDGES_TABLE} WHERE module = NEW.module; END`);
+      try {
+        await expect(lifecycle.delete('acme', { reason: 'x' })).to.be.rejectedWith(InvalidOperation, 'test:present is not in it after the write');
+      } finally {
+        await driver.schema().raw('DROP TRIGGER lc_forget');
+      }
+      expect(Present.seen).to.deep.eq([]);
+      expect((await requireRow('acme')).lifecycleRecord().operation).to.eq(undefined);
     });
 
     it('refuses to leave a bridge this process has', async () => {
@@ -193,6 +211,25 @@ describe('the bridges an installation knows (READ-H-4)', function () {
     beforeEach(async () => {
       await clearTenants();
       await forgetKnown();
+    });
+
+    it('adds a module after one the record already holds', async () => {
+      await recordKnownBridges(['test:late-a'], Date.now());
+      await recordKnownBridges(['test:late-a', 'test:late-b'], Date.now());
+      expect(await knownBridges()).to.include.members(['test:late-a', 'test:late-b']);
+    });
+
+    it('refuses a record row without a module name instead of reading it as no bridge', async () => {
+      const driver = await tenancyDriver();
+      await dropRecord();
+      try {
+        await driver.schema().raw(`CREATE TABLE ${TENANCY_BRIDGES_TABLE} (module varchar(255), first_seen bigint)`);
+        await driver.schema().raw(`INSERT INTO ${TENANCY_BRIDGES_TABLE} (module, first_seen) VALUES (NULL, 1)`);
+        await expect(knownBridges()).to.be.rejectedWith(InvalidOperation, 'a row of tenancy_bridges has no module name');
+      } finally {
+        await dropRecord();
+        await createRecord();
+      }
     });
 
     it('records a bridge registered after the ORM resolved, with no export or deletion', async () => {
