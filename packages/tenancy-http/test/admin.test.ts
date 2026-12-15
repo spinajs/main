@@ -1,0 +1,157 @@
+import 'mocha';
+import * as chai from 'chai';
+import chaiAsPromised from 'chai-as-promised';
+import { accessDescriptorOf, extractorType } from '@spinajs/authz-http';
+import { InvalidArgument } from '@spinajs/exceptions';
+import type { Principal, PrincipalRef } from '@spinajs/principal';
+import type { TenantRecord } from '@spinajs/tenancy';
+import { TenantMembership } from '@spinajs/tenancy-orm/authz';
+import { TenantLifecycle } from '@spinajs/tenancy-orm';
+import type { ExportReport, MigrationReport, TenantProvisionInput } from '@spinajs/tenancy-orm';
+import { createTestApp } from '@spinajs/testing';
+import type { TestApp } from '@spinajs/testing';
+
+import { TenantAdminService, TenantsAdmin } from '../src/admin/index.js';
+import { SILENT_LOGGER, seedTenants } from './support/source.js';
+
+chai.use(chaiAsPromised);
+const expect = chai.expect;
+
+const calls: unknown[][] = [];
+const record = (id: string): TenantRecord => ({ id, slug: id, name: id, state: 'active', domains: [], settings: {} });
+
+class StubLifecycle extends TenantLifecycle {
+  public provision(input: TenantProvisionInput): Promise<TenantRecord> {
+    calls.push(['provision', input]);
+    return Promise.resolve(record(input.id));
+  }
+
+  public suspend(id: string, reason: string): Promise<void> {
+    calls.push(['suspend', id, reason]);
+    return Promise.resolve();
+  }
+
+  public resume(id: string): Promise<void> {
+    calls.push(['resume', id]);
+    return Promise.resolve();
+  }
+
+  public migrate(id: string): Promise<MigrationReport> {
+    return Promise.resolve({ tenant: id, status: 'skipped', executed: [] });
+  }
+
+  public export(id: string, target: { fs: string; path: string }): Promise<ExportReport> {
+    calls.push(['export', id, target]);
+    return Promise.resolve({ tenant: id, target, models: [], parts: [], at: '2026-12-01T00:00:00.000Z' });
+  }
+
+  public delete(id: string, options: { reason: string; keepExport?: boolean }): Promise<void> {
+    calls.push(['delete', id, options]);
+    return Promise.resolve();
+  }
+}
+
+class StubMembership extends TenantMembership {
+  public override add(actor: Principal, tenant: string, member: PrincipalRef): Promise<void> {
+    calls.push(['add', actor.id, tenant, member]);
+    return Promise.resolve();
+  }
+
+  public override remove(actor: Principal, tenant: string, member: PrincipalRef): Promise<void> {
+    calls.push(['remove', actor.id, tenant, member]);
+    return Promise.resolve();
+  }
+}
+
+const operator: Principal = { type: 'user', id: 'op', authenticated: true, source: 'test', attributes: {} };
+
+describe('the tenant admin routes', function () {
+  this.timeout(30000);
+  let app: TestApp;
+  let service: TenantAdminService;
+
+  before(async () => {
+    app = await createTestApp({
+      bootstrap: false,
+      config: { logger: SILENT_LOGGER, tenancy: { registry: 'MemoryTenantRegistry' } },
+      register: (c) => {
+        c.register(StubLifecycle).as(TenantLifecycle);
+        c.register(StubMembership).as(TenantMembership);
+      },
+    });
+    service = await app.resolve(TenantAdminService);
+    // suspend and resume answer the tenant as the registry reads it after the change
+    await seedTenants();
+  });
+
+  after(async () => {
+    await app?.dispose();
+  });
+
+  beforeEach(() => {
+    calls.length = 0;
+  });
+
+  it('guards every route with its permission, at $global for a platform action and at the tenant of the path for an action inside it', () => {
+    const access = accessDescriptorOf(TenantsAdmin)?.Access;
+    // `at` is the type of the resource the check runs on. No route may leave it out: a check without a resource is
+    // type-level and passes for a role held at any one tenant.
+    const rule = (method: string) => ({ permissions: access?.get(method)?.permissions, at: extractorType(access?.get(method)?.options.resource) });
+    const methods = ['list', 'get', 'create', 'suspend', 'resume', 'migrate', 'export', 'remove', 'setDomains', 'setSetting', 'unsetSetting', 'addMember', 'removeMember'];
+    expect([...(access?.keys() ?? [])]).to.have.members(methods);
+    for (const method of methods) {
+      expect(rule(method).at, method).to.be.oneOf(['$global', 'tenant']);
+    }
+    expect(rule('list')).to.deep.eq({ permissions: ['tenant:read'], at: '$global' });
+    expect(rule('get')).to.deep.eq({ permissions: ['tenant:enter'], at: 'tenant' });
+    expect(rule('create')).to.deep.eq({ permissions: ['tenant:create'], at: '$global' });
+    expect(rule('suspend')).to.deep.eq({ permissions: ['tenant:suspend'], at: '$global' });
+    expect(rule('resume')).to.deep.eq({ permissions: ['tenant:resume'], at: '$global' });
+    expect(rule('migrate')).to.deep.eq({ permissions: ['tenant:migrate'], at: '$global' });
+    expect(rule('export')).to.deep.eq({ permissions: ['tenant:export'], at: '$global' });
+    expect(rule('remove')).to.deep.eq({ permissions: ['tenant:delete'], at: '$global' });
+    expect(rule('setDomains')).to.deep.eq({ permissions: ['tenant:settings.manage'], at: '$global' });
+    expect(rule('setSetting')).to.deep.eq({ permissions: ['tenant:settings.manage'], at: 'tenant' });
+    expect(rule('unsetSetting')).to.deep.eq({ permissions: ['tenant:settings.manage'], at: 'tenant' });
+    expect(rule('addMember')).to.deep.eq({ permissions: ['tenant:members.add'], at: 'tenant' });
+    expect(rule('removeMember')).to.deep.eq({ permissions: ['tenant:members.remove'], at: 'tenant' });
+  });
+
+  it('checks a route inside a tenant at the tenant its path names', () => {
+    const access = accessDescriptorOf(TenantsAdmin)?.Access;
+    for (const method of ['get', 'setSetting', 'unsetSetting', 'addMember', 'removeMember']) {
+      const resource = access?.get(method)?.options.resource;
+      expect(typeof resource === 'function' ? resource({ params: { tenant: 'globex' } } as never) : undefined, method).to.deep.eq({ type: 'tenant', id: 'globex' });
+    }
+  });
+
+  it('hands the lifecycle what the body says, and refuses a body that misses what it needs', async () => {
+    await service.create({ id: 'acme', name: 'Acme', domains: ['acme.example'] });
+    expect((await service.suspend('acme', { reason: 'unpaid' })).id).to.eq('acme');
+    await service.export('acme', { fs: 'exports', path: 'acme' });
+    await service.delete('acme', { reason: 'gone', confirm: 'acme', keepExport: true });
+    expect(calls).to.deep.eq([
+      ['provision', { id: 'acme', slug: 'acme', name: 'Acme', domains: ['acme.example'] }],
+      ['suspend', 'acme', 'unpaid'],
+      ['export', 'acme', { fs: 'exports', path: 'acme' }],
+      ['delete', 'acme', { reason: 'gone', keepExport: true }],
+    ]);
+
+    calls.length = 0;
+    await expect(service.create({ name: 'x' })).to.be.rejectedWith(InvalidArgument, 'the body needs id');
+    await expect(service.suspend('acme', {})).to.be.rejectedWith(InvalidArgument, 'the body needs reason');
+    await expect(service.delete('acme', { reason: 'gone', confirm: 'globex' })).to.be.rejectedWith(InvalidArgument, 'confirm the deletion with "confirm": "acme"');
+    await expect(service.delete('acme', { reason: 'gone' })).to.be.rejectedWith(InvalidArgument, 'confirm the deletion');
+    await expect(service.delete('acme', { confirm: 'acme' })).to.be.rejectedWith(InvalidArgument, 'the body needs reason');
+    expect(calls).to.deep.eq([]);
+  });
+
+  it('adds and removes members as the caller', async () => {
+    await service.addMember(operator, 'acme', { type: 'user', id: 'u7' });
+    await service.removeMember(operator, 'acme', 'user', 'u7');
+    expect(calls).to.deep.eq([
+      ['add', 'op', 'acme', { type: 'user', id: 'u7' }],
+      ['remove', 'op', 'acme', { type: 'user', id: 'u7' }],
+    ]);
+  });
+});

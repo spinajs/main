@@ -12,6 +12,10 @@
     "./socket": {
       "types": "./lib/socket.d.ts",
       "import": "./lib/socket.js"
+    },
+    "./admin": {
+      "types": "./lib/admin/index.d.ts",
+      "import": "./lib/admin/index.js"
     }
   },
   "type": "module",
@@ -59,17 +63,32 @@
     "@spinajs/tenancy": "3.0.23"
   },
   "peerDependencies": {
-    "@spinajs/http-socket": "3.0.23"
+    "@spinajs/authz": "3.0.23",
+    "@spinajs/authz-http": "3.0.23",
+    "@spinajs/http-socket": "3.0.23",
+    "@spinajs/tenancy-orm": "3.0.23"
   },
   "peerDependenciesMeta": {
+    "@spinajs/authz": {
+      "optional": true
+    },
+    "@spinajs/authz-http": {
+      "optional": true
+    },
     "@spinajs/http-socket": {
+      "optional": true
+    },
+    "@spinajs/tenancy-orm": {
       "optional": true
     }
   },
   "devDependencies": {
     "@spinajs/authn-session": "3.0.23",
+    "@spinajs/authz": "3.0.23",
+    "@spinajs/authz-http": "3.0.23",
     "@spinajs/fs": "3.0.23",
     "@spinajs/http-socket": "3.0.23",
+    "@spinajs/tenancy-orm": "3.0.23",
     "@spinajs/testing": "3.0.23",
     "socket.io-client": "^4.8.1"
   },
