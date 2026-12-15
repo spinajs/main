@@ -15,7 +15,7 @@
 | `actor`, `onBehalfOf` | context | `principalKey` of the effective principal, and of the person acting through it when impersonating or under `runAs`. |
 | `traceId`, `origin` | context | The request's trace id (32 hex digits) and client address. |
 | `tenant` | context | The `@spinajs/tenancy` scope the event was written in: the tenant id, `*` across all tenants, empty outside a scope ([Reading the trail](02-reading-the-trail.md)). |
-| `decisionId`, `idempotencyKey` | context | Empty unless a registered `AuditContext` returns them. |
+| `decisionId`, `idempotencyKey` | context | The id of the authz decision the request's `@Access` check allowed, and the scoped idempotency key of an `@Idempotent` route or idempotent socket command ([Links to authz and idempotency](#links-to-authz-and-idempotency)). |
 | `dataSubject` | input | The person a record is about, as opposed to the row it is (up to 255 characters). |
 | `data` | input | The kind-specific payload, after omit, mask and hash. It must be writable as JSON. |
 
@@ -34,6 +34,15 @@ Examples of each kind:
 Values the context supplies are cut to their column widths (`AUDIT_WIDTHS`); values the input supplies are refused with `AuditConfigError` when they do not fit, so an event is valid for every store or for none.
 
 The context is the `AuditContext` registered in the container, else the ambient one: authz's `Principal` (with `runAs`), else authn's `AuthnPrincipal`, else the unattended principal; http's `traceId`; the `ClientIp`, else `realIp`, of the request store.
+
+### Links to authz and idempotency
+
+`AmbientAuditContext` reads both links from the request store by name; `@spinajs/audit` depends on neither authz nor idempotency.
+
+- `decisionId` is the id of `AuthzDecision`, the allowing decision `@spinajs/authz-http` (route or controller `@Access`) or `@spinajs/http-socket` (command access) leaves on the store. Authz gives a decision an id only while a decision log is registered: with no `DecisionLog` registered, or with `authz.decisionLog.mode: 'off'`, the field stays empty. The id names a row of the decision log only when the log keeps allows (`'all'`, or `'sampled'` for a sampled allow); under the default mode `'deny'` it names none. Checks the handler makes itself are not linked; `runAs` drops the decision from the store, so events written inside it carry none; queue jobs carry none.
+- `idempotencyKey` is the scoped key `@spinajs/idempotency` stores (64 hex digits, `idempotencyKey(scope, key)`), never the `Idempotency-Key` header the client sent; any other value on the store is ignored.
+
+An application `AuditContext` overrides `decisionId()` or `idempotencyKey()` to name them otherwise.
 
 ## Trails
 
