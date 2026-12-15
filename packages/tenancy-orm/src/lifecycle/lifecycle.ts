@@ -417,6 +417,11 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
       if (to === 'active' && current.lifecycleRecord().operation?.kind === 'delete') {
         throw new ConcurrencyConflict(`tenancy-orm: the deletion of tenant "${id}" started while it was resumed; the deletion goes on and the tenant stays suspended`);
       }
+      // Nothing moved, yet the statement wrote nothing: its record text is not what JSON.stringify gives, so no retry helps.
+      const same = (a: TenantModel, b: TenantModel): boolean => a.state === b.state && JSON.stringify([a.lifecycle, a.suspension]) === JSON.stringify([b.lifecycle, b.suspension]);
+      if (to === 'active' && same(current, row)) {
+        throw new InvalidOperation(`tenancy-orm: the lifecycle record of tenant "${id}" is not in the form tenancy-orm writes, so a resume cannot compare it; set the row's lifecycle column to NULL while no lifecycle operation holds the tenant, then resume it`);
+      }
       await this.admitSuspension(current, to);
       throw new ConcurrencyConflict(`tenancy-orm: tenant "${id}" changed while it was moved to ${to}; try again`);
     }

@@ -50,6 +50,17 @@ class DeletedMeanwhile extends DefaultTenantLifecycle {
   }
 }
 
+/** An operation writes its record after suspend() read the row, before suspend's statement runs. */
+class ExportedMeanwhile extends DefaultTenantLifecycle {
+  protected override async admitSuspension(row: TenantModel, to: 'active' | 'suspended'): Promise<void> {
+    await super.admitSuspension(row, to);
+    if (to !== 'suspended') return;
+    const lease = await claimLifecycle(row.id, () => Date.now());
+    await writeLifecycle(row.id, { exports: [{ fs: 'exports', path: 'acme-1', at: '2026-12-01T00:00:00.000Z' }] }, lease.fence);
+    await lease.release();
+  }
+}
+
 function latch(): { promise: Promise<void>; open: () => void } {
   let open = (): void => undefined;
   const promise = new Promise<void>((resolve) => {
@@ -217,6 +228,22 @@ describe('suspending and resuming a tenant', function () {
       expect((await requireRow('acme')).state).to.eq('deleted');
     });
   }
+
+  it('suspends while an operation writes its record after the suspension read the row', async () => {
+    await seedTenant({ id: 'acme' });
+    await new ExportedMeanwhile().suspend('acme', 'unpaid');
+    const row = await requireRow('acme');
+    expect([row.state, row.lifecycleRecord().exports?.length, row.suspensionRecord()?.reason]).to.deep.eq(['suspended', 1, 'unpaid']);
+  });
+
+  it('names a lifecycle record written by hand in another JSON form instead of asking for a retry', async () => {
+    await seedTenant({ id: 'acme' });
+    await lifecycle.suspend('acme', 'unpaid');
+    await (await tenancyDriver()).update().in(TENANTS_TABLE).update({ lifecycle: '{"migrated": ["Docs_2026_12_01_00_00_01"]}' }).where('id', 'acme');
+
+    await expect(lifecycle.resume('acme')).to.be.rejectedWith(InvalidOperation, 'is not in the form tenancy-orm writes');
+    expect((await requireRow('acme')).state).to.eq('suspended');
+  });
 
   it('never resumes a tenant whose deletion started', async () => {
     await seedTenant({ id: 'gone', state: 'deleting' });

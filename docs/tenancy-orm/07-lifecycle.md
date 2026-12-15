@@ -138,7 +138,8 @@ the row's `suspension` column; `resume(id)` moves a `suspended` tenant back to `
 one statement whose condition is the state it moves from (`active` for a suspension, `suspended` for a resume), so a
 state and its reason are written together and of two calls at once only one changes the row. The model member that
 writes it, `row.writeSuspension(to, suspension)`, makes only these two moves: for a tenant in any other state it changes
-nothing and answers `false`, whatever state the row was read in; a move to `active` of a row whose lifecycle record
+nothing and answers `false`, whatever state the row was read in; a move to `active` also answers `false` when the
+lifecycle record changed since the row was read; a move to `active` of a row whose lifecycle record
 names a deletion, or cannot be read, throws `InvalidOperation` instead (also for a `deleting` row). Neither call takes the lease: a suspension does not
 wait for a running operation and never writes the `lifecycle` record that operation holds. A suspension also closes
 the tenant's database connections in this process (`suspend()` releases them after the statement); other processes
@@ -156,9 +157,13 @@ Refused, with the row left as it was:
 - a resume that a deletion overtook: the deletion wrote its record after the resume read the row (`ConcurrencyConflict`
   "the deletion of tenant ... started while it was resumed"). The lifecycle record as read is a condition of the
   resume's statement, so nothing is written, the tenant stays `suspended` and the deletion goes on;
-- a concurrent suspend and resume that moved the tenant between the read and the statement (`ConcurrencyConflict`
-  "tenant ... changed while it was moved to ...; try again"): the row is as the other call left it. Nothing was
-  written, so calling again is safe; the next call is done or refused by the state it then finds.
+- a concurrent suspend or resume that moved the tenant, or a lifecycle operation that rewrote the tenant's record,
+  between the read and the statement (`ConcurrencyConflict` "tenant ... changed while it was moved to ...; try again"):
+  the row is as the other call left it. Nothing was written, so calling again is safe; the next call is done or refused
+  by the state it then finds;
+- a resume of a tenant whose `lifecycle` record was written past tenancy-orm in another JSON form (spacing, key order):
+  it never equals what the resume compares, so every resume fails (`InvalidOperation` "is not in the form tenancy-orm
+  writes"). Set the column to `NULL` while no lifecycle operation holds the tenant.
 
 The reads before the statement only choose the message; the statement's condition decides. Once read replicas serve
 reads, those reads must still go to the primary, or a call is refused as a conflict instead of by its reason.
