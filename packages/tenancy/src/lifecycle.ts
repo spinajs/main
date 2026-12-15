@@ -19,7 +19,7 @@ export interface TenantExportWriter {
 
 /** Opens the target of an export; the application registers one. */
 export abstract class TenantExportStore {
-  /** Refuses a target that holds an export already: an export never overwrites another. */
+  /** Refuses a target that holds anything: a finished export, or the files of one that stopped. An export never overwrites another. */
   public abstract open(target: TenantExportTarget): Promise<TenantExportWriter>;
 }
 

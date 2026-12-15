@@ -25,8 +25,8 @@ describe('the relation walker', function () {
 
   it('lists the tenant models parents first, deletes children first, and notes a shared model that points at one', async () => {
     const plan = tenantDataPlan(await app.resolve(Orm));
-    expect(plan.models.map((m) => m.name)).to.deep.eq(['LcCustomer', 'LcOrder', 'LcOrderLine']);
-    expect(plan.deleteOrder.map((m) => m.name)).to.deep.eq(['LcOrderLine', 'LcOrder', 'LcCustomer']);
+    expect(plan.models.map((m) => m.name)).to.deep.eq(['LcCustomer', 'LcOrder', 'LcMemo', 'LcOrderLine']);
+    expect(plan.deleteOrder.map((m) => m.name)).to.deep.eq(['LcOrderLine', 'LcMemo', 'LcOrder', 'LcCustomer']);
     expect(plan.cycle).to.deep.eq([]);
     expect(plan.notes).to.deep.eq(['LcAuditNote points at the tenant model LcOrder (LcAuditNote.Order); its rows outlive the tenant']);
   });
