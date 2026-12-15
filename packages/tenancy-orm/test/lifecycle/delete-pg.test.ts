@@ -108,6 +108,7 @@ describe('deleting a schema-mode tenant on PostgreSQL', function () {
     expect((await requireRow('acme')).state).to.eq('deleting');
     expect(await sql('SELECT title FROM public.acme_report', QueryContext.Select)).to.deep.eq([{ title: 'acme contract' }]);
     expect(deletions()).to.deep.eq(['attempt', 'failed']);
+    expect(RecordedEvents.events.find((e) => e.action === 'tenant.delete' && e.outcome === 'failed')?.data).to.have.nested.property('stopped.step', 'schema');
 
     await sql('DROP VIEW public.acme_report');
     await lifecycle.delete('acme', { reason: 'contract ended' });
