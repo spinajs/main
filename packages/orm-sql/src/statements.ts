@@ -1,11 +1,11 @@
-import { ORM_DB_VALUE_CONVERTERS, IQueryStatement, JoinMethod, LazyQueryStatement, QueryBuilder, SelectQueryBuilder, WhereBuilder, ModelBase, SqlOperator, BetweenStatement, JoinStatement, ColumnStatement, ColumnRawStatement, InStatement, InQueryStatement, InSetStatement, StartsWithStatement, ExactlyStatement, IQueryStatementResult, RawQueryStatement, WhereStatement, ExistsQueryStatement, ColumnMethodStatement, WhereQueryStatement, WithRecursiveStatement, GroupByStatement, RawQuery, DateWrapper, DateTimeWrapper, TextWrapper, Wrap, ColumnCompareStatement, ColumnConditionStatement, IWhereBuilder, OuterColumn, outerBuilder, qualifierOf, queryOf, WrapStatement, ValueConverter, extractModelDescriptor, escapeLikeValue, IdentifierQuoter, LIKE_ESCAPE_CHARACTER, SET_DELIMITER, IJoinStatementOptions, OrmDriver, ConcatExpression, SqlExpressions, LikeLiteral, IJoinBuilder, confinesEveryLevel } from '@spinajs/orm';
+import { ORM_DB_VALUE_CONVERTERS, IQueryStatement, JoinMethod, LazyQueryStatement, QueryBuilder, SelectQueryBuilder, WhereBuilder, ModelBase, SqlOperator, BetweenStatement, JoinStatement, ColumnStatement, ColumnRawStatement, InStatement, InQueryStatement, InSetStatement, StartsWithStatement, ExactlyStatement, IQueryStatementResult, RawQueryStatement, WhereStatement, ExistsQueryStatement, ColumnMethodStatement, WhereQueryStatement, WithRecursiveStatement, GroupByStatement, RawQuery, DateWrapper, DateTimeWrapper, TextWrapper, Wrap, ColumnCompareStatement, ColumnConditionStatement, IWhereBuilder, OuterColumn, outerBuilder, qualifierOf, queryOf, WrapStatement, ValueConverter, extractModelDescriptor, escapeLikeValue, IdentifierQuoter, LIKE_ESCAPE_CHARACTER, SET_DELIMITER, IJoinStatementOptions, OrmDriver, ConcatExpression, SqlExpressions, LikeLiteral, IJoinBuilder, confinesEveryLevel, SessionSettingStatement } from '@spinajs/orm';
 /* eslint-disable prettier/prettier */
 import type { ISelectQueryBuilder, JoinMiddlewareLists } from '@spinajs/orm';
 import { SqlWhereCompiler } from './compilers.js';
 import { Autoinject, Constructor, IContainer, NewInstance } from '@spinajs/di';
 import { isNullOrWhitespace } from '@spinajs/util';
 
-import { InvalidArgument } from '@spinajs/exceptions';
+import { InvalidArgument, NotSupported } from '@spinajs/exceptions';
 
 /**
  * Exported so driver packages can wrap a column exactly the way the shared
@@ -1058,5 +1058,17 @@ export class SqlInQueryStatement extends InQueryStatement {
       Bindings: compiled.bindings ?? [],
       Statements: [`${column} ${keyword} ( ${compiled.expression} )`],
     };
+  }
+}
+
+/** The SQL default: a dialect that cannot read session settings in SQL fails rather than drop the condition. */
+@NewInstance()
+export class UnsupportedSessionSettingStatement extends SessionSettingStatement {
+  public build(): IQueryStatementResult {
+    throw new NotSupported(`driver ${queryOf(this._builder).Driver.Options.Driver} cannot read the session setting ${this.Setting} in SQL`);
+  }
+
+  public clone<T extends QueryBuilder | SelectQueryBuilder | WhereBuilder<any>>(parent?: T): IQueryStatement {
+    return new UnsupportedSessionSettingStatement(this.Setting, this.Match, (parent ?? this._builder) as WhereBuilder<any>);
   }
 }

@@ -1460,6 +1460,13 @@ export interface IWhereBuilder<T> {
   whereInSet<C extends ColumnRef<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>, val: unknown[]): this;
   whereNotInSet(column: DeclaredColumn<Unbox<T>>, val: unknown[]): this;
   whereNotInSet<C extends ColumnRef<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>, val: unknown[]): this;
+  /** `column` equals one element of the JSON array of strings in the transaction-local session setting `setting`. */
+  whereInSessionList(column: DeclaredColumn<Unbox<T>> | Wrap, setting: string): this;
+  whereInSessionList<C extends ColumnRef<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>, setting: string): this;
+  /** The columns equal, as text, the fields of one object of the JSON array in `setting`; `where` names field values that object must have. */
+  whereInSessionRecords(fields: Readonly<Record<string, DeclaredColumn<Unbox<T>> | Wrap>>, setting: string, where?: Readonly<Record<string, string>>): this;
+  /** The text of the transaction-local session setting `setting` is `value`. */
+  whereSessionSetting(setting: string, value: string): this;
   /** `left <op> right` over two columns; `right` may be `outer(column)`, a column of an enclosing query, or `concat(...)` of values and columns. */
   whereColumn(left: DeclaredColumn<Unbox<T>> | Wrap, operator: Op, right: DeclaredColumn<Unbox<T>> | Wrap | OuterColumn | ConcatExpression): this;
   whereColumn<C extends ColumnRef<Unbox<T>>, R extends ColumnRef<Unbox<T>>>(left: LiteralColumn<Unbox<T>, C> | Wrap, operator: Op, right: LiteralColumn<Unbox<T>, R> | Wrap | OuterColumn | ConcatExpression): this;
