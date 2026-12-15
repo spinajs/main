@@ -71,11 +71,11 @@ export class DefaultPrivacyService extends PrivacyService {
     return this.planned(subjectType).plan;
   }
 
-  /** Refusals 1e and 1f, and outward rows a tenant cannot tell are shared. */
+  /** Refusals 1e and 1f, and the global models a tenant-model subject reaches: erase writes them, export reads its steps. */
   protected checkScope(verb: 'erase' | 'export', key: string, plan: ErasurePlan, rows: ModelRows, written: readonly string[]): PersonalDataScope {
     const scope = DI.resolve(PersonalDataScope);
     const scoped = (id: string) => ({ id, model: rows.model(id) });
-    tenantScopeCheck(scope, verb, key, scoped(plan.subject), written.map(scoped), verb === 'erase' ? plan.outward.map((o) => scoped(o.model)) : []);
+    tenantScopeCheck(scope, verb, key, scoped(plan.subject), written.map(scoped), (verb === 'erase' ? written : plan.steps.map((s) => s.model)).filter((id) => id !== plan.subject).map(scoped));
     return scope;
   }
 
@@ -101,11 +101,14 @@ export class DefaultPrivacyService extends PrivacyService {
   }
 
   public async forgetAudit(report: ErasureReport): Promise<ErasureReport> {
+    // A report read back from JSON (the CLI's --report file) may lack what the type promises.
+    const replayed: Partial<ErasureReport> = report;
+    if (replayed.scope === undefined) throw new PrivacyConfigError(`privacy: the report of ${report.subject} has no scope; replay a report erase() returned`);
     const scope = scopeOf(DI.resolve(PersonalDataScope));
     if (scope.tenant !== report.scope.tenant || scope.acrossTenants !== report.scope.acrossTenants) {
       throw new PrivacyConfigError(`privacy: the report of ${report.subject} was made ${described(report.scope)} and is replayed ${described(scope)}; replay it in the scope it was made in`);
     }
-    return tellErased({ subject: report.subject, log: this.log }, { ...report, steps: report.steps.filter((s) => s.committed) });
+    return tellErased({ subject: report.subject, log: this.log }, report);
   }
 }
 

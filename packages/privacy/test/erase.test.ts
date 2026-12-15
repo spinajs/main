@@ -261,6 +261,10 @@ describe('erase with a failing required listener', function () {
     await expect(privacy().forgetAudit(err.report)).to.be.rejectedWith(PrivacyConfigError, /made inside tenant acme and is replayed outside any tenant scope/);
     await expect(runAcrossTenants('test', () => privacy().forgetAudit(err.report))).to.be.rejectedWith(PrivacyConfigError, /replayed across tenants/);
     await runInTenant('acme', () => privacy().forgetAudit(err.report));
+    // As a report read back from an older JSON file.
+    const unscoped = { ...err.report };
+    Reflect.deleteProperty(unscoped, 'scope');
+    await expect(privacy().forgetAudit(unscoped)).to.be.rejectedWith(PrivacyConfigError, /has no scope/);
     await expect(privacy().forgetAudit({ ...err.report, scope: { acrossTenants: true } })).to.be.rejectedWith(PrivacyConfigError, /made across tenants and is replayed outside any tenant scope/);
   });
 });

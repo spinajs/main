@@ -78,7 +78,7 @@ Each refusal is a `PrivacyConfigError`, raised before any row is read or written
 | a column found `NOT NULL` once its table was read, erased to `null` | `Order.Note: the column is NOT NULL, so erasure needs an erasedValue` |
 | a tenant-model subject outside its tenant or across tenants | `members:42 is a row of the tenant model Member: erase it inside its tenant, runInTenant(id, ...) or --tenant <id>` |
 | a global subject with rows in tenant models, inside one tenant | `people:5 has rows in tenant models (Ticket); erase it across tenants: runAcrossTenants(reason) or --all-tenants <reason>` |
-| a tenant-model subject whose outward rows belong to a global model | `guests:1 is a row of the tenant model Guest and would blank rows of the global models Home, which rows of other tenants may reference unseen; make them tenant models` |
+| a tenant-model subject whose erasure writes rows of a global model (step, nullify or outward), or whose export reads a global step model | `members:42 is a row of the tenant model Member and would write rows of the global models MemberNote, whose keys can name rows of other tenants; make them tenant models` |
 | `@spinajs/tenancy-orm` is installed and `@spinajs/privacy/tenancy` is not imported | `@spinajs/tenancy-orm is installed: import @spinajs/privacy/tenancy so privacy can tell tenant models apart` |
 | a history-keeping `WriteObserver` takes the writes, and no required listener erases audit | `erasure would leave personal data in the history trail (User, Order); import @spinajs/privacy/audit` |
 
@@ -108,15 +108,20 @@ await runInTenant('acme', () => privacy().erase({ type: 'members', id: 42 }));
 await runAcrossTenants('erasure request 17', () => privacy().erase({ type: 'people', id: 5 }));
 ```
 
-`export` applies the first two refusals as well: a partial Art. 15 answer is refused, not returned.
+`export` refuses a tenant-model subject outside its tenant and a global subject with tenant rows inside one tenant as
+well: a partial Art. 15 answer is refused, not returned.
 
-Whether an outward row is shared is read inside the tenant, which hides other tenants' rows. Erasing a tenant-model
-subject whose outward rows belong to a global model is therefore refused; make that model a tenant model.
+Rows of a global model are not confined to the tenant. Under schema isolation member 42 of `acme` and member 42 of
+`globex` share a key, so a global `MemberNote` row of either is reached from both; and whether an outward row is
+shared is read inside the tenant, which hides other tenants' references. A tenant-model subject is therefore refused
+when its erasure would write rows of a global model (step, nullify or outward), and when its export would read a global
+step model; make those models tenant models. Until then such a subject cannot be erased.
 
 Under schema isolation a global subject whose rows sit in schema-isolated tenant models cannot be erased across
 tenants: tenancy-orm needs a placed tenant and refuses at key collection, before any write. Erasing such a subject
 tenant by tenant (`forEachTenant`, the subject row last) needs an `erase` option that limits a call to the tenant-model
-steps or to the global ones; it is a known limit of this release.
+steps or to the global ones. Until follow-up `v4-gv-10c-privacy-erase-per-tenant` adds it, GDPR Art. 17 is not served
+for such a subject.
 
 ## A privileged operation
 
@@ -132,4 +137,6 @@ These stay with GV-Q3 A too:
 - on a trail that masks or omits `dataSubject`, events not keyed by an erased row (`report.audit.partial`);
 - the actor, on-behalf-of and origin columns of events the person performed, and the `data_subject` string itself:
   they are sealed fields;
-- the decision log of `@spinajs/authz`, workflow inputs and step results, and stored idempotency replies until their ttl.
+- the decision log of `@spinajs/authz`, workflow inputs and step results, and stored idempotency replies until their ttl;
+- a global subject with rows in schema-isolated tenant models, and a tenant-model subject whose rows a global model
+  holds: erasure refuses them (see [Tenant scope](#tenant-scope)), so Art. 17 is not served for them yet.

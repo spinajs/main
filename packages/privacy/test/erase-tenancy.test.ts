@@ -7,7 +7,7 @@ import { runAcrossTenants, runInTenant } from '@spinajs/tenancy';
 import { Tenant } from '@spinajs/tenancy-orm';
 
 import { PrivacyConfigError, privacy } from '../src/index.js';
-import { Guest, Home } from './models/tenancy.js';
+import { Guest, Home, Member, MemberNote } from './models/tenancy.js';
 import { boot, shutdown } from './support/db.js';
 import { bootTenants } from './support/tenants.js';
 
@@ -75,8 +75,29 @@ describe('erase of a tenant-model subject with a global outward row', function (
   after(shutdown);
 
   it("is refused inside its tenant, which cannot see the other tenant's references", async () => {
-    await expect(runInTenant('acme', () => privacy().erase({ type: 'guests', id: 1 }, options))).to.be.rejectedWith(PrivacyConfigError, /guests:1 is a row of the tenant model Guest and would blank rows of the global models Home/);
+    await expect(runInTenant('acme', () => privacy().erase({ type: 'guests', id: 1 }, options))).to.be.rejectedWith(PrivacyConfigError, /guests:1 is a row of the tenant model Guest and would write rows of the global models Home/);
     expect((await (await sqlite()).select<Row[]>().from('homes')).map((h) => h.Street)).to.deep.eq(['Shared 1']);
     expect((await runInTenant('acme', () => privacy().export({ type: 'guests', id: 1 }))).models.Guest).to.have.length(1);
+  });
+});
+
+describe('erase and export of a tenant-model subject with a global step model', function () {
+  this.timeout(30_000);
+
+  before(async () => {
+    await boot({ extra: [Member, MemberNote], register: () => Tenant()(Member) });
+    const driver = await sqlite();
+    for (const tenant of ['acme', 'globex']) await runInTenant(tenant, async () => await driver.insert().into('members').values([{ Id: 42, tenant_id: tenant, Email: `ann@${tenant}.example` }]));
+    await driver.insert().into('member_notes').values([
+      { Id: 1, MemberId: 42, Text: 'acme' },
+      { Id: 2, MemberId: 42, Text: 'globex' },
+    ]);
+  });
+  after(shutdown);
+
+  it("refuses both inside acme, as member 42's key also names globex's member 42, and leaves globex's note", async () => {
+    await expect(runInTenant('acme', () => privacy().erase({ type: 'members', id: 42 }, options))).to.be.rejectedWith(PrivacyConfigError, /members:42 is a row of the tenant model Member and would write rows of the global models MemberNote/);
+    await expect(runInTenant('acme', () => privacy().export({ type: 'members', id: 42 }))).to.be.rejectedWith(PrivacyConfigError, /would read rows of the global models MemberNote/);
+    expect((await (await sqlite()).select<Row[]>().from('member_notes')).map((n) => n.Text)).to.deep.eq(['acme', 'globex']);
   });
 });
