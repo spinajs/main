@@ -816,6 +816,27 @@ const withinFolders = (path: string, folders: readonly string[]): boolean => fol
 
 const holdsFolder = (path: string, folders: readonly string[]): boolean => folders.some((folder) => folder.startsWith(`${path}/`));
 
+// A wrapper over a tenant provider keeps the paths it is given, so an export written through it lies in the tenant's files.
+const onView = (name: string, view: fsTenant): boolean => {
+  const named = publishedFs(name);
+  return named !== undefined && tenantViewOf(named) === view;
+};
+
+// A case-insensitive disk writes 'Exports/x' into an existing 'exports': the kept path would then not match the listed name.
+async function refuseOtherCase(provider: fs, target: TenantExportTarget): Promise<void> {
+  let dir = '';
+  for (const segment of target.path.split('/')) {
+    if (dir !== '' && !(await provider.isDir(dir))) return;
+    const names = await provider.list(dir);
+    if (!names.includes(segment)) {
+      const twin = names.find((name) => name.toLowerCase() === segment.toLowerCase());
+      if (twin !== undefined) throw new InvalidArgument(`tenancy: export path ${JSON.stringify(target.path)} names "${segment}" where "${twin}" exists; spell it as listed`, 'path');
+      return;
+    }
+    dir = dir === '' ? segment : `${dir}/${segment}`;
+  }
+}
+
 /** Writes exports to a file provider; inside a tenant's scope a tenant provider keeps them in the tenant's own files. */
 @Injectable(TenantExportStore)
 export class FsTenantExportStore extends TenantExportStore {
@@ -825,6 +846,7 @@ export class FsTenantExportStore extends TenantExportStore {
       throw new InvalidArgument(`tenancy: export path ${JSON.stringify(target.path)} must be relative, with no '.', '..', '\\' or empty segment`, 'path');
     }
     const provider = getFs(target.fs);
+    await refuseOtherCase(provider, target);
     if ((await provider.exists(target.path)) && (!(await provider.isDir(target.path)) || (await provider.hasEntries(target.path)))) {
       throw new ResourceDuplicated(`tenancy: ${target.fs}:${target.path} holds files already; an export goes to a folder that does not exist or is empty`);
     }
@@ -879,7 +901,7 @@ export class TenantFilesPart extends TenantDataPart {
   public async purge(context: TenantDataPartContext): Promise<void> {
     assertDeletingTenant(context, 'the files');
     for (const provider of tenantProviders()) {
-      await purgeFolder(provider, '', context.keep.filter((k) => k.fs === provider.Name).map((k) => k.path));
+      await purgeFolder(provider, '', context.keep.filter((k) => onView(k.fs, provider)).map((k) => k.path));
     }
   }
 
@@ -888,7 +910,7 @@ export class TenantFilesPart extends TenantDataPart {
     let items = 0;
     for (const provider of tenantProviders()) {
       // An export written into this provider is not copied into itself.
-      const skip = provider.Name === target.fs ? [target.path] : [];
+      const skip = onView(target.fs, provider) ? [target.path] : [];
       for (const path of await filesUnder(provider, '')) {
         if (withinFolders(path, skip)) continue;
         await provider.copy(path, `${target.path}/files/${provider.Name}/${path}`, destination);

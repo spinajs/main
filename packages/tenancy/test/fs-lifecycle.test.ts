@@ -4,8 +4,9 @@ import chaiAsPromised from 'chai-as-promised';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Injectable, PerInstanceCheck } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation, ResourceDuplicated } from '@spinajs/exceptions';
-import { fsService, getFs } from '@spinajs/fs';
+import { fsService, fsWrapper, getFs } from '@spinajs/fs';
 import { Log } from '@spinajs/log-common';
 import type { ILogEntry } from '@spinajs/log-common';
 import { createTestApp } from '@spinajs/testing';
@@ -17,6 +18,11 @@ import { FsTenantExportStore, TenantFilesPart } from '../src/fs.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
+
+// Named apart from the pass-through wrappers of the other fs suites: they load in one process, and fsService picks a class by name.
+@Injectable('fs')
+@PerInstanceCheck()
+class fsLifecyclePass extends fsWrapper {}
 
 class SilentLog extends Log {
   public trace(): void {}
@@ -65,6 +71,7 @@ describe("a tenant's files in its export and its deletion", function () {
             { service: 'fsReadOnly', name: 'frozen-read-only', provider: 'frozen-files' },
             { service: 'fsNative', name: 'exports', basePath: exports },
             { service: 'fsTenant', name: 'uploads', provider: 'uploads-shared', dedicated: { bigcorp: 'bigcorp-files', frozen: 'frozen-read-only' } },
+            { service: fsLifecyclePass.name, name: 'uploads-pass', provider: 'uploads' },
           ],
         },
       },
@@ -126,28 +133,48 @@ describe("a tenant's files in its export and its deletion", function () {
   });
 
   it("copies the tenant's files into the export, and only its own", async () => {
-    const target = { fs: 'exports', path: 'acme' };
+    // Named like a folder of the tenant: the export's own folder is left out only on the provider it is written to.
+    const target = { fs: 'exports', path: 'docs' };
     const items = await runInTenant('acme', async () => new TenantFilesPart().export(context('acme'), target, await new FsTenantExportStore().open(target)));
     expect(items).to.eq(2);
-    expect(readFileSync(join(exports, 'acme', 'files', 'uploads', 'docs', 'contract.pdf'), 'utf-8')).to.eq('pdf');
-    expect(readFileSync(join(exports, 'acme', 'files', 'uploads', 'logo.png'), 'utf-8')).to.eq('png');
+    expect(readFileSync(join(exports, 'docs', 'files', 'uploads', 'docs', 'contract.pdf'), 'utf-8')).to.eq('pdf');
+    expect(readFileSync(join(exports, 'docs', 'files', 'uploads', 'logo.png'), 'utf-8')).to.eq('png');
   });
 
   it("leaves the export's own folder out when it lies in the tenant's files", async () => {
     const target = { fs: 'uploads', path: 'out' };
+    const items = await runInTenant('acme', async () => {
+      await getFs('uploads').write('outbox.txt', 'mail');
+      const writer = await new FsTenantExportStore().open(target);
+      await writer.append('models/Order.jsonl', ['{"Id":1}']);
+      return new TenantFilesPart().export(context('acme'), target, writer);
+    });
+    expect(items).to.eq(3);
+    expect(readdirSync(join(shared, 'tenants', 'acme', 'out', 'files', 'uploads')).sort()).to.deep.eq(['docs', 'logo.png', 'outbox.txt']);
+  });
+
+  it('keeps an export written through a wrapper over the tenant provider, and leaves it out of the export', async () => {
+    const target = { fs: 'uploads-pass', path: 'final' };
     const items = await runInTenant('acme', async () => {
       const writer = await new FsTenantExportStore().open(target);
       await writer.append('models/Order.jsonl', ['{"Id":1}']);
       return new TenantFilesPart().export(context('acme'), target, writer);
     });
     expect(items).to.eq(2);
-    expect(readdirSync(join(shared, 'tenants', 'acme', 'out', 'files', 'uploads')).sort()).to.deep.eq(['docs', 'logo.png']);
+    await runInTenant('acme', () => new TenantFilesPart().purge(context('acme', [target])));
+    expect(readdirSync(join(shared, 'tenants', 'acme'))).to.deep.eq(['final']);
+  });
+
+  it('refuses a target spelled in another case than a folder that exists', async () => {
+    await expect(runInTenant('acme', () => new FsTenantExportStore().open({ fs: 'uploads', path: 'Docs/final' }))).to.be.rejectedWith(InvalidArgument, 'spell it as listed');
+    expect(readdirSync(join(shared, 'tenants', 'acme')).sort()).to.deep.eq(['docs', 'logo.png']);
   });
 
   it("purges the tenant's files, keeps a kept export, and leaves every other tenant's, shared or dedicated", async () => {
     await runInTenant('acme', async () => {
       await getFs('uploads').mkdir('final');
       await getFs('uploads').write('final/manifest.json', '{}');
+      await getFs('uploads').write('final-old.txt', 'old');
     });
     await runInTenant('acme', () => new TenantFilesPart().purge(context('acme', [{ fs: 'uploads', path: 'final' }])));
 
@@ -165,6 +192,8 @@ describe("a tenant's files in its export and its deletion", function () {
       await getFs('uploads').mkdir('docs/exports/final');
       await getFs('uploads').write('docs/exports/final/manifest.json', '{}');
       await getFs('uploads').write('docs/exports/old.txt', 'old');
+      await getFs('uploads').mkdir('doc');
+      await getFs('uploads').write('doc/x.txt', 'x');
     });
     await runInTenant('acme', () => new TenantFilesPart().purge(context('acme', [{ fs: 'uploads', path: 'docs/exports/final' }, { fs: 'exports', path: 'docs' }])));
 

@@ -18,7 +18,7 @@ An active or suspended tenant is exported into `<path>/` of the file provider `f
 | `manifest.json` | written last: `format`, `at`, the tenant record (settings included), `models` with their row counts, `parts` |
 
 A folder without `manifest.json` is an export that did not finish; `export()` refuses it like a finished one: remove
-it or export to another path. An export never overwrites a folder that holds one. The export runs inside the tenant's scope, so a tenant file provider (an `fsTenant` entry of `fs.providers`) keeps
+it or export to another path. An export never overwrites a folder that holds one. Give each export its own path, never one shared between tenants: the store has no exclusive claim on a folder, so two exports to one path at the same time are not detected. The export runs inside the tenant's scope, so a tenant file provider (an `fsTenant` entry of `fs.providers`) keeps
 it under the tenant's prefix. Suspend the tenant first for a consistent copy; rows written during the export of an
 active tenant may or may not be in it.
 
