@@ -139,6 +139,21 @@ for (const dialect of DIALECTS) {
         expect(d.missing.map((m) => m.reason).join(' ')).to.match(/moved a row|no file ACL row/);
       }));
 
+    it('an allow by a row that expired after the decision replays faithful; a deny after its expiry too', () =>
+      frozen(async (clock) => {
+        const ir = fsIR({ permission: 'fs:read', relation: 'viewer' });
+        await reader('alice');
+        await acl.grant({ fs: 'uploads', path: 'reports', subject: user('alice'), relation: 'viewer', expiresAt: new Date(Date.now() + 6 * WINDOW) });
+        clock.tick(3 * WINDOW);
+        const allowed = await recordOf(ir, 'alice', 'fs:read', Q3, true);
+        clock.tick(6 * WINDOW);
+        const denied = await recordOf(ir, 'alice', 'fs:read', Q3, false);
+        clock.tick(3 * WINDOW);
+        const a = await replayDecision(allowed, deps(ir));
+        const d = await replayDecision(denied, deps(ir));
+        expect([a.replay, a.outcome, d.replay, d.outcome]).to.deep.equal(['faithful', { recorded: 'allow', replayed: 'allow' }, 'faithful', { recorded: 'deny', replayed: 'deny' }]);
+      }));
+
     it('an allow logged under the policy compiled before the fix keeps that policy\'s verdict (FSACL-4)', () =>
       frozen(async (clock) => {
         await acl.grant({ fs: 'uploads', path: 'reports', subject: user('alice'), relation: 'viewer' });
