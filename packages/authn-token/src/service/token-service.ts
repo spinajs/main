@@ -395,7 +395,12 @@ export class DbTokenService extends TokenService {
       return [];
     }
 
-    const rows = await AccessToken.where('user_id', rowId).whereNull('RevokedAt');
+    const query = AccessToken.where('user_id', rowId).whereNull('RevokedAt');
+    const tenant = ambientTenant();
+    if (tenant !== undefined) {
+      query.where('Tenant', tenant);
+    }
+    const rows = await query;
     return rows.map((t) => this.recordOf(t, owner));
   }
 
@@ -420,7 +425,7 @@ export class DbTokenService extends TokenService {
       return false;
     }
 
-    const token = await this.revokeRow(id, now, rowId);
+    const token = await this.revokeRow(id, now, rowId, ambientTenant());
     if (!token) {
       return false;
     }
@@ -612,6 +617,28 @@ export class DbTokenService extends TokenService {
     }
 
     await this.publish(ctx, now, 'token.revoke', owner, { count }, opts?.actor);
+    return count;
+  }
+
+  /**
+   * Revokes every live token bound to tenant `tenant`, for the deletion of a tenant; answers how many. Not part of the
+   * TokenService contract. Tokens bound across all tenants ('*') are not revoked by tenant.
+   */
+  public async revokeTenant(tenant: string, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef }): Promise<number> {
+    if (tenant === '*' || !isTokenTenant(tenant)) {
+      throw new InvalidArgument(`authn-token: ${JSON.stringify(tenant)} is not a tenant id; the tokens bound across all tenants are not revoked by tenant`);
+    }
+    const now = this.nowOf(ctx);
+    const result = await AccessToken.update({ RevokedAt: DateTime.fromMillis(now) as DateTime<true> })
+      .where('Tenant', tenant)
+      .whereNull('RevokedAt');
+    const count = this.affected(result);
+    if (count > 0) {
+      // The cache evicts by token id or owner, and a tenant's tokens span owners.
+      await this.changed({ kind: 'all' });
+    }
+
+    await this.publish(ctx, now, 'token.revoke', null, { tenant, count }, opts?.actor);
     return count;
   }
 
@@ -900,14 +927,22 @@ export class DbTokenService extends TokenService {
     if (rowId === null) {
       return null;
     }
-    return (await AccessToken.where('Uuid', id).where('user_id', rowId).whereNull('RevokedAt').first()) ?? null;
+    const query = AccessToken.where('Uuid', id).where('user_id', rowId).whereNull('RevokedAt');
+    const tenant = ambientTenant();
+    if (tenant !== undefined) {
+      query.where('Tenant', tenant);
+    }
+    return (await query.first()) ?? null;
   }
 
-  /** Revokes the live token `id`, of the owner's row when `rowId` is given; null when this call revoked nothing. */
-  protected async revokeRow(id: string, now: number, rowId?: number): Promise<AccessToken | null> {
+  /** Revokes the live token `id`, of the owner's row when `rowId` is given and of tenant `tenant` when given; null when this call revoked nothing. */
+  protected async revokeRow(id: string, now: number, rowId?: number, tenant?: string): Promise<AccessToken | null> {
     const query = AccessToken.where('Uuid', id).whereNull('RevokedAt');
     if (rowId !== undefined) {
       query.where('user_id', rowId);
+    }
+    if (tenant !== undefined) {
+      query.where('Tenant', tenant);
     }
     const token = await query.first();
     if (!token) {
