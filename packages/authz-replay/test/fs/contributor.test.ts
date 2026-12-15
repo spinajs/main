@@ -77,6 +77,7 @@ describe('FsAclRowContributor', function () {
     expect(c.edges(changeOf(image('reports', { expires_at: '2027-01-01T00:00:00.000Z' }), image('reports')))).to.have.length(1);
     expect(c.edges(changeOf(image('archive'), image('reports'))).map((e) => e.object)).to.deep.equal([{ type: 'dir', id: 'uploads:archive' }, { type: 'dir', id: 'uploads:reports' }]);
     expect(c.edges(changeOf(image('reports', { fs: 'archive' }), image('reports'))).map((e) => e.object)).to.deep.equal([{ type: 'dir', id: 'archive:reports' }, { type: 'dir', id: 'uploads:reports' }]);
+    expect(c.edges(changeOf(image('reports', { relation: 'editor' }), image('reports'))).map((e) => e.relation)).to.deep.equal(['editor', 'viewer']);
     expect(() => c.edges(changeOf({ id: 'r1' }, null))).to.throw(StoreUnreadable, /acl change seq 4 holds an image that is no file ACL row/);
     expect(() => c.edges(changeOf(image('reports'), { path: 'other' }))).to.throw(StoreUnreadable, /no file ACL row/);
   });
@@ -86,6 +87,7 @@ describe('FsAclRowContributor', function () {
     const T = new Date('2026-11-17T12:00:00.000Z');
     const on = (img: unknown, relation = 'viewer'): unknown => c.subjectAt(img, T, { object: Q3, relation });
     expect([on(image('reports')), on(image('')), on(image('archive')), on(image('reports'), 'editor'), on(image('reports', { fs: 'archive' })), c.subjectAt(image('archive'), T)]).to.deep.equal([ALICE, ALICE, undefined, undefined, undefined, ALICE]);
+    expect([on(image('rep')), on(image('reports/q3')), on(image('reports/q3.pdf/x'))]).to.deep.equal([undefined, undefined, undefined]);
     expect(() => on({ id: 'r1' })).to.throw(StoreUnreadable);
     await store.grant({ fs: 'uploads', path: 'other', subject: ALICE, relation: 'viewer' });
     expect((await c.current({ type: 'dir', id: 'uploads:other' }, 'viewer')).map((i) => i.subject)).to.deep.equal([ALICE]);
