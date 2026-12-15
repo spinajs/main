@@ -2,17 +2,19 @@ import { Injectable } from '@spinajs/di';
 
 import { EvidenceSource } from '../bundle.js';
 import type { EvidenceOptions, EvidenceSection, EvidenceWindow } from '../bundle.js';
-import { FIRST, MISSING_AUDIT, actorType, auditModule, flat, readFailed, readTrails, refOf } from './trails.js';
-import type { EventRef, UnreadableTrail } from './trails.js';
+import type { EventRef, UnreadableTrail } from './refs.js';
+import { FIRST, MISSING_AUDIT, Tally, actorType, auditModule, eachPage, readFailed, refOf } from './trails.js';
 
 export interface PersonalReadsData {
   readonly total: number;
   /** Sorted by subject type, then actor type. */
   readonly counts: readonly { readonly subjectType: string; readonly actorType: string; readonly count: number }[];
-  /** The first events of the window, oldest first per trail. */
+  /** The oldest events of the window across every trail, by time, then trail, then seq. */
   readonly first: readonly EventRef[];
   readonly unreadable: readonly UnreadableTrail[];
 }
+
+const byTime = (a: EventRef, b: EventRef): number => (a.at !== b.at ? (a.at < b.at ? -1 : 1) : a.trail !== b.trail ? (a.trail < b.trail ? -1 : 1) : a.seq - b.seq);
 
 /** What was accessed: the `read` events (`@AuditReads`) of the window, by subject type and actor type. */
 @Injectable(EvidenceSource)
@@ -23,17 +25,17 @@ export class PersonalReadsSource extends EvidenceSource {
   public async collect(_manifest: unknown, window: EvidenceWindow, options: EvidenceOptions): Promise<EvidenceSection<PersonalReadsData> | undefined> {
     const audit = await auditModule();
     if (audit === undefined) return undefined;
-    const { read, unreadable } = await readTrails(audit, window, options, { kinds: ['read'] }).catch(readFailed(this.id, options));
-    const events = flat(read);
-    const counts = new Map<string, { subjectType: string; actorType: string; count: number }>();
-    for (const [, e] of events) {
-      const subjectType = e.subject?.type ?? '';
-      const key = JSON.stringify([subjectType, actorType(e.actor)]);
-      const row = counts.get(key) ?? { subjectType, actorType: actorType(e.actor), count: 0 };
-      row.count += 1;
-      counts.set(key, row);
-    }
-    const sorted = [...counts].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, row]) => row);
-    return { id: this.id, title: 'What was accessed', data: { total: events.length, counts: sorted, first: events.slice(0, FIRST).map(([trail, e]) => refOf(trail, e)), unreadable }, sources: ['audit-log'] };
+    const counts = new Tally<{ subjectType: string; actorType: string }>();
+    let total = 0;
+    let first: EventRef[] = [];
+    const unreadable = await eachPage(audit, window, options, { kinds: ['read'] }, (trail, page) => {
+      total += page.length;
+      for (const e of page) {
+        const subjectType = e.subject?.type ?? '';
+        counts.add([subjectType, actorType(e.actor)], () => ({ subjectType, actorType: actorType(e.actor) }));
+      }
+      first = [...first, ...page.map((e) => refOf(trail, e))].sort(byTime).slice(0, FIRST);
+    }).catch(readFailed(this.id, options));
+    return { id: this.id, title: 'What was accessed', data: { total, counts: counts.sorted(), first, unreadable }, sources: ['audit-log'] };
   }
 }

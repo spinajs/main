@@ -14,11 +14,15 @@ const acme = await inTenant('acme', () => collectEvidence(manifest, { from, to }
 | `'all'` (default) | Every tenant's records: the reads carry `allScopes`. | Outside any tenant scope, or inside `runAcrossTenants(reason)`; `spinajs compliance:evidence --all-tenants <reason>`. |
 | `'current'` | The records of the scope the call runs in. | Inside one tenant: `--tenant <id>`. |
 
+Outside any tenant scope, `'current'` reads every tenant's records too: the readers confine a read only inside a tenant scope.
+
 `@spinajs/tenancy-orm` refuses a read of every tenant inside a tenant scope. The bundle then fails with `InvalidOperation`: `compliance: section <id> could not read its log: <the refusal>; inside a tenant scope, collect one tenant's evidence with scope 'current' (--tenant <id>), or every tenant's outside it (--all-tenants <reason>)`. Without tenancy-orm every read sees every tenant.
 
 ## Which trails are read
 
-Every trail `trailNames()` lists (the built-in `default`, `history` and `security`, then the configured ones), each paged by `seq` in pages of 1000 until the window ends. A trail this application cannot read (a `LogAuditStore` trail, a store that is not registered) is listed under `unreadable` with the reason, never counted as empty.
+Every trail `trailNames()` lists (the built-in `default`, `history` and `security`, then the configured ones), each paged by `seq` in pages of 1000 until the window ends. A section counts page by page and keeps no more than the events it lists, so a long window does not fill memory. A trail this application cannot read (a `LogAuditStore` trail, a store that is not registered) is listed under `unreadable` with the reason, never counted as empty.
+
+`AuditTrail.since()` reads the trail's own connection only. Events a transaction wrote to the trail's table on another connection are not read; ship them to an archive trail to have them in the bundle.
 
 ## `personal-reads`
 
@@ -28,20 +32,20 @@ What was accessed: the `read` events of the window (`@AuditReads` of `@spinajs/a
 { "total": 1002, "counts": [{ "subjectType": "patients", "actorType": "user", "count": 1001 }, { "subjectType": "invoices", "actorType": "service", "count": 1 }], "first": [{ "trail": "default", "seq": 1, "at": "2026-11-15T10:00:00.000Z", "action": "patient.read", "actor": "user:7", "subject": { "type": "patients", "id": "0" }, "outcome": "ok" }], "unreadable": [] }
 ```
 
-`actorType` is the type part of the actor's `principalKey` (`user`, `service`). `first` holds the first 100 events.
+`actorType` is the type part of the actor's `principalKey` (`user`, `service`). `first` holds the 100 oldest events of the window across every trail (by time, then trail, then seq), without their `data`.
 
 ## `deletions`
 
 What was deleted when:
 
 - `deletes`: `data` events with `action: 'delete'` (row history, `@spinajs/orm-history`), per subject type.
-- `subjectErasures`: the records `AuditTrail.forget(subject)` writes for one row or person (`custom`/`erasure`), each with its trail, time, actor, subject and `redacted` count.
+- `subjectErasures`: the records `AuditTrail.forget(subject)` writes for one row or person (`custom`/`erasure`), each with its trail, time, actor, subject type and `redacted` count. The subject's id is left out: the bundle is handed to auditors, and the record of who asked to be forgotten stays in the log.
 - `dataSubjectErasures`: the same records for a data subject (`subject.type === 'data_subject'`).
 - `privacyErasures`: the `privacy.erasure` records of `@spinajs/privacy`'s erasure, counted apart: they are the erasure of the business rows, the two above are the erasure of the log.
 
 ## `denials`
 
-What was refused: `DecisionLogReader.summary` of the window (total, denied, per permission) and its first 100 denied records, without the facts and captured inputs a record may carry. With no `DecisionLogReader` registered (import `@spinajs/authz-orm/audit` with a database decision log) the section is left out with a note.
+What was refused: `DecisionLogReader.summary` of the window (total, denied, per permission) and its first 100 denied records, without the facts and captured inputs a record may carry; a record keeps its `tenant` when it has one. With no `DecisionLogReader` registered (import `@spinajs/authz-orm/audit` with a database decision log) the section is left out with a note.
 
 ## `security`
 
@@ -54,8 +58,11 @@ Whether the log is whole: `verify()` of every sealed trail, run over the whole c
 | Row | Meaning |
 | --- | --- |
 | `{ sealed: false }` | The trail has `integrity: 'none'`: nothing to verify. |
-| `{ sealed: true, verified: true, intact, redacted, unsealed, tampered, report }` | The seals were recomputed; `tampered` is true when one did not match, and `report` is the full `AuditVerifyReport`. |
-| `{ sealed: true, verified: false, reason }` | The trail is sealed, but its reader cannot verify (`AuditNotSupported`); the bundle is still written. |
+| `{ sealed: true, verified: true, tampered, complete, intact, redacted, unsealed, keylessHead, staleUnsealed, unexplainedRedactions, earlyPrunes, report }` | The seals were recomputed. `tampered` is true when one did not match. `complete` is false when verification stopped before the end of the chain: at a mismatch, or at a seal whose key is not configured here (`report.unverifiable`). `unexplainedRedactions` and `earlyPrunes` count the report's lists; `report` is the full `AuditVerifyReport`. |
+| `{ sealed: true, verified: true, tampered, complete }` | The same verdict with scope `'current'`. |
+| `{ sealed: true, verified: false, reason }` | The trail is sealed, but it cannot be verified here: its reader cannot verify (`AuditNotSupported`), or its store is not registered (`AuditConfigError`). The bundle is still written. |
+
+`verify()` reads the whole chain, which spans every tenant, so with scope `'current'` the section carries the verdicts only: the counts and the report would describe every tenant's events.
 
 ## Without `@spinajs/audit`
 

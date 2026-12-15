@@ -6,7 +6,7 @@ import { EvidenceSource } from '../bundle.js';
 import type { EvidenceOptions, EvidenceSection, EvidenceWindow } from '../bundle.js';
 import { FIRST, readFailed } from './trails.js';
 
-export type DeniedRecord = Pick<DecisionRecord, 'id' | 'at' | 'domain' | 'principal' | 'permission' | 'resource' | 'policyHash'> & Partial<Pick<DecisionRecord, 'actor' | 'reason' | 'traceId'>>;
+export type DeniedRecord = Pick<DecisionRecord, 'id' | 'at' | 'domain' | 'principal' | 'permission' | 'resource' | 'policyHash'> & Partial<Pick<DecisionRecord, 'actor' | 'reason' | 'traceId' | 'tenant'>>;
 
 export interface DenialsData {
   readonly summary: DecisionLogSummary;
@@ -24,6 +24,7 @@ const denied = (r: DecisionRecord): DeniedRecord => ({
   resource: r.resource,
   ...(r.reason === undefined ? {} : { reason: r.reason }),
   ...(r.traceId === undefined ? {} : { traceId: r.traceId }),
+  ...(r.tenant === undefined ? {} : { tenant: r.tenant }),
   policyHash: r.policyHash,
 });
 
