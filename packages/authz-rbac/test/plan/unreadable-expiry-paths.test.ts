@@ -11,7 +11,7 @@ import type { IWhereBuilder } from '@spinajs/orm';
 
 import { AssignmentRecord, DbAssignmentStore, DbMembershipStore, DbRuleStore, MemoryRoleStore, RbacAssignmentTerm, RbacModel, RbacRlsSubjectKeys, expiryOf, rbacRlsPlan, scopeToColumns, subjectKeyOf, subjectToColumns, withExpirySet } from '../../src/index.js';
 import type { AssignmentSubject, LadderDef, RoleDef } from '../../src/index.js';
-import { readableExpiry, whereLive } from '../../src/stores/queries.js';
+import { whereLive } from '../../src/stores/queries.js';
 import { bootDb, rawQuery } from '../support/db.js';
 import type { TestDb } from '../support/db.js';
 
@@ -286,9 +286,8 @@ for (const { kind, low, high } of DIALECTS) {
       }
       const classOf = async (id: string): Promise<{ sql: string; js: string; kept: boolean }> => {
         const one = () => db.driver.select().select('id').from('authz_assignment').where('id', id);
-        const readable = readableExpiry(one(), 'expires_at');
         const sqlNull = (await one().whereNull('expires_at').asRaw<unknown[]>()).length === 1;
-        const sqlReadable = readable !== undefined && (await one().where(readable).asRaw<unknown[]>()).length === 1;
+        const sqlReadable = (await one().whereReadableDatetime('expires_at').asRaw<unknown[]>()).length === 1;
         const live = one();
         whereLive(live, at);
         const [record] = await withExpirySet(AssignmentRecord.query().where('id', id));
