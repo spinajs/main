@@ -61,7 +61,7 @@ A trail name is a letter followed by up to 63 letters, digits, `_` or `-`. An un
 | --- | --- | --- |
 | `default` | `TableAuditStore`, table `audit_event` | Needs `@spinajs/audit-orm`. |
 | `history` | `TableAuditStore`, table `orm_history` | Needs `@spinajs/audit-orm`. |
-| `security` | `LogAuditStore` | One log line per event on the logger `audit.security`; the identifiers of `SECURITY_HASH_PATHS` (`actor`, `onBehalfOf`, `origin`, `data.identity`, `data.actor`, `data.ip`, `data.session`) are hashed. Cannot be read back. |
+| `security` | `LogAuditStore` | One log line per event on the logger `audit.security`; the identifiers of `SECURITY_HASH_PATHS` (`actor`, `onBehalfOf`, `origin`, `dataSubject`, `data.identity`, `data.actor`, `data.ip`, `data.session`) are hashed. Cannot be read back. |
 
 Configuring a built-in trail overrides its options one by one. Without `@spinajs/audit-orm` a write to `default` fails with `AuditConfigError` naming the package; set the trail's `store` to `LogAuditStore` to log instead.
 

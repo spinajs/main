@@ -30,6 +30,7 @@ export class OrderOwner extends DataSubjectResolver {
 What a resolver must know:
 
 - **It sees the payload before masking.** The input it gets is the producer's, so a column the trail masks or hashes is still readable to it; the stored event is masked as usual.
+- **Its answer is stored as is** unless the trail hashes, masks or omits `dataSubject`; never derive it from a field the trail masks. The built-in `security` trail hashes it (`SECURITY_HASH_PATHS`).
 - **It runs in the write path.** It is called once for every input without a data subject, inside a transactional write too, and synchronously: keep it to a look at the input, with no query and no I/O. It must not throw for a subject type it does not know; a throw fails the `record()` call.
 - **It sees only what the producer captured.** A history spec in columns mode, or one that `exclude`s or `mask`s the foreign key that names the person, leaves the key out of `data.before`/`data.after`, and the resolver cannot find it.
 - **A value a producer set wins.** The resolver is not asked for an input that names its own `dataSubject`.
