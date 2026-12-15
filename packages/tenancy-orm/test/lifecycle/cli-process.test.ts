@@ -109,6 +109,21 @@ describe('tenant:delete in a real spinajs process', function () {
     rmSync(app, { recursive: true, force: true });
   });
 
+  it('lists the tenants in a real spinajs process', () => {
+    write('none', false);
+    const run = spinajs('tenant:list');
+    expect(run.status, run.stderr || run.stdout).to.eq(0);
+    expect(run.stdout).to.include('acme  suspended  acme  -  -  acme');
+    expect(run.stdout).to.include('1 tenant(s)');
+  });
+
+  it('refuses a second tenant id instead of ignoring it, and changes nothing', async () => {
+    write('none', false);
+    const run = spinajs('tenant:resume', 'acme', 'globex');
+    expect(run.status, run.stdout).to.not.eq(0);
+    expect(await stateOf('acme')).to.eq('suspended');
+  });
+
   it('refuses the deletion of a tenant with no list when the CLI lacks a bridge the installation has, and removes nothing (READ-H-4)', async () => {
     write('none', false);
     const run = deletion();

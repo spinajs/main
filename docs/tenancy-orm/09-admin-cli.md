@@ -22,7 +22,8 @@ spinajs tenant:delete acme --reason "contract ended" --confirm acme --keep-expor
 | `tenant:export <id> --fs <fs> --path <path>` | writes the tenant's data to a file provider | `export()` |
 | `tenant:delete <id> --reason <reason> --confirm <id> [--keep-export] [--leave-bridge <module...>]` | deletes a suspended tenant for good | `delete()` |
 
-They act on the tenant their argument names and refuse `--tenant` (which admits only an active tenant).
+They act on the tenant their argument names (`tenant:list` reads every tenant) and refuse `--tenant` and
+`--all-tenants`. A second tenant id is refused too: each command takes one.
 
 `tenant:delete` runs only when `--confirm` repeats the id: a missing or different value is refused before anything is
 read or removed. `--reason` is required and recorded in the audit event.

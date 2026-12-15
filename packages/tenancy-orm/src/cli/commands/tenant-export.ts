@@ -3,7 +3,7 @@ import { Argument, CliCommand, Command, Option } from '@spinajs/cli';
 import { cliLifecycle, refuseTenantOption } from '../support.js';
 import type { Print } from '../support.js';
 
-@Command('tenant:export', "Writes a tenant's data to a file provider: one JSON Lines file per model, its files, manifest.json")
+@Command({ nameAndArgs: 'tenant:export', description: "Writes a tenant's data to a file provider: one JSON Lines file per model, its files, manifest.json", allowExcessArguments: false })
 @Argument('id', true, 'tenant id')
 @Option('--fs <fs>', true, 'file provider')
 @Option('--path <path>', true, 'folder in it; must not hold an export')

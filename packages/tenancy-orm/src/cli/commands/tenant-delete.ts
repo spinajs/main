@@ -4,7 +4,7 @@ import { InvalidArgument } from '@spinajs/exceptions';
 import { cliLifecycle, refuseTenantOption } from '../support.js';
 import type { Print } from '../support.js';
 
-@Command('tenant:delete', 'Deletes a suspended tenant for good: its data parts, schema, rows; run it again to finish a deletion that failed')
+@Command({ nameAndArgs: 'tenant:delete', description: 'Deletes a suspended tenant for good: its data parts, schema, rows; run it again to finish a deletion that failed', allowExcessArguments: false })
 @Argument('id', true, 'tenant id')
 @Option('-r, --reason <reason>', true, 'why; recorded in the audit trail')
 @Option('--confirm <id>', true, 'the tenant id again (TL-13)')

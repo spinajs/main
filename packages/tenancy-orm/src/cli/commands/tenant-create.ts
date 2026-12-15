@@ -11,7 +11,7 @@ interface TenantCreateOptions {
   readonly settings?: string;
 }
 
-@Command('tenant:create', 'Provisions a tenant: its row, its schema and tables in schema mode, the seeders, then active; run it again to finish a provisioning that failed')
+@Command({ nameAndArgs: 'tenant:create', description: 'Provisions a tenant: its row, its schema and tables in schema mode, the seeders, then active; run it again to finish a provisioning that failed', allowExcessArguments: false })
 @Argument('id', true, 'tenant id: 1 to 64 characters of a-z, 0-9, "_" and "-"')
 @Option('--slug <slug>', false, 'default: the id')
 @Option('--name <name>', false, 'display name; default: the id')
