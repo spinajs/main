@@ -121,8 +121,11 @@ function writesOwnTable({ model, query }: WriteStatement): boolean {
 
 function planOf(query: QueryBuilder): Plan | undefined {
   const statement = writeStatementOf(query);
-  if (statement === undefined || !writesOwnTable(statement)) refusePastModel(query);
-  if (!statement) return undefined;
+  if (statement === undefined || !writesOwnTable(statement)) {
+    refusePastModel(query);
+    // Its reads would run on the model's table, not on the table the statement writes.
+    return undefined;
+  }
   const watches = writeObserversOf(statement).flatMap((observer) => {
     const interest = observer.interest(statement);
     return interest ? [{ observer, interest }] : [];
