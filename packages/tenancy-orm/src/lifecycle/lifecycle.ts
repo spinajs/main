@@ -302,13 +302,15 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
         await inScope(() => deleteTenantRows(model, id));
       });
     }
-    // A request or job admitted before the suspension may have written a row after its model's step. Delete again in
-    // the same order, then count; rows that keep coming stop the deletion.
     // The final pass runs once nothing admitted before the tenant was closed can still write.
     await steps.step('drain', () => this.awaitDrain(id));
+    // A request or job admitted before the suspension may have written a row after its model's step. Delete again in
+    // the same order, then count; rows that keep coming stop the deletion.
     await steps.step('rows:verify', () => this.verifyRows(id, plan, inScope));
     // The same for what the parts keep (the outbox, sessions, idempotency, scheduler rows).
     await steps.step('parts:verify', async () => {
+      // rows:verify is done once this step stopped; what kept a part busy may have written rows until the rerun.
+      await this.verifyRows(id, plan, inScope);
       const busy: string[] = [];
       for (const part of parts) {
         const left = await inScope(() => sweepTenantPart(part, context));
@@ -327,8 +329,8 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
   /** Step `drain`: `tenancy.lifecycle.drainMs` has passed since the tenant stopped admitting work (its suspension). */
   protected async awaitDrain(id: string): Promise<void> {
     const row = await requireRow(id);
-    const closedAt = Date.parse(row.suspensionRecord()?.at ?? row.lifecycleRecord().operation?.startedAt ?? '');
-    const closed = Number.isFinite(closedAt) ? closedAt : this.now();
+    const closedAt = [row.suspensionRecord()?.at, row.lifecycleRecord().operation?.startedAt].map((at) => Date.parse(at ?? '')).find(Number.isFinite);
+    const closed = closedAt ?? this.now();
     const drainMs = this.drainMs();
     if (this.now() >= closed + drainMs) return;
     throw new TenantDeletionStopped(

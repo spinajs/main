@@ -1,16 +1,23 @@
 import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
+import { Configuration } from '@spinajs/configuration';
+import { DI } from '@spinajs/di';
+import { MemoryTarget } from '@spinajs/log';
+import { Orm } from '@spinajs/orm';
+import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import { TenantDataPart, TenantUnavailable, admitTenant, assertDeletingTenant } from '@spinajs/tenancy';
+import { TenantDataPart, TenantUnavailable, admitTenant, assertDeletingTenant, runAcrossTenants } from '@spinajs/tenancy';
 import type { TenantDataPartContext } from '@spinajs/tenancy';
 
 import { DefaultTenantLifecycle, TENANCY_LIFECYCLE_DEFAULTS, TenantDeletionStopped, TenantLifecycleEvents, lifecycleDrainMs } from '../../src/index.js';
 import { drainOffWarning } from '../../src/lifecycle/delete.js';
 import { requireRow } from '../../src/lifecycle/record.js';
+import { SRC_MIGRATION_DIRS } from '../support/migrations.js';
 import { clearTenants, seedTenant } from '../support/tenants.js';
 import { bootRowApp } from './support/app.js';
 import { RecordedEvents } from './support/events.js';
+import { LcCustomer, LcMemo } from './support/models.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -72,7 +79,7 @@ class Clocked extends DefaultTenantLifecycle {
   }
 }
 
-describe('the final pass of a deletion (fix pass 4, READ-H2-3)', function () {
+describe('the final pass of a deletion', function () {
   this.timeout(60_000);
   let app: TestApp;
   let lifecycle: Clocked;
@@ -128,6 +135,25 @@ describe('the final pass of a deletion (fix pass 4, READ-H2-3)', function () {
     expect([(await requireRow('acme')).state, rowsOf('acme')]).to.deep.eq(['deleted', 0]);
   });
 
+  it('checks the rows again when a deletion that stopped at parts:verify runs again', async () => {
+    await seedTenant({ id: 'acme', state: 'suspended' });
+    LedgerPart.keepWriting = true;
+    await expect(lifecycle.delete('acme', { reason: 'x' })).to.be.rejectedWith(TenantDeletionStopped);
+    const driver = (await app.resolve(Orm)).Connections.get('lc');
+    if (driver === undefined) throw new Error('no connection lc');
+    await driver.schema().raw(`INSERT INTO lc_customer (tenant_id, name, country_id) VALUES ('acme', 'late', NULL)`);
+    await driver.schema().raw(`INSERT INTO lc_memo (tenant_id, text, DeletedAt) VALUES ('acme', 'late', '2026-12-01 10:00:00')`);
+    LedgerPart.keepWriting = false;
+
+    await lifecycle.delete('acme', { reason: 'x' });
+
+    const left = await runAcrossTenants('test', async () => [
+      (await LcCustomer.where('tenant_id', 'acme').acrossTenants('test')).length,
+      (await LcMemo.where('tenant_id', 'acme').withDeleted().acrossTenants('test')).length,
+    ]);
+    expect([(await requireRow('acme')).state, left]).to.deep.eq(['deleted', [0, 0]]);
+  });
+
   it('runs the final pass only once the drain has passed since the suspension', async () => {
     await seedTenant({ id: 'acme' });
     lifecycle.drain = 15 * MINUTE;
@@ -140,6 +166,8 @@ describe('the final pass of a deletion (fix pass 4, READ-H2-3)', function () {
     const row = await requireRow('acme');
     expect(row.state).to.eq('deleting');
     expect(row.lifecycleRecord().operation?.done).to.include.members(['deleting', 'part:ledger', 'part:straggler']);
+    // a unit of work admitted before the suspension wrote after its part ran; the final pass after the drain removes it
+    ledger.set('acme', 2);
 
     // measured from the suspension, not from the first call of delete()
     lifecycle.clock += 14 * MINUTE + 30_000;
@@ -147,15 +175,51 @@ describe('the final pass of a deletion (fix pass 4, READ-H2-3)', function () {
     expect([(await requireRow('acme')).state, rowsOf('acme')]).to.deep.eq(['deleted', 0]);
   });
 
-  // Fix pass 5 (READ-H3-8): every test app sets drainMs 0, so without this a default of 0 would pass.
+  // Every test app sets drainMs 0, so without the absent key a default of 0 would pass.
   it('reads tenancy.lifecycle.drainMs, 15 minutes by default', () => {
     expect(TENANCY_LIFECYCLE_DEFAULTS.drainMs).to.eq(15 * MINUTE);
     expect(lifecycleDrainMs()).to.eq(0);
+    const config = DI.get(Configuration);
+    if (config === null || config === undefined) throw new Error('no configuration');
+    config.set(['tenancy', 'lifecycle', 'drainMs'], undefined);
+    try {
+      expect(lifecycleDrainMs()).to.eq(15 * MINUTE);
+    } finally {
+      config.set(['tenancy', 'lifecycle', 'drainMs'], 0);
+    }
   });
 
   it('warns of a drain of 0 in production only', () => {
     expect(drainOffWarning(0, true)).to.include('tenancy.lifecycle.drainMs is 0');
     expect(drainOffWarning(0, false)).to.eq(undefined);
     expect(drainOffWarning(15 * MINUTE, true)).to.eq(undefined);
+  });
+});
+
+describe('the drain warning at boot', function () {
+  this.timeout(60_000);
+
+  const warningsAtBoot = async (env: string, drainMs: number): Promise<string[]> => {
+    const app = await createTestApp({
+      env,
+      config: {
+        logger: { targets: [{ name: 'Memory', type: 'MemoryTarget', layout: '{message}', limit: 500 }], rules: [{ name: '*', level: 'trace', target: 'Memory' }] },
+        system: { dirs: SRC_MIGRATION_DIRS },
+        db: { MigrationCheck: 'off', StrictTableCheck: false, DefaultConnection: 'lc', Connections: [{ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'lc' }], Aliases: { tenancy: 'lc' } },
+        tenancy: { registry: 'DbTenantRegistry', registryCacheMs: 0, lifecycle: { drainMs } },
+      },
+    });
+    try {
+      await app.resolve(Orm);
+      const records = DI.get(MemoryTarget)?.getRecords() ?? [];
+      return records.filter((r) => r.Variables.logger === 'tenancy-orm' && r.Variables.message.includes('drainMs')).map((r) => r.Variables.level);
+    } finally {
+      await app.dispose();
+    }
+  };
+
+  it('logs one warning of a drain of 0 in production, none in a test process', async () => {
+    expect(await warningsAtBoot('production', 0)).to.have.lengthOf(1);
+    expect(await warningsAtBoot('test', 0)).to.deep.eq([]);
   });
 });
