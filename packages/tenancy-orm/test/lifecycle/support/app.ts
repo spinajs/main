@@ -17,9 +17,9 @@ export const SILENT = { targets: [{ name: 'Empty', type: 'BlackHoleTarget', layo
 const SQLITE = { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'lc', Migration: { Table: 'orm_migrations', Transaction: { Mode: MigrationTransactionMode.PerMigration } } };
 
 /** sqlite in memory on the connection `lc`, which also holds the tenant table; `tenancy` is laid over the suite's. */
-export async function bootRowApp(tenancy: Record<string, unknown> = {}, register?: (container: IContainer) => void): Promise<TestApp> {
+export async function bootRowApp(tenancy: Record<string, unknown> = {}, register?: (container: IContainer) => void, filename = ':memory:'): Promise<TestApp> {
   const app = await createTestApp({
-    config: { logger: SILENT, system: { dirs: SRC_MIGRATION_DIRS }, db: { DefaultConnection: 'lc', Connections: [SQLITE], Aliases: { tenancy: 'lc' } }, tenancy: { registry: 'DbTenantRegistry', registryCacheMs: 0, lifecycle: { drainMs: 0 }, ...tenancy } },
+    config: { logger: SILENT, system: { dirs: SRC_MIGRATION_DIRS }, db: { DefaultConnection: 'lc', Connections: [{ ...SQLITE, Filename: filename }], Aliases: { tenancy: 'lc' } }, tenancy: { registry: 'DbTenantRegistry', registryCacheMs: 0, lifecycle: { drainMs: 0 }, ...tenancy } },
     ...(register === undefined ? {} : { register }),
   });
 
