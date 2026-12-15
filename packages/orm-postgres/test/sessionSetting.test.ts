@@ -41,6 +41,12 @@ describe('postgres session setting conditions', function () {
     expect(q.bindings).to.deep.eq(['user']);
   });
 
+  it('qualifies plain-string record fields by the query alias, as a list column', () => {
+    const q = driver.select().from('docs', 'd').whereInSessionRecords({ type: 'owner_type', id: 'owner_id' }, 'app.people').toDB();
+    expect(q.expression).to.eq(`SELECT * FROM "docs" as "d" WHERE ("d"."owner_type", "d"."owner_id") IN (SELECT e->>'type', e->>'id' FROM jsonb_array_elements(${PEOPLE}) AS e)`);
+    expect(q.bindings).to.deep.eq([]);
+  });
+
   it('compares the text of a setting', () => {
     const q = driver.select().from('docs').whereSessionSetting('app.bypass', 'on').toDB();
     expect(q.expression).to.eq(`SELECT * FROM "docs" WHERE current_setting('app.bypass', true) = ?`);
