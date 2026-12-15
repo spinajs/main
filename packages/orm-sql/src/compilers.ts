@@ -1717,6 +1717,10 @@ export class UnsupportedSessionSettingsCompiler extends SessionSettingsQueryComp
   }
 }
 
+function noPolicies(builder: CreatePolicyQueryBuilder | DropPolicyQueryBuilder): NotSupported {
+  return new NotSupported(`driver ${builder.Driver.Options.Driver} has no row level security policies (${builder.Name} on ${builder.Table})`);
+}
+
 @NewInstance()
 export class UnsupportedCreatePolicyCompiler extends CreatePolicyCompiler {
   constructor(protected builder: CreatePolicyQueryBuilder) {
@@ -1724,7 +1728,7 @@ export class UnsupportedCreatePolicyCompiler extends CreatePolicyCompiler {
   }
 
   public compile(): ICompilerOutput {
-    throw new NotSupported(`driver ${this.builder.Driver.Options.Driver} has no row level security policies (${this.builder.Name} on ${this.builder.Table})`);
+    throw noPolicies(this.builder);
   }
 }
 
@@ -1735,7 +1739,7 @@ export class UnsupportedDropPolicyCompiler extends DropPolicyCompiler {
   }
 
   public compile(): ICompilerOutput {
-    throw new NotSupported(`driver ${this.builder.Driver.Options.Driver} has no row level security policies (${this.builder.Name} on ${this.builder.Table})`);
+    throw noPolicies(this.builder);
   }
 }
 

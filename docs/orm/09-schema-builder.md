@@ -270,7 +270,7 @@ await connection.schema().dropPolicy('documents_read', 'documents').ifExists();
 
 - Values are written as literals, not bound: PostgreSQL stores the policy as text. The dialect's `LiteralQuoter` writes them, as for a view body.
 - A list of more than 1000 values cannot be written yet: PostgreSQL binds such a list as one array, which has no literal form, so the compile throws.
-- Conditions that compile to nothing (a where group that added no condition) throw `InvalidArgument`: a policy without `USING` shows every row. A policy with no condition at all is written without `USING`, as for an `INSERT` policy that only has `WITH CHECK`.
+- A policy whose `USING` would be empty throws `InvalidArgument` unless its command is `INSERT`, because a policy without `USING` shows every row. That covers a policy without any where call and where calls that add no condition (`where(undefined)`, `whereAll(() => {})`, an empty group). An `INSERT` policy has no `USING` and is written with `WITH CHECK` only.
 - The builder does not check which clauses a command takes: PostgreSQL refuses `WITH CHECK` on a `SELECT` or `DELETE` policy and `USING` on an `INSERT` policy when the statement runs.
 - `AS RESTRICTIVE` / `AS PERMISSIVE` and a `WITH CHECK` built from conditions are not available.
 - PostgreSQL and PGlite only: every other driver throws `NotSupported` for both builders. Enabling row level security on the table (`ALTER TABLE ... ENABLE ROW LEVEL SECURITY`) is not part of the builder; run it with `schema().raw()`.

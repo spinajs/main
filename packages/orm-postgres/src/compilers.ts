@@ -526,9 +526,9 @@ export class PostgresCreatePolicyCompiler extends CreatePolicyCompiler {
     const using = asExecutionBuild(() => this.container.resolve(SqlWhereCompiler).where(b), false);
     if (using.expression) {
       parts.push(`USING (${inlineBindings(using.expression, using.bindings, this.Literals)})`);
-    } else if (b.Statements.length > 0) {
-      // Without USING the engine shows every row: conditions that compile to nothing must not end there.
-      throw new InvalidArgument(`policy ${b.Name} on ${b.Table}: its conditions compile to nothing, which would write no USING clause`);
+    } else if (b.Command !== 'INSERT') {
+      // Without USING the engine shows every row; only an INSERT policy has no USING by definition.
+      throw new InvalidArgument(`policy ${b.Name} on ${b.Table}: its conditions compile to nothing, so the FOR ${b.Command} policy would have no USING clause and show every row`);
     }
 
     if (b.Check !== undefined) {

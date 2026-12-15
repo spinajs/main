@@ -34,9 +34,9 @@ describe('postgres row level security policies', function () {
   it('writes roles, WITH CHECK and a policy without USING', () => {
     expect(
       policy((p) => {
-        p.for('ALL').to('app_system').where('flag', 'on').withCheck(true);
+        p.for('ALL').to('app_system').whereSessionSetting('spina.bypass', 'on').withCheck(true);
       }).expression,
-    ).to.eq(`CREATE POLICY "docs_read" ON "docs" FOR ALL TO "app_system" USING ("flag" = 'on') WITH CHECK (true)`);
+    ).to.eq(`CREATE POLICY "docs_read" ON "docs" FOR ALL TO "app_system" USING (current_setting('spina.bypass', true) = 'on') WITH CHECK (true)`);
     expect(
       policy((p) => {
         p.for('INSERT').withCheck(true);
@@ -51,7 +51,8 @@ describe('postgres row level security policies', function () {
           .select()
           .from('grants', 's')
           .whereColumn('scope_id', '=', outer(Wrapper.Text('id')))
-          .whereIn('role', ['editor', 'viewer']),
+          .whereIn('role', ['editor', 'viewer'])
+          .whereInSessionList('subject_key', 'spina.subject_keys'),
       );
     });
     expect(out.expression).to.include('FROM "grants" as "s"');
@@ -67,6 +68,30 @@ describe('postgres row level security policies', function () {
         p.for('SELECT').where(() => undefined);
       }),
     ).to.throw(InvalidArgument, /no USING/);
+  });
+
+  it('refuses a where call that adds no condition, which would write a policy without USING', () => {
+    expect(() =>
+      policy((p) => {
+        p.for('SELECT').whereAll(() => {});
+      }),
+    ).to.throw(InvalidArgument, /policy docs_read on docs.*no USING/);
+  });
+
+  it('refuses a policy other than INSERT without any condition', () => {
+    expect(() =>
+      policy((p) => {
+        p.for('SELECT');
+      }),
+    ).to.throw(InvalidArgument, /policy docs_read on docs.*no USING/);
+  });
+
+  it('writes WITH CHECK (false)', () => {
+    expect(
+      policy((p) => {
+        p.for('INSERT').withCheck(false);
+      }).expression,
+    ).to.eq(`CREATE POLICY "docs_read" ON "docs" FOR INSERT WITH CHECK (false)`);
   });
 
   it('refuses a list too long to write as literals', () => {
