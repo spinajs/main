@@ -56,6 +56,10 @@ describe('diffAuthz', () => {
     expect(summary(command(orAnonymous), command(access('note:read')))).to.deep.equal([['changed', 'socket-command notes.add', true, false, 'access (note:read) OR (AllowAnonymous) -> (note:read)']]);
   });
 
+  it('ignores an empty access group, which the route builder drops', () => {
+    expect(summary(command(access('note:read')), command([...access('note:read'), []]))).to.deep.equal([['changed', 'socket-command notes.add', false, false, 'access (note:read) -> (note:read) OR ()']]);
+  });
+
   it('a pure strengthening is not: a requirement added, an alternative removed', () => {
     const either: PolicyRef[][] = [...access('note:read'), ...access('note:audit')];
     expect(summary(command(access('note:read')), command(access('note:read', 'note:write'))).map((c) => c[3])).to.deep.equal([false]);
