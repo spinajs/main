@@ -22,7 +22,7 @@ Importing the package registers the sections below. `collectEvidence` asks every
 | Id | What it holds | Input |
 | --- | --- | --- |
 | `access-matrix` | Per role and permission: `always`, `conditional` or `never`; and what every principal holds whatever its roles. | `authz.ir` of the manifest, through `permissionMatrix` of `@spinajs/authz-verify` |
-| `entry-points` | Every route, socket command and event, queue handler, schedule and CLI command, with its access; `public` and `anonymous` flag the open ones. | `authz.entryPoints` of the manifest |
+| `entry-points` | Every route, socket command and event, queue handler, schedule and CLI command, with its access; `public` and `anonymous` flag the routes and socket handlers open to any caller. | `authz.entryPoints` of the manifest |
 | `data-map` | Data subjects, personal models and columns, erasure and retention: `dataMap(manifest)`. | `personalData` of the manifest |
 
 ## Pages

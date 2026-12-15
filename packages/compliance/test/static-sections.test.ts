@@ -48,16 +48,20 @@ describe('static evidence sections', () => {
         { kind: 'route', id: 'GET /invoices', access: [[{ type: 'AccessPolicy', options: ['invoice:read', { allowAnonymous: true }] }]], source: src() },
         { kind: 'route', id: 'GET /status', access: [[{ type: 'AccessPolicy', options: ['invoice:read'] }], [{ type: 'AllowAnonymous' }]], source: src() },
         { kind: 'cli', id: 'invoices:close', access: [], system: 'unattended', source: src() },
+        { kind: 'schedule', id: 'nightly', access: [], source: src() },
+        { kind: 'route', id: 'GET /open', access: [], source: src() },
       ],
     });
     const rows = (await new EntryPointsSource().collect(manifestWith({ authz })))!.data;
     expect(section(await collectEvidence(manifestWith({ authz }), window), 'entry-points')).to.deep.equal(rows);
     expect(rows.map((r) => [r.kind, r.id, r.public, r.anonymous])).to.deep.equal([
-      ['cli', 'invoices:close', true, true],
+      ['cli', 'invoices:close', false, false],
       ['route', 'GET /health', true, true],
       ['route', 'GET /invoices', false, true],
+      ['route', 'GET /open', true, true],
       ['route', 'GET /status', true, true],
       ['route', 'POST /invoices', false, false],
+      ['schedule', 'nightly', false, false],
     ]);
     expect(rows[0].system).to.equal('unattended');
     expect(rows[1].access).to.deep.equal([[{ type: 'Public', options: ['load balancer probe'] }]]);
