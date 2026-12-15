@@ -9,7 +9,8 @@ import { ISOLATION_ORDER, bootMysql, bootPglite, bootPostgres, bootSqlite, isola
 import type { Booted } from './support/isolation.js';
 import { actingAs, bootPostgresRlsApp, bootRlsApp } from './support/rls-app.js';
 import type { RlsApp } from './support/rls-app.js';
-import { RlsInvoice, RlsMemo, declareRlsModels, forgetRlsModels } from './support/rls-models.js';
+import { RlsInvoice, RlsMemo, declareRlsModels } from './support/rls-models.js';
+import type { TestTenantModels } from './support/tenant-models.js';
 
 const TO_ONE_POPULATE = /^NotSupported: tenancy-orm: select on tenant table \S+ of \w+ populates the to-one relation /;
 // Folder.Children is a @Recursive() has-many: the recursive part is not filtered by tenant until v4-td-03f-recursive-tenant.
@@ -40,12 +41,7 @@ function expectAllowed(report: TenantIsolationReport): void {
   expect(unexpected, JSON.stringify(unexpected)).to.deep.eq([]);
 }
 
-// Not confined until v4-td-03a-to-one-join-tenant (#1940): the joined table of a join, and the target table of a
-// many-to-many whereExist(); see "What is not checked" in docs/tenancy-orm/02-tenant-models.md. #1940 puts both back.
-const NOT_CONFINED_YET: readonly IsolationOperationKind[] = ['join', 'where-exist'];
-const CONFINED_KINDS = ISOLATION_OPERATION_KINDS.filter((kind) => !NOT_CONFINED_YET.includes(kind));
-
-/** Seeds whose join-only run reads a row of the other tenant on this base; v4-td-03a-to-one-join-tenant (#1940) must flip them. */
+/** Seeds whose join-only run read a row of the other tenant on this base before #1940 confined joins. */
 const JOIN_LEAK_SEEDS: ReadonlyMap<string, number> = new Map([
   ['SQLite', 28366733],
   ['PGlite', -516710174],
@@ -77,7 +73,7 @@ for (const [name, boot] of BOOTS) {
 
     it('no operation in one tenant reads or changes a row of another', async () => {
       if (app === undefined) throw new Error('the suite did not boot');
-      const report = await tenantIsolation({ orm: app.orm, tenants: ['t1', 't2'], models: isolationModels(ISOLATION_ORDER), rows: isolationRows, operations: CONFINED_KINDS, numRuns: RUNS, ...SEED });
+      const report = await tenantIsolation({ orm: app.orm, tenants: ['t1', 't2'], models: isolationModels(ISOLATION_ORDER), rows: isolationRows, operations: [...ISOLATION_OPERATION_KINDS], numRuns: RUNS, ...SEED });
       expectAllowed(report);
     });
 
@@ -97,19 +93,19 @@ for (const [name, boot] of BOOTS) {
 
     const leakSeed = JOIN_LEAK_SEEDS.get(name);
     if (leakSeed !== undefined) {
-      it('a join reads a row of another tenant until v4-td-03a-to-one-join-tenant (#1940)', async () => {
+      it('a join reads no row of another tenant, on the seeds that found the leak before #1940', async () => {
         if (app === undefined) throw new Error('the suite did not boot');
         const failure = await tenantIsolation({ orm: app.orm, tenants: ['t1', 't2'], models: isolationModels(ISOLATION_ORDER), rows: isolationRows, operations: ['join'], numRuns: 60, seed: leakSeed }).then(
           () => 'no failure',
           (err: unknown) => (err instanceof Error ? err.message : String(err)),
         );
-        expect(failure).to.match(/join in t1 returned rows of t2/);
+        expect(failure).to.eq('no failure');
       });
     }
   });
 }
 
-const RLS_BOOTS: ReadonlyArray<readonly [string, () => Promise<RlsApp | undefined>]> = [
+const RLS_BOOTS: ReadonlyArray<readonly [string, (declare: (models: TestTenantModels) => void) => Promise<RlsApp | undefined>]> = [
   ['PGlite', bootRlsApp],
   ['PostgreSQL', bootPostgresRlsApp],
 ];
@@ -120,8 +116,7 @@ for (const [name, boot] of RLS_BOOTS) {
     let rls: RlsApp | undefined;
 
     before(async function () {
-      declareRlsModels();
-      rls = await boot();
+      rls = await boot(declareRlsModels);
       if (rls === undefined) return this.skip();
       const policies = generateTenantRls(
         tenantRlsTables().filter((t) => t.connection === 'rls'),
@@ -132,7 +127,6 @@ for (const [name, boot] of RLS_BOOTS) {
 
     after(async () => {
       await rls?.dispose();
-      forgetRlsModels();
     });
 
     it('no operation, run as the application role, reads or changes a row of another tenant', async () => {

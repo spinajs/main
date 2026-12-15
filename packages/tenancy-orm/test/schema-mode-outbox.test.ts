@@ -8,7 +8,7 @@ import { MemoryQueueClient } from '@spinajs/queue/testing';
 import { refreshPlacedColumns } from '../src/index.js';
 import { bootPlacedApp, rowsOn } from './support/pglite.js';
 import type { PlacedApp } from './support/pglite.js';
-import { PlacedInvoice, declarePlaced, forgetPlaced, provisionSchema } from './support/placed-models.js';
+import { PlacedInvoice, forgetPlaced, provisionSchema } from './support/placed-models.js';
 import { inTenant } from './support/scope.js';
 import { seedTenant } from './support/tenants.js';
 
@@ -41,7 +41,6 @@ describe('the outbox inside a schema-mode tenant', function () {
   };
 
   before(async () => {
-    declarePlaced();
     placed = await bootPlacedApp({}, { queue: QUEUE });
     await seedTenant({ id: 'acme', placement: { kind: 'schema', schema: 't_acme' } });
     await provisionSchema(placed.orm, placed.base, 't_acme');

@@ -113,7 +113,7 @@ describe('columns of a schema-mode model, on a base connection with two shared s
   let placed: PlacedApp;
 
   before(async () => {
-    placed = await bootPlacedApp({}, ['td5_shared_b']);
+    placed = await bootPlacedApp({}, {}, {}, ['td5_shared_b']);
     await seedTenant({ id: 'acme', placement: { kind: 'schema', schema: 't_acme' } });
     await provisionSchema(placed.orm, placed.base, 't_acme');
   });

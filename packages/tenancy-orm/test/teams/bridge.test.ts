@@ -6,13 +6,13 @@ import { TenantRequired } from '@spinajs/tenancy';
 import { Group, Team, TeamInvitation, TeamInvitationUse, TeamRootScope } from '@spinajs/teams';
 
 import tenancyTeams from '../../src/config/tenancy-teams.js';
-import { tenantModelOf } from '../../src/index.js';
+import { TenantModels } from '../../src/index.js';
 import { TEAMS_IN_TENANTS, TenantTeamRootScope } from '../../src/teams/index.js';
 import { inTenant } from '../support/scope.js';
 
 describe('the teams bridge', () => {
   it('makes the four team models tenant models on tenant_id', () => {
-    for (const model of [Team, Group, TeamInvitation, TeamInvitationUse]) expect(tenantModelOf(model)?.column, model.name).to.eq('tenant_id');
+    for (const model of [Team, Group, TeamInvitation, TeamInvitationUse]) expect(DI.resolve(TenantModels).of(model)?.column, model.name).to.eq('tenant_id');
   });
 
   it('hangs root teams under the current tenant, and needs one', async () => {
