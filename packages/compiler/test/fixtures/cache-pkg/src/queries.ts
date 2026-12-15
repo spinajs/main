@@ -21,4 +21,13 @@ export async function cachedReads(customerId: number): Promise<void> {
   await Invoice.query().leftJoin('Customer', undefined, function () {
     this.cache({ ttl: '1m' });
   });
+  await Order.query().accessible('order:read').cache({ ttl: '1m' });
+  await Order.query().where(RawQuery.create('total > 100')).cache({ ttl: '5m' });
+}
+export const fromCatalog = (q: import('@spinajs/orm').ISelectQueryBuilder<import('../vendor/catalog-lib/index.js').Product<unknown>[]>) => q.cache({ ttl: '5m' });
+export const anyModel = (q: import('@spinajs/orm').ISelectQueryBuilder<import('@spinajs/orm').ModelBase[]>) => q.cache({ ttl: '5m' });
+export async function parenthesised(): Promise<void> {
+  await Invoice.query().populate('Customer', (function () {
+    this.cache({ ttl: '1m' });
+  }));
 }

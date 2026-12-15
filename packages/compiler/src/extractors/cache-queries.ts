@@ -76,7 +76,9 @@ function thisOwner(node: ts.Node): ts.Node | undefined {
 function callbackCall(receiver: ts.Expression, markers: MarkerReader): { call: ts.CallExpression; method: string; owner: ts.Expression } | undefined {
   if (receiver.kind !== ts.SyntaxKind.ThisKeyword) return undefined;
   const fn = thisOwner(receiver);
-  const call = fn?.parent;
+  let argument: ts.Node | undefined = fn;
+  while (argument?.parent && ts.isParenthesizedExpression(argument.parent)) argument = argument.parent;
+  const call = argument?.parent;
   if (!fn || !ts.isFunctionExpression(fn) || !call || !ts.isCallExpression(call) || !ts.isPropertyAccessExpression(call.expression)) return undefined;
   if (!call.arguments.some((a) => unwrapExpression(a) === fn)) return undefined;
   const owner = call.expression.expression;
@@ -116,10 +118,16 @@ function filteredPerPrincipal(chain: Chain, call: ts.CallExpression, markers: Ma
   return new QueryTracer(markers).run(bodyAround(call)).traced(chain.root)?.value.scoped.accessible === true;
 }
 
+/** A model the manifest knows: this package's, or one a dependency's fragment lists; the build cannot judge any other. */
+function knownModel(model: ts.Symbol, f: Facts): boolean {
+  const id = modelIdOf(model, f.ctx);
+  return f.models.some((m) => m.id === id) || (f.dependency(model)?.models.some((m) => m.id === id) ?? false);
+}
+
 function untrackedModel(chain: Chain, receiver: ts.Expression, f: Facts): ts.Symbol | undefined {
   const { markers } = f.ctx;
   const joined = chain.calls.filter((c) => c.name !== 'populate').flatMap((c) => c.call.arguments.map((a) => modelClassOf(markers.checker, a)));
-  return [builderModel(markers, markers.checker.getTypeAtLocation(receiver)), ...joined].find((m): m is ts.Symbol => m !== undefined && !isCacheable(m, f.cacheModels, f.dependency, f.ctx));
+  return [builderModel(markers, markers.checker.getTypeAtLocation(receiver)), ...joined].find((m): m is ts.Symbol => m !== undefined && knownModel(m, f) && !isCacheable(m, f.cacheModels, f.dependency, f.ctx));
 }
 
 /** The options are an object literal that names no `tags`; a variable or a spread may name them. */

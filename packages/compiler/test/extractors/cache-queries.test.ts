@@ -22,6 +22,9 @@ describe('CACHE005 .cache() calls that throw', () => {
       ['src/queries.ts', 14, 'warning', PRINCIPAL],
       ['src/queries.ts', 16, 'warning', `.cache() in the populate callback of belongsTo relation "Customer" ${MERGED}`],
       ['src/queries.ts', 22, 'warning', `.cache() in the callback of leftJoin() ${MERGED}`],
+      ['src/queries.ts', 24, 'warning', PRINCIPAL],
+      ['src/queries.ts', 25, 'warning', untracked('Order')],
+      ['src/queries.ts', 31, 'warning', `.cache() in the populate callback of belongsTo relation "Customer" ${MERGED}`],
     ]);
   });
 
