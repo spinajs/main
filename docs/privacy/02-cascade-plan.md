@@ -43,7 +43,31 @@ graph after the ORM has loaded its models: relation targets are resolved then.
 7. **Actions.** A reached model with personal columns gets its model's `erase` (`blank` by default, or `delete`); a
    reached model without personal columns gets `keep`, so the report shows what stays.
 8. **Coverage.** The planner runs rules 1-5 for every subject model. A personal model another subject's plan reaches is
-   listed in `otherSubjects` (informational); a personal model no plan reaches is listed in `unreachable`.
+   listed in `otherSubjects` (informational); a personal model no plan reaches, as a step or outward, is listed in
+   `unreachable`.
+
+9. **Outward.** From the subject row and from every `blank` or `delete` step, a key that points one hop out to a
+   personal model is followed into `outward`: `User.AddressId → Address` takes 42's address. It is never followed
+   into a `@DataSubject` model, into a model with a direct key to any subject model, or into a model that is already a
+   step, and never from a `keep` step. At erasure an outward row is **shared**, and left as it is, when a row outside
+   this erasure's key sets references it; otherwise it is blanked, whatever its model's `erase`. Export includes
+   outward rows that are not shared.
+10. **References to deleted rows.** Every key into a `delete` step, from a model in the plan or not and whatever its
+    action, is checked: a nullable key becomes a `nullify` step (its rows get `NULL` there before the delete, whoever
+    they belong to); a `NOT NULL` key is `blocked` with `references-deleted-rows`, a key of unknown nullability
+    (the table was not read) with `unknown-nullability`. A `delete` step that runs earlier is not checked: it
+    removes its own rows. A database `ON DELETE CASCADE` therefore never removes a row the plan leaves, and a foreign
+    key never fails halfway through.
+11. **Cycles.** A `delete` step inside a cycle is `blocked` with `delete-in-cycle`: no order deletes it without a
+    dangling key.
+
+Erasure refuses while `blocked` is not empty, naming each model, key and reason. What each reason asks of the app:
+
+| Reason | Change one of |
+| --- | --- |
+| `references-deleted-rows` | mark the referencing model `@PersonalData.Model({ erase: 'delete' })`, or make its key nullable |
+| `unknown-nullability` | let the ORM read the table (create it, boot with table info), then the key is checked as above |
+| `delete-in-cycle` | change one model of the cycle to `erase: 'blank'` |
 
 `paths` lists every path from the subject's table to the step's table, the edge nearest the subject first; the keys
 of a step are the union over its paths.

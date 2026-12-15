@@ -7,4 +7,4 @@ export type { DataSubjectSpec, ErasedValue, PersonalColumnSpec, PersonalModelSpe
 export { graphFromOrm } from './graph.js';
 export type { GraphEdge, GraphModel, RelationGraph } from './graph.js';
 export { cascadePlan } from './plan.js';
-export type { ErasurePlan, PersonalModels, PlanStep, StepAction } from './plan.js';
+export type { BlockedStep, ErasurePlan, NullifyStep, OutwardStep, PersonalModels, PlanStep, StepAction } from './plan.js';
