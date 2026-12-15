@@ -241,8 +241,9 @@ There is no schema builder for a table lock. Inside a transaction, `driver.lockT
 | --- | --- |
 | `for(command: PolicyCommand)` | `FOR <command>`; one of `'ALL'` (the default), `'SELECT'`, `'INSERT'`, `'UPDATE'`, `'DELETE'`. Any other value throws `InvalidArgument`. |
 | `to(...roles)` | `TO <role>, ...`. Takes role names only and quotes them as identifiers. Without `to()` the policy applies to `PUBLIC`; `CURRENT_USER` and `SESSION_USER` cannot be written. |
+| `restrictive()` / `permissive()` | `AS RESTRICTIVE` / `AS PERMISSIVE`; the last call wins. Without either no `AS` clause is written and the policy is permissive. A restrictive policy is ANDed with the others of its command, so no permissive policy can widen it. Restrictive policies alone grant no rows: a command needs at least one permissive policy that grants them, which the restrictive ones then narrow. |
 | `where...()` | The `USING` clause. A sub-select correlates with the policy's table through `outer()`. |
-| `withCheck(check: boolean)` | `WITH CHECK (true)` or `WITH CHECK (false)`. |
+| `withCheck(check)` | `WITH CHECK (true)` / `WITH CHECK (false)` for a boolean, or, for a function, `WITH CHECK (<conditions>)` built inside it like the `USING` clause (`this` is a where-builder of the policy's table). The last call wins. |
 
 ```ts
 await connection.schema().createPolicy('documents_read', 'documents', (policy) => {
@@ -265,15 +266,29 @@ await connection.schema().createPolicy('documents_insert', 'documents', (policy)
 });
 // CREATE POLICY "documents_insert" ON "documents" FOR INSERT WITH CHECK (true)
 
+// Next to permissive policies such as the two above, this one narrows them: a row outside the tenant is neither shown nor written.
+await connection.schema().createPolicy('documents_tenant', 'documents', (policy) => {
+  policy
+    .restrictive()
+    .for('ALL')
+    .where('tenant_id', 't1')
+    .withCheck(function () {
+      this.where('tenant_id', 't1');
+    });
+});
+// CREATE POLICY "documents_tenant" ON "documents" AS RESTRICTIVE FOR ALL USING ("tenant_id" = 't1') WITH CHECK ("tenant_id" = 't1')
+
 await connection.schema().dropPolicy('documents_read', 'documents').ifExists();
 // DROP POLICY IF EXISTS "documents_read" ON "documents"
 ```
 
 - Values are written as literals, not bound: PostgreSQL stores the policy as text. The dialect's `LiteralQuoter` writes them, as for a view body.
 - A list of more than 1000 values cannot be written yet: PostgreSQL binds such a list as one array, which has no literal form, so the compile throws.
-- A policy whose `USING` would be empty throws `InvalidArgument` unless its command is `INSERT`, because a policy without `USING` shows every row. That covers a policy without any where call and where calls that add no condition (`where(undefined)`, `whereAll(() => {})`, an empty group). An `INSERT` policy has no `USING` and is written with `WITH CHECK` only.
+- A policy whose `USING` would be empty throws `InvalidArgument` unless its command is `INSERT`, because PostgreSQL skips a policy without an expression: a restrictive policy without `USING` restricts nothing, a permissive one grants nothing. That covers a policy without any where call and where calls that add no condition (`where(undefined)`, `whereAll(() => {})`, an empty group). An `INSERT` policy has no `USING` and is written with `WITH CHECK` only.
+- A restrictive `INSERT` policy without `withCheck()` throws `InvalidArgument`: it has no `USING` to fall back to, so it would not narrow the rows the permissive policies let in. Restrictive `UPDATE` and `ALL` policies may leave out `WITH CHECK`, because PostgreSQL then checks written rows against their `USING`.
 - The builder does not check which clauses a command takes: PostgreSQL refuses `WITH CHECK` on a `SELECT` or `DELETE` policy and `USING` on an `INSERT` policy when the statement runs.
-- `AS RESTRICTIVE` / `AS PERMISSIVE` and a `WITH CHECK` built from conditions are not available.
+- `WITH CHECK` conditions that compile to nothing (an empty function, `where(undefined)`, an empty group) throw `InvalidArgument`; write `withCheck(true)` for a check that accepts every row. Their values are literals and their sub-selects correlate through `outer()`, as in `USING`.
+- A `Kind` set to anything other than `'PERMISSIVE'` or `'RESTRICTIVE'`, or a `Command` set directly to a value outside the `for()` list, throws `InvalidArgument` when the policy compiles.
 - PostgreSQL and PGlite only: every other driver throws `NotSupported` for both builders. Switch row level security itself with `rowSecurity(table)` (below).
 
 ### Switching row level security

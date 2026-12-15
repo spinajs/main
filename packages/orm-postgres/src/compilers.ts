@@ -517,7 +517,8 @@ export class PostgresCreatePolicyCompiler extends CreatePolicyCompiler {
 
   public compile(): ICompilerOutput {
     const b = this.builder;
-    const parts = [`CREATE POLICY ${this.Quoter.quote(b.Name)} ON ${this.container.resolve(TableAliasCompiler).compile(b)} FOR ${b.Command}`];
+    const table = this.container.resolve(TableAliasCompiler).compile(b);
+    const parts = [`CREATE POLICY ${this.Quoter.quote(b.Name)} ON ${table}${b.Kind === undefined ? '' : ` AS ${b.Kind}`} FOR ${b.Command}`];
 
     if (b.Roles.length > 0) {
       parts.push(`TO ${b.Roles.map((r) => this.Quoter.quote(r)).join(', ')}`);
@@ -528,12 +529,24 @@ export class PostgresCreatePolicyCompiler extends CreatePolicyCompiler {
     if (using.expression) {
       parts.push(`USING (${inlineBindings(using.expression, using.bindings, this.Literals)})`);
     } else if (b.Command !== 'INSERT') {
-      // Without USING the engine shows every row; only an INSERT policy has no USING by definition.
-      throw new InvalidArgument(`policy ${b.Name} on ${b.Table}: its conditions compile to nothing, so the FOR ${b.Command} policy would have no USING clause and show every row`);
+      // The engine skips a policy without an expression: a restrictive one would restrict nothing, a permissive one grant nothing.
+      throw new InvalidArgument(`policy ${b.Name} on ${b.Table}: its conditions compile to nothing, so the FOR ${b.Command} policy would have no USING clause and restrict or grant nothing`);
     }
 
-    if (b.Check !== undefined) {
+    // UPDATE and ALL fall back to USING as their check; INSERT has no USING to fall back to.
+    if (b.Kind === 'RESTRICTIVE' && b.Command === 'INSERT' && b.Check === undefined) {
+      throw new InvalidArgument(`policy ${b.Name} on ${b.Table}: a RESTRICTIVE FOR INSERT policy with no WITH CHECK clause restricts nothing; call withCheck()`);
+    }
+
+    if (typeof b.Check === 'boolean') {
       parts.push(`WITH CHECK (${b.Check ? 'true' : 'false'})`);
+    } else if (b.Check !== undefined) {
+      const check = b.Check;
+      const out = asExecutionBuild(() => this.container.resolve(SqlWhereCompiler).where(check), false);
+      if (!out.expression) {
+        throw new InvalidArgument(`policy ${b.Name} on ${b.Table}: its WITH CHECK conditions compile to nothing`);
+      }
+      parts.push(`WITH CHECK (${inlineBindings(out.expression, out.bindings, this.Literals)})`);
     }
 
     return { expression: parts.join(' '), bindings: [] };
