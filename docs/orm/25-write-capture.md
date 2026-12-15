@@ -178,6 +178,7 @@ write capture: Invoice writes invoice, a table db.WriteCapture.Required lists, a
 Only statements built on a model reach the capture. It does not see:
 
 - builders without a model: `driver.insert()`, `driver.update()`, `driver.del()`, `driver.truncate()`, `insertChunked`, `Model.truncate()` (a write of a table `db.WriteCapture.Required` lists is refused, see above);
+- a model builder pointed at another table with `into()`, `in()` or `from()` (`Invoice.update(...).in('invoice_2024')`): it is sent as compiled; a write of a table `db.WriteCapture.Required` lists is refused, see above;
 - `RawQuery` statements, `driver.execute()` with a compiled expression, `driver.executeOnDb()` and raw SQL;
 - schema builders;
 - rows the database changes by itself: foreign-key `ON DELETE CASCADE` or `SET NULL`, and triggers;
