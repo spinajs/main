@@ -1,5 +1,5 @@
 export { rlsPlanSources } from './source.js';
-export { RLS_SETTINGS, SESSION_BYPASS, SESSION_PRINCIPALS, SESSION_SUBJECT_KEYS, pgIdent, pgLiteral, rlsContext } from './sql.js';
+export { RLS_SETTINGS, pgIdent, pgLiteral } from './sql.js';
 export type { RlsTable } from './sql.js';
 export { rlsRow } from './row.js';
 export { generateRls, rlsMigrationSource } from './generate.js';

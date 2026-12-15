@@ -183,8 +183,8 @@ literal, because the database stores the policy as text.
   policy on a table named like the alias would read its `outer()` columns from the sub-query.
 - Add at least one condition: a term that matches no row adds `where(false)`. The generator refuses a term that adds
   none, since an empty group would drop out of the OR around it and a deny would stop denying.
-- A term without `applyRls` (and without the deprecated `renderSql`) is something the database cannot evaluate:
-  AUTHZ020 under `rls: true`, widened under `rls: 'partial'`.
+- A term without `applyRls` is something the database cannot evaluate: AUTHZ020 under `rls: true`, widened under
+  `rls: 'partial'`.
 
 The relation terms read the session's principals:
 

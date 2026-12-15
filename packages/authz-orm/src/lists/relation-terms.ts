@@ -3,8 +3,8 @@ import { Injectable, Singleton } from '@spinajs/di';
 import { Wrapper } from '@spinajs/orm';
 import type { IWhereBuilder } from '@spinajs/orm';
 
-import { PlanTermCompiler, RELATION_COLUMN_OP, RELATION_OWNER_OP, RELATION_SELF_OP, sessionPrincipalsMatch } from '../plan/index.js';
-import type { PlanRow, RlsRow, RlsSqlContext } from '../plan/index.js';
+import { PlanTermCompiler, RELATION_COLUMN_OP, RELATION_OWNER_OP, RELATION_SELF_OP } from '../plan/index.js';
+import type { PlanRow, RlsRow } from '../plan/index.js';
 
 type Where = IWhereBuilder<unknown>;
 type Columns = { readonly column: string; readonly typeColumn?: string };
@@ -66,12 +66,6 @@ function principalsMatch(where: Where, { column, typeColumn }: Columns, principa
   }
 }
 
-function sessionColumns(ctx: RlsSqlContext, name: string, decorator: string): Columns {
-  const rel = ctx.relation(name);
-  if (rel === undefined) throw new AuthzConfigError(`authz-orm: RLS: resource type '${ctx.type}' has no ${name} column (${decorator})`);
-  return rel;
-}
-
 function rlsColumns(row: RlsRow, name: string, decorator: string): Columns {
   const rel = row.relation(name);
   if (rel === undefined) throw new AuthzConfigError(`authz-orm: RLS: resource type '${row.type}' has no ${name} column (${decorator})`);
@@ -92,10 +86,6 @@ export class RelationOwnerTerm extends PlanTermCompiler {
     row.principalIn(where, rlsColumns(row, 'owner', '@Owner()'));
   }
 
-  renderSql(_args: unknown, ctx: RlsSqlContext): string {
-    return sessionPrincipalsMatch(ctx, sessionColumns(ctx, 'owner', '@Owner()'));
-  }
-
   cacheTags(args: unknown): readonly string[] {
     return subjectTags(args, this.op);
   }
@@ -113,10 +103,6 @@ export class RelationSelfTerm extends PlanTermCompiler {
 
   applyRls(_args: unknown, where: IWhereBuilder<unknown>, row: RlsRow): void {
     row.principalIn(where, { column: rlsColumns(row, 'self', '@Self()').column });
-  }
-
-  renderSql(_args: unknown, ctx: RlsSqlContext): string {
-    return sessionPrincipalsMatch(ctx, { column: sessionColumns(ctx, 'self', '@Self()').column });
   }
 
   cacheTags(args: unknown): readonly string[] {
@@ -148,12 +134,6 @@ export class RelationColumnTerm extends PlanTermCompiler {
   applyRls(args: unknown, where: IWhereBuilder<unknown>, row: RlsRow): void {
     const relation = columnRelationOf(args, this.op);
     row.principalIn(where, rlsColumns(row, relation, `@Relation('${relation}')`));
-  }
-
-  renderSql(args: unknown, ctx: RlsSqlContext): string {
-    const relation = (args as { relation?: unknown } | null)?.relation;
-    if (typeof relation !== 'string' || relation === '' || relation === 'owner' || relation === 'self') throw new AuthzConfigError(`authz-orm: ${this.op} args must be { relation, principals }, got ${JSON.stringify(args)}`);
-    return sessionPrincipalsMatch(ctx, sessionColumns(ctx, relation, `@Relation('${relation}')`));
   }
 
   cacheTags(args: unknown): readonly string[] {
