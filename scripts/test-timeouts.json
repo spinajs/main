@@ -1,4 +1,5 @@
 {
+  "authz-replay": 45,
   "http-socket": 30,
   "simulation": 20
 }
