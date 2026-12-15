@@ -67,3 +67,4 @@ export class Member extends ModelBase<Member> {
 
 registerPersonalData(Member, 'Email', { category: 'identity' });
 registerPersonalData(Contact, 'Phone', { category: 'contact' });
+registerPersonalData(Contact, 'Email', { category: 'identity' });

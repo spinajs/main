@@ -41,8 +41,8 @@ describe('personal data', () => {
     ]);
     expect(of('privacy-pkg:Lead')).to.deep.equal([
       { model: 'privacy-pkg:Lead', purpose: 'marketing', line: 41 },
-      { model: 'privacy-pkg:Lead', column: 'Email', category: 'contact', erasedValue: 'unique', line: 41 },
       { model: 'privacy-pkg:Lead', column: 'Phone', category: 'contact', line: 69 },
+      { model: 'privacy-pkg:Lead', column: 'Email', category: 'identity', line: 70 },
     ]);
   });
 
@@ -67,13 +67,14 @@ describe('personal data', () => {
       ['privacy-pkg:Invoice', null, 30],
       ['privacy-pkg:Invoice', 'Iban', 38],
       ['privacy-pkg:Lead', null, 41],
-      ['privacy-pkg:Lead', 'Email', 41],
       ['privacy-pkg:Order', 'DeliveryAddress', 55],
       ['@spinajs/queue:JobModel', null, 56],
       ['@spinajs/queue:JobModel', 'Owner', 57],
       ['privacy-pkg:Member', 'Email', 68],
       ['privacy-pkg:Lead', 'Phone', 69],
       ['crm-lib:Contact', 'Phone', 69],
+      ['privacy-pkg:Lead', 'Email', 70],
+      ['crm-lib:Contact', 'Email', 70],
     ]);
     expect(fragment.personalData?.find((r) => r.model === 'privacy-pkg:Order')).to.include({ category: 'address', erasedValue: 'constant', retentionFrom: 'ShippedAt' });
     expect(fragment.personalData?.find((r) => r.model === '@spinajs/queue:JobModel' && !r.column)).to.include({ subject: true }).and.not.have.property('subjectType');
