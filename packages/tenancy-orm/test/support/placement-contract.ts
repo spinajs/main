@@ -50,7 +50,8 @@ export class FakeSchemas {
 
 /**
  * The catalog the sqlite connection `pc` answers with once `install()`ed: `tables` in each of `schemas`, nothing
- * elsewhere; while `marked`, each of `schemas` carries the mark of the tenant `t_<id>` names, as seedTenant() writes it.
+ * elsewhere; while `marked`, each of `schemas` carries the mark of the tenant `t_<id>` names, as seedTenant() writes it,
+ * and every schema name is accepted.
  */
 export class FakeCatalog {
   public schemas = new Set<string>(['t_acme']);
@@ -61,9 +62,11 @@ export class FakeCatalog {
 
   public install(driver: OrmDriver): void {
     const comment = driver.schemaComment.bind(driver);
+    const nameRefusal = driver.schemaNameRefusal.bind(driver);
     driver.schemaExists = (schema) => Promise.resolve(this.schemas.has(schema));
     driver.tablesIn = (schema) => Promise.resolve(schema !== undefined && this.schemas.has(schema) ? this.tables : new Set<string>());
     driver.schemaComment = (schema) => (this.marked && this.schemas.has(schema) ? Promise.resolve(`${TENANT_SCHEMA_MARK}${schema.replace(/^t_/, '')}:${SUITE_TOKEN}`) : comment(schema));
+    driver.schemaNameRefusal = (schema) => (this.marked ? undefined : nameRefusal(schema));
   }
 }
 
