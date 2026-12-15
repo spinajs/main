@@ -48,5 +48,10 @@ export declare abstract class QueueMessageHook {
     readonly order: number;
     abstract beforeEmit(message: IQueueMessage): void | Promise<void>;
     abstract aroundHandle<T>(message: IQueueMessage, next: () => Promise<T>): Promise<T>;
+    /**
+     * In the outbox relay, before a stored message is published: false drops its row instead. A rejection counts as a
+     * failed publish, retried after the backoff.
+     */
+    beforeRelay(_message: IQueueMessage): Promise<boolean>;
 }
 ```
