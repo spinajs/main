@@ -1,6 +1,5 @@
-import { Class, Injectable, Singleton } from '@spinajs/di';
+import { Injectable, Singleton } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
-import { createQuery, DeleteQueryBuilder, ModelBase } from '@spinajs/orm';
 import { TERMINAL_RUN_STATUSES } from '../contract.js';
 import { resolveSchedulerConfig, SchedulerConfig } from '../interfaces.js';
 import { ErrorGroupModel } from '../models/ErrorGroupModel.js';
@@ -8,6 +7,7 @@ import { RunAttemptModel } from '../models/RunAttemptModel.js';
 import { RunLogModel } from '../models/RunLogModel.js';
 import { RunModel } from '../models/RunModel.js';
 import { RunStepModel } from '../models/RunStepModel.js';
+import { deleteFrom } from '../store/delete-from.js';
 import { parseDuration } from '@spinajs/durable';
 
 export interface PurgeResult {
@@ -21,11 +21,6 @@ export interface PurgeResult {
  * run that is still listed can still be replayed to its final status.
  */
 const PURGED_LOG_KINDS = ['log', 'message', 'progress'];
-
-/** `Model.destroy()` refuses a DELETE that is not keyed by primary keys; these are filtered by other columns. */
-function deleteFrom(model: Class<ModelBase>): DeleteQueryBuilder<unknown> {
-  return createQuery(model, DeleteQueryBuilder).query;
-}
 
 @Singleton()
 @Injectable()
