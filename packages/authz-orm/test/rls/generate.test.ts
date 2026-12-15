@@ -212,6 +212,32 @@ describe('generateRls', () => {
     await expectRejection(generateRls(plans({ kind: 'terms', permit: [flag('green')], deny: [empty] })), /added no condition/);
   });
 
+  describe('a policy that grants every row', () => {
+    const read = (mode: true | 'partial', plans: Record<string, ModelListPlan>, relations: RlsResource['relations'] = INVOICE.relations) =>
+      input({
+        models: Object.keys(plans).map((m) => model(m)),
+        resources: [{ ...INVOICE, mode, relations }],
+        sources: new Map(Object.entries(plans).map(([m, p]) => [m, new Source(m, { 'invoice:read': p, 'invoice:update': { kind: 'all' }, 'invoice:delete': { kind: 'all' } })])),
+      });
+
+    it('still reports a permit term that adds no condition next to a model plan all', async () => {
+      await expectRejection(generateRls(read(true, { rbac: { kind: 'all' }, other: { kind: 'terms', permit: [{ op: 'test.empty', args: {} }], deny: [] } })), /added no condition/);
+    });
+
+    it('still reports a relation term on a table without that column next to a model plan all', async () => {
+      await expectRejection(generateRls(read(true, { rbac: { kind: 'all' }, other: { kind: 'terms', permit: [owner], deny: [] } }, () => undefined)), /has no owner column/);
+    });
+
+    it("still reports a broken permit term next to a member widened under 'partial'", async () => {
+      await expectRejection(generateRls(read('partial', { rbac: { kind: 'terms', permit: [{ op: 'test.opaque', args: {} }, { op: 'test.empty', args: {} }], deny: [] } })), /added no condition/);
+    });
+
+    it('keeps USING (1 = 1) when the permit terms next to it are sound', async () => {
+      const out = await generateRls(read(true, { rbac: { kind: 'all' }, other: { kind: 'terms', permit: [flag('green'), owner], deny: [] } }));
+      expect(out.up).to.include('CREATE POLICY "spina_invoice_read" ON "invoices" FOR SELECT USING (1 = 1)');
+    });
+  });
+
   it('compiles with the connection driver and fails on one without policies', async () => {
     const sqlite = await DI.child().resolve(SqliteOrmDriver, [{ Name: 'authz-orm-rls-generate-sqlite', Driver: 'orm-driver-sqlite', Filename: ':memory:' }]);
     const e = await expectRejection(generateRls(input({ driver: sqlite })), /row level security/);

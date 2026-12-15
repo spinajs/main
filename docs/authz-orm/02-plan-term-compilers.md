@@ -179,7 +179,8 @@ literal, because the database stores the policy as text.
 - `row.principalIn(where, { column, typeColumn? })`: the row's columns hold one of the session's principals
   (`spina.principal`); without `typeColumn`, a `user` principal.
 - `row.id`, `row.relation()`, `row.ancestorTable`, `row.now()` and `row.from()` are those of `PlanRow`. A sub-query of
-  `row.from()` correlates with the policy's table through `outer(row.id)`.
+  `row.from()` correlates with the policy's table through `outer(row.id)`. Give it an `authz_`-prefixed alias: a
+  policy on a table named like the alias would read its `outer()` columns from the sub-query.
 - Add at least one condition: a term that matches no row adds `where(false)`. The generator refuses a term that adds
   none, since an empty group would drop out of the OR around it and a deny would stop denying.
 - A term without `applyRls` (and without the deprecated `renderSql`) is something the database cannot evaluate:
@@ -199,7 +200,7 @@ The share term of the example above, as a policy reads it:
 
 ```ts
 applyRls(_args: unknown, where: IWhereBuilder<unknown>, row: RlsRow): void {
-  const shares = row.from('invoice_share', 'share').whereColumn('invoice_id', '=', outer(row.id));
+  const shares = row.from('invoice_share', 'authz_share').whereColumn('invoice_id', '=', outer(row.id));
   row.subjectKeyIn(shares, 'subject_key');
   shares.where(function () {
     this.whereNull('expires_at').orWhere('expires_at', '>', row.now());

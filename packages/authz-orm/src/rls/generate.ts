@@ -143,8 +143,11 @@ function using(policy: CreatePolicyQueryBuilder, plans: readonly ModelListPlan[]
       denies.push(...parts(plan.deny, 'deny', r, row, input, f).parts);
     }
   }
-  if (all) policy.where(true);
-  else if (permits.length === 0) policy.where(false);
+  if (all) {
+    // USING stays 1 = 1, but a broken permit term must still fail generation as it would without the widening.
+    for (const part of permits) part(input.driver.select<unknown>());
+    policy.where(true);
+  } else if (permits.length === 0) policy.where(false);
   else
     policy.where(function () {
       anyOf(this, permits);
