@@ -6,6 +6,7 @@ import { MigrationTransactionMode } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import '@spinajs/orm-sqlite';
 import { createTestApp } from '@spinajs/testing';
+import type { TestApp } from '@spinajs/testing';
 import { WorkflowInstanceModel } from '@spinajs/workflow';
 
 import { TenantDataPart, runInTenant } from '../src/index.js';
@@ -25,31 +26,37 @@ describe('the workflow part of a deletion', () => {
     expect(Object.prototype.hasOwnProperty.call(TenantWorkflowPart.prototype, 'sweep')).to.eq(true);
   });
 
-  it('refuses a tenant that is not deleting', async () => {
-    const refused: unknown = await runInTenant('acme', () => new TenantWorkflowPart().purge(acme('active'))).then(
-      () => undefined,
-      (err: unknown) => err,
-    );
-    expect(refused).to.be.instanceOf(InvalidOperation).with.property('message').that.contains('are removed only while it is deleting');
-  });
-
-  it('sweeps the instances of the deleting tenant and answers how many, leaving another tenant alone', async function () {
+  describe('on a database', function () {
     this.timeout(20000);
-    const app = await createTestApp({
-      bootstrap: false,
-      config: {
-        logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget', layout: '{message}' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
-        db: { DefaultConnection: 'sqlite', Connections: [sqlite('sqlite'), sqlite('queue')], Aliases: { workflow: 'sqlite' } },
-      },
-    });
-    try {
+    let app: TestApp;
+
+    beforeEach(async () => {
+      app = await createTestApp({
+        bootstrap: false,
+        config: {
+          logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget', layout: '{message}' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
+          db: { DefaultConnection: 'sqlite', Connections: [sqlite('sqlite'), sqlite('queue')], Aliases: { workflow: 'sqlite' } },
+        },
+      });
       await migrateTestDatabase();
       await seedInstance('wf-acme', 'acme');
       await seedInstance('wf-globex', 'globex');
+    });
+
+    afterEach(() => app.dispose());
+
+    it('refuses a tenant that is not deleting and removes nothing of it', async () => {
+      const refused: unknown = await runInTenant('acme', () => new TenantWorkflowPart().purge(acme('active'))).then(
+        () => undefined,
+        (err: unknown) => err,
+      );
+      expect(refused).to.be.instanceOf(InvalidOperation).with.property('message').that.contains('are removed only while it is deleting');
+      expect((await WorkflowInstanceModel.all()).map((row) => row.Id).sort()).to.deep.eq(['wf-acme', 'wf-globex']);
+    });
+
+    it('sweeps the instances of the deleting tenant and answers how many, leaving another tenant alone', async () => {
       expect(await runInTenant('acme', () => new TenantWorkflowPart().sweep(acme('deleting')))).to.eq(1);
       expect((await WorkflowInstanceModel.all()).map((row) => row.Id)).to.deep.eq(['wf-globex']);
-    } finally {
-      await app.dispose();
-    }
+    });
   });
 });
