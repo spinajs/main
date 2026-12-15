@@ -93,6 +93,11 @@ describe('doctor: TEN002 raw SQL on a tenant table', () => {
     expect(messages(tenancyRawSql.run(manifest(models, {}, { sqlQueries }), ctx({ config: { tenancy: { orm: { column: 'org_id' } } } })))).to.deep.equal([unscoped('invoices', 'org_id')]);
   });
 
+  it('takes the tenant column the build recorded without --config', () => {
+    const sqlQueries = [query('SELECT * FROM invoices WHERE tenant_id = ?', 2)];
+    expect(messages(tenancyRawSql.run(manifest(models, {}, { sqlQueries, tenancyDefaults: { column: 'org_id' } }), ctx()))).to.deep.equal([unscoped('invoices', 'org_id')]);
+  });
+
   it('leaves out a template of a dependency, a dynamic one, one that does not parse, and one under an ignore comment', () => {
     const sqlQueries = [
       query('SELECT * FROM invoices', 2, { source: src('src/lib.ts', 2, '@x/lib') }),

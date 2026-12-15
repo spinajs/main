@@ -1,6 +1,7 @@
 import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
+import { DI } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { Orm, SelectQueryBuilder } from '@spinajs/orm';
 import type { IQueryStatement, ISelectQueryBuilder, OrmDriver } from '@spinajs/orm';
@@ -8,10 +9,10 @@ import type { TestApp } from '@spinajs/testing';
 import { TenantRequired, TenantSwitchDenied, runInTenant } from '@spinajs/tenancy';
 import { Lazy } from '@spinajs/util';
 import { TenantModel, TenantScopeMiddleware } from '../src/index.js';
-import { register, unregisterTenantModel } from '../src/registry.js';
 import { bootApp } from './support/app.js';
 import { Carrier, Depot, Invoice, InvoiceLine, InvoiceTag, Tag, TenantOwned } from './support/models.js';
 import { everywhere, inTenant } from './support/scope.js';
+import { TestTenantModels } from './support/tenant-models.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -242,8 +243,8 @@ describe('TenantScopeMiddleware, a tenant select inside another statement', func
       const foreignSkus = () => InvoiceLine.query().select('sku').where('sku', 'foreign');
 
       it('widens the orphan delete and not its sub-query, on a connection without tenant settings', async () => {
-        unregisterTenantModel(TenantOwned);
-        register(TenantOwned, undefined, '@Tenant()');
+        const models = DI.resolve(TestTenantModels);
+        models.declare(TenantOwned, {});
         try {
           await inTenant('t1', () =>
             a1.Lines.sync(function () {
@@ -259,8 +260,7 @@ describe('TenantScopeMiddleware, a tenant select inside another statement', func
           );
           expect(await skus()).to.deep.eq(['b1', 'own']);
         } finally {
-          unregisterTenantModel(TenantOwned);
-          register(TenantOwned, { rls: true }, '@Tenant()');
+          models.forget(TenantOwned);
         }
       });
 

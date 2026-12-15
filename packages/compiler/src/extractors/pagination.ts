@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import type { PaginationParam, ParamEntry, RoutePagination } from '@spinajs/manifest';
 import type { ExtractorContext } from '../context.js';
 import type { JsonSchema } from '../schema/derive.js';

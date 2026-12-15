@@ -2,7 +2,7 @@
 
 Converts the `rbac.*` configuration of a SpinaJS 2.x app into 3.0 config files for the `authz.*`, `users.*` and `authn.*` roots, plus an `authz-warnings.md` report of what a person must finish. It ships the `spinajs-authz-convert` command and the same steps as a library.
 
-It does **not** touch the database, the app's code or its secrets. It does **not** convert config roots other than `rbac` (it reads `http.*` only to warn). The steps around it (packages, decorators, data, secrets) are in the [migration guide](../authz/migration-guide.md).
+It does **not** touch the database, the app's code or its secrets. It does **not** convert config roots other than `rbac` (it reads `http.*` only to warn).
 
 ## Install
 
@@ -22,6 +22,7 @@ The package needs Node.js 16.11 or later.
 | [Grant and role conversion](04-grant-and-role-conversion.md) | How `rbac.grants` and `rbac.roles` become `authz.rbac.roles` and `authz.permissions`. |
 | [Findings and refusals](05-findings-and-refusals.md) | What the converter refuses, and every finding `authz-warnings.md` can list. |
 | [Library API](06-library-api.md) | `convert()`, `convertLayers()` and the building blocks behind the command. |
+| [Recipes](recipes/README.md) | Task-first guides: convert an app's config, check the conversion in CI, preview grant conversion. |
 
 ## Quick start
 
@@ -50,7 +51,6 @@ export async function convertLegacyConfig(): Promise<number> {
 
 ## Related packages
 
-- [Migration guide](../authz/migration-guide.md): the whole 2.x to 3.0 path; the converter covers its config step.
 - [`@spinajs/authz`](../authz/README.md): owns the `authz.*` keys the converter writes; it also supplies the role name and permission rules the converter checks against.
 - [`@spinajs/authz-rbac`](../authz-rbac/README.md): reads `authz.rbac.roles`, the role definitions the converter writes.
 - [`@spinajs/authn`](../authn/README.md): owns the `authn.*` keys (strategies, local password, sessions, MFA, tokens, throttling).

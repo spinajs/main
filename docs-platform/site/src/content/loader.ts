@@ -1,21 +1,27 @@
 import { relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { parseMarkdown } from '@docs-platform/model/content-rules';
+import { INDEX_SOURCE, packageKinds, type PackageKind } from '@docs-platform/model/index-groups';
+import { readRootStatus, type StatusLine } from '@docs-platform/model/markdown-conventions';
 import type { Loader, LoaderContext } from 'astro/loaders';
 import { readSiteSettings, resolveRepoRef, type SiteSettings } from '../env.ts';
 import { mermaidAsCode, mermaidBlocks, mermaidCacheFor, prerenderDiagrams, readDiagram } from '../markdown/mermaid.ts';
 import { playwrightRenderBatch } from '../markdown/mermaid-render.ts';
+import { formatConventionProblem, pageConventionProblems } from './check-docs.ts';
 import { buildLinkIndex, formatLinkProblems, rewriteLinks, type LinkProblem, type LinkTargets } from './links.ts';
 import { listTrackedPaths } from './repo-paths.ts';
 import { removeTitle } from './title.ts';
 import { loadDocsTree, type DocSource } from './tree.ts';
 
 /** Bump when the stored entry shape or the rendering pipeline changes, so cached entries are rendered again. */
-const ENTRY_FORMAT = 1;
+const ENTRY_FORMAT = 3;
 
 interface PreparedPage {
   page: DocSource;
   siteMarkdown: string;
   llmsMarkdown: string;
+  status: Pick<StatusLine, 'status' | 'since'> | undefined;
+  kind: PackageKind | undefined;
 }
 
 export function docsTreeLoader(): Loader {
@@ -60,21 +66,29 @@ async function preparePages(pages: readonly DocSource[], settings: SiteSettings)
   const llms: LinkTargets = { ...site, pageBase: settings.siteOrigin };
   const index = buildLinkIndex(pages);
   const problems: LinkProblem[] = [];
+  const conventionProblems: string[] = [];
+  const kinds = packageKinds(pages.find((page) => page.sourcePath === INDEX_SOURCE)?.markdown ?? '');
   const prepared = pages.map((page) => {
     const forSite = rewriteLinks(page, index, site);
     problems.push(...forSite.problems);
     const forLlms = rewriteLinks({ sourcePath: page.sourcePath, markdown: removeTitle(page.markdown) }, index, llms);
-    return { page, siteMarkdown: forSite.markdown, llmsMarkdown: forLlms.markdown };
+    const tree = parseMarkdown(page.markdown);
+    conventionProblems.push(...pageConventionProblems(page, tree).map((problem) => formatConventionProblem(page.sourcePath, problem)));
+    return { page, siteMarkdown: forSite.markdown, llmsMarkdown: forLlms.markdown, status: readRootStatus(tree), kind: kinds.get(page.package) };
   });
-  if (problems.length > 0) throw new Error(formatLinkProblems(problems));
+  const messages = [
+    ...(problems.length > 0 ? [formatLinkProblems(problems)] : []),
+    ...(conventionProblems.length > 0 ? [`${String(conventionProblems.length)} Markdown convention problem(s) in docs/:`, ...conventionProblems.map((line) => `  ${line}`)] : []),
+  ];
+  if (messages.length > 0) throw new Error(messages.join('\n'));
   return prepared;
 }
 
 async function storePages(context: LoaderContext, settings: SiteSettings, siteDir: string, prepared: readonly PreparedPage[]): Promise<void> {
   const ids = new Set<string>();
-  for (const { page, siteMarkdown, llmsMarkdown } of prepared) {
+  for (const { page, siteMarkdown, llmsMarkdown, status, kind } of prepared) {
     ids.add(page.id);
-    const input = entryData(page, settings);
+    const input = entryData(page, settings, status, kind);
     const digest = context.generateDigest(JSON.stringify([ENTRY_FORMAT, settings.mermaid, input, siteMarkdown, llmsMarkdown]));
     if (context.store.get(page.id)?.digest === digest) continue;
     const data = await context.parseData({ id: page.id, data: input });
@@ -87,8 +101,10 @@ async function storePages(context: LoaderContext, settings: SiteSettings, siteDi
   }
 }
 
-function entryData(page: DocSource, settings: SiteSettings): Record<string, unknown> {
+function entryData(page: DocSource, settings: SiteSettings, status: PreparedPage['status'], kind: PackageKind | undefined): Record<string, unknown> {
   return {
+    ...(status === undefined ? {} : { status }),
+    ...(kind === undefined ? {} : { kind }),
     title: page.title,
     sourcePath: page.sourcePath,
     rawUrl: page.rawUrl,

@@ -67,8 +67,9 @@ export async function requirePostgres(ctx: Mocha.Context): Promise<void> {
  * connection, unregisters the configuration and drops the database.
  *
  * @param suite - lower-case letters, digits and underscores; part of the database name
+ * @param options - the connection's `Options`
  */
-export async function bootPostgres(suite: string): Promise<PgTestDb> {
+export async function bootPostgres(suite: string, options?: Record<string, unknown>): Promise<PgTestDb> {
   const name = `orm_${suite}_${randomBytes(4).toString('hex')}`;
   if (!PGLITE) {
     await adminQuery(`CREATE DATABASE "${name}"`);
@@ -91,7 +92,7 @@ export async function bootPostgres(suite: string): Promise<PgTestDb> {
             StrictTableCheck: false,
             MigrationCheck: 'off',
             Migration: { Startup: false },
-            Connections: [PGLITE ? { Driver: PGLITE_DRIVER, Name: 'pg' } : { Driver: 'orm-driver-postgres', Name: 'pg', ...PG_SERVER, Database: name }],
+            Connections: [{ ...(PGLITE ? { Driver: PGLITE_DRIVER, Name: 'pg' } : { Driver: 'orm-driver-postgres', Name: 'pg', ...PG_SERVER, Database: name }), ...(options && { Options: options }) }],
           },
         },
         (target: unknown, source: unknown) => (Array.isArray(target) ? target.concat(source) : undefined),

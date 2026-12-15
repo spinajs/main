@@ -95,6 +95,15 @@ describe('Swagger error response components', function () {
     expect(resp.content['application/json'].schema.type).to.equal('string');
   });
 
+  it('documents the 400 of an operation that reads an argument from the request', () => {
+    expect(spec.paths['/errors/named-typed/{id}'].get.responses['400']).to.deep.equal({ $ref: '#/components/responses/BadRequest' });
+    expect(spec.paths['/errors/named-body'].post.responses['400']).to.deep.equal({ $ref: '#/components/responses/BadRequest' });
+  });
+
+  it('documents no 400 for an operation that reads no argument', () => {
+    expect(spec.paths['/errors/clean'].get.responses).to.not.have.property('400');
+  });
+
   it('should not register response components for codes that were never used', () => {
     // 418 was never documented anywhere in the test suite
     expect(spec.components.responses).to.not.have.property('ImATeapot');

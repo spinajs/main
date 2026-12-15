@@ -6,7 +6,7 @@ export interface LocalCitationOptions {
   ref: string;
 }
 
-const encodePath = (path: string): string => path.split('/').map(encodeURIComponent).join('/');
+export const encodePath = (path: string): string => path.split('/').map(encodeURIComponent).join('/');
 
 export function localCitations(options: LocalCitationOptions): Citations {
   return {

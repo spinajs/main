@@ -12,8 +12,9 @@ const failed = row?.lifecycleRecord().operation?.failed; // { step, message, at 
 
 `TenantLifecycle` creates, suspends and resumes tenants; importing `@spinajs/tenancy-orm` registers
 `DefaultTenantLifecycle`. An operation names its tenant and runs outside a tenant scope (`TenantSwitchDenied` inside
-one). This version provisions row-mode tenants only: a `placement` is refused, and `export()` and `delete()` reject
-with `NotSupported`; `migrate(id)` answers `{ status: 'skipped' }` for a tenant without a schema.
+one). `export()` and `delete()` reject with `NotSupported` in this version. `migrate(id)` applies what a tenant's schema
+misses and answers `{ status: 'migrated' | 'current' | 'skipped', executed }` (`skipped`: a tenant without a schema of
+its own).
 
 ```ts
 const lifecycle = await DI.resolve(TenantLifecycle);
@@ -49,6 +50,76 @@ models are not fenced by the lease: a seeder whose operation lost the lease runs
 took over may run the same seeder meanwhile. Write every seeder to be safe to repeat and to run twice at once (an
 upsert on a key, not a plain insert).
 
+## The schema of a tenant
+
+When the application has a model declared `@Tenant({ isolation: 'schema' })`, every new tenant gets a schema:
+`t_<id>` for an id of `a-z`, `0-9` and `_`, otherwise `th_` and a name with a hash of the id (PostgreSQL names are at
+most 63 bytes). Pass `placement: { kind: 'schema', schema: 'customer_acme' }` to choose it; it must be an unquoted name
+no other tenant uses and no schema of the database has yet. The data of a migration marked `PerPlacement` is not
+seeded per tenant: write a `TenantSeeder`.
+
+The provisioning marks the schema it creates with the comment `spinajs:tenant:<id>:<token>`, where the token is a
+random value only this tenant's row holds (written on the row before the schema is created). A retry continues only
+with a schema that carries this row's mark, and `migrate()` runs only in such a schema: a schema that existed before,
+that another tenant's row names, or that another installation on the same database made for a tenant with the same id,
+is never adopted or migrated. A copy of this installation's own tenant table restored together with its schemas
+carries the same tokens, so it is the same tenant. A schema created by hand has no mark: `migrate(id)` writes a token on
+the row and stops with the `COMMENT ON SCHEMA` statement that marks it; a human runs it after checking the schema is
+the tenant's.
+
+A `PerPlacement` migration must not create a table that also exists in the shared schema (the outbox's `queue_outbox`,
+for example): the tenant's connection would use the copy, and the shared table would never see the tenant's rows.
+Provisioning and `migrate()` refuse such a schema and name the table.
+
+## Dropping a tenant's schema
+
+`TenantProvisioner.drop()` drops a tenant's schema only when it carries this row's mark, and only when dropping it
+drops or changes nothing outside the schema. `DROP SCHEMA ... CASCADE` drops every object of the schema and, with each
+of them, every object that depends on one, in whatever schema it lives. So before it drops anything, `drop()` reads
+from the catalog everything the `DROP` would take, of any kind, and answers `blocked` with each object named when one
+of them is outside the schema. For example: a view or materialized view over a tenant table (a cross-tenant report),
+a foreign key of a shared table into one, a shared column typed with a type of the schema or using one of its
+collations, an index or column that uses a function, operator, operator class or text search configuration of the
+schema, a default, trigger or row level security policy of a shared table that uses one of its functions or tables,
+an object in another tenant's schema. It also answers `blocked` for an extension installed into the schema (an
+extension is installed once per database, so one in a tenant schema serves every tenant), for an object of the schema
+that belongs to an extension installed elsewhere (dropping it would drop the whole extension), and for a table of the
+schema that is a partition or inheritance child of a shared table (dropping it changes the shared table). What
+depends only on objects of the schema goes with it. Remove the objects outside, or change them so they no longer use
+the schema, and drop again.
+
+In the transaction of the drop, the schema is replaced by an empty tombstone of the same name, marked
+`spinajs:tenant-deleted:<id>:<token>`, with a view for every table, view and sequence the schema held: a connection
+that another process still holds fails on each of them (`tenant acme was deleted`) instead of reaching a shared table
+or sequence of the same name. The tombstone holds no data. An operator may drop it (`DROP SCHEMA "t_acme" CASCADE`)
+once every process that was running at the time of the drop has restarted.
+
+The drop locks every table, materialized view and foreign table of the schema in one transaction, and waits at most
+30 seconds for that lock: a unit of work that still holds one of them, or one of its sequences (a transaction of a
+request or job admitted before the tenant was closed, a session left idle in a transaction), makes it answer `busy`,
+and nothing is dropped. It does not lock the schema's views: locking a view locks every table its query reads, so a
+tenant view over a shared table would lock that shared table for every tenant. The
+check is one catalog query, run in that transaction while the lock is held: 0.2 to 0.3 seconds for a schema of 500
+tables on PostgreSQL 16.6. A very large schema can exceed PostgreSQL's `max_locks_per_transaction` (the drop of a
+schema of 500 tables holds about 7,500 locks), and the drop then fails, nothing is dropped, and the setting must be
+raised.
+Two things no catalog shows are not checked. A function whose body (PL/pgSQL, or SQL written as a string) uses the
+schema, and a default or expression that names the schema only inside a string (`nextval('t_acme.seq'::text)`), fail
+at their next call. A logical-replication subscription that includes a table of the schema fails on its next change
+for that table. The lock covers the schema's tables, materialized views and foreign tables that existed when the drop
+started. A shared object that uses anything else of the schema (a view, type, function, sequence, collation, operator
+class or text search configuration, or a table created after the drop started), created by another session in the
+instant between the check and the drop, is dropped with it: do not create objects over the schema of a tenant that is
+being deleted. The drop names the schema again when it drops it, so do not rename that schema, or create one of its
+name, while the tenant is being deleted. When the drop names a shared object that other shared objects depend on (a
+view over that view), remove those first.
+
+## Domains
+
+`provision({ domains })` and `TenantDomainService.set(id, domains)` lower-case the host names and refuse one that
+another tenant lists: the table cannot make a domain unique, so the write checks it. A `deleting` or `deleted`
+tenant's domains are not changed.
+
 ## Suspending and resuming
 
 ```ts
@@ -63,7 +134,9 @@ state and its reason are written together and of two calls at once only one chan
 writes it, `row.writeSuspension(to, suspension)`, makes only these two moves: for a tenant in any other state it changes
 nothing and answers `false`, whatever state the row was read in; a move to `active` of a row whose lifecycle record
 names a deletion, or cannot be read, throws `InvalidOperation` instead (also for a `deleting` row). Neither call takes the lease: a suspension does not
-wait for a running operation and never writes the `lifecycle` record that operation holds.
+wait for a running operation and never writes the `lifecycle` record that operation holds. A suspension also closes
+the tenant's database connections in this process (`suspend()` releases them after the statement); other processes
+keep theirs until a tenant change bus ships, and refuse new work of the tenant as below.
 
 Refused, with the row left as it was:
 
@@ -90,7 +163,8 @@ reads, those reads must still go to the primary, or a call is refused as a confl
 ### Who is refused, and when
 
 - The process that suspended the tenant refuses every new request, job and socket handshake of it once `suspend()`
-  returned: the call forgets the tenant in this process's registry cache.
+  returned: the call announces the tenant with `tenantChanged(id)`, which forgets it in this process's registry cache.
+- A process the `TenantChangeBus` reaches refuses them at once too; with the default bus that is no other process.
 - Every other process refuses them when its own cache entry of the tenant expires, at most `tenancy.registryCacheMs`
   (5000 ms by default) after `suspend()` returned. Until then it still admits new requests, jobs and socket handshakes
   of the tenant. Lower the setting where that window matters more than the reads the cache saves.
@@ -108,6 +182,11 @@ queue consumer. It does not stop:
   default states skips the tenant from its next iteration on; a visit already started runs to its end.
 - **A queue job already running.** It has no time limit: unbounded. A long job checks the state itself between its
   steps (`admitTenant(id)`) and stops when it is refused.
+- **A queue job that reaches a consumer while the tenant is suspended.** It is refused for good, not held:
+  `TenantQueueHook` fails it with `PermanentJobFailure` `tenant_unavailable`, so it is dropped or dead-lettered as its
+  route says and does not run after `resume()`. An outbox row of the tenant is still relayed during the suspension, and
+  its job is then refused the same way. Emit such work again after the resume, or keep the tenant active until its
+  queue is empty.
 - **An HTTP request already admitted**, a stream (server-sent events, a long download) included: it runs to its end,
   bounded only by the server's request timeouts.
 

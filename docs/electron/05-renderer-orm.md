@@ -52,6 +52,7 @@ The bridge uses the main ORM configuration, read over IPC. See [`@spinajs/orm` c
 | `execute(builder)` | Resolves with the driver. Runs no query. |
 | `executeOnDb(stmt, params, context)` | Forwards to the main connection. |
 | `tableInfo(name, schema?)` | Forwards to the main connection. |
+| `schemaExists(schema)`, `tablesIn(schema?)` | Forward to the main connection. |
 | `ping()` | Resolves `true` without IPC. |
 | `connect()`, `disconnect()` | Resolve with the driver without IPC. |
 | Transactions (`_begin`, `_commit`, `_rollback`, savepoints, `_dispose`) | No-ops. `transaction(fn)` still runs `fn`, with no transaction in the database. |

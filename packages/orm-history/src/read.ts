@@ -62,6 +62,7 @@ function windowOf(spec: HistorySpec, q: HistoryQuery | undefined, afterSeq: numb
     ...(afterSeq === undefined ? {} : { afterSeq }),
     ...(q?.from === undefined ? {} : { from: q.from }),
     ...(q?.to === undefined ? {} : { to: q.to }),
+    ...(q?.allScopes === undefined ? {} : { allScopes: q.allScopes }),
   };
 }
 

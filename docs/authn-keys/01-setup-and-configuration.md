@@ -142,7 +142,7 @@ export async function keyAudiences(): Promise<{ assertion: string | null; challe
 
 ## Related
 
-- [Authentication in SpinaJS 3.0](../authn/README.md): how a login runs, strategy dispatch, throttling.
+- [`@spinajs/authn`](../authn/README.md): how a login runs, strategy dispatch, throttling.
 - [`@spinajs/authn-http`](../authn-http/README.md): `authn.http.publicOrigin`, the extractors and the key routes.
 - [`@spinajs/authn-orm`](../authn-orm/README.md): `SecretStore`, `AuthnThrottle` and `authn_nonce`.
 - [Command discovery](../cli/05-command-discovery.md): how `system.dirs.cli` finds the key commands.

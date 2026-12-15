@@ -63,6 +63,7 @@ The DDL the schema builder compiles to on PostgreSQL, the DDL this driver refuse
 | `... t.int('old').rename('new')` | `ALTER TABLE "t" RENAME COLUMN "old" TO "new"` |
 | `alterTable('t', (t) => t.dropColumn('c'))` | `ALTER TABLE "t" DROP COLUMN "c"` |
 | `alterTable('t', (t) => t.rename('t2'))` | `ALTER TABLE "t" RENAME TO "t2"` |
+| `driver.index().unique().nullsNotDistinct().name('i').table('t').columns(['a', 'b'])` | `CREATE UNIQUE INDEX "i" ON "t" ("a","b") NULLS NOT DISTINCT;` (PostgreSQL 15+); the shared `SqlIndexQueryCompiler` of the other dialects throws `NotSupported` |
 | `driver.index().name('i').table('t').drop()` | `DROP INDEX "i"`: index names are schema-wide, so no table is named (`PostgresIndexQueryCompiler`) |
 
 `modify()` keeps MySQL's `MODIFY` semantics: an attribute you do not restate is removed. Omitting `notNull()` drops `NOT NULL`; omitting a default drops the default.
@@ -105,6 +106,8 @@ A view built from a select builder has its bindings inlined as PostgreSQL litera
 | `DefaultValue` | `parseColumnDefault(column_default, udt_name)`: a literal as a value of the column type (`'draft'::text` → `'draft'`, `0` → `0`; `int8` and `numeric` stay strings), `null` for none, and any expression (`nextval('users_id_seq'::regclass)`, `CURRENT_TIMESTAMP`) as a `RawQuery`, which a new model leaves unset so the insert writes `DEFAULT` |
 | `PrimaryKey` | the column is in a `PRIMARY KEY` constraint |
 | `Unique` | the column is in a `UNIQUE` constraint, or is a primary key column |
+| `UniqueConstraints` | the names of the unique indexes that hold the column and that `ON CONFLICT` can infer: `UNIQUE` constraints and `CREATE UNIQUE INDEX` indexes, but not a `DEFERRABLE` constraint (SQLSTATE 55000 as a target), an invalid index, a partial index or one with an expression part; `INCLUDE` columns are not part of an index's target. Empty for a `Unique` column in none of them, unset for any other column. A model upsert (`insert(InsertBehaviour.InsertOrUpdate)`, instance or static) conflicts on the one such index other than the key that the row carries in full, else on the key: for `UNIQUE (TenantId, Code)` a row with both conflicts on `("TenantId","Code")`, a row with one of them carries none. An index that holds the whole key, such as `UNIQUE (TenantId, Id)`, is implied by the key and never chosen; with `PRIMARY KEY (TenantId, Id)`, `UNIQUE (TenantId, Code)` is a business key. Indexes on the same columns are one target. A row that carries several keeps the untargeted `onDuplicate()` |
+| `NullsNotDistinct` | the names among `UniqueConstraints` of the PostgreSQL 15+ `UNIQUE NULLS NOT DISTINCT` indexes; unset when there is none, and always on an older server. A row carries such an index also with `NULL` in a member, since `NULL` conflicts there: for `UNIQUE NULLS NOT DISTINCT (TenantId, Code)`, an upsert of `{ TenantId: 1, Code: null }` updates the row it conflicts with. Any other index is not carried by a row with `NULL` in a member. With the manifest model source the flag comes from `@Index(columns, { unique: true, nullsNotDistinct: true })` instead |
 | `AutoIncrement` | `is_identity = 'YES'`, or the default starts with `nextval(` (`SERIAL`) |
 | `Schema` | the schema read |
 | `MaxLength` | `character_maximum_length` for `varchar(n)` and `char(n)`, else `-1` |
@@ -113,6 +116,10 @@ A view built from a select builder has its bindings inlined as PostgreSQL litera
 | `ForeignKeyDescription`, `Converter` | `null` |
 
 `tableIndexes()` reads `pg_index` and `tableForeignKeys()` reads `pg_constraint`, both in the schema `tableInfo()` uses (`Options.Schema`, else `public`; the connection's own database name means that default). Expression parts of an index are left out and mark it `inexact`. `tableInfo()` now reports `MaxLength` from `character_maximum_length` for `varchar(n)` and `char(n)` columns (`-1` for every other type, as before). Model JSON schemas built from such a column carry `maxLength`, so orm-http validation and OpenAPI output reject over-long strings on postgres as they already did on mssql.
+
+`schemaExists(schema)` looks the schema up in `pg_namespace` (`PostgresSchemaExistsCompiler`). `tablesIn(schema?)` reads the tables, partitioned tables, views, materialized views and foreign tables of the schema from `pg_class` (no indexes or sequences, `PostgresTablesInCompiler`); without a schema it reads `current_schema()`, the first schema of the session's search path that exists. PGlite inherits both compilers.
+
+`schemas()` returns the configured search path (`Options.Schema`, one name or a list), `['public']` when the connection names none; it reads the configuration, not the server. `optionsForSchemas(schemas, options = this.Options)` returns a copy of `options` whose `Options.Schema` is `schemas` as a list, also for one schema, so a connection opened from it looks tables up in that order and creates no schema; the other keys of `options` and `options.Options` are kept and the argument is not changed. An empty list, or an empty name in it, throws `InvalidArgument`: an empty search path would be read as unset. PGlite inherits both and refuses options without `Options.Shared` (see [PGlite](../orm-pglite/README.md#one-instance-many-schemas)).
 
 ## Services and extension points
 
@@ -127,7 +134,7 @@ A view built from a select builder has its bindings inlined as PostgreSQL litera
 | Drop-database compiler | `DropDatabaseCompiler` | shared `SqlDropDatabaseQueryCompiler` | | Register your own class. |
 | Table-exists compiler | `TableExistsCompiler`, `@NewInstance()`, resolved with `[builder]` | `PostgresTableExistsCompiler` | | Subclass and override `compile()`. |
 | Truncate compiler | `TruncateTableQueryCompiler` | shared `SqlTruncateTableQueryCompiler` | | Register your own class, e.g. to add `RESTART IDENTITY CASCADE`. See the [example](07-customizing-dialect-compilers.md#reset-identities-on-truncate). |
-| Recursive CTE compiler | `RecursiveQueryCompiler` | shared `SqlWithRecursiveCompiler` | | Register your own class. |
+| Recursive CTE | no token of its own: the select compiler's `recursive(builder)` | `SqlWithRecursiveCompiler.recursive()`, mixed into `SqlSelectQueryCompiler` | | Extend `SqlSelectQueryCompiler`, override `recursive(builder)`, register it `.as(SelectQueryCompiler)`. The `RecursiveQueryCompiler` token is deprecated and resolved by nothing. |
 | View compiler | `CreateViewCompiler`, `@NewInstance()`, `@Inject(Container)` | `PostgresCreateViewCompiler` | | Subclass; override the [view hooks](../orm-sql/06-view-compiler-hooks.md). |
 | Event compilers | `EventQueryCompiler`, `DropEventQueryCompiler` | `UnsupportedEventQueryCompiler`, `UnsupportedDropEventQueryCompiler` (throw) | | Register a working compiler, e.g. on `pg_cron`. See the [example](07-customizing-dialect-compilers.md#schedule-jobs-with-pg_cron). |
 | Clone compiler | `TableCloneQueryCompiler` | `PostgresTableCloneQueryCompiler` (throws `MethodNotImplemented`) | `SqlTableCloneQueryCompiler` emits MySQL syntax | Register a PostgreSQL implementation (`CREATE TABLE t (LIKE src INCLUDING ALL)`) in a driver subclass. |

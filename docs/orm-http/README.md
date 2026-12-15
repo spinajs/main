@@ -71,6 +71,10 @@ export class ArticleController extends BaseController {
 }
 ```
 
+## Recipes
+
+Task-sized walkthroughs, from CRUD routes to filtered, sorted and paged listings: see [orm-http recipes](recipes/README.md).
+
 ## Related packages
 
 - [`@spinajs/orm`](../orm/README.md): models, query builders and `OrmNotFoundException`; this package extends its types and its `SelectQueryBuilder`.
