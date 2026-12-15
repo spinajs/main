@@ -8,6 +8,17 @@
     ".": {
       "types": "./lib/index.d.ts",
       "import": "./lib/index.js"
+    },
+    "./tenancy": {
+      "types": "./lib/tenancy/index.d.ts",
+      "import": "./lib/tenancy/index.js"
+    }
+  },
+  "typesVersions": {
+    "*": {
+      "tenancy": [
+        "lib/tenancy/index.d.ts"
+      ]
     }
   },
   "type": "module",

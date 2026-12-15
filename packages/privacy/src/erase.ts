@@ -15,10 +15,13 @@ import type { PersonalDataRegistry } from './registry.js';
 import { distinct, valueOf } from './rows.js';
 import type { ModelRows } from './rows.js';
 import type { ErasureScope } from './scope.js';
+import { checkBlanked, checkDeleted, checkNullified } from './self-check.js';
 
 export interface EraseOptions {
   /** Erase although a personal model is reached by no subject's plan. */
   readonly allowUnreachable?: boolean;
+  /** Run the refusals and collect the keys, then report the counts without writing or telling listeners. */
+  readonly dryRun?: boolean;
 }
 
 export interface Erasure {
@@ -40,6 +43,8 @@ interface Write {
   readonly keys: readonly unknown[];
   /** undefined: nothing is written (a shared outward row). */
   readonly run?: () => Promise<number>;
+  /** The self-check of the step, after `run` in its transaction. */
+  readonly check?: () => Promise<void>;
 }
 
 /** Every model the erasure reads or writes: its steps, the models it nullifies and the outward ones. */
@@ -123,16 +128,16 @@ async function writesOf(e: Erasure, found: SubjectRows): Promise<Write[]> {
   const writes: Write[] = [];
   for (const n of plan.nullify) {
     const keys = await nullifyKeys(rows, n, found.steps);
-    writes.push({ model: n.model, action: 'nullify', keys, run: () => update(e, n.model, keys, () => ({ [n.edge.column]: null }), false) });
+    writes.push({ model: n.model, action: 'nullify', keys, run: () => update(e, n.model, keys, () => ({ [n.edge.column]: null }), false), check: () => checkNullified(e, n.model, n.edge.column, keys) });
   }
   for (const step of plan.steps) {
     const keys = found.steps.get(step.model) ?? [];
-    if (step.action === 'blank') writes.push({ model: step.model, action: 'blank', keys, run: () => blank(e, step.model, keys) });
-    if (step.action === 'delete') writes.push({ model: step.model, action: 'delete', keys, run: () => remove(e, step.model, keys) });
+    if (step.action === 'blank') writes.push({ model: step.model, action: 'blank', keys, run: () => blank(e, step.model, keys), check: () => checkBlanked(e, step.model, keys) });
+    if (step.action === 'delete') writes.push({ model: step.model, action: 'delete', keys, run: () => remove(e, step.model, keys), check: () => checkDeleted(e, step.model, keys) });
   }
   for (const [model, list] of found.outward) {
     const keys = list.map((r) => valueOf(r, rows.pk(model)));
-    if (keys.length > 0) writes.push({ model, action: 'outward', keys, run: () => blank(e, model, keys) });
+    if (keys.length > 0) writes.push({ model, action: 'outward', keys, run: () => blank(e, model, keys), check: () => checkBlanked(e, model, keys) });
   }
   for (const [model, list] of found.shared) {
     if (list.length > 0) writes.push({ model, action: 'shared', keys: list.map((r) => valueOf(r, rows.pk(model))) });
@@ -156,20 +161,28 @@ function byConnection(e: Erasure, writes: readonly Write[]): Map<OrmDriver, Writ
   return groups;
 }
 
+function stepReport(e: Erasure, w: Write, rows: number, committed: boolean): ErasureStepReport {
+  return { model: w.model, table: e.graph.models.get(w.model)?.table ?? w.model, action: w.action, rows, connection: e.graph.models.get(w.model)?.connection, committed, keys: w.keys.map((k) => e.rows.keyTextOf(w.model, k)) };
+}
+
 function withAudit(report: ErasureReport, audit: ErasureReport['audit']): ErasureReport {
   return audit ? { ...report, audit } : report;
 }
 
 /** Collects every key inside the capture read scope, then writes as the caller, one transaction per connection. */
-export async function erase(e: Erasure): Promise<ErasureReport> {
+export async function erase(e: Erasure, options: EraseOptions = {}): Promise<ErasureReport> {
   const writes = await captureReadScope().run(async () => writesOf(e, await subjectRows(e.rows, e.graph, e.plan, e.key)));
+  if (options.dryRun === true) return { subject: e.subject, dryRun: true, scope: e.scope, steps: writes.map((w) => stepReport(e, w, w.keys.length, false)) };
   const written = new Map<Write, number>();
   let failure: { readonly connection: string; readonly error: unknown } | undefined;
   for (const [driver, group] of byConnection(e, writes)) {
     try {
       const counts = await driver.transaction(async () => {
         const out: number[] = [];
-        for (const w of group) out.push(w.run ? await w.run() : 0);
+        for (const w of group) {
+          out.push(w.run ? await w.run() : 0);
+          if (w.check) await captureReadScope().run(w.check);
+        }
         return out;
       });
       group.forEach((w, at) => written.set(w, counts.at(at) ?? 0));
@@ -179,15 +192,7 @@ export async function erase(e: Erasure): Promise<ErasureReport> {
     }
   }
 
-  const steps: ErasureStepReport[] = writes.map((w) => ({
-    model: w.model,
-    table: e.graph.models.get(w.model)?.table ?? w.model,
-    action: w.action,
-    rows: w.run ? (written.get(w) ?? 0) : w.keys.length,
-    connection: e.graph.models.get(w.model)?.connection,
-    committed: !w.run || written.has(w),
-    keys: w.keys.map((k) => e.rows.keyTextOf(w.model, k)),
-  }));
+  const steps = writes.map((w) => stepReport(e, w, w.run ? (written.get(w) ?? 0) : w.keys.length, !w.run || written.has(w)));
   const report: ErasureReport = { subject: e.subject, dryRun: false, scope: e.scope, steps };
 
   if (failure) {

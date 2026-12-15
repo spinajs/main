@@ -63,6 +63,30 @@ try {
 refuses outside that scope: a report made inside `acme` replayed outside any scope would forget `orders:7` of every
 tenant.
 
+## Self-check
+
+The writes run as the caller, so a filter of the app (an authorization rule, a query middleware) may keep a row from an
+update or a delete. After each step, still inside the step's transaction, erasure reads the step's rows again inside
+`captureReadScope()` and compares them in JavaScript (SQL `<>` never matches `NULL`, the default erased value):
+
+- `blank` and `outward`: every personal column holds its erased value;
+- `delete`: no key is left;
+- `nullify`: no row still holds a key of the deleted rows.
+
+A row that fails raises `ErasureFailed` naming the model and keys, for example `privacy: the self-check found Order rows 11
+still hold personal data; a filter of the caller kept them from the write`. The step's connection rolls back; connections
+that committed before stay committed, as for any other failure.
+
+## Dry runs
+
+```ts
+const report = await privacy().erase({ type: 'users', id: 42 }, { dryRun: true });
+report.dryRun; // true
+report.steps; // the same models, actions, keys and row counts a real run reports, every step committed: false
+```
+
+A dry run applies the refusals and collects the keys, then returns. It writes nothing and tells no listener.
+
 ## Refusals
 
 Each refusal is a `PrivacyConfigError`, raised before any row is read or written.
@@ -92,10 +116,12 @@ The history refusal lifts once a `PrivacyListener` with `required = true` and `e
 
 Privacy asks the `PersonalDataScope` port which models are tenant models and which scope the caller is in. Without
 tenancy the default `NoPersonalDataScope` answers "none". With `@spinajs/tenancy-orm` installed, import
-`@spinajs/privacy/tenancy` for the real one; until then `erase` and `export` refuse, because a global subject would be
+`@spinajs/privacy/tenancy` for the real one, `TenantPersonalDataScope` (tenancy-orm's `TenantModels` and the scope of
+`@spinajs/tenancy`); until then `erase` and `export` refuse, because a global subject would be
 erased in one tenant only.
 
 ```ts
+import '@spinajs/privacy/tenancy'; // once, at boot; it needs no scheduler
 import { runAcrossTenants, runInTenant } from '@spinajs/tenancy';
 
 // A tenant-model subject: inside its tenant. Under schema isolation member 42 of two tenants are two people.

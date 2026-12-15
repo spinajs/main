@@ -20,6 +20,9 @@ class BundledScope extends NoPersonalDataScope {
   }
 }
 
+// The default scope, registered last: a test file that imports the tenancy subpath registered TenantPersonalDataScope after it.
+class DefaultScope extends NoPersonalDataScope {}
+
 class Unmapped extends ModelBase<Unmapped> {}
 
 const refusal = /@spinajs\/tenancy-orm is installed: import @spinajs\/privacy\/tenancy so privacy can tell tenant models apart/;
@@ -31,7 +34,7 @@ describe('the default PersonalDataScope with tenancy-orm present', function () {
   afterEach(shutdown);
 
   it('refuses erase and export while tenancy-orm can be resolved', async () => {
-    await boot({ scope: false });
+    await boot({ scope: false, register: (c: IContainer) => c.register(DefaultScope).as(PersonalDataScope) });
     expect(DI.resolve(PersonalDataScope)).to.be.instanceOf(NoPersonalDataScope);
     await expect(privacy().erase({ type: 'users', id: 42 }, options)).to.be.rejectedWith(PrivacyConfigError, refusal);
     await expect(privacy().export({ type: 'users', id: 42 })).to.be.rejectedWith(PrivacyConfigError, refusal);

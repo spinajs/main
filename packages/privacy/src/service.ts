@@ -97,7 +97,7 @@ export class DefaultPrivacyService extends PrivacyService {
     const scope = this.checkScope('erase', key, plan, rows, touchedModels(plan));
     const erasure = { rows, registry, graph, plan, subject: key, key: subject.id, scope: scopeOf(scope), log: this.log };
     await refusals(erasure, options);
-    return erase(erasure);
+    return erase(erasure, options);
   }
 
   public async forgetAudit(report: ErasureReport): Promise<ErasureReport> {
