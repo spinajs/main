@@ -9,7 +9,7 @@ import { createTestApp } from '@spinajs/testing';
 import { TenantDataPart, runInTenant } from '../src/index.js';
 import { TenantIdempotencyPart } from '../src/idempotency.js';
 
-const acme = (state: 'active' | 'deleting') => ({ tenant: { id: 'acme', slug: 'acme', name: 'Acme', state, domains: [], settings: {} }, keep: [] });
+const acme = (state: 'active' | 'deleting') => ({ tenant: { id: 'acme', slug: 'acme-inc', name: 'Acme', state, domains: [], settings: {} }, keep: [] });
 
 describe('the idempotency part of a deletion', () => {
   it('is registered by importing @spinajs/tenancy/idempotency and names that import', async () => {

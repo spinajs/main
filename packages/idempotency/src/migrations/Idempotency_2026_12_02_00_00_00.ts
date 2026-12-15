@@ -9,7 +9,7 @@ const TENANT_INDEX = '__idempotency_tenant';
 export class Idempotency_2026_12_02_00_00_00 extends OrmMigration {
   public async up(connection: OrmDriver): Promise<void> {
     await connection.schema().alterTable(IDEMPOTENCY_TABLE, (t) => {
-      t.string('Tenant', 64);
+      t.string('Tenant', 64).exact();
     });
     await connection.index().table(IDEMPOTENCY_TABLE).name(TENANT_INDEX).columns(['Tenant']);
   }

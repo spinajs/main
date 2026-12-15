@@ -89,7 +89,8 @@ const removed = await idempotency.forgetTenant('acme');
 `@spinajs/tenancy/idempotency` calls it when a tenant is deleted (see
 [Export and deletion of a tenant](../tenancy-orm/08-export-and-delete.md#what-a-deletion-leaves)). A record claimed
 before this version, and one claimed by the `@spinajs/http-socket` idempotency stage, names no tenant: it stays until
-its TTL and a sweep removes it.
+its TTL and a sweep removes it. A tenant id over 64 characters (the column width) is refused with `InvalidArgument`
+when the key is claimed.
 
 Upgrading: the migration `Idempotency_2026_12_02_00_00_00` adds the nullable column `Tenant` (and an index on it) to
 `__idempotency`. Run `migrate-up` before the new version serves.

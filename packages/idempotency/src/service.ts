@@ -17,7 +17,8 @@ const ALL_TENANTS_PART = `${TENANT_PART}*`;
 /** The tenant part `@spinajs/tenancy-http` adds (`tenant:<id>`); the all-tenants part `tenant:*` names none. */
 function tenantOf(scope: IdempotencyScope): string | undefined {
   const part = scope.parts?.find((p) => p.startsWith(TENANT_PART) && p !== ALL_TENANTS_PART);
-  return part?.slice(TENANT_PART.length);
+  const id = part?.slice(TENANT_PART.length);
+  return id ? id : undefined;
 }
 
 export interface IdempotencyServiceAcquireOptions {
