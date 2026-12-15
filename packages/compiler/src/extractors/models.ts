@@ -85,7 +85,7 @@ function modelDecorator(node: ts.ClassDeclaration, ctx: ExtractorContext): Decor
   return decoratorsOf(node).find((d) => {
     if (d.name !== 'Model') return false;
     const origin = decoratorOrigin(d, ctx);
-    return origin?.package === undefined || origin.package === ORM;
+    return origin === undefined || origin.package === ORM;
   });
 }
 

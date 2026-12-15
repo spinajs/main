@@ -55,3 +55,15 @@ export class Audit extends ModelBase<Audit> {
 registerPersonalData(Order, 'DeliveryAddress', { category: 'address', erasedValue: null, retentionFrom: 'ShippedAt' });
 registerDataSubject(JobModel);
 registerPersonalData(JobModel, 'Owner', { category: 'identity' });
+
+@Model('admins')
+export class Admin extends User {}
+
+@Model('members')
+export class Member extends ModelBase<Member> {
+  @Primary() public Id: number;
+  @PersonalData({ category: 'contact' }) public Email: string;
+}
+
+registerPersonalData(Member, 'Email', { category: 'identity' });
+registerPersonalData(Contact, 'Phone', { category: 'contact' });
