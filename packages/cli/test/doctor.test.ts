@@ -97,6 +97,8 @@ describe('spinajs doctor', function () {
         writeFileSync(file, JSON.stringify({ ...base, app: { ...base.app, root: dir }, configUsages: [usage] }));
         return file;
       };
+      // Without a package.json the plugin listing fails (PLG006), an error of the app.
+      writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'app' }));
 
       await cmd.execute({ manifest: write('@acme/billing'), format: 'text', failOn: 'warning' });
       expect(lines.find((l) => l.includes('CFG001'))).to.match(/\(from package @acme\/billing\)$/);
@@ -129,6 +131,22 @@ describe('spinajs doctor', function () {
 
       await cmd.execute({ manifest: write([{ type: 'MyAudit' }]), format: 'text', failOn: 'error' });
       expect(lines.some((l) => l.includes('CFG004') && l.includes("'MyAudit'"))).to.be.true;
+      expect(process.exitCode).to.equal(1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('runs the rules of the compiler plugins the app runs, and says when they could not be listed', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'spinajs-doctor-plugins-'));
+    try {
+      const clean = JSON.parse(readFileSync(fixture('clean.manifest.json'), 'utf8')) as { app: Record<string, unknown> };
+      const file = join(dir, 'app.manifest.json');
+      writeFileSync(file, JSON.stringify({ ...clean, app: { ...clean.app, root: dir } }));
+
+      await cmd.execute({ manifest: file, format: 'json', failOn: 'error' });
+      const parsed = JSON.parse(lines[0]) as { diagnostics: { code: string; message: string }[] };
+      expect(parsed.diagnostics.find((d) => d.code === 'PLG006')?.message).to.contain('only the built-in rules ran');
       expect(process.exitCode).to.equal(1);
     } finally {
       rmSync(dir, { recursive: true, force: true });
