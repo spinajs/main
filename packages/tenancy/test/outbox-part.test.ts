@@ -2,7 +2,10 @@ import 'mocha';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
-import { QueueHeaders, QueueMessageType } from '@spinajs/queue';
+import { MigrationTransactionMode, Orm } from '@spinajs/orm';
+import { migrateTestDatabase } from '@spinajs/orm/testing';
+import '@spinajs/orm-sqlite';
+import { OUTBOX_TABLE, OutboxStore, QueueHeaders, QueueMessageType } from '@spinajs/queue';
 import type { IQueueMessage } from '@spinajs/queue';
 import { DateTime } from 'luxon';
 
@@ -47,6 +50,34 @@ describe('the outbox part of a deletion', () => {
       (err: unknown) => err,
     );
     expect(refused).to.be.instanceOf(InvalidOperation).with.property('message', 'tenancy: the outbox messages of tenant "acme" are removed only while it is deleting, inside its own scope');
+  });
+
+  it("sweeps the deleting tenant's outbox rows and no other", async () => {
+    const sqlite = (name: string) => ({ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: name, Migration: { Table: 'orm_migrations', Transaction: { Mode: MigrationTransactionMode.PerMigration } } });
+    const app = await createTestApp({
+      bootstrap: false,
+      config: {
+        logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget', layout: '{message}' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
+        db: { DefaultConnection: 'sqlite', Connections: [sqlite('sqlite'), sqlite('queue')] },
+        queue: { outbox: { enabled: true, relay: false, connections: ['sqlite'] } },
+      },
+    });
+    try {
+      await migrateTestDatabase();
+      const driver = (await DI.resolve(Orm)).Connections.get('sqlite');
+      if (!driver) throw new Error('expected the sqlite connection');
+      const store = new OutboxStore(driver);
+      for (const [id, tenant] of [['1', 'acme'], ['2', 'globex'], ['3', '*:acme'], ['4', undefined], ['5', 'acme']] as const) {
+        const stored = { ...message(tenant), CreatedAt: DateTime.now().toISO() };
+        await store.insert({ MessageId: id, Name: 'x', Type: QueueMessageType.Event, Message: JSON.stringify(stored), Status: 'pending', Attempts: 0, AvailableAt: 0, CreatedAt: 0, TraceParent: null, ClaimEpoch: 0 });
+      }
+
+      expect(await runInTenant('acme', () => new TenantOutboxPart().sweep(acme('deleting')))).to.eq(2);
+      const left = await driver.select<Array<{ MessageId: string }>>().from(OUTBOX_TABLE).columns(['MessageId']).orderBy('Id');
+      expect(left.map((row) => row.MessageId)).to.deep.eq(['2', '3', '4']);
+    } finally {
+      await app.dispose();
+    }
   });
 
   it('matches the messages of the tenant only, never the cross-tenant scope', () => {

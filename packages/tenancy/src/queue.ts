@@ -145,7 +145,8 @@ export class TenantOutboxPart extends TenantDataPart {
   /** A message emitted inside tenant `id`; the cross-tenant scope is no tenant's. */
   public static isOf(id: string): (message: IQueueMessage) => boolean {
     return (message) => {
-      const scope = decodeTenantHeader(message.Headers?.[QueueHeaders.Tenant]);
+      const raw: unknown = message.Headers?.[QueueHeaders.Tenant];
+      const scope = typeof raw === 'string' ? decodeTenantHeader(raw) : undefined;
       return scope?.kind === 'tenant' && scope.tenant.id === id;
     };
   }
@@ -154,7 +155,7 @@ export class TenantOutboxPart extends TenantDataPart {
     await this.sweep(context);
   }
 
-  public override sweep(context: TenantDataPartContext): Promise<number> {
+  public override async sweep(context: TenantDataPartContext): Promise<number> {
     assertDeletingTenant(context, 'the outbox messages');
     return deleteOutboxMessages(TenantOutboxPart.isOf(context.tenant.id));
   }

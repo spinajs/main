@@ -1,7 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 
-import { QueueHeaders, deleteOutboxMessages } from '../src/index.js';
+import { OutboxStore, QueueHeaders, deleteOutboxMessages } from '../src/index.js';
 import type { IQueueMessage } from '../src/index.js';
 import { OrderPlaced, bootOutbox, disposeOutbox, outboxRows } from './support/outbox-env.js';
 
@@ -33,5 +33,17 @@ describe('queue outbox: dropping the messages of a deleted tenant', function () 
     await emit(env.billing, '6');
     expect(await deleteOutboxMessages(isAcme)).to.eq(1);
     expect(await deleteOutboxMessages(isAcme)).to.eq(0);
+  });
+
+  it('pages through more than one page of rows, and never matches a row that holds no queue message', async () => {
+    const env = await bootOutbox();
+    const emit = (id: string, tenant: string) => env.orders.transaction(() => env.queue.emit(new OrderPlaced({ OrderId: id, Headers: { [QueueHeaders.Tenant]: tenant } })));
+    for (let i = 0; i < 1203; i++) await emit(`a${i}`, i % 2 === 0 ? 'acme' : 'globex');
+    await new OutboxStore(env.orders).insert({ MessageId: 'broken', Name: 'x', Type: 'event', Message: '{"nope":1}', Status: 'pending', Attempts: 0, AvailableAt: 0, CreatedAt: 0, TraceParent: null, ClaimEpoch: 0 });
+
+    expect(await deleteOutboxMessages((message) => message.Headers?.[QueueHeaders.Tenant] !== 'globex')).to.eq(602);
+    const left = (await outboxRows(env.orders)).map((row) => row.MessageId);
+    expect(left).to.have.length(602);
+    expect(left).to.include('broken');
   });
 });
