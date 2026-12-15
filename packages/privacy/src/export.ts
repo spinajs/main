@@ -16,7 +16,7 @@ export interface SubjectExport {
   readonly subject: string;
   /** ISO time */
   readonly generatedAt: string;
-  /** model id -> whole rows minus credential and @Hidden columns */
+  /** Rows by model id: whole rows minus credential and `@Hidden` columns. */
   readonly models: Readonly<Record<string, readonly Readonly<Record<string, unknown>>[]>>;
   /** Added by SubjectExportContributors. */
   readonly extra: Readonly<Record<string, unknown>>;

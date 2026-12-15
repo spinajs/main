@@ -8,7 +8,7 @@ import type { IContainer } from '@spinajs/di';
 import { CaptureReadScope, Orm, QueryMiddleware, SelectQueryBuilder } from '@spinajs/orm';
 import type { QueryBuilder } from '@spinajs/orm';
 
-import { PrivacyConfigError, PrivacyListener, privacy } from '../src/index.js';
+import { PrivacyConfigError, PrivacyListener, privacy, tellPrivacyListeners } from '../src/index.js';
 import type { PrivacyEvent } from '../src/index.js';
 import { GRAPH_MODELS } from './models/graph.js';
 import { Seat } from './models/refused.js';
@@ -42,6 +42,14 @@ class Failing extends PrivacyListener {
   }
 }
 
+class RequiredFailing extends PrivacyListener {
+  public readonly required = true;
+
+  public on(): Promise<void> {
+    return Promise.reject(new Error('required down'));
+  }
+}
+
 class Recording extends PrivacyListener {
   public on(event: PrivacyEvent): Promise<void> {
     told.push(event);
@@ -53,6 +61,7 @@ function register(container: IContainer): void {
   container.register(FlaggingCaptureScope).as(CaptureReadScope);
   container.register(HidesAnOrder).as(QueryMiddleware);
   container.register(Failing).as(PrivacyListener);
+  container.register(RequiredFailing).as(PrivacyListener);
   container.register(Recording).as(PrivacyListener);
 }
 
@@ -95,11 +104,16 @@ const ids = (rows: readonly Readonly<Record<string, unknown>>[] | undefined): un
 describe('subject export', function () {
   this.timeout(30000);
 
+  const driver = async () => {
+    const connection = (await DI.resolve(Orm)).Connections.get('sqlite');
+    if (!connection) throw new Error('no sqlite connection');
+    return connection;
+  };
+
   before(async () => {
     await boot({ extra: [...GRAPH_MODELS.keys()], register });
-    const driver = (await DI.resolve(Orm)).Connections.get('sqlite');
-    if (!driver) throw new Error('no sqlite connection');
-    for (const [table, rows] of Object.entries(SEED)) await driver.insert().into(table).values(rows);
+    const sqlite = await driver();
+    for (const [table, rows] of Object.entries(SEED)) await sqlite.insert().into(table).values(rows);
   });
   after(shutdown);
   beforeEach(() => {
@@ -138,6 +152,22 @@ describe('subject export', function () {
     const out = await privacy().export({ type: 'users', id: 42 });
     const rows = Object.values(out.models).reduce((n, list) => n + list.length, 0);
     expect(told).to.deep.eq([{ type: 'exported', subject: 'users:42', rows }]);
+  });
+
+  it('returns the failures of required listeners only, after telling every listener', async () => {
+    const outcome = await tellPrivacyListeners({ type: 'retained', model: 'Order', table: 'orders', keys: ['10'] }, { warn: () => undefined });
+    expect(outcome.failures).to.deep.eq([{ listener: 'RequiredFailing', error: 'required down' }]);
+    expect(told.map((e) => e.type)).to.deep.eq(['retained']);
+  });
+
+  it('leaves out an outward row another person references too', async () => {
+    const sqlite = await driver();
+    await sqlite.insert().into('users').values([{ Id: 9, Email: 'cid@example.com', Name: 'Cid', ManagerId: null, TeamId: null, AddressId: 1 }]);
+    try {
+      expect((await privacy().export({ type: 'users', id: 42 })).models.Address).to.deep.eq([]);
+    } finally {
+      await sqlite.del().from('users').where('Id', 9);
+    }
   });
 
   it('reads past a filter that hides rows outside the capture read scope', async () => {

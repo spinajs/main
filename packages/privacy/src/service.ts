@@ -4,6 +4,7 @@ import type { IContainer } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { Log } from '@spinajs/log-common';
 import { Orm, captureReadScope } from '@spinajs/orm';
+import type { ModelBaseClass } from '@spinajs/orm';
 
 import { contributions, exportedRows, subjectRows } from './export.js';
 import type { SubjectExport, SubjectRef } from './export.js';
@@ -23,6 +24,9 @@ export abstract class PrivacyService {
   public abstract plan(subjectType: string): ErasurePlan;
   public abstract export(subject: SubjectRef): Promise<SubjectExport>;
 }
+
+// ClassInfo.type is any.
+const isModelClass = (type: unknown): type is ModelBaseClass => typeof type === 'function';
 
 export function personalModelsOf(registry: PersonalDataRegistry): PersonalModels {
   return {
@@ -48,7 +52,7 @@ export class DefaultPrivacyService extends PrivacyService {
     const orm = DI.get(Orm);
     if (!registry || !orm) throw new InvalidOperation('privacy: the ORM and PersonalDataRegistry are not resolved yet; resolve PersonalDataRegistry once at boot');
     const subject = registry.subject(subjectType);
-    const graph = graphFromOrm(orm.Models.map((m) => m.type));
+    const graph = graphFromOrm(orm.Models.map((m): unknown => m.type).filter(isModelClass));
     return { plan: cascadePlan(graph, subject.id, personalModelsOf(registry)), graph, registry, orm };
   }
 
