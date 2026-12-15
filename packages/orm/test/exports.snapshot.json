@@ -246,6 +246,8 @@
   "RelationType",
   "RelationValueInputHydrator",
   "ReplicaRouter",
+  "RowSecurityCompiler",
+  "RowSecurityQueryBuilder",
   "RuntimeConnectionLimit",
   "SAFE_ENV_NAME_REGEXP",
   "SCHEMA_SYMBOL",

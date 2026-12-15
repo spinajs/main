@@ -43,6 +43,7 @@ sequenceDiagram
 | `schema().dropView(name, schema?)` | `DropViewQueryBuilder` | `DROP VIEW` |
 | `schema().createPolicy(name, table, cb)` | `CreatePolicyQueryBuilder` | `CREATE POLICY` (PostgreSQL and PGlite only) |
 | `schema().dropPolicy(name, table)` | `DropPolicyQueryBuilder` | `DROP POLICY` (PostgreSQL and PGlite only) |
+| `schema().rowSecurity(table)` | `RowSecurityQueryBuilder` | `ALTER TABLE ... ENABLE / DISABLE / FORCE / NO FORCE ROW LEVEL SECURITY` (PostgreSQL and PGlite only) |
 | `schema().createDatabase(name, cb?)` | `CreateDatabaseQueryBuilder` | `CREATE DATABASE` |
 | `schema().dropDatabase(name)` | `DropDatabaseQueryBuilder` | `DROP DATABASE` |
 | `schema().createEvent(name, cb)` | `EventQueryBuilder` | `CREATE EVENT` |
@@ -273,7 +274,35 @@ await connection.schema().dropPolicy('documents_read', 'documents').ifExists();
 - A policy whose `USING` would be empty throws `InvalidArgument` unless its command is `INSERT`, because a policy without `USING` shows every row. That covers a policy without any where call and where calls that add no condition (`where(undefined)`, `whereAll(() => {})`, an empty group). An `INSERT` policy has no `USING` and is written with `WITH CHECK` only.
 - The builder does not check which clauses a command takes: PostgreSQL refuses `WITH CHECK` on a `SELECT` or `DELETE` policy and `USING` on an `INSERT` policy when the statement runs.
 - `AS RESTRICTIVE` / `AS PERMISSIVE` and a `WITH CHECK` built from conditions are not available.
-- PostgreSQL and PGlite only: every other driver throws `NotSupported` for both builders. Enabling row level security on the table (`ALTER TABLE ... ENABLE ROW LEVEL SECURITY`) is not part of the builder; run it with `schema().raw()`.
+- PostgreSQL and PGlite only: every other driver throws `NotSupported` for both builders. Switch row level security itself with `rowSecurity(table)` (below).
+
+### Switching row level security
+
+`rowSecurity(table)` returns a `RowSecurityQueryBuilder`. A policy has no effect until row level security is enabled on its table, and the table owner bypasses it unless the table is forced.
+
+| Method | Effect |
+| --- | --- |
+| `enable()` / `disable()` | `ENABLE` / `DISABLE ROW LEVEL SECURITY`; the last of the two calls wins. |
+| `force()` / `noForce()` | `FORCE` / `NO FORCE ROW LEVEL SECURITY`: whether the table owner is subject to the policies too; the last of the two calls wins. |
+| `whenNoPolicyLeft()` | Runs the statement only while no policy is left on the table, so policies another feature still keeps there stay enforced. Only with `disable()` / `noForce()`. |
+
+```ts
+await connection.schema().rowSecurity('documents').enable().force();
+// ALTER TABLE "documents" ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY
+
+await connection.schema().rowSecurity('documents').noForce().disable();
+// ALTER TABLE "documents" NO FORCE ROW LEVEL SECURITY, DISABLE ROW LEVEL SECURITY
+
+await connection.schema().rowSecurity('documents').noForce().disable().whenNoPolicyLeft();
+// DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_policy WHERE polrelid = '"documents"'::regclass)
+//   THEN ALTER TABLE "documents" NO FORCE ROW LEVEL SECURITY, DISABLE ROW LEVEL SECURITY; END IF; END $$
+```
+
+- The switches go in one statement, always in the order `ENABLE`, `FORCE` / `NO FORCE`, `DISABLE`, whatever the order of the calls.
+- A builder without any switch throws `InvalidArgument`, and so does `whenNoPolicyLeft()` next to `enable()` or `force()`.
+- `whenNoPolicyLeft()` writes a `DO` block that reads the policy catalog and switches off in the same statement. It does not lock the table first: a policy another session creates between the read and the `ALTER TABLE` is not seen. When the table name holds `$$`, the block is quoted with the first `$do<n>$` tag the statement does not contain.
+- Like the policy builders, it names the table without a schema: `.database()` with anything but the connection's database throws `NotSupported`.
+- PostgreSQL and PGlite only; other drivers throw `NotSupported`.
 
 ## Databases
 
@@ -321,7 +350,7 @@ Which statements and clauses work depends on the connection's driver. A compiler
 | View `algorithm()`, `security()` | yes | throws | throws |
 | View `checkOption()` | every form | throws | plain form only |
 | View with a database prefix | yes | yes | throws `MethodNotImplemented` |
-| `createPolicy` / `dropPolicy` | throws `NotSupported` | throws `NotSupported` | throws `NotSupported` |
+| `createPolicy` / `dropPolicy` / `rowSecurity` | throws `NotSupported` | throws `NotSupported` | throws `NotSupported` |
 
 See the dialect pages for the details: [MySQL](../orm-mysql/06-schema-views-and-events.md), [SQLite](../orm-sqlite/04-schema-and-ddl.md), [MSSQL](../orm-mssql/06-schema-dialect.md), and the [generic SQL compilers](../orm-sql/02-query-compilers.md).
 

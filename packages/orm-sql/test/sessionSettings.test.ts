@@ -61,4 +61,8 @@ describe('session settings on a dialect without them', () => {
     expect(() => policy.toDB()).to.throw(NotSupported, /row level security/);
     expect(() => schema.dropPolicy('p', 'docs').toDB()).to.throw(NotSupported, /row level security/);
   });
+
+  it('refuses to switch row level security', () => {
+    expect(() => connection().schema().rowSecurity('docs').enable().toDB()).to.throw(NotSupported, /row level security \(docs\)/);
+  });
 });
