@@ -73,7 +73,7 @@ sequenceDiagram
 | `otel.longSpan.maxAgeMs` | `number` | `1800000` (30 min) | Milliseconds | Used by [`LongSpanRegistry`](02-long-lived-spans.md) |
 | `otel.longSpan.sweepIntervalMs` | `number` | `60000` | Milliseconds | Used by [`LongSpanRegistry`](02-long-lived-spans.md) |
 
-The service name, the resource attributes and the sampler are configured once for every exporter, under `tracing.*` of `@spinajs/tracing`: `tracing.serviceName`, `tracing.resourceAttributes`, `tracing.sampler` and `tracing.enabled`. The 3.x keys `otel.serviceName` and `otel.resourceAttributes` are removed: nothing reads their values. When either is still set, `start()` logs one warning on the `otel` logger: `otel: otel.serviceName, otel.resourceAttributes is no longer read; set tracing.serviceName and tracing.resourceAttributes instead` (it names only the keys that are set).
+The service name, the resource attributes and the sampler are configured once for every exporter, under `tracing.*` of `@spinajs/tracing`: `tracing.serviceName`, `tracing.resourceAttributes`, `tracing.sampler` and `tracing.enabled`. `otel.serviceName` and `otel.resourceAttributes` are not keys: nothing reads their values. When either is set, `start()` logs one warning on the `otel` logger: `otel: otel.serviceName, otel.resourceAttributes is no longer read; set tracing.serviceName and tracing.resourceAttributes instead` (it names only the keys that are set).
 
 The package ships these defaults in `src/config/otel.ts`. `@Config` repeats the same values as `defaultValue`, so a missing key falls back to them. The package registers no schema for `otel.*`.
 

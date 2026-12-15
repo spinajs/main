@@ -5,7 +5,7 @@ import sinon from 'sinon';
 import { AuthorizationModel, ChangeBus, SYSTEM } from '@spinajs/authz';
 import type { AuthzChange, AuthzService, DecisionRequest, EvaluationContext, Principal, Vote } from '@spinajs/authz';
 import { FakeRbacModel, RecordingChangeBus, testHost, userPrincipal } from '@spinajs/authz-testing';
-import { InsertBehaviour } from '@spinajs/orm';
+import { createQuery, InsertBehaviour, InsertQueryBuilder } from '@spinajs/orm';
 import type { ModelBase, OrmDriver } from '@spinajs/orm';
 
 import { publishMoved } from '../../src/ancestors/moved.js';
@@ -182,6 +182,52 @@ describe('a move under another parent', function () {
 
         expect(tagsPublished()).to.deep.equal([['scope:project:p1']]);
         expect(await canRead(1), 'task 1 is below project p1').to.equal(false);
+      });
+
+      it('an insert of a parent that existing children already name publishes their scopes, dropping a decision cached before it', async () => {
+        await Task.insert({ id: 9, project_id: 'p9' });
+        expect(await canRead(9), 'project p9 does not exist yet').to.equal(false);
+        const evaluated = model.evaluations;
+        expect(await canRead(9)).to.equal(false);
+        expect(model.evaluations, 'answered from the decision cache').to.equal(evaluated);
+        published.length = 0;
+
+        await Project.insert({ id: 'p9', org_id: 'o1' });
+        await ticks();
+
+        expect(tagsPublished()).to.deep.equal([['scope:task:9']]);
+        expect(await canRead(9), 'task 9 > project p9 > org o1').to.equal(true);
+      });
+
+      it('an upsert that creates a parent publishes the children it adopted', async () => {
+        await Task.insert({ id: 9, project_id: 'p9' });
+        expect(await canRead(9)).to.equal(false);
+        published.length = 0;
+
+        await Project.insert({ id: 'p9', org_id: 'o1' }, InsertBehaviour.InsertOrUpdate);
+        await ticks();
+
+        expect(tagsPublished()).to.deep.equal([['scope:task:9']]);
+        expect(await canRead(9)).to.equal(true);
+      });
+
+      // Model.insert() refuses an array with an InsertBehaviour, so the statement is built directly.
+      it('an upsert that creates one parent and keeps another publishes only the children of the one it created', async () => {
+        await Task.insert({ id: 9, project_id: 'p9' });
+        expect(await canRead(9)).to.equal(false);
+        published.length = 0;
+
+        await createQuery(Project, InsertQueryBuilder)
+          .query.values([
+            { id: 'p9', org_id: 'o1' },
+            { id: 'p2', org_id: 'o1' },
+          ])
+          .onDuplicate('id')
+          .update(['org_id']);
+        await ticks();
+
+        expect(tagsPublished(), 'task 2 is below the kept project p2').to.deep.equal([['scope:task:9']]);
+        expect(await canRead(9)).to.equal(true);
       });
 
       it('a bulk update publishes one change naming only the rows whose parent changed, and nothing when it reaches none', async () => {

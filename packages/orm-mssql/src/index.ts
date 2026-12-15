@@ -1,5 +1,5 @@
 import { MsSqlSqlExpressions } from './expressions.js';
-import { DatetimeValueConverter, DefaultValueBuilder, NowExpression, DeleteQueryCompiler, SelectQueryCompiler, TableAliasCompiler, OnDuplicateQueryCompiler, OrderByQueryCompiler, TableQueryCompiler, ColumnQueryCompiler, InsertQueryCompiler, QueryContext, OrmDriver, IColumnDescriptor, TableExistsCompiler, LimitQueryCompiler, IDriverOptions, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, InSetStatement, InStatement, StartsWithStatement, IdentifierQuoter, TruncateTableQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, TextWrapper, ServerResponseMapper, DbServerResponse, AlterTableQueryCompiler, AlterColumnQueryCompiler, SqlExpressions, LiveForeignKey, LiveIndex, groupIndexColumns, referentialRule, SqlDialect, MigrationLock, WhereStatement, JoinStatement, TableCloneQueryCompiler } from '@spinajs/orm';
+import { DatetimeValueConverter, DefaultValueBuilder, NowExpression, DeleteQueryCompiler, SelectQueryCompiler, TableAliasCompiler, OnDuplicateQueryCompiler, OrderByQueryCompiler, TableQueryCompiler, ColumnQueryCompiler, InsertQueryCompiler, QueryContext, OrmDriver, IColumnDescriptor, TableExistsCompiler, LimitQueryCompiler, IDriverOptions, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, InSetStatement, InStatement, StartsWithStatement, IdentifierQuoter, TruncateTableQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, TextWrapper, ServerResponseMapper, DbServerResponse, AlterTableQueryCompiler, AlterColumnQueryCompiler, SqlExpressions, LiveForeignKey, LiveIndex, groupIndexColumns, referentialRule, SqlDialect, MigrationLock, DefaultMigrationService, WhereStatement, JoinStatement, TableCloneQueryCompiler } from '@spinajs/orm';
 import type { InsertQueryBuilder } from '@spinajs/orm';
 import { MSSQL_SQL_DIALECT } from './sql-dialect.js';
 export { MSSQL_SQL_DIALECT } from './sql-dialect.js';
@@ -9,9 +9,10 @@ import { IsoDatetimeValueConverter, SqlDriver, SqlTruncateTableQueryCompiler, Un
 import mssql from 'mssql';
 import { IIndexInfo, ITableColumnInfo } from './types.js';
 import { MsSqlTableExistsCompiler, MsSqlLimitCompiler, MsSqlOrderByCompiler, MsSqlTableQueryCompiler, MsSqlColumnQueryCompiler, MsSqlDefaultValueBuilder, MsSqlInsertQueryCompiler, MsSqlDeleteQueryCompiler, MsSqlSelectQueryCompiler, MsSqlTableAliasCompiler, MsSqlOnDuplicateQueryCompiler, MsSqlCreateDatabaseQueryCompiler, MsSqlDropDatabaseQueryCompiler, MsSqlCreateViewCompiler, MsSqlAlterTableQueryCompiler, MsSqlAlterColumnQueryCompiler, MsSqlTableCloneQueryCompiler } from './compilers.js';
-import { BracketIdentifierQuoter, MsSqlInSetStatement, MsSqlInStatement, MsSqlJoinStatement, MsSqlLiteralQuoter, MsSqlNowExpression, MsSqlStartsWithStatement, MsSqlTextWrapper, MsSqlWhereStatement, msSqlEscapeIdentifier, otherCatalog, schemaPredicate } from './statements.js';
+import { BracketIdentifierQuoter, MsSqlInSetStatement, MsSqlInStatement, MsSqlJoinStatement, MsSqlLiteralQuoter, MsSqlNowExpression, MsSqlStartsWithStatement, MsSqlTextWrapper, MsSqlWhereStatement, msSqlEscapeIdentifier, otherCatalog, schemaPredicate, connectionSchema } from './statements.js';
 import { mapMsSqlError } from './errors.js';
 import { MsSqlMigrationLock } from './migration-lock.js';
+import { MsSqlMigrationService } from './migration-service.js';
 import { columnDefault } from './column-default.js';
 import { toNamedParameters } from './named-parameters.js';
 import { keyValue, outputKeys } from './inserted-keys.js';
@@ -22,6 +23,7 @@ export { MsSqlStartsWithStatement, MsSqlWhereStatement } from './statements.js';
 
 export * from './expressions.js';
 export * from './migration-lock.js';
+export * from './migration-service.js';
 
 export interface IMsSqlTransactionContext extends ITransactionContext {
   transaction: mssql.Transaction;
@@ -282,6 +284,8 @@ export class MsSqlOrmDriver extends SqlDriver {
     super.resolve();
 
     this.Container.register(MsSqlTableExistsCompiler).as(TableExistsCompiler);
+    this.Container.register(MsSqlSchemaExistsCompiler).as(SchemaExistsCompiler);
+    this.Container.register(MsSqlTablesInCompiler).as(TablesInCompiler);
     this.Container.register(MsSqlLimitCompiler).as(LimitQueryCompiler);
     this.Container.register(MsSqlOrderByCompiler).as(OrderByQueryCompiler);
     this.Container.register(MsSqlTableQueryCompiler).as(TableQueryCompiler);
@@ -325,6 +329,7 @@ export class MsSqlOrmDriver extends SqlDriver {
     this.Container.register(UnsupportedDropEventQueryCompiler).as(DropEventQueryCompiler);
 
     this.Container.register(MsSqlMigrationLock).as(MigrationLock);
+    this.Container.register(MsSqlMigrationService).as(DefaultMigrationService);
   }
 
   public async disconnect(): Promise<OrmDriver> {
@@ -378,9 +383,26 @@ export class MsSqlOrmDriver extends SqlDriver {
       QueryContext.Select,
     )) as IIndexInfo[];
 
+    // A filtered or disabled index does not keep the whole table unique, so a MERGE on its columns could match several
+    // rows. Only the key columns: INCLUDE columns are not part of what the index keeps unique. The schema is filtered
+    // as the columns above are (any schema without Options.Schema), not as tableIndexes() does (dbo): the indexes must
+    // belong to the table whose columns were read.
+    const targets = (await this.executeOnDb(
+      `SELECT i.name AS index_name, c.name AS column_name
+       FROM ${prefix}sys.indexes i
+       JOIN ${prefix}sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id
+       JOIN ${prefix}sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
+       JOIN ${prefix}sys.tables t ON t.object_id = i.object_id
+       JOIN ${prefix}sys.schemas s ON s.schema_id = t.schema_id
+       WHERE t.name = ?${tableSchema.bindings.length > 0 ? ' AND s.name = ?' : ''} AND i.is_unique = 1 AND i.is_primary_key = 0 AND i.has_filter = 0 AND i.is_disabled = 0 AND i.is_hypothetical = 0 AND ic.is_included_column = 0`,
+      [name, ...tableSchema.bindings],
+      QueryContext.Select,
+    )) as Array<{ index_name: string; column_name: string }>;
+
     return tblInfo.map((r: ITableColumnInfo) => {
       const isPrimary = indexList.find((c) => c.CONSTRAINT_TYPE === 'PRIMARY KEY' && c.COLUMN_NAME === r.COLUMN_NAME) !== undefined;
       const sUnique = indexList.find((c) => c.CONSTRAINT_TYPE === 'UNIQUE' && c.COLUMN_NAME === r.COLUMN_NAME) !== undefined;
+      const uniqueConstraints = targets.filter((t) => t.column_name === r.COLUMN_NAME).map((t) => t.index_name);
       return {
         Type: r.DATA_TYPE,
         MaxLength: r.CHARACTER_MAXIMUM_LENGTH ?? -1,
@@ -401,6 +423,7 @@ export class MsSqlOrmDriver extends SqlDriver {
         Converter: null as any,
         Schema: schema ? schema : this.Options.Database,
         Unique: sUnique,
+        ...(sUnique || uniqueConstraints.length > 0 ? { UniqueConstraints: uniqueConstraints } : {}),
       } as unknown as IColumnDescriptor;
     });
   }
@@ -450,7 +473,7 @@ export class MsSqlOrmDriver extends SqlDriver {
   }
 
   private tableSchema(): string {
-    return (this.Options.Options as { Schema?: string } | undefined)?.Schema || 'dbo';
+    return connectionSchema(this.Options) ?? 'dbo';
   }
 
   private msSqlCtx(ctx: ITransactionContext): IMsSqlTransactionContext {

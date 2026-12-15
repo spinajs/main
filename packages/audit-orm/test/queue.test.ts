@@ -3,7 +3,7 @@ import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
 import { createHmac } from 'node:crypto';
 import { AUDIT_WIDTHS, AuditConfigError, audit, canonicalJson, trailConfig } from '@spinajs/audit';
-import type { AuditEvent } from '@spinajs/audit';
+import type { AuditEvent, AuditInput } from '@spinajs/audit';
 import { DI } from '@spinajs/di';
 import { FrameworkLogger } from '@spinajs/log';
 import { QueueService, isPermanentJobFailure } from '@spinajs/queue';
@@ -13,6 +13,7 @@ import { AuditBatchRecorded, QueueAuditSink, archiveAuditBatch, consumeAuditBatc
 import type { WireAuditEvent } from '../src/queue/index.js';
 import { TestDb } from './support/db.js';
 import { config, event, setTrail, tableRows } from './support/events.js';
+import { confinedToAcme, inTenant } from './support/scope.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -261,6 +262,36 @@ describe('audit queue sink', function () {
 
       await arrive(erasure(20, new Date(Date.UTC(2026, 10, 16, 10, 30))));
       expect(await Promise.all([1, 2, 4, 30, 3, 20].map((n) => data(event(n).id)))).to.deep.eq(['', '', '', '{"version":30}', '{"redacted":0}', '{"redacted":0}']);
+    });
+
+    it("forget inside a tenant blanks only that tenant's buffered events of the subject", async () => {
+      const signed = (n: number): AuditInput => ({ kind: 'custom', action: 'contract.signed', subject: c1, data: { n } });
+      await inTenant('acme', () => audit().record(signed(1), { trail: 'remote', mode: 'confirmed' }));
+      await inTenant('globex', () => audit().record(signed(2), { trail: 'remote', mode: 'confirmed' }));
+
+      expect(await inTenant('acme', () => confinedToAcme(() => audit().trail('remote').forget(c1)))).to.eq(1);
+      expect((await tableRows(driver(), 'audit_outbox')).map((r) => [r.tenant, r.action, r.data])).to.deep.eq([
+        ['acme', 'contract.signed', ''],
+        ['globex', 'contract.signed', '{"n":2}'],
+        ['acme', 'erasure', '{"redacted":1}'],
+      ]);
+    });
+
+    it("an erasure recorded inside a tenant blanks only that tenant's events; one across tenants blanks every tenant's", async () => {
+      const of = (n: number, tenant?: string): AuditEvent => event(n, { subject: c1, tenant });
+      const erasure = (n: number, tenant: string, at: Date): AuditEvent => event(n, { action: 'erasure', subject: c1, tenant, at, data: { redacted: 0 } });
+      const payloads = (...n: number[]): Promise<unknown[]> => Promise.all(n.map((i) => data(event(i).id)));
+      await arrive(of(1, 'acme'), of(2, 'globex'), of(3, '*'), of(4));
+
+      await arrive(erasure(10, 'acme', new Date(Date.UTC(2026, 10, 16, 10, 30))));
+      expect(await payloads(1, 2, 3, 4)).to.deep.eq(['', '{"version":2}', '{"version":3}', '{"version":4}']);
+      // Recorded before that erasure, arriving after it.
+      await arrive(of(5, 'acme'), of(6, 'globex'), of(7));
+      expect(await payloads(5, 6, 7)).to.deep.eq(['', '{"version":6}', '{"version":7}']);
+
+      await arrive(erasure(20, '*', new Date(Date.UTC(2026, 10, 16, 10, 40))));
+      await arrive(of(8, 'globex'));
+      expect(await payloads(2, 3, 4, 6, 7, 8)).to.deep.eq(['', '', '', '', '', '']);
     });
   });
 

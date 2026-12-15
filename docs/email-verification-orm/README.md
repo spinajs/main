@@ -17,6 +17,7 @@ Install the ORM driver you use, for example `@spinajs/orm-sqlite`.
 | Feature | What it does |
 | --- | --- |
 | [ORM store](01-orm-store.md) | Selection and configuration, the migration and tables, generation-based list writes, the expired-data cleanup, clock requirements |
+| [Recipes](recipes/README.md) | Task-first guide: set up the store with its migration and clean expired rows |
 
 ## Quick start
 

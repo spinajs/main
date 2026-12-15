@@ -6,7 +6,7 @@ import type { AuditBatch, AuditInput, AuditSubject, StoredAuditEvent, TrailConfi
 import { DI } from '@spinajs/di';
 import { FrameworkLogger } from '@spinajs/log';
 import type { OrmDriver } from '@spinajs/orm';
-import { AuditOutboxTableMigration, OutboxAuditStore, auditBacklog, insertRows, shipAudit } from '../src/index.js';
+import { ArchiveAuditSink, AuditArchiveTableMigration, AuditOutboxTableMigration, OutboxAuditStore, auditBacklog, insertRows, shipAudit } from '../src/index.js';
 import { AuditShipError, AuditShipTask } from '../src/scheduler.js';
 import { TestDb } from './support/db.js';
 import { TRACE, config, event, setTrail, tableRows } from './support/events.js';
@@ -53,6 +53,23 @@ class GateSink extends AuditEventSink {
   }
 }
 
+// GateSink in front of an archive.
+class GateArchiveSink extends AuditEventSink {
+  async deliver(batch: AuditBatch): Promise<void> {
+    GateSink.entered();
+    await GateSink.release;
+    await DI.resolve(ArchiveAuditSink).deliver(batch);
+  }
+}
+
+const SHIPPED_ARCHIVE = 'audit_shipped_archive';
+
+class ShippedArchiveMigration extends AuditArchiveTableMigration {
+  protected override table(): string {
+    return SHIPPED_ARCHIVE;
+  }
+}
+
 // Delivers, then takes the buffer table away, so the delete after the delivery fails.
 class DropSink extends AuditEventSink {
   static driver: OrmDriver;
@@ -71,7 +88,7 @@ class SlowSink extends AuditEventSink {
   }
 }
 
-const SINKS = [RecordingSink, DownSink, HangSink, GateSink, DropSink, SlowSink];
+const SINKS = [RecordingSink, DownSink, HangSink, GateSink, GateArchiveSink, DropSink, SlowSink];
 
 class RecordingReader extends AuditReader {
   static redacted: AuditSubject[] = [];
@@ -424,6 +441,31 @@ describe('audit shipping', function () {
       expect(await shipAudit()).to.deep.eq({ shipped: 1, failed: [] });
       expect(RecordingReader.redacted).to.deep.eq([c1, c1]);
       expect(await tableRows(sqlite(), 'audit_outbox')).to.have.length(0);
+    });
+
+    it("redacts at an archive only the events erased while they were delivered, not the subject's events of another tenant", async () => {
+      await new ShippedArchiveMigration().up(sqlite());
+      try {
+        const gated = trail('GateArchiveSink', { reader: 'ArchiveAuditReader', table: SHIPPED_ARCHIVE, archiveConnection: 'sqlite' });
+        await DI.resolve(ArchiveAuditSink).deliver({ trail: 'shipped', source: 'sqlite', events: [event(2, { subject: c1, tenant: 'globex' })] });
+        await store().append({ trail: gated, events: [event(1, { subject: c1, tenant: 'acme' })] });
+        const entered = new Promise<void>((resolve) => (GateSink.entered = resolve));
+        let release = (): void => undefined;
+        GateSink.release = new Promise<void>((resolve) => (release = resolve));
+
+        const run = shipAudit();
+        await entered;
+        // What forget inside tenant acme leaves in the buffer.
+        await sqlite().update().in('audit_outbox').update({ data: '' }).where('id', event(1).id);
+        release();
+        expect(await run).to.deep.eq({ shipped: 1, failed: [] });
+        expect((await tableRows(sqlite(), SHIPPED_ARCHIVE)).map((r) => [r.tenant, r.data])).to.deep.eq([
+          ['globex', '{"version":2}'],
+          ['acme', ''],
+        ]);
+      } finally {
+        await new ShippedArchiveMigration().down(sqlite());
+      }
     });
 
     it('starts no batch once the run budget is used up, and says what it left', async () => {

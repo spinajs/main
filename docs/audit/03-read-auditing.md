@@ -90,7 +90,7 @@ Row mode falls back to a keyless statement event for computed or aggregated valu
 | `@Uuid()` column | the dashed uuid, through the column's converter |
 | composite key | the parts joined with `:`, each with `%` written `%25` and `:` written `%3A` |
 
-An integer key outside JavaScript's safe range arrives rounded; writing it would name a neighbouring row, so such a row gets no id and the select records a keyless statement event instead. See [Upgrading to 4.0](../upgrading/4.0.md#reads-of-a-rounded-big-integer-key-are-not-recorded-under-the-neighbour-spinajsaudit-orm).
+An integer key outside JavaScript's safe range arrives rounded; writing it would name a neighbouring row, so such a row gets no id and the select records a keyless statement event instead. See [Limits](09-limits.md).
 
 ## Failure
 

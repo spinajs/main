@@ -40,8 +40,10 @@ describe('join callback conditions', function () {
   });
 
   it('a left join keeps every order and matches the VIP customer only on its own order', async () => {
+    // The '*' keeps ORDER BY `Id` unambiguous: an order column is not qualified beside a join, and only an output
+    // column named Id resolves it.
     const rows = await UowOrder.select()
-      .select('Id')
+      .select('*')
       .order('Id')
       .leftJoin('Client', nameIsNone, function (this: ISelectQueryBuilder<UowClient>) {
         this.select('Name').orWhere('Name', 'vip');

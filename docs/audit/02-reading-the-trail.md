@@ -109,7 +109,7 @@ Thrown when the trail cannot answer from this application: its store has no read
 
 ## Inside a tenant scope
 
-A trail table holds the events of every tenant. With `@spinajs/tenancy-orm` installed, every read and `forget` of a table trail (`of`, `since`, `byActor`, `byTrace`, `Model.audit()`, `row.audit()`, `auditOf()`) throws `NotSupported` inside a tenant scope, before anything is read or erased. Call it with no scope, or inside `runAcrossTenants(reason)`. `verify` is not refused: it returns a report, not events.
+A trail table holds the events of every tenant; each records the tenant it was written in (`tenant`). With `@spinajs/tenancy-orm` installed, every read of a table trail (`of`, `since`, `byActor`, `byTrace`, `Model.audit()`, `row.audit()`, `auditOf()`) inside a tenant scope answers only the events written in that tenant. Events written across all tenants (`tenant` `*`) or with no scope are read only with no scope or inside `runAcrossTenants(reason)`. A read asked with `allScopes: true` throws `NotSupported` inside a tenant scope. `verify` is neither confined nor refused: it returns a report, not events.
 
 ## Limits
 

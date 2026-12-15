@@ -85,7 +85,7 @@ await OrderItem.where('Sku', 'B').orWhere('Order.Total', 10);
 | `@HasMany(targetModel, options?)` | Property typed `Relation<T, Owner>` | `IHasManyDecoratorOptions`: `foreignKey`, `primaryKey`, `orphan`, `factory`, `type` | One-to-many list, `RelationType.Many`. Loaded by a second query. |
 | `@HasManyToMany(junctionModel, targetModel, options?)` | Property typed `Relation<T, Owner>` | `IHasManyToManyDecoratorOptions`: `sourceModelPKey`, `targetModelPKey`, `junctionModelSourcePk`, `junctionModelTargetPk`, `joinMode`, `orphan`, `factory`, `type` | Many-to-many list through `junctionModel`, `RelationType.ManyToMany`. |
 | `@JunctionTable()` | Property of the many-to-many target model, typed as the junction model | none | Receives the junction row's columns as a junction model instance when the target is loaded through a many-to-many populate. |
-| `@Recursive()` | A relation property, placed above its relation decorator | none | Sets `Recursive: true`. Populate loads the whole tree with a recursive CTE, up to 1000 levels on MySQL and SQL Server. Each owner gets its own subtree, whether or not it has a parent. A join or a belongs-to populate in the populate callback is refused with `NotSupported`. Throws `InvalidOperation` when the relation is not declared yet. Supported on `@HasMany` only; populating a recursive relation of another kind (`@BelongsTo`, `@HasManyToMany`, `@Query`, `@Virtual`) throws `NotSupported`. |
+| `@Recursive()` | A relation property, placed above its relation decorator | none | Sets `Recursive: true`. Populate loads the whole tree with a recursive CTE, up to 1000 levels on MySQL and SQL Server. Each owner gets its own subtree, whether or not it has a parent. A join or a belongs-to populate in the populate callback is refused with `NotSupported`. Throws `InvalidOperation` when the relation is not declared yet. Supported on `@HasMany` only; populating a recursive relation of another kind (`@BelongsTo`, `@HasManyToMany`, `@Query`, `@Virtual`) throws `NotSupported`. To walk up to the root, see [Load the parent chain of a node](#load-the-parent-chain-of-a-node). |
 | `@Query(callback, mapper)` | Property typed `Relation<T, Owner>` | `callback(owners)` returns a select builder. `mapper(owner, rows)` returns one model or an array. | Custom relation, `RelationType.Query`. Read-only. |
 | `@Virtual(relationClass?)` | Property typed as a `Relation` subclass | `relationClass`: defaults to the property's declared type, which comes from the manifest in a [build without decorator metadata](../manifest/README.md#building-without-decorator-metadata) | Custom relation, `RelationType.Virtual`. Populate calls `relationClass.populate()` once per owner. |
 
@@ -177,7 +177,8 @@ Setting the foreign-key column to `null` on a model whose relation holds nothing
 - Joins added inside a belongs-to populate callback nest inside that relation's `LEFT JOIN`. They do not filter parent rows. A nested join without an explicit alias is named after the relation and the joined model: `$Order.UowClient$`, and on SQLite `$Order_UowClient$`, because SQLite does not resolve a dotted alias inside the parentheses from the outer select list. A join under a nested populate (`populate('Order', function () { this.populate('Client', function () { this.leftJoin(...); }); })`) still fails on SQLite (`no such column: $Order$.$Client$.Id`): the nested populate's own alias sits inside those parentheses.
 - A belongsTo populate is a join on the owner's statement. A query middleware cannot filter the target through `beforeQueryExecution`; it adds a condition to the join with [`onJoin`](05-query-builder.md#conditions-on-joined-tables).
 - `Model.query()`, `Model.select()` and `Model.where()` all return full owners under a belongs-to populate, nested and multiple populates included; the owner's `*` is emitted once. An explicit owner column list, such as `query().select('Id')`, is kept as it is.
-- A populated belongs-to whose foreign key is `NULL` is empty: `Value` is `undefined` and `Populated` is `true`. The same holds when relations are populated under it (`populate('Plan.Forecast')` on an owner without a plan), at any depth.
+- A populated belongs-to whose foreign key is `NULL`, or whose target is soft-deleted or archived, is empty: `Value` is `undefined` and `Populated` is `true`. The target's filters go to the join's `ON`, so the owner is still returned; `withDeleted()` / `withArchived()` in the populate callback load the target. The same holds when relations are populated under it (`populate('Plan.Forecast')` on an owner without a plan), at any depth.
+- Every populate, eager or lazy, applies the target model's `@SoftDelete()` / `@Archived()` filters. A dotted `where('Parent.Name', ...)` therefore matches no owner whose parent is deleted, and `orderBy('Parent.Name')` sorts such an owner as `NULL`. A many-to-many populate, eager, lazy or static, also applies the junction model's own filters, which `withDeleted()` / `withArchived()` in the populate callback do not remove.
 - Has-many and many-to-many run one extra query per relation, not per owner. When the parent query returns no rows, the extra query is skipped.
 - Belongs-to columns are aliased with the connection's `AliasSeparator` (default `$`, so `$Customer$.Name`). See [Connections](./01-connections.md).
 - `compile()` runs once per relation object. Calling `toDB()` twice produces the same SQL.
@@ -195,7 +196,8 @@ Setting the foreign-key column to `null` on a model whose relation holds nothing
 - `ManyToManyRelationList.populate()` finds the junction's relations by target class. The junction model must declare a `@BelongsTo` to both sides, or it throws `OrmException` (`junction model <J> of relation <name> declares no relation targeting <T>; add a @BelongsTo for it`). `update()` and `sync()` do not need them.
 - `ManyToManyRelationList.sync()` throws `OrmException` when the target has a composite primary key.
 - Eager many-to-many populate joins the target on the column named by `sourceModelPKey`. <!-- TODO(docs-hook): verify eager many-to-many populate and many-to-many whereExist when source and target primary key names differ (both use IRelationDescriptor.PrimaryKey as the target join column) -->
-- A model with a `@JunctionTable()` property cannot be hydrated outside a many-to-many populate. `JunctionModelPropertyHydrator` hydrates the junction model from `values.JunctionModel`, which is then missing.
+- A `@JunctionTable()` property is set only on a target loaded through a many-to-many populate. Both the eager `populate()` of a query (`Post.where(...).populate('Tags')`) and the lazy `post.Tags.populate()` set it to the junction row the list keeps, so `tag.Link === post.Tags.junction(tag)` and `post.save()` writes a change made through `tag.Link`. Only a property typed as this relation's junction model is set: a property typed as another junction model stays as it was. Every other read leaves it `undefined`: a plain query, a belongs-to or has-many populate.
+  - `populate()` sets the property; later list operations do not. `add(tag, junction)` replaces the row the list keeps but not `tag.Link`, and a tag moved into another list keeps the row it was loaded with.
 - `Populated` separates "loaded and empty" from "never loaded". `save()` skips relations that were never loaded. See [Unit of work](./07-unit-of-work.md).
 - Lists built by a `@Recursive()` populate are plain `OneToManyRelationList` objects without `Populated` set.
 - The recursive query of a `@Recursive()` populate selects the target's columns without aliases, so its rows are keyed by column name.
@@ -594,6 +596,34 @@ export async function loadCategoryTree(): Promise<Category[]> {
 }
 ```
 
+### Load the parent chain of a node
+
+A `@Recursive()` populate loads descendants only; a recursive `@BelongsTo` is refused. To walk up from a node to the root, start from its parent and swap the two `withRecursive()` arguments: `withRecursive(rcKeyName, pkName)` joins each next row on `rcKeyName = <previous row>.pkName`, so `withRecursive('Id', 'parent_id')` follows `parent_id` upwards. The rows come back in no particular order.
+
+```ts sample
+import { Connection, Model, ModelBase, Primary } from '@spinajs/orm';
+
+@Connection('default')
+@Model('categories')
+export class Category extends ModelBase<Category> {
+  @Primary()
+  public Id: number;
+
+  public Name: string;
+
+  public parent_id: number | null;
+}
+
+export async function loadParentChain(node: Category): Promise<Category[]> {
+  // the parent, its parent, ... up to the root; a root's chain is empty
+  return await Category.query().where('Id', node.parent_id).withRecursive('Id', 'parent_id');
+}
+```
+
+- The chain excludes the node itself; start from `where('Id', node.Id)` to include it.
+- `node.parent_id` must have been loaded: `where('Id', undefined)` throws `InvalidArgument`.
+- A cycle in `parent_id` loops until the server's recursion limit (1000 on MySQL and SQL Server; PostgreSQL and SQLite have none). The same holds for a descendant populate.
+
 ### Attach each customer's open orders with a custom query
 
 ```ts sample
@@ -688,7 +718,7 @@ public Invoices: RecentInvoices;
 
 - [Models](./02-models.md): `@Primary`, `@Hidden`, `@SoftDelete` and descriptor inheritance that relations read.
 - [Model API](./03-model-api.md): `where()`, `query()`, `getOrFail()`, `attach()` and `dehydrateWithRelations()`.
-- [Converters and hydration](./04-converters-and-hydration.md): `OneToOneRelationHydrator`, `OneToManyRelationHydrator`, `JunctionModelPropertyHydrator`.
+- [Converters and hydration](./04-converters-and-hydration.md): `OneToOneRelationHydrator`, `OneToManyRelationHydrator`.
 - [Query builder](./05-query-builder.md): joins, `whereOnJoin()`, query middleware (`QueryMiddleware`, `IQueryMiddleware`).
 - [Unit of work](./07-unit-of-work.md): how `save()` persists relation changes and applies `OrphanPolicy`.
 - [Transactions](./08-transactions.md): the transaction `sync()`, `update()` and `SingleRelation.set()` run in.

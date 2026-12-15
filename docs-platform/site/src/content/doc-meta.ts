@@ -1,6 +1,13 @@
+import { PACKAGE_KINDS } from '@docs-platform/model/index-groups';
 import { z } from 'astro/zod';
 
-export const docMetaSchema = z.object({ sourcePath: z.string(), rawUrl: z.string(), package: z.string() });
+export const docMetaSchema = z.object({
+  sourcePath: z.string(),
+  rawUrl: z.string(),
+  package: z.string(),
+  status: z.object({ status: z.enum(['experimental', 'deprecated', 'new']), since: z.string().optional() }).optional(),
+  kind: z.enum(PACKAGE_KINDS).optional(),
+});
 
 export type DocMeta = z.infer<typeof docMetaSchema>;
 

@@ -240,7 +240,7 @@ A conditional allow is "yes, if the row matches": `allowed: true` with a residua
 
 In the `test` and `development` envs, authz-orm's runtime guard flags a primary-key load of an `@AccessResource` model while the route's decision is conditional: no check covered that row ([The runtime guard](../authz-orm/07-runtime-guard.md#single-object-loads)).
 
-In 3.0, a conditional allow reached the action unless the route said `subject: 'load'`. To keep that for a route whose action applies the residual itself, add `conditional: 'action'`; a route that relied on the old default without doing so let any caller with the conditional grant reach any id.
+A route whose action applies the residual itself sets `conditional: 'action'`: a conditional allow then reaches the action. Such an action must apply the residual, or any caller with the conditional grant reaches any id.
 
 ## Examples
 

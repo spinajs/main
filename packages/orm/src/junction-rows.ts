@@ -1,5 +1,6 @@
 import _ from 'lodash';
 import { columnToDb } from './column-values.js';
+import { relationKeyColumns } from './interfaces.js';
 import type { IModelDescriptor } from './interfaces.js';
 import type { ModelBase } from './model.js';
 import { pkColumns, pkGeneration } from './primary-keys.js';
@@ -17,6 +18,15 @@ export interface IJunctionLink {
   ownerKey: unknown;
   targetKey: unknown;
   junction?: ModelBase;
+}
+
+/** A member can be the target of several many-to-many relations; only the property typed as this relation's junction model is this relation's. */
+export function setJunctionProperties(member: ModelBase, junction: ModelBase): void {
+  for (const jt of member.ModelDescriptor?.JunctionModelProperties ?? []) {
+    if (junction instanceof jt.Model) {
+      Reflect.set(member, jt.Name, junction);
+    }
+  }
 }
 
 export const autoKeyColumns = (descriptor: IModelDescriptor): string[] => pkColumns(descriptor).filter((c) => pkGeneration(descriptor, c) === 'auto');
@@ -45,7 +55,7 @@ export function junctionRow(descriptor: IModelDescriptor, columns: IJunctionColu
  * model leaves empty is left out of the row.
  */
 export function constructedJunctionColumns(fresh: ModelBase, descriptor: IModelDescriptor, columns: IJunctionColumns): Record<string, unknown> {
-  const managedForeignKeys = new Set([...descriptor.Relations.values()].map((r) => r.ForeignKey));
+  const managedForeignKeys = relationKeyColumns(descriptor);
   const skipped = new Set([columns.sourceColumn, columns.targetColumn, ...autoKeyColumns(descriptor)]);
   const row: Record<string, unknown> = {};
 

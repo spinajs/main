@@ -6,9 +6,26 @@ import type { IWhereBuilder, OrmDriver } from '@spinajs/orm';
 
 // Keeps one INSERT of 18 columns (and the one or two a buffer or an archive adds) within the bind-parameter limit of every driver.
 const INSERT_CHUNK = 50;
+const ID_CHUNK = 500;
 
 /** What a redacted payload is stored as; `data_hash` keeps the hash of the text it replaced. */
 export const REDACTED_DATA = '';
+
+/** The column in which each event records the scope it was written in (`auditEventColumns`). */
+export const SCOPE_COLUMN = 'tenant';
+
+/** Blanks the payload of these events; `data_hash` is kept, as `redact` keeps it, so a seal over these rows still verifies. */
+export async function blankIds(driver: OrmDriver, table: string, ids: readonly string[]): Promise<void> {
+  // spinajs-orm-ignore ORM102: deliberate batching, one UPDATE per ID_CHUNK ids
+  for (let i = 0; i < ids.length; i += ID_CHUNK) {
+    await driver
+      .update()
+      .in(table)
+      .update({ data: REDACTED_DATA })
+      .whereIn('id', ids.slice(i, i + ID_CHUNK))
+      .where('data', '<>', REDACTED_DATA);
+  }
+}
 
 /** A where clause for erasure records. */
 export function erasureRecords(this: IWhereBuilder<unknown>): void {
