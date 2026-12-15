@@ -4,24 +4,16 @@ import chaiAsPromised from 'chai-as-promised';
 
 import { DecisionLogReader } from '@spinajs/authz';
 import type { DecisionRecord } from '@spinajs/authz';
-import { DbDecisionLog } from '@spinajs/authz-orm/audit';
+import { AUDIT_CONNECTION, AuthzDecisionLogFacts_2026_11_06_00_00_00, AuthzDecisionLogTenant_2026_11_26_00_00_00, AuthzDecisionLog_2026_11_04_00_00_00, DbDecisionLog } from '@spinajs/authz-orm/audit';
+import { DI } from '@spinajs/di';
 import { NotSupported } from '@spinajs/exceptions';
-import { MigrationTransactionMode } from '@spinajs/orm';
-import { migrateTestDatabase } from '@spinajs/orm/testing';
+import type { Orm, OrmDriver } from '@spinajs/orm';
 import { runAcrossTenants, runInTenant } from '@spinajs/tenancy';
-import { createTestApp } from '@spinajs/testing';
-import type { TestApp } from '@spinajs/testing';
-import '@spinajs/log';
-import '@spinajs/orm-sqlite';
 
-import '../../src/index.js';
-import { SRC_MIGRATION_DIRS } from '../support/migrations.js';
+import { authzStack } from './support/stack.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
-
-const SILENT = { targets: [{ name: 'Empty', type: 'BlackHoleTarget', layout: '{message}' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] };
-const SQLITE = { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite', Migration: { Table: 'orm_migrations', Transaction: { Mode: MigrationTransactionMode.PerMigration } } };
 
 const record = (n: number, tenant: string | undefined): DecisionRecord => ({
   id: `0193a000-0000-7000-8000-${String(n).padStart(12, '0')}`,
@@ -47,25 +39,28 @@ const ids = (records: readonly DecisionRecord[]): string[] => records.map((r) =>
 describe('DbDecisionLogReader under TenantScopeMiddleware', function () {
   this.timeout(60_000);
 
-  let app: TestApp;
+  let orm: Orm;
+  let driver: OrmDriver;
   let reader: DecisionLogReader;
+  const migrations = [new AuthzDecisionLog_2026_11_04_00_00_00(), new AuthzDecisionLogFacts_2026_11_06_00_00_00(), new AuthzDecisionLogTenant_2026_11_26_00_00_00()];
 
+  // The suites of this folder share one stack per process; the log gets its connection and table on it, as authz-orm's tests do.
   before(async () => {
-    app = await createTestApp({
-      config: { logger: SILENT, system: { dirs: SRC_MIGRATION_DIRS }, db: { DefaultConnection: 'sqlite', Connections: [SQLITE], Aliases: { tenancy: 'default', 'authz-audit': 'default' } } },
-    });
-    try {
-      await migrateTestDatabase(app.container);
-    } catch (err) {
-      await app.dispose();
-      throw err;
-    }
+    ({ orm } = await authzStack());
+    const sqlite = orm.Connections.get('sqlite');
+    if (!sqlite) throw new Error('no sqlite connection');
+    driver = sqlite;
+    orm.Connections.set(AUDIT_CONNECTION, driver);
+    for (const m of migrations) await m.up(driver);
+    await orm.reloadTableInfo();
     await new DbDecisionLog().write(rows);
-    reader = await app.resolve(DecisionLogReader);
+    reader = await DI.resolve(DecisionLogReader);
   });
 
   after(async () => {
-    await app?.dispose();
+    if (!driver) return;
+    await migrations[0].down(driver);
+    orm.Connections.delete(AUDIT_CONNECTION);
   });
 
   it("inside t1, list returns t1's record only", async () => {
