@@ -68,20 +68,15 @@ export async function boot(options: BootOptions = {}): Promise<PersonalDataRegis
       });
     }
     for (const [table, create] of Object.entries({ ...TENANT_TABLES, ...KEY_TABLES })) await driver.schema().createTable(table, create);
-    const remote = orm.Connections.get('remote');
-    if (!remote) throw new Error('boot: no remote connection');
-    for (const [table, columns] of Object.entries(REMOTE_TABLES)) {
-      await remote.schema().createTable(table, (t) => {
-        t.int('Id').primaryKey().autoIncrement();
-        columns(t);
-      });
-    }
-    const third = orm.Connections.get('third');
-    for (const [table, columns] of third ? Object.entries(THIRD_TABLES) : []) {
-      await third?.schema().createTable(table, (t) => {
-        t.int('Id').primaryKey().autoIncrement();
-        columns(t);
-      });
+    // `third` exists only in a boot that configures it.
+    for (const [name, tables] of [['remote', REMOTE_TABLES], ['third', THIRD_TABLES]] as const) {
+      const other = orm.Connections.get(name);
+      for (const [table, columns] of other ? Object.entries(tables) : []) {
+        await other?.schema().createTable(table, (t) => {
+          t.int('Id').primaryKey().autoIncrement();
+          columns(t);
+        });
+      }
     }
     await orm.reloadTableInfo();
   }

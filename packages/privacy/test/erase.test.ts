@@ -8,7 +8,7 @@ import type { CaptureInterest, CapturedWrite, OrmDriver, QueryBuilder } from '@s
 
 import { ErasureFailed, PrivacyConfigError, PrivacyListener, privacy } from '../src/index.js';
 import type { ErasureReport, PrivacyEvent } from '../src/index.js';
-import { Alias, LetterPart, MailPart, NewsletterLink, NewsletterTag, RemoteLetter, RemoteMail, RemoteNote, Stamp } from './models/erase.js';
+import { Alias, LetterPart, MailPart, NewsletterLink, NewsletterTag, RemoteLetter, RemoteNote, Stamp } from './models/erase.js';
 import { Address, GRAPH_MODELS, Team, TeamMember } from './models/graph.js';
 import { Holder, Spot } from './models/keys.js';
 import { Seat } from './models/refused.js';
@@ -20,10 +20,7 @@ const expect = chai.expect;
 type Row = Record<string, unknown>;
 
 const SEED: Record<string, Row[]> = {
-  addresses: [
-    { Id: 1, Street: 'Main 1', DoorCode: '1234', Internal: 'x' },
-    { Id: 3, Street: 'Shared 3', DoorCode: '5678', Internal: 'y' },
-  ],
+  addresses: [{ Id: 1, Street: 'Main 1', DoorCode: '1234', Internal: 'x' }, { Id: 3, Street: 'Shared 3', DoorCode: '5678', Internal: 'y' }],
   users: [
     { Id: 42, Email: 'ann@example.com', Name: 'Ann', ManagerId: null, TeamId: 5, AddressId: 1 },
     { Id: 7, Email: 'bob@example.com', Name: 'Bob', ManagerId: 42, TeamId: 5, AddressId: 3 },
@@ -33,31 +30,12 @@ const SEED: Record<string, Row[]> = {
     { Id: 45, Email: 'fay@example.com', Name: 'Fay', ManagerId: null, TeamId: null, AddressId: null },
   ],
   teams: [{ Id: 5, OwnerId: 42 }],
-  team_members: [
-    { Id: 1, TeamId: 5, UserId: 42, Nickname: 'ann' },
-    { Id: 2, TeamId: 5, UserId: 9, Nickname: 'cid' },
-  ],
-  orders: [
-    { Id: 10, UserId: 42, DeliveryAddress: 'Main 1', Amount: 5 },
-    { Id: 12, UserId: 7, DeliveryAddress: 'Side 2', Amount: 7 },
-    { Id: 7, UserId: 43, DeliveryAddress: 'Shared 3', Amount: 1 },
-  ],
-  order_notes: [
-    { Id: 100, OrderId: 10, ReplyToId: null, Text: 'ring twice' },
-    { Id: 101, OrderId: 12, ReplyToId: null, Text: 'leave at door' },
-  ],
-  newsletters: [
-    { Id: 20, UserId: 42, Email: 'ann@example.com', SubscribedAt: '2026-01-01 00:00:00' },
-    { Id: 21, UserId: 7, Email: 'bob@example.com', SubscribedAt: '2026-01-01 00:00:00' },
-  ],
-  newsletter_tags: [
-    { Id: 1, NewsletterId: 20, Label: 'vip' },
-    { Id: 2, NewsletterId: 21, Label: 'new' },
-  ],
-  messages: [
-    { Id: 30, SenderId: 42, RecipientId: 7, Body: 'hi Bob' },
-    { Id: 31, SenderId: 7, RecipientId: 9, Body: 'hi Cid' },
-  ],
+  team_members: [{ Id: 1, TeamId: 5, UserId: 42, Nickname: 'ann' }, { Id: 2, TeamId: 5, UserId: 9, Nickname: 'cid' }],
+  orders: [{ Id: 10, UserId: 42, DeliveryAddress: 'Main 1', Amount: 5 }, { Id: 12, UserId: 7, DeliveryAddress: 'Side 2', Amount: 7 }, { Id: 7, UserId: 43, DeliveryAddress: 'Shared 3', Amount: 1 }],
+  order_notes: [{ Id: 100, OrderId: 10, ReplyToId: null, Text: 'ring twice' }, { Id: 101, OrderId: 12, ReplyToId: null, Text: 'leave at door' }],
+  newsletters: [{ Id: 20, UserId: 42, Email: 'ann@example.com', SubscribedAt: '2026-01-01 00:00:00' }, { Id: 21, UserId: 7, Email: 'bob@example.com', SubscribedAt: '2026-01-01 00:00:00' }],
+  newsletter_tags: [{ Id: 1, NewsletterId: 20, Label: 'vip' }, { Id: 2, NewsletterId: 21, Label: 'new' }],
+  messages: [{ Id: 30, SenderId: 42, RecipientId: 7, Body: 'hi Bob' }, { Id: 31, SenderId: 7, RecipientId: 9, Body: 'hi Cid' }],
 };
 
 async function sqlite(name = 'sqlite'): Promise<OrmDriver> {
@@ -220,10 +198,7 @@ describe('erase with a failing required listener', function () {
   before(async () => {
     await boot({ register: (c: IContainer) => c.register(RequiredRecorder).as(PrivacyListener) });
     await seed({
-      users: [
-        { Id: 42, Email: 'ann@example.com', Name: 'Ann' },
-        { Id: 43, Email: 'dan@example.com', Name: 'Dan' },
-      ],
+      users: [{ Id: 42, Email: 'ann@example.com', Name: 'Ann' }, { Id: 43, Email: 'dan@example.com', Name: 'Dan' }],
       orders: [{ Id: 10, UserId: 42, DeliveryAddress: 'Main 1', Amount: 5 }],
     });
   });
@@ -275,10 +250,7 @@ describe('erase across two connections', function () {
     // Address 1 is shared with user 7: reported, never told as erased.
     await seed({ addresses: [{ Id: 1, Street: 'Main 1' }] });
     await seed({
-      users: [
-        { Id: 42, Email: 'ann@example.com', Name: 'Ann', AddressId: 1 },
-        { Id: 7, Email: 'bob@example.com', Name: 'Bob', AddressId: 1 },
-      ],
+      users: [{ Id: 42, Email: 'ann@example.com', Name: 'Ann', AddressId: 1 }, { Id: 7, Email: 'bob@example.com', Name: 'Bob', AddressId: 1 }],
       orders: [{ Id: 10, UserId: 42, DeliveryAddress: 'Main 1', Amount: 5 }],
       team_members: [{ Id: 1, TeamId: 5, UserId: 42, Nickname: 'ann' }],
     });
@@ -296,13 +268,7 @@ describe('erase across two connections', function () {
     failUsers = false;
     if (!(err instanceof ErasureFailed)) throw new Error('expected ErasureFailed');
     expect(err.message).to.match(/failed on connection sqlite \(users table locked\)/);
-    expect(err.report.steps.map((s) => [s.model, s.committed])).to.deep.include.members([
-      ['RemoteNote', true],
-      ['TeamMember', false],
-      ['Order', false],
-      ['User', false],
-      ['Address', false],
-    ]);
+    expect(err.report.steps.map((s) => [s.model, s.committed])).to.deep.include.members([['RemoteNote', true], ['TeamMember', false], ['Order', false], ['User', false], ['Address', false]]);
     const event = told.find((e) => e.type === 'erased');
     expect(event?.type === 'erased' ? event.report.steps.map((s) => s.model) : []).to.deep.eq(['RemoteNote']);
     expect(await row('orders', 10)).to.include({ DeliveryAddress: 'Main 1' });
@@ -341,9 +307,9 @@ describe('erase across three connections through deleted rows', function () {
 
   before(async () => {
     const db = { ...CONFIG.db, Connections: [...CONFIG.db.Connections, { Driver: 'orm-driver-sqlite', Name: 'third', Filename: ':memory:' }] };
-    await boot({ config: { db }, extra: [RemoteMail, Stamp, MailPart], register: (c: IContainer) => c.register(FailsUserWrites).as(QueryMiddleware) });
+    await boot({ config: { db }, extra: [RemoteLetter, Stamp, MailPart], register: (c: IContainer) => c.register(FailsUserWrites).as(QueryMiddleware) });
     await seed({ users: [{ Id: 42, Email: 'ann@example.com', Name: 'Ann' }], stamps: [{ Id: 1, Code: 'secret-stamp' }] });
-    await (await sqlite('remote')).insert().into('remote_mails').values([{ Id: 1, UserId: 42, Subject: 'hello' }]);
+    await (await sqlite('remote')).insert().into('remote_letters').values([{ Id: 1, UserId: 42, Subject: 'hello' }]);
     await (await sqlite('third')).insert().into('mail_parts').values([{ Id: 1, MailId: 1, StampId: 1, Text: 'secret' }]);
   });
   after(shutdown);

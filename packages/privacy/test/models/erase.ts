@@ -44,28 +44,19 @@ export class LetterPart extends ModelBase<LetterPart> {
   @BelongsTo(RemoteLetter, 'LetterId', 'Id') public Letter: SingleRelation<RemoteLetter>;
 }
 
-/** Deleted on the second connection; the only path from a user to their mail parts. */
-@PersonalData.Model({ erase: 'delete' })
-export class RemoteMail extends ModelBase<RemoteMail> {
-  @Primary() public Id: number;
-  public UserId: number;
-  @PersonalData({ category: 'other' }) public Subject: string | null;
-  @BelongsTo(User, 'UserId', 'Id') public Author: SingleRelation<User>;
-}
-
 /** Outward from a mail part, on the subject's connection. */
 export class Stamp extends ModelBase<Stamp> {
   @Primary() public Id: number;
   @PersonalData({ category: 'other' }) public Code: string | null;
 }
 
-/** On a third connection. */
+/** On a third connection, reached only through a RemoteLetter. */
 export class MailPart extends ModelBase<MailPart> {
   @Primary() public Id: number;
   public MailId: number | null;
   public StampId: number | null;
   @PersonalData({ category: 'other' }) public Text: string | null;
-  @BelongsTo(RemoteMail, 'MailId', 'Id') public Mail: SingleRelation<RemoteMail>;
+  @BelongsTo(RemoteLetter, 'MailId', 'Id') public Mail: SingleRelation<RemoteLetter>;
   @BelongsTo(Stamp, 'StampId', 'Id') public Stamp: SingleRelation<Stamp>;
 }
 
@@ -83,13 +74,12 @@ export const ERASE_MODELS: ReadonlyMap<ModelBaseClass, string> = new Map<ModelBa
   [RemoteNote, 'remote_notes'],
   [RemoteLetter, 'remote_letters'],
   [LetterPart, 'letter_parts'],
-  [RemoteMail, 'remote_mails'],
   [Stamp, 'stamps'],
   [MailPart, 'mail_parts'],
   [Alias, 'aliases'],
 ]);
 
-export const REMOTE_MODELS: ReadonlySet<ModelBaseClass> = new Set<ModelBaseClass>([RemoteNote, RemoteLetter, RemoteMail]);
+export const REMOTE_MODELS: ReadonlySet<ModelBaseClass> = new Set<ModelBaseClass>([RemoteNote, RemoteLetter]);
 
 /** On the connection `third`, which only a boot that configures it has. */
 export const THIRD_MODELS: ReadonlySet<ModelBaseClass> = new Set<ModelBaseClass>([MailPart]);
@@ -117,10 +107,6 @@ export const REMOTE_TABLES: Readonly<Record<string, (t: TableQueryBuilder) => vo
     t.text('Text');
   },
   remote_letters: (t) => {
-    t.int('UserId').notNull();
-    t.text('Subject');
-  },
-  remote_mails: (t) => {
     t.int('UserId').notNull();
     t.text('Subject');
   },
