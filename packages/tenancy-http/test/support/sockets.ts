@@ -78,15 +78,15 @@ export interface SocketApp {
   close(): Promise<void>;
 }
 
-/**
- * A socket server on the memory registry, with TenantSocketContext loaded by the caller's import. With `ambient`, the
- * server handles every client socket inside that scope, as a server whose own context leaked one would.
- */
 export interface SocketAppOptions {
   readonly register?: (container: IContainer) => void;
   readonly revalidateMs?: number;
 }
 
+/**
+ * A socket server on the memory registry, with TenantSocketContext loaded by the caller's import. With `ambient`, the
+ * server handles every client socket inside that scope, as a server whose own context leaked one would.
+ */
 export async function startSocketApp(trustProxy: string | undefined, tenancy: Record<string, unknown> = {}, ambient?: TenantScope, options: SocketAppOptions = {}): Promise<SocketApp> {
   const auth = { ...SOCKET_CONFIG.auth, revalidateMs: options.revalidateMs ?? SOCKET_CONFIG.auth.revalidateMs };
   const app = await createTestApp({

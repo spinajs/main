@@ -99,6 +99,19 @@ describe('sockets of a tenant that is no longer active', function () {
       expect(await call(back, 'sweep-probe.where')).to.equal('back');
     });
 
+    it('ends the sockets of a tenant the registry no longer knows', async () => {
+      const acme = await open({ user: 'alice', tenant: 'acme' });
+      const ended = disconnectNotice(acme, BOUND_MS);
+      const get = registry.get.bind(registry);
+      registry.get = (id: string) => (id === 'acme' ? Promise.resolve(undefined) : get(id));
+      try {
+        await tenantChanged('acme', app.app.container);
+        expect(await ended).to.deep.equal(ENDED);
+      } finally {
+        registry.get = get;
+      }
+    });
+
     it('checks every tenant with open sockets at once on a change of every tenant', async () => {
       const acme = await open({ user: 'alice', tenant: 'acme' });
       const globex = await open({ user: 'carol', tenant: 'globex' });
@@ -136,6 +149,27 @@ describe('sockets of a tenant that is no longer active', function () {
       expect(await ended).to.deep.equal(ENDED);
       registry.get = get;
     });
+  });
+
+  it('stops its timer when the container is disposed', async () => {
+    class CountingSweep extends BusyTenantSocketSweep {
+      public passes = 0;
+      public override sweep(): Promise<void> {
+        this.passes += 1;
+        return super.sweep();
+      }
+    }
+    const app = await start(CountingSweep);
+    await connected(app.connect({ user: 'alice', tenant: 'acme' }));
+    const sweep = await app.app.resolve(TenantSocketSweep);
+    if (!(sweep instanceof CountingSweep)) throw new Error('the counting sweep is not registered');
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(sweep.passes).to.be.above(0);
+    await app.close();
+    sockets = undefined;
+    const passes = sweep.passes;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(sweep.passes).to.equal(passes);
   });
 
   it('runs the sweep on its own, with no change and no call', async () => {

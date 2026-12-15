@@ -114,12 +114,14 @@ export class TenantSocketSweep extends AsyncService {
   }
 
   private close(tenant: string, sockets: readonly SocketConnection[]): void {
+    let count = 0;
     for (const connection of sockets) {
       if (!connection.connected) continue;
       // As the principal guard closes: no more pushes, and connection state recovery never restores it.
       connection.markClosing();
       connection.disconnect(TENANT_CLOSED_REASON);
+      count += 1;
     }
-    this.Log.info({ tenant, count: sockets.length }, 'Closed ${count} socket(s) of tenant ${tenant}: it is no longer active');
+    this.Log.info({ tenant, count }, 'Closed ${count} socket(s) of tenant ${tenant}: it is no longer active');
   }
 }
