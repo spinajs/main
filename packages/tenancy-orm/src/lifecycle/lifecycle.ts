@@ -1,9 +1,9 @@
 import { DI, Injectable } from '@spinajs/di';
 import { DbClock } from '@spinajs/durable';
-import { ConcurrencyConflict, InvalidArgument, InvalidOperation, NotSupported, ResourceDuplicated } from '@spinajs/exceptions';
+import { ConcurrencyConflict, InvalidArgument, InvalidOperation, ResourceDuplicated } from '@spinajs/exceptions';
 import { checkTenantSettings, isTenantId, tenantChanged, tenantRef, tenantRegistry } from '@spinajs/tenancy';
 import { Orm } from '@spinajs/orm';
-import type { TenantPlacement, TenantRecord } from '@spinajs/tenancy';
+import type { TenantDataPartContext, TenantExportTarget, TenantPlacement, TenantRecord } from '@spinajs/tenancy';
 import { DateTime } from 'luxon';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -20,11 +20,15 @@ import { LIFECYCLE_LEASE_MS, claimLifecycle } from './lease.js';
 import type { LifecycleLease } from './lease.js';
 import { assertSchemaFree, checkTenantSchema, migrateTenantSchema, placedBaseDrivers, releaseTenantConnections, tenantSchemaOf } from './placement.js';
 import { TenantProvisioner, newSchemaToken, schemaMarkText } from './provisioner.js';
-import { exportTargetOf, exportTenantData } from './export.js';
+import { assertBridges, lifecycleBridges, withBridges } from './bridges.js';
+import { TenantDeletionStopped, deleteTenantRows, onSharedConnection, scrubDeletedTenant } from './delete.js';
+import { recordLifecycleEvent } from './events.js';
+import { exportTargetOf, exportTenantData, pageTenantRows, tenantDataParts } from './export.js';
 import { iso, requireRow, writeLifecycle } from './record.js';
 import type { LifecycleOperation, LifecycleOperationKind, TenantLifecycleState, TenantSuspension } from './state.js';
 import { withSystemScope } from './system.js';
 import { tenantDataPlan } from './walker.js';
+import type { TenantDataPlan } from './walker.js';
 
 const NAME_MAX = 128;
 
@@ -69,6 +73,11 @@ function assertExportable(row: TenantModel): void {
   throw new InvalidOperation(`tenancy-orm: tenant "${row.id}" is ${row.state}; only an active or suspended tenant is exported`);
 }
 
+/** A deletion needs a tenant that no longer serves: suspended, deleting, or a provisioning that never served (P6). */
+function assertDeletable(row: TenantModel): void {
+  if (row.state === 'active') throw new InvalidOperation(`tenancy-orm: tenant "${row.id}" is active; suspend it first, a deletion cannot be undone`);
+}
+
 function sameInput(row: TenantModel, plan: ProvisionPlan): boolean {
   const stored = toTenantRecord(row);
   return (
@@ -97,7 +106,9 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
       await this.activate(plan.id, steps);
       return toTenantRecord(await requireRow(plan.id));
     };
-    return this.operate(plan.id, 'provision', undefined, body, (current) => this.assertResumable(current, plan));
+    const provisioned = await this.operate(plan.id, 'provision', undefined, body, (current) => this.assertResumable(current, plan));
+    await recordLifecycleEvent({ action: 'tenant.provision', tenant: plan.id, outcome: 'ok', data: { placement: provisioned.placement?.schema ?? null } });
+    return provisioned;
   }
 
   public async suspend(id: string, reason: string): Promise<void> {
@@ -106,11 +117,13 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
     await DI.resolve(DbClock).sync();
     await this.moveSuspension(id, 'suspended', { reason: why, at: iso(this.now()) });
     await releaseTenantConnections(await DI.resolve(Orm), id);
+    await recordLifecycleEvent({ action: 'tenant.suspend', tenant: id, outcome: 'ok', reason: why });
   }
 
   public async resume(id: string): Promise<void> {
     refuseTenantScope('resume');
     await this.moveSuspension(id, 'active', null);
+    await recordLifecycleEvent({ action: 'tenant.resume', tenant: id, outcome: 'ok' });
   }
 
   public async migrate(id: string): Promise<MigrationReport> {
@@ -127,7 +140,7 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
       await this.assertOwnSchema(id, placement.schema, held.lifecycleRecord(), lease);
       const { executed, applied } = await migrateTenantSchema(await DI.resolve(Orm), placement.schema);
       const state = (await requireRow(id)).lifecycleRecord();
-      await writeLifecycle(id, { ...state, migrated: applied }, lease.fence);
+      await writeLifecycle(id, { ...withBridges(state, await lifecycleBridges()), migrated: applied }, lease.fence);
       return { tenant: row.id, status: executed.length > 0 ? 'migrated' : 'current', schema: placement.schema, executed };
     });
   }
@@ -137,6 +150,7 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
     const where = exportTargetOf(target);
     const row = await requireRow(id);
     assertExportable(row);
+    assertBridges(id, 'export', row.lifecycleRecord(), await lifecycleBridges());
     const plan = tenantDataPlan(await DI.resolve(Orm));
 
     return this.leased(id, async (lease) => {
@@ -148,13 +162,36 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
       const beat = () => lease.renew();
       const report = await withSystemScope(() => inTenant(id, () => exportTenantData(plan, record, where, now, beat)));
       const state = (await requireRow(id)).lifecycleRecord();
-      await writeLifecycle(id, { ...state, exports: [...(state.exports ?? []), { fs: where.fs, path: where.path, at: report.at }] }, lease.fence);
+      await writeLifecycle(id, { ...withBridges(state, await lifecycleBridges()), exports: [...(state.exports ?? []), { fs: where.fs, path: where.path, at: report.at }] }, lease.fence);
+      await recordLifecycleEvent({ action: 'tenant.export', tenant: id, outcome: 'ok', data: { fs: where.fs, path: where.path, models: report.models.length } });
       return report;
     });
   }
 
-  public delete(_id: string, _options: { reason: string; keepExport?: boolean }): Promise<void> {
-    return Promise.reject(new NotSupported('tenancy-orm: delete() arrives with v4-tl-03b-tenant-delete'));
+  public async delete(id: string, options: { reason: string; keepExport?: boolean }): Promise<void> {
+    refuseTenantScope('delete');
+    const reason = reasonOf(options.reason, 'delete');
+    const row = await requireRow(id);
+    if (row.state === 'deleted') return;
+    assertDeletable(row);
+    assertBridges(id, 'delete', row.lifecycleRecord(), await lifecycleBridges());
+    const plan = tenantDataPlan(await DI.resolve(Orm));
+    if (plan.cycle.length > 0) throw new InvalidOperation(`tenancy-orm: tenant "${id}" cannot be deleted: the tenant models ${plan.cycle.join(', ')} reference each other in a circle, so no order deletes their rows`);
+
+    const record = toTenantRecord(row);
+    const keepExport = options.keepExport === true;
+    const data = { keepExport, notes: plan.notes };
+    await recordLifecycleEvent({ action: 'tenant.delete', tenant: id, outcome: 'attempt', reason, data });
+    try {
+      // The state again under the lease, before the delete record is written: a resume between the read above and
+      // the claim must not leave an active tenant with a started deletion on its row.
+      await this.operate(id, 'delete', reason, (steps) => this.deleteSteps(id, record, plan, keepExport, steps), (current) => assertDeletable(current));
+    } catch (err) {
+      const stopped = err instanceof TenantDeletionStopped ? { stopped: { step: err.step, objects: err.objects } } : {};
+      await recordLifecycleEvent({ action: 'tenant.delete', tenant: id, outcome: 'failed', reason, data: { ...data, error: messageOf(err), ...stopped } }).catch(() => undefined);
+      throw err;
+    }
+    await recordLifecycleEvent({ action: 'tenant.delete', tenant: id, outcome: 'ok', reason, data });
   }
 
   /** Database time in milliseconds since the epoch, so the lease does not depend on this machine's clock; a test moves it to let a lease expire. */
@@ -234,6 +271,96 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
       const { applied } = await migrateTenantSchema(orm, schema);
       await steps.record({ migrated: applied });
     });
+  }
+
+  /** TL-7: deleting, every data part, the schema, the rows children first, the second pass over the rows, deleted. */
+  protected async deleteSteps(id: string, record: TenantRecord, plan: TenantDataPlan, keepExport: boolean, steps: LifecycleSteps): Promise<void> {
+    const orm = await DI.resolve(Orm);
+    // Read again under the lease: an export that ended between delete()'s first read and the claim is kept, and a
+    // bridge it recorded is checked.
+    const held = (await requireRow(id)).lifecycleRecord();
+    assertBridges(id, 'delete', held, await lifecycleBridges());
+    const keep: TenantExportTarget[] = keepExport ? (held.exports ?? []).map((e) => ({ fs: e.fs, path: e.path })) : [];
+    await steps.step('deleting', async () => {
+      if ((await requireRow(id)).state !== 'deleting') await (await this.states()).transition(id, 'deleting');
+      await releaseTenantConnections(orm, id);
+    });
+    // `record` was read before the step above; a part is told the state the tenant has now.
+    const context: TenantDataPartContext = { tenant: { ...record, state: 'deleting' }, keep };
+    const inScope = <T>(fn: () => Promise<T>): Promise<T> => withSystemScope(() => inTenant(id, () => onSharedConnection(fn)));
+    for (const part of await tenantDataParts()) {
+      await steps.step(`part:${part.name}`, () => inScope(() => part.purge(context)));
+    }
+    const placement = record.placement;
+    if (placement !== undefined) await steps.step('schema', () => this.dropSchema(id, placement.schema, steps));
+    for (const model of plan.deleteOrder) {
+      await steps.step(`rows:${model.name}`, async () => {
+        await inScope(() => deleteTenantRows(model, id));
+      });
+    }
+    // A request or job admitted before the suspension may have written a row after its model's step. Delete again in
+    // the same order, then count; rows that keep coming stop the deletion.
+    await steps.step('rows:verify', () => this.verifyRows(id, plan, inScope));
+    await steps.step('deleted', async () => {
+      await scrubDeletedTenant(id);
+      if ((await requireRow(id)).state !== 'deleted') await (await this.states()).transition(id, 'deleted');
+    });
+  }
+
+  protected async verifyRows(id: string, plan: TenantDataPlan, inScope: <T>(fn: () => Promise<T>) => Promise<T>): Promise<void> {
+    const left: string[] = [];
+    for (const model of plan.deleteOrder) await inScope(() => deleteTenantRows(model, id));
+    for (const model of plan.deleteOrder) {
+      const rows = await inScope(() => pageTenantRows(model, () => Promise.resolve()));
+      if (rows > 0) left.push(`${model.name} (${rows})`);
+    }
+    if (left.length > 0) {
+      throw new TenantDeletionStopped(id, 'rows:verify', left, `rows of the tenant were written while it was deleted and are still there: ${left.join(', ')}; something admitted before the suspension still writes; run the deletion again when it ended`);
+    }
+  }
+
+  /** Step `schema`: on every placed connection, a schema with this row's mark only, never with what depends on it from outside. */
+  protected async dropSchema(id: string, schema: string, steps: LifecycleSteps): Promise<void> {
+    const orm = await DI.resolve(Orm);
+    const provisioner = await DI.resolve(TenantProvisioner);
+    const bases = placedBaseDrivers(orm);
+    // With no schema-mode model in this process the loop would drop nothing and the step would be written down as
+    // done, the schema and its data left behind.
+    if (bases.length === 0) throw new InvalidOperation(`tenancy-orm: tenant "${id}" has the schema "${schema}", and this process has no schema-mode model on a configured connection to drop it from; run the deletion where the application's models are loaded`);
+    // Every process heard of `deleting` through the bus when the state changed, and none opens a connection of a
+    // deleting tenant; this process lets go of its own once more before the drop.
+    await releaseTenantConnections(orm, id);
+    // A row without a token (written past provision()) gets one, so a drop compares a whole mark.
+    let token = (await requireRow(id)).lifecycleRecord().schemaToken;
+    if (token === undefined) {
+      token = newSchemaToken();
+      await steps.record({ schemaToken: token });
+    }
+    const blocked: string[] = [];
+    const busy: string[] = [];
+    const foreign: string[] = [];
+    for (const base of bases) {
+      const result = await provisioner.drop(base, schema, id, token);
+      if (result.status === 'blocked') blocked.push(...result.dependents.map((object) => `${base.Options.Name}: ${object}`));
+      if (result.status === 'busy') busy.push(base.Options.Name);
+      if (result.status === 'foreign') foreign.push(`${base.Options.Name}: ${result.mark.tenant === id ? 'another row of this tenant id' : `tenant "${result.mark.tenant}"`}${result.mark.deleted ? ' (a tombstone)' : ''}`);
+    }
+    if (blocked.length > 0) {
+      throw new TenantDeletionStopped(id, 'schema', blocked, `objects outside its schema depend on it, and dropping the schema would drop them too: ${blocked.join('; ')}; remove them, or change them so they no longer use the schema "${schema}", then run the deletion again`);
+    }
+    // The drop's lock timed out; the schema and its data are as they were.
+    if (busy.length > 0) {
+      throw new TenantDeletionStopped(id, 'schema', busy, `a unit of work still holds a table of the schema "${schema}" on ${busy.join(', ')}, so the drop did not get its lock in time and dropped nothing; the tenant stays deleting and refused; run the deletion again once that work ended (a session idle in a transaction shows in pg_stat_activity)`);
+    }
+    // The schema stays, so the deletion does not end as if it had gone.
+    if (foreign.length > 0) {
+      throw new TenantDeletionStopped(
+        id,
+        'schema',
+        foreign,
+        `the schema "${schema}" carries the mark of ${foreign.join(', ')}, so it is not dropped. If it is this tenant's (its row was rewritten or restored without its token), mark it for this row: COMMENT ON SCHEMA "${schema}" IS '${schemaMarkText(id, token)}'; if it belongs to another installation or another tenant, this row names the wrong schema: UPDATE tenants SET placement = NULL WHERE id = '${id}'; then run the deletion again`,
+      );
+    }
   }
 
   /**
@@ -346,7 +473,7 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
         await lease.renew();
       };
 
-      await save({ ...state, operation: operation() });
+      await save({ ...withBridges(state, await lifecycleBridges()), operation: operation() });
       const steps: LifecycleSteps = {
         step: async (name, fn) => {
           if (done.has(name)) return;
