@@ -310,8 +310,11 @@ export interface AuditTrail {
   since(seq: number, query?: AuditQuery): Promise<readonly StoredAuditEvent[]>;
   /** Redacts one subject and records an 'erasure' event beside what it redacted (`AuditReader.redactEach`); returns how many events it blanked. */
   forget(subject: AuditSubject, source?: string): Promise<number>;
-  /** The events about one person (`AuditEvent.dataSubject`), compared exactly; on a trail that hashes `dataSubject`, by its keyed hash. */
-  about(dataSubject: string, query?: AuditQuery): Promise<readonly StoredAuditEvent[]>;
+  /**
+   * The events about one person (`AuditEvent.dataSubject`), compared exactly; on a trail that hashes `dataSubject`, by its
+   * keyed hash. One connection: `source` when given (it wins over `query.source`), else the trail's own.
+   */
+  about(dataSubject: string, query?: AuditQuery, source?: string): Promise<readonly StoredAuditEvent[]>;
   /**
    * Redacts every event about the person and records one erasure record per connection it redacted on, with
    * `subject: { type: 'data_subject', id }` (`id` the hash on a trail that hashes `dataSubject`) and `dataSubject` set.

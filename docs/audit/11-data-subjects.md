@@ -40,7 +40,7 @@ What a resolver must know:
 
 ## Reading the events about a person
 
-`audit().trail(name).about(dataSubject, query?)` reads the events whose `dataSubject` is exactly that string, by `seq`, with the options of every other read (`limit`, `order`, `kinds`, `from`, `to`, `source`, `allScopes`).
+`audit().trail(name).about(dataSubject, query?, source?)` reads the events whose `dataSubject` is exactly that string, by `seq`, with the options of every other read (`limit`, `order`, `kinds`, `from`, `to`, `allScopes`). It reads one connection: `source` when given (it wins over `query.source`), else the trail's own. A table trail written transactionally keeps events on the connection of each audited write, so a caller that wants every event about the person reads each connection that holds the trail table.
 
 ```ts sample
 import { audit } from '@spinajs/audit';

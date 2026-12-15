@@ -8,7 +8,7 @@ import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import { AuditConfigError, AuditNotSupported, AuditReader, AuditStore, audit, auditHash, isErasureRecord } from '../src/index.js';
 import type { AuditFilter, AuditInput, StoredAuditEvent, TrailConfig } from '../src/index.js';
-import { MemoryAuditStore } from '../src/testing.js';
+import { MemoryAuditReader, MemoryAuditStore } from '../src/testing.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -35,7 +35,23 @@ class BareStore extends MemoryAuditStore {
   }
 }
 
+// Remembers the connection each read was asked for; the memory store keeps no connections.
+class SourceReader extends MemoryAuditReader {
+  static readonly sources: (string | undefined)[] = [];
+  override list(trail: TrailConfig, filter: AuditFilter): Promise<readonly StoredAuditEvent[]> {
+    SourceReader.sources.push(filter.source);
+    return super.list(trail, filter);
+  }
+}
+
+class SourceStore extends MemoryAuditStore {
+  override reader(): Promise<AuditReader | undefined> {
+    return Promise.resolve(new SourceReader());
+  }
+}
+
 const TRAILS = {
+  sourced: { store: 'SourceStore' },
   default: { store: 'MemoryAuditStore' },
   bare: { store: 'BareStore' },
   masked: { store: 'MemoryAuditStore', mask: ['dataSubject'] },
@@ -56,6 +72,7 @@ describe('audit().trail data subjects', function () {
       config: { logger: SILENT, audit: { trails: TRAILS, ...(hashKey === undefined ? {} : { hashKey: { secret: hashKey } }) } },
       register: (container) => {
         container.register(BareStore).as(AuditStore);
+        container.register(SourceStore).as(AuditStore);
       },
     });
   };
@@ -80,6 +97,18 @@ describe('audit().trail data subjects', function () {
     expect((await trail.about('users:42', { limit: 2 })).map((e) => e.seq)).to.deep.eq([1, 3]);
     expect((await trail.about('users:42', { order: 'desc', limit: 1 })).map((e) => e.seq)).to.deep.eq([4]);
     expect(await trail.about('users:1')).to.deep.eq([]);
+  });
+
+  it('reads the events about one person on the connection it is asked for', async () => {
+    await boot();
+    SourceReader.sources.length = 0;
+    await record([order('1', 'users:42')], 'sourced');
+    const trail = audit().trail('sourced');
+    expect((await trail.about('users:42', {}, 'orders')).map((e) => e.subject?.id)).to.deep.eq(['1']);
+    await trail.about('users:42', { source: 'ignored' }, 'orders');
+    await trail.about('users:42', { source: 'archive' });
+    await trail.about('users:42');
+    expect(SourceReader.sources).to.deep.eq(['orders', 'orders', 'archive', undefined]);
   });
 
   it('forgets a person: blanks their events and records one erasure record', async () => {

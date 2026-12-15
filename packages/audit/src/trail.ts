@@ -71,9 +71,9 @@ export class StoreAuditTrail implements AuditTrail {
     return total;
   }
 
-  async about(dataSubject: string, query?: AuditQuery): Promise<readonly StoredAuditEvent[]> {
+  async about(dataSubject: string, query?: AuditQuery, source?: string): Promise<readonly StoredAuditEvent[]> {
     const lookup = dataSubjectLookup(this.config, dataSubject, this.container);
-    return await listAudit(this.config, 'about', { dataSubject: lookup }, query, this.container);
+    return await listAudit(this.config, 'about', { dataSubject: lookup }, source === undefined ? query : { ...query, source }, this.container);
   }
 
   async forgetDataSubject(dataSubject: string, source?: string): Promise<number> {
