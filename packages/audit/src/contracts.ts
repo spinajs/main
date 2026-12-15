@@ -229,6 +229,12 @@ export interface AuditRedaction {
   readonly redacted: number;
 }
 
+/** One page of a walk over a trail's connections (`AuditReader.listEach`); `connection` undefined is the trail's own. */
+export interface AuditPage {
+  readonly connection: string | undefined;
+  readonly events: readonly StoredAuditEvent[];
+}
+
 /** What `redactSubjects` blanked on one connection: the events blanked per subject id, for the ids that had any. */
 export interface AuditSubjectsRedaction {
   readonly connection: string | undefined;
@@ -248,6 +254,22 @@ export abstract class AuditReader {
    */
   async *redactEach(trail: TrailConfig, subject: AuditSubject, source?: string): AsyncGenerator<AuditRedaction> {
     yield { connection: source, redacted: await this.redact(trail, subject, source) };
+  }
+  /**
+   * Every page of `filter` on every connection the reader reads, one connection after another, each by `seq`. By default
+   * the pages of `list` on `filter.source` (afterSeq advancing until a short page); a table reader also walks the
+   * other connections that hold the trail's table.
+   */
+  async *listEach(trail: TrailConfig, filter: AuditFilter): AsyncGenerator<AuditPage> {
+    let afterSeq = filter.afterSeq;
+    for (;;) {
+      // Paging advances afterSeq, which only works oldest first.
+      const events = await this.list(trail, { ...filter, afterSeq, order: 'asc' });
+      if (events.length === 0) return;
+      yield { connection: filter.source, events };
+      if (events.length < filter.limit) return;
+      afterSeq = events[events.length - 1].seq;
+    }
   }
   /** Blanks every event whose data subject is `dataSubject`, erasure records excepted, and keeps their hashes; returns how many. By default refused. */
   redactDataSubject(_trail: TrailConfig, _dataSubject: string, _source?: string): Promise<number> {
@@ -315,6 +337,8 @@ export interface AuditTrail {
    * keyed hash. One connection: `source` when given (it wins over `query.source`), else the trail's own.
    */
   about(dataSubject: string, query?: AuditQuery, source?: string): Promise<readonly StoredAuditEvent[]>;
+  /** The events about the person on every connection the trail's reader walks (`AuditReader.listEach`), page by page; `query.order` is ignored (asc). */
+  aboutEach(dataSubject: string, query?: AuditQuery): AsyncGenerator<AuditPage>;
   /**
    * Redacts every event about the person and records one erasure record per connection it redacted on, with
    * `subject: { type: 'data_subject', id }` (`id` the hash on a trail that hashes `dataSubject`) and `dataSubject` set.

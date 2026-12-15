@@ -51,6 +51,22 @@ export async function historyOfUser(id: number) {
 }
 ```
 
+A data subject must be 1 to 255 characters; `about`, `aboutEach` and `forgetDataSubject` refuse any other with `AuditConfigError` before they read or blank. A reader that does not filter by `AuditFilter.dataSubject` (one written for an earlier version) would return other people's events: `about` and `aboutEach` check every event they get and refuse with `AuditNotSupported` instead.
+
+### Reading across connections
+
+`aboutEach(dataSubject, query?)` walks the events about the person on every connection the trail's reader reads, page by page, each page `{ connection, events }` oldest first (`query.order` is ignored). It runs on `AuditReader.listEach`: by default the pages of `list` on one connection, the trail's own or `query.source`; a table trail also walks every other connection that holds the trail's table, as `forget` does. A subject export reads through it.
+
+```ts sample
+import { audit } from '@spinajs/audit';
+
+export async function countEventsAbout(person: string): Promise<number> {
+  let count = 0;
+  for await (const page of audit().trail().aboutEach(person, { limit: 500 })) count += page.events.length;
+  return count;
+}
+```
+
 ## Forgetting a person
 
 `forgetDataSubject(dataSubject, source?)` blanks the payload of every event about the person, erasure records excepted, and keeps their hashes, exactly as `forget(subject)` does for one subject ([Erasure](08-erasure.md)). It then records one erasure record per connection it redacted on: `kind: 'custom'`, `action: 'erasure'`, `subject: { type: 'data_subject', id: <dataSubject> }`, `dataSubject` set, `data: { redacted: <count> }`. It returns how many events it blanked; running it again blanks nothing and records again.
@@ -79,8 +95,8 @@ The trail's own `omit`, `mask` and `hash` lists decide what `data_subject` holds
 | `hash`, with `audit.hashKey.secret` set | match its keyed hash; the erasure record's `subject.id` is that hash, never the raw string |
 | `hash`, without `audit.hashKey.secret` | refuse with `AuditConfigError`: the key is random per process, so a look-up in another process would match nothing and read as "erased" |
 
-A `mask` or `hash` given on one `record()` call is not known to the trail: events written that way are not found.
+An `omit`, `mask` or `hash` given on one `record()` call is not known to the trail: events written that way are not found.
 
 ### Tenants
 
-Reads and erasures by data subject run in the caller's scope. Inside a tenant scope they see and blank that tenant's events only, and the erasure record is written in that tenant; events of the person written in another tenant, across all tenants or with no scope stay. A table trail confines them through `@spinajs/tenancy-orm`, `MemoryAuditReader` by the event's `tenant`. Pass `{ allScopes: true }` to `about` to read every tenant's events.
+Reads and erasures by data subject run in the caller's scope. Inside a tenant scope they see and blank that tenant's events only, and the erasure record is written in that tenant; events of the person written in another tenant, across all tenants or with no scope stay. A table trail confines them through `@spinajs/tenancy-orm`, `MemoryAuditReader` by the event's `tenant`. Outside a tenant scope, or in an all-tenants scope, `{ allScopes: true }` reads every tenant's events; inside a tenant scope a table trail refuses it.

@@ -1,12 +1,12 @@
-import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 
-import type { AuditFilter, AuditPinnedHead, AuditQuery, AuditReader, AuditSubject, AuditTrail, AuditVerifyReport, StoredAuditEvent, TrailConfig } from './contracts.js';
+import { AUDIT_WIDTHS } from './contracts.js';
+import type { AuditFilter, AuditPage, AuditPinnedHead, AuditQuery, AuditReader, AuditSubject, AuditTrail, AuditVerifyReport, StoredAuditEvent, TrailConfig } from './contracts.js';
 import type { RecordErasure } from './erasure.js';
 import { AuditConfigError, AuditNotSupported } from './errors.js';
 import { quoted } from './guards.js';
-import { auditHash } from './mask.js';
+import { auditHash, hasHashSecret } from './mask.js';
 import { auditStore } from './stores.js';
 
 const DEFAULT_LIMIT = 100;
@@ -22,21 +22,32 @@ async function readerOf(config: TrailConfig, operation: string, container: ICont
 
 /** The value a trail stores for `dataSubject`: itself, or its keyed hash on a trail that hashes it. */
 function dataSubjectLookup(config: TrailConfig, dataSubject: string, container: IContainer): string {
+  if (dataSubject.length === 0 || dataSubject.length > AUDIT_WIDTHS.data_subject) throw new AuditConfigError(`audit: dataSubject must be 1 to ${AUDIT_WIDTHS.data_subject} characters`);
   if (config.omit.includes('dataSubject') || config.mask.includes('dataSubject')) {
     throw new AuditConfigError(`audit: trail ${quoted(config.name)} masks or omits dataSubject; it cannot be read or erased by data subject`);
   }
   if (!config.hash.includes('dataSubject')) return dataSubject;
-  const secret = container.get(Configuration)?.get<unknown>(['audit', 'hashKey', 'secret']);
-  if (typeof secret !== 'string' || secret === '') {
+  if (!hasHashSecret(container)) {
     throw new AuditConfigError(`audit: trail ${quoted(config.name)} hashes dataSubject without audit.hashKey.secret; a key that is random per process cannot find the events, so it cannot be read or erased by data subject`);
   }
   return auditHash(dataSubject, container);
 }
 
-/** One page of a trail by `seq`, oldest first unless `query.order` is 'desc'; `limit` defaults to 100 and is at most 1000. */
-export async function listAudit(config: TrailConfig, operation: string, by: Pick<AuditFilter, 'actor' | 'subject' | 'subjectType' | 'traceId' | 'dataSubject'>, query: AuditQuery = {}, container: IContainer = DI.RootContainer): Promise<readonly StoredAuditEvent[]> {
+// A reader written before AuditFilter.dataSubject ignores the key and would hand out other people's events.
+function ownEvents(config: TrailConfig, reader: AuditReader, lookup: string, events: readonly StoredAuditEvent[]): readonly StoredAuditEvent[] {
+  if (events.some((e) => e.dataSubject !== lookup)) throw new AuditNotSupported(`audit: the reader ${reader.constructor.name} of trail ${quoted(config.name)} does not filter by dataSubject`);
+  return events;
+}
+
+function pageLimit(query: AuditQuery): number {
   const limit = query.limit ?? DEFAULT_LIMIT;
   if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIMIT) throw new AuditConfigError(`audit: limit must be an integer from 1 to ${MAX_LIMIT}`);
+  return limit;
+}
+
+/** One page of a trail by `seq`, oldest first unless `query.order` is 'desc'; `limit` defaults to 100 and is at most 1000. */
+export async function listAudit(config: TrailConfig, operation: string, by: Pick<AuditFilter, 'actor' | 'subject' | 'subjectType' | 'traceId' | 'dataSubject'>, query: AuditQuery = {}, container: IContainer = DI.RootContainer): Promise<readonly StoredAuditEvent[]> {
+  const limit = pageLimit(query);
   // `query.subjectType` travels in the spread; a `by` that names one wins.
   return (await readerOf(config, operation, container)).list(config, { ...query, ...by, order: query.order === 'desc' ? 'desc' : 'asc', limit });
 }
@@ -71,9 +82,20 @@ export class StoreAuditTrail implements AuditTrail {
     return total;
   }
 
-  async about(dataSubject: string, query?: AuditQuery, source?: string): Promise<readonly StoredAuditEvent[]> {
+  async about(dataSubject: string, query: AuditQuery = {}, source?: string): Promise<readonly StoredAuditEvent[]> {
     const lookup = dataSubjectLookup(this.config, dataSubject, this.container);
-    return await listAudit(this.config, 'about', { dataSubject: lookup }, source === undefined ? query : { ...query, source }, this.container);
+    const filter: AuditFilter = { ...query, ...(source === undefined ? {} : { source }), dataSubject: lookup, order: query.order === 'desc' ? 'desc' : 'asc', limit: pageLimit(query) };
+    const reader = await readerOf(this.config, 'about', this.container);
+    return ownEvents(this.config, reader, lookup, await reader.list(this.config, filter));
+  }
+
+  async *aboutEach(dataSubject: string, query: AuditQuery = {}): AsyncGenerator<AuditPage> {
+    const lookup = dataSubjectLookup(this.config, dataSubject, this.container);
+    const limit = pageLimit(query);
+    const reader = await readerOf(this.config, 'aboutEach', this.container);
+    for await (const page of reader.listEach(this.config, { ...query, dataSubject: lookup, order: 'asc', limit })) {
+      yield { ...page, events: ownEvents(this.config, reader, lookup, page.events) };
+    }
   }
 
   async forgetDataSubject(dataSubject: string, source?: string): Promise<number> {
@@ -81,7 +103,7 @@ export class StoreAuditTrail implements AuditTrail {
     const reader = await readerOf(this.config, 'forgetDataSubject', this.container);
     let total = 0;
     for await (const { connection, redacted } of reader.redactDataSubjectEach(this.config, lookup, source)) {
-      // The record's own dataSubject is masked like any event's, so the raw value is passed and stored as `lookup`.
+      // Masked like any event's dataSubject, so on every trail it ends up equal to `lookup`.
       await this.recordErasure([{ subject: { type: 'data_subject', id: lookup }, redacted, dataSubject }], { trail: this.config.name, connection });
       total += redacted;
     }
