@@ -10,10 +10,6 @@ export const RLS_SETTINGS = Object.freeze({
   bypass: 'spina.bypass',
 });
 
-export const pgIdent = (name: string): string => `"${name.replace(/"/g, '""')}"`;
-
-export const pgLiteral = (value: string): string => `'${value.replace(/'/g, "''")}'`;
-
 export interface RlsTable {
   readonly type: ResourceType;
   /** The table the policies go on. */

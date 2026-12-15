@@ -4,7 +4,7 @@ import type { CreatePolicyQueryBuilder, ICompilerOutput, IWhereBuilder, OrmDrive
 
 import type { PlanTermCompiler, RlsPlanSource, RlsRow } from '../plan/index.js';
 import { rlsRow } from './row.js';
-import { RLS_SETTINGS, pgIdent, pgLiteral } from './sql.js';
+import { RLS_SETTINGS } from './sql.js';
 import type { RlsTable } from './sql.js';
 
 /** `@AccessResource(type, { rls })`: `true` refuses what the database cannot evaluate (AUTHZ020), `'partial'` widens it (AUTHZ021). */
@@ -156,20 +156,19 @@ function using(policy: CreatePolicyQueryBuilder, plans: readonly ModelListPlan[]
 
 const policyName = (type: ResourceType, suffix: string): string => `spina_${type.replace(/[^A-Za-z0-9_]/g, '_')}_${suffix}`;
 
-/** A policy statement as the migration runs it: without parameters. */
+/** A statement as the migration runs it: without parameters. */
 function statement(builder: { toDB(): ICompilerOutput }): string {
   const { expression, bindings } = builder.toDB();
   const kept = bindings?.length ?? 0;
-  if (kept > 0) throw new Error(`authz:rls: a policy statement kept ${kept} bound value(s)`);
-  if (!expression) throw new Error('authz:rls: a policy statement compiled to nothing');
+  if (kept > 0) throw new Error(`authz:rls: a statement kept ${kept} bound value(s)`);
+  if (!expression) throw new Error('authz:rls: a statement compiled to nothing');
   return expression;
 }
 
 async function tablePolicies(r: RlsResource, input: RlsGenerateInput, diagnostics: RlsDiagnostic[]): Promise<{ up: string[]; down: string[] }> {
   const schema = input.driver.schema();
   const row = rlsRow(input.driver, r);
-  const table = pgIdent(r.table);
-  const up = [`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`, `ALTER TABLE ${table} FORCE ROW LEVEL SECURITY`];
+  const up = [statement(schema.rowSecurity(r.table).enable().force())];
   const names: string[] = [];
   for (const [command, action] of COMMANDS) {
     const permission = `${r.type}:${action}`;
@@ -211,17 +210,9 @@ async function tablePolicies(r: RlsResource, input: RlsGenerateInput, diagnostic
       ),
     );
   }
-  const down = [...names.map((n) => statement(schema.dropPolicy(n, r.table).ifExists())), disableWhenNoPolicyLeft(table)];
+  // tenant:rls may keep its own policies on the table; switching RLS off would leave them unenforced.
+  const down = [...names.map((n) => statement(schema.dropPolicy(n, r.table).ifExists())), statement(schema.rowSecurity(r.table).noForce().disable().whenNoPolicyLeft())];
   return { up, down };
-}
-
-/** `tenant:rls` may keep its own policies on the table; switching RLS off would leave them unenforced. */
-function disableWhenNoPolicyLeft(table: string): string {
-  const body = `BEGIN IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_policy WHERE polrelid = ${pgLiteral(table)}::regclass) THEN ALTER TABLE ${table} NO FORCE ROW LEVEL SECURITY; ALTER TABLE ${table} DISABLE ROW LEVEL SECURITY; END IF; END`;
-  // a quoted table name may hold '$$', which would end a plain dollar quote
-  let tag = '$$';
-  for (let n = 0; body.includes(tag); n++) tag = `$spina${n}$`;
-  return `DO ${tag} ${body} ${tag}`;
 }
 
 /**
