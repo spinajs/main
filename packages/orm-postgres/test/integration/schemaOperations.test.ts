@@ -70,10 +70,12 @@ describe('postgres schema operations of the driver (integration)', function () {
     expect(await suite.driver.schemaComment(OPS)).to.equal('live mark');
   });
 
-  it('refuses a schema name PostgreSQL would need quoted, a name over 63 bytes and a system or default schema', () => {
+  it('refuses a schema name outside a-z, 0-9 and _, a name over 63 bytes and a system or default schema, and accepts a reserved word', () => {
     expect(suite.driver.schemaNameRefusal('t_acme')).to.equal(undefined);
     expect(suite.driver.schemaNameRefusal('_x')).to.equal(undefined);
     expect(suite.driver.schemaNameRefusal('a'.repeat(63))).to.equal(undefined);
+    // every statement quotes the name, so a keyword is a name like any other
+    expect(suite.driver.schemaNameRefusal('user')).to.equal(undefined);
     for (const name of ['Acme', 'acme-eu', '1acme', '', 'a'.repeat(64), 'caf\u00e9']) {
       expect(suite.driver.schemaNameRefusal(name), name).to.include('at most 63 bytes');
     }

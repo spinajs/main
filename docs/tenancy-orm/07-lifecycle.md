@@ -61,8 +61,8 @@ upsert on a key, not a plain insert).
 When the application has a model declared `@Tenant({ isolation: 'schema' })`, every new tenant gets a schema:
 `t_<id>` for an id of `a-z`, `0-9` and `_`, otherwise `th_` and a name with a hash of the id (PostgreSQL names are at
 most 63 bytes). Pass `placement: { kind: 'schema', schema: 'customer_acme' }` to choose it; it must be a name the
-driver of every schema-mode connection accepts (`schemaNameRefusal()`; on PostgreSQL an unquoted name of at most 63
-bytes, not `pg_*`, `public` or `information_schema`), no other tenant uses and no schema of the database has yet. A
+driver of every schema-mode connection accepts (`schemaNameRefusal()`; on PostgreSQL `a-z`, `0-9` and `_`, not starting
+with a digit, at most 63 bytes, not `pg_*`, `public` or `information_schema`), no other tenant uses and no schema of the database has yet. A
 driver without schema operations refuses every name with `TEN006`. The data of a migration marked `PerPlacement` is not
 seeded per tenant: write a `TenantSeeder`.
 

@@ -96,6 +96,25 @@ describe('schema mode asks the driver of the connection', function () {
       }
     });
 
+    it('refuses a name that one of several schema-mode connections refuses, and names that connection', () => {
+      // The sqlite connection as a second schema-mode base: it lists a shared schema and refuses one name.
+      const second = ormConnection('sqlite');
+      const schemas = second.schemas.bind(second);
+      const optionsForSchemas = second.optionsForSchemas.bind(second);
+      const schemaNameRefusal = second.schemaNameRefusal.bind(second);
+      second.schemas = () => ['main'];
+      second.optionsForSchemas = () => second.Options;
+      second.schemaNameRefusal = (schema) => (schema === 't_mixed' ? 'refused by the second base' : undefined);
+      try {
+        checkTenantSchema('t_other', [ormConnection('pc'), second]);
+        expect(() => checkTenantSchema('t_mixed', [ormConnection('pc'), second])).to.throw(InvalidArgument, 'on connection sqlite (refused by the second base)');
+      } finally {
+        second.schemas = schemas;
+        second.optionsForSchemas = optionsForSchemas;
+        second.schemaNameRefusal = schemaNameRefusal;
+      }
+    });
+
     it('passes an error of another class from the driver on unchanged', async () => {
       const failure = new InvalidOperation('fake: catalog unreadable');
       schemas.refusal = failure;

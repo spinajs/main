@@ -103,7 +103,7 @@ export class PostgresSchemaOperations extends SchemaOperations {
   }
 
   public nameRefusal(schema: string): string | undefined {
-    if (!UNQUOTED_NAME.test(schema)) return 'a-z, 0-9 and "_", not starting with a digit, at most 63 bytes';
+    if (!UNQUOTED_NAME.test(schema)) return 'only a-z, 0-9 and "_", not starting with a digit, at most 63 bytes';
     if (schema.startsWith('pg_')) return 'pg_* names are reserved for system schemas';
     if (SYSTEM_SCHEMAS.has(schema)) return `${schema} is a schema PostgreSQL makes itself`;
     return undefined;
