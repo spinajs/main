@@ -324,7 +324,7 @@ describe('erase across two connections through deleted rows', function () {
     await expect(eraseUser(42)).to.be.rejectedWith(ErasureFailed, /users table locked/);
     failUsers = false;
     await eraseUser(42);
-    expect(await row('letter_parts', 1)).to.include({ Text: null, LetterId: null });
+    expect(await row('letter_parts', 1)).to.eq(undefined);
   });
 });
 

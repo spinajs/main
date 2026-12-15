@@ -37,6 +37,7 @@ export class RemoteLetter extends ModelBase<RemoteLetter> {
   @BelongsTo(User, 'UserId', 'Id') public Author: SingleRelation<User>;
 }
 
+@PersonalData.Model({ erase: 'delete' })
 export class LetterPart extends ModelBase<LetterPart> {
   @Primary() public Id: number;
   public LetterId: number | null;
