@@ -1,0 +1,31 @@
+import '@spinajs/authz-orm';
+import { BaseController, BasePath, Get, Ok } from '@spinajs/http';
+import { ResponseCache } from '../vendor/cache-http/index.js';
+import { Invoice } from './models.js';
+
+@BasePath('reports')
+export class ReportsController extends BaseController {
+  @Get('mine')
+  @ResponseCache({ ttl: '1m', scope: 'shared', sharedBecause: 'one report for all' })
+  public async mine() {
+    return new Ok(await Invoice.query().accessible('invoice:read'));
+  }
+
+  @Get('all')
+  @ResponseCache({ ttl: '1m', scope: 'shared', sharedBecause: 'one report for all' })
+  public async all() {
+    return new Ok(await Invoice.where({ customer_id: 1 }));
+  }
+
+  @Get('own')
+  @ResponseCache({ ttl: '1m' })
+  public async own() {
+    return new Ok(await Invoice.query().accessible('invoice:read'));
+  }
+
+  @Get('team')
+  @ResponseCache({ ttl: '1m', scope: 'tenant', sharedBecause: 'one report per tenant' })
+  public async team() {
+    return new Ok(await Invoice.query().accessible('invoice:read'));
+  }
+}

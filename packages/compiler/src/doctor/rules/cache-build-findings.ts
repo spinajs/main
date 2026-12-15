@@ -12,3 +12,5 @@ const fromBuild = (code: string, describe: string): DoctorRule => ({
 });
 
 export const cacheCallThatThrows = fromBuild('CACHE005', 'A .cache() call the build can follow does not throw at run time: no .accessible(), only cacheable models, tags for raw SQL and sub-selects, not in a merged query');
+
+export const sharedReplyReadsPerPrincipal = fromBuild('CACHE010', 'A route cached by @ResponseCache does not reach a read filtered per principal');
