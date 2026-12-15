@@ -227,11 +227,16 @@ async function createRootApp(options: TestAppOptions): Promise<TestApp> {
  * them: uncached first, then disposed once each, latest first, with failures warned about, as a root restore does.
  */
 async function dropRootSingletonsSince(before: ReadonlyMap<string, unknown[]>): Promise<void> {
-  if (rootClaim || open.size > 0) {
+  const othersLive = () => rootClaim !== undefined || open.size > 0;
+  if (othersLive()) {
     return;
   }
   const cache = DI.RootContainer.Cache;
   await cache.settle(10);
+  // an app created during the wait may already use root entries cached since `before`
+  if (othersLive()) {
+    return;
+  }
   const dropped = cache.droppedSince(before);
   if (dropped.length === 0) {
     return;

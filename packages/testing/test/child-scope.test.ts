@@ -59,6 +59,14 @@ class FailingRootSvc extends AsyncService {
   }
 }
 
+/** A root resolution still in flight when a child app is disposed. */
+class SlowRootSvc extends AsyncService {
+  public async resolve(): Promise<void> {
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await super.resolve();
+  }
+}
+
 describe('createTestApp (child scope)', () => {
   afterEach(disposeTestApps);
 
@@ -180,6 +188,27 @@ describe('createTestApp (child scope)', () => {
     } finally {
       console.warn = warn;
       DI.unregister(FailingRootSvc);
+    }
+  });
+
+  it('keeps the root entries of an app created while it waits for root resolutions in flight', async () => {
+    DI.register(SlowRootSvc).asSelf();
+    DI.register(RootSvc).asSelf();
+    try {
+      const child = await createTestApp({ scope: 'child', bootstrap: false, config: {} });
+      const slow = DI.resolve(SlowRootSvc);
+      const disposing = child.dispose();
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      const next = await createTestApp({ scope: 'child', bootstrap: false, config: {}, resolve: [ReachesRoot] });
+      const kept = next.container.get(ReachesRoot)!.root!;
+      await Promise.all([slow, disposing]);
+
+      expect(DI.RootContainer.Cache.has(RootSvc)).to.be.true;
+      expect(kept.disposed).to.be.false;
+      await next.dispose();
+    } finally {
+      DI.unregister(SlowRootSvc);
+      DI.unregister(RootSvc);
     }
   });
 
