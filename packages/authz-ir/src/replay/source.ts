@@ -106,6 +106,8 @@ export class HistoricalTupleSource implements TupleSource {
   private async subjects(object: ObjectRef, relation: RelationName, def: RelationDef | undefined): Promise<TupleSubjectRef[]> {
     const label = `${objectLabel(object)}#${relation}`;
     const { c, source } = this.served(def, label);
+    const derived = this.derive(c, object, relation, source, label);
+    if (derived !== undefined) return derived;
     const parts = c.parts?.(object.type, relation, source);
     if (parts?.length === 0) this.partless(c, label);
     if (parts !== undefined) {
@@ -164,6 +166,22 @@ export class HistoricalTupleSource implements TupleSource {
     const read: ReplayRead = { kind: c.kind, key: label, origin: 'gap', reason: `${label} has no parts to be rebuilt from` };
     this.reads.push(read);
     throw new TupleSourceGap([], [read]);
+  }
+
+  /** What the contributor derives from the object's id, read before the history: a ref it cannot read is a gap. */
+  private derive(c: HistoryContributor, object: ObjectRef, relation: RelationName, source: RelationDef['source'], label: string): TupleSubjectRef[] | undefined {
+    let subjects: readonly TupleSubjectRef[] | undefined;
+    try {
+      subjects = c.derived?.(object, relation, source);
+    } catch (e) {
+      if (!(e instanceof StoreUnreadable)) throw e;
+      const read: ReplayRead = { kind: c.kind, key: label, origin: 'gap', reason: e.message };
+      this.reads.push(read);
+      throw new TupleSourceGap([], [read]);
+    }
+    if (subjects === undefined) return undefined;
+    this.reads.push({ kind: c.kind, key: label, origin: 'current' });
+    return [...subjects];
   }
 
   /** Current rows, then the tail of the scan, then each key's head, its change before T and the coverage, in that order. */
