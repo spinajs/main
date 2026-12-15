@@ -3,7 +3,7 @@ import { Argument, CliCommand, Command, Option } from '@spinajs/cli';
 import { cliLifecycle, refuseTenantOption } from '../support.js';
 import type { Print } from '../support.js';
 
-@Command('tenant:suspend', 'Suspends a tenant: every request, job and command of it is refused, its connections close')
+@Command({ nameAndArgs: 'tenant:suspend', description: 'Suspends a tenant: every request, job and command of it is refused, its connections close', allowExcessArguments: false })
 @Argument('id', true, 'tenant id')
 @Option('-r, --reason <reason>', true, 'why; recorded with the tenant and in the audit trail')
 export class TenantSuspendCommand extends CliCommand {

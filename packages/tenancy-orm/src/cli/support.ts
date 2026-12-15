@@ -11,15 +11,20 @@ import { TenantLifecycle } from '../lifecycle/contracts.js';
 
 export type Print = (line: string) => void;
 
-/** A tenant:* command acts on the tenant its argument names; `--tenant` would admit another one. */
-export function refuseTenantOption(command: string): void {
+/** A tenant:* command acts on the tenant its argument names; `--tenant` or `--all-tenants` would suggest another scope. */
+export function refuseTenantOption(command: string, acts = 'acts on the tenant its argument names'): void {
   const scope = tenantScope();
-  if (scope?.kind === 'tenant') throw new InvalidOperation(`${command} acts on the tenant its argument names; run it without --tenant (it is ${scope.tenant.id} here)`);
+  if (scope?.kind === 'tenant') throw new InvalidOperation(`${command} ${acts}; run it without --tenant (it is ${scope.tenant.id} here)`);
+  if (scope !== undefined) throw new InvalidOperation(`${command} ${acts}; run it without --all-tenants`);
 }
 
-/** The Orm first: in a spinajs run nothing has resolved it before the command, and the lifecycle's first query needs it. */
-export async function cliLifecycle(): Promise<TenantLifecycle> {
+/** In a spinajs run nothing has resolved the Orm before the command, and the first tenant query needs it. */
+export async function cliOrm(): Promise<void> {
   await DI.resolve(Orm);
+}
+
+export async function cliLifecycle(): Promise<TenantLifecycle> {
+  await cliOrm();
   return DI.resolve(TenantLifecycle);
 }
 

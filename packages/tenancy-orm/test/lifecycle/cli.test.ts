@@ -3,7 +3,7 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import type { TestApp } from '@spinajs/testing';
-import { TenantExportStore, runInTenant } from '@spinajs/tenancy';
+import { TenantExportStore, runAcrossTenants, runInTenant } from '@spinajs/tenancy';
 
 import { TenantCreateCommand } from '../../src/cli/commands/tenant-create.js';
 import { TenantDeleteCommand } from '../../src/cli/commands/tenant-delete.js';
@@ -50,12 +50,14 @@ describe('the tenant:* commands', function () {
   });
 
   it('creates, lists, suspends, resumes and migrates a tenant', async () => {
-    await quiet(new TenantCreateCommand()).execute('acme', { name: 'Acme Ltd', domain: ['acme.example'], settings: '{}' });
-    expect(lines.pop()).to.eq('provisioned acme  active  acme  -  acme.example  Acme Ltd');
+    await quiet(new TenantCreateCommand()).execute('acme', { slug: 'acme-ltd', name: 'Acme Ltd', domain: ['acme.example'], settings: '{}' });
+    expect(lines.pop()).to.eq('provisioned acme  active  acme-ltd  -  acme.example  Acme Ltd');
 
     await quiet(new TenantSuspendCommand()).execute('acme', { reason: 'unpaid' });
     await quiet(new TenantListCommand()).execute({ state: ['suspended'] });
-    expect(lines.splice(-2)).to.deep.eq(['acme  suspended  acme  -  acme.example  Acme Ltd', '1 tenant(s)']);
+    expect(lines.splice(-2)).to.deep.eq(['acme  suspended  acme-ltd  -  acme.example  Acme Ltd', '1 tenant(s)']);
+    await quiet(new TenantListCommand()).execute({});
+    expect(lines.splice(-2)).to.deep.eq(['acme  suspended  acme-ltd  -  acme.example  Acme Ltd', '1 tenant(s)']);
 
     await quiet(new TenantResumeCommand()).execute('acme');
     await quiet(new TenantMigrateCommand()).execute('acme');
@@ -84,11 +86,26 @@ describe('the tenant:* commands', function () {
     expect((await requireRow('acme')).state).to.eq('suspended');
     await quiet(new TenantDeleteCommand()).execute('acme', { reason: 'gone', confirm: 'acme', leaveBridge: ['test:gone'] });
     expect((await requireRow('acme')).state).to.eq('deleted');
+    expect(RecordedEvents.events.find((event) => event.action === 'tenant.delete')?.data).to.deep.include({ keepExport: false });
   });
 
-  it('refuses to run inside a --tenant scope, and a list state it does not know', async () => {
-    await seedTenant({ id: 'globex' });
-    await expect(runInTenant('globex', () => quiet(new TenantSuspendCommand()).execute('globex', { reason: 'x' }))).to.be.rejectedWith(InvalidOperation, 'run it without --tenant');
+  it('refuses to run inside a --tenant or --all-tenants scope, and a list state it does not know', async () => {
+    await seedTenant({ id: 'globex', state: 'suspended' });
+    const scoped: [string, string, () => Promise<void>][] = [
+      ['tenant:create', 'acts on the tenant its argument names', () => quiet(new TenantCreateCommand()).execute('x', {})],
+      ['tenant:list', 'reads every tenant', () => quiet(new TenantListCommand()).execute({})],
+      ['tenant:suspend', 'acts on the tenant its argument names', () => quiet(new TenantSuspendCommand()).execute('globex', { reason: 'x' })],
+      ['tenant:resume', 'acts on the tenant its argument names', () => quiet(new TenantResumeCommand()).execute('globex')],
+      ['tenant:migrate', 'acts on the tenant its argument names', () => quiet(new TenantMigrateCommand()).execute('globex')],
+      ['tenant:export', 'acts on the tenant its argument names', () => quiet(new TenantExportCommand()).execute('globex', { fs: 'exports', path: 'p' })],
+      ['tenant:delete', 'acts on the tenant its argument names', () => quiet(new TenantDeleteCommand()).execute('globex', { reason: 'x', confirm: 'globex' })],
+    ];
+    for (const [name, acts, run] of scoped) {
+      await expect(runInTenant('globex', run), name).to.be.rejectedWith(InvalidOperation, `${name} ${acts}; run it without --tenant`);
+      await expect(runAcrossTenants('cleanup', run), name).to.be.rejectedWith(InvalidOperation, `${name} ${acts}; run it without --all-tenants`);
+    }
+    expect((await requireRow('globex')).state).to.eq('suspended');
+    expect(lines).to.deep.eq([]);
     await expect(quiet(new TenantListCommand()).execute({ state: ['frozen'] })).to.be.rejectedWith(InvalidArgument, 'frozen is not a tenant state');
     await expect(quiet(new TenantCreateCommand()).execute('x', { settings: '[1]' })).to.be.rejectedWith(InvalidArgument, '--settings is a JSON object');
   });

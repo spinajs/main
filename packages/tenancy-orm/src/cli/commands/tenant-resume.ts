@@ -3,7 +3,7 @@ import { Argument, CliCommand, Command } from '@spinajs/cli';
 import { cliLifecycle, refuseTenantOption } from '../support.js';
 import type { Print } from '../support.js';
 
-@Command('tenant:resume', 'Lets a suspended tenant in again')
+@Command({ nameAndArgs: 'tenant:resume', description: 'Lets a suspended tenant in again', allowExcessArguments: false })
 @Argument('id', true, 'tenant id')
 export class TenantResumeCommand extends CliCommand {
   public Print: Print = (line) => console.log(line);

@@ -3,7 +3,7 @@ import { Argument, CliCommand, Command } from '@spinajs/cli';
 import { cliLifecycle, refuseTenantOption } from '../support.js';
 import type { Print } from '../support.js';
 
-@Command('tenant:migrate', "Applies what one tenant's schema misses, also of a suspended tenant (migrate-up --all-tenants does every tenant)")
+@Command({ nameAndArgs: 'tenant:migrate', description: "Applies what one tenant's schema misses, also of a suspended tenant", allowExcessArguments: false })
 @Argument('id', true, 'tenant id')
 export class TenantMigrateCommand extends CliCommand {
   public Print: Print = (line) => console.log(line);
