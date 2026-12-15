@@ -8,6 +8,7 @@ import { CacheableModels } from './cacheable-models.js';
 import type { CacheableEntry } from './cacheable-models.js';
 import { cacheOrmSettings } from './config.js';
 import { cacheFailed } from './log.js';
+import type { OrmCacheOp } from './log.js';
 import { publishWriteTags } from './publish.js';
 import { rowTagKey } from './tag-value.js';
 import { blindTags } from './tags.js';
@@ -79,6 +80,8 @@ function requiredListSet(): boolean {
 function capturable(statement: WriteStatement, entry: CacheableEntry): boolean {
   const descriptor = extractModelDescriptor(statement.model);
   if (!descriptor || descriptor.PrimaryKey.length !== 1 || descriptor.PrimaryKey[0] !== entry.primaryKey[0]) return false;
+  // A builder pointed at another table with in(): the capture reads the model's own table.
+  if (descriptor.TableName.toLowerCase() !== entry.table) return false;
   if (captureLimited() || requiredListSet()) return false;
   // Without row locks another writer can change the rows between the capture's read and the statement.
   if (!supportsRowLocks(statement.query.Driver)) return false;
@@ -88,11 +91,11 @@ function capturable(statement: WriteStatement, entry: CacheableEntry): boolean {
 }
 
 /** As `derive` of CacheInvalidationMiddleware: a failure while the statement or its rows are read never fails the write. */
-function guarded<T>(run: () => T, otherwise: T): T {
+function guarded<T>(op: OrmCacheOp, run: () => T, otherwise: T): T {
   try {
     return run();
   } catch (error) {
-    cacheFailed(undefined, 'publish', error);
+    cacheFailed(undefined, op, error);
     return otherwise;
   }
 }
@@ -104,7 +107,7 @@ function guarded<T>(run: () => T, otherwise: T): T {
 @Injectable(WriteObserver)
 export class CacheWriteObserver extends WriteObserver {
   public interest(statement: WriteStatement): CaptureInterest | undefined {
-    return guarded<CaptureInterest | undefined>(() => this.wanted(statement), undefined);
+    return guarded<CaptureInterest | undefined>('capture', () => this.wanted(statement), undefined);
   }
 
   public async observe(write: CapturedWrite): Promise<void> {
@@ -113,7 +116,7 @@ export class CacheWriteObserver extends WriteObserver {
       write.query.Context.cacheCapture = undefined;
       return;
     }
-    const tags = guarded<string[] | undefined>(() => capturedTags(taken.entry, write, taken.affected), blindTags(taken.entry));
+    const tags = guarded<string[] | undefined>('publish', () => capturedTags(taken.entry, write, taken.affected), blindTags(taken.entry));
     if (tags !== undefined) await publishWriteTags(write.driver, tags);
     // Kept until published: when the tag-log append fails and the caller commits anyway, the hand-over's whole-table tags still run.
     write.query.Context.cacheCapture = undefined;

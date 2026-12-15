@@ -23,9 +23,14 @@ export class CacheOrmTestTables_2026_01_01_00_00_00 extends OrmMigration {
       table.int('Id').primaryKey().autoIncrement();
       table.text('Body');
     });
+    await connection.schema().createTable('note_archive', (table) => {
+      table.int('Id').primaryKey().autoIncrement();
+      table.text('Body');
+    });
   }
 
   public async down(connection: OrmDriver): Promise<void> {
+    await connection.schema().dropTable('note_archive').ifExists();
     await connection.schema().dropTable('shop_note').ifExists();
     await connection.schema().dropTable('note').ifExists();
     await connection.schema().dropTable('invoice').ifExists();

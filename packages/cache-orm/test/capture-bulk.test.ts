@@ -8,11 +8,11 @@ import { NotSupported } from '@spinajs/exceptions';
 import { Connection, Model, ModelBase, Primary, QueryMiddleware, RawQuery, SqlExpressions, WriteCaptureRequired, writeStatementOf } from '@spinajs/orm';
 import type { QueryBuilder } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
-import { CacheWriteObserver, Cacheable, cacheOrmSettings } from '../src/index.js';
+import { CacheTagLogWriteFailed, CacheWriteObserver, Cacheable, DbTagBus, cacheOrmSettings } from '../src/index.js';
 import { SQLITE_DB, bootCacheApp, mainDriver, seed, statements } from './support/app.js';
 import type { CacheAppOptions, StatementSpy } from './support/app.js';
 import { logRows } from './support/log.js';
-import { Customer, Invoice } from './support/models.js';
+import { Customer, Invoice, Note } from './support/models.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -24,6 +24,16 @@ const CAPTURE = { bus: 'DbTagBus', orm: { bulkWrites: 'capture' } };
 @Model('shop_note')
 @Cacheable({ partitionBy: ['shop_id'] })
 class ShopNote extends ModelBase<ShopNote> {
+  @Primary()
+  public Id!: number;
+
+  public Body!: string;
+}
+
+@Connection('main')
+@Model('note_archive')
+@Cacheable()
+class NoteArchive extends ModelBase<NoteArchive> {
   @Primary()
   public Id!: number;
 
@@ -184,6 +194,26 @@ describe('bulk writes through the write capture', function () {
     expect(sql.selects('shop_note')).to.deep.eq([]);
   });
 
+  it('leaves an insert to its known keys and reads nothing', async () => {
+    await boot({ cache: CAPTURE });
+    await Invoice.insert({ customer_id: 1, Status: 'open', Total: 5 });
+
+    expect(seen).to.deep.eq([['row:invoice:4', 'part:invoice:customer_id=1', 'any:invoice']]);
+    expect(tableReads()).to.deep.eq([]);
+  });
+
+  it("stays out of a model builder pointed at another table, whose rows the capture would read from the model's own", async () => {
+    await boot({ cache: CAPTURE });
+    await Note.insert({ Id: 1, Body: 'x' });
+    await NoteArchive.insert({ Id: 7, Body: 'x' });
+    seen.length = 0;
+    await Note.update({ Body: 'y' }).in('note_archive').where('Body', 'x');
+    const archived: NoteArchive[] = await NoteArchive.where('Id', 7);
+
+    expect(seen).to.deep.eq([['any:note_archive', 'bulk:note_archive']]);
+    expect(archived.map((row) => row.Body)).to.deep.eq(['y']);
+  });
+
   it('never takes a write while db.WriteCapture.Required lists a table, and takes it once the list is empty', async () => {
     await boot({ cache: CAPTURE });
     const statement = writeStatementOf(Invoice.update({ Status: 'void' }).where('Status', 'open'));
@@ -231,6 +261,16 @@ describe('bulk writes through the write capture', function () {
     await Invoice.update({ Status: 'void' }).where(RawQuery.create('customer_id IN (SELECT Id FROM customer WHERE Name = ?)', ['bob']));
 
     expect(seen).to.deep.eq([['row:invoice:3', 'part:invoice:customer_id=2', 'any:invoice']]);
+  });
+
+  it('bumps the whole table after the commit when its tag-log append failed and the caller committed anyway', async () => {
+    await boot({ cache: CAPTURE });
+    sinon.stub(DbTagBus.prototype, 'publishIn').onFirstCall().rejects(new CacheTagLogWriteFailed('append failed')).callThrough();
+    await mainDriver().transaction(async () => {
+      await expect(Invoice.update({ Status: 'void' }).where('customer_id', 1)).to.be.rejectedWith(CacheTagLogWriteFailed);
+    });
+
+    expect(seen).to.deep.eq([BLIND]);
   });
 
   it("appends its tags to cache_tag_log in the write's transaction, and a rollback leaves none", async () => {

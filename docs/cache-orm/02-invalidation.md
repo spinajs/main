@@ -84,12 +84,17 @@ The write stays whole-table when:
   or fewer than the rows whose read values changed (a trigger); for a delete not the number of them that are gone;
   it reached a key without text; a partition value has no exact text.
 
+With `'capture'` the ORM capture can refuse a bulk write that `'table'` lets through: one whose keys have no key
+text (bytes, such as a MySQL `BINARY(16)` uuid) and number more than the connection binds in one statement, or a key
+the connection returns as a number above 2^53. Keep `'table'` for such models.
+
 What it does not see: rows the database changes by itself. A bulk delete of a table with a self-referencing
 `ON DELETE CASCADE`, or a bulk write whose trigger changes other rows of the same table, drops every entry of the
 table with `'table'` and only the rows the capture read with `'capture'`. For such a table keep `'table'`, or call
 `invalidateModel(Model)` after the write. The setting is one switch for every `@Cacheable` model.
 
 Writes whose rows are known already (instance writes, unit-of-work saves, inserts, a `WHERE` on the key of a model
-without `partitionBy`) are not read. Upserts and truncate stay whole-table. A statement built without a model is not
+without `partitionBy`) are not read. An instance write whose rows cannot be named from what it holds (a row loaded
+without its partition column, a partition value without an exact text) is read like a bulk write. Upserts and truncate stay whole-table. A statement built without a model is not
 read by the capture and gets the tags of the rules above; raw SQL is not seen at all: call `invalidateModel(Model)`
 after it.
