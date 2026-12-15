@@ -68,6 +68,7 @@ this.Config = _.merge(this.Config, {
 | `ImpersonatorId` | `VARCHAR(100)`, nullable, index `user_sessions_impersonator_idx` | Principal key of the impersonator; `NULL` when nobody impersonates. Any other value that is not a principal key with a non-empty type and id [makes the session count as expired](01-db-session-store.md#unreadable-impersonatorid-or-externalkey). |
 | `State` | `VARCHAR(16)`, nullable, no default | `active` or `pending`. Any other value reads as `pending`; `touch()` never updates a row with `NULL`. |
 | `ExternalKey` | `VARCHAR(64)`, nullable, index `user_sessions_external_key_idx` | `sha256(provider + NUL + sid)` of a login whose ID token carried `sid`; read by back-channel logout. Added by `UserSessionExternalKey_2026_10_21_00_01_00`. A SQLite blob here makes the session count as expired. |
+| `Tenant` | `VARCHAR(64)`, nullable, index `user_sessions_tenant_idx` | The tenant id the session is bound to; `NULL` when it is bound to none or across all tenants. Read by `deleteByTenant`. Added by `UserSessionTenant_2026_12_04_00_00_00`. A SQLite blob here makes the session count as expired. |
 
 ### `DbSession` model
 
@@ -82,6 +83,7 @@ this.Config = _.merge(this.Config, {
 | `ImpersonatorId` | `string \| null` | `ImpersonatorId` |
 | `State` | `string \| null` | `State` |
 | `ExternalKey` | `string \| null` | `ExternalKey` |
+| `Tenant` | `string \| null` | `Tenant` |
 
 ## Services and extension points
 

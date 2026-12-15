@@ -37,8 +37,8 @@ export function nextSteps(options: CreateOptions, dir: string, installed: boolea
   const pm = PM_COMMANDS[options.pm];
   const lines = ['', 'Next steps:', `  cd ${/\s/.test(dir) ? `"${dir}"` : dir}`];
   if (!installed) lines.push(`  ${pm.install}`);
-  lines.push(`  ${pm.run} build      compile and write app.manifest.json`, `  ${pm.run} doctor     check routes, injections and configuration`, `  ${pm.run} test`);
   if (options.db === 'postgres' || options.db === 'mysql') lines.push('  docker compose up -d   start the database');
+  lines.push(`  ${pm.run} build      compile and write app.manifest.json`, `  ${pm.run} doctor     check routes, injections and configuration`, `  ${pm.run} test`);
   if (usesDatabase(options.template)) lines.push(`  ${pm.run} migrate    create the tables`);
   lines.push(`  ${pm.run} start      then open http://localhost:3000/health`, '', 'AGENTS.md describes this loop for coding agents.', '');
   return lines.join('\n');

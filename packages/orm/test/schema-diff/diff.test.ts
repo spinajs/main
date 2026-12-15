@@ -297,3 +297,68 @@ describe('diffSchema', () => {
     });
   });
 });
+
+describe('diffSchema: a NULLS NOT DISTINCT unique index', () => {
+  const NND_DIALECT = profile('postgresql', { int4: ['integer'], varchar: ['text'] }, { nullsNotDistinct: true });
+  const items = (nullsNotDistinct: boolean): ModelEntry =>
+    model('Item', 'items', [id(), col('TenantId', { family: 'integer' }), col('Code', { family: 'text' }, { nullable: true })], { indexes: [{ columns: ['TenantId', 'Code'], unique: true, ...(nullsNotDistinct ? { nullsNotDistinct } : {}) }] });
+  const columns = [pk, live('TenantId', 'int4'), live('Code', 'varchar', { Nullable: true })];
+  const liveIndex = (nullsNotDistinct: boolean) => ({ name: 'uq_items_TenantId_Code', columns: ['TenantId', 'Code'], unique: true, primary: false, nullsNotDistinct });
+
+  function diffItems(nullsNotDistinct: boolean, indexes: ReturnType<typeof liveIndex>[], dialect: SqlDialectProfile | null = NND_DIALECT): { changes: SchemaChange[]; diagnostics: Diagnostic[] } {
+    const diagnostics: Diagnostic[] = [];
+    const changes = diffSchema(target(items(nullsNotDistinct)), new Map([['items', columns]]), new Map([['items', { hasRows: true, indexes }]]), { dialect: dialect ?? undefined, diagnostics });
+    return { changes, diagnostics };
+  }
+
+  it('is added with the flag on a dialect that declares nullsNotDistinct', () => {
+    const { changes, diagnostics } = diffItems(true, []);
+    expect(changes).to.deep.equal([{ kind: 'addIndex', table: 'items', detail: { columns: ['TenantId', 'Code'], unique: true, nullsNotDistinct: true, name: 'uq_items_TenantId_Code' }, destructive: false }]);
+    expect(diagnostics).to.deep.equal([]);
+  });
+
+  it('matches a live index that reports the same flag, and only that one', () => {
+    expect(diffItems(true, [liveIndex(true)]).changes).to.deep.equal([]);
+    expect(diffItems(false, [liveIndex(false)]).changes).to.deep.equal([]);
+  });
+
+  it('replaces a live index whose flag differs, as one DESTRUCTIVE addIndex that names the index it replaces', () => {
+    expect(summary(diffItems(true, [liveIndex(false)]).changes)).to.deep.equal(['!addIndex items (index uq_items_TenantId_Code on items changes to NULLS NOT DISTINCT)']);
+    expect(diffItems(true, [liveIndex(false)]).changes.map((c) => c.kind === 'addIndex' && c.detail.replaces)).to.deep.equal(['uq_items_TenantId_Code']);
+    expect(summary(diffItems(false, [liveIndex(true)]).changes)).to.deep.equal(['!addIndex items (index uq_items_TenantId_Code on items changes to NULLS DISTINCT)']);
+  });
+
+  it('is refused with MIG008 on a dialect without nullsNotDistinct, or an unknown one, whether or not the index exists', () => {
+    for (const dialect of [POSTGRES, null]) {
+      for (const indexes of [[], [liveIndex(false)]]) {
+        const { diagnostics } = diffItems(true, indexes, dialect);
+        expect(diagnostics.filter((d) => d.code === 'MIG008').map((d) => d.severity)).to.deep.equal(['error']);
+      }
+    }
+    expect(diffItems(false, [], POSTGRES).diagnostics.filter((d) => d.code === 'MIG008')).to.deep.equal([]);
+  });
+
+  it('replaces no live index another declaration matches: next to a unique column, its NULLS NOT DISTINCT @Index is added', () => {
+    const both = model('Item', 'items', [id(), col('TenantId', { family: 'integer' }), col('Code', { family: 'text', unique: true }, { nullable: true })], {
+      indexes: [{ name: 'items_code_nnd', columns: ['Code'], unique: true, nullsNotDistinct: true }],
+    });
+    const plainCode = { name: 'uq_items_Code', columns: ['Code'], unique: true, primary: false };
+    const changes = diffSchema(target(both), new Map([['items', columns]]), new Map([['items', { hasRows: true, indexes: [plainCode] }]]), { dialect: NND_DIALECT });
+    expect(summary(changes)).to.deep.equal(['addIndex items']);
+    expect(changes.map((c) => (c.kind === 'addIndex' ? [c.detail.name, c.detail.replaces] : []))).to.deep.equal([['items_code_nnd', undefined]]);
+  });
+
+  it('with --base, a flag change is one DESTRUCTIVE addIndex that replaces the live index, and no dropIndex', () => {
+    const changes = diffSchema(target(items(true)), new Map([['items', columns]]), new Map([['items', { hasRows: true, indexes: [liveIndex(false)] }]]), { dialect: NND_DIALECT, base: target(items(false)) });
+    expect(summary(changes)).to.deep.equal(['!addIndex items (index uq_items_TenantId_Code on items changes to NULLS NOT DISTINCT)']);
+  });
+
+  it('reports MIG001 when case-folded twins declare one unique index with different NULL handling', () => {
+    const FOLDING = profile('sqlite', { integer: ['integer'], text: ['text'] }, { caseInsensitiveIdentifiers: true, nullsNotDistinct: true });
+    const twin = (className: string, table: string, nullsNotDistinct: boolean): ModelEntry =>
+      model(className, table, [id(), col('Code', { family: 'text' })], { indexes: [{ columns: ['Code'], unique: true, ...(nullsNotDistinct ? { nullsNotDistinct } : {}) }] });
+    const diagnostics: Diagnostic[] = [];
+    diffSchema(target(twin('A', 'items', true), twin('B', 'Items', false)), new Map(), new Map(), { dialect: FOLDING, diagnostics });
+    expect(codes(diagnostics)).to.deep.equal(['MIG001 index on Items (Code) is declared NULLS NOT DISTINCT and NULLS DISTINCT by B, A']);
+  });
+});

@@ -19,7 +19,7 @@ export class MsSqlInSetStatement extends InSetStatement {
   public Quoter: IdentifierQuoter;
 
   public build(): IQueryStatementResult {
-    const column = _columnWrap(this.Quoter, this._column, this._tableAlias);
+    const column = _columnWrap(this.Quoter, this._column, this._tableAlias, this.IsAggregate);
     const bindings: string[] = [];
 
     const expressions = this.values().map((value) => {
@@ -34,7 +34,7 @@ export class MsSqlInSetStatement extends InSetStatement {
   }
 
   public clone(): IQueryStatement {
-    const clone = new MsSqlInSetStatement(this._column, this._val, this._not, this._tableAlias!);
+    const clone = new MsSqlInSetStatement(this._column, this._val, this._not, this._tableAlias!, this._model);
     // a hand-constructed clone never goes through the container, so the injected
     // quoter has to be carried over explicitly
     clone.Quoter = this.Quoter;
@@ -75,12 +75,16 @@ export function otherCatalog(catalog: string | undefined, database: string | und
   return msSqlEscapeIdentifier(catalog);
 }
 
-/**
- * The `INFORMATION_SCHEMA` filter on the connection's `Options.Schema`, the schema its queries name a table in; none
- * without one (an empty one counts as none).
- */
+/** The connection's `Options.Schema`, the schema its queries name a table in; undefined without one (also an empty one). */
+export function connectionSchema(options: IDriverOptions): string | undefined {
+  const extra: unknown = options.Options;
+  const schema = typeof extra === 'object' && extra !== null && 'Schema' in extra ? extra.Schema : undefined;
+  return typeof schema === 'string' && schema !== '' ? schema : undefined;
+}
+
+/** The `INFORMATION_SCHEMA` filter on the connection's `Options.Schema`; none without one. */
 export function schemaPredicate(options: IDriverOptions): { sql: string; bindings: string[] } {
-  const schema = (options.Options as { Schema?: string } | undefined)?.Schema;
+  const schema = connectionSchema(options);
   return schema ? { sql: ' AND TABLE_SCHEMA=?', bindings: [schema] } : { sql: '', bindings: [] };
 }
 
@@ -100,7 +104,7 @@ export function msSqlTableName(quoter: IdentifierQuoter, table: string, database
 @NewInstance()
 export class MsSqlJoinStatement extends SqlJoinStatement {
   protected qualifiedTable(driver: OrmDriver, table: string): string {
-    return msSqlTableName(this.Quoter, table, driver.Options.Database, (driver.Options.Options as { Schema?: string } | undefined)?.Schema);
+    return msSqlTableName(this.Quoter, table, driver.Options.Database, connectionSchema(driver.Options));
   }
 }
 

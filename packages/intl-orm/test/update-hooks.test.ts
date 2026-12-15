@@ -123,15 +123,18 @@ describe('Translatable.update() in a non-default language', function () {
     expect(updateHookCalls.before).to.eq(0);
   });
 
-  it('resolves without a statement when the only change is a column toSql() does not write (undefined on SQLite)', async () => {
+  it('writes an untranslated column set to undefined as NULL, as the base update() does', async () => {
     const article = await HookedArticle.where('Id', 1).first();
     article.setLanguage('en_GB');
     article.Body = undefined;
 
-    const result = await article.update();
+    let result: unknown;
+    const updates = await updatesOf('hooked_article', async () => (result = await article.update()));
 
-    expect(result).to.deep.eq({ RowsAffected: 0, LastInsertId: 0 });
-    expect((await HookedArticle.where('Id', 1).first()).Body).to.eq('tresc');
+    expect(updates).to.have.length(1);
+    expect(updates[0]).to.contain('Body');
+    expect(result).to.deep.include({ RowsAffected: 1 });
+    expect((await HookedArticle.where('Id', 1).first()).Body).to.eq(null);
   });
 
   it('keeps the translations of two languages and the default text of the row', async () => {

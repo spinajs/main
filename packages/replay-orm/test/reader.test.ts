@@ -1,7 +1,9 @@
 import 'mocha';
 import { expect } from 'chai';
+import { DI } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
-import { ModelBase } from '@spinajs/orm';
+import { ModelBase, QueryMiddleware } from '@spinajs/orm';
+import type { QueryBuilder } from '@spinajs/orm';
 import { historyOf } from '@spinajs/orm-history';
 import { ReplayHistory } from '@spinajs/replay';
 import type { ReplayChange } from '@spinajs/replay';
@@ -79,6 +81,34 @@ describe('HistoryChangeReader', function () {
         expect([...(await reader.current(entity, ['k1', 'k3']))]).to.deep.equal([['k1', doc('k1', 'ann', 'final')]]);
         expect([...(await reader.currentWhere(entity, { owner: 'bob' }, 10)).keys()]).to.deep.equal(['k2', 'k5', 'k7']);
         expect((await reader.coveredSince(entity))?.getTime()).to.be.below(t.getTime());
+      });
+
+      it('asks for every scope on each read that rebuilds rows or answers a state', async () => {
+        class RefuseUnconfined extends QueryMiddleware {
+          afterQueryCreation(): void {}
+          beforeQueryExecution(query: QueryBuilder): void {
+            if (query.Context.unconfined !== undefined) throw new Error(`refused: ${query.Context.unconfined}`);
+          }
+          afterQueryExecution(): void {}
+        }
+        const reads: Record<string, () => Promise<unknown>> = {
+          afterInstant: () => reader.afterInstant(entity, t, { limit: 100 }),
+          latest: () => reader.latest(entity, ['k1']),
+          'latest at an instant': () => reader.latest(entity, ['k1'], t),
+          coveredSince: () => reader.coveredSince(entity),
+        };
+        DI.register(RefuseUnconfined).as(QueryMiddleware);
+        DI.uncache(Array.ofType(QueryMiddleware));
+        try {
+          for (const [name, read] of Object.entries(reads)) {
+            const refused = await failure(read());
+            expect(refused instanceof Error ? refused.message : refused, name).to.match(/^refused: audit trail /);
+          }
+        } finally {
+          DI.unregister(RefuseUnconfined);
+          DI.uncache(RefuseUnconfined);
+          DI.uncache(Array.ofType(QueryMiddleware));
+        }
       });
 
       it('refuses an entity no model is registered for, and a read inside a transaction', async () => {

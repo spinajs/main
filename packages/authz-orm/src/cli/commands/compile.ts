@@ -4,10 +4,10 @@ import { dirname, resolve } from 'node:path';
 import { AuthzDomains } from '@spinajs/authz';
 import type { PolicyIR } from '@spinajs/authz-ir';
 import { Command, Option } from '@spinajs/cli';
+import type { ModelBase } from '@spinajs/orm';
 
-import { recordPolicyVersion } from '../../changelog/policy-version.js';
 import { ormDomain } from '../../host.js';
-import { compileDomainPolicy } from '../../policy/compile.js';
+import { compileDomainPolicy, sourceConflicts } from '../../policy/compile.js';
 import { AuthzOrmCliCommand } from '../base.js';
 
 interface CompileOptions {
@@ -29,7 +29,15 @@ const notFound = (e: unknown): boolean => e instanceof Error && 'code' in e && e
 @Option('--check', false, 'write nothing; exit code 1 when the file holds a different policy')
 @Option('--record', false, 'store the policy in authz_policy_version, as a booting app with a decision log does')
 export class CompileCommand extends AuthzOrmCliCommand {
+  /** Set by `execute()` from `--record`, the only run that needs authz_policy_version. */
+  private recording = false;
+
+  protected async records(): Promise<ReadonlyArray<typeof ModelBase>> {
+    return this.recording ? [(await import('../../changelog/policy-version.js')).PolicyVersionRecord] : [];
+  }
+
   public async execute(options: CompileOptions): Promise<void> {
+    this.recording = options.record === true;
     await this.command(
       () => {
         if (options.live === true && options.record === true) throw new Error('authz:compile: --record stores policy versions, which never include stored policy; drop --live');
@@ -41,6 +49,8 @@ export class CompileCommand extends AuthzOrmCliCommand {
         const service = await (await this.Container.resolve(AuthzDomains)).service(domain);
         const policy = await compileDomainPolicy(domain, service, { stored });
         for (const c of policy.conflicts) this.out(`conflict ${c.path}: ${c.message}`);
+        const redefined = await sourceConflicts(policy.conflicts);
+        if (redefined.length > 0) throw new Error(`authz:compile: ${redefined.map((c) => c.path).join(', ')} redefine what a registered IRFragmentSource declares; nothing written`);
         const invalid = ir.validateIR(policy.ir);
         for (const d of invalid) this.out(`invalid ${d.code} ${d.path}: ${d.message}`);
         if (invalid.length > 0) throw new Error(`authz:compile: the policy IR of domain ${domain} is invalid; nothing written`);
@@ -56,7 +66,10 @@ export class CompileCommand extends AuthzOrmCliCommand {
         this.out(`policyHash ${policy.hash}${stored === 'include' ? ' (effective policy, not a policy version)' : ''}`);
         const opaque = policy.ir.opaque.map((o) => o.name);
         this.out(`opaque ${opaque.length}${opaque.length > 0 ? `: ${opaque.join(', ')}` : ''}`);
-        if (options.record === true) this.out((await recordPolicyVersion(policy.hash, policy.canonical)) ? `recorded ${policy.hash}` : `already recorded ${policy.hash}`);
+        if (this.recording) {
+          const { recordPolicyVersion } = await import('../../changelog/policy-version.js');
+          this.out((await recordPolicyVersion(policy.hash, policy.canonical)) ? `recorded ${policy.hash}` : `already recorded ${policy.hash}`);
+        }
       },
     );
   }
