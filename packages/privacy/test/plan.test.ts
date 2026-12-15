@@ -1,11 +1,18 @@
 import 'mocha';
 import { expect } from 'chai';
+import { ModelBase, Primary } from '@spinajs/orm';
 
 import { cascadePlan, graphFromOrm } from '../src/index.js';
 import type { GraphEdge, PersonalModels, RelationGraph } from '../src/index.js';
 import { Order, OrderNote, User, Newsletter } from './models/shop.js';
 import { Customer, CustomerNote, GRAPH_MODELS, Message, OrderItem, Team, TeamMember, TeamSettings } from './models/graph.js';
+import { byText } from '../src/graph.js';
 import { boot, shutdown } from './support/db.js';
+
+class Seat extends ModelBase<Seat> {
+  @Primary() public TeamId: number;
+  @Primary() public UserId: number;
+}
 
 const TABLE = new Map(
   Object.entries({
@@ -133,7 +140,8 @@ describe('cascadePlan', () => {
   it('never enters another data-subject model', () => {
     const plan = cascadePlan(customerGraph, 'User', customerModels);
     expect(plan.steps.map((s) => s.model)).to.not.include.members(['Customer', 'CustomerNote']);
-    expect(plan.otherSubjects).to.include('CustomerNote');
+    expect(plan.otherSubjects).to.deep.eq(['CustomerNote']);
+    expect(cascadePlan(customerGraph, 'Customer', customerModels).otherSubjects).to.not.include('User');
     expect(plan.unreachable).to.deep.eq([]);
     expect(cascadePlan(customerGraph, 'Customer', customerModels).steps.map((s) => s.model)).to.deep.eq(['CustomerNote', 'Customer']);
   });
@@ -209,6 +217,12 @@ describe('cascadePlan out of the steps and into deleted rows', () => {
     expect(keysOf(plan.steps.find((s) => s.model === 'NewsletterClick')!.paths)).to.deep.eq([['NewsletterClick.UserId']]);
   });
 
+  it('checks a key an earlier delete step was not entered through', () => {
+    const g = graphOf([...BASE, CLICK_USER, 'NewsletterClick.NewsletterId>Newsletter.Id']);
+    const plan = cascadePlan(g, 'User', modelsOf(['User'], { User: USER, Newsletter: NEWSLETTER_DELETE, NewsletterClick: { erase: 'delete', columns: ['Ip'] } }));
+    expect(plan.blocked.map((b) => [b.model, b.edge?.column, b.reason])).to.deep.eq([['NewsletterClick', 'NewsletterId', 'references-deleted-rows']]);
+  });
+
   it('blocks a delete inside a cycle', () => {
     const g = graphOf(['Post.AuthorId>User.Id', 'Post.ThreadId>Thread.Id', 'Thread.LastPostId?>Post.Id']);
     const plan = cascadePlan(g, 'User', modelsOf(['User'], { User: USER, Post: { erase: 'delete', columns: ['Body'] }, Thread: { erase: 'delete', columns: ['Title'] } }));
@@ -223,5 +237,14 @@ describe('graphFromOrm', () => {
     await boot({ extra: [...GRAPH_MODELS.keys()] });
     const allFixtureModels = [User, Order, OrderNote, Newsletter, Team, TeamMember, TeamSettings, Message, Customer, CustomerNote, OrderItem];
     expect(normalise(graphFromOrm(allFixtureModels))).to.deep.eq(normalise(fullGraph));
+  });
+
+  it('gives a model with a composite primary key no pk', () => {
+    const models = graphFromOrm([Seat, Order]).models;
+    expect([models.get('Seat')?.pk, models.get('Order')?.pk]).to.deep.eq(['', 'Id']);
+  });
+
+  it('sorts in code-point order, whatever the host locale', () => {
+    expect(['b', 'B', 'a', 'ch', 'h'].sort(byText)).to.deep.eq(['B', 'a', 'b', 'ch', 'h']);
   });
 });

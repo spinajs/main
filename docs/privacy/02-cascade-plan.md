@@ -27,6 +27,11 @@ a `@HasManyToMany` gives the junction's two keys (with `via` naming the junction
 one edge. `nullable` comes from the referencing column once the ORM read the table, else it is `undefined`. Read the
 graph after the ORM has loaded its models: relation targets are resolved then.
 
+The graph knows only declared relations: declare every key to a data-subject model as a relation. An undeclared
+`TeamMember.UserId` leaves `TeamMember` unowned, so it is entered through `Team` and every member row of the
+subject's teams joins the plan. A model with no primary key, or a composite one, has `pk: ''`: its rows have no single
+key to be written by.
+
 ## Rules
 
 1. The subject model is a step once, with `paths: [[]]`.
@@ -43,8 +48,8 @@ graph after the ORM has loaded its models: relation targets are resolved then.
 7. **Actions.** A reached model with personal columns gets its model's `erase` (`blank` by default, or `delete`); a
    reached model without personal columns gets `keep`, so the report shows what stays.
 8. **Coverage.** The planner runs rules 1-5 for every subject model. A personal model another subject's plan reaches is
-   listed in `otherSubjects` (informational); a personal model no plan reaches, as a step or outward, is listed in
-   `unreachable`.
+   listed in `otherSubjects` (informational; the subject models themselves are not listed); a personal model no plan
+   reaches, as a step or outward, is listed in `unreachable`.
 
 9. **Outward.** From the subject row and from every `blank` or `delete` step, a key that points one hop out to a
    personal model is followed into `outward`: `User.AddressId → Address` takes 42's address. It is never followed
@@ -55,9 +60,11 @@ graph after the ORM has loaded its models: relation targets are resolved then.
 10. **References to deleted rows.** Every key into a `delete` step, from a model in the plan or not and whatever its
     action, is checked: a nullable key becomes a `nullify` step (its rows get `NULL` there before the delete, whoever
     they belong to); a `NOT NULL` key is `blocked` with `references-deleted-rows`, a key of unknown nullability
-    (the table was not read) with `unknown-nullability`. A `delete` step that runs earlier is not checked: it
-    removes its own rows. A database `ON DELETE CASCADE` therefore never removes a row the plan leaves, and a foreign
-    key never fails halfway through.
+    (the table was not read) with `unknown-nullability`. A `delete` step that runs earlier and was entered through that
+    key is not checked: it removes every row that holds the key. One entered only through another key is checked:
+    `NewsletterClick(UserId, NewsletterId)` set to `delete` is entered through `UserId`, so the clicks of other users
+    on the subject's newsletters still hold `NewsletterId`. A database `ON DELETE CASCADE` therefore never removes a
+    row the plan leaves, and a foreign key never fails halfway through.
 11. **Cycles.** A `delete` step inside a cycle is `blocked` with `delete-in-cycle`: no order deletes it without a
     dangling key.
 
@@ -89,9 +96,10 @@ plan of a user holds neither, even for the customers that user manages. `Custome
 `ReviewerId`, so it is entered only there, and `onlyThrough` is `['ReviewerId']`. The items of 42's orders that
 someone else reviewed are neither exported nor erased with 42.
 
-**A self reference that is not a subject.** `OrderNote.ReplyToId → OrderNote` pulls every reply to the subject's
-notes into the plan, wherever the reply sits, possibly on another person's order: `OrderNote` has a path through
-`OrderId` and a longer one through `ReplyToId`.
+**A self reference that is not a subject.** `OrderNote.ReplyToId → OrderNote` pulls the direct replies to the
+subject's notes into the plan, wherever a reply sits, possibly on another person's order: `OrderNote` has a path
+through `OrderId` and a longer one through `ReplyToId`. The walk does not enter `OrderNote` twice on one path (rule 5),
+so a reply to a reply is not reached.
 
 **Two keys to the subject.** `Message(SenderId → User, RecipientId → User)` has a path per key. A message between 42
 and 7 belongs to both: exporting either includes it, erasing either blanks it.

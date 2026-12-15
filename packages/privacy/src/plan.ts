@@ -1,5 +1,6 @@
 import { InvalidArgument } from '@spinajs/exceptions';
 
+import { byText } from './graph.js';
 import type { GraphEdge, RelationGraph } from './graph.js';
 
 export type StepAction = 'blank' | 'delete' | 'keep';
@@ -126,8 +127,8 @@ function deleteChecks(graph: RelationGraph, edges: readonly GraphEdge[], steps: 
   for (const d of steps.filter((s) => s.action === 'delete')) {
     if (cyclic.has(d.model)) blocked.push({ model: d.model, reason: 'delete-in-cycle' });
     for (const e of edges.filter((x) => x.to === d.model)) {
-      // A delete step that runs earlier removes its referencing rows itself.
-      if (earlier.has(e.from)) continue;
+      // Only an earlier delete entered through this key removes every row that holds it.
+      if (earlier.has(e.from) && steps.some((s) => s.model === e.from && s.paths.some((p) => p.at(-1) === e))) continue;
       if (e.nullable === true) nullify.push({ model: e.from, table: tableOf(graph, e.from), edge: e });
       else blocked.push({ model: e.from, edge: e, reason: e.nullable === false ? 'references-deleted-rows' : 'unknown-nullability' });
     }
@@ -159,14 +160,14 @@ const longest = (paths: readonly (readonly GraphEdge[])[]): number => Math.max(.
 /** The erasure order of one subject model's rows and of every row that belongs to them, from the relation graph alone. */
 export function cascadePlan(graph: RelationGraph, subjectModel: string, models: PersonalModels): ErasurePlan {
   if (!models.subjects.has(subjectModel)) throw new InvalidArgument(`cascadePlan: ${subjectModel} is no @DataSubject model`);
-  const edges = [...graph.edges].sort((a, b) => `${a.from}.${a.column}>${a.to}`.localeCompare(`${b.from}.${b.column}>${b.to}`));
+  const edges = [...graph.edges].sort((a, b) => byText(`${a.from}.${a.column}>${a.to}`, `${b.from}.${b.column}>${b.to}`));
   const owned = new Set(edges.filter((e) => models.subjects.has(e.to) && !models.subjects.has(e.from)).map((e) => e.from));
   const reached = new Map([...models.subjects].map((s) => [s, reach(edges, s, models.subjects, owned)]));
   const own = reached.get(subjectModel)!;
 
   const ordered = parts(edges, [...own.keys()].sort());
   const cyclic = new Set(ordered.filter((p) => p.length > 1 || edges.some((e) => e.from === p[0] && e.to === p[0])).flat());
-  const steps = ordered.flatMap((part) => part.sort((a, b) => longest(own.get(b)!) - longest(own.get(a)!) || a.localeCompare(b)).map((m) => stepOf(graph, m, own.get(m)!, models, m === subjectModel || !owned.has(m) ? undefined : onlyThroughOf(edges, m, subjectModel, own))));
+  const steps = ordered.flatMap((part) => part.sort((a, b) => longest(own.get(b)!) - longest(own.get(a)!) || byText(a, b)).map((m) => stepOf(graph, m, own.get(m)!, models, m === subjectModel || !owned.has(m) ? undefined : onlyThroughOf(edges, m, subjectModel, own))));
 
   const outward = outwardEdges(edges, subjectModel, own, models, owned);
   const covered = new Map([...reached].map(([s, paths]) => [s, new Set([...paths.keys(), ...outwardEdges(edges, s, paths, models, owned).map((e) => e.to)])]));
@@ -176,7 +177,7 @@ export function cascadePlan(graph: RelationGraph, subjectModel: string, models: 
     subject: subjectModel,
     steps,
     unreachable: personal.filter((m) => ![...covered.values()].some((set) => set.has(m))),
-    otherSubjects: personal.filter((m) => !covered.get(subjectModel)!.has(m) && elsewhere(m)),
+    otherSubjects: personal.filter((m) => !models.subjects.has(m) && !covered.get(subjectModel)!.has(m) && elsewhere(m)),
     outward: outward.map((edge) => ({ model: edge.to, table: tableOf(graph, edge.to), edge, columns: models.personal.get(edge.to)?.columns ?? [] })),
     ...deleteChecks(graph, edges, steps, cyclic),
   };
