@@ -85,7 +85,9 @@ the route started, the route does not run either.
 While the route of a claimed key runs, `req.storage.IdempotencyKey` holds the key as the store keeps it: the SHA-256 hex
 of the scope and the header (`IdempotencyService.scopedKey()`), never the header itself, so a client's text does not
 travel further. A replay, a refused claim and a route without a key leave it unset. It is there for the audit trail:
-the hash ties a request's audit events to its `__idempotency` row.
+the hash ties a request's audit events to its `__idempotency` row. The hash is not salted: whoever reads it and knows
+the route and the caller can confirm a guessed key. Send random keys (a UUID) rather than guessable ones such as an
+order number and a date.
 
 ### Headers of a replay
 
