@@ -176,6 +176,8 @@ trails that record what happened:
 What acts for the tenant goes, each through the data part of the package that keeps it. These parts delete; they
 write nothing into an export.
 
+- `@spinajs/tenancy/idempotency` (part `idempotency`, order 910): the idempotency records claimed in the tenant, stored replies included. A record claimed before the migration `Idempotency_2026_12_02_00_00_00` names no tenant and stays until its TTL, as does the reply of a socket command.
+
 <!-- one line per control-plane part; the branches v4-tl-05a to v4-tl-05e each add theirs -->
 
 The tenant is `deleting` from the first step: no request, job or command of it is admitted, at once in a process that

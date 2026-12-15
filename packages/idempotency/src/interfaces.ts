@@ -21,6 +21,8 @@ export interface IdempotencyClaimOptions {
   now: number;
   /** Stored for operators only: the key is already a hash of it. */
   namespace?: string;
+  /** The tenant of the scope, stored so that the tenant's deletion removes the record. */
+  tenant?: string;
 }
 
 export interface IdempotencyScope {

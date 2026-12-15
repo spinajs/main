@@ -11,6 +11,15 @@ import { OrmIdempotencyStore } from './orm-store.js';
 import { IdempotencyStore } from './store.js';
 import type { IdempotencyHeld, IdempotencyOutcome, IdempotencyRunOptions, IdempotencyScope, StoredReply } from './interfaces.js';
 
+const TENANT_PART = 'tenant:';
+const ALL_TENANTS_PART = `${TENANT_PART}*`;
+
+/** The tenant part `@spinajs/tenancy-http` adds (`tenant:<id>`); the all-tenants part `tenant:*` names none. */
+function tenantOf(scope: IdempotencyScope): string | undefined {
+  const part = scope.parts?.find((p) => p.startsWith(TENANT_PART) && p !== ALL_TENANTS_PART);
+  return part?.slice(TENANT_PART.length);
+}
+
 export interface IdempotencyServiceAcquireOptions {
   fingerprint?: string;
   lease?: string | number;
@@ -85,6 +94,7 @@ export class IdempotencyService extends AsyncService {
     return this.Leases.acquire(this.scopedKey(scope, key), {
       fingerprint: opts.fingerprint,
       namespace: scope.namespace,
+      tenant: tenantOf(scope),
       leaseMs: opts.lease === undefined ? undefined : this.ttlOf(opts.lease, 'lease'),
     });
   }
@@ -143,6 +153,15 @@ export class IdempotencyService extends AsyncService {
   public async sweep(limit = this.SweepBatch): Promise<number> {
     await this.syncClock();
     return this.Store.sweep(this.Time.now(), limit);
+  }
+
+  /** Removes every record claimed in `tenant`, whatever its state, `idempotency.sweepBatch` at a time; answers how many. */
+  public async forgetTenant(tenant: string): Promise<number> {
+    let removed = 0;
+    for (let batch = await this.Store.forgetTenant(tenant, this.SweepBatch); batch > 0; batch = await this.Store.forgetTenant(tenant, this.SweepBatch)) {
+      removed += batch;
+    }
+    return removed;
   }
 
   protected async complete(handle: IdempotencyHandle, scope: IdempotencyScope, reply: StoredReply, ttlMs: number): Promise<void> {
