@@ -63,6 +63,10 @@ const LOCKED_KINDS = "'r', 'p', 'm', 'f'";
 // Sequences too: an unqualified nextval() of a held connection then fails instead of reaching a sequence of a later schema.
 const TOMBSTONED_KINDS = "'r', 'p', 'v', 'm', 'f', 'S'";
 
+// A name PostgreSQL keeps as written without quotes, of at most NAMEDATALEN - 1 bytes (ASCII only, so characters are bytes).
+const UNQUOTED_NAME = /^[a-z_][a-z0-9_]{0,62}$/;
+const SYSTEM_SCHEMAS = new Set(['public', 'information_schema']);
+
 /** A lock of the drop (its LOCK, or the DROP's own) was not granted within the timeout; thrown inside the transaction so that it rolls back. */
 class RelationsHeld extends Error {}
 
@@ -96,6 +100,13 @@ export class PostgresSchemaOperations extends SchemaOperations {
 
   public commentStatement(schema: string, comment: string): string {
     return `COMMENT ON SCHEMA ${pgEscapeIdentifier(schema)} IS ${pg.escapeLiteral(comment)}`;
+  }
+
+  public nameRefusal(schema: string): string | undefined {
+    if (!UNQUOTED_NAME.test(schema)) return 'a-z, 0-9 and "_", not starting with a digit, at most 63 bytes';
+    if (schema.startsWith('pg_')) return 'pg_* names are reserved for system schemas';
+    if (SYSTEM_SCHEMAS.has(schema)) return `${schema} is a schema PostgreSQL makes itself`;
+    return undefined;
   }
 
   public async drop(schema: string, drop: ISchemaDrop): Promise<SchemaDropResult> {

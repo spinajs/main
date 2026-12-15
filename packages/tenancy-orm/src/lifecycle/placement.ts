@@ -11,10 +11,7 @@ import { placementName, tenantRouter } from '../placements.js';
 import { TenantModels } from '../tenant-models.js';
 
 const PLAIN_ID = /^[a-z0-9_]{1,61}$/;
-const RESERVED = new Set(['public', 'information_schema']);
 const PAGE = 500;
-
-export const TENANT_SCHEMA_PATTERN = /^[a-z_][a-z0-9_]{0,62}$/;
 
 /**
  * The schema of tenant `id`: an unquoted PostgreSQL name of at most 63 bytes, the same for the same id. The
@@ -35,11 +32,12 @@ export function placedBaseDrivers(orm: Orm): OrmDriver[] {
   });
 }
 
+/** The driver of every base judges the name: a base whose driver has no schema operations refuses it (TEN006). */
 export function checkTenantSchema(schema: string, bases: readonly OrmDriver[]): void {
-  if (!TENANT_SCHEMA_PATTERN.test(schema) || schema.startsWith('pg_') || RESERVED.has(schema)) {
-    throw new InvalidArgument(`tenancy-orm: "${schema}" is not a schema name a tenant can have (a-z, 0-9 and "_", at most 63, not pg_*, public or information_schema)`, 'placement');
-  }
+  if (bases.length === 0) throw new InvalidArgument(`tenancy-orm: no schema-mode connection can judge the schema name "${schema}"`, 'placement');
   for (const base of bases) {
+    const refusal = askSchemaDriver(base, () => base.schemaNameRefusal(schema));
+    if (refusal !== undefined) throw new InvalidArgument(`tenancy-orm: "${schema}" is not a schema name a tenant can have on connection ${base.Options.Name} (${refusal})`, 'placement');
     if (isolationSchemasOf(base).includes(schema)) throw new InvalidArgument(`tenancy-orm: "${schema}" is the shared schema of connection ${base.Options.Name}`, 'placement');
   }
 }

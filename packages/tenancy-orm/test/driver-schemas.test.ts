@@ -1,12 +1,13 @@
 import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
-import { InvalidOperation, NotSupported } from '@spinajs/exceptions';
+import { InvalidArgument, InvalidOperation, NotSupported } from '@spinajs/exceptions';
 import { ormConnection } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 import { TenantUnavailable } from '@spinajs/tenancy';
 
 import { SchemaTenantProvisioner, refreshPlacedColumns } from '../src/index.js';
+import { checkTenantSchema } from '../src/lifecycle/placement.js';
 import { tenantPool } from '../src/placements.js';
 import { ContractDoc, ContractNote, FakeCatalog, FakeSchemas, bootContractApp } from './support/placement-contract.js';
 import { inTenant } from './support/scope.js';
@@ -88,6 +89,8 @@ describe('schema mode asks the driver of the connection', function () {
         await expect(provisioner.owner(ormConnection('pc'), 't_acme')).to.be.rejectedWith(NotSupported, refusal);
         await expect(provisioner.create(ormConnection('pc'), 't_acme', 'acme', T1)).to.be.rejectedWith(NotSupported, refusal);
         await expect(provisioner.drop(ormConnection('pc'), 't_acme', 'acme', T1)).to.be.rejectedWith(NotSupported, refusal);
+        expect(() => checkTenantSchema('t_acme', [ormConnection('pc')])).to.throw(NotSupported, refusal);
+        expect(() => checkTenantSchema('t_acme', [])).to.throw(InvalidArgument, 'no schema-mode connection can judge the schema name "t_acme"');
       } finally {
         catalog.marked = true;
       }
