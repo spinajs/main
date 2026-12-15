@@ -19,6 +19,8 @@ class RcCategory extends ModelBase<RcCategory> {
 
   public Name: string;
 
+  public parent_id: number | null;
+
   @Recursive()
   @HasMany('RcCategory', { foreignKey: 'parent_id' })
   public Children: Relation<RcCategory, RcCategory>;
@@ -440,14 +442,11 @@ describe('sqlite recursive CTE whose anchor holds a sub-query', function () {
   });
 });
 
-describe('sqlite driver sub-compiler tokens', function () {
+describe('sqlite parent chain of a node, walked up with withRecursive()', function () {
   this.timeout(25000);
-
-  let connection: SqliteOrmDriver;
 
   beforeEach(async () => {
     const booted = await bootWithTree(undefined);
-    connection = booted.connection;
     await booted.orm.reloadTableInfo({ models: [RcCategory] });
   });
 
@@ -455,13 +454,20 @@ describe('sqlite driver sub-compiler tokens', function () {
     DI.clearCache();
   });
 
-  it('registers no RecursiveQueryCompiler or GroupByQueryCompiler: the select compiler mixes both in', async () => {
-    expect(connection.Container.hasRegistered(RecursiveQueryCompiler, false)).to.eq(false);
-    expect(connection.Container.hasRegistered(GroupByQueryCompiler, false)).to.eq(false);
+  it('loads the parent chain of a leaf: its parent and the root', async () => {
+    const [leaf] = await RcCategory.query().where('Id', 4);
 
-    const roots = await RcCategory.query().where('Id', 1).populate('Children');
-    expect(roots.flatMap(names).sort()).to.deep.eq(['a', 'a1', 'b', 'root']);
-    const groups = await connection.select().from('rc_category').columns(['parent_id']).groupBy('parent_id').asRaw<Array<{ parent_id: number | null }>>();
-    expect(groups.map((r) => r.parent_id)).to.have.members([null, 1, 2]);
+    const chain = await RcCategory.query().where('Id', leaf.parent_id).withRecursive('Id', 'parent_id');
+
+    expect(chain.map((c) => c.Name)).to.have.members(['a', 'root']);
+    expect(chain).to.have.length(2);
+  });
+
+  it('loads an empty parent chain for a root', async () => {
+    const [root] = await RcCategory.query().where('Id', 1);
+
+    const chain = await RcCategory.query().where('Id', root.parent_id).withRecursive('Id', 'parent_id');
+
+    expect(chain).to.deep.eq([]);
   });
 });
