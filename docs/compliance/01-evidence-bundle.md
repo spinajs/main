@@ -34,11 +34,12 @@ The manifest's `authz.ir` is the canonical policy IR `spinajs build` copied from
     "accountant": { "invoice:approve": "always", "invoice:read": "always" },
     "clerk": { "invoice:approve": "never", "invoice:read": "always" }
   },
-  "everyone": {}
+  "everyone": {},
+  "opaque": {}
 }
 ```
 
-`always`: the role grants the permission over an unconditional path. `conditional`: only under a condition, or through a part the analysis cannot see. `everyone` lists, per permission, what any principal holds whatever its roles (an `anyone` term, or an opaque part that may grant it). A manifest without `authz.ir` omits the section with a note; an `authz.ir` that is not a valid policy IR throws `InvalidArgument`, since the build never writes one.
+`always`: the role grants the permission over an unconditional path. `conditional`: only under a condition, or through a part the analysis cannot see. `everyone` lists, per permission, what any principal holds whatever its roles (an `anyone` term, or an opaque part that may grant it). `opaque` lists, per permission, the parts the analysis cannot see (a model, a combinator or a condition function the IR only names): they are why a cell is `conditional`. A manifest without `authz.ir` omits the section with a note; an `authz.ir` that is not a valid policy IR, at any depth, throws `InvalidArgument`, since the build never writes one.
 
 ## `entry-points`
 
