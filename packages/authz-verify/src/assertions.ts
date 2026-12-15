@@ -273,6 +273,11 @@ function companionsMayHold(ir: PolicyIR, m: RewriteAutomaton, state: string): bo
   return ir.principal.companions !== 'refuse' && m.readsFrom(state).some((r) => own(ir.types[r.type].relations, r.relation) && ir.types[r.type].relations[r.relation].companionsHold === true);
 }
 
+/** Both permissions have a path and either may read a marked relation: a companion may give a principal of another type both. */
+function companionsMeet(ir: PolicyIR, m: RewriteAutomaton, sides: ReadonlyArray<{ state: string; accepted: readonly unknown[] }>): boolean {
+  return sides.every((side) => side.accepted.length > 0) && sides.some((side) => companionsMayHold(ir, m, side.state));
+}
+
 /** Exact `separated` on the monotone fragment: two paths with one principal type give one principal both permissions. */
 async function exactSeparated(ir: PolicyIR, a: Permission, b: Permission): Promise<Verdict> {
   const m = new RewriteAutomaton(ir);
@@ -283,8 +288,10 @@ async function exactSeparated(ir: PolicyIR, a: Permission, b: Permission): Promi
   if (!ea.monotone || !eb.monotone) return { result: 'unknown', engine: 'exact', opaque };
   // `explore` keeps one path per holder, so the kept paths may miss a principal type both permissions admit.
   const meet = typesMeet(m.acceptedTypes(sa), m.acceptedTypes(sb));
-  // A companion holds a marked relation for the principal, so a principal of another type may meet it.
-  const companionsMeet = ea.accepted.length > 0 && eb.accepted.length > 0 && (companionsMayHold(ir, m, sa) || companionsMayHold(ir, m, sb));
+  const companions = companionsMeet(ir, m, [
+    { state: sa, accepted: ea.accepted },
+    { state: sb, accepted: eb.accepted },
+  ]);
   let undecided = false;
   for (const x of ea.accepted) {
     for (const y of eb.accepted) {
@@ -295,7 +302,7 @@ async function exactSeparated(ir: PolicyIR, a: Permission, b: Permission): Promi
       undecided = true;
     }
   }
-  return { result: undecided || meet || companionsMeet ? 'unknown' : 'holds', engine: 'exact', opaque };
+  return { result: undecided || meet || companions ? 'unknown' : 'holds', engine: 'exact', opaque };
 }
 
 /** The relations whose members are members, through subject sets at any depth, of a relation the selector names. */
