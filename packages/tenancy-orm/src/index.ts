@@ -29,6 +29,7 @@ export { TENANCY_CONNECTION, TENANTS_TABLE } from './connection.js';
 export { TenantModel } from './models/TenantModel.js';
 export { Tenants_2026_11_16_00_00_00 } from './migrations/Tenants_2026_11_16_00_00_00.js';
 export { Tenants_2026_12_01_00_00_00 } from './migrations/Tenants_2026_12_01_00_00_00.js';
+export { TenancyBridges_2026_12_03_00_00_00 } from './migrations/TenancyBridges_2026_12_03_00_00_00.js';
 export type { LifecycleExport, LifecycleFailure, LifecycleOperation, LifecycleOperationKind, TenantLifecycleState, TenantSuspension } from './lifecycle/state.js';
 export { LIFECYCLE_LEASE_MS } from './lifecycle/lease.js';
 export { TenantLifecycle, TenantSeeder } from './lifecycle/contracts.js';
@@ -43,6 +44,9 @@ export { EXPORT_FORMAT, tenantDataParts } from './lifecycle/export.js';
 export { NoTenantLifecycleEvents, TenantLifecycleEvents, recordLifecycleEvent } from './lifecycle/events.js';
 export type { TenantLifecycleAction, TenantLifecycleEvent } from './lifecycle/events.js';
 export { lifecycleBridges } from './lifecycle/bridges.js';
+export { TENANCY_BRIDGES_TABLE } from './connection.js';
+// Registers the listeners that record this process's bridges when an Orm resolves and when a bridge registers.
+export { knownBridges, recordProcessBridges } from './lifecycle/known-bridges.js';
 // Registers the schema of tenancy.lifecycle and the bootstrapper that warns of a drain of 0 in production.
 export { TENANCY_LIFECYCLE_CONFIGURATION_SCHEMA, TENANCY_LIFECYCLE_DEFAULTS, TenancyLifecycleBootstrapper, TenantDeletionStopped, lifecycleDrainMs } from './lifecycle/delete.js';
 export type { TenantDataModel, TenantDataPlan } from './lifecycle/walker.js';

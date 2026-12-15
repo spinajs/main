@@ -46,7 +46,8 @@ export abstract class TenantLifecycle {
   public abstract resume(id: string): Promise<void>;
   public abstract migrate(id: string): Promise<MigrationReport>;
   public abstract export(id: string, target: { fs: string; path: string }): Promise<ExportReport>;
-  public abstract delete(id: string, options: { reason: string; keepExport?: boolean }): Promise<void>;
+  /** `leaveBridges`: bridge modules the tenant was served with that the application no longer has; their data stays, and the audit event says so. */
+  public abstract delete(id: string, options: { reason: string; keepExport?: boolean; leaveBridges?: readonly string[] }): Promise<void>;
 }
 
 /** The data a new tenant starts with; every registered seeder runs once while the tenant is provisioned. */
