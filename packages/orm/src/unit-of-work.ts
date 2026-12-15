@@ -97,11 +97,7 @@ export class UnitOfWork {
    */
   public static sharesTransaction(root: OrmDriver, connection: string | null, model?: Class<ModelBase>): boolean {
     const other = DI.resolve(ORM_CONNECTION, [connection, model]);
-    if (other === root) {
-      return true;
-    }
-
-    return !!other && !!root.Options.SharedServer && other.Options.SharedServer === root.Options.SharedServer && other.Options.Driver === root.Options.Driver;
+    return !!other && root.sharesServerWith(other);
   }
 
   /**

@@ -42,10 +42,10 @@ spinajs build [--tsconfig <path>] [-o, --out <path>] [--no-schemas] [--fail-on-w
 | `--tsconfig <path>` | `tsconfig.json` | Application `tsconfig`; its folder is the app root |
 | `-o, --out <path>` | `app.manifest.json` | Manifest to write |
 | `--schemas` / `--no-schemas` | `--schemas` | Derive JSON Schemas from types, or skip |
-| `--fail-on-warning` | off | Exit 1 on an analyzer warning |
+| `--fail-on-warning` | off | Exit 1 on an analyzer warning of the app; a warning of an installed package is printed, marked `(from package <name>)`, and does not count |
 | `--allow-no-dirs` | off | Build an app whose `system.dirs` name none of its folders |
 
-Exit code 1 on an analyzer error, on `CMP007`, on `CLI002` (the written manifest fails its JSON Schema and is removed), and with `--fail-on-warning` on a warning. Full behaviour: [`build`](README.md#build).
+Exit code 1 on an analyzer error, on `CMP007`, on `CLI002` (the written manifest fails its JSON Schema and is removed), and with `--fail-on-warning` on a warning of the app. Full behaviour: [`build`](README.md#build).
 
 ### `doctor`
 
@@ -58,7 +58,7 @@ spinajs doctor [-m, --manifest <path>] [-c, --config] [-f, --format <format>] [-
 | `-m, --manifest <path>` | `app.manifest.json` | Manifest written by `spinajs build` |
 | `-c, --config` | off | Also validate `system.dirs` and conditional registrations against the loaded configuration |
 | `-f, --format <format>` | `text` | `text`, `json` or `github` (workflow annotations) |
-| `--fail-on <severity>` | `error` | `warning` or `error`: the lowest severity that gives exit code 1 |
+| `--fail-on <severity>` | `error` | `warning` or `error`: the lowest severity that gives exit code 1. A warning of an installed package does not count |
 
 Output goes to stdout: one line per diagnostic in the `text` and `github` formats, a single JSON line in `json`. A manifest that cannot be read is reported as a diagnostic with code `DOCTOR` and severity `error`, and the exit code is 1. Rules and formats: [spinajs doctor](../compiler/doctor.md).
 
@@ -73,7 +73,7 @@ spinajs upgrade --to 4 [--dry-run]
 | `--to <major>` | Required. The only supported value is `4`; any other value throws `Unsupported target major` |
 | `--dry-run` | List the files that would change, write nothing |
 
-Run it from the package root: it visits the files `tsconfig.json` matches. It logs each changed file, each warning to check by hand (`file:line message`) and each file left untouched because a transform failed; a failed file sets exit code 1. It warns when it found no source files. Steps the codemod cannot do are in [Upgrading to 4.0](../upgrading/4.0.md).
+Run it from the package root: it visits the files `tsconfig.json` matches. It logs each changed file, each warning to check by hand (`file:line message`) and each file left untouched because a transform failed; a failed file sets exit code 1. It warns when it found no source files.
 
 ### `manifest:diff`
 
@@ -220,10 +220,12 @@ The `@spinajs/orm-cli` commands are described in [`@spinajs/orm-cli`](../orm-cli
 
 | Command | Exit code 1 when |
 | --- | --- |
-| `build` | An analyzer error, `CMP007`, `CLI002`, or a warning with `--fail-on-warning` |
-| `doctor` | A diagnostic reaches `--fail-on` (default `error`) |
+| `build` | An analyzer error, `CMP007`, `CLI002`, or a warning of the app with `--fail-on-warning` |
+| `doctor` | A diagnostic reaches `--fail-on` (default `error`); a warning of an installed package never does |
 | `upgrade` | A transform failed on a file |
 | `manifest:diff` | `--fail-on breaking` and the diff is breaking or the head lost its policy IR; `--fail-on widening` and, in addition, access widened or could not be compared |
 | `authz:verify` | A diagnostic reaches `--fail-on` (default `error`); under `--fail-on bounded` an error, a bounded holds (`AZV007`) or an undecided assertion (`AZV003` "not decided", `AZV090`) |
 
 A command that throws (a missing optional package, an unreadable manifest in `manifest:diff` or a generator) makes the bin log the message and exit with code `-1` ([Running the CLI](01-running-the-cli.md#exit-codes)). The generators set no exit code of their own.
+
+Run outside an application (no command registered), any command name stops with `error: no application found in <dir>: '<name>' is not a command here. Run spinajs from the application directory.` and exit code 1.

@@ -1,8 +1,9 @@
 import type { Diagnostic, ModelIndex, SqlDialectProfile } from '@spinajs/manifest';
 import { RawQuery } from '../builders/raw.js';
 import type { IColumnDescriptor } from '../interfaces.js';
+import type { LiveIndex } from '../introspection.js';
 import { familiesOf, reportsNullability } from './families.js';
-import { foldTargetTables } from './target.js';
+import { foldTargetTables, nullsNotDistinctOf } from './target.js';
 import type { DiffOptions, LiveExtras, LiveTableExtras, SchemaChange, TargetColumn, TargetTable } from './types.js';
 
 interface DiffContext {
@@ -20,7 +21,7 @@ interface Finding {
   destructive: boolean;
 }
 
-type IndexKey = Pick<ModelIndex, 'columns' | 'unique'>;
+type IndexKey = Pick<ModelIndex, 'columns' | 'unique' | 'nullsNotDistinct'>;
 
 const FOLD_NONE = (name: string): string => name;
 const FOLD_CASE = (name: string): string => name.toLowerCase();
@@ -42,7 +43,10 @@ const hasDefault = (column: IColumnDescriptor): boolean => column.DefaultValue !
 const failsOnRows = (column: TargetColumn, extras: LiveTableExtras | undefined): boolean =>
   !column.nullable && !column.primary && column.sql.default === undefined && extras?.hasRows !== false;
 
-const sameIndex = (a: IndexKey, b: IndexKey, ctx: DiffContext): boolean => a.unique === b.unique && a.columns.map(ctx.fold).join('\0') === b.columns.map(ctx.fold).join('\0');
+const sameColumns = (a: IndexKey, b: IndexKey, ctx: DiffContext): boolean => a.unique === b.unique && a.columns.map(ctx.fold).join('\0') === b.columns.map(ctx.fold).join('\0');
+
+/** A live index the driver reports no NULL handling for counts as NULLS DISTINCT. */
+const sameIndex = (a: IndexKey, b: IndexKey, ctx: DiffContext): boolean => sameColumns(a, b, ctx) && nullsNotDistinctOf(a) === nullsNotDistinctOf(b);
 
 const uniqueColumns = (table: TargetTable): ModelIndex[] => table.columns.filter((c) => c.sql.unique && !c.primary).map((c) => ({ columns: [c.name], unique: true }));
 
@@ -144,6 +148,23 @@ function liveOnly(table: TargetTable, current: IColumnDescriptor, ctx: DiffConte
 
 const addIndex = (table: TargetTable, index: ModelIndex): SchemaChange => ({ kind: 'addIndex', table: table.name, detail: { ...index, name: indexName(table.name, index) }, destructive: false });
 
+/** Creating the index with NULLS NOT DISTINCT fails on rows equal but for a NULL member, so the swap is DESTRUCTIVE. */
+function replaceIndex(table: TargetTable, index: ModelIndex, live: LiveIndex): SchemaChange {
+  const name = indexName(table.name, index);
+  const reason = `index ${live.name} on ${table.name} changes to ${nullsNotDistinctOf(index) ? 'NULLS NOT DISTINCT' : 'NULLS DISTINCT'}`;
+  return { kind: 'addIndex', table: table.name, detail: { ...index, name, replaces: live.name }, destructive: true, reason };
+}
+
+/** MIG008: a model states what the dialect cannot create, and a plain unique index would let NULL members duplicate. */
+function refuseNullsNotDistinct(table: TargetTable, ctx: DiffContext): void {
+  if (ctx.dialect?.nullsNotDistinct) return;
+  const cannot = ctx.dialect ? `${ctx.dialect.name} cannot create (its profile has no nullsNotDistinct)` : 'the dialect of the driver is unknown, so it may not be created';
+  for (const index of table.indexes.filter(nullsNotDistinctOf)) {
+    const message = `index ${indexName(table.name, index)} on ${table.name} is nullsNotDistinct, which ${cannot}; drop the option or move the table to a dialect that has it`;
+    note(ctx, 'MIG008', message, 'error');
+  }
+}
+
 function diffIndexes(table: TargetTable, columns: IColumnDescriptor[], extras: LiveTableExtras | undefined, ctx: DiffContext): SchemaChange[] {
   const wanted = wantedIndexes(table);
   if (!extras?.indexes) {
@@ -157,9 +178,16 @@ function diffIndexes(table: TargetTable, columns: IColumnDescriptor[], extras: L
   // the `columns` of an inexact index do not say what it compares, so it matches nothing; a CREATE INDEX under its name would fail
   const taken = new Set(inexact.map((i) => ctx.fold(i.name)));
   const live = extras.indexes.filter((i) => !i.primary && i.inexact !== true);
-  const added = wanted.filter((w) => !live.some((l) => sameIndex(l, w, ctx)) && !taken.has(ctx.fold(indexName(table.name, w)))).map((w) => addIndex(table, w));
+  const added = wanted
+    .filter((w) => !live.some((l) => sameIndex(l, w, ctx)) && !taken.has(ctx.fold(indexName(table.name, w))))
+    .map((w) => {
+      // a live index another declaration matches exactly stays; replacing it would flip back on the next diff
+      const differs = live.find((l) => sameColumns(l, w, ctx) && !wanted.some((o) => sameIndex(o, l, ctx)));
+      return differs ? replaceIndex(table, w, differs) : addIndex(table, w);
+    });
   const base = ctx.base.get(ctx.fold(table.name));
-  const removed = base ? live.filter((l) => wantedIndexes(base).some((b) => sameIndex(b, l, ctx)) && !wanted.some((w) => sameIndex(w, l, ctx))) : [];
+  // a live index on the columns of a wanted one is replaced above, not dropped
+  const removed = base ? live.filter((l) => wantedIndexes(base).some((b) => sameIndex(b, l, ctx)) && !wanted.some((w) => sameColumns(w, l, ctx))) : [];
   const dropped = removed.map((l): SchemaChange => ({ kind: 'dropIndex', table: table.name, detail: { name: l.name }, destructive: true, reason: `index ${l.name} on ${table.name} was removed from the models since --base` }));
   return [...added, ...dropped];
 }
@@ -234,6 +262,7 @@ export function diffSchema(models: TargetTable[], liveTables: Map<string, IColum
   };
   const changes: SchemaChange[] = [];
   for (const table of target) {
+    refuseNullsNotDistinct(table, ctx);
     const columns = live.get(fold(table.name));
     if (columns) changes.push(...diffTable(table, columns, extras.get(fold(table.name)), ctx));
     else changes.push({ kind: 'createTable', table: table.name, detail: table, destructive: false });

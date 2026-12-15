@@ -2,6 +2,10 @@
 
 Versioned types, JSON Schema and helpers for the application manifest (`manifestVersion: 2`; version 1 fragments, whose `fullPath` and parameter `kind` values mean something else, are refused). See the package README for the reader, hash and merge helpers. To compare two manifests and gate a pull request, read [Manifest diff and CI](diff-and-ci.md); to ship an app that runs from one, read [Deploying a manifest-built app](deploying.md).
 
+## Recipes
+
+Step-by-step guides for common tasks, from a first manifest build to modes per environment, CI gates, container images and bundles: [manifest recipes](recipes/README.md).
+
 ## Runtime
 
 `@spinajs/manifest` exports a runtime that boots read from instead of scanning directories. It adds no dependency: it uses `node:fs`, `node:path`, `node:module` and the package own validator.
@@ -144,8 +148,7 @@ A route behind `@Idempotent` of `@spinajs/http` also carries `idempotency: { req
 `IdempotencyMiddleware` entry. `required` is the decorator's literal `required` option. It is `false` when the option is
 absent or the argument is not a literal; the compiler then reports the argument as `CMP001`. An inherited route keeps
 its base's value unless the subclass redeclares the method with its own `@Idempotent`. Every other route has no such
-key, so a manifest of an app without `@Idempotent` routes is byte for byte what it was before the field existed, hash
-included. `manifestVersion` stays 2. Generators read this field; they do not search `middlewares`.
+key, so `@Idempotent` changes nothing in the manifest of an app that does not use it, hash included. Generators read this field; they do not search `middlewares`.
 
 A build with `--no-schemas` records `schemaDerivation: false`. Its socket contracts then have no payload schemas, so a boot in `require` fails naming them and `prefer` logs one warning; see [the contract table](../http-socket/02-controllers.md). `off` and a manifest without the field stay silent.
 
@@ -198,6 +201,10 @@ The decorators decide; the `TenantMiddleware` reference they leave in a route's 
 `mergeFragments` concatenates the sections, dependencies first. Once one package has a section, or the global mount is there, the merged one lists the entry points of every package: a fragment without a section contributes those of its `authz.entryPoints`, as entry points that declare nothing. A model another package registers (`registerTenantModel(JobModel)`) gets `ModelEntry.tenant` in the merged manifest unless it states its own.
 
 A tool that reads the section uses the same rules the merge does: `entryTenancies(manifest)` returns the entry points of a manifest, those of `authz.entryPoints` as undeclared when it has no section (`defaultEntryPoints`); `undeclaredTenancy(kind, globalMount)` is the tenancy of an entry point that declares nothing, and the merge passes `false` for a route that mounts `TenantMiddleware` itself or through its controller; `mountsTenantMiddleware(manifest.globalRouteMiddlewares)` tells whether the global mount without options is there, by the name `TENANT_MIDDLEWARE`, and `mountsTenantMiddlewareWithOptions` whether one with options is.
+
+### Cache facts
+
+`cacheModels` lists every model whose writes `@spinajs/cache-orm` tracks: each `@Cacheable(options)` class, also through a base class, and each `registerCacheable(Model, options)` call, by `ModelEntry.id`, with what the options state as literals (`ttl`, `partitionBy`, `cache`). A fragment has the section only when its package declares such a model; an application without `@spinajs/cache-orm` has none. `spinajs doctor` reads it for `CACHE003`, and `manifest:diff` compares it (see [Cache](diff-and-ci.md#cache)).
 
 ### Route pagination
 

@@ -18,6 +18,10 @@ try {
 }
 ```
 
+## Recipes
+
+Task-by-task guides with working code, from generating the client to auth, error handling, React hooks and tests: [client recipes](recipes/README.md).
+
 ## Options
 
 `createClient(definition, options)` and the generated `createAppClient(options)` take the same `ClientOptions`:

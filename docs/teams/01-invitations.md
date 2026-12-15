@@ -221,22 +221,6 @@ export async function joinWithLink(user: Principal, token: string): Promise<stri
 }
 ```
 
-## Migration
-
-### `INVITATION_USES_TABLE` is no longer exported
-
-Use rows go through the `TeamInvitationUse` model, which names the `team_invitation_uses` table and the `default` connection.
-
-```ts
-// Before
-import { INVITATION_USES_TABLE } from '@spinajs/teams';
-const rows = await driver.select().from(INVITATION_USES_TABLE).where({ invitation_id: id });
-
-// After
-import { TeamInvitationUse } from '@spinajs/teams';
-const rows = await TeamInvitationUse.query().where({ invitation_id: id });
-```
-
 ## Related
 
 - [`@spinajs/authz` admin](../authz/README.md): `AuthzAdmin` runs the dry run and the grant, and its guard decides `escalation`.

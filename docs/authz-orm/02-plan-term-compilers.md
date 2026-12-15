@@ -198,48 +198,6 @@ apply(args: unknown, where: IWhereBuilder<unknown>, row: PlanRow): void {
 }
 ```
 
-## Migration
-
-`PlanTermSql`, `SqlRowContext` and `SqlFragment` are removed from `@spinajs/authz`, and `RelationOwnerSql` / `RelationSelfSql` from `@spinajs/authz-orm`. A compiler adds conditions to a where group instead of returning SQL text. `RELATION_OWNER_OP`, `RELATION_SELF_OP` and `RelationPlanArgs` are imported from `@spinajs/authz-orm/plan`, not from `@spinajs/authz-rbac`.
-
-```ts
-// Before
-import { PlanTermSql } from '@spinajs/authz';
-import type { SqlFragment, SqlRowContext } from '@spinajs/authz';
-
-@Singleton()
-@Injectable(PlanTermSql)
-export class TenantSql extends PlanTermSql {
-  readonly op = 'myapp.tenant';
-  toSql(args: unknown, row: SqlRowContext): SqlFragment {
-    return { sql: `${row.rowColumn('tenant_id')} = ?`, bindings: [(args as { tenant: string }).tenant] };
-  }
-}
-
-// After
-import { PlanTermCompiler } from '@spinajs/authz-orm/plan';
-import type { PlanRow } from '@spinajs/authz-orm/plan';
-import type { IWhereBuilder } from '@spinajs/orm';
-
-@Singleton()
-@Injectable(PlanTermCompiler)
-export class TenantTerm extends PlanTermCompiler {
-  readonly op = 'myapp.tenant';
-  apply(args: unknown, where: IWhereBuilder<unknown>, _row: PlanRow): void {
-    where.where('tenant_id', (args as { tenant: string }).tenant);
-  }
-}
-```
-
-| `SqlRowContext` | `PlanRow` |
-| --- | --- |
-| `rowId` (SQL text) | `id` (`Wrap`): `whereIn(row.id, …)`, `outer(row.id)` |
-| `rowColumn(column)` | the column name on the group; `outer(column)` in a sub-query |
-| `ancestorTable` (quoted) | `ancestorTable` (table name, for `row.from()`) |
-| `now` (`Date` from `AuthzClock`) | `now()` (`RawQuery`, the database's instant) |
-| `dialect` | none: the ORM compiles for the connection's dialect |
-| `relation(name)` | `relation(name)` |
-
 ## Related
 
 - [Access lists](01-access-lists.md): where `planFilter()` runs and how the result joins the query.
