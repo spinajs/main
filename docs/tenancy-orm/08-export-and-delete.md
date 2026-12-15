@@ -52,7 +52,9 @@ the deletion runs again:
 | `part:<name>` | what each registered data part keeps of the tenant, in the parts' `order` (see "What a deletion leaves") |
 | `schema` | on every connection with schema-mode models, only for a schema that carries this row's mark and whose drop takes nothing outside it, in one transaction: `DROP SCHEMA "<schema>" CASCADE`, then a tombstone of that name (marked `spinajs:tenant-deleted:...`) whose tables and views refuse every statement, so a connection another process still holds fails instead of reaching a shared table. A schema marked for another row, one whose drop would take an object outside it, and one whose tables a unit of work still holds stop the deletion here (see "A deletion that stops") |
 | `rows:<Model>` | the tenant's rows of each row-mode tenant model, soft-deleted ones included, a model before every model it references |
+| `drain` | nothing: the deletion goes on only once `tenancy.lifecycle.drainMs` (15 minutes) has passed since the suspension, so that the work admitted before it has ended if it runs shorter than that; before that it stops, and a later call goes on (see "A deletion that stops"; what the drain covers is written below the table of stops) |
 | `rows:verify` | the same deletes once more, then a count: rows written meanwhile by something admitted before the suspension go too; rows that keep coming stop the deletion here |
+| `parts:verify` | every part once more, until a pass removes nothing: what a unit of work wrote into a part's store after its part ran goes too; a store that keeps receiving rows stops the deletion here |
 | `deleted` | the row's domains and settings; the state moves to `deleted`. The row, its id, slug and name stay, so the id is never reused; so does the tombstone's schema name |
 
 A data part runs only in a process that registered it; its package's page names the import that does. Every
@@ -91,7 +93,41 @@ tenancy-orm: the deletion of tenant "acme" stopped at step schema: objects outsi
 | `schema` | dropping the tenant's schema would drop or change an object outside it, of any kind (a shared view, a foreign key into it, a shared column or index that uses one of its types, collations, functions, operators or text search configurations, a default, trigger or policy using one of its functions or tables, an extension installed into it, a table of it that is a partition of a shared table); the message lists them (see "Dropping a tenant's schema" in [the lifecycle](07-lifecycle.md)) | remove them, or change them so they no longer use the schema, and run the deletion again |
 | `schema` | a unit of work still holds a table of the schema (a request or job admitted before the suspension, a session idle in a transaction), so the drop did not get its lock within 30 seconds; nothing was dropped | let that work end (`pg_stat_activity` shows the session) and run the deletion again |
 | `schema` | the schema carries the mark of another row: another installation on the same database, another tenant, or this tenant's row rewritten without its token | if the data is this tenant's, run the `COMMENT ON SCHEMA` statement the message prints; if it is someone else's, this row names the wrong schema: `UPDATE tenants SET placement = NULL WHERE id = '<id>'`; then run the deletion again |
-| `rows:verify` | something keeps writing for the tenant | find what still runs for it (a long job, a socket, code that enters the tenant without admitting it) and run the deletion again when it ended |
+| `drain` | the tenant was suspended less than `tenancy.lifecycle.drainMs` ago; its data is removed already. Nothing waits and nothing runs the rest for you: the call ends with the stop, and the tenant stays `deleting`, refused everywhere, until the deletion runs again | run the same deletion again after the time the message names: `delete(id, { reason })`; started and left alone, the tenant stays `deleting` for good |
+| `rows:verify`, `parts:verify` | something keeps writing for the tenant | find what still runs for it (a long job, a socket, code that enters the tenant without admitting it) and run the deletion again when it ended |
+
+Set `tenancy.lifecycle.drainMs` to the longest time a request, job or command of the application runs:
+
+```json
+{ "tenancy": { "lifecycle": { "drainMs": 900000 } } }
+```
+
+What the suspension stops, and what the drain is for: from the suspension on, every entry point that admits the
+tenant first refuses its new work: an HTTP request, a socket handshake, a queued job (`@spinajs/tenancy/queue`), and
+every other entry built on `admitTenant()`; at once in a process that listens on the tenant change bus, otherwise once
+`tenancy.registryCacheMs` passed. What was admitted before keeps running; the final pass runs only once `drainMs`
+has passed since the suspension, and does not see whether that work ended. Code that enters
+a tenant with `runInTenant()` without admitting it (an application's own loop over a list of tenants it keeps) is not
+stopped by anything: check the tenant's state there.
+
+What the drain covers: work admitted before the suspension that ends within `drainMs`, less `tenancy.registryCacheMs`
+in a process without the tenant change bus (the suspension reaches its gate only after that time). The final pass then
+removes what that work wrote.
+
+What it does not cover: work that runs longer. A queued job has no time limit, and a scheduled run keeps its lease
+while it runs (it ends at its schedule's `timeout`, if one is set). An open socket of the tenant is checked at its
+handshake only, so it keeps working until it closes; one with a session closes at its next revalidation
+(`http.socket.auth.revalidateMs`, never when it is `0`). If such work is still running when the final pass runs, the
+pass removes what it wrote until then. The deletion stops (`rows:verify` or `parts:verify`, the tenant stays
+`deleting`) only when rows appear again while the pass itself runs; otherwise it reports `deleted` while that work
+still runs, and what it writes afterwards stays, unnoticed: a call of `delete()` on a deleted tenant returns at once
+without looking. No request, job or command of a deleted tenant is admitted to act on them, and a schema-mode table
+refuses the write, but rows in row-mode tables and in the parts' stores stay. So before deleting a tenant whose work
+can run long, stop the workers that run its jobs and cancel its running scheduled runs, or set `drainMs` above the
+longest of them.
+
+`drainMs: 0` turns the wait off: the final pass then proves only that nothing wrote until it ran. It is meant for
+tests; a production process with `0` logs a warning when it starts.
 
 ## What a deletion leaves
 
@@ -114,7 +150,8 @@ write nothing into an export.
 The tenant is `deleting` from the first step: no request, job or command of it is admitted, and no process opens a
 new connection of its schema. Every process that listens on the tenant change bus drops the connections it holds.
 A unit of work admitted before the suspension may still be running: a statement it sends on a placed table after the
-schema step fails on the tombstone, and what it writes to row-mode tables is removed by `rows:verify`.
+schema step fails on the tombstone, and what it writes to row-mode tables and to the parts' stores is removed by the final pass (`rows:verify`,
+`parts:verify`), which runs after the drain.
 
 ## Services and extension points
 

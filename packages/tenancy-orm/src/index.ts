@@ -43,7 +43,8 @@ export { EXPORT_FORMAT, tenantDataParts } from './lifecycle/export.js';
 export { NoTenantLifecycleEvents, TenantLifecycleEvents, recordLifecycleEvent } from './lifecycle/events.js';
 export type { TenantLifecycleAction, TenantLifecycleEvent } from './lifecycle/events.js';
 export { lifecycleBridges } from './lifecycle/bridges.js';
-export { TenantDeletionStopped } from './lifecycle/delete.js';
+// Registers the schema of tenancy.lifecycle and the bootstrapper that warns of a drain of 0 in production.
+export { TENANCY_LIFECYCLE_CONFIGURATION_SCHEMA, TENANCY_LIFECYCLE_DEFAULTS, TenancyLifecycleBootstrapper, TenantDeletionStopped, lifecycleDrainMs } from './lifecycle/delete.js';
 export type { TenantDataModel, TenantDataPlan } from './lifecycle/walker.js';
 export type { LifecycleSteps, ProvisionPlan } from './lifecycle/lifecycle.js';
 export { TenantDomainService } from './lifecycle/domains.js';
