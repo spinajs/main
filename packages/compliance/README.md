@@ -12,7 +12,9 @@ const bundle = await collectEvidence(await readManifest('.spinajs/manifest.json'
 
 - `collectEvidence` asks every registered `EvidenceSource` (`@Injectable(EvidenceSource)`) in id order and copies
   `manifest.hash` and `authz.policyHash` into the bundle.
-- Sections: `access-matrix`, `entry-points`, `data-map`. A section whose input the manifest lacks is left out and the
+- Sections from the manifest: `access-matrix`, `entry-points`, `data-map`. From the audit log (optional peer
+  `@spinajs/audit`) and the decision log: `personal-reads`, `deletions`, `denials`, `security`, `integrity`, read
+  across tenants unless `{ scope: 'current' }` is passed. A section whose input the manifest lacks is left out and the
   bundle carries a note saying why.
 
 Full documentation: [`docs/compliance`](../../docs/compliance/README.md).

@@ -138,5 +138,12 @@ describe('activity evidence sections', function () {
     );
     expect(refused).to.be.instanceOf(InvalidOperation);
     expect(refused instanceof Error ? refused.message : '').to.contain('could not read its log').and.contain('--all-tenants <reason>').and.contain('reads or changes the rows of every tenant');
+
+    expect((await new DenialsSource().collect(manifest, window, all))!.data.summary.total).to.equal(2);
+    const denials = await inTenant('acme', () => new DenialsSource().collect(manifest, window, all)).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(denials instanceof Error ? denials.message : '').to.contain('section denials could not read its log').and.contain('--all-tenants <reason>');
   });
 });

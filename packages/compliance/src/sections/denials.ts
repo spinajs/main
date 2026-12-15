@@ -1,7 +1,6 @@
 import { DecisionLogReader } from '@spinajs/authz';
 import type { DecisionLogSummary, DecisionRecord } from '@spinajs/authz';
-import { DI } from '@spinajs/di';
-import { Injectable } from '@spinajs/di';
+import { DI, Injectable } from '@spinajs/di';
 
 import { EvidenceSource } from '../bundle.js';
 import type { EvidenceOptions, EvidenceSection, EvidenceWindow } from '../bundle.js';
@@ -38,9 +37,12 @@ export class DenialsSource extends EvidenceSource {
     if (!DI.RootContainer.hasRegistered(DecisionLogReader)) return undefined;
     const reader = DI.resolve(DecisionLogReader);
     const scope = options.scope === 'all' ? { allScopes: true as const } : {};
-    const fail = readFailed(this.id, options);
-    const summary = await reader.summary({ from: window.from, to: window.to, ...scope }).catch(fail);
-    const first = await reader.list({ from: window.from, to: window.to, allowed: false, limit: FIRST, ...scope }).catch(fail);
-    return { id: this.id, title: 'What was refused', data: { summary, first: first.map(denied) }, sources: ['decision-log'] };
+    try {
+      const summary = await reader.summary({ from: window.from, to: window.to, ...scope });
+      const first = await reader.list({ from: window.from, to: window.to, allowed: false, limit: FIRST, ...scope });
+      return { id: this.id, title: 'What was refused', data: { summary, first: first.map(denied) }, sources: ['decision-log'] };
+    } catch (e) {
+      return readFailed(this.id, options)(e);
+    }
   }
 }
