@@ -26,7 +26,7 @@
 | `X: { 'read:any': ['*'], 'read:own': ['*'] }` | `'X:read'` | The `:own` grant adds nothing (`own-under-any` note). |
 | `X: { 'read:any': ['Name'], 'read:own': ['*'] }` | Both grants | `own-any-fields` warning: 3.0 gives every row the `:any` fields. |
 
-The converter writes one grant per verb, never `X:*`. In 3.0 a glob would also grant every action registered later on `X`, such as `user:impersonate`. See [the migration guide](../authz/migration-guide.md#45-why-four-grants-and-never-x).
+The converter writes one grant per verb, never `X:*`. In 3.0 a glob would also grant every action registered later on `X`, such as `user:impersonate`.
 
 ## `:own` grants and relations
 
@@ -141,6 +141,5 @@ This prints `partner.backoffice` with `extends: ['user']`, the grants `{ permiss
 
 ## Related
 
-- [Migration guide, section 3.1](../authz/migration-guide.md#31-authorization-keys): the 3.0 meaning of each converted grant.
 - [`@spinajs/authz-rbac`](../authz-rbac/README.md): compiles the role definitions the converter writes.
 - [`@spinajs/authz`: the RBAC model](../authz-rbac/README.md): roles, grants, relations and field lists in 3.0.

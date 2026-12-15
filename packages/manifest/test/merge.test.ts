@@ -34,6 +34,14 @@ describe('mergeFragments', () => {
     expect(build([{ type: 'RouteTiming' }]).hash).to.not.equal(build(undefined).hash);
   });
 
+  it('records the tenancy.orm defaults of the build configuration, which the hash covers', () => {
+    const build = (tenancyDefaults?: Manifest['tenancyDefaults']) => mergeFragments(fragment('app'), [], { ...meta(['app']), tenancyDefaults });
+    expect(build(undefined)).to.not.have.property('tenancyDefaults');
+    expect(build({})).to.not.have.property('tenancyDefaults');
+    expect(build({ isolation: 'schema', column: false, rls: true }).tenancyDefaults).to.deep.equal({ isolation: 'schema', column: false, rls: true });
+    expect(build({ rls: true }).hash).to.not.equal(build(undefined).hash);
+  });
+
   it('records the compiler version, which the hash leaves out like generatedAt', () => {
     const build = (compilerVersion: string | undefined) => mergeFragments(fragment('app'), [], { ...meta(['app']), compilerVersion });
     expect(build(undefined)).to.not.have.property('compilerVersion');

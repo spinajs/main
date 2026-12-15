@@ -21,6 +21,10 @@ Importing the package registers `Metrics` in the root DI container (`@Injectable
 | [Custom metrics service](03-custom-metrics-service.md) | Replace or extend `Metrics`: subclass it, register it as `Metrics`, and when to register |
 | [Registry access](04-registry-access.md) | `getRegistry()`: the raw prom-client registry for metrics `MetricDef` cannot describe, default labels and merged output |
 
+## Recipes
+
+Step-by-step guides for common tasks, from a library's own metric set to scrape servers and Pushgateway pushes without the HTTP stack: [telemetry-common recipes](recipes/README.md).
+
 ## Extension points at a glance
 
 | Extension point | How you plug in | Page |

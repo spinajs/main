@@ -72,7 +72,8 @@ describe('socket access in the manifest, as http-socket mounts it', () => {
     });
 
     it('are kept as their source text and noted when they cannot be read, because the runtime may still skip the filter', () => {
-      expect(entry('options.computed')?.access).to.deep.equal(reason('optionsOf()'));
+      // Options the build cannot follow may also set allowAnonymous, so the record says the entry is open.
+      expect(entry('options.computed')?.access).to.deep.equal([[{ type: 'SocketAccessPolicy', options: ['doc:share', { allowAnonymous: true, unfilteredInput: 'optionsOf()' }] }]]);
       const notes = fragment.diagnostics.filter((d) => d.code === 'CMP001' && d.source?.file === 'src/socket-access-options.ts').map((d) => [d.message, d.source?.line]);
       expect(notes).to.deep.include([
         'the unfilteredInput option of @SocketAccess cannot be read (optionsOf()): recorded as skipping the input field filter, with this text as the reason',
@@ -88,6 +89,50 @@ describe('socket access in the manifest, as http-socket mounts it', () => {
 
     it('are not read from the options of @Access, which skips no filter', () => {
       expect(entry('GET /options/computed')?.access).to.deep.equal([[{ type: 'AccessPolicy', options: ['doc:share'] }]]);
+    });
+  });
+
+  describe('allowAnonymous and resource that are no inline literal', () => {
+    const open = [[{ type: 'SocketAccessPolicy', options: ['doc:share', { allowAnonymous: true }] }]];
+
+    it('reads allowAnonymous through a const, a spread, a quoted key and on the class', () => {
+      for (const id of ['anon.constant', 'anon.spread', 'anon.quoted', 'anonclass.ping']) expect(entry(id)?.access, id).to.deep.equal(open);
+    });
+
+    it('records an explicit false as closed', () => {
+      expect(entry('anon.closed')?.access).to.deep.equal([[{ type: 'SocketAccessPolicy', options: ['doc:share'] }]]);
+    });
+
+    it('records an allowAnonymous it cannot read as open, and notes it', () => {
+      // A `let` the build cannot follow may set every option: unfilteredInput is kept as its source text, as for any options it cannot read.
+      expect(entry('anon.unread')?.access).to.deep.equal([[{ type: 'SocketAccessPolicy', options: ['doc:share', { allowAnonymous: true, unfilteredInput: 'maybeOpen' }] }]]);
+      const notes = fragment.diagnostics.filter((d) => d.code === 'CMP001' && d.message.startsWith('the allowAnonymous option of @SocketAccess cannot be read (maybeOpen)'));
+      expect(notes.map((d) => d.source?.file)).to.deep.equal(['src/socket-access-options.ts']);
+    });
+
+    it('reads a resource extractor through a const', () => {
+      expect(entry('anon.resource')?.access).to.deep.equal([[{ type: 'SocketAccessPolicy', options: ['doc:share', { resource: { type: 'doc' } }] }]]);
+    });
+  });
+
+  describe('options of spread arguments', () => {
+    // The permissions of a spread are the socket extractor's: only the options object the entry point carries is checked here.
+    const optionsOf = (id: string): unknown => entry(id)?.access[0]?.find((r) => r.type === 'SocketAccessPolicy')?.options?.find((o) => typeof o === 'object');
+
+    it('reads the options of a const tuple spread', () => {
+      expect(optionsOf('spreadargs.tuple')).to.deep.equal({ allowAnonymous: true, resource: { type: 'doc' }, unfilteredInput: 'raw' });
+    });
+
+    it('records a spread it cannot read as open and as skipping the input filter, with its source text as the reason', () => {
+      const unread = { allowAnonymous: true, unfilteredInput: '...UNREAD_ARGS' };
+      expect([optionsOf('spreadargs.unread'), optionsOf('spreadclass.ping')]).to.deep.equal([unread, unread]);
+      const notes = fragment.diagnostics.filter((d) => d.code === 'CMP001' && d.message.includes('of @SocketAccess cannot be read (...UNREAD_ARGS)')).map((d) => d.message.slice(0, d.message.indexOf(' cannot')));
+      expect(notes).to.include.members(['the unfilteredInput option of @SocketAccess', 'the allowAnonymous option of @SocketAccess']);
+    });
+
+    it('records an unread spread after the permission, or inside the tuple, as open', () => {
+      const unread = { allowAnonymous: true, unfilteredInput: '...UNREAD_OPTS' };
+      expect([optionsOf('spreadargs.mixed'), optionsOf('spreadargs.nested')]).to.deep.equal([unread, unread]);
     });
   });
 

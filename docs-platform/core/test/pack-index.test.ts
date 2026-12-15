@@ -46,6 +46,11 @@ describe('packPage', () => {
     expect(section(page, 'registering-services').end).toBe(page.markdown.length);
   });
 
+  it('keeps the page status', () => {
+    expect(packPage({ ...indexPage('di'), status: 'experimental' }).status).toBe('experimental');
+    expect(packPage(indexPage('di'))).not.toHaveProperty('status');
+  });
+
   it('keeps no section markdown copy', () => {
     expect(JSON.stringify(packPage(indexPage('di')).sections)).not.toContain('markdown');
   });

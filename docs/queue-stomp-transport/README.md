@@ -21,6 +21,10 @@ npm install @spinajs/queue-stomp-transport
 | [Client factory and client id](05-client-factory-and-client-id.md) | The factory registered for `StompQueueClient`: how it builds the STOMP `client-id`, why it skips the instance cache, how to replace it |
 | [Extending the STOMP client](06-extending-the-stomp-client.md) | DI registration under `QueueClient`, subclassing `StompQueueClient`, every protected hook, selecting the subclass per connection |
 
+## Recipes
+
+Step-by-step guides for common tasks, from connecting over WebSocket with TLS to riding out broker restarts and per-subscriber event retries: [queue-stomp-transport recipes](recipes/README.md).
+
 ## Quick start
 
 Import the package once so `StompQueueClient` and its factory register themselves, add a connection with `service: 'StompQueueClient'`, then emit and consume through `QueueService`.

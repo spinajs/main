@@ -41,7 +41,7 @@ describe('@spinajs/hooks/testing', function () {
         ['before', 'kit.save', member(), undefined, undefined],
         ['after', 'kit.save', member(), output, undefined],
       ]);
-      expect(recorder.calls[1].output).to.equal(output);
+      expect(Object.isFrozen(recorder.calls[1].output)).to.be.true;
     });
 
     it('records before and failed once each, in order, with the error', async () => {

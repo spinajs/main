@@ -1,13 +1,14 @@
 import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
+import { DI } from '@spinajs/di';
 import { NotSupported } from '@spinajs/exceptions';
 import { Orm } from '@spinajs/orm';
 import type { OrmDriver, QueryBuilder } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
-import { hasTenantModels, withoutTenantModels } from '../src/registry.js';
 import { bootApp } from './support/app.js';
 import { everywhere, inTenant } from './support/scope.js';
+import { TestTenantModels } from './support/tenant-models.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -62,12 +63,13 @@ describe('TenantScopeMiddleware, statements on rows no scope confines', function
   });
 
   it('refuses them inside a tenant while no tenant model is registered', async () => {
-    const restore = withoutTenantModels();
+    const models = DI.resolve(TestTenantModels);
+    models.hideAll(true);
     try {
-      expect(hasTenantModels()).to.eq(false);
+      expect(models.Any).to.eq(false);
       await expect(inTenant('t1', () => marked(driver.select<Row[]>().from('shared_log'), 'readDecisionRecord'))).to.be.rejectedWith(NotSupported, refusal('readDecisionRecord'));
     } finally {
-      restore();
+      models.hideAll(false);
     }
   });
 

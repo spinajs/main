@@ -6,7 +6,8 @@ limited to that tenant.
 
 It does **not** filter raw SQL, joins and sub-selects you write, or schema builders: see
 [What is not checked](02-tenant-models.md#what-is-not-checked). On PostgreSQL, [row level security](06-row-level-security.md)
-covers raw SQL as well. Schema-per-tenant isolation is not available yet.
+covers raw SQL as well. On PostgreSQL, and on PGlite with `Options.Shared`, a model can instead keep a table per tenant schema: see
+[Schema mode](05-schema-mode.md).
 
 ## Install
 
@@ -29,9 +30,15 @@ import '@spinajs/tenancy-orm';
 | [Tenant models](02-tenant-models.md) | `@Tenant()` models whose statements are confined to the current tenant by `TenantScopeMiddleware` |
 | [Across tenants](03-across-tenants.md) | `.acrossTenants(reason)` widens one select, update or delete to every tenant |
 | [Transactions](04-transactions.md) | One tenant scope per transaction on a connection with tenant settings |
-| [Tenant lifecycle](07-lifecycle.md) | `TenantLifecycle.provision()` in resumable steps with `TenantSeeder`s, one operation per tenant at a time under a lease; `suspend()` and `resume()` with a recorded reason |
+| [Schema mode](05-schema-mode.md) | `@Tenant({ isolation: 'schema' })`: a table per tenant schema on PostgreSQL and PGlite, reached through a connection per tenant |
+| [Tenant lifecycle](07-lifecycle.md) | `TenantLifecycle.provision()` in resumable steps with `TenantSeeder`s, a schema per tenant in schema mode, one operation per tenant at a time under a lease; `suspend()`, `resume()`, `migrate()`; `TenantDomainService` |
 | [Row level security](06-row-level-security.md) | `tenant:rls` and `TenantSessionSettings`: PostgreSQL enforces the tenant of a row-mode table |
 | [Tenants in authz](10-authz.md) | `@spinajs/tenancy-orm/authz`: tenant roles, `tenant:enter`, `tenantsOf()` |
+| [Teams inside tenants](11-teams.md) | `@spinajs/tenancy-orm/teams`: teams, groups and invitations inside one tenant |
+
+## Recipes
+
+Step-by-step guides for common tasks, from tenant-scoped models and their placement to tenant schema migrations and queries across tenants: [tenancy-orm recipes](recipes/README.md).
 
 ## Quick start
 
