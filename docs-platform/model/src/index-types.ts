@@ -1,3 +1,4 @@
+import type { PackageKind } from './index-groups.ts';
 import type { DocStatus } from './markdown-conventions.ts';
 
 export interface IndexSection {
@@ -39,6 +40,7 @@ export interface IndexPackage {
   title: string;
   url: string;
   pageCount: number;
+  kind?: PackageKind;
 }
 
 export interface DocsIndex {
