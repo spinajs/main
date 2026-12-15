@@ -3,10 +3,10 @@ import 'mocha';
 
 import { FALSE, PermissionRegistryImpl, TRUE } from '@spinajs/authz';
 import type { ModelListPlan, PlanTerm, ResourceRef } from '@spinajs/authz';
-import { rlsContext } from '@spinajs/authz-orm';
+import { rlsRow } from '@spinajs/authz-orm';
 import type { PlanRow } from '@spinajs/authz-orm/plan';
 import { FakeScopeResolver, fakeEvaluationContext, fakeModelInitContext, userPrincipal } from '@spinajs/authz-testing';
-import { QueryContext, RawQuery, Wrapper } from '@spinajs/orm';
+import { QueryContext, Wrapper } from '@spinajs/orm';
 import type { IWhereBuilder } from '@spinajs/orm';
 
 import { AssignmentRecord, DbAssignmentStore, DbMembershipStore, DbRuleStore, MemoryRoleStore, RbacAssignmentTerm, RbacModel, RbacRlsSubjectKeys, expiryOf, rbacRlsPlan, scopeToColumns, subjectKeyOf, subjectToColumns, withExpirySet } from '../../src/index.js';
@@ -160,17 +160,34 @@ for (const { kind, low, high } of DIALECTS) {
       return plan === 'refused' ? plan : shown(plan);
     };
 
-    /** Row level security as `authz:rls` renders it: the session's subject keys, every permit term ORed, AND NOT the deny terms. */
+    /** Row level security as `authz:rls` builds it: the session's subject keys, every permit term ORed, AND NOT the deny terms. */
     const rls = async (model: RbacModel) => {
       const keys = await refusedOr(() => new RbacRlsSubjectKeys().keys(model, userPrincipal('u')));
       if (keys === 'refused') return keys;
       const plan = rbacRlsPlan(model, edit, 'file');
       if (plan.kind !== 'terms') throw new Error(`unexpected RLS plan ${plan.kind}`);
-      const ctx = rlsContext({ type: 'file', table: FILE, idColumn: 'id', relations: () => undefined, ancestorTable: ANCESTOR });
-      const sql = (terms: readonly PlanTerm[]) => (terms.length === 0 ? 'FALSE' : terms.map((t) => `(${term.renderSql(t.args, ctx)})`).join(' OR '));
+      const policyRow = rlsRow(db.driver, { type: 'file', table: FILE, idColumn: 'id', relations: () => undefined, ancestorTable: ANCESTOR });
+      const anyOf = (terms: readonly PlanTerm[], where: IWhereBuilder<unknown>) => {
+        if (terms.length === 0) where.where(false);
+        for (const t of terms) {
+          where.orWhere(function () {
+            term.applyRls(t.args, this, policyRow);
+          });
+        }
+      };
       const rows = await db.driver.transaction(async () => {
         await rawQuery(db.driver, "SELECT set_config('spina.subject_keys', ?, true)", [JSON.stringify(keys)]);
-        return db.driver.select().select('id').from(FILE).where(RawQuery.create(`(${sql(plan.permit)}) AND NOT (${sql(plan.deny ?? [])})`)).asRaw<{ id: string }[]>();
+        return db.driver
+          .select()
+          .select('id')
+          .from(FILE)
+          .where(function () {
+            anyOf(plan.permit, this);
+          })
+          .whereNot(function () {
+            anyOf(plan.deny ?? [], this);
+          })
+          .asRaw<{ id: string }[]>();
       });
       return rows.map((r) => r.id);
     };

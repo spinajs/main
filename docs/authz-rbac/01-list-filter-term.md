@@ -169,6 +169,7 @@ Swap the compilers at boot, before the first list runs.
 - **Plan expiry.** The plan's `validUntil` is the earliest expiry among the assignments and set memberships that contributed, the scoped assignments a permit term reads and the deny assignments a deny term reads included: the term's SQL drops such a row when it expires, and nothing announces that.
 - **Kept plans.** `RbacModel.listPlanCacheable()` answers `true`, so a list cache may keep an RBAC plan until its `validUntil`; `rbac.assignment` names the `subject:<principalKey>` tag of each holder key (`cacheTags`), the tag a change of that holder's assignments or memberships publishes. A deny term keeps `deny: true`, so a deny whose `expires_at` the database cannot read still hides its rows in a kept plan.
 - **Relations need the column.** A relation term on a model without an `owner`/`self` relation column adds nothing for that relation.
+- **Row level security.** `RbacAssignmentTerm.applyRls` builds the term of an `authz:rls` policy with the same query builder as the list form, and both forms share one expiry test. The policy form reads the session's subject keys instead of `subjects`, and one `EXISTS` over `authz_assignment` covers the row, its ancestors and `$global`; a relation role gets its own `EXISTS`, ANDed with the match of the row's relation column against the session's principals. See [Row level security: `applyRls`](../authz-orm/02-plan-term-compilers.md#row-level-security-applyrls).
 
 ## Best practices
 

@@ -1,16 +1,16 @@
 import type { PrincipalRef } from '@spinajs/authz';
 import { PlanTermCompiler } from '@spinajs/authz-orm/plan';
-import type { PlanRow, RlsSqlContext } from '@spinajs/authz-orm/plan';
+import type { PlanRow, RlsRow } from '@spinajs/authz-orm/plan';
 import { Injectable, Singleton } from '@spinajs/di';
 import { Wrapper, outer } from '@spinajs/orm';
 import type { ISelectQueryBuilder, IWhereBuilder } from '@spinajs/orm';
 
 import { parsePrincipalSubjectKey, subjectKeyTag } from '../model/sets/keys.js';
-import { readableExpiry } from '../stores/queries.js';
 import { AUTHZ_ASSIGNMENT_TABLE } from '../stores/tables.js';
 import { RBAC_ASSIGNMENT_PLAN_OP, parseRbacPlanArgs, rbacPlanArgs } from './args.js';
-import { rbacAssignmentSql } from './assignment-sql.js';
+import { applyRbacAssignmentRls } from './assignment-rls.js';
 import type { RbacAssignmentPlanArgs, RbacPlanRole } from './args.js';
+import { live } from './live.js';
 
 type Where = IWhereBuilder<unknown>;
 type Branch = 'direct' | 'ancestor' | 'global';
@@ -18,27 +18,6 @@ type Branch = 'direct' | 'ancestor' | 'global';
 const GLOBAL_TYPE = '$global';
 
 const qualified = (r: RbacPlanRole): boolean => r.scopeTypes !== undefined || r.tag !== undefined || r.relation !== undefined;
-
-/** Not expired, by the database's clock. An unreadable expiry ends a grant and keeps a deny in force (fail closed both ways). */
-function live(q: ISelectQueryBuilder<unknown>, alias: string, row: PlanRow, deny: boolean): void {
-  const now = row.now();
-  const check = readableExpiry(q, `${alias}.expires_at`);
-  q.where(function () {
-    if (check === undefined || deny) {
-      this.whereNull('expires_at').orWhere('expires_at', '>', now);
-      if (check !== undefined)
-        this.orWhere(function () {
-          this.whereNotNull('expires_at').whereNot(function () {
-            this.where(check);
-          });
-        });
-      return;
-    }
-    this.whereNull('expires_at').orWhere(function () {
-      this.where('expires_at', '>', now).where(check);
-    });
-  });
-}
 
 /** The principals among the holder keys (wildcards and sets name nobody in particular). */
 function principalsOf(args: RbacAssignmentPlanArgs): PrincipalRef[] {
@@ -182,8 +161,8 @@ export class RbacAssignmentTerm extends PlanTermCompiler {
     return parsed.roles.length <= 1 ? [parsed] : parsed.roles.map((role) => rbacPlanArgs({ ...parsed, roles: [role] }));
   }
 
-  renderSql(args: unknown, ctx: RlsSqlContext): string {
-    return rbacAssignmentSql(parseRbacPlanArgs(args), ctx);
+  applyRls(args: unknown, where: IWhereBuilder<unknown>, row: RlsRow): void {
+    applyRbacAssignmentRls(parseRbacPlanArgs(args), where, row);
   }
 
   /** Its SQL reads the assignments of `subjects`; a change of them publishes these tags. */

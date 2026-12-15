@@ -1,5 +1,5 @@
 import type { PlanRow } from '@spinajs/authz-orm/plan';
-import { rlsContext } from '@spinajs/authz-orm';
+import { rlsRow } from '@spinajs/authz-orm';
 import { QueryContext, Wrapper } from '@spinajs/orm';
 import type { IWhereBuilder } from '@spinajs/orm';
 import * as chai from 'chai';
@@ -26,8 +26,8 @@ function assignment(id: string, subjectKey: string, role: string, scopeType: str
   return { id, subject_type: type, subject_id: subjectId, subject_role: subjectRole ?? '', subject_key: subjectKey, role, scope_type: scopeType, scope_id: scopeId, tags: extra.tags ?? '', expires_at: extra.expiresAt ?? null, created_at: new Date() };
 }
 
-/** rbac.assignment rendered for row level security agrees with the query-builder form on the same rows, with the subjects read from the session. */
-describe('rbac.assignment as RLS SQL (postgres)', function () {
+/** rbac.assignment built for row level security agrees with the list form on the same rows, with the subjects read from the session. */
+describe('rbac.assignment in a row level security policy (postgres)', function () {
   this.timeout(60000);
 
   let db: TestDb;
@@ -96,11 +96,18 @@ describe('rbac.assignment as RLS SQL (postgres)', function () {
   });
 
   async function rls(keys: string[], a: RbacAssignmentPlanArgs, relations: Relations = { owner: { column: 'owner_id' } }): Promise<number[]> {
-    const ctx = rlsContext({ type: 'task', table: TASK, idColumn: 'id', relations: relationsOf(relations), ancestorTable: ANCESTOR });
+    const row = rlsRow(db.driver, { type: 'task', table: TASK, idColumn: 'id', relations: relationsOf(relations), ancestorTable: ANCESTOR });
     const rows = (await db.driver.transaction(async () => {
       await rawQuery(db.driver, "SELECT set_config('spina.subject_keys', ?, true)", [JSON.stringify(keys)]);
       await rawQuery(db.driver, `SELECT set_config('spina.principal', ?, true)`, [JSON.stringify(keys.filter((k) => !k.includes('#')).map((k) => ({ type: k.split(':')[0], id: k.split(':')[1] })))]);
-      return rawQuery(db.driver, `SELECT id FROM "${TASK}" WHERE ${term.renderSql(a, ctx)}`) as Promise<{ id: unknown }[]>;
+      return db.driver
+        .select()
+        .select('id')
+        .from(TASK)
+        .where(function (this: IWhereBuilder<unknown>) {
+          term.applyRls(a, this, row);
+        })
+        .asRaw<{ id: unknown }[]>();
     })) as { id: unknown }[];
     return rows.map((r) => Number(r.id)).sort((x, y) => x - y);
   }
