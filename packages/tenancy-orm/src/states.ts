@@ -21,7 +21,6 @@ export class TenantStateService {
     const row = await this.current(id);
     const from = row.state;
     if (!canTransition(from, to)) throw new InvalidOperation(`tenancy-orm: tenant "${id}" cannot go from ${from} to ${to}`);
-    if (to === 'active') row.assertDeletionNotStarted();
     if (to === 'active') {
       // The record as read is a condition too, so a deletion that recorded itself meanwhile wins (resume()'s statement from suspended).
       if (!(await (from === 'suspended' ? row.writeSuspension('active', null) : row.writeActivation()))) {

@@ -93,7 +93,7 @@ way. A move to `active`, from `suspended` or from `provisioning`, also has the l
 of its statement: a deletion that records itself after the move read the row (from `provisioning`: one that takes over
 an abandoned provisioning) makes it fail with `ConcurrencyConflict` ("the deletion of tenant ... started while it was
 resumed" or "... activated"), the tenant stays in its state and the deletion goes on. A record written by hand in
-another JSON form is refused as `resume()` refuses it. A move to `active` clears the suspension record.
+another JSON form is refused with `InvalidOperation` ("is not in the form tenancy-orm writes"). A move to `active` clears the suspension record.
 `suspend()` / `resume()` do not call `transition`, so an override of it does not see them.
 
 `nextStates(from)` lists the states a tenant may move to, `canTransition(from, to)` checks one step, and
