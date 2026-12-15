@@ -14,3 +14,5 @@ export type { AuditErasureOutcome, ErasureReport, ErasureStepReport, ListenerFai
 export { DefaultPrivacyService, PrivacyService, privacy } from './service.js';
 export type { BlockedStep, ErasurePlan, NullifyStep, OutwardStep, PersonalModels, PlanStep, StepAction } from './plan.js';
 export type { EraseOptions } from './erase.js';
+export { NoPersonalDataScope, PersonalDataScope } from './scope.js';
+export type { ErasureScope } from './scope.js';

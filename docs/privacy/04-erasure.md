@@ -49,6 +49,20 @@ After the last commit `erased` is told and awaited, and the listeners' audit out
 A listener with `required = true` that fails turns the result into `ErasureFailed` with the whole report and
 `audit: [{ listener, error }]`; the rows are erased by then.
 
+Once the audit store is back, replay the report instead of erasing again:
+
+```ts
+try {
+  await privacy().erase({ type: 'users', id: 42 });
+} catch (err) {
+  if (err instanceof ErasureFailed) await privacy().forgetAudit(err.report); // tells `erased` again, committed steps only
+}
+```
+
+`report.scope` records the tenant scope the erasure ran in (`{ tenant: 'acme', acrossTenants: false }`). `forgetAudit`
+refuses outside that scope: a report made inside `acme` replayed outside any scope would forget `orders:7` of every
+tenant.
+
 ## Refusals
 
 Each refusal is a `PrivacyConfigError`, raised before any row is read or written.
@@ -59,6 +73,10 @@ Each refusal is a `PrivacyConfigError`, raised before any row is read or written
 | a personal model no subject's plan reaches | `privacy: no data subject's plan reaches the personal models Device; declare their relations, or erase with allowUnreachable` |
 | a model without a single-column primary key | `privacy: Seat has no single-column primary key; erasure writes rows by one key column` |
 | a column found `NOT NULL` once its table was read, erased to `null` | `Order.Note: the column is NOT NULL, so erasure needs an erasedValue` |
+| a tenant-model subject outside its tenant or across tenants | `members:42 is a row of the tenant model Member: erase it inside its tenant, runInTenant(id, ...) or --tenant <id>` |
+| a global subject with rows in tenant models, inside one tenant | `people:5 has rows in tenant models (Ticket); erase it across tenants: runAcrossTenants(reason) or --all-tenants <reason>` |
+| a tenant-model subject whose outward rows belong to a global model | `guests:1 is a row of the tenant model Guest and would blank rows of the global models Home, which rows of other tenants may reference unseen; make them tenant models` |
+| `@spinajs/tenancy-orm` is installed and `@spinajs/privacy/tenancy` is not imported | `@spinajs/tenancy-orm is installed: import @spinajs/privacy/tenancy so privacy can tell tenant models apart` |
 | a history-keeping `WriteObserver` takes the writes, and no required listener erases audit | `erasure would leave personal data in the history trail (User, Order); import @spinajs/privacy/audit` |
 
 `otherSubjects` never refuses. `allowUnreachable: true` erases although some personal models are unreachable:
@@ -69,6 +87,33 @@ await privacy().erase({ type: 'users', id: 42 }, { allowUnreachable: true });
 
 The history refusal lifts once a `PrivacyListener` with `required = true` and `erasesAudit = true` is registered, as
 `@spinajs/privacy/audit` does: an erasure that only writes would add one more copy of the old values to the history.
+
+## Tenant scope
+
+Privacy asks the `PersonalDataScope` port which models are tenant models and which scope the caller is in. Without
+tenancy the default `NoPersonalDataScope` answers "none". With `@spinajs/tenancy-orm` installed, import
+`@spinajs/privacy/tenancy` for the real one; until then `erase` and `export` refuse, because a global subject would be
+erased in one tenant only.
+
+```ts
+import { runAcrossTenants, runInTenant } from '@spinajs/tenancy';
+
+// A tenant-model subject: inside its tenant. Under schema isolation member 42 of two tenants are two people.
+await runInTenant('acme', () => privacy().erase({ type: 'members', id: 42 }));
+
+// A global subject with rows in tenant models: across tenants, with a reason.
+await runAcrossTenants('erasure request 17', () => privacy().erase({ type: 'people', id: 5 }));
+```
+
+`export` applies the first two refusals as well: a partial Art. 15 answer is refused, not returned.
+
+Whether an outward row is shared is read inside the tenant, which hides other tenants' rows. Erasing a tenant-model
+subject whose outward rows belong to a global model is therefore refused; make that model a tenant model.
+
+Under schema isolation a global subject whose rows sit in schema-isolated tenant models cannot be erased across
+tenants: tenancy-orm needs a placed tenant and refuses at key collection, before any write. Erasing such a subject
+tenant by tenant (`forEachTenant`, the subject row last) needs an `erase` option that limits a call to the tenant-model
+steps or to the global ones; it is a known limit of this release.
 
 ## A privileged operation
 

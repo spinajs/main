@@ -70,7 +70,8 @@ const data = await runInTenant('acme', () => privacy().export({ type: 'members',
 
 Outside any tenant scope, a statement on a tenant model is refused by tenancy-orm. Export a tenant-model subject inside
 its tenant only: under schema isolation member 42 of `acme` and member 42 of `globex` are two people.
-`runAcrossTenants(reason, …)` is for a global subject whose rows live in tenant models.
+`runAcrossTenants(reason, …)` is for a global subject whose rows live in tenant models. `export` refuses both other
+cases with the messages [erasure](04-erasure.md#tenant-scope) prints.
 
 ## Listeners and contributors
 

@@ -8,13 +8,14 @@ import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 
-import { PersonalDataRegistry } from '../../src/index.js';
+import { PersonalDataRegistry, PersonalDataScope } from '../../src/index.js';
 import { ERASE_MODELS, ERASE_TABLES, REMOTE_MODELS, REMOTE_TABLES } from '../models/erase.js';
 import { GRAPH_MODELS, GRAPH_TABLES } from '../models/graph.js';
 import { REFUSED_TABLES } from '../models/refused.js';
 import { TABLES } from '../models/shop.js';
 import { KEY_MODELS, KEY_TABLES } from '../models/keys.js';
 import { TENANT_MODELS, TENANT_TABLES } from '../models/tenancy.js';
+import { TestPersonalDataScope } from './scope.js';
 
 const CONFIG = {
   logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
@@ -43,6 +44,8 @@ export interface BootOptions {
   readonly config?: Readonly<Record<string, unknown>>;
   /** Registrations made before the ORM boots. */
   readonly register?: (container: IContainer) => void;
+  /** Register TestPersonalDataScope; default true. */
+  readonly scope?: boolean;
 }
 
 let app: TestApp | undefined;
@@ -50,7 +53,13 @@ let app: TestApp | undefined;
 /** An ORM over sqlite `:memory:` with the fixture models, and the registry resolved over it. */
 export async function boot(options: BootOptions = {}): Promise<PersonalDataRegistry> {
   await shutdown();
-  app = await createTestApp({ config: { ...CONFIG, ...options.config }, ...(options.register ? { register: options.register } : {}) });
+  app = await createTestApp({
+    config: { ...CONFIG, ...options.config },
+    register: (container) => {
+      if (options.scope !== false) container.register(TestPersonalDataScope).as(PersonalDataScope);
+      options.register?.(container);
+    },
+  });
   // Mounted inside the app: its dispose restores the root registrations, which drops the model again.
   const tables = new Map([...REFUSED_TABLES, ...GRAPH_MODELS, ...TENANT_MODELS, ...ERASE_MODELS, ...KEY_MODELS]);
   for (const model of [options.extra ?? []].flat()) {

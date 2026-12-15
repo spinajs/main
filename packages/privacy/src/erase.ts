@@ -14,6 +14,7 @@ import type { ErasurePlan, NullifyStep } from './plan.js';
 import type { PersonalDataRegistry } from './registry.js';
 import { distinct, valueOf } from './rows.js';
 import type { ModelRows } from './rows.js';
+import type { ErasureScope } from './scope.js';
 
 export interface EraseOptions {
   /** Erase although a personal model is reached by no subject's plan. */
@@ -27,6 +28,7 @@ export interface Erasure {
   readonly plan: ErasurePlan;
   readonly subject: string;
   readonly key: unknown;
+  readonly scope: ErasureScope;
   readonly log: Pick<Log, 'warn'>;
 }
 
@@ -41,7 +43,7 @@ interface Write {
 }
 
 /** Every model the erasure reads or writes: its steps, the models it nullifies and the outward ones. */
-const touchedModels = (plan: ErasurePlan): string[] => [...new Set([...plan.steps.map((s) => s.model), ...plan.nullify.map((n) => n.model), ...plan.outward.map((o) => o.model)])];
+export const touchedModels = (plan: ErasurePlan): string[] => [...new Set([...plan.steps.map((s) => s.model), ...plan.nullify.map((n) => n.model), ...plan.outward.map((o) => o.model)])];
 
 /** The columns erasure blanks in `model`; a `delete` model's too, for its rows reached outward. */
 function blankedColumns(e: Erasure, model: string): readonly string[] {
@@ -186,7 +188,7 @@ export async function erase(e: Erasure): Promise<ErasureReport> {
     committed: !w.run || written.has(w),
     keys: w.keys.map((k) => e.rows.keyTextOf(w.model, k)),
   }));
-  const report: ErasureReport = { subject: e.subject, dryRun: false, steps };
+  const report: ErasureReport = { subject: e.subject, dryRun: false, scope: e.scope, steps };
 
   if (failure) {
     // The committed part is told first, so the history of rows already deleted is still forgotten.
