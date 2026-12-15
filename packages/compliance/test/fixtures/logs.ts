@@ -31,14 +31,19 @@ function confined<T>(rows: readonly T[], tenantOf: (row: T) => string | undefine
 
 export const REPORT: AuditVerifyReport = { trail: 'sealed', connection: 'default', table: 'audit_sealed', seals: 2, intact: 7, redacted: 1, prunedSeals: 0, tampered: undefined, unverifiable: undefined, keylessHead: false, unsealed: 3, staleUnsealed: 0, head: { toSeq: 8, hash: 'h' }, uncovered: [], unexplainedRedactions: [], earlyPrunes: [] };
 
+/** Verify reports by trail name; any other sealed trail verifies as `REPORT`. */
+export const REPORTS: Record<string, AuditVerifyReport> = {
+  stopped: { ...REPORT, trail: 'stopped', table: 'audit_stopped', unverifiable: { keyId: 'k2', fromSeq: 9, toSeq: 12 }, staleUnsealed: 2, unexplainedRedactions: [5], earlyPrunes: [{ fromSeq: 1, toSeq: 4 }] },
+};
+
 class ScopedReader extends MemoryAuditReader {
   override async list(trail: TrailConfig, filter: AuditFilter): Promise<readonly StoredAuditEvent[]> {
     const all = await super.list(trail, { ...filter, limit: Number.MAX_SAFE_INTEGER });
     return confined(all, (e) => e.tenant, filter.allScopes, `audit trail "${trail.name}"`).slice(0, filter.limit);
   }
 
-  verify(): Promise<AuditVerifyReport> {
-    return Promise.resolve(REPORT);
+  verify(trail: TrailConfig): Promise<AuditVerifyReport> {
+    return Promise.resolve(REPORTS[trail.name] ?? REPORT);
   }
 }
 

@@ -11,7 +11,7 @@ import type { TestApp } from '@spinajs/testing';
 
 import { DeletionsSource, DenialsSource, IntegritySource, PersonalReadsSource, SecuritySource, collectEvidence } from '../src/index.js';
 import type { EvidenceOptions } from '../src/index.js';
-import { MemoryDecisionLog, REPORT, decision, event, inTenant, seed } from './fixtures/logs.js';
+import { MemoryDecisionLog, REPORT, REPORTS, decision, event, inTenant, seed } from './fixtures/logs.js';
 import { manifestWith } from './fixtures/manifest.js';
 
 const window = { from: new Date('2026-10-01T00:00:00Z'), to: new Date('2026-12-31T23:59:59Z') };
@@ -24,6 +24,8 @@ const TRAILS = {
   history: { store: 'ScopedAuditStore' },
   security: { store: 'ScopedAuditStore' },
   sealed: { store: 'ScopedAuditStore', integrity: 'sealed' },
+  stopped: { store: 'ScopedAuditStore', integrity: 'sealed' },
+  orphan: { store: 'NoSuchStore', integrity: 'sealed' },
   unverifiable: { store: 'MemoryAuditStore', integrity: 'sealed' },
   logged: { store: 'LogAuditStore' },
 };
@@ -66,7 +68,7 @@ describe('activity evidence sections', function () {
     expect(data.subjectErasures.map((e) => [e.trail, e.subject?.id, e.actor, e.redacted])).to.deep.equal([['history', '9', 'user:admin', 4]]);
     expect(data.dataSubjectErasures.map((e) => [e.trail, e.subject?.id, e.redacted, e.at])).to.deep.equal([['default', 'users:42', 2, '2026-11-15T10:00:00.000Z']]);
     expect(data.privacyErasures.map((e) => [e.subject?.id, e.actor])).to.deep.equal([['users:42', 'user:dpo']]);
-    expect(data.unreadable.map((u) => u.trail)).to.deep.equal(['logged']);
+    expect(data.unreadable.map((u) => u.trail)).to.deep.equal(['logged', 'orphan']);
   });
 
   it('personal-reads: counts read events per subject type and actor type, every page of the window', async () => {
@@ -99,12 +101,16 @@ describe('activity evidence sections', function () {
   });
 
   it('integrity: verifies each sealed trail and reports one that cannot verify without failing the bundle', async () => {
-    const data = (await new IntegritySource().collect())!.data;
+    const data = (await new IntegritySource().collect(manifest, window, all))!.data;
 
-    expect(data.find((r) => r.trail === 'sealed')).to.deep.equal({ trail: 'sealed', sealed: true, verified: true, intact: 7, redacted: 1, unsealed: 3, tampered: false, report: REPORT });
+    expect(data.find((r) => r.trail === 'sealed')).to.deep.equal({ trail: 'sealed', sealed: true, verified: true, tampered: false, complete: true, intact: 7, redacted: 1, unsealed: 3, keylessHead: false, staleUnsealed: 0, unexplainedRedactions: 0, earlyPrunes: 0, report: REPORT });
+    expect(data.find((r) => r.trail === 'stopped')).to.deep.include({ verified: true, tampered: false, complete: false, staleUnsealed: 2, unexplainedRedactions: 1, earlyPrunes: 1, report: REPORTS.stopped });
     const unverifiable = data.find((r) => r.trail === 'unverifiable');
     expect(unverifiable).to.include({ sealed: true, verified: false });
     expect(unverifiable && 'reason' in unverifiable ? unverifiable.reason : '').to.contain('cannot verify seals');
+    const orphan = data.find((r) => r.trail === 'orphan');
+    expect(orphan).to.include({ sealed: true, verified: false });
+    expect(orphan && 'reason' in orphan ? orphan.reason : '').to.contain('no AuditStore is registered');
     expect(data.find((r) => r.trail === 'default')).to.deep.equal({ trail: 'default', sealed: false });
     expect((await collectEvidence(manifest, window)).sections.map((s) => s.id)).to.include('integrity');
   });
@@ -129,6 +135,9 @@ describe('activity evidence sections', function () {
     const acme = await inTenant('acme', () => collectEvidence(manifest, window, { scope: 'current' }));
     expect(acme.sections.find((s) => s.id === 'personal-reads')?.data).to.include({ total: 1 });
     expect(acme.sections.find((s) => s.id === 'denials')?.data).to.deep.include({ first: [decision({ id: 'a1', allowed: false, permission: 'invoice:read' })].map(({ id, at, domain, principal, permission, resource, policyHash }) => ({ id, at, domain, principal, permission, resource, policyHash })) });
+    expect(acme.sections.find((s) => s.id === 'denials')?.data).to.deep.include({ summary: { total: 1, denied: 1, byPermission: { 'invoice:read': { allowed: 0, denied: 1 } } } });
+    const integrity = await inTenant('acme', () => new IntegritySource().collect(manifest, window, current));
+    expect(integrity!.data.find((r) => r.trail === 'sealed')).to.deep.equal({ trail: 'sealed', sealed: true, verified: true, tampered: false, complete: true });
     expect((await new PersonalReadsSource().collect(manifest, window, all))!.data.total).to.equal(3);
     expect((await new PersonalReadsSource().collect(manifest, window, current))!.data.total).to.equal(3);
 
