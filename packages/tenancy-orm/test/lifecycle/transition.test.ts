@@ -107,17 +107,16 @@ describe('moving a tenant through TenantStateService while its deletion started'
     }
   });
 
-  it('leaves the row to the winner when the deletion records itself after the move to active read it', async () => {
+  it('refuses the move to active when the deletion records itself after the move read the row, and the deletion goes on', async () => {
     await seedTenant({ id: 'acme' });
     await lifecycle.suspend('acme', 'unpaid');
 
-    expect((await new DeletionStartsMeanwhile().transition('acme', 'active')).state).to.eq('active');
-    // The deletion lost the race: its own move refuses, and nothing of the tenant is removed.
-    await expect(states.transition('acme', 'deleting')).to.be.rejectedWith(InvalidOperation, 'cannot go from active to deleting');
+    await expect(new DeletionStartsMeanwhile().transition('acme', 'active')).to.be.rejectedWith(ConcurrencyConflict, 'the deletion of tenant "acme" started while it was resumed');
     const after = await requireRow('acme');
-    expect(after.state).to.eq('active');
-    expect(after.suspensionRecord()).to.eq(undefined);
-    await expect(lifecycle.resume('acme')).to.be.rejectedWith(InvalidOperation, 'is active');
+    expect([after.state, after.lifecycleRecord().operation?.kind, after.suspensionRecord()?.reason]).to.deep.eq(['suspended', 'delete', 'unpaid']);
+
+    await lifecycle.delete('acme', { reason: 'contract ended' });
+    expect((await requireRow('acme')).state).to.eq('deleted');
   });
 
   it('keeps the conflict for a tenant another call moved first', async () => {

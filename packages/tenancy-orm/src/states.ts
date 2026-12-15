@@ -22,8 +22,21 @@ export class TenantStateService {
     if (!canTransition(from, to)) throw new InvalidOperation(`tenancy-orm: tenant "${id}" cannot go from ${from} to ${to}`);
     if (to === 'active') row.assertDeletionNotStarted();
     // The old state is part of the condition: of two concurrent moves from one state, one changes the row.
-    const result = await TenantModel.update({ state: to, ...(to === 'active' ? { suspension: null } : {}), updated_at: DateTime.utc() }).where('id', id).where('state', from);
-    if (result.RowsAffected !== 1) throw new ConcurrencyConflict(`tenancy-orm: tenant "${id}" left state ${from} while it was moved to ${to}`);
+    const query = TenantModel.update({ state: to, ...(to === 'active' ? { suspension: null } : {}), updated_at: DateTime.utc() }).where('id', id).where('state', from);
+    const resuming = from === 'suspended' && to === 'active';
+    // As in resume(): a deletion writes its record under its lease while the tenant is still suspended, so the record as read is a condition too.
+    if (resuming) {
+      if (row.lifecycle === null || row.lifecycle === undefined) query.whereNull('lifecycle');
+      else query.where('lifecycle', row.lifecycle);
+    }
+    const result = await query;
+    if (result.RowsAffected !== 1) {
+      if (resuming && (await this.current(id)).lifecycleRecord().operation?.kind === 'delete') {
+        throw new ConcurrencyConflict(`tenancy-orm: the deletion of tenant "${id}" started while it was resumed; the deletion goes on and the tenant stays suspended`);
+      }
+      const rewritten = resuming ? ' or had its lifecycle record rewritten' : '';
+      throw new ConcurrencyConflict(`tenancy-orm: tenant "${id}" left state ${from}${rewritten} while it was moved to ${to}`);
+    }
     // DbTenantRegistry is read through the registry caches of @spinajs/tenancy; without this they keep the old state for tenancy.registryCacheMs.
     await announce(row.id);
     return toTenantRecord(await this.current(id));

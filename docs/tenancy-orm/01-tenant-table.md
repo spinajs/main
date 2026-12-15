@@ -89,7 +89,10 @@ checks neither the state machine nor a started deletion. To suspend a tenant wit
 `TenantLifecycle.suspend(id, reason)` and `resume(id)` ([the tenant lifecycle](07-lifecycle.md#suspending-and-resuming)).
 `transition` refuses a move to `active` once the tenant's lifecycle record names a deletion, with the refusal `resume()`
 gives (a deletion that started is finished, never undone), and a lifecycle record it cannot read is refused the same
-way; a move to `active` clears the suspension record.
+way. A move from `suspended` to `active` also has the lifecycle record as read as a condition of its statement: a
+deletion that records itself after the move read the row makes it fail with `ConcurrencyConflict` ("the deletion of
+tenant ... started while it was resumed"), the tenant stays `suspended` and the deletion goes on. A move to `active`
+clears the suspension record.
 `suspend()` / `resume()` do not call `transition`, so an override of it does not see them.
 
 `nextStates(from)` lists the states a tenant may move to, `canTransition(from, to)` checks one step, and
