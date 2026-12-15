@@ -4,10 +4,16 @@ By default the ORM reads each model's table with `tableInfo()` at boot and merge
 
 ```ts
 export default {
-  system: { manifest: { mode: 'require' } },
+  system: { manifest: { mode: 'prefer' } },
   db: { Models: { Source: 'manifest' } },
 };
 ```
+
+```sh
+SPINAJS_MANIFEST_MODE=require node lib/index.js
+```
+
+The config file says `prefer` and the start command switches to `require`: `spinajs build` loads the app's configuration too, and under `require` it stops with `ManifestMissing` before it has written the manifest.
 
 | `db.Models.Source` | Columns come from | `tableInfo()` is used for |
 |---|---|---|
