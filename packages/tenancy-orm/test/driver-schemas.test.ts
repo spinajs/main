@@ -6,7 +6,7 @@ import { ormConnection } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 import { TenantUnavailable } from '@spinajs/tenancy';
 
-import { refreshPlacedColumns } from '../src/index.js';
+import { SchemaTenantProvisioner, refreshPlacedColumns } from '../src/index.js';
 import { tenantPool } from '../src/placements.js';
 import { ContractDoc, ContractNote, FakeCatalog, FakeSchemas, bootContractApp } from './support/placement-contract.js';
 import { inTenant } from './support/scope.js';
@@ -15,6 +15,8 @@ import { seedTenant } from './support/tenants.js';
 
 const expect = chai.expect;
 chai.use(chaiAsPromised);
+
+const T1 = '0123456789abcdef0123456789abcdef';
 
 const placeContractDoc = (models: TestTenantModels): void => models.declare(ContractDoc, { isolation: 'schema', column: false });
 
@@ -78,6 +80,15 @@ describe('schema mode asks the driver of the connection', function () {
       }
     });
 
+    it('refuses to create, read the mark of or drop a tenant schema when the driver has no schema operations (TEN006)', async () => {
+      const provisioner = new SchemaTenantProvisioner();
+      const refusal = 'tenancy-orm: connection pc, which uses orm-driver-sqlite, cannot serve schema isolation: driver SqliteOrmDriver cannot create, comment or drop schemas (TEN006)';
+
+      await expect(provisioner.owner(ormConnection('pc'), 't_acme')).to.be.rejectedWith(NotSupported, refusal);
+      await expect(provisioner.create(ormConnection('pc'), 't_acme', 'acme', T1)).to.be.rejectedWith(NotSupported, refusal);
+      await expect(provisioner.drop(ormConnection('pc'), 't_acme', 'acme', T1)).to.be.rejectedWith(NotSupported, refusal);
+    });
+
     it('passes an error of another class from the driver on unchanged', async () => {
       const failure = new InvalidOperation('fake: catalog unreadable');
       schemas.refusal = failure;
@@ -132,6 +143,13 @@ describe('schema mode asks the driver of the connection', function () {
         'tenancy-orm: connection pc, which uses orm-driver-sqlite, cannot serve schema isolation: driver SqliteOrmDriver cannot list the schemas it reads (TEN006)',
       );
       await expect(inTenant('acme', () => Promise.resolve(ormConnection('pc')))).to.be.rejectedWith(NotSupported, 'TEN006');
+    });
+
+    it('refuses to read the mark of a tenant schema the same way (TEN006)', async () => {
+      await expect(new SchemaTenantProvisioner().owner(ormConnection('pc'), 't_acme')).to.be.rejectedWith(
+        NotSupported,
+        'tenancy-orm: connection pc, which uses orm-driver-sqlite, cannot serve schema isolation: driver SqliteOrmDriver cannot list the schemas it reads (TEN006)',
+      );
     });
 
     it('refuses a read of the schema-mode columns the same way (TEN006)', async () => {

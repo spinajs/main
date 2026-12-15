@@ -6,6 +6,7 @@ import type { IDriverOptions, Orm, OrmDriver } from '@spinajs/orm';
 
 import { TenantModel } from '../models/TenantModel.js';
 import { refreshPlacedColumns } from '../placed-columns.js';
+import { askSchemaDriver, askSchemaDriverAsync, isolationSchemasOf } from '../placed-read.js';
 import { placementName, tenantRouter } from '../placements.js';
 import { TenantModels } from '../tenant-models.js';
 
@@ -14,8 +15,6 @@ const RESERVED = new Set(['public', 'information_schema']);
 const PAGE = 500;
 
 export const TENANT_SCHEMA_PATTERN = /^[a-z_][a-z0-9_]{0,62}$/;
-
-const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 /**
  * The schema of tenant `id`: an unquoted PostgreSQL name of at most 63 bytes, the same for the same id. The
@@ -36,19 +35,12 @@ export function placedBaseDrivers(orm: Orm): OrmDriver[] {
   });
 }
 
-function sharedSchemas(driver: OrmDriver): string[] {
-  const extra: unknown = driver.Options.Options;
-  const schema: unknown = isRecord(extra) ? extra.Schema : undefined;
-  if (typeof schema === 'string') return [schema];
-  return Array.isArray(schema) ? schema.filter((s): s is string => typeof s === 'string') : ['public'];
-}
-
 export function checkTenantSchema(schema: string, bases: readonly OrmDriver[]): void {
   if (!TENANT_SCHEMA_PATTERN.test(schema) || schema.startsWith('pg_') || RESERVED.has(schema)) {
     throw new InvalidArgument(`tenancy-orm: "${schema}" is not a schema name a tenant can have (a-z, 0-9 and "_", at most 63, not pg_*, public or information_schema)`, 'placement');
   }
   for (const base of bases) {
-    if (sharedSchemas(base).includes(schema)) throw new InvalidArgument(`tenancy-orm: "${schema}" is the shared schema of connection ${base.Options.Name}`, 'placement');
+    if (isolationSchemasOf(base).includes(schema)) throw new InvalidArgument(`tenancy-orm: "${schema}" is the shared schema of connection ${base.Options.Name}`, 'placement');
   }
 }
 
@@ -70,8 +62,7 @@ export const migrationConnectionName = (base: string, schema: string): string =>
 
 // The tenant schema alone on the search path: the run creates its tracking table there and cannot see the shared one.
 function migrationOptions(base: OrmDriver, name: string, schema: string): IDriverOptions {
-  const extra: unknown = base.Options.Options;
-  return { ...base.Options, Name: name, Replicas: undefined, DefaultConnection: false, Options: { ...(isRecord(extra) ? extra : {}), Schema: [schema] } };
+  return askSchemaDriver(base, () => base.optionsForSchemas([schema], { ...base.Options, Name: name, Replicas: undefined, DefaultConnection: false }));
 }
 
 export interface SchemaMigration {
@@ -92,22 +83,17 @@ export function placedTablesOf(orm: Orm, base: OrmDriver): string[] {
   });
 }
 
-// pg_class, not information_schema.tables: the latter lists only relations the current role holds a privilege on.
-export async function tableNames(base: OrmDriver, schema: string): Promise<string[]> {
-  const rows: unknown = await base.schema().raw(`SELECT c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = ? AND c.relkind IN ('r', 'p', 'v', 'm', 'f')`, [schema]);
-  return Array.isArray(rows) ? rows.flatMap((row: unknown) => (isRecord(row) && typeof row.name === 'string' ? [row.name] : [])) : [];
-}
-
 /**
  * Tables of `schema` that shadow a shared table of `base`: the tenant connection's path names the tenant schema first,
  * so a copy of a shared table there (`queue_outbox`) would take the tenant's rows away from everything that reads the
  * shared one. The schema-mode tables and the migration bookkeeping are expected there.
  */
 export async function sharedCopiesIn(orm: Orm, base: OrmDriver, schema: string): Promise<string[]> {
-  const shared = new Set((await Promise.all(sharedSchemas(base).map((s) => tableNames(base, s)))).flat());
+  const tablesIn = (s: string): Promise<ReadonlySet<string>> => askSchemaDriverAsync(base, () => base.tablesIn(s));
+  const shared = new Set((await Promise.all(isolationSchemasOf(base).map(tablesIn))).flatMap((tables) => [...tables]));
   const expected = new Set(placedTablesOf(orm, base));
   const bookkeeping = base.Options.Migration?.Table ?? MIGRATION_TABLE_NAME;
-  return (await tableNames(base, schema)).filter((name) => shared.has(name) && !expected.has(name) && name !== bookkeeping && !name.startsWith(`${bookkeeping}_`)).sort();
+  return [...(await tablesIn(schema))].filter((name) => shared.has(name) && !expected.has(name) && name !== bookkeeping && !name.startsWith(`${bookkeeping}_`)).sort();
 }
 
 /** Runs the `PerPlacement` migrations of every placed connection in `schema`, one connection after the other. */

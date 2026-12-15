@@ -80,7 +80,9 @@ Provisioning and `migrate()` refuse such a schema and name the table.
 ## Dropping a tenant's schema
 
 `TenantProvisioner.drop()` drops a tenant's schema only when it carries this row's mark, and only when dropping it
-drops or changes nothing outside the schema. `DROP SCHEMA ... CASCADE` drops every object of the schema and, with each
+drops or changes nothing outside the schema. `SchemaTenantProvisioner` reads the mark with the connection's
+`OrmDriver.schemaComment()` and drops through `dropSchema()`; a driver without these refuses with `NotSupported`
+(`TEN006`). `DROP SCHEMA ... CASCADE` drops every object of the schema and, with each
 of them, every object that depends on one, in whatever schema it lives. So before it drops anything, `drop()` reads
 from the catalog everything the `DROP` would take, of any kind, and answers `blocked` with each object named when one
 of them is outside the schema. For example: a view or materialized view over a tenant table (a cross-tenant report),

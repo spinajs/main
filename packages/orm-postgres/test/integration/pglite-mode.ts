@@ -46,6 +46,8 @@ export const PGLITE_SKIPS: Readonly<Record<string, string>> = {
   'postgres integration - a transaction that fails to open': 'pglite-gap: the pool adapter emits no pool events, and release(true) rolls its one session back instead of replacing it, so there is no new backend to check',
   'postgres integration - a transaction whose ROLLBACK fails': 'pglite-gap: the pool adapter emits no pool events and has no client-side query timeout, and release(true) rolls its one session back instead of replacing it, so there is no new backend to check',
   'postgres integration - a nested transaction whose ROLLBACK TO SAVEPOINT never reached the server commits nothing, although the outer body caught the nested rejection and went on': 'pglite-gap: no client-side query timeout, so a ROLLBACK TO SAVEPOINT cannot be left unsent',
+  'postgres schema operations of the driver (integration) beside a session that holds a relation of the schema answers busy and drops nothing while the session holds a table past the lock timeout': 'second-session: holds a table of the schema on another session while the drop waits',
+  'postgres schema operations of the driver (integration) beside a session that holds a relation of the schema answers busy and drops nothing while the session holds only a sequence': 'second-session: holds a sequence of the schema on another session while the drop waits',
   'postgres integration - a plain transaction whose statement timed out on the client': 'pglite-gap: no client-side query timeout, and the one session cannot be destroyed (the pool adapter ignores release(true))',
 };
 

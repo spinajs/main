@@ -78,7 +78,7 @@ function lockNotGranted(err: unknown): boolean {
   return false;
 }
 
-const namesOf = (rows: unknown, column: string): string[] => (Array.isArray(rows) ? rows.flatMap((row: unknown) => (isRecord(row) && typeof row[column] === 'string' ? [row[column]] : [])) : []);
+const namesOf = (rows: unknown): string[] => (Array.isArray(rows) ? rows.flatMap((row: unknown) => (isRecord(row) && typeof row.name === 'string' ? [row.name] : [])) : []);
 
 /** PostgreSQL and PGlite. */
 export class PostgresSchemaOperations extends SchemaOperations {
@@ -122,7 +122,7 @@ export class PostgresSchemaOperations extends SchemaOperations {
         if ((await this.commentOn(tx, schema)) !== drop.comment) {
           throw new InvalidOperation(`postgres: the comment of schema ${schema} changed before it was dropped, so it was not dropped`);
         }
-        const dependents = namesOf(await tx.schema().raw(DEPENDENTS_OUTSIDE, [name]), 'object');
+        const dependents = await this.dependentsOutside(tx, name);
         if (dependents.length > 0) return { status: 'blocked', dependents };
         // A relation created after the lock goes with the schema too, so it gets its view.
         const tombstoned = await this.relationsOf(tx, schema, TOMBSTONED_KINDS);
@@ -160,6 +160,12 @@ export class PostgresSchemaOperations extends SchemaOperations {
     }
   }
 
+  protected async dependentsOutside(tx: OrmDriver, name: string): Promise<string[]> {
+    const rows: unknown = await tx.schema().raw(DEPENDENTS_OUTSIDE, [name]);
+    // A row it cannot read is an object it cannot name: it blocks, it never reads as "nothing outside".
+    return Array.isArray(rows) ? rows.map((row: unknown) => (isRecord(row) && typeof row.object === 'string' ? row.object : 'an object the catalog could not describe')) : [];
+  }
+
   protected async commentOn(driver: OrmDriver, schema: string): Promise<string | null | undefined> {
     const rows: unknown = await driver.schema().raw(`SELECT obj_description(oid, 'pg_namespace') AS comment FROM pg_catalog.pg_namespace WHERE nspname = ?`, [schema]);
     const first: unknown = Array.isArray(rows) ? rows[0] : undefined;
@@ -169,6 +175,6 @@ export class PostgresSchemaOperations extends SchemaOperations {
 
   protected async relationsOf(driver: OrmDriver, schema: string, kinds: typeof LOCKED_KINDS | typeof TOMBSTONED_KINDS): Promise<string[]> {
     const rows: unknown = await driver.schema().raw(`SELECT c.relname AS name FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = ? AND c.relkind IN (${kinds})`, [schema]);
-    return namesOf(rows, 'name').sort();
+    return namesOf(rows).sort();
   }
 }

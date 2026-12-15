@@ -96,6 +96,9 @@ second connection on the same instance that reads `schemas` in that order; it th
 connection and `Options.Shared`, when the options it is given name no `Shared` instance, since an instance of its own
 cannot be opened a second time.
 
+`schemaComment()`, `createSchema()`, `schemaCommentStatement()` and `dropSchema()` are PostgreSQL's (see
+[Schema DDL and reflection](../orm-postgres/04-schema-ddl-and-reflection.md)).
+
 ## Streaming
 
 `supportedFeatures().streaming` is `true`: outside a transaction `query.stream({ batchSize })` reads a `WITH HOLD`
