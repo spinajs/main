@@ -95,11 +95,9 @@ for (const [name, boot] of BOOTS) {
     if (leakSeed !== undefined) {
       it('a join reads no row of another tenant, on the seeds that found the leak before #1940', async () => {
         if (app === undefined) throw new Error('the suite did not boot');
-        const failure = await tenantIsolation({ orm: app.orm, tenants: ['t1', 't2'], models: isolationModels(ISOLATION_ORDER), rows: isolationRows, operations: ['join'], numRuns: 60, seed: leakSeed }).then(
-          () => 'no failure',
-          (err: unknown) => (err instanceof Error ? err.message : String(err)),
-        );
-        expect(failure).to.eq('no failure');
+        const report = await tenantIsolation({ orm: app.orm, tenants: ['t1', 't2'], models: isolationModels(ISOLATION_ORDER), rows: isolationRows, operations: ['join'], numRuns: 60, seed: leakSeed });
+        expectAllowed(report);
+        expect(report.ran.get('join') ?? 0).to.be.greaterThan(0);
       });
     }
   });
