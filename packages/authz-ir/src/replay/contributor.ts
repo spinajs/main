@@ -55,7 +55,8 @@ export interface HistoryContributor {
   /**
    * The subjects of `object#relation` that follow from the object's id alone (a path's parent directory): read with no
    * history and no coverage, since they cannot change. Undefined: the relation is read from history. Throws
-   * `StoreUnreadable` for an id it cannot read, which makes the read a gap.
+   * `StoreUnreadable` for an id it cannot read, which makes the read a gap. `reverse` reads do not ask it: a contributor
+   * that defines `derived` answers `currentReverse` of that relation as a gap.
    */
   derived?(object: ObjectRef, relation: RelationName, source: RelationDef['source']): readonly TupleSubjectRef[] | undefined;
   /**
