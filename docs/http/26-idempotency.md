@@ -80,6 +80,13 @@ the route's: `x-response-time`, `Server-Timing` and `X-Access-Epoch` are set on 
 An optional route (`required: false`) without a key runs as usual. If its client left during the policy stage, before
 the route started, the route does not run either.
 
+### The key on the request store
+
+While the route of a claimed key runs, `req.storage.IdempotencyKey` holds the key as the store keeps it: the SHA-256 hex
+of the scope and the header (`IdempotencyService.scopedKey()`), never the header itself, so a client's text does not
+travel further. A replay, a refused claim and a route without a key leave it unset. It is there for the audit trail:
+the hash ties a request's audit events to its `__idempotency` row.
+
 ### Headers of a replay
 
 | Header | Replayed |
