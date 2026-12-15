@@ -111,7 +111,7 @@ export function applyRbacAssignmentRls(args: RbacAssignmentPlanArgs, where: Wher
     return;
   }
   const plain = args.roles.filter((r) => r.relation === undefined);
-  const related = args.roles.filter((r) => r.relation !== undefined);
+  const related = args.roles.filter((r): r is RbacPlanRole & { relation: string } => r.relation !== undefined);
   where.where(function () {
     if (plain.length > 0) {
       this.orWhere(function () {
@@ -119,7 +119,7 @@ export function applyRbacAssignmentRls(args: RbacAssignmentPlanArgs, where: Wher
       });
     }
     for (const r of related) {
-      const columns = row.relation(r.relation!);
+      const columns = row.relation(r.relation);
       this.orWhere(function () {
         // A relation the table does not have holds for no row, as fitting() leaves its principals out in lists.
         if (columns === undefined) {
