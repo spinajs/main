@@ -2,13 +2,13 @@
 import { PostgresSqlExpressions } from './expressions.js';
 import { Injectable, NewInstance } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { SessionSettingsQueryCompiler, QueryContext, OrmDriver, IColumnDescriptor, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, IdentifierQuoter, InStatement, OnDuplicateQueryCompiler, ColumnQueryCompiler, AlterColumnQueryCompiler, AlterTableQueryCompiler, RawQuery, LimitQueryCompiler, TruncateTableQueryCompiler, DefaultValueBuilder, InsertQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, TableAliasCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, DatetimeValueConverter, JsonValueConverter, NowExpression, JoinStatement, DateTimeWrapper, SqlExpressions, IndexQueryCompiler, LiveForeignKey, LiveIndex, groupIndexColumns, SqlDialect, MigrationLock, TransactionAborted, TableCloneQueryCompiler, SessionSettingStatement } from '@spinajs/orm';
+import { SessionSettingsQueryCompiler, QueryContext, OrmDriver, IColumnDescriptor, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, IdentifierQuoter, InStatement, OnDuplicateQueryCompiler, ColumnQueryCompiler, AlterColumnQueryCompiler, AlterTableQueryCompiler, RawQuery, LimitQueryCompiler, TruncateTableQueryCompiler, DefaultValueBuilder, InsertQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, TableAliasCompiler, CreateViewCompiler, CreatePolicyCompiler, DropPolicyCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, DatetimeValueConverter, JsonValueConverter, NowExpression, JoinStatement, DateTimeWrapper, SqlExpressions, IndexQueryCompiler, LiveForeignKey, LiveIndex, groupIndexColumns, SqlDialect, MigrationLock, TransactionAborted, TableCloneQueryCompiler, SessionSettingStatement } from '@spinajs/orm';
 import { POSTGRES_SQL_DIALECT } from './sql-dialect.js';
 export { POSTGRES_SQL_DIALECT } from './sql-dialect.js';
 import { SqlDriver, SqlTruncateTableQueryCompiler, SqlAlterTableQueryCompiler, SqlDropDatabaseQueryCompiler, UnsupportedEventQueryCompiler, UnsupportedDropEventQueryCompiler } from '@spinajs/orm-sql';
 import pg from 'pg';
 import Cursor from 'pg-cursor';
-import { PostgresTableExistsCompiler, PostgresSchemaExistsCompiler, PostgresTablesInCompiler, PostgresLimitQueryCompiler, PostgresOnDuplicateQueryCompiler, PostgresInsertQueryCompiler, PostgresColumnQueryCompiler, PostgresAlterColumnQueryCompiler, PostgresCreateDatabaseQueryCompiler, PostgresDefaultValueBuilder, PostgresTableAliasCompiler, PostgresCreateViewCompiler, PostgresIndexQueryCompiler, PostgresSessionSettingsCompiler, PostgresTableCloneQueryCompiler } from './compilers.js';
+import { PostgresTableExistsCompiler, PostgresSchemaExistsCompiler, PostgresTablesInCompiler, PostgresLimitQueryCompiler, PostgresOnDuplicateQueryCompiler, PostgresInsertQueryCompiler, PostgresColumnQueryCompiler, PostgresAlterColumnQueryCompiler, PostgresCreateDatabaseQueryCompiler, PostgresDefaultValueBuilder, PostgresTableAliasCompiler, PostgresCreateViewCompiler, PostgresCreatePolicyCompiler, PostgresDropPolicyCompiler, PostgresIndexQueryCompiler, PostgresSessionSettingsCompiler, PostgresTableCloneQueryCompiler } from './compilers.js';
 import { DoubleQuoteIdentifierQuoter, pgEscapeIdentifier, PostgresInStatement, PostgresSessionSettingStatement, PostgresLiteralQuoter, PostgresNowExpression, PostgresJoinStatement, PostgresDateTimeWrapper, searchPathSql } from './statements.js';
 import { hasSearchPathList, searchPathOf, type IPostgresDriverOptions } from './search-path.js';
 import { mapPostgresError } from './errors.js';
@@ -486,6 +486,8 @@ export class PostgresOrmDriver extends SqlDriver {
     // Table references carry no database prefix in postgres — see PostgresTableAliasCompiler.
     this.Container.register(PostgresTableAliasCompiler).as(TableAliasCompiler);
     this.Container.register(PostgresCreateViewCompiler).as(CreateViewCompiler);
+    this.Container.register(PostgresCreatePolicyCompiler).as(CreatePolicyCompiler);
+    this.Container.register(PostgresDropPolicyCompiler).as(DropPolicyCompiler);
     this.Container.register(PostgresSessionSettingsCompiler).as(SessionSettingsQueryCompiler);
     this.Container.register(PostgresLiteralQuoter).as(LiteralQuoter);
     this.Container.register(PostgresDatetimeValueConverter).as(DatetimeValueConverter);

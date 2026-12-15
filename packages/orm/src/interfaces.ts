@@ -1939,6 +1939,16 @@ export abstract class CreateViewCompiler implements IQueryCompiler {
 }
 
 @NewInstance()
+export abstract class CreatePolicyCompiler implements IQueryCompiler {
+  public abstract compile(): ICompilerOutput;
+}
+
+@NewInstance()
+export abstract class DropPolicyCompiler implements IQueryCompiler {
+  public abstract compile(): ICompilerOutput;
+}
+
+@NewInstance()
 export abstract class CreateDatabaseCompiler implements IQueryCompiler {
   public abstract compile(): ICompilerOutput;
 }

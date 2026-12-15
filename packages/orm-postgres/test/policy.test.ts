@@ -1,0 +1,94 @@
+import 'mocha';
+import { expect } from 'chai';
+
+import { DI } from '@spinajs/di';
+import { InvalidArgument } from '@spinajs/exceptions';
+import { CreatePolicyQueryBuilder, SchemaQueryBuilder, Wrapper, outer } from '@spinajs/orm';
+
+import { PostgresOrmDriver } from '../src/index.js';
+
+describe('postgres row level security policies', function () {
+  this.timeout(15000);
+
+  let driver: PostgresOrmDriver;
+
+  beforeEach(async () => {
+    driver = await DI.resolve(PostgresOrmDriver, [{ Name: 'postgres-policy-test', Driver: 'orm-driver-postgres' } as any]);
+  });
+
+  afterEach(() => {
+    DI.clearCache();
+  });
+
+  const schema = () => driver.Container.resolve(SchemaQueryBuilder, [driver]);
+  const policy = (build: (p: CreatePolicyQueryBuilder) => void) => schema().createPolicy('docs_read', 'docs', build).toDB();
+
+  it('writes the where conditions as the USING clause, values as literals', () => {
+    const out = policy((p) => {
+      p.for('SELECT').where('owner', `it's`).where('level', '>', 2);
+    });
+    expect(out.expression).to.eq(`CREATE POLICY "docs_read" ON "docs" FOR SELECT USING ("owner" = 'it''s' AND "level" > 2)`);
+    expect(out.bindings).to.deep.eq([]);
+  });
+
+  it('writes roles, WITH CHECK and a policy without USING', () => {
+    expect(
+      policy((p) => {
+        p.for('ALL').to('app_system').where('flag', 'on').withCheck(true);
+      }).expression,
+    ).to.eq(`CREATE POLICY "docs_read" ON "docs" FOR ALL TO "app_system" USING ("flag" = 'on') WITH CHECK (true)`);
+    expect(
+      policy((p) => {
+        p.for('INSERT').withCheck(true);
+      }).expression,
+    ).to.eq(`CREATE POLICY "docs_read" ON "docs" FOR INSERT WITH CHECK (true)`);
+  });
+
+  it('correlates a sub-query with the policy table through outer()', () => {
+    const out = policy((p) => {
+      p.for('SELECT').whereExist(
+        driver
+          .select()
+          .from('grants', 's')
+          .whereColumn('scope_id', '=', outer(Wrapper.Text('id')))
+          .whereIn('role', ['editor', 'viewer']),
+      );
+    });
+    expect(out.expression).to.include('FROM "grants" as "s"');
+    expect(out.expression).to.match(/"s"\."scope_id" = (CAST\("docs"\."id" AS TEXT\)|"docs"\."id"::text)/);
+    expect(out.expression).to.match(/"role" IN \('editor', ?'viewer'\)/);
+    expect(out.expression).to.not.include('?');
+    expect(out.bindings).to.deep.eq([]);
+  });
+
+  it('refuses conditions that compile to nothing instead of writing a policy without USING', () => {
+    expect(() =>
+      policy((p) => {
+        p.for('SELECT').where(() => undefined);
+      }),
+    ).to.throw(InvalidArgument, /no USING/);
+  });
+
+  it('refuses a list too long to write as literals', () => {
+    // Above SqlInStatement.listThreshold postgres binds the list as one array, which has no literal form yet (F5).
+    const many = Array.from({ length: 2000 }, (_, i) => `v${i}`);
+    expect(() =>
+      policy((p) => {
+        p.for('SELECT').whereIn('role', many);
+      }),
+    ).to.throw(/as an SQL literal/);
+  });
+
+  it('refuses a command postgres has no policy for', () => {
+    expect(() =>
+      policy((p) => {
+        p.for('TRUNCATE' as never);
+      }),
+    ).to.throw(InvalidArgument);
+  });
+
+  it('drops a policy', () => {
+    expect(schema().dropPolicy('docs_read', 'docs').ifExists().toDB().expression).to.eq('DROP POLICY IF EXISTS "docs_read" ON "docs"');
+    expect(schema().dropPolicy('docs_read', 'docs').toDB().expression).to.eq('DROP POLICY "docs_read" ON "docs"');
+  });
+});

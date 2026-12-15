@@ -8,6 +8,7 @@ import { RawQuery } from '../raw.js';
 import { QueryBuilder } from '../base.js';
 import { TableQueryBuilder, CloneTableQueryBuilder, AlterTableQueryBuilder, DropTableQueryBuilder, TableExistsQueryBuilder } from './table.js';
 import { CreateViewQueryBuilder, DropViewQueryBuilder } from './view.js';
+import { CreatePolicyQueryBuilder, DropPolicyQueryBuilder } from './policy.js';
 import { CreateDatabaseQueryBuilder, DropDatabaseQueryBuilder } from './database.js';
 import { EventQueryBuilder, DropEventQueryBuilder } from './event.js';
 
@@ -48,6 +49,17 @@ export class SchemaQueryBuilder {
 
   public dropView(name: string, schema?: string) {
     return new DropViewQueryBuilder(this.container, this.driver, name, schema);
+  }
+
+  public createPolicy(name: string, table: string, callback: (policy: CreatePolicyQueryBuilder) => void) {
+    const builder = new CreatePolicyQueryBuilder(this.container, this.driver, name, table);
+    callback.call(this, builder);
+
+    return builder;
+  }
+
+  public dropPolicy(name: string, table: string) {
+    return new DropPolicyQueryBuilder(this.container, this.driver, name, table);
   }
 
   /**

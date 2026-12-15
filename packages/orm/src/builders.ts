@@ -18,6 +18,7 @@ export * from './builders/schema/column.js';
 export * from './builders/schema/table.js';
 export * from './builders/schema/catalog.js';
 export * from './builders/schema/view.js';
+export * from './builders/schema/policy.js';
 export * from './builders/schema/database.js';
 export * from './builders/schema/event.js';
 export * from './builders/schema/schema.js';

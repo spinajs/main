@@ -1,9 +1,9 @@
 /* eslint-disable security/detect-object-injection */
 import { NewInstance, Inject, Container, IContainer, Autoinject } from '@spinajs/di';
-import { MethodNotImplemented, NotSupported } from '@spinajs/exceptions';
+import { InvalidArgument, MethodNotImplemented, NotSupported } from '@spinajs/exceptions';
 import { Logger, Log } from '@spinajs/log';
-import { ICompilerOutput, SessionSettingsQueryBuilder, SessionSettingsQueryCompiler, RawQuery, OnDuplicateQueryBuilder, InsertQueryBuilder, TableExistsCompiler, TableExistsQueryBuilder, SchemaExistsCompiler, SchemaExistsQueryBuilder, TablesInCompiler, TablesInQueryBuilder, OrmException, LimitQueryCompiler, LimitBuilder, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, IdentifierQuoter, ColumnQueryCompiler, TableAliasCompiler, CreateViewQueryBuilder, TableCloneQueryCompiler, CloneTableQueryBuilder } from '@spinajs/orm';
-import { SqlInsertQueryCompiler, SqlColumnQueryCompiler, SqlAlterColumnQueryCompiler, SqlOnDuplicateQueryCompiler, SqlDefaultValueBuilder, escapeStringLiteral, assertCharsetName, SqlCreateViewQueryCompiler, SqlIndexQueryCompiler } from '@spinajs/orm-sql';
+import { ICompilerOutput, SessionSettingsQueryBuilder, SessionSettingsQueryCompiler, RawQuery, OnDuplicateQueryBuilder, InsertQueryBuilder, TableExistsCompiler, TableExistsQueryBuilder, SchemaExistsCompiler, SchemaExistsQueryBuilder, TablesInCompiler, TablesInQueryBuilder, OrmException, LimitQueryCompiler, LimitBuilder, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, IdentifierQuoter, ColumnQueryCompiler, TableAliasCompiler, CreateViewQueryBuilder, TableCloneQueryCompiler, CloneTableQueryBuilder, CreatePolicyCompiler, CreatePolicyQueryBuilder, DropPolicyCompiler, DropPolicyQueryBuilder, LiteralQuoter, asExecutionBuild } from '@spinajs/orm';
+import { SqlInsertQueryCompiler, SqlColumnQueryCompiler, SqlAlterColumnQueryCompiler, SqlOnDuplicateQueryCompiler, SqlDefaultValueBuilder, escapeStringLiteral, assertCharsetName, SqlCreateViewQueryCompiler, SqlIndexQueryCompiler, SqlWhereCompiler, inlineBindings } from '@spinajs/orm-sql';
 import _ from 'lodash';
 import { PostgresNowExpression } from './statements.js';
 
@@ -498,6 +498,60 @@ export class PostgresCreateViewCompiler extends SqlCreateViewQueryCompiler {
 
   protected _checkOption(): string {
     return this.checkOptionSql();
+  }
+}
+
+@NewInstance()
+@Inject(Container)
+export class PostgresCreatePolicyCompiler extends CreatePolicyCompiler {
+  @Autoinject(IdentifierQuoter)
+  public Quoter: IdentifierQuoter;
+
+  @Autoinject(LiteralQuoter)
+  public Literals: LiteralQuoter;
+
+  constructor(protected container: IContainer, protected builder: CreatePolicyQueryBuilder) {
+    super();
+  }
+
+  public compile(): ICompilerOutput {
+    const b = this.builder;
+    const parts = [`CREATE POLICY ${this.Quoter.quote(b.Name)} ON ${this.container.resolve(TableAliasCompiler).compile(b)} FOR ${b.Command}`];
+
+    if (b.Roles.length > 0) {
+      parts.push(`TO ${b.Roles.map((r) => this.Quoter.quote(r)).join(', ')}`);
+    }
+
+    // Stored in the catalog: no query middleware sees these sub-selects, as for a view body.
+    const using = asExecutionBuild(() => this.container.resolve(SqlWhereCompiler).where(b), false);
+    if (using.expression) {
+      parts.push(`USING (${inlineBindings(using.expression, using.bindings, this.Literals)})`);
+    } else if (b.Statements.length > 0) {
+      // Without USING the engine shows every row: conditions that compile to nothing must not end there.
+      throw new InvalidArgument(`policy ${b.Name} on ${b.Table}: its conditions compile to nothing, which would write no USING clause`);
+    }
+
+    if (b.Check !== undefined) {
+      parts.push(`WITH CHECK (${b.Check ? 'true' : 'false'})`);
+    }
+
+    return { expression: parts.join(' '), bindings: [] };
+  }
+}
+
+@NewInstance()
+@Inject(Container)
+export class PostgresDropPolicyCompiler extends DropPolicyCompiler {
+  @Autoinject(IdentifierQuoter)
+  public Quoter: IdentifierQuoter;
+
+  constructor(protected container: IContainer, protected builder: DropPolicyQueryBuilder) {
+    super();
+  }
+
+  public compile(): ICompilerOutput {
+    const b = this.builder;
+    return { expression: `DROP POLICY ${b.Exists ? 'IF EXISTS ' : ''}${this.Quoter.quote(b.Name)} ON ${this.container.resolve(TableAliasCompiler).compile(b)}`, bindings: [] };
   }
 }
 

@@ -52,4 +52,13 @@ describe('session settings on a dialect without them', () => {
     const query = connection().select().from('docs').whereInSessionList('owner', 'spina.keys');
     expect(() => query.toDB()).to.throw(NotSupported, /spina\.keys/);
   });
+
+  it('refuses a row level security policy', () => {
+    const schema = connection().schema();
+    const policy = schema.createPolicy('p', 'docs', (p) => {
+      p.where('a', 1);
+    });
+    expect(() => policy.toDB()).to.throw(NotSupported, /row level security/);
+    expect(() => schema.dropPolicy('p', 'docs').toDB()).to.throw(NotSupported, /row level security/);
+  });
 });
