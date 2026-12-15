@@ -284,6 +284,9 @@ describe('sqlite transaction serialisation', function () {
 
 /** Holds COMMIT's result after it ran on the handle, as a slow fsync or a SQLITE_BUSY retry does. */
 class HeldCommitSqlite extends SqliteOrmDriver {
+  // one row per INSERT, so a two-row insert is a split insert
+  public override readonly MaxInsertRows = 1;
+
   public commitRan: () => void = () => undefined;
   public readonly ran = new Promise<void>((resolve) => (this.commitRan = resolve));
   public finish: () => void = () => undefined;
@@ -343,5 +346,57 @@ describe('sqlite transaction serialisation with a COMMIT in flight', function ()
       await d.insert().into('gap_tx').values({ Name: 'next' });
     });
     expect(await names()).to.include.members(['late', 'next']);
+  });
+
+  /** Runs `work` from the transaction's async context once its COMMIT ran, and settles it after the transaction ended. */
+  async function inEndWindow(work: () => PromiseLike<unknown>): Promise<string> {
+    const d = driver() as HeldCommitSqlite;
+    let late: Promise<unknown> = Promise.resolve();
+    const outer = d.transaction(async () => {
+      late = d.ran.then(work);
+    });
+    await d.ran;
+    await sleep(20);
+    d.finish();
+    await outer;
+    return late.then(
+      () => 'done',
+      (err: Error) => err.message,
+    );
+  }
+
+  it('does not let a transactional middleware join a transaction whose COMMIT is in flight', async () => {
+    const d = driver() as HeldCommitSqlite;
+    const outcome = await inEndWindow(() =>
+      d
+        .insert()
+        .into('gap_tx')
+        .values({ Name: 'late' })
+        .middleware({
+          transactional: () => true,
+          afterQueryExecution: () => {
+            throw new Error('after hook failed');
+          },
+        }),
+    );
+
+    expect(outcome).to.eq('after hook failed');
+    expect(await names()).to.deep.eq([]);
+  });
+
+  it('runs a split insert issued while the COMMIT is in flight in one transaction of its own', async () => {
+    const d = driver() as HeldCommitSqlite;
+    const outcome = await inEndWindow(() =>
+      d
+        .insert()
+        .into('gap_tx')
+        .values([
+          { Id: 100, Name: 'first chunk' },
+          { Id: 100, Name: 'second chunk' },
+        ]),
+    );
+
+    expect(outcome).to.match(/UNIQUE constraint failed/);
+    expect(await names()).to.deep.eq([]);
   });
 });

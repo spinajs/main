@@ -61,8 +61,6 @@ function tablesOf(query: object, options?: ReadSetOptions): ReadSet['tables'] {
 }
 
 describe('readSet', function () {
-  this.timeout(10000);
-
   beforeEach(async () => {
     await bootFixture();
   });

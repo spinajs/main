@@ -30,6 +30,8 @@ It depends on `@spinajs/authz`, `@spinajs/configuration`, `@spinajs/di` and `fas
 | [Reference residual evaluator](12-filter-oracle.md) | `evaluateFilter`: the kit's oracle for what a residual selects, in SQL three-valued logic. |
 | [Arbitraries](13-arbitraries.md) | The `arb` namespace of fast-check generators and `accessWorld` for property tests. |
 
+Task-first guides: [authz-testing recipes](recipes/README.md).
+
 ## Quick start
 
 ```ts sample

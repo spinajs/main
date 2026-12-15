@@ -20,6 +20,8 @@ npm install @spinajs/fs @spinajs/fs-s3
 | [Signed URLs](04-signed-urls.md) | Time-limited download links through S3 presigning or CloudFront, and custom signers. |
 | [Custom S3 provider](05-custom-s3-provider.md) | Subclass `fsS3` for per-account credentials, extra upload headers or another temp filesystem. |
 
+Task-first guides: [Recipes](recipes/README.md).
+
 ## Quick start
 
 ```ts sample

@@ -402,25 +402,6 @@ export class TenantDispatcher extends SocketDispatcher {
 DI.register(TenantDispatcher).as(SocketDispatcher);
 ```
 
-## Migrating from `SocketCommandStage`
-
-`SocketCommandStage` is removed in 4.0. A stage becomes a `SocketMiddleware`:
-
-| 3.x | 4.0 |
-| --- | --- |
-| `@Injectable(SocketCommandStage) class X extends SocketCommandStage` | `@Injectable(SocketMiddleware) class X extends SocketMiddleware` |
-| `get Order()` | unchanged; a `readonly Order = …` field works too |
-| `execute(ctx, next)` that only works before `next()` | `onBefore(ctx)` |
-| `execute(ctx, next)` that only changes what `next()` returned | `onAfter(ctx)`: read and set `ctx.result` |
-| `execute(ctx, next)` that observes the outcome after `next()` | `onAfter(ctx)` (before the reply) or `onFinish(ctx)` (after it) |
-| `execute(ctx, next)` that needs one scope around `next()` | `onAround(ctx, proceed)`: same body, `next` renamed |
-| `onRegister(handler, registration)` | unchanged; called only when `isEnabled(handler)` |
-| a check on `ctx.request.name` / `ctx.handler` that skipped commands | `isEnabled(handler)` |
-| "next() called twice by X" | "proceed() called twice by X" |
-| `InvalidOperation` "stage X refused the registration" | "middleware X refused the registration" |
-
-A middleware that still defines `execute`, itself or through a base class, fails `SocketHandlerRegistry.build()` with an `InvalidOperation` naming the class, instead of being ignored. The built-in stages keep their class names and `Order`s; a subclass that overrode `execute` overrides the hook the table above lists for that stage.
-
 ## Important behaviour
 
 - Socket middlewares apply to commands only. Events and hooks run their own fixed steps (see [Socket controllers](02-controllers.md#important-behaviour)).
@@ -435,6 +416,7 @@ A middleware that still defines `execute`, itself or through a base class, fails
 - The deadline is the earliest of the client's `deadline` and the command's `timeoutMs`, both counted from `receivedAt`. Deadlines above 2^31-1 ms are reached in several timer steps.
 - A handler reached without `ctx.handler` or `ctx.args` answers `internal` ("a built-in middleware is missing"): keep `LookupStage` and `ArgumentsStage`, or set those fields yourself.
 - `socket.io` encodes the ack synchronously. A result it cannot encode is answered `internal` instead of leaving the client to time out.
+- `execute` is not a hook. A middleware that defines it, itself or through a base class, fails `SocketHandlerRegistry.build()` with an `InvalidOperation` naming the class.
 
 ## Best practices
 
@@ -467,19 +449,19 @@ public onAfter(ctx: ISocketReplyContext) {
 ## Idempotency storage
 
 Idempotent commands (`@Command(name, { idempotent: true })`) keep their replies through `@spinajs/idempotency`.
-`http.socket.idempotency.service` names the store, built with the whole `http.socket.idempotency` object as in 3.x:
+`http.socket.idempotency.service` names the store, built with the whole `http.socket.idempotency` object:
 
 | `service` | Store |
 |---|---|
 | `MemoryIdempotencyStore` (the shipped default) | `@spinajs/idempotency`'s memory store, one process; `maxEntries` caps completed keys |
 | `OrmIdempotencyStore` | `__idempotency` on the `idempotency` connection, shared by every instance |
 | `null` | the store of `IdempotencyService`, `idempotency.store` (see `docs/idempotency/README.md`) |
-| a class of your own | an `IdempotencyStore` of `@spinajs/idempotency`, or a 3.x store of this package |
+| a class of your own | an `IdempotencyStore` of `@spinajs/idempotency`, or a store of this package's deprecated `IdempotencyStore` |
 
 A running claim is a lease, renewed while the handler runs: `http.socket.idempotency.lease`, or `idempotency.lease`
 (default `30s`) when it is not set. When a shutdown aborts a handler that already started, its key stays claimed, because the handler may have
 committed. Another instance takes the key over once the lease ends, and a resend meanwhile is told to retry after the
-rest of the lease. 3.x tracked no lease, so such a key used to stay running until something released it.
+rest of the lease.
 A handler whose lease is lost (a renewal was refused because another instance took the key over) is aborted with
 `unavailable`, so it stops instead of running alongside the other instance's run. An error carrying `crash: true`
 stands for a dead process: its key is neither stored nor released, and its lease ends on its own.
@@ -496,9 +478,9 @@ http-socket depends on `@spinajs/idempotency`, and importing that package regist
 migration (connection `idempotency`, an alias of `default`). So a socket app with a database gets the `__idempotency`
 table even when it keeps the memory store.
 
-A 3.x store (a class extending this package's deprecated `IdempotencyStore`) still works. It is wrapped by
-`fromLegacySocketStore`, keeps the 3.x key format, and its running claims never expire. Move it to `IdempotencyStore`
-of `@spinajs/idempotency` and run `describeIdempotencyStoreConformance` from `@spinajs/idempotency/testing` against it.
+A class extending this package's deprecated `IdempotencyStore` still works. It is wrapped by `fromLegacySocketStore`,
+keeps its own key format, and its running claims never expire. A new store extends `IdempotencyStore` of
+`@spinajs/idempotency`; run `describeIdempotencyStoreConformance` from `@spinajs/idempotency/testing` against it.
 
 ## Related
 

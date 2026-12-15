@@ -117,7 +117,7 @@ restrict(query, (where) => {
 - **The query changes all at once or not at all.** Every condition, the `.withAccess()` ones included, is compiled in a detached group first. A compiler that throws `AuthzConfigError` leaves the builder as the caller wrote it.
 - **A term must add a condition.** A compiler that adds nothing, or only empty nested groups, fails the query with `AuthzConfigError`: such a group compiles to no condition and would keep every row. `WhereBuilder.hasCondition()` looks through nested groups.
 - **Deny terms are negated with `whereNot()`.** The deny group compiles to `NOT ( … )`. A `NULL` inside it makes the negation `NULL`, which keeps no row.
-- **`.within()` is a correlated sub-query.** It is `whereExist()` on `authz_resource_ancestor` with `resource_id` bound to `outer(row.id)`, plus an `IN` on the row's own id for refs of its own type.
+- **`.within()` is a correlated sub-query.** It is `whereExist()` on `authz_resource_ancestor` with `resource_id` bound to `outer(row.id)`, plus an `IN` on the row's own id for refs of its own type. The table is the one `AncestorRecord` writes, on the authz connection. Every table a plan term reads through `PlanRow.from()` (this one, the RBAC assignments) is an authz table: when the query runs on another connection of the same server (`driver.sharesServerWith()`: same `SharedServer`, same driver), the sub-query names the authz connection's database (`` `authz_db`.`authz_resource_ancestor` ``). A query on a connection of another server reads the tables in its own database. PostgreSQL schemas (`Options.Schema`) are not followed: two connections to one PostgreSQL database read the table their `search_path` finds.
 - **`.withAccess()` reads booleans.** Each column is `CASE WHEN … THEN 1 ELSE 0 END`; the builder reads it as `true` or `false`, and only `true` grants. `$access` equals what `POST /user/access/checks` answers for that row.
 - **Expiry uses the database's clock.** List terms compare `expires_at` with `row.now()`, the database's current instant. Checks use `AuthzClock`. Where the two clocks differ, a row whose assignment expires within the skew can be listed while a check of it denies, or the reverse. Keep the database and application hosts on one time source.
 - **Long subject lists are one parameter.** An RBAC term names every subject key of the principal; PostgreSQL, SQLite and MSSQL bind a long `whereIn` list as one parameter ([`@spinajs/orm` query builder](../orm/05-query-builder.md#filtering)).
@@ -175,6 +175,28 @@ export async function invoicesOfReadableCustomers(): Promise<Invoice[]> {
 
 Both filters end up in one statement: the plan of `invoice:read` on the invoices, the plan of `customer:read` inside the
 `IN ( SELECT ... )`.
+
+## What a filtered statement records
+
+After it filters a builder, the list middleware writes `query.Context.principalReads.authz` on that builder: what a
+result cache needs to keep its rows per principal.
+
+```ts
+const query = Task.query().accessible('task:read');
+await query;
+query.Context.principalReads?.authz;
+// { kind: 'read', key: <the plan's key>, tags: <decision tags of the domain lineage>, ttlMs: 60000, statements: [<the filter>] }
+```
+
+| The statement | `principalReads.authz` |
+|---|---|
+| `.accessible(p)` whose plan may be kept, every term with `cacheTags`, `@spinajs/authz-cache` installed and every domain of the lineage on `TagBusChangeBus` | `kind: 'read'`: the plan's key, its tags and its terms' tags rendered by `AuthzCacheTags`, the plan's TTL cut at `validUntil` |
+| a plan no model lets be kept (ABAC, a caveat, `fresh`, `SYSTEM`, a failed model), an expired plan, a route with `fields: 'filter-rows'` | `kind: 'uncached'` |
+| no `@spinajs/authz-cache`, or a domain of the lineage on another `ChangeBus` | `kind: 'uncached'`, naming the reason; nothing is logged, a result cache that was asked to keep the rows reports it |
+| `.withAccess()`, `.withFields()`, `{ env }`, `.within()` alone, a term without `cacheTags` | `kind: 'refused'`, naming the reason |
+
+A sub-query keeps its own record; a statement that embeds it is scoped to the principal by the ORM
+(`principalScopes`), and a result cache combines the two records itself.
 
 ## Best practices
 
@@ -255,22 +277,6 @@ await authz().assert(currentPrincipal(), 'project:read', project);
 ```
 
 The project select is a single primary-key load, so the guard leaves it alone and the `assert()` covers it. The `tasks` relation query gets its own filter; a caller with no `task:read` at all gets an empty `tasks` list.
-
-## Migration
-
-`renderPlan`, `Rendered`, `withinSql`, `rowContext`, `dialectOf`, `castText`, `quoterOf` and `SqlDialect` are removed. Lists build ORM conditions, so no dialect switch is left. `restrict()` takes a callback that adds conditions to a where group.
-
-```ts
-// Before
-const rendered = renderPlan(plan, rowContext(query, entry, new Date()));
-if (rendered.kind === 'sql') restrict(query, rendered);
-const team = withinSql([{ type: 'team', id: '42' }], rowContext(query, entry, new Date()));
-
-// After
-const filter = planFilter(plan, planRow(query, entry));
-if (filter.kind === 'where') restrict(query, filter.apply);
-restrict(query, (where) => applyWithin(where, [{ type: 'team', id: '42' }], planRow(query, entry)));
-```
 
 ## Related
 

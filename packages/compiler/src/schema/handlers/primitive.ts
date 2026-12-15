@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import type { TypeHandler } from '../derive.js';
 import { SPINAJS_TYPE } from '../wellknown.js';
 

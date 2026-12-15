@@ -1,0 +1,23 @@
+{
+  "name": "@docs-platform/docs-mcp",
+  "private": true,
+  "type": "module",
+  "description": "Builds and stages the npm package @spinajs/docs-mcp; never published from this folder.",
+  "engines": { "node": ">=22.23.4" },
+  "scripts": {
+    "build": "node scripts/build.ts",
+    "stage": "node scripts/stage.ts",
+    "smoke:pack": "node scripts/pack-smoke.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@jitl/quickjs-wasmfile-release-sync": "0.32.0"
+  },
+  "devDependencies": {
+    "@docs-platform/core": "*",
+    "@docs-platform/model": "*",
+    "@modelcontextprotocol/client": "2.4.0",
+    "esbuild": "0.28.2"
+  }
+}

@@ -58,7 +58,7 @@ The files ship in the package under `lib/templates/authn/`. The package config r
 | `Name` | `string` | Recipient display name, or `''`. |
 | `Email` | `string` | Recipient address. |
 | `ActionUrl` | `string` | The redemption link with the secret, or `''` when `authn.local.reset.url` (`authn.local.verify.url` for `verify`) is empty. |
-| `ResetUrl` | `string` | The same as `ActionUrl`, for templates written against 3.0. |
+| `ResetUrl` | `string` | The same as `ActionUrl`. |
 | `Token` | `string` | The raw secret, for apps without a redemption page. |
 | `Code` | `string` | The 6-digit code of the `code` mail, else `''`. |
 | `ExpiresInMinutes` | `number` | Secret lifetime in minutes, rounded. |
