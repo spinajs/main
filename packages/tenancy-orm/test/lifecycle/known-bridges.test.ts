@@ -4,9 +4,10 @@ import chaiAsPromised from 'chai-as-promised';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import type { TestApp } from '@spinajs/testing';
 import { TenantDataPart, TenantExportStore, currentTenant, runInTenant } from '@spinajs/tenancy';
-import type { TenantDataPartContext } from '@spinajs/tenancy';
+import type { TenantDataPartContext, TenantRecord } from '@spinajs/tenancy';
 
-import { TENANCY_BRIDGES_TABLE, TenancyBridges_2026_12_03_00_00_00, TenantLifecycle, TenantLifecycleEvents, knownBridges, recordProcessBridges } from '../../src/index.js';
+import { DefaultTenantLifecycle, TENANCY_BRIDGES_TABLE, TenancyBridges_2026_12_03_00_00_00, TenantLifecycle, TenantLifecycleEvents, knownBridges, recordProcessBridges } from '../../src/index.js';
+import type { LifecycleSteps, TenantDataPlan } from '../../src/index.js';
 import { recordKnownBridges } from '../../src/lifecycle/known-bridges.js';
 import { requireRow, tenancyDriver } from '../../src/lifecycle/record.js';
 import { clearTenants, seedTenant } from '../support/tenants.js';
@@ -26,6 +27,14 @@ class Present extends TenantDataPart {
   public purge(context: TenantDataPartContext): Promise<void> {
     Present.seen.push(`${context.tenant.id}@${currentTenant()?.id ?? '-'}`);
     return Promise.resolve();
+  }
+}
+
+/** Another process records a bridge after delete() read the installation's record, before the steps run. */
+class RecordedMeanwhile extends DefaultTenantLifecycle {
+  protected override async deleteSteps(id: string, record: TenantRecord, plan: TenantDataPlan, keepExport: boolean, leave: readonly string[], steps: LifecycleSteps): Promise<void> {
+    await recordKnownBridges(['test:meanwhile'], Date.now());
+    return super.deleteSteps(id, record, plan, keepExport, leave, steps);
   }
 }
 
@@ -153,6 +162,13 @@ describe('the bridges an installation knows (READ-H-4)', function () {
       // Its step, then parts:verify: a part without a sweep of its own is purged again.
       expect(Present.seen).to.deep.eq(['acme@acme', 'acme@acme']);
       expect((await requireRow('acme')).state).to.eq('deleted');
+    });
+
+    it('reads the record again under the lease and refuses a bridge recorded since, before any step', async () => {
+      await seedTenant({ id: 'acme', state: 'suspended' });
+      await expect(new RecordedMeanwhile().delete('acme', { reason: 'x' })).to.be.rejectedWith(InvalidOperation, 'was served with test:meanwhile');
+      expect(Present.seen).to.deep.eq([]);
+      expect((await requireRow('acme')).state).to.eq('suspended');
     });
 
     it('refuses to leave a bridge this process has', async () => {

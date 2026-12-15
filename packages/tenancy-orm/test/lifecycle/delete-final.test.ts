@@ -3,7 +3,7 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import { MemoryTarget } from '@spinajs/log';
+import { Log, MemoryTarget } from '@spinajs/log';
 import { Orm } from '@spinajs/orm';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
@@ -200,6 +200,8 @@ describe('the drain warning at boot', function () {
   this.timeout(60_000);
 
   const warningsAtBoot = async (env: string, drainMs: number): Promise<string[]> => {
+    // Loggers outlive an app: one an earlier app of the process made would still write to that app's targets.
+    await Log.clearLoggers();
     const app = await createTestApp({
       env,
       config: {
