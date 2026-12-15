@@ -68,7 +68,7 @@ function columnFacts(column: string, options: ts.Expression | undefined, ctx: Ex
 
 function add(out: Local, symbol: ts.Symbol, key: Key, facts: Facts, node: ts.Node, ctx: ExtractorContext): void {
   const own = out.get(symbol) ?? new Map<Key, Required<Declaration>>();
-  if (!own.has(key)) own.set(key, { facts, source: ctx.sourceRef(node) });
+  own.set(key, { facts, source: ctx.sourceRef(node) });
   out.set(symbol, own);
 }
 
@@ -106,7 +106,7 @@ function registration(node: ts.CallExpression, out: Local, ctx: ExtractorContext
   }
 }
 
-/** The decorated classes and literal registration calls of the package; the first declaration of a key wins. */
+/** The decorated classes and literal registration calls of the package; the last declaration of a key wins, as at run time. */
 function declarationsIn(files: readonly ts.SourceFile[], ctx: ExtractorContext): Local {
   const out: Local = new Map();
   const visit = (node: ts.Node): void => {
@@ -158,17 +158,24 @@ function inherited(symbol: ts.Symbol, local: Local, dependency: (symbol: ts.Symb
   for (const current of [declared, ...baseChain(checker, declared)]) {
     const owner = current.getSymbol();
     if (!owner) break;
-    for (const [key, declaration] of local.get(owner) ?? dependency(owner) ?? []) if (!out.has(key)) out.set(key, declaration);
+    // A package may register more on a dependency's model: the registry merges both, this package's last.
+    const own = new Map([...(dependency(owner) ?? []), ...(local.get(owner) ?? [])]);
+    // A subject is the marked class only, as `declaredSubject` of @spinajs/privacy.
+    for (const [key, declaration] of own) if (!out.has(key) && (key !== 'subject' || owner === symbol)) out.set(key, declaration);
   }
   return out;
 }
 
 const rank = (key: Key): number => (key === 'subject' ? 0 : key === 'model' ? 1 : 2);
 
-/** Rows of one model, the class-level ones first; a declaration from a dependency's fragment points at the model. */
-function rowsFor(model: string, declarations: Declarations, fallback: SourceRef): PersonalDataEntry[] {
-  return [...declarations].sort(([a], [b]) => rank(a) - rank(b)).map(([, { facts, source }]) => ({ model, ...facts, source: source ?? fallback }));
+/** Rows of one model, the class-level ones first. */
+function rowsFor(model: string, declarations: Iterable<[Key, Required<Declaration>]>): PersonalDataEntry[] {
+  return [...declarations].sort(([a], [b]) => rank(a) - rank(b)).map(([, { facts, source }]) => ({ model, ...facts, source }));
 }
+
+/** A declaration read from a dependency's fragment points at the model that inherits it. */
+const placed = (declarations: Declarations, fallback: SourceRef): Array<[Key, Required<Declaration>]> =>
+  [...declarations].map(([key, { facts, source }]) => [key, { facts, source: source ?? fallback }]);
 
 /**
  * The personal-data declarations of `@spinajs/privacy` as manifest rows: those of each own model, inherited from its bases,
@@ -187,13 +194,12 @@ export function personalDataOf(ctx: ExtractorContext, files: readonly ts.SourceF
     const symbol = declaration?.name && ctx.checker.getSymbolAtLocation(declaration.name);
     if (!symbol) continue;
     covered.add(symbol);
-    rows.push(...rowsFor(model.id, inherited(symbol, local, dependency, ctx.checker), model.source));
+    rows.push(...rowsFor(model.id, placed(inherited(symbol, local, dependency, ctx.checker), model.source)));
   }
 
   for (const [symbol, declarations] of local) {
     if (covered.has(symbol) || otherPackageOf(symbol, ctx) === undefined) continue;
-    const id = modelIdOf(symbol, ctx);
-    rows.push(...[...declarations].sort(([a], [b]) => rank(a) - rank(b)).map(([, { facts, source }]) => ({ model: id, ...facts, source })));
+    rows.push(...rowsFor(modelIdOf(symbol, ctx), declarations));
   }
   return rows;
 }
