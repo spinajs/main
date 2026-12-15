@@ -15,11 +15,24 @@ const json = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
 const cell = (text: string): string => text.replace(/[|[\]]/g, (c) => `\\${c}`).replace(/\r?\n/g, ' ');
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-/** Trails a section could not read (`unreadable`), or, for `integrity`, could not verify or are not sealed. */
+function integrityGap(r: Record<string, unknown>): string | undefined {
+  if (r.sealed === false) return 'not sealed';
+  if (r.verified === false) return 'not verified';
+  if (r.tampered === true) return 'tampered';
+  if (r.complete === false) return 'incomplete';
+  return undefined;
+}
+
+/** Trails a section could not read (`unreadable`), or, for `integrity`, not sealed, not verified, tampered or not verified to the end. */
 function gapsOf(section: EvidenceSection): string[] {
   const data: unknown = section.data;
   if (isRecord(data) && Array.isArray(data.unreadable)) return data.unreadable.flatMap((u: unknown) => (isRecord(u) && typeof u.trail === 'string' ? [`${u.trail} unreadable`] : []));
-  if (Array.isArray(data)) return data.flatMap((r: unknown) => (isRecord(r) && typeof r.trail === 'string' && (r.sealed === false || r.verified === false) ? [`${r.trail} ${r.sealed === false ? 'not sealed' : 'not verified'}`] : []));
+  if (Array.isArray(data)) {
+    return data.flatMap((r: unknown) => {
+      const gap = isRecord(r) && typeof r.trail === 'string' ? integrityGap(r) : undefined;
+      return isRecord(r) && gap !== undefined ? [`${String(r.trail)} ${gap}`] : [];
+    });
+  }
   return [];
 }
 

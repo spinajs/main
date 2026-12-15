@@ -103,11 +103,20 @@ describe('control map and evidence writer', () => {
       { id: 'personal-reads', title: 'What was accessed', data: { total: 2, counts: [], first: [], unreadable: [{ trail: 'logged', reason: 'no reader' }] }, sources: ['audit-log' as const] },
       { id: 'integrity', title: 'Audit log integrity', data: [{ trail: 'default', sealed: false }], sources: ['audit-log' as const] },
     ];
+    const integrity = [
+      { trail: 'history', sealed: true, verified: true, tampered: true, complete: false },
+      { trail: 'sealed', sealed: true, verified: true, tampered: false, complete: false },
+      { trail: 'security', sealed: true, verified: true, tampered: false, complete: true },
+    ];
     await writeEvidence({ ...bundle, sections }, dir);
     const readme = await readFile(join(dir, 'README.md'), 'utf8');
 
     expect(readme).to.contain('| [Security events](security.json) | audit-log | no evidence | security unreadable |');
     expect(readme).to.contain('| [What was accessed](personal-reads.json) | audit-log | GDPR Art. 30, GDPR Art. 32, SOC 2 CC7.2, ISO 27001 A.8.15 | logged unreadable |');
     expect(readme).to.contain('| [Audit log integrity](integrity.json) | audit-log | no evidence | default not sealed |');
+
+    const out = join(dir, 'verified');
+    await writeEvidence({ ...bundle, sections: [{ id: 'integrity', title: 'Audit log integrity', data: integrity, sources: ['audit-log'] }] }, out);
+    expect(await readFile(join(out, 'README.md'), 'utf8')).to.contain('| [Audit log integrity](integrity.json) | audit-log | SOC 2 CC7.2, ISO 27001 A.8.15 | history tampered, sealed incomplete |');
   });
 });
