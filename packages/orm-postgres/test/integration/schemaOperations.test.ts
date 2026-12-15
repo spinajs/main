@@ -92,6 +92,28 @@ describe('postgres schema operations of the driver (integration)', function () {
     await expect(sql(`SELECT nextval('${OPS}.counter')`, QueryContext.Select)).to.be.rejectedWith(Error, 'counter');
   });
 
+  it('leaves a tombstone a role without privileges cannot fall through to a later schema', async () => {
+    const role = `tl02b3_${process.pid}_role`;
+    await sql(`DROP ROLE IF EXISTS ${role}`);
+    await sql(`CREATE ROLE ${role} NOLOGIN`);
+    await sql(`CREATE TABLE ${OTHER}.doc (id int)`);
+    await sql(`GRANT USAGE ON SCHEMA ${OTHER} TO ${role}`);
+    await sql(`GRANT SELECT ON ${OTHER}.doc TO ${role}`);
+    expect(await suite.driver.dropSchema(OPS, drop())).to.deep.equal({ status: 'dropped' });
+    try {
+      await expect(
+        suite.driver.transaction(async (tx) => {
+          await tx.schema().raw(`SET LOCAL ROLE ${role}`);
+          await tx.schema().raw(`SET LOCAL search_path TO ${OPS}, ${OTHER}`);
+          await tx.schema().raw('SELECT id FROM doc');
+        }),
+      ).to.be.rejected;
+    } finally {
+      await sql(`DROP OWNED BY ${role}`);
+      await sql(`DROP ROLE IF EXISTS ${role}`);
+    }
+  });
+
   it('drops nothing while an object outside the schema depends on it, and names the object', async () => {
     await sql(`CREATE VIEW ${OTHER}.doc_report AS SELECT title FROM ${OPS}.doc`);
 
