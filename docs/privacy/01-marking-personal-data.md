@@ -110,3 +110,25 @@ Whether a column is nullable is known only once the ORM read the table: before t
 reports `Nullable: false` whatever the database says (the same rule `@spinajs/orm` applies to orphan policies). When the
 table info is not loaded (the table does not exist yet, or the ORM booted without reading it), the column's spec holds
 `nullable: undefined`, refusals 1 and 4 are not made, and the check moves to the first erasure of that model.
+
+## Configuration
+
+```ts
+export default {
+  privacy: {
+    audit: { keep: ['security'], reads: false },
+    retention: { batch: 500 },
+    erase: { chunk: 500 },
+  },
+};
+```
+
+| Key | Meaning | Default |
+| --- | --- | --- |
+| `privacy.audit.keep` | audit trails an erasure leaves untouched (kept under a legal obligation) | `[]` |
+| `privacy.audit.reads` | record reads of personal columns through `@spinajs/privacy/audit-orm` | `false` |
+| `privacy.retention.batch` | rows per statement of a retention run | `500` |
+| `privacy.erase.chunk` | keys per statement when an export or an erasure walks the cascade plan | `500` |
+
+A misspelt key is a configuration error, not a warning: `privacy.audit.kept` would otherwise be dropped, and an erasure
+would blank the trail the app meant to keep.

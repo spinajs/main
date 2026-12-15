@@ -26,6 +26,7 @@ export class Newsletter extends ModelBase<Newsletter> {
   `erase: 'delete'` loses the whole row. A unique column needs `erasedValue: 'unique'`.
 - `retention: '2y'` counts from the model's `@CreatedAt` column, or from the column named in `retentionFrom`.
 - `registerPersonalData(model, column, options)` marks a column of a model another package declares.
+- Configuration lives under `privacy.*` (`audit.keep`, `audit.reads`, `retention.batch`, `erase.chunk`).
 
 Subject export, erasure along a cascade plan and retention on the scheduler build on this registry.
 

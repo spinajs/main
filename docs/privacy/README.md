@@ -41,7 +41,7 @@ registry.personal(Order)?.columns; // [{ column: 'DeliveryAddress', category: 'a
 
 | Page | Covers |
 | --- | --- |
-| [Marking personal data](01-marking-personal-data.md) | `@PersonalData`, `@PersonalData.Model`, `@DataSubject`, `registerPersonalData`, erased values, retention, the start-up refusals |
+| [Marking personal data](01-marking-personal-data.md) | `@PersonalData`, `@PersonalData.Model`, `@DataSubject`, `registerPersonalData`, erased values, retention, the start-up refusals, configuration |
 
 The package grows in steps. Coming next on top of the registry: a cascade plan from a data subject to every row that
 belongs to it, subject export, erasure, and retention on the scheduler. Integrations come as subpaths with optional
@@ -60,3 +60,8 @@ peer dependencies, so an app installs only what it uses:
 The export and erasure service (`PrivacyService`, in a later release) reads and writes across the authorization
 filters of the ORM: it has to find every row of a person, whoever is asking. Expose it only behind an `@Access`
 check of your own, and run it in the scope its data lives in (inside the tenant of a tenant-model subject).
+
+## Configuration
+
+`privacy.*` holds no tenant keys: a tenant-scoped run gets its rows through the statement confinement of
+`@spinajs/tenancy-orm`. The keys are listed in [Marking personal data](01-marking-personal-data.md#configuration).

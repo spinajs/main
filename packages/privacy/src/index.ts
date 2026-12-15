@@ -1,3 +1,4 @@
+export * from './schema.js';
 export { PrivacyConfigError } from './errors.js';
 export { DataSubject, PersonalData, registerDataSubject, registerPersonalData } from './decorators.js';
 export type { DataSubjectOptions, PersonalDataCategory, PersonalDataOptions, PersonalModelOptions } from './decorators.js';
