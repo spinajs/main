@@ -1,6 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
@@ -147,6 +147,30 @@ describe('spinajs doctor', function () {
       await cmd.execute({ manifest: file, format: 'json', failOn: 'error' });
       const parsed = JSON.parse(lines[0]) as { diagnostics: { code: string; message: string }[] };
       expect(parsed.diagnostics.find((d) => d.code === 'PLG006')?.message).to.contain('only the built-in rules ran');
+      expect(process.exitCode).to.equal(1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('runs a doctor rule of a compiler plugin the app lists', async () => {
+    const dir = mkdtempSync(join(process.cwd(), 'test', '.plugin-app-'));
+    try {
+      const plugin = join(dir, 'node_modules', '@probe', 'rules');
+      mkdirSync(plugin, { recursive: true });
+      writeFileSync(join(plugin, 'package.json'), JSON.stringify({ name: '@probe/rules', version: '1.0.0', type: 'module', spinajs: { compiler: 'compiler.mjs' } }));
+      writeFileSync(
+        join(plugin, 'compiler.mjs'),
+        "import { defineCompilerPlugin, diagnostic } from '@spinajs/compiler-api';\nexport default defineCompilerPlugin({ name: '@probe/rules', doctorRules: [{ code: 'PRB900', describe: 'always', run: () => [diagnostic('PRB900', 'warning', 'the plugin rule ran')] }] });\n",
+      );
+      writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'app', type: 'module', dependencies: { '@probe/rules': '1.0.0' }, spinajs: { compilerPlugins: ['@probe/*'] } }));
+      const clean = JSON.parse(readFileSync(fixture('clean.manifest.json'), 'utf8')) as { app: Record<string, unknown> };
+      const file = join(dir, 'app.manifest.json');
+      writeFileSync(file, JSON.stringify({ ...clean, app: { ...clean.app, root: dir } }));
+
+      await cmd.execute({ manifest: file, format: 'json', failOn: 'warning' });
+      const parsed = JSON.parse(lines[0]) as { diagnostics: { code: string }[] };
+      expect(parsed.diagnostics.map((d) => d.code)).to.deep.equal(['PRB900']);
       expect(process.exitCode).to.equal(1);
     } finally {
       rmSync(dir, { recursive: true, force: true });
