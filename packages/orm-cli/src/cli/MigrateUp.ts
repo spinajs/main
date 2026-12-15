@@ -36,9 +36,21 @@ export class MigrateUpCommand extends CliCommand {
   protected Log: Log;
 
   public async execute(options: IMigrateUpCommandOptions): Promise<void> {
+    const placements = await this.requestedPlacements();
+
+    // Refused before the shared run: applying it and then refusing the placements would leave a half-run that exits 1.
+    if (placements !== undefined && !options.dryRun && (options.name || options.connection || options.fake)) {
+      this.Log.error('Placements ( tenant schemas ) are not migrated with --name, --connection or --fake, so nothing was applied: run migrate-up without them, or without the placement scope');
+      process.exitCode = 1;
+      return;
+    }
+
     const migrator = await resolveCliMigrator();
 
     if (options.dryRun) {
+      if (placements !== undefined) {
+        this.Log.warn('--dry-run plans the shared migrations only; the placements ( tenant schemas ) are not listed');
+      }
       await this.printPlan(migrator, options);
       return;
     }
@@ -53,7 +65,19 @@ export class MigrateUpCommand extends CliCommand {
       await this.checkModelTables(orm, options.fake);
     }
 
-    await this.migratePlacements(options);
+    if (placements !== undefined) {
+      await this.migratePlacements(placements);
+    }
+  }
+
+  /** The `PlacementMigrations` a registered package serves, when the unit of work asks for placements (`--tenant`, `--all-tenants`). */
+  protected async requestedPlacements(): Promise<PlacementMigrations | undefined> {
+    if (!DI.RootContainer.hasRegistered(PlacementMigrations)) {
+      return undefined;
+    }
+
+    const placements = await DI.resolve(PlacementMigrations);
+    return placements.requested() ? placements : undefined;
   }
 
   /** `--dry-run`: the plan on stdout, like `migrate-status`, and exit code 1 when something would run or is blocked. */
@@ -130,23 +154,8 @@ export class MigrateUpCommand extends CliCommand {
     }
   }
 
-  /** The placements the unit of work asks for (`--tenant`, `--all-tenants`), after the shared migrations. */
-  protected async migratePlacements(options: IMigrateUpCommandOptions): Promise<void> {
-    if (!DI.RootContainer.hasRegistered(PlacementMigrations)) {
-      return;
-    }
-
-    const placements = await DI.resolve(PlacementMigrations);
-    if (!placements.requested()) {
-      return;
-    }
-
-    if (options.name || options.connection || options.fake) {
-      this.Log.warn('Placements ( tenant schemas ) are not migrated with --name, --connection or --fake: run migrate-up without them');
-      process.exitCode = 1;
-      return;
-    }
-
+  /** The placements the unit of work asks for, after the shared migrations. */
+  protected async migratePlacements(placements: PlacementMigrations): Promise<void> {
     const { failed, lines } = describePlacements(await placements.run());
     for (const line of lines) {
       if (failed) this.Log.error({ line }, '${line}');

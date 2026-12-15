@@ -8,7 +8,7 @@ import { messageOf } from './announce.js';
 import { TenantLifecycle } from './contracts.js';
 import { migrationSettings } from './pending.js';
 
-const MIGRATED_STATES: TenantState[] = ['active', 'suspended'];
+const MIGRATED_STATES: readonly TenantState[] = ['active', 'suspended'];
 
 async function outcomeOf(lifecycle: TenantLifecycle, id: string): Promise<IPlacementMigrationOutcome> {
   try {
@@ -50,7 +50,7 @@ export class TenantPlacementMigrations extends PlacementMigrations {
       if (scope.kind === 'tenant') return { outcomes: [await outcomeOf(lifecycle, scope.tenant.id)] };
       const ids: string[] = [];
       try {
-        for await (const tenant of (await tenantRegistry()).list({ states: MIGRATED_STATES })) ids.push(tenant.id);
+        for await (const tenant of (await tenantRegistry()).list({ states: [...MIGRATED_STATES] })) ids.push(tenant.id);
       } catch (err) {
         // One unreadable row stops the run before any tenant is migrated.
         return { outcomes: [], aborted: messageOf(err) };

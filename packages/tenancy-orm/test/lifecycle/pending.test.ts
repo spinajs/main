@@ -36,7 +36,7 @@ describe('a tenant whose schema misses a migration (tenancy.migrations.onPending
   });
 
   afterEach(async () => {
-    await placed.base.executeOnDb('DROP SCHEMA IF EXISTS t_acme, t_beta, t_gamma CASCADE', [], QueryContext.Schema);
+    await placed.base.executeOnDb('DROP SCHEMA IF EXISTS t_acme, t_beta, t_gamma, t_delta CASCADE', [], QueryContext.Schema);
   });
 
   // A schema with the table but nothing recorded: what a tenant migrated by other means, or before a new migration, looks like.
@@ -57,6 +57,14 @@ describe('a tenant whose schema misses a migration (tenancy.migrations.onPending
 
     await lifecycle.migrate('acme');
     expect(await runInTenant('acme', async () => (await LcpDocument.all()).length)).to.eq(0);
+  });
+
+  it('refuses with tenancy.migrations not configured (reject is the default)', async () => {
+    placed.app.config.set(['tenancy', 'migrations'], {});
+    await unrecorded('delta');
+    const refused: unknown = await runInTenant('delta', async () => await LcpDocument.all()).catch((err: unknown) => err);
+    expect(refused).to.be.instanceOf(TenantUnavailable);
+    expect(refused instanceof Error ? refused.message : '').to.include('misses 1 migration(s)');
   });
 
   it('serves the tenant with serve', async () => {

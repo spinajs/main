@@ -34,7 +34,7 @@ describe('a tenant connection opens only on the schema marked for its row', func
   });
 
   afterEach(async () => {
-    await placed.base.executeOnDb('DROP SCHEMA IF EXISTS t_acme, t_delta, t_eps, t_zeta CASCADE', [], QueryContext.Schema);
+    await placed.base.executeOnDb('DROP SCHEMA IF EXISTS t_acme, t_delta, t_eps, t_zeta, t_eta CASCADE', [], QueryContext.Schema);
   });
 
   const refusal = (tenant: string): Promise<unknown> =>
@@ -66,6 +66,16 @@ describe('a tenant connection opens only on the schema marked for its row', func
     await seedLifecycle('delta', own);
     await reopen('delta');
     expect(await runInTenant('delta', async () => (await LcpDocument.all()).length)).to.eq(0);
+  });
+
+  it('refuses a row without a schema token, though the schema carries a mark of that id', async () => {
+    await lifecycle.provision({ id: 'eta', slug: 'eta', name: 'Eta' });
+    const own = (await requireRow('eta')).lifecycleRecord();
+    await seedLifecycle('eta', { migrated: own.migrated });
+    await reopen('eta');
+    const refused = await refusal('eta');
+    expect(refused).to.be.instanceOf(TenantUnavailable);
+    expect(refused instanceof Error ? refused.message : '').to.include('is not marked for this row of tenant "eta"');
   });
 
   it('opens no connection of a deleting tenant', async () => {
