@@ -8,12 +8,16 @@ import { TENANCY_BRIDGES_TABLE } from '../connection.js';
 import { lifecycleBridges } from './bridges.js';
 import { tenancyDriver } from './record.js';
 
-const moduleOf = (row: unknown): string[] => (row !== null && typeof row === 'object' && 'module' in row && typeof row.module === 'string' ? [row.module] : []);
+const moduleOf = (row: unknown): string => {
+  if (row !== null && typeof row === 'object' && 'module' in row && typeof row.module === 'string') return row.module;
+  throw new InvalidOperation(`tenancy-orm: a row of ${TENANCY_BRIDGES_TABLE} has no module name`);
+};
 
-/** Every bridge module some process of this installation was served with, sorted. */
+/** Every bridge module some process of this installation was served with, sorted; a result it cannot read is refused. */
 export async function knownBridges(): Promise<string[]> {
   const rows: unknown = await (await tenancyDriver()).select().from(TENANCY_BRIDGES_TABLE).columns(['module']);
-  return (Array.isArray(rows) ? rows.flatMap(moduleOf) : []).sort();
+  if (!Array.isArray(rows)) throw new InvalidOperation(`tenancy-orm: reading ${TENANCY_BRIDGES_TABLE} returned no rows list`);
+  return rows.map(moduleOf).sort();
 }
 
 /** Adds `modules` to the installation's record; the record only grows. */
