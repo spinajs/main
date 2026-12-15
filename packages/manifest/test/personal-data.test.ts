@@ -28,6 +28,11 @@ describe('personalData', () => {
     expect(validateFragment(bad)).to.not.deep.equal([]);
   });
 
+  it('refuses an entry without a model', () => {
+    const bad: unknown = { ...fragment('crm'), personalData: [{ column: 'Email', source: src('crm') }] };
+    expect(validateFragment(bad)).to.not.deep.equal([]);
+  });
+
   it('refuses a subject flag that is not true', () => {
     const bad: unknown = { ...fragment('crm'), personalData: [{ model: 'crm:User', subject: false, source: src('crm') }] };
     expect(validateFragment(bad)).to.not.deep.equal([]);
