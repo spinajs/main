@@ -7,7 +7,8 @@ import { TenantUnavailable, admitTenant, tenantRegistry } from '@spinajs/tenancy
 
 import { TENANTS_TABLE, TenantLifecycle, TenantModel, TenantStateService } from '../../src/index.js';
 import type { TenantLifecycleState } from '../../src/index.js';
-import { requireRow, tenancyDriver } from '../../src/lifecycle/record.js';
+import { claimLifecycle } from '../../src/lifecycle/lease.js';
+import { requireRow, tenancyDriver, writeLifecycle } from '../../src/lifecycle/record.js';
 import { clearTenants, seedTenant } from '../support/tenants.js';
 import { bootRowApp, seedLifecycle } from './support/app.js';
 
@@ -22,6 +23,22 @@ class DeletionStartsMeanwhile extends TenantStateService {
   protected override async current(id: string): Promise<TenantModel> {
     const row = await super.current(id);
     if (row.state === 'suspended') await seedLifecycle(id, DELETION);
+    return row;
+  }
+}
+
+/** An export writes its record after this call read the row and before its update. */
+class ExportedMeanwhile extends TenantStateService {
+  public static pending = false;
+
+  protected override async current(id: string): Promise<TenantModel> {
+    const row = await super.current(id);
+    if (ExportedMeanwhile.pending && row.state === 'suspended') {
+      ExportedMeanwhile.pending = false;
+      const lease = await claimLifecycle(id, () => Date.now());
+      await writeLifecycle(id, { exports: [{ fs: 'exports', path: 'acme-2', at: '2026-12-02T00:00:00.000Z' }] }, lease.fence);
+      await lease.release();
+    }
     return row;
   }
 }
@@ -126,6 +143,25 @@ describe('moving a tenant through TenantStateService while its deletion started'
 
     await expect(states.transition('acme', 'active')).to.be.rejectedWith(InvalidOperation, 'is not in the form tenancy-orm writes');
     expect((await requireRow('acme')).state).to.eq('suspended');
+  });
+
+  it('moves a suspended tenant whose record an earlier operation wrote to active', async () => {
+    await seedTenant({ id: 'acme' });
+    await seedLifecycle('acme', { exports: [{ fs: 'exports', path: 'acme-1', at: '2026-12-01T00:00:00.000Z' }] });
+    await lifecycle.suspend('acme', 'unpaid');
+
+    expect((await states.transition('acme', 'active')).state).to.eq('active');
+    expect((await requireRow('acme')).lifecycleRecord().exports?.length).to.eq(1);
+  });
+
+  it('asks for a retry when an operation rewrote the record after the move read the row', async () => {
+    await seedTenant({ id: 'acme' });
+    await lifecycle.suspend('acme', 'unpaid');
+    ExportedMeanwhile.pending = true;
+
+    await expect(new ExportedMeanwhile().transition('acme', 'active')).to.be.rejectedWith(ConcurrencyConflict, 'left state suspended or had its lifecycle record rewritten while it was moved to active');
+    expect((await requireRow('acme')).state).to.eq('suspended');
+    expect((await states.transition('acme', 'active')).state).to.eq('active');
   });
 
   it('keeps the conflict for a tenant another call moved first', async () => {

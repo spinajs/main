@@ -99,8 +99,10 @@ hand in another JSON form is refused as `resume()` refuses it. A move to `active
 `isTenantState(value)` checks a value.
 
 `transition` throws `TenantUnavailable` for an unknown tenant, `InvalidOperation` for a step the machine does not have,
-or for a move to `active` of a tenant whose deletion started or whose lifecycle record cannot be read, and
-`ConcurrencyConflict` when the tenant left its state while the call was running: the update names the old state in
+or for a move to `active` of a tenant whose deletion started or whose lifecycle record cannot be read or, for a move
+from `suspended`, is written by hand in another JSON form, and `ConcurrencyConflict` when the tenant left its state
+while the call was running (for a move from `suspended` to `active`, also when a lifecycle operation rewrote its record
+meanwhile; a retry then succeeds): the update names the old state in
 its condition, so of two concurrent moves from one state only one changes the row. A row the registry cannot read is still moved,
 so that a broken tenant can be suspended or deleted; `transition` then throws `InvalidOperation` when it reads the row
 back, after it dropped the tenant from the cache.
