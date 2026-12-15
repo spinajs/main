@@ -97,6 +97,28 @@ The trail's own `omit`, `mask` and `hash` lists decide what `data_subject` holds
 
 An `omit`, `mask` or `hash` given on one `record()` call is not known to the trail: events written that way are not found.
 
+### Table trails
+
+`@spinajs/audit-orm`'s `TableAuditReader` filters and blanks by `data_subject` with a byte-exact comparison, on every connection that holds the trail table: the trail's own connection (or `source`) first, then every other boot connection whose database has the table, each with its own erasure record. A connection with no event of the person gets none. `forgetSubjects` selects the matching rows in chunks of 500 subject ids, keeps only the ids equal byte for byte to a requested one (a MySQL column collation is case-insensitive by default; `Ab` and `ab` stay two subjects), and blanks them by primary key, 500 rows per statement.
+
+`verify` accepts a data-subject erasure record as the explanation of the payloads it blanked ([Integrity and verification](07-integrity-and-verification.md#erasure-records)).
+
+The migration `AuditEventDataSubject_2026_12_15_00_00_00` adds the index `audit_event_data_subject (data_subject, seq)` to the default `audit_event` table. A trail table of your own, the `history` trail's `orm_history` included, needs the same index next to the `AuditTrailTableMigration` subclass that creates it:
+
+```ts sample
+import { AuditDataSubjectIndexMigration } from '@spinajs/audit-orm';
+import { Migration } from '@spinajs/orm';
+
+@Migration('default')
+export class OrmHistoryDataSubject_2026_12_15_00_00_01 extends AuditDataSubjectIndexMigration {
+  protected override table(): string {
+    return 'orm_history';
+  }
+}
+```
+
+Without it, `about` and `forgetDataSubject` scan the table.
+
 ### Tenants
 
 Reads and erasures by data subject run in the caller's scope. Inside a tenant scope they see and blank that tenant's events only, and the erasure record is written in that tenant; events of the person written in another tenant, across all tenants or with no scope stay. A table trail confines them through `@spinajs/tenancy-orm`, `MemoryAuditReader` by the event's `tenant`. Outside a tenant scope, or in an all-tenants scope, `{ allScopes: true }` reads every tenant's events; inside a tenant scope a table trail refuses it.

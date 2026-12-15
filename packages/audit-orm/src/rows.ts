@@ -6,7 +6,7 @@ import type { IWhereBuilder, OrmDriver } from '@spinajs/orm';
 
 // Keeps one INSERT of 18 columns (and the one or two a buffer or an archive adds) within the bind-parameter limit of every driver.
 const INSERT_CHUNK = 50;
-const ID_CHUNK = 500;
+export const ID_CHUNK = 500;
 
 /** What a redacted payload is stored as; `data_hash` keeps the hash of the text it replaced. */
 export const REDACTED_DATA = '';
@@ -43,6 +43,13 @@ export function exceptErasureRecords(this: IWhereBuilder<unknown>): void {
 export function ofSubject(subject: AuditSubject): (this: IWhereBuilder<unknown>) => void {
   return function (this: IWhereBuilder<unknown>) {
     this.whereExactly('subject_type', subject.type).whereExactly('subject_id', subject.id);
+  };
+}
+
+/** A where clause for the rows about one person, compared byte for byte. */
+export function ofDataSubject(dataSubject: string): (this: IWhereBuilder<unknown>) => void {
+  return function (this: IWhereBuilder<unknown>) {
+    this.whereExactly('data_subject', dataSubject);
   };
 }
 
