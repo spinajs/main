@@ -8,8 +8,8 @@ import type { CaptureInterest, CapturedWrite, OrmDriver, QueryBuilder } from '@s
 
 import { ErasureFailed, PrivacyConfigError, PrivacyListener, privacy } from '../src/index.js';
 import type { ErasureReport, PrivacyEvent } from '../src/index.js';
-import { Alias, NewsletterLink, NewsletterTag, RemoteNote } from './models/erase.js';
-import { GRAPH_MODELS, Team, TeamMember } from './models/graph.js';
+import { Alias, LetterPart, NewsletterLink, NewsletterTag, RemoteLetter, RemoteNote } from './models/erase.js';
+import { Address, GRAPH_MODELS, Team, TeamMember } from './models/graph.js';
 import { Holder, Spot } from './models/keys.js';
 import { Seat } from './models/refused.js';
 import { boot, shutdown } from './support/db.js';
@@ -40,6 +40,7 @@ const SEED: Record<string, Row[]> = {
   orders: [
     { Id: 10, UserId: 42, DeliveryAddress: 'Main 1', Amount: 5 },
     { Id: 12, UserId: 7, DeliveryAddress: 'Side 2', Amount: 7 },
+    { Id: 7, UserId: 43, DeliveryAddress: 'Shared 3', Amount: 1 },
   ],
   order_notes: [
     { Id: 100, OrderId: 10, ReplyToId: null, Text: 'ring twice' },
@@ -243,10 +244,12 @@ describe('erase with a failing required listener', function () {
 });
 
 let failUsers = false;
+let failRemote = false;
 
 class FailsUserWrites extends QueryMiddleware {
   public beforeQueryExecution(query: QueryBuilder): void {
     if (failUsers && query instanceof UpdateQueryBuilder && query.Model?.name === 'User') throw new Error('users table locked');
+    if (failRemote && query instanceof UpdateQueryBuilder && query.Model?.name === 'RemoteNote') throw new Error('remote down');
   }
 }
 
@@ -263,13 +266,22 @@ describe('erase across two connections', function () {
   before(async () => {
     await boot({
       // TeamMember is written before RemoteNote in plan order: the subject's connection still runs last.
-      extra: [RemoteNote, TeamMember, Team],
+      extra: [RemoteNote, TeamMember, Team, Address],
       register: (c: IContainer) => {
         c.register(FailsUserWrites).as(QueryMiddleware);
         c.register(Recording).as(PrivacyListener);
       },
     });
-    await seed({ users: [{ Id: 42, Email: 'ann@example.com', Name: 'Ann' }], orders: [{ Id: 10, UserId: 42, DeliveryAddress: 'Main 1', Amount: 5 }], team_members: [{ Id: 1, TeamId: 5, UserId: 42, Nickname: 'ann' }] });
+    // Address 1 is shared with user 7: reported, never told as erased.
+    await seed({ addresses: [{ Id: 1, Street: 'Main 1' }] });
+    await seed({
+      users: [
+        { Id: 42, Email: 'ann@example.com', Name: 'Ann', AddressId: 1 },
+        { Id: 7, Email: 'bob@example.com', Name: 'Bob', AddressId: 1 },
+      ],
+      orders: [{ Id: 10, UserId: 42, DeliveryAddress: 'Main 1', Amount: 5 }],
+      team_members: [{ Id: 1, TeamId: 5, UserId: 42, Nickname: 'ann' }],
+    });
     await (await sqlite('remote')).insert().into('remote_notes').values([{ Id: 1, UserId: 42, Text: 'remote' }]);
   });
   after(shutdown);
@@ -289,10 +301,38 @@ describe('erase across two connections', function () {
       ['TeamMember', false],
       ['Order', false],
       ['User', false],
+      ['Address', false],
     ]);
     const event = told.find((e) => e.type === 'erased');
     expect(event?.type === 'erased' ? event.report.steps.map((s) => s.model) : []).to.deep.eq(['RemoteNote']);
     expect(await row('orders', 10)).to.include({ DeliveryAddress: 'Main 1' });
+  });
+
+  it('tells nothing when nothing committed', async () => {
+    failRemote = true;
+    told.length = 0;
+    await expect(eraseUser(42)).to.be.rejectedWith(ErasureFailed, /remote down/);
+    failRemote = false;
+    expect(told).to.deep.eq([]);
+  });
+});
+
+describe('erase across two connections through deleted rows', function () {
+  this.timeout(30000);
+
+  before(async () => {
+    await boot({ extra: [RemoteLetter, LetterPart], register: (c: IContainer) => c.register(FailsUserWrites).as(QueryMiddleware) });
+    await seed({ users: [{ Id: 42, Email: 'ann@example.com', Name: 'Ann' }], letter_parts: [{ Id: 1, LetterId: 1, Text: 'secret' }] });
+    await (await sqlite('remote')).insert().into('remote_letters').values([{ Id: 1, UserId: 42, Subject: 'hello' }]);
+  });
+  after(shutdown);
+
+  it('commits the rows reached through a deleted row before the delete, so a rerun finds them', async () => {
+    failUsers = true;
+    await expect(eraseUser(42)).to.be.rejectedWith(ErasureFailed, /users table locked/);
+    failUsers = false;
+    await eraseUser(42);
+    expect(await row('letter_parts', 1)).to.include({ Text: null, LetterId: null });
   });
 });
 
@@ -340,7 +380,7 @@ describe('erase of a subject with a uuid key', function () {
   before(async () => {
     await boot({ extra: [Holder, Spot] });
     await seed({ spots: [{ Id: 1, Street: 'Main 1' }] });
-    await seed({ holders: [{ Id: Buffer.from(UUID.split('-').join(''), 'hex'), SpotId: 1, Name: 'Ann' }] });
+    await seed({ holders: [{ Id: Buffer.from(UUID.split('-').join(''), 'hex'), SpotId: 1, Name: 'Ann', Handle: 'ann' }] });
   });
   after(shutdown);
 
@@ -349,5 +389,7 @@ describe('erase of a subject with a uuid key', function () {
     expect(report.steps.find((s) => s.model === 'Holder')?.keys).to.deep.eq([UUID]);
     expect(report.steps.find((s) => s.model === 'Spot')?.keys).to.deep.eq(['1']);
     expect((await row('spots', 1))?.Street).to.eq(null);
+    const [holder] = await (await sqlite()).select<Row[]>().from('holders');
+    expect(holder).to.include({ Name: null, Handle: `erased:holders:${UUID}` });
   });
 });

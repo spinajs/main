@@ -238,7 +238,7 @@ describe('subject export of a subject with a uuid key', function () {
 
   it('exports the outward row and the key as the model writes it', async () => {
     const found = await privacy().export({ type: 'holders', id: UUID });
-    expect(found.models.Holder).to.deep.eq([{ Id: UUID, SpotId: 1, Name: 'Ann' }]);
+    expect(found.models.Holder).to.deep.eq([{ Id: UUID, SpotId: 1, Name: 'Ann', Handle: null }]);
     expect(ids(found.models.Spot)).to.deep.eq([1]);
   });
 });

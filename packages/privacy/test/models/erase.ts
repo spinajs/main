@@ -28,6 +28,22 @@ export class Alias extends ModelBase<Alias> {
   @BelongsTo(User, 'UserId', 'Id') public Owner: SingleRelation<User>;
 }
 
+/** Deleted on the second connection; the only path from a user to their letter parts. */
+@PersonalData.Model({ erase: 'delete' })
+export class RemoteLetter extends ModelBase<RemoteLetter> {
+  @Primary() public Id: number;
+  public UserId: number;
+  @PersonalData({ category: 'other' }) public Subject: string | null;
+  @BelongsTo(User, 'UserId', 'Id') public Author: SingleRelation<User>;
+}
+
+export class LetterPart extends ModelBase<LetterPart> {
+  @Primary() public Id: number;
+  public LetterId: number | null;
+  @PersonalData({ category: 'other' }) public Text: string | null;
+  @BelongsTo(RemoteLetter, 'LetterId', 'Id') public Letter: SingleRelation<RemoteLetter>;
+}
+
 /** On the second connection. */
 export class RemoteNote extends ModelBase<RemoteNote> {
   @Primary() public Id: number;
@@ -40,10 +56,12 @@ export const ERASE_MODELS: ReadonlyMap<ModelBaseClass, string> = new Map<ModelBa
   [NewsletterTag, 'newsletter_tags'],
   [NewsletterLink, 'newsletter_links'],
   [RemoteNote, 'remote_notes'],
+  [RemoteLetter, 'remote_letters'],
+  [LetterPart, 'letter_parts'],
   [Alias, 'aliases'],
 ]);
 
-export const REMOTE_MODELS: ReadonlySet<ModelBaseClass> = new Set<ModelBaseClass>([RemoteNote]);
+export const REMOTE_MODELS: ReadonlySet<ModelBaseClass> = new Set<ModelBaseClass>([RemoteNote, RemoteLetter]);
 
 export const ERASE_TABLES: Readonly<Record<string, (t: TableQueryBuilder) => void>> = {
   newsletter_tags: (t) => {
@@ -51,6 +69,10 @@ export const ERASE_TABLES: Readonly<Record<string, (t: TableQueryBuilder) => voi
     t.text('Label').notNull();
   },
   newsletter_links: (t) => t.int('NewsletterId').notNull(),
+  letter_parts: (t) => {
+    t.int('LetterId');
+    t.text('Text');
+  },
   aliases: (t) => {
     t.int('UserId').notNull();
     t.text('Handle').notNull().unique();
@@ -61,5 +83,9 @@ export const REMOTE_TABLES: Readonly<Record<string, (t: TableQueryBuilder) => vo
   remote_notes: (t) => {
     t.int('UserId').notNull();
     t.text('Text');
+  },
+  remote_letters: (t) => {
+    t.int('UserId').notNull();
+    t.text('Subject');
   },
 };

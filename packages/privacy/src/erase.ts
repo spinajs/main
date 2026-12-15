@@ -9,7 +9,7 @@ import type { RelationGraph } from './graph.js';
 import { historyCheck } from './history-check.js';
 import type { PlannedStatement } from './history-check.js';
 import { tellPrivacyListeners } from './listener.js';
-import type { ErasureReport, ErasureStepReport } from './listener.js';
+import type { ErasureReport, ErasureStepReport, ListenersOutcome } from './listener.js';
 import type { ErasurePlan, NullifyStep } from './plan.js';
 import type { PersonalDataRegistry } from './registry.js';
 import { distinct, valueOf } from './rows.js';
@@ -138,20 +138,44 @@ async function writesOf(e: Erasure, found: SubjectRows): Promise<Write[]> {
   return writes;
 }
 
-/** One transaction per connection, in the order of their first write; the subject's connection last, so a failure elsewhere leaves the subject row for a rerun. */
+/** Model pairs [first, then]: rows of `first` are reached only through rows `then` deletes. */
+function reachedThroughDeletes(plan: ErasurePlan): [string, string][] {
+  const deleted = new Set(plan.steps.filter((s) => s.action === 'delete').map((s) => s.model));
+  const pairs: [string, string][] = plan.nullify.map((n) => [n.model, n.edge.to]);
+  for (const s of plan.steps) for (const path of s.paths) for (const edge of path) if (edge.to !== s.model && deleted.has(edge.to)) pairs.push([s.model, edge.to]);
+  for (const o of plan.outward) if (deleted.has(o.edge.from)) pairs.push([o.model, o.edge.from]);
+  return pairs;
+}
+
+/**
+ * One transaction per connection. A connection whose rows are reached through rows another connection deletes commits
+ * first: otherwise a failure between the two leaves rows a rerun cannot find. Among the rest, the order of their first
+ * write, with the subject's connection as late as it can go, so a failure elsewhere leaves the subject row for a rerun.
+ */
 function byConnection(e: Erasure, writes: readonly Write[]): Map<OrmDriver, Write[]> {
-  const subject = e.rows.driver(e.plan.subject);
   const groups = new Map<OrmDriver, Write[]>();
   for (const w of writes.filter((x) => x.run)) {
     const driver = e.rows.driver(w.model);
     groups.set(driver, [...(groups.get(driver) ?? []), w]);
   }
-  const last = groups.get(subject);
-  if (last) {
-    groups.delete(subject);
-    groups.set(subject, last);
+  const before = new Map<OrmDriver, Set<OrmDriver>>();
+  for (const [first, then] of reachedThroughDeletes(e.plan)) {
+    const [a, b] = [e.rows.driver(first), e.rows.driver(then)];
+    if (a !== b && groups.has(a) && groups.has(b)) before.set(b, (before.get(b) ?? new Set()).add(a));
   }
-  return groups;
+  const subject = e.rows.driver(e.plan.subject);
+  const order: OrmDriver[] = [];
+  const left = [...groups.keys()];
+  while (left.length > 0) {
+    const ready = left.filter((d) => [...(before.get(d) ?? [])].every((b) => order.includes(b)));
+    if (ready.length === 0) {
+      throw new PrivacyConfigError(`privacy: erasure of ${e.subject} deletes rows on connections ${left.map((d) => d.Options.Name).join(', ')} through which each other's rows are reached; no order of their commits lets a rerun find them`);
+    }
+    const next = ready.find((d) => d !== subject) ?? ready[0];
+    order.push(next);
+    left.splice(left.indexOf(next), 1);
+  }
+  return new Map(order.map((d) => [d, groups.get(d) ?? []]));
 }
 
 function withAudit(report: ErasureReport, audit: ErasureReport['audit']): ErasureReport {
@@ -183,23 +207,27 @@ export async function erase(e: Erasure): Promise<ErasureReport> {
     action: w.action,
     rows: w.run ? (written.get(w) ?? 0) : w.keys.length,
     connection: e.graph.models.get(w.model)?.connection,
-    committed: !w.run || written.has(w),
+    committed: w.run !== undefined && written.has(w),
     keys: w.keys.map((k) => e.rows.keyTextOf(w.model, k)),
   }));
   const report: ErasureReport = { subject: e.subject, dryRun: false, steps };
 
   if (failure) {
-    // The committed part is told first, so the history of rows already deleted is still forgotten.
-    const told = await tellPrivacyListeners({ type: 'erased', subject: e.subject, report: { ...report, steps: steps.filter((s) => s.committed) } }, e.log);
+    // The committed part is told first, so the history of rows already deleted is still forgotten; nothing, when nothing committed.
+    const committed = steps.filter((s) => s.committed);
+    const told: ListenersOutcome = committed.length > 0 ? await tellPrivacyListeners({ type: 'erased', subject: e.subject, report: { ...report, steps: committed } }, e.log) : { failures: [] };
     const reason = failure.error instanceof Error ? failure.error.message : String(failure.error);
-    throw new ErasureFailed(`privacy: erasure of ${e.subject} failed on connection ${failure.connection} (${reason}); ${steps.filter((s) => s.committed && s.action !== 'shared').length} steps committed, rerun it`, withAudit(report, told.audit), told.failures, { cause: failure.error });
+    throw new ErasureFailed(`privacy: erasure of ${e.subject} failed on connection ${failure.connection} (${reason}); ${committed.length} steps committed, rerun it`, withAudit(report, told.audit), told.failures, { cause: failure.error });
   }
   return tellErased(e, report);
 }
 
-/** Tells `erased` (awaited); a required listener's failure becomes ErasureFailed with the whole report. */
+/**
+ * Tells `erased` (awaited) with the committed steps only: a `shared` step holds keys of other people's rows. A required
+ * listener's failure becomes ErasureFailed with the whole report.
+ */
 export async function tellErased(e: Pick<Erasure, 'subject' | 'log'>, report: ErasureReport): Promise<ErasureReport> {
-  const outcome = await tellPrivacyListeners({ type: 'erased', subject: e.subject, report }, e.log);
+  const outcome = await tellPrivacyListeners({ type: 'erased', subject: e.subject, report: { ...report, steps: report.steps.filter((s) => s.committed) } }, e.log);
   const out = withAudit(report, outcome.audit);
   if (outcome.failures.length > 0) {
     throw new ErasureFailed(`privacy: ${e.subject} is erased, but ${outcome.failures.map((f) => f.listener).join(', ')} failed; replay the report with forgetAudit(err.report)`, out, outcome.failures);
