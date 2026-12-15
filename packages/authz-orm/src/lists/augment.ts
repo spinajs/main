@@ -7,6 +7,7 @@ import type { QueryBuilder, QueryExtension } from '@spinajs/orm';
 import { RECURSIVE_QUERY, SUB_QUERY_ROWS } from '../marker.js';
 import type { AccessMarks } from '../marker.js';
 import { entryOf, nameOf, requireSingleKey } from '../registry.js';
+import { AUTHZ_SOURCE } from './cache-read.js';
 import { AccessListMiddleware } from './middleware.js';
 
 export interface WithAccessOptions {
@@ -167,7 +168,7 @@ function accessible(this: QueryBuilder, permission: Permission, opts?: Accessibl
   if (marks.accessible !== undefined && marks.accessible !== permission) throw new AuthzConfigError(`${what}: the query is already .accessible(${JSON.stringify(marks.accessible)}); a query lists by one permission`);
   refuseLateMark(this);
   this.Context.authz = { ...marks, accessible: permission, ...envOf(opts, what), ...onNoneOf(opts, what) };
-  if (!this.Context.principalScopes?.includes('authz')) this.Context.principalScopes = [...(this.Context.principalScopes ?? []), 'authz'];
+  if (!this.Context.principalScopes?.includes(AUTHZ_SOURCE)) this.Context.principalScopes = [...(this.Context.principalScopes ?? []), AUTHZ_SOURCE];
   return this;
 }
 
@@ -201,7 +202,7 @@ function within(this: QueryBuilder, ref: ResourceRef | readonly ResourceRef[]): 
   const marks = this.Context.authz ?? {};
   refuseLateMark(this);
   this.Context.authz = { ...marks, within: Object.freeze([...(marks.within ?? []), refs]) };
-  if (!this.Context.principalScopes?.includes('authz')) this.Context.principalScopes = [...(this.Context.principalScopes ?? []), 'authz'];
+  if (!this.Context.principalScopes?.includes(AUTHZ_SOURCE)) this.Context.principalScopes = [...(this.Context.principalScopes ?? []), AUTHZ_SOURCE];
   return this;
 }
 
@@ -214,7 +215,7 @@ function withAccess(this: QueryBuilder, permissions: readonly Permission[], opts
   const marks = this.Context.authz ?? {};
   refuseLateMark(this);
   this.Context.authz = { ...marks, withAccess: Object.freeze([...new Set(permissions)]), ...envOf(opts, what) };
-  if (!this.Context.principalScopes?.includes('authz')) this.Context.principalScopes = [...(this.Context.principalScopes ?? []), 'authz'];
+  if (!this.Context.principalScopes?.includes(AUTHZ_SOURCE)) this.Context.principalScopes = [...(this.Context.principalScopes ?? []), AUTHZ_SOURCE];
   return this;
 }
 
@@ -226,7 +227,7 @@ function withFields(this: QueryBuilder, permission: Permission, opts?: WithAcces
   if (!isPermission(permission)) throw new AuthzConfigError(`${what}: not a permission name`);
   refuseLateMark(this);
   this.Context.authz = { ...this.Context.authz, withFields: permission, ...envOf(opts, what) };
-  if (!this.Context.principalScopes?.includes('authz')) this.Context.principalScopes = [...(this.Context.principalScopes ?? []), 'authz'];
+  if (!this.Context.principalScopes?.includes(AUTHZ_SOURCE)) this.Context.principalScopes = [...(this.Context.principalScopes ?? []), AUTHZ_SOURCE];
   return this;
 }
 

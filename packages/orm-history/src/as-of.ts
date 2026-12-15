@@ -19,19 +19,19 @@ export function assertInstant(name: string, value: unknown): void {
 }
 
 async function changes(scope: Scope, window: Pick<AuditQuery, 'to' | 'order' | 'limit'>): Promise<HistoryEntry[]> {
-  const events = await scope.trail.of(scope.subject, { ...window, source: scope.source, kinds: ['data'], actions: ROW_OPS });
+  const events = await scope.trail.of(scope.subject, { ...window, source: scope.source, kinds: ['data'], actions: ROW_OPS, allScopes: true });
   return events.flatMap((e) => toHistoryEntry(e) ?? []);
 }
 
 /** An insert whose keys were never reported may have written this row without an entry. */
 async function lostSince(scope: Scope, seq: number, at: Date): Promise<boolean> {
-  const marks = await scope.trail.of({ type: scope.subject.type, id: LOST_SUBJECT_ID }, { source: scope.source, kinds: ['data'], actions: ['lost'], afterSeq: seq, to: at, limit: 1 });
+  const marks = await scope.trail.of({ type: scope.subject.type, id: LOST_SUBJECT_ID }, { source: scope.source, kinds: ['data'], actions: ['lost'], afterSeq: seq, to: at, limit: 1, allScopes: true });
   return marks.length > 0;
 }
 
 /** Whether the trail still holds an entry of the entity at or before `at`: retention prunes a time prefix, and tracking may start late. */
 async function covers(scope: Scope, at: Date): Promise<boolean> {
-  const held = await scope.trail.since(0, { source: scope.source, subjectType: scope.subject.type, kinds: ['data'], actions: ROW_OPS, to: at, limit: 1 });
+  const held = await scope.trail.since(0, { source: scope.source, subjectType: scope.subject.type, kinds: ['data'], actions: ROW_OPS, to: at, limit: 1, allScopes: true });
   return held.length > 0;
 }
 

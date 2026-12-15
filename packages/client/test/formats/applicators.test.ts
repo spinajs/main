@@ -15,6 +15,7 @@ import {
   numberArgument,
   patternProperties,
   propertyNames,
+  requiredBooleanArgument,
 } from '../../src/formats/index.js';
 import { describeInput, serverAjv } from './server-ajv.js';
 
@@ -118,6 +119,11 @@ describe('@spinajs/client/formats: applicator and object keyword helpers', funct
     it('booleanArgument: true only for 1 and any case of "true"', () => {
       expect([true, 1, 'true', 'TRUE', ['true']].map(booleanArgument)).to.deep.equal([true, true, true, true, true]);
       expect([false, 0, '', 'yes', '1', null, undefined].map(booleanArgument)).to.deep.equal([false, false, false, false, false, false, false]);
+    });
+
+    it('requiredBooleanArgument: absent stays undefined, any other value as booleanArgument reads it', () => {
+      expect(['', null, undefined].map(requiredBooleanArgument)).to.deep.equal([undefined, undefined, undefined]);
+      expect([true, 'TRUE', 1, false, 0, 'yes'].map(requiredBooleanArgument)).to.deep.equal([true, true, true, false, false, false]);
     });
 
     it('isBigIntArgument: what BigInt() accepts', () => {

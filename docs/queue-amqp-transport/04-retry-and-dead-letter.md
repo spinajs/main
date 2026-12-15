@@ -76,7 +76,7 @@ A non-durable subscription queue is deleted when its consumer goes (`autoDelete`
 | `x-spinajs-message-id` | retry copies and dead letters | the message's `MessageId`, when it has one |
 | `x-original-destination` | dead letters | the subscribed channel |
 
-`x-retry-count` is written as a string. A number, as the 3.x transport wrote it, is still read, so retry copies from before an upgrade keep their count. Retry and dead-letter copies keep the original headers and have `contentType: application/json`. Retried copies also keep their `priority`.
+`x-retry-count` is written as a string and read as a string or a number. Retry and dead-letter copies keep the original headers and have `contentType: application/json`. Retried copies also keep their `priority`.
 
 ## Configuration
 

@@ -11,12 +11,12 @@ import { createLocalContext } from './context.ts';
 import { executeEnabled, localExecute } from './execute/index.ts';
 import { DEFAULT_CACHE_DIR, IndexCache } from './index-cache.ts';
 import { loadIndexFile } from './index-file.ts';
+import { LOCAL_IDENTITY } from './instructions.ts';
 import { createLogger, type Logger } from './log.ts';
 import { DocsRefresher } from './refresher.ts';
 import { SERVER_BIN_PATH, clientConfigText } from './print-config.ts';
 import { DEFAULT_REPO_ROOT, gitIndexPath, readRepoInfo } from './repo.ts';
-import { serveDocsOverHttp } from './serve-http.ts';
-import { serveDocsOverStdio } from './serve-stdio.ts';
+import { serveDocs } from './serve.ts';
 import { DocsWatcher } from './watch.ts';
 
 export const NOT_READY_MESSAGE =
@@ -84,29 +84,15 @@ export async function main(argv: readonly string[], env: Readonly<Record<string,
     }
   }
 
-  let closed = false;
-  const shutdown = (): void => {
-    if (closed) return;
-    closed = true;
-    for (const close of closers) close();
-  };
-
-  if (options.http) {
-    const http = await serveDocsOverHttp(context, live, options.port);
-    closers.push(() => {
-      void http.close();
-    });
-    process.once('SIGINT', shutdown);
-    process.once('SIGTERM', shutdown);
-    log.info(`listening on ${http.url}`);
-  } else {
-    // A SIGTERM handler replaces Node's default exit, so exit explicitly after closing.
-    process.once('SIGTERM', () => {
-      shutdown();
-      process.exit(0);
-    });
-    serveDocsOverStdio(context, shutdown);
-    log.info(`serving ${repo.root} (ref ${repo.ref}) over stdio`);
-  }
+  await serveDocs({
+    context,
+    live,
+    http: options.http,
+    port: options.port,
+    identity: LOCAL_IDENTITY,
+    closers,
+    log,
+    label: `${repo.root} (ref ${repo.ref})`,
+  });
   return 0;
 }

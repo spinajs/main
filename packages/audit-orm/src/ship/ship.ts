@@ -1,11 +1,12 @@
 import { AuditConfigError, AuditEventSink, AuditReader, AuditWriteFailed } from '@spinajs/audit';
-import type { AuditBatch, AuditSubject, StoredAuditEvent, TrailConfig } from '@spinajs/audit';
+import type { AuditBatch, StoredAuditEvent, TrailConfig } from '@spinajs/audit';
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Log } from '@spinajs/log-common';
 import type { OrmDriver } from '@spinajs/orm';
 
 import { auditConnection } from '../rows.js';
+import { TableAuditReader } from '../table-reader.js';
 import { oldestBuffered, removeBlank, removeBuffered } from './outbox.js';
 import { distinctConnections, namedService } from './services.js';
 import { AUDIT_OUTBOX_TABLE } from './table.js';
@@ -92,13 +93,23 @@ async function deliverBy(sink: AuditEventSink, batch: AuditBatch, ms: number): P
 }
 
 // These events were erased before their delivery returned: a delivery of them may have brought the destination the payload the erasure removed.
-async function redactShipped(trail: TrailConfig, source: string, subjects: readonly AuditSubject[]): Promise<void> {
+async function redactShipped(trail: TrailConfig, source: string, blank: readonly StoredAuditEvent[]): Promise<void> {
+  const subjects = blank.flatMap((e) => (e.subject === undefined ? [] : [e.subject]));
   const unique = [...new Map(subjects.map((s) => [JSON.stringify([s.type, s.id]), s])).values()];
   if (trail.reader === undefined) {
     log().error({ trail: trail.name, connection: source, subjects: unique.map((s) => `${s.type}:${s.id}`).join(', ') }, 'audit: trail ${trail} shipped events from ${connection} that were erased before their delivery returned, and has no reader to redact them: the destination may hold an erased payload of ${subjects}');
     return;
   }
   const reader = await namedService(AuditReader, trail.reader, `audit.trails.${trail.name}.reader`);
+  if (reader instanceof TableAuditReader) {
+    await reader.redactEvents(
+      trail,
+      blank.map((e) => e.id),
+      source,
+    );
+    return;
+  }
+  // Another reader can only redact by subject: that also blanks the subject's events of tenants the erasure did not cover.
   for (const subject of unique) await reader.redact(trail, subject, source);
 }
 
@@ -106,11 +117,7 @@ async function redactShipped(trail: TrailConfig, source: string, subjects: reado
 async function redactBlank(driver: OrmDriver, trail: TrailConfig, blank: readonly StoredAuditEvent[]): Promise<void> {
   if (blank.length === 0) return;
   try {
-    await redactShipped(
-      trail,
-      driver.Options.Name,
-      blank.flatMap((e) => (e.subject === undefined ? [] : [e.subject])),
-    );
+    await redactShipped(trail, driver.Options.Name, blank);
   } catch (error) {
     log().error({ error, trail: trail.name, connection: driver.Options.Name }, 'audit: redacting the destination of trail ${trail} for events erased before their delivery from ${connection} returned failed; they stay buffered and are redacted again on the next run');
     throw error;

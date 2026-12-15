@@ -248,7 +248,8 @@ describe('SelectQueryBuilder.clone() of a query with a join callback', function 
     expect((await query).map((o) => o.Id)).to.deep.equal([2, 1]);
   });
 
-  it('a sort of a join inside a belongs-to populate callback names the nested alias', () => {
+  // SqlLiteJoinStatement names a join nested under a populate `$Order_UowClient$`: SQLite does not resolve the dotted alias there.
+  it('a sort of a join inside a belongs-to populate callback names the nested alias', async () => {
     const query = UowOrderItem.query().populate('Order', function () {
       this.leftJoin<UowClient>(
         UowClient,

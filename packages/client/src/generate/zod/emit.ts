@@ -50,6 +50,12 @@ const PURE = '/*#__PURE__*/ ';
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
 const ROUTE_INDENT = '      ';
 
+/** Whether the decorator declared `{ required: true }`; `ParamEntry.required` is also true for a non-optional TypeScript parameter, which the server does not enforce. */
+function declaresRequired(param: ParamEntry): boolean {
+  const options = param.options;
+  return typeof options === 'object' && options !== null && 'required' in options && options.required === true;
+}
+
 function rootMode(param: ParamEntry): RootMode | undefined {
   const mode = ROOT_MODES[param.kind];
   if (!mode || !param.wire || param.wire.in === 'none' || param.runtimeType.schema === undefined) return undefined;
@@ -300,14 +306,17 @@ class ZodFile {
   /** The argument as `RouteArgs` reads it: a scalar is converted by its runtime type, then checked against its schema. */
   private argument(arg: RouteArgument): string {
     const runtime = scalarRuntime(arg.param);
+    // `RouteArgs` refuses a missing, null or empty value of a `{ required: true }` argument before it converts it.
+    const required = declaresRequired(arg.param);
     // The server converts a bigint with BigInt() and checks nothing else.
-    if (runtime === 'BigInt') return this.pure(`z.custom(${this.builder.format('isBigIntArgument')})`);
+    if (runtime === 'BigInt') return this.pure(`z.custom(${this.builder.format(required ? 'isRequiredBigIntArgument' : 'isBigIntArgument')})`);
     const variant = arg.coerce && !(runtime && convertedFits(runtime, this.model.ctx.schemaOf(arg.id))) ? 'coerced' : 'request';
     const code = this.printer.print(this.argumentRoot(arg, variant), ROUTE_INDENT);
-    // `RouteArgs` checks no absent argument; for a number an empty value is absent too.
-    if (runtime === 'Number') return this.pure(this.printer.before(this.builder.format('numberArgument'), this.printer.optional(code)));
-    if (runtime === 'Boolean') return this.pure(this.printer.before(this.builder.format('booleanArgument'), code));
-    return this.pure(runtime === 'String' ? this.printer.optional(this.printer.nullable(code)) : code);
+    // An absent argument without `{ required: true }` is not checked; for a number an empty value is absent too.
+    if (runtime === 'Number') return this.pure(this.printer.before(this.builder.format('numberArgument'), required ? code : this.printer.optional(code)));
+    if (runtime === 'Boolean') return this.pure(this.printer.before(this.builder.format(required ? 'requiredBooleanArgument' : 'booleanArgument'), code));
+    if (runtime === 'String') return this.pure(required ? this.printer.before(this.builder.format('requiredArgument'), code) : this.printer.optional(this.printer.nullable(code)));
+    return this.pure(code);
   }
 
   private argumentRoot(arg: RouteArgument, variant: 'request' | 'coerced'): ZodNode {

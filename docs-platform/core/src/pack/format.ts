@@ -1,4 +1,4 @@
-import type { IndexCodeBlock, IndexLink, IndexPackage } from '@docs-platform/model/index-types';
+import type { IndexCodeBlock, IndexLink, IndexPackage, IndexPage } from '@docs-platform/model/index-types';
 import type { Options, SearchOptions } from 'minisearch';
 
 const MIB = 1024 * 1024;
@@ -38,6 +38,7 @@ export interface PackedPage {
   sections: PackedSection[];
   codeBlocks: IndexCodeBlock[];
   links: IndexLink[];
+  status?: IndexPage['status'];
 }
 
 export interface PackedManifest {

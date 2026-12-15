@@ -93,12 +93,19 @@ export async function lockChain(driver: OrmDriver, roots: readonly ResourceRef[]
 
 /**
  * Ensures and locks the lock rows a rewrite of `nodes` needs: exclusive on the nodes, shared on the parents their `@Parent`
- * columns name. Returns the parents it read.
+ * columns name. Returns the parents it used: `read` for the nodes it has, read from the class tables for the others.
  */
-export async function lockNodes(driver: OrmDriver, nodes: readonly ResourceRef[], held: HeldLocks, fresh: ReadonlySet<string> = new Set()): Promise<Map<string, ResourceRef[]>> {
+export async function lockNodes(driver: OrmDriver, nodes: readonly ResourceRef[], held: HeldLocks, fresh: ReadonlySet<string> = new Set(), read: ReadonlyMap<string, ResourceRef[]> = new Map()): Promise<Map<string, ResourceRef[]>> {
   const todo = unique(nodes, held.exclusive);
   if (todo.length === 0 || !locksRows(driver)) return new Map();
-  const known = await readParents(driver, todo);
+  // On MySQL a plain read here would open the REPEATABLE READ snapshot before the lock waits below, so every later
+  // plain read (readExisting of the parents) would miss what the waits were for.
+  const known = new Map<string, ResourceRef[]>();
+  for (const n of todo) {
+    const parents = read.get(resourceKey(n));
+    if (parents !== undefined) known.set(resourceKey(n), parents);
+  }
+  for (const [k, v] of await readParents(driver, todo.filter((n) => !known.has(resourceKey(n))))) known.set(k, v);
   const keys = new Set(todo.map((n) => resourceKey(n)));
   const parents = unique([...known.values()].flat(), new Set([...keys, ...held.exclusive, ...held.shared]));
   await ensureLockRows(driver, [...todo, ...parents]);
@@ -118,12 +125,12 @@ async function lockExclusive(driver: OrmDriver, below: readonly ResourceRef[], h
   for (const n of todo) held.exclusive.add(resourceKey(n));
 }
 
-/** Recomputes `roots` and every resource the table lists below them (a move, an insert). */
+/** Recomputes `roots` and every resource the table lists below them (a move, an insert). `read`: parents already known, by resource key. */
 export async function rebuildFrom(driver: OrmDriver, roots: readonly ResourceRef[], fresh: ReadonlySet<string> = new Set(), held: HeldLocks = noLocksHeld(), read: ReadonlyMap<string, ResourceRef[]> = new Map()): Promise<number> {
   const list = unique(roots);
   if (list.length === 0) return 0;
   const keys = new Set(list.map((n) => resourceKey(n)));
-  const known = new Map([...read, ...(await lockNodes(driver, list, held, fresh))]);
+  const known = new Map([...read, ...(await lockNodes(driver, list, held, fresh, read))]);
   // A row a plain insert just wrote has nothing below it; the read would only take gap locks on MySQL.
   const old = list.filter((n) => !fresh.has(resourceKey(n)));
   const below = old.length === 0 ? [] : unique(await readDescendants(driver, old), keys);

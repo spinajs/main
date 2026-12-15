@@ -28,6 +28,7 @@ Installing is enough. The package's config fragment adds its controller director
 | [Controller overrides](10-controller-overrides.md) | Replace or extend any shipped controller by subclassing it and registering the subclass in DI |
 | [Host services](11-host-services.md) | The services of other packages this one resolves (credential admin rule, account status source, session issuer, token services, ...), and what happens when one is missing |
 | [Rate limits](12-rate-limits.md) | The shipped `@RateLimit` of account creation, lifecycle, list and metadata writes, and their `users.http.rateLimit.*` keys |
+| [Recipes](recipes/README.md) | Task-first guides: an admin user screen, self-service account changes, admin roles with limited fields |
 
 ## Quick start
 
@@ -62,33 +63,6 @@ authz: {
   },
 }
 ```
-
-## Migration to 3.0
-
-| 2.x | 3.0 |
-| --- | --- |
-| `AuthorizedPolicy` + `@Permission`, `readOwn` / `updateOwn` grants | `@Access('users:<action>')`; own-record access is a conditional grant (`relation: 'self'`) decided on the row |
-| `GET /user/refresh` | `GET /user` |
-| `GET /user/grants` | `GET /user/access` of `@spinajs/authz-http` |
-| `PATCH /user/password`, `changePassword`, `password-reset-request`, `expire-password`, `reset2fa`, `2fa/enable`, `2fa/disable`, `unlock` under `/users/security` | removed; credential routes are in [`@spinajs/authn-http`](../authn-http/12-password-routes.md) |
-| `DELETE /users/security/sessions/:uuid` (end every session) | `DELETE /authn/admin/users/:uuid/sessions` of `@spinajs/authn-http`, answering `{ revoked }` |
-| `GET /users/security/activate/:uuid`, `GET .../deactivate/:uuid` | `POST` |
-| Session list entry with `Expires` | `IAdminSessionEntry`: `{ Handle, Created, LastSeen, Ip?, UserAgent? }` |
-| `PATCH /users/:uuid` with `Metadata` | refused; use the [metadata routes](04-user-metadata-routes.md) |
-| Metadata list sorted by any column | `Id`, `Key` or `Type`; anything else `400` |
-| Exports `ChangePasswordDto`, `PasswordDto` | removed |
-
-Delete, deactivate, ban, the session revoke and an `Email` / `Login` change now need fresh authentication (`reauthPassword` in the body), and all but the own-account identity change need the credential admin rule (`users:credentials`). `users:*` covers `users:credentials`: a role manager holding single `users:<action>` grants without it can no longer hand out `admin.users`.
-
-```js
-// 2.x
-rbac: { grants: { support: { users: { 'read:any': ['*'], 'update:own': ['*'] } } } }
-
-// 3.0
-authz: { rbac: { roles: { support: { grants: ['users:read', { permission: 'users:update', relation: 'self' }] } } } }
-```
-
-The full mapping of 2.x grants and decorators is in the [authz migration guide](../authz/migration-guide.md).
 
 ## Related packages
 

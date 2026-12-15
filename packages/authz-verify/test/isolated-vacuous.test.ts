@@ -52,14 +52,23 @@ describe('isolated() names what it could not search', function () {
 
   it('keeps the reason of an undecided permission beside one it could not search', async () => {
     const ir = withSettings();
-    ir.caveats.agents = { params: {}, expr: { attr: 'actor.type', eq: 'agent' } };
-    ir.types.invoice.permissions.approve = { caveat: 'agents', of: ir.types.invoice.permissions.approve };
+    ir.caveats.archived = { params: {}, expr: { attr: 'resource.archivedAt', null: false } };
+    ir.types.invoice.permissions.approve = { caveat: 'archived', of: ir.types.invoice.permissions.approve };
     const [r] = await verifyAssertions(ir, isolatedOrg, options);
-    expect([r.verdict.result, r.verdict.message]).to.deep.equal(['unknown', 'actor.type is not modelled: the reference evaluator has no actor apart from the principal']);
+    expect([r.verdict.result, r.verdict.message]).to.deep.equal(['unknown', 'a null test on resource.archivedAt is not modelled: the encoding gives every attribute a value']);
   });
 
   it('names nothing where every permission lies under an org', async () => {
     const [r] = await verifyAssertions(invoicesIR(), isolatedOrg, options);
     expect([r.verdict.result, r.verdict.message]).to.deep.equal(['holds', undefined]);
+  });
+
+  it('keeps the note of every view of a permission bound to several types', async () => {
+    const ir = withSettings();
+    ir.types.audit = { relations: { viewer: { allowed: ['user'], source: { kind: 'tuples', store: 'authz_rebac_tuple' } } }, permissions: { read: { computed: 'viewer' } } };
+    ir.permissions['settings:read'] = { ...ir.permissions['settings:read'], also: { audit: 'read' } };
+    const [r] = await verifyAssertions(ir, isolatedOrg, options);
+    expect(r.verdict.result).to.equal('holds');
+    expect(r.verdict.message).to.include('no audit lies under org').and.to.include('no settings lies under org');
   });
 });
