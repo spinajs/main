@@ -1,0 +1,142 @@
+import 'mocha';
+import { expect } from 'chai';
+import '@spinajs/log';
+import { ERASURE } from '@spinajs/audit';
+import { MemoryAuditStore } from '@spinajs/audit/testing';
+import { DecisionLogReader } from '@spinajs/authz';
+import { DI } from '@spinajs/di';
+import { InvalidOperation } from '@spinajs/exceptions';
+import { createTestApp } from '@spinajs/testing';
+import type { TestApp } from '@spinajs/testing';
+
+import { DeletionsSource, DenialsSource, IntegritySource, PersonalReadsSource, SecuritySource, collectEvidence } from '../src/index.js';
+import type { EvidenceOptions } from '../src/index.js';
+import { MemoryDecisionLog, REPORT, decision, event, inTenant, seed } from './fixtures/logs.js';
+import { manifestWith } from './fixtures/manifest.js';
+
+const window = { from: new Date('2026-10-01T00:00:00Z'), to: new Date('2026-12-31T23:59:59Z') };
+const all: EvidenceOptions = { scope: 'all' };
+const current: EvidenceOptions = { scope: 'current' };
+const manifest = manifestWith();
+
+const TRAILS = {
+  default: { store: 'ScopedAuditStore' },
+  history: { store: 'ScopedAuditStore' },
+  security: { store: 'ScopedAuditStore' },
+  sealed: { store: 'ScopedAuditStore', integrity: 'sealed' },
+  unverifiable: { store: 'MemoryAuditStore', integrity: 'sealed' },
+  logged: { store: 'LogAuditStore' },
+};
+
+describe('activity evidence sections', function () {
+  this.timeout(20000);
+  let app: TestApp | undefined;
+
+  beforeEach(async () => {
+    MemoryAuditStore.clear();
+    MemoryDecisionLog.records = [];
+    app = await createTestApp({ bootstrap: false, config: { audit: { trails: TRAILS } } });
+  });
+
+  afterEach(async () => {
+    await app?.dispose();
+    app = undefined;
+  });
+
+  it('deletions: counts deletes per subject type and lists every erasure record by kind', async () => {
+    await seed('history', [
+      event({ kind: 'data', action: 'delete', subject: { type: 'invoices', id: '1' } }),
+      event({ kind: 'data', action: 'delete', subject: { type: 'invoices', id: '2' } }),
+      event({ kind: 'data', action: 'delete', subject: { type: 'users', id: '9' } }),
+      event({ kind: 'data', action: 'update', subject: { type: 'users', id: '9' } }),
+      event({ kind: 'data', action: 'delete', subject: { type: 'users', id: '8' }, at: new Date('2026-09-30T23:59:59Z') }),
+      event({ ...ERASURE, subject: { type: 'users', id: '9' }, actor: 'user:admin', data: { redacted: 4 } }),
+    ]);
+    await seed('default', [
+      event({ ...ERASURE, subject: { type: 'data_subject', id: 'users:42' }, data: { redacted: 2 } }),
+      event({ kind: 'custom', action: 'privacy.erasure', subject: { type: 'data_subject', id: 'users:42' }, actor: 'user:dpo' }),
+    ]);
+
+    const data = (await new DeletionsSource().collect(manifest, window, all))!.data;
+
+    expect(data.deletes).to.deep.equal([
+      { subjectType: 'invoices', count: 2 },
+      { subjectType: 'users', count: 1 },
+    ]);
+    expect(data.subjectErasures.map((e) => [e.trail, e.subject?.id, e.actor, e.redacted])).to.deep.equal([['history', '9', 'user:admin', 4]]);
+    expect(data.dataSubjectErasures.map((e) => [e.trail, e.subject?.id, e.redacted, e.at])).to.deep.equal([['default', 'users:42', 2, '2026-11-15T10:00:00.000Z']]);
+    expect(data.privacyErasures.map((e) => [e.subject?.id, e.actor])).to.deep.equal([['users:42', 'user:dpo']]);
+    expect(data.unreadable.map((u) => u.trail)).to.deep.equal(['logged']);
+  });
+
+  it('personal-reads: counts read events per subject type and actor type, every page of the window', async () => {
+    const many = Array.from({ length: 1001 }, (_, i) => event({ kind: 'read', action: 'patient.read', subject: { type: 'patients', id: String(i) }, actor: 'user:7' }));
+    await seed('default', many);
+    await seed('history', [event({ kind: 'read', action: 'invoice.read', subject: { type: 'invoices', id: '1' }, actor: 'service:billing' }), event({ kind: 'action', action: 'invoice.export' })]);
+
+    const data = (await new PersonalReadsSource().collect(manifest, window, all))!.data;
+
+    expect(data.total).to.equal(1002);
+    expect(data.counts).to.deep.equal([
+      { subjectType: 'invoices', actorType: 'service', count: 1 },
+      { subjectType: 'patients', actorType: 'user', count: 1001 },
+    ]);
+    expect(data.first).to.have.length(100);
+    expect(data.first[0]).to.include({ trail: 'default', action: 'patient.read', actor: 'user:7' });
+  });
+
+  it('security: counts security events by action and outcome', async () => {
+    await seed('security', [event({ kind: 'security', action: 'login', outcome: 'ok' }), event({ kind: 'security', action: 'login', outcome: 'failed' }), event({ kind: 'security', action: 'login', outcome: 'failed' }), event({ kind: 'security', action: 'lockout' })]);
+
+    const data = (await new SecuritySource().collect(manifest, window, all))!.data;
+
+    expect(data.total).to.equal(4);
+    expect(data.counts).to.deep.equal([
+      { action: 'lockout', outcome: 'ok', count: 1 },
+      { action: 'login', outcome: 'failed', count: 2 },
+      { action: 'login', outcome: 'ok', count: 1 },
+    ]);
+  });
+
+  it('integrity: verifies each sealed trail and reports one that cannot verify without failing the bundle', async () => {
+    const data = (await new IntegritySource().collect())!.data;
+
+    expect(data.find((r) => r.trail === 'sealed')).to.deep.equal({ trail: 'sealed', sealed: true, verified: true, intact: 7, redacted: 1, unsealed: 3, tampered: false, report: REPORT });
+    const unverifiable = data.find((r) => r.trail === 'unverifiable');
+    expect(unverifiable).to.include({ sealed: true, verified: false });
+    expect(unverifiable && 'reason' in unverifiable ? unverifiable.reason : '').to.contain('cannot verify seals');
+    expect(data.find((r) => r.trail === 'default')).to.deep.equal({ trail: 'default', sealed: false });
+    expect((await collectEvidence(manifest, window)).sections.map((s) => s.id)).to.include('integrity');
+  });
+
+  it('denials: the decision log summary and the first denied records; no reader omits the section with a note', async () => {
+    expect((await collectEvidence(manifest, window)).notes).to.include('denials: no DecisionLogReader is registered (import @spinajs/authz-orm/audit with a database decision log)');
+
+    DI.register(MemoryDecisionLog).as(DecisionLogReader);
+    MemoryDecisionLog.records = [{ record: decision({ id: 'd1', allowed: true, permission: 'invoice:read' }) }, { record: decision({ id: 'd2', allowed: false, permission: 'invoice:approve', reason: 'not an accountant', facts: { principal: { type: 'user', id: '1' } } }) }, { record: decision({ id: 'd3', allowed: false, permission: 'invoice:approve', at: '2027-01-01T00:00:00.000Z' }) }];
+
+    const data = (await new DenialsSource().collect(manifest, window, all))!.data;
+
+    expect(data.summary).to.deep.equal({ total: 2, denied: 1, byPermission: { 'invoice:read': { allowed: 1, denied: 0 }, 'invoice:approve': { allowed: 0, denied: 1 } } });
+    expect(data.first).to.deep.equal([{ id: 'd2', at: '2026-11-15T10:00:00.000Z', domain: 'default', principal: 'user:1', permission: 'invoice:approve', resource: { type: 'invoice', id: '7' }, reason: 'not an accountant', policyHash: 'p' }]);
+  });
+
+  it("two tenants: scope 'current' inside acme reads acme's records only; scope 'all' inside acme fails naming --all-tenants", async () => {
+    DI.register(MemoryDecisionLog).as(DecisionLogReader);
+    MemoryDecisionLog.records = [{ tenant: 'acme', record: decision({ id: 'a1', allowed: false, permission: 'invoice:read' }) }, { tenant: 'globex', record: decision({ id: 'g1', allowed: false, permission: 'invoice:read' }) }];
+    await seed('default', [event({ kind: 'read', action: 'patient.read', tenant: 'acme' }), event({ kind: 'read', action: 'patient.read', tenant: 'globex' }), event({ kind: 'read', action: 'patient.read', tenant: 'globex' })]);
+
+    const acme = await inTenant('acme', () => collectEvidence(manifest, window, { scope: 'current' }));
+    expect(acme.sections.find((s) => s.id === 'personal-reads')?.data).to.include({ total: 1 });
+    expect(acme.sections.find((s) => s.id === 'denials')?.data).to.deep.include({ first: [decision({ id: 'a1', allowed: false, permission: 'invoice:read' })].map(({ id, at, domain, principal, permission, resource, policyHash }) => ({ id, at, domain, principal, permission, resource, policyHash })) });
+    expect((await new PersonalReadsSource().collect(manifest, window, all))!.data.total).to.equal(3);
+    expect((await new PersonalReadsSource().collect(manifest, window, current))!.data.total).to.equal(3);
+
+    const refused = await inTenant('acme', () => collectEvidence(manifest, window)).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(refused).to.be.instanceOf(InvalidOperation);
+    expect(refused instanceof Error ? refused.message : '').to.contain('could not read its log').and.contain('--all-tenants <reason>').and.contain('reads or changes the rows of every tenant');
+  });
+});

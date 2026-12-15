@@ -46,10 +46,24 @@
   },
   "homepage": "https://github.com/spinajs/main#readme",
   "dependencies": {
+    "@spinajs/authz": "3.0.23",
     "@spinajs/authz-ir": "3.0.23",
     "@spinajs/authz-verify": "3.0.23",
     "@spinajs/di": "3.0.23",
     "@spinajs/exceptions": "3.0.23",
     "@spinajs/manifest": "3.0.23"
+  },
+  "devDependencies": {
+    "@spinajs/audit": "3.0.23",
+    "@spinajs/log": "3.0.23",
+    "@spinajs/testing": "3.0.23"
+  },
+  "peerDependencies": {
+    "@spinajs/audit": "3.0.23"
+  },
+  "peerDependenciesMeta": {
+    "@spinajs/audit": {
+      "optional": true
+    }
   }
 }
