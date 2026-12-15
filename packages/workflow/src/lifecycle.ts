@@ -22,7 +22,7 @@ export type WorkflowLifecycleEvent =
       readonly type: 'step.finished';
       readonly instance: WorkflowInstanceSnapshot;
       readonly step: string;
-      readonly kind: StepKind;
+      readonly kind: Exclude<StepKind, 'compensate'>;
       readonly status: 'succeeded' | 'failed';
       readonly attempt: number;
       readonly durationMs: number;

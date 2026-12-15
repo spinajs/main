@@ -49,6 +49,7 @@ step replayed from the journal, and the parked statuses (`running` with a backof
   the caller's async context, so a listener sees the caller's request store (principal, tenant, trace). Step events and
   `instance.finished` are told in the activation's context: the engine's worker, inside the instance's tenant scope
   when `@spinajs/tenancy/workflow` is loaded, with no caller principal.
-- **Ordering.** Events of one activation are told in the order their rows committed. The activation waits for its
+- **Ordering.** Events of one activation are told in commit order; parallel transactional steps may be told in
+  either order. The activation waits for its
   listeners, so a slow listener slows the workflow; a listener that throws is logged and changes nothing.
 - Events are frozen: a listener cannot change them.
