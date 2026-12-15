@@ -127,8 +127,8 @@ function deleteChecks(graph: RelationGraph, edges: readonly GraphEdge[], steps: 
   for (const d of steps.filter((s) => s.action === 'delete')) {
     if (cyclic.has(d.model)) blocked.push({ model: d.model, reason: 'delete-in-cycle' });
     for (const e of edges.filter((x) => x.to === d.model)) {
-      // A delete step that runs earlier removes its referencing rows itself.
-      if (earlier.has(e.from)) continue;
+      // Only an earlier delete entered through this key removes every row that holds it.
+      if (earlier.has(e.from) && steps.some((s) => s.model === e.from && s.paths.some((p) => p.at(-1) === e))) continue;
       if (e.nullable === true) nullify.push({ model: e.from, table: tableOf(graph, e.from), edge: e });
       else blocked.push({ model: e.from, edge: e, reason: e.nullable === false ? 'references-deleted-rows' : 'unknown-nullability' });
     }
@@ -177,7 +177,7 @@ export function cascadePlan(graph: RelationGraph, subjectModel: string, models: 
     subject: subjectModel,
     steps,
     unreachable: personal.filter((m) => ![...covered.values()].some((set) => set.has(m))),
-    otherSubjects: personal.filter((m) => !covered.get(subjectModel)!.has(m) && elsewhere(m)),
+    otherSubjects: personal.filter((m) => !models.subjects.has(m) && !covered.get(subjectModel)!.has(m) && elsewhere(m)),
     outward: outward.map((edge) => ({ model: edge.to, table: tableOf(graph, edge.to), edge, columns: models.personal.get(edge.to)?.columns ?? [] })),
     ...deleteChecks(graph, edges, steps, cyclic),
   };

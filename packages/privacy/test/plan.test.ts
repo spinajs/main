@@ -140,7 +140,8 @@ describe('cascadePlan', () => {
   it('never enters another data-subject model', () => {
     const plan = cascadePlan(customerGraph, 'User', customerModels);
     expect(plan.steps.map((s) => s.model)).to.not.include.members(['Customer', 'CustomerNote']);
-    expect(plan.otherSubjects).to.include('CustomerNote');
+    expect(plan.otherSubjects).to.deep.eq(['CustomerNote']);
+    expect(cascadePlan(customerGraph, 'Customer', customerModels).otherSubjects).to.not.include('User');
     expect(plan.unreachable).to.deep.eq([]);
     expect(cascadePlan(customerGraph, 'Customer', customerModels).steps.map((s) => s.model)).to.deep.eq(['CustomerNote', 'Customer']);
   });
@@ -214,6 +215,12 @@ describe('cascadePlan out of the steps and into deleted rows', () => {
       ['NewsletterNote', 'NewsletterId', 'references-deleted-rows'],
     ]);
     expect(keysOf(plan.steps.find((s) => s.model === 'NewsletterClick')!.paths)).to.deep.eq([['NewsletterClick.UserId']]);
+  });
+
+  it('checks a key an earlier delete step was not entered through', () => {
+    const g = graphOf([...BASE, CLICK_USER, 'NewsletterClick.NewsletterId>Newsletter.Id']);
+    const plan = cascadePlan(g, 'User', modelsOf(['User'], { User: USER, Newsletter: NEWSLETTER_DELETE, NewsletterClick: { erase: 'delete', columns: ['Ip'] } }));
+    expect(plan.blocked.map((b) => [b.model, b.edge?.column, b.reason])).to.deep.eq([['NewsletterClick', 'NewsletterId', 'references-deleted-rows']]);
   });
 
   it('blocks a delete inside a cycle', () => {
