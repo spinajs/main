@@ -10,7 +10,7 @@ export class MemoryTenantExportStore extends TenantExportStore {
 
   public open(target: TenantExportTarget): Promise<TenantExportWriter> {
     const prefix = `${target.fs}:${target.path}/`;
-    if (MemoryTenantExportStore.files.has(`${prefix}manifest.json`)) return Promise.reject(new ResourceDuplicated(`an export is at ${prefix}`));
+    if ([...MemoryTenantExportStore.files.keys()].some((key) => key.startsWith(prefix))) return Promise.reject(new ResourceDuplicated(`an export is at ${prefix}`));
     const seen = (): void => void MemoryTenantExportStore.scopes.add(currentTenant()?.id ?? '-');
     return Promise.resolve({
       append: (file, lines) => {

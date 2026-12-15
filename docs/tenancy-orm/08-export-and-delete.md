@@ -19,8 +19,8 @@ An active or suspended tenant is exported into `<path>/` of the file provider `f
 | what a data part writes | each data part registered by a bridge writes its own files (its bridge's page says which) |
 | `manifest.json` | written last: `format`, `at`, the tenant record (settings included), `models` with their row counts, `parts` |
 
-A folder without `manifest.json` is an export that did not finish. An export never overwrites a folder that holds
-one. The export runs inside the tenant's scope, so a tenant file provider (an `fsTenant` entry of `fs.providers`) keeps
+A folder without `manifest.json` is an export that did not finish; `export()` refuses it like a finished one: remove
+it or export to another path. An export never overwrites a folder that holds one. The export runs inside the tenant's scope, so a tenant file provider (an `fsTenant` entry of `fs.providers`) keeps
 it under the tenant's prefix. Suspend the tenant first for a consistent copy; rows written during the export of an
 active tenant may or may not be in it.
 
