@@ -18,7 +18,7 @@
    | `ExpiresAt` is set and later than `ctx.now` | `expired` |
    | `Kind` is `pat`, `service` or `agent` | `invalid_credentials` |
    | the stored `Scope` is well-formed and agrees with `Kind`; an agent row has no roles and no profile | `invalid_credentials` |
-   | a stored `Tenant` is empty, a tenant id or `'*'` | `invalid_credentials` |
+   | a stored `Tenant` is `NULL` (no tenant), a tenant id or `'*'`; an empty string is refused | `invalid_credentials` |
    | `TokenOwnerResolver.refOf(user_id)` finds the owner | `invalid_credentials` |
    | `IdentityStore.status(owner)` is existing, active, not banned, not deleted | `invalid_credentials` |
    | a pinned `Profile` is still in `TokenProfilePolicy.allowedProfiles(owner)` | `invalid_credentials` |
