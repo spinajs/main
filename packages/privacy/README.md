@@ -28,5 +28,3 @@ export class Newsletter extends ModelBase<Newsletter> {
 - `registerPersonalData(model, column, options)` marks a column of a model another package declares.
 
 Subject export, erasure along a cascade plan and retention on the scheduler build on this registry.
-
-Full documentation: [`docs/privacy`](../../docs/privacy/README.md).
