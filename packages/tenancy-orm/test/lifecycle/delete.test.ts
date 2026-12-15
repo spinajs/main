@@ -1,15 +1,17 @@
 import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
+import { DI } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import type { TestApp } from '@spinajs/testing';
 import { Orm } from '@spinajs/orm';
 import { TenantDataPart, TenantExportStore, TenantUnavailable, admitTenant, currentTenant, runAcrossTenants, runInTenant } from '@spinajs/tenancy';
 import type { TenantDataPartContext } from '@spinajs/tenancy';
 
-import { DefaultTenantLifecycle, TenantDeletionStopped, TenantLifecycle, TenantLifecycleEvents } from '../../src/index.js';
+import { DefaultTenantLifecycle, TenantDeletionStopped, TenantLifecycle, TenantLifecycleEvents, TenantStateService } from '../../src/index.js';
+import type { LifecycleOperationKind, LifecycleSteps, TenantLifecycleState, TenantModel } from '../../src/index.js';
 import type { LifecycleLease } from '../../src/lifecycle/lease.js';
-import { requireRow } from '../../src/lifecycle/record.js';
+import { requireRow, tenancyDriver } from '../../src/lifecycle/record.js';
 import { clearTenants, seedTenant } from '../support/tenants.js';
 import { bootRowApp, seedLifecycle } from './support/app.js';
 import { RecordedEvents } from './support/events.js';
@@ -240,5 +242,82 @@ describe('deleting a tenant', function () {
     expect((await requireRow('acme')).state).to.eq('deleted');
     expect(await counts('acme')).to.deep.eq([0, 0, 0]);
     expect(await counts('globex')).to.deep.eq([1, 1, 2]);
+  });
+});
+
+/** Arms a move to active that commits after delete() read the row under the lease (admit) and before its first record write. */
+class ActivatedAfterAdmit extends DefaultTenantLifecycle {
+  public static activation: (() => Promise<unknown>) | undefined;
+  public static armed = false;
+
+  protected override operate<T>(id: string, kind: LifecycleOperationKind, reason: string | undefined, body: (steps: LifecycleSteps) => Promise<T>, admit?: (row: TenantModel) => void): Promise<T> {
+    return super.operate(id, kind, reason, body, (row) => {
+      admit?.(row);
+      if (kind === 'delete') ActivatedAfterAdmit.armed = true;
+    });
+  }
+}
+
+const ABANDONED: TenantLifecycleState = { operation: { kind: 'provision', done: [], startedAt: '2026-11-30T00:00:00.000Z', failed: { step: 'seed:x', message: 'boom', at: '2026-11-30T00:01:00.000Z' } } };
+const STILL_ACTIVE = 'tenant "acme" is active; suspend it first';
+
+describe('a deletion overtaken by a move to active after it read the row under the lease', function () {
+  this.timeout(30_000);
+  let app: TestApp;
+  let lifecycle: ActivatedAfterAdmit;
+
+  before(async () => {
+    app = await bootRowApp();
+    lifecycle = new ActivatedAfterAdmit();
+    const driver = await tenancyDriver();
+    const execute = driver.execute.bind(driver);
+    // The next statement after admit is the deletion's first record write; the activation commits just before it.
+    driver.execute = async (builder): Promise<unknown> => {
+      const activation = ActivatedAfterAdmit.armed ? ActivatedAfterAdmit.activation : undefined;
+      if (activation !== undefined) {
+        ActivatedAfterAdmit.armed = false;
+        ActivatedAfterAdmit.activation = undefined;
+        await activation();
+      }
+      return execute(builder);
+    };
+  });
+
+  after(async () => {
+    await app?.dispose();
+  });
+
+  beforeEach(async () => {
+    await clearTenants();
+    ActivatedAfterAdmit.armed = false;
+  });
+
+  it('refuses when a resume committed first, leaves no deletion on the active tenant, and deletes it after a suspension', async () => {
+    await seedTenant({ id: 'acme' });
+    await lifecycle.suspend('acme', 'unpaid');
+    ActivatedAfterAdmit.activation = () => lifecycle.resume('acme');
+
+    await expect(lifecycle.delete('acme', { reason: 'contract ended' })).to.be.rejectedWith(InvalidOperation, STILL_ACTIVE);
+    const row = await requireRow('acme');
+    expect([row.state, row.lifecycleRecord().operation]).to.deep.eq(['active', undefined]);
+
+    await lifecycle.suspend('acme', 'unpaid');
+    await lifecycle.delete('acme', { reason: 'contract ended' });
+    expect((await requireRow('acme')).state).to.eq('deleted');
+  });
+
+  it('refuses when a move of an abandoned provisioning to active committed first, and deletes it after a suspension', async () => {
+    await seedTenant({ id: 'acme', state: 'provisioning' });
+    await seedLifecycle('acme', ABANDONED);
+    const states = await DI.resolve(TenantStateService);
+    ActivatedAfterAdmit.activation = () => states.transition('acme', 'active');
+
+    await expect(lifecycle.delete('acme', { reason: 'contract ended' })).to.be.rejectedWith(InvalidOperation, STILL_ACTIVE);
+    const row = await requireRow('acme');
+    expect([row.state, row.lifecycleRecord().operation?.kind]).to.deep.eq(['active', 'provision']);
+
+    await lifecycle.suspend('acme', 'unpaid');
+    await lifecycle.delete('acme', { reason: 'contract ended' });
+    expect((await requireRow('acme')).state).to.eq('deleted');
   });
 });

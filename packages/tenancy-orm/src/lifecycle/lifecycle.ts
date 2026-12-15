@@ -89,6 +89,20 @@ function sameInput(row: TenantModel, plan: ProvisionPlan): boolean {
   );
 }
 
+/**
+ * The operation's first record write. A move to active takes no lease and may commit after admit's read, so a deletion's
+ * also needs the state admit read; when it wrote nothing, admit on the row as it is now names why.
+ */
+async function firstWrite(write: (fence: Readonly<Record<string, unknown>>) => Promise<void>, kind: LifecycleOperationKind, lease: LifecycleLease, row: TenantModel, admit?: (row: TenantModel) => void): Promise<void> {
+  if (kind !== 'delete') return write(lease.fence);
+  try {
+    await write({ ...lease.fence, state: row.state });
+  } catch (err) {
+    if (err instanceof ConcurrencyConflict) admit?.(await requireRow(row.id));
+    throw err;
+  }
+}
+
 @Injectable(TenantLifecycle)
 export class DefaultTenantLifecycle extends TenantLifecycle {
   public async provision(input: TenantProvisionInput): Promise<TenantRecord> {
@@ -472,13 +486,13 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
       const why = reason ?? resumed?.reason;
       const head = { kind, startedAt: resumed?.startedAt ?? iso(this.now()), ...(why === undefined ? {} : { reason: why }) };
       const operation = (): LifecycleOperation => ({ ...head, done: [...done] });
-      const save = async (next: TenantLifecycleState): Promise<void> => {
-        await writeLifecycle(id, next, lease.fence);
+      const save = async (next: TenantLifecycleState, fence: Readonly<Record<string, unknown>> = lease.fence): Promise<void> => {
+        await writeLifecycle(id, next, fence);
         state = next;
         await lease.renew();
       };
 
-      await save({ ...withBridges(state, here), operation: operation() });
+      await firstWrite((fence) => save({ ...withBridges(state, here), operation: operation() }, fence), kind, lease, row, admit);
       const steps: LifecycleSteps = {
         step: async (name, fn) => {
           if (done.has(name)) return;
