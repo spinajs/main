@@ -2,7 +2,11 @@ import * as chai from 'chai';
 import 'mocha';
 
 import type { AuthorizationModel, ModelListPlan, PermissionDef, PermissionRegistry } from '@spinajs/authz';
+import { DI } from '@spinajs/di';
+import { NotSupported } from '@spinajs/exceptions';
 import type { IWhereBuilder } from '@spinajs/orm';
+import { PostgresOrmDriver } from '@spinajs/orm-postgres';
+import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 
 import { PlanTermCompiler, RlsPlanSource } from '../../src/plan/index.js';
 import type { RlsSqlContext } from '../../src/plan/index.js';
@@ -17,9 +21,31 @@ class FlagTerm extends PlanTermCompiler {
   apply(_args: unknown, where: IWhereBuilder<unknown>): void {
     where.where(false);
   }
+  applyRls(args: unknown, where: IWhereBuilder<unknown>): void {
+    where.where('flag', (args as { flag: string }).flag);
+  }
   renderSql(args: unknown, ctx: RlsSqlContext): string {
     return `${ctx.table}."flag" = ${ctx.literal((args as { flag: string }).flag)}`;
   }
+}
+
+/** Only the string form a term package wrote before applyRls. */
+class RenderOnlyTerm extends PlanTermCompiler {
+  readonly op = 'test.render';
+  apply(_args: unknown, where: IWhereBuilder<unknown>): void {
+    where.where(false);
+  }
+  renderSql(_args: unknown, ctx: RlsSqlContext): string {
+    return `${ctx.table}."flag" = ${ctx.literal('legacy')}`;
+  }
+}
+
+class EmptyTerm extends PlanTermCompiler {
+  readonly op = 'test.empty';
+  apply(_args: unknown, where: IWhereBuilder<unknown>): void {
+    where.where(false);
+  }
+  applyRls(): void {}
 }
 
 /** Has no renderSql: what the database cannot evaluate. */
@@ -52,7 +78,20 @@ const INVOICE: RlsResource = { type: 'invoice', table: 'invoices', idColumn: 'id
 const flag = (f: string) => ({ op: 'test.flag', args: { flag: f } });
 const owner = { op: 'relation.owner', args: { principals: [] } };
 
+let driver: PostgresOrmDriver;
+
+async function expectRejection(promise: Promise<unknown>, message: RegExp): Promise<unknown> {
+  try {
+    await promise;
+  } catch (e) {
+    expect((e as Error).message).to.match(message);
+    return e;
+  }
+  throw new Error(`expected a rejection matching ${String(message)}`);
+}
+
 const input = (over: Partial<RlsGenerateInput> = {}): RlsGenerateInput => ({
+  driver,
   models: [model('rbac')],
   permissions: registry(['invoice:read', 'invoice:update', 'invoice:delete']),
   resources: [INVOICE],
@@ -68,24 +107,30 @@ const input = (over: Partial<RlsGenerateInput> = {}): RlsGenerateInput => ({
   ]),
   compilers: new Map<string, PlanTermCompiler>([
     ['test.flag', new FlagTerm()],
+    ['test.render', new RenderOnlyTerm()],
+    ['test.empty', new EmptyTerm()],
     ['test.opaque', new OpaqueTerm()],
     ['relation.owner', new RelationOwnerTerm()],
   ]),
   ...over,
 });
 
-const OWNER_SQL = `"invoices"."author_id"::text IN (SELECT principal_id FROM (SELECT p->>'type' AS principal_type, p->>'id' AS principal_id FROM jsonb_array_elements(COALESCE(NULLIF(current_setting('spina.principal', true), ''), '[]')::jsonb) AS p) AS sp WHERE principal_type = 'user')`;
+const OWNER_SQL = `CAST("invoices"."author_id" AS TEXT) IN (SELECT e->>'id' FROM jsonb_array_elements(COALESCE(NULLIF(current_setting('spina.principal', true), ''), '[]')::jsonb) AS e WHERE e->>'type' = 'user')`;
 
 describe('generateRls', () => {
+  before(async () => {
+    driver = await DI.child().resolve(PostgresOrmDriver, [{ Name: 'authz-orm-rls-generate', Driver: 'orm-driver-postgres' }]);
+  });
+
   it('enables and forces RLS and writes one policy per command from the plan for any principal', async () => {
     const out = await generateRls(input());
     expect(out.diagnostics).to.deep.equal([]);
     expect(out.up).to.deep.equal([
       'ALTER TABLE "invoices" ENABLE ROW LEVEL SECURITY',
       'ALTER TABLE "invoices" FORCE ROW LEVEL SECURITY',
-      `CREATE POLICY "spina_invoice_read" ON "invoices" FOR SELECT USING ((("invoices"."flag" = 'green') OR (${OWNER_SQL})) AND NOT (("invoices"."flag" = 'o''black')))`,
-      'CREATE POLICY "spina_invoice_update" ON "invoices" FOR UPDATE USING (TRUE) WITH CHECK (true)',
-      'CREATE POLICY "spina_invoice_delete" ON "invoices" FOR DELETE USING (FALSE)',
+      `CREATE POLICY "spina_invoice_read" ON "invoices" FOR SELECT USING (( ( "flag" = 'green' ) OR ( ${OWNER_SQL} ) ) AND NOT ( ( "flag" = 'o''black' ) ))`,
+      'CREATE POLICY "spina_invoice_update" ON "invoices" FOR UPDATE USING (1 = 1) WITH CHECK (true)',
+      'CREATE POLICY "spina_invoice_delete" ON "invoices" FOR DELETE USING (1 = 0)',
       'CREATE POLICY "spina_invoice_insert" ON "invoices" FOR INSERT WITH CHECK (true)',
     ]);
     expect(out.down).to.deep.equal([
@@ -123,14 +168,14 @@ describe('generateRls', () => {
 
     it("widens an opaque permit member to TRUE under 'partial' and lists it in AUTHZ021", async () => {
       const out = await opaque('partial', { kind: 'terms', permit: [flag('green'), { op: 'test.opaque', args: {} }], deny: [flag('black')] });
-      expect(readPolicy(out.up)).to.equal(`CREATE POLICY "spina_invoice_read" ON "invoices" FOR SELECT USING ((TRUE) AND NOT (("invoices"."flag" = 'black')))`);
+      expect(readPolicy(out.up)).to.equal(`CREATE POLICY "spina_invoice_read" ON "invoices" FOR SELECT USING (1 = 1 AND NOT ( ( "flag" = 'black' ) ))`);
       expect(out.diagnostics.map((d) => [d.code, d.severity])).to.deep.equal([['AUTHZ021', 'warning']]);
       expect(out.diagnostics[0].message).to.include('widened to TRUE');
     });
 
     it("drops an opaque exclusion operand under 'partial': the policy only widens", async () => {
       const out = await opaque('partial', { kind: 'terms', permit: [flag('green')], deny: [{ op: 'test.opaque', args: {} }, flag('black')] });
-      expect(readPolicy(out.up)).to.equal(`CREATE POLICY "spina_invoice_read" ON "invoices" FOR SELECT USING ((("invoices"."flag" = 'green')) AND NOT (("invoices"."flag" = 'black')))`);
+      expect(readPolicy(out.up)).to.equal(`CREATE POLICY "spina_invoice_read" ON "invoices" FOR SELECT USING (( ( "flag" = 'green' ) ) AND NOT ( ( "flag" = 'black' ) ))`);
       expect(out.diagnostics[0].message).to.include('dropped from the exclusion');
     });
 
@@ -139,7 +184,7 @@ describe('generateRls', () => {
       expect(strict.diagnostics.map((d) => d.code)).to.deep.equal(['AUTHZ020', 'AUTHZ020', 'AUTHZ020']);
       expect(strict.diagnostics[0].message).to.include("model 'abac' (no RlsPlanSource)");
       const partial = await generateRls(input({ models: [model('rbac'), model('abac')], resources: [{ ...INVOICE, mode: 'partial' }] }));
-      expect(readPolicy(partial.up)).to.equal(`CREATE POLICY "spina_invoice_read" ON "invoices" FOR SELECT USING ((TRUE) AND NOT (("invoices"."flag" = 'o''black')))`);
+      expect(readPolicy(partial.up)).to.equal(`CREATE POLICY "spina_invoice_read" ON "invoices" FOR SELECT USING (1 = 1 AND NOT ( ( "flag" = 'o''black' ) ))`);
     });
 
     it('ignores a model not routed for the type', async () => {
@@ -150,8 +195,27 @@ describe('generateRls', () => {
     it('reports a permission that is not registered', async () => {
       const out = await generateRls(input({ permissions: registry(['invoice:read', 'invoice:update']) }));
       expect(out.diagnostics.map((d) => [d.code, d.permission])).to.deep.equal([['AUTHZ020', 'invoice:delete']]);
-      expect(out.up).to.include('CREATE POLICY "spina_invoice_delete" ON "invoices" FOR DELETE USING (FALSE)');
+      expect(out.up).to.include('CREATE POLICY "spina_invoice_delete" ON "invoices" FOR DELETE USING (1 = 0)');
     });
+  });
+
+  it('keeps a term that has only renderSql: its text lands in USING', async () => {
+    const out = await generateRls(input({ sources: new Map([['rbac', new Source('rbac', { 'invoice:read': { kind: 'terms', permit: [{ op: 'test.render', args: {} }], deny: [] }, 'invoice:update': { kind: 'all' }, 'invoice:delete': { kind: 'all' } })]]) }));
+    expect(out.diagnostics).to.deep.equal([]);
+    expect(out.up).to.include(`CREATE POLICY "spina_invoice_read" ON "invoices" FOR SELECT USING (( ( ("invoices"."flag" = 'legacy') ) ))`);
+  });
+
+  it('refuses a term that adds no condition', async () => {
+    const empty = { op: 'test.empty', args: {} };
+    const plans = (read: ModelListPlan) => input({ sources: new Map([['rbac', new Source('rbac', { 'invoice:read': read, 'invoice:update': { kind: 'all' }, 'invoice:delete': { kind: 'all' } })]]) });
+    await expectRejection(generateRls(plans({ kind: 'terms', permit: [empty], deny: [] })), /added no condition/);
+    await expectRejection(generateRls(plans({ kind: 'terms', permit: [flag('green')], deny: [empty] })), /added no condition/);
+  });
+
+  it('compiles with the connection driver and fails on one without policies', async () => {
+    const sqlite = await DI.child().resolve(SqliteOrmDriver, [{ Name: 'authz-orm-rls-generate-sqlite', Driver: 'orm-driver-sqlite', Filename: ':memory:' }]);
+    const e = await expectRejection(generateRls(input({ driver: sqlite })), /row level security/);
+    expect(e).to.be.instanceOf(NotSupported);
   });
 
   it('writes a migration that runs the statements up and down', async () => {

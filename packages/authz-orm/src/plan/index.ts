@@ -63,6 +63,18 @@ export interface RlsSqlContext {
 }
 
 /**
+ * The row a row level security term filters: one table of a policy. `from()` sub-queries correlate with it through
+ * `outer(row.id)`. The principal comes from the session settings the authz-orm session middleware sets, never from
+ * the term's args.
+ */
+export interface RlsRow extends PlanRow {
+  /** `column` of `where`'s query holds one of the session's subject keys. */
+  subjectKeyIn(where: IWhereBuilder<unknown>, column: string): void;
+  /** The row's relation columns hold one of the session's principals; without a type column, a user. */
+  principalIn(where: IWhereBuilder<unknown>, columns: { readonly column: string; readonly typeColumn?: string }): void;
+}
+
+/**
  * Adds the condition of one PlanTerm op over the row to a where-group; the renderer ORs, negates and ANDs
  * the groups (design §6.2). It adds at least one predicate: a term that matches no row adds `where(false)`.
  */
@@ -76,9 +88,17 @@ export abstract class PlanTermCompiler {
    */
   atoms?(args: unknown): readonly unknown[];
   /**
+   * The term for a row level security policy (`authz:rls`): args come from an `RlsPlanSource` (the plan for any
+   * principal), the principal from the session through `row`. The policy's dialect compiles it. Without it (and
+   * without `renderSql`), a term is something the database cannot evaluate (AUTHZ020). It adds at least one
+   * condition: a term that matches no row adds `where(false)`; the generator refuses one that adds none.
+   */
+  applyRls?(args: unknown, where: IWhereBuilder<unknown>, row: RlsRow): void;
+  /**
    * The term as a Postgres boolean expression for a row level security policy (`authz:rls`): args come from an
    * `RlsPlanSource` (the plan for any principal) and the principal from the session (`ctx.subjectKeys`,
    * `ctx.principals`). Without it, a term is something the database cannot evaluate (AUTHZ020).
+   * @deprecated use applyRls
    */
   renderSql?(args: unknown, ctx: RlsSqlContext): string;
   /**
