@@ -1,10 +1,13 @@
 import 'mocha';
 import { expect } from 'chai';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import '@spinajs/log';
 import { MemoryAuditStore } from '@spinajs/audit/testing';
+import { Cli, CliCommandHook, CommanderCommand } from '@spinajs/cli';
+import type { CliHookCommand, IOption } from '@spinajs/cli';
+import { DI } from '@spinajs/di';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 
@@ -15,6 +18,7 @@ import { event, inTenant, seed } from './fixtures/logs.js';
 import { manifestWith } from './fixtures/manifest.js';
 
 class Captured extends ComplianceEvidenceCommand {
+  static readonly errors: string[] = [];
   readonly lines: string[] = [];
   readonly errors: string[] = [];
   protected override out(line: string): void {
@@ -22,6 +26,22 @@ class Captured extends ComplianceEvidenceCommand {
   }
   protected override err(line: string): void {
     this.errors.push(line);
+    Captured.errors.push(line);
+  }
+}
+
+/** `TenantCliHook` of `@spinajs/tenancy` without its tenant registry: the same program options and scope. */
+class TenantFlags extends CliCommandHook {
+  public override options(): readonly IOption[] {
+    return [
+      { flags: '--tenant <id>', description: 'tenant' },
+      { flags: '--all-tenants <reason>', description: 'every tenant' },
+    ];
+  }
+
+  public aroundExecute<T>(command: CliHookCommand, next: () => Promise<T>): Promise<T> {
+    const { tenant } = command.options;
+    return typeof tenant === 'string' ? inTenant(tenant, next) : next();
   }
 }
 
@@ -33,8 +53,15 @@ describe('compliance:evidence', function () {
 
   const run = async (over: Partial<ComplianceEvidenceOptions> = {}): Promise<Captured> => {
     const command = new Captured();
-    await command.execute({ from: '2026-10-01', to: '2026-12-31T23:59:59Z', out: join(dir, 'evidence'), manifest: join(dir, 'app.manifest.json'), ...over });
+    await command.execute({ from: '2026-10-01', to: '2026-12-31T23:59:59Z', out: join(dir, 'evidence'), manifest: join(dir, 'app.manifest.json'), ...over }, new CommanderCommand('compliance:evidence'));
     return command;
+  };
+
+  /** One `spinajs` run through the real program, with --tenant and --all-tenants added by a hook. */
+  const spinajs = async (...argv: string[]): Promise<void> => {
+    app!.container.register(() => ['node', 'spinajs', 'compliance:evidence', '--from', '2026-10-01', '--to', '2026-12-31', '-o', join(dir, 'evidence'), '-m', join(dir, 'app.manifest.json'), ...argv]).as('__cli_argv_provider__', { replace: true });
+    app!.container.uncache(Cli);
+    await app!.resolve(Cli);
   };
 
   beforeEach(async () => {
@@ -43,7 +70,16 @@ describe('compliance:evidence', function () {
     MemoryAuditStore.clear();
     dir = await mkdtemp(join(tmpdir(), 'compliance-cli-'));
     await writeFile(join(dir, 'app.manifest.json'), JSON.stringify(manifestWith()), 'utf8');
-    app = await createTestApp({ bootstrap: false, config: { audit: { trails: { default: { store: 'ScopedAuditStore' }, history: { store: 'ScopedAuditStore' }, security: { store: 'ScopedAuditStore' } } } } });
+    Captured.errors.length = 0;
+    app = await createTestApp({
+      bootstrap: false,
+      config: {
+        audit: { trails: { default: { store: 'ScopedAuditStore' }, history: { store: 'ScopedAuditStore' }, security: { store: 'ScopedAuditStore' } } },
+        system: { dirs: { cli: [join(process.cwd(), 'src', 'cli', 'commands')] } },
+      },
+    });
+    DI.register(TenantFlags).as(CliCommandHook);
+    DI.register(Captured).as(ComplianceEvidenceCommand);
   });
 
   afterEach(async () => {
@@ -63,8 +99,21 @@ describe('compliance:evidence', function () {
     expect(reversed.errors).to.deep.equal(['compliance: --from 2027-01-01 is after --to 2026-12-31T23:59:59Z']);
 
     process.exitCode = undefined;
-    expect((await run({ to: 'yesterday' })).errors).to.deep.equal(['compliance: --to yesterday is not a date']);
+    expect((await run({ to: 'yesterday' })).errors).to.deep.equal(['compliance: --to yesterday is not an ISO 8601 date or time']);
     expect(process.exitCode).to.equal(1);
+
+    process.exitCode = undefined;
+    expect((await run({ from: 'Oct 1' })).errors).to.deep.equal(['compliance: --from Oct 1 is not an ISO 8601 date or time']);
+    expect((await run({ from: '2026-10-01 10:00' })).errors).to.deep.equal(['compliance: --from 2026-10-01 10:00 is not an ISO 8601 date or time']);
+  });
+
+  it('a date alone in --to includes that whole day', async () => {
+    await seed('default', [event({ kind: 'read', action: 'patient.read', at: new Date('2026-12-31T12:00:00Z') })]);
+
+    await run({ to: '2026-12-31' });
+
+    expect(process.exitCode).to.equal(undefined);
+    expect(JSON.parse(await readFile(join(dir, 'evidence', 'personal-reads.json'), 'utf8'))).to.have.nested.property('data.total', 1);
   });
 
   it('writes the evidence, whose README lists GDPR Art. 17 for deletions', async () => {
@@ -80,15 +129,27 @@ describe('compliance:evidence', function () {
     expect(JSON.parse(await readFile(join(dir, 'evidence', 'deletions.json'), 'utf8'))).to.deep.include({ id: 'deletions' });
   });
 
-  it("--tenant collects one tenant's evidence; without it, inside a tenant the read of every tenant is refused", async () => {
+  it("--tenant on the command line collects that tenant's evidence only", async () => {
     await seed('default', [event({ kind: 'read', action: 'patient.read', tenant: 'acme' }), event({ kind: 'read', action: 'patient.read', tenant: 'globex' })]);
 
-    const acme = await inTenant('acme', () => run({ tenant: 'acme' }));
-    expect(acme.errors).to.deep.equal([]);
-    expect(JSON.parse(await readFile(join(dir, 'evidence', 'personal-reads.json'), 'utf8'))).to.have.nested.property('data.total', 1);
+    await spinajs('--tenant', 'acme');
 
-    const across = await inTenant('acme', () => run());
+    expect(Captured.errors).to.deep.equal([]);
+    expect(process.exitCode).to.equal(undefined);
+    expect(JSON.parse(await readFile(join(dir, 'evidence', 'personal-reads.json'), 'utf8'))).to.have.nested.property('data.total', 1);
+  });
+
+  it('where the program offers --all-tenants, a run names one tenant or gives the reason to read every tenant', async () => {
+    await seed('default', [event({ kind: 'read', action: 'patient.read', tenant: 'acme' }), event({ kind: 'read', action: 'patient.read', tenant: 'globex' })]);
+
+    await spinajs();
     expect(process.exitCode).to.equal(1);
-    expect(across.errors[0]).to.contain('--all-tenants <reason>');
+    expect(Captured.errors[0]).to.contain('--tenant <id>').and.contain('--all-tenants <reason>');
+    expect(await readdir(dir)).to.deep.equal(['app.manifest.json']);
+
+    process.exitCode = undefined;
+    await spinajs('--all-tenants', 'Q4 audit');
+    expect(process.exitCode).to.equal(undefined);
+    expect(JSON.parse(await readFile(join(dir, 'evidence', 'personal-reads.json'), 'utf8'))).to.have.nested.property('data.total', 2);
   });
 });
