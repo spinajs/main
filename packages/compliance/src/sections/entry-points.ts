@@ -11,15 +11,17 @@ export interface EntryPointRow {
   readonly id: string;
   /** OR between groups, AND inside, as the manifest records it. */
   readonly access: readonly (readonly PolicyRef[])[];
-  /** Some group requires nothing (`Public`, `AllowAnonymous`), or the entry point declares no access at all. */
+  /** A route or socket command or event some group of which requires nothing (`Public`, `AllowAnonymous`), or that declares no access at all. */
   readonly public: boolean;
-  /** A caller without a principal reaches the handler (`public`) or an access policy that lets it in (`allowAnonymous`). */
+  /** A route or socket command or event whose handler (`public`) or access policy (`allowAnonymous`) a caller without a principal reaches. */
   readonly anonymous: boolean;
   readonly system?: string;
   readonly source: SourceRef;
 }
 
 const OPEN = new Set(['Public', 'AllowAnonymous']);
+// Schedules, queue handlers and CLI commands take no outside caller: an empty access list there is not an open door.
+const CALLER_FACING: ReadonlySet<EntryKind> = new Set(['route', 'socket-command', 'socket-event']);
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 // Groups are ORed: one group that requires nothing opens the entry point.
 const open = (groups: readonly (readonly PolicyRef[])[]): boolean => groups.length === 0 || groups.some((g) => g.every((r) => OPEN.has(r.type)));
@@ -28,8 +30,9 @@ const letsAnonymousIn = (r: PolicyRef): boolean => (r.options ?? []).some((o) =>
 export function entryPointRows(section: AuthzSection): EntryPointRow[] {
   return section.entryPoints
     .map((e): EntryPointRow => {
-      const isPublic = open(e.access);
-      return { kind: e.kind, id: e.id, access: e.access, public: isPublic, anonymous: isPublic || e.access.some((g) => g.some(letsAnonymousIn)), ...(e.system === undefined ? {} : { system: e.system }), source: e.source };
+      const reachable = CALLER_FACING.has(e.kind);
+      const isPublic = reachable && open(e.access);
+      return { kind: e.kind, id: e.id, access: e.access, public: isPublic, anonymous: reachable && (isPublic || e.access.some((g) => g.some(letsAnonymousIn))), ...(e.system === undefined ? {} : { system: e.system }), source: e.source };
     })
     .sort((a, b) => (a.kind === b.kind ? (a.id < b.id ? -1 : a.id > b.id ? 1 : 0) : a.kind < b.kind ? -1 : 1));
 }

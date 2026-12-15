@@ -1,11 +1,12 @@
 import 'mocha';
 import { expect } from 'chai';
 import { accessOf, permissionMatrix } from '@spinajs/authz-verify';
+import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { dataMap } from '@spinajs/manifest';
 import type { ModelEntry } from '@spinajs/manifest';
 
-import { AccessMatrixSource, EntryPointsSource, collectEvidence, manifestPolicy } from '../src/index.js';
+import { AccessMatrixSource, EntryPointsSource, EvidenceSource, collectEvidence, manifestPolicy } from '../src/index.js';
 import type { EvidenceBundle } from '../src/index.js';
 import { authzSection, manifestWith, src, twoRoleIR, withPolicy } from './fixtures/manifest.js';
 
@@ -25,6 +26,10 @@ describe('static evidence sections', () => {
     for (const role of data.roles) for (const p of data.permissions) expect(data.cells[role][p], `${role} ${p}`).to.equal(accessOf(matrix, `role:${role}`, p));
     expect(data.cells).to.deep.equal({ accountant: { 'invoice:approve': 'always', 'invoice:read': 'always' }, clerk: { 'invoice:approve': 'never', 'invoice:read': 'always' } });
     expect(data.everyone).to.deep.equal({});
+    expect(data.opaque).to.deep.equal({});
+    const legacy = twoRoleIR();
+    legacy.opaque = [{ kind: 'model', name: 'legacy' }];
+    expect((await new AccessMatrixSource().collect(manifestWith({ authz: withPolicy(legacy) })))!.data.opaque).to.deep.equal({ 'invoice:approve': [{ kind: 'model', name: 'legacy' }], 'invoice:read': [{ kind: 'model', name: 'legacy' }] });
   });
 
   it('access-matrix: a manifest without a policy IR omits the section and says why', async () => {
@@ -38,6 +43,8 @@ describe('static evidence sections', () => {
     const ir = twoRoleIR();
     ir.permissions['invoice:read'] = { type: 'invoice', relation: 'missing', list: true, source: { origin: 'config:authz' } };
     expect(() => manifestPolicy(JSON.stringify(ir))).to.throw(InvalidArgument, 'invalid');
+    const malformed = { ...twoRoleIR(), types: { invoice: 5 } };
+    expect(() => manifestPolicy(JSON.stringify(malformed))).to.throw(InvalidArgument, 'the manifest authz.ir is invalid');
   });
 
   it('entry-points: lists every entry point with its access, public ones flagged', async () => {
@@ -48,16 +55,20 @@ describe('static evidence sections', () => {
         { kind: 'route', id: 'GET /invoices', access: [[{ type: 'AccessPolicy', options: ['invoice:read', { allowAnonymous: true }] }]], source: src() },
         { kind: 'route', id: 'GET /status', access: [[{ type: 'AccessPolicy', options: ['invoice:read'] }], [{ type: 'AllowAnonymous' }]], source: src() },
         { kind: 'cli', id: 'invoices:close', access: [], system: 'unattended', source: src() },
+        { kind: 'schedule', id: 'nightly', access: [], source: src() },
+        { kind: 'route', id: 'GET /open', access: [], source: src() },
       ],
     });
     const rows = (await new EntryPointsSource().collect(manifestWith({ authz })))!.data;
     expect(section(await collectEvidence(manifestWith({ authz }), window), 'entry-points')).to.deep.equal(rows);
     expect(rows.map((r) => [r.kind, r.id, r.public, r.anonymous])).to.deep.equal([
-      ['cli', 'invoices:close', true, true],
+      ['cli', 'invoices:close', false, false],
       ['route', 'GET /health', true, true],
       ['route', 'GET /invoices', false, true],
+      ['route', 'GET /open', true, true],
       ['route', 'GET /status', true, true],
       ['route', 'POST /invoices', false, false],
+      ['schedule', 'nightly', false, false],
     ]);
     expect(rows[0].system).to.equal('unattended');
     expect(rows[1].access).to.deep.equal([[{ type: 'Public', options: ['load balancer probe'] }]]);
@@ -89,9 +100,49 @@ describe('static evidence sections', () => {
     ]);
     expect(bundle.notes).to.deep.equal([]);
     expect((await collectEvidence(manifestWith(), window)).policyHash).to.equal(undefined);
-    await collectEvidence(manifest, { from: window.to, to: window.from }).then(
-      () => expect.fail('resolved'),
-      (e: unknown) => expect(e).to.be.instanceOf(InvalidArgument),
-    );
+    for (const bad of [{ from: window.to, to: window.from }, { from: new Date('nope'), to: window.to }, { from: window.from, to: new Date('nope') }]) {
+      await collectEvidence(manifest, bad).then(
+        () => expect.fail('resolved'),
+        (e: unknown) => expect(e).to.be.instanceOf(InvalidArgument),
+      );
+    }
+  });
+
+  describe('a registered source', () => {
+    class SilentSource extends EvidenceSource {
+      public readonly id: string = 'zz-silent';
+      public collect(): Promise<undefined> {
+        return Promise.resolve(undefined);
+      }
+    }
+    class FailingSource extends EvidenceSource {
+      public readonly id: string = 'zz-failing';
+      public collect(): Promise<undefined> {
+        return Promise.reject(new Error('backup report unreadable'));
+      }
+    }
+
+    const registered = async (source: typeof SilentSource | typeof FailingSource, fn: () => Promise<void>): Promise<void> => {
+      DI.register(source).as(EvidenceSource);
+      DI.uncache(Array.ofType(EvidenceSource));
+      try {
+        await fn();
+      } finally {
+        DI.unregister(source);
+        DI.uncache(source);
+        DI.uncache(Array.ofType(EvidenceSource));
+      }
+    };
+
+    it('without missing gives the default note', () => registered(SilentSource, async () => {
+      expect((await collectEvidence(manifestWith(), window)).notes).to.include('zz-silent: no input for this section');
+    }));
+
+    it('that throws fails the bundle with its error', () => registered(FailingSource, async () => {
+      await collectEvidence(manifestWith(), window).then(
+        () => expect.fail('resolved'),
+        (e: unknown) => expect(e).to.be.instanceOf(Error).with.property('message', 'backup report unreadable'),
+      );
+    }));
   });
 });
