@@ -81,6 +81,7 @@ describe('rbac.assignment as RLS SQL (postgres)', function () {
         assignment('a9', 'user:dave', 'auditor', 'project', ''),
         assignment('a10', 'user:erin', 'billing', 'project', 'p4'),
         assignment('a11', 'user:erin', 'payer', '$global', '', { tags: 'paid' }),
+        assignment('a12', 'user:fay', 'auditor', 'task', ''),
       ]);
   });
 
@@ -124,8 +125,14 @@ describe('rbac.assignment as RLS SQL (postgres)', function () {
     expect(await rls(['user:carol'], args({ roles: [{ role: 'viewer' }], global: true }))).to.deep.equal([1, 2, 3, 4, 5, 6]);
   });
 
-  it('counts an assignment at the bare type of an ancestor for every row under it, as checks do', async () => {
-    expect(await rls(['user:dave'], args({ roles: [{ role: 'auditor' }] }))).to.deep.equal([1, 2, 3, 5, 6]);
+  it("reads a type-only scope as checks and lists do: the rows of its own type, never an ancestor's type", async () => {
+    const auditor = args({ roles: [{ role: 'auditor' }] });
+    // dave holds auditor at { type: 'project' }: no task is a project.
+    expect(await rls(['user:dave'], auditor)).to.deep.equal([]);
+    expect(await rls(['user:dave'], auditor)).to.deep.equal(await builder(rbacPlanArgs({ ...auditor, subjects: ['user:dave'] })));
+    expect(await rls(['user:dave'], args({ roles: [{ role: 'auditor' }], global: true }))).to.deep.equal([]);
+    // fay holds it at { type: 'task' }: every task, with or without ancestors.
+    expect(await rls(['user:fay'], auditor)).to.deep.equal([1, 2, 3, 4, 5, 6]);
   });
 
   it('drops a permit assignment whose expires_at is infinity and keeps such a deny in force, as the query-builder form', async () => {

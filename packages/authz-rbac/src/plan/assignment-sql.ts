@@ -16,14 +16,14 @@ const live = (alias: string, ctx: RlsSqlContext, deny: boolean): string =>
 const hasTag = (alias: string, tag: string, ctx: RlsSqlContext): string => `${ctx.literal(tag)} = ANY(string_to_array(${alias}.tags, ','))`;
 
 /**
- * Where assignment `s` counts for the row: at the row, at an ancestor, at $global; an assignment at
- * the bare type (`scope_id = ''`) covers every row of it, as scopeCovers reads it for checks.
+ * Where assignment `s` counts for the row: at the row or at its bare type (`scope_id = ''`), at an ancestor, at
+ * $global. A type-only scope of an ancestor's type reaches no row, as scopeMatcher reads it for checks and lists.
  */
 function scope(role: RbacPlanRole, global: boolean, ctx: RlsSqlContext): string {
   const type = ctx.literal(ctx.type);
   const parts: string[] = [];
   if (!role.descendantsOnly) parts.push(`(s.scope_type = ${type} AND (s.scope_id = ${ctx.id} OR s.scope_id = ''))`);
-  parts.push(`EXISTS (SELECT 1 FROM ${ctx.ancestorTable} a WHERE a.resource_type = ${type} AND a.resource_id = ${ctx.id} AND a.ancestor_type = s.scope_type AND (a.ancestor_id = s.scope_id OR s.scope_id = ''))`);
+  parts.push(`EXISTS (SELECT 1 FROM ${ctx.ancestorTable} a WHERE a.resource_type = ${type} AND a.resource_id = ${ctx.id} AND a.ancestor_type = s.scope_type AND a.ancestor_id = s.scope_id)`);
   if (global) parts.push(`s.scope_type = '${GLOBAL_TYPE}'`);
   return parts.length === 1 ? parts[0] : `(${parts.join(' OR ')})`;
 }
