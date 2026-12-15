@@ -3,6 +3,7 @@ import { DbClock } from '@spinajs/durable';
 import { ConcurrencyConflict, InvalidArgument, InvalidOperation, NotSupported, ResourceDuplicated } from '@spinajs/exceptions';
 import { checkTenantSettings, isTenantId, tenantChanged, tenantRef, tenantRegistry } from '@spinajs/tenancy';
 import { Orm } from '@spinajs/orm';
+import type { MigrationResolveAction } from '@spinajs/orm';
 import type { TenantPlacement, TenantRecord } from '@spinajs/tenancy';
 import { DateTime } from 'luxon';
 import { isDeepStrictEqual } from 'node:util';
@@ -18,7 +19,7 @@ import type { ExportReport, MigrationReport, TenantProvisionInput } from './cont
 import { assertDomainsFree, normalizeDomains } from './domains.js';
 import { LIFECYCLE_LEASE_MS, claimLifecycle } from './lease.js';
 import type { LifecycleLease } from './lease.js';
-import { assertSchemaFree, checkTenantSchema, migrateTenantSchema, placedBaseDrivers, releaseTenantConnections, tenantSchemaOf } from './placement.js';
+import { assertSchemaFree, checkTenantSchema, migrateTenantSchema, placedBaseDrivers, releaseTenantConnections, resolveTenantMigration, tenantSchemaOf } from './placement.js';
 import { TenantProvisioner, newSchemaToken, schemaMarkText } from './provisioner.js';
 import { requireRow, writeLifecycle } from './record.js';
 import type { LifecycleOperation, LifecycleOperationKind, TenantLifecycleState, TenantSuspension } from './state.js';
@@ -124,6 +125,17 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
       await writeLifecycle(id, { ...state, migrated: applied }, lease.fence);
       return { tenant: row.id, status: executed.length > 0 ? 'migrated' : 'current', schema: placement.schema, executed };
     });
+  }
+
+  /** Records the outcome of a FAILED migration in tenant `id`'s schema, as `migrate-resolve` does for a shared one. */
+  public async resolveMigration(id: string, name: string, action: MigrationResolveAction): Promise<void> {
+    refuseTenantScope('resolving a migration');
+    const row = await requireRow(id);
+    // A provisioning tenant too: a migration that FAILED in its `migrate` step blocks every retry of provision().
+    if (row.state === 'deleting' || row.state === 'deleted') throw new InvalidOperation(`tenancy-orm: tenant "${id}" is ${row.state}; a tenant on its way out is not migrated`);
+    const placement = toTenantRecord(row).placement;
+    if (placement === undefined) throw new InvalidOperation(`tenancy-orm: tenant "${id}" has no schema of its own; resolve its migrations with migrate-resolve`);
+    await this.leased(id, async () => resolveTenantMigration(await DI.resolve(Orm), placement.schema, name, action));
   }
 
   public export(_id: string, _target: { fs: string; path: string }): Promise<ExportReport> {

@@ -79,7 +79,7 @@ async function measure(target: string, orm: Orm, base: PostgresOrmDriver, server
   const ids = Array.from({ length: SCHEMAS }, (_, i) => `m${String(i).padStart(4, '0')}`);
   for (const id of ids) {
     await seedTenant({ id, placement: { kind: 'schema', schema: `ms_${id}` } });
-    await provisionSchema(orm, base, `ms_${id}`);
+    await provisionSchema(orm, base, `ms_${id}`, id);
   }
   await refreshPlacedColumns(`ms_${ids[0] ?? ''}`);
   await new SharedUser({ Id: 1, Name: 'ann' }).insert();
@@ -174,7 +174,7 @@ describe('TD5 measurement: tenant connections for many schemas', function () {
     try {
       for (const id of ['pa', 'pb']) {
         await seedTenant({ id, placement: { kind: 'schema', schema: `td05p_${id}` } });
-        await provisionSchema(orm, base, `td05p_${id}`);
+        await provisionSchema(orm, base, `td05p_${id}`, id);
       }
       await refreshPlacedColumns('td05p_pa');
       await new SharedUser({ Id: 1, Name: 'ann' }).insert();

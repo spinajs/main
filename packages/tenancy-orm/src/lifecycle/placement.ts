@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { DI } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation, ResourceDuplicated } from '@spinajs/exceptions';
-import { MIGRATION_TABLE_NAME, MigrationRunner, extractModelDescriptor } from '@spinajs/orm';
-import type { IDriverOptions, Orm, OrmDriver } from '@spinajs/orm';
+import { MIGRATION_TABLE_NAME, MigrationRunner, extractMigrationDescriptor, extractModelDescriptor } from '@spinajs/orm';
+import type { IDriverOptions, MigrationResolveAction, Orm, OrmDriver } from '@spinajs/orm';
 
 import { TenantModel } from '../models/TenantModel.js';
 import { refreshPlacedColumns } from '../placed-columns.js';
@@ -137,4 +137,20 @@ export async function releaseTenantConnections(orm: Orm, tenant: string): Promis
     removed.push(name);
   }
   return removed;
+}
+
+/** Records the outcome of the FAILED `PerPlacement` migration `name` in `schema`. */
+export async function resolveTenantMigration(orm: Orm, schema: string, name: string, action: MigrationResolveAction): Promise<void> {
+  const migration = orm.Migrations.find((m) => m.name === name);
+  const descriptor = migration === undefined ? undefined : extractMigrationDescriptor(migration.type);
+  const base = descriptor?.Connection ? orm.Connections.get(descriptor.Connection) : undefined;
+  if (base === undefined || descriptor?.PerPlacement !== true) throw new InvalidArgument(`tenancy-orm: ${name} is not a PerPlacement migration of this application`, 'name');
+
+  const connection = migrationConnectionName(base.Options.Name, schema);
+  orm.addConnection(connection, migrationOptions(base, connection, schema));
+  try {
+    await new MigrationRunner(orm).resolve(name, action, { connection: base.Options.Name, placement: connection });
+  } finally {
+    await orm.removeConnection(connection);
+  }
 }

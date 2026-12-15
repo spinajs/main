@@ -1,7 +1,8 @@
 import { CliCommand, Command, Option } from '@spinajs/cli';
 import { Log, Logger } from '@spinajs/log-common';
 import { DI } from '@spinajs/di';
-import { Orm, OrmException, OrmMigration, OrmMigrator } from '@spinajs/orm';
+import { Orm, OrmException, OrmMigration, OrmMigrator, PlacementMigrations } from '@spinajs/orm';
+import type { IPlacementMigrationReport } from '@spinajs/orm';
 import { resolveCliMigrator } from '../orm.js';
 
 export interface IMigrateUpCommandOptions {
@@ -10,6 +11,14 @@ export interface IMigrateUpCommandOptions {
   connection?: string;
   skipSeed?: boolean;
   dryRun?: boolean;
+}
+
+/** The lines `migrate-up` prints for the placements it migrated, and whether the run failed. */
+export function describePlacements(report: IPlacementMigrationReport): { readonly failed: boolean; readonly lines: readonly string[] } {
+  if (report.aborted !== undefined) return { failed: true, lines: [`Placements were not migrated: ${report.aborted}`] };
+  if (report.outcomes.length === 0) return { failed: false, lines: ['No placement to migrate'] };
+  const lines = report.outcomes.map((o) => (o.status === 'failed' ? `Placement ${o.placement}: FAILED - ${o.error ?? 'no message'}` : `Placement ${o.placement}: ${o.status}${o.executed.length > 0 ? ` ( ${o.executed.join(', ')} )` : ''}`));
+  return { failed: report.outcomes.some((o) => o.status === 'failed'), lines };
 }
 
 /**
@@ -43,6 +52,8 @@ export class MigrateUpCommand extends CliCommand {
     if (!options.name && !options.connection) {
       await this.checkModelTables(orm, options.fake);
     }
+
+    await this.migratePlacements(options);
   }
 
   /** `--dry-run`: the plan on stdout, like `migrate-status`, and exit code 1 when something would run or is blocked. */
@@ -115,6 +126,34 @@ export class MigrateUpCommand extends CliCommand {
       }
 
       this.Log.error({ reason: err.message }, fake ? 'Migrations are recorded as applied ( --fake ), but the application will not boot: ${reason}' : 'Migrations are applied, but the application will not boot: ${reason}');
+      process.exitCode = 1;
+    }
+  }
+
+  /** The placements the unit of work asks for (`--tenant`, `--all-tenants`), after the shared migrations. */
+  protected async migratePlacements(options: IMigrateUpCommandOptions): Promise<void> {
+    if (!DI.RootContainer.hasRegistered(PlacementMigrations)) {
+      return;
+    }
+
+    const placements = await DI.resolve(PlacementMigrations);
+    if (!placements.requested()) {
+      return;
+    }
+
+    if (options.name || options.connection || options.fake) {
+      this.Log.warn('Placements ( tenant schemas ) are not migrated with --name, --connection or --fake: run migrate-up without them');
+      process.exitCode = 1;
+      return;
+    }
+
+    const { failed, lines } = describePlacements(await placements.run());
+    for (const line of lines) {
+      if (failed) this.Log.error({ line }, '${line}');
+      else this.Log.info({ line }, '${line}');
+    }
+
+    if (failed) {
       process.exitCode = 1;
     }
   }

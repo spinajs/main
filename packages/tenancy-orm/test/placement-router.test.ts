@@ -31,7 +31,7 @@ describe('TenantConnectionRouter', function () {
     await seedTenant({ id: 'bare' });
     // a placement whose schema nobody created
     await seedTenant({ id: 'lost', placement: { kind: 'schema', schema: 't_lost' } });
-    await provisionSchema(placed.orm, placed.base, 't_acme');
+    await provisionSchema(placed.orm, placed.base, 't_acme', 'acme');
     await new SharedUser({ Id: 1, Name: 'ann' }).insert();
   });
 

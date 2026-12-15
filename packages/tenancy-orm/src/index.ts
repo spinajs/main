@@ -38,6 +38,12 @@ export { DefaultTenantLifecycle } from './lifecycle/lifecycle.js';
 export type { LifecycleSteps, ProvisionPlan } from './lifecycle/lifecycle.js';
 export { TenantDomainService } from './lifecycle/domains.js';
 export { tenantSchemaOf } from './lifecycle/placement.js';
+// Registers TenantPlacementMigrations as the ORM's PlacementMigrations, and the schema of tenancy.migrations.
+export { TenantPlacementMigrations } from './lifecycle/tenant-migrations.js';
+export { TENANCY_MIGRATIONS_CONFIGURATION_SCHEMA, TENANCY_MIGRATIONS_DEFAULTS, migrationSettings } from './lifecycle/pending.js';
+export type { TenancyMigrationSettings } from './lifecycle/pending.js';
+// Registers the listener that drops stale tenant connections when an Orm resolves.
+export { followTenantChanges } from './lifecycle/follow.js';
 // Registers SchemaTenantProvisioner as the TenantProvisioner.
 export { DELETED_SCHEMA_MARK, SchemaTenantProvisioner, TENANT_SCHEMA_MARK, TenantProvisioner } from './lifecycle/provisioner.js';
 export type { TenantSchemaDrop, TenantSchemaMark } from './lifecycle/provisioner.js';
