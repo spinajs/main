@@ -1,0 +1,146 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
+import * as chai from 'chai';
+import chaiAsPromised from 'chai-as-promised';
+import 'mocha';
+import { DI } from '@spinajs/di';
+import type { IContainer } from '@spinajs/di';
+import { CaptureReadScope, Orm, QueryMiddleware, SelectQueryBuilder } from '@spinajs/orm';
+import type { QueryBuilder } from '@spinajs/orm';
+
+import { PrivacyConfigError, PrivacyListener, privacy } from '../src/index.js';
+import type { PrivacyEvent } from '../src/index.js';
+import { GRAPH_MODELS } from './models/graph.js';
+import { Order } from './models/shop.js';
+import { boot, shutdown } from './support/db.js';
+
+chai.use(chaiAsPromised);
+const expect = chai.expect;
+
+const inCapture = new AsyncLocalStorage<true>();
+const HIDDEN_ORDER = 11;
+
+class FlaggingCaptureScope extends CaptureReadScope {
+  public run<T>(fn: () => Promise<T>): Promise<T> {
+    return inCapture.run(true, fn);
+  }
+}
+
+/** Stands in for an authorization filter: hides order 11 from every select outside the capture read scope. */
+class HidesAnOrder extends QueryMiddleware {
+  public beforeQueryExecution(query: QueryBuilder): void {
+    if (query instanceof SelectQueryBuilder && query.Model?.name === 'Order' && !inCapture.getStore()) query.where('Id', '!=', HIDDEN_ORDER);
+  }
+}
+
+const told: PrivacyEvent[] = [];
+
+class Failing extends PrivacyListener {
+  public on(): Promise<void> {
+    return Promise.reject(new Error('listener down'));
+  }
+}
+
+class Recording extends PrivacyListener {
+  public on(event: PrivacyEvent): Promise<void> {
+    told.push(event);
+    return Promise.resolve();
+  }
+}
+
+function register(container: IContainer): void {
+  container.register(FlaggingCaptureScope).as(CaptureReadScope);
+  container.register(HidesAnOrder).as(QueryMiddleware);
+  container.register(Failing).as(PrivacyListener);
+  container.register(Recording).as(PrivacyListener);
+}
+
+const SEED: Record<string, Record<string, unknown>[]> = {
+  addresses: [
+    { Id: 1, Street: 'Main 1', DoorCode: '1234', Internal: 'x' },
+    { Id: 2, Street: 'Side 2', DoorCode: '9999', Internal: 'y' },
+  ],
+  users: [
+    { Id: 42, Email: 'ann@example.com', Name: 'Ann', ManagerId: null, TeamId: 5, AddressId: 1 },
+    { Id: 7, Email: 'bob@example.com', Name: 'Bob', ManagerId: 42, TeamId: 5, AddressId: 2 },
+  ],
+  teams: [{ Id: 5, OwnerId: 42 }],
+  team_members: [
+    { Id: 1, TeamId: 5, UserId: 42, Nickname: 'ann' },
+    { Id: 2, TeamId: 5, UserId: 7, Nickname: 'bob' },
+  ],
+  orders: [
+    { Id: 10, UserId: 42, DeliveryAddress: 'Main 1', Amount: 5 },
+    { Id: HIDDEN_ORDER, UserId: 42, DeliveryAddress: 'Main 1', Amount: 6 },
+    { Id: 12, UserId: 7, DeliveryAddress: 'Side 2', Amount: 7 },
+  ],
+  order_notes: [
+    { Id: 100, OrderId: 10, Text: 'ring twice' },
+    { Id: 101, OrderId: 12, Text: 'leave at door' },
+  ],
+  newsletters: [
+    { Id: 20, UserId: 42, Email: 'ann@example.com', SubscribedAt: '2026-01-01 00:00:00' },
+    { Id: 21, UserId: 7, Email: 'bob@example.com', SubscribedAt: '2026-01-01 00:00:00' },
+  ],
+  messages: [
+    { Id: 30, SenderId: 42, RecipientId: 7, Body: 'hi Bob' },
+    { Id: 31, SenderId: 7, RecipientId: 42, Body: 'hi Ann' },
+    { Id: 32, SenderId: 7, RecipientId: 7, Body: 'note to self' },
+  ],
+};
+
+const ids = (rows: readonly Readonly<Record<string, unknown>>[] | undefined): unknown[] => (rows ?? []).map((r) => r.Id);
+
+describe('subject export', function () {
+  this.timeout(30000);
+
+  before(async () => {
+    await boot({ extra: [...GRAPH_MODELS.keys()], register });
+    const driver = (await DI.resolve(Orm)).Connections.get('sqlite');
+    if (!driver) throw new Error('no sqlite connection');
+    for (const [table, rows] of Object.entries(SEED)) await driver.insert().into(table).values(rows);
+  });
+  after(shutdown);
+  beforeEach(() => {
+    told.length = 0;
+  });
+
+  it('returns the rows of user 42 and no row of user 7', async () => {
+    const out = await privacy().export({ type: 'users', id: 42 });
+    expect(out.subject).to.eq('users:42');
+    expect(ids(out.models.User)).to.deep.eq([42]);
+    expect(ids(out.models.Order)).to.have.members([10, HIDDEN_ORDER]);
+    expect(ids(out.models.OrderNote)).to.deep.eq([100]);
+    expect(ids(out.models.Newsletter)).to.deep.eq([20]);
+    expect(ids(out.models.TeamMember)).to.deep.eq([1]);
+    expect(ids(out.models.Message)).to.have.members([30, 31]);
+    expect(out.models.Address).to.deep.eq([{ Id: 1, Street: 'Main 1' }]);
+  });
+
+  it('does not reach rows of other subjects through a shared table', async () => {
+    const out = await privacy().export({ type: 'users', id: 42 });
+    expect(out.models.TeamMember.map((r) => r.UserId)).to.deep.eq([42]);
+    expect(ids(out.models.Team)).to.deep.eq([5]);
+  });
+
+  it('exports empty arrays for a subject with no rows', async () => {
+    const out = await privacy().export({ type: 'users', id: 999 });
+    expect(Object.values(out.models).every((rows) => rows.length === 0)).to.eq(true);
+    expect(out.models).to.include.keys('User', 'Order');
+  });
+
+  it('refuses an unknown subject type', async () => {
+    await expect(privacy().export({ type: 'robots', id: 1 })).to.be.rejectedWith(PrivacyConfigError, /robots/);
+  });
+
+  it('tells the listeners, and logs a failing one instead of raising it', async () => {
+    const out = await privacy().export({ type: 'users', id: 42 });
+    const rows = Object.values(out.models).reduce((n, list) => n + list.length, 0);
+    expect(told).to.deep.eq([{ type: 'exported', subject: 'users:42', rows }]);
+  });
+
+  it('reads past a filter that hides rows outside the capture read scope', async () => {
+    expect((await Order.query().where('UserId', 42)).map((o) => o.Id)).to.deep.eq([10]);
+    expect(ids((await privacy().export({ type: 'users', id: 42 })).models.Order)).to.include(HIDDEN_ORDER);
+  });
+});

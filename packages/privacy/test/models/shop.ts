@@ -80,6 +80,7 @@ export const TABLES: Readonly<Record<string, (t: TableQueryBuilder) => void>> = 
     t.text('Name');
     t.int('ManagerId');
     t.int('TeamId');
+    t.int('AddressId');
   },
   orders: (t) => {
     t.int('UserId').notNull();

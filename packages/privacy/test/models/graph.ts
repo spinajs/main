@@ -1,4 +1,4 @@
-import { BelongsTo, HasMany, HasManyToMany, ModelBase, Primary, Relation } from '@spinajs/orm';
+import { BelongsTo, HasMany, HasManyToMany, Hidden, ModelBase, Primary, Relation } from '@spinajs/orm';
 import type { ModelBaseClass, SingleRelation, TableQueryBuilder } from '@spinajs/orm';
 
 import { DataSubject, PersonalData } from '../../src/index.js';
@@ -64,6 +64,14 @@ export class OrderItem extends ModelBase<OrderItem> {
   @BelongsTo(User, 'ReviewerId', 'Id') public Reviewer: SingleRelation<User>;
 }
 
+export class Address extends ModelBase<Address> {
+  @Primary() public Id: number;
+  @PersonalData({ category: 'address' }) public Street: string | null;
+  @PersonalData({ category: 'credential' }) public DoorCode: string | null;
+  @Hidden() public Internal: string | null;
+  @HasMany(User, { foreignKey: 'AddressId', primaryKey: 'Id' }) public Residents: Relation<User, Address>;
+}
+
 export const GRAPH_MODELS: ReadonlyMap<ModelBaseClass, string> = new Map<ModelBaseClass, string>([
   [TeamMember, 'team_members'],
   [Team, 'teams'],
@@ -72,6 +80,7 @@ export const GRAPH_MODELS: ReadonlyMap<ModelBaseClass, string> = new Map<ModelBa
   [Customer, 'customers'],
   [CustomerNote, 'customer_notes'],
   [OrderItem, 'order_items'],
+  [Address, 'addresses'],
 ]);
 
 export const GRAPH_TABLES: Readonly<Record<string, (t: TableQueryBuilder) => void>> = {
@@ -99,5 +108,10 @@ export const GRAPH_TABLES: Readonly<Record<string, (t: TableQueryBuilder) => voi
     t.int('OrderId').notNull();
     t.int('ReviewerId');
     t.text('Comment');
+  },
+  addresses: (t) => {
+    t.text('Street');
+    t.text('DoorCode');
+    t.text('Internal');
   },
 };
