@@ -3,10 +3,8 @@
 ## Export
 
 ```ts
-import { TenantExportStore } from '@spinajs/tenancy';
-
-// once, where the application registers its services: where exports are written
-container.register(MyExportStore).as(TenantExportStore);
+// once, at startup: FsTenantExportStore writes exports to a file provider, and the part `files` adds the tenant's files
+import '@spinajs/tenancy/fs';
 
 const report = await lifecycle.export('acme', { fs: 'exports', path: 'acme-2026-11-30' });
 ```
@@ -29,7 +27,7 @@ active tenant may or may not be in it.
 - a target whose `fs` is empty, or whose `path` is absolute, holds `\`, `.`, `..` or an empty segment (one spelling
   per folder);
 - a tenant that is not `active` or `suspended`, also when a deletion claimed it between the first read and the lease;
-- an application that registered no `TenantExportStore`.
+- an application that registered no `TenantExportStore` (import `@spinajs/tenancy/fs`, or register a store of your own).
 
 The models are the tenant models of the running application, read from the ORM's model descriptors; a shared model
 that points at a tenant model is not exported. `tenantDataPlan(orm)` answers that list, the order a deletion removes
@@ -190,7 +188,7 @@ schema step fails on the tombstone, and what it writes to row-mode tables and to
 
 | Service | Token | Default | How to replace or extend |
 | --- | --- | --- | --- |
-| Export store | `TenantExportStore` (`@spinajs/tenancy`) | none: `export()` refuses without one | Register a class with `open(target)` that answers a `TenantExportWriter` and refuses a target that holds an export. |
+| Export store | `TenantExportStore` (`@spinajs/tenancy`) | none: `export()` refuses without one; importing `@spinajs/tenancy/fs` registers `FsTenantExportStore` ([Files per tenant](../tenancy/09-files-per-tenant.md#exports-and-deletion)) | Register a class with `open(target)` that answers a `TenantExportWriter` and refuses a target that holds anything. |
 | Data parts | `TenantDataPart` (`@spinajs/tenancy`), every registered one, by `order` | none | Register a subclass: `export()` writes what the part keeps of the tenant and answers how many items; `purge()` and `sweep()` serve the deletion. |
 | System scope | `TenantSystemScope` (`@spinajs/tenancy-orm`) | `AmbientTenantSystemScope`: runs the export and the deletion steps as they are | Register a subclass whose `run(fn)` gives them the rights of a system task. |
 | Lifecycle events | `TenantLifecycleEvents` (`@spinajs/tenancy-orm`) | `NoTenantLifecycleEvents`: drops every event | Register a subclass whose `record(event)` keeps them; set `module` to the import that registers it, so a process without that import refuses to export or delete. |

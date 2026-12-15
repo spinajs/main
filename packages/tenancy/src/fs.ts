@@ -4,10 +4,12 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import type { PassThrough } from 'node:stream';
 import { Config } from '@spinajs/configuration';
 import { DI, Injectable, PerInstanceCheck, isConstructor } from '@spinajs/di';
-import { InvalidArgument, InvalidOperation, InvalidOption } from '@spinajs/exceptions';
-import { FILE_PROVIDER_INSTANCES_TOKEN, FsMiddleware, fs, fsNative, fsTemp, fsWrapper, normalizeFsPath, publishedFs } from '@spinajs/fs';
+import { InvalidArgument, InvalidOperation, InvalidOption, ResourceDuplicated } from '@spinajs/exceptions';
+import { FILE_PROVIDER_INSTANCES_TOKEN, FsMiddleware, fs, fsNative, fsTemp, fsWrapper, getFs, normalizeFsPath, publishedFs } from '@spinajs/fs';
 import type { FsActionContext, FsActionTarget, FsTarget, FsTargetSpec, IFileInfo, IFsUploadOptions, IProviderConfiguration, IStat, IWriteStreamOptions, IZipResult } from '@spinajs/fs';
 import { TenantRequired } from './errors.js';
+import { TenantDataPart, TenantExportStore, assertDeletingTenant } from './lifecycle.js';
+import type { TenantDataPartContext, TenantExportTarget, TenantExportWriter } from './lifecycle.js';
 import { isTenantId, tenantScope } from './scope.js';
 
 const PLACEHOLDER = '${tenant}';
@@ -805,5 +807,94 @@ export class TenantFsGuard extends FsMiddleware {
     }
     refuseUnzipIntoRoot(ctx);
     return Promise.resolve();
+  }
+}
+
+const parentOf = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf('/')));
+
+const withinFolders = (path: string, folders: readonly string[]): boolean => folders.some((folder) => path === folder || path.startsWith(`${folder}/`));
+
+const holdsFolder = (path: string, folders: readonly string[]): boolean => folders.some((folder) => folder.startsWith(`${path}/`));
+
+/** Writes exports to a file provider; inside a tenant's scope a tenant provider keeps them in the tenant's own files. */
+@Injectable(TenantExportStore)
+export class FsTenantExportStore extends TenantExportStore {
+  public async open(target: TenantExportTarget): Promise<TenantExportWriter> {
+    // One spelling per folder: a deletion keeps an export by comparing this path with the names a provider lists.
+    if (target.path === '' || normalizeFsPath(target.path) !== target.path) {
+      throw new InvalidArgument(`tenancy: export path ${JSON.stringify(target.path)} must be relative, with no '.', '..', '\\' or empty segment`, 'path');
+    }
+    const provider = getFs(target.fs);
+    if ((await provider.exists(target.path)) && (!(await provider.isDir(target.path)) || (await provider.hasEntries(target.path)))) {
+      throw new ResourceDuplicated(`tenancy: ${target.fs}:${target.path} holds files already; an export goes to a folder that does not exist or is empty`);
+    }
+    const made = new Set<string>();
+    const ready = async (file: string): Promise<string> => {
+      const path = `${target.path}/${file}`;
+      const parent = parentOf(path);
+      if (!made.has(parent)) {
+        await provider.mkdir(parent);
+        made.add(parent);
+      }
+      return path;
+    };
+    return {
+      append: async (file, lines) => provider.append(await ready(file), lines.map((line) => `${line}\n`).join('')),
+      write: async (file, content) => provider.write(await ready(file), content),
+    };
+  }
+}
+
+async function filesUnder(view: fs, dir: string): Promise<string[]> {
+  const out: string[] = [];
+  for (const name of await view.list(dir)) {
+    const path = dir === '' ? name : `${dir}/${name}`;
+    if (await view.isDir(path)) out.push(...(await filesUnder(view, path)));
+    else out.push(path);
+  }
+  return out;
+}
+
+async function purgeFolder(view: fs, dir: string, keep: readonly string[]): Promise<void> {
+  for (const name of await view.list(dir)) {
+    const path = dir === '' ? name : `${dir}/${name}`;
+    if (withinFolders(path, keep)) continue;
+    if (holdsFolder(path, keep)) await purgeFolder(view, path, keep);
+    else await view.rm(path);
+  }
+}
+
+/**
+ * The files a tenant keeps through every tenant provider, in its export and its deletion. It works through each tenant
+ * provider inside the tenant's scope, so it reaches the tenant's prefix or dedicated provider only; the tenant's root stays, empty.
+ */
+@Injectable(TenantDataPart)
+export class TenantFilesPart extends TenantDataPart {
+  public readonly name = 'files';
+
+  public readonly order = 300;
+
+  public readonly module = '@spinajs/tenancy/fs';
+
+  public async purge(context: TenantDataPartContext): Promise<void> {
+    assertDeletingTenant(context, 'the files');
+    for (const provider of tenantProviders()) {
+      await purgeFolder(provider, '', context.keep.filter((k) => k.fs === provider.Name).map((k) => k.path));
+    }
+  }
+
+  public override async export(_context: TenantDataPartContext, target: TenantExportTarget, _writer: TenantExportWriter): Promise<number> {
+    const destination = getFs(target.fs);
+    let items = 0;
+    for (const provider of tenantProviders()) {
+      // An export written into this provider is not copied into itself.
+      const skip = provider.Name === target.fs ? [target.path] : [];
+      for (const path of await filesUnder(provider, '')) {
+        if (withinFolders(path, skip)) continue;
+        await provider.copy(path, `${target.path}/files/${provider.Name}/${path}`, destination);
+        items += 1;
+      }
+    }
+    return items;
   }
 }
