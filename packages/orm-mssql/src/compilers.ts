@@ -1,10 +1,10 @@
 import { Autoinject, Container, IContainer, Inject, NewInstance } from '@spinajs/di';
 import { MethodNotImplemented, NotSupported } from '@spinajs/exceptions';
-import { TableExistsCompiler, TableExistsQueryBuilder, ICompilerOutput, ColumnQueryCompiler, ForeignKeyQueryCompiler, ColumnQueryBuilder, TableAliasCompiler, IQueryBuilder, ColumnStatement, RawQuery, InsertQueryBuilder, OrmException, IdentifierQuoter, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, CreateViewQueryBuilder, IOrderByBuilder, IWithRecursiveBuilder, AlterColumnQueryBuilder, AlterColumnQueryCompiler, ColumnAlterationType, TableCloneQueryCompiler, CloneTableQueryBuilder } from '@spinajs/orm';
+import { TableExistsCompiler, TableExistsQueryBuilder, ICompilerOutput, ColumnQueryCompiler, ForeignKeyQueryCompiler, ColumnQueryBuilder, TableAliasCompiler, IQueryBuilder, ColumnStatement, RawQuery, InsertQueryBuilder, OrmException, IdentifierQuoter, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, CreateViewQueryBuilder, IOrderByBuilder, IWithRecursiveBuilder, AlterColumnQueryBuilder, AlterColumnQueryCompiler, ColumnAlterationType, TableCloneQueryCompiler, CloneTableQueryBuilder, SelectQueryBuilder } from '@spinajs/orm';
 import type { IColumnDescriptor } from '@spinajs/orm';
 import { SqlColumnQueryCompiler, SqlDeleteQueryCompiler, SqlSelectQueryCompiler, SqlInsertQueryCompiler, SqlLimitQueryCompiler, SqlOrderByQueryCompiler, SqlTableQueryCompiler, SqlOnDuplicateQueryCompiler, assertCharsetName, SqlCreateViewQueryCompiler, SqlDefaultValueBuilder, SqlAlterTableQueryCompiler, SqlAlterColumnQueryCompiler } from '@spinajs/orm-sql';
 import _ from 'lodash';
-import { MsSqlNowExpression, msSqlTableName, otherCatalog, schemaPredicate } from './statements.js';
+import { connectionSchema, MsSqlNowExpression, msSqlTableName, otherCatalog, schemaPredicate } from './statements.js';
 import { outputKeys } from './inserted-keys.js';
 import { toNamedParameters } from './named-parameters.js';
 
@@ -192,6 +192,34 @@ export class MsSqlTableExistsCompiler implements TableExistsCompiler {
     return {
       bindings: [...bindings, ...schema.bindings],
       expression,
+    };
+  }
+}
+
+@NewInstance()
+export class MsSqlSchemaExistsCompiler implements SchemaExistsCompiler {
+  constructor(protected builder: SchemaExistsQueryBuilder) {}
+
+  public compile(): ICompilerOutput {
+    return {
+      bindings: [this.builder.Schema],
+      expression: `SELECT 1 AS found FROM sys.schemas WHERE name = ?`,
+    };
+  }
+}
+
+// sys.objects.type of a user table and a view
+const MSSQL_TABLE_TYPES = ['U', 'V'];
+
+@NewInstance()
+export class MsSqlTablesInCompiler implements TablesInCompiler {
+  constructor(protected builder: TablesInQueryBuilder) {}
+
+  public compile(): ICompilerOutput {
+    const schema = this.builder.Schema;
+    return {
+      bindings: schema === undefined ? MSSQL_TABLE_TYPES : [...MSSQL_TABLE_TYPES, schema],
+      expression: `SELECT o.name AS name FROM sys.objects o JOIN sys.schemas s ON s.schema_id = o.schema_id WHERE o.type IN (${MSSQL_TABLE_TYPES.map(() => '?').join(', ')}) AND o.is_ms_shipped = 0 AND s.name = ${schema === undefined ? 'SCHEMA_NAME()' : '?'}`,
     };
   }
 }
@@ -421,6 +449,13 @@ export class MsSqlSelectQueryCompiler extends SqlSelectQueryCompiler {
    * 1000 is MySQL's limit: a cycle in the data fails at the server instead of running until a timeout.
    */
   public recursive(builder: IWithRecursiveBuilder): ICompilerOutput {
+    // whereIn() and whereExist() are the only ways a select becomes a sub-select, and both correlate it.
+    if (this._builder.CorrelationSource !== undefined) {
+      throw new NotSupported(
+        `a recursive CTE query of ${this._builder.Table} cannot be a sub-select (whereIn / whereExist) on SQL Server, which allows WITH only at the start of a statement: run the recursive query first and pass its keys`,
+      );
+    }
+
     if (this._builder.IsDistinct) {
       throw new NotSupported(`distinct() is not supported on a recursive CTE query of ${this._builder.Table} on SQL Server, which forbids DISTINCT in the recursive member: remove duplicate rows in code`);
     }
@@ -438,6 +473,7 @@ export class MsSqlSelectQueryCompiler extends SqlSelectQueryCompiler {
 @NewInstance()
 export class MsSqlDeleteQueryCompiler extends SqlDeleteQueryCompiler {
   public compile() {
+    this.refuseAggregateConditions();
     const _bindings = [];
     const _from = this.from();
     const _where = this.where(this._builder);
@@ -465,7 +501,7 @@ export class MsSqlTableAliasCompiler implements TableAliasCompiler {
   public Quoter: IdentifierQuoter;
 
   public compile(builder: IQueryBuilder, tbl?: string) {
-    let table = msSqlTableName(this.Quoter, tbl ? tbl : builder.Table, builder.Database, builder.Driver.Options.Options?.Schema as string | undefined);
+    let table = msSqlTableName(this.Quoter, tbl ? tbl : builder.Table, builder.Database, connectionSchema(builder.Driver.Options));
 
     if (builder.TableAlias) {
       table += ` as ${this.Quoter.quote(builder.TableAlias)}`;
@@ -494,6 +530,18 @@ export class MsSqlCreateViewCompiler extends SqlCreateViewQueryCompiler {
     }
 
     return super._name();
+  }
+
+  protected _body(): string {
+    const body = this.builder.Body;
+
+    if (body instanceof SelectQueryBuilder && body.CteRecursive) {
+      throw new NotSupported(
+        `a recursive CTE query of ${body.Table} cannot be the body of view ${this.builder.Table} on SQL Server: a view cannot carry OPTION (MAXRECURSION 1000), so a query over the view would fail on a tree deeper than 100 levels; run the recursive query itself`,
+      );
+    }
+
+    return super._body();
   }
 
   protected _checkOption(): string {
@@ -543,7 +591,7 @@ export class MsSqlAlterTableQueryCompiler extends SqlAlterTableQueryCompiler {
 
   /** sp_rename takes `schema.table`; a database prefix goes on the procedure instead. */
   protected _objectName(): string {
-    const schema = this.builder.Driver.Options.Options?.Schema;
+    const schema = connectionSchema(this.builder.Driver.Options);
     return `${schema ? `${this.Quoter.quote(schema)}.` : ''}${this.Quoter.quote(this.builder.Table)}`;
   }
 

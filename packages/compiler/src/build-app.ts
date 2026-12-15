@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { hashManifest, mergeFragments, readFragment, type Manifest } from '@spinajs/manifest';
+import { hashManifest, mergeFragments, readFragment, type Manifest, type ModelTenant } from '@spinajs/manifest';
 import { analyzePackage } from './analyze-package.js';
 import type { AppDirs } from './extractors/effective-dirs.js';
 import { locateFragments } from './fragments.js';
@@ -23,10 +23,25 @@ export interface BuildAppOptions extends Partial<AppDirs> {
   buildEnv?: string;
   /** `http.routes.middlewares` of that configuration, as it holds it. */
   globalRouteMiddlewares?: unknown;
+  /** `tenancy.orm` of that configuration, as it holds it. Only `isolation`, `column` and `rls` are recorded. */
+  tenancyOrm?: unknown;
   /** From `authz.ir.json` (`spinajs authz:compile`). The caller canonicalizes it: the compiler does not depend on the IR package. */
   policy?: ManifestPolicy;
   /** The policy file as the diagnostics name it, relative to the app root. Defaults to `authz.ir.json`. */
   policyFile?: string;
+}
+
+/** A value of another type is left out, as `spinajs doctor --config` ignores it; the configuration schema of `@spinajs/tenancy-orm` judges it at boot. */
+function tenancyDefaultsOf(section: unknown): ModelTenant {
+  if (typeof section !== 'object' || section === null) return {};
+  const isolation: unknown = Reflect.get(section, 'isolation');
+  const column: unknown = Reflect.get(section, 'column');
+  const rls: unknown = Reflect.get(section, 'rls');
+  return {
+    ...(isolation === 'row' || isolation === 'schema' ? { isolation } : {}),
+    ...(typeof column === 'string' || column === false ? { column } : {}),
+    ...(typeof rls === 'boolean' ? { rls } : {}),
+  };
 }
 
 export async function buildAppManifest(options: BuildAppOptions): Promise<{ manifest: Manifest; written: string }> {
@@ -44,6 +59,7 @@ export async function buildAppManifest(options: BuildAppOptions): Promise<{ mani
     generatedAt: new Date().toISOString(),
     buildEnv: options.buildEnv,
     globalRouteMiddlewares: globalRouteMiddlewaresOf(options.globalRouteMiddlewares),
+    tenancyDefaults: tenancyDefaultsOf(options.tenancyOrm),
     schemaDerivation: options.schemaDerivation === false ? false : undefined,
     compilerVersion: COMPILER_VERSION,
   });

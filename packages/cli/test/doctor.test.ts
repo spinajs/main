@@ -87,6 +87,32 @@ describe('spinajs doctor', function () {
     expect(process.exitCode).to.equal(1);
   });
 
+  it('--fail-on warning counts the warnings of the app and of its own packages, not those of an installed package, which it marks', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'spinajs-doctor-own-'));
+    try {
+      const base = JSON.parse(readFileSync(fixture('warning-only.manifest.json'), 'utf8')) as { app: Record<string, unknown>; configUsages: Array<{ source: Record<string, unknown> }> };
+      const write = (pkg: string): string => {
+        const file = join(dir, 'app.manifest.json');
+        const usage = { ...base.configUsages[0], source: { ...base.configUsages[0].source, package: pkg } };
+        writeFileSync(file, JSON.stringify({ ...base, app: { ...base.app, root: dir }, configUsages: [usage] }));
+        return file;
+      };
+
+      await cmd.execute({ manifest: write('@acme/billing'), format: 'text', failOn: 'warning' });
+      expect(lines.find((l) => l.includes('CFG001'))).to.match(/\(from package @acme\/billing\)$/);
+      expect(lines.at(-1)).to.equal('0 error(s), 0 warning(s), 0 info, 1 package warning(s)');
+      expect(process.exitCode).to.equal(undefined);
+
+      writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'app', spinajs: { doctor: { ownPackages: ['@acme/*'] } } }));
+      lines = [];
+      await cmd.execute({ manifest: write('@acme/billing'), format: 'text', failOn: 'warning' });
+      expect(lines.at(-1)).to.equal('0 error(s), 1 warning(s), 0 info');
+      expect(process.exitCode).to.equal(1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('without --config checks the recorded global route middleware names, but not a class entry the runtime mounts unregistered', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'spinajs-doctor-'));
     try {

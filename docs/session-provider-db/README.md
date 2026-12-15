@@ -20,6 +20,10 @@ Add one ORM driver, for example `@spinajs/orm-mysql`.
 | [Session table and migrations](02-session-table-and-migrations.md) | The `user_sessions` table, the `DbSession` model, the `session-provider-connection` name and the creating migration |
 | [Extending the session store](03-extending-the-session-store.md) | Every extension point: the `SessionProvider` token, subclassing `DbSessionStore`, the expiration strategy, the connection binding, extra migrations, the log category |
 
+## Recipes
+
+Step-by-step guides for common tasks, from moving sessions into a SQL table to running the expired-session sweep from one scheduled job: [session-provider-db recipes](recipes/README.md).
+
 ## Quick start
 
 ```ts sample

@@ -32,13 +32,13 @@ sequenceDiagram
 
 ### Static methods
 
-Every method below is bound by `Orm`. Before `Orm` resolves, or on a class without `@Model()`, the `ModelBase` stub throws `Not implemented`.
+Every method below is bound by `Orm`. Before `Orm` resolves, or on a class without `@Model()` or registered after `Orm` resolved, the `ModelBase` stub throws an `OrmException` naming the model and the method.
 
 | Method | Returns | Behaviour |
 | --- | --- | --- |
 | `query()` | select builder | Builder over the model's table, no column list. |
-| `select()` | select builder | Same, with `select('*')`. |
-| `where(...)` | select builder | `select('*')` plus one `where()` call. Accepts `(column, value)`, `(column, operator, value)`, an object of column values, a `WhereFunction`, a `boolean` or a `Wrap`. |
+| `select()` | select builder | Same as `query()`: no column list, so it compiles to `*` until a `select(column)` narrows it. |
+| `where(...)` | select builder | `query()` plus one `where()` call; a later `select('Id')` compiles to ``SELECT `Id` ``, not `*,Id`. Accepts `(column, value)`, `(column, operator, value)`, an object of column values, a `WhereFunction`, a `boolean` or a `Wrap`. |
 | `all(page?, perPage?)` | select builder | All rows. With `page >= 0` and `perPage > 0` it adds `take(perPage).skip(page * perPage)`; `page` is zero-based. |
 | `get(pk)` | `Promise<model>` | First row with this primary key. Resolves `undefined` when no row matches. |
 | `getOrFail(pk)` | `Promise<model>` | As `get()`, throws `OrmNotFoundException` when no row matches. |
@@ -49,12 +49,12 @@ Every method below is bound by `Orm`. Before `Orm` resolves, or on a class witho
 | `newest(callback?)` / `oldest(callback?)` | `Promise<model>` | First row by `@CreatedAt` descending / ascending. Throws `OrmException` when the model has no `@CreatedAt`. |
 | `count(callback?)` | `Promise<number>` | `COUNT(*)` as a `number` on every driver (PostgreSQL's `bigint` count text is converted); `0` when nothing matches. |
 | `exists(pk)` | `Promise<boolean>` | Selects only the key columns of the row with this key. With `pk === null` it checks whether the table has any row. |
-| `insert(data, behaviour?)` | `Promise<IInsertResult>` | Inserts one model, one plain object or an array. See [Insert](#insert). Throws `OrmException` (`insert of relation <name> of <Model> needs the owner's key value (<foreign key>)`) right before its statement, before any query middleware's `beforeQueryExecution`, when a model in `data` has a belongs-to holding a target without its join-column value; the keys and versions the insert generated are put back then, so no element of an array keeps a generated key or a version. A `@Recursive()` belongs-to is checked only when its raw foreign-key column holds no value; otherwise that column is what is written. |
-| `update(data)` | update builder | `UPDATE ... SET data`. Every value whose column has a converter (`@Json`, `@DateTime`, `@Int64`, `@Set`, `@Uuid`, ...) is converted the way `insert()` converts it; `null`, `undefined` and keys without a column are bound as they are. A `@DateTime` column accepts ISO 8601 and SQL-format (`YYYY-MM-DD HH:mm:ss`) strings; any other string makes `update(data)` throw `InvalidArgument` synchronously, before a builder exists. Chain a `where()`: an update without one throws `InvalidArgument` too, but that rejects when the builder is awaited. Throws `OrmException` when `data` is a `ModelBase`. |
+| `insert(data, behaviour?)` | `Promise<IUpdateResult>` | Inserts one model, one plain object or an array and resolves the statement's result: it runs the statement, so no builder method can be chained on it (pass the behaviour as the second argument). See [Insert](#insert). Throws `OrmException` (`insert of relation <name> of <Model> needs the owner's key value (<foreign key>)`) right before its statement, before any query middleware's `beforeQueryExecution`, when a model in `data` has a belongs-to holding a target without its join-column value; the keys and versions the insert generated are put back then, so no element of an array keeps a generated key or a version. A `@Recursive()` belongs-to is checked only when its raw foreign-key column holds no value; otherwise that column is what is written. |
+| `update(data)` | update builder | `UPDATE ... SET data`. Every value whose column has a converter (`@Json`, `@DateTime`, `@Int64`, `@Set`, `@Uuid`, ...) is converted by the connection's `ObjectToSqlConverter`, the one static `insert()` uses, so a replaced converter applies to both. With `StandardObjectToSqlConverter`, `undefined` values and `Virtual` and `@Ignore()` columns are left out, `null` goes through the column's converter, a model under a `@BelongsTo` name writes its key to the foreign-key column, any other value under a relation name is dropped, and a key that names neither a column nor a relation is bound as it is (a model whose table was missing when `Orm` resolved knows only its declared columns). Data that leaves no column, such as `{ Name: undefined }`, is refused like `update({})`. A `@DateTime` column accepts ISO 8601 and SQL-format (`YYYY-MM-DD HH:mm:ss`) strings; any other string makes `update(data)` throw `InvalidArgument` synchronously, before a builder exists. On a model with `@UpdatedAt()` that column is set to now (UTC) unless `data` names it; `update({})` stays refused (`sets no column`) and is not turned into a write of the stamp alone. Chain a `where()`: an update without one throws `InvalidArgument` too, but that rejects when the builder is awaited. Throws `OrmException` when `data` is a `ModelBase`. |
 | `destroy(pk? \| pk[])` | delete builder; update builder on a `@SoftDelete` model | `DELETE` by key, or `UPDATE ... SET DeletedAt = now` on a `@SoftDelete` model. Without a key, a builder to narrow with `where()`; executing it un-narrowed rejects with `OrmException`, a WHERE added by a query middleware does not count. Throws `OrmException` for `null` or `[]`. |
 | `truncate()` | truncate builder | Clears the table. |
 | `create(data)` | `Promise<model>` | `new Model(data)`, then `insert()`. |
-| `getOrCreate(pk, data?)` | `Promise<model>` | Looks up by `pk` (skipped when `null`) and by every `Unique` column with its value from `data`. Inserts `new Model(data)` when nothing matches. |
+| `getOrCreate(pk, data?)` | `Promise<model>` | Looks up by `pk` (skipped when `null`) and by every `Unique` column with its value from `data`; without `pk`, also by the key `data` carries. A `Unique` column missing from `data` rejects with `InvalidArgument`. Inserts `new Model(data)` when nothing matches. |
 | `getOrNew(data?)` | `Promise<model>` | Looks up by every `Unique` or primary-key column present in `data`. Returns `new Model(data)` without saving when nothing matches; an auto-increment key in `data` is dropped. |
 | `populate(relation, owner)` | select builder | Rows of one relation of `owner`. See [Relations](06-relations.md). |
 | `whereExists(relation \| query, callback?)` / `whereNotExists(...)` | select builder | Filters by a related row. See [Relations](06-relations.md). |
@@ -77,7 +77,7 @@ Every builder is lazy: awaiting it executes the query. See [Query builder](05-qu
 
 | Member | Behaviour |
 | --- | --- |
-| `constructor(data?)` | Sets defaults: column `DefaultValue`, a fresh uuid for `uuid` keys and, when the model's columns come from the manifest, for `@Uuid()` columns (with columns read from the database the table info replaces the `@Uuid()` flag and the column stays empty), `@CreatedAt` = now, relation objects. Then calls `fill(data)`. |
+| `constructor(data?)` | Sets defaults: column `DefaultValue`, a fresh uuid for `uuid` keys and, when the model's columns come from the manifest, for `@Uuid()` columns outside the primary key (with columns read from the database the table info replaces the `@Uuid()` flag and the column stays empty; a `@Primary() @Uuid()` key stays empty under both sources), `@CreatedAt` = now, relation objects. Then calls `fill(data)`. |
 | `ModelDescriptor` | The class descriptor. |
 | `Container` | The DI container of the model's connection. |
 | `PrimaryKeyName` | Key column names (`string[]`). |
@@ -89,11 +89,11 @@ Every builder is lazy: awaiting it executes the query. See [Query builder](05-qu
 | `defaultedColumns()` | The columns that still hold the value the constructor filled in from the column default and that the caller did not set since (see [Insert](#insert)). An upsert leaves them out of its conflict clause. |
 | `attach(model)` | Puts `model` into the matching relation. See [Relations](06-relations.md). |
 | `insert(behaviour = InsertBehaviour.None)` | Inserts this model; back-fills a generated key; re-baselines the snapshot. Throws `OrmException` (`insert of relation <name> of <Model> needs the owner's key value (<foreign key>)`) right before its statement, before any query middleware's `beforeQueryExecution`, when a belongs-to holds a target without its join-column value, such as an unsaved owner; `save()` inserts that owner first. The version is put back then; a key the insert generated stays. A `@Recursive()` belongs-to is checked only when its raw foreign-key column holds no value; otherwise that column is what is written. |
-| `update(data?)` | Fills the model from `data` with `fill()`, then writes only the changed non-key columns plus `@UpdatedAt`. Resolves `{ RowsAffected: 0, LastInsertId: 0 }` without a query when nothing changed, and when every changed column is one `toSql()` does not write (an `undefined` property on SQLite, a relation-managed foreign key set to `undefined` while its relation holds no target). On SQLite an `undefined` property is left out and the model stays dirty for it; MySQL, PostgreSQL and MSSQL write it as NULL. Assign `null` to clear a column on every dialect. Throws `OrmException` (`update of <Model> needs its primary key value (<columns>)`) before any query when a key column is `null` or `undefined`, for example after a select without the key column; `0` and `''` are keys. Throws `update of relation <name> of <Model> needs the owner's key value (<foreign key>)` right before its statement, before any query middleware's `beforeQueryExecution`, when a belongs-to holds a target without its join-column value, and puts `@UpdatedAt` back; an update that sends no statement is not refused, and a detach through `attach(null)` still writes `NULL`. A `@Recursive()` belongs-to is checked only when its raw foreign-key column holds no value; otherwise that column is what is written. |
+| `update(data?)` | Fills the model from `data` with `fill()`, then writes only the changed non-key columns plus `@UpdatedAt`. Resolves `{ RowsAffected: 0, LastInsertId: 0 }` without a query when nothing changed, and when the only change is a relation-managed foreign key set to `undefined` while its relation holds no target, which is never written. A changed column set to `undefined` is written as NULL on every dialect, SQLite included. A model that was never loaded has no snapshot, so every column counts as changed and each `undefined` one is written NULL; one whose default is a server-side expression is `undefined` there. Throws `OrmException` (`update of <Model> needs its primary key value (<columns>)`) before any query when a key column is `null` or `undefined`, for example after a select without the key column; `0` and `''` are keys. Throws `update of relation <name> of <Model> needs the owner's key value (<foreign key>)` right before its statement, before any query middleware's `beforeQueryExecution`, when a belongs-to holds a target without its join-column value, and puts `@UpdatedAt` back; an update that sends no statement is not refused, and a detach through `attach(null)` still writes `NULL`. A `@Recursive()` belongs-to is checked only when its raw foreign-key column holds no value; otherwise that column is what is written. |
 | `insertOrUpdate()` | `update()` when every key column holds a key that `insert()` would write as it is, otherwise `insert()`. `0` is a key, except a `0` in an `AUTO_INCREMENT` column; `''`, `null` and `undefined` are not (`insert()` generates or refuses them). |
 | `save(options?)` | Persists the model and everything reachable from it in one transaction. See [Unit of work](07-unit-of-work.md). A model with a baseline but no key value throws as in `update()`; a new model without a key is inserted. |
-| `destroy()` | Static `destroy()` with this model's key. Resolves `undefined` without a query when a key column is empty. |
-| `archive()` | Sets `@Archived` to now and writes the whole model by key. Throws `OrmException` when the model has no `@Archived`, and, as `update()` does, when its key value is missing or, right before its statement, a belongs-to holds a target without its join-column value (`update of relation <name> of <Model> needs the owner's key value (<foreign key>)`); `@Archived` is put back then. A `@Recursive()` belongs-to is checked only when its raw foreign-key column holds no value; otherwise that column is what is written. |
+| `destroy()` | Static `destroy()` with this model's key. Resolves `undefined` without a query when a key column is `null` or `undefined`; a key of `0` or `''` is a key and deletes its row. |
+| `archive()` | Sets `@Archived` to now and writes, by key, the change set `update()` computes (the columns changed against the snapshot; every column for a model with no snapshot) plus the `@Archived` column; it never writes the `@SoftDelete` column and does not stamp `@UpdatedAt`. A `@Version` model is checked and bumped as in `update()`. Throws `OrmException` when the model has no `@Archived`, and, as `update()` does, when its key value is missing or, right before its statement, a belongs-to holds a target without its join-column value (`update of relation <name> of <Model> needs the owner's key value (<foreign key>)`); `@Archived` is put back then. A `@Recursive()` belongs-to is checked only when its raw foreign-key column holds no value; otherwise that column is what is written. |
 | `fresh()` | A new instance read by key, or by `Unique` columns when the model has no key. Throws `OrmNotFoundException` when missing, `OrmException` when there is neither key nor unique column. |
 | `refresh()` | Copies every column from `fresh()` onto this instance and re-baselines the snapshot. |
 | `driver()` | The connection's `OrmDriver`. |
@@ -177,13 +177,16 @@ its connections and `OrmConnectionMissing` (with `connection`) when no connectio
 - A service that queries models injects the `Orm` (`@Autoinject(Orm)`); resolving the service then resolves the `Orm` first.
 - Construct a model after `Orm` has resolved. `fill()` resolves the connection's container and throws `model <Name> have invalid connection ...` when it cannot.
 - `fill(data)`, and so `new Model(data)`, `Model.create(data)`, `getOrCreate()`, `getOrNew()` and `update(data)`, take only the model's columns and relations. Any other key is dropped silently: a class property that is no column, a setter the class declares, a method, `constructor`, `__proto__`, `PrimaryKeyValue`, the model's own state such as `__snapshot__`. Assign non-column state after construction.
+- A model that declares its own `fill` method overrides `ModelBase.fill()`; the constructor calls it for the initial data.
 - `hydrate(row)` is for database rows and assigns every key of the row. Never pass request data to it; call `fill()`.
 - `get()`, `first()`, `last()`, `newest()` and `oldest()` resolve `undefined` when nothing matches, although their return type is the model.
 - Static `insert()` is `async`: it returns a promise, not the `InsertQueryBuilder` its type declares. Pass everything through `data` and `behaviour`.
 - Static `update(data)` converts `data` through the column converters when it is called, so a value its converter refuses (a `@DateTime` string that is neither ISO 8601 nor SQL format) throws `InvalidArgument` synchronously, before the `where()` is chained.
+- Static `update(data)` on a model with `@UpdatedAt()` sets that column to now (UTC) in every row it matches, as an instance `update()` and an upsert do. Pass the column in `data` to keep or set your own value (`{ Name: 'x', UpdatedAt: row.UpdatedAt }`), or write with `connection.update()` on the table to bypass the model.
+- `destroy()` on a `@SoftDelete` model soft-deletes. A hard delete goes past the model: `modelDriver(Session).del().from(extractModelDescriptor(Session).TableName).where(...)`.
 - `insertOrUpdate()` decides by the key, not by whether the row exists: a key with no row updates nothing (`RowsAffected: 0`). A `uuid` key is filled at construction, and so is a `@Uuid()` key of a model whose columns come from the manifest, so these models always take the `update()` path. A `@Uuid()` key whose columns are read from the database is empty after construction.
 - `getOrCreate(pk, data)` uses `pk` only for the lookup. The new model gets its key from `data` or from the database.
-- `getOrNew(data)` with no key or `Unique` column in `data`, and `getOrCreate(null, data)` on a model without `Unique` columns, add no condition and return the first row of the table.
+- `getOrNew(data)` with no key or `Unique` column in `data`, and `getOrCreate(null, data)` on a model without `Unique` columns and without the key in `data`, add no condition and return the first row of the table.
 - `findOrFail()` throws a plain `Error`, not `OrmNotFoundException`.
 - Select builders of a `@SoftDelete` model filter `DeletedAt IS NULL`, and of an `@Archived` model `ArchivedAt IS NULL`, when the column is in the reflected table. The filters are ANDed with the query's conditions as one group, so a top-level `orWhere()` or raw `OR` does not return deleted or archived rows; raw text is grouped whenever an `OR` in it cannot be ruled out (a comment or a backslash included). `withDeleted()` and `withArchived()` remove the filter, not a `whereNull()` the query wrote itself. Delete builders are not archive-filtered. Update and delete builders carry neither filter: a bulk `update().orWhere()` also rewrites soft-deleted rows.
 - `refresh()` copies columns only; loaded relations keep their values.
@@ -321,92 +324,6 @@ export class Ticket extends ModelBase<Ticket> {
 export async function closeTicket(id: number): Promise<Ticket> {
   const ticket = await _getEntity(id, Ticket)();
   return await _update<Ticket>({ Status: 'closed' })(ticket);
-}
-```
-
-## Migration
-
-### Constraint errors are `UniqueViolation` and `ConstraintViolation` on every driver
-
-A duplicate key rejects with `UniqueViolation`, which extends `ResourceDuplicated` and **not** `OrmException`. A NOT NULL, CHECK or foreign key failure rejects with `ConstraintViolation` and its `kind`. A `catch` that tests for `OrmException` does not see a duplicate.
-
-```ts
-// Before: a duplicate on PostgreSQL, MySQL or MSSQL arrived as OrmException
-try {
-  await Invoice.insert({ Number: number, CustomerId: customerId });
-} catch (err) {
-  if (err instanceof OrmException) return null;
-  throw err;
-}
-
-// After
-try {
-  await Invoice.insert({ Number: number, CustomerId: customerId });
-} catch (err) {
-  if (err instanceof UniqueViolation) return null;
-  if (err instanceof ConstraintViolation && err.kind === 'foreign_key') throw new UnknownCustomer(customerId);
-  throw err;
-}
-```
-
-### Static `update(data)` converts values
-
-`Model.update(data)` runs each value through its column converter, as `insert()` does. Pass the JS value, not the database form: a string you serialized for a `@Json` column is serialized again. See [Converters and hydration](04-converters-and-hydration.md#migration).
-
-### Static `update(data)` stamps `@UpdatedAt`
-
-`Model.update(data)` on a model with `@UpdatedAt()` sets that column to now (UTC) in every row it matches, as an instance `update()` and an upsert do; 3.x left it as it was. Pass the column in `data` to keep or set your own value (`{ Name: 'x', UpdatedAt: row.UpdatedAt }`), or write with `connection.update()` on the table to bypass the model.
-
-### `deleteFrom()` is removed; `destroy()` without keys builds the delete
-
-`Model.destroy()` with no argument returns the builder `deleteFrom(Model)` returned, under `requireWhere()`. It no longer throws synchronously: an un-narrowed one rejects with `OrmException` when awaited. On a `@SoftDelete` model it soft-deletes, where `deleteFrom()` deleted the rows.
-
-```ts
-// Before
-import { deleteFrom } from '@spinajs/orm';
-await deleteFrom(Session).where('ExpiresAt', '<', now);
-
-// After
-await Session.destroy().where('ExpiresAt', '<', now);
-
-// After, hard delete of a @SoftDelete model
-await modelDriver(Session).del().from(extractModelDescriptor(Session).TableName).where('ExpiresAt', '<', now);
-```
-
-### `count()` is a number
-
-`Model.count()` and `selectCount()` resolve with a `number` on every driver, PostgreSQL included. A strict comparison with a string (`count === '0'`) never matches.
-
-```ts
-// Before
-const unpaid = parseInt((await Invoice.count((q) => q.where('Status', 'unpaid'))) as unknown as string, 10);
-
-// After
-const unpaid = await Invoice.count((q) => q.where('Status', 'unpaid'));
-```
-
-### `ormReady()` is removed
-
-A service that queries models injects the `Orm`, so resolving the service resolves the `Orm` first. Before that, `ormConnection()`, `modelDriver()` and the statics throw `OrmNotResolved` (`the Orm has not created its connections yet; inject or resolve the Orm first`). A class built with `new` cannot inject: the app resolves the `Orm` before its first query.
-
-```ts
-// Before
-export class InvoiceStore {
-  public async unpaid(): Promise<Invoice[]> {
-    await ormReady();
-    return await Invoice.where('Status', 'unpaid');
-  }
-}
-
-// After
-export class InvoiceStore {
-  // never read: injecting it resolves the Orm before the first query
-  @Autoinject(Orm)
-  protected Orm: Orm;
-
-  public async unpaid(): Promise<Invoice[]> {
-    return await Invoice.where('Status', 'unpaid');
-  }
 }
 ```
 

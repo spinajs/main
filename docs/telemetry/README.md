@@ -1,6 +1,6 @@
 # `@spinajs/telemetry`
 
-Observability for SpinaJS apps: Prometheus metrics on `/metrics`, a request-timing middleware, Apdex and rolling request statistics, a `Perf` bridge, and liveness and readiness probes under `/telemetry/*`. Every data endpoint is guarded through the SpinaJS 3.0 authz layer.
+Observability for SpinaJS apps: Prometheus metrics on `/metrics`, a request-timing middleware, Apdex and rolling request statistics, a `Perf` bridge, and liveness and readiness probes under `/telemetry/*`. Every data endpoint is guarded through `@spinajs/authz`.
 
 It does **not** ship concrete readiness checks: you register a `HealthCheck` per dependency. It does **not** export traces: OpenTelemetry tracing is `@spinajs/telemetry-otel`. The `Metrics` registry itself lives in `@spinajs/telemetry-common`, which this package re-exports.
 

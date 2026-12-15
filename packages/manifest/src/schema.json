@@ -123,6 +123,12 @@
             "$ref": "#/definitions/SqlDialectEntry"
           }
         },
+        "cacheModels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/CacheModelEntry"
+          }
+        },
         "authz": {
           "$ref": "#/definitions/AuthzSection"
         },
@@ -209,6 +215,9 @@
           "items": {
             "$ref": "#/definitions/GlobalMiddlewareRef"
           }
+        },
+        "tenancyDefaults": {
+          "$ref": "#/definitions/ModelTenant"
         },
         "compilerVersion": {
           "type": "string"
@@ -1473,6 +1482,9 @@
         },
         "unique": {
           "type": "boolean"
+        },
+        "nullsNotDistinct": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -1887,6 +1899,9 @@
         "alterColumnRebuildsTable": {
           "type": "boolean"
         },
+        "nullsNotDistinct": {
+          "type": "boolean"
+        },
         "uniquePrimaryKey": {
           "type": "string",
           "enum": [
@@ -1953,6 +1968,36 @@
           "type": "string"
         }
       }
+    },
+    "CacheModelEntry": {
+      "type": "object",
+      "properties": {
+        "model": {
+          "type": "string"
+        },
+        "ttl": {
+          "type": [
+            "number",
+            "string"
+          ]
+        },
+        "partitionBy": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "cache": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/definitions/SourceRef"
+        }
+      },
+      "required": [
+        "model",
+        "source"
+      ]
     },
     "AuthzSection": {
       "type": "object",
@@ -2584,6 +2629,12 @@
           "type": "array",
           "items": {
             "$ref": "#/definitions/SqlDialectEntry"
+          }
+        },
+        "cacheModels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/CacheModelEntry"
           }
         },
         "authz": {

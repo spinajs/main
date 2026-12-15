@@ -129,6 +129,7 @@ export function isRequiredBigIntArgument(value: unknown): boolean {
 
 /** Whether `BigInt(value)` accepts the value; a bigint argument is not checked against its schema. */
 export function isBigIntArgument(value: unknown): boolean {
+  if (value === undefined || value === null || value === '') return true;
   try {
     BigInt(value as string);
     return true;

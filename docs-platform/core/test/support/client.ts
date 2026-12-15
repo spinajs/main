@@ -4,6 +4,7 @@ import { SITE_CITATIONS, type Citations } from '../../src/server/citations.ts';
 import { DEFAULT_OUTPUT_LIMITS, type DocsFeature, type DocsFeatureContext, type OutputLimits } from '../../src/server/feature.ts';
 import { coreFeatures } from '../../src/server/features.ts';
 import { createDocsMcpHandler } from '../../src/server/http.ts';
+import type { DocsServerOptions } from '../../src/server/server.ts';
 import { fixtureDocs } from './fixture-index.ts';
 
 export type Era = 'legacy' | 'modern';
@@ -13,6 +14,7 @@ export interface ConnectOptions {
   citations?: Citations;
   era?: Era;
   features?: readonly DocsFeature[];
+  server?: DocsServerOptions;
 }
 
 export async function connectClient(options: ConnectOptions = {}): Promise<Client> {
@@ -23,7 +25,7 @@ export async function connectClient(options: ConnectOptions = {}): Promise<Clien
     limits: options.limits ?? DEFAULT_OUTPUT_LIMITS,
     citations: options.citations ?? SITE_CITATIONS,
   };
-  const handler = createDocsMcpHandler(() => context, options.features ?? coreFeatures);
+  const handler = createDocsMcpHandler(() => context, options.features ?? coreFeatures, options.server ?? {});
   const client = new Client(
     { name: 'core-test', version: '1.0.0' },
     options.era === 'modern' ? { versionNegotiation: { mode: { pin: '2026-07-28' } } } : {},

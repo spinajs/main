@@ -205,6 +205,7 @@ MySQL's `_bin` collations and MSSQL's `=` still ignore trailing blanks. To compa
 | `TruncateTableQueryBuilder` | none | SQLite emits `DELETE FROM` and keeps its auto-increment counter. |
 | `CloneTableQueryBuilder` | `shallowClone(src, target)`, `deepClone(src, target, filter?)` | A shallow clone copies the structure. A deep clone also copies the rows, filtered by the `SelectQueryBuilder` callback when given. Both return the builder synchronously and run nothing: the clone runs when the builder (or the `cloneTable()` result) is awaited. |
 | `TableExistsQueryBuilder` | none | Used by `tableExists()`; each dialect registers its own `TableExistsCompiler`. |
+| `SchemaExistsQueryBuilder`, `TablesInQueryBuilder` | none | Used by `OrmDriver.schemaExists()` and `tablesIn()`; each dialect registers its own `SchemaExistsCompiler` (any row means the schema exists) and `TablesInCompiler` (one row per table or view, its name in column `name`). |
 
 ### Locking a table
 

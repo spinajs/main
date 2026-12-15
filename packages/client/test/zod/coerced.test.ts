@@ -222,8 +222,8 @@ describe('emitZod: coerced variants, scalar arguments and defaults', function ()
         expect(['yes', 'TRUE', 0].map((v) => flag.safeParse(v).data)).to.deep.equal([false, true, false]);
         expect(['ab', 12, null, undefined].map((v) => name.safeParse(v).success)).to.deep.equal([true, true, true, true]);
         expect(name.safeParse('a').success).to.equal(false);
-        expect(['12', '0x10', true].map((v) => big.safeParse(v).success)).to.deep.equal([true, true, true]);
-        expect(['1.5', undefined].map((v) => big.safeParse(v).success)).to.deep.equal([false, false]);
+        expect(['12', '0x10', true, '', null, undefined].map((v) => big.safeParse(v).success)).to.deep.equal([true, true, true, true, true, true]);
+        expect(['1.5', 'a'].map((v) => big.safeParse(v).success)).to.deep.equal([false, false]);
       });
 
       // RouteArgs refuses a missing, null or empty value of a { required: true } argument (400) before converting it.

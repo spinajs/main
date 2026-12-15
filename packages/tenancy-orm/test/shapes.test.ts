@@ -8,7 +8,7 @@ import type { TestApp } from '@spinajs/testing';
 import { TenantMismatch, TenantRequired } from '@spinajs/tenancy';
 import { confine } from '../src/confine.js';
 import { bootApp } from './support/app.js';
-import { ArchivedNote, Carrier, Folder, Invoice, InvoiceLine, InvoiceView, Ledger } from './support/models.js';
+import { ArchivedNote, Carrier, Invoice, InvoiceLine, InvoiceView, Ledger } from './support/models.js';
 import { everywhere, inTenant } from './support/scope.js';
 
 chai.use(chaiAsPromised);
@@ -43,18 +43,19 @@ describe('TenantScopeMiddleware, shapes it refuses or must not miss', function (
     await everywhere(() => Invoice.destroy().whereNotIn('code', ['A-1', 'B-1']));
   });
 
-  it('refuses a to-one populate inside a tenant, with or without a callback', async () => {
-    const refused =
-      'tenancy-orm: select on tenant table invoice of Invoice populates the to-one relation Carrier, whose conditions are not filtered by tenant yet (v4-td-03a-to-one-join-tenant); load it in a query of its own, or run it inside runAcrossTenants(reason)';
-    await expect(inTenant('t1', () => Invoice.where('status', 'open').populate('Carrier'))).to.be.rejectedWith(NotSupported, refused);
-    // The callback's conditions join the main WHERE ungrouped when the relation compiles, after every hook: B-1 of t2 came back.
-    await expect(
-      inTenant('t1', () =>
-        Invoice.where('status', 'open').populate('Carrier', function () {
-          this.where('name', 'dhl').orWhere('name', 'ups');
-        }),
+  it("joins a shared model populated on a tenant model and keeps the callback's orWhere inside the tenant", async () => {
+    const carriers = (rows: readonly Invoice[]): string[] => rows.map((row) => `${row.code}:${row.Carrier.Value?.name ?? '-'}`);
+    expect(carriers(await inTenant('t1', () => Invoice.where('status', 'open').populate('Carrier')))).to.deep.eq(['A-1:dhl']);
+    // ups is the carrier of B-1 of t2: the callback's orWhere must not bring that invoice in.
+    expect(
+      carriers(
+        await inTenant('t1', () =>
+          Invoice.where('status', 'open').populate('Carrier', function () {
+            this.where('name', 'dhl').orWhere('name', 'ups');
+          }),
+        ),
       ),
-    ).to.be.rejectedWith(NotSupported, refused);
+    ).to.deep.eq(['A-1:dhl']);
     await expect(Promise.resolve(Invoice.query().populate('Carrier'))).to.be.rejectedWith(TenantRequired);
     expect(await everywhere(() => Invoice.query().populate('Carrier'))).to.have.length(2);
   });
@@ -70,17 +71,6 @@ describe('TenantScopeMiddleware, shapes it refuses or must not miss', function (
       }),
     );
     expect(Array.from(loaded.Lines, (line) => line.sku)).to.deep.eq(['own']);
-  });
-
-  it('refuses a recursive query inside a tenant', async () => {
-    const refused =
-      'tenancy-orm: select on tenant table folder of Folder is a recursive query, whose recursive part is not filtered by tenant yet (v4-td-03f-recursive-tenant); walk the tree with queries of its own, or run it inside runAcrossTenants(reason)';
-    await expect(inTenant('t1', () => Folder.where('name', 'a').withRecursive('parent_id', 'Id'))).to.be.rejectedWith(NotSupported, refused);
-    await expect(Promise.resolve(Folder.where('name', 'a').withRecursive('parent_id', 'Id'))).to.be.rejectedWith(TenantRequired);
-    // A @Recursive() has-many populate runs a recursive query of its own, refused the same way.
-    await expect(inTenant('t1', () => Folder.where('name', 'a').populate('Children'))).to.be.rejectedWith(NotSupported, refused);
-    // A @Recursive() to-one relation is refused by the ORM itself, before the tenant middleware sees it.
-    await expect(inTenant('t1', () => Folder.where('name', 'a').populate('Parent'))).to.be.rejectedWith(NotSupported, '@Recursive() is supported on a has-many relation only: Parent of Folder');
   });
 
   it('refuses a model that is no tenant model on a tenant table, for every verb', async () => {

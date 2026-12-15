@@ -68,8 +68,8 @@ Every token below is an abstract class from `@spinajs/orm`. "SqlDriver" means `S
 | `OnDuplicateQueryCompiler` | the insert compiler, for `onDuplicate()` | `SqlOnDuplicateQueryCompiler` | driver | one |
 | `LimitQueryCompiler` | the select and delete compilers | `SqlLimitQueryCompiler` | driver | one |
 | `OrderByQueryCompiler` | the select compiler | `SqlOrderByQueryCompiler` | SqlDriver; SQLite, MSSQL override | one |
-| `GroupByQueryCompiler` | nothing in the shipped compilers (the select compiler mixes in `SqlGroupByCompiler`) | `SqlGroupByCompiler` | SqlDriver | one |
-| `RecursiveQueryCompiler` | nothing in the shipped compilers (the select compiler mixes in `SqlWithRecursiveCompiler`) | `SqlWithRecursiveCompiler` | SQLite, MySQL, PostgreSQL | one |
+| `GroupByQueryCompiler` | nothing in the shipped compilers (the select compiler mixes in `SqlGroupByCompiler`) | `SqlGroupByCompiler` | nothing; deprecated, removed in 5.0 | one |
+| `RecursiveQueryCompiler` | nothing in the shipped compilers (the select compiler mixes in `SqlWithRecursiveCompiler`) | `SqlWithRecursiveCompiler` | nothing; deprecated, removed in 5.0 | one |
 | `TableAliasCompiler` | every compiler that names a table | `SqlTableAliasCompiler` | SqlDriver; MSSQL, PostgreSQL override | string |
 | `TableQueryCompiler` | `TableQueryBuilder.toDB()` (`createTable`) | `SqlTableQueryCompiler` | SqlDriver; SQLite, MSSQL override | array |
 | `ColumnQueryCompiler` | the table and alter-column compilers | `SqlColumnQueryCompiler` | driver | one |
@@ -114,7 +114,7 @@ Which dialect binds which class: [Adding a new SQL dialect](07-adding-a-sql-dial
 - `columns()` and `values()` both derive their shape from that decision, so every tuple matches the column list.
 - Per value: `undefined` emits `DEFAULT`, `null` emits `NULL`, anything else is bound as `?` after `tryConvertValue()` (a converter registered for the value's constructor name in `__orm_db_value_converters__`).
 - A non-nullable, non-auto-increment column with `null` or `undefined` throws `InvalidArgument('value column <name> cannot be null')`.
-- No rows throws `InvalidArgument('values count invalid')`; no columns throws `InvalidArgument('invalid column count')`.
+- No rows throws `InvalidArgument('values count invalid')`; no columns throws `InvalidArgument('invalid column count')`, except for a model whose every column is an `auto` primary key the database fills (`isKeyOnlyRow()`). The column descriptor must be `AutoIncrement` or have a `DefaultValue`: every `@Primary()` defaults to `auto`, so a composite key or a plain key without a default stays refused. Its one row is all defaults: `keyOnlyColumns()` and `keyOnlyValues()` render it, `DEFAULT VALUES` here (SQLite, PostgreSQL, MSSQL) and `() VALUES ()` on MySQL. Two or more such rows throw `InvalidArgument('an insert of <n> rows of <table>, whose only column is a generated key, needs one statement per row: insert them one by one')`, and an upsert of one still throws `invalid column count`: SQLite takes no `ON CONFLICT` after `DEFAULT VALUES`.
 - `orIgnore()` adds `IGNORE`. `orReplace()` sets `Replace`, which this class does **not** render (MySQL and SQLite override `into()`); it only suppresses the upsert clause.
 - `onDuplicate()` sets `Update`; the upsert tail comes from `OnDuplicateQueryCompiler` unless `Replace` is also set.
 - A `RawQuery` column is emitted as is, not through the quoter.

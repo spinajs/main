@@ -3,7 +3,7 @@ import 'mocha';
 
 import { AuthzConfigError } from '@spinajs/authz';
 import { testHost } from '@spinajs/authz-testing';
-import { ModelBase, Primary } from '@spinajs/orm';
+import { Model, ModelBase, Primary } from '@spinajs/orm';
 
 import { AuthzOrmContributor } from '../../src/contributor.js';
 import { AccessResource, Parent } from '../../src/index.js';
@@ -51,6 +51,21 @@ describe('authz-orm: one resource type per table', function () {
     const domainBoot = await (await testHost.domains()).service('root').then(() => undefined, (e: unknown) => e);
     try {
       expect(domainBoot).to.be.instanceOf(AuthzConfigError).with.property('message').that.contains(`map to one table '${table}'`);
+    } finally {
+      await testHost.resetRoot();
+    }
+  });
+
+  it('refuses at domain boot classes of one type on one table that declare different @Parent columns, naming both', async () => {
+    const Task = await db.define({ name: 'Task', columns: { project_id: 'TEXT', title: 'TEXT' }, decorate: (c, p) => { AccessResource('task')(c); Parent('project')(p, 'project_id'); } });
+    const TaskByTitle = await db.define({ name: 'TaskByTitle', columns: {}, table: db.table(Task), decorate: (c, p) => { AccessResource('task')(c); Parent('project')(p, 'title'); } });
+    // Defined names carry a '_<pid>_<n>' suffix, so TaskByTitle sorts before Task.
+    const clash = `${TaskByTitle.name} declares @Parent title ('project') and ${Task.name} has no parent on that column`;
+
+    expect(await boot()).to.be.instanceOf(AuthzConfigError).with.property('message').that.contains(clash);
+    const domainBoot = await (await testHost.domains()).service('root').then(() => undefined, (e: unknown) => e);
+    try {
+      expect(domainBoot).to.be.instanceOf(AuthzConfigError).with.property('message').that.contains(clash);
     } finally {
       await testHost.resetRoot();
     }
@@ -106,6 +121,43 @@ describe('authz-orm: one resource type per table', function () {
     await db.define({ name: 'ArchivedTask', columns: { project_id: 'TEXT' }, decorate: (c, p) => { AccessResource('task')(c); Parent('project')(p, 'project_id'); } });
 
     expect(await boot()).to.equal(undefined);
+  });
+
+  it('boots a registered model on a table without a primary key, as the key checks do', async () => {
+    @Model('keyless_rows')
+    class Keyless extends ModelBase {
+      public project_id: string;
+    }
+    AccessResource('keyless')(Keyless);
+    try {
+      expect(await boot()).to.equal(undefined);
+    } finally {
+      // The registry outlives this file: a keyless resource model would fail every later boot check of the run.
+      (Primary() as PropertyDecorator)(Keyless.prototype, 'Id');
+      unregisterResource(Keyless);
+    }
+  });
+
+  it('boots a keyed class of one type beside a keyless one on its table, whose entry the parents check would read', async () => {
+    @Model('keyed_rows')
+    class Keyed extends ModelBase {
+      @Primary() public Id: number;
+      @Parent('project') public project_id: string;
+    }
+    @Model('keyed_rows')
+    class KeylessSibling extends ModelBase {
+      public project_id: string;
+    }
+    AccessResource('keyed')(Keyed);
+    AccessResource('keyed')(KeylessSibling);
+    try {
+      expect(await boot()).to.equal(undefined);
+    } finally {
+      // The registry outlives this file: a keyless resource model would fail every later boot check of the run.
+      (Primary() as PropertyDecorator)(KeylessSibling.prototype, 'Id');
+      unregisterResource(KeylessSibling);
+      unregisterResource(Keyed);
+    }
   });
 
   it('boots resource types whose classes map to no table yet', async () => {
