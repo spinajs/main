@@ -12,7 +12,7 @@ import type { InMemorySpans } from '@spinajs/tracing/testing';
 import { Workflow, WorkflowDefinition, WorkflowInstanceModel, WorkflowService } from '@spinajs/workflow';
 import type { WorkflowContext } from '@spinajs/workflow';
 
-import { WorkflowAuditRecorder } from '../src/index.js';
+import { WorkflowAuditRecorder, traceIdOf } from '../src/index.js';
 import { TRAILS, bootWorkflowWithAudit, engine, recorded, requestStore } from './support/env.js';
 
 // Unique class names: DI shares instances by class name across the test files of one mocha process.
@@ -29,6 +29,16 @@ export class AwfRecorderTwo extends WorkflowDefinition<null, number> {
 export class AwfRecorderCleanup extends WorkflowDefinition<null, string> {
   public async run(ctx: WorkflowContext<null>): Promise<string> {
     return ctx.step('sweep', () => 'swept');
+  }
+}
+
+@Workflow('awf-timeline')
+export class AwfRecorderTimeline extends WorkflowDefinition<null, number> {
+  public async run(ctx: WorkflowContext<null>): Promise<number> {
+    ctx.now();
+    ctx.random();
+    await ctx.sleep(1000, 'nap');
+    return ctx.step('one', () => 1);
   }
 }
 
@@ -79,6 +89,28 @@ describe('WorkflowAuditRecorder', function () {
     expect(events.map((e) => e.subject)).to.deep.equal(Array(4).fill({ type: 'workflow', id }));
     expect(events[1].data).to.deep.equal({ workflow: 'awf-two', version: 1, step: 'one', kind: 'step', status: 'succeeded', attempt: 1, durationMs: 0 });
     expect(events[3].data).to.deep.equal({ workflow: 'awf-two', version: 1, status: 'completed' });
+  });
+
+  it("records the step.finished of steps and emits only, unless 'kinds' lists more", async () => {
+    const steps = async (workflowAudit: Record<string, unknown>): Promise<unknown[]> => {
+      const { clock } = await bootWorkflowWithAudit({ workflowAudit });
+      service = await DI.resolve(WorkflowService);
+      MemoryAuditStore.clear();
+      await service.start('awf-timeline', null);
+      const eng = await engine();
+      await eng.tick();
+      clock.set(clock.now() + 1000);
+      await eng.tick();
+      return (await recorded()).filter((e) => e.action === 'workflow.step.finished').map((e) => [e.data.step, e.data.kind]);
+    };
+
+    expect(await steps({ trail: 'ops' })).to.deep.equal([['one', 'step']]);
+    expect(await steps({ trail: 'ops', kinds: ['step', 'marker', 'sleep'] })).to.deep.equal([
+      ['now', 'marker'],
+      ['random', 'marker'],
+      ['nap', 'sleep'],
+      ['one', 'step'],
+    ]);
   });
 
   it("records only the events listed in 'events'", async () => {
@@ -140,3 +172,13 @@ class AwfBrokenStore extends MemoryAuditStore {
   }
 }
 DI.register(AwfBrokenStore).as(AuditStore);
+
+describe('traceIdOf', () => {
+  it('reads the trace id of a traceparent, and none of an all-zero or malformed one', () => {
+    const traceId = '0af7651916cd43dd8448eb211c80319c';
+    expect(traceIdOf(`00-${traceId}-b7ad6b7169203331-01`)).to.equal(traceId);
+    expect(traceIdOf(`00-${'0'.repeat(32)}-${'1'.repeat(16)}-01`)).to.equal(undefined);
+    expect(traceIdOf('not-a-traceparent')).to.equal(undefined);
+    expect(traceIdOf(null)).to.equal(undefined);
+  });
+});

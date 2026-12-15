@@ -19,6 +19,16 @@ export class AwfE2eSaga extends WorkflowDefinition<null, never> {
   }
 }
 
+@Workflow('awf-saga-stuck')
+export class AwfE2eSagaStuck extends WorkflowDefinition<null, never> {
+  public async run(ctx: WorkflowContext<null>): Promise<never> {
+    await ctx.step('reserve', () => 'r-1', { compensate: () => Promise.reject(new Error('release refused')) });
+    return ctx.step('charge', () => {
+      throw new Error('declined');
+    });
+  }
+}
+
 @Workflow('awf-fail')
 export class AwfE2eFail extends WorkflowDefinition<null, never> {
   public run(ctx: WorkflowContext<null>): Promise<never> {
@@ -62,6 +72,13 @@ describe('workflow instances and steps in the audit trail', function () {
       ['workflow.step.compensated', 'ok', unattended, { workflow: 'awf-saga', version: 1, step: 'reserve', status: 'succeeded' }],
       ['workflow.instance.finished', 'failed', unattended, { workflow: 'awf-saga', version: 1, status: 'compensated', reason: 'error' }],
     ]);
+  });
+
+  it('records a compensation that fails as failed', async () => {
+    await service.start('awf-saga-stuck', null);
+    await (await engine()).tick();
+    const compensated = (await recorded()).filter((e) => e.action === 'workflow.step.compensated').map((e) => [e.outcome, e.data.step, e.data.status]);
+    expect(compensated).to.deep.equal([['failed', 'reserve', 'failed']]);
   });
 
   it('records a failed instance as failed, and its retry with the caller as the actor', async () => {

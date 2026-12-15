@@ -25,6 +25,7 @@ export default {
       // optional, shown with their defaults:
       // events: ['instance.started', 'instance.signalled', 'instance.cancel-requested', 'instance.retry-requested',
       //          'step.finished', 'step.compensated', 'instance.finished'],
+      // kinds: ['step', 'emit'],
       // workflows: ['*'],
       // exclude: [],
     },
@@ -47,6 +48,7 @@ The import registers `WorkflowAuditRecorder`. Without an `audit.workflow` sectio
 | --- | --- | --- |
 | `audit.workflow.trail` | required | The trail the events are recorded in (`audit.trails.<name>`). Naming it turns recording on. |
 | `audit.workflow.events` | every event | The lifecycle events that are recorded; an empty list records none. |
+| `audit.workflow.kinds` | `['step', 'emit']` | The step kinds whose `step.finished` is recorded: `step`, `emit`, `sleep`, `wait`, `marker`. The markers `ctx.now()`, `ctx.uuid()` and `ctx.random()`, sleeps and waits are left out unless listed. |
 | `audit.workflow.workflows` | `['*']` | The workflows whose events are recorded: names or prefixes ending in `*`. |
 | `audit.workflow.exclude` | `[]` | The workflows whose events are never recorded; it wins over `workflows`. |
 
@@ -76,14 +78,19 @@ A `cancelled` instance is `ok`: it did what was asked of it.
   `@spinajs/tenancy/workflow` loaded, the instance's tenant). "Who started it" is the `workflow.instance.started`
   event of the same subject.
 
-On a tenant-scoped table store, an event is visible only inside its tenant.
+On a tenant-scoped table store, an event is visible only inside its tenant. A signal, cancel or retry sent from
+`runAcrossTenants` is recorded with the caller's scope, tenant `'*'`, not the instance's tenant, as every audit
+recorder records the actor's scope; that tenant's own trail does not show it.
 
 ## Failures and limits
 
 - On a trail with `onFailure: 'reject'` the event is written `confirmed` with `onFailure: 'continue'`: the step or the
   instance has already committed, so a store that is down never fails the workflow.
 - Events are told after their commit and at most once: a crash between the commit and the recorder loses the event.
-- The activation waits for the recorder, so a slow store slows the workflow.
+- The activation waits for the recorder, but not for long: on a trail that is not `reject` the event is written
+  `deferred` and the call returns at once; on a `reject` trail it is written `confirmed`, which waits at most
+  `audit.confirmTimeoutMs` (default 10 s) per event. For a non-transactional step that wait is spent inside the
+  instance's journal write queue.
 
 ## Related
 

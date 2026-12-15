@@ -22,11 +22,13 @@ export function workflowAuditRules(section: unknown): WorkflowAuditRules | undef
   if (!isRecord(section) || typeof section.trail !== 'string' || section.trail === '') return undefined;
   const trail = section.trail;
   const events = strings(section.events, WORKFLOW_AUDIT_EVENTS);
+  // ctx.now(), uuid() and random() are journaled as markers: one trail row per call unless asked for (GV-Q7 A).
+  const kinds = strings(section.kinds, ['step', 'emit']);
   const workflows = strings(section.workflows, ['*']);
   const exclude = strings(section.exclude, []);
   return {
     trail,
-    records: (event) => events.includes(event.type) && matches(workflows, event.instance.workflow) && !matches(exclude, event.instance.workflow),
+    records: (event) => events.includes(event.type) && (event.type !== 'step.finished' || kinds.includes(event.kind)) && matches(workflows, event.instance.workflow) && !matches(exclude, event.instance.workflow),
   };
 }
 
