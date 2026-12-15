@@ -105,6 +105,8 @@ describe('compliance:evidence', function () {
     process.exitCode = undefined;
     expect((await run({ from: 'Oct 1' })).errors).to.deep.equal(['compliance: --from Oct 1 is not an ISO 8601 date or time']);
     expect((await run({ from: '2026-10-01 10:00' })).errors).to.deep.equal(['compliance: --from 2026-10-01 10:00 is not an ISO 8601 date or time']);
+    expect((await run({ from: '2026-02-31' })).errors).to.deep.equal(['compliance: --from 2026-02-31 is not an ISO 8601 date or time']);
+    expect((await run({ to: '2026-02-30T10:00:00Z' })).errors).to.deep.equal(['compliance: --to 2026-02-30T10:00:00Z is not an ISO 8601 date or time']);
   });
 
   it('a date alone in --to includes that whole day', async () => {

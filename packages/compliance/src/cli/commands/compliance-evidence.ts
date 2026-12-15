@@ -21,7 +21,10 @@ const messageOf = (e: unknown): string => (e instanceof Error ? e.message : Stri
 /** An ISO 8601 date or a time with its offset; `new Date()` alone takes `Oct 1` and reads a time without offset as local. */
 function dateOf(option: string, value: string, endOfDay: boolean): Date {
   const date = DATE.test(value) ? new Date(endOfDay ? `${value}${END_OF_DAY}` : value) : DATE_TIME.test(value) ? new Date(value) : undefined;
-  if (date === undefined || Number.isNaN(date.getTime())) throw new Error(`compliance: ${option} ${value} is not an ISO 8601 date or time`);
+  // `2026-02-31` parses as 3 March: the day must survive the round trip.
+  const day = value.slice(0, 10);
+  const real = new Date(`${day}T00:00:00Z`);
+  if (date === undefined || Number.isNaN(date.getTime()) || Number.isNaN(real.getTime()) || real.toISOString().slice(0, 10) !== day) throw new Error(`compliance: ${option} ${value} is not an ISO 8601 date or time`);
   return date;
 }
 
