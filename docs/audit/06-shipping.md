@@ -75,7 +75,21 @@ export async function shipNow() {
 
 Retention of a trail with an archive prunes the archive once, for every source; `forget` is described in [Erasure](08-erasure.md). Call `forget` on a shipping trail outside a transaction.
 
-`forgetDataSubject` and `forgetSubjects` ([Data subjects](11-data-subjects.md#forgetting-a-person)) work on a shipping trail as `forget` does: they blank the buffered events in `audit_outbox` (on `source`, or without one on every connection that buffers) and the archived ones through the trail's reader, and `forgetSubjects` adds the buffered and the archived count of each subject in its erasure record. An event blanked while its delivery is in flight is blanked at the archive by id when the delivery returns. `ArchiveAuditReader` maps `source` to the driver name, as for its reads.
+`forgetDataSubject` and `forgetSubjects` ([Data subjects](11-data-subjects.md#forgetting-a-person)) work on a shipping trail as `forget` does: they blank the buffered events in `audit_outbox` (on `source`, or without one on every connection that buffers) and the archived ones through the trail's reader, and `forgetSubjects` adds the buffered and the archived count of each subject in its erasure record. An event blanked while its delivery is in flight is blanked at the archive by id when the delivery returns. With a reader that is not a table reader it is redacted by subject, or by data subject when it has no subject; a reader that cannot redact by data subject gets an error log line (without the person) and the rows leave the buffer. `ArchiveAuditReader` maps `source` to the driver name, as for its reads.
+
+The archive table has no `data_subject` index of its own. Give it one on the archive connection, as for an own trail table (here the `shipped` trail above):
+
+```ts sample
+import { AuditDataSubjectIndexMigration } from '@spinajs/audit-orm';
+import { Migration } from '@spinajs/orm';
+
+@Migration('audit')
+export class AuditArchiveDataSubject_2026_12_15_00_00_02 extends AuditDataSubjectIndexMigration {
+  protected override table(): string {
+    return 'audit_shipped';
+  }
+}
+```
 
 ## Setup: shipping through a queue to an audit service
 

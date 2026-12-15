@@ -8,8 +8,10 @@ import { FrameworkLogger } from '@spinajs/log';
 import type { OrmDriver } from '@spinajs/orm';
 import { ArchiveAuditSink, AuditArchiveTableMigration, AuditOutboxTableMigration, OutboxAuditStore, auditBacklog, insertRows, shipAudit } from '../src/index.js';
 import { AuditShipError, AuditShipTask } from '../src/scheduler.js';
+import { blankBufferedDataSubject, blankBufferedSubjects } from '../src/ship/outbox.js';
 import { TestDb } from './support/db.js';
 import { TRACE, config, event, setTrail, tableRows } from './support/events.js';
+import { confinedToAcme } from './support/scope.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -92,6 +94,7 @@ const SINKS = [RecordingSink, DownSink, HangSink, GateSink, GateArchiveSink, Dro
 
 class RecordingReader extends AuditReader {
   static redacted: AuditSubject[] = [];
+  static people: string[] = [];
   static failNext = 0;
   list(): Promise<readonly StoredAuditEvent[]> {
     return Promise.resolve([]);
@@ -104,23 +107,42 @@ class RecordingReader extends AuditReader {
     RecordingReader.redacted.push(subject);
     return Promise.resolve(3);
   }
+  override redactDataSubject(_trail: TrailConfig, dataSubject: string): Promise<number> {
+    RecordingReader.people.push(dataSubject);
+    return Promise.resolve(3);
+  }
   prune(): Promise<number> {
     return Promise.resolve(0);
   }
 }
 
-// The audit warn lines written while `run` runs, as [fields, message].
-async function auditWarnings(run: () => Promise<void>): Promise<unknown[][]> {
+// A reader written before data-subject erasure: it redacts by subject only.
+class SubjectOnlyReader extends AuditReader {
+  list(): Promise<readonly StoredAuditEvent[]> {
+    return Promise.resolve([]);
+  }
+  redact(): Promise<number> {
+    return Promise.resolve(0);
+  }
+  prune(): Promise<number> {
+    return Promise.resolve(0);
+  }
+}
+
+// The audit lines of one level written while `run` runs, as [fields, message].
+async function auditLines(level: 'warn' | 'error', run: () => Promise<void>): Promise<unknown[][]> {
   const lines: unknown[][] = [];
-  const own = Object.getOwnPropertyDescriptor(FrameworkLogger.prototype, 'warn');
-  Object.defineProperty(FrameworkLogger.prototype, 'warn', { value: (...args: unknown[]) => void lines.push(args), configurable: true, writable: true });
+  const own = Object.getOwnPropertyDescriptor(FrameworkLogger.prototype, level);
+  Object.defineProperty(FrameworkLogger.prototype, level, { value: (...args: unknown[]) => void lines.push(args), configurable: true, writable: true });
   try {
     await run();
   } finally {
-    if (own) Object.defineProperty(FrameworkLogger.prototype, 'warn', own);
+    if (own) Object.defineProperty(FrameworkLogger.prototype, level, own);
   }
   return lines.filter(([, message]) => typeof message === 'string' && message.startsWith('audit:'));
 }
+
+const auditWarnings = (run: () => Promise<void>): Promise<unknown[][]> => auditLines('warn', run);
 
 describe('audit shipping', function () {
   this.timeout(60000);
@@ -130,11 +152,13 @@ describe('audit shipping', function () {
     db = await TestDb.open();
     SINKS.forEach((sink) => DI.register(sink).as(AuditEventSink));
     DI.register(RecordingReader).as(AuditReader);
+    DI.register(SubjectOnlyReader).as(AuditReader);
   });
 
   after(async () => {
     SINKS.forEach((sink) => DI.unregister(AuditEventSink, sink));
     DI.unregister(AuditReader, RecordingReader);
+    DI.unregister(AuditReader, SubjectOnlyReader);
     await db?.close();
   });
 
@@ -346,6 +370,7 @@ describe('audit shipping', function () {
       RecordingSink.calls = 0;
       RecordingSink.failOnCall = 0;
       RecordingReader.redacted = [];
+      RecordingReader.people = [];
       RecordingReader.failNext = 0;
       for (const d of [sqlite(), db.driver('pglite')]) await new AuditOutboxTableMigration().up(d);
     });
@@ -420,6 +445,44 @@ describe('audit shipping', function () {
         { type: 'contract', id: 'c1' },
         { type: 'contract', id: 'c1' },
       ]);
+      expect(await tableRows(sqlite(), 'audit_outbox')).to.have.length(0);
+    });
+
+    it('redacts the destination by data subject when an event without a subject is erased while it is delivered', async () => {
+      const entered = new Promise<void>((resolve) => (GateSink.entered = resolve));
+      let release = (): void => undefined;
+      GateSink.release = new Promise<void>((resolve) => (release = resolve));
+      trail('GateSink');
+      const person = event(1, { subject: undefined, dataSubject: 'users:42' });
+      await store().append({ trail: trailConfig('shipped'), events: [person] });
+
+      const run = shipAudit();
+      await entered;
+      expect(await audit().trail('shipped').forgetDataSubject('users:42')).to.eq(1 + 3);
+      release();
+      await run;
+      expect(RecordingReader.people).to.deep.eq(['users:42', 'users:42']);
+      expect((await tableRows(sqlite(), 'audit_outbox')).map((r) => r.id)).to.not.include(person.id);
+    });
+
+    it('logs, without the person, an event without a subject erased while delivered to a reader that cannot redact by data subject, and lets it go', async () => {
+      const entered = new Promise<void>((resolve) => (GateSink.entered = resolve));
+      let release = (): void => undefined;
+      GateSink.release = new Promise<void>((resolve) => (release = resolve));
+      trail('GateSink', { reader: 'SubjectOnlyReader' });
+      const person = event(1, { subject: undefined, dataSubject: 'users:42' });
+      await store().append({ trail: trailConfig('shipped'), events: [person] });
+
+      const errors = await auditLines('error', async () => {
+        const run = shipAudit();
+        await entered;
+        // What forgetDataSubject leaves in the buffer.
+        await sqlite().update().in('audit_outbox').update({ data: '' }).where('id', person.id);
+        release();
+        expect(await run).to.deep.eq({ shipped: 1, failed: [] });
+      });
+      expect(errors).to.deep.eq([[{ trail: 'shipped', connection: 'sqlite', events: 1 }, 'audit: trail ${trail} shipped events from ${connection} that were erased before their delivery returned, and its reader cannot redact by data subject: the destination may hold an erased payload']]);
+      expect(JSON.stringify(errors)).to.not.include('users:42');
       expect(await tableRows(sqlite(), 'audit_outbox')).to.have.length(0);
     });
 
@@ -534,6 +597,30 @@ describe('audit shipping', function () {
         expect(buffer.filter((r) => r.action === 'erasure').map((r) => [r.subject_id, r.data])).to.deep.eq([
           ['c1', '{"redacted":3}'],
           ['c4', '{"redacted":1}'],
+        ]);
+      });
+
+      it("forgets a data subject and many subjects in the buffer inside a tenant, leaving another tenant's rows", async () => {
+        const t = archive();
+        const contract = (id: string): AuditSubject => ({ type: 'contract', id });
+        await store().append({
+          trail: t,
+          events: [
+            event(1, { subject: contract('x1'), dataSubject: 'users:42', tenant: 'acme' }),
+            event(2, { subject: contract('x2'), dataSubject: 'users:42', tenant: 'globex' }),
+            event(3, { subject: c1, tenant: 'acme' }),
+            event(4, { subject: c1, tenant: 'globex' }),
+          ],
+        });
+        await confinedToAcme(async () => {
+          expect(await blankBufferedDataSubject(sqlite(), 'shipped', 'users:42')).to.eq(1);
+          expect([...(await blankBufferedSubjects(sqlite(), 'shipped', 'contract', ['c1'])).entries()]).to.deep.eq([['c1', 1]]);
+        });
+        expect((await tableRows(sqlite(), 'audit_outbox')).map((r) => [r.tenant, r.data === '' ? 'blank' : 'kept'])).to.deep.eq([
+          ['acme', 'blank'],
+          ['globex', 'kept'],
+          ['acme', 'blank'],
+          ['globex', 'kept'],
         ]);
       });
 
