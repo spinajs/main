@@ -23,3 +23,4 @@ export * from './worker.js';
 export * from './signals.js';
 export * from './tenancy.js';
 export * from './lineage.js';
+export * from './tenant-rows.js';

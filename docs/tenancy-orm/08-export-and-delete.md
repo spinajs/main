@@ -176,6 +176,8 @@ trails that record what happened:
 What acts for the tenant goes, each through the data part of the package that keeps it. These parts delete; they
 write nothing into an export.
 
+- `@spinajs/tenancy/workflow` (part `workflow`, order 30): the tenant's workflow instances, with their steps and events.
+
 <!-- one line per control-plane part; the branches v4-tl-05a to v4-tl-05e each add theirs -->
 
 The tenant is `deleting` from the first step: no request, job or command of it is admitted, at once in a process that
