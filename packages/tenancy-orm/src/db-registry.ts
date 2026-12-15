@@ -32,8 +32,10 @@ export class DbTenantRegistry extends TenantRegistry {
 
   /** By slug when one is given, else by domain; both are compared for equality, never as a pattern. */
   public async find(by: { slug?: string; domain?: string }): Promise<TenantRecord | undefined> {
+    // Before the branch: a subclass's byDomain that queries TenantModel itself is covered too.
+    const model = await tenants();
     if (by.slug !== undefined) {
-      const row = await (await tenants()).where('slug', by.slug).first();
+      const row = await model.where('slug', by.slug).first();
       return row ? toTenantRecord(row) : undefined;
     }
     return by.domain === undefined ? undefined : this.byDomain(by.domain.trim().toLowerCase());

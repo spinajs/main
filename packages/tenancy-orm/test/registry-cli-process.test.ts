@@ -63,14 +63,53 @@ export class ListCommand extends CliCommand {
 Command('probe:list', 'Lists the active tenants')(ListCommand);
 `;
 
-const configOf =(database: string, cli: string): string => `export default ${JSON.stringify({ logger: SILENT, db: dbOf(database), tenancy: TENANCY, system: { dirs: { cli: [cli] } } })};
+// byDomain is protected: the probe reaches it through a subclass, past the resolve that find does first.
+const DOMAIN = `import { CliCommand, Command } from '@spinajs/cli';
+import { DI } from '@spinajs/di';
+import { DbTenantRegistry } from '@spinajs/tenancy-orm';
+
+class DomainProbe extends DbTenantRegistry {
+  lookup(domain) {
+    return this.byDomain(domain);
+  }
+}
+
+export class DomainCommand extends CliCommand {
+  async execute() {
+    console.log('by domain ' + ((await (await DI.resolve(DomainProbe)).lookup('acme.example'))?.id ?? '-'));
+  }
+}
+Command('probe:domain', 'Finds a tenant by domain')(DomainCommand);
+`;
+
+// The extension point of the docs: a subclass whose byDomain queries TenantModel and resolves nothing itself.
+const OVERRIDE = `import { CliCommand, Command } from '@spinajs/cli';
+import { DI } from '@spinajs/di';
+import { DbTenantRegistry, TenantModel, toTenantRecord } from '@spinajs/tenancy-orm';
+
+class OwnDomains extends DbTenantRegistry {
+  async byDomain(domain) {
+    const row = await TenantModel.query().whereInSet('domains', [domain]).first();
+    return row ? toTenantRecord(row) : undefined;
+  }
+}
+
+export class OverrideCommand extends CliCommand {
+  async execute() {
+    console.log('by own domain ' + ((await (await DI.resolve(OwnDomains)).find({ domain: 'acme.example' }))?.id ?? '-'));
+  }
+}
+Command('probe:override', 'Finds a tenant through a subclass of the registry')(OverrideCommand);
+`;
+
+const configOf = (database: string, cli: string): string => `export default ${JSON.stringify({ logger: SILENT, db: dbOf(database), tenancy: TENANCY, system: { dirs: { cli: [cli] } } })};
 import '@spinajs/orm-sqlite';
 import '@spinajs/tenancy-orm';
 `;
 
 describe('--tenant over DbTenantRegistry in a real spinajs process', function () {
   this.timeout(300_000);
-  let app: string;
+  let app: string | undefined;
 
   const spinajs = (...args: string[]): Promise<{ status: number | null; stdout: string; stderr: string }> =>
     new Promise((resolve, reject) => {
@@ -94,12 +133,14 @@ describe('--tenant over DbTenantRegistry in a real spinajs process', function ()
     writeFileSync(join(cliDir, 'whoami.js'), WHOAMI);
     writeFileSync(join(cliDir, 'find.js'), FIND);
     writeFileSync(join(cliDir, 'list.js'), LIST);
+    writeFileSync(join(cliDir, 'domain.js'), DOMAIN);
+    writeFileSync(join(cliDir, 'override.js'), OVERRIDE);
     writeFileSync(join(app, 'config', 'app.js'), configOf(database, cliDir));
 
     const booted = await createTestApp({ config: { logger: SILENT, system: { dirs: SRC_MIGRATION_DIRS }, db: dbOf(database), tenancy: TENANCY } });
     try {
       await migrateTestDatabase(booted.container);
-      await seedTenant({ id: 'acme' });
+      await seedTenant({ id: 'acme', domains: ['acme.example'] });
       await seedTenant({ id: 'globex', state: 'suspended' });
     } finally {
       await booted.dispose();
@@ -107,7 +148,7 @@ describe('--tenant over DbTenantRegistry in a real spinajs process', function ()
   });
 
   after(() => {
-    rmSync(app, { recursive: true, force: true });
+    if (app !== undefined) rmSync(app, { recursive: true, force: true });
   });
 
   it('runs the command inside an active tenant', async () => {
@@ -136,5 +177,17 @@ describe('--tenant over DbTenantRegistry in a real spinajs process', function ()
     const run = await spinajs('probe:list');
     expect(run.status, run.stderr || run.stdout).to.eq(0);
     expect(run.stdout).to.include('active acme\n');
+  });
+
+  it('finds a tenant by domain in a command that resolved nothing before', async () => {
+    const run = await spinajs('probe:domain');
+    expect(run.status, run.stderr || run.stdout).to.eq(0);
+    expect(run.stdout).to.include('by domain acme');
+  });
+
+  it('finds a tenant through a subclass whose byDomain resolves nothing itself', async () => {
+    const run = await spinajs('probe:override');
+    expect(run.status, run.stderr || run.stdout).to.eq(0);
+    expect(run.stdout).to.include('by own domain acme');
   });
 });
