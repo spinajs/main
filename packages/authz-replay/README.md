@@ -116,7 +116,7 @@ Each statement of the store is one capture of its rows, and the store keeps ever
 
 A replay that reads one relation holding more current tuples than `replay.maxKeys` (or `replay.domains.authz.maxKeys`), or more objects of one subject in a relation, is `unreplayable` with `history-budget`. The read of the current tuples fetches at most one row past that budget.
 
-The tests of each store subpath run in a mocha process of their own (`.mocharc.stores.json`): a subpath registers its row part for the whole process.
+The tests of each store subpath run in a mocha process of their own (`.mocharc.stores.json`): a subpath registers its row part for the whole process. The `fs` tests have a process of their own again (`.mocharc.fs.json`): once its row part is registered, every replay in the process reads `fs_acl`, which the apps of the other store tests do not configure.
 
 ## ABAC policies: `@spinajs/authz-replay/abac`
 
