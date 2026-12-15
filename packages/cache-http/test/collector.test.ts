@@ -47,16 +47,23 @@ describe('ResponseReadCollector', function () {
     expect(reads.refusal()).to.eq(undefined);
   });
 
-  it('records nothing for a select outside a collecting request, also while one is open', async () => {
+  it('records nothing for a select outside a collecting request, also while one is open and has read', async () => {
     const reads = new ResponseReads(cache(), 'response', []);
     let release: () => void = () => undefined;
+    let readInside: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => (release = resolve));
-    const inside = collecting(() => gate, reads);
+    const hasRead = new Promise<void>((resolve) => (readInside = resolve));
+    const inside = collecting(async () => {
+      await TagCustomer.where('Id', 1);
+      readInside();
+      await gate;
+    }, reads);
+    await hasRead;
     await TagInvoice.where('customer_id', 1);
     release();
     await inside;
 
-    expect(reads.seen).to.eq(false);
+    expect(reads.tags()).to.deep.eq(['bulk:tag_customer', 'row:tag_customer:1']);
   });
 
   it('reads the primary when a tag of the select was bumped within replicaGuardMs', async () => {
