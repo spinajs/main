@@ -35,6 +35,11 @@ export { TenantLifecycle, TenantSeeder } from './lifecycle/contracts.js';
 export type { ExportReport, ExportedModel, ExportedPart, MigrationReport, TenantProvisionInput } from './lifecycle/contracts.js';
 // Registers DefaultTenantLifecycle as the TenantLifecycle.
 export { DefaultTenantLifecycle } from './lifecycle/lifecycle.js';
+// Registers AmbientTenantSystemScope as the TenantSystemScope.
+export { AmbientTenantSystemScope, TenantSystemScope, withSystemScope } from './lifecycle/system.js';
+export { tenantDataPlan } from './lifecycle/walker.js';
+export { EXPORT_FORMAT, tenantDataParts } from './lifecycle/export.js';
+export type { TenantDataModel, TenantDataPlan } from './lifecycle/walker.js';
 export type { LifecycleSteps, ProvisionPlan } from './lifecycle/lifecycle.js';
 export { TenantDomainService } from './lifecycle/domains.js';
 export { tenantSchemaOf } from './lifecycle/placement.js';

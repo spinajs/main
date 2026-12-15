@@ -8,6 +8,8 @@ import { TENANCY_CONNECTION, TENANTS_TABLE } from '../connection.js';
 import { TenantModel } from '../models/TenantModel.js';
 import type { TenantLifecycleState } from './state.js';
 
+export const iso = (ms: number): string => new Date(ms).toISOString();
+
 /** The tenant table's connection, never a tenant's own one. */
 export async function tenancyDriver(): Promise<OrmDriver> {
   const driver = (await DI.resolve(Orm)).Connections.get(TENANCY_CONNECTION);
