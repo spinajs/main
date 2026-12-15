@@ -108,6 +108,7 @@ graphify-out/
 !/docs/audit-http/
 !/docs/audit-orm/
 !/docs/audit-scheduler/
+!/docs/audit-workflow/
 !/docs/authn/
 !/docs/authn-cache/
 !/docs/authn-http/
@@ -137,8 +138,8 @@ graphify-out/
 !/docs/authz-verify/
 !/docs/authz-workflow/
 !/docs/cache/
-!/docs/cache-orm/
 !/docs/cache-http/
+!/docs/cache-orm/
 !/docs/cache-redis/
 !/docs/cli/
 !/docs/client/

@@ -57,7 +57,7 @@ describe('WorkflowAuditRecorder', function () {
     spans = useInMemorySpans();
   });
   afterEach(async () => {
-    spans.detach();
+    await spans.detach();
     await DI.dispose();
   });
   after(resetTracing);
@@ -109,7 +109,11 @@ describe('WorkflowAuditRecorder', function () {
   });
 
   it('refuses a section that names no trail, and a misspelt key, at boot', async () => {
-    const failure = (workflowAudit: Record<string, unknown>): Promise<unknown> => bootWorkflowWithAudit({ workflowAudit }).then(() => null, (err: unknown) => err);
+    const failure = (workflowAudit: Record<string, unknown>): Promise<unknown> =>
+      bootWorkflowWithAudit({ workflowAudit }).then(
+        () => null,
+        (err: unknown) => err,
+      );
     expect(await failure({})).to.be.instanceOf(InvalidConfiguration);
     expect(String(await failure({ trail: 'ops', exlude: ['x'] }))).to.contain('audit.workflow');
   });
