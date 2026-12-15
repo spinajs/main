@@ -180,6 +180,11 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
    * under session settings: they are transaction-local, and a cursor runs outside one.
    */
   public async canStreamNatively(): Promise<boolean> {
+    const opening = this.opened();
+    if (opening !== undefined) {
+      await opening;
+    }
+
     return this.supportedFeatures().streaming === true && this.TransactionInScope === undefined && (await this.sessionSettings()) === undefined;
   }
 
@@ -1023,12 +1028,11 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
    * starts synchronously, so a driver's own statement ordering is unchanged. A connection added at run time opens here first.
    */
   protected withSessionSettings<R>(run: () => Promise<R>): Promise<R> {
-    const active = this.TransactionInScope;
     return this._whenOpen(() => this._withSettings(run));
   }
 
   private _withSettings<R>(run: () => Promise<R>): Promise<R> {
-    const active = this._joinedTransaction();
+    const active = this.TransactionInScope;
     if (active !== undefined) return this._inTurn(active, run);
     const providers = this._sessionSettingsProviders();
     if (providers.length === 0) return run();
