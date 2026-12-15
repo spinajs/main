@@ -5,6 +5,7 @@ import type { IModelDescriptor, IRelationDescriptor, ModelBaseClass } from '@spi
 export interface GraphModel {
   readonly id: string;
   readonly table: string;
+  /** '' when the model has no primary key or a composite one: its rows have no single key to write by. */
   readonly pk: string;
   readonly connection: string | undefined;
 }
@@ -31,7 +32,7 @@ type Nodes = Map<string, GraphModel>;
 function descriptorOf(model: unknown, nodes: Nodes, at: string): IModelDescriptor {
   const d = extractModelDescriptor(model);
   if (!d) throw new InvalidArgument(`graphFromOrm: ${at} is no model; read the graph once the ORM has loaded its models`);
-  nodes.set(d.Name, { id: d.Name, table: d.TableName, pk: d.PrimaryKey[0] ?? '', connection: d.Connection || undefined });
+  nodes.set(d.Name, { id: d.Name, table: d.TableName, pk: d.PrimaryKey.length === 1 ? d.PrimaryKey[0] : '', connection: d.Connection || undefined });
   return d;
 }
 
@@ -52,6 +53,9 @@ function edgesOf(source: IModelDescriptor, r: IRelationDescriptor, nodes: Nodes)
   return [edge(junction, r.JunctionModelSourceModelFKey_Name ?? '', source, r.PrimaryKey, junction.Name), edge(junction, r.JunctionModelTargetModelFKey_Name ?? '', target, r.ForeignKey, junction.Name)];
 }
 
+/** Code-point order: `localeCompare` depends on the host locale, and a plan must not. */
+export const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
 const keyOf = (e: GraphEdge): string => `${e.from}.${e.column}>${e.to}.${e.toColumn}`;
 
 /** The relation graph of `models` and of every model their relations name, from `IModelDescriptor.Relations`. */
@@ -68,5 +72,5 @@ export function graphFromOrm(models: readonly ModelBaseClass[]): RelationGraph {
       }
     }
   }
-  return { models: nodes, edges: [...edges.values()].sort((a, b) => keyOf(a).localeCompare(keyOf(b))) };
+  return { models: nodes, edges: [...edges.values()].sort((a, b) => byText(keyOf(a), keyOf(b))) };
 }

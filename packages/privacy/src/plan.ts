@@ -1,5 +1,6 @@
 import { InvalidArgument } from '@spinajs/exceptions';
 
+import { byText } from './graph.js';
 import type { GraphEdge, RelationGraph } from './graph.js';
 
 export type StepAction = 'blank' | 'delete' | 'keep';
@@ -104,12 +105,12 @@ const longest = (paths: readonly (readonly GraphEdge[])[]): number => Math.max(.
 /** The erasure order of one subject model's rows and of every row that belongs to them, from the relation graph alone. */
 export function cascadePlan(graph: RelationGraph, subjectModel: string, models: PersonalModels): ErasurePlan {
   if (!models.subjects.has(subjectModel)) throw new InvalidArgument(`cascadePlan: ${subjectModel} is no @DataSubject model`);
-  const edges = [...graph.edges].sort((a, b) => `${a.from}.${a.column}>${a.to}`.localeCompare(`${b.from}.${b.column}>${b.to}`));
+  const edges = [...graph.edges].sort((a, b) => byText(`${a.from}.${a.column}>${a.to}`, `${b.from}.${b.column}>${b.to}`));
   const owned = new Set(edges.filter((e) => models.subjects.has(e.to) && !models.subjects.has(e.from)).map((e) => e.from));
   const reached = new Map([...models.subjects].map((s) => [s, reach(edges, s, models.subjects, owned)]));
   const own = reached.get(subjectModel)!;
 
-  const steps = parts(edges, [...own.keys()].sort()).flatMap((part) => part.sort((a, b) => longest(own.get(b)!) - longest(own.get(a)!) || a.localeCompare(b)).map((m) => stepOf(graph, m, own.get(m)!, models, m === subjectModel || !owned.has(m) ? undefined : onlyThroughOf(edges, m, subjectModel, own))));
+  const steps = parts(edges, [...own.keys()].sort()).flatMap((part) => part.sort((a, b) => longest(own.get(b)!) - longest(own.get(a)!) || byText(a, b)).map((m) => stepOf(graph, m, own.get(m)!, models, m === subjectModel || !owned.has(m) ? undefined : onlyThroughOf(edges, m, subjectModel, own))));
 
   const personal = [...models.personal.keys()].sort();
   const elsewhere = (m: string): boolean => [...reached].some(([s, paths]) => s !== subjectModel && paths.has(m));

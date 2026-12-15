@@ -27,6 +27,11 @@ a `@HasManyToMany` gives the junction's two keys (with `via` naming the junction
 one edge. `nullable` comes from the referencing column once the ORM read the table, else it is `undefined`. Read the
 graph after the ORM has loaded its models: relation targets are resolved then.
 
+The graph knows only declared relations: declare every key to a data-subject model as a relation. An undeclared
+`TeamMember.UserId` leaves `TeamMember` unowned, so it is entered through `Team` and every member row of the
+subject's teams joins the plan. A model with no primary key, or a composite one, has `pk: ''`: its rows have no single
+key to be written by.
+
 ## Rules
 
 1. The subject model is a step once, with `paths: [[]]`.
@@ -65,9 +70,10 @@ plan of a user holds neither, even for the customers that user manages. `Custome
 `ReviewerId`, so it is entered only there, and `onlyThrough` is `['ReviewerId']`. The items of 42's orders that
 someone else reviewed are neither exported nor erased with 42.
 
-**A self reference that is not a subject.** `OrderNote.ReplyToId → OrderNote` pulls every reply to the subject's
-notes into the plan, wherever the reply sits, possibly on another person's order: `OrderNote` has a path through
-`OrderId` and a longer one through `ReplyToId`.
+**A self reference that is not a subject.** `OrderNote.ReplyToId → OrderNote` pulls the direct replies to the
+subject's notes into the plan, wherever a reply sits, possibly on another person's order: `OrderNote` has a path
+through `OrderId` and a longer one through `ReplyToId`. The walk does not enter `OrderNote` twice on one path (rule 5),
+so a reply to a reply is not reached.
 
 **Two keys to the subject.** `Message(SenderId → User, RecipientId → User)` has a path per key. A message between 42
 and 7 belongs to both: exporting either includes it, erasing either blanks it.
