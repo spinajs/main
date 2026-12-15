@@ -35,7 +35,8 @@ function requirementText(groups: PolicyRef[][]): string {
   return accessText(required.filter((g) => g.length > 0));
 }
 
-const guarded = (groups: PolicyRef[][]): boolean => groups.some((g) => g.some((r) => !OPEN_DECLARATIONS.has(r.type)));
+/** Groups are alternatives, as `createPolicyGate` reads them: one group of open declarations alone lets everyone in. */
+const guarded = (groups: PolicyRef[][]): boolean => groups.length > 0 && groups.every((g) => g.some((r) => !OPEN_DECLARATIONS.has(r.type)));
 const allowsAnonymous = (groups: PolicyRef[][]): boolean => !guarded(groups) || groups.some((g) => g.some((r) => (r.options ?? []).some((o) => isRecord(o) && o.allowAnonymous === true)));
 
 /** What one option of an access policy requires: a permission, or its options object without `allowAnonymous`, which is not a requirement. */
