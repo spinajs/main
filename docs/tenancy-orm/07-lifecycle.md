@@ -132,7 +132,7 @@ spinajs migrate-up --tenant acme                  # the shared migrations, then 
 `migrate-up` prints one line per tenant (`migrated`, `current`, `skipped`, `FAILED - <reason>`) and exits with 1 when
 one failed. `tenancy.migrations.concurrency` (default 4) tenants run at once, each on a connection of its own. One
 row of the tenant table that cannot be read stops the tenant part before any tenant is migrated, and the report
-names it. `--name`, `--connection` and `--fake` migrate no tenant. `migrate-up --dry-run` prints the shared plan only
+names it. With `--tenant` or `--all-tenants`, `--name`, `--connection` and `--fake` are refused before anything is applied (exit code 1). `migrate-up --dry-run` prints the shared plan only
 and looks at no tenant.
 
 A migration that FAILED in a tenant's schema blocks that tenant until its outcome is recorded:

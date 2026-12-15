@@ -289,7 +289,8 @@ await orm.removeConnection('default#t_acme');
   does not reach a migration marked `PerPlacement` and throws that its connection is not configured.
 - `migrate-up` asks a registered `PlacementMigrations` (none by default) after the unmarked migrations ran: when its
   `requested()` answers true, `run()` migrates the placements and `migrate-up` prints its report, one line per
-  placement, and exits with 1 when one failed. With `--name`, `--connection` or `--fake` it migrates no placement.
+  placement, and exits with 1 when one failed. With `--name`, `--connection` or `--fake` and placements requested, it
+  applies nothing, not even the unmarked migrations, and exits with 1.
   `@spinajs/tenancy-orm` registers one that reads the tenant options of the command (`--tenant`, `--all-tenants`).
 
 ## Running migrations

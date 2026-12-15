@@ -2,7 +2,7 @@
 
 `spinajs migrate-up --all-tenants "<reason>"` migrates every tenant's schema (see [Migrating every tenant](../07-lifecycle.md#migrating-every-tenant)). Keep this recipe for a deploy command of your own.
 
-A release adds a column to a schema-mode table, and every tenant schema needs it before the new version serves that tenant. `migrate-up` migrates the shared tables only. This recipe writes a deploy command that applies the `PerPlacement` migrations in the schema of each tenant, creates a missing schema, and reports the tenants that failed without stopping the rest.
+A release adds a column to a schema-mode table, and every tenant schema needs it before the new version serves that tenant. `migrate-up` without `--tenant` or `--all-tenants` migrates the shared tables only. This recipe writes a deploy command that applies the `PerPlacement` migrations in the schema of each tenant, creates a missing schema, and reports the tenants that failed without stopping the rest.
 
 ## When to use
 

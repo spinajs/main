@@ -1,4 +1,5 @@
 import { Container, DI } from '@spinajs/di';
+import { Log } from '@spinajs/log-common';
 import { Orm } from '@spinajs/orm';
 import { TenantChangeBus } from '@spinajs/tenancy';
 import type { TenantChange } from '@spinajs/tenancy';
@@ -24,14 +25,20 @@ export async function staleConnections(orm: Orm, tenant: string | undefined): Pr
 export async function followTenantChanges(container: Container, orm: Orm): Promise<() => void> {
   const bus = await container.resolve(TenantChangeBus);
   return bus.subscribe((change: TenantChange) => {
-    // Admission already refuses such a tenant; a removal that fails here only keeps its pool open longer.
+    // Not thrown: the bus delivers to every listener. A connection left open is refused at its next open, not before.
     staleConnections(orm, change.tenant)
       .then((names) => Promise.all(names.map((name) => orm.removeConnection(name))))
-      .catch(() => undefined);
+      .catch((error: unknown) => {
+        DI.resolve(Log, ['tenancy-orm']).warn({ tenant: change.tenant, error }, 'Tenant ${tenant} changed, but its open connections could not be checked or closed; they serve the old placement until they are reopened');
+      });
   });
 }
 
 // For the life of the process, like the column warm-up of the placements.
 DI.on('di.resolved.Orm', (container: unknown, orm: unknown) => {
-  if (container instanceof Container && orm instanceof Orm) followTenantChanges(container, orm).catch(() => undefined);
+  if (container instanceof Container && orm instanceof Orm) {
+    followTenantChanges(container, orm).catch((error: unknown) => {
+      DI.resolve(Log, ['tenancy-orm']).warn({ error }, 'The tenant change bus could not be followed; open tenant connections are not closed when a tenant is suspended, deleted or moved');
+    });
+  }
 });

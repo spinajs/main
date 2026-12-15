@@ -1,7 +1,11 @@
 import 'mocha';
 import { expect } from 'chai';
+import '@spinajs/log';
+import { DI } from '@spinajs/di';
+import { PlacementMigrations } from '@spinajs/orm';
+import type { IPlacementMigrationReport } from '@spinajs/orm';
 
-import { describePlacements } from '../src/cli/MigrateUp.js';
+import { MigrateUpCommand, describePlacements } from '../src/cli/MigrateUp.js';
 
 describe('migrate-up: the report of the placements', () => {
   it('names every placement with what ran, and fails on one that failed', () => {
@@ -19,5 +23,66 @@ describe('migrate-up: the report of the placements', () => {
   it('fails a run that stopped before any placement, and passes an empty one', () => {
     expect(describePlacements({ outcomes: [], aborted: 'tenancy-orm: tenant "t9" has unreadable placement (an array)' })).to.deep.eq({ failed: true, lines: ['Placements were not migrated: tenancy-orm: tenant "t9" has unreadable placement (an array)'] });
     expect(describePlacements({ outcomes: [] })).to.deep.eq({ failed: false, lines: ['No placement to migrate'] });
+  });
+});
+
+class RequestedPlacements extends PlacementMigrations {
+  public static ran = 0;
+
+  public static report: IPlacementMigrationReport = { outcomes: [] };
+
+  public requested(): boolean {
+    return true;
+  }
+
+  public run(): Promise<IPlacementMigrationReport> {
+    RequestedPlacements.ran++;
+    return Promise.resolve(RequestedPlacements.report);
+  }
+}
+
+class PlacementsOnly extends MigrateUpCommand {
+  public async placementsAlone(placements: PlacementMigrations): Promise<void> {
+    await this.migratePlacements(placements);
+  }
+}
+
+describe('migrate-up with placements requested', () => {
+  const originalExitCode = process.exitCode;
+
+  before(() => {
+    DI.register(RequestedPlacements).as(PlacementMigrations);
+  });
+
+  after(() => {
+    DI.unregister(RequestedPlacements);
+    DI.clearCache();
+    process.exitCode = originalExitCode;
+  });
+
+  beforeEach(() => {
+    process.exitCode = 0;
+    RequestedPlacements.ran = 0;
+  });
+
+  // No database is configured here: a run that got past the refusal would fail on resolving the migrator.
+  for (const options of [{ fake: true }, { name: 'Docs_2026_12_01_00_00_01' }, { connection: 'default' }]) {
+    it(`refuses ${JSON.stringify(options)} before the shared run, migrates no placement and exits 1`, async () => {
+      const cmd = await DI.resolve(MigrateUpCommand);
+      await cmd.execute(options);
+      expect(process.exitCode).to.eq(1);
+      expect(RequestedPlacements.ran).to.eq(0);
+    });
+  }
+
+  it('exits 1 when a placement failed, and leaves the exit code alone when none did', async () => {
+    const cmd = await DI.resolve(PlacementsOnly);
+    RequestedPlacements.report = { outcomes: [{ placement: 'acme', status: 'current', executed: [] }] };
+    await cmd.placementsAlone(new RequestedPlacements());
+    expect(process.exitCode).to.eq(0);
+
+    RequestedPlacements.report = { outcomes: [{ placement: 'acme', status: 'failed', executed: [], error: 'boom' }] };
+    await cmd.placementsAlone(new RequestedPlacements());
+    expect(process.exitCode).to.eq(1);
   });
 });
