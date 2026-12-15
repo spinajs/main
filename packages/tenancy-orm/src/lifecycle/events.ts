@@ -11,7 +11,7 @@ export interface TenantLifecycleEvent {
 }
 
 /**
- * Where the lifecycle reports what it did; `@spinajs/tenancy-orm/audit` writes it to the audit trail. A rejected
+ * Where the lifecycle reports what it did, for example to an audit trail. A rejected
  * `attempt` stops the operation before it changed anything; a rejected `ok` reaches the caller of a finished one.
  */
 export abstract class TenantLifecycleEvents {

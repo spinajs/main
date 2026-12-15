@@ -7,7 +7,7 @@ import { Orm } from '@spinajs/orm';
 import { TenantDataPart, TenantExportStore, TenantUnavailable, admitTenant, currentTenant, runAcrossTenants, runInTenant } from '@spinajs/tenancy';
 import type { TenantDataPartContext } from '@spinajs/tenancy';
 
-import { DefaultTenantLifecycle, TenantLifecycle, TenantLifecycleEvents } from '../../src/index.js';
+import { DefaultTenantLifecycle, TenantDeletionStopped, TenantLifecycle, TenantLifecycleEvents } from '../../src/index.js';
 import type { LifecycleLease } from '../../src/lifecycle/lease.js';
 import { requireRow } from '../../src/lifecycle/record.js';
 import { clearTenants, seedTenant } from '../support/tenants.js';
@@ -192,6 +192,39 @@ describe('deleting a tenant', function () {
     expect(await counts('acme')).to.deep.eq([1, 1, 2]);
     expect(RecordedEvents.events.filter((e) => e.action === 'tenant.delete')).to.deep.eq([]);
     expect(Flaky.seen).to.deep.eq([]);
+  });
+
+  it('stops at rows:verify while rows keep coming, keeps the tenant deleting and records where it stopped', async () => {
+    await seedTenant({ id: 'acme', state: 'suspended' });
+    await runInTenant('acme', () => LcCustomer.insert({ name: 'acme customer', country_id: null }));
+    const driver = (await app.resolve(Orm)).Connections.get('lc');
+    if (driver === undefined) throw new Error('no connection lc');
+    // A writer that never ends: every deleted customer of acme comes back as a new one.
+    await driver.schema().raw(`CREATE TRIGGER lc_again AFTER DELETE ON lc_customer WHEN OLD.tenant_id = 'acme' BEGIN INSERT INTO lc_customer (tenant_id, name) VALUES ('acme', 'again'); END`);
+    let stopped: unknown;
+    try {
+      stopped = await lifecycle.delete('acme', { reason: 'x' }).then(
+        () => undefined,
+        (err: unknown) => err,
+      );
+    } finally {
+      await driver.schema().raw('DROP TRIGGER lc_again');
+    }
+    expect(stopped).to.be.instanceOf(TenantDeletionStopped).and.include({ step: 'rows:verify' });
+    expect((await requireRow('acme')).state).to.eq('deleting');
+    const failed = RecordedEvents.events.find((e) => e.action === 'tenant.delete' && e.outcome === 'failed');
+    expect(failed?.data).to.deep.include({ stopped: { step: 'rows:verify', objects: ['LcCustomer (1)'] } });
+  });
+
+  it('records the bridges of its process on a tenant it provisions (BET7-H-R2)', async () => {
+    await lifecycle.provision({ id: 'beta', slug: 'beta', name: 'Beta' });
+    expect((await requireRow('beta')).lifecycleRecord().bridges).to.deep.eq(['test:flaky']);
+  });
+
+  it('stops at schema in a process that cannot reach the tenant schema, instead of ending deleted with it left', async () => {
+    await seedTenant({ id: 'acme', state: 'suspended', placement: { kind: 'schema', schema: 't_acme' } });
+    await expect(lifecycle.delete('acme', { reason: 'x' })).to.be.rejectedWith(InvalidOperation, 'this process has no schema-mode model');
+    expect((await requireRow('acme')).state).to.eq('deleting');
   });
 
   it('deletes again what was written after a model had its step, before the tenant is deleted (READ-H-12)', async () => {
