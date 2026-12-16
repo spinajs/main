@@ -5,6 +5,9 @@ import type { ReplayOptions, ReplayReport, ReplayTreeNode, ReplayVerdict } from 
 import { AuthzCliBase } from '@spinajs/authz/cli';
 import { Argument, Command, Option, SystemTask } from '@spinajs/cli';
 import { OrmMigrationGuard, resolveMigrationTool } from '@spinajs/orm';
+import { replayLimits } from '@spinajs/replay';
+
+import { AUTHZ_REPLAY_DOMAIN } from '../../names.js';
 
 interface ReplayCliOptions {
   readonly format?: string;
@@ -43,6 +46,9 @@ export class AuthzReplayCommand extends AuthzCliBase {
   /** How long to wait before asking again while the authz replays of this process are at their concurrency. */
   public RetryMs = 1000;
 
+  /** Set by tests; else twice `replay.domains.authz.timeoutMs` (else `replay.timeoutMs`). */
+  public BusyWaitMs?: number;
+
   public async execute(decisionId: string, options: ReplayCliOptions = {}): Promise<void> {
     await this.command(
       () => ({ format: choice(options.format, 'text', FORMATS, '--format'), failOn: choice(options.failOn, 'divergent', FAIL_ON, '--fail-on'), replay: maxChangesOf(options.maxChanges) }),
@@ -69,14 +75,31 @@ export class AuthzReplayCommand extends AuthzCliBase {
     if (orm.StrictTableCheck) await orm.reloadTableInfo({ strict: true });
   }
 
+  protected warn(line: string): void {
+    process.stderr.write(`${line}
+`);
+  }
+
+  /**
+   * A replay of the process still holds its slot: one that runs, or one abandoned at its timeout whose replayer has not
+   * settled. One that ignores its signal never settles, so the wait is bounded and said on stderr, as `spinajs replay` does.
+   */
   private async replayOnce(id: string, options: ReplayOptions): Promise<ReplayReport | undefined> {
     const replay = (this.Replay ??= await this.Container.resolve(DecisionReplay));
+    let wait: { readonly until: number; readonly ms: number } | undefined;
     for (;;) {
       try {
         return await replay.replay(id, options);
       } catch (e) {
         if (e instanceof ReplayInTransaction) throw new Error(`authz:replay: refused: ${e.message}`, { cause: e });
         if (!(e instanceof ReplayBusy)) throw e;
+        if (wait === undefined) {
+          const ms = this.BusyWaitMs ?? 2 * replayLimits(AUTHZ_REPLAY_DOMAIN, this.Container).timeoutMs;
+          wait = { until: Date.now() + ms, ms };
+          this.warn(`${e.message}; asking again every ${this.RetryMs} ms`);
+        } else if (Date.now() >= wait.until) {
+          throw new Error(`authz:replay: ${e.message}; still busy after ${wait.ms} ms: a replayer of the process that ignores its signal keeps its slot`, { cause: e });
+        }
         await sleep(this.RetryMs);
       }
     }
