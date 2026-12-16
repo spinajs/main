@@ -13,6 +13,7 @@ import type { SubjectExport, SubjectRef } from './export.js';
 import { graphFromOrm } from './graph.js';
 import type { RelationGraph } from './graph.js';
 import { tellPrivacyListeners } from './listener.js';
+import { erasePerTenant, perTenantRoute } from './per-tenant.js';
 import { cascadePlan } from './plan.js';
 import type { ErasureReport } from './listener.js';
 import type { ErasurePlan, PersonalModels } from './plan.js';
@@ -97,7 +98,7 @@ export class DefaultPrivacyService extends PrivacyService {
     const scope = this.checkScope('erase', key, plan, rows, touchedModels(plan));
     const erasure = { rows, registry, graph, plan, subject: key, key: subject.id, scope: scopeOf(scope), log: this.log };
     await refusals(erasure, options);
-    return erase(erasure, options);
+    return perTenantRoute(scope, erasure) ? erasePerTenant(erasure, options, scope) : erase(erasure, options);
   }
 
   public async forgetAudit(report: ErasureReport): Promise<ErasureReport> {
@@ -108,7 +109,16 @@ export class DefaultPrivacyService extends PrivacyService {
     if (scope.tenant !== report.scope.tenant || scope.acrossTenants !== report.scope.acrossTenants) {
       throw new PrivacyConfigError(`privacy: the report of ${report.subject} was made ${described(report.scope)} and is replayed ${described(scope)}; replay it in the scope it was made in`);
     }
-    return tellErased({ subject: report.subject, log: this.log }, report);
+    if (report.tenants === undefined) return tellErased({ subject: report.subject, log: this.log }, report);
+
+    // The per-tenant route: each tenant part inside its tenant, then the global part, told without the tenant parts.
+    const { tenants, notVisited, ...global } = report;
+    const parts = new Map<string, ErasureReport>();
+    const tenantScope = DI.resolve(PersonalDataScope);
+    for (const [tenant, part] of Object.entries(tenants)) {
+      parts.set(tenant, part.steps.some((s) => s.committed) ? await tenantScope.inTenant(tenant, () => this.forgetAudit(part)) : part);
+    }
+    return { ...(await this.forgetAudit(global)), tenants: Object.fromEntries(parts), ...(notVisited ? { notVisited } : {}) };
   }
 }
 

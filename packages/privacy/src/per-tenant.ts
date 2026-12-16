@@ -1,0 +1,100 @@
+import type { OrmDriver } from '@spinajs/orm';
+
+import { erase, plannedWrites, touchedModels } from './erase.js';
+import type { EraseOptions, Erasure } from './erase.js';
+import { ErasureFailed, PrivacyConfigError } from './errors.js';
+import type { ErasureReport, ListenerFailure } from './listener.js';
+import type { ErasurePlan } from './plan.js';
+import { scopeOf } from './scope.js';
+import type { PersonalDataScope } from './scope.js';
+
+const textOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+/** A global subject whose erasure reaches a schema-mode tenant model, called across tenants: its rows sit in every tenant's schema. */
+export function perTenantRoute(scope: PersonalDataScope, e: Pick<Erasure, 'plan' | 'rows'>): boolean {
+  return !scope.isTenantModel(e.rows.model(e.plan.subject)) && scope.acrossTenants() && touchedModels(e.plan).some((m) => scope.placed(e.rows.model(m)));
+}
+
+export interface TenancySplit {
+  /** The models each tenant part writes. */
+  readonly tenantModels: ReadonlySet<string>;
+  /** The plan restricted to global models: it never reads a tenant model. */
+  readonly global: ErasurePlan;
+}
+
+/**
+ * Refuses the model shapes the route cannot serve, before any read (R1, R2), and splits the plan. Under schema isolation
+ * a key held in a global row names a different row in each tenant, so no global row may point into a tenant model the
+ * erasure touches; and whether a global outward row is shared would be held in every tenant.
+ */
+export function splitByTenancy(e: Pick<Erasure, 'plan' | 'graph' | 'rows' | 'subject'>, scope: PersonalDataScope): TenancySplit {
+  const { plan, graph, rows } = e;
+  const isTenant = (model: string): boolean => scope.isTenantModel(rows.model(model));
+  const touched = touchedModels(plan);
+  const intoTenant = graph.edges.find((edge) => touched.includes(edge.to) && isTenant(edge.to) && !isTenant(edge.from));
+  if (intoTenant) {
+    const { from, column, to } = intoTenant;
+    throw new PrivacyConfigError(`privacy: ${from}.${column} of the global model ${from} names rows of the tenant model ${to}; under schema isolation the same key names a different row in each tenant. Make ${from} a tenant model to erase ${e.subject} across tenants`);
+  }
+  for (const o of plan.outward.filter((x) => !isTenant(x.model))) {
+    const from = [...new Set(graph.edges.filter((edge) => edge.to === o.model && isTenant(edge.from)).map((edge) => edge.from))];
+    if (from.length > 0) {
+      throw new PrivacyConfigError(`privacy: ${o.model} is a global model that rows of the tenant models ${from.join(', ')} reference; whether the ${o.model} rows of ${e.subject} are shared is held in every tenant. Make ${o.model} a tenant model`);
+    }
+  }
+  const tenantModels = new Set(touched.filter(isTenant));
+  const global = (model: string): boolean => !tenantModels.has(model);
+  return {
+    tenantModels,
+    global: { ...plan, steps: plan.steps.filter((s) => global(s.model)), nullify: plan.nullify.filter((n) => global(n.model)), outward: plan.outward.filter((o) => global(o.model)) },
+  };
+}
+
+/** Before F5 lands: the caller-transaction check, on the global part's connections. */
+function refuseCallerTransaction(drivers: Iterable<OrmDriver>): void {
+  for (const driver of drivers) {
+    if (driver.CurrentTransaction !== undefined) {
+      throw new PrivacyConfigError(`privacy: erase() commits on each connection and tells its listeners after the commits; call it outside the transaction open on connection ${driver.Options.Name}`);
+    }
+  }
+}
+
+/**
+ * Every visited tenant's part inside that tenant, then the global part once, in the all-tenants scope. The global part's
+ * refusals run first, before any tenant is written: R1 keeps its keys from depending on tenant rows. R1 and R2 also
+ * leave no global row reached through a row a tenant part deletes or unlinks, so tenants first is the connection order
+ * across the parts. A failed tenant leaves the global part, and so the subject row, for a rerun.
+ */
+export async function erasePerTenant(e: Erasure, options: EraseOptions, scope: PersonalDataScope): Promise<ErasureReport> {
+  const { tenantModels, global } = splitByTenancy(e, scope);
+  const globalErasure: Erasure = { ...e, plan: global };
+  const { groups } = await plannedWrites(globalErasure);
+  // A dry run too, unlike a single-scope one: inside a tenant tenancy-orm refuses every statement under a transaction of the base connection.
+  refuseCallerTransaction(groups.keys());
+
+  const parts = new Map<string, ErasureReport>();
+  const audit: ListenerFailure[] = [];
+  const visit = await scope.eachTenant(async (tenant) => {
+    const part: Erasure = { ...e, scope: scopeOf(scope) };
+    try {
+      parts.set(tenant, await erase(part, options, tenantModels));
+    } catch (err) {
+      if (err instanceof ErasureFailed) audit.push(...err.audit);
+      parts.set(tenant, err instanceof ErasureFailed ? err.report : { subject: e.subject, dryRun: options.dryRun === true, scope: part.scope, steps: [], error: textOf(err) });
+      throw err;
+    }
+  });
+  const withParts = (report: ErasureReport): ErasureReport => ({ ...report, tenants: Object.fromEntries(parts), notVisited: visit.notVisited });
+
+  if (visit.failed.length > 0) {
+    const failed = visit.failed.map((f) => `${f.tenant} (${textOf(f.error)})`).join(', ');
+    const report = withParts({ subject: e.subject, dryRun: options.dryRun === true, scope: e.scope, steps: [] });
+    throw new ErasureFailed(`privacy: erasure of ${e.subject} failed in tenants ${failed}; the global steps did not run, rerun it`, report, audit, { cause: visit.failed[0].error });
+  }
+  try {
+    return withParts(await erase(globalErasure, options));
+  } catch (err) {
+    if (!(err instanceof ErasureFailed)) throw err;
+    throw new ErasureFailed(err.message, withParts(err.report), err.audit, { cause: err.cause });
+  }
+}
