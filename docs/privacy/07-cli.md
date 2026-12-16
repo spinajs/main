@@ -21,31 +21,28 @@ request. A failure prints its message on stderr and sets exit code 1; a failed e
 
 ## Tenant scope
 
-With `@spinajs/tenancy` installed every command takes `--tenant <id>` and `--all-tenants <reason>`
-(`TenantCliHook`), and import `@spinajs/privacy/tenancy` in the app so privacy tells tenant models apart. The scope
-rules are those of the service:
+With `@spinajs/tenancy` installed every command takes `--tenant <id>` and `--all-tenants <reason>` (`TenantCliHook`);
+import `@spinajs/privacy/tenancy` in the app so privacy tells tenant models apart. The scope rules are the service's:
 
 ```bash
 spinajs privacy:export members 42 --tenant acme          # a tenant-model subject: inside its tenant
 spinajs privacy:erase people 5 --all-tenants "DSR-118" -y   # a global subject with rows in tenant models
 ```
 
-Without the right option the command prints the refusal, for example
-`members:42 is a row of the tenant model Member: export it inside its tenant, runInTenant(id, ...) or --tenant <id>`,
-and exits with code 1.
+Without the right option the command exits with code 1 and prints the refusal, for example
+`members:42 is a row of the tenant model Member: export it inside its tenant, runInTenant(id, ...) or --tenant <id>`.
 
 ## privacy:export
 
-Prints the export of a subject as JSON, or writes it to `--out <file>`. The id is passed as text; the subject row is
-looked up by it and its stored key is used from there on. Prefer `--out`: an app that logs to the console writes its
-log lines to stdout too. The file is created readable by its owner only; an existing file is refused unless
-`--force` is given.
+Prints the export of a subject as JSON, or writes it to `--out <file>`, the better choice when the app logs to the
+console. The file is created readable by its owner only; an existing one is refused without `--force`. The id is
+passed as text; the subject row is looked up by it and its stored key is used from there on.
 
 ## privacy:erase
 
-Without `--yes` the command prints the run-time plan (the same lines as `privacy:plan`, with nullability read from the
-tables), writes nothing and exits with code 1. `--dry-run` applies every refusal and prints the row counts without
-writing; it wins over `--yes`. With `--yes` it erases and prints the counts per step and what stayed of the audit payloads:
+Without `--yes` the command prints the run-time plan (as `privacy:plan`, with nullability read from the tables),
+writes nothing and exits with code 1. `--dry-run`, which wins over `--yes`, applies every refusal and prints the
+row counts without writing. With `--yes` it erases and prints the counts per step and what stayed of the audit:
 
 ```text
 erased users:42 outside any tenant scope:
@@ -55,9 +52,8 @@ audit: erased on history
 audit: security not erasable, left as it is (<reason the listener gave>)
 ```
 
-When the erasure fails, stdout gets the message and stderr gets the `ErasureFailed` report as its last line, one line
-of JSON with the keys of every step. An app that logs to the console also writes its warnings to stderr, before the
-report. Keep it:
+When the erasure fails, stdout gets the message and stderr the `ErasureFailed` report as its last line: one line of
+JSON with the keys of every step, after any warnings a console logger writes. Keep it:
 
 ```bash
 spinajs privacy:erase users 42 -y 2> erase-users-42.json
