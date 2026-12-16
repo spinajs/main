@@ -1,10 +1,10 @@
 import 'mocha';
 import { expect } from 'chai';
-import { BaseSocketController, Command, SocketController } from '@spinajs/http-socket';
+import { BaseSocketController, Command, SocketController, SocketHub } from '@spinajs/http-socket';
 import { currentTenant, tenantChanged } from '@spinajs/tenancy';
 import type { MemoryTenantRegistry, TenantState } from '@spinajs/tenancy';
 import '../src/socket.js';
-import { TENANT_CLOSED_REASON, TenantSocketSweep } from '../src/socket-sweep.js';
+import { TENANT_CLOSED_REASON, TenantSocketSweep, storedTenant } from '../src/socket-sweep.js';
 import { seedTenants } from './support/source.js';
 import { call, connected, startSocketApp } from './support/sockets.js';
 import type { SocketApp } from './support/sockets.js';
@@ -164,6 +164,53 @@ describe('sockets of a tenant that is no longer active', function () {
         globex.release();
         await inFlight;
 
+        expect(await ended).to.deep.equal(ENDED);
+      } finally {
+        globex.restore();
+      }
+    });
+
+    it('shares one new pass among many changes of every tenant that arrive during a pass', async () => {
+      await open({ user: 'alice', tenant: 'acme' });
+      const acme = holdLookup('acme');
+      try {
+        const inFlight = (await app.app.resolve(TenantSocketSweep)).sweep();
+        await acme.reached;
+        for (let i = 0; i < 4; i += 1) await tenantChanged(undefined, app.app.container);
+        // The changes' listeners run detached: let them reach their wait on the pass in flight.
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        acme.release();
+        await inFlight;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        expect(acme.lookups()).to.equal(2);
+      } finally {
+        acme.restore();
+      }
+    });
+
+    it('runs its own pass on a change of every tenant when the pass in flight fails', async () => {
+      const acme = await open({ user: 'alice', tenant: 'acme' });
+      await open({ user: 'carol', tenant: 'globex' });
+      const hub = await app.app.resolve(SocketHub);
+      const server = [...hub.Connections.values()].find((c) => storedTenant(c.context) === 'globex');
+      if (server === undefined) throw new Error('no globex connection');
+      const disconnect = server.disconnect.bind(server);
+      server.disconnect = () => {
+        server.disconnect = disconnect;
+        throw new Error('disconnect failed');
+      };
+      const globex = holdLookup('globex');
+      try {
+        const inFlight = (await app.app.resolve(TenantSocketSweep)).sweep();
+        await globex.reached;
+        const ended = disconnectNotice(acme, BOUND_MS);
+        registry.set('acme', { state: 'suspended' });
+        registry.set('globex', { state: 'suspended' });
+        await tenantChanged(undefined, app.app.container);
+        globex.release();
+        let failed = false;
+        await inFlight.catch(() => (failed = true));
+        expect(failed).to.equal(true);
         expect(await ended).to.deep.equal(ENDED);
       } finally {
         globex.restore();
