@@ -1,4 +1,7 @@
 import 'mocha';
+import { rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { DI } from '@spinajs/di';
@@ -14,7 +17,7 @@ import { recordKnownBridges } from '../../src/lifecycle/known-bridges.js';
 import { requireRow, tenancyDriver } from '../../src/lifecycle/record.js';
 import type { TenantModel } from '../../src/models/TenantModel.js';
 import { clearTenants, seedTenant } from '../support/tenants.js';
-import { bootRowApp } from './support/app.js';
+import { bootMigratedApp, bootRowApp } from './support/app.js';
 import { RecordedEvents } from './support/events.js';
 import { MemoryTenantExportStore } from './support/export-store.js';
 
@@ -304,6 +307,31 @@ describe('the bridges an installation knows (READ-H-4)', function () {
         await next.dispose();
       } finally {
         await DI.RootContainer.restore(snapshot);
+      }
+    });
+  });
+
+  describe('written when the Orm of an application resolves', () => {
+    const filename = join(tmpdir(), `tenancy-orm-known-bridges-${process.pid}-${Date.now()}.sqlite`);
+
+    after(async () => {
+      await rm(filename, { force: true });
+    });
+
+    it('records a bridge registered before the Orm resolved, with no export or deletion', async () => {
+      // what migrate-up does before the application starts; in bootRowApp() alone the Orm resolves before the record table exists
+      await (await bootRowApp({}, undefined, filename)).dispose();
+
+      const app = await bootMigratedApp(filename, (c) => c.register(Present).as(TenantDataPart));
+      try {
+        // the registration's own write finds no Orm and waits for the next trigger
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        expect(DI.RootContainer.isResolved(Orm)).to.eq(false);
+
+        await app.resolve(Orm);
+        await recorded('test:present');
+      } finally {
+        await app.dispose();
       }
     });
   });
