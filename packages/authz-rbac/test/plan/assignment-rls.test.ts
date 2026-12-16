@@ -1,11 +1,12 @@
-import type { PlanRow } from '@spinajs/authz-orm/plan';
+import { PlanTermCompiler } from '@spinajs/authz-orm/plan';
+import type { PlanRow, RlsRow } from '@spinajs/authz-orm/plan';
 import { rlsRow } from '@spinajs/authz-orm';
 import { QueryContext, Wrapper } from '@spinajs/orm';
 import type { IWhereBuilder } from '@spinajs/orm';
 import * as chai from 'chai';
 import 'mocha';
 
-import { AUTHZ_ASSIGNMENT_TABLE, RbacAssignmentTerm, rbacPlanArgs } from '../../src/index.js';
+import { AUTHZ_ASSIGNMENT_TABLE, RBAC_ASSIGNMENT_PLAN_OP, RbacAssignmentTerm, applyRbacAssignment, applyRbacAssignmentRls, parseRbacPlanArgs, rbacPlanArgs } from '../../src/index.js';
 import type { RbacAssignmentPlanArgs } from '../../src/index.js';
 import { bootDb, rawQuery } from '../support/db.js';
 import type { TestDb } from '../support/db.js';
@@ -131,6 +132,36 @@ describe('rbac.assignment in a row level security policy (postgres)', function (
       expect(await rls(keys, a)).to.deep.equal(await builder(rbacPlanArgs({ ...a, subjects: keys })));
     }
     expect(await rls(keys, args())).to.deep.equal([1, 3, 5]);
+  });
+
+  it('gives a replacement term that delegates to the exported applyRbacAssignmentRls the policy of the built-in term', async () => {
+    // The composing term described in docs/authz-rbac/01-list-filter-term.md.
+    class ComposingTerm extends PlanTermCompiler {
+      readonly op = RBAC_ASSIGNMENT_PLAN_OP;
+      apply(a: unknown, where: IWhereBuilder<unknown>, row: PlanRow): void {
+        applyRbacAssignment(parseRbacPlanArgs(a), where, row);
+      }
+      applyRls(a: unknown, where: IWhereBuilder<unknown>, row: RlsRow): void {
+        applyRbacAssignmentRls(parseRbacPlanArgs(a), where, row);
+      }
+    }
+    const composing = new ComposingTerm();
+    const row = rlsRow(db.driver, { type: 'task', table: TASK, idColumn: 'id', relations: relationsOf({ owner: { column: 'owner_id' } }), ancestorTable: ANCESTOR });
+    const policy = (t: RbacAssignmentTerm | ComposingTerm, a: RbacAssignmentPlanArgs) =>
+      db.driver
+        .schema()
+        .createPolicy('spina_task_read', TASK, (p) => {
+          p.for('SELECT').where(function (this: IWhereBuilder<unknown>) {
+            t.applyRls(a, this, row);
+          });
+        })
+        .toDB();
+    const tagHolders = [{ roles: ['billing', 'member'] }];
+    for (const a of [args(), args({ roles: [{ role: 'blocked' }], global: true, deny: true }), args({ roles: [{ role: 'billing', tag: 'paid' }], tagHolders }), args({ roles: [{ role: 'member', relation: 'owner' }] })]) {
+      const built = policy(composing, a);
+      expect(built.expression).to.contain('CREATE POLICY');
+      expect(built).to.deep.equal(policy(term, a));
+    }
   });
 
   it('matches nothing without session keys (fail closed)', async () => {
