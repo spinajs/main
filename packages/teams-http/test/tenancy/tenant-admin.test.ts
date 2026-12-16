@@ -79,6 +79,16 @@ describe('the tenant admin routes of tenancy-http', function () {
     expect((await as(acmeMember).get('/tenants/acme')).status).to.eq(200);
   });
 
+  it('answers a body or query its schema refuses with 400, before the lifecycle runs', async () => {
+    const op = as(operator);
+    expect((await op.post('/tenants', { name: 'no id' })).status).to.eq(400);
+    expect((await op.post('/tenants/acme/suspend', { reason: ' ' })).status).to.eq(400);
+    expect((await op.post('/tenants/acme/delete', { reason: 'x', confirm: 'acme', keepExport: 'yes' })).status).to.eq(400);
+    expect((await as(acmeAdmin).post('/tenants/acme/members', { type: 'user' })).status).to.eq(400);
+    expect((await as(acmeAdmin).del('/tenants/acme/settings')).status).to.eq(400);
+    expect((await as(acmeMember).get('/tenants/acme')).status).to.eq(200);
+  });
+
   it('lists at most 100 tenants a page, from the id after', async () => {
     const prefix = uniq('page');
     const op = as(operator);
