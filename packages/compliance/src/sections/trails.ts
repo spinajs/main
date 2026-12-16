@@ -1,4 +1,4 @@
-import type { AuditKind, StoredAuditEvent } from '@spinajs/audit';
+import type { AuditKind, AuditPage, StoredAuditEvent } from '@spinajs/audit';
 import { InvalidOperation } from '@spinajs/exceptions';
 
 import type { EvidenceOptions, EvidenceWindow } from '../bundle.js';
@@ -47,28 +47,27 @@ export interface TrailFilter {
 
 /**
  * Hands every page of the window's matching events to `visit`, trail by trail in name order, so a section keeps counters
- * and not the events. Returns the trails this application cannot read (no reader, a store that is not registered).
+ * and not the events. Each trail is read on every connection that holds its table (`sinceEach`); `connection` is
+ * undefined for the trail's own. Returns the trails this application cannot read (no reader, a store that is not registered).
  */
-export async function eachPage(audit: AuditModule, window: EvidenceWindow, options: EvidenceOptions, filter: TrailFilter, visit: (trail: string, page: readonly StoredAuditEvent[]) => void): Promise<UnreadableTrail[]> {
+export async function eachPage(audit: AuditModule, window: EvidenceWindow, options: EvidenceOptions, filter: TrailFilter, visit: (trail: string, page: readonly StoredAuditEvent[], connection: string | undefined) => void): Promise<UnreadableTrail[]> {
   const query = { ...filter, from: window.from, to: window.to, limit: PAGE, ...(options.scope === 'all' ? { allScopes: true as const } : {}) };
   const unreadable: UnreadableTrail[] = [];
   for (const name of [...audit.trailNames()].sort()) {
-    for (let seq = 0, first = true; ; first = false) {
-      let page: readonly StoredAuditEvent[];
-      try {
-        page = await audit.audit().trail(name).since(seq, query);
-      } catch (e) {
-        // A trail without a reader fails its first read; a failure after that is a real read error.
-        if (first && (e instanceof audit.AuditNotSupported || e instanceof audit.AuditConfigError)) {
-          unreadable.push({ trail: name, reason: e.message });
-          break;
-        }
-        throw e;
+    let pages: AsyncGenerator<AuditPage>;
+    let next: IteratorResult<AuditPage>;
+    try {
+      pages = audit.audit().trail(name).sinceEach(0, query);
+      next = await pages.next();
+    } catch (e) {
+      // A trail without a reader fails its first read; a failure after that is a real read error.
+      if (e instanceof audit.AuditNotSupported || e instanceof audit.AuditConfigError) {
+        unreadable.push({ trail: name, reason: e.message });
+        continue;
       }
-      visit(name, page);
-      if (page.length < PAGE) break;
-      seq = page[page.length - 1].seq;
+      throw e;
     }
+    for (; next.done !== true; next = await pages.next()) visit(name, next.value.events, next.value.connection);
   }
   return unreadable;
 }
@@ -76,7 +75,7 @@ export async function eachPage(audit: AuditModule, window: EvidenceWindow, optio
 /** `principalKey` is `type:id` with `:` escaped in the type. */
 export const actorType = (actor: string): string => (actor.includes(':') ? actor.slice(0, actor.indexOf(':')) : actor);
 
-export const refOf = (trail: string, e: StoredAuditEvent): EventRef => ({ trail, seq: e.seq, at: e.at.toISOString(), action: e.action, actor: e.actor, ...(e.subject === undefined ? {} : { subject: e.subject }), outcome: e.outcome });
+export const refOf = (trail: string, connection: string | undefined, e: StoredAuditEvent): EventRef => ({ trail, ...(connection === undefined ? {} : { connection }), seq: e.seq, at: e.at.toISOString(), action: e.action, actor: e.actor, ...(e.subject === undefined ? {} : { subject: e.subject }), outcome: e.outcome });
 
 /** Counts rows under a composite key, sorted by that key. */
 export class Tally<T extends object> {

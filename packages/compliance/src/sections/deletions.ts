@@ -29,8 +29,8 @@ export interface DeletionsData {
   readonly unreadable: readonly UnreadableTrail[];
 }
 
-const erasureOf = (trail: string, e: StoredAuditEvent): ErasureRef => {
-  const { subject, ...ref } = refOf(trail, e);
+const erasureOf = (trail: string, connection: string | undefined, e: StoredAuditEvent): ErasureRef => {
+  const { subject, ...ref } = refOf(trail, connection, e);
   return { ...ref, ...(subject === undefined ? {} : { subjectType: subject.type }), ...(typeof e.data.redacted === 'number' ? { redacted: e.data.redacted } : {}) };
 };
 
@@ -52,10 +52,10 @@ export class DeletionsSource extends EvidenceSource {
     const subjectErasures: ErasureRef[] = [];
     const dataSubjectErasures: ErasureRef[] = [];
     const privacyErasures: ErasureRef[] = [];
-    const unreadableErasures = await eachPage(audit, window, options, { kinds: ['custom'], actions: [audit.ERASURE.action, PRIVACY_ERASURE] }, (trail, page) => {
+    const unreadableErasures = await eachPage(audit, window, options, { kinds: ['custom'], actions: [audit.ERASURE.action, PRIVACY_ERASURE] }, (trail, page, connection) => {
       for (const e of page) {
-        if (e.action === PRIVACY_ERASURE) privacyErasures.push(erasureOf(trail, e));
-        else if (audit.isErasureRecord(e)) (e.subject?.type === DATA_SUBJECT ? dataSubjectErasures : subjectErasures).push(erasureOf(trail, e));
+        if (e.action === PRIVACY_ERASURE) privacyErasures.push(erasureOf(trail, connection, e));
+        else if (audit.isErasureRecord(e)) (e.subject?.type === DATA_SUBJECT ? dataSubjectErasures : subjectErasures).push(erasureOf(trail, connection, e));
       }
     }).catch(fail);
     const unreadable = new Map([...unreadableDeletes, ...unreadableErasures].map((u) => [u.trail, u]));

@@ -11,7 +11,7 @@ import type { TestApp } from '@spinajs/testing';
 
 import { DeletionsSource, DenialsSource, IntegritySource, PersonalReadsSource, SecuritySource, collectEvidence } from '../src/index.js';
 import type { EvidenceOptions } from '../src/index.js';
-import { MemoryDecisionLog, REPORT, REPORTS, decision, event, inTenant, seed } from './fixtures/logs.js';
+import { ELSEWHERE, MemoryDecisionLog, REPORT, REPORTS, decision, event, inTenant, seed, seedElsewhere } from './fixtures/logs.js';
 import { manifestWith } from './fixtures/manifest.js';
 import { auditModule, eachPage, notInstalled } from '../src/sections/trails.js';
 
@@ -100,6 +100,30 @@ describe('activity evidence sections', function () {
       ['default', 1],
       ['history', 1],
     ]);
+  });
+
+  it('reads every connection that holds a trail table: events and erasure records written elsewhere are counted, and their refs name the connection', async () => {
+    // Written elsewhere first, so at the same time the other connection's seq is the lower one.
+    await seedElsewhere('default', [
+      event({ kind: 'read', action: 'patient.read', subject: { type: 'patients', id: '2' }, at: new Date('2026-11-14T10:00:00Z') }),
+      event({ kind: 'read', action: 'patient.read', subject: { type: 'patients', id: '3' } }),
+      event({ kind: 'data', action: 'delete', subject: { type: 'orders', id: '7' } }),
+      event({ ...ERASURE, subject: { type: 'orders', id: '7' }, data: { redacted: 3 } }),
+    ]);
+    await seed('default', [event({ kind: 'read', action: 'patient.read', subject: { type: 'patients', id: '1' } })]);
+
+    const reads = (await new PersonalReadsSource().collect(manifest, window, all))!.data;
+    expect(reads.total).to.equal(3);
+    expect(reads.first.map((e) => [e.subject?.id, e.connection])).to.deep.equal([
+      ['2', ELSEWHERE],
+      ['1', undefined],
+      ['3', ELSEWHERE],
+    ]);
+    expect(reads.first[1]).to.not.have.property('connection');
+
+    const deletions = (await new DeletionsSource().collect(manifest, window, all))!.data;
+    expect(deletions.deletes).to.deep.equal([{ subjectType: 'orders', count: 1 }]);
+    expect(deletions.subjectErasures.map((e) => [e.trail, e.connection, e.subjectType, e.redacted])).to.deep.equal([['default', ELSEWHERE, 'orders', 3]]);
   });
 
   it('optional @spinajs/audit: only a missing @spinajs/audit itself means not installed', () => {
