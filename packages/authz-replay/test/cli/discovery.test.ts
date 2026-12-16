@@ -44,7 +44,7 @@ const dir = process.argv[1];
 const { AuthzReplayCommand } = await import(pathToFileURL(join(dir, 'replay.js')).href);
 const cmd = new AuthzReplayCommand();
 let seen = null;
-cmd.Container = { resolve: async () => { seen ??= (DI.getRegisteredTypes('__models__') ?? []).map((m) => m.name); throw new Error('no orm here'); } };
+cmd.Container = { resolve: async (type) => { seen ??= { first: type.name, models: (DI.getRegisteredTypes('__models__') ?? []).map((m) => m.name) }; throw new Error('no orm here'); } };
 await cmd.execute('0190a4b2-0000-7000-8000-000000000000', {});
 process.exitCode = 0;
 console.log(JSON.stringify(seen));
@@ -75,6 +75,8 @@ describe('authz-replay cli discovery', function () {
 
   it('authz:replay registers the decision log model before it boots the ORM', () => {
     const stdout = execFileSync(process.execPath, ['--input-type=module', '-e', MODELS_AT_ORM_BOOT, COMMANDS], { cwd: PKG_ROOT, encoding: 'utf8' });
-    expect(lastJson(stdout)).to.include('AuthzDecisionLogEntry');
+    const seen = lastJson(stdout);
+    expect(seen).to.have.property('first', 'Orm');
+    expect(seen).to.have.property('models').that.includes('AuthzDecisionLogEntry');
   });
 });

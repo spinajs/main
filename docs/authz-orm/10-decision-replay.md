@@ -65,7 +65,7 @@ spinajs authz:replay <decisionId> [-f text|json] [--max-changes <n>] [--fail-on 
 | --- | --- |
 | `<decisionId>` | the record's UUIDv7, the `decisionId` of its 403 |
 | `-f, --format` | `text` (default): the verdict, the outcome, the policy, `missing`, `divergence` and the tree indented; `json`: the `ReplayReport` |
-| `--max-changes <n>` | changes after the decision to scan; default `authz.replay.maxChanges`, capped at 500,000 |
+| `--max-changes <n>` | history changes after the decision to scan; default `replay.domains.authz.maxChanges`, else `replay.maxChanges`, capped at 500,000 |
 | `--fail-on` | exit code 1 at this verdict or a worse one (`faithful` < `divergent` < `unreplayable`); default `divergent`, `never` always exits 0 |
 
 An unknown id prints `authz:replay: no decision <id> in the decision log` and exits 1. The command runs as SYSTEM, waits while `concurrency` replays run in the process, and never opens a transaction.
