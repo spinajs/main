@@ -2,11 +2,14 @@ import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { DI } from '@spinajs/di';
-import { InvalidArgument } from '@spinajs/exceptions';
-import { MIGRATION_TABLE_NAME, PlacementMigrations, QueryContext } from '@spinajs/orm';
+import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
+import { MIGRATION_TABLE_NAME, MigrationRunner, OrmException, PlacementMigrations, QueryContext } from '@spinajs/orm';
 import { runAcrossTenants, runInTenant } from '@spinajs/tenancy';
+import sinon from 'sinon';
 
 import { DefaultTenantLifecycle, SchemaTenantProvisioner, TENANTS_TABLE, TenantLifecycle, TenantPlacementMigrations } from '../../src/index.js';
+import { migrateTenantSchema } from '../../src/lifecycle/placement.js';
+import { requireRow } from '../../src/lifecycle/record.js';
 import { clearTenants, seedTenant } from '../support/tenants.js';
 import { seedLifecycle } from './support/app.js';
 import { bootSchemaApp } from './support/schema-app.js';
@@ -105,5 +108,47 @@ describe('migrate-up for the tenants', function () {
     expect(report.outcomes[0].error)
       .to.include('LcpDocuments_2026_12_01_00_00_01 on connection')
       .and.include('for tenant "kappa" record what happened with spinajs tenant:migrate-resolve kappa LcpDocuments_2026_12_01_00_00_01 --applied | --rolled-back');
+  });
+
+  it('stops provision() at its migrate step with the hint for the tenant id, and keeps the ORM error as the cause', async () => {
+    await seedTenant({ id: 'kappa', slug: 'kappa', name: 'Kappa', state: 'provisioning', placement: { kind: 'schema', schema: 't_kappa' } });
+    await seedLifecycle('kappa', { schemaToken: T1, operation: { kind: 'provision', done: ['record', 'placement'], startedAt: new Date().toISOString() } });
+    await new SchemaTenantProvisioner().create(placed.base, 't_kappa', 'kappa', T1);
+    await migrateTenantSchema(placed.orm, 't_kappa', 'kappa');
+    await placed.base.executeOnDb(`UPDATE t_kappa.${MIGRATION_TABLE_NAME} SET "FinishedAt" = NULL, "Logs" = 'boom' WHERE "Migration" = 'LcpDocuments_2026_12_01_00_00_01'`, [], QueryContext.Update);
+
+    const err: unknown = await lifecycle.provision({ id: 'kappa', slug: 'kappa', name: 'Kappa' }).then(() => undefined, (e: unknown) => e);
+
+    expect(err).to.be.instanceOf(InvalidOperation);
+    expect((err as Error).message).to.include('failed previously').and.include('tenant:migrate-resolve kappa LcpDocuments_2026_12_01_00_00_01 --applied | --rolled-back');
+    expect((err as Error).cause).to.be.instanceOf(OrmException);
+    const failed = (await requireRow('kappa')).lifecycleRecord().operation?.failed;
+    expect([failed?.step, failed?.message.includes('tenant:migrate-resolve kappa ')]).to.deep.eq(['migrate', true]);
+  });
+
+  it('rethrows the very error of a failed run when no migration is FAILED, or when the status cannot be read', async () => {
+    await lifecycle.provision({ id: 'kappa', slug: 'kappa', name: 'Kappa' });
+    const boom = new Error('connection reset');
+    const up = sinon.stub(MigrationRunner.prototype, 'up').rejects(boom);
+    try {
+      expect(await migrateTenantSchema(placed.orm, 't_kappa', 'kappa').then(() => undefined, (e: unknown) => e)).to.eq(boom);
+
+      await placed.base.executeOnDb(`UPDATE t_kappa.${MIGRATION_TABLE_NAME} SET "FinishedAt" = NULL, "Logs" = 'boom' WHERE "Migration" = 'LcpDocuments_2026_12_01_00_00_01'`, [], QueryContext.Update);
+      const status = sinon.stub(MigrationRunner.prototype, 'status').rejects(new Error('status down'));
+      try {
+        expect(await migrateTenantSchema(placed.orm, 't_kappa', 'kappa').then(() => undefined, (e: unknown) => e)).to.eq(boom);
+      } finally {
+        status.restore();
+      }
+    } finally {
+      up.restore();
+    }
+  });
+
+  it('names tenant:migrate-resolve for a migration that fails in this run', async () => {
+    await lifecycle.provision({ id: 'kappa', slug: 'kappa', name: 'Kappa' });
+    // pending again while its table exists: the run's CREATE TABLE fails
+    await placed.base.executeOnDb(`DELETE FROM t_kappa.${MIGRATION_TABLE_NAME} WHERE "Migration" = 'LcpDocuments_2026_12_01_00_00_01'`, [], QueryContext.Delete);
+    await expect(migrateTenantSchema(placed.orm, 't_kappa', 'kappa')).to.be.rejectedWith(InvalidOperation, /failed on connection .*tenant:migrate-resolve kappa LcpDocuments_2026_12_01_00_00_01/);
   });
 });
