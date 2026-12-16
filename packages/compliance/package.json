@@ -55,14 +55,19 @@
   },
   "devDependencies": {
     "@spinajs/audit": "3.0.23",
+    "@spinajs/cli": "3.0.23",
     "@spinajs/log": "3.0.23",
     "@spinajs/testing": "3.0.23"
   },
   "peerDependencies": {
-    "@spinajs/audit": "3.0.23"
+    "@spinajs/audit": "3.0.23",
+    "@spinajs/cli": "3.0.23"
   },
   "peerDependenciesMeta": {
     "@spinajs/audit": {
+      "optional": true
+    },
+    "@spinajs/cli": {
       "optional": true
     }
   }

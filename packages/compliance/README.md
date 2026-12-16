@@ -17,4 +17,8 @@ const bundle = await collectEvidence(await readManifest('.spinajs/manifest.json'
   across tenants unless `{ scope: 'current' }` is passed. A section whose input the manifest lacks is left out and the
   bundle carries a note saying why.
 
+- `writeEvidence(bundle, dir)` writes one JSON file per section, `README.md` with the SOC 2, GDPR and ISO 27001
+  controls of each section (`CONTROL_MAP`) and `index.json` with the SHA-256 of every file;
+  `spinajs compliance:evidence --from <date> --to <date> --out <dir>` does both from the command line.
+
 Full documentation: [`docs/compliance`](../../docs/compliance/README.md).

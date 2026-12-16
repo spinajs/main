@@ -8,3 +8,5 @@ export * from './sections/deletions.js';
 export * from './sections/denials.js';
 export * from './sections/security.js';
 export * from './sections/integrity.js';
+export * from './controls.js';
+export * from './write.js';
