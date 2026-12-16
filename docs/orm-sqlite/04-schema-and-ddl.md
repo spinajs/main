@@ -104,8 +104,21 @@ SQLite has no `ALTER COLUMN`. `SqliteOrmDriver.execute()` runs an `alterTable()`
 3. With `PRAGMA foreign_keys` on, it throws `NotSupported` when another table has a foreign key to this one: dropping the table would delete or reject the referencing rows. See [Change a referenced table](#change-a-referenced-table-with-foreign-keys-enforced).
 4. Each modified column's definition is replaced by the compiled `ColumnQueryCompiler` body plus the clauses of the old definition the builder does not restate: `PRIMARY KEY` unless `primaryKey()`, `UNIQUE` unless `unique()`, `COLLATE` unless `collation()`, `CHECK` unless the new body has one, and every `REFERENCES`. A column the table lacks throws `OrmException`; a generated column throws `NotSupported`.
 5. It creates `<table>__rebuild` with the new definitions and the old table constraints, copies every row with `INSERT INTO ... SELECT`, drops the old table, renames the new one, and re-creates the table's indexes and triggers from their stored SQL.
+6. When the rename fails because a view, or a trigger of another table, names the table, the savepoint rolls back and the table is as it was. The driver then throws `NotSupported` naming those views and triggers, with SQLite's error as its cause: drop them first and create them again after. When none names the table, SQLite's own error is thrown unchanged. Nothing is refused up front, so a view that holds the table name only inside a string literal never blocks a rebuild.
+
+Steps 2 to 6 are `driver.rebuildTable(table, transform)`, public: `transform` receives the definitions of the `CREATE TABLE` body and returns the new ones.
 
 Type, nullability and default come from the builder alone, as with MySQL's `MODIFY`: restate `notNull()` and `default()` or they are dropped. Compiled on its own (`builder.toDB()`), a modify throws `NotSupported`, because no single statement expresses the rebuild.
+
+### Drop a unique key
+
+`driver.dropUnique(table, columns)` drops every unique key over exactly `columns`, in that order ([schema builder](../orm/09-schema-builder.md#drop-a-unique-key-the-database-named)). It reads `PRAGMA index_list`, in one transaction:
+
+- An index of origin `c` (`CREATE UNIQUE INDEX`) is dropped with `DROP INDEX`.
+- An index of origin `u` (a column `UNIQUE` or a table `UNIQUE (...)`) has no index SQLite lets you drop: the table is rebuilt without the clause, as `.modify()` rebuilds it, with the same refusals.
+- A partial index (`partial = 1`) and the primary key never match. With no match it throws `OrmException` and changes nothing.
+
+On a table another table references, with `PRAGMA foreign_keys` on, run it inside `schemaChangeTransaction()`; see [Change a referenced table](#change-a-referenced-table-with-foreign-keys-enforced).
 
 ### Other DDL
 
@@ -143,6 +156,7 @@ All registered by `SqliteOrmDriver.resolve()` in the connection's child containe
 | `ADD COLUMN` body | `SqliteAddColumnCompiler` (class token), new instance; resolved by `SqliteAlterColumnQueryCompiler._columnDefinition()` | `SqliteAddColumnCompiler` (exported) | | Register a subclass `.as(SqliteAddColumnCompiler)`. |
 | Column alteration | `AlterColumnQueryCompiler`, new instance | `SqliteAlterColumnQueryCompiler` (exported) | `SqlAlterColumnQueryCompiler` | Subclass; override `_add()`, `_rename()`, `_columnDefinition()`; return `null` to emit nothing. `_modify()` throws `NotSupported` and is reached only by compiling a modify on its own. |
 | Column modify | `SqliteOrmDriver.execute()`, protected `modifyByRebuild(builder)` | table rebuild | | Override `modifyByRebuild()` in a driver subclass. |
+| Unique keys | `TableKeyOperations`, new instance, resolved with `[driver]` by `dropUnique()` and `schemaChangeTransaction()` | `SqliteTableKeyOperations` (exported) | | Subclass; register it `.as(TableKeyOperations)`. |
 | Index | `IndexQueryCompiler`, new instance | `SqliteIndexQueryCompiler` (exported) | `SqlIndexQueryCompiler` (`DROP INDEX ... ON t`) | Subclass; override `compile()` or `_drop()`. |
 | Table alteration | `AlterTableQueryCompiler`, new instance | `SqlAlterTableQueryCompiler` from `@spinajs/orm-sql` | | Subclass `SqlAlterTableQueryCompiler`. |
 | `CREATE TABLE` | `TableQueryCompiler`, new instance | `SqliteTableQueryCompiler` (exported) | `SqlTableQueryCompiler` | Subclass; override `compile()`, `_columns()`, `_foreignKeys()`, `_primaryKeys()`, `_table()`. |
@@ -495,36 +509,36 @@ A subclass that sends the pragma after `super.connect()` keeps working, but leav
 
 ### Change a referenced table with foreign keys enforced
 
-`.modify()` refuses a table another table references while the pragma is on. Switch it off around the change, outside any transaction, and check the keys before switching it back on:
+`.modify()` and `dropUnique()` refuse a table another table references while the pragma is on. Run the change in `schemaChangeTransaction()`, outside any transaction:
 
 ```ts sample
-import { Migration, OrmMigration, QueryContext } from '@spinajs/orm';
-import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
+import { Migration, OrmDriver, OrmMigration } from '@spinajs/orm';
 
 @Migration('main')
 export class CustomersWidenName_2026_11_14_10_00_00 extends OrmMigration {
   // the pragma is ignored inside a transaction; needed under Mode PerMigration or PerRun
   public transaction = false;
 
-  public async up(connection: SqliteOrmDriver): Promise<void> {
-    await connection.executeOnDb('PRAGMA foreign_keys = OFF', [], QueryContext.Schema);
-    try {
+  public async up(connection: OrmDriver): Promise<void> {
+    await connection.schemaChangeTransaction(async () => {
       await connection.schema().alterTable('customers', (table) => {
         table.string('Name', 200).notNull().modify();
       });
-
-      const violations = (await connection.executeOnDb('PRAGMA foreign_key_check', [], QueryContext.Select)) as unknown[];
-      if (violations.length > 0) {
-        throw new Error('customers rebuild left rows with broken foreign keys');
-      }
-    } finally {
-      await connection.executeOnDb('PRAGMA foreign_keys = ON', [], QueryContext.Schema);
-    }
+    });
   }
 
   public async down(): Promise<void> {}
 }
 ```
+
+`schemaChangeTransaction(run)` on SQLite:
+
+- Outside a transaction, with the pragma on, it turns it off and reads it back. If it still reads on (the connection's one handle is inside a transaction another caller opened), it throws `NotSupported` and `run` never starts.
+- It runs `run` in a transaction and checks `PRAGMA foreign_key_check` before the commit. A row left without its parent throws `OrmException` naming the first rows, and the transaction rolls back.
+- It turns the pragma back on in a `finally`, whatever `run` did.
+- Inside a transaction it throws `NotSupported` while the pragma is on, and runs `run` as a savepoint while it is off.
+
+On the other engines it is a plain `transaction(run)`, so the same migration runs everywhere. The hand-written form, `PRAGMA foreign_keys = OFF`, the change, `PRAGMA foreign_key_check` and `PRAGMA foreign_keys = ON` from a migration with `transaction = false`, still works.
 
 ## Related
 

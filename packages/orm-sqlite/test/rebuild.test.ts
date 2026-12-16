@@ -3,11 +3,11 @@ import type { AlterColumnQueryBuilder } from '@spinajs/orm';
 import * as chai from 'chai';
 import 'mocha';
 
-import { createTableParts, definedColumn, modifiedDefinition } from '../src/rebuild.js';
+import { createTableParts, definedColumn, modifiedDefinition, withoutUnique } from '../src/rebuild.js';
 
 const expect = chai.expect;
 
-const column = (spec: Partial<AlterColumnQueryBuilder>) => ({ Name: 'c', PrimaryKey: false, Unique: false, Collation: '', ...spec }) as AlterColumnQueryBuilder;
+const column = (spec: Partial<AlterColumnQueryBuilder>) => ({ Name: 'c', PrimaryKey: false, Unique: false, Collation: '', ...spec } as AlterColumnQueryBuilder);
 
 describe('sqlite table rebuild', () => {
   it('splits a table body at its top-level commas', () => {
@@ -37,5 +37,30 @@ describe('sqlite table rebuild', () => {
 
   it('refuses a generated column', () => {
     expect(() => modifiedDefinition('`g` INTEGER GENERATED ALWAYS AS (a + 1)', column({ Name: 'g' }), '`g` INTEGER')).to.throw(NotSupported);
+  });
+});
+
+describe('sqlite withoutUnique', () => {
+  it('removes only the UNIQUE of a column', () => {
+    expect(withoutUnique(['"id" INTEGER PRIMARY KEY', '"slug" VARCHAR(64) NOT NULL UNIQUE', '"name" TEXT'], ['slug'])).to.deep.equal(['"id" INTEGER PRIMARY KEY', '"slug" VARCHAR(64) NOT NULL', '"name" TEXT']);
+    expect(withoutUnique(["`slug` TEXT UNIQUE ON CONFLICT REPLACE DEFAULT 'x'"], ['slug'])).to.deep.equal(["`slug` TEXT DEFAULT 'x'"]);
+  });
+
+  it('removes a table UNIQUE over the columns in order, and keeps it for another order', () => {
+    expect(withoutUnique(['"a" INT', '"b" INT', 'UNIQUE("a","b")'], ['a', 'b'])).to.deep.equal(['"a" INT', '"b" INT']);
+    expect(withoutUnique(['"a" INT', '"b" INT', 'UNIQUE("a","b")'], ['b', 'a'])).to.equal(undefined);
+  });
+
+  it('leaves UNIQUE inside a CHECK or a DEFAULT text alone', () => {
+    expect(withoutUnique(["`slug` TEXT DEFAULT 'UNIQUE' CHECK (slug <> 'UNIQUE')", "CHECK (slug <> 'UNIQUE (slug)')"], ['slug'])).to.equal(undefined);
+  });
+
+  it('removes a named UNIQUE with its name', () => {
+    expect(withoutUnique(['"slug" TEXT', 'CONSTRAINT uq UNIQUE (slug)'], ['slug'])).to.deep.equal(['"slug" TEXT']);
+    expect(withoutUnique(['"slug" TEXT NOT NULL CONSTRAINT uq_slug UNIQUE'], ['slug'])).to.deep.equal(['"slug" TEXT NOT NULL']);
+  });
+
+  it('returns undefined when there is no such UNIQUE', () => {
+    expect(withoutUnique(['"slug" TEXT UNIQUE', '"code" TEXT', 'UNIQUE (slug, code)'], ['code'])).to.equal(undefined);
   });
 });

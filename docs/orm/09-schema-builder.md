@@ -221,7 +221,7 @@ await driver.schemaChangeTransaction(async () => {
 | PostgreSQL, PGlite | `ALTER TABLE ... DROP CONSTRAINT` for a constraint, `DROP INDEX` otherwise, in one transaction |
 | MySQL | `DROP INDEX ... ON`; MySQL DDL commits on its own, so there is no transaction |
 | MSSQL | `ALTER TABLE ... DROP CONSTRAINT` for a constraint, `DROP INDEX ... ON` otherwise, in one transaction |
-| SQLite | not supported: throws `NotSupported` |
+| SQLite | `DROP INDEX` for a `CREATE UNIQUE INDEX`; a column or table `UNIQUE` by rebuilding the table without it. `schemaChangeTransaction()` turns `PRAGMA foreign_keys` off around the change and checks the keys before the commit; see [SQLite](../orm-sqlite/04-schema-and-ddl.md#drop-a-unique-key) |
 
 A driver supplies both through a `TableKeyOperations` subclass registered in its container; without one `dropUnique()` throws `NotSupported` naming the driver class.
 
@@ -400,7 +400,7 @@ See the dialect pages for the details: [MySQL](../orm-mysql/06-schema-views-and-
 | --- | --- | --- | --- |
 | `DefaultValueBuilder<T>` | Builds the `DEFAULT` clause of a column; `ColumnQueryBuilder.default()` resolves it with the column as its owner. | `SqlDefaultValueBuilder` from `@spinajs/orm-sql` | Register a subclass against `DefaultValueBuilder` in the driver's container. |
 | Schema compilers (`TableQueryCompiler`, `AlterTableQueryCompiler`, `ColumnQueryCompiler`, `IndexQueryCompiler`, `CreateViewCompiler`, `EventQueryCompiler`, ...) | Turn a builder into SQL. | The `Sql*` compilers of `@spinajs/orm-sql`, overridden per dialect | See [Architecture](12-architecture.md) and [overriding a compiler](../orm-sql/02-query-compilers.md#services-and-extension-points). |
-| `TableKeyOperations` | `@NewInstance()`, resolved with `[driver]` by `dropUnique()` and `schemaChangeTransaction()`. | One per driver: `PostgresTableKeyOperations`, `MySqlTableKeyOperations`, `MsSqlTableKeyOperations` | Subclass and register it `.as(TableKeyOperations)` in the driver's `resolve()`. |
+| `TableKeyOperations` | `@NewInstance()`, resolved with `[driver]` by `dropUnique()` and `schemaChangeTransaction()`. | One per driver: `PostgresTableKeyOperations`, `MySqlTableKeyOperations`, `MsSqlTableKeyOperations`, `SqliteTableKeyOperations` | Subclass and register it `.as(TableKeyOperations)` in the driver's `resolve()`. |
 | `ISupportedFeature` | `driver.supportedFeatures()`; `events` gates the event API, `nativeJson` tells whether `json()` is a JSON type or text. | Declared by each driver | Implement `supportedFeatures()` in a custom driver; see [Adding a new SQL dialect](../orm-sql/07-adding-a-sql-dialect.md#feature-flags). |
 
 ## Important behaviour
