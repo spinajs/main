@@ -83,6 +83,7 @@ export class OrmIdempotencyStore extends IdempotencyStore {
     positive('leaseMs', opts.leaseMs);
     plainKey(key);
     fitsColumn('fingerprint', opts.fingerprint);
+    fitsColumn('tenant', opts.tenant);
     try {
       return await this.take(key, opts);
     } catch (error) {
@@ -101,6 +102,7 @@ export class OrmIdempotencyStore extends IdempotencyStore {
       Reply: null,
       ExpiresAt: null,
       CreatedAt: opts.now,
+      Tenant: opts.tenant ?? null,
     };
 
     for (let attempt = 0; attempt < CLAIM_ATTEMPTS; attempt++) {
@@ -166,6 +168,27 @@ export class OrmIdempotencyStore extends IdempotencyStore {
       )
       .where(free(now));
     return Number(result.RowsAffected);
+  }
+
+  public override async forgetTenant(tenant: string, limit: number): Promise<number> {
+    for (;;) {
+      const rows = await onPrimary(IdempotencyKeyModel.where('Tenant', tenant).take(limit));
+      if (rows.length === 0) {
+        return 0;
+      }
+
+      const result = await IdempotencyKeyModel.destroy()
+        .whereIn(
+          'Key',
+          rows.map((row) => row.Key),
+        )
+        .where('Tenant', tenant);
+      const removed = Number(result.RowsAffected);
+      // a sweep took the selected rows meanwhile: 0 here would end the caller's loop while rows of the tenant remain
+      if (removed > 0) {
+        return removed;
+      }
+    }
   }
 }
 

@@ -2,11 +2,11 @@ import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import { FaultInjector, RowLease } from '@spinajs/durable';
 import { QueryContext, type OrmDriver } from '@spinajs/orm';
-import { InstanceStore, LeaseLostError, Workflow, WorkflowDefinition, WorkflowInstanceModel, WorkflowService, workflowDriver, type WorkflowContext } from '../../src/index.js';
+import { InstanceStore, LeaseLostError, Workflow, WorkflowDefinition, WorkflowInstanceModel, WorkflowService, deleteWorkflowTenantRows, scopedWorkflowDriver, workflowDriver, type WorkflowContext } from '../../src/index.js';
 import { engine } from '../support/engine.js';
 import { disposeTestEnv } from '../support/env.js';
 import { TestCrash, TestFaults } from '../support/faults.js';
-import { instance, pick, rejects, seedEvent, seedInstance, stepsOf, T0 } from '../support/rows.js';
+import { deferred, eventsOf, instance, pick, rejects, seedEvent, seedInstance, seedStep, stepsOf, T0 } from '../support/rows.js';
 import { bootRealDb, REAL_DB_TARGETS } from './real-db.js';
 
 let commits = 0;
@@ -204,6 +204,46 @@ for (const target of REAL_DB_TARGETS) {
       } finally {
         await sql('DROP TABLE IF EXISTS w04_deferred');
       }
+    });
+
+    it('a step journaled by a worker holding the instance while its tenant is deleted goes with it', async () => {
+      await seedInstance('race-1', { Tenant: 'acme', ClaimedBy: 'w', ClaimedUntil: T0 + 60_000, ClaimEpoch: 1 });
+      const held = deferred();
+      const go = deferred();
+      // what InstanceStore.fenced does: the fence UPDATE, then the journal row, in one transaction
+      const worker = scopedWorkflowDriver().transaction(async () => {
+        expect((await WorkflowInstanceModel.update({ UpdatedAt: T0 + 1 }).where({ Id: 'race-1', ClaimedBy: 'w', ClaimEpoch: 1 })).RowsAffected).to.equal(1);
+        held.resolve();
+        await go.promise;
+        await seedStep('race-1', 1, 'step:one#1');
+      });
+      await held.promise;
+      const deletion = deleteWorkflowTenantRows('acme');
+      await pause(500);
+      go.resolve();
+      await worker;
+      expect(await deletion).to.equal(1);
+      expect(await stepsOf('race-1')).to.deep.equal([]);
+    });
+
+    it('an event a signal writes while holding the instance as its tenant is deleted goes with it', async () => {
+      await seedInstance('race-2', { Tenant: 'acme', Status: 'waiting', WaitingFor: 'go' });
+      const held = deferred();
+      const go = deferred();
+      // what WorkflowService.signal does: the instance FOR UPDATE, then the event
+      const signal = scopedWorkflowDriver().transaction(async () => {
+        expect(await WorkflowInstanceModel.where('Id', 'race-2').forUpdate().first()).to.not.equal(undefined);
+        held.resolve();
+        await go.promise;
+        await seedEvent('race-2', 'go');
+      });
+      await held.promise;
+      const deletion = deleteWorkflowTenantRows('acme');
+      await pause(500);
+      go.resolve();
+      await signal;
+      expect(await deletion).to.equal(1);
+      expect(await eventsOf('race-2')).to.deep.equal([]);
     });
   });
 }

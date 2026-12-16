@@ -121,4 +121,25 @@ describe('postgres session setting conditions', function () {
     expect(() => driver.select().from('docs').whereInSessionRecords({ "i'd": 'owner' }, 'app.people')).to.throw(InvalidArgument);
     expect(() => driver.select().from('docs').whereInSessionRecords({}, 'app.people')).to.throw(InvalidArgument);
   });
+
+  it('compares a column with the text of a setting, an unset or empty one matching no row', () => {
+    const q = driver.select().from('docs').whereColumnIsSessionSetting('tenant_id', 'app.tenant').toDB();
+    expect(q.expression).to.eq(`SELECT * FROM "docs" WHERE "docs"."tenant_id" = NULLIF(current_setting('app.tenant', true), '')`);
+    expect(q.bindings).to.deep.eq([]);
+  });
+
+  it('asks whether the user running the statement holds a role', () => {
+    const q = driver.select().from('docs').whereMemberOfRole('app_ops').toDB();
+    expect(q.expression).to.eq(`SELECT * FROM "docs" WHERE pg_has_role(?, 'MEMBER')`);
+    expect(q.bindings).to.deep.eq(['app_ops']);
+    expect(() => driver.select().from('docs').whereMemberOfRole('')).to.throw(InvalidArgument);
+  });
+
+  // JSON.parse stands in for a JavaScript or JSON caller the compiler does not check.
+  for (const json of ['null', '42']) {
+    it(`refuses a role of ${json}`, () => {
+      const role: string = JSON.parse(json);
+      expect(() => driver.select().from('docs').whereMemberOfRole(role)).to.throw(InvalidArgument, /name the role/);
+    });
+  }
 });

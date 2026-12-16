@@ -232,9 +232,9 @@ export class BetaTenantsOnly extends BasePolicy {
 }
 ```
 
-## Sessions bound to a tenant
+## Sessions and API tokens bound to a tenant
 
-`@spinajs/authn-session` binds a session to the tenant scope it is issued, rotated, elevated or reissued in (`principal.authn.tenant`). After admitting the request's tenant, `TenantMiddleware` refuses a session principal whose session is bound to another tenant, to all tenants (`'*'`), or to none, with the route's tenant refusal (404, or 403 with `tenancy.http.unknownTenant: 403`). The binding is compared with the admitted tenant id exactly, so a session of `acme` is refused in `acme2`. A principal that did not come from a session, a token for example, is not checked here: `canEnter` decides for it. Routes declared `@NoTenant()` or `@AllTenants(reason)` admit no tenant and do not check the binding.
+`@spinajs/authn-session` binds a session to the tenant scope it is issued, rotated, elevated or reissued in (`principal.authn.tenant`). After admitting the request's tenant, `TenantMiddleware` refuses a session principal whose session is bound to another tenant, to all tenants (`'*'`), or to none, with the route's tenant refusal (404, or 403 with `tenancy.http.unknownTenant: 403`). The binding is compared with the admitted tenant id exactly, so a session of `acme` is refused in `acme2`. An API token of `@spinajs/authn-token` is bound to the tenant scope it was created in (`principal.authn.tenant`, the same member): a token bound to another tenant or to all tenants is refused the same way; a token bound to none (created outside any tenant, by `authn:token-create`, or before tenant binding) is not checked, and `canEnter` decides for it. The check is `assertCredentialTenant(principal, tenantId)`, exported for other entry points. Routes declared `@NoTenant()` or `@AllTenants(reason)` admit no tenant and do not check the binding.
 
 A session issued on a route without a tenant (a login at `app.example`) is bound to none. A tenant switcher binds it:
 
@@ -242,6 +242,8 @@ A session issued on a route without a tenant (a login at `app.example`) is bound
 // in an action of a route declared @NoTenant(), with the request's principal and session (req.storage.AuthnSession)
 await admitTenant(tenant, principal);                                              // TenantUnavailable when it may not enter
 const handle = await runInTenant(tenant, () => issuer.rotate(session.handle));     // send the new handle as the session cookie
+
+// POST /user/tokens on shop.acme.example: the new token works in acme only; sent to shop.globex.example it gets 404
 ```
 
 ## Rate limits

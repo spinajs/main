@@ -67,4 +67,10 @@ describe('session settings on a dialect without them', () => {
   it('refuses to switch row level security', () => {
     expect(() => connection().schema().rowSecurity('docs').enable().toDB()).to.throw(NotSupported, /row level security \(docs\)/);
   });
+
+  it('refuses a column compared with a setting, a role test and a policy read', () => {
+    expect(() => connection().select().from('docs').whereColumnIsSessionSetting('tenant_id', 'spina.tenant').toDB()).to.throw(NotSupported, /spina\.tenant/);
+    expect(() => connection().select().from('docs').whereMemberOfRole('ops').toDB()).to.throw(NotSupported, /ops/);
+    expect(() => connection().select().from('docs').wherePolicyExists('docs').toDB()).to.throw(NotSupported, /docs/);
+  });
 });
