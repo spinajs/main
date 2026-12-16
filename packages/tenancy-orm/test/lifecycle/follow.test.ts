@@ -70,6 +70,16 @@ describe('tenant connections follow the tenant change bus', function () {
     expect(['acme', 'beta', 'gamma'].filter((id) => placed.orm.Connections.has(`lcp@${id}`))).to.deep.eq(['acme', 'beta', 'gamma']);
   });
 
+  it('drops the connection of a tenant whose row another process removed', async () => {
+    await lifecycle.provision({ id: 'acme', slug: 'acme', name: 'acme' });
+    await open('acme');
+
+    await TenantModel.destroy().where('id', 'acme');
+    await tenantChanged('acme');
+
+    expect(await until(() => !placed.orm.Connections.has('lcp@acme'))).to.eq(true);
+  });
+
   it('drops the connection of a tenant this process suspended through the lifecycle, which also announces it on the bus', async () => {
     await lifecycle.provision({ id: 'gamma', slug: 'gamma', name: 'Gamma' });
     await lifecycle.provision({ id: 'delta', slug: 'delta', name: 'Delta' });

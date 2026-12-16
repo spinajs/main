@@ -155,9 +155,11 @@ the running code is refused the same way, until `migrate-up --tenant <id>` or `-
 migrations before the new code serves. `'serve'` lets such a tenant in.
 
 Every process that the `TenantChangeBus` reaches closes the connections of a tenant that is `deleting` or `deleted`, or
-that was given another schema, when the change is announced; the next statement of an active tenant opens it again. A
-change to `suspended` or `provisioning` closes nothing there: a seeder or an export of that tenant keeps its connection,
-and the tenant's requests, jobs and socket handshakes are refused anyway (see [Who is refused, and when](#who-is-refused-and-when)).
+that was given another schema, when the change is announced; the next statement of an active tenant opens it again.
+An announcement of a `suspended` or `provisioning` tenant closes nothing: a seeder or an export of that tenant keeps
+its connection, and the tenant's requests, jobs and socket handshakes are refused anyway (see
+[Who is refused, and when](#who-is-refused-and-when)). Only `suspend()` itself releases the tenant's connections, in
+the process that calls it.
 
 ## Domains
 
