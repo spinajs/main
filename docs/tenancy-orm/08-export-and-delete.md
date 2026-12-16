@@ -187,6 +187,7 @@ write nothing into an export.
 - `@spinajs/tenancy/idempotency` (part `idempotency`, order 910): the idempotency records claimed in the tenant, stored replies included. A record claimed before the migration `Idempotency_2026_12_02_00_00_00` names no tenant and stays until its TTL, as does the reply of a socket command.
 - `@spinajs/tenancy/queue` (part `outbox`, order 900): every outbox row of a message emitted inside the tenant; an unsent one is dropped, never sent. A row written later for a deleting or deleted tenant is not sent either: the outbox relay asks `TenantQueueHook` before it publishes a row, and drops it. This holds in every process that runs the outbox relay (`queue.outbox.relay`) and imports `@spinajs/tenancy/queue`; a relay process without it sends the row. A relay process that the tenant change bus does not reach may still send such a row for up to `tenancy.registryCacheMs` after the state changed; its consumer refuses it.
 - `@spinajs/tenancy/workflow` (part `workflow`, order 30): the tenant's workflow instances, with their steps and events.
+- `@spinajs/tenancy/scheduler` (part `scheduler`, order 20): the tenant's schedule instances and runs, with their attempts, steps and log.
 
 <!-- one line per control-plane part; the branches v4-tl-05a to v4-tl-05e each add theirs -->
 
