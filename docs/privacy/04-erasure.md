@@ -104,9 +104,13 @@ rerun the erasure, and tells no listener:
 - a report whose subject step (`User`, `blank` or `delete`) did not commit, such as the `ErasureFailed.report` of a
   failed connection: the subject's connection commits as late as it can, so the person's rows are still there, and an audit
   listener that forgets their history must not run before they are gone.
+- a report whose subject step holds no key of the person it names, such as `users:43` with the step of `users:42`, or
+  a step without `keys`: an edited or hand-written report would forget another person's history. This one says to
+  replay the report `erase()` returned. Erase with the key as stored (`42`, not `042`), so the report's subject and its
+  step's keys agree.
 
 A subject model without personal columns keeps its row and has no step of its own, nor a connection that commits last;
-its report is replayed when every step committed (a `shared` step never commits and is left out).
+its report is replayed when some step committed and every step did (a `shared` step never commits and is left out).
 
 ## Self-check
 
