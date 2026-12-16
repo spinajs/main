@@ -1,8 +1,13 @@
+import { InvalidOperation } from '@spinajs/exceptions';
+import { captureReadScope } from '@spinajs/orm';
+
 import { erase, plannedWrites, refuseCallerTransaction, touchedModels } from './erase.js';
 import type { EraseOptions, Erasure } from './erase.js';
 import { ErasureFailed, PrivacyConfigError } from './errors.js';
-import type { ErasureReport, ListenerFailure } from './listener.js';
+import { exportedRows, subjectRows } from './export.js';
+import type { ErasureReport, ListenerFailure, TenantNotVisited } from './listener.js';
 import type { ErasurePlan } from './plan.js';
+import type { Row } from './rows.js';
 import { scopeOf } from './scope.js';
 import type { PersonalDataScope } from './scope.js';
 
@@ -25,14 +30,14 @@ export interface TenancySplit {
  * a key held in a global row names a different row in each tenant, so no global row may point into a tenant model the
  * erasure touches; and whether a global outward row is shared would be held in every tenant.
  */
-export function splitByTenancy(e: Pick<Erasure, 'plan' | 'graph' | 'rows' | 'subject'>, scope: PersonalDataScope): TenancySplit {
+export function splitByTenancy(e: Pick<Erasure, 'plan' | 'graph' | 'rows' | 'subject'>, scope: PersonalDataScope, verb: 'erase' | 'export' = 'erase'): TenancySplit {
   const { plan, graph, rows } = e;
   const isTenant = (model: string): boolean => scope.isTenantModel(rows.model(model));
   const touched = touchedModels(plan);
   const intoTenant = graph.edges.find((edge) => touched.includes(edge.to) && isTenant(edge.to) && !isTenant(edge.from));
   if (intoTenant) {
     const { from, column, to } = intoTenant;
-    throw new PrivacyConfigError(`privacy: ${from}.${column} of the global model ${from} names rows of the tenant model ${to}; under schema isolation the same key names a different row in each tenant. Make ${from} a tenant model to erase ${e.subject} across tenants`);
+    throw new PrivacyConfigError(`privacy: ${from}.${column} of the global model ${from} names rows of the tenant model ${to}; under schema isolation the same key names a different row in each tenant. Make ${from} a tenant model to ${verb} ${e.subject} across tenants`);
   }
   for (const o of plan.outward.filter((x) => !isTenant(x.model))) {
     const from = [...new Set(graph.edges.filter((edge) => edge.to === o.model && isTenant(edge.from)).map((edge) => edge.from))];
@@ -88,4 +93,30 @@ export async function erasePerTenant(e: Erasure, options: EraseOptions, scope: P
     const report = withParts({ subject: e.subject, dryRun: options.dryRun === true, scope: e.scope, steps: [], error: textOf(err) });
     throw new ErasureFailed(`privacy: the tenant parts of ${e.subject} ran, but its global part failed before any write (${textOf(err)}); rerun it`, report, [], { cause: err });
   }
+}
+
+export interface PerTenantRows {
+  /** The global rows. */
+  readonly models: Record<string, Row[]>;
+  readonly tenants: Record<string, Record<string, Row[]>>;
+  readonly notVisited: readonly TenantNotVisited[];
+}
+
+/**
+ * The export of the per-tenant route: inside each tenant the whole plan's keys and the rows of its tenant models, then
+ * the global rows across tenants. A failed tenant fails the export: a partial Art. 15 answer is refused.
+ */
+export async function exportPerTenant(e: Pick<Erasure, 'plan' | 'graph' | 'rows' | 'registry' | 'subject' | 'key'>, scope: PersonalDataScope): Promise<PerTenantRows> {
+  const { tenantModels, global } = splitByTenancy(e, scope, 'export');
+  const read = (plan: ErasurePlan, only?: ReadonlySet<string>): Promise<Record<string, Row[]>> =>
+    captureReadScope().run(async () => exportedRows(e.rows, e.registry, plan, await subjectRows(e.rows, e.graph, plan, e.key), only));
+  const parts = new Map<string, Record<string, Row[]>>();
+  const visit = await scope.eachTenant(async (tenant) => {
+    parts.set(tenant, await read(e.plan, tenantModels));
+  });
+  if (visit.failed.length > 0) {
+    const failed = visit.failed.map((f) => `${f.tenant} (${textOf(f.error)})`).join(', ');
+    throw new InvalidOperation(`privacy: export of ${e.subject} failed in tenants ${failed}; a partial answer is refused, rerun it`, visit.failed[0].error);
+  }
+  return { models: await read(global), tenants: Object.fromEntries(parts), notVisited: visit.notVisited };
 }
