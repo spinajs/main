@@ -1,7 +1,8 @@
 import { DI } from '@spinajs/di';
-import { DeleteQueryBuilder, UpdateQueryBuilder, WriteObserver, createQuery } from '@spinajs/orm';
+import { InvalidOperation } from '@spinajs/exceptions';
+import { DeleteQueryBuilder, UpdateQueryBuilder, WriteObserver, createQuery, writeStatementOf } from '@spinajs/orm';
 import type { Constructor } from '@spinajs/di';
-import type { ModelBase, WriteStatement } from '@spinajs/orm';
+import type { ModelBase, QueryBuilder, WriteStatement } from '@spinajs/orm';
 
 import { PrivacyConfigError } from './errors.js';
 import { PrivacyListener } from './listener.js';
@@ -13,11 +14,17 @@ export interface PlannedStatement {
   readonly columns?: readonly string[];
 }
 
-function statementOf(s: PlannedStatement): WriteStatement {
-  if (s.columns === undefined) return { kind: 'delete', query: createQuery(s.model, DeleteQueryBuilder).query, model: s.model };
+function builderOf(s: PlannedStatement): QueryBuilder {
+  if (s.columns === undefined) return createQuery(s.model, DeleteQueryBuilder).query;
   const { query } = createQuery(s.model, UpdateQueryBuilder);
   query.update(Object.fromEntries(s.columns.map((c) => [c, null])));
-  return { kind: 'update', query, model: s.model };
+  return query;
+}
+
+function statementOf(s: PlannedStatement): WriteStatement {
+  const statement = writeStatementOf(builderOf(s));
+  if (statement === undefined) throw new InvalidOperation(`privacy: the history check built a statement of ${s.id} with no model`);
+  return statement;
 }
 
 /** The models whose writes a history-keeping `WriteObserver` takes, asked as authz-orm's history guard asks. */

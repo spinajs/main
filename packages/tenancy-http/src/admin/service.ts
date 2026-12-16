@@ -1,10 +1,10 @@
 import { AuthzService, GLOBAL } from '@spinajs/authz';
 import type { Principal } from '@spinajs/authz';
 import { Autoinject, DI, Injectable } from '@spinajs/di';
-import { InvalidArgument, InvalidOperation, ResourceNotFound } from '@spinajs/exceptions';
+import { InvalidArgument, ResourceNotFound } from '@spinajs/exceptions';
 import { tenantRegistry } from '@spinajs/tenancy';
 import type { TenantRecord } from '@spinajs/tenancy';
-import { TENANT_MODEL, TenantDomainService, TenantLifecycle, TenantSettingsService } from '@spinajs/tenancy-orm';
+import { TENANT_MODEL, TenantDomainService, TenantLifecycle, TenantSettingsService, TenantStateConflict } from '@spinajs/tenancy-orm';
 import type { ExportReport, MigrationReport } from '@spinajs/tenancy-orm';
 import { TENANT_SETTINGS_MANAGE, TenantMembership, tenantResource } from '@spinajs/tenancy-orm/authz';
 
@@ -12,9 +12,6 @@ import type { AddTenantMemberBody, CreateTenantBody, DeleteTenantBody, ExportTen
 import { TENANT_READ } from './names.js';
 
 const LIST_MAX = 100;
-
-/** The tenant is not in the state the request needs; the routes answer it with 409. */
-export class TenantStateConflict extends InvalidOperation {}
 
 /** What the admin routes do, apart from the HTTP: the controller only maps requests onto it. */
 @Injectable()
@@ -106,7 +103,8 @@ export class TenantAdminService {
     await this.Membership.remove(actor, id, { type, id: member });
   }
 
-  // The lifecycle refuses the other states too, but as a server error; a client asking too early gets 409.
+  // Narrower than the lifecycle, which also goes on with a deletion that stopped half way: over HTTP only a suspended
+  // tenant is deleted or resumed.
   private async suspended(id: string): Promise<void> {
     const { state } = await this.get(id);
     if (state !== 'suspended') throw new TenantStateConflict(`tenancy-http: tenant "${id}" is ${state}, not suspended`);
