@@ -42,11 +42,14 @@ from the manifest therefore lists no `nullify` step: every key into the rows of 
 read, erasure nullifies such a key when the column is nullable and refuses when it is not.
 
 Apart from nullability, the plan from the manifest is the plan erasure walks: the package's tests build both from
-the same models and compare them.
+the same models and compare them. The manifest is as current as the last `spinajs build`; `privacy:erase` without
+`--yes` prints the run-time plan, the one erasure walks.
 
 ```bash
 spinajs privacy:plan users
 ```
+
+For the models of the package's tests it prints (shortened):
 
 ```text
 erasure plan of User (users), referencing tables first:
