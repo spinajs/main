@@ -4,7 +4,7 @@ import 'mocha';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Orm, QueryMiddleware, UpdateQueryBuilder, WriteObserver } from '@spinajs/orm';
-import type { CaptureInterest, CapturedWrite, OrmDriver, QueryBuilder } from '@spinajs/orm';
+import type { CaptureInterest, CapturedWrite, OrmDriver, QueryBuilder, WriteStatement } from '@spinajs/orm';
 import { runAcrossTenants, runInTenant } from '@spinajs/tenancy';
 
 import { ErasureFailed, PrivacyConfigError, PrivacyListener, privacy } from '../src/index.js';
@@ -139,6 +139,18 @@ class History extends WriteObserver {
   }
 }
 
+class DeleteHistory extends WriteObserver {
+  public readonly keepsHistory = true;
+
+  public interest(statement: WriteStatement): CaptureInterest | undefined {
+    return statement.kind === 'delete' ? { columns: '*', transactional: false, unrecorded: [] } : undefined;
+  }
+
+  public observe(): Promise<void> {
+    return Promise.resolve();
+  }
+}
+
 class RequiredOnly extends PrivacyListener {
   public readonly required = true;
 
@@ -179,6 +191,11 @@ describe('erase with a history trail', function () {
     seen.length = 0;
     await eraseUser(42);
     expect(seen.sort()).to.deep.eq(['update Order', 'update User']);
+  });
+
+  it('asks the observers with the statement kind erasure writes: a history of deletes refuses only the deleted model', async () => {
+    await boot({ register: (c: IContainer) => c.register(DeleteHistory).as(WriteObserver) });
+    await expect(eraseUser(42)).to.be.rejectedWith(PrivacyConfigError, /history trail \(Newsletter\);/);
   });
 });
 
