@@ -12,7 +12,8 @@ const failed = row?.lifecycleRecord().operation?.failed; // { step, message, at 
 
 `TenantLifecycle` creates, suspends and resumes tenants; importing `@spinajs/tenancy-orm` registers
 `DefaultTenantLifecycle`. An operation names its tenant and runs outside a tenant scope (`TenantSwitchDenied` inside
-one). `export()` and `delete()` reject with `NotSupported` in this version. `migrate(id)` applies what a tenant's schema
+one). `export(id, { fs, path })` copies a tenant's data to a file store and `delete(id, { reason })` removes a tenant
+that no longer serves; both are described in [Export and deletion of a tenant](08-export-and-delete.md). `migrate(id)` applies what a tenant's schema
 misses and answers `{ status: 'migrated' | 'current' | 'skipped', executed }` (`skipped`: a tenant without a schema of
 its own).
 
@@ -44,8 +45,9 @@ reads the values its tenant sets at the paths `tenancy.config.overridable` lists
 they cannot be read the seeder does not run and its step fails.
 
 A `provisioning` row whose settings the schema refuses (written before `provision()` checked them, or before a schema
-change) cannot be resumed: the same input is refused by the check, other input as another input. `delete()` is not
-supported yet, so correct the row's `settings` through `TenantModel` and call `provision()` again with them.
+change) cannot be resumed: the same input is refused by the check, other input as another input. Correct the row's
+`settings` through `TenantModel` and call `provision()` again with them, or give the tenant up with `delete()`, which
+also takes a `provisioning` tenant whose provisioning stopped.
 
 A domain is checked before the row is written, so two tenants provisioned at the same moment can both list it. The
 registry then refuses that domain for both (`InvalidOperation`) until an operator removes it from one of the rows.
@@ -179,8 +181,9 @@ nothing and answers `false`, whatever state the row was read in; a move to `acti
 lifecycle record changed since the row was read; a move to `active` of a row whose lifecycle record
 names a deletion, or cannot be read, throws `InvalidOperation` instead (also for a `deleting` row). Neither call takes the lease: a suspension does not
 wait for a running operation and never writes the `lifecycle` record that operation holds. A suspension also closes
-the tenant's database connections in this process (`suspend()` releases them after the statement); other processes
-keep theirs until a tenant change bus ships, and refuse new work of the tenant as below.
+the tenant's database connections in this process (`suspend()` releases them after the statement); another process
+closes its own when the `TenantChangeBus` reaches it (with the default bus, none does), and every process refuses new
+work of the tenant as below.
 
 Refused, with the row left as it was:
 
