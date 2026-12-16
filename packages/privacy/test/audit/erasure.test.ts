@@ -163,7 +163,7 @@ describe('privacy/audit: erasure of audit payloads', function () {
     expect(report.audit?.notErasable[0].reason).to.match(/LogAuditStore.*cannot be read/);
     const records = MemoryAuditStore.events('default').filter((e) => e.action === 'privacy.erasure');
     expect(records.map((e) => [e.kind, e.subject, e.dataSubject])).to.deep.eq([['custom', { type: 'data_subject', id: 'users:42' }, undefined]]);
-    expect(records[0].data).to.deep.include({ partial: [], notErasable: ['security'] });
+    expect(records[0].data).to.deep.include({ subjectErased: true, partial: [], notErasable: ['security'] });
   });
 
   it('keeps the first privacy.erasure record readable through a second erasure', async () => {
@@ -307,7 +307,9 @@ describe('privacy/audit: an erasure that failed before the subject', function ()
     const [user] = await driver.select<Record<string, unknown>[]>().from('users').where('Id', 42);
     expect(user).to.include({ Email: 'ann@example.com' });
     expect(redactedOf(eventsOf('history', 'remote_notes', '1'))).to.not.include(false).and.not.be.empty;
-    expect(eventsOf('history', 'users', '42').filter((e) => e.action === 'update' && !e.redacted)).to.have.length(1);  });
+    expect(eventsOf('history', 'users', '42').filter((e) => e.action === 'update' && !e.redacted)).to.have.length(1);
+    expect(MemoryAuditStore.events('default').filter((e) => e.action === 'privacy.erasure').map((e) => e.data)).to.deep.eq([{ redacted: { default: 0, history: 2 }, subjectErased: false, partial: [], notErasable: ['security'] }]);
+  });
 
   it("forgets the committed rows of a customer, whose model has no personal columns, and keeps customers:1's while its notes remain", async () => {
     await boot({ ...auditOptions({ register: (c) => c.register(FailsUserWrites).as(QueryMiddleware) }), extra: [Customer, CustomerNote, RemoteCustomerNote] });

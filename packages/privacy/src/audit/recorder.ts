@@ -64,7 +64,7 @@ export class PrivacyAuditRecorder extends PrivacyListener {
     }
     // The committed part of a failed erasure: the person's rows remain, so only the rows written are forgotten.
     const { outcome, redacted } = await this.forget(event.subjectErased ? event.subject : undefined, keysByTable(event.report));
-    const data = { redacted, partial: outcome.partial.map((p) => p.trail), notErasable: outcome.notErasable.map((n) => n.trail) };
+    const data = { redacted, subjectErased: event.subjectErased, partial: outcome.partial.map((p) => p.trail), notErasable: outcome.notErasable.map((n) => n.trail) };
     await audit().record({ kind: 'custom', action: ERASURE_ACTION, subject: { type: 'data_subject', id: event.subject }, data }, { onFailure: 'reject' });
     return { audit: outcome };
   }

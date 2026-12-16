@@ -63,8 +63,10 @@ and then one record of the erasure as a whole goes to the default trail:
 
 ```json
 { "kind": "custom", "action": "privacy.erasure", "subject": { "type": "data_subject", "id": "users:42" },
-  "data": { "redacted": { "default": 0, "history": 7 }, "partial": [], "notErasable": ["security"] } }
+  "data": { "redacted": { "default": 0, "history": 7 }, "subjectErased": true, "partial": [], "notErasable": ["security"] } }
 ```
+
+`subjectErased: false` marks the record of a failed erasure's committed part: a rerun is pending.
 
 It has no `dataSubject` and is not the reserved `erasure` pair, so a later erasure of the same person does not blank
 it. An export writes `privacy.export` with `data: { rows }` in the same shape.
