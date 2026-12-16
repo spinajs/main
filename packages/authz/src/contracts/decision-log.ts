@@ -67,6 +67,42 @@ export abstract class DecisionLog {
   public abstract write(records: DecisionRecord[]): Promise<void>;
 }
 
+/** A page of the records logged from `from` to `to`, both inclusive; the next page starts `afterId` the last one. */
+export interface DecisionLogQuery {
+  readonly from: Date;
+  readonly to: Date;
+  readonly allowed?: boolean;
+  /** principalKey() */
+  readonly principal?: string;
+  readonly permission?: Permission;
+  readonly domain?: string;
+  readonly afterId?: string;
+  /** 1 to 1000. */
+  readonly limit: number;
+  /** Every tenant's records; refused by tenancy-orm inside a narrower scope. */
+  readonly allScopes?: true;
+}
+
+export interface DecisionLogSummary {
+  readonly total: number;
+  readonly denied: number;
+  readonly byPermission: Readonly<Record<string, { readonly allowed: number; readonly denied: number }>>;
+}
+
+/**
+ * Reads the decision log by time. Confined to the tenant scope it runs in: inside a tenant it reads that tenant's
+ * records only (not those logged outside any scope or across tenants). Outside any tenant scope (and inside
+ * `runAcrossTenants`) every read sees every tenant's records; `allScopes` states that intent and is refused inside a
+ * tenant. The confinement is `@spinajs/tenancy-orm`'s; without it every read sees every tenant. Not registered by
+ * `@spinajs/authz`.
+ */
+export abstract class DecisionLogReader {
+  /** Ordered by id: UUIDv7, so by the time the decision was made. */
+  public abstract list(query: DecisionLogQuery): Promise<readonly DecisionRecord[]>;
+
+  public abstract summary(range: { readonly from: Date; readonly to: Date; readonly domain?: string; readonly allScopes?: true }): Promise<DecisionLogSummary>;
+}
+
 /**
  * The hash of the policy a domain decides under. The policy IR (`@spinajs/authz-ir`) and the policy version store
  * register one; until then records carry `'unknown'`.

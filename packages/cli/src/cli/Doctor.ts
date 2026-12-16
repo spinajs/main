@@ -24,8 +24,8 @@ export class DoctorCommand extends CliCommand {
 
   public async execute(options: DoctorOptions): Promise<void> {
     // Loaded lazily: @spinajs/compiler is an optional peer, command discovery must not need it.
-    const { readManifest } = await import('@spinajs/manifest');
-    const { runDoctor, createDoctorContext, formatDiagnostics, ownFinding, summarize } = await import('@spinajs/compiler').catch((err: NodeJS.ErrnoException) => {
+    const { readManifest, appRootOf } = await import('@spinajs/manifest');
+    const { runDoctor, createDoctorContext, doctorRulesFor, formatDiagnostics, ownFinding, summarize } = await import('@spinajs/compiler').catch((err: NodeJS.ErrnoException) => {
       if (err.code === 'ERR_MODULE_NOT_FOUND') throw new Error('install @spinajs/compiler to use doctor', { cause: err });
       throw err;
     });
@@ -40,7 +40,8 @@ export class DoctorCommand extends CliCommand {
     if ('manifest' in read) {
       const config = options.config ? (this.Config.RootConfig as Record<string, unknown>) : undefined;
       const ctx = createDoctorContext(read.manifest, { cwd: process.cwd(), config });
-      diagnostics = runDoctor(read.manifest, ctx);
+      const { rules, diagnostics: unloaded } = await doctorRulesFor(appRootOf(read.manifest, process.cwd()));
+      diagnostics = [...unloaded, ...runDoctor(read.manifest, ctx, rules)];
       own = ownFinding(read.manifest, ctx.ownPackages);
     } else {
       diagnostics = [{ code: 'DOCTOR', severity: 'error', message: `Cannot read manifest ${path}: ${read.reason}; run spinajs build first` }];

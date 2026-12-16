@@ -6,6 +6,7 @@ import { defineSchedule, Scheduler, ScheduledTask, ScheduleModel, undefineSchedu
 import type { FakeClock } from '../src/index.js';
 import { bootTestEnv } from './support/env.js';
 import { queuedRun } from './support/fixtures.js';
+import { resetTestTenancy } from './support/tenancy.js';
 
 class Spanned extends ScheduledTask {
   public execute() {
@@ -18,6 +19,7 @@ describe('the run span of a tenant instance', () => {
   let spans: InMemorySpans;
 
   beforeEach(async () => {
+    resetTestTenancy();
     spans = useInMemorySpans();
     defineSchedule(Spanned, 'spanned', { manual: true });
     ({ clock } = await bootTestEnv({ now: '2026-01-05T10:00:00Z' }));

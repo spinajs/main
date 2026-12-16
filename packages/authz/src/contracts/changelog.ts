@@ -1,7 +1,7 @@
 import type { ResourceType } from './principal.js';
 
-/** The kinds of authz state the changelog records (G15). `column`: a relation column of an access resource row. */
-export const CHANGE_KINDS = Object.freeze(['tuple', 'assignment', 'membership', 'rule', 'policy', 'attribute', 'column'] as const);
+/** The kinds of authz state the changelog records (G15). `column`: a relation column of an access resource row; `acl`: a row of a resource adapter's access list (`fs_acl`). */
+export const CHANGE_KINDS = Object.freeze(['tuple', 'assignment', 'membership', 'rule', 'policy', 'attribute', 'column', 'acl'] as const);
 
 export type ChangeKind = (typeof CHANGE_KINDS)[number];
 

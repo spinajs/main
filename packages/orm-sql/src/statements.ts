@@ -376,16 +376,6 @@ function primaryKeyOf(model: ModelBase): unknown {
   return pk;
 }
 
-/** The filter createQuery or a relation query adds for a `@SoftDelete` or `@Archived` model, the one `withDeleted()` / `withArchived()` remove. */
-function isVisibilityFilter(statement: IQueryStatement, model: Constructor<ModelBase> | undefined): boolean {
-  if (statement.Scope !== true || !(statement instanceof WhereStatement) || model === undefined) {
-    return false;
-  }
-
-  const descriptor = extractModelDescriptor(model);
-  return [descriptor?.SoftDelete?.DeletedAt, descriptor?.Archived?.ArchivedAt].some((column) => column && statement.Column === column);
-}
-
 /**
  * The conversion `where()`, `whereIn()` and BETWEEN apply to each value compared with `column`: the model's declared
  * converter with its options, else one chosen by the value's class. Both are given the column's descriptor.
