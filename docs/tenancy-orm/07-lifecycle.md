@@ -16,6 +16,10 @@ one). `export()` and `delete()` reject with `NotSupported` in this version. `mig
 misses and answers `{ status: 'migrated' | 'current' | 'skipped', executed }` (`skipped`: a tenant without a schema of
 its own).
 
+A call refused because of the state the tenant is in, or because another operation of the tenant has not finished
+("is in the middle of ..."), throws `TenantStateConflict`, an `InvalidOperation` that `@spinajs/tenancy-orm` exports;
+importing `@spinajs/tenancy-http/admin` maps it to 409 on every http route. The other refusals below keep their own errors.
+
 ```ts
 const lifecycle = await DI.resolve(TenantLifecycle);
 const acme = await lifecycle.provision({ id: 'acme', slug: 'acme', name: 'Acme Ltd', domains: ['acme.example'] }); // state 'active'
@@ -32,7 +36,7 @@ without its tables; a provisioning killed after its schema was created completes
 `provisioning`, and its error reaches the caller (a seeder's error is wrapped in an `InvalidOperation` that names the
 seeder). Calling `provision()` again **with the same input** continues with the next step; another slug, name,
 placement, domains or settings is refused (`InvalidArgument`), so is an active tenant (`ResourceDuplicated`), a suspended or
-deleted one (`InvalidOperation`), and a slug or domain of another tenant (`ResourceDuplicated`). Two seeders with one
+deleted one (`TenantStateConflict`), and a slug or domain of another tenant (`ResourceDuplicated`). Two seeders with one
 `name` are refused before the row is written (`InvalidOperation`), and so are settings the configuration schema
 refuses at a path `tenancy.config.overridable` lists (`InvalidConfiguration`, from `checkTenantSettings`, which
 throws `InvalidOperation` while the configuration loads); keys at other paths are free-form settings and pass. The
@@ -164,7 +168,7 @@ given another schema when the change is announced; the next statement of an acti
 
 `provision({ domains })` and `TenantDomainService.set(id, domains)` lower-case the host names and refuse one that
 another tenant lists: the table cannot make a domain unique, so the write checks it. A `deleting` or `deleted`
-tenant's domains are not changed.
+tenant's domains are not changed (`TenantStateConflict`).
 
 ## Suspending and resuming
 
@@ -180,7 +184,7 @@ state and its reason are written together and of two calls at once only one chan
 writes it, `row.writeSuspension(to, suspension)`, makes only these two moves: for a tenant in any other state it changes
 nothing and answers `false`, whatever state the row was read in; a move to `active` also answers `false` when the
 lifecycle record changed since the row was read; a move to `active` of a row whose lifecycle record
-names a deletion, or cannot be read, throws `InvalidOperation` instead (also for a `deleting` row). Neither call takes the lease: a suspension does not
+names a deletion throws `TenantStateConflict` instead (also for a `deleting` row), and one that cannot be read `InvalidOperation`. Neither call takes the lease: a suspension does not
 wait for a running operation and never writes the `lifecycle` record that operation holds. A suspension also closes
 the tenant's database connections in this process (`suspend()` releases them after the statement); other processes
 keep theirs until a tenant change bus ships, and refuse new work of the tenant as below.
@@ -188,12 +192,12 @@ keep theirs until a tenant change bus ships, and refuse new work of the tenant a
 Refused, with the row left as it was:
 
 - an empty reason (`InvalidArgument`);
-- a tenant that is already suspended, also by a call a moment earlier (`InvalidOperation` "is already suspended"; the
+- a tenant that is already suspended, also by a call a moment earlier (`TenantStateConflict` "is already suspended"; the
   first reason stays);
-- a `provisioning`, `deleting` or `deleted` tenant (`InvalidOperation` "cannot go from ... to suspended"). A running
+- a `provisioning`, `deleting` or `deleted` tenant (`TenantStateConflict` "cannot go from ... to suspended"). A running
   provisioning is not interrupted; its tenant is refused traffic until it is active anyway;
 - a resume of a tenant that is not `suspended`, a `deleting` one included, and of a suspended tenant whose lifecycle
-  record names a deletion (`InvalidOperation`): a deletion that started is finished, never undone by a resume;
+  record names a deletion (`TenantStateConflict`): a deletion that started is finished, never undone by a resume;
 - a resume that a deletion overtook: the deletion wrote its record after the resume read the row (`ConcurrencyConflict`
   "the deletion of tenant ... started while it was resumed"). The lifecycle record as read is a condition of the
   resume's statement, so nothing is written, the tenant stays `suspended` and the deletion goes on;

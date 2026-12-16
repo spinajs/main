@@ -2,11 +2,13 @@ import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { accessDescriptorOf, extractorType } from '@spinajs/authz-http';
+import { DI } from '@spinajs/di';
+import { Conflict } from '@spinajs/http';
 import { InvalidArgument, ResourceNotFound } from '@spinajs/exceptions';
 import type { Principal, PrincipalRef } from '@spinajs/principal';
 import type { TenantRecord } from '@spinajs/tenancy';
 import { TenantMembership } from '@spinajs/tenancy-orm/authz';
-import { TenantLifecycle } from '@spinajs/tenancy-orm';
+import { TenantLifecycle, TenantStateConflict as LifecycleStateConflict } from '@spinajs/tenancy-orm';
 import type { ExportReport, MigrationReport, TenantProvisionInput } from '@spinajs/tenancy-orm';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
@@ -151,6 +153,13 @@ describe('the tenant admin routes', function () {
       await expect(run()).to.be.rejectedWith(ResourceNotFound);
     }
     expect(calls).to.deep.eq([]);
+  });
+
+  it("answers tenancy-orm's TenantStateConflict with 409 through the http error map", () => {
+    // Registered by importing the admin subpath, not by this test.
+    const mapped = DI.get<Map<string, { prototype: unknown }>>('__http_error_map__')?.get(LifecycleStateConflict.name);
+    expect(mapped?.prototype).to.be.instanceOf(Conflict);
+    expect(TenantStateConflict, 'the class tenancy-http exports is the one tenancy-orm throws').to.eq(LifecycleStateConflict);
   });
 
   it('accepts a body only as its schema describes it', async () => {
