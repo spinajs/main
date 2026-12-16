@@ -43,8 +43,8 @@ describe('ChangeLog contract', () => {
     DI.uncache(RecordingChangeLog);
   });
 
-  it('names the seven kinds of authz state', () => {
-    expect(CHANGE_KINDS).to.deep.eq(['tuple', 'assignment', 'membership', 'rule', 'policy', 'attribute', 'column']);
+  it('names the eight kinds of authz state', () => {
+    expect(CHANGE_KINDS).to.deep.eq(['tuple', 'assignment', 'membership', 'rule', 'policy', 'attribute', 'column', 'acl']);
     expect(Object.isFrozen(CHANGE_KINDS)).to.eq(true);
   });
 

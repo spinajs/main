@@ -22,6 +22,11 @@ export class PostgresSqlExpressions extends SqlExpressions {
     return { sql: `${left} = ${right.sql}`, bindings: [...right.bindings] };
   }
 
+  // isfinite misses dates past JavaScript's range (275760-09-13), which pg hands back as an invalid Date.
+  public readableDatetime(expression: string): string {
+    return `(${expression} IS NOT NULL AND isfinite(${expression}) AND ${expression} <= '275760-09-13T00:00:00Z')`;
+  }
+
   // clock_timestamp(), not now(): now() is frozen at the start of the transaction
   public epochMillis(): string {
     return 'CAST(ROUND(EXTRACT(EPOCH FROM clock_timestamp()) * 1000) AS BIGINT)';

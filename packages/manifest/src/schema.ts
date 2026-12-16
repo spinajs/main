@@ -130,6 +130,12 @@ export const manifestSchema: Record<string, any> = {
             "$ref": "#/definitions/CacheModelEntry"
           }
         },
+        "personalData": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/PersonalDataEntry"
+          }
+        },
         "authz": {
           "$ref": "#/definitions/AuthzSection"
         },
@@ -2000,6 +2006,57 @@ export const manifestSchema: Record<string, any> = {
         "source"
       ]
     },
+    "PersonalDataEntry": {
+      "type": "object",
+      "properties": {
+        "model": {
+          "type": "string"
+        },
+        "column": {
+          "type": "string"
+        },
+        "subject": {
+          "type": "boolean",
+          "const": true
+        },
+        "subjectType": {
+          "type": "string"
+        },
+        "category": {
+          "type": "string"
+        },
+        "erase": {
+          "type": "string",
+          "enum": [
+            "blank",
+            "delete"
+          ]
+        },
+        "erasedValue": {
+          "type": "string",
+          "enum": [
+            "unique",
+            "constant"
+          ]
+        },
+        "retention": {
+          "type": "string"
+        },
+        "retentionFrom": {
+          "type": "string"
+        },
+        "purpose": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/definitions/SourceRef"
+        }
+      },
+      "required": [
+        "model",
+        "source"
+      ]
+    },
     "AuthzSection": {
       "type": "object",
       "properties": {
@@ -2636,6 +2693,12 @@ export const manifestSchema: Record<string, any> = {
           "type": "array",
           "items": {
             "$ref": "#/definitions/CacheModelEntry"
+          }
+        },
+        "personalData": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/PersonalDataEntry"
           }
         },
         "authz": {

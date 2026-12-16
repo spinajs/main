@@ -1,0 +1,27 @@
+import { expect } from 'chai';
+import 'mocha';
+import { configurationViolations } from '@spinajs/testing';
+
+import { PRIVACY_CONFIGURATION_SCHEMA } from '../src/index.js';
+
+const SCHEMAS = [PRIVACY_CONFIGURATION_SCHEMA];
+const violations = (privacy: unknown) => configurationViolations({ schemas: SCHEMAS, config: { privacy } });
+
+describe('privacy configuration', function () {
+  this.timeout(20000);
+
+  it('takes every documented key', async () => {
+    expect(await violations({ audit: { keep: ['security'], reads: true }, retention: { batch: 200 }, erase: { chunk: 100 } })).to.deep.eq([]);
+  });
+
+  it('names a misspelt key instead of dropping it', async () => {
+    expect(await violations({ audit: { kept: ['security'] } })).to.include('privacy.audit.kept');
+    expect(await violations({ erasure: { chunk: 100 } })).to.include('privacy.erasure');
+  });
+
+  it('names a batch or chunk below one and a kept trail that is not a name', async () => {
+    expect(await violations({ retention: { batch: 0 } })).to.include('privacy.retention.batch');
+    expect(await violations({ erase: { chunk: 1.5 } })).to.include('privacy.erase.chunk');
+    expect(await violations({ audit: { keep: [''] } })).to.include('privacy.audit.keep.0');
+  });
+});

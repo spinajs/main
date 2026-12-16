@@ -52,6 +52,14 @@ describe('sqlite sql expressions', function () {
     expect(row.v).to.eq('abc');
   });
 
+  it('reads as readable only the stored text the datetime converter reads, and NULL as not readable', async () => {
+    const sql = driver().Container.resolve(SqlExpressions).readableDatetime('v');
+    const values = ['2027-01-01T00:00:00.000Z', '2027-01-01 00:00:00', '2027-01-01', 'not a date', '', 'now', '2027-01-01T24:30:00Z', '2027-01-01  00:00:00', ' 2027-01-01', null];
+    const rows = (await driver().executeOnDb(values.map((_, i) => `SELECT ${i} AS i, ${sql} AS r FROM (SELECT ? AS v)`).join(' UNION ALL '), values, QueryContext.Select)) as Array<{ i: number; r: number }>;
+
+    expect(rows.sort((a, b) => a.i - b.i).map((row) => [values[row.i], row.r])).to.deep.eq(values.map((v, i) => [v, i < 3 ? 1 : 0]));
+  });
+
   it('ago() is the current instant less the amount, in the text format of now()', () => {
     expect(driver().Container.resolve(SqlExpressions).ago(7, 'day')).to.eq("(strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-7 days'))");
     expect(driver().ago(30, 'second').Query).to.eq("(strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-30 seconds'))");

@@ -116,13 +116,17 @@ function refusePastModel(query: QueryBuilder): void {
 
 function writesOwnTable({ model, query }: WriteStatement): boolean {
   const table = extractModelDescriptor(model)?.TableName;
-  return table !== undefined && sameTable(table, query.Table);
+  // createQuery() sets exactly TableName, so any other spelling came from into(), in() or from().
+  return table !== undefined && table === query.Table;
 }
 
 function planOf(query: QueryBuilder): Plan | undefined {
   const statement = writeStatementOf(query);
-  if (statement === undefined || !writesOwnTable(statement)) refusePastModel(query);
-  if (!statement) return undefined;
+  if (statement === undefined || !writesOwnTable(statement)) {
+    refusePastModel(query);
+    // Its reads would run on the model's table, not on the table the statement writes.
+    return undefined;
+  }
   const watches = writeObserversOf(statement).flatMap((observer) => {
     const interest = observer.interest(statement);
     return interest ? [{ observer, interest }] : [];

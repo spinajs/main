@@ -5,13 +5,26 @@ import type { Orm, OrmDriver } from '@spinajs/orm';
 
 import { TenantModels } from './tenant-models.js';
 
+function schemaRefusal(driver: OrmDriver, err: unknown): unknown {
+  if (!(err instanceof NotSupported)) return err;
+  return new NotSupported(`tenancy-orm: connection ${driver.Options.Name}, which uses ${String(driver.Options.Driver)}, cannot serve schema isolation: ${err.message} (TEN006)`, err);
+}
+
 /** `ask()`, with a `NotSupported` of the driver of `driver` turned into the refusal of schema isolation on that connection. */
 export function askSchemaDriver<T>(driver: OrmDriver, ask: () => T): T {
   try {
     return ask();
   } catch (err) {
-    if (!(err instanceof NotSupported)) throw err;
-    throw new NotSupported(`tenancy-orm: connection ${driver.Options.Name}, which uses ${String(driver.Options.Driver)}, cannot serve schema isolation: ${err.message} (TEN006)`, err);
+    throw schemaRefusal(driver, err);
+  }
+}
+
+/** `askSchemaDriver()` for a question the driver answers asynchronously. */
+export async function askSchemaDriverAsync<T>(driver: OrmDriver, ask: () => Promise<T>): Promise<T> {
+  try {
+    return await ask();
+  } catch (err) {
+    throw schemaRefusal(driver, err);
   }
 }
 
