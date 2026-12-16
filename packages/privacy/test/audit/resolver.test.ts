@@ -25,7 +25,8 @@ describe('PersonalDataSubjectResolver', function () {
     await OrderNote.insert({ Id: 100, OrderId: 10, Text: 'ring twice' });
     await Newsletter.insert({ Id: 20, UserId: 42, Email: 'ann@example.com', SubscribedAt: '2026-01-01 00:00:00' });
     await NewsletterTag.insert({ Id: 1, NewsletterId: 20, Label: 'vip' });
-    await Badge.insert({ Id: 3, ClubId: 9, Label: 'gold' });
+    await Club.insert({ Id: 9, Code: 'gold-club' });
+    await Badge.insert({ Id: 3, ClubId: 9, ClubCode: 'gold-club', Label: 'gold' });
   });
   after(shutdown);
 
@@ -39,8 +40,9 @@ describe('PersonalDataSubjectResolver', function () {
     expect(subjectsOf('newsletters')).to.deep.eq([['insert', '20', 'users:42']]);
   });
 
-  it('names clubs:9 on a badge whose key into the club only the club declares', () => {
-    expect(subjectsOf('badges')).to.deep.eq([['insert', '3', 'clubs:9']]);
+  it('names club:9, by the @DataSubject type, on the club and on a badge whose key into the club only the club declares', () => {
+    expect(subjectsOf('clubs')).to.deep.eq([['insert', '9', 'club:9']]);
+    expect(subjectsOf('badges')).to.deep.eq([['insert', '3', 'club:9']]);
   });
 
   it('names nobody on a row two hops away or of a model that is not personal', () => {

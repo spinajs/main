@@ -9,6 +9,12 @@ import { PersonalDataSubjectResolver, PrivacyAuditRecorder } from '../../src/aud
 import { PrivacyListener } from '../../src/index.js';
 import type { BootOptions } from './db.js';
 
+/** What importing the subpath registered in the root container, read before the lines below move it into each app. */
+export const registeredOnImport = {
+  listener: (DI.getRegisteredTypes(PrivacyListener) ?? []).includes(PrivacyAuditRecorder),
+  resolver: (DI.getRegisteredTypes(DataSubjectResolver) ?? []).includes(PersonalDataSubjectResolver),
+};
+
 // The import registered both in the root container for every test file of the run; an audit test's boot registers them
 // inside its app instead, whose dispose drops them again.
 DI.unregister(PrivacyListener, PrivacyAuditRecorder);

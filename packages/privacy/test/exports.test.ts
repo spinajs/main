@@ -3,7 +3,7 @@ import 'mocha';
 
 import * as auditApi from '../src/audit/index.js';
 import * as api from '../src/index.js';
-import './support/audit.js';
+import { registeredOnImport } from './support/audit.js';
 
 describe('the package index', () => {
   it('exports the public surface and nothing else', () => {
@@ -32,5 +32,9 @@ describe('the package index', () => {
 
   it('exports the audit subpath and nothing else', () => {
     expect(Object.keys(auditApi).sort()).to.deep.eq(['PersonalDataSubjectResolver', 'PrivacyAuditRecorder']);
+  });
+
+  it('registers the recorder and the resolver when the subpath is imported', () => {
+    expect(registeredOnImport).to.deep.eq({ listener: true, resolver: true });
   });
 });

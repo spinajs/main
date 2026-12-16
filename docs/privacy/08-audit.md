@@ -1,7 +1,7 @@
 # Audit trail
 
 `@spinajs/privacy/audit` connects personal data to `@spinajs/audit`: it names the person every audit event is about,
-and it blanks that person's audit and history payloads when they are erased or when retention blanks their rows.
+and it blanks that person's audit and history payloads when they are erased.
 `@spinajs/audit` is an optional peer dependency; import the subpath once at start-up.
 
 ```ts
@@ -13,7 +13,7 @@ The import registers two classes:
 | Class | Port | Does |
 | --- | --- | --- |
 | `PersonalDataSubjectResolver` | `DataSubjectResolver` of `@spinajs/audit` | stamps `dataSubject` on events about a person's rows |
-| `PrivacyAuditRecorder` | `PrivacyListener` | blanks audit payloads on `erased` and `retained`, records `privacy.erasure` and `privacy.export` |
+| `PrivacyAuditRecorder` | `PrivacyListener` | blanks audit payloads on `erased`, records `privacy.erasure` and `privacy.export` |
 
 With `@spinajs/orm-history` installed, erasure refuses to run until this subpath is imported: an erasure writes through
 the ORM, so without it the history trail would only gain one more copy of the old values
@@ -28,11 +28,13 @@ The resolver names the person from the marks of the models, for every event reco
 - an event about a row of a personal model with a key column into a `@DataSubject` model, one hop away: an `orders`
   event whose `data.after` (or, for a delete, `data.before`) holds `{ UserId: 42 }` becomes `'users:42'`.
 
-Subject types are table names, as the history trail names its subjects. Rows further away (an `OrderNote` of an order)
+The event's subject type is matched against table names, as the history trail names its subjects; the stamp is
+`<@DataSubject type>:<id>`. Only a key into the subject's primary key names the person. Rows further away (an `OrderNote` of an order)
 are not stamped: that would need a query in the write path. Erasure still reaches their events through the keys it
 wrote (below). The resolver sees only what the producer captured: a history spec that leaves the key column out of its
 `columns`, or a `@History({ entity })` that renames the table, hides the person from it. A row with keys into two people
-is stamped with the first; an update that moves a row to another person is stamped with the new one.
+is stamped through the first key column in code-point order of the relation keys (for `messages` with `RecipientId`
+and `SenderId`, the recipient); an update that moves a row to another person is stamped with the new one.
 
 The registry must be resolved (`await DI.resolve(PersonalDataRegistry)` at boot) before events are stamped; events
 recorded earlier carry no data subject.
@@ -47,6 +49,11 @@ On `erased`, for every trail of `trailNames()` (the built-in `default`, `history
    call per table, with the keys of `report.steps` (`captureKeyText` text, as the history trail stores them). This
    covers the rows the resolver does not stamp and the events the erasure itself wrote. Rows a `nullify` step unlinked
    are left: they are other people's rows that pointed at a deleted one.
+
+Forgetting by row errs towards erasing too much. It blanks a row's whole history, events from before the row became
+the person's included (an order moved from user 7 to user 42). On a table trail it walks every connection that holds
+the trail table, so when two connections have a table of the same name with overlapping keys, the other connection's
+events about those keys are blanked too.
 
 Payloads are blanked and their hashes kept, so sealed trails still verify. Each trail writes its own erasure records,
 and then one record of the erasure as a whole goes to the default trail:
@@ -106,12 +113,6 @@ try {
 
 `forgetAudit` forgets the history of the rows the failed erasure deleted, which a rerun of `erase` could no longer
 find.
-
-## Retention
-
-On `retained`, which a retention run tells for the rows it blanked or deleted, the recorder runs
-`forgetSubjects(<table>, keys)` on the same trails, so the history does not keep what retention removed. It writes no
-`privacy.erasure` record. Its failure fails the retention run of that model.
 
 ## Tenant scope
 

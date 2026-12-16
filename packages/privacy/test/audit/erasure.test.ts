@@ -218,6 +218,9 @@ describe('privacy/audit: trails that cannot be erased by data subject', function
     await bootWith({ ghost: { store: 'NoSuchAuditStore' } });
     const err = await erasureFailure(42);
     expect(err.audit.map((a) => a.error).join()).to.match(/audit trail 'ghost' cannot be read: .*NoSuchAuditStore/);
+    // Every trail is probed before any is forgotten: history, listed before ghost, is left as it was.
+    expect(redactedOf(eventsOf('history', 'users', '42'))).to.not.include(true);
+    expect(redactedOf(eventsOf('history', 'orders', '10'))).to.not.include(true);
   });
 
   it('forgets after a failure: forgetAudit(err.report) redacts the history of the deleted and blanked rows', async () => {
