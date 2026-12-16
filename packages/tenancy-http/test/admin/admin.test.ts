@@ -11,9 +11,11 @@ import type { ExportReport, MigrationReport, TenantProvisionInput } from '@spina
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 
-import { TenantAdminService, TenantStateConflict, TenantsAdmin } from '../src/admin/index.js';
-import { SILENT_LOGGER, seedTenants } from './support/source.js';
+import { TenantAdminService, TenantStateConflict, TenantsAdmin } from '../../src/admin/index.js';
+import { SILENT_LOGGER, seedTenants } from '../support/source.js';
 
+// A mocha process of its own (.mocharc.admin.json): importing the admin subpath registers TenantsAdmin and tenancy-orm's
+// authz services in every app the process boots.
 chai.use(chaiAsPromised);
 const expect = chai.expect;
 
