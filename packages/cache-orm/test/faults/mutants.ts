@@ -1,5 +1,6 @@
-import { CacheStore, NamedCache, stampBumps } from '@spinajs/cache';
-import type { CacheEntry, CacheOptions, CacheStoreRead, CacheStoreReadOptions, TagBump } from '@spinajs/cache';
+import sinon from 'sinon';
+import { CacheService, CacheStore, DEFAULT_CACHE, NamedCache, stampBumps } from '@spinajs/cache';
+import type { Cache, CacheEntry, CacheOptions, CacheStoreRead, CacheStoreReadOptions, TagBump } from '@spinajs/cache';
 import { OutageStore } from './world.js';
 
 // Broken implementations the fault suite must see fail (FX-1); none of them is product code.
@@ -131,4 +132,28 @@ export class TokenPerReadStore extends OutageStore {
     this.bumpNow(stampBumps(tags));
     return this.versionsNow(tags);
   }
+}
+
+/** M9: a cache that keeps every entry an hour, whatever its ttl asks. */
+export class IgnoresTtlCache extends NamedCache {
+  public override wrap<T>(key: string, options: CacheOptions, compute: () => Promise<T>): Promise<T> {
+    return super.wrap(key, { ...options, ttl: '1h' }, compute);
+  }
+}
+
+/** M6s, CA-03-F2 in the service: apply() bumps only the caches some caller asked this service for since the stub. */
+export function applyToAskedCachesOnly(): void {
+  const asked = new Set<string>();
+  const cacheOf = sinon.stub(CacheService.prototype, 'cache');
+  cacheOf.callsFake(function (this: CacheService, name?: string): Cache {
+    asked.add(name ?? DEFAULT_CACHE);
+    return cacheOf.wrappedMethod.call(this, name);
+  });
+  const apply = sinon.stub(CacheService.prototype, 'apply');
+  apply.callsFake(async function (this: CacheService, bumps: readonly TagBump[]): Promise<void> {
+    for (const name of asked) {
+      const named = cacheOf.wrappedMethod.call(this, name);
+      if (named instanceof NamedCache) await named.applyBumps(bumps);
+    }
+  });
 }

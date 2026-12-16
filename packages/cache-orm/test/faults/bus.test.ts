@@ -5,8 +5,9 @@ import { CacheService, TagBus } from '@spinajs/cache';
 import type { FaultRule } from '@spinajs/simulation';
 import type { TestApp } from '@spinajs/testing';
 import { bootCacheApp } from '../support/app.js';
-import { FAULT_READS, FAULT_TTL_MS, FAULT_WRITES, FaultWorld, FaultyDbTagBus, FaultyInProcessTagBus, SeedRun, faultSeeds, resetFaultData } from './world.js';
-import type { Tiering, Transport } from './world.js';
+import { IgnoresTtlCache } from './mutants.js';
+import { FAULT_READS, FAULT_TTL_MS, FAULT_WRITES, FaultWorld, FaultyDbTagBus, FaultyInProcessTagBus, SeedRun, faultSeeds, resetFaultData, tagLogRows } from './world.js';
+import type { FaultWorldOptions, Tiering, Transport } from './world.js';
 
 const BUS: Readonly<Record<Transport, string>> = { db: 'FaultyDbTagBus', pubsub: 'FaultyInProcessTagBus' };
 const POINT = { db: 'test.cache.deliver', pubsub: 'test.cache.publish' } as const;
@@ -20,8 +21,8 @@ for (const transport of ['db', 'pubsub'] as const) {
     let clock: sinon.SinonFakeTimers;
     let world: FaultWorld | undefined;
 
-    const open = (tiering: Tiering, seed: number, rules: FaultRule[]): FaultWorld => {
-      world = new FaultWorld(service, { transport, tiering, seed, rules });
+    const open = (tiering: Tiering, seed: number, rules: FaultRule[], mutation: Pick<FaultWorldOptions, 'cache'> = {}): FaultWorld => {
+      world = new FaultWorld(service, { transport, tiering, seed, rules, ...mutation });
       return world;
     };
 
@@ -117,6 +118,38 @@ for (const transport of ['db', 'pubsub'] as const) {
         expect(await current.replica('B').read(list.build)).to.deep.equal(fresh);
       },
     );
+
+    if (transport === 'db') {
+      const APPEND_CRASH: FaultRule[] = [{ point: 'test.cache.append', when: { nth: 1 }, effect: 'crash', replica: 'A' }];
+
+      /** P9: B holds the old rows; A dies after its autocommit write and before the log row; B tails, and the TTL passes. */
+      const crashBeforeLogRow = async (current: FaultWorld): Promise<{ logged: boolean; afterTtl: unknown[]; fresh: unknown[] }> => {
+        const list = FAULT_READS[0];
+        await current.poll('B');
+        await current.replica('B').read(list.build);
+        const rows = await tagLogRows();
+        await current.write('A', () => FAULT_WRITES[0](current.random));
+        const logged = (await tagLogRows()) !== rows;
+        await current.poll('B');
+        clock.tick(FAULT_TTL_MS + 1);
+        return { logged, afterTtl: await current.replica('B').read(list.build), fresh: await current.fresh(list.build) };
+      };
+
+      // BET8-C-R1: outside a transaction the write and its log row are two statements. Bounded by the TTL, not by the next tail.
+      it('leaves the other replicas stale for at most the TTL after a crash between an autocommit write and its log row', async () => {
+        const outcome = await crashBeforeLogRow(open('memory', 3, APPEND_CRASH));
+
+        expect(world?.replicas.isCrashed('A')).to.eq(true);
+        expect(outcome.logged).to.eq(false);
+        expect(outcome.afterTtl).to.deep.equal(outcome.fresh);
+      });
+
+      it('P9 on M9: fails for a cache that keeps entries past their TTL', async () => {
+        const outcome = await crashBeforeLogRow(open('memory', 3, APPEND_CRASH, { cache: (name, host) => new IgnoresTtlCache(name, host) }));
+
+        expect(outcome.afterTtl).not.to.deep.equal(outcome.fresh);
+      });
+    }
 
     for (const tiering of ['memory', 'tiered'] as const) {
       it(`keeps its bound over ${faultSeeds().length} seeds, ${tiering}`, async () => {

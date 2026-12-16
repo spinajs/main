@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { DEFAULT_CACHE, InProcessTagBus, MemoryCacheStore, NamedCache, TieredCacheStore, cacheSettings } from '@spinajs/cache';
 import type { CacheEntry, CacheHost, CacheService, CacheStore, CacheStoreRead, CacheStoreReadOptions, TagBump } from '@spinajs/cache';
 import { SelectQueryBuilder } from '@spinajs/orm';
+import type { OrmDriver } from '@spinajs/orm';
 import { SimClock, SimCrash, SimFaults, SimRandom, SimReplicas, currentContext, runInContext } from '@spinajs/simulation';
 import type { FaultRule } from '@spinajs/simulation';
 import { DbTagBus, planStatement, statementKey } from '../../src/index.js';
@@ -88,6 +89,12 @@ export class FaultyDbTagBus extends DbTagBus {
       () => super.deliver(bumps),
       () => undefined,
     );
+  }
+
+  /** Outside a transaction the write and its log row are two statements: a crash here leaves no row to tail (BET8-C-R1). */
+  public override async publishIn(driver: OrmDriver, bumps: readonly TagBump[]): Promise<void> {
+    if (driver.CurrentTransaction === undefined) await this.faults?.point('test.cache.append');
+    await super.publishIn(driver, bumps);
   }
 }
 
