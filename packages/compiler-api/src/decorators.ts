@@ -1,6 +1,6 @@
 import type { PluginContext } from './contract.js';
 import { ts } from './ts.js';
-import { resolveAlias, unwrapExpression } from './symbols.js';
+import { resolveAlias, unwrapExpression, valueSymbolAt } from './symbols.js';
 
 /** The slice of the plugin context that literal evaluation needs. */
 export type LiteralContext = Pick<PluginContext, 'checker' | 'info'>;
@@ -91,7 +91,7 @@ export function initializerOf(symbol: ts.Symbol | undefined, ctx: LiteralContext
 }
 
 function boundValue(expr: ts.Identifier | ts.PropertyAccessExpression, ctx: LiteralContext): { value: unknown } | undefined {
-  const symbol = ctx.checker.getSymbolAtLocation(ts.isIdentifier(expr) ? expr : expr.name);
+  const symbol = ts.isIdentifier(expr) ? valueSymbolAt(ctx.checker, expr) : ctx.checker.getSymbolAtLocation(expr.name);
   const decl = resolveAlias(ctx.checker, symbol)?.valueDeclaration;
   if (!decl) return undefined;
   if (ts.isClassDeclaration(decl)) return { value: decl.name?.text };
