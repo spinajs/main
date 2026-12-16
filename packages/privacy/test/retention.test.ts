@@ -190,6 +190,25 @@ describe('retention of particular rows, and racing another writer', function () 
     expect(await row('newsletter_tags', 1)).to.include({ NewsletterId: 20 });
   });
 
+  it('keeps the references of a row refreshed before the transaction reads the keys again', async () => {
+    concurrent = { model: 'RemoteTag', onRead: true, write: async () => await (await sqlite()).update().in('newsletters').update({ SubscribedAt: NOW.toISOString() }).where('Id', 20) };
+    await boot({ extra: [NewsletterTag, RemoteTag], register: (c: IContainer) => c.register(ConcurrentWriter).as(QueryMiddleware) });
+    await seed({ newsletters: [{ Id: 20, UserId: 42, Email: 'ann@example.com', SubscribedAt: ago(366) }], newsletter_tags: [{ Id: 1, NewsletterId: 20, Label: 'vip' }] });
+    expect(await retain()).to.deep.eq({ blanked: {}, deleted: {}, failed: {} });
+    expect(await row('newsletter_tags', 1)).to.include({ NewsletterId: 20 });
+  });
+
+  it('deletes the other rows when a row without references was refreshed after the keys were read', async () => {
+    concurrent = { model: 'NewsletterTag', write: async () => await (await sqlite()).update().in('newsletters').update({ SubscribedAt: NOW.toISOString() }).where('Id', 21) };
+    await boot({ extra: NewsletterTag, register: (c: IContainer) => c.register(ConcurrentWriter).as(QueryMiddleware) });
+    const newsletters = [20, 21].map((Id) => ({ Id, UserId: Id, Email: `${Id}@example.com`, SubscribedAt: ago(366) }));
+    await seed({ newsletters, newsletter_tags: [{ Id: 1, NewsletterId: 20, Label: 'vip' }] });
+    expect(await retain()).to.deep.eq({ blanked: {}, deleted: { Newsletter: 1 }, failed: {} });
+    expect(await row('newsletters', 20)).to.eq(undefined);
+    expect(await row('newsletters', 21)).to.include({ Email: '21@example.com' });
+    expect(await row('newsletter_tags', 1)).to.include({ NewsletterId: null });
+  });
+
   it('fails the model when a row referencing a deleted row was written after the keys were read', async () => {
     concurrent = { model: 'Newsletter', write: async () => await (await sqlite()).insert().into('newsletter_tags').values([{ Id: 9, NewsletterId: 20, Label: 'late' }]) };
     await boot({ extra: NewsletterTag, register: (c: IContainer) => c.register(ConcurrentWriter).as(QueryMiddleware) });
