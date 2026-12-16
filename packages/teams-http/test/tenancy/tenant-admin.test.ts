@@ -112,6 +112,21 @@ describe('the tenant admin routes of tenancy-http', function () {
     expect(res.body).to.have.property('detail').that.includes('only a provisioning that did not finish');
   });
 
+  it('drives a tenant created over HTTP through migrate, suspend and resume', async () => {
+    const op = as(operator);
+    const id = uniq('created');
+    expect((await op.post('/tenants', { id })).status).to.eq(201);
+    const migrated = await op.post(`/tenants/${id}/migrate`);
+    expect(migrated.status, JSON.stringify(migrated.body)).to.eq(200);
+    expect(migrated.body).to.include({ tenant: id, status: 'skipped' });
+    const suspended = await op.post(`/tenants/${id}/suspend`, { reason: 'x' });
+    expect(suspended.status, JSON.stringify(suspended.body)).to.eq(200);
+    expect(suspended.body).to.include({ id, state: 'suspended' });
+    const resumed = await op.post(`/tenants/${id}/resume`);
+    expect(resumed.status, JSON.stringify(resumed.body)).to.eq(200);
+    expect(resumed.body).to.include({ id, state: 'active' });
+  });
+
   it('answers a body or query its schema refuses with 400, before the lifecycle runs', async () => {
     const op = as(operator);
     expect((await op.post('/tenants', { name: 'no id' })).status).to.eq(400);
