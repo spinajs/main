@@ -1,6 +1,6 @@
 import { expect } from 'chai';
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import 'mocha';
@@ -35,7 +35,7 @@ for (const f of readdirSync(dir).filter((x) => x.endsWith('.js'))) await import(
 console.log(JSON.stringify((DI.getRegisteredTypes('__models__') ?? []).map((m) => m.name)));
 `;
 
-// Runs the command with a container whose first lookup records the models registered at that moment and then fails.
+// Runs the command with a container whose first lookup records the type asked for and the models registered, then fails.
 const MODELS_AT_ORM_BOOT = `
 import { DI } from '@spinajs/di';
 import { join } from 'node:path';
@@ -44,7 +44,7 @@ const dir = process.argv[1];
 const { AuthzReplayCommand } = await import(pathToFileURL(join(dir, 'replay.js')).href);
 const cmd = new AuthzReplayCommand();
 let seen = null;
-cmd.Container = { resolve: async () => { seen ??= (DI.getRegisteredTypes('__models__') ?? []).map((m) => m.name); throw new Error('no orm here'); } };
+cmd.Container = { resolve: async (type) => { seen ??= { first: type.name, models: (DI.getRegisteredTypes('__models__') ?? []).map((m) => m.name) }; throw new Error('no orm here'); } };
 await cmd.execute('0190a4b2-0000-7000-8000-000000000000', {});
 process.exitCode = 0;
 console.log(JSON.stringify(seen));
@@ -67,6 +67,14 @@ describe('authz-replay cli discovery', function () {
     expect(stdout.split('\n').filter((l) => l.startsWith('commands: '))).to.deep.equal(['commands: authz:replay']);
   });
 
+  // Under a manifest the Cli lists only the commands of the fragments `spinajs build` took, and it takes none without the field.
+  it('declares its manifest fragment, which lists authz:replay', () => {
+    const pkg: unknown = JSON.parse(readFileSync(join(PKG_ROOT, 'package.json'), 'utf8'));
+    expect(pkg).to.have.nested.property('spinajs.manifest', 'lib/manifest.fragment.json');
+    const fragment: unknown = JSON.parse(readFileSync(join(PKG_ROOT, 'lib', 'manifest.fragment.json'), 'utf8'));
+    expect(fragment).to.have.nested.property('commands[0].name', 'authz:replay');
+  });
+
   // Every spinajs run imports these files, and migrate-up then checks a table for each model they register.
   it('registers no model by importing the command files', () => {
     const stdout = execFileSync(process.execPath, ['--input-type=module', '-e', MODELS_AFTER_IMPORT, COMMANDS], { cwd: PKG_ROOT, encoding: 'utf8' });
@@ -75,6 +83,8 @@ describe('authz-replay cli discovery', function () {
 
   it('authz:replay registers the decision log model before it boots the ORM', () => {
     const stdout = execFileSync(process.execPath, ['--input-type=module', '-e', MODELS_AT_ORM_BOOT, COMMANDS], { cwd: PKG_ROOT, encoding: 'utf8' });
-    expect(lastJson(stdout)).to.include('AuthzDecisionLogEntry');
+    const seen = lastJson(stdout);
+    expect(seen).to.have.property('first', 'Orm');
+    expect(seen).to.have.property('models').that.includes('AuthzDecisionLogEntry');
   });
 });

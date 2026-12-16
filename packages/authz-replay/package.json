@@ -123,5 +123,8 @@
     "@spinajs/authz-rebac": {
       "optional": true
     }
+  },
+  "spinajs": {
+    "manifest": "lib/manifest.fragment.json"
   }
 }
