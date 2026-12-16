@@ -33,6 +33,8 @@ describe('PGlite row level security, inherited from the postgres driver', functi
     driver = (await app.resolve(Orm)).Connections.get('rowsec') as PgliteOrmDriver;
     await driver.schema().raw('CREATE TABLE rs_plain (id int, tenant_id text)');
     await driver.schema().raw(`CREATE TABLE "${ODD}" (id int)`);
+    await driver.schema().raw('CREATE TABLE rs_cat (id int)');
+    await driver.schema().raw('INSERT INTO rs_cat VALUES (1)');
   });
 
   after(async () => {
@@ -72,5 +74,30 @@ describe('PGlite row level security, inherited from the postgres driver', functi
     expect(rows[0].permissive).to.eq(false);
     expect(rows[0].check).to.include("'t1'");
     await driver.schema().dropPolicy('rs_only_t1', 'rs_plain');
+  });
+
+  it('finds the policies of a table by kind and name', async () => {
+    const count = async (filter?: { permissive?: boolean; except?: string[] }) => (await driver.select<{ id: number }[]>().from('rs_cat').wherePolicyExists('rs_cat', filter)).length;
+    expect(await count()).to.eq(0);
+    await driver.schema().raw('CREATE POLICY rs_cat_open ON rs_cat AS PERMISSIVE USING (true)');
+    expect(await count()).to.eq(1);
+    expect(await count({ permissive: false })).to.eq(0);
+    expect(await count({ permissive: true, except: ['rs_cat_open'] })).to.eq(0);
+  });
+
+  it('compares a column with a setting of the transaction', async () => {
+    await driver.schema().raw(`INSERT INTO rs_plain VALUES (1, 't1'), (2, 't2')`);
+    const inTenant = (tenant: string) =>
+      driver.transaction(async () => {
+        await driver.schema().raw(`SELECT set_config('app.tenant', '${tenant}', true)`);
+        return driver.select<{ id: number }[]>().from('rs_plain').whereColumnIsSessionSetting('tenant_id', 'app.tenant');
+      });
+    expect((await inTenant('t1')).map((r) => r.id)).to.deep.eq([1]);
+    expect(await driver.select().from('rs_plain').whereColumnIsSessionSetting('tenant_id', 'app.tenant')).to.deep.eq([]);
+  });
+
+  it('runs the role test', async () => {
+    // a superuser is a member of every role, so this proves only that the engine accepts the SQL
+    expect((await driver.select<{ id: number }[]>().from('rs_cat').whereMemberOfRole('pg_monitor')).length).to.eq(1);
   });
 });

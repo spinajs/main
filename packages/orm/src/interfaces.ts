@@ -3,7 +3,7 @@ import type { JoinMethod, Op, SqlOperator } from './enums.js';
 import type { QueryBuilder } from './builders/base.js';
 import type { RawQuery } from './builders/raw.js';
 import type { SortOrder } from './enums.js';
-import type { ConcatExpression, IQueryStatement, OuterColumn, Wrap } from './statements.js';
+import type { ConcatExpression, IQueryStatement, OuterColumn, PolicyFilter, Wrap } from './statements.js';
 import type { ModelData, ModelDataWithRelationData, ModelDataWithRelationDataSearchable, PartialArray, PickRelations, Unbox, WhereFunction } from './types.js';
 import type { IOrmRelation } from './relations.js';
 import type { OrmDriver } from './driver.js';
@@ -1468,6 +1468,13 @@ export interface IWhereBuilder<T> {
   whereInSessionRecords<const F extends Readonly<Record<string, ColumnRef<Unbox<T>> | Wrap>>>(fields: F & NoInfer<{ readonly [K in keyof F]: F[K] extends Wrap ? F[K] : LiteralColumn<Unbox<T>, F[K]> }>, setting: string, where?: Readonly<Record<string, string>>): this;
   /** The text of the transaction-local session setting `setting` is `value`. */
   whereSessionSetting(setting: string, value: string): this;
+  /** `column` equals the text of the transaction-local session setting `setting`; an unset or empty setting matches no row. */
+  whereColumnIsSessionSetting(column: DeclaredColumn<Unbox<T>> | Wrap, setting: string): this;
+  whereColumnIsSessionSetting<C extends ColumnRef<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>, setting: string): this;
+  /** The database user running the statement is a member of `role`, directly or through other roles. */
+  whereMemberOfRole(role: string): this;
+  /** `table` has a row level security policy that `filter` keeps; `whereNot()` around it asks for none. */
+  wherePolicyExists(table: string, filter?: PolicyFilter): this;
   /** `left <op> right` over two columns; `right` may be `outer(column)`, a column of an enclosing query, or `concat(...)` of values and columns. */
   whereColumn(left: DeclaredColumn<Unbox<T>> | Wrap, operator: Op, right: DeclaredColumn<Unbox<T>> | Wrap | OuterColumn | ConcatExpression): this;
   whereColumn<C extends ColumnRef<Unbox<T>>, R extends ColumnRef<Unbox<T>>>(left: LiteralColumn<Unbox<T>, C> | Wrap, operator: Op, right: LiteralColumn<Unbox<T>, R> | Wrap | OuterColumn | ConcatExpression): this;

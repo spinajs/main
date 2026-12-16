@@ -1,10 +1,11 @@
 import { Autoinject, Container, IContainer, Inject, NewInstance } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { IdentifierQuoter, NowExpression, OrmDriver, SessionSettingStatement, Wrap, qualifierOf } from '@spinajs/orm';
+import { IdentifierQuoter, NowExpression, OrmDriver, SessionSettingStatement, Wrap, qualifierOf, PolicyExistsStatement, RoleMembershipStatement } from '@spinajs/orm';
 import type { IQueryStatement, IQueryStatementResult, QueryBuilder, SelectQueryBuilder, WhereBuilder, WrapStatement } from '@spinajs/orm';
 import { _columnWrap, SqlDateTimeWrapper, SqlInStatement, SqlJoinStatement, SqlLiteralQuoter } from '@spinajs/orm-sql';
 import { DateTime } from 'luxon';
 import pg from 'pg';
+import { policiesExist } from './catalog.js';
 import { hasSearchPathList, searchPathOf } from './search-path.js';
 
 /**
@@ -156,6 +157,10 @@ export class PostgresSessionSettingStatement extends SessionSettingStatement {
       return { Bindings: [], Statements: [`${this.column(match.column)} IN (SELECT jsonb_array_elements_text(${jsonArraySetting(this.Setting)}))`] };
     }
 
+    if (match.kind === 'column') {
+      return { Bindings: [], Statements: [`${this.column(match.column)} = NULLIF(current_setting('${this.Setting}', true), '')`] };
+    }
+
     const names = Object.keys(match.fields);
     const filters = Object.keys(match.where);
     const left = names.map((n) => this.column(match.fields[n]));
@@ -176,5 +181,33 @@ export class PostgresSessionSettingStatement extends SessionSettingStatement {
   private column(column: string | Wrap): string {
     const qualifier = qualifierOf(this._builder);
     return column instanceof Wrap ? this._builder.Container.resolve<WrapStatement>(column.Wrapper, [column.Column, qualifier]).wrap() : _columnWrap(this.Quoter, column, qualifier);
+  }
+}
+
+@NewInstance()
+export class PostgresRoleMembershipStatement extends RoleMembershipStatement {
+  public build(): IQueryStatementResult {
+    return { Bindings: [this.Role], Statements: [`pg_has_role(?, 'MEMBER')`] };
+  }
+
+  public clone<T extends QueryBuilder | SelectQueryBuilder | WhereBuilder<any>>(parent?: T): IQueryStatement {
+    return new PostgresRoleMembershipStatement(this.Role, (parent ?? this._builder) as WhereBuilder<any>);
+  }
+}
+
+@NewInstance()
+export class PostgresPolicyExistsStatement extends PolicyExistsStatement {
+  @Autoinject(IdentifierQuoter)
+  public Quoter: IdentifierQuoter;
+
+  public build(): IQueryStatementResult {
+    const read = policiesExist(this.Quoter.quote(this.Table), this.Filter);
+    return { Bindings: read.bindings, Statements: [read.sql] };
+  }
+
+  public clone<T extends QueryBuilder | SelectQueryBuilder | WhereBuilder<any>>(parent?: T): IQueryStatement {
+    const copy = new PostgresPolicyExistsStatement(this.Table, this.Filter, (parent ?? this._builder) as WhereBuilder<any>);
+    copy.Quoter = this.Quoter;
+    return copy;
   }
 }
