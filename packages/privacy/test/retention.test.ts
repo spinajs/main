@@ -104,13 +104,13 @@ describe('retention of global personal models', function () {
   });
 });
 
-let concurrent: { readonly model: string; readonly write: () => Promise<unknown> } | undefined;
+let concurrent: { readonly model: string; readonly onRead?: true; readonly write: () => Promise<unknown> } | undefined;
 
-/** Stands in for another writer: runs once, just before retention's first write of the model. */
+/** Stands in for another writer: runs once, just before retention's first write (or `onRead`, read) of the model. */
 class ConcurrentWriter extends QueryMiddleware {
   public async beforeQueryExecution(query: QueryBuilder): Promise<void> {
     const run = concurrent;
-    if (!run || query.Model?.name !== run.model || !(query instanceof UpdateQueryBuilder || query instanceof DeleteQueryBuilder)) return;
+    if (!run || query.Model?.name !== run.model || !(run.onRead ? query instanceof SelectQueryBuilder : query instanceof UpdateQueryBuilder || query instanceof DeleteQueryBuilder)) return;
     concurrent = undefined;
     await run.write();
   }
@@ -156,6 +156,16 @@ describe('retention of particular rows, and racing another writer', function () 
     expect((await remote?.select<Row[]>().from('remote_tags').where('Id', 1))?.[0]).to.include({ NewsletterId: null });
   });
 
+  it('reads the keys again before a nullify on another connection', async () => {
+    concurrent = { model: 'RemoteTag', onRead: true, write: async () => await (await sqlite()).update().in('newsletters').update({ SubscribedAt: NOW.toISOString() }).where('Id', 20) };
+    await boot({ extra: RemoteTag, register: (c: IContainer) => c.register(ConcurrentWriter).as(QueryMiddleware) });
+    await seed({ newsletters: [{ Id: 20, UserId: 42, Email: 'ann@example.com', SubscribedAt: ago(366) }] });
+    const remote = (await DI.resolve(Orm)).Connections.get('remote');
+    await remote?.insert().into('remote_tags').values([{ Id: 1, NewsletterId: 20, Text: 'x' }]);
+    expect(await retain()).to.deep.eq({ blanked: {}, deleted: {}, failed: {} });
+    expect((await remote?.select<Row[]>().from('remote_tags').where('Id', 1))?.[0]).to.include({ NewsletterId: 20 });
+  });
+
   it('leaves a row whose from column moved past the cutoff after the keys were read', async () => {
     concurrent = { model: 'Contact', write: async () => await (await sqlite()).update().in('contacts').update({ Phone: 'new', CreatedAt: NOW.toISOString() }).where('Id', 1) };
     await boot({ extra: Contact, register: (c: IContainer) => c.register(ConcurrentWriter).as(QueryMiddleware) });
@@ -170,6 +180,15 @@ describe('retention of particular rows, and racing another writer', function () 
     await seed({ newsletters: [{ Id: 20, UserId: 42, Email: 'ann@example.com', SubscribedAt: ago(366) }] });
     expect(await retain()).to.deep.eq({ blanked: {}, deleted: {}, failed: {} });
     expect(await row('newsletters', 20)).to.include({ Email: 'ann@example.com' });
+  });
+
+  it('does not unlink a reference of a row re-subscribed after the keys were read', async () => {
+    concurrent = { model: 'NewsletterTag', write: async () => await (await sqlite()).update().in('newsletters').update({ SubscribedAt: NOW.toISOString() }).where('Id', 20) };
+    await boot({ extra: NewsletterTag, register: (c: IContainer) => c.register(ConcurrentWriter).as(QueryMiddleware) });
+    await seed({ newsletters: [{ Id: 20, UserId: 42, Email: 'ann@example.com', SubscribedAt: ago(366) }], newsletter_tags: [{ Id: 1, NewsletterId: 20, Label: 'vip' }] });
+    expect((await failure(retain())).result.failed.Newsletter).to.match(/rows 20 were refreshed after their references were read; rolled back/);
+    expect(await row('newsletters', 20)).to.include({ Email: 'ann@example.com' });
+    expect(await row('newsletter_tags', 1)).to.include({ NewsletterId: 20 });
   });
 
   it('fails the model when a row referencing a deleted row was written after the keys were read', async () => {

@@ -82,7 +82,7 @@ Before deleting rows, retention looks at every model with a relation into the de
 
 | The referencing key | Retention |
 | --- | --- |
-| nullable (`NewsletterTag.NewsletterId`) | sets it to `NULL` first, whoever's row holds it; on another connection that runs in its own transaction, before the delete |
+| nullable (`NewsletterTag.NewsletterId`) | sets it to `NULL` first, whoever's row holds it; a row refreshed since the read then fails the model and rolls that back. On another connection it runs in its own transaction just before the delete, from keys read again, so only a row refreshed in between loses the reference |
 | `NOT NULL` | fails the model: `references-deleted-rows` |
 | nullability unknown (table info not loaded) | fails the model: `unknown-nullability` |
 
