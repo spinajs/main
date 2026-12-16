@@ -23,6 +23,7 @@ interface Keys {
   readonly items: readonly number[];
   readonly tags: readonly number[];
   readonly nodes: readonly number[];
+  readonly links: readonly number[];
 }
 
 const ENTRY_TTL = '1h';
@@ -94,6 +95,15 @@ async function saveGraph(id: number, step: SaveGraphStep): Promise<void> {
   await client.save();
 }
 
+async function tagOrder(order: number, tag: number): Promise<void> {
+  await new CtOrderTag({ order_id: order, tag_id: tag, Note: 'step' }).insert();
+}
+
+async function untagOrder(id: number): Promise<void> {
+  const link: CtOrderTag | undefined = await CtOrderTag.where('Id', id).first();
+  if (link !== undefined) await link.destroy();
+}
+
 async function bulkUpdate(total: number, below: number): Promise<void> {
   await CtOrder.update({ Total: total }).where('Total', '<', below);
 }
@@ -121,10 +131,13 @@ export class TransparencyRunner {
     this.ask = <Q extends ISelectQueryBuilder<unknown>>(query: Q): Q => this.subject.cache(query, ENTRY_TTL);
   }
 
-  /** One generated sequence on fresh rows, then every read of the catalog once more. */
+  /** Every read of the catalog on fresh rows, so later writes meet filled entries; then one generated sequence and every read once more. */
   public async runCase(steps: readonly TransparencyStep[]): Promise<void> {
     this.caseNumber += 1;
     await this.reset();
+    for (const read of TRANSPARENCY_READS) {
+      await this.compare(read, await this.argumentsAt(0, 50), 'start');
+    }
     for (const [index, step] of steps.entries()) {
       await this.step(step, String(index));
     }
@@ -226,6 +239,10 @@ export class TransparencyRunner {
         return bulkUpdate(step.total, step.below);
       case 'bulk-delete-items':
         return bulkDeleteItems(at(keys.orders, step.order));
+      case 'tag-order':
+        return tagOrder(at(keys.orders, step.order), at(keys.tags, step.tag));
+      case 'untag-order':
+        return untagOrder(at(keys.links, step.link));
     }
   }
 
@@ -241,6 +258,7 @@ export class TransparencyRunner {
       items: await keysOf(this.driver, 'ct_order_item'),
       tags: await keysOf(this.driver, 'ct_tag'),
       nodes: await keysOf(this.driver, 'ct_node'),
+      links: await keysOf(this.driver, 'ct_order_tag'),
     };
     return this.keys;
   }
