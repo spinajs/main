@@ -3,7 +3,7 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { PlacementMigrations, QueryContext } from '@spinajs/orm';
+import { MIGRATION_TABLE_NAME, PlacementMigrations, QueryContext } from '@spinajs/orm';
 import { runAcrossTenants, runInTenant } from '@spinajs/tenancy';
 
 import { DefaultTenantLifecycle, SchemaTenantProvisioner, TENANTS_TABLE, TenantLifecycle, TenantPlacementMigrations } from '../../src/index.js';
@@ -93,5 +93,17 @@ describe('migrate-up for the tenants', function () {
     await expect(defaults.resolveMigration('kappa', 'LcpShared_2026_12_01_00_00_00', 'applied')).to.be.rejectedWith(InvalidArgument, 'is not a PerPlacement migration of this application');
     // Not a failed migration: the service of the tenant schema's tracking table refuses it, so the call reached that table.
     await expect(defaults.resolveMigration('kappa', 'LcpDocuments_2026_12_01_00_00_01', 'applied')).to.be.rejectedWith(Error);
+  });
+
+  it('names tenant:migrate-resolve for the tenant whose schema holds a FAILED migration', async () => {
+    await lifecycle.provision({ id: 'kappa', slug: 'kappa', name: 'Kappa' });
+    await placed.base.executeOnDb(`UPDATE t_kappa.${MIGRATION_TABLE_NAME} SET "FinishedAt" = NULL, "Logs" = 'boom' WHERE "Migration" = 'LcpDocuments_2026_12_01_00_00_01'`, [], QueryContext.Update);
+
+    const report = await runInTenant('kappa', () => placements.run());
+
+    expect(report.outcomes.map((o) => [o.placement, o.status])).to.deep.eq([['kappa', 'failed']]);
+    expect(report.outcomes[0].error)
+      .to.include('LcpDocuments_2026_12_01_00_00_01 on connection')
+      .and.include('for tenant "kappa" record what happened with spinajs tenant:migrate-resolve kappa LcpDocuments_2026_12_01_00_00_01 --applied | --rolled-back');
   });
 });

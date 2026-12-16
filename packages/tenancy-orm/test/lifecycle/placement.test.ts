@@ -66,14 +66,14 @@ describe('tenant schemas', function () {
     await provisioner.create(placed.base, 't_alpha', 'alpha', T1);
     expect(await provisioner.owner(placed.base, 't_alpha')).to.deep.eq({ tenant: 'alpha', token: T1, deleted: false });
 
-    const first = await migrateTenantSchema(placed.orm, 't_alpha');
+    const first = await migrateTenantSchema(placed.orm, 't_alpha', 'alpha');
     expect(first.executed).to.deep.eq(['LcpDocuments_2026_12_01_00_00_01']);
     expect(first.applied).to.deep.eq(['LcpDocuments_2026_12_01_00_00_01']);
     expect(await tablesOf(placed.base, 't_alpha')).to.include('lcp_document');
     expect(await tablesOf(placed.base, 't_alpha')).to.not.include('lcp_member');
     expect([...placed.orm.Connections.keys()].filter((name) => name.includes('#'))).to.deep.eq([]);
 
-    expect((await migrateTenantSchema(placed.orm, 't_alpha')).executed).to.deep.eq([]);
+    expect((await migrateTenantSchema(placed.orm, 't_alpha', 'alpha')).executed).to.deep.eq([]);
     await placed.base.executeOnDb('DROP SCHEMA t_alpha CASCADE', [], QueryContext.Schema);
   });
 
@@ -108,11 +108,11 @@ describe('tenant schemas', function () {
   it('refuses a shared table copied into a tenant schema', async () => {
     const provisioner = new SchemaTenantProvisioner();
     await provisioner.create(placed.base, 't_kappa', 'kappa', T1);
-    await migrateTenantSchema(placed.orm, 't_kappa');
+    await migrateTenantSchema(placed.orm, 't_kappa', 'kappa');
     // lcp_member is a shared table of lcp: a copy here would hide it from this tenant's connection
     await placed.base.executeOnDb('CREATE TABLE t_kappa.lcp_member (id int)', [], QueryContext.Schema);
     expect(await sharedCopiesIn(placed.orm, placed.base, 't_kappa')).to.deep.eq(['lcp_member']);
-    await expect(migrateTenantSchema(placed.orm, 't_kappa')).to.be.rejectedWith(InvalidOperation, 'the schema "t_kappa" holds lcp_member');
+    await expect(migrateTenantSchema(placed.orm, 't_kappa', 'kappa')).to.be.rejectedWith(InvalidOperation, 'the schema "t_kappa" holds lcp_member');
     await placed.base.executeOnDb('DROP SCHEMA t_kappa CASCADE', [], QueryContext.Schema);
   });
 
@@ -129,7 +129,7 @@ describe('tenant schemas', function () {
       return readColumns(orm, schema, force);
     };
     try {
-      await expect(migrateTenantSchema(placed.orm, 't_lambda')).to.be.rejectedWith(InvalidOperation, 'the schema "t_lambda" holds lcp_member');
+      await expect(migrateTenantSchema(placed.orm, 't_lambda', 'lambda')).to.be.rejectedWith(InvalidOperation, 'the schema "t_lambda" holds lcp_member');
     } finally {
       router.readColumns = readColumns;
     }

@@ -157,7 +157,7 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
       const held = await requireRow(id);
       assertMigratable(held);
       await this.assertOwnSchema(id, placement.schema, held.lifecycleRecord(), lease);
-      const { executed, applied } = await migrateTenantSchema(await DI.resolve(Orm), placement.schema);
+      const { executed, applied } = await migrateTenantSchema(await DI.resolve(Orm), placement.schema, id);
       const state = (await requireRow(id)).lifecycleRecord();
       await writeLifecycle(id, { ...withBridges(state, await lifecycleBridges()), migrated: applied }, lease.fence);
       return { tenant: row.id, status: executed.length > 0 ? 'migrated' : 'current', schema: placement.schema, executed };
@@ -307,7 +307,7 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
       for (const base of placedBaseDrivers(orm)) await provisioner.create(base, schema, id, token);
     });
     await steps.step('migrate', async () => {
-      const { applied } = await migrateTenantSchema(orm, schema);
+      const { applied } = await migrateTenantSchema(orm, schema, id);
       await steps.record({ migrated: applied });
     });
   }

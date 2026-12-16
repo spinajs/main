@@ -142,6 +142,8 @@ A migration that FAILED in a tenant's schema blocks that tenant until its outcom
 still `provisioning`: resolve the migration, then call `provision()` again. For an active or suspended tenant, run
 `tenant:migrate` (or `migrate-up --tenant <id>`) after the resolve: it writes down what the schema holds now, which is
 what the check below reads.
+The error such a tenant reports (in `migrate-up`, `tenant:migrate` and `provision()`) names the migration and the
+command for that tenant: `spinajs tenant:migrate-resolve <id> <name> --applied | --rolled-back`.
 
 ## Opening a tenant's connection
 
