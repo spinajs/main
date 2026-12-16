@@ -119,6 +119,12 @@ try {
 `forgetAudit` forgets the history of the rows the failed erasure deleted, which a rerun of `erase` could no longer
 find.
 
+## Retention
+
+On `retained`, which a retention run tells for the rows it blanked or deleted, the recorder runs
+`forgetSubjects(<table>, keys)` on the same trails, so the history does not keep what retention removed. It writes no
+`privacy.erasure` record. Its failure fails the retention run of that model.
+
 ## Tenant scope
 
 The recorder runs in the async context of the call that raised the event. Inside a tenant scope every read and forget

@@ -1,13 +1,21 @@
-import { expect } from 'chai';
+import * as chai from 'chai';
+import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
 import { MemoryAuditStore } from '@spinajs/audit/testing';
+import { DateTime } from 'luxon';
 
-import { tellPrivacyListeners } from '../../src/index.js';
+import { PrivacyConfigError, applyRetention, tellPrivacyListeners } from '../../src/index.js';
+import { Contact } from '../models/retention.js';
 import { Order, User } from '../models/shop.js';
 import { auditOptions, eventsOf } from '../support/audit.js';
 import { boot, shutdown } from '../support/db.js';
 
+chai.use(chaiAsPromised);
+const expect = chai.expect;
+
 const log = { warn: () => undefined };
+// Three years on: every row written now is past Contact's two-year retention.
+const LATER = new Date(Date.now() + 3 * 365 * 24 * 60 * 60 * 1000);
 
 // The `retained` event as a retention run tells it after blanking rows; the run itself is tested with the scheduler task.
 describe('privacy/audit: retention', function () {
@@ -33,5 +41,40 @@ describe('privacy/audit: retention', function () {
     expect(eventsOf('history', 'orders', '11').map((e) => e.redacted)).to.deep.eq([false]);
     expect(eventsOf('history', 'users', '42').map((e) => e.redacted)).to.deep.eq([false]);
     expect(MemoryAuditStore.events('default').filter((e) => e.action === 'privacy.erasure')).to.deep.eq([]);
+  });
+});
+
+describe('privacy/audit: applyRetention', function () {
+  this.timeout(30000);
+
+  afterEach(shutdown);
+
+  async function seedContacts(): Promise<void> {
+    for (const id of [1, 2]) await Contact.insert({ Id: id, Phone: `+48 600 000 00${id}`, Handle: `h${id}`, CreatedAt: DateTime.now() });
+    await Contact.update({ Phone: '+48 600 000 009' }).where('Id', 1);
+    await Order.insert({ Id: 10, UserId: 42, DeliveryAddress: 'street 10', Amount: 5 });
+  }
+
+  it('redacts the history of every retained row, the run’s own writes included, and leaves the other rows’', async () => {
+    await boot({ ...auditOptions(), extra: Contact });
+    await seedContacts();
+    const result = await applyRetention({ scope: 'global', now: LATER });
+    expect(result.blanked).to.include({ Contact: 2 });
+    for (const id of ['1', '2']) {
+      const events = eventsOf('history', 'contacts', id);
+      expect(events.map((e) => e.action), `contacts:${id}`).to.include('update');
+      expect(events.map((e) => e.redacted), `contacts:${id}`).to.not.include(false);
+    }
+    expect(eventsOf('history', 'contacts', '1')).to.have.length(3);
+    expect(eventsOf('history', 'orders', '10').map((e) => e.redacted)).to.deep.eq([false]);
+    expect(MemoryAuditStore.events('default').filter((e) => e.action === 'privacy.erasure')).to.deep.eq([]);
+  });
+
+  it('lifts the history refusal of retention only once the recorder is registered', async () => {
+    const { config } = auditOptions();
+    await boot({ config, extra: Contact, register: () => MemoryAuditStore.clear() });
+    await seedContacts();
+    await expect(applyRetention({ scope: 'global', now: LATER })).to.be.rejectedWith(PrivacyConfigError, /retention would leave personal data in the history trail \(.*Contact.*\); import @spinajs\/privacy\/audit/);
+    expect(eventsOf('history', 'contacts', '2').map((e) => e.action)).to.deep.eq(['insert']);
   });
 });
