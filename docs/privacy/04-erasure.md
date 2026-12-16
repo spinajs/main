@@ -179,20 +179,23 @@ const report = await runAcrossTenants('erasure request 17', () => privacy().eras
 
 - **Order.** The refusals of the whole plan run first. Then the global part's keys are read, its connection order and
   the caller-transaction refusal run, all before any tenant is written. On this route that refusal also stops a dry
-  run: inside a tenant, tenancy-orm refuses every statement while the caller holds a transaction on the base connection. Then each tenant's part runs inside that tenant:
-  the whole plan's keys, but writes of tenant models only (a tenant row that points at a global row the erasure deletes
+  run on the tenants' base connections: inside a tenant, tenancy-orm refuses every statement while the caller holds a
+  transaction there. Then each tenant's part runs inside that tenant: the whole plan's keys, but writes of tenant
+  models only (a tenant row that points at a global row the erasure deletes
   is nullified there). The global part runs last, in the all-tenants scope, with its keys read again.
 - **Listeners.** `erased` is told inside each tenant with that tenant's part, so a listener forgets audit in that
   tenant's trail, then once with the global part, without `tenants` and `notVisited`.
 - **Tenants visited.** `active` and `suspended` ones: a suspended tenant still holds the person's rows. A `deleting` or
   `deleted` tenant opens no connection; a `provisioning` one holds no personal rows yet. The `provisioning` and
   `deleting` ones are listed in `report.notVisited`, since a deletion that stopped halfway can leave a tenant in
-  `deleting`; `deleted` ones lose their schema with the tenant and are not listed.
+  `deleting`; `deleted` ones lose their schema with the tenant and are not listed. A tenant that leaves `active` or
+  `suspended` while the route runs fails it. The global part still runs when tenants are not visited: their rows that
+  point at a global row it deletes keep that key, and a later erasure no longer reaches them.
 - **Failures.** A tenant that fails does not stop the others. The global part then does not run, so the subject row
   stays and a rerun finds everything again. `ErasureFailed` names the failed tenants; its report carries every tenant's
-  part (`steps: []` and `error` for a tenant that failed before its first write) and `steps: []` for the global part.
-  `forgetAudit(err.report)`, called across tenants, replays each tenant's committed part inside its tenant, then the
-  global part.
+  part (`steps: []` and `error` for a tenant that failed with a refusal or a failed read) and `steps: []` for the
+  global part. `forgetAudit(err.report)` refuses such a report: rerun the erasure. After a failed listener it replays,
+  across tenants, each tenant's committed part inside its tenant, then the global part.
 - **Cost.** Every visited tenant pays the plan's key-collection reads, one tenant at a time, even when the person has
   no rows there.
 - **Dry run.** Every refusal, the global part's keys and each tenant's keys; the same report shape with counts, no
@@ -208,6 +211,9 @@ Two model shapes are refused before any read, because a key in a global row name
 Make such a model a tenant model. Row-mode tenant models on the route are erased inside each visited tenant, so the
 rows of a tenant that was not visited stay, while the plain run across tenants of an app without schema-mode models
 erases them in every tenant.
+
+A custom `PersonalDataScope` that serves schema-mode tenants implements `placed()`, `eachTenant()` and `inTenant()`;
+the defaults (`false`, rejecting) keep such subjects off the route.
 
 ## A privileged operation
 
