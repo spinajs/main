@@ -1,6 +1,7 @@
 import '@spinajs/orm-sqlite';
 import '@spinajs/log';
 import { DI } from '@spinajs/di';
+import type { IContainer } from '@spinajs/di';
 import { Connection, Model } from '@spinajs/orm';
 import type { ModelBaseClass } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
@@ -11,6 +12,8 @@ import { PersonalDataRegistry } from '../../src/index.js';
 import { GRAPH_MODELS, GRAPH_TABLES } from '../models/graph.js';
 import { REFUSED_TABLES } from '../models/refused.js';
 import { TABLES } from '../models/shop.js';
+import { KEY_MODELS, KEY_TABLES } from '../models/keys.js';
+import { TENANT_MODELS, TENANT_TABLES } from '../models/tenancy.js';
 
 const CONFIG = {
   logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
@@ -26,8 +29,12 @@ function applyDecorator(decorator: unknown, target: object): void {
 export interface BootOptions {
   /** Create the tables and read their info; default true. Without them the ORM knows only the declared columns. */
   readonly tables?: boolean;
-  /** Models of `models/refused.ts` or `models/graph.ts` loaded in this boot only. */
+  /** Models of `models/refused.ts`, `models/graph.ts`, `models/keys.ts` or `models/tenancy.ts` loaded in this boot only. */
   readonly extra?: ModelBaseClass | readonly ModelBaseClass[];
+  /** Merged into the test configuration. */
+  readonly config?: Readonly<Record<string, unknown>>;
+  /** Registrations made before the ORM boots. */
+  readonly register?: (container: IContainer) => void;
 }
 
 let app: TestApp | undefined;
@@ -35,9 +42,9 @@ let app: TestApp | undefined;
 /** An ORM over sqlite `:memory:` with the fixture models, and the registry resolved over it. */
 export async function boot(options: BootOptions = {}): Promise<PersonalDataRegistry> {
   await shutdown();
-  app = await createTestApp({ config: CONFIG });
+  app = await createTestApp({ config: { ...CONFIG, ...options.config }, ...(options.register ? { register: options.register } : {}) });
   // Mounted inside the app: its dispose restores the root registrations, which drops the model again.
-  const tables = new Map([...REFUSED_TABLES, ...GRAPH_MODELS]);
+  const tables = new Map([...REFUSED_TABLES, ...GRAPH_MODELS, ...TENANT_MODELS, ...KEY_MODELS]);
   for (const model of [options.extra ?? []].flat()) {
     applyDecorator(Connection('sqlite'), model);
     applyDecorator(Model(tables.get(model) ?? ''), model);
@@ -52,6 +59,7 @@ export async function boot(options: BootOptions = {}): Promise<PersonalDataRegis
         columns(t);
       });
     }
+    for (const [table, create] of Object.entries({ ...TENANT_TABLES, ...KEY_TABLES })) await driver.schema().createTable(table, create);
     await orm.reloadTableInfo();
   }
   return DI.resolve(PersonalDataRegistry);

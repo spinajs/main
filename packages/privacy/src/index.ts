@@ -1,5 +1,5 @@
 export * from './schema.js';
-export { PrivacyConfigError } from './errors.js';
+export { ErasureFailed, PrivacyConfigError } from './errors.js';
 export { DataSubject, PersonalData, registerDataSubject, registerPersonalData } from './decorators.js';
 export type { DataSubjectOptions, PersonalDataCategory, PersonalDataOptions, PersonalModelOptions } from './decorators.js';
 export { PersonalDataRegistry, dataSubjectKey } from './registry.js';
@@ -7,4 +7,9 @@ export type { DataSubjectSpec, ErasedValue, PersonalColumnSpec, PersonalModelSpe
 export { graphFromOrm } from './graph.js';
 export type { GraphEdge, GraphModel, RelationGraph } from './graph.js';
 export { cascadePlan } from './plan.js';
+export { SubjectExportContributor } from './export.js';
+export type { SubjectExport, SubjectRef } from './export.js';
+export { PrivacyListener, tellPrivacyListeners } from './listener.js';
+export type { AuditErasureOutcome, ErasureReport, ErasureStepReport, ListenerFailure, ListenersOutcome, PrivacyEvent, PrivacyListenerResult } from './listener.js';
+export { DefaultPrivacyService, PrivacyService, privacy } from './service.js';
 export type { BlockedStep, ErasurePlan, NullifyStep, OutwardStep, PersonalModels, PlanStep, StepAction } from './plan.js';
