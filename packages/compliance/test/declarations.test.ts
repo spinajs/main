@@ -1,8 +1,17 @@
 import 'mocha';
 import { expect } from 'chai';
+import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
+import type { AuditVerifyReport } from '@spinajs/audit';
+
+import type { TrailIntegrity } from '../src/index.js';
+
+type CopiedReport = Extract<TrailIntegrity, { readonly report: unknown }>['report'];
+// collect() checks audit's report against the copy only; these check the copy against audit's report.
+export const copyReadsAsAudit: [CopiedReport] extends [AuditVerifyReport] ? true : false = true;
+export const noFieldMissing: [Exclude<keyof AuditVerifyReport, keyof CopiedReport>] extends [never] ? true : false = true;
 
 const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -27,23 +36,35 @@ function packagesReachedFrom(entry: string, files: ReadonlyMap<string, string>):
     seen.add(file);
     const text = files.get(file);
     if (text === undefined) throw new Error(`no declarations emitted for ${file}`);
-    for (const { fileName } of ts.preProcessFile(text, true, true).importedFiles) {
+    const { importedFiles, typeReferenceDirectives, ambientExternalModules } = ts.preProcessFile(text, true, true);
+    for (const { fileName } of importedFiles) {
       if (fileName.startsWith('.')) queue.push(resolve(dirname(file), fileName).replace(/\\/g, '/').replace(/\.js$/, '.d.ts'));
       else packages.add(fileName);
     }
+    for (const { fileName } of typeReferenceDirectives) packages.add(fileName);
+    for (const name of ambientExternalModules ?? []) packages.add(name);
   }
   return packages;
+}
+
+function optionalPeers(): string[] {
+  const manifest: { readonly peerDependenciesMeta?: Record<string, { readonly optional?: boolean }> } = JSON.parse(readFileSync(join(PKG_ROOT, 'package.json'), 'utf8'));
+  return Object.entries(manifest.peerDependenciesMeta ?? {})
+    .filter(([, meta]) => meta.optional === true)
+    .map(([name]) => name);
 }
 
 describe('compliance declarations', function () {
   this.timeout(120000);
 
-  it('the public entry loads no type of the optional peer @spinajs/audit', () => {
+  it('the public entry loads no type of an optional peer', () => {
+    const peers = optionalPeers();
+    expect(peers).to.include('@spinajs/audit');
     const files = emittedDeclarations();
     const entry = [...files.keys()].find((f) => f.endsWith('/lib/index.d.ts'));
     expect(entry, [...files.keys()].join('\n')).to.not.equal(undefined);
     const reached = packagesReachedFrom(entry!, files);
     expect([...reached]).to.include('@spinajs/manifest');
-    expect([...reached].filter((p) => p === '@spinajs/audit' || p.startsWith('@spinajs/audit/'))).to.deep.equal([]);
+    expect([...reached].filter((p) => peers.some((peer) => p === peer || p.startsWith(`${peer}/`)))).to.deep.equal([]);
   });
 });
