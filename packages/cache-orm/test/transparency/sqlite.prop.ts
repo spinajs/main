@@ -4,7 +4,7 @@ import { expect } from 'chai';
 import sinon from 'sinon';
 import { CacheService } from '@spinajs/cache';
 import { cacheTransparency } from '@spinajs/testing-orm/cache-transparency';
-import { cacheOrmSubject, isViolation, TRANSPARENCY_CACHE } from './subject.js';
+import { cacheOrmSubject, TRANSPARENCY_CACHE, TRANSPARENCY_CACHE_CAPTURE, violationMessage } from './subject.js';
 
 describe('cache transparency on sqlite', function () {
   this.timeout(0);
@@ -21,6 +21,12 @@ describe('cache transparency on sqlite', function () {
     });
   }
 
+  it('sqlite memory capture: bulk writes bump only the rows the write capture read', async () => {
+    const report = await cacheTransparency({ subject: cacheOrmSubject(), dialect: 'sqlite', store: 'memory', cache: TRANSPARENCY_CACHE_CAPTURE });
+
+    expect(report.hits).to.be.above(0);
+  });
+
   it('fails a cache whose invalidations never reach its store', async () => {
     sinon.stub(CacheService.prototype, 'apply').resolves();
 
@@ -29,6 +35,6 @@ describe('cache transparency on sqlite', function () {
       (error: unknown) => error,
     );
 
-    expect(isViolation(outcome), String(outcome)).to.eq(true);
+    expect(violationMessage(outcome), String(outcome)).to.include('with the cache and');
   });
 });
