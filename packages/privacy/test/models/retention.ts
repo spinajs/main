@@ -34,7 +34,27 @@ export class SubscriberTag extends ModelBase<SubscriberTag> {
   @BelongsTo(Newsletter, 'NewsletterUserId', 'UserId') public Newsletter: SingleRelation<Newsletter>;
 }
 
-export const RETENTION_MODELS: ReadonlyMap<ModelBaseClass, string> = new Map<ModelBaseClass, string>([[Contact, 'contacts'], [CallLog, 'call_logs'], [SubscriberTag, 'subscriber_tags']]);
+/** Referenced by Email, compared case-insensitively, as MySQL and MSSQL compare text by default. */
+@PersonalData.Model({ erase: 'delete', retention: '1y' })
+export class Subscription extends ModelBase<Subscription> {
+  @Primary() public Id: number;
+  @PersonalData({ category: 'contact' }) public Email: string | null;
+  @CreatedAt() public CreatedAt: DateTime;
+}
+
+export class SubscriptionNote extends ModelBase<SubscriptionNote> {
+  @Primary() public Id: number;
+  public SubscriptionEmail: string | null;
+  @BelongsTo(Subscription, 'SubscriptionEmail', 'Email') public Subscription: SingleRelation<Subscription>;
+}
+
+export const RETENTION_MODELS: ReadonlyMap<ModelBaseClass, string> = new Map<ModelBaseClass, string>([
+  [Contact, 'contacts'],
+  [CallLog, 'call_logs'],
+  [SubscriberTag, 'subscriber_tags'],
+  [Subscription, 'subscriptions'],
+  [SubscriptionNote, 'subscription_notes'],
+]);
 
 export const RETENTION_TABLES: Readonly<Record<string, (t: TableQueryBuilder) => void>> = {
   contacts: (t) => {
@@ -51,5 +71,12 @@ export const RETENTION_TABLES: Readonly<Record<string, (t: TableQueryBuilder) =>
   },
   subscriber_tags: (t) => {
     t.int('NewsletterUserId');
+  },
+  subscriptions: (t) => {
+    t.text('Email').collation('NOCASE');
+    t.dateTime('CreatedAt');
+  },
+  subscription_notes: (t) => {
+    t.text('SubscriptionEmail').collation('NOCASE');
   },
 };

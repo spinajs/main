@@ -209,7 +209,9 @@ async function planModel(run: Run, spec: PersonalModelSpec, driver: OrmDriver): 
           const pk = run.rows.pk(n.model);
           const refs = await captureReadScope().run(() => run.rows.where(n.model, n.edge.column, distinct(targets(due)), [pk, n.edge.column]));
           if (refs.length > 0) await nullify(run, n, distinct(refs.map((r) => valueOf(r, pk))));
-          unlinked.set(n, new Set(refs.map((r) => String(valueOf(r, n.edge.column)))));
+          // The database matches the values (a collation may fold case), so it names the rows that owned the unlinked ones.
+          const owners = refs.length === 0 ? [] : await captureReadScope().run(() => run.rows.where(spec.id, n.edge.toColumn, distinct(refs.map((r) => valueOf(r, n.edge.column))), [spec.pk]));
+          unlinked.set(n, new Set(owners.map((r) => text(valueOf(r, spec.pk)))));
         }
         const count = await remove(run, spec, x, keys.filter((k) => due.has(text(k))));
         // A row still past the cutoff was kept from the delete; one no longer past it was refreshed since the read.
@@ -218,7 +220,7 @@ async function planModel(run: Run, spec: PersonalModelSpec, driver: OrmDriver): 
         const done = new Set(keys.map(text).filter((k) => !left.has(k)));
         // Refreshed between the read above and the delete, after its references were nullified: this throw rolls them back.
         const relinked = new Set<string>();
-        for (const { n, targets } of inward) for (const k of left) if (targets(new Set([k])).some((v) => unlinked.get(n)?.has(String(v)))) relinked.add(k);
+        for (const { n } of inward) for (const k of left) if (unlinked.get(n)?.has(k)) relinked.add(k);
         if (relinked.size > 0) {
           throw new InvalidOperation(`privacy: retention of ${spec.id}: rows ${[...relinked].join(', ')} were refreshed after their references were read; rolled back, the next run retries`);
         }

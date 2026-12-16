@@ -13,7 +13,7 @@ import { NoPersonalDataScope, PersonalDataScope, PrivacyConfigError, PrivacyList
 import type { PrivacyEvent, RetentionResult } from '../src/index.js';
 import { PrivacyRetentionTask } from '../src/scheduler.js';
 import { NewsletterLink, NewsletterTag, RemoteTag } from './models/erase.js';
-import { CallLog, Contact, SubscriberTag } from './models/retention.js';
+import { CallLog, Contact, SubscriberTag, Subscription, SubscriptionNote } from './models/retention.js';
 import { boot, shutdown } from './support/db.js';
 import { TestPersonalDataScope } from './support/scope.js';
 
@@ -217,6 +217,14 @@ describe('retention of particular rows, and racing another writer', function () 
     expect(await row('newsletters', 20)).to.eq(undefined);
     expect(await row('newsletters', 21)).to.include({ Email: '21@example.com' });
     expect(await row('newsletter_tags', 1)).to.include({ NewsletterId: null });
+  });
+
+  it('fails the model when a row whose reference matched in another case was refreshed after the read', async () => {
+    concurrent = { model: 'SubscriptionNote', write: async () => await (await sqlite()).update().in('subscriptions').update({ CreatedAt: NOW.toISOString() }).where('Id', 1) };
+    await boot({ extra: [Subscription, SubscriptionNote], register: (c: IContainer) => c.register(ConcurrentWriter).as(QueryMiddleware) });
+    await seed({ subscriptions: [{ Id: 1, Email: 'Ann@Example.com', CreatedAt: ago(366) }], subscription_notes: [{ Id: 1, SubscriptionEmail: 'ann@example.com' }] });
+    expect((await failure(retain())).result.failed.Subscription).to.match(/rows 1 were refreshed after their references were read; rolled back/);
+    expect(await row('subscription_notes', 1)).to.include({ SubscriptionEmail: 'ann@example.com' });
   });
 
   it('fails the model when a row referencing a deleted row was written after the keys were read', async () => {
