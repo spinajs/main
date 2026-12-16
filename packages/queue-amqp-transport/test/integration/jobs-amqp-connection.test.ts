@@ -99,6 +99,10 @@ describe('amqp queue transport test', function () {
     qList.length = 0;
   });
 
+  after(() => {
+    DI.unregister(ConnectionConf);
+  });
+
   it('Should connect to queue server', async () => {
     await q();
   });
