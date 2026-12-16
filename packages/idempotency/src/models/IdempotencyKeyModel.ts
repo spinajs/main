@@ -25,4 +25,6 @@ export class IdempotencyKeyModel extends ModelBase<IdempotencyKeyModel> {
   public ExpiresAt!: number | null;
 
   public CreatedAt!: number;
+
+  public Tenant!: string | null;
 }
