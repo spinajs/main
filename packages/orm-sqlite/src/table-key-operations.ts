@@ -73,34 +73,20 @@ export class SqliteTableKeyOperations extends TableKeyOperations {
       return this.driver.transaction(() => run());
     }
 
-    if (enforced) {
-      await this.driver.executeOnDb('PRAGMA foreign_keys = OFF', [], QueryContext.Schema);
-      // SQLite ignores the pragma while its one handle is inside a transaction someone else opened.
-      if (await this.driver.foreignKeysEnforced()) {
-        throw new NotSupported('sqlite could not turn foreign keys off: another transaction is open on the connection');
-      }
-    }
+    if (!enforced) return this.driver.transaction(() => run());
 
-    try {
-      return await this.driver.transaction(async () => {
-        const result = await run();
-        if (enforced) {
-          const check: unknown = await this.driver.executeOnDb('PRAGMA foreign_key_check', [], QueryContext.Select);
-          const broken = Array.isArray(check) ? check.filter(isForeignKeyCheckRow) : [];
-          if (broken.length > 0) {
-            const first = broken
-              .slice(0, 3)
-              .map((r) => `${r.table} row ${r.rowid ?? '?'} (parent ${r.parent})`)
-              .join(', ');
-            throw new OrmException(`sqlite schema change leaves ${broken.length} row(s) without their parent: ${first}`);
-          }
-        }
-        return result;
-      });
-    } finally {
-      if (enforced) {
-        await this.driver.executeOnDb('PRAGMA foreign_keys = ON', [], QueryContext.Schema);
+    return this.driver.transactionWithoutForeignKeys(async () => {
+      const result = await run();
+      const check: unknown = await this.driver.executeOnDb('PRAGMA foreign_key_check', [], QueryContext.Select);
+      const broken = Array.isArray(check) ? check.filter(isForeignKeyCheckRow) : [];
+      if (broken.length > 0) {
+        const first = broken
+          .slice(0, 3)
+          .map((r) => `${r.table} row ${r.rowid ?? '?'} (parent ${r.parent})`)
+          .join(', ');
+        throw new OrmException(`sqlite schema change leaves ${broken.length} row(s) without their parent: ${first}`);
       }
-    }
+      return result;
+    });
   }
 }

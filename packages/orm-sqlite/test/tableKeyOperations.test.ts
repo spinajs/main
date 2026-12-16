@@ -205,8 +205,7 @@ describe('Sqlite - dropUnique() and schemaChangeTransaction()', function () {
   it('refuses when foreign keys still read on after it turned them off', async () => {
     const d = await driver();
     await teamsWithGroups(d);
-    const execute = d.executeOnDb.bind(d);
-    sinon.stub(d, 'executeOnDb').callsFake((statement: string, bindings: unknown[], context: QueryContext) => (statement === 'PRAGMA foreign_keys = OFF' ? Promise.resolve([]) : execute(statement, bindings, context)));
+    sinon.stub(d, 'foreignKeysEnforced').resolves(true);
     let ran = false;
 
     await expect(
@@ -215,6 +214,40 @@ describe('Sqlite - dropUnique() and schemaChangeTransaction()', function () {
       }),
     ).to.be.rejectedWith(NotSupported, 'sqlite could not turn foreign keys off: another transaction is open on the connection');
     expect(ran).to.eq(false);
+  });
+
+  it('keeps foreign keys on for a transaction queued behind the change', async () => {
+    const d = await driver();
+    await teamsWithGroups(d);
+    const change = d.schemaChangeTransaction(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const queued = d.transaction(() => sql(d, 'INSERT INTO groups (id, team_id) VALUES (30, 999)'));
+
+    await change;
+    await expect(queued).to.be.rejected;
+    expect(await read(d, 'PRAGMA foreign_key_check')).to.deep.equal([]);
+    expect(await d.foreignKeysEnforced()).to.eq(true);
+  });
+
+  it('keeps foreign keys on for a statement issued while the change runs', async () => {
+    const d = await driver();
+    await teamsWithGroups(d);
+    const change = d.schemaChangeTransaction(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const plain = sql(d, 'INSERT INTO groups (id, team_id) VALUES (31, 999)');
+
+    await change;
+    await expect(plain).to.be.rejected;
+    expect(await d.foreignKeysEnforced()).to.eq(true);
+  });
+
+  it('leaves foreign keys off on a connection that does not enforce them', async () => {
+    const d = await driver({});
+    await teamsWithGroups(d);
+
+    expect(await d.schemaChangeTransaction(() => d.dropUnique('teams', ['slug']).then(() => 'done'))).to.eq('done');
+
+    expect(await d.foreignKeysEnforced()).to.eq(false);
   });
 
   it('refuses dropUnique() on a referenced table inside a transaction while foreign keys are on', async () => {

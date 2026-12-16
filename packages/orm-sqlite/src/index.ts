@@ -1,4 +1,5 @@
 import { NotSupported } from '@spinajs/exceptions';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { SqliteSqlExpressions } from './expressions.js';
 import { createTableParts, definedColumn, modifiedDefinition } from './rebuild.js';
 import { SqliteTableKeyOperations } from './table-key-operations.js';
@@ -603,7 +604,19 @@ export class SqliteOrmDriver extends SqlDriver {
       // sqlite3 runs the statements of one handle in parallel, so an outside statement submitted
       // before the gate closed could still run after BEGIN and join the transaction
       await Promise.all(this._outsideStatements);
-      await this.runStatement(this.beginStatement(options), [], QueryContext.Transaction);
+      const suspend = this.foreignKeysSuspension.getStore();
+      if (suspend !== undefined && !suspend.begun) {
+        suspend.begun = true;
+        await this.runStatement('PRAGMA foreign_keys = OFF', [], QueryContext.Schema);
+        suspend.off = !(await this.foreignKeysEnforced());
+        if (!suspend.off) throw new NotSupported('sqlite could not turn foreign keys off: another transaction is open on the connection');
+      }
+      try {
+        await this.runStatement(this.beginStatement(options), [], QueryContext.Transaction);
+      } catch (err) {
+        await this.restoreForeignKeys();
+        throw err;
+      }
     } catch (err) {
       this.openWriterGate();
       throw err;
@@ -639,7 +652,25 @@ export class SqliteOrmDriver extends SqlDriver {
   }
 
   protected async _dispose(_ctx: ITransactionContext): Promise<void> {
-    this.openWriterGate();
+    try {
+      await this.restoreForeignKeys();
+    } finally {
+      this.openWriterGate();
+    }
+  }
+
+  private readonly foreignKeysSuspension = new AsyncLocalStorage<{ begun: boolean; off: boolean }>();
+
+  /** An outermost transaction with foreign keys off; OFF and ON run inside its turn, before BEGIN and before the writer gate opens. */
+  public transactionWithoutForeignKeys<R>(run: () => Promise<R>): Promise<R> {
+    return this.foreignKeysSuspension.run({ begun: false, off: false }, () => this.transaction(() => run()));
+  }
+
+  private async restoreForeignKeys(): Promise<void> {
+    const suspend = this.foreignKeysSuspension.getStore();
+    if (suspend?.off !== true) return;
+    suspend.off = false;
+    await this.runStatement('PRAGMA foreign_keys = ON', [], QueryContext.Schema);
   }
 
   private openWriterGate(): void {

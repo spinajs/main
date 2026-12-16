@@ -104,7 +104,7 @@ SQLite has no `ALTER COLUMN`. `SqliteOrmDriver.execute()` runs an `alterTable()`
 3. With `PRAGMA foreign_keys` on, it throws `NotSupported` when another table has a foreign key to this one: dropping the table would delete or reject the referencing rows. See [Change a referenced table](#change-a-referenced-table-with-foreign-keys-enforced).
 4. Each modified column's definition is replaced by the compiled `ColumnQueryCompiler` body plus the clauses of the old definition the builder does not restate: `PRIMARY KEY` unless `primaryKey()`, `UNIQUE` unless `unique()`, `COLLATE` unless `collation()`, `CHECK` unless the new body has one, and every `REFERENCES`. A column the table lacks throws `OrmException`; a generated column throws `NotSupported`.
 5. It creates `<table>__rebuild` with the new definitions and the old table constraints, copies every row with `INSERT INTO ... SELECT`, drops the old table, renames the new one, and re-creates the table's indexes and triggers from their stored SQL.
-6. When the rename fails because a view, or a trigger of another table, names the table, the savepoint rolls back and the table is as it was. The driver then throws `NotSupported` naming those views and triggers, with SQLite's error as its cause: drop them first and create them again after. When none names the table, SQLite's own error is thrown unchanged. Nothing is refused up front, so a view that holds the table name only inside a string literal never blocks a rebuild.
+6. When the rename fails because a view, or a trigger of another table, names the table, the transaction (a savepoint inside a caller's transaction) rolls back and the table is as it was. The driver then throws `NotSupported` naming those views and triggers, with SQLite's error as its cause: drop them first and create them again after. When none names the table, SQLite's own error is thrown unchanged. Nothing is refused up front, so a view that holds the table name only inside a string literal never blocks a rebuild.
 
 Steps 2 to 6 are `driver.rebuildTable(table, transform)`, public: `transform` receives the definitions of the `CREATE TABLE` body and returns the new ones.
 
@@ -533,12 +533,12 @@ export class CustomersWidenName_2026_11_14_10_00_00 extends OrmMigration {
 
 `schemaChangeTransaction(run)` on SQLite:
 
-- Outside a transaction, with the pragma on, it turns it off and reads it back. If it still reads on (the connection's one handle is inside a transaction another caller opened), it throws `NotSupported` and `run` never starts.
-- It runs `run` in a transaction and checks `PRAGMA foreign_key_check` before the commit. A row left without its parent throws `OrmException` naming the first rows, and the transaction rolls back.
-- It turns the pragma back on in a `finally`, whatever `run` did.
+- Outside a transaction, with the pragma on, it runs `run` through `SqliteOrmDriver.transactionWithoutForeignKeys()`. The pragma goes off right before `BEGIN` and back on before the connection takes its next statement, both within the transaction's own turn: no other transaction or statement on the connection runs with foreign keys off. If the pragma still reads on after the OFF (the connection's one handle is inside a transaction another caller opened), it throws `NotSupported` and `run` never starts.
+- It checks `PRAGMA foreign_key_check` before the commit. A row left without its parent throws `OrmException` naming the first rows, and the transaction rolls back. The pragma is back on afterwards, whatever `run` did.
 - Inside a transaction it throws `NotSupported` while the pragma is on, and runs `run` as a savepoint while it is off.
+- On a connection that does not enforce foreign keys it is a plain transaction, and the pragma stays off.
 
-On the other engines it is a plain `transaction(run)`, so the same migration runs everywhere. The hand-written form, `PRAGMA foreign_keys = OFF`, the change, `PRAGMA foreign_key_check` and `PRAGMA foreign_keys = ON` from a migration with `transaction = false`, still works.
+On the other engines it is a plain `transaction(run)`, so the same migration runs everywhere. The hand-written form, `PRAGMA foreign_keys = OFF`, the change, `PRAGMA foreign_key_check` and `PRAGMA foreign_keys = ON` from a migration with `transaction = false`, still works, but without that guarantee: a transaction or a statement queued on the connection between the OFF and the ON runs with foreign keys off, and its orphan rows commit after your check.
 
 ## Related
 
