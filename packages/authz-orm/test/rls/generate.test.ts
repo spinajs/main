@@ -110,8 +110,7 @@ describe('generateRls', () => {
     const out = await generateRls(input());
     expect(out.diagnostics).to.deep.equal([]);
     expect(out.up).to.deep.equal([
-      'ALTER TABLE "invoices" ENABLE ROW LEVEL SECURITY',
-      'ALTER TABLE "invoices" FORCE ROW LEVEL SECURITY',
+      'ALTER TABLE "invoices" ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY',
       `CREATE POLICY "spina_invoice_read" ON "invoices" FOR SELECT USING (( ( "flag" = 'green' ) OR ( ${OWNER_SQL} ) ) AND NOT ( ( "flag" = 'o''black' ) ))`,
       'CREATE POLICY "spina_invoice_update" ON "invoices" FOR UPDATE USING (1 = 1) WITH CHECK (true)',
       'CREATE POLICY "spina_invoice_delete" ON "invoices" FOR DELETE USING (1 = 0)',
@@ -122,14 +121,14 @@ describe('generateRls', () => {
       'DROP POLICY IF EXISTS "spina_invoice_update" ON "invoices"',
       'DROP POLICY IF EXISTS "spina_invoice_delete" ON "invoices"',
       'DROP POLICY IF EXISTS "spina_invoice_insert" ON "invoices"',
-      `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_policy WHERE polrelid = '"invoices"'::regclass) THEN ALTER TABLE "invoices" NO FORCE ROW LEVEL SECURITY; ALTER TABLE "invoices" DISABLE ROW LEVEL SECURITY; END IF; END $$`,
+      `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_policy WHERE polrelid = '"invoices"'::regclass) THEN ALTER TABLE "invoices" NO FORCE ROW LEVEL SECURITY, DISABLE ROW LEVEL SECURITY; END IF; END $$`,
     ]);
   });
 
   it('quotes the down of a table whose name holds a quote and dollar signs', async () => {
     const out = await generateRls(input({ resources: [{ ...INVOICE, table: `o'd"in$$v` }] }));
     expect(out.down.at(-1)).to.equal(
-      `DO $spina0$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_policy WHERE polrelid = '"o''d""in$$v"'::regclass) THEN ALTER TABLE "o'd""in$$v" NO FORCE ROW LEVEL SECURITY; ALTER TABLE "o'd""in$$v" DISABLE ROW LEVEL SECURITY; END IF; END $spina0$`,
+      `DO $do0$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_policy WHERE polrelid = '"o''d""in$$v"'::regclass) THEN ALTER TABLE "o'd""in$$v" NO FORCE ROW LEVEL SECURITY, DISABLE ROW LEVEL SECURITY; END IF; END $do0$`,
     );
   });
 
@@ -225,7 +224,7 @@ describe('generateRls', () => {
   it('writes a migration that runs the statements up and down', async () => {
     const source = rlsMigrationSource(await generateRls(input()), 'AuthzRls_2026_12_01_00_00_00', 'default');
     expect(source).to.include("@Migration(\"default\")\nexport class AuthzRls_2026_12_01_00_00_00 extends OrmMigration {");
-    expect(source).to.include('  "ALTER TABLE \\"invoices\\" ENABLE ROW LEVEL SECURITY",');
+    expect(source).to.include('  "ALTER TABLE \\"invoices\\" ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY",');
     expect(source).to.include('for (const sql of DOWN) await');
   });
 });
