@@ -63,8 +63,9 @@ export async function erasePerTenant(e: Erasure, options: EraseOptions, scope: P
   const { tenantModels, global } = splitByTenancy(e, scope);
   const globalErasure: Erasure = { ...e, plan: global };
   const { groups } = await plannedWrites(globalErasure);
-  // A dry run too, unlike a single-scope one: inside a tenant tenancy-orm refuses every statement under a transaction of the base connection.
-  refuseCallerTransaction(groups.keys());
+  const bases = new Set([...tenantModels].map((m) => e.rows.driver(m)));
+  // A dry run too, on the tenants' base connections only: inside a tenant tenancy-orm refuses every statement under their transaction.
+  refuseCallerTransaction(options.dryRun === true ? bases : new Set([...groups.keys(), ...bases]));
 
   const parts = new Map<string, ErasureReport>();
   const audit: ListenerFailure[] = [];
@@ -88,8 +89,9 @@ export async function erasePerTenant(e: Erasure, options: EraseOptions, scope: P
   try {
     return withParts(await erase(globalErasure, options));
   } catch (err) {
-    if (!(err instanceof ErasureFailed)) throw err;
-    throw new ErasureFailed(err.message, withParts(err.report), err.audit, { cause: err.cause });
+    if (err instanceof ErasureFailed) throw new ErasureFailed(err.message, withParts(err.report), err.audit, { cause: err.cause });
+    const report = withParts({ subject: e.subject, dryRun: options.dryRun === true, scope: e.scope, steps: [], error: textOf(err) });
+    throw new ErasureFailed(`privacy: the tenant parts of ${e.subject} ran, but its global part failed before any write (${textOf(err)}); rerun it`, report, [], { cause: err });
   }
 }
 

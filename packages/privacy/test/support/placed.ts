@@ -16,7 +16,7 @@ import { DateTime } from 'luxon';
 // The production scope, so TenantModels.isolationOf, forEachTenant and runInTenant are what the route asks.
 import '../../src/tenancy/index.js';
 import { PersonalDataRegistry } from '../../src/index.js';
-import { PV_BASE_MODELS, PV_DDL, PV_PLACED, PV_TABLES, PvVisit } from '../models/placed.js';
+import { PV_BASE_MODELS, PV_DDL, PV_PLACED, PV_TABLES, PvPick, PvVisit } from '../models/placed.js';
 import { CONFIG, applyDecorator } from './db.js';
 
 const TOKEN = '0123456789abcdef0123456789abcdef';
@@ -43,6 +43,12 @@ export interface PvBootOptions {
   readonly register?: (container: IContainer) => void;
   /** Laid over the `tenancy` section. */
   readonly tenancy?: Readonly<Record<string, unknown>>;
+  /** false: the placed columns are read at the first tenant statement, as in a process that has served no tenant yet. */
+  readonly columnsAtBoot?: boolean;
+  /** Column SQL by table, laid over PV_DDL. */
+  readonly ddl?: Readonly<Record<string, string>>;
+  /** Base models left out of the boot. */
+  readonly without?: readonly ModelBaseClass[];
 }
 
 const SEEDED: readonly (readonly [string, TenantState, boolean])[] = [
@@ -51,6 +57,7 @@ const SEEDED: readonly (readonly [string, TenantState, boolean])[] = [
   ['initech', 'suspended', true],
   ['hooli', 'deleting', true],
   ['umbrella', 'deleted', false],
+  ['stark', 'provisioning', false],
 ];
 
 async function sql(base: PgliteOrmDriver, text: string): Promise<Record<string, unknown>[]> {
@@ -76,12 +83,13 @@ async function seedTenant(id: string, state: TenantState, schema: string | undef
 
 /**
  * sqlite beside `pv`, a schema of the process-wide PGlite instance. Tenants acme and globex (active), initech
- * (suspended), hooli (deleting, with a schema) and umbrella (deleted, none); user 42 has in each schema an order 1 with
+ * (suspended), hooli (deleting, with a schema), umbrella (deleted, none) and stark (provisioning, none yet); user 42 has in each schema an order 1 with
  * a note and a pick of their newsletter, and a row-mode visit per tenant; user 7 has order 2 in acme.
  */
 export async function bootPv(options: PvBootOptions = {}): Promise<PvApp> {
   const db: TestDatabase = await createTestDatabase({ connection: 'pv' });
-  const models = [...PV_BASE_MODELS, ...(options.extra ?? [])];
+  const models = [...PV_BASE_MODELS.filter((m) => !options.without?.includes(m)), ...(options.extra ?? [])];
+  const ddlOf = (table: string): string => options.ddl?.[table] ?? PV_DDL.get(table) ?? '';
   const app = await createTestApp({
     config: { ...CONFIG, db: { ...CONFIG.db, Connections: [...CONFIG.db.Connections, db.config], Aliases: { tenancy: 'pv' } }, tenancy: { registry: 'DbTenantRegistry', registryCacheMs: 0, ...options.tenancy } },
     register: (c) => {
@@ -119,24 +127,24 @@ export async function bootPv(options: PvBootOptions = {}): Promise<PvApp> {
     const orm = await db.migrate(app.container);
     const base = orm.Connections.get('pv');
     if (!(base instanceof PgliteOrmDriver)) throw new Error('no PGlite connection pv');
-    for (const table of shared) await base.executeOnDb(`CREATE TABLE ${table} (${PV_DDL.get(table) ?? ''})`, [], QueryContext.Schema);
+    for (const table of shared) await base.executeOnDb(`CREATE TABLE ${table} (${ddlOf(table)})`, [], QueryContext.Schema);
     for (const t of tenants) {
       if (t.schema) {
         await base.executeOnDb(`DROP SCHEMA IF EXISTS "${t.schema}" CASCADE`, [], QueryContext.Schema);
         await new SchemaTenantProvisioner().create(base, t.schema, t.id, TOKEN);
-        for (const table of placed) await base.executeOnDb(`CREATE TABLE "${t.schema}".${table} (${PV_DDL.get(table) ?? ''})`, [], QueryContext.Schema);
+        for (const table of placed) await base.executeOnDb(`CREATE TABLE "${t.schema}".${table} (${ddlOf(table)})`, [], QueryContext.Schema);
       }
       await seedTenant(t.id, t.state, t.schema);
     }
     await orm.reloadTableInfo();
-    await refreshPlacedColumns(tenants[0].schema ?? '');
+    if (options.columnsAtBoot !== false) await refreshPlacedColumns(tenants[0].schema ?? '');
 
     await sql(base, `INSERT INTO pv_users VALUES (42, 'ann@example.com'), (7, 'bob@example.com'); INSERT INTO pv_newsletters VALUES (20, 42, 'news')`);
     let visit = 0;
     for (const t of tenants.filter((x) => x.schema)) {
       await sql(base, `INSERT INTO pv_visits VALUES (${++visit}, '${t.id}', 42, '10.0.0.${visit}')`);
       if (t.state === 'deleting') continue;
-      await sql(base, `INSERT INTO "${t.schema}".pv_orders VALUES (1, 42, '${t.id} street 1'); INSERT INTO "${t.schema}".pv_notes VALUES (1, 1, '${t.id} note'); INSERT INTO "${t.schema}".pv_picks VALUES (1, 20)`);
+      await sql(base, `INSERT INTO "${t.schema}".pv_orders VALUES (1, 42, '${t.id} street 1'); INSERT INTO "${t.schema}".pv_notes VALUES (1, 1, '${t.id} note')${models.includes(PvPick) ? `; INSERT INTO "${t.schema}".pv_picks VALUES (1, 20)` : ''}`);
     }
     await sql(base, `INSERT INTO "${tenants[0].schema}".pv_orders VALUES (2, 7, 'acme street 2')`);
     await DI.resolve(PersonalDataRegistry);

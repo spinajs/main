@@ -1,13 +1,15 @@
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
-import { QueryMiddleware, UpdateQueryBuilder } from '@spinajs/orm';
+import { DI } from '@spinajs/di';
+import { QueryContext, QueryMiddleware, UpdateQueryBuilder } from '@spinajs/orm';
 import type { QueryBuilder } from '@spinajs/orm';
-import { currentTenant, runAcrossTenants, runInTenant } from '@spinajs/tenancy';
+import { TenancyServices, currentTenant, runAcrossTenants, runInTenant } from '@spinajs/tenancy';
+import type { TenantState } from '@spinajs/tenancy';
 
 import { ErasureFailed, PrivacyConfigError, PrivacyListener, privacy } from '../src/index.js';
 import type { EraseOptions, ErasureReport, PrivacyEvent } from '../src/index.js';
-import { PvCampaign, PvCoupon, PvInvoice, PvOrder, PvOrderWithCoupon, PvShipment, PvAddress } from './models/placed.js';
+import { PvAddress, PvCampaign, PvCoupon, PvInvoice, PvOrder, PvOrderWithCoupon, PvPick, PvShipment } from './models/placed.js';
 import { bootPv } from './support/placed.js';
 import type { PvApp } from './support/placed.js';
 
@@ -132,6 +134,10 @@ describe('erase across tenants under schema isolation', function () {
     expect((await pv.rows('pv_users')).map((u) => u.Email)).to.deep.eq(['bob@example.com', 'ann@example.com']);
     expect(await pv.rows('pv_newsletters')).to.have.length(1);
 
+    told.length = 0;
+    await expect(runAcrossTenants('replay', () => privacy().forgetAudit(failed.report))).to.be.rejectedWith(PrivacyConfigError, /global part of the report of pv_users:42 did not commit/);
+    expect(told).to.deep.eq([]);
+
     failUpdateIn = undefined;
     await erase42();
     expect(await addressOf(pv, 'globex')).to.eq(null);
@@ -175,10 +181,13 @@ describe('erase across tenants under schema isolation', function () {
     await expect(privacy().forgetAudit(report)).to.be.rejectedWith(PrivacyConfigError, /was made across tenants/);
   });
 
-  it('visits active and suspended tenants only, and names the deleting one as not visited', async () => {
+  it('visits active and suspended tenants only, and names the provisioning and deleting ones as not visited', async () => {
     const report = await erase42();
-    expect(report.notVisited).to.deep.eq([{ tenant: 'hooli', state: 'deleting' }]);
-    expect(Object.keys(report.tenants ?? {})).to.not.include.members(['hooli', 'umbrella']);
+    expect([...(report.notVisited ?? [])].sort((a, b) => a.tenant.localeCompare(b.tenant))).to.deep.eq([
+      { tenant: 'hooli', state: 'deleting' },
+      { tenant: 'stark', state: 'provisioning' },
+    ]);
+    expect(Object.keys(report.tenants ?? {})).to.not.include.members(['hooli', 'umbrella', 'stark']);
     expect((await pv.rows('pv_visits')).find((v) => v.tenant_id === 'hooli')?.Ip).to.eq('10.0.0.4');
   });
 
@@ -190,6 +199,26 @@ describe('erase across tenants under schema isolation', function () {
     expect(await addressOf(pv, 'acme')).to.eq('acme street 1');
     expect(told).to.deep.eq([]);
   });
+
+  it('fails when a tenant leaves the visited states during the pass, and skips the global part', async () => {
+    const { registry } = await DI.RootContainer.resolve(TenancyServices);
+    const list = registry.list.bind(registry);
+    let calls = 0;
+    registry.list = (filter?: { states?: TenantState[] }) => {
+      const n = ++calls;
+      return (async function* () {
+        // The second listing is forEachTenant's: globex starts deleting before its page is read.
+        if (n === 2) await pv.base.executeOnDb(`UPDATE tenants SET state = 'deleting' WHERE id = 'globex'`, [], QueryContext.Schema);
+        yield* list(filter);
+      })();
+    };
+    const err: unknown = await erase42().catch((e: unknown) => e);
+    expect(err).to.be.instanceOf(ErasureFailed);
+    expect((err as ErasureFailed).message).to.match(/globex .*changed state \(active -> deleting\)/);
+    expect(await addressOf(pv, 'globex')).to.eq('globex street 1');
+    expect((await pv.rows('pv_users')).map((u) => u.Email)).to.deep.eq(['bob@example.com', 'ann@example.com']);
+  });
+
 });
 
 describe('erase across tenants: model shapes the per-tenant route refuses', function () {
@@ -217,5 +246,28 @@ describe('erase across tenants: model shapes the per-tenant route refuses', func
   it('refuses a global outward model that tenant rows reference (R2)', async () => {
     pv = await bootPv({ extra: [PvAddress, PvShipment] });
     await refused(/PvAddress is a global model that rows of the tenant models PvShipment reference/);
+  });
+});
+
+describe('erase across tenants: a tenant part refused inside its tenant', function () {
+  this.timeout(60_000);
+  let pv: PvApp | undefined;
+  afterEach(() => pv?.dispose());
+
+  it('refuses a NOT NULL placed column found inside each tenant before its first write, and skips the global part', async () => {
+    // Without the boot-time read, PvPick's nullability is unknown too and blocks the plan before the route.
+    pv = await bootPv({ columnsAtBoot: false, without: [PvPick], ddl: { pv_orders: '"Id" int PRIMARY KEY, "UserId" int NOT NULL, "DeliveryAddress" text NOT NULL' } });
+    const err: unknown = await erase42().catch((e: unknown) => e);
+    expect(err).to.be.instanceOf(ErasureFailed);
+    const report = (err as ErasureFailed).report;
+    for (const tenant of VISITED) {
+      expect(report.tenants?.[tenant]?.steps).to.deep.eq([]);
+      expect(report.tenants?.[tenant]?.scope).to.deep.eq({ tenant, acrossTenants: false });
+      expect(report.tenants?.[tenant]?.error).to.match(/PvOrder\.DeliveryAddress: the column is NOT NULL/);
+      expect((await pv.rows('pv_notes', tenant)).map((n) => n.Text)).to.deep.eq([`${tenant} note`]);
+    }
+    expect((await pv.rows('pv_visits')).every((v) => v.Ip !== null)).to.eq(true);
+    expect(await pv.rows('pv_newsletters')).to.have.length(1);
+    expect((await pv.rows('pv_users')).map((u) => u.Email)).to.deep.eq(['bob@example.com', 'ann@example.com']);
   });
 });
