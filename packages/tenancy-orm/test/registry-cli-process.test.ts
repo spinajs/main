@@ -85,12 +85,12 @@ Command('probe:domain', 'Finds a tenant by domain')(DomainCommand);
 // The extension point of the docs: a subclass whose byDomain queries TenantModel and resolves nothing itself.
 const OVERRIDE = `import { CliCommand, Command } from '@spinajs/cli';
 import { DI } from '@spinajs/di';
-import { DbTenantRegistry, TenantModel, toTenantRecord } from '@spinajs/tenancy-orm';
+import { DbTenantRegistry, TenantModel } from '@spinajs/tenancy-orm';
 
 class OwnDomains extends DbTenantRegistry {
   async byDomain(domain) {
     const row = await TenantModel.query().whereInSet('domains', [domain]).first();
-    return row ? toTenantRecord(row) : undefined;
+    return row ? row.toRecord() : undefined;
   }
 }
 

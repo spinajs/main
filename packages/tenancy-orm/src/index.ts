@@ -26,7 +26,7 @@ export { TenantSessionSettings, sendsTenantSettings } from './session.js';
 // Registers the scope-change guard of T4 with @spinajs/tenancy.
 export { stopTransactionScopeGuard } from './scope-guard.js';
 export { TENANCY_CONNECTION, TENANTS_TABLE } from './connection.js';
-export { TenantModel } from './models/TenantModel.js';
+export { TENANT_MODEL, TenantModel } from './models/TenantModel.js';
 export { Tenants_2026_11_16_00_00_00 } from './migrations/Tenants_2026_11_16_00_00_00.js';
 export { Tenants_2026_12_01_00_00_00 } from './migrations/Tenants_2026_12_01_00_00_00.js';
 export type { LifecycleExport, LifecycleFailure, LifecycleOperation, LifecycleOperationKind, TenantLifecycleState, TenantSuspension } from './lifecycle/state.js';
@@ -42,7 +42,6 @@ export { tenantSchemaOf } from './lifecycle/placement.js';
 export { DELETED_SCHEMA_MARK, SchemaTenantProvisioner, TENANT_SCHEMA_MARK, TenantProvisioner } from './lifecycle/provisioner.js';
 export type { TenantSchemaDrop, TenantSchemaMark } from './lifecycle/provisioner.js';
 export { canTransition, isTenantState, nextStates } from './state-machine.js';
-export { toTenantRecord } from './records.js';
 export { TenantStateService } from './states.js';
 export { TenantSettingsService } from './settings.js';
 // Registers DbTenantRegistry as a TenantRegistry.
