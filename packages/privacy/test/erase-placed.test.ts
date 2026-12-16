@@ -19,6 +19,7 @@ const expect = chai.expect;
 interface Told {
   readonly tenant: string | undefined;
   readonly report: ErasureReport;
+  readonly subjectErased: boolean;
 }
 
 const told: Told[] = [];
@@ -33,7 +34,7 @@ class Recording extends PrivacyListener {
   public on(event: PrivacyEvent): Promise<void> {
     if (event.type !== 'erased') return Promise.resolve();
     const tenant = currentTenant()?.id;
-    told.push({ tenant, report: event.report });
+    told.push({ tenant, report: event.report, subjectErased: event.subjectErased });
     if (failGlobalOnce && tenant === undefined) {
       failGlobalOnce = false;
       return Promise.reject(new Error('audit store down'));
@@ -154,6 +155,17 @@ describe('erase across tenants under schema isolation', function () {
     expect(await pv.rows('pv_newsletters')).to.deep.eq([]);
   });
 
+  it('tells a tenant part subjectErased false; only the global part tells true', async () => {
+    failUpdateIn = 'globex';
+    await erase42().catch((e: unknown) => e);
+    expect((await pv.rows('pv_users')).map((u) => u.Email)).to.deep.eq(['bob@example.com', 'ann@example.com']);
+    expect(told.map((t) => [t.tenant, t.subjectErased]).sort()).to.deep.eq([['acme', false], ['initech', false]]);
+    told.length = 0;
+    failUpdateIn = undefined;
+    await erase42();
+    expect(told.map((t) => [t.tenant ?? 'global', t.subjectErased]).sort()).to.deep.eq([['acme', false], ['global', true], ['globex', false], ['initech', false]]);
+  });
+
   it('refuses inside one tenant and outside any tenant scope, before any write', async () => {
     const call = () => privacy().erase({ type: 'pv_users', id: 42 }, { allowUnreachable: true });
     await expect(runInTenant('acme', call)).to.be.rejectedWith(PrivacyConfigError, /pv_users:42 has rows in tenant models \(.*PvOrder.*\); erase it across tenants/);
@@ -166,6 +178,8 @@ describe('erase across tenants under schema isolation', function () {
     const dry = await erase42({ dryRun: true });
     expect(await addressOf(pv, 'acme')).to.eq('acme street 1');
     expect(await pv.rows('pv_newsletters')).to.have.length(1);
+    expect(told).to.deep.eq([]);
+    await expect(runAcrossTenants('replay', () => privacy().forgetAudit(dry))).to.be.rejectedWith(PrivacyConfigError, /pv_users:42 is a dry run/);
     expect(told).to.deep.eq([]);
     const real = await erase42();
     expect(dry.dryRun).to.eq(true);
