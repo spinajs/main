@@ -1,7 +1,12 @@
 import 'mocha';
+import { rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
+import { DI } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
+import { Orm, OrmMigrationGuard } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 import { TenantDataPart, TenantExportStore, currentTenant, runInTenant } from '@spinajs/tenancy';
 import type { TenantDataPartContext } from '@spinajs/tenancy';
@@ -12,7 +17,7 @@ import { recordKnownBridges } from '../../src/lifecycle/known-bridges.js';
 import { requireRow, tenancyDriver } from '../../src/lifecycle/record.js';
 import type { TenantModel } from '../../src/models/TenantModel.js';
 import { clearTenants, seedTenant } from '../support/tenants.js';
-import { bootRowApp } from './support/app.js';
+import { bootMigratedApp, bootRowApp } from './support/app.js';
 import { RecordedEvents } from './support/events.js';
 import { MemoryTenantExportStore } from './support/export-store.js';
 
@@ -271,6 +276,63 @@ describe('the bridges an installation knows (READ-H-4)', function () {
       }
       await lifecycle.delete('acme', { reason: 'x' });
       expect((await requireRow('acme')).state).to.eq('deleted');
+    });
+  });
+
+  describe('written in the background only through an Orm already resolved', () => {
+    class Imported extends Late {
+      public readonly name = 'imported';
+      public readonly module = 'test:imported';
+    }
+    class ImportedLater extends Late {
+      public readonly name = 'imported-later';
+      public readonly module = 'test:imported-later';
+    }
+
+    it('resolves nothing in the container of an app that is gone, so the next app migrates its own database', async () => {
+      const snapshot = DI.RootContainer.snapshot();
+      // what importing a bridge module does: the registration outlives every app of the process
+      DI.register(Imported).as(TenantDataPart);
+      try {
+        const first = await bootRowApp();
+        await first.dispose();
+
+        DI.register(ImportedLater).as(TenantDataPart);
+        await new Promise((resolve) => setImmediate(resolve));
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        expect(DI.RootContainer.isResolved(OrmMigrationGuard)).to.eq(false);
+        expect(DI.RootContainer.isResolved(Orm)).to.eq(false);
+
+        const next = await bootRowApp();
+        await next.dispose();
+      } finally {
+        await DI.RootContainer.restore(snapshot);
+      }
+    });
+  });
+
+  describe('written when the Orm of an application resolves', () => {
+    const filename = join(tmpdir(), `tenancy-orm-known-bridges-${process.pid}-${Date.now()}.sqlite`);
+
+    after(async () => {
+      await rm(filename, { force: true });
+    });
+
+    it('records a bridge registered before the Orm resolved, with no export or deletion', async () => {
+      // what migrate-up does before the application starts; in bootRowApp() alone the Orm resolves before the record table exists
+      await (await bootRowApp({}, undefined, filename)).dispose();
+
+      const app = await bootMigratedApp(filename, (c) => c.register(Present).as(TenantDataPart));
+      try {
+        // the registration's own write finds no Orm and waits for the next trigger
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        expect(DI.RootContainer.isResolved(Orm)).to.eq(false);
+
+        await app.resolve(Orm);
+        await recorded('test:present');
+      } finally {
+        await app.dispose();
+      }
     });
   });
 });
