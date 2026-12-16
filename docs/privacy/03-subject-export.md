@@ -70,8 +70,42 @@ const data = await runInTenant('acme', () => privacy().export({ type: 'members',
 
 Outside any tenant scope, a statement on a tenant model is refused by tenancy-orm. Export a tenant-model subject inside
 its tenant only: under schema isolation member 42 of `acme` and member 42 of `globex` are two people.
-`runAcrossTenants(reason, …)` is for a global subject whose rows live in tenant models. `export` refuses both other
-cases with the messages [erasure](04-erasure.md#tenant-scope) prints.
+`runAcrossTenants(reason, …)` is for a global subject whose rows live in tenant models. `export` refuses the other
+cases (such a global subject inside one tenant or outside any scope) with the messages
+[erasure](04-erasure.md#tenant-scope) prints.
+
+### Per tenant, under schema isolation
+
+A global subject whose plan reaches a tenant model with `isolation: 'schema'` has rows in every tenant's schema.
+Exported across tenants, it takes the same [per-tenant route](04-erasure.md#the-per-tenant-route) as erasure. The rows
+of the tenant models come back per tenant, beside `models`, which then holds the global rows:
+
+```ts
+const data = await runAcrossTenants('access request 15', () => privacy().export({ type: 'users', id: 42 }));
+```
+
+```json
+{
+  "subject": "users:42",
+  "models": { "User": [{ "Id": 42, "Email": "ann@example.com" }] },
+  "tenants": {
+    "acme": { "Order": [{ "Id": 1, "UserId": 42, "DeliveryAddress": "Acme street 1" }] },
+    "globex": { "Order": [{ "Id": 1, "UserId": 42, "DeliveryAddress": "Globex road 2" }] }
+  },
+  "notVisited": [{ "tenant": "hooli", "state": "deleting" }],
+  "extra": {}
+}
+```
+
+- Order 1 of `acme` and order 1 of `globex` are two rows with the same key; each stays under its tenant, and a reader
+  that ignores `tenants` sees only global rows, never a row merged from two tenants.
+- Inside each `active` or `suspended` tenant the export reads the whole plan's keys and the rows of the tenant models;
+  then, across tenants, the global rows.
+- A tenant that fails fails the export with `InvalidOperation` naming it: a partial answer is refused.
+- `provisioning` and `deleting` tenants cannot be read and are listed in `notVisited`: the answer covers the visited
+  tenants and names the others.
+- Contributors run once, across tenants; `exported` is told once, with the row count of every part.
+- The model shapes R1 and R2 of erasure are refused here too.
 
 ## Listeners and contributors
 
