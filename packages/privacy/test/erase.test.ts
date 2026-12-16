@@ -271,6 +271,14 @@ describe('erase with a failing required listener', function () {
     }
     expect(told).to.deep.eq([]);
   });
+
+  it('refuses a report without a subject step, and one of an unknown subject type, and tells no one', async () => {
+    down = false;
+    told.length = 0;
+    await expect(privacy().forgetAudit({ subject: 'users:42', dryRun: false, scope: { acrossTenants: false }, steps: [] })).to.be.rejectedWith(PrivacyConfigError, /rerun the erasure/);
+    await expect(privacy().forgetAudit({ subject: 'ghosts:1', dryRun: false, scope: { acrossTenants: false }, steps: [] })).to.be.rejectedWith(PrivacyConfigError, /no @DataSubject model has the type ghosts/);
+    expect(told).to.deep.eq([]);
+  });
 });
 
 describe('replay for a subject whose model keeps its row', function () {
