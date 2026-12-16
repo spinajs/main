@@ -23,7 +23,7 @@ import { PrivacyPlanCommand } from '../src/cli/commands/privacy-plan.js';
 import privacyCli from '../src/config/privacy-cli.js';
 import { PersonalDataRegistry, PrivacyListener } from '../src/index.js';
 import type { PrivacyEvent } from '../src/index.js';
-import { GRAPH_MODELS } from './models/graph.js';
+import { Customer, GRAPH_MODELS } from './models/graph.js';
 import { boot, shutdown } from './support/db.js';
 import { FIXTURE_MANIFEST } from './support/manifest.js';
 import { bootTenants } from './support/tenants.js';
@@ -307,6 +307,28 @@ describe('privacy cli', function () {
       await command.execute('users', '43', { allowUnreachable: true, yes: true });
       expect(command.lines).to.include.members(['erased users:43 outside any tenant scope:', '  blank User (users): 1 row(s)', 'audit: no listener reported on audit payloads']);
       expect([command.errors, process.exitCode]).to.deep.eq([[], undefined]);
+    });
+
+    // Runs after the tests above (mocha runs a suite's own tests before its children), on a boot without CustomerNote.
+    describe('a subject whose plan has no step', () => {
+      before(async () => {
+        await boot({ extra: [Customer], register: (c: IContainer) => c.register(RequiredRecorder).as(PrivacyListener) });
+        await (await sqlite()).insert('customers', [{ Id: 8, AccountManagerId: null }]);
+      });
+
+      it('privacy:erase with a listener that fails does not point at privacy:forget-audit, and its report is refused', async () => {
+        down = true;
+        const command = new EraseCommand();
+        await command.execute('customers', '8', { allowUnreachable: true, yes: true });
+        expect(process.exitCode).to.eq(1);
+        expect(JSON.parse(command.errors[0])).to.deep.include({ subject: 'customers:8', steps: [] });
+        expect(command.lines.at(-1)).to.match(/^privacy: customers:8 is erased, but RequiredRecorder failed; .*the report is on stderr$/);
+        down = false;
+        told.length = 0;
+
+        const replay = await replayOf(command.errors[0]);
+        expect([replay.errors, process.exitCode, told]).to.deep.eq([['customers:8 was not erased by this report: rerun privacy:erase instead of replaying it'], 1, []]);
+      });
     });
   });
 

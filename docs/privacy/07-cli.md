@@ -62,8 +62,9 @@ spinajs privacy:erase users 42 -y 2> erase-users-42.json
 ## privacy:forget-audit
 
 Replays a saved report through the `erased` listeners (`forgetAudit(report)`), after an erasure failed on a listener
-that erases audit payloads. `privacy:erase` names the command in its message only then: when every step committed
-and a listener failed. Run it in the scope the erasure ran in, with the same `--tenant` or `--all-tenants` option;
+that erases audit payloads. `privacy:erase` names the command in its message only then: when a listener failed and
+every step committed, at least one. An erasure that wrote no step (a subject model without personal columns whose plan
+reaches no personal model) is not replayed: rerun `privacy:erase`. Run it in the scope the erasure ran in, with the same `--tenant` or `--all-tenants` option;
 another scope is refused.
 
 The command reads the last line of the file that starts with `{`, so log lines before the report are skipped. It
