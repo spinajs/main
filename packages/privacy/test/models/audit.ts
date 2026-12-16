@@ -42,12 +42,24 @@ export class VipPatron extends Patron {
   @PersonalData({ category: 'contact' }) public Phone: string | null;
 }
 
+/** A discrimination map in small: base and subclass share the table `cards`. */
+export class Card extends ModelBase<Card> {
+  @Primary() public Id: number;
+  @PersonalData({ category: 'identity' }) public Holder: string | null;
+}
+
+export class GoldCard extends Card {
+  @PersonalData({ category: 'contact' }) public Phone: string | null;
+}
+
 export const AUDIT_MODELS: ReadonlyMap<ModelBaseClass, string> = new Map<ModelBaseClass, string>([
   [Badge, 'badges'],
   [Club, 'clubs'],
   [Consent, 'consents'],
   [Patron, 'patrons'],
   [VipPatron, 'vip_patrons'],
+  [Card, 'cards'],
+  [GoldCard, 'cards'],
 ]);
 
 export const AUDIT_TABLES: Readonly<Record<string, (t: TableQueryBuilder) => void>> = {
@@ -59,6 +71,10 @@ export const AUDIT_TABLES: Readonly<Record<string, (t: TableQueryBuilder) => voi
   clubs: (t) => t.text('Code'),
   consents: (t) => t.int('UserId').notNull(),
   patrons: (t) => t.text('Email'),
+  cards: (t) => {
+    t.text('Holder');
+    t.text('Phone');
+  },
   vip_patrons: (t) => {
     t.text('Email');
     t.text('Phone');

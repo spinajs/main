@@ -11,7 +11,7 @@ import { createTestApp } from '@spinajs/testing';
 import { forgetAuditReads } from '../../../audit-orm/lib/reads/rules.js';
 import '../../src/audit-orm/index.js';
 import { PersonalDataRegistry } from '../../src/index.js';
-import { Consent, Patron, VipPatron } from '../models/audit.js';
+import { Card, Consent, GoldCard, Patron, VipPatron } from '../models/audit.js';
 import { Purchase } from '../models/tenancy.js';
 import { Newsletter, Order, TABLES, User } from '../models/shop.js';
 import { auditOptions } from '../support/audit.js';
@@ -73,6 +73,15 @@ describe('privacy/audit-orm: personal columns are audited reads', function () {
     await VipPatron.insert({ Id: 1, Email: 'a@b.example', Phone: '555' });
     await VipPatron.query().select('Id').select('Phone');
     expect(reads('vip_patrons').map((e) => e.data.columns)).to.deep.eq([['Phone']]);
+  });
+
+  it('covers models that share one table with one rule on the base, over the columns of both', async () => {
+    await boot({ ...auditOptions({ reads: true }), extra: [Card, GoldCard] });
+    expect(auditReadsOf(GoldCard)).to.include({ model: 'Card' });
+    expect(auditReadsOf(Card)?.columns).to.deep.eq(['Holder', 'Phone']);
+    await GoldCard.insert({ Id: 1, Holder: 'Ann', Phone: '555' });
+    await GoldCard.query().select('Id').select('Phone');
+    expect(reads('cards').map((e) => e.data.columns)).to.deep.eq([['Phone']]);
   });
 
   it('records reads with the flag on when the app never resolves the registry itself', async () => {
