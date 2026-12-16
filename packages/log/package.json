@@ -62,7 +62,8 @@
     "@opentelemetry/context-async-hooks": "^2.0.0",
     "@types/cron": "^2.0.0",
     "@types/glob-to-regexp": "^0.4.1",
-    "@types/node-schedule": "^2.1.0"
+    "@types/node-schedule": "^2.1.0",
+    "@spinajs/testing": "3.0.23"
   },
   "types": "./lib/index.d.ts",
   "spinajs": {
