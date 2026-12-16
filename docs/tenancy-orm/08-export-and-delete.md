@@ -189,11 +189,51 @@ A unit of work admitted before the suspension may still be running: a statement 
 schema step fails on the tombstone, and what it writes to row-mode tables and to the parts' stores is removed by the final pass (`rows:verify`,
 `parts:verify`), which runs after the drain.
 
+## The bridges
+
+```ts
+import '@spinajs/tenancy-orm/teams';   // part 'teams', order 100: purgeTenantTeams() inside the tenant
+import '@spinajs/tenancy-orm/authz';   // part 'authz', order 200: scope.forget of tenant:<id> and of every resource of the tenant; export and deletion run as SYSTEM
+import '@spinajs/tenancy-orm/audit';   // every lifecycle event goes to the audit trail, confirmed
+```
+
+Without `@spinajs/tenancy-orm/authz`, an export and a deletion run as the principal that called them; with authz
+installed but the bridge not imported, a row-level filter of authz could leave rows out of an export, so import it.
+`@spinajs/tenancy-orm/teams` imports the authz bridge too.
+
+The `authz` part runs before the `rows:` steps, while the rows still name their keys: for every row-mode tenant model
+that is an `@AccessResource`, it reads the tenant's rows (soft-deleted ones too) as SYSTEM and sends `scope.forget` for
+each one, in batches of `authz.admin.maxBatch`, then for `tenant:<id>`. A key of a row present when the part runs
+inherits no grant when another tenant's row takes it later. A row written after the part ran (by work admitted before
+the suspension) is removed by `rows:verify`, and authz-orm's delete observer forgets its node: in the delete's own
+transaction with `DbAuthzAdminBackend`, after the commit and best effort with another backend.
+
+The commands run as SYSTEM through `AuthzAdmin`, which checks a permission at each node. At `tenant:<id>` the package's
+configuration maps `scope.forget` to `tenant:forget`, a permission no role grants. At a row the command needs
+`authz:scope.forget`, which the core does not declare: declare it for the `@AccessResource` types of your row-mode
+tenant models, or the deletion stops at `part:authz`:
+
+```ts
+export default {
+  authz: {
+    permissions: { 'authz:scope.forget': { types: ['contract'] } },
+  },
+};
+```
+
+The `teams` part purges every team of the tenant with its sub-teams, groups, invitations and their authz scopes; a
+team it could not purge stops the deletion at `part:teams`. Both parts refuse a tenant that is not `deleting`, or a
+call outside that tenant's scope.
+
+With `@spinajs/tenancy-orm/audit` (`@spinajs/audit` installed), every lifecycle event is written to the default trail
+as an action on `tenant:<id>`, confirmed: a trail that cannot take the `attempt` event stops the operation before it
+changed anything.
+
 ## Services and extension points
 
 | Service | Token | Default | How to replace or extend |
 | --- | --- | --- | --- |
 | Export store | `TenantExportStore` (`@spinajs/tenancy`) | none: `export()` refuses without one | Register a class with `open(target)` that answers a `TenantExportWriter` and refuses a target that holds an export. |
 | Data parts | `TenantDataPart` (`@spinajs/tenancy`), every registered one, by `order` | none | Register a subclass: `export()` writes what the part keeps of the tenant and answers how many items; `purge()` and `sweep()` serve the deletion. |
-| System scope | `TenantSystemScope` (`@spinajs/tenancy-orm`) | `AmbientTenantSystemScope`: runs the export and the deletion steps as they are | Register a subclass whose `run(fn)` gives them the rights of a system task. |
-| Lifecycle events | `TenantLifecycleEvents` (`@spinajs/tenancy-orm`) | `NoTenantLifecycleEvents`: drops every event | Register a subclass whose `record(event)` keeps them; set `module` to the import that registers it, so a process without that import refuses to export or delete. |
+| System scope | `TenantSystemScope` (`@spinajs/tenancy-orm`) | `AmbientTenantSystemScope`: runs the export and the deletion steps as they are; `AuthzTenantSystemScope` (`@spinajs/tenancy-orm/authz`) runs them as SYSTEM | Register a subclass whose `run(fn)` gives them the rights of a system task. |
+| Lifecycle events | `TenantLifecycleEvents` (`@spinajs/tenancy-orm`) | `NoTenantLifecycleEvents`: drops every event; `AuditTenantLifecycleEvents` (`@spinajs/tenancy-orm/audit`) writes them to the audit trail | Register a subclass whose `record(event)` keeps them; set `module` to the import that registers it, so a process without that import refuses to export or delete. |
