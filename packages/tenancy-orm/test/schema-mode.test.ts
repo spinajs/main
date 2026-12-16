@@ -30,7 +30,7 @@ describe('schema mode', function () {
       ['globex', 't_globex'],
     ]) {
       await seedTenant({ id, placement: { kind: 'schema', schema } });
-      await provisionSchema(placed.orm, placed.base, schema);
+      await provisionSchema(placed.orm, placed.base, schema, id);
     }
     await refreshPlacedColumns('t_acme');
 

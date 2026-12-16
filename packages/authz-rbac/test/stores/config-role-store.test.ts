@@ -339,6 +339,7 @@ describe('authz-rbac stores: ConfigRoleStore', function () {
         { roles: { a: { grants: [{ permission: 'x:read', on: [{ type: 'doc', idd: 'y' }] }] } } },
         { roles: { a: { grants: [{ permission: 'x:read', on: [] }] } } },
         { roles: { a: { grants: [{ permission: 'x:read', relation: 5 }] } } },
+        { roles: { a: { grants: [{ permission: 'x:read', requiresTag: 'a,b' }] } } },
         { roles: { a: { grants: [{ permission: 'x:write', fields: { read: 'a' } }] } } },
         { roles: { a: { grants: [{ permission: 'x:write', fields: { reed: ['a'] } }] } } },
         { roles: { a: { extends: 'b' } } },
@@ -478,6 +479,12 @@ describe('authz-rbac stores: authz.rbac schema', function () {
     await fails({ cache: { assignmentsTtlSeconds: -1 } }, 'cache.assignmentsTtlSeconds');
     await fails({ cache: { maxSubjects: 1.5 } }, 'cache.maxSubjects');
     await fails({ cache: { rolesCheckSeconds: -1 } }, 'cache.rolesCheckSeconds');
+  });
+
+  it('refuses a requiresTag holding the tag separator and takes a plain one', async () => {
+    const grants = (requiresTag: string) => ({ roles: { viewer: { grants: [{ permission: 'x:read', requiresTag }] } } });
+    expect(await violationPaths(bootRbac(grants('beta,pro')))).to.include('authz.rbac.roles.viewer.grants.0.requiresTag');
+    expect(await configured(grants('beta'))).to.deep.include(grants('beta'));
   });
 
   describe('role names follow ROLE_NAME_PATTERN, the one authz and users read too', () => {

@@ -47,4 +47,24 @@ describe('session settings on a dialect without them', () => {
     await expect(connection().transaction(async () => (ran = true))).to.be.rejectedWith(NotSupported);
     expect(ran).to.equal(false);
   });
+
+  it('refuses a condition on a session setting, naming the setting', () => {
+    const query = connection().select().from('docs').whereInSessionList('owner', 'spina.keys');
+    expect(() => query.toDB()).to.throw(NotSupported, /spina\.keys/);
+    const records = connection().select().from('docs').whereInSessionRecords({ id: 'owner_id' }, 'spina.people');
+    expect(() => records.toDB()).to.throw(NotSupported, /spina\.people/);
+  });
+
+  it('refuses a row level security policy', () => {
+    const schema = connection().schema();
+    const policy = schema.createPolicy('p', 'docs', (p) => {
+      p.where('a', 1);
+    });
+    expect(() => policy.toDB()).to.throw(NotSupported, /row level security/);
+    expect(() => schema.dropPolicy('p', 'docs').toDB()).to.throw(NotSupported, /row level security/);
+  });
+
+  it('refuses to switch row level security', () => {
+    expect(() => connection().schema().rowSecurity('docs').enable().toDB()).to.throw(NotSupported, /row level security \(docs\)/);
+  });
 });

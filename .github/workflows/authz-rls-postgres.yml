@@ -75,7 +75,7 @@ jobs:
         working-directory: packages/authz-rbac
         run: |
           set -o pipefail
-          $MOCHA test/plan/assignment-sql.test.ts test/plan/rls-conformance.test.ts test/plan/rls.test.ts | tee ../../rbac-rls.log
+          $MOCHA test/plan/assignment-rls.test.ts test/plan/rls-conformance.test.ts test/plan/rls.test.ts | tee ../../rbac-rls.log
           ! grep -q "suite skipped" ../../rbac-rls.log
 
       - name: ReBAC row level security on postgres

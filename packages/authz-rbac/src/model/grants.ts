@@ -3,6 +3,7 @@ import type { FieldSet, Permission, PermissionDef, PermissionRegistry, ResourceT
 import { compareStrings, sortedUnique } from '@spinajs/util';
 
 import type { GrantDef, ResourcePattern, RoleDef } from '../contracts.js';
+import { TAG_SEPARATOR } from '../stores/tag-separator.js';
 import { compilePattern } from './patterns.js';
 import type { CompiledPattern } from './patterns.js';
 import { compileFieldSet } from './fields.js';
@@ -218,6 +219,10 @@ function validateGrant(grant: unknown, at: string): asserts grant is GrantDef {
   const r = g.relation;
   if (r !== undefined && !(typeof r === 'string' ? r !== '' : Array.isArray(r) && r.length > 0 && r.every((x) => typeof x === 'string' && x !== ''))) {
     throw new AuthzConfigError(`${at}: grant '${g.permission}' has an invalid relation; use a relation name or a non-empty array of them`);
+  }
+  // No assignment tag holds the separator, so such a grant could never pass; refuse it at load instead of failing later, naming no role, when building the row level security policy for its permission.
+  if (typeof g.requiresTag === 'string' && g.requiresTag.includes(TAG_SEPARATOR)) {
+    throw new AuthzConfigError(`${at}: grant '${g.permission}' requires tag ${JSON.stringify(g.requiresTag)}, which holds the tag separator "${TAG_SEPARATOR}"`);
   }
 }
 

@@ -5,12 +5,12 @@ import { InvalidOperation } from '@spinajs/exceptions';
 import { ConnectionState, QueryContext, modelDriver, ormConnection } from '@spinajs/orm';
 import { TenantUnavailable } from '@spinajs/tenancy';
 
-import { TenantConnectionRouter, placementName, tenantRouter } from '../src/index.js';
+import { SchemaTenantProvisioner, TenantConnectionRouter, placementName, tenantRouter } from '../src/index.js';
 import { bootPlacedApp, pgliteOf, rowsOn } from './support/pglite.js';
 import type { PlacedApp } from './support/pglite.js';
 import { PlacedInvoice, SharedUser, forgetPlaced, provisionSchema } from './support/placed-models.js';
 import { everywhere, inTenant } from './support/scope.js';
-import { seedTenant } from './support/tenants.js';
+import { SUITE_TOKEN, seedTenant } from './support/tenants.js';
 
 const expect = chai.expect;
 chai.use(chaiAsPromised);
@@ -31,7 +31,7 @@ describe('TenantConnectionRouter', function () {
     await seedTenant({ id: 'bare' });
     // a placement whose schema nobody created
     await seedTenant({ id: 'lost', placement: { kind: 'schema', schema: 't_lost' } });
-    await provisionSchema(placed.orm, placed.base, 't_acme');
+    await provisionSchema(placed.orm, placed.base, 't_acme', 'acme');
     await new SharedUser({ Id: 1, Name: 'ann' }).insert();
   });
 
@@ -115,7 +115,7 @@ describe('TenantConnectionRouter', function () {
 
   it('fails closed for a tenant whose schema lacks a schema-mode table', async () => {
     await placed.base.executeOnDb('DROP SCHEMA IF EXISTS "t_partial" CASCADE', [], QueryContext.Schema);
-    await placed.base.executeOnDb('CREATE SCHEMA "t_partial"', [], QueryContext.Schema);
+    await new SchemaTenantProvisioner().create(placed.base, 't_partial', 'partial', SUITE_TOKEN);
     await placed.base.executeOnDb('CREATE TABLE "t_partial".td5_invoices ("Id" int PRIMARY KEY, "Total" int, user_id int)', [], QueryContext.Schema);
     await seedTenant({ id: 'partial', placement: { kind: 'schema', schema: 't_partial' } });
     // the columns are known from another tenant, so the open of t_partial reads none

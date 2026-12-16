@@ -8,7 +8,7 @@ A command is a class that extends `CliCommand`, carries `@Command` and implement
 2. **Discovery.** `Cli.resolve()` lists the file through `system.dirs.cli` ([Command discovery](05-command-discovery.md)). A listed class without `@Command` metadata is skipped with the warning `Command ... is not marked as command`.
 3. **Build.** `Cli.resolve()` creates a commander `Command` named after the first token of `nameAndArgs`, declares the rest of `nameAndArgs` as its arguments, applies the `ICommand` fields, adds the options and arguments ([Arguments and options](03-arguments-and-options.md)), and registers `preAction`, `postAction` and action handlers.
 4. **Tree.** Commands with `parent` are attached to the command whose name matches; the rest go to the top level. `opts` is passed to `addCommand`.
-5. **Dispatch.** When commander selects the command, its parent's `preSubcommand` hook calls `DI.resolve(<command class>)` once and calls `onCreation(command)`. The resolved instance is memoized for the run.
+5. **Dispatch.** When commander selects the command, its parent's `preSubcommand` hook resolves the command's `dependencies`, then calls `DI.resolve(<command class>)` once and calls `onCreation(command)`. The resolved instance is memoized for the run.
 6. **Execute.** Commander runs the `preAction` hooks, then `execute(...args, options, command)`, then the `postAction` hooks ([Lifecycle hooks](04-lifecycle-hooks.md)).
 7. **Errors.** A failing `DI.resolve()` logs `Cannot resolve command ${command} ( ${file} )` and rejects the run. An error thrown by `execute()` rejects `Cli.resolve()`.
 
@@ -56,6 +56,22 @@ export class RenameUserCommand extends CliCommand {
 | `enablePositionalOptions` | `boolean` | `false` | Options are parsed per command level, so a subcommand can reuse a parent's option name |
 | `helpText` | `Array<{ position: AddHelpTextPosition; text: string }>` | none | Extra help sections (`'beforeAll'`, `'before'`, `'after'`, `'afterAll'`), translated |
 | `configureHelp` | `HelpConfiguration` | none | Commander help formatting, eg. `{ sortOptions: true }` |
+| `dependencies` | `Array<Class<unknown> \| Token<unknown>>` | none | Services resolved before the command; see below. Object form only |
+
+### Services a command needs started
+
+`dependencies` lists services the command needs started but never reads, such as `Orm` for a command that only uses models:
+
+```ts
+@Command({ nameAndArgs: 'report:tenants', description: 'Prints every tenant', dependencies: [Orm] })
+export class ReportTenants extends CliCommand {
+  public async execute(): Promise<void> {
+    for (const row of await TenantModel.all()) console.log(row.id);
+  }
+}
+```
+
+The services are resolved in the listed order, only when the command runs, before the command is created; a failure stops the run before the command.
 
 ## Subcommands
 

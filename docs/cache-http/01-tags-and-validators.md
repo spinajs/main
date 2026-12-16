@@ -73,3 +73,47 @@ transaction the action opened (`uncommitted`). Without named `tags`, a reported 
 the author's word for those. A tag invalidated between its first report and the moment the `ETag` is kept keeps nothing.
 `record()` waits for the store at most `cache.http.timeout`, then returns, and nothing is kept for that request.
 The versions of the named `tags` are read before the action runs, also bounded by `cache.http.timeout`.
+
+## Tags from the ORM
+
+With `import '@spinajs/cache-http/orm'` in the app entry, next to `import '@spinajs/cache-orm'`, a route marked
+`@ResponseCache` learns its tags from the ORM selects its action runs. Each select reports the rows, partitions or tables
+it reads as the `row:`, `part:`, `any:` and `bulk:` tags of `@Cacheable` models, and the version of each tag is read
+before the select reads its rows. A write through the ORM bumps those tags after its commit, so the next request runs the
+action again. The module registers `ResponseReadCollector`, the result cache of `@spinajs/cache-orm` with the collector
+added; import it before the Orm boots and register no other `QueryResultCache`.
+
+```ts
+import '@spinajs/cache-orm';
+import '@spinajs/cache-http/orm';
+
+@Get(':id/invoices')
+@ResponseCache({ ttl: '10m', store: 'validator' })   // tags: the rows and partitions the action reads
+public async invoices(@Param() id: number) {
+  return Invoice.where('customer_id', id);
+}
+```
+
+Nothing is kept for the request (no `ETag`, no stored body) when one of these holds. The response cache counts
+`cache.skip{layer: 'http'}` with the reason:
+
+| Reason | When |
+|---|---|
+| `unseen` | a select skipped the result cache: `executeSql`, `onPrimary()`, a row lock, a stream, a sub-select (`whereIn` / `whereExist` with a query), or a select that loads relations for one of these |
+| `opaque` | a select holds a raw fragment or a relation callback |
+| `untracked` | a select read the table of a model that is not `@Cacheable` |
+| `principal` | a select was filtered by who is asking (`.accessible()`, `.withAccess()`, `.withFields()`, `.within()`), also one that skipped the result cache and also when the route names `tags`; logged once per route |
+| `uncommitted` | a select ran inside a transaction, also one that wrote nothing |
+| `moved` | a tag was bumped while the action ran |
+| `empty` | the action ran no ORM select and the route names no `tags` |
+| `failed` | the store or the collector failed, or the store did not answer within `cache.http.timeout` |
+
+Named `tags` on the decorator are the author's word for the first three: they are added to the collected tags and the
+response is kept. When a tag of a select was bumped within `cache.orm.replicaGuardMs`, the select reads the primary.
+
+### Reads nothing sees
+
+The collector sees statements a query builder runs. It does not see a raw call on a driver, a value answered by
+`@spinajs/cache` (`cache().get()`, a `wrap()` whose value was already stored), or anything that is not the ORM (a file,
+another service). A route that reads one of these names the tags of that data in `tags`; otherwise its reply is kept
+under the tags of its other selects only and outlives a change of that data until the `ttl`.

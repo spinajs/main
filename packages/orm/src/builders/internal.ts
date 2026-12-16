@@ -127,7 +127,8 @@ function partsOf(select: SelectParts): IQueryStatement[] {
   return [...select.Statements, ...select.JoinStatements, ...select.getColumns(), ...pending];
 }
 
-function foldEmbedded(statements: readonly IQueryStatement[], target: QueryBuilder): void {
+/** Runs the merge hooks for every select embedded in `statements` as compiled into `target`, depth first. */
+export function foldEmbedded(statements: readonly IQueryStatement[], target: QueryBuilder): void {
   for (const statement of statements) {
     if (statement.SubQuery !== undefined) foldSelect(statement.SubQuery, target);
     foldEmbedded(statement.nested?.() ?? [], target);

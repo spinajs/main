@@ -23,10 +23,20 @@ const isTopLevel = (path: string): path is TopLevel => (TOP_LEVEL as readonly st
 
 let processKey: Buffer | undefined;
 
+function hashSecret(container: IContainer): string | undefined {
+  const secret = container.get(Configuration)?.get<unknown>(['audit', 'hashKey', 'secret']);
+  return typeof secret === 'string' && secret !== '' ? secret : undefined;
+}
+
+/** True when `audit.hashKey.secret` is set, so a hash made in one process matches one made in another. */
+export function hasHashSecret(container: IContainer = DI.RootContainer): boolean {
+  return hashSecret(container) !== undefined;
+}
+
 /** Keyed hash of a value: equal values stay correlatable without being readable. Without `audit.hashKey.secret` the key is random per process. */
 export function auditHash(value: string, container: IContainer = DI.RootContainer): string {
-  const secret = container.get(Configuration)?.get<unknown>(['audit', 'hashKey', 'secret']);
-  const key = typeof secret === 'string' && secret !== '' ? Buffer.from(secret, 'utf8') : (processKey ??= randomBytes(32));
+  const secret = hashSecret(container);
+  const key = secret !== undefined ? Buffer.from(secret, 'utf8') : (processKey ??= randomBytes(32));
   return createHmac('sha256', key).update(value).digest('base64url');
 }
 

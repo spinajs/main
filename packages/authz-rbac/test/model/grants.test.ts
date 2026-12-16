@@ -269,6 +269,13 @@ describe('authz-rbac model: compileGrants', () => {
       expect(plain).not.to.have.property('patterns');
     });
 
+    it('a requiresTag holding the tag separator is AuthzConfigError naming the role and the tag, whatever store holds the role', () => {
+      const err = thrown(() => compile([role('viewer', [{ permission: 'file:read', requiresTag: 'beta,pro' }])], registry(PERMS)));
+      expect(err).to.be.instanceOf(AuthzConfigError);
+      expect(err.message).to.contain("'viewer'").and.to.contain('"beta,pro"');
+      expect(compile([role('viewer', [{ permission: 'file:read', requiresTag: 'beta' }])], registry(PERMS)).grants('viewer', 'file:read')[0].requiresTag).to.equal('beta');
+    });
+
     it('an implied permission the registry does not hold is UnknownPermission (unfrozen registry)', () => {
       const reg = new PermissionRegistryImpl();
       reg.register([{ name: 'file:write', implies: ['file:ghost'] }], 'test');

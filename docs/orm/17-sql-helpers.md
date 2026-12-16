@@ -16,7 +16,7 @@ All of them are exported from `@spinajs/orm`. None of them asks which database i
 | `purgeBatch(driver, { table, key, where, limit? })` | Deletes up to one batch of matching rows |
 | `everyNthCall(n)` | A counter that is `true` on every `n`-th call |
 | `bumpVersionRow(driver, table, key, column?)` | Atomic `column = column + 1` on a version row, created at `0` when absent |
-| `SqlExpressions` | Per-dialect SQL for a cast to text, a datetime as text, a substring test and a byte-exact comparison; resolved from the connection |
+| `SqlExpressions` | Per-dialect SQL for a cast to text, a datetime as text, a substring test, a byte-exact comparison and a readable-datetime test; resolved from the connection |
 
 ## How it works
 
@@ -47,8 +47,9 @@ Every other error rejects as `OrmException` with the client's error as `inner`.
 | `datetimeText(expression)` | A datetime column as text, never shifted into the process zone. The text differs by dialect: SQLite returns the stored ISO 8601 text (`yyyy-MM-ddTHH:mm:ss.SSSZ`), PostgreSQL a `timestamptz` in the UTC session (`yyyy-MM-dd HH:mm:ss[.SSS]+00`), MySQL and MSSQL `yyyy-MM-dd HH:mm:ss.SSS` | `x` (stored as text) | `CAST(x AS TEXT)` | `CAST(x AS CHAR)` | `CONVERT(varchar(23), x, 121)` |
 | `contains(haystack, needle)` | `SqlFragment`, true where `needle` occurs in `haystack` | `instr(h, n) > 0` | `strpos(h, n) > 0` | `LOCATE(n, h) > 0` | `CHARINDEX(n, h) > 0` |
 | `equalsExactly(left, right)` | `SqlFragment`, `left = right` byte for byte, whatever the column collation | `l = r COLLATE BINARY` | `l = r` | `CAST(l AS BINARY) = CAST(r AS BINARY)`, which still holds beside a plain `l = r` (MySQL folds a bare `l` to that constant) | `l = r COLLATE Latin1_General_BIN2` plus a `LEN(… + 'x')` check for trailing spaces; binds `right` twice |
+| `readableDatetime(expression)` | True where the datetime column holds a value the driver's converter reads as a valid date; false for NULL | `julianday(x) IS NOT NULL` and checks for the text the converter does not parse | `x IS NOT NULL AND isfinite(x) AND x <= '275760-09-13T00:00:00Z'` | `x IS NOT NULL AND DAYOFMONTH(x) <> 0 AND MONTH(x) <> 0` | `x IS NOT NULL` (its datetime types hold no unreadable value) |
 
-`equalsExactly` alone does not seek an index on `left`: the MySQL cast and the MSSQL `COLLATE` hide the column from it. Beside an indexed column, keep the plain `where(column, value)` too: the plain equality seeks, `equalsExactly` decides. On a builder, [`whereExactly(column, value)`](05-query-builder.md) emits both.
+`equalsExactly` alone does not seek an index on `left`: the MySQL cast and the MSSQL `COLLATE` hide the column from it. Beside an indexed column, keep the plain `where(column, value)` too: the plain equality seeks, `equalsExactly` decides. On a builder, [`whereExactly(column, value)`](05-query-builder.md) emits both, and [`whereReadableDatetime(column)`](05-query-builder.md) emits `readableDatetime` with the column quoted and qualified.
 
 The base `SqlExpressions` throws `NotSupported` from every method, so a driver that registers none fails loudly instead of emitting another dialect's SQL. To add or fix one, subclass a shipped implementation and register it `.as(SqlExpressions)` in the driver's `resolve()`; see [Adding a new SQL dialect](../orm-sql/07-adding-a-sql-dialect.md).
 

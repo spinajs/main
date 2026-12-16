@@ -3,12 +3,13 @@ import { DbClock } from '@spinajs/durable';
 import { ConcurrencyConflict, InvalidArgument, InvalidOperation, NotSupported, ResourceDuplicated } from '@spinajs/exceptions';
 import { checkTenantSettings, isTenantId, tenantChanged, tenantRef, tenantRegistry } from '@spinajs/tenancy';
 import { Orm } from '@spinajs/orm';
+import type { MigrationResolveAction } from '@spinajs/orm';
 import type { TenantPlacement, TenantRecord } from '@spinajs/tenancy';
 import { DateTime } from 'luxon';
 import { isDeepStrictEqual } from 'node:util';
 
-import { TenantModel } from '../models/TenantModel.js';
-import { toTenantRecord } from '../records.js';
+import { TENANT_MODEL } from '../models/TenantModel.js';
+import type { TenantModel } from '../models/TenantModel.js';
 import { storableSettings } from '../settings.js';
 import { canTransition } from '../state-machine.js';
 import { TenantStateService } from '../states.js';
@@ -18,7 +19,7 @@ import type { ExportReport, MigrationReport, TenantProvisionInput } from './cont
 import { assertDomainsFree, normalizeDomains } from './domains.js';
 import { LIFECYCLE_LEASE_MS, claimLifecycle } from './lease.js';
 import type { LifecycleLease } from './lease.js';
-import { assertSchemaFree, checkTenantSchema, migrateTenantSchema, placedBaseDrivers, releaseTenantConnections, tenantSchemaOf } from './placement.js';
+import { assertSchemaFree, checkTenantSchema, migrateTenantSchema, placedBaseDrivers, releaseTenantConnections, resolveTenantMigration, tenantSchemaOf } from './placement.js';
 import { TenantProvisioner, newSchemaToken, schemaMarkText } from './provisioner.js';
 import { exportTargetOf, exportTenantData } from './export.js';
 import { iso, requireRow, writeLifecycle } from './record.js';
@@ -70,7 +71,7 @@ function assertExportable(row: TenantModel): void {
 }
 
 function sameInput(row: TenantModel, plan: ProvisionPlan): boolean {
-  const stored = toTenantRecord(row);
+  const stored = row.toRecord();
   return (
     row.slug === plan.slug &&
     row.name === plan.name &&
@@ -87,7 +88,7 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
     const plan = await this.planProvision(input);
     await checkTenantSettings(plan.settings);
     const seeders = await tenantSeeders();
-    const row = await TenantModel.where('id', plan.id).first();
+    const row = await DI.resolve(TENANT_MODEL).where('id', plan.id).first();
     if (row) this.assertResumable(row, plan);
     else await this.insertProvisioning(plan);
 
@@ -95,7 +96,7 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
       if (plan.placement !== undefined) await this.place(plan.id, plan.placement.schema, steps);
       await this.seed(plan.id, steps, seeders);
       await this.activate(plan.id, steps);
-      return toTenantRecord(await requireRow(plan.id));
+      return (await requireRow(plan.id)).toRecord();
     };
     return this.operate(plan.id, 'provision', undefined, body, (current) => this.assertResumable(current, plan));
   }
@@ -117,7 +118,7 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
     refuseTenantScope('migrate');
     const row = await requireRow(id);
     assertMigratable(row);
-    const placement = toTenantRecord(row).placement;
+    const placement = row.toRecord().placement;
     if (placement === undefined) return { tenant: row.id, status: 'skipped', executed: [] };
 
     return this.leased(id, async (lease) => {
@@ -193,7 +194,7 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
   }
 
   protected async insertProvisioning(plan: ProvisionPlan): Promise<void> {
-    if (await TenantModel.where('slug', plan.slug).first()) throw new ResourceDuplicated(`tenancy-orm: the slug "${plan.slug}" belongs to another tenant`);
+    if (await DI.resolve(TENANT_MODEL).where('slug', plan.slug).first()) throw new ResourceDuplicated(`tenancy-orm: the slug "${plan.slug}" belongs to another tenant`);
     await assertDomainsFree(plan.id, plan.domains);
     if (plan.placement !== undefined) {
       await assertSchemaFree(plan.id, plan.placement.schema);
@@ -207,7 +208,8 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
     }
     const now = DateTime.utc();
     const lifecycle: TenantLifecycleState = { operation: { kind: 'provision', done: ['record'], startedAt: iso(this.now()) } };
-    await new TenantModel({ id: plan.id, slug: plan.slug, name: plan.name, state: 'provisioning', domains: [...plan.domains], placement: plan.placement ?? null, settings: plan.settings, lifecycle, created_at: now, updated_at: now }).insert();
+    const Tenants = DI.resolve(TENANT_MODEL);
+    await new Tenants({ id: plan.id, slug: plan.slug, name: plan.name, state: 'provisioning', domains: [...plan.domains], placement: plan.placement ?? null, settings: plan.settings, lifecycle, created_at: now, updated_at: now }).insert();
     // A lookup of the id before this insert left a remembered miss in the registry cache. Dropped here at once: inside a
     // caller transaction the announcement waits for the commit, and the seed step reads the tenant before it.
     (await tenantRegistry()).invalidate(plan.id);
@@ -251,7 +253,7 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
       const mark = await provisioner.owner(base, schema);
       if (mark && !mark.deleted && mark.tenant === id && mark.token === token) continue;
       throw new InvalidOperation(
-        `tenancy-orm: the schema "${schema}" is not marked for this row of tenant "${id}" on connection ${base.Options.Name}${mark === null ? `; if it is this tenant's, mark it: COMMENT ON SCHEMA "${schema}" IS '${schemaMarkText(id, token)}'` : ''}; nothing was migrated`,
+        `tenancy-orm: the schema "${schema}" is not marked for this row of tenant "${id}" on connection ${base.Options.Name}${mark === null ? `; if it is this tenant's, mark it: ${base.schemaCommentStatement(schema, schemaMarkText(id, token))}` : ''}; nothing was migrated`,
       );
     }
   }
@@ -259,7 +261,7 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
   protected async seed(id: string, steps: LifecycleSteps, seeders: readonly TenantSeeder[]): Promise<void> {
     for (const seeder of seeders) {
       await steps.step(`seed:${seeder.name}`, async () => {
-        const record = toTenantRecord(await requireRow(id));
+        const record = (await requireRow(id)).toRecord();
         try {
           await inTenant(id, () => seeder.seed(record));
         } catch (err) {

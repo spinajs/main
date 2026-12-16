@@ -133,10 +133,16 @@ export function writeTags(query: unknown, result: unknown): string[] | undefined
   if (query instanceof TruncateTableQueryBuilder || query.QueryContext === QueryContext.Schema) return blindTags(entry);
   if (query instanceof InsertQueryBuilder) return insertTags(entry, query, result);
   if (rowsAffected(result) === 0) return undefined;
+  return knownRowTags(entry, query) ?? blindTags(entry);
+}
+
+/** The tags of a write whose rows its hints or its WHERE on the key name; undefined when only a read would tell. */
+export function knownRowTags(entry: CacheableEntry, query: unknown): string[] | undefined {
+  if (!(query instanceof QueryBuilder)) return undefined;
   const hints = query.Context.writeHints;
-  if (hints !== undefined) return hintTags(entry, hints) ?? blindTags(entry);
+  if (hints !== undefined) return hintTags(entry, hints);
   // An update that writes the key moves a row to a key its WHERE does not name.
-  if (query instanceof UpdateQueryBuilder && entry.primaryKey.some((column) => Object.hasOwn(query.Value, column))) return blindTags(entry);
-  if (query instanceof UpdateQueryBuilder || query instanceof DeleteQueryBuilder) return keyTags(entry, query.Statements) ?? blindTags(entry);
-  return blindTags(entry);
+  if (query instanceof UpdateQueryBuilder && entry.primaryKey.some((column) => Object.hasOwn(query.Value, column))) return undefined;
+  if (query instanceof UpdateQueryBuilder || query instanceof DeleteQueryBuilder) return keyTags(entry, query.Statements);
+  return undefined;
 }
