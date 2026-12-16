@@ -59,7 +59,7 @@ Migrations `AuthzAudit_2026_10_01_00_00_00` and `AuthzAuditSubject_2026_12_03_00
 
 ### `authz_decision_log`
 
-`DbDecisionLog` (registered by the app as the `DecisionLog`) writes one row per `DecisionRecord`, append-only, on the `authz-audit` connection: migrations `AuthzDecisionLog_2026_11_04_00_00_00`, `AuthzDecisionLogFacts_2026_11_06_00_00_00` and `AuthzDecisionLogTenant_2026_11_26_00_00_00`, model `AuthzDecisionLogEntry`, indexes on `at` and on `principal, at`. [Decision replay](10-decision-replay.md) reads it back.
+`DbDecisionLog` (registered by the app as the `DecisionLog`) writes one row per `DecisionRecord`, append-only, on the `authz-audit` connection: migrations `AuthzDecisionLog_2026_11_04_00_00_00`, `AuthzDecisionLogFacts_2026_11_06_00_00_00` and `AuthzDecisionLogTenant_2026_11_26_00_00_00`, model `AuthzDecisionLogEntry`, indexes on `at` and on `principal, at`. [Decision replay](10-decision-replay.md) reads one record back by id; [`DbDecisionLogReader`](#reading-the-decision-log) reads it by time.
 
 | Column | Type | Meaning |
 | --- | --- | --- |
@@ -71,13 +71,28 @@ Migrations `AuthzAudit_2026_10_01_00_00_00` and `AuthzAuditSubject_2026_12_03_00
 | `duration_ms` | int, null | How long the decision took: how far before `logged_at` its reads may have happened. |
 | `tenant` | varchar(64), null | The tenant scope of the check (`@spinajs/tenancy`): the tenant id, `*` across all tenants (`runAcrossTenants`), null with no scope. Read from the tenancy scope in the request store, never from the decision request (its `env`, resource or principal). |
 
-`facts`, `logged_at` and `duration_ms` are null on rows logged before `AuthzDecisionLogFacts_2026_11_06_00_00_00`, `tenant` on rows logged before `AuthzDecisionLogTenant_2026_11_26_00_00_00`. The column has no index and nothing in this package reads the log by tenant: it records the scope, it does not confine a reader. The column takes the database's default collation, which on MySQL and SQL Server compares case-insensitively; tenant ids are lower case (`^[a-z0-9_-]{1,64}$`), so two tenants never compare equal, but a reader that filters on the column checks its argument against that pattern first.
+`facts`, `logged_at` and `duration_ms` are null on rows logged before `AuthzDecisionLogFacts_2026_11_06_00_00_00`, `tenant` on rows logged before `AuthzDecisionLogTenant_2026_11_26_00_00_00`. The column has no index; [`DbDecisionLogReader`](#reading-the-decision-log) confines its reads to it inside a tenant scope. The column takes the database's default collation, which on MySQL and SQL Server compares case-insensitively; tenant ids are lower case (`^[a-z0-9_-]{1,64}$`), so two tenants never compare equal, but a reader that filters on the column checks its argument against that pattern first.
+
+## Reading the decision log
+
+`DecisionLogReader` (`@spinajs/authz`) reads the decision log by time; `DbDecisionLogReader` reads `authz_decision_log` and is registered as the `DecisionLogReader` by importing `@spinajs/authz-orm/audit`.
+
+| Method | Returns |
+| --- | --- |
+| `list({ from, to, limit, allowed?, principal?, permission?, domain?, afterId?, allScopes? })` | The records logged from `from` to `to` (both included), ordered by id (UUIDv7, so by time), at most `limit` (1 to 1000). The next page passes the last id as `afterId`. |
+| `summary({ from, to, domain?, allScopes? })` | `{ total, denied, byPermission }`: the records of the window counted per permission, allowed and denied. |
+
+- **Scope.** A read is confined to the tenant scope it runs in: inside tenant `acme` it sees the rows whose `tenant` is `acme`, not those logged outside any scope (null) or across tenants (`*`). Outside any tenant scope (and inside `runAcrossTenants`) every read sees every tenant's rows; `allScopes: true` states that intent. It reads every tenant's rows; `@spinajs/tenancy-orm` refuses it inside a tenant scope, so run it outside one or inside `runAcrossTenants(reason)` (`--all-tenants <reason>` on the command line). Without `@spinajs/tenancy-orm` nothing confines a read: every read sees every tenant's rows.
+- **Only logged decisions.** Under the default `authz.decisionLog.mode: 'deny'` the log holds denials only, so `summary` counts no allows; `'all'` logs every decision, `'sampled'` a sample of the allows.
+- **Privileged.** The reads run as SYSTEM, as the log's write does, so an app that scopes `AuthzDecisionLogEntry` cannot narrow them. Serve them only behind an access check.
+- **Invalid arguments** (`from` or `to` not a valid `Date`, a `limit` outside 1 to 1000) throw `InvalidArgument` before the read.
 
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | `DbDecisionAudit` | `@Singleton()`; not registered. Register it under `DecisionAudit` in the root container or a domain's container. | | The log audit of `@spinajs/authz` | `DI.register(DbDecisionAudit).as(DecisionAudit)` plus `authz.audit.service: 'DbDecisionAudit'`. Subclass `DecisionAudit` for another sink. |
+| `DbDecisionLogReader` | `@Injectable(DecisionLogReader)`: registered by importing `@spinajs/authz-orm/audit`. | | | Resolve `DecisionLogReader`. Register another class `as(DecisionLogReader)` to read another store. |
 | `AuthzAuditEntry`, `AUDIT_TABLE`, `AUDIT_CONNECTION` | ORM model and constants from `@spinajs/authz-orm/audit` | | | Query the audit trail. |
 
 ## Important behaviour
@@ -124,6 +139,30 @@ export async function recentDenialsOf(principalKey: string) {
 ```
 
 `AuthzAuditEntry` is not an `@AccessResource` model, so the runtime guard does not flag the select. Authorize the route that serves it.
+
+### Count yesterday's denials per permission
+
+```ts sample
+import { DecisionLogReader } from '@spinajs/authz';
+import type { DecisionRecord } from '@spinajs/authz';
+import '@spinajs/authz-orm/audit';
+import { DI } from '@spinajs/di';
+
+// config: db: { Aliases: { 'authz-audit': 'default' } }; DbDecisionLog registered as the DecisionLog
+export async function yesterdaysDenials() {
+  const reader = await DI.resolve(DecisionLogReader);
+  const to = new Date(new Date().setUTCHours(0, 0, 0, 0) - 1);
+  const from = new Date(to.getTime() - 24 * 60 * 60 * 1000 + 1);
+  const { denied, byPermission } = await reader.summary({ from, to });
+  const records: DecisionRecord[] = [];
+  for (let page = await reader.list({ from, to, allowed: false, limit: 1000 }); page.length > 0; page = await reader.list({ from, to, allowed: false, limit: 1000, afterId: page[page.length - 1].id })) {
+    records.push(...page);
+  }
+  return { denied, byPermission, records };
+}
+```
+
+Run inside a tenant scope, both reads see that tenant's records only.
 
 ## Related
 
