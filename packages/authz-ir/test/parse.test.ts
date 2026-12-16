@@ -48,6 +48,7 @@ describe('parsePolicyIR', () => {
       { ...minimal, combine: { default: { algorithm: 'deny-overrides', extra: 1 } } },
       { ...minimal, combine: { default: { algorithm: 'deny-overrides', models: [1] } } },
       { ...minimal, combine: { default: { algorithm: { opaque: 1 } } } },
+      { ...minimal, combine: { default: { algorithm: { opaque: 'custom', extra: 1 } } } },
       { ...minimal, combine: { default: { algorithm: 'deny-overrides' }, types: { doc: { algorithm: 'x' } } } },
       { ...minimal, combine: { default: { algorithm: 'deny-overrides' }, extra: {} } },
       { ...minimal, principal: {} },
