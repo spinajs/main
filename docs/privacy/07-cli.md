@@ -1,6 +1,6 @@
 # CLI commands
 
-With `@spinajs/cli` installed (an optional peer), `@spinajs/privacy` adds six commands to `spinajs`. Its
+With `@spinajs/cli` installed (an optional peer), `@spinajs/privacy` adds five commands to `spinajs`. Its
 configuration file lists `lib/cli/commands` in `system.dirs.cli`, so the commands are found without app code.
 
 | Command | Reads | Needs |
@@ -63,9 +63,11 @@ spinajs privacy:erase users 42 -y 2> erase-users-42.json
 ## privacy:forget-audit
 
 Replays a saved report through the `erased` listeners (`forgetAudit(report)`), after an erasure failed on a listener
-that erases audit payloads. `privacy:erase` names the command in its message only then: when every step committed
-and a listener failed. Run it in the scope the erasure ran in, with the same `--tenant` or `--all-tenants` option;
-another scope is refused.
+that erases audit payloads. `privacy:erase` names the command in its message only then: when a listener failed and
+every step committed, at least one. Run it in the scope the erasure ran in, with the same `--tenant` or
+`--all-tenants` option; another scope is refused. An erasure that wrote no step (a subject model without personal
+columns whose plan reaches no personal model) is not replayed: its message ends with "rerun privacy:erase, the report
+cannot be replayed".
 
 The command reads the last line of the file that starts with `{`, so log lines before the report are skipped. It
 refuses, before anything runs, a file that holds no erasure report, a dry-run report, and a report in which the
@@ -76,32 +78,3 @@ stored (`42`, not `042`).
 ```bash
 spinajs privacy:forget-audit --report erase-users-42.json
 ```
-
-## privacy:retention
-
-Runs [retention](05-retention.md) once, now: `applyRetention()` blanks or deletes the personal data whose retention
-ran out. Without a tenant option it covers the models that are not tenant models, as the schedule `privacy.retention`
-does (`scope: 'global'`); with `--tenant <id>` the tenant models of that tenant (`scope: 'tenant'`). `--all-tenants`
-is refused: run it once per tenant.
-
-Without `--yes` the command prints what retention covers, writes nothing and exits with code 1:
-
-```text
-retention outside any tenant scope covers:
-  Contact (contacts): blank Phone, Handle 730d after CreatedAt
-  Newsletter (newsletters): delete the rows 365d after SubscribedAt
-```
-
-With `--yes` it applies retention and prints the rows written per model:
-
-```text
-retention outside any tenant scope:
-  delete Newsletter (newsletters): 1 row(s)
-  blank Contact (contacts): 2 row(s)
-```
-
-There is no `--dry-run`: `applyRetention()` has no dry run, and the listing above is what the run covers; the
-history-trail refusal and per-model failures (see [Refusals and failures](05-retention.md#refusals-and-failures)) show
-only when it runs. A model that
-fails does not stop the others: stdout gets what the others wrote and stderr the `RetentionFailed` message, which names
-each failed model; the exit code is 1. What a rerun does is in [Refusals and failures](05-retention.md#refusals-and-failures).

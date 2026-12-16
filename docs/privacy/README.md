@@ -48,7 +48,7 @@ registry.personal(Order)?.columns; // [{ column: 'DeliveryAddress', category: 'a
 | [Data map and the plan from the manifest](06-data-map.md) | `privacy:map`, `graphFromManifest`, `privacy:plan`: the personal data and the cascade plan read from `app.manifest.json` |
 | [CLI commands](07-cli.md) | `privacy:plan`, `privacy:map`, `privacy:export`, `privacy:erase`, `privacy:forget-audit`, `privacy:retention`, tenant scope on the command line |
 | [Retention](05-retention.md) | `applyRetention()`, the schedule `privacy.retention` of `@spinajs/privacy/scheduler` and `privacy.retention.tenants` of `@spinajs/privacy/tenancy/scheduler`: what expires, deleted rows and their keys, refusals, partial runs, tenant models |
- [Audit trail](08-audit.md) | `@spinajs/privacy/audit`: data subjects on audit events, what erasure and retention forget on each trail, `privacy.audit.keep`, trails that cannot be erased, the required listener, the person's audit events in an export; `@spinajs/privacy/audit-orm`: reads of personal columns |
+| [Audit trail](08-audit.md) | `@spinajs/privacy/audit`: data subjects on audit events, what erasure and retention forget on each trail, `privacy.audit.keep`, trails that cannot be erased, the required listener, the person's audit events in an export; `@spinajs/privacy/audit-orm`: reads of personal columns |
 
 Integrations come as subpaths with optional
 peer dependencies, so an app installs only what it uses:

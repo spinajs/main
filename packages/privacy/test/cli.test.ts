@@ -23,10 +23,9 @@ import { PrivacyPlanCommand } from '../src/cli/commands/privacy-plan.js';
 import { PrivacyRetentionCommand } from '../src/cli/commands/privacy-retention.js';
 import { coverageLines } from '../src/cli/output.js';
 import privacyCli from '../src/config/privacy-cli.js';
-import { PersonalDataRegistry, PersonalDataScope, PrivacyListener } from '../src/index.js';
-import type { PersonalModelSpec, PrivacyEvent } from '../src/index.js';
-import { GRAPH_MODELS } from './models/graph.js';
-import { Contact } from './models/retention.js';
+import { PersonalDataRegistry, PrivacyListener } from '../src/index.js';
+import type { PrivacyEvent } from '../src/index.js';
+import { Customer, GRAPH_MODELS } from './models/graph.js';
 import { boot, shutdown } from './support/db.js';
 import { FIXTURE_MANIFEST } from './support/manifest.js';
 import { bootTenants } from './support/tenants.js';
@@ -67,16 +66,6 @@ class EraseCommand extends PrivacyEraseCommand {
   }
 }
 class ForgetAuditCommand extends PrivacyForgetAuditCommand {
-  public readonly lines: string[] = [];
-  public readonly errors: string[] = [];
-  protected override out(line: string): void {
-    this.lines.push(line);
-  }
-  protected override err(line: string): void {
-    this.errors.push(line);
-  }
-}
-class RetentionCommand extends PrivacyRetentionCommand {
   public readonly lines: string[] = [];
   public readonly errors: string[] = [];
   protected override out(line: string): void {
@@ -321,6 +310,28 @@ describe('privacy cli', function () {
       expect(command.lines).to.include.members(['erased users:43 outside any tenant scope:', '  blank User (users): 1 row(s)', 'audit: no listener reported on audit payloads']);
       expect([command.errors, process.exitCode]).to.deep.eq([[], undefined]);
     });
+
+    // Runs after the tests above (mocha runs a suite's own tests before its children), on a boot without CustomerNote.
+    describe('a subject whose plan has no step', () => {
+      before(async () => {
+        await boot({ extra: [Customer], register: (c: IContainer) => c.register(RequiredRecorder).as(PrivacyListener) });
+        await (await sqlite()).insert('customers', [{ Id: 8, AccountManagerId: null }]);
+      });
+
+      it('privacy:erase with a listener that fails does not point at privacy:forget-audit, and its report is refused', async () => {
+        down = true;
+        const command = new EraseCommand();
+        await command.execute('customers', '8', { allowUnreachable: true, yes: true });
+        expect(process.exitCode).to.eq(1);
+        expect(JSON.parse(command.errors[0])).to.deep.include({ subject: 'customers:8', steps: [] });
+        expect(command.lines.at(-1)).to.match(/^privacy: customers:8 is erased, but RequiredRecorder failed; .*the report is on stderr; rerun privacy:erase, the report cannot be replayed$/);
+        down = false;
+        told.length = 0;
+
+        const replay = await replayOf(command.errors[0]);
+        expect([replay.errors, process.exitCode, told]).to.deep.eq([['customers:8 was not erased by this report: rerun privacy:erase instead of replaying it'], 1, []]);
+      });
+    });
   });
 
   describe('retention', () => {
@@ -559,17 +570,17 @@ console.log(JSON.stringify(out));
     for (const d of dirs) expect(d.split(/[\\/]/).slice(-5)).to.deep.equal(['@spinajs', 'privacy', 'lib', 'cli', 'commands']);
   });
 
-  it('finds the six commands: the first export of every built file is a command', () => {
+  it('finds the five commands: the first export of every built file is a command', () => {
     const dir = join(PKG_ROOT, 'lib', 'cli', 'commands');
     expect(existsSync(dir)).to.equal(true);
     const stdout = execFileSync(process.execPath, ['--input-type=module', '-e', FIRST_EXPORTS, dir], { cwd: PKG_ROOT, encoding: 'utf8' });
     const commands: unknown = JSON.parse(stdout.trim().split('\n').pop() ?? '{}');
     if (!isCommandMap(commands)) throw new Error(`unexpected output: ${stdout}`);
-    expect(Object.values(commands).map((n) => String(n).split(' ')[0]).sort()).to.deep.equal(['privacy:erase', 'privacy:export', 'privacy:forget-audit', 'privacy:map', 'privacy:plan', 'privacy:retention']);
+    expect(Object.values(commands).map((n) => String(n).split(' ')[0]).sort()).to.deep.equal(['privacy:erase', 'privacy:export', 'privacy:forget-audit', 'privacy:map', 'privacy:plan']);
   });
 
-  it('has the CLI start the ORM and the registry before the export, erase, forget-audit and retention commands', () => {
-    for (const command of [PrivacyExportCommand, PrivacyEraseCommand, PrivacyForgetAuditCommand, PrivacyRetentionCommand]) {
+  it('has the CLI start the ORM and the registry before the export, erase and forget-audit commands', () => {
+    for (const command of [PrivacyExportCommand, PrivacyEraseCommand, PrivacyForgetAuditCommand]) {
       const meta: unknown = Reflect.getMetadata(META_COMMAND, command);
       expect(meta, command.name).to.have.property('dependencies').that.deep.eq([Orm, PersonalDataRegistry]);
     }
