@@ -61,7 +61,8 @@ await driver.transaction(async () => {
 A failure on one connection stops the run. The connections that committed stay committed: before `ErasureFailed` is
 raised, the `erased` listeners are told about the committed part, with `subjectErased: false` unless the subject was
 erased (the rule `forgetAudit` replays by), so the history of rows already deleted is still forgotten; when nothing
-committed, they are not told. The success path and a replay tell `subjectErased: true`. `ErasureFailed.report` lists every step with its `keys` and
+committed, they are not told. The success path and a replay tell `subjectErased: true`, except the tenant parts of a
+per-tenant erasure, which tell `false` ([The per-tenant route](#the-per-tenant-route)). `ErasureFailed.report` lists every step with its `keys` and
 `committed`. Rerun the erasure: blanking is idempotent and deleted rows are gone.
 
 After the last commit `erased` is told and awaited, and the listeners' audit outcomes are merged into `report.audit`.
@@ -196,7 +197,10 @@ const report = await runAcrossTenants('erasure request 17', () => privacy().eras
   models only (a tenant row that points at a global row the erasure deletes
   is nullified there). The global part runs last, in the all-tenants scope, with its keys read again.
 - **Listeners.** `erased` is told inside each tenant with that tenant's part, so a listener forgets audit in that
-  tenant's trail, then once with the global part, without `tenants` and `notVisited`.
+  tenant's trail, then once with the global part, without `tenants` and `notVisited`. A tenant part tells
+  `subjectErased: false`: the subject row is global, so only the global part, told last, tells `true`, and its
+  listeners forget the person's events in every tenant. A replay by `forgetAudit` tells `true` in every part: it runs
+  only once the subject's step committed.
 - **Tenants visited.** `active` and `suspended` ones: a suspended tenant still holds the person's rows. A `deleting` or
   `deleted` tenant opens no connection; a `provisioning` one holds no personal rows yet. The `provisioning` and
   `deleting` ones are listed in `report.notVisited`, since a deletion that stopped halfway can leave a tenant in
