@@ -3,6 +3,7 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { accessDescriptorOf, extractorType } from '@spinajs/authz-http';
 import { DI } from '@spinajs/di';
+import { Conflict } from '@spinajs/http';
 import { InvalidArgument, ResourceNotFound } from '@spinajs/exceptions';
 import type { Principal, PrincipalRef } from '@spinajs/principal';
 import type { TenantRecord } from '@spinajs/tenancy';
@@ -14,7 +15,6 @@ import type { TestApp } from '@spinajs/testing';
 import { DataValidator } from '@spinajs/validation';
 
 import { AddTenantMemberBody, CreateTenantBody, DeleteTenantBody, ExportTenantBody, SetTenantDomainsBody, SetTenantSettingBody, SuspendTenantBody, TenantAdminService, TenantStateConflict, TenantsAdmin } from '../../src/admin/index.js';
-import { TenantConflict } from '../../src/admin/errors.js';
 import { SILENT_LOGGER, seedTenants } from '../support/source.js';
 
 // A mocha process of its own (.mocharc.admin.json): importing the admin subpath registers TenantsAdmin and tenancy-orm's
@@ -156,7 +156,9 @@ describe('the tenant admin routes', function () {
   });
 
   it("answers tenancy-orm's TenantStateConflict with 409 through the http error map", () => {
-    expect(DI.get<Map<string, unknown>>('__http_error_map__')?.get(LifecycleStateConflict.name)).to.eq(TenantConflict);
+    // Registered by importing the admin subpath, not by this test.
+    const mapped = DI.get<Map<string, { prototype: unknown }>>('__http_error_map__')?.get(LifecycleStateConflict.name);
+    expect(mapped?.prototype).to.be.instanceOf(Conflict);
     expect(TenantStateConflict, 'the class tenancy-http exports is the one tenancy-orm throws').to.eq(LifecycleStateConflict);
   });
 

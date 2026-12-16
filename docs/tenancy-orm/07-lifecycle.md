@@ -18,7 +18,7 @@ its own).
 
 A call refused because of the state the tenant is in, or because another operation of the tenant has not finished
 ("is in the middle of ..."), throws `TenantStateConflict`, an `InvalidOperation` that `@spinajs/tenancy-orm` exports;
-the admin routes of `@spinajs/tenancy-http` answer it with 409. The other refusals below keep their own errors.
+importing `@spinajs/tenancy-http/admin` maps it to 409 on every http route. The other refusals below keep their own errors.
 
 ```ts
 const lifecycle = await DI.resolve(TenantLifecycle);
