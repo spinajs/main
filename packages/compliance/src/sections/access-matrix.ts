@@ -1,4 +1,4 @@
-import { validateIR } from '@spinajs/authz-ir';
+import { parsePolicyIR, validateIR } from '@spinajs/authz-ir';
 import type { OpaqueRef, PolicyIR } from '@spinajs/authz-ir';
 import { accessOf, permissionMatrix } from '@spinajs/authz-verify';
 import type { Access } from '@spinajs/authz-verify';
@@ -20,17 +20,10 @@ export interface AccessMatrixData {
   readonly opaque: Readonly<Record<string, readonly OpaqueRef[]>>;
 }
 
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-
-// The top level only: validateIR checks the rest, and throws a TypeError on what is malformed below it.
-function isPolicyIR(v: unknown): v is PolicyIR {
-  return isRecord(v) && v.version === 1 && isRecord(v.types) && isRecord(v.permissions) && isRecord(v.caveats) && isRecord(v.combine) && isRecord(v.principal) && isRecord(v.principal.roles) && Array.isArray(v.opaque);
-}
-
 /** The policy IR `spinajs build` copied into the manifest as canonical JSON. */
 export function manifestPolicy(text: string): PolicyIR {
-  const parsed: unknown = JSON.parse(text);
-  if (!isPolicyIR(parsed)) throw new InvalidArgument('the manifest authz.ir is not a policy IR');
+  const parsed = parsePolicyIR(text);
+  if (parsed === undefined) throw new InvalidArgument('the manifest authz.ir is not a policy IR');
   let invalid: ReturnType<typeof validateIR>;
   try {
     invalid = validateIR(parsed);
