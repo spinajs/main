@@ -35,7 +35,11 @@ function requirementText(groups: PolicyRef[][]): string {
   return accessText(required.filter((g) => g.length > 0));
 }
 
-const guarded = (groups: PolicyRef[][]): boolean => groups.some((g) => g.some((r) => !OPEN_DECLARATIONS.has(r.type)));
+/** The route builder drops empty groups before the gate sees them. */
+const live = (groups: PolicyRef[][]): PolicyRef[][] => groups.filter((g) => g.length > 0);
+
+/** Groups are alternatives, as `createPolicyGate` reads them: one group of open declarations alone lets everyone in. */
+const guarded = (groups: PolicyRef[][]): boolean => live(groups).length > 0 && live(groups).every((g) => g.some((r) => !OPEN_DECLARATIONS.has(r.type)));
 const allowsAnonymous = (groups: PolicyRef[][]): boolean => !guarded(groups) || groups.some((g) => g.some((r) => (r.options ?? []).some((o) => isRecord(o) && o.allowAnonymous === true)));
 
 /** What one option of an access policy requires: a permission, or its options object without `allowAnonymous`, which is not a requirement. */
@@ -61,8 +65,8 @@ function requirements(group: PolicyRef[]): Set<string> {
 function strengthens(before: PolicyRef[][], after: PolicyRef[][]): boolean {
   if (!guarded(before)) return true;
   if (!guarded(after)) return false;
-  const old = before.map(requirements);
-  return after.map(requirements).every((g) => old.some((h) => [...h].every((requirement) => g.has(requirement))));
+  const old = live(before).map(requirements);
+  return live(after).map(requirements).every((g) => old.some((h) => [...h].every((requirement) => g.has(requirement))));
 }
 
 function keyed<T>(items: readonly T[], key: (t: T) => string): Map<string, T> {

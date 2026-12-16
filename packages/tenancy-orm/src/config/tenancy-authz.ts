@@ -11,6 +11,7 @@ const tenancyAuthz = {
       'tenant:members.add': tenant('Make a principal a member of the tenant, or give it a tenant role'),
       'tenant:members.remove': tenant('Take a principal out of the tenant'),
       'tenant:settings.manage': tenant('Change the settings of the tenant'),
+      'tenant:forget': tenant('Forget what authz holds at the tenant when it is deleted; no role grants it'),
     },
     rbac: {
       // A member list of a tenant (of the tenant, a team, a group in it) is granted roles only inside the tenant.
@@ -30,6 +31,8 @@ const tenancyAuthz = {
         'set.addMember': { tenant: 'tenant:members.add' },
         'set.*': { tenant: 'tenant:members.remove' },
         'scope.setAttributes': { tenant: 'tenant:settings.manage' },
+        // Sent as SYSTEM by the deletion's authz part; held by no role, so no tenant admin can wipe a tenant's grants.
+        'scope.forget': { tenant: 'tenant:forget' },
         'list.assignments': { tenant: 'tenant:members.add' },
       },
       guard: { keepHolders: [{ role: 'tenant.owner', scopeType: 'tenant' }] },

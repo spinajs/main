@@ -1,9 +1,13 @@
 import { CliCommand, Command, Argument } from '@spinajs/cli';
 import { Logger, Log } from '@spinajs/log-common';
 import { _stat } from '../fp.js';
-import { ensureProviders } from './fs.js';
+import { fsService } from '../index.js';
 
-@Command('fs-stat', 'Prints statistics for a file or directory')
+@Command({
+  nameAndArgs: 'fs-stat',
+  description: 'Prints statistics for a file or directory',
+  dependencies: [fsService],
+})
 @Argument('fs', true, 'Name of filesystem to use')
 @Argument('path', true, 'Path to stat ( relative to selected fs base dir )')
 export class FsStatCommand extends CliCommand {
@@ -11,8 +15,6 @@ export class FsStatCommand extends CliCommand {
   protected Log: Log;
 
   public async execute(fsName: string, path: string): Promise<void> {
-    await ensureProviders();
-
     try {
       const stat = await _stat(path, fsName);
       this.Log.info(`Stat for ${path} ( fs: ${fsName} ):`);

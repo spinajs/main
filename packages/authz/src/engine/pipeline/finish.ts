@@ -15,8 +15,8 @@ function decisionOf(engine: Engine, f: Finish, o: Outcome): { -readonly [K in ke
   if (o.actor) decision.actor = o.actor;
   if (!allowed) decision.reason = o.reason ?? { code: 'no_access' };
   if (o.validUntil) decision.validUntil = o.validUntil;
-  // Only a denial reaches a 403; a decision log names a logged allow itself.
-  if (!allowed && f.run.reads !== undefined && f.run.depth === 0) decision.id = newDecisionId();
+  // A 403 names a denial by its id and an audit event the allow it ran under; the decision log keys its record by it too.
+  if (f.run.reads !== undefined && f.run.depth === 0) decision.id = newDecisionId();
   return decision;
 }
 

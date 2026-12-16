@@ -170,7 +170,7 @@ describe('DecisionTap', () => {
     expect(descriptors[1]).to.include({ value: '10.0.0.1', writable: false });
   });
 
-  it('gives each tapped top-level denial an id of its own, an L1 hit included; allows and untapped decisions have none', async () => {
+  it('gives each tapped top-level denial an id of its own, an L1 hit included; a tapped allow has its own id, an untapped decision none', async () => {
     const tap = new RecordingTap();
     const { a } = make([new VersionedModel('m', { vote: (req: DecisionRequest) => vote(req.env?.ok === true ? TRUE : FALSE) })], [tap]);
     const scope = { cache: new Map<string, unknown>() };
@@ -182,9 +182,22 @@ describe('DecisionTap', () => {
     expect({ ...hit, id: undefined }).to.deep.equal({ ...first, id: undefined });
     const allowed = await a.check({ principal: alice, permission: 'doc:read', resource: { type: 'doc', id: 'd1' }, env: { ok: true } });
     expect(allowed.allowed).to.equal(true);
-    expect(allowed).to.not.have.property('id');
+    expect(allowed.id).to.be.a('string').and.not.be.oneOf([first.id, hit.id]);
     const plain = await make([new VersionedModel('m', { vote: vote(FALSE) })], []).a.check({ principal: alice, permission: 'doc:read', resource: { type: 'doc', id: 'd1' } });
     expect(plain).to.not.have.property('id');
+  });
+
+  it('gives each tapped top-level allow an id of its own, an L1 hit included', async () => {
+    const tap = new RecordingTap();
+    const { a } = make([new VersionedModel('m', { vote: vote(TRUE) })], [tap]);
+    const scope = { cache: new Map<string, unknown>() };
+    const first = await a.check({ principal: alice, permission: 'doc:read', resource: { type: 'doc', id: 'd1' } }, scope);
+    const hit = await a.check({ principal: alice, permission: 'doc:read', resource: { type: 'doc', id: 'd1' } }, scope);
+    expect(tap.seen.map((t) => t.meta.cached)).to.deep.equal([false, true]);
+    expect([first.allowed, hit.allowed]).to.deep.equal([true, true]);
+    expect(first.id).to.match(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(hit.id).to.be.a('string').and.not.equal(first.id);
+    expect(tap.seen.map((t) => t.decision.id)).to.deep.equal([first.id, hit.id]);
   });
 
   it('skips a decision no tap wants: onDecision is not called', async () => {

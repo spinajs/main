@@ -229,11 +229,10 @@ describe('tenant of a socket connection, over a real handshake', function () {
       expect(outcomes).to.deep.eq([refusal, refusal, refusal, refusal]);
     });
 
-    it('keeps the scope of an open connection when its tenant is suspended; a new handshake is refused', async () => {
-      const socket = await open({ user: 'alice', tenant: 'acme' });
+    // the open connection of a suspended tenant is ended: socket-tenant-close.test.ts
+    it('refuses a new handshake of a suspended tenant', async () => {
       registry.set('acme', { state: 'suspended' });
 
-      expect(await call(socket, 'tenant.where')).to.deep.eq(['acme', 'tenant', 'acme']);
       expect(await handshakeOutcome(sockets.connect({ user: 'alice', tenant: 'acme' }))).to.include({ code: 'not_found' });
     });
   });

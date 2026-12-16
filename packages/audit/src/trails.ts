@@ -10,7 +10,7 @@ import { assertMaskPaths } from './mask.js';
 export const DEFAULT_TRAIL = 'default';
 
 /** The identifiers of a security event; the `data` members are the ones `@spinajs/audit-authn` writes. */
-export const SECURITY_HASH_PATHS: readonly string[] = ['actor', 'onBehalfOf', 'origin', 'data.identity', 'data.actor', 'data.ip', 'data.session'];
+export const SECURITY_HASH_PATHS: readonly string[] = ['actor', 'onBehalfOf', 'origin', 'dataSubject', 'data.identity', 'data.actor', 'data.ip', 'data.session'];
 
 const BUILT_IN = new Map<string, Readonly<Record<string, unknown>>>([
   [DEFAULT_TRAIL, { table: 'audit_event' }],

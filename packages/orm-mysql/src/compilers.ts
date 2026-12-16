@@ -1,6 +1,6 @@
 import { Container, IContainer, Inject, NewInstance } from '@spinajs/di';
 import { NotSupported } from '@spinajs/exceptions';
-import { ColumnType, CreateViewQueryBuilder, TableExistsCompiler, TableExistsQueryBuilder, ICompilerOutput, InsertQueryBuilder, IWithRecursiveBuilder, TableAliasCompiler } from '@spinajs/orm';
+import { ColumnType, CreateViewQueryBuilder, TableExistsCompiler, TableExistsQueryBuilder, SchemaExistsCompiler, SchemaExistsQueryBuilder, TablesInCompiler, TablesInQueryBuilder, ICompilerOutput, InsertQueryBuilder, IWithRecursiveBuilder, TableAliasCompiler } from '@spinajs/orm';
 import { SqlColumnQueryCompiler, SqlCreateViewQueryCompiler, SqlInsertQueryCompiler, SqlSelectQueryCompiler } from '@spinajs/orm-sql';
 
 @NewInstance()

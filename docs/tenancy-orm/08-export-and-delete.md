@@ -3,10 +3,8 @@
 ## Export
 
 ```ts
-import { TenantExportStore } from '@spinajs/tenancy';
-
-// once, where the application registers its services: where exports are written
-container.register(MyExportStore).as(TenantExportStore);
+// once, at startup: FsTenantExportStore writes exports to a file provider, and the part `files` adds the tenant's files
+import '@spinajs/tenancy/fs';
 
 const report = await lifecycle.export('acme', { fs: 'exports', path: 'acme-2026-11-30' });
 ```
@@ -20,7 +18,7 @@ An active or suspended tenant is exported into `<path>/` of the file provider `f
 | `manifest.json` | written last: `format`, `at`, the tenant record (settings included), `models` with their row counts, `parts` |
 
 A folder without `manifest.json` is an export that did not finish; `export()` refuses it like a finished one: remove
-it or export to another path. An export never overwrites a folder that holds one. The export runs inside the tenant's scope, so a tenant file provider (an `fsTenant` entry of `fs.providers`) keeps
+it or export to another path. An export never overwrites a folder that holds one. Give each export its own path, never one shared between tenants: the store has no exclusive claim on a folder, so two exports to one path at the same time are not detected. The export runs inside the tenant's scope, so a tenant file provider (an `fsTenant` entry of `fs.providers`) keeps
 it under the tenant's prefix. Suspend the tenant first for a consistent copy; rows written during the export of an
 active tenant may or may not be in it.
 
@@ -29,7 +27,7 @@ active tenant may or may not be in it.
 - a target whose `fs` is empty, or whose `path` is absolute, holds `\`, `.`, `..` or an empty segment (one spelling
   per folder);
 - a tenant that is not `active` or `suspended`, also when a deletion claimed it between the first read and the lease;
-- an application that registered no `TenantExportStore`.
+- an application that registered no `TenantExportStore` (import `@spinajs/tenancy/fs`, or register a store of your own).
 
 The models are the tenant models of the running application, read from the ORM's model descriptors; a shared model
 that points at a tenant model is not exported. `tenantDataPlan(orm)` answers that list, the order a deletion removes
@@ -43,8 +41,11 @@ await lifecycle.delete('acme', { reason: 'contract ended, ticket 4711', keepExpo
 ```
 
 A deletion cannot be undone. It needs a reason and a suspended tenant (an active one is refused; a `provisioning`
-one whose provisioning failed for good may be deleted too). It runs these steps, each written down and skipped when
-the deletion runs again:
+one whose provisioning failed for good may be deleted too). If a resume or a move to `active` commits after the
+deletion read the tenant under its lease, the deletion's first record write, which also needs the state it read,
+changes nothing: the deletion fails with "is active; suspend it first", the tenant stays `active`, and no started
+deletion is left on it. A move to another state by hand in that window fails the deletion with a `ConcurrencyConflict`
+that names the move; run the deletion again. It runs these steps, each written down and skipped when the deletion runs again:
 
 | Step | What is removed |
 |---|---|
@@ -81,6 +82,7 @@ If the application no longer has a bridge it once had, name it:
 await lifecycle.delete('acme', { reason: 'contract ended', leaveBridges: ['@spinajs/tenancy-orm/teams'] });
 ```
 
+From the CLI: `spinajs tenant:delete acme --reason "contract ended" --confirm acme --leave-bridge @spinajs/tenancy-orm/teams`.
 The data of a left bridge stays where it is, and the `attempt` event lists the left modules (`data.left`).
 
 **A limit: leaving a bridge rests on your word.** The deletion accepts a left module only when the tenant or the
@@ -96,7 +98,7 @@ What the left bridge's part would have removed of the tenant stays. The table ke
 deletion needs the same `leaveBridges`.
 
 The `spinajs` CLI loads its command files, not the application's imports: import the bridges in a file of the
-application's own `system.dirs.cli`. A tenant whose deletion failed stays `deleting`, which refuses every request, job
+application's own `system.dirs.cli` (see [Bridges in the CLI](09-admin-cli.md#bridges-in-the-cli)). A tenant whose deletion failed stays `deleting`, which refuses every request, job
 and command; calling `delete()` again continues with the step that failed.
 
 Before anything is removed, the event `tenant.delete` with outcome `attempt` goes to the registered
@@ -124,7 +126,7 @@ tenancy-orm: the deletion of tenant "acme" stopped at step schema: objects outsi
 | `schema` | a unit of work still holds a table of the schema (a request or job admitted before the suspension, a session idle in a transaction), so the drop did not get its lock within 30 seconds; nothing was dropped | let that work end (`pg_stat_activity` shows the session) and run the deletion again |
 | `schema` | the schema carries the mark of another row: another installation on the same database, another tenant, or this tenant's row rewritten without its token | if the data is this tenant's, run the `COMMENT ON SCHEMA` statement the message prints; if it is someone else's, this row names the wrong schema: `UPDATE tenants SET placement = NULL WHERE id = '<id>'`; then run the deletion again |
 | `schema` | the schema carries no tenant mark (created by hand or before the lifecycle); nothing was dropped | if it is this tenant's, run the `COMMENT ON SCHEMA` statement the message prints, then run the deletion again |
-| `drain` | the tenant was suspended less than `tenancy.lifecycle.drainMs` ago; its data is removed already. Nothing waits and nothing runs the rest for you: the call ends with the stop, and the tenant stays `deleting`, refused everywhere, until the deletion runs again | run the same deletion again after the time the message names: `delete(id, { reason })`; started and left alone, the tenant stays `deleting` for good |
+| `drain` | the tenant was suspended less than `tenancy.lifecycle.drainMs` ago; its data is removed already. Nothing waits and nothing runs the rest for you: the call ends with the stop, and the tenant stays `deleting`, refused everywhere, until the deletion runs again | run the same deletion again after the time the message names: `delete(id, { reason })`, or `spinajs tenant:delete <id> --reason <reason> --confirm <id>` ([Tenant commands](09-admin-cli.md)); started and left alone, the tenant stays `deleting` for good |
 | `rows:verify`, `parts:verify` | something keeps writing for the tenant | find what still runs for it (a long job, a socket, code that enters the tenant without admitting it) and run the deletion again when it ended |
 
 Set `tenancy.lifecycle.drainMs` to the longest time a request, job or command of the application runs:
@@ -188,11 +190,51 @@ A unit of work admitted before the suspension may still be running: a statement 
 schema step fails on the tombstone, and what it writes to row-mode tables and to the parts' stores is removed by the final pass (`rows:verify`,
 `parts:verify`), which runs after the drain.
 
+## The bridges
+
+```ts
+import '@spinajs/tenancy-orm/teams';   // part 'teams', order 100: purgeTenantTeams() inside the tenant
+import '@spinajs/tenancy-orm/authz';   // part 'authz', order 200: scope.forget of tenant:<id> and of every resource of the tenant; export and deletion run as SYSTEM
+import '@spinajs/tenancy-orm/audit';   // every lifecycle event goes to the audit trail, confirmed
+```
+
+Without `@spinajs/tenancy-orm/authz`, an export and a deletion run as the principal that called them; with authz
+installed but the bridge not imported, a row-level filter of authz could leave rows out of an export, so import it.
+`@spinajs/tenancy-orm/teams` imports the authz bridge too.
+
+The `authz` part runs before the `rows:` steps, while the rows still name their keys: for every row-mode tenant model
+that is an `@AccessResource`, it reads the tenant's rows (soft-deleted ones too) as SYSTEM and sends `scope.forget` for
+each one, in batches of `authz.admin.maxBatch`, then for `tenant:<id>`. A key of a row present when the part runs
+inherits no grant when another tenant's row takes it later. A row written after the part ran (by work admitted before
+the suspension) is removed by `rows:verify`, and authz-orm's delete observer forgets its node: in the delete's own
+transaction with `DbAuthzAdminBackend`, after the commit and best effort with another backend.
+
+The commands run as SYSTEM through `AuthzAdmin`, which checks a permission at each node. At `tenant:<id>` the package's
+configuration maps `scope.forget` to `tenant:forget`, a permission no role grants. At a row the command needs
+`authz:scope.forget`, which the core does not declare: declare it for the `@AccessResource` types of your row-mode
+tenant models, or the deletion stops at `part:authz`:
+
+```ts
+export default {
+  authz: {
+    permissions: { 'authz:scope.forget': { types: ['contract'] } },
+  },
+};
+```
+
+The `teams` part purges every team of the tenant with its sub-teams, groups, invitations and their authz scopes; a
+team it could not purge stops the deletion at `part:teams`. Both parts refuse a tenant that is not `deleting`, or a
+call outside that tenant's scope.
+
+With `@spinajs/tenancy-orm/audit` (`@spinajs/audit` installed), every lifecycle event is written to the default trail
+as an action on `tenant:<id>`, confirmed: a trail that cannot take the `attempt` event stops the operation before it
+changed anything.
+
 ## Services and extension points
 
 | Service | Token | Default | How to replace or extend |
 | --- | --- | --- | --- |
-| Export store | `TenantExportStore` (`@spinajs/tenancy`) | none: `export()` refuses without one | Register a class with `open(target)` that answers a `TenantExportWriter` and refuses a target that holds an export. |
+| Export store | `TenantExportStore` (`@spinajs/tenancy`) | none: `export()` refuses without one; importing `@spinajs/tenancy/fs` registers `FsTenantExportStore` ([Files per tenant](../tenancy/09-files-per-tenant.md#exports-and-deletion)) | Register a class with `open(target)` that answers a `TenantExportWriter` and refuses a target that holds anything. |
 | Data parts | `TenantDataPart` (`@spinajs/tenancy`), every registered one, by `order` | none | Register a subclass: `export()` writes what the part keeps of the tenant and answers how many items; `purge()` and `sweep()` serve the deletion. |
-| System scope | `TenantSystemScope` (`@spinajs/tenancy-orm`) | `AmbientTenantSystemScope`: runs the export and the deletion steps as they are | Register a subclass whose `run(fn)` gives them the rights of a system task. |
-| Lifecycle events | `TenantLifecycleEvents` (`@spinajs/tenancy-orm`) | `NoTenantLifecycleEvents`: drops every event | Register a subclass whose `record(event)` keeps them; set `module` to the import that registers it, so a process without that import refuses to export or delete. |
+| System scope | `TenantSystemScope` (`@spinajs/tenancy-orm`) | `AmbientTenantSystemScope`: runs the export and the deletion steps as they are; `AuthzTenantSystemScope` (`@spinajs/tenancy-orm/authz`) runs them as SYSTEM | Register a subclass whose `run(fn)` gives them the rights of a system task. |
+| Lifecycle events | `TenantLifecycleEvents` (`@spinajs/tenancy-orm`) | `NoTenantLifecycleEvents`: drops every event; `AuditTenantLifecycleEvents` (`@spinajs/tenancy-orm/audit`) writes them to the audit trail | Register a subclass whose `record(event)` keeps them; set `module` to the import that registers it, so a process without that import refuses to export or delete. |

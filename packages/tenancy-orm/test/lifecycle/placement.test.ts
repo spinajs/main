@@ -49,7 +49,7 @@ describe('tenant schemas', function () {
     const bases = placedBaseDrivers(placed.orm);
     expect(bases.map((b) => b.Options.Name)).to.deep.eq(['lcp']);
     expect(() => checkTenantSchema('Acme', bases)).to.throw(InvalidArgument, 'is not a schema name a tenant can have');
-    expect(() => checkTenantSchema('pg_acme', bases)).to.throw(InvalidArgument, 'is not a schema name a tenant can have');
+    expect(() => checkTenantSchema('pg_acme', bases)).to.throw(InvalidArgument, 'is not a schema name a tenant can have on connection lcp (pg_* names are reserved for system schemas)');
     expect(() => checkTenantSchema('public', bases)).to.throw(InvalidArgument, 'is not a schema name a tenant can have');
     const extra: unknown = placed.base.Options.Options;
     const shared = extra !== null && typeof extra === 'object' && 'Schema' in extra ? String(extra.Schema) : '';

@@ -78,6 +78,24 @@ describe('DecisionLogTap', () => {
     expect(off.sink.records).to.deep.equal([]);
   });
 
+  it("gives a permitted top-level check the id its logged record carries (mode 'all')", async () => {
+    const { a, tap, sink } = setup({ mode: 'all' });
+    const d = await a.check({ principal: alice, permission: 'doc:read', resource: doc, env: { ok: true } });
+    expect(d.allowed).to.equal(true);
+    expect(d.id).to.match(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    await tap.flush();
+    expect(sink.records.map((r) => r.id)).to.deep.equal([d.id]);
+  });
+
+  it("gives a permitted check an id that names no record under mode 'deny'", async () => {
+    const { a, tap, sink } = setup({ mode: 'deny' });
+    const d = await a.check({ principal: alice, permission: 'doc:read', resource: doc, env: { ok: true } });
+    expect(d.allowed).to.equal(true);
+    expect(d.id).to.be.a('string');
+    await tap.flush();
+    expect(sink.records).to.deep.equal([]);
+  });
+
   it('writes a full batch at once, the rest after flushMs, and a failed write is logged without failing the check', async () => {
     const { a, sink } = setup({ batch: { size: 2, flushMs: 5 } });
     for (let i = 0; i < 3; i++) await a.check({ principal: alice, permission: 'doc:read', resource: doc, env: { ok: false } });

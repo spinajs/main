@@ -34,6 +34,7 @@ export * from './store/replica.js';
 export * from './store/LeaseStore.js';
 export * from './store/keys.js';
 export * from './store/ScheduleInstances.js';
+export { deleteScheduleTenantRows } from './store/tenant-rows.js';
 export * from './run/events.js';
 export * from './run/journal.js';
 export * from './run/LatestProgress.js';
