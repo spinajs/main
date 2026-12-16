@@ -10,8 +10,9 @@ import { TenantLifecycle } from '@spinajs/tenancy-orm';
 import type { ExportReport, MigrationReport, TenantProvisionInput } from '@spinajs/tenancy-orm';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
+import { DataValidator } from '@spinajs/validation';
 
-import { TenantAdminService, TenantStateConflict, TenantsAdmin } from '../../src/admin/index.js';
+import { AddTenantMemberBody, CreateTenantBody, DeleteTenantBody, ExportTenantBody, SetTenantDomainsBody, SetTenantSettingBody, SuspendTenantBody, TenantAdminService, TenantStateConflict, TenantsAdmin } from '../../src/admin/index.js';
 import { SILENT_LOGGER, seedTenants } from '../support/source.js';
 
 // A mocha process of its own (.mocharc.admin.json): importing the admin subpath registers TenantsAdmin and tenancy-orm's
@@ -127,12 +128,12 @@ describe('the tenant admin routes', function () {
     }
   });
 
-  it('hands the lifecycle what the body says, and refuses a body that misses what it needs', async () => {
+  it('hands the lifecycle what the body says, and refuses a deletion the body does not confirm', async () => {
     await service.create({ id: 'acme', name: 'Acme', domains: ['acme.example'] });
     expect((await service.suspend('acme', { reason: 'unpaid' })).id).to.eq('acme');
     await service.export('acme', { fs: 'exports', path: 'acme' });
     await service.delete('frozen', { reason: 'gone', confirm: 'frozen', keepExport: true });
-    await service.delete('frozen', { reason: 'gone', confirm: 'frozen', keepExport: 'yes' });
+    await service.delete('frozen', { reason: 'gone', confirm: 'frozen' });
     expect(calls).to.deep.eq([
       ['provision', { id: 'acme', slug: 'acme', name: 'Acme', domains: ['acme.example'] }],
       ['suspend', 'acme', 'unpaid'],
@@ -142,11 +143,7 @@ describe('the tenant admin routes', function () {
     ]);
 
     calls.length = 0;
-    await expect(service.create({ name: 'x' })).to.be.rejectedWith(InvalidArgument, 'the body needs id');
-    await expect(service.suspend('acme', {})).to.be.rejectedWith(InvalidArgument, 'the body needs reason');
     await expect(service.delete('acme', { reason: 'gone', confirm: 'globex' })).to.be.rejectedWith(InvalidArgument, 'confirm the deletion with "confirm": "acme"');
-    await expect(service.delete('acme', { reason: 'gone' })).to.be.rejectedWith(InvalidArgument, 'confirm the deletion');
-    await expect(service.delete('acme', { confirm: 'acme' })).to.be.rejectedWith(InvalidArgument, 'the body needs reason');
     // Only a suspended tenant is deleted or resumed; an unknown one is not found.
     await expect(service.delete('acme', { reason: 'gone', confirm: 'acme' })).to.be.rejectedWith(TenantStateConflict, 'tenant "acme" is active, not suspended');
     await expect(service.resume('acme')).to.be.rejectedWith(TenantStateConflict);
@@ -154,6 +151,36 @@ describe('the tenant admin routes', function () {
       await expect(run()).to.be.rejectedWith(ResourceNotFound);
     }
     expect(calls).to.deep.eq([]);
+  });
+
+  it('accepts a body only as its schema describes it', async () => {
+    const validator = await app.resolve(DataValidator);
+    const valid = (type: object, data: object) => validator.tryValidate(validator.extractSchema(type), data)[0];
+
+    expect(valid(CreateTenantBody, { id: 'acme', slug: 'acme', name: 'Acme', domains: ['acme.example'], settings: { shop: {} } })).to.eq(true);
+    expect(valid(CreateTenantBody, { name: 'x' }), 'no id').to.eq(false);
+    expect(valid(CreateTenantBody, { id: ' ' }), 'blank id').to.eq(false);
+    expect(valid(CreateTenantBody, { id: 'acme', domains: 'acme.example' }), 'domains not a list').to.eq(false);
+    expect(valid(CreateTenantBody, { id: 'acme', settings: [] }), 'settings not an object').to.eq(false);
+    expect(valid(CreateTenantBody, { id: 'acme', owner: 'u1' }), 'unknown field').to.eq(false);
+
+    expect(valid(SuspendTenantBody, { reason: 'unpaid' })).to.eq(true);
+    expect(valid(SuspendTenantBody, {})).to.eq(false);
+    expect(valid(ExportTenantBody, { fs: 'exports', path: 'acme' })).to.eq(true);
+    expect(valid(ExportTenantBody, { fs: 'exports' })).to.eq(false);
+
+    expect(valid(DeleteTenantBody, { reason: 'gone', confirm: 'acme', keepExport: true })).to.eq(true);
+    expect(valid(DeleteTenantBody, { reason: 'gone' }), 'no confirm').to.eq(false);
+    expect(valid(DeleteTenantBody, { confirm: 'acme' }), 'no reason').to.eq(false);
+    expect(valid(DeleteTenantBody, { reason: 'gone', confirm: 'acme', keepExport: 'yes' }), 'keepExport not a boolean').to.eq(false);
+    expect(valid(DeleteTenantBody, { reason: 'gone', confirm: 'acme', leaveBridges: ['x'] }), 'no leaveBridges over HTTP').to.eq(false);
+
+    expect(valid(SetTenantDomainsBody, { domains: [] })).to.eq(true);
+    expect(valid(SetTenantDomainsBody, {})).to.eq(false);
+    expect(valid(SetTenantSettingBody, { path: 'shop.currency', value: null })).to.eq(true);
+    expect(valid(SetTenantSettingBody, { path: 'shop.currency' }), 'no value').to.eq(false);
+    expect(valid(AddTenantMemberBody, { type: 'user', id: 'u7' })).to.eq(true);
+    expect(valid(AddTenantMemberBody, { type: 'user' })).to.eq(false);
   });
 
   it('adds and removes members as the caller', async () => {

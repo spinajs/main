@@ -7,6 +7,7 @@ import type { Response } from '@spinajs/http';
 import { TENANT_ENTER, TENANT_MEMBERS_ADD, TENANT_MEMBERS_REMOVE, TENANT_SETTINGS_MANAGE, TENANT_TYPE } from '@spinajs/tenancy-orm/authz';
 
 import { NoTenant } from '../decorators.js';
+import { AddTenantMemberBody, CreateTenantBody, DeleteTenantBody, ExportTenantBody, SetTenantDomainsBody, SetTenantSettingBody, SuspendTenantBody, textSchema } from './bodies.js';
 import { TENANT_CREATE, TENANT_DELETE, TENANT_EXPORT, TENANT_MIGRATE, TENANT_READ, TENANT_RESUME, TENANT_SUSPEND } from './names.js';
 import { TenantAdminService, TenantStateConflict } from './service.js';
 
@@ -57,13 +58,13 @@ export class TenantsAdmin extends BaseController {
 
   @Post('/')
   @Access(TENANT_CREATE, platform)
-  public async create(@Body() body: Record<string, unknown>) {
+  public async create(@Body() body: CreateTenantBody) {
     return new Created(await this.Admin.create(body));
   }
 
   @Post(':tenant/suspend')
   @Access(TENANT_SUSPEND, platform)
-  public async suspend(@Param() tenant: string, @Body() body: Record<string, unknown>) {
+  public async suspend(@Param() tenant: string, @Body() body: SuspendTenantBody) {
     return new Ok(await this.Admin.suspend(tenant, body));
   }
 
@@ -81,13 +82,13 @@ export class TenantsAdmin extends BaseController {
 
   @Post(':tenant/export')
   @Access(TENANT_EXPORT, platform)
-  public async export(@Param() tenant: string, @Body() body: Record<string, unknown>) {
+  public async export(@Param() tenant: string, @Body() body: ExportTenantBody) {
     return new Ok(await this.Admin.export(tenant, body));
   }
 
   @Post(':tenant/delete')
   @Access(TENANT_DELETE, platform)
-  public async remove(@Param() tenant: string, @Body() body: Record<string, unknown>) {
+  public async remove(@Param() tenant: string, @Body() body: DeleteTenantBody) {
     return answered(async () => {
       await this.Admin.delete(tenant, body);
       return new Ok({ tenant, state: 'deleted' });
@@ -97,25 +98,25 @@ export class TenantsAdmin extends BaseController {
   // Host names are the platform's to hand out: a tenant admin who set its own could claim the platform's host.
   @Put(':tenant/domains')
   @Access(TENANT_SETTINGS_MANAGE, platform)
-  public async setDomains(@Param() tenant: string, @Body() body: Record<string, unknown>) {
+  public async setDomains(@Param() tenant: string, @Body() body: SetTenantDomainsBody) {
     return new Ok(await this.Admin.setDomains(tenant, body));
   }
 
   @Put(':tenant/settings')
   @Access(TENANT_SETTINGS_MANAGE, inTenant)
-  public async setSetting(@Param() tenant: string, @Body() body: Record<string, unknown>) {
+  public async setSetting(@Param() tenant: string, @Body() body: SetTenantSettingBody) {
     return new Ok(await this.Admin.setSetting(tenant, body));
   }
 
   @Del(':tenant/settings')
   @Access(TENANT_SETTINGS_MANAGE, inTenant)
-  public async unsetSetting(@Param() tenant: string, @Query() path: string) {
+  public async unsetSetting(@Param() tenant: string, @Query(textSchema(), { required: true }) path: string) {
     return new Ok(await this.Admin.unsetSetting(tenant, path));
   }
 
   @Post(':tenant/members')
   @Access(TENANT_MEMBERS_ADD, inTenant)
-  public async addMember(@CurrentPrincipal() caller: Principal, @Param() tenant: string, @Body() body: Record<string, unknown>) {
+  public async addMember(@CurrentPrincipal() caller: Principal, @Param() tenant: string, @Body() body: AddTenantMemberBody) {
     return answered(async () => {
       await this.Admin.addMember(caller, tenant, body);
       return new Created({ tenant });

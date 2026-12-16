@@ -8,33 +8,13 @@ import { TENANT_MODEL, TenantDomainService, TenantLifecycle, TenantSettingsServi
 import type { ExportReport, MigrationReport } from '@spinajs/tenancy-orm';
 import { TENANT_SETTINGS_MANAGE, TenantMembership, tenantResource } from '@spinajs/tenancy-orm/authz';
 
+import type { AddTenantMemberBody, CreateTenantBody, DeleteTenantBody, ExportTenantBody, SetTenantDomainsBody, SetTenantSettingBody, SuspendTenantBody } from './bodies.js';
 import { TENANT_READ } from './names.js';
 
 const LIST_MAX = 100;
 
 /** The tenant is not in the state the request needs; the routes answer it with 409. */
 export class TenantStateConflict extends InvalidOperation {}
-
-const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
-
-const field = (body: unknown, key: string): unknown => (isRecord(body) && Object.hasOwn(body, key) ? Reflect.get(body, key) : undefined);
-
-function text(body: unknown, key: string): string {
-  const value = field(body, key);
-  if (typeof value !== 'string' || value.trim() === '') throw new InvalidArgument(`tenancy-http: the body needs ${key}`, key);
-  return value;
-}
-
-function optionalText(body: unknown, key: string): string | undefined {
-  return field(body, key) === undefined ? undefined : text(body, key);
-}
-
-function texts(body: unknown, key: string): string[] {
-  const value = field(body, key);
-  if (value === undefined) return [];
-  if (!Array.isArray(value) || !value.every((item): item is string => typeof item === 'string')) throw new InvalidArgument(`tenancy-http: ${key} is a list of texts`, key);
-  return [...value];
-}
 
 /** What the admin routes do, apart from the HTTP: the controller only maps requests onto it. */
 @Injectable()
@@ -73,16 +53,14 @@ export class TenantAdminService {
     return rest;
   }
 
-  public async create(body: unknown): Promise<TenantRecord> {
-    const id = text(body, 'id');
-    const settings = field(body, 'settings');
-    if (settings !== undefined && !isRecord(settings)) throw new InvalidArgument('tenancy-http: settings is an object', 'settings');
-    return this.Lifecycle.provision({ id, slug: optionalText(body, 'slug') ?? id, name: optionalText(body, 'name') ?? id, domains: texts(body, 'domains'), ...(settings === undefined ? {} : { settings }) });
+  public async create(body: CreateTenantBody): Promise<TenantRecord> {
+    const { id, settings } = body;
+    return this.Lifecycle.provision({ id, slug: body.slug ?? id, name: body.name ?? id, domains: body.domains ?? [], ...(settings === undefined ? {} : { settings }) });
   }
 
-  public async suspend(id: string, body: unknown): Promise<TenantRecord> {
+  public async suspend(id: string, body: SuspendTenantBody): Promise<TenantRecord> {
     await this.get(id);
-    await this.Lifecycle.suspend(id, text(body, 'reason'));
+    await this.Lifecycle.suspend(id, body.reason);
     return this.get(id);
   }
 
@@ -97,34 +75,31 @@ export class TenantAdminService {
     return this.Lifecycle.migrate(id);
   }
 
-  public async export(id: string, body: unknown): Promise<ExportReport> {
+  public async export(id: string, body: ExportTenantBody): Promise<ExportReport> {
     await this.get(id);
-    return this.Lifecycle.export(id, { fs: text(body, 'fs'), path: text(body, 'path') });
+    return this.Lifecycle.export(id, { fs: body.fs, path: body.path });
   }
 
-  public async delete(id: string, body: unknown): Promise<void> {
-    const reason = text(body, 'reason');
-    if (field(body, 'confirm') !== id) throw new InvalidArgument(`tenancy-http: confirm the deletion with "confirm": "${id}"`, 'confirm');
+  public async delete(id: string, body: DeleteTenantBody): Promise<void> {
+    if (body.confirm !== id) throw new InvalidArgument(`tenancy-http: confirm the deletion with "confirm": "${id}"`, 'confirm');
     await this.suspended(id);
-    await this.Lifecycle.delete(id, { reason, keepExport: field(body, 'keepExport') === true });
+    await this.Lifecycle.delete(id, { reason: body.reason, keepExport: body.keepExport === true });
   }
 
-  public async setDomains(id: string, body: unknown): Promise<TenantRecord> {
-    return this.Domains.set(id, texts(body, 'domains'));
+  public async setDomains(id: string, body: SetTenantDomainsBody): Promise<TenantRecord> {
+    return this.Domains.set(id, body.domains);
   }
 
-  public async setSetting(id: string, body: unknown): Promise<TenantRecord> {
-    const value = field(body, 'value');
-    if (value === undefined) throw new InvalidArgument('tenancy-http: the body needs value', 'value');
-    return this.Settings.set(id, text(body, 'path'), value);
+  public async setSetting(id: string, body: SetTenantSettingBody): Promise<TenantRecord> {
+    return this.Settings.set(id, body.path, body.value);
   }
 
   public async unsetSetting(id: string, path: string): Promise<TenantRecord> {
-    return this.Settings.unset(id, text({ path }, 'path'));
+    return this.Settings.unset(id, path);
   }
 
-  public async addMember(actor: Principal, id: string, body: unknown): Promise<void> {
-    await this.Membership.add(actor, id, { type: text(body, 'type'), id: text(body, 'id') });
+  public async addMember(actor: Principal, id: string, body: AddTenantMemberBody): Promise<void> {
+    await this.Membership.add(actor, id, { type: body.type, id: body.id });
   }
 
   public async removeMember(actor: Principal, id: string, type: string, member: string): Promise<void> {
