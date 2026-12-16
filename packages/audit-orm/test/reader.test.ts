@@ -4,7 +4,7 @@ import 'mocha';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { audit, trailConfig } from '@spinajs/audit';
 import type { AuditPage } from '@spinajs/audit';
-import type { AuditEvent, AuditInput, TrailConfig } from '@spinajs/audit';
+import type { AuditEvent, AuditInput, AuditQuery, TrailConfig } from '@spinajs/audit';
 import { DI } from '@spinajs/di';
 import { QueryMiddleware, SelectQueryBuilder, UpdateQueryBuilder } from '@spinajs/orm';
 import type { OrmDriver, QueryBuilder } from '@spinajs/orm';
@@ -273,6 +273,41 @@ describe('TableAuditReader', function () {
       }
     });
   }
+
+  it('sinceEach confines every connection to the scope, every scope with allScopes, and resumes one connection by source', async function () {
+    if (!db.has('pglite')) this.skip();
+    const trail = trailOf('sqlite');
+    const table = tableOf('sqlite');
+    const pg = db.connectionName('pglite');
+    const ev = (n: number): AuditInput => ({ kind: 'data', action: 'update', subject: patient, data: { n }, at: day(n) });
+    await db.migrate('sqlite', table);
+    await db.migrate('pglite', table);
+    try {
+      await inTenant('acme', () => audit().record(ev(1), { trail }));
+      await inTenant('globex', () => audit().record(ev(2), { trail }));
+      await inTenant('acme', () => audit().record([ev(3), ev(4)], { trail, connection: pg }));
+      await inTenant('globex', () => audit().record(ev(5), { trail, connection: pg }));
+      const read = async (seq: number, q: AuditQuery): Promise<unknown[]> => {
+        const out: unknown[] = [];
+        for await (const page of audit().trail(trail).sinceEach(seq, q)) out.push([page.connection, page.events.map((e) => [e.tenant, e.data])]);
+        return out;
+      };
+      await confinedToAcme(async () => {
+        expect(await read(0, {})).to.deep.eq([
+          [undefined, [['acme', { n: 1 }]]],
+          [pg, [['acme', { n: 3 }], ['acme', { n: 4 }]]],
+        ]);
+        expect(await read(0, { allScopes: true })).to.deep.eq([
+          [undefined, [['acme', { n: 1 }], ['globex', { n: 2 }]]],
+          [pg, [['acme', { n: 3 }], ['acme', { n: 4 }], ['globex', { n: 5 }]]],
+        ]);
+      });
+      expect(await read(1, { source: pg })).to.deep.eq([[pg, [['acme', { n: 4 }], ['globex', { n: 5 }]]]]);
+    } finally {
+      await db.drop('sqlite', table);
+      await db.drop('pglite', table);
+    }
+  });
 
   it('names a connection it cannot look at, and erases nothing', async function () {
     if (!db.has('pglite')) this.skip();

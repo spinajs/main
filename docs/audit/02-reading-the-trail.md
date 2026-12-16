@@ -8,7 +8,7 @@
 | `of(subject, query?)` | Events about one `{ type, id }`. |
 | `byTrace(traceId, query?)` | Events of one request; the id must be 32 lowercase hex digits. |
 | `since(seq, query?)` | Events after a `seq`, for a consumer that pages through the trail. |
-| `sinceEach(seq, query?)` | Every page of events after a `seq`, on every connection that holds the trail's table. |
+| `sinceEach(seq, query?)` | Every page of events after a `seq`, on every connection that holds the trail's table (only `query.source` when given). |
 | `forget(subject, source?)` | See [Erasure](08-erasure.md). |
 | `verify(source?, pinned?)` | See [Integrity and verification](07-integrity-and-verification.md). |
 
@@ -47,7 +47,7 @@ A read returns `StoredAuditEvent`s: the `AuditEvent` plus `seq`, its position in
 
 A transactional event is written on the connection of the audited write, a confirmed or deferred one on the trail's `connection` (or the `connection` the write named). One trail can therefore have a table on several connections, each with its own `seq`. A read covers one of them: `query.source`, else the trail's connection. Pass `source` to read the events written transactionally on another connection; `seq` and `afterSeq` are positions on that connection only.
 
-`sinceEach(seq, query?)` reads all of them: it walks the trail's own connection, then every other connection that holds the trail's table, page by page (`AuditReader.listEach`, as `aboutEach` and `forget` do). Each page is `{ connection, events }`, `connection` undefined for the trail's own. Events come oldest first on each connection (`query.order` is ignored); connections are not merged by time. A position belongs to one connection, so a `seq` or `afterSeq` above 0 is refused with `AuditConfigError` unless `query.source` names the connection to resume. A connection whose catalog cannot be read fails the walk instead of being left out.
+`sinceEach(seq, query?)` reads all of them: it walks the trail's own connection, then every other connection that holds the trail's table, page by page (with `query.source`, that connection only) (`AuditReader.listEach`, as `aboutEach` and `forget` do). Each page is `{ connection, events }`, `connection` undefined for the trail's own. Events come oldest first on each connection (`query.order` is ignored); connections are not merged by time. A position belongs to one connection, so a `seq` or `afterSeq` above 0 is refused with `AuditConfigError` unless `query.source` names the connection to resume. A connection whose catalog cannot be read fails the walk instead of being left out.
 
 ```ts sample
 import { audit } from '@spinajs/audit';
