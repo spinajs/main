@@ -22,13 +22,29 @@ console.log(JSON.stringify((DI.getRegisteredTypes('__models__') ?? []).map((m) =
 `;
 
 const STORES_AFTER_PREPARE = `
+import { AuthzWriteHandler } from '@spinajs/authz';
 import { DI } from '@spinajs/di';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 const [dir, file, cls] = process.argv.slice(1);
 const Command = (await import(pathToFileURL(join(dir, file)).href))[cls];
 await new Command().prepare();
-console.log(JSON.stringify(['ConfigRoleStore', 'ConfigRuleStore', 'DbAssignmentStore', 'DbLinkStore', 'DbMembershipStore'].filter((n) => DI.RootContainer.hasRegistered(n))));
+console.log(JSON.stringify({
+  stores: ['ConfigRoleStore', 'ConfigRuleStore', 'DbAssignmentStore', 'DbLinkStore', 'DbMembershipStore'].filter((n) => DI.RootContainer.hasRegistered(n)),
+  handlers: (DI.getRegisteredTypes(AuthzWriteHandler) ?? []).map((t) => t.name).includes('RbacAssignmentHandler'),
+}));
+`;
+
+// An Orm a CLI hook resolved before the command (`--tenant` with DbTenantRegistry) holds the models registered then.
+const PREPARE_AFTER_ORM = `
+import { DI } from '@spinajs/di';
+import { Orm } from '@spinajs/orm';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+const [dir, file, cls] = process.argv.slice(1);
+const Command = (await import(pathToFileURL(join(dir, file)).href))[cls];
+DI.RootContainer.Cache.add(Orm, { Models: [], lateModel() {} });
+console.log(JSON.stringify(await new Command().prepare().then(() => null, (e) => ({ name: e.constructor.name, message: e.message }))));
 `;
 
 describe('authz cli discovery', function () {
@@ -67,7 +83,15 @@ describe('authz cli discovery', function () {
       ['membership-verify.js', 'MembershipVerifyCommand'],
     ]) {
       const stdout = execFileSync(process.execPath, ['--input-type=module', '-e', STORES_AFTER_PREPARE, dir, file, cls], { cwd: PKG_ROOT, encoding: 'utf8' });
-      expect(JSON.parse(stdout.trim().split('\n').at(-1) ?? 'null'), file).to.deep.equal(['ConfigRoleStore', 'ConfigRuleStore', 'DbAssignmentStore', 'DbLinkStore', 'DbMembershipStore']);
+      expect(JSON.parse(stdout.trim().split('\n').at(-1) ?? 'null'), file).to.deep.equal({ stores: ['ConfigRoleStore', 'ConfigRuleStore', 'DbAssignmentStore', 'DbLinkStore', 'DbMembershipStore'], handlers: true });
     }
+  });
+
+  it('refuses to run on an Orm resolved before the command imported the RBAC records, naming them', () => {
+    const dir = join(PKG_ROOT, 'lib', 'cli', 'commands');
+    const stdout = execFileSync(process.execPath, ['--input-type=module', '-e', PREPARE_AFTER_ORM, dir, 'assign.js', 'AssignCommand'], { cwd: PKG_ROOT, encoding: 'utf8' });
+    const failed = JSON.parse(stdout.trim().split('\n').at(-1) ?? 'null') as { name: string; message: string } | null;
+    expect(failed?.name).to.equal('AuthzConfigError');
+    expect(failed?.message).to.contain('AssignmentRecord').and.contain('the Orm was resolved before this command imported them').and.contain('system.cli.imports');
   });
 });
