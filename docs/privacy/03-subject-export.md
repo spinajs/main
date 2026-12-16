@@ -101,4 +101,5 @@ DI.register(Consents).as(SubjectExportContributor);
 
 A listener is told `{ type: 'exported', subject, rows }` after the export, in the caller's async context. Its error is
 logged on the `privacy` logger, never raised: the export already happened. A contributor's error fails the export.
-A later release adds `@spinajs/privacy/audit`, which will add the person's audit events as a contributor named `audit`.
+With `@spinajs/privacy/audit` imported, every export is recorded as `privacy.export` ([Audit trail](08-audit.md)); a later
+release adds the person's audit events to the export as a contributor named `audit`.

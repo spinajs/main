@@ -48,8 +48,9 @@ newsletter, its tag and a tag note), and erases everyone else. Connections no pa
 first write, the subject's connection as late as it can, so a failure elsewhere leaves the subject row for a rerun.
 
 A failure on one connection stops the run. The connections that committed stay committed: before `ErasureFailed` is
-raised, the `erased` listeners are told about the committed part, so the history of rows already deleted is still
-forgotten; when nothing committed, they are not told. `ErasureFailed.report` lists every step with its `keys` and
+raised, the `erased` listeners are told about the committed part, with `subjectErased: false` unless the subject was
+erased (the rule `forgetAudit` replays by), so the history of rows already deleted is still forgotten; when nothing
+committed, they are not told. The success path and a replay tell `subjectErased: true`. `ErasureFailed.report` lists every step with its `keys` and
 `committed`. Rerun the erasure: blanking is idempotent and deleted rows are gone.
 
 After the last commit `erased` is told and awaited, and the listeners' audit outcomes are merged into `report.audit`.
@@ -69,6 +70,17 @@ try {
 `report.scope` records the tenant scope the erasure ran in (`{ tenant: 'acme', acrossTenants: false }`). `forgetAudit`
 refuses outside that scope: a report made inside `acme` replayed outside any scope would forget `orders:7` of every
 tenant.
+
+`forgetAudit` replays only an erasure that reached the subject. It refuses, with a `PrivacyConfigError` that says to
+rerun the erasure, and tells no listener:
+
+- a dry-run report (`dryRun: true`): nothing was written;
+- a report whose subject step (`User`, `blank` or `delete`) did not commit, such as the `ErasureFailed.report` of a
+  failed connection: the subject's connection commits as late as it can, so the person's rows are still there, and an audit
+  listener that forgets their history must not run before they are gone.
+
+A subject model without personal columns keeps its row and has no step of its own, nor a connection that commits last;
+its report is replayed when every step committed (a `shared` step never commits and is left out).
 
 ## Self-check
 
