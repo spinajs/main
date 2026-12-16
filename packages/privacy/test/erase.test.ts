@@ -5,6 +5,7 @@ import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Orm, QueryMiddleware, UpdateQueryBuilder, WriteObserver } from '@spinajs/orm';
 import type { CaptureInterest, CapturedWrite, OrmDriver, QueryBuilder } from '@spinajs/orm';
+import { runAcrossTenants, runInTenant } from '@spinajs/tenancy';
 
 import { ErasureFailed, PrivacyConfigError, PrivacyListener, privacy } from '../src/index.js';
 import type { ErasureReport, PrivacyEvent } from '../src/index.js';
@@ -92,6 +93,7 @@ describe('erase', function () {
       ['Address', 'outward', 1, ['1'], true],
     ]);
     expect(first.steps[0].action).to.eq('nullify');
+    expect(first.scope).to.deep.eq({ acrossTenants: false });
   });
 
   it('erases two users in a row under a unique email', async () => {
@@ -204,7 +206,7 @@ describe('erase with a failing required listener', function () {
   });
   after(shutdown);
 
-  it('rejects with the whole report', async () => {
+  it('rejects with the whole report, and forgetAudit tells the listener again', async () => {
     down = true;
     const err: unknown = await eraseUser(42).then(
       () => undefined,
@@ -215,6 +217,30 @@ describe('erase with a failing required listener', function () {
     expect(err.report.steps.every((s) => s.committed)).to.eq(true);
     expect(step(err.report, 'Order')?.keys).to.deep.eq(['10']);
     down = false;
+    told.length = 0;
+    const partial = { ...err.report, steps: err.report.steps.map((s, at) => (at === 0 ? { ...s, committed: false } : s)) };
+    const replayed = await privacy().forgetAudit(partial);
+    expect(told.map((e) => (e.type === 'erased' ? e.report.steps.length : -1))).to.deep.eq([err.report.steps.length - 1]);
+    expect(replayed.subject).to.eq('users:42');
+  });
+
+  it('replays a report only in the tenant scope it was made in', async () => {
+    down = true;
+    const err: unknown = await runInTenant('acme', () => eraseUser(43)).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    if (!(err instanceof ErasureFailed)) throw new Error('expected ErasureFailed');
+    expect(err.report.scope).to.deep.eq({ tenant: 'acme', acrossTenants: false });
+    down = false;
+    await expect(privacy().forgetAudit(err.report)).to.be.rejectedWith(PrivacyConfigError, /made inside tenant acme and is replayed outside any tenant scope/);
+    await expect(runAcrossTenants('test', () => privacy().forgetAudit(err.report))).to.be.rejectedWith(PrivacyConfigError, /replayed across tenants/);
+    await runInTenant('acme', () => privacy().forgetAudit(err.report));
+    // As a report read back from an older JSON file.
+    const unscoped = { ...err.report };
+    Reflect.deleteProperty(unscoped, 'scope');
+    await expect(privacy().forgetAudit(unscoped)).to.be.rejectedWith(PrivacyConfigError, /has no scope/);
+    await expect(privacy().forgetAudit({ ...err.report, scope: { acrossTenants: true } })).to.be.rejectedWith(PrivacyConfigError, /made across tenants and is replayed outside any tenant scope/);
   });
 });
 
