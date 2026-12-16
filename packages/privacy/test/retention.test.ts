@@ -13,7 +13,7 @@ import { runAcrossTenants } from '@spinajs/tenancy';
 import { NoPersonalDataScope, PersonalDataScope, PrivacyConfigError, PrivacyListener, RetentionFailed, applyRetention } from '../src/index.js';
 import type { PrivacyEvent, RetentionResult } from '../src/index.js';
 import { PRIVACY_RETENTION_SCHEDULE, PrivacyRetentionTask } from '../src/scheduler.js';
-import { NewsletterLink, NewsletterTag } from './models/erase.js';
+import { NewsletterLink, NewsletterTag, RemoteTag } from './models/erase.js';
 import { CallLog, Contact } from './models/retention.js';
 import { boot, shutdown } from './support/db.js';
 import { TestPersonalDataScope } from './support/scope.js';
@@ -135,6 +135,28 @@ class ConcurrentWriter extends QueryMiddleware {
     await run.write();
   }
 }
+
+describe('retention of particular rows', function () {
+  this.timeout(30000);
+
+  afterEach(shutdown);
+
+  it('blanks a row whose other personal column is already erased', async () => {
+    await boot({ extra: Contact });
+    await seed({ contacts: [{ ...contact(7, EXPIRED), Phone: null }] });
+    expect((await retain()).blanked).to.deep.eq({ Contact: 1 });
+    expect(await row('contacts', 7)).to.include({ Phone: null, Handle: 'erased:contacts:7' });
+  });
+
+  it('nullifies a key on another connection, in its own transaction, before the delete', async () => {
+    await boot({ extra: RemoteTag });
+    await seed({ newsletters: [{ Id: 20, UserId: 42, Email: 'ann@example.com', SubscribedAt: ago(366) }] });
+    const remote = (await DI.resolve(Orm)).Connections.get('remote');
+    await remote?.insert().into('remote_tags').values([{ Id: 1, NewsletterId: 20, Text: 'x' }]);
+    expect((await retain()).deleted).to.deep.eq({ Newsletter: 1 });
+    expect((await remote?.select<Row[]>().from('remote_tags').where('Id', 1))?.[0]).to.include({ NewsletterId: null });
+  });
+});
 
 describe('retention racing another writer', function () {
   this.timeout(30000);

@@ -7,10 +7,11 @@ import { PersonalData } from '../../src/index.js';
 // No @Model here: the retention tests mount these through support/db.ts.
 
 /** Retention counts from CreatedAt; UpdatedAt moves with every write and must not postpone it. */
+@PersonalData.Model({ retention: '2y' })
 export class Contact extends ModelBase<Contact> {
   @Primary() public Id: number;
-  @PersonalData({ category: 'contact', retention: '2y' }) public Phone: string | null;
-  @PersonalData({ category: 'contact', erasedValue: 'unique', retention: '2y' }) public Handle: string | null;
+  @PersonalData({ category: 'contact' }) public Phone: string | null;
+  @PersonalData({ category: 'contact', erasedValue: 'unique' }) public Handle: string | null;
   @CreatedAt() public CreatedAt: DateTime;
   @UpdatedAt() public UpdatedAt: DateTime;
 }
