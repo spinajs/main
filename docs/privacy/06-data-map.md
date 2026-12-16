@@ -1,11 +1,25 @@
-# The plan from the manifest
+# Data map and the plan from the manifest
 
 `spinajs build` records every `@PersonalData`, `@PersonalData.Model` and `@DataSubject` declaration in the manifest's
-`personalData` section, next to the models and their relations. The **cascade plan** of a data subject type, the
-same plan erasure walks at run time, is read from it without a database. The data map of the same section is
-`dataMap(manifest)` of `@spinajs/manifest` ([manifest reference](../manifest/README.md#data-map)).
+`personalData` section, next to the models and their relations. Two things are read from it without a database:
+the **data map** (which personal data the app holds, where, for how long and why) and the **cascade plan** of a
+data subject type, the same plan erasure walks at run time.
 
-## The graph
+## The data map
+
+`spinajs privacy:map` prints the data map of `app.manifest.json`, as Markdown by default:
+
+```bash
+spinajs privacy:map                       # Markdown: the data subjects, then one section per personal model
+spinajs privacy:map --format json         # the DataMap object, for a compliance report or a GRC tool
+spinajs privacy:map -m build/app.manifest.json
+```
+
+The map is `dataMap(manifest)` of `@spinajs/manifest` and the Markdown is `dataMapMarkdown(map)`; the
+[manifest reference](../manifest/README.md#data-map) describes both. A category the build could not read as a
+literal shows as `?`.
+
+## The plan from the manifest
 
 `graphFromManifest(manifest)` reads the relation graph from the manifest's `models` as `graphFromOrm` reads it from
 the ORM at run time (see [The cascade plan](02-cascade-plan.md#the-graph)): a `belongsTo` gives

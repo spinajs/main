@@ -1,18 +1,20 @@
 # CLI commands
 
-With `@spinajs/cli` installed (an optional peer), `@spinajs/privacy` adds three commands to `spinajs`. Its
+With `@spinajs/cli` installed (an optional peer), `@spinajs/privacy` adds five commands to `spinajs`. Its
 configuration file lists `lib/cli/commands` in `system.dirs.cli`, so the commands are found without app code.
 
 | Command | Reads | Needs |
 | --- | --- | --- |
 | `privacy:plan <subjectType> [-m <manifest>]` | the manifest | nothing at run time |
+| `privacy:map [--format md\|json] [-m <manifest>]` | the manifest | nothing at run time |
 | `privacy:export <subjectType> <id> [-o <file>]` | the database | the app's configuration and models |
 | `privacy:erase <subjectType> <id> [--dry-run] [--allow-unreachable] [-y]` | the database | as export |
+| `privacy:forget-audit --report <file>` | a saved erasure report | as export |
 
-`-m, --manifest` defaults to `app.manifest.json`, as for the other manifest commands. `privacy:plan` is described in
-[The plan from the manifest](06-data-map.md).
+`-m, --manifest` defaults to `app.manifest.json`, as for the other manifest commands. The two manifest commands are
+described in [Data map and the plan from the manifest](06-data-map.md).
 
-Export and erasure run `privacy()` (see [Subject export](03-subject-export.md) and
+Export, erasure and the replay run `privacy()` (see [Subject export](03-subject-export.md) and
 [Erasure](04-erasure.md)); the CLI starts the ORM and `PersonalDataRegistry` before them (the command's
 `dependencies`). Like the service they read past the authorization filters of the ORM: run them only for a verified
 request. A failure prints its message on stderr and sets exit code 1; a failed erasure is the exception, below.
@@ -52,9 +54,18 @@ audit: security not erasable, left as it is (<reason the listener gave>)
 ```
 
 When the erasure fails, stdout gets the message and stderr gets only the `ErasureFailed` report as one line of JSON,
-with the keys of every step. Keep it, and after an audit listener failed replay it in the same tenant scope with
-`privacy().forgetAudit(report)` (see [Erasure](04-erasure.md)):
+with the keys of every step. Keep it:
 
 ```bash
 spinajs privacy:erase users 42 -y 2> erase-users-42.json
+```
+
+## privacy:forget-audit
+
+Replays a saved report through the `erased` listeners (`forgetAudit(report)`), after an erasure failed on a listener
+that erases audit payloads. Run it in the scope the erasure ran in, with the same `--tenant` or `--all-tenants`
+option; another scope is refused. A file that holds no erasure report is refused before anything runs.
+
+```bash
+spinajs privacy:forget-audit --report erase-users-42.json
 ```

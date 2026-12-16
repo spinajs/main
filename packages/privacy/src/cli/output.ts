@@ -20,10 +20,10 @@ export abstract class PrivacyCliCommand extends CliCommand {
     process.exitCode = 1;
   }
 
-  /** stderr gets only the report, so `2> report.json` keeps it as a file, for `forgetAudit(report)`. */
+  /** stderr gets only the report, so `2> report.json` keeps a file privacy:forget-audit can replay. */
   protected failed(e: unknown): void {
     if (e instanceof ErasureFailed) {
-      this.out(`${e.message}; the report is on stderr as JSON`);
+      this.out(`${e.message}; the report is on stderr, for privacy:forget-audit --report <file>`);
       this.fail(JSON.stringify(e.report));
       return;
     }
@@ -72,7 +72,7 @@ function countLine(s: ErasureStepReport): string {
 }
 
 /** What stayed of the audit payloads after an erasure. */
-function auditLines(report: ErasureReport): string[] {
+export function auditLines(report: ErasureReport): string[] {
   if (!report.audit) return ['audit: no listener reported on audit payloads'];
   const { erased, partial, notErasable } = report.audit;
   return [
