@@ -1,7 +1,9 @@
 import { DecisionReplay, PolicyHashSource, ReplayBusy, ReplayInTransaction, parseResourceKey } from '@spinajs/authz';
 import type { ReplayOptions, ReplayReport, ResourceRef } from '@spinajs/authz';
 import { decisionLogRow, readDecisionRecord } from '@spinajs/authz-orm/audit';
-import { DI } from '@spinajs/di';
+// Evaluated before this module, so lane L's DbDecisionReplay is registered first and this class last, in any import order.
+import '@spinajs/authz-orm/replay';
+import { DI, Injectable, Singleton } from '@spinajs/di';
 import { REPLAY_MAX_CHANGES_LIMIT, ReplayBusy as DomainReplayBusy, ReplayService, replayLimits } from '@spinajs/replay';
 import type { ReplayReport as DomainReport } from '@spinajs/replay';
 import { ReplayReadInTransaction } from '@spinajs/replay-orm';
@@ -62,10 +64,9 @@ async function bareReport(id: string, domain: DomainReport, options: ReplayOptio
   return authzReportOf(domain, bare);
 }
 
-/**
- * The authz `DecisionReplay` over `ReplayService`: the route and the command keep their port, their report and their
- * errors. Not registered as the `DecisionReplay` before the dual run (R-03d).
- */
+/** The authz `DecisionReplay` over `ReplayService`: the route and the command keep their port, their report and their errors. */
+@Singleton()
+@Injectable(DecisionReplay)
 export class AuthzDecisionReplay extends DecisionReplay {
   /**
    * @throws ReplayBusy of `@spinajs/authz` when `replay.domains.authz.concurrency` replays are running
