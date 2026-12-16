@@ -195,6 +195,16 @@ describe('erase across tenants under schema isolation', function () {
     await expect(privacy().forgetAudit(report)).to.be.rejectedWith(PrivacyConfigError, /was made across tenants/);
   });
 
+  it('refuses a report whose global part committed without the subject step, before any tenant part is told', async () => {
+    failGlobalOnce = true;
+    const { report } = (await erase42().catch((e: unknown) => e)) as ErasureFailed;
+    const withoutSubject = { ...report, steps: report.steps.map((s) => (s.model === 'PvUser' ? { ...s, committed: false } : s)) };
+    expect(withoutSubject.steps.some((s) => s.committed)).to.eq(true);
+    told.length = 0;
+    await expect(runAcrossTenants('replay', () => privacy().forgetAudit(withoutSubject))).to.be.rejectedWith(PrivacyConfigError, /pv_users:42 did not commit, so the subject's rows still exist/);
+    expect(told).to.deep.eq([]);
+  });
+
   it('visits active and suspended tenants only, and names the provisioning and deleting ones as not visited', async () => {
     const report = await erase42();
     expect([...(report.notVisited ?? [])].sort((a, b) => a.tenant.localeCompare(b.tenant))).to.deep.eq([
