@@ -165,8 +165,8 @@ describe('the bridges an installation knows (READ-H-4)', function () {
       await seedTenant({ id: 'acme', state: 'suspended' });
 
       await lifecycle.delete('acme', { reason: 'contract ended' });
-      // Its step, then parts:verify: a part without a sweep of its own is purged again.
-      expect(Present.seen).to.deep.eq(['acme@acme', 'acme@acme']);
+      // Its step, before the rows of rows:verify and of parts:verify, then the sweep of parts:verify.
+      expect(Present.seen).to.deep.eq(['acme@acme', 'acme@acme', 'acme@acme', 'acme@acme']);
       expect((await requireRow('acme')).state).to.eq('deleted');
     });
 

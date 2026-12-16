@@ -1,10 +1,11 @@
 import { DI, Injectable } from '@spinajs/di';
-import { ConcurrencyConflict, InvalidOperation } from '@spinajs/exceptions';
+import { ConcurrencyConflict } from '@spinajs/exceptions';
 import { TenantUnavailable, isTenantId } from '@spinajs/tenancy';
 import type { TenantRecord, TenantState } from '@spinajs/tenancy';
 import { DateTime } from 'luxon';
 
 import { announce } from './lifecycle/announce.js';
+import { TenantStateConflict } from './lifecycle/contracts.js';
 import { refuseOvertakenActivation } from './lifecycle/record.js';
 import { TENANT_MODEL } from './models/TenantModel.js';
 import type { TenantModel } from './models/TenantModel.js';
@@ -20,7 +21,7 @@ export class TenantStateService {
   public async transition(id: string, to: TenantState): Promise<TenantRecord> {
     const row = await this.current(id);
     const from = row.state;
-    if (!canTransition(from, to)) throw new InvalidOperation(`tenancy-orm: tenant "${id}" cannot go from ${from} to ${to}`);
+    if (!canTransition(from, to)) throw new TenantStateConflict(`tenancy-orm: tenant "${id}" cannot go from ${from} to ${to}`);
     if (to === 'active') {
       // The record as read is a condition too, so a deletion that recorded itself meanwhile wins (resume()'s statement from suspended).
       if (!(await (from === 'suspended' ? row.writeSuspension('active', null) : row.writeActivation()))) {

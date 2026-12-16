@@ -10,6 +10,7 @@ import { TenantDeleteCommand } from '../../src/cli/commands/tenant-delete.js';
 import { TenantExportCommand } from '../../src/cli/commands/tenant-export.js';
 import { TenantListCommand } from '../../src/cli/commands/tenant-list.js';
 import { TenantMigrateCommand } from '../../src/cli/commands/tenant-migrate.js';
+import { TenantMigrateResolveCommand } from '../../src/cli/commands/tenant-migrate-resolve.js';
 import { TenantResumeCommand } from '../../src/cli/commands/tenant-resume.js';
 import { TenantSuspendCommand } from '../../src/cli/commands/tenant-suspend.js';
 import { TENANCY_BRIDGES_TABLE, TenantLifecycleEvents } from '../../src/index.js';
@@ -64,6 +65,16 @@ describe('the tenant:* commands', function () {
     expect(lines.pop()).to.eq('acme: skipped');
   });
 
+  it('resolves a migration only with exactly one of --applied and --rolled-back, and only of a tenant with a schema', async () => {
+    const resolve = (id: string, options: { applied?: boolean; rolledBack?: boolean }) => quiet(new TenantMigrateResolveCommand()).execute(id, 'Invoice_2026_12_05_00_00_00', options);
+    for (const options of [{}, { applied: false }, { applied: true, rolledBack: true }, { applied: false, rolledBack: false }]) {
+      await expect(resolve('nobody', options), JSON.stringify(options)).to.be.rejectedWith(InvalidArgument, 'give exactly one of --applied and --rolled-back');
+    }
+    await seedTenant({ id: 'acme' });
+    await expect(resolve('acme', { rolledBack: true })).to.be.rejectedWith(InvalidOperation, 'tenant "acme" has no schema of its own; resolve its migrations with migrate-resolve');
+    expect(lines).to.deep.eq([]);
+  });
+
   it('exports and deletes, the deletion only with the id confirmed', async () => {
     await seedTenant({ id: 'acme', state: 'suspended' });
     await quiet(new TenantExportCommand()).execute('acme', { fs: 'exports', path: 'acme-final' });
@@ -97,6 +108,7 @@ describe('the tenant:* commands', function () {
       ['tenant:suspend', 'acts on the tenant its argument names', () => quiet(new TenantSuspendCommand()).execute('globex', { reason: 'x' })],
       ['tenant:resume', 'acts on the tenant its argument names', () => quiet(new TenantResumeCommand()).execute('globex')],
       ['tenant:migrate', 'acts on the tenant its argument names', () => quiet(new TenantMigrateCommand()).execute('globex')],
+      ['tenant:migrate-resolve', 'acts on the tenant its argument names', () => quiet(new TenantMigrateResolveCommand()).execute('globex', 'Invoice_2026_12_05_00_00_00', { applied: true })],
       ['tenant:export', 'acts on the tenant its argument names', () => quiet(new TenantExportCommand()).execute('globex', { fs: 'exports', path: 'p' })],
       ['tenant:delete', 'acts on the tenant its argument names', () => quiet(new TenantDeleteCommand()).execute('globex', { reason: 'x', confirm: 'globex' })],
     ];
