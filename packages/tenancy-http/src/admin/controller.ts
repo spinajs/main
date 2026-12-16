@@ -9,7 +9,7 @@ import { TENANT_ENTER, TENANT_MEMBERS_ADD, TENANT_MEMBERS_REMOVE, TENANT_SETTING
 import { NoTenant } from '../decorators.js';
 import { AddTenantMemberBody, CreateTenantBody, DeleteTenantBody, ExportTenantBody, SetTenantDomainsBody, SetTenantSettingBody, SuspendTenantBody, textSchema } from './bodies.js';
 import { TENANT_CREATE, TENANT_DELETE, TENANT_EXPORT, TENANT_MIGRATE, TENANT_READ, TENANT_RESUME, TENANT_SUSPEND } from './names.js';
-import { TenantAdminService, TenantStateConflict } from './service.js';
+import { TenantAdminService } from './service.js';
 
 const inTenant = { resource: fromParam('tenant', TENANT_TYPE) };
 
@@ -21,12 +21,11 @@ const platform = { resource: typedExtractor(GLOBAL.type, () => GLOBAL) };
 // The AuthzAdmin codes answer as on authz-http-admin's and teams-http's routes.
 const REFUSED = new Set(['forbidden', 'escalation', 'last_holder', 'self_lockout', 'protected_role']);
 
-/** Answers a refusal the client caused; anything else stays a server error. */
+/** Answers a member change the authz admin refuses; anything else goes to the http error map. */
 async function answered(route: () => Promise<Response>): Promise<Response> {
   try {
     return await route();
   } catch (e) {
-    if (e instanceof TenantStateConflict) return new Conflict({ error: { code: 'conflict', message: e.message } });
     if (!(e instanceof AuthzAdminFailure)) throw e;
     const body = { error: { code: e.code, message: e.message, ...(e.field === undefined ? {} : { field: e.field }) } };
     if (REFUSED.has(e.code)) return new ForbiddenResponse(body);
@@ -50,8 +49,10 @@ export class TenantsAdmin extends BaseController {
     return new Ok(await this.Admin.list(after ?? '', limit ?? 50));
   }
 
+  // tenant:read is the platform's, held at $global, which every check at a tenant also walks. Held at one tenant it
+  // reads that tenant only, and read() still withholds the settings.
   @Get(':tenant')
-  @Access(TENANT_ENTER, inTenant)
+  @Access([TENANT_ENTER, TENANT_READ], inTenant)
   public async get(@CurrentPrincipal() caller: Principal, @Param() tenant: string) {
     return new Ok(await this.Admin.read(caller, tenant));
   }
@@ -71,7 +72,7 @@ export class TenantsAdmin extends BaseController {
   @Post(':tenant/resume')
   @Access(TENANT_RESUME, platform)
   public async resume(@Param() tenant: string) {
-    return answered(async () => new Ok(await this.Admin.resume(tenant)));
+    return new Ok(await this.Admin.resume(tenant));
   }
 
   @Post(':tenant/migrate')
@@ -89,10 +90,8 @@ export class TenantsAdmin extends BaseController {
   @Post(':tenant/delete')
   @Access(TENANT_DELETE, platform)
   public async remove(@Param() tenant: string, @Body() body: DeleteTenantBody) {
-    return answered(async () => {
-      await this.Admin.delete(tenant, body);
-      return new Ok({ tenant, state: 'deleted' });
-    });
+    await this.Admin.delete(tenant, body);
+    return new Ok({ tenant, state: 'deleted' });
   }
 
   // Host names are the platform's to hand out: a tenant admin who set its own could claim the platform's host.

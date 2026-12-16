@@ -1,43 +1,23 @@
-import { AsyncLocalStorage } from 'node:async_hooks';
-
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { CaptureReadScope, DeleteQueryBuilder, Orm, QueryMiddleware, SelectQueryBuilder, UpdateQueryBuilder } from '@spinajs/orm';
-import type { QueryBuilder } from '@spinajs/orm';
+import { CaptureReadScope, Orm, QueryMiddleware } from '@spinajs/orm';
 
 import { ErasureFailed, PrivacyListener, privacy } from '../src/index.js';
 import type { ErasureReport, PrivacyEvent } from '../src/index.js';
 import { NewsletterTag } from './models/erase.js';
 import { GRAPH_MODELS } from './models/graph.js';
 import { boot, shutdown } from './support/db.js';
+import { FlaggingCaptureScope, HidesARow } from './support/hides-a-row.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
 
 type Row = Record<string, unknown>;
 
-const inCapture = new AsyncLocalStorage<true>();
-let hidden: { readonly model: string; readonly id: number } | undefined;
 const told: PrivacyEvent[] = [];
-
-class FlaggingCaptureScope extends CaptureReadScope {
-  public run<T>(fn: () => Promise<T>): Promise<T> {
-    return inCapture.run(true, fn);
-  }
-}
-
-/** Stands in for an authorization filter: hides one row from every statement outside the capture read scope. */
-class HidesARow extends QueryMiddleware {
-  public beforeQueryExecution(query: QueryBuilder): void {
-    if (!hidden || query.Model?.name !== hidden.model || inCapture.getStore()) return;
-    if (query instanceof SelectQueryBuilder) query.where('Id', '!=', hidden.id);
-    if (query instanceof UpdateQueryBuilder) query.where('Id', '!=', hidden.id);
-    if (query instanceof DeleteQueryBuilder) query.where('Id', '!=', hidden.id);
-  }
-}
 
 class Recording extends PrivacyListener {
   public on(event: PrivacyEvent): Promise<void> {
@@ -61,7 +41,7 @@ describe('erase self-check and dry runs', function () {
   this.timeout(30000);
 
   beforeEach(async () => {
-    hidden = undefined;
+    HidesARow.hidden = undefined;
     told.length = 0;
     await boot({
       extra: [...GRAPH_MODELS.keys(), NewsletterTag],
@@ -92,7 +72,7 @@ describe('erase self-check and dry runs', function () {
   ];
   for (const [model, id, what] of cases) {
     it(`fails the step when a filter hid ${model} ${id} from the write, and rolls its connection back`, async () => {
-      hidden = { model, id };
+      HidesARow.hidden = { model, id };
       const err: unknown = await erase42().then(
         () => undefined,
         (e: unknown) => e,
