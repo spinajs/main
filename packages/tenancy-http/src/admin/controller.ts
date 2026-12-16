@@ -50,8 +50,10 @@ export class TenantsAdmin extends BaseController {
     return new Ok(await this.Admin.list(after ?? '', limit ?? 50));
   }
 
+  // Either permission passes. No tenant role grants tenant:read, so it is held at $global, which every check at a
+  // tenant also walks: the platform reads any tenant without entering it.
   @Get(':tenant')
-  @Access(TENANT_ENTER, inTenant)
+  @Access([TENANT_ENTER, TENANT_READ], inTenant)
   public async get(@CurrentPrincipal() caller: Principal, @Param() tenant: string) {
     return new Ok(await this.Admin.read(caller, tenant));
   }

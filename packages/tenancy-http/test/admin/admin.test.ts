@@ -106,7 +106,7 @@ describe('the tenant admin routes', function () {
       expect(rule(method).at, method).to.be.oneOf(['$global', 'tenant']);
     }
     expect(rule('list')).to.deep.eq({ permissions: ['tenant:read'], at: '$global' });
-    expect(rule('get')).to.deep.eq({ permissions: ['tenant:enter'], at: 'tenant' });
+    expect(rule('get')).to.deep.eq({ permissions: ['tenant:enter', 'tenant:read'], at: 'tenant' });
     expect(rule('create')).to.deep.eq({ permissions: ['tenant:create'], at: '$global' });
     expect(rule('suspend')).to.deep.eq({ permissions: ['tenant:suspend'], at: '$global' });
     expect(rule('resume')).to.deep.eq({ permissions: ['tenant:resume'], at: '$global' });

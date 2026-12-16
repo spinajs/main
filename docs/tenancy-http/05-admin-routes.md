@@ -11,7 +11,7 @@ the routes act through `TenantLifecycle`, `TenantDomainService`, `TenantSettings
 | Route | Needs |
 |---|---|
 | `GET /tenants?after=&limit=` | `tenant:read` at the global scope |
-| `GET /tenants/:tenant` | `tenant:enter` at `tenant:<tenant>` |
+| `GET /tenants/:tenant` | `tenant:enter` or `tenant:read` at `tenant:<tenant>`; `tenant:read` held at the global scope holds there too |
 | `POST /tenants` `{ "id", "slug"?, "name"?, "domains"?, "settings"? }` | `tenant:create` at the global scope |
 | `POST /tenants/:tenant/suspend` `{ "reason" }`, `/resume`, `/migrate` | `tenant:suspend`, `tenant:resume`, `tenant:migrate` at the global scope |
 | `POST /tenants/:tenant/export` `{ "fs", "path" }` | `tenant:export` at the global scope |
@@ -23,7 +23,8 @@ the routes act through `TenantLifecycle`, `TenantDomainService`, `TenantSettings
 The routes run with no tenant scope (`@NoTenant()`): they name the tenant they act on. The lifecycle permissions
 (`tenant:read` to `tenant:delete`) are checked at the global scope, and no role grants them by default: give them to
 a role of the platform's operators and assign that role at the global scope. A role that holds one of them at a
-single tenant passes none of these routes, also not for its own tenant. The host names of a tenant are the
+single tenant passes none of these routes, also not for its own tenant; only `GET /tenants/:tenant` takes `tenant:read`
+at the tenant it reads. So an operator reads any one tenant without being its member. The host names of a tenant are the
 platform's to hand out: `PUT /tenants/:tenant/domains` needs `tenant:settings.manage` at the global scope.
 
 `GET /tenants/:tenant` returns `settings` only to a caller who holds `tenant:settings.manage` at that tenant or
