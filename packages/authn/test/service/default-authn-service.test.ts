@@ -653,6 +653,7 @@ describe('DefaultAuthnService', function () {
         { ok: true, method: 'token' },
         { ok: true, method: 'token', identity: { type: 'user', id: 'u' }, external: { provider: 'p', subject: 's' } },
         { ok: true, method: '', identity: { type: 'user', id: 'u' } },
+        { ok: true, method: 'token', identity: { type: 'user', id: 'u' }, tenant: '' },
         { ok: false, reason: 'made_up' as never },
       ];
       for (const o of outcomes) {
@@ -1137,6 +1138,24 @@ describe('DefaultAuthnService', function () {
       assert.deepStrictEqual(r.ceiling, { permissions: ['file:read'] });
       assert.deepStrictEqual(r.attributes, { profile: 'p1' });
       assert.deepStrictEqual(r.facts, { method: 'token', strategy: 'tok', assurance: 'aal1', mfa: [] });
+    });
+
+    it('binds a per-request principal to the tenant its strategy names', async () => {
+      const id: IdentityRef = { type: 'user', id: 'u-1' };
+      const p = await boot([strategy('tok', { verify: () => ({ ok: true, identity: id, method: 'token', tenant: 'acme' }) })]);
+      p.identities.add({ id: id.id, login: 'u' });
+      const r = success(await p.service.authenticate(bearer('x'), ctx({ purpose: 'request' })));
+      assert.deepStrictEqual(r.facts, { method: 'token', strategy: 'tok', assurance: 'aal1', mfa: [], tenant: 'acme' });
+      assert.strictEqual((await p.service.principalOf(r)).authn?.tenant, 'acme');
+    });
+
+    it("ignores the tenant of an interactive strategy: the session's issuer binds it", async () => {
+      const id: IdentityRef = { type: 'user', id: 'u-2' };
+      const p = await boot([strategy('pw-tenant', { kinds: ['password'], interactive: true, verify: () => ({ ok: true, identity: id, method: 'password', tenant: 'acme' }) })]);
+      p.identities.add({ id: id.id, login: 'u2' });
+      const r = success(await p.service.authenticate(pw('u2', 'x'), ctx()));
+      assert.strictEqual(r.facts.tenant, undefined);
+      assert.strictEqual((await p.service.principalOf(r)).authn?.tenant, undefined);
     });
 
     it('issues a pending session and audits mfa.challenge when the policy requires steps', async () => {

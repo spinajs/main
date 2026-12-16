@@ -75,6 +75,26 @@ parts keeps the key it had before parts existed. A fingerprint (the sha256 of th
 `fingerprintOf()`) makes a repeat with a different request fail with `IdempotencyKeyReuse`, also while the first call
 still runs.
 
+## Records of a tenant
+
+A claim made through `IdempotencyService` (`run`, `acquire`) whose scope carries a tenant part (`tenant:acme`) stores that
+tenant with the record (`__idempotency.Tenant`); the all-tenants part `tenant:*` and a scope without one store none.
+`forgetTenant(tenant)` deletes every record of that tenant, running claims and stored replies alike,
+`idempotency.sweepBatch` rows at a time, and answers how many it deleted:
+
+```ts
+const removed = await idempotency.forgetTenant('acme');
+```
+
+`@spinajs/tenancy/idempotency` calls it when a tenant is deleted (see
+[Export and deletion of a tenant](../tenancy-orm/08-export-and-delete.md#what-a-deletion-leaves)). A record claimed
+before this version, and one claimed by the `@spinajs/http-socket` idempotency stage, names no tenant: it stays until
+its TTL and a sweep removes it. A tenant id over 64 characters (the column width) is refused with `InvalidArgument`
+when the key is claimed.
+
+Upgrading: the migration `Idempotency_2026_12_02_00_00_00` adds the nullable column `Tenant` (and an index on it) to
+`__idempotency`. Run `migrate-up` before the new version serves.
+
 ## Leases
 
 A claim is a lease of `idempotency.lease` (default `30s`), renewed every third of it while the call runs. Every write
@@ -103,7 +123,8 @@ with the model. An app without a database sets `idempotency.store: 'MemoryIdempo
 All lease and expiry times are database time (`DbClock`). The service syncs the clock when it resolves and before every
 sweep, when its store is `OrmIdempotencyStore`.
 
-A custom store extends `IdempotencyStore` and must pass the conformance suite:
+A custom store extends `IdempotencyStore` and must pass the conformance suite (its inherited
+`forgetTenant(tenant, limit)` rejects with `NotSupported` until the store overrides it):
 
 ```ts
 import { describeIdempotencyStoreConformance } from '@spinajs/idempotency/testing';

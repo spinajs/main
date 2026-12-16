@@ -12,6 +12,7 @@ interface IEntry {
   fingerprint?: string;
   reply?: StoredReply;
   expiresAt?: number;
+  tenant?: string;
 }
 
 const DEFAULT_MAX_ENTRIES = 100_000;
@@ -42,6 +43,7 @@ export class MemoryIdempotencyStore extends IdempotencyStore {
     positive('leaseMs', opts.leaseMs);
     plainKey(key);
     fitsColumn('fingerprint', opts.fingerprint);
+    fitsColumn('tenant', opts.tenant);
     const held = this.held(key, opts.now);
     if (held) {
       return held;
@@ -49,7 +51,13 @@ export class MemoryIdempotencyStore extends IdempotencyStore {
 
     this.drop(key);
     const token = randomUUID();
-    this.entries.set(key, { state: 'running', token, leaseUntil: opts.now + opts.leaseMs, ...(opts.fingerprint ? { fingerprint: opts.fingerprint } : {}) });
+    this.entries.set(key, {
+      state: 'running',
+      token,
+      leaseUntil: opts.now + opts.leaseMs,
+      ...(opts.fingerprint ? { fingerprint: opts.fingerprint } : {}),
+      ...(opts.tenant ? { tenant: opts.tenant } : {}),
+    });
     return { state: 'claimed', token };
   }
 
@@ -101,6 +109,17 @@ export class MemoryIdempotencyStore extends IdempotencyStore {
       }
     }
     return swept;
+  }
+
+  public override async forgetTenant(tenant: string, limit: number): Promise<number> {
+    const keys = [...this.entries]
+      .filter(([, entry]) => entry.tenant === tenant)
+      .slice(0, limit)
+      .map(([key]) => key);
+    for (const key of keys) {
+      this.drop(key);
+    }
+    return keys.length;
   }
 
   protected held(key: string, now: number): IdempotencyHeld | undefined {

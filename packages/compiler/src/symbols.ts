@@ -1,1 +1,1 @@
-export { baseChain, classChain, ownMethodOf, resolveAlias, unwrapExpression } from '@spinajs/compiler-api';
+export { baseChain, classChain, ownMethodOf, resolveAlias, unwrapExpression, valueSymbolAt } from '@spinajs/compiler-api';

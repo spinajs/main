@@ -38,6 +38,7 @@ sequenceDiagram
 | --- | --- | --- |
 | `PlanTermCompiler` | abstract class | `op: string` and `apply(args: unknown, where: IWhereBuilder<unknown>, row: PlanRow): void`; optional `cacheTags(args)` ([`cacheTags`](#cachetags-rows-a-cache-may-keep)). |
 | `PlanRow` | interface | The row a term filters, seen from a where group of the resource query. |
+| `RlsRow` | interface | `PlanRow` of a row level security policy, plus `subjectKeyIn()` and `principalIn()` ([Row level security](#row-level-security-applyrls)). |
 | `RELATION_OWNER_OP` | `'relation.owner'` | The op of the `owner` relation. |
 | `RELATION_SELF_OP` | `'relation.self'` | The op of the `self` relation. |
 | `RelationPlanArgs` | interface | `{ principals: readonly { type: string; id: string }[] }`, the args of both relation ops. |
@@ -163,6 +164,50 @@ class MyTerm extends PlanTermCompiler {
   and throw `AuthzConfigError` for args `apply()` refuses whatever the row: malformed principals, and for
   `relation.column` a missing or empty `relation`, `owner` or `self`. A relation the row's model does not declare is
   refused by `apply()` only, which has the row. No other shipped compiler implements it yet.
+
+## Row level security: `applyRls`
+
+`spinajs authz:rls` writes the plan of every permission as a PostgreSQL policy ([`authz:rls`](04-access-resources.md)).
+A term takes part through `applyRls(args, where, row: RlsRow)`: it adds its condition to `where`, a where-group of the
+policy, as `apply()` does for a list query. The policy's driver compiles the conditions and writes every value as a
+literal, because the database stores the policy as text.
+
+- `args` come from an `RlsPlanSource`: the plan for any principal. The principal is not known when the policy is
+  written; the term reads it from the session through `row`, never from `args`.
+- `row.subjectKeyIn(where, column)`: `column` of `where`'s query holds one of the session's subject keys
+  (`spina.subject_keys`).
+- `row.principalIn(where, { column, typeColumn? })`: the row's columns hold one of the session's principals
+  (`spina.principal`); without `typeColumn`, a `user` principal.
+- `row.id`, `row.relation()`, `row.ancestorTable`, `row.now()` and `row.from()` are those of `PlanRow`. A sub-query of
+  `row.from()` correlates with the policy's table through `outer(row.id)`. Give it an `authz_`-prefixed alias: a
+  policy on a table named like the alias would read its `outer()` columns from the sub-query.
+- Add at least one condition: a term that matches no row adds `where(false)`. The generator refuses a term that adds
+  none, since an empty group would drop out of the OR around it and a deny would stop denying.
+- A term without `applyRls` is something the database cannot evaluate: AUTHZ020 under `rls: true`, widened under
+  `rls: 'partial'`.
+
+The relation terms read the session's principals:
+
+```ts
+applyRls(_args: unknown, where: IWhereBuilder<unknown>, row: RlsRow): void {
+  const owner = row.relation('owner');
+  if (owner === undefined) throw new AuthzConfigError(`resource type '${row.type}' has no owner column`);
+  row.principalIn(where, owner);
+}
+```
+
+The share term of the example above, as a policy reads it:
+
+```ts
+applyRls(_args: unknown, where: IWhereBuilder<unknown>, row: RlsRow): void {
+  const shares = row.from('invoice_share', 'authz_share').whereColumn('invoice_id', '=', outer(row.id));
+  row.subjectKeyIn(shares, 'subject_key');
+  shares.where(function () {
+    this.whereNull('expires_at').orWhere('expires_at', '>', row.now());
+  });
+  where.whereExist(shares);
+}
+```
 
 ## Important behaviour
 

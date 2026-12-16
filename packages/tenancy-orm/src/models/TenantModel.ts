@@ -1,11 +1,13 @@
+import { DI, token } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { Connection, CreatedAt, Json, Model, ModelBase, Primary, Set, UpdatedAt } from '@spinajs/orm';
-import type { TenantPlacement, TenantState } from '@spinajs/tenancy';
+import type { TenantPlacement, TenantRecord, TenantState } from '@spinajs/tenancy';
 import { DateTime } from 'luxon';
 
 import { TENANCY_CONNECTION, TENANTS_TABLE } from '../connection.js';
 import { readLifecycle, readSuspension } from '../lifecycle/state.js';
 import type { TenantLifecycleState, TenantSuspension } from '../lifecycle/state.js';
+import { recordOf } from '../records.js';
 
 /**
  * A row of the tenant table. It is not a tenant model: it is read in any scope, also with none, to find one, and every
@@ -23,7 +25,7 @@ export class TenantModel extends ModelBase<TenantModel> {
 
   public state: TenantState;
 
-  /** Lower-case host names. An empty list is stored as '' and read back as [''], which toTenantRecord drops. */
+  /** Lower-case host names. An empty list is stored as '' and read back as [''], which toRecord() drops. */
   @Set()
   public domains: string[];
 
@@ -46,6 +48,11 @@ export class TenantModel extends ModelBase<TenantModel> {
 
   @UpdatedAt()
   public updated_at: DateTime;
+
+  /** The tenant as `@spinajs/tenancy` sees it, frozen; a subclass may add to it. Throws `InvalidOperation` for a row it cannot read in full. */
+  public toRecord(): TenantRecord {
+    return recordOf(this);
+  }
 
   /** The lifecycle record, `{}` when there is none. A record it cannot read is refused, never taken as empty. */
   public lifecycleRecord(): TenantLifecycleState {
@@ -73,15 +80,43 @@ export class TenantModel extends ModelBase<TenantModel> {
    * a state and its reason never part; false when the tenant is in any other state, also when another call moved it
    * first. The source state is a condition of the statement, never the state this row was read in. A move to active
    * throws `InvalidOperation`, before the state is looked at, once a deletion started or when the lifecycle record
-   * cannot be read.
+   * cannot be read; it is also false when the lifecycle record changed since this row was read.
    */
   public async writeSuspension(to: 'active' | 'suspended', suspension: TenantSuspension | null): Promise<boolean> {
     if (to === 'active') this.assertDeletionNotStarted();
     const from: TenantState = to === 'suspended' ? 'active' : 'suspended';
-    const result = await TenantModel.update({ state: to, suspension, updated_at: DateTime.utc() }).where('id', this.id).where('state', from);
-    if (result.RowsAffected !== 1) return false;
-    this.state = to;
+    if (!(await this.move(from, to, suspension))) return false;
     this.suspension = suspension;
     return true;
   }
+
+  /**
+   * Moves a provisioning tenant to active, under the same conditions as a resume: false when it left `provisioning` or
+   * its lifecycle record changed since this row was read; `InvalidOperation` once a deletion took it over.
+   */
+  public async writeActivation(): Promise<boolean> {
+    this.assertDeletionNotStarted();
+    if (!(await this.move('provisioning', 'active', null))) return false;
+    this.suspension = null;
+    return true;
+  }
+
+  private async move(from: TenantState, to: TenantState, suspension: TenantSuspension | null): Promise<boolean> {
+    const query = TenantModel.update({ state: to, suspension, updated_at: DateTime.utc() }).where('id', this.id).where('state', from);
+    // A deletion writes its record under its lease while the tenant is still suspended or provisioning; a move to active
+    // without that lease checks the record as read too (RC-7); the converter writes it in writeLifecycle's JSON.stringify form.
+    if (to === 'active') {
+      if (this.lifecycle === null || this.lifecycle === undefined) query.whereNull('lifecycle');
+      else query.where('lifecycle', this.lifecycle);
+    }
+    const result = await query;
+    if (result.RowsAffected !== 1) return false;
+    this.state = to;
+    return true;
+  }
 }
+
+/** The tenant table's model class: register a subclass under it to extend the model, before the Orm resolves. */
+export const TENANT_MODEL = token<typeof TenantModel>('tenancy-orm:TenantModel');
+
+DI.register(() => TenantModel).asToken(TENANT_MODEL);

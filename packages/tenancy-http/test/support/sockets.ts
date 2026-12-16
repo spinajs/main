@@ -5,6 +5,7 @@ import type { AddressInfo, Socket } from 'node:net';
 import { io } from 'socket.io-client';
 import type { Socket as ClientSocket } from 'socket.io-client';
 import { DI } from '@spinajs/di';
+import type { IContainer } from '@spinajs/di';
 import { PROTOCOL_VERSION, SocketHttpHost, SocketPrincipalSource, SocketServer, WIRE_EVENTS } from '@spinajs/http-socket';
 import type { CommandReply, ISocketHandshake, SocketError } from '@spinajs/http-socket';
 import type { Principal } from '@spinajs/principal';
@@ -28,6 +29,7 @@ export const handshakeScopes: Array<TenantScope | null> = [];
 /**
  * `auth.user`: alice (member of acme, attribute `tenant: acme`), carol (member of globex), erin (member of both), bob
  * (member of none). `auth.sessionTenant`: dana, a member of both, signed in by a session bound to that tenant ('' for none).
+ * `auth.tokenTenant`: dana again, signed in by an API token bound to that tenant ('' for none).
  */
 class TestPrincipalSource extends SocketPrincipalSource {
   public readonly name = 'tenancy-test';
@@ -38,6 +40,11 @@ class TestPrincipalSource extends SocketPrincipalSource {
     const bound = handshake.auth.sessionTenant;
     if (typeof bound === 'string') {
       const authn = { method: 'password', strategy: 'local', assurance: 'aal1' as const, mfa: [], authenticatedAt: new Date(), sessionHandle: 'h-dana', ...(bound === '' ? {} : { tenant: bound }) };
+      return Promise.resolve({ ...user('dana', { tenants: ['acme', 'globex'] }), authn });
+    }
+    const tokenBound = handshake.auth.tokenTenant;
+    if (typeof tokenBound === 'string') {
+      const authn = { method: 'token', strategy: 'token', assurance: 'aal1' as const, mfa: [], authenticatedAt: new Date(), ...(tokenBound === '' ? {} : { tenant: tokenBound }) };
       return Promise.resolve({ ...user('dana', { tenants: ['acme', 'globex'] }), authn });
     }
     const members = new Map<unknown, Principal>([
@@ -72,26 +79,34 @@ const SOCKET_CONFIG = {
 
 export interface SocketApp {
   readonly app: TestApp;
+  readonly url: string;
   connect(auth?: Record<string, unknown>, headers?: Record<string, string>): ClientSocket;
   close(): Promise<void>;
+}
+
+export interface SocketAppOptions {
+  readonly register?: (container: IContainer) => void;
+  readonly revalidateMs?: number;
 }
 
 /**
  * A socket server on the memory registry, with TenantSocketContext loaded by the caller's import. With `ambient`, the
  * server handles every client socket inside that scope, as a server whose own context leaked one would.
  */
-export async function startSocketApp(trustProxy: string | undefined, tenancy: Record<string, unknown> = {}, ambient?: TenantScope): Promise<SocketApp> {
+export async function startSocketApp(trustProxy: string | undefined, tenancy: Record<string, unknown> = {}, ambient?: TenantScope, options: SocketAppOptions = {}): Promise<SocketApp> {
+  const auth = { ...SOCKET_CONFIG.auth, revalidateMs: options.revalidateMs ?? SOCKET_CONFIG.auth.revalidateMs };
   const app = await createTestApp({
     bootstrap: false,
     config: {
       logger: SILENT_LOGGER,
       system: { dirs: { socketControllers: [] } },
-      http: { trustProxy, socket: SOCKET_CONFIG },
+      http: { trustProxy, socket: { ...SOCKET_CONFIG, auth } },
       tenancy: { registry: 'MemoryTenantRegistry', ...tenancy },
     },
     register: (c) => {
       c.register(TestHttpHost).as(SocketHttpHost);
       c.register(TestPrincipalSource).as(SocketPrincipalSource);
+      options.register?.(c);
     },
   });
   const server = await app.resolve(SocketServer).catch(async (err: unknown) => {
@@ -114,6 +129,7 @@ export async function startSocketApp(trustProxy: string | undefined, tenancy: Re
 
   return {
     app,
+    url,
     connect: (auth = {}, headers = {}) => {
       clients += 1;
       const socket = io(url, { path: SOCKET_CONFIG.path, transports: ['websocket'], reconnection: false, forceNew: true, auth: { protocol: PROTOCOL_VERSION, clientId: `tenancy-${clients}`, ...auth }, extraHeaders: headers });

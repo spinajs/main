@@ -1,6 +1,6 @@
 import { Injectable } from '@spinajs/di';
 import { NotSupported } from '@spinajs/exceptions';
-import { DeleteQueryBuilder, InsertQueryBuilder, QueryMiddleware, SelectQueryBuilder, TruncateTableQueryBuilder, UpdateQueryBuilder, forQueries } from '@spinajs/orm';
+import { DeleteQueryBuilder, InsertQueryBuilder, QueryMiddleware, RelationType, SelectQueryBuilder, TruncateTableQueryBuilder, UpdateQueryBuilder, forQueries } from '@spinajs/orm';
 import type { QueryBuilder } from '@spinajs/orm';
 import { TenantRequired } from '@spinajs/tenancy';
 import type { TenantScope } from '@spinajs/tenancy';
@@ -32,7 +32,13 @@ function confineScoped(query: QueryBuilder): void {
   if (scope?.kind !== 'tenant') return;
   const table = String(query.Table);
   if (query instanceof SelectQueryBuilder) {
-    refusePartlyFiltered(query, `select on ${table}`);
+    const toOne = query.Relations.find((relation) => relation.Descriptor.Type === RelationType.One);
+    if (toOne !== undefined) {
+      throw new NotSupported(`tenancy-orm: select on ${table} populates the to-one relation ${toOne.Name}, which Context.scopedBy does not confine; load it in a query of its own, or run it inside runAcrossTenants(reason)`);
+    }
+    if (query.CteRecursive !== undefined) {
+      throw new NotSupported(`tenancy-orm: select on ${table} is a recursive query, which Context.scopedBy does not confine; walk the tree with queries of its own, or run it inside runAcrossTenants(reason)`);
+    }
   } else if (query instanceof UpdateQueryBuilder) {
     keepTenantColumn(query, { table, column }, scope);
     requireCondition(query, { table });

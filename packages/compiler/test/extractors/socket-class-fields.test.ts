@@ -147,7 +147,7 @@ describe('a manifest without class-level socket fields', function () {
     const committed = readFileSync('test/__snapshots__/pkg-basic.fragment.json', 'utf8');
     const hashOf = (f: ManifestFragment) => hashManifest(mergeFragments(f, [], { app: { name: 'pkg-basic', version: '1.0.0', root: '.', outDir: 'lib' }, packages: [], generatedAt: '2026-01-01T00:00:00.000Z' }));
     expect(`${JSON.stringify(fragment, null, 2)}\n`).to.equal(committed);
-    // Unchanged by `fields`; it changed once since, when socket events kept their `handler`.
-    expect(hashOf(fragment)).to.equal('4178b3c06fafb274c98059937f914c1fe616c411a3a7680048874602483eecc3');
+    // Unchanged by `fields`; it changed since when socket events kept their `handler`, and when an unguarded bootstrap() registration lost its condition.
+    expect(hashOf(fragment)).to.equal('c77ba842a70be684fd2fa79714ec9f1fce1dda11cdb2bc1277d013fa3dece8dc');
   });
 });

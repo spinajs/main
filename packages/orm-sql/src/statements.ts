@@ -1,11 +1,11 @@
-import { ORM_DB_VALUE_CONVERTERS, IQueryStatement, JoinMethod, LazyQueryStatement, QueryBuilder, SelectQueryBuilder, WhereBuilder, ModelBase, SqlOperator, BetweenStatement, JoinStatement, ColumnStatement, ColumnRawStatement, InStatement, InQueryStatement, InSetStatement, StartsWithStatement, ExactlyStatement, IQueryStatementResult, RawQueryStatement, WhereStatement, ExistsQueryStatement, ColumnMethodStatement, WhereQueryStatement, WithRecursiveStatement, GroupByStatement, RawQuery, DateWrapper, DateTimeWrapper, TextWrapper, Wrap, ColumnCompareStatement, ColumnConditionStatement, IWhereBuilder, OuterColumn, outerBuilder, qualifierOf, queryOf, WrapStatement, ValueConverter, extractModelDescriptor, escapeLikeValue, IdentifierQuoter, LIKE_ESCAPE_CHARACTER, SET_DELIMITER, IJoinStatementOptions, OrmDriver, ConcatExpression, SqlExpressions, LikeLiteral, IJoinBuilder, confinesEveryLevel } from '@spinajs/orm';
+import { ORM_DB_VALUE_CONVERTERS, IQueryStatement, JoinMethod, LazyQueryStatement, QueryBuilder, SelectQueryBuilder, WhereBuilder, ModelBase, SqlOperator, BetweenStatement, JoinStatement, ColumnStatement, ColumnRawStatement, InStatement, InQueryStatement, InSetStatement, StartsWithStatement, ExactlyStatement, ReadableDatetimeStatement, IQueryStatementResult, RawQueryStatement, WhereStatement, ExistsQueryStatement, ColumnMethodStatement, WhereQueryStatement, WithRecursiveStatement, GroupByStatement, RawQuery, DateWrapper, DateTimeWrapper, TextWrapper, Wrap, ColumnCompareStatement, ColumnConditionStatement, IWhereBuilder, OuterColumn, outerBuilder, qualifierOf, queryOf, WrapStatement, ValueConverter, extractModelDescriptor, escapeLikeValue, IdentifierQuoter, LIKE_ESCAPE_CHARACTER, SET_DELIMITER, IJoinStatementOptions, OrmDriver, ConcatExpression, SqlExpressions, LikeLiteral, IJoinBuilder, confinesEveryLevel, SessionSettingStatement, RoleMembershipStatement, PolicyExistsStatement } from '@spinajs/orm';
 /* eslint-disable prettier/prettier */
 import type { ISelectQueryBuilder, JoinMiddlewareLists } from '@spinajs/orm';
 import { SqlWhereCompiler } from './compilers.js';
 import { Autoinject, Constructor, IContainer, NewInstance } from '@spinajs/di';
 import { isNullOrWhitespace } from '@spinajs/util';
 
-import { InvalidArgument } from '@spinajs/exceptions';
+import { InvalidArgument, NotSupported } from '@spinajs/exceptions';
 
 /**
  * Exported so driver packages can wrap a column exactly the way the shared
@@ -374,16 +374,6 @@ function primaryKeyOf(model: ModelBase): unknown {
     throw new InvalidArgument(`cannot use model ${model.constructor.name} as a where value: it has a composite primary key (${model.PrimaryKeyName.join(', ')}). Compare the key columns explicitly.`);
   }
   return pk;
-}
-
-/** The filter createQuery or a relation query adds for a `@SoftDelete` or `@Archived` model, the one `withDeleted()` / `withArchived()` remove. */
-function isVisibilityFilter(statement: IQueryStatement, model: Constructor<ModelBase> | undefined): boolean {
-  if (statement.Scope !== true || !(statement instanceof WhereStatement) || model === undefined) {
-    return false;
-  }
-
-  const descriptor = extractModelDescriptor(model);
-  return [descriptor?.SoftDelete?.DeletedAt, descriptor?.Archived?.ArchivedAt].some((column) => column && statement.Column === column);
 }
 
 /**
@@ -821,6 +811,28 @@ export class SqlExactlyStatement extends ExactlyStatement {
 }
 
 @NewInstance()
+export class SqlReadableDatetimeStatement extends ReadableDatetimeStatement {
+  @Autoinject(IdentifierQuoter)
+  public Quoter: IdentifierQuoter;
+
+  @Autoinject(SqlExpressions)
+  public Expressions: SqlExpressions;
+
+  public build(): IQueryStatementResult {
+    return {
+      Bindings: [],
+      Statements: [this.Expressions.readableDatetime(_columnWrap(this.Quoter, this._column, this._tableAlias, this.IsAggregate))],
+    };
+  }
+
+  public clone(): IQueryStatement {
+    const clone = _carryQuoter(new SqlReadableDatetimeStatement(this._column, this._tableAlias!, this._model), this);
+    clone.Expressions = this.Expressions;
+    return clone;
+  }
+}
+
+@NewInstance()
 export class SqlColumnStatement extends ColumnStatement {
   @Autoinject(IdentifierQuoter)
   public Quoter: IdentifierQuoter;
@@ -1068,5 +1080,39 @@ export class SqlInQueryStatement extends InQueryStatement {
       Bindings: compiled.bindings ?? [],
       Statements: [`${column} ${keyword} ( ${compiled.expression} )`],
     };
+  }
+}
+
+/** The SQL default: a dialect that cannot read session settings in SQL fails rather than drop the condition. */
+@NewInstance()
+export class UnsupportedSessionSettingStatement extends SessionSettingStatement {
+  public build(): IQueryStatementResult {
+    throw new NotSupported(`driver ${queryOf(this._builder).Driver.Options.Driver} cannot read the session setting ${this.Setting} in SQL`);
+  }
+
+  public clone<T extends QueryBuilder | SelectQueryBuilder | WhereBuilder<any>>(parent?: T): IQueryStatement {
+    return new UnsupportedSessionSettingStatement(this.Setting, this.Match, (parent ?? this._builder) as WhereBuilder<any>);
+  }
+}
+
+@NewInstance()
+export class UnsupportedRoleMembershipStatement extends RoleMembershipStatement {
+  public build(): IQueryStatementResult {
+    throw new NotSupported(`driver ${queryOf(this._builder).Driver.Options.Driver} cannot test membership of the database role ${this.Role} in SQL`);
+  }
+
+  public clone<T extends QueryBuilder | SelectQueryBuilder | WhereBuilder<any>>(parent?: T): IQueryStatement {
+    return new UnsupportedRoleMembershipStatement(this.Role, (parent ?? this._builder) as WhereBuilder<any>);
+  }
+}
+
+@NewInstance()
+export class UnsupportedPolicyExistsStatement extends PolicyExistsStatement {
+  public build(): IQueryStatementResult {
+    throw new NotSupported(`driver ${queryOf(this._builder).Driver.Options.Driver} has no row level security policies to read (${this.Table})`);
+  }
+
+  public clone<T extends QueryBuilder | SelectQueryBuilder | WhereBuilder<any>>(parent?: T): IQueryStatement {
+    return new UnsupportedPolicyExistsStatement(this.Table, this.Filter, (parent ?? this._builder) as WhereBuilder<any>);
   }
 }

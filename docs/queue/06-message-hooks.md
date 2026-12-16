@@ -18,6 +18,8 @@ Handling, in the consumer built by `DefaultQueueService.consume()`:
 4. `message` is the hydrated message instance, so `jobOptions(message)` and `message.Initiator` are available.
 5. A hook that throws in a job's `execute()` chain fails the job through the normal failure path (see [Job tracking](03-job-tracking.md#how-it-works)).
 
+Relaying, in the [outbox relay](10-outbox.md#the-relay): Before the relay publishes a stored message it asks every `QueueMessageHook` (`beforeRelay`); a hook that answers `false` has the row deleted instead. `@spinajs/tenancy/queue` answers `false` for a message of a tenant that is deleting or deleted. The list is resolved with `phase` `'relay'`; the first `false` decides, and a hook that rejects counts as a failed publish, retried after the backoff.
+
 ```mermaid
 sequenceDiagram
   participant Service as DefaultQueueService
@@ -36,8 +38,8 @@ sequenceDiagram
 
 | Export | Kind | Meaning |
 | --- | --- | --- |
-| `QueueMessageHook` | abstract class | `beforeEmit(message): void \| Promise<void>`; `aroundHandle<T>(message, next: () => Promise<T>): Promise<T>`; `order: number` (default `0`), its place in the chain |
-| `IQueueMessageTarget` | interface | `name`, `type`, `phase: 'emit' \| 'handle'`: what the `when` of a hook registration is asked about |
+| `QueueMessageHook` | abstract class | `beforeEmit(message): void \| Promise<void>`; `aroundHandle<T>(message, next: () => Promise<T>): Promise<T>`; `beforeRelay(message): Promise<boolean>` (default `true`), asked by the [outbox relay](10-outbox.md#the-relay); `order: number` (default `0`), its place in the chain |
+| `IQueueMessageTarget` | interface | `name`, `type`, `phase: 'emit' \| 'handle' \| 'relay'`: what the `when` of a hook registration is asked about |
 | `IQueueInitiator` | interface | `type`, `id`, optional `ceiling`: the shape a hook writes to `message.Initiator` |
 | `JobOptions` | interface | `runAs?: 'initiator' \| 'system'`, `access?`, `resource?`, `tenancy?: 'carry' \| 'required' \| 'none'`: the `@Job()` options a hook interprets |
 | `jobOptions(message)` | function | the options of the message's own class; an unknown `runAs` or `tenancy` is left out |
@@ -89,7 +91,7 @@ A registration can carry a condition on the message: `@Injectable(QueueMessageHo
 | --- | --- |
 | `name` | The message class name, as `message.Name`. |
 | `type` | `QueueMessageType.Job` or `QueueMessageType.Event`. |
-| `phase` | `'emit'`: the list runs `beforeEmit()`; `'handle'`: it runs `aroundHandle()`. One registration serves both, so a hook that only acts while handling can say so here. |
+| `phase` | `'emit'`: the list runs `beforeEmit()`; `'handle'`: it runs `aroundHandle()`; `'relay'`: the outbox relay asks `beforeRelay()`. One registration serves all three, so a hook that only acts while handling can say so here; a `when` that names other phases leaves the hook out of the relay. |
 
 ```ts sample
 import { Injectable } from '@spinajs/di';

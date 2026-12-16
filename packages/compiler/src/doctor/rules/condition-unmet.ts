@@ -1,5 +1,6 @@
 import type { Condition, Diagnostic, SourceRef } from '@spinajs/manifest';
 import { configAt, diagnostic, type DoctorRule } from '../rule.js';
+import { ownPackage } from '../own-packages.js';
 
 interface Conditional {
   name: string;
@@ -16,10 +17,13 @@ export const conditionUnmet: DoctorRule = {
       ...manifest.values.map((v) => ({ name: v.token, condition: v.condition, source: v.source })),
       ...manifest.controllers.map((c) => ({ name: c.className, condition: c.condition, source: c.source })),
     ];
+    const own = ownPackage(manifest, ctx);
     const out: Diagnostic[] = [];
     for (const e of entries) {
       if (!e.condition) continue;
       if (e.condition.kind === 'dynamic') {
+        // Only the package's maintainers can make its registration decidable; the app cannot.
+        if (!own(e.source.package)) continue;
         out.push(diagnostic('CFG003', 'warning', `${e.name} registers conditionally (${e.condition.reason}); the manifest cannot tell whether it loads`, e.source));
         continue;
       }

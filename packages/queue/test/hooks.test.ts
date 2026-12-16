@@ -6,6 +6,7 @@ import chaiAsPromised from 'chai-as-promised';
 import { expect } from 'chai';
 import { QueueJob, Job, jobOptions, QueueService, JobModel, QueueClient, QueueMessageHook, QueueTrackingHook, IQueueMessage, QueueMessage, PermanentJobFailure, QueueMessageType } from './../src/index.js';
 import type { IQueueMessageTarget } from './../src/index.js';
+import { runBeforeRelay } from './../src/hook-runner.js';
 import '@spinajs/orm-sqlite';
 import { MigrationTransactionMode, Orm, OrmMigrationGuard, OrmMigrator } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
@@ -501,11 +502,19 @@ describe('queue message hooks', function () {
       protected readonly label = 'perMessage';
     }
 
+    class RelayRefusingHook extends BuiltHook {
+      protected readonly label = 'relayRefusing';
+
+      public override beforeRelay(): Promise<boolean> {
+        return Promise.resolve(false);
+      }
+    }
+
     const forPlainJob = (t: IQueueMessageTarget) => {
       asked.push(t);
       return t.name === PlainJob.name;
     };
-    const added: Class<QueueMessageHook>[] = [PlainJobHook, HandleOnlyHook, EarlyPlainJobHook, PerMessageHook];
+    const added: Class<QueueMessageHook>[] = [PlainJobHook, HandleOnlyHook, EarlyPlainJobHook, PerMessageHook, RelayRefusingHook];
 
     async function emitAndDeliver(job: typeof PlainJob | typeof RetriedJob) {
       const queue = await DI.resolve(QueueService);
@@ -592,6 +601,16 @@ describe('queue message hooks', function () {
 
       expect(built).to.deep.equal(['PerMessageHook', 'PerMessageHook']);
       expect(trace).to.deep.equal(['perMessage.beforeEmit', 'inner.beforeEmit', 'outer.beforeEmit', 'outer.in', 'inner.in', 'perMessage.in', 'execute', 'inner.out', 'outer.out']);
+    });
+
+    it('asks only the hooks registered for the relay phase before the outbox relay sends a message', async () => {
+      DI.register(RelayRefusingHook).as(QueueMessageHook, { when: (t: IQueueMessageTarget) => t.phase === 'handle' });
+      expect(await runBeforeRelay(new PlainJob())).to.equal(true);
+
+      DI.unregister(RelayRefusingHook);
+      DI.uncache(Array.ofType(QueueMessageHook));
+      DI.register(RelayRefusingHook).as(QueueMessageHook, { when: (t: IQueueMessageTarget) => t.phase === 'relay' });
+      expect(await runBeforeRelay(new PlainJob())).to.equal(false);
     });
   });
 });

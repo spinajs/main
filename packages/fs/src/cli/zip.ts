@@ -2,14 +2,18 @@ import { CliCommand, Command, Argument, Option } from '@spinajs/cli';
 import { Logger, Log } from '@spinajs/log-common';
 import { _fs } from '../fp.js';
 import { IOFail } from '@spinajs/exceptions';
-import { ensureProviders } from './fs.js';
+import { fsService } from '../index.js';
 
 interface ZipOptions {
   out?: string;
   dstFs?: string;
 }
 
-@Command('fs-zip', 'Compresses files / directories into a zip archive')
+@Command({
+  nameAndArgs: 'fs-zip',
+  description: 'Compresses files / directories into a zip archive',
+  dependencies: [fsService],
+})
 @Argument('fs', true, 'Source filesystem name')
 @Argument('paths', true, 'Comma separated paths to compress ( relative to source fs )')
 @Option('-o, --out <out>', false, 'Output zip file name ( relative to destination fs )')
@@ -19,8 +23,6 @@ export class FsZipCommand extends CliCommand {
   protected Log: Log;
 
   public async execute(fsName: string, paths: string, options: ZipOptions): Promise<void> {
-    await ensureProviders();
-
     try {
       const provider = _fs(fsName)();
 

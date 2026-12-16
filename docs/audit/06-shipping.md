@@ -75,6 +75,22 @@ export async function shipNow() {
 
 Retention of a trail with an archive prunes the archive once, for every source; `forget` is described in [Erasure](08-erasure.md). Call `forget` on a shipping trail outside a transaction.
 
+`forgetDataSubject` and `forgetSubjects` ([Data subjects](11-data-subjects.md#forgetting-a-person)) work on a shipping trail as `forget` does: they blank the buffered events in `audit_outbox` (on `source`, or without one on every connection that buffers) and the archived ones through the trail's reader, and `forgetSubjects` adds the buffered and the archived count of each subject in its erasure record. An event blanked while its delivery is in flight is blanked at the archive by id when the delivery returns. With a reader that is not a table reader it is redacted by subject, or by data subject when it has no subject; a reader that cannot redact by data subject gets an error log line (without the person) and the rows leave the buffer. `ArchiveAuditReader` maps `source` to the driver name, as for its reads.
+
+The archive table has no `data_subject` index of its own. Give it one on the archive connection, as for an own trail table (here the `shipped` trail above):
+
+```ts sample
+import { AuditDataSubjectIndexMigration } from '@spinajs/audit-orm';
+import { Migration } from '@spinajs/orm';
+
+@Migration('audit')
+export class AuditArchiveDataSubject_2026_12_15_00_00_02 extends AuditDataSubjectIndexMigration {
+  protected override table(): string {
+    return 'audit_shipped';
+  }
+}
+```
+
 ## Setup: shipping through a queue to an audit service
 
 `@spinajs/audit-orm/queue` uses `@spinajs/queue`, an optional peer: install it and import the subpath in both applications.
@@ -101,7 +117,7 @@ export async function startAuditService(): Promise<void> {
 }
 ```
 
-`consumeAuditBatches(subscriptionId?)` subscribes durably (`audit-archive` by default) and stores each batch through `ArchiveAuditSink`. A redelivered or duplicated message stores each event once. After storing a batch it blanks the arriving events of subjects erased at or after them; it looks for pending erasures in the archive and in the service's `audit_outbox` on the trail's own connection only, so after `forget(subject, source)` in the receiving service, with one of its own connections other than the trail's as `source`, the window lasts until its next shipping run ([Erasure](08-erasure.md#a-trail-shipped-through-a-queue)).
+`consumeAuditBatches(subscriptionId?)` subscribes durably (`audit-archive` by default) and stores each batch through `ArchiveAuditSink`. A redelivered or duplicated message stores each event once. After storing a batch it blanks the arriving events of subjects, or of data subjects, erased at or after them, and an arriving data-subject erasure record (subject type `data_subject`) blanks the archived events whose `data_subject` equals its own, up to its `at`, in its tenant; on a trail that hashes `dataSubject` both hold the same keyed hash, so `audit.hashKey.secret` must be the same in the shipping and the receiving service; it looks for pending erasures in the archive and in the service's `audit_outbox` on the trail's own connection only, so after `forget(subject, source)` in the receiving service, with one of its own connections other than the trail's as `source`, the window lasts until its next shipping run ([Erasure](08-erasure.md#a-trail-shipped-through-a-queue)).
 
 **Trust boundary.** Without [signed batches](#signed-batches) the consumer stores every well-formed `AuditBatchRecorded` message as genuine audit events, with the publisher's `id`, `source`, `actor` and `at`. Whoever can publish to the route can add, backdate or misfile events in the archive, and a seal proves integrity only from archiving on. Make the route writable by the shipping applications only; broker permissions stay the first line with signing too.
 

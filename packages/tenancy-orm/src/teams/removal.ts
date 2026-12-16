@@ -1,12 +1,11 @@
 import { AuthzAdminFailure, SYSTEM, runWithPrincipal } from '@spinajs/authz';
-import type { AuthzCommand, AuthzService, Principal, PrincipalRef, ResourceRef } from '@spinajs/authz';
+import type { AuthzCommand, Principal, PrincipalRef, ResourceRef } from '@spinajs/authz';
 import { AssignmentStore, subjectKeyOf } from '@spinajs/authz-rbac';
-import { Configuration } from '@spinajs/configuration';
-import { DI } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { requireTenant } from '@spinajs/tenancy';
 import { GROUP_MEMBER_ROLE, GROUP_TYPE, Group, TEAM_OWNER_ROLE, TEAM_TYPE, Team } from '@spinajs/teams';
 
+import { executeAll } from '../authz/admin-batch.js';
 import { tenancyAuthz, tenancyAuthzContainer } from '../authz/host.js';
 import { TENANT_MEMBERS_REMOVE, tenantResource } from '../authz/names.js';
 
@@ -19,12 +18,6 @@ export interface RemovedFromTenant {
 }
 
 const keyOf = (r: ResourceRef): string => `${r.type}:${String(r.id)}`;
-
-async function executeAll(authz: AuthzService, actor: Principal, commands: readonly AuthzCommand[], reason: string): Promise<void> {
-  for (const r of await authz.admin().execute(actor, commands, { reason })) {
-    if (!r.ok) throw new AuthzAdminFailure(r.error.code, r.error.message, r.error.field);
-  }
-}
 
 async function assignmentStore(): Promise<AssignmentStore> {
   const container = await tenancyAuthzContainer();
@@ -41,12 +34,6 @@ async function inThisTenant(refs: readonly ResourceRef[]): Promise<Set<string>> 
     const groups = groupIds.length > 0 ? await Group.query().whereIn('id', groupIds) : [];
     return new Set([...teams.map((t) => keyOf({ type: TEAM_TYPE, id: t.id })), ...groups.map((g) => keyOf({ type: GROUP_TYPE, id: g.id }))]);
   });
-}
-
-/** `authz.admin.maxBatch`; 100 is AuthzAdmin's own default. */
-function maxBatch(): number {
-  const value = DI.get(Configuration)?.get<unknown>(['authz', 'admin', 'maxBatch']);
-  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : 100;
 }
 
 /** Why the owner of `team` cannot be taken out, and what to do first. */
@@ -95,7 +82,6 @@ export async function removeTenantMember(actor: Principal, member: PrincipalRef)
     ...scopes.filter((s) => s.type === GROUP_TYPE).map((scope): AuthzCommand => ({ kind: 'assignment.revokeWhere', scope, subject })),
   ];
   // Each batch is idempotent (revokeWhere), so a call after a failed one finishes the rest.
-  const size = maxBatch();
-  for (let at = 0; at < rest.length; at += size) await executeAll(authz, SYSTEM, rest.slice(at, at + size), reason);
+  await executeAll(authz, SYSTEM, rest, reason);
   return Object.freeze({ tenant: tenantId, scopes: Object.freeze(scopes.map(keyOf)), sets: Object.freeze(sets) });
 }

@@ -34,6 +34,7 @@ Importing `@spinajs/audit-orm` registers `TableAuditStore`, `OutboxAuditStore`, 
 | [Erasure](08-erasure.md) | `forget()`: what is blanked and kept, the `erasure` event, erasure windows of a shipping trail. |
 | [Limits](09-limits.md) | Everything a reader of the trail must not assume. |
 | [Custom stores and sinks](10-custom-stores-and-sinks.md) | Writing an `AuditEventSink`, an `AuditStore` and an `AuditReader`. |
+| [Data subjects](11-data-subjects.md) | `dataSubject`, the person an event is about, and the `DataSubjectResolver` port that names it. |
 
 New to the package: read [Trails and guarantees](01-trails-and-guarantees.md), then [Limits](09-limits.md).
 

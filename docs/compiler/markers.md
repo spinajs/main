@@ -20,6 +20,7 @@ A value is one word. Text after it is comment text. A marker reaches other packa
 | `system-principal` | none | the principal constant that means "the system" | `isSystemRunAs` |
 | `tenant-scope` | `all` | a builder method that runs its one statement across tenants (`.acrossTenants(reason)` of `@spinajs/tenancy-orm`) | the flow pass (`tenantScopeOf`): the statement is in the `all` scope, and the call leaves the tenant scope (TEN011) |
 | `tenant-run` | `tenant`, `all` | a function that runs the callback it is handed in one tenant (`runInTenant`, `forEachTenant`) or across tenants (`runAcrossTenants`) | the flow pass (`tenantRunOf`): what the callback reaches runs in that scope; `all` leaves the tenant scope (TEN011) |
+| `cache-query` | none | `.cache()` of `@spinajs/cache-orm` on the select builders | the build step `engine:cache-queries` (`CACHE005`): each call it can follow is checked for the refusals that throw at run time |
 
 Whether a builder call runs the query is not marked; the type of its result decides. The result is taken apart first: `null` and `undefined` are dropped, a union or intersection gives its members, and a type parameter gives its constraint. The call runs the query when any part is `any` or `unknown`, when a part is no `select`, `update` or `delete` builder and is awaitable or async-iterable (`first()`, `then()`, `stream()`, `paginate()`), or when nothing is left, as for an unconstrained type parameter.
 

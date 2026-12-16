@@ -1,7 +1,11 @@
-import { Container, IContainer, Inject, NewInstance } from '@spinajs/di';
-import { IdentifierQuoter, NowExpression, OrmDriver } from '@spinajs/orm';
-import { SqlDateTimeWrapper, SqlInStatement, SqlJoinStatement, SqlLiteralQuoter } from '@spinajs/orm-sql';
+import { Autoinject, Container, IContainer, Inject, NewInstance } from '@spinajs/di';
+import { InvalidArgument } from '@spinajs/exceptions';
+import { IdentifierQuoter, NowExpression, OrmDriver, SessionSettingStatement, Wrap, qualifierOf, PolicyExistsStatement, RoleMembershipStatement } from '@spinajs/orm';
+import type { IQueryStatement, IQueryStatementResult, QueryBuilder, SelectQueryBuilder, WhereBuilder, WrapStatement } from '@spinajs/orm';
+import { _columnWrap, SqlDateTimeWrapper, SqlInStatement, SqlJoinStatement, SqlLiteralQuoter } from '@spinajs/orm-sql';
+import { DateTime } from 'luxon';
 import pg from 'pg';
+import { policiesExist } from './catalog.js';
 import { hasSearchPathList, searchPathOf } from './search-path.js';
 
 /**
@@ -38,12 +42,51 @@ export class PostgresLiteralQuoter extends SqlLiteralQuoter {
     super(container);
   }
 
+  /**
+   * An array becomes an untyped array literal (`'{"a","b"}'`), not `ARRAY['a', 'b']`: postgres
+   * takes its element type from the column, as for a bound array, where `ARRAY[...]` is text[].
+   */
+  public quote(value: unknown): string {
+    if (Array.isArray(value)) {
+      return this.quoteString(`{${value.map((v) => this.arrayElement(v)).join(',')}}`);
+    }
+
+    return super.quote(value);
+  }
+
   protected quoteString(value: string): string {
     return pg.escapeLiteral(value);
   }
 
   protected quoteBoolean(value: boolean): string {
     return value ? 'TRUE' : 'FALSE';
+  }
+
+  /** Every element double-quoted, so its text goes to the element type's input as it is. */
+  protected arrayElement(value: unknown): string {
+    if (value === null || value === undefined) {
+      return 'NULL';
+    }
+
+    if (typeof value === 'object' && !(value instanceof Date) && !DateTime.isDateTime(value)) {
+      const kind = Array.isArray(value) ? 'a nested array' : `a value of type ${value.constructor?.name ?? 'object'}`;
+      throw new InvalidArgument(`cannot write ${kind} as an element of an SQL array literal`);
+    }
+
+    return `"${this.elementText(value).replace(/["\\]/g, '\\$&')}"`;
+  }
+
+  private elementText(value: unknown): string {
+    if (typeof value === 'string') {
+      return value;
+    }
+
+    if (value instanceof Date || DateTime.isDateTime(value)) {
+      return this.dateText(value);
+    }
+
+    // numbers, bigints and booleans have unquoted scalar literals, which are also their array element text
+    return super.quote(value);
   }
 }
 
@@ -92,5 +135,79 @@ export class PostgresDateTimeWrapper extends SqlDateTimeWrapper {
   public wrap(): string {
     const column = this._tableAlias ? `${this.Quoter.quote(this._tableAlias)}.${this.Quoter.quote(this._value as string)}` : this.Quoter.quote(this._value as string);
     return `CAST(${column} AS TIMESTAMP)`;
+  }
+}
+
+const jsonArraySetting = (name: string): string => `COALESCE(NULLIF(current_setting('${name}', true), ''), '[]')::jsonb`;
+
+/** Reads the setting with current_setting(name, true): an unset one is NULL, an empty or unset list matches no row. */
+@NewInstance()
+export class PostgresSessionSettingStatement extends SessionSettingStatement {
+  @Autoinject(IdentifierQuoter)
+  public Quoter: IdentifierQuoter;
+
+  public build(): IQueryStatementResult {
+    const match = this.Match;
+
+    if (match.kind === 'equals') {
+      return { Bindings: [match.value], Statements: [`current_setting('${this.Setting}', true) = ?`] };
+    }
+
+    if (match.kind === 'list') {
+      return { Bindings: [], Statements: [`${this.column(match.column)} IN (SELECT jsonb_array_elements_text(${jsonArraySetting(this.Setting)}))`] };
+    }
+
+    if (match.kind === 'column') {
+      return { Bindings: [], Statements: [`${this.column(match.column)} = NULLIF(current_setting('${this.Setting}', true), '')`] };
+    }
+
+    const names = Object.keys(match.fields);
+    const filters = Object.keys(match.where);
+    const left = names.map((n) => this.column(match.fields[n]));
+    const where = filters.length === 0 ? '' : ` WHERE ${filters.map((n) => `e->>'${n}' = ?`).join(' AND ')}`;
+
+    return {
+      Bindings: filters.map((n) => match.where[n]),
+      Statements: [`${left.length === 1 ? left[0] : `(${left.join(', ')})`} IN (SELECT ${names.map((n) => `e->>'${n}'`).join(', ')} FROM jsonb_array_elements(${jsonArraySetting(this.Setting)}) AS e${where})`],
+    };
+  }
+
+  public clone<T extends QueryBuilder | SelectQueryBuilder | WhereBuilder<any>>(parent?: T): IQueryStatement {
+    const copy = new PostgresSessionSettingStatement(this.Setting, this.Match, (parent ?? this._builder) as WhereBuilder<any>);
+    copy.Quoter = this.Quoter;
+    return copy;
+  }
+
+  private column(column: string | Wrap): string {
+    const qualifier = qualifierOf(this._builder);
+    return column instanceof Wrap ? this._builder.Container.resolve<WrapStatement>(column.Wrapper, [column.Column, qualifier]).wrap() : _columnWrap(this.Quoter, column, qualifier);
+  }
+}
+
+@NewInstance()
+export class PostgresRoleMembershipStatement extends RoleMembershipStatement {
+  public build(): IQueryStatementResult {
+    return { Bindings: [this.Role], Statements: [`pg_has_role(?, 'MEMBER')`] };
+  }
+
+  public clone<T extends QueryBuilder | SelectQueryBuilder | WhereBuilder<any>>(parent?: T): IQueryStatement {
+    return new PostgresRoleMembershipStatement(this.Role, (parent ?? this._builder) as WhereBuilder<any>);
+  }
+}
+
+@NewInstance()
+export class PostgresPolicyExistsStatement extends PolicyExistsStatement {
+  @Autoinject(IdentifierQuoter)
+  public Quoter: IdentifierQuoter;
+
+  public build(): IQueryStatementResult {
+    const read = policiesExist(this.Quoter.quote(this.Table), this.Filter);
+    return { Bindings: read.bindings, Statements: [read.sql] };
+  }
+
+  public clone<T extends QueryBuilder | SelectQueryBuilder | WhereBuilder<any>>(parent?: T): IQueryStatement {
+    const copy = new PostgresPolicyExistsStatement(this.Table, this.Filter, (parent ?? this._builder) as WhereBuilder<any>);
+    copy.Quoter = this.Quoter;
+    return copy;
   }
 }

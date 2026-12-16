@@ -8,7 +8,7 @@ import { FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { fsService } from '@spinajs/fs';
 import { Forbidden } from '@spinajs/exceptions';
-import { BaseController, BasePath, BasePolicy, Controllers, Del, Get, HttpServer, Idempotent, Middleware, Ok, Param, Policy, Post, RouteMiddleware, ServerMiddleware } from '@spinajs/http';
+import { BaseController, BasePath, BasePolicy, Controllers, Del, Get, HttpServer, Idempotent, Middleware, Ok, Param, Policy, Post, Req, RouteMiddleware, ServerMiddleware } from '@spinajs/http';
 import type { IMiddlewareContext, MiddlewareStage, Request } from '@spinajs/http';
 import { currentTenant, tenantScope } from '@spinajs/tenancy';
 import type { MemoryTenantRegistry } from '@spinajs/tenancy';
@@ -24,7 +24,7 @@ let sourceSeen: TenantRequestSource | undefined;
 
 let cacheKept: boolean | undefined;
 
-const orders = { runs: 0, open: new Map<string, Set<string>>() };
+const orders = { runs: 0, open: new Map<string, Set<string>>(), keys: [] as (string | undefined)[] };
 
 class SeesTenant extends BasePolicy {
   public isEnabled(): boolean {
@@ -128,6 +128,13 @@ class OrderRoutes extends BaseController {
   @Post()
   @Idempotent()
   public place() {
+    return new Ok({ tenant: currentTenant()?.id ?? null, run: ++orders.runs });
+  }
+
+  @Post()
+  @Idempotent()
+  public stamp(@Req() req: Request) {
+    orders.keys.push(req.storage.IdempotencyKey);
     return new Ok({ tenant: currentTenant()?.id ?? null, run: ++orders.runs });
   }
 
@@ -308,6 +315,7 @@ describe('Idempotency-Key of an http request in a tenant', function () {
 
   beforeEach(() => {
     orders.runs = 0;
+    orders.keys = [];
     orders.open = new Map([
       ['acme', new Set(['1'])],
       ['globex', new Set(['1', '2'])],
@@ -324,6 +332,17 @@ describe('Idempotency-Key of an http request in a tenant', function () {
     expect([globex.status, globex.replayed, globex.body]).to.deep.eq([200, false, { tenant: 'globex', run: 2 }]);
     expect([acmeAgain.replayed, acmeAgain.body]).to.deep.eq([true, { tenant: 'acme', run: 1 }]);
     expect([globexAgain.replayed, globexAgain.body]).to.deep.eq([true, { tenant: 'globex', run: 2 }]);
+  });
+
+  it('puts a different scoped key on the request store in each tenant for one principal and key', async () => {
+    await send('POST', '/orders/stamp', inTenant('acme', 'stamp-1'));
+    await send('POST', '/orders/stamp', inTenant('globex', 'stamp-1'));
+    const acmeAgain = await send('POST', '/orders/stamp', inTenant('acme', 'stamp-1'));
+
+    expect(acmeAgain.replayed).to.eq(true);
+    expect(orders.keys).to.have.length(2);
+    for (const key of orders.keys) expect(key).to.match(/^[0-9a-f]{64}$/);
+    expect(orders.keys[0]).to.not.eq(orders.keys[1]);
   });
 
   it('runs an anonymous key once in each tenant', async () => {

@@ -7,11 +7,14 @@ import type { ModelBase } from '@spinajs/orm';
 import { AccessResource, Owner } from '../../src/index.js';
 import { RelationOwnerTerm } from '../../src/lists/relation-terms.js';
 import { RlsPlanSource } from '../../src/plan/index.js';
-import { generateRls, pgIdent, pgLiteral, rlsResources } from '../../src/rls/index.js';
+import { generateRls, rlsResources } from '../../src/rls/index.js';
 import type { RlsResource } from '../../src/rls/index.js';
 import { TestDb } from '../support/db.js';
 
 const expect = chai.expect;
+
+const ident = (name: string): string => `"${name.replace(/"/g, '""')}"`;
+const literal = (value: string): string => `'${value.replace(/'/g, "''")}'`;
 
 class Source extends RlsPlanSource {
   readonly model = 'rbac';
@@ -57,7 +60,7 @@ describe('generated RLS on Postgres', function () {
     await db.raw(`CREATE ROLE "${role}" NOLOGIN`, [], 'postgres');
     await db.raw(`GRANT USAGE ON SCHEMA "${schema}" TO "${role}"`, [], 'postgres');
     await db.raw(`GRANT SELECT, INSERT, UPDATE, DELETE ON "${table}" TO "${role}"`, [], 'postgres');
-    const out = await generateRls({ models, permissions, resources: rlsResources([Doc]).map((r) => r.resource), sources: new Map([['rbac', new Source()]]), compilers: new Map([['relation.owner', new RelationOwnerTerm()]]), bypassRole: role });
+    const out = await generateRls({ driver: db.driver('postgres'), models, permissions, resources: rlsResources([Doc]).map((r) => r.resource), sources: new Map([['rbac', new Source()]]), compilers: new Map([['relation.owner', new RelationOwnerTerm()]]), bypassRole: role });
     expect(out.diagnostics).to.deep.equal([]);
     for (const sql of out.up) await db.raw(sql, [], 'postgres');
   });
@@ -102,12 +105,12 @@ describe('generated RLS on Postgres', function () {
     expect(policy).to.have.length(1);
   });
 
-  const generate = (resources: RlsResource[]) => generateRls({ models, permissions, resources, sources: new Map([['rbac', new Source()]]), compilers: new Map([['relation.owner', new RelationOwnerTerm()]]), bypassRole: role });
+  const generate = (resources: RlsResource[]) => generateRls({ driver: db!.driver('postgres'), models, permissions, resources, sources: new Map([['rbac', new Source()]]), compilers: new Map([['relation.owner', new RelationOwnerTerm()]]), bypassRole: role });
   const runAll = async (sql: readonly string[]) => {
     for (const s of sql) await db!.raw(s, [], 'postgres');
   };
   const flags = async (name: string) =>
-    (await db!.raw(`SELECT relrowsecurity AS rls, relforcerowsecurity AS forced FROM pg_catalog.pg_class WHERE oid = ${pgLiteral(pgIdent(name))}::regclass`, [], 'postgres')) as { rls: boolean; forced: boolean }[];
+    (await db!.raw(`SELECT relrowsecurity AS rls, relforcerowsecurity AS forced FROM pg_catalog.pg_class WHERE oid = ${literal(ident(name))}::regclass`, [], 'postgres')) as { rls: boolean; forced: boolean }[];
 
   it('migrating down keeps the tenant policies of the table enforced', async () => {
     const { down } = await generate(rlsResources([Doc]).map((r) => r.resource));
@@ -141,14 +144,14 @@ describe('generated RLS on Postgres', function () {
   it('runs the down of a table whose name holds a quote, a dot and dollar signs', async () => {
     const name = `sx04 o'd"q.$$t`;
     const { up, down } = await generate([{ type: 'note', table: name, idColumn: 'id', ancestorTable: 'authz_resource_ancestor', relations: () => undefined, mode: true }]);
-    await runAll([`CREATE TABLE ${pgIdent(name)} (id TEXT PRIMARY KEY, author_id TEXT)`, ...up, `CREATE POLICY other ON ${pgIdent(name)} USING (true)`]);
+    await runAll([`CREATE TABLE ${ident(name)} (id TEXT PRIMARY KEY, author_id TEXT)`, ...up, `CREATE POLICY other ON ${ident(name)} USING (true)`]);
     try {
       await runAll(down);
       expect(await flags(name)).to.deep.equal([{ rls: true, forced: true }]);
-      await runAll([`DROP POLICY other ON ${pgIdent(name)}`, ...up, ...down]);
+      await runAll([`DROP POLICY other ON ${ident(name)}`, ...up, ...down]);
       expect(await flags(name)).to.deep.equal([{ rls: false, forced: false }]);
     } finally {
-      await db!.raw(`DROP TABLE IF EXISTS ${pgIdent(name)}`, [], 'postgres');
+      await db!.raw(`DROP TABLE IF EXISTS ${ident(name)}`, [], 'postgres');
     }
   });
 });

@@ -10,11 +10,12 @@ import { fsService } from '@spinajs/fs';
 import { BaseController, BasePath, Controllers, Get, HttpServer, Ok, ServerMiddleware } from '@spinajs/http';
 import type { IMiddlewareContext } from '@spinajs/http';
 import type { AuthnFacts, Principal } from '@spinajs/principal';
-import { TenantUnavailable, runInTenant } from '@spinajs/tenancy';
+import { TenantUnavailable, currentTenant, runInTenant } from '@spinajs/tenancy';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import { NoTenant, TenantMiddleware, TenantRefused, assertSessionTenant } from '../src/index.js';
+import { NoTenant, TenantMiddleware, TenantRefused, assertCredentialTenant } from '../src/index.js';
 import { TenantSocketContext } from '../src/socket.js';
+import { TenantSocketSweep } from '../src/socket-sweep.js';
 import { handshakeOutcome, startSocketApp } from './support/sockets.js';
 import type { SocketApp } from './support/sockets.js';
 import { SILENT_LOGGER, seedTenants, tenancyHttpApp, user } from './support/source.js';
@@ -24,7 +25,11 @@ const session = (tenant?: string): Principal => ({
   authn: { method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: new Date(), sessionHandle: 'h1', ...(tenant === undefined ? {} : { tenant }) },
 });
 
-const token: Principal = { ...user('bot', { tenants: ['acme'] }), authn: { method: 'token', strategy: 'token', assurance: 'aal1', mfa: [], authenticatedAt: new Date() } };
+/** A principal of a per-request credential (an API token) bound to `tenant`, or to none. */
+const token = (tenant?: string, tenants: readonly string[] = ['acme']): Principal => ({
+  ...user('bot', { tenants }),
+  authn: { method: 'token', strategy: 'token', assurance: 'aal1', mfa: [], authenticatedAt: new Date(), ...(tenant === undefined ? {} : { tenant }) },
+});
 
 const context = (principal: Principal, tenant = 'acme'): IMiddlewareContext => ({ req: { hostname: 'localhost', headers: { 'x-tenant': tenant }, params: {} }, res: {}, storage: { Principal: principal } }) as unknown as IMiddlewareContext;
 
@@ -50,16 +55,33 @@ describe('sessions bound to a tenant', () => {
     await app?.dispose();
   });
 
-  it('assertSessionTenant passes a session of the tenant and a principal that has no session', () => {
-    assertSessionTenant(session('acme'), 'acme');
-    assertSessionTenant(token, 'acme');
-    assertSessionTenant(undefined, 'acme');
+  it('assertCredentialTenant passes a session of the tenant and a principal that has no session', () => {
+    assertCredentialTenant(session('acme'), 'acme');
+    assertCredentialTenant(token(), 'acme');
+    assertCredentialTenant(undefined, 'acme');
   });
 
-  it('assertSessionTenant refuses a session of another tenant, of all tenants and of none', () => {
+  it('assertCredentialTenant refuses a session of another tenant, of all tenants and of none', () => {
     for (const bound of ['globex', 'acme2', 'acm', '*', undefined]) {
-      expect(() => assertSessionTenant(session(bound), 'acme'), String(bound)).to.throw(TenantUnavailable);
+      expect(() => assertCredentialTenant(session(bound), 'acme'), String(bound)).to.throw(TenantUnavailable);
     }
+  });
+
+  it('assertCredentialTenant refuses a token bound to another tenant or to all tenants, and passes one bound to the tenant or to none', () => {
+    assertCredentialTenant(token('acme'), 'acme');
+    assertCredentialTenant(token(), 'acme');
+    for (const bound of ['globex', 'acme2', 'acm', '*']) {
+      expect(() => assertCredentialTenant(token(bound), 'acme'), bound).to.throw(TenantUnavailable);
+    }
+  });
+
+  it('TenantMiddleware admits a token bound to the tenant or to none and refuses one bound to another tenant or to all', async () => {
+    const mount = () => app.container.resolve(TenantMiddleware);
+
+    expect(await outcome((await mount()).onBefore(context(token('acme'))))).to.equal('admitted');
+    expect(await outcome((await mount()).onBefore(context(token('globex', ['acme', 'globex']))))).to.equal('refused 404');
+    expect(await outcome((await mount()).onBefore(context(token('*'))))).to.equal('refused 404');
+    expect(await outcome((await mount()).onBefore(context(token())))).to.equal('admitted');
   });
 
   it('TenantMiddleware admits a session of the tenant and refuses one of another tenant or of none', async () => {
@@ -68,17 +90,21 @@ describe('sessions bound to a tenant', () => {
     expect(await outcome((await mount()).onBefore(context(session('acme'))))).to.equal('admitted');
     expect(await outcome((await mount()).onBefore(context(session('globex'))))).to.equal('refused 404');
     expect(await outcome((await mount()).onBefore(context(session())))).to.equal('refused 404');
-    expect(await outcome((await mount()).onBefore(context(token)))).to.equal('admitted');
+    expect(await outcome((await mount()).onBefore(context(token())))).to.equal('admitted');
   });
 
   it('a recovered socket is let through only while its tenant is admitted and its session bound to it', async () => {
     const sockets = await app.container.resolve(TenantSocketContext);
     const inAcme = { Tenant: { kind: 'tenant', tenant: { id: 'acme' } } };
 
+    expect(app.container.isResolved(TenantSocketSweep)).to.equal(false);
     expect(await sockets.restorable(inAcme, session('acme'))).to.equal(true);
+    expect(app.container.isResolved(TenantSocketSweep)).to.equal(true);
     expect(await sockets.restorable(inAcme, session('globex'))).to.equal(false);
     expect(await sockets.restorable({ Tenant: { kind: 'tenant', tenant: { id: 'frozen' } } }, session('frozen'))).to.equal(false);
     expect(await sockets.restorable({}, session())).to.equal(true);
+    expect(await sockets.restorable(inAcme, token('acme'))).to.equal(true);
+    expect(await sockets.restorable(inAcme, token('globex', ['acme', 'globex']))).to.equal(false);
   });
 });
 
@@ -100,6 +126,12 @@ describe('a session on a real socket handshake', function () {
     expect(await handshakeOutcome(sockets.connect({ sessionTenant: 'acme', tenant: 'acme' }))).to.equal('connected');
     expect(await handshakeOutcome(sockets.connect({ sessionTenant: 'acme', tenant: 'globex' }))).to.include({ code: 'not_found' });
     expect(await handshakeOutcome(sockets.connect({ sessionTenant: '', tenant: 'acme' }))).to.include({ code: 'not_found' });
+  });
+
+  it('connects a token in the tenant it is bound to, refuses it in another one, and lets one bound to none through', async () => {
+    expect(await handshakeOutcome(sockets.connect({ tokenTenant: 'acme', tenant: 'acme' }))).to.equal('connected');
+    expect(await handshakeOutcome(sockets.connect({ tokenTenant: 'acme', tenant: 'globex' }))).to.include({ code: 'not_found' });
+    expect(await handshakeOutcome(sockets.connect({ tokenTenant: '', tenant: 'globex' }))).to.equal('connected');
   });
 });
 
@@ -148,12 +180,21 @@ class SessionPrincipal extends ServerMiddleware {
       const restored = await (await DI.resolve(DefaultSessionIssuer)).restore(id);
       if (restored) Reflect.set(storage, 'Principal', { ...user('alice', members), authn: restored.facts });
     }
-    if (req.headers['x-token'] !== undefined) Reflect.set(storage, 'Principal', { ...token, attributes: members });
+    const bound = req.headers['x-token'];
+    if (typeof bound === 'string') Reflect.set(storage, 'Principal', token(bound === '' ? undefined : bound, members.tenants));
   }
 }
 
+/** One row per tenant: what a request admitted in that tenant reads. */
+const NOTES: Readonly<Record<string, string>> = { acme: 'acme note', globex: 'globex note' };
+
 @BasePath('s')
 class SessionRoutes extends BaseController {
+  @Get('note')
+  public note() {
+    return new Ok({ note: NOTES[currentTenant()?.id ?? ''] ?? 'none' });
+  }
+
   @Get('who')
   public who() {
     return new Ok({});
@@ -213,15 +254,17 @@ describe('a session on a real request', function () {
     await app?.dispose();
   });
 
-  const get = (path: string, headers: Record<string, string>): Promise<number> =>
+  const read = (path: string, headers: Record<string, string>): Promise<{ status: number; body: string }> =>
     new Promise((resolve, reject) => {
       const req = request({ method: 'GET', host: '127.0.0.1', port, path, headers: { accept: 'application/json', ...headers } }, (res) => {
-        res.resume();
-        res.on('end', () => resolve(res.statusCode ?? 0));
+        const chunks: Buffer[] = [];
+        res.on('data', (chunk: Buffer) => chunks.push(chunk));
+        res.on('end', () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString('utf8') }));
       });
       req.on('error', reject);
       req.end();
     });
+  const get = async (path: string, headers: Record<string, string>): Promise<number> => (await read(path, headers)).status;
   const issue = async (tenant?: string): Promise<string> => {
     const issuer = await DI.resolve(DefaultSessionIssuer);
     return (tenant === undefined ? await issuer.issue(alice, signedIn()) : await runInTenant(tenant, () => issuer.issue(alice, signedIn()))).id;
@@ -249,7 +292,24 @@ describe('a session on a real request', function () {
     expect(await get('/s/open', { 'x-session': outside })).to.equal(200);
   });
 
-  it('does not check a principal that did not come from a session', async () => {
-    expect(await get('/s/who', { host: 'shop.acme.example', 'x-token': '1' })).to.equal(200);
+  it('does not check a token bound to no tenant', async () => {
+    expect(await get('/s/who', { host: 'shop.acme.example', 'x-token': '' })).to.equal(200);
+  });
+
+  it("admits a token only in the tenant it was created in: it never reads another tenant's row", async () => {
+    const inAcme = await read('/s/note', { host: 'shop.acme.example', 'x-token': 'acme' });
+    const inGlobex = await read('/s/note', { host: 'shop.globex.example', 'x-token': 'acme' });
+
+    expect(inAcme.status).to.equal(200);
+    expect(inAcme.body).to.include('acme note');
+    expect(inGlobex.status, inGlobex.body).to.equal(404);
+    expect(inGlobex.body).to.not.include('globex note');
+    expect((await read('/s/note', { host: 'shop.globex.example', 'x-token': 'globex' })).body).to.include('globex note');
+  });
+
+  it('refuses a token bound to all tenants or to a suspended tenant, whatever tenant header it sends', async () => {
+    expect(await get('/s/note', { host: 'shop.acme.example', 'x-token': '*' })).to.equal(404);
+    expect(await get('/s/note', { 'x-tenant': 'frozen', 'x-token': 'frozen' })).to.equal(404);
+    expect(await get('/s/note', { 'x-tenant': 'acme', 'x-token': 'globex' })).to.equal(404);
   });
 });
