@@ -603,6 +603,23 @@ describe('write capture on sqlite', function () {
       expect(await rows('cap_pair')).to.deep.eq([]);
     });
 
+    it("leaves a model builder pointed at another table to that table's own rows, and hands no observer the model's", async () => {
+      const schema = db().Connections.get('sqlite')!.schema();
+      await schema.raw('CREATE TABLE cap_other (Id INTEGER PRIMARY KEY, Email TEXT, Name TEXT)');
+      await schema.raw("INSERT INTO cap_other VALUES (7, 'z', 'one'), (8, 'y', 'two')");
+
+      await CapMember.update({ Name: 'mine' }).in('cap_other').where('Name', 'one');
+      await CapMember.destroy().from('cap_other').where('Name', 'two');
+      await createQuery(CapMember, InsertQueryBuilder).query.into('cap_other').values({ Id: 9, Email: 'x', Name: 'new' });
+
+      expect(fixture.writes.map((write) => write.kind)).to.deep.eq([]);
+      expect((await rows<{ Id: number; Name: string }>('cap_other')).map((r) => [r.Id, r.Name])).to.deep.eq([[7, 'mine'], [9, 'new']]);
+      expect((await rows<{ Id: number; Name: string }>('cap_member')).map((r) => [r.Id, r.Name])).to.deep.eq([
+        [1, 'one'],
+        [2, 'two'],
+      ]);
+    });
+
     it('hands a soft delete over as an update', async () => {
       await CapSoft.insert({ Name: 'a' });
       fixture.writes = [];

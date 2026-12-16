@@ -1,4 +1,4 @@
-import { AuditConfigError, AuditEventSink, AuditReader, AuditWriteFailed } from '@spinajs/audit';
+import { AuditConfigError, AuditEventSink, AuditNotSupported, AuditReader, AuditWriteFailed } from '@spinajs/audit';
 import type { AuditBatch, StoredAuditEvent, TrailConfig } from '@spinajs/audit';
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
@@ -111,6 +111,17 @@ async function redactShipped(trail: TrailConfig, source: string, blank: readonly
   }
   // Another reader can only redact by subject: that also blanks the subject's events of tenants the erasure did not cover.
   for (const subject of unique) await reader.redact(trail, subject, source);
+  const people = [...new Set(blank.flatMap((e) => (e.subject === undefined && e.dataSubject !== undefined ? [e.dataSubject] : [])))];
+  for (const dataSubject of people) {
+    try {
+      await reader.redactDataSubject(trail, dataSubject, source);
+    } catch (err) {
+      // A reader without data-subject redaction must not keep the rows buffered for ever. The log names no person: a data subject is personal data.
+      if (!(err instanceof AuditNotSupported)) throw err;
+      log().error({ trail: trail.name, connection: source, events: people.length }, 'audit: trail ${trail} shipped events from ${connection} that were erased before their delivery returned, and its reader cannot redact by data subject: the destination may hold an erased payload');
+      return;
+    }
+  }
 }
 
 // Removed only after the redaction returned, so a failed one is tried again with the next delivery of these rows.
