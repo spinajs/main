@@ -85,6 +85,8 @@ export function scopeOf(scope: PersonalDataScope): ErasureScope {
   return { ...(tenant === undefined ? {} : { tenant }), acrossTenants: scope.acrossTenants() };
 }
 
+export const describedScope = (scope: ErasureScope): string => (scope.acrossTenants ? 'across tenants' : scope.tenant !== undefined ? `inside tenant ${scope.tenant}` : 'outside any tenant scope');
+
 export interface ScopedModel {
   readonly id: string;
   readonly model: ModelBaseClass;

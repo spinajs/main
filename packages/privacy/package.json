@@ -24,6 +24,10 @@
     "./scheduler": {
       "types": "./lib/scheduler.d.ts",
       "import": "./lib/scheduler.js"
+    },
+    "./tenancy/scheduler": {
+      "types": "./lib/tenancy/scheduler.d.ts",
+      "import": "./lib/tenancy/scheduler.js"
     }
   },
   "typesVersions": {
@@ -39,6 +43,9 @@
       ],
       "scheduler": [
         "lib/scheduler.d.ts"
+      ],
+      "tenancy/scheduler": [
+        "lib/tenancy/scheduler.d.ts"
       ]
     }
   },
@@ -83,11 +90,13 @@
     "@spinajs/durable": "3.0.23",
     "@spinajs/exceptions": "3.0.23",
     "@spinajs/log-common": "3.0.23",
+    "@spinajs/manifest": "3.0.23",
     "@spinajs/orm": "3.0.23"
   },
   "peerDependencies": {
     "@spinajs/audit": "3.0.23",
     "@spinajs/audit-orm": "3.0.23",
+    "@spinajs/cli": "3.0.23",
     "@spinajs/scheduler": "3.0.23",
     "@spinajs/tenancy": "3.0.23",
     "@spinajs/tenancy-orm": "3.0.23"
@@ -97,6 +106,9 @@
       "optional": true
     },
     "@spinajs/audit-orm": {
+      "optional": true
+    },
+    "@spinajs/cli": {
       "optional": true
     },
     "@spinajs/scheduler": {
@@ -112,6 +124,7 @@
   "devDependencies": {
     "@spinajs/audit": "3.0.23",
     "@spinajs/audit-orm": "3.0.23",
+    "@spinajs/cli": "3.0.23",
     "@spinajs/log": "3.0.23",
     "@spinajs/orm-history": "3.0.23",
     "@spinajs/orm-mysql": "3.0.23",
