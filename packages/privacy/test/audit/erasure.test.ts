@@ -13,7 +13,8 @@ import { runInTenant } from '@spinajs/tenancy';
 import { ErasureFailed, privacy } from '../../src/index.js';
 import type { ErasureReport } from '../../src/index.js';
 import { Member } from '../models/tenancy.js';
-import { NewsletterTag, RemoteNote } from '../models/erase.js';
+import { NewsletterTag, RemoteCustomerNote, RemoteNote } from '../models/erase.js';
+import { Customer, CustomerNote } from '../models/graph.js';
 import { Newsletter, Order, OrderNote, User } from '../models/shop.js';
 import { auditOptions, eventsOf } from '../support/audit.js';
 import { boot, shutdown } from '../support/db.js';
@@ -275,10 +276,12 @@ describe('privacy/audit: two tenants', function () {
 });
 
 let failUsers = false;
+let failNotes = false;
 
 class FailsUserWrites extends QueryMiddleware {
   public beforeQueryExecution(query: QueryBuilder): void {
     if (failUsers && query instanceof UpdateQueryBuilder && query.Model?.name === 'User') throw new Error('users table locked');
+    if (failNotes && query instanceof UpdateQueryBuilder && query.Model?.name === 'CustomerNote') throw new Error('notes locked');
   }
 }
 
@@ -303,7 +306,28 @@ describe('privacy/audit: an erasure that failed before the subject', function ()
     if (!driver) throw new Error('no sqlite connection');
     const [user] = await driver.select<Record<string, unknown>[]>().from('users').where('Id', 42);
     expect(user).to.include({ Email: 'ann@example.com' });
-    expect(redactedOf(eventsOf('history', 'remote_notes', '1'))).to.not.include(false);
-    expect(eventsOf('history', 'users', '42').filter((e) => e.action === 'update' && !e.redacted)).to.have.length(1);
+    expect(redactedOf(eventsOf('history', 'remote_notes', '1'))).to.not.include(false).and.not.be.empty;
+    expect(eventsOf('history', 'users', '42').filter((e) => e.action === 'update' && !e.redacted)).to.have.length(1);  });
+
+  it("forgets the committed rows of a customer, whose model has no personal columns, and keeps customers:1's while its notes remain", async () => {
+    await boot({ ...auditOptions({ register: (c) => c.register(FailsUserWrites).as(QueryMiddleware) }), extra: [Customer, CustomerNote, RemoteCustomerNote] });
+    await Customer.insert({ Id: 1, AccountManagerId: null });
+    await CustomerNote.insert({ Id: 1, CustomerId: 1, Text: 'call back' });
+    await RemoteCustomerNote.insert({ Id: 1, CustomerId: 1, Text: 'remote' });
+    failNotes = true;
+    try {
+      const err: unknown = await privacy()
+        .erase({ type: 'customers', id: 1 }, { allowUnreachable: true })
+        .then(
+          () => undefined,
+          (e: unknown) => e,
+        );
+      if (!(err instanceof ErasureFailed)) throw new Error(`expected ErasureFailed, got ${String(err)}`);
+      expect(err.report.steps.map((s) => [s.model, s.committed])).to.deep.include.members([['RemoteCustomerNote', true], ['CustomerNote', false]]);
+    } finally {
+      failNotes = false;
+    }
+    expect(redactedOf(eventsOf('history', 'remote_customer_notes', '1'))).to.not.include(false).and.not.be.empty;
+    expect(redactedOf(eventsOf('history', 'customer_notes', '1'))).to.deep.eq([false]);
   });
 });
