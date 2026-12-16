@@ -53,6 +53,9 @@ them fails the pull request that makes it.
   suites of `@spinajs/cache-orm` test them on their own.
 - The fault world's shared tier is a second memory store, not Redis.
 - More than 10,000 bumps refused by one store: no seed writes that often; the bound is `cache.maxTtl`.
+- The shared tier's breaker never stays open in the fault world: it tries the tier on every call. Its open state
+  (strict misses, eventual serves the memory tier, bumps still reach the shared tier) is tested by
+  `@spinajs/cache` (`test/tiered-store.test.ts`).
 
 ## Running the fault suite
 
