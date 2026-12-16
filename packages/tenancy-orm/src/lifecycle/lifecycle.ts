@@ -93,14 +93,14 @@ function sameInput(row: TenantModel, plan: ProvisionPlan): boolean {
  * The operation's first record write. A move to active takes no lease and may commit after admit's read, so a deletion's
  * first write also needs the state that admit read; when it wrote nothing, admit on the row as it is now names why.
  */
-async function firstWrite(write: (fence: Readonly<Record<string, unknown>>) => Promise<void>, kind: LifecycleOperationKind, lease: LifecycleLease, row: TenantModel, admit?: (row: TenantModel) => void): Promise<void> {
+async function firstWrite(write: (fence: Readonly<Record<string, unknown>>) => Promise<void>, kind: LifecycleOperationKind, lease: LifecycleLease, row: TenantModel, admit?: (row: TenantModel) => void | Promise<void>): Promise<void> {
   if (kind !== 'delete') return write(lease.fence);
   try {
     await write({ ...lease.fence, state: row.state });
   } catch (err) {
     if (!(err instanceof ConcurrencyConflict)) throw err;
     const current = await requireRow(row.id);
-    admit?.(current);
+    await admit?.(current);
     if (current.state !== row.state) throw new ConcurrencyConflict(`tenancy-orm: tenant "${row.id}" moved from ${row.state} to ${current.state} while its deletion started; run the deletion again`);
     throw err;
   }
@@ -473,11 +473,11 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
    * step that throws is written down as failed, and the record of the operation goes when `body` returns. `admit`
    * checks the row again once the lease is held: what was read before may have changed until then.
    */
-  protected operate<T>(id: string, kind: LifecycleOperationKind, reason: string | undefined, body: (steps: LifecycleSteps) => Promise<T>, admit?: (row: TenantModel) => void): Promise<T> {
+  protected operate<T>(id: string, kind: LifecycleOperationKind, reason: string | undefined, body: (steps: LifecycleSteps) => Promise<T>, admit?: (row: TenantModel) => void | Promise<void>): Promise<T> {
     return this.leased(id, async (lease) => {
       const here = await lifecycleBridges();
       const row = await requireRow(id);
-      admit?.(row);
+      await admit?.(row);
       let state = row.lifecycleRecord();
       const running = state.operation;
       // A deletion may take over a provisioning that failed for good; nothing else takes over.

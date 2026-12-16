@@ -250,9 +250,9 @@ class ActivatedAfterAdmit extends DefaultTenantLifecycle {
   public static activation: (() => Promise<unknown>) | undefined;
   public static armed = false;
 
-  protected override operate<T>(id: string, kind: LifecycleOperationKind, reason: string | undefined, body: (steps: LifecycleSteps) => Promise<T>, admit?: (row: TenantModel) => void): Promise<T> {
-    return super.operate(id, kind, reason, body, (row) => {
-      admit?.(row);
+  protected override operate<T>(id: string, kind: LifecycleOperationKind, reason: string | undefined, body: (steps: LifecycleSteps) => Promise<T>, admit?: (row: TenantModel) => void | Promise<void>): Promise<T> {
+    return super.operate(id, kind, reason, body, async (row) => {
+      await admit?.(row);
       if (kind === 'delete') ActivatedAfterAdmit.armed = true;
     });
   }
