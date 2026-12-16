@@ -64,10 +64,16 @@ Per model, with its retention:
    keys are read again: a row still expired and not erased (a filter of the caller kept it from the write), or a row
    still referencing a deleted row (also one written since the read), fails the model and rolls its transaction back.
 4. `retained` is told to the `PrivacyListener`s, awaited, with the keys of the written rows as text
-   (`{ type: 'retained', model, table, keys }`); `@spinajs/privacy/audit` forgets their history with it.
+   (`{ type: 'retained', model, table, keys }`); the coming `@spinajs/privacy/audit` forgets their history with it. They
+   are told after the commit: a failing listener fails the model, and its rows stay written, so the result can name a
+   model in both `blanked` and `failed`.
 
 A column retention blanks that column only; a model retention blanks every personal column of the row, or deletes it. A row
 past both a model retention of an `erase: 'delete'` model and a column retention is deleted, not blanked first.
+
+On SQLite a `from` column stored as SQL text (`2024-06-01 00:01:00`, as `DEFAULT CURRENT_TIMESTAMP` and raw inserts
+write it) compares as text against the ISO cutoff, so its row can expire up to a day early. The ORM writes ISO text;
+store the column that way or as a number.
 
 ### Deleted rows and the keys that point at them
 
@@ -116,7 +122,8 @@ export default {
 ```
 
 The task runs `applyRetention({ scope: 'global' })`: the personal models that are not tenant models. The run's result is
-stored on the run, a failed run's too. Tenant models need a run inside each tenant: `@spinajs/privacy/tenancy/scheduler`.
+stored on the run, a failed run's too. Tenant models need a run inside each tenant, which a coming
+`@spinajs/privacy/tenancy/scheduler` schedules.
 
 ## Configuration
 

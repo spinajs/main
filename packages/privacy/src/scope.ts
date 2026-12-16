@@ -63,6 +63,13 @@ export interface ScopedModel {
   readonly model: ModelBaseClass;
 }
 
+/** Refusal 1f: with tenancy-orm present, the scope port must be the one of `@spinajs/privacy/tenancy`. */
+export function assertScopePort(scope: PersonalDataScope): void {
+  if (scope instanceof NoPersonalDataScope && scope.tenancyPresent()) {
+    throw new PrivacyConfigError('@spinajs/tenancy-orm is installed: import @spinajs/privacy/tenancy so privacy can tell tenant models apart');
+  }
+}
+
 /**
  * Refusals 1e and 1f: a tenant-model subject only inside its tenant, a global subject with rows in tenant models not
  * inside one tenant. Under schema isolation `users:42` of two tenants are two people, and a global subject erased inside
@@ -72,13 +79,6 @@ export interface ScopedModel {
  * of the subject's tenant can name another tenant's rows (under schema isolation keys collide), and whether an outward
  * row is shared is read inside the tenant, which hides the other tenants' references.
  */
-/** Refusal 1f: with tenancy-orm present, the scope port must be the one of `@spinajs/privacy/tenancy`. */
-export function assertScopePort(scope: PersonalDataScope): void {
-  if (scope instanceof NoPersonalDataScope && scope.tenancyPresent()) {
-    throw new PrivacyConfigError('@spinajs/tenancy-orm is installed: import @spinajs/privacy/tenancy so privacy can tell tenant models apart');
-  }
-}
-
 export function tenantScopeCheck(scope: PersonalDataScope, verb: 'erase' | 'export', subject: string, subjectModel: ScopedModel, written: readonly ScopedModel[], touched: readonly ScopedModel[] = []): void {
   assertScopePort(scope);
   if (scope.isTenantModel(subjectModel.model)) {

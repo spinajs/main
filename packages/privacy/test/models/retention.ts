@@ -1,4 +1,4 @@
-import { CreatedAt, ModelBase, Primary, UpdatedAt } from '@spinajs/orm';
+import { CreatedAt, ModelBase, Primary, SoftDelete, UpdatedAt } from '@spinajs/orm';
 import type { ModelBaseClass, TableQueryBuilder } from '@spinajs/orm';
 import { DateTime } from 'luxon';
 
@@ -14,6 +14,7 @@ export class Contact extends ModelBase<Contact> {
   @PersonalData({ category: 'contact', erasedValue: 'unique' }) public Handle: string | null;
   @CreatedAt() public CreatedAt: DateTime;
   @UpdatedAt() public UpdatedAt: DateTime;
+  @SoftDelete() public DeletedAt: DateTime;
 }
 
 /** A row past both retentions is deleted, not blanked first. */
@@ -35,6 +36,7 @@ export const RETENTION_TABLES: Readonly<Record<string, (t: TableQueryBuilder) =>
     t.text('Handle').unique();
     t.dateTime('CreatedAt');
     t.dateTime('UpdatedAt');
+    t.dateTime('DeletedAt');
   },
   call_logs: (t) => {
     t.text('Phone');

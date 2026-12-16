@@ -148,6 +148,26 @@ describe('retention of particular rows', function () {
     expect(await row('contacts', 7)).to.include({ Phone: null, Handle: 'erased:contacts:7' });
   });
 
+  it('blanks a soft-deleted row', async () => {
+    await boot({ extra: Contact });
+    await seed({ contacts: [{ ...contact(8, EXPIRED), DeletedAt: ago(1) }] });
+    expect((await retain()).blanked).to.deep.eq({ Contact: 1 });
+    expect(await row('contacts', 8)).to.include({ Phone: null });
+  });
+
+  it('refuses a column found NOT NULL after the registry was built, blanked to null', async () => {
+    await boot({ extra: Contact, tables: false });
+    await (await sqlite()).schema().createTable('contacts', (t) => {
+      t.int('Id').primaryKey().autoIncrement();
+      t.text('Phone').notNull();
+      t.text('Handle');
+      t.dateTime('CreatedAt');
+    });
+    await (await DI.resolve(Orm)).reloadTableInfo();
+    const err = await failure(retain());
+    expect(err.result.failed.Contact).to.match(/Contact.Phone: the column is NOT NULL, so retention needs an erasedValue/);
+  });
+
   it('nullifies a key on another connection, in its own transaction, before the delete', async () => {
     await boot({ extra: RemoteTag });
     await seed({ newsletters: [{ Id: 20, UserId: 42, Email: 'ann@example.com', SubscribedAt: ago(366) }] });
@@ -298,6 +318,9 @@ describe('retention with a failing required listener', function () {
     expect(told).to.have.length(1);
     expect(told[0]).to.include({ type: 'retained', model: 'Contact', table: 'contacts' });
     expect(told[0]).to.deep.include({ keys: ['3'] });
+    // GV11-Q1 A: the rows are written before the listener is told, and stay written.
+    expect(err.result.blanked).to.deep.eq({ Contact: 1 });
+    expect(await row('contacts', 3)).to.include({ Phone: null, Handle: 'erased:contacts:3' });
   });
 });
 

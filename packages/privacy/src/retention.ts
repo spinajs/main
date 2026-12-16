@@ -95,8 +95,18 @@ function inwardEdges(run: Run, spec: PersonalModelSpec): NullifyStep[] {
   return edges.map((edge) => ({ model: edge.from, table: run.graph.models.get(edge.from)?.table ?? edge.from, edge }));
 }
 
-/** The statements a model's retention writes, for the history refusal; throws for a blocked inward edge. */
+/** As erasure's refusal: a column found NOT NULL once its table was read cannot be blanked to NULL. */
+function assertNullable(run: Run, spec: PersonalModelSpec, columns: readonly PersonalColumnSpec[]): void {
+  for (const c of columns) {
+    if (c.nullable !== undefined || c.erased.kind !== 'value' || c.erased.value !== null) continue;
+    const column = run.rows.descriptor(spec.id).Columns.find((d) => d.Name === c.column);
+    if (column?.NativeType && !column.Nullable) throw new PrivacyConfigError(`${spec.id}.${c.column}: the column is NOT NULL, so retention needs an erasedValue`);
+  }
+}
+
+/** The statements a model's retention writes, for the history refusal; throws for a blocked inward edge or a NOT NULL column. */
 function statementsOf(run: Run, spec: PersonalModelSpec): PlannedStatement[] {
+  for (const x of expiriesOf(spec)) if (x.columns !== 'delete') assertNullable(run, spec, x.columns);
   return expiriesOf(spec).flatMap((x): PlannedStatement[] =>
     x.columns === 'delete'
       ? [...inwardEdges(run, spec).map((n) => ({ id: n.model, model: run.rows.model(n.model), columns: [n.edge.column] })), { id: spec.id, model: run.rows.model(spec.id) }]
