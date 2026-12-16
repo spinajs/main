@@ -288,6 +288,10 @@ describe('erase with a failing required listener', function () {
     ] as const) {
       await expect(privacy().forgetAudit({ ...err.report, subject })).to.be.rejectedWith(PrivacyConfigError, message);
     }
+    const own = err.report.steps.find((s) => s.model === 'User');
+    if (!own) throw new Error('no User step');
+    const split = { ...err.report, subject: 'users:43', steps: [...err.report.steps, { ...own, keys: ['43'], committed: false }] };
+    await expect(privacy().forgetAudit(split)).to.be.rejectedWith(PrivacyConfigError, /did not write the row 43/);
     const keyless = { ...err.report, steps: err.report.steps.map((s) => (s.model === 'User' ? { ...s, keys: undefined } : s)) };
     await expect(privacy().forgetAudit(keyless)).to.be.rejectedWith(PrivacyConfigError, /did not write the row 42/);
     expect(told).to.deep.eq([]);
