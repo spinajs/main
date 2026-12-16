@@ -45,6 +45,7 @@ registry.personal(Order)?.columns; // [{ column: 'DeliveryAddress', category: 'a
 | [The cascade plan](02-cascade-plan.md) | `graphFromOrm`, `cascadePlan`: which rows belong to a data subject, and in which order they are erased |
 | [Subject export](03-subject-export.md) | `privacy().export()`: what an export holds, the capture read scope, tenant scope, `PrivacyListener`, `SubjectExportContributor` |
 | [Erasure](04-erasure.md) | `privacy().erase()`: blank, delete, nullify, outward and shared rows, the refusals, transactions per connection, the self-check, dry runs, tenant scope and `@spinajs/privacy/tenancy`, `forgetAudit` |
+| [Audit trail](08-audit.md) | `@spinajs/privacy/audit`: data subjects on audit events, what erasure forgets on each trail, `privacy.audit.keep`, trails that cannot be erased, the required listener, the person's audit events in an export; `@spinajs/privacy/audit-orm`: reads of personal columns |
 
 The package grows in steps. Coming next: retention on the scheduler. Integrations come as subpaths with optional
 peer dependencies, so an app installs only what it uses:
@@ -54,7 +55,7 @@ peer dependencies, so an app installs only what it uses:
 | `@spinajs/privacy/scheduler` | `@spinajs/scheduler` | runs retention of personal models that are not tenant models |
 | `@spinajs/privacy/tenancy` | `@spinajs/tenancy`, `@spinajs/tenancy-orm` | tells tenant models apart, so a tenant model's rows are exported and erased inside its tenant |
 | `@spinajs/privacy/tenancy/scheduler` | the two above and `@spinajs/scheduler` | runs retention of tenant models inside each tenant |
-| `@spinajs/privacy/audit` | `@spinajs/audit` | names the data subject of audit events and blanks the subject's audit payloads on erasure |
+| `@spinajs/privacy/audit` | `@spinajs/audit` | names the data subject of audit events, blanks the subject's audit payloads on erasure and adds them to an export |
 | `@spinajs/privacy/audit-orm` | `@spinajs/audit-orm` | records who read personal columns |
 
 ## A privileged operation

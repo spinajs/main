@@ -12,9 +12,14 @@ const failed = row?.lifecycleRecord().operation?.failed; // { step, message, at 
 
 `TenantLifecycle` creates, suspends and resumes tenants; importing `@spinajs/tenancy-orm` registers
 `DefaultTenantLifecycle`. An operation names its tenant and runs outside a tenant scope (`TenantSwitchDenied` inside
-one). `export()` and `delete()` reject with `NotSupported` in this version. `migrate(id)` applies what a tenant's schema
+one). `export(id, { fs, path })` copies a tenant's data to a file store and `delete(id, { reason })` removes a tenant
+that no longer serves; both are described in [Export and deletion of a tenant](08-export-and-delete.md). `migrate(id)` applies what a tenant's schema
 misses and answers `{ status: 'migrated' | 'current' | 'skipped', executed }` (`skipped`: a tenant without a schema of
 its own).
+
+A call refused because of the state the tenant is in, or because another operation of the tenant has not finished
+("is in the middle of ..."), throws `TenantStateConflict`, an `InvalidOperation` that `@spinajs/tenancy-orm` exports;
+importing `@spinajs/tenancy-http/admin` maps it to 409 on every http route. The other refusals below keep their own errors.
 
 ```ts
 const lifecycle = await DI.resolve(TenantLifecycle);
@@ -32,7 +37,7 @@ without its tables; a provisioning killed after its schema was created completes
 `provisioning`, and its error reaches the caller (a seeder's error is wrapped in an `InvalidOperation` that names the
 seeder). Calling `provision()` again **with the same input** continues with the next step; another slug, name,
 placement, domains or settings is refused (`InvalidArgument`), so is an active tenant (`ResourceDuplicated`), a suspended or
-deleted one (`InvalidOperation`), and a slug or domain of another tenant (`ResourceDuplicated`). Two seeders with one
+deleted one (`TenantStateConflict`), and a slug or domain of another tenant (`ResourceDuplicated`). Two seeders with one
 `name` are refused before the row is written (`InvalidOperation`), and so are settings the configuration schema
 refuses at a path `tenancy.config.overridable` lists (`InvalidConfiguration`, from `checkTenantSettings`, which
 throws `InvalidOperation` while the configuration loads); keys at other paths are free-form settings and pass. The
@@ -44,8 +49,9 @@ reads the values its tenant sets at the paths `tenancy.config.overridable` lists
 they cannot be read the seeder does not run and its step fails.
 
 A `provisioning` row whose settings the schema refuses (written before `provision()` checked them, or before a schema
-change) cannot be resumed: the same input is refused by the check, other input as another input. `delete()` is not
-supported yet, so correct the row's `settings` through `TenantModel` and call `provision()` again with them.
+change) cannot be resumed: the same input is refused by the check, other input as another input. Correct the row's
+`settings` through `TenantModel` and call `provision()` again with them, or give the tenant up with `delete()`, which
+also takes a `provisioning` tenant whose provisioning stopped.
 
 A domain is checked before the row is written, so two tenants provisioned at the same moment can both list it. The
 registry then refuses that domain for both (`InvalidOperation`) until an operator removes it from one of the rows.
@@ -138,10 +144,13 @@ names it. With `--tenant` or `--all-tenants`, `--name`, `--connection` and `--fa
 and looks at no tenant.
 
 A migration that FAILED in a tenant's schema blocks that tenant until its outcome is recorded:
-`DefaultTenantLifecycle.resolveMigration(id, name, 'applied' | 'rolled-back')`. It also works for a tenant that is
-still `provisioning`: resolve the migration, then call `provision()` again. For an active or suspended tenant, run
+`DefaultTenantLifecycle.resolveMigration(id, name, 'applied' | 'rolled-back')`, or
+`spinajs tenant:migrate-resolve <id> <name> --applied | --rolled-back`. It also works for a tenant that is
+still `provisioning`: resolve the migration, then call `provision()` (or `tenant:create` with the same arguments) again. For an active or suspended tenant, run
 `tenant:migrate` (or `migrate-up --tenant <id>`) after the resolve: it writes down what the schema holds now, which is
 what the check below reads.
+The error such a tenant reports (in `migrate-up`, `tenant:migrate` and `provision()`) names the migration and the
+command for that tenant: `spinajs tenant:migrate-resolve <id> <name> --applied | --rolled-back`.
 
 ## Opening a tenant's connection
 
@@ -165,7 +174,7 @@ the process that calls it.
 
 `provision({ domains })` and `TenantDomainService.set(id, domains)` lower-case the host names and refuse one that
 another tenant lists: the table cannot make a domain unique, so the write checks it. A `deleting` or `deleted`
-tenant's domains are not changed.
+tenant's domains are not changed (`TenantStateConflict`).
 
 ## Suspending and resuming
 
@@ -181,20 +190,20 @@ state and its reason are written together and of two calls at once only one chan
 writes it, `row.writeSuspension(to, suspension)`, makes only these two moves: for a tenant in any other state it changes
 nothing and answers `false`, whatever state the row was read in; a move to `active` also answers `false` when the
 lifecycle record changed since the row was read; a move to `active` of a row whose lifecycle record
-names a deletion, or cannot be read, throws `InvalidOperation` instead (also for a `deleting` row). Neither call takes the lease: a suspension does not
+names a deletion throws `TenantStateConflict` instead (also for a `deleting` row), and one that cannot be read `InvalidOperation`. Neither call takes the lease: a suspension does not
 wait for a running operation and never writes the `lifecycle` record that operation holds. A suspension also closes
 the tenant's database connections in this process (`suspend()` releases them after the statement); other processes
-keep theirs, also those the `TenantChangeBus` reaches, and refuse new work of the tenant as below.
+keep theirs, also those the `TenantChangeBus` reaches, and every process refuses new work of the tenant as below.
 
 Refused, with the row left as it was:
 
 - an empty reason (`InvalidArgument`);
-- a tenant that is already suspended, also by a call a moment earlier (`InvalidOperation` "is already suspended"; the
+- a tenant that is already suspended, also by a call a moment earlier (`TenantStateConflict` "is already suspended"; the
   first reason stays);
-- a `provisioning`, `deleting` or `deleted` tenant (`InvalidOperation` "cannot go from ... to suspended"). A running
+- a `provisioning`, `deleting` or `deleted` tenant (`TenantStateConflict` "cannot go from ... to suspended"). A running
   provisioning is not interrupted; its tenant is refused traffic until it is active anyway;
 - a resume of a tenant that is not `suspended`, a `deleting` one included, and of a suspended tenant whose lifecycle
-  record names a deletion (`InvalidOperation`): a deletion that started is finished, never undone by a resume;
+  record names a deletion (`TenantStateConflict`): a deletion that started is finished, never undone by a resume;
 - a resume that a deletion overtook: the deletion wrote its record after the resume read the row (`ConcurrencyConflict`
   "the deletion of tenant ... started while it was resumed"). The lifecycle record as read is a condition of the
   resume's statement, so nothing is written, the tenant stays `suspended` and the deletion goes on;

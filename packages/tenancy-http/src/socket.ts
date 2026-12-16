@@ -74,7 +74,6 @@ export class TenantSocketContext extends SocketConnectionContext {
     try {
       await admitTenant(tenant, principal, this.Container);
       assertCredentialTenant(principal, tenant);
-      assertSessionTenant(principal, tenant);
       await this.Container.resolve(TenantSocketSweep);
       return true;
     } catch (err) {

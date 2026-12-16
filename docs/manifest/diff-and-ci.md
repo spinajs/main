@@ -16,7 +16,7 @@ spinajs manifest:diff base.manifest.json head.manifest.json --fail-on breaking -
 | --- | --- | --- |
 | `<base>`, `<head>` | required | Manifest files. Each is read and validated; a file that fails validation, or whose `manifestVersion` is not the supported one (2), makes the command throw |
 | `--format <format>` | `markdown` | `markdown` renders the report below; `json` prints the diff object |
-| `--fail-on <level>` | none | `breaking`: exit code 1 when the diff holds a breaking change. `widening`: that, and access that widened or could not be compared (see [Exit codes](#exit-codes)). Without it the exit code is `0` whatever the diff holds |
+| `--fail-on <level>` | none | `breaking`: exit code 1 when the diff holds a breaking change. `widening`: that, access that widened or could not be compared, and a removed or loosened personal-data declaration (see [Exit codes](#exit-codes)). Without it the exit code is `0` whatever the diff holds |
 | `-o, --out <path>` | stdout | Write the report to a file. The bin also logs to stdout, so a script that reads the report should always use `--out` |
 
 Both manifests are cut down to what the runtime loads before they are compared (the same cut `generate:openapi` and `generate:client` make): an entry with `mountedBy` is left out. A route that only a registration serves, and that you move out of the scanned directories, therefore shows as a removed route. See [The app's own classes](README.md#the-apps-own-classes).
@@ -202,7 +202,7 @@ The `authz` section compares the manifest `authz` sections: entry-point access, 
 | An access resource removed: its lists stop being filtered | no | yes |
 | An access resource added, an ignore comment added or removed, the policy hash changed | no | no |
 
-A route is listed here only when its change widens access or lies where the `permissions` section does not look (an options object, `Public`, `AllowAnonymous`); added and removed routes stay in `routes`. A widening row reads `(widening)` after its detail. When any row widens, the report's second line is `Access: widened, or a widening could not be ruled out (see authz)`. A widening alone never fails `--fail-on breaking`.
+A route is listed here only when its change widens access or lies where the `permissions` section does not look (an options object, `Public`, `AllowAnonymous`); added and removed routes stay in `routes`. A widening row reads `(widening)` after its detail. When any row widens, the report's line after `Result:` is `Access: widened, or a widening could not be ruled out (see authz)` (a personal-data widening has its own line, see [Personal data](#personal-data)). A widening alone never fails `--fail-on breaking`.
 
 ### Authz permissions
 
@@ -235,6 +235,21 @@ The `cache` section compares the `cacheModels` of the two manifests (see [Cache 
 
 A route that becomes `public` or `shared` deserves the reviewer's look: `spinajs doctor` reports it when the reply depends on who asks (`CACHE002`, `CACHE004`).
 
+### Personal data
+
+The `personalData` section compares the personal-data declarations of `@spinajs/privacy` (see [Personal data](README.md#personal-data)). An entry is keyed `subject <model>` (a data subject), `model <model>` (`@PersonalData.Model`) or `column <model>.<column>`. No row is breaking: a declaration changes what export, erasure and retention reach, not what a client may send. A row that removes or loosens a declaration is a widening: it reads `(widening)` after its detail, the report gains the line `Personal data: a declaration was removed or loosened (see personalData)`, and `--fail-on widening` fails.
+
+| Row | Id | Widening | Detail |
+| --- | --- | --- | --- |
+| A declaration appears | any | only a `@PersonalData.Model` that adds `retentionFrom` while a column of the model keeps a retention without its own `retentionFrom` | `now personal data (category contact, retention 2y)`, `now a data subject (subjectType user)` |
+| A declaration disappears | `model …`, `column …` | yes | `no longer personal data: export, erasure and retention skip it` |
+| A data subject disappears | `subject <model>` | yes | `no longer a data subject` |
+| A facet changes (`subjectType`, `category`, `erase`, `erasedValue`, `retention`, `retentionFrom`, `purpose`) | any | when loosened, see below | `retention changed from 2y to 7y; purpose changed from shipping to none` |
+
+A changed row is a widening when `erase` goes from `delete` to `blank` (an absent `erase` is `blank`), when `retention` is removed or becomes longer, when `retentionFrom` changes (the diff cannot tell whether the new column starts the period later), or when `category` becomes `credential` (an Art. 15 export leaves such a column out). Retentions are compared in the grammar `@spinajs/privacy` reads: a number with `ms`, `s`, `m`, `h`, `d` or `w` (decimals allowed), or whole years `<n>y` of 365 days, so `90d` to `2160h` is no widening. Any other form, such as `P2Y`, cannot be compared and counts as a widening. An option the build could not read as a literal is absent from the manifest (`CMP001`), so it compares as not declared: an unreadable head retention counts as removed.
+
+A removed model also removes its declarations: each shows as a widening removal next to the model's own row in `models`.
+
 ## Exit codes
 
 `--fail-on widening` fails on everything `--fail-on breaking` fails on, and more:
@@ -246,6 +261,7 @@ A route that becomes `public` or `shared` deserves the reviewer's look: `spinajs
 | A holder that gains a permission, with a counterexample (`AZV010`) or without one (`AZV002`, `AZV003`, `AZV007`, `AZV090`, a row of holder `opaque`) | 0 | 1 |
 | An entry point whose access changes other than by a pure strengthening, one anonymous callers start reaching, or a removed access resource | 0 | 1 |
 | Both manifests have an IR and `@spinajs/authz-verify` is not installed | 0 | 1 |
+| A personal-data declaration removed or loosened (see [Personal data](#personal-data)) | 0 | 1 |
 | The two IRs differ and no cell does | 0 | 1 |
 | A head with an IR whose base has none (the app adopts the IR), neither has one, or nothing changed | 0 | 0 |
 
