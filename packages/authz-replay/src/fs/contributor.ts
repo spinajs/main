@@ -64,12 +64,17 @@ function requireRow(image: unknown, what: string): AclRow {
 /** The row's path as a ref; `covers` compares the filesystem and the path, never the type. */
 const pathRef = (fs: string, path: string): ObjectRef => (path === '' ? { type: 'fs', id: fs } : { type: 'dir', id: `${fs}:${path}` });
 
+const placedOn = (row: AclRow, object: ObjectRef, relation: RelationName): boolean => {
+  const read = parseFsRef(object);
+  return read !== undefined && row.fs === read.fs && row.relation === relation && aclPathChain(read.path).includes(row.path);
+};
+
 const isFsType = (type: TypeName): boolean => FS_RESOURCE_TYPES.some((t) => t === type);
 
 /**
  * Rebuilds the file ACL relations (`FsAclRelation`, kind `acl`) at a decision's instant from the row history of
  * `fs_acl`. A row on a path holds on the path, everything under it and nothing else, as `FsAclRelation` reads it: a read
- * of a ref takes the rows of its path chain, and a change reaches the reads of every ref under the row's path. The
+ * of a ref takes the rows of its path chain, and a change reaches the reads of every ref under the row's paths. The
  * `parent` of a file or a directory (`ancestor` via `fs`) is derived from its path, with no history.
  */
 @Singleton()
@@ -108,19 +113,19 @@ export class FsAclRowContributor extends RowContributors {
     return Promise.reject(new TupleSourceGap([], [{ kind: 'acl', key, origin: 'gap', reason }]));
   }
 
-  /**
-   * A move is refused: a row keeps its id when its path changes, and `subjectAt` cannot tell which path an image held
-   * on, so a row that reached the read's path after T would count at T.
-   */
+  /** A move touches the reads of both its paths; `subjectAt` with the read tells which one the row held on at T. */
   edges(change: ReplayChange): HistoryEdge[] {
-    // Every image the change carries must decode: a before-image that does not could hide a move.
-    const rows = [change.payload, change.before].filter((image) => image !== null && image !== undefined).map((image) => aclRowOf(image));
-    const [row, other] = rows;
-    if (row === undefined || (rows.length > 1 && other === undefined)) throw new StoreUnreadable(`acl change seq ${change.seq} holds an image that is no file ACL row`);
-    if (other !== undefined && (other.fs !== row.fs || other.path !== row.path || other.relation !== row.relation)) {
-      throw new StoreUnreadable(`acl change seq ${change.seq} moved a row from ${other.fs}:${other.path} to ${row.fs}:${row.path}; file ACL reads at an instant before a move are not rebuilt`);
+    const out: HistoryEdge[] = [];
+    for (const image of [change.payload, change.before]) {
+      if (image === null || image === undefined) continue;
+      // Every image the change carries must decode: one that does not could hide where the row was.
+      const row = aclRowOf(image);
+      if (row === undefined) throw new StoreUnreadable(`acl change seq ${change.seq} holds an image that is no file ACL row`);
+      const object = pathRef(row.fs, row.path);
+      if (!out.some((e) => e.object.type === object.type && e.object.id === object.id && e.relation === row.relation)) out.push({ key: change.key, object, relation: row.relation, subject: row.subject });
     }
-    return [{ key: change.key, object: pathRef(row.fs, row.path), relation: row.relation, subject: row.subject }];
+    if (out.length === 0) throw new StoreUnreadable(`acl change seq ${change.seq} holds an image that is no file ACL row`);
+    return out;
   }
 
   covers(edge: HistoryEdge, object: ObjectRef): boolean {
@@ -137,8 +142,9 @@ export class FsAclRowContributor extends RowContributors {
     return [{ type: parent.type, id: parent.id }];
   }
 
-  subjectAt(image: unknown, at: Date): TupleSubjectRef | undefined {
+  subjectAt(image: unknown, at: Date, read?: { readonly object: ObjectRef; readonly relation: RelationName }): TupleSubjectRef | undefined {
     const row = requireRow(image, 'the image');
+    if (read !== undefined && !placedOn(row, read.object, read.relation)) return undefined;
     return row.expiresAt === null || row.expiresAt > at.getTime() ? row.subject : undefined;
   }
 }

@@ -67,7 +67,7 @@ describe('FsAclRowContributor', function () {
     expect(await new FsAclRowContributor().current({ type: 'file', id: 'not a ref' }, 'viewer')).to.deep.equal([]);
   });
 
-  it('decodes a change into the path of its row, which covers what is under it, and refuses a move', () => {
+  it('decodes a change into the paths of its row, which cover what is under them', () => {
     const c = new FsAclRowContributor();
     const [reports] = c.edges(changeOf(image('reports'), null));
     expect([reports.key, reports.object, reports.relation, reports.subject]).to.deep.equal(['r1', { type: 'dir', id: 'uploads:reports' }, 'viewer', ALICE]);
@@ -75,10 +75,22 @@ describe('FsAclRowContributor', function () {
     expect([c.covers(reports, Q3), c.covers(archive, Q3), c.covers(reports, { type: 'file', id: 'other:reports/q3.pdf' })]).to.deep.equal([true, false, false]);
     expect(c.covers(c.edges(changeOf(image(''), null))[0], Q3)).to.equal(true);
     expect(c.edges(changeOf(image('reports', { expires_at: '2027-01-01T00:00:00.000Z' }), image('reports')))).to.have.length(1);
-    expect(() => c.edges(changeOf(image('archive'), image('reports')))).to.throw(StoreUnreadable, /acl change seq 4 moved a row/);
-    expect(() => c.edges(changeOf(image('reports', { fs: 'archive' }), image('reports')))).to.throw(StoreUnreadable, /moved a row/);
+    expect(c.edges(changeOf(image('archive'), image('reports'))).map((e) => e.object)).to.deep.equal([{ type: 'dir', id: 'uploads:archive' }, { type: 'dir', id: 'uploads:reports' }]);
+    expect(c.edges(changeOf(image('reports', { fs: 'archive' }), image('reports'))).map((e) => e.object)).to.deep.equal([{ type: 'dir', id: 'archive:reports' }, { type: 'dir', id: 'uploads:reports' }]);
+    expect(c.edges(changeOf(image('reports', { relation: 'editor' }), image('reports'))).map((e) => e.relation)).to.deep.equal(['editor', 'viewer']);
     expect(() => c.edges(changeOf({ id: 'r1' }, null))).to.throw(StoreUnreadable, /acl change seq 4 holds an image that is no file ACL row/);
     expect(() => c.edges(changeOf(image('reports'), { path: 'other' }))).to.throw(StoreUnreadable, /no file ACL row/);
+  });
+
+  it('places an image on a read whose path chain holds it, and reads the rows of a directory ref', async () => {
+    const c = new FsAclRowContributor();
+    const T = new Date('2026-11-17T12:00:00.000Z');
+    const on = (img: unknown, relation = 'viewer'): unknown => c.subjectAt(img, T, { object: Q3, relation });
+    expect([on(image('reports')), on(image('')), on(image('archive')), on(image('reports'), 'editor'), on(image('reports', { fs: 'archive' })), c.subjectAt(image('archive'), T)]).to.deep.equal([ALICE, ALICE, undefined, undefined, undefined, ALICE]);
+    expect([on(image('rep')), on(image('reports/q3')), on(image('reports/q3.pdf/x'))]).to.deep.equal([undefined, undefined, undefined]);
+    expect(() => on({ id: 'r1' })).to.throw(StoreUnreadable);
+    await store.grant({ fs: 'uploads', path: 'other', subject: ALICE, relation: 'viewer' });
+    expect((await c.current({ type: 'dir', id: 'uploads:other' }, 'viewer')).map((i) => i.subject)).to.deep.equal([ALICE]);
   });
 
   it('judges a row live at T on expires_at, and reads an image it cannot decode as unreadable', () => {
