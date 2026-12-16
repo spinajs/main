@@ -53,7 +53,8 @@ describe('cache transparency on sqlite', function () {
 
     expect(report.reads).to.be.at.least(report.runs);
     expect(report.hits).to.be.above(0);
-    expect(report.overlaps).to.be.above(0);
+    // The kill examples hold three reads; more means a generated overlap was held too.
+    expect(report.overlaps).to.be.above(3);
   });
 
   describe('mutants the suite must fail', () => {
@@ -80,6 +81,14 @@ describe('cache transparency on sqlite', function () {
       const outcome = await killed(KILLS.lateBulk, () => applyLater('statement'));
 
       expect(violationMessage(outcome), String(outcome)).to.include('with the cache and');
+    });
+
+    // P1 after a commit. Passes on the mutant while the runner reads the keys between a commit and the next cached read.
+    it('M1s after a commit: an invalidation that lands during the first statement after the commit', async () => {
+      const outcome = await killed(KILLS.lateCommit, () => applyLater('statement'));
+
+      // Case 1 is the kill sequence; a generated case of the 20 kills this mutant through a plain write too.
+      expect(violationMessage(outcome), String(outcome)).to.include('case 1, ').and.include('with the cache and');
     });
 
     // P1. The correct store of the same shape is 'slow', which the run 'sqlite slow:' passes.

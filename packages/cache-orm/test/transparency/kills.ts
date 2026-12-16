@@ -13,6 +13,8 @@ export const KILLS = {
   late: [READ_FIRST_CLIENT, UPDATE_FIRST_ORDER, READ_FIRST_CLIENT],
   // One statement per write: an instance update may run a statement of its own after its apply (second read, RCQ6-F4).
   lateBulk: [READ_FIRST_CLIENT, { kind: 'bulk-update', total: 99, below: 1000 }, READ_FIRST_CLIENT],
+  // The transaction ends with a read: the read after the commit must still be the first statement.
+  lateCommit: [READ_FIRST_CLIENT, { kind: 'transaction', rollback: false, steps: [UPDATE_FIRST_ORDER, READ_SECOND_CLIENT] }, READ_FIRST_CLIENT],
   partition: [READ_FIRST_CLIENT, READ_SECOND_CLIENT, { kind: 'insert-orders', clients: [0, 1], total: 5 }, READ_FIRST_CLIENT, READ_SECOND_CLIENT],
   fill: [RETOTAL_FIRST_ORDER, { kind: 'overlap', read: 'orders-of-client', row: 0, value: 0, hold: 0, write: UPDATE_FIRST_ORDER }],
   // The first client's orders are the read's second select, a populate child (second read, P2 (c) 2).
