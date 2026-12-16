@@ -32,14 +32,14 @@ describe('the package index', () => {
   });
 
   it('exports the audit subpath and nothing else', () => {
-    expect(Object.keys(auditApi).sort()).to.deep.eq(['PersonalDataSubjectResolver', 'PrivacyAuditRecorder']);
+    expect(Object.keys(auditApi).sort()).to.deep.eq(['AuditExportContributor', 'NoSubjectPrincipalMatcher', 'PersonalDataSubjectResolver', 'PrivacyAuditRecorder', 'SubjectPrincipalMatcher']);
   });
 
   it('exports the audit-orm subpath and nothing else', () => {
     expect(Object.keys(auditOrmApi)).to.deep.eq(['PrivacyReadAuditBootstrapper']);
   });
 
-  it('registers the recorder and the resolver when the subpath is imported', () => {
-    expect(registeredOnImport).to.deep.eq({ listener: true, resolver: true });
+  it('registers the recorder, the resolver, the export contributor and the matcher when the subpath is imported', () => {
+    expect(registeredOnImport).to.deep.eq({ listener: true, resolver: true, contributor: true, matcher: true });
   });
 });
