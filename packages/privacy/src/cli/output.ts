@@ -3,7 +3,7 @@ import { CliCommand } from '@spinajs/cli';
 import { ErasureFailed } from '../errors.js';
 import type { ErasureReport, ErasureStepReport } from '../listener.js';
 import type { BlockedStep, ErasurePlan, PlanStep } from '../plan.js';
-import type { ErasureScope } from '../scope.js';
+import { describedScope } from '../scope.js';
 
 /** Writes its result to stdout and a failure to stderr, which also sets exit code 1. */
 export abstract class PrivacyCliCommand extends CliCommand {
@@ -20,7 +20,7 @@ export abstract class PrivacyCliCommand extends CliCommand {
     process.exitCode = 1;
   }
 
-  /** stderr gets only the report, so `2> report.json` keeps it as a file, for `forgetAudit(report)`. */
+  /** The report is the last line on stderr; a console logger also writes warnings there, before it. */
   protected failed(e: unknown): void {
     if (e instanceof ErasureFailed) {
       this.out(`${e.message}; the report is on stderr as JSON`);
@@ -64,8 +64,6 @@ export function planLines(plan: ErasurePlan): string[] {
   return lines;
 }
 
-export const scopeText = (scope: ErasureScope): string => (scope.acrossTenants ? 'across tenants' : scope.tenant !== undefined ? `inside tenant ${scope.tenant}` : 'outside any tenant scope');
-
 function countLine(s: ErasureStepReport): string {
   const shared = s.action === 'shared' ? ', left as they are: rows outside the erasure reference them' : '';
   return `  ${s.action} ${s.model} (${s.table}): ${s.rows} row(s)${shared}`;
@@ -84,6 +82,6 @@ function auditLines(report: ErasureReport): string[] {
 
 /** The step counts of a report, without its keys, and what stayed of the audit payloads. */
 export function reportLines(report: ErasureReport): string[] {
-  if (report.dryRun) return [`dry run of ${report.subject} ${scopeText(report.scope)}, nothing written:`, ...report.steps.map(countLine)];
-  return [`erased ${report.subject} ${scopeText(report.scope)}:`, ...report.steps.map(countLine), ...auditLines(report)];
+  if (report.dryRun) return [`dry run of ${report.subject} ${describedScope(report.scope)}, nothing written:`, ...report.steps.map(countLine)];
+  return [`erased ${report.subject} ${describedScope(report.scope)}:`, ...report.steps.map(countLine), ...auditLines(report)];
 }

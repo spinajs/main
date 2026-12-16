@@ -6,7 +6,7 @@ configuration file lists `lib/cli/commands` in `system.dirs.cli`, so the command
 | Command | Reads | Needs |
 | --- | --- | --- |
 | `privacy:plan <subjectType> [-m <manifest>]` | the manifest | nothing at run time |
-| `privacy:export <subjectType> <id> [-o <file>]` | the database | the app's configuration and models |
+| `privacy:export <subjectType> <id> [-o <file>] [--force]` | the database | the app's configuration and models |
 | `privacy:erase <subjectType> <id> [--dry-run] [--allow-unreachable] [-y]` | the database | as export |
 
 `-m, --manifest` defaults to `app.manifest.json`, as for the other manifest commands. `privacy:plan` is described in
@@ -35,13 +35,15 @@ and exits with code 1.
 ## privacy:export
 
 Prints the export of a subject as JSON, or writes it to `--out <file>`. The id is passed as text; the subject row is
-looked up by it and its stored key is used from there on.
+looked up by it and its stored key is used from there on. Prefer `--out`: an app that logs to the console writes its
+log lines to stdout too. The file is created readable by its owner only; an existing file is refused unless
+`--force` is given.
 
 ## privacy:erase
 
 Without `--yes` the command prints the run-time plan (the same lines as `privacy:plan`, with nullability read from the
 tables), writes nothing and exits with code 1. `--dry-run` applies every refusal and prints the row counts without
-writing. With `--yes` it erases and prints the counts per step and what stayed of the audit payloads:
+writing; it wins over `--yes`. With `--yes` it erases and prints the counts per step and what stayed of the audit payloads:
 
 ```text
 erased users:42 outside any tenant scope:
@@ -51,8 +53,9 @@ audit: erased on history
 audit: security not erasable, left as it is (<reason the listener gave>)
 ```
 
-When the erasure fails, stdout gets the message and stderr gets only the `ErasureFailed` report as one line of JSON,
-with the keys of every step. Keep it, and after an audit listener failed replay it in the same tenant scope with
+When the erasure fails, stdout gets the message and stderr gets the `ErasureFailed` report as its last line, one line
+of JSON with the keys of every step. An app that logs to the console also writes its warnings to stderr, before the
+report. Keep it, and after an audit listener failed replay it in the same tenant scope with
 `privacy().forgetAudit(report)` (see [Erasure](04-erasure.md)):
 
 ```bash

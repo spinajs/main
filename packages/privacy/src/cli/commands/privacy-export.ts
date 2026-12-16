@@ -13,9 +13,10 @@ import { PrivacyCliCommand } from '../output.js';
 })
 @Argument('subjectType', true, 'the type of the data subject, e.g. users')
 @Argument('id', true, 'the primary key of the subject row')
-@Option('-o, --out <file>', false, 'write the export to this file; default: print it')
+@Option('-o, --out <file>', false, 'write the export to this new file, readable by its owner only; default: print it')
+@Option('--force', false, 'overwrite the --out file when it exists')
 export class PrivacyExportCommand extends PrivacyCliCommand {
-  public async execute(subjectType: string, id: string, options: { out?: string }): Promise<void> {
+  public async execute(subjectType: string, id: string, options: { out?: string; force?: boolean }): Promise<void> {
     try {
       const found = await privacy().export({ type: subjectType, id });
       const text = JSON.stringify(found, null, 2);
@@ -23,7 +24,15 @@ export class PrivacyExportCommand extends PrivacyCliCommand {
         this.out(text);
         return;
       }
-      await writeFile(options.out, `${text}\n`);
+      try {
+        await writeFile(options.out, `${text}\n`, { flag: options.force === true ? 'w' : 'wx', mode: 0o600 });
+      } catch (e) {
+        if (e instanceof Error && 'code' in e && e.code === 'EEXIST') {
+          this.fail(`${options.out} exists: pass --force to overwrite it`);
+          return;
+        }
+        throw e;
+      }
       this.out(`export of ${found.subject} written to ${options.out}`);
     } catch (e) {
       this.failed(e);

@@ -2,7 +2,7 @@ import * as chai from 'chai';
 import 'mocha';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,6 +10,7 @@ import { Cli, META_COMMAND } from '@spinajs/cli';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Orm } from '@spinajs/orm';
+import { runAcrossTenants } from '@spinajs/tenancy';
 import '@spinajs/tenancy/cli';
 
 import { PrivacyEraseCommand } from '../src/cli/commands/privacy-erase.js';
@@ -135,6 +136,10 @@ describe('privacy cli', function () {
       expect(command.lines).to.include.members(['dry run of users:42 outside any tenant scope, nothing written:', '  blank Order (orders): 1 row(s)', '  blank User (users): 1 row(s)']);
       expect(process.exitCode).to.eq(undefined);
       expect(await (await sqlite()).row('orders', 10)).to.include({ DeliveryAddress: 'Main 1' });
+
+      await new EraseCommand().execute('users', '42', { allowUnreachable: true, dryRun: true, yes: true });
+      expect(await (await sqlite()).row('orders', 10)).to.include({ DeliveryAddress: 'Main 1' });
+      expect(told).to.deep.eq([]);
     });
 
     it('privacy:erase users 42 --yes with a required listener that throws exits with code 1 and prints the report with keys as JSON on stderr', async () => {
@@ -191,6 +196,27 @@ describe('privacy cli', function () {
       expect(found).to.deep.include({ subject: 'members:42' });
       expect(found).to.have.nested.property('models.Member').that.deep.eq([{ Id: 42, tenant_id: 'acme', Email: 'ann@acme.example' }]);
       expect(found).to.have.nested.property('models.Purchase').that.deep.eq([{ Id: 1, tenant_id: 'acme', MemberId: 42, ShipTo: 'Acme street 1' }]);
+    });
+
+    it('privacy:export --out refuses to overwrite a file unless --force', async () => {
+      const file = join(dir, 'twice.json');
+      await writeFile(file, 'kept');
+      expect(await spinajs('privacy:export', 'members', '42', '--out', file, '--tenant', 'acme')).to.eq('ran');
+      expect([process.exitCode, await readFile(file, 'utf8')]).to.deep.eq([1, 'kept']);
+
+      process.exitCode = undefined;
+      expect(await spinajs('privacy:export', 'members', '42', '--out', file, '--force', '--tenant', 'acme')).to.eq('ran');
+      expect(process.exitCode).to.eq(undefined);
+      expect(JSON.parse(await readFile(file, 'utf8'))).to.deep.include({ subject: 'members:42' });
+    });
+
+    it('privacy:erase people 5 --tenant acme -y is refused and writes nothing', async () => {
+      expect(await spinajs('privacy:erase', 'people', '5', '--tenant', 'acme', '-y', '--allow-unreachable')).to.eq('ran');
+      expect(process.exitCode).to.eq(1);
+      const driver = (await DI.resolve(Orm)).Connections.get('sqlite');
+      if (!driver) throw new Error('no sqlite connection');
+      const notes = await runAcrossTenants('test', async () => (await driver.select<Row[]>().from('tickets')).map((r) => r.Note));
+      expect(notes).to.have.members(['acme ticket', 'globex ticket']);
     });
 
     it('privacy:export members 42 without --tenant prints the refusal and exits with code 1', async () => {

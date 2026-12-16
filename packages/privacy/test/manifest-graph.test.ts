@@ -75,6 +75,24 @@ describe('graphFromManifest', function () {
     ]);
   });
 
+  it('keeps the keys a relation states, also when they are not the primary key', () => {
+    const graph = graphFromManifest({
+      ...manifest,
+      models: [
+        modelEntry(manifest, 'Person', [{ name: 'Groups', kind: 'hasManyToMany', target: 'Group', foreignKey: 'Code', primaryKey: 'Uuid', junction: { model: 'Seat', sourceKey: 'PersonUuid', targetKey: 'GroupCode' } }]),
+        modelEntry(manifest, 'Group', [{ name: 'Notes', kind: 'hasMany', target: 'Note', foreignKey: 'GroupCode', primaryKey: 'Code' }]),
+        modelEntry(manifest, 'Seat', []),
+        modelEntry(manifest, 'Note', [{ name: 'Author', kind: 'belongsTo', target: 'Person', foreignKey: 'AuthorUuid', primaryKey: 'Uuid' }]),
+      ],
+    });
+    expect(graph.edges).to.deep.eq([
+      { from: 'Note', column: 'AuthorUuid', to: 'Person', toColumn: 'Uuid', nullable: undefined },
+      { from: 'Note', column: 'GroupCode', to: 'Group', toColumn: 'Code', nullable: undefined },
+      { from: 'Seat', column: 'GroupCode', to: 'Group', toColumn: 'Code', nullable: undefined, via: 'Seat' },
+      { from: 'Seat', column: 'PersonUuid', to: 'Person', toColumn: 'Uuid', nullable: undefined, via: 'Seat' },
+    ]);
+  });
+
   it('refuses a relation to a model the manifest does not list, and two models of one class name', () => {
     const lonely = { ...manifest, models: [modelEntry(manifest, 'Note', [{ name: 'Author', kind: 'belongsTo', target: 'Person', foreignKey: 'AuthorId' }])] };
     expect(() => graphFromManifest(lonely)).to.throw(InvalidArgument, /the target of relation Note.Author, Person, is no model of the manifest/);
