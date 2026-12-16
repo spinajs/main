@@ -1,7 +1,9 @@
 import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
+import { DI } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
+import { Orm, OrmMigrationGuard } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 import { TenantDataPart, TenantExportStore, currentTenant, runInTenant } from '@spinajs/tenancy';
 import type { TenantDataPartContext } from '@spinajs/tenancy';
@@ -271,6 +273,38 @@ describe('the bridges an installation knows (READ-H-4)', function () {
       }
       await lifecycle.delete('acme', { reason: 'x' });
       expect((await requireRow('acme')).state).to.eq('deleted');
+    });
+  });
+
+  describe('written in the background only through an Orm already resolved', () => {
+    class Imported extends Late {
+      public readonly name = 'imported';
+      public readonly module = 'test:imported';
+    }
+    class ImportedLater extends Late {
+      public readonly name = 'imported-later';
+      public readonly module = 'test:imported-later';
+    }
+
+    it('resolves nothing in the container of an app that is gone, so the next app migrates its own database', async () => {
+      const snapshot = DI.RootContainer.snapshot();
+      // what importing a bridge module does: the registration outlives every app of the process
+      DI.register(Imported).as(TenantDataPart);
+      try {
+        const first = await bootRowApp();
+        await first.dispose();
+
+        DI.register(ImportedLater).as(TenantDataPart);
+        await new Promise((resolve) => setImmediate(resolve));
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        expect(DI.RootContainer.isResolved(OrmMigrationGuard)).to.eq(false);
+        expect(DI.RootContainer.isResolved(Orm)).to.eq(false);
+
+        const next = await bootRowApp();
+        await next.dispose();
+      } finally {
+        await DI.RootContainer.restore(snapshot);
+      }
     });
   });
 });
