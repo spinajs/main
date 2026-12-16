@@ -224,7 +224,7 @@ File ACL rows are not per tenant: one tenant's row answers for the same path in 
 
 ## Switching decision replay to the trail
 
-Importing the package registers `AuthzDecisionReplay` as the `DecisionReplay` of `@spinajs/authz`, so the route `GET /authz/decisions/:id/explain` replays from the `authz-state` trail. It is registered after lane L's `DbDecisionReplay` of `@spinajs/authz-orm/replay` whatever the order of the imports.
+Importing the package registers `AuthzDecisionReplay` as the `DecisionReplay` of `@spinajs/authz`, so the route `GET /authz/decisions/:id/explain` replays from the `authz-state` trail.
 
 Import the package and the subpaths of the stores you use in **every process that writes authz state or `@AccessResource` rows**, workers and job runners included. A process without them writes changes the trail never sees while the coverage another process recorded says the history is complete, and a replay then takes such a change for the state at the decision. The list below makes that a failure for the store tables. For the tables of `@AccessResource` models set `authz.orm.requireHistory: true` in the configuration every process shares: `@spinajs/authz-orm` then refuses a resource write that no history observer took.
 
