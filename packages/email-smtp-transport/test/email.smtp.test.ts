@@ -98,6 +98,10 @@ describe('smtp email transport', function () {
     DI.register(ConnectionConf).as(Configuration);
   });
 
+  after(() => {
+    DI.unregister(ConnectionConf);
+  });
+
   beforeEach(async () => {
     DI.clearCache();
 

@@ -192,6 +192,24 @@ describe('two classes with one name', () => {
     expect(DI.resolve(Clock)).to.be.instanceOf(NewSystemClock);
   });
 
+  it('a different class with the same name replaces the registered one when registered with replace', () => {
+    class Clock {}
+    class SystemClock extends Clock {}
+    DI.register(SystemClock).as(Clock);
+
+    const other = (() => {
+      class SystemClock extends Clock {
+        public replaced = true;
+      }
+      return SystemClock;
+    })();
+
+    expect(() => DI.register(other).as(Clock, { replace: true })).to.not.throw();
+
+    expect(DI.getRegisteredTypes(Clock)).to.deep.equal([other]);
+    expect(DI.resolve(Clock)).to.be.instanceOf(other);
+  });
+
   it('one class registered twice stays registered once', () => {
     class Clock {}
     class SystemClock extends Clock {}
