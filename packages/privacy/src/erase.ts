@@ -172,9 +172,10 @@ function reachedThroughDeletes(plan: ErasurePlan): [string, string][] {
 
 /**
  * One transaction per connection. A connection whose rows are reached through rows another connection deletes or
- * unlinks commits first: otherwise a failure between the two leaves rows a rerun cannot find. Among the rest, the order
- * of their first write, with the subject's connection as late as it can go, so a failure elsewhere leaves the subject row
- * for a rerun.
+ * unlinks commits first: otherwise a failure between the two leaves rows a rerun cannot find. Only models this subject
+ * writes rows of order connections: without rows of `first` nothing is lost, without rows of `then` no path is cut.
+ * Among the rest, the order of their first write, with the subject's connection as late as it can go, so a failure
+ * elsewhere leaves the subject row for a rerun.
  */
 export function byConnection(e: Erasure, writes: readonly Write[]): Map<OrmDriver, Write[]> {
   const groups = new Map<OrmDriver, Write[]>();
@@ -182,10 +183,12 @@ export function byConnection(e: Erasure, writes: readonly Write[]): Map<OrmDrive
     const driver = e.rows.driver(w.model);
     groups.set(driver, [...(groups.get(driver) ?? []), w]);
   }
+  const keyed = new Set(writes.filter((w) => w.run && w.keys.length > 0).map((w) => w.model));
   const before = new Map<OrmDriver, Set<OrmDriver>>();
   for (const [first, then] of reachedThroughDeletes(e.plan)) {
+    if (!keyed.has(first) || !keyed.has(then)) continue;
     const [a, b] = [e.rows.driver(first), e.rows.driver(then)];
-    if (a !== b && groups.has(a) && groups.has(b)) before.set(b, (before.get(b) ?? new Set()).add(a));
+    if (a !== b) before.set(b, (before.get(b) ?? new Set()).add(a));
   }
   const subject = e.rows.driver(e.plan.subject);
   const order: OrmDriver[] = [];
