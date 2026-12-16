@@ -456,6 +456,7 @@ export class PostgresOrmDriver extends SqlDriver {
       nativeJson: true,
       // pg-cursor submits to a real pg client; PGlite's pool adapter is not one, and PgliteOrmDriver brings its own cursor
       streaming: this.Pool instanceof pg.Pool,
+      upsertGuard: true,
     };
   }
 
