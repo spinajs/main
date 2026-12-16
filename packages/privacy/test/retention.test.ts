@@ -13,7 +13,7 @@ import { NoPersonalDataScope, PersonalDataScope, PrivacyConfigError, PrivacyList
 import type { PrivacyEvent, RetentionResult } from '../src/index.js';
 import { PrivacyRetentionTask } from '../src/scheduler.js';
 import { NewsletterLink, NewsletterTag, RemoteTag } from './models/erase.js';
-import { CallLog, Contact } from './models/retention.js';
+import { CallLog, Contact, SubscriberTag } from './models/retention.js';
 import { boot, shutdown } from './support/db.js';
 import { TestPersonalDataScope } from './support/scope.js';
 
@@ -119,6 +119,16 @@ describe('retention of particular rows, and racing another writer', function () 
   this.timeout(30000);
 
   afterEach(shutdown);
+
+  it('nullifies a reference shared by expired rows read in different chunks once', async () => {
+    await boot({ extra: SubscriberTag, config: { privacy: { retention: { batch: 2 } } } });
+    await seed({
+      newsletters: [20, 21, 22].map((Id) => ({ Id, UserId: Id === 21 ? 7 : 42, Email: `${Id}@example.com`, SubscribedAt: ago(366) })),
+      subscriber_tags: [{ Id: 1, NewsletterUserId: 42 }],
+    });
+    expect(await retain()).to.deep.eq({ blanked: {}, deleted: { Newsletter: 3 }, failed: {} });
+    expect(await row('subscriber_tags', 1)).to.include({ NewsletterUserId: null });
+  });
 
   it('deletes a row past both a model and a column retention, and blanks the younger row', async () => {
     await boot({ extra: CallLog });

@@ -15,7 +15,7 @@ import { tellPrivacyListeners } from './listener.js';
 import type { NullifyStep } from './plan.js';
 import { PersonalDataRegistry } from './registry.js';
 import type { PersonalColumnSpec, PersonalModelSpec } from './registry.js';
-import { ModelRows, valueOf } from './rows.js';
+import { ModelRows, distinct, valueOf } from './rows.js';
 import type { Row } from './rows.js';
 import { PersonalDataScope, assertScopePort } from './scope.js';
 import { holds } from './self-check.js';
@@ -207,8 +207,8 @@ async function planModel(run: Run, spec: PersonalModelSpec, driver: OrmDriver): 
         const unlinked = new Map<NullifyStep, Set<string>>();
         for (const { n, targets } of inward.filter((i) => i.here)) {
           const pk = run.rows.pk(n.model);
-          const refs = await captureReadScope().run(() => run.rows.where(n.model, n.edge.column, targets(due), [pk, n.edge.column]));
-          if (refs.length > 0) await nullify(run, n, refs.map((r) => valueOf(r, pk)));
+          const refs = await captureReadScope().run(() => run.rows.where(n.model, n.edge.column, distinct(targets(due)), [pk, n.edge.column]));
+          if (refs.length > 0) await nullify(run, n, distinct(refs.map((r) => valueOf(r, pk))));
           unlinked.set(n, new Set(refs.map((r) => String(valueOf(r, n.edge.column)))));
         }
         const count = await remove(run, spec, x, keys.filter((k) => due.has(text(k))));

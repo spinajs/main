@@ -1,8 +1,9 @@
-import { CreatedAt, ModelBase, Primary, SoftDelete, UpdatedAt } from '@spinajs/orm';
-import type { ModelBaseClass, TableQueryBuilder } from '@spinajs/orm';
+import { BelongsTo, CreatedAt, ModelBase, Primary, SoftDelete, UpdatedAt } from '@spinajs/orm';
+import type { ModelBaseClass, SingleRelation, TableQueryBuilder } from '@spinajs/orm';
 import { DateTime } from 'luxon';
 
 import { PersonalData } from '../../src/index.js';
+import { Newsletter } from './shop.js';
 
 // No @Model here: the retention tests mount these through support/db.ts.
 
@@ -26,7 +27,14 @@ export class CallLog extends ModelBase<CallLog> {
   @CreatedAt() public CreatedAt: DateTime;
 }
 
-export const RETENTION_MODELS: ReadonlyMap<ModelBaseClass, string> = new Map<ModelBaseClass, string>([[Contact, 'contacts'], [CallLog, 'call_logs']]);
+/** References newsletters by UserId, a value several newsletters share. */
+export class SubscriberTag extends ModelBase<SubscriberTag> {
+  @Primary() public Id: number;
+  public NewsletterUserId: number | null;
+  @BelongsTo(Newsletter, 'NewsletterUserId', 'UserId') public Newsletter: SingleRelation<Newsletter>;
+}
+
+export const RETENTION_MODELS: ReadonlyMap<ModelBaseClass, string> = new Map<ModelBaseClass, string>([[Contact, 'contacts'], [CallLog, 'call_logs'], [SubscriberTag, 'subscriber_tags']]);
 
 export const RETENTION_TABLES: Readonly<Record<string, (t: TableQueryBuilder) => void>> = {
   contacts: (t) => {
@@ -40,5 +48,8 @@ export const RETENTION_TABLES: Readonly<Record<string, (t: TableQueryBuilder) =>
     t.text('Phone');
     t.text('Caller');
     t.dateTime('CreatedAt');
+  },
+  subscriber_tags: (t) => {
+    t.int('NewsletterUserId');
   },
 };
