@@ -3,9 +3,10 @@ import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { audit, trailConfig } from '@spinajs/audit';
+import type { AuditPage } from '@spinajs/audit';
 import type { AuditEvent, AuditInput, TrailConfig } from '@spinajs/audit';
 import { DI } from '@spinajs/di';
-import { QueryMiddleware } from '@spinajs/orm';
+import { QueryMiddleware, SelectQueryBuilder, UpdateQueryBuilder } from '@spinajs/orm';
 import type { OrmDriver, QueryBuilder } from '@spinajs/orm';
 import { TableAuditReader, auditEventColumns, insertRows, rowsOf, storedColumns } from '../src/index.js';
 import { DIALECTS, TestDb } from './support/db.js';
@@ -24,6 +25,7 @@ const patient = { type: 'patient', id: '17' };
 const trailOf = (dialect: string): string => `t_${dialect}`;
 const TRAILS = Object.fromEntries(DIALECTS.map((d) => [trailOf(d), { connection: d, table: tableOf(d), onFailure: 'reject', retry: { attempts: 1, delay: 1 } }]));
 const day = (n: number): Date => new Date(`2026-11-0${n}T10:00:00.000Z`);
+const order = (id: string, dataSubject: string): AuditInput => ({ kind: 'data', action: 'update', subject: { type: 'orders', id }, dataSubject, data: { n: 1 }, at: day(1) });
 
 // The shape of a reader over an archive: one table on one connection, the events of several sources told apart by a column.
 class SourcedReader extends TableAuditReader {
@@ -194,6 +196,61 @@ describe('TableAuditReader', function () {
     });
   }
 
+  for (const other of DIALECTS.filter((d) => d !== 'sqlite')) {
+    it(`forgets a data subject on every connection that holds the trail table, sqlite and ${other}, recording the erasure on each`, async function () {
+      if (!db.has(other)) this.skip();
+      const trail = trailOf('sqlite');
+      const table = tableOf('sqlite');
+      await db.migrate('sqlite', table);
+      await db.migrate(other, table);
+      try {
+        await audit().record(order('1', 'users:42'), { trail });
+        await audit().record([order('2', 'users:42'), order('3', 'users:7')], { trail, connection: db.connectionName(other) });
+
+        expect(await audit().trail(trail).forgetDataSubject('users:42')).to.eq(2);
+        const actions = async (dialect: Dialect): Promise<unknown[][]> => (await db.rows(dialect, table)).map((r) => [r.action, r.data_subject, r.data]);
+        expect(await actions('sqlite')).to.deep.eq([
+          ['update', 'users:42', ''],
+          ['erasure', 'users:42', '{"redacted":1}'],
+        ]);
+        expect(await actions(other)).to.deep.eq([
+          ['update', 'users:42', ''],
+          ['update', 'users:7', '{"n":1}'],
+          ['erasure', 'users:42', '{"redacted":1}'],
+        ]);
+
+        // Nothing of this person on the other connection: the erasure is recorded on the trail's connection only.
+        expect(await audit().trail(trail).forgetDataSubject('users:9')).to.eq(0);
+        expect(await db.rows('sqlite', table)).to.have.length(3);
+        expect(await db.rows(other, table)).to.have.length(3);
+      } finally {
+        await db.drop('sqlite', table);
+        await db.drop(other, table);
+      }
+    });
+
+    it(`reads a data subject on every connection with aboutEach, sqlite and ${other}`, async function () {
+      if (!db.has(other)) this.skip();
+      const trail = trailOf('sqlite');
+      const table = tableOf('sqlite');
+      await db.migrate('sqlite', table);
+      await db.migrate(other, table);
+      try {
+        await audit().record(order('1', 'users:42'), { trail });
+        await audit().record([order('2', 'users:42'), order('3', 'users:7')], { trail, connection: db.connectionName(other) });
+        const pages: AuditPage[] = [];
+        for await (const page of audit().trail(trail).aboutEach('users:42')) pages.push(page);
+        expect(pages.map((p) => [p.connection, p.events.map((e) => e.subject?.id)])).to.deep.eq([
+          [undefined, ['1']],
+          [db.connectionName(other), ['2']],
+        ]);
+      } finally {
+        await db.drop('sqlite', table);
+        await db.drop(other, table);
+      }
+    });
+  }
+
   it('names a connection it cannot look at, and erases nothing', async function () {
     if (!db.has('pglite')) this.skip();
     const trail = trailOf('sqlite');
@@ -214,6 +271,90 @@ describe('TableAuditReader', function () {
   it('reads a missing table as none, also from a driver that answers null for it (MSSQL)', async () => {
     expect(await trailTableOn({ tableInfo: () => Promise.resolve(null) }, 'audit_missing')).to.eq('none');
     expect(await trailTableOn(db.driver('sqlite'), 'audit_missing')).to.eq('none');
+  });
+
+  it('reads only the events of one data subject', async () => {
+    const trail = trailOf('sqlite');
+    const table = tableOf('sqlite');
+    await db.migrate('sqlite', table);
+    try {
+      await audit().record([order('1', 'users:42'), order('2', 'users:7'), order('3', 'users:42')], { trail });
+      expect((await audit().trail(trail).about('users:42')).map((e) => [e.subject?.id, e.dataSubject])).to.deep.eq([
+        ['1', 'users:42'],
+        ['3', 'users:42'],
+      ]);
+    } finally {
+      await db.drop('sqlite', table);
+    }
+  });
+
+  it('forgets a data subject again without blanking its own erasure record', async () => {
+    const trail = trailOf('sqlite');
+    const table = tableOf('sqlite');
+    await db.migrate('sqlite', table);
+    try {
+      await audit().record(order('1', 'users:42'), { trail });
+      expect(await audit().trail(trail).forgetDataSubject('users:42')).to.eq(1);
+      expect(await audit().trail(trail).forgetDataSubject('users:42')).to.eq(0);
+      expect((await db.rows('sqlite', table)).map((r) => [r.action, r.data])).to.deep.eq([
+        ['update', ''],
+        ['erasure', '{"redacted":1}'],
+        ['erasure', '{"redacted":0}'],
+      ]);
+    } finally {
+      await db.drop('sqlite', table);
+    }
+  });
+
+  it('redacts many subjects in chunks of 500 keys, blanking at most 500 ids per statement', async () => {
+    const trail = trailOf('sqlite');
+    const table = tableOf('sqlite');
+    const counted = { select: 0, update: 0 };
+    class StatementCounter extends QueryMiddleware {
+      afterQueryCreation(): void {}
+      beforeQueryExecution(query: QueryBuilder): void {
+        if (query.Table !== table) return;
+        if (query instanceof SelectQueryBuilder) counted.select += 1;
+        if (query instanceof UpdateQueryBuilder) counted.update += 1;
+      }
+      afterQueryExecution(): void {}
+    }
+    await db.migrate('sqlite', table);
+    const ids = Array.from({ length: 1200 }, (_unused, i) => `o${i}`);
+    const events = ids.slice(0, 600).flatMap((id) => Array.from({ length: 5 }, (_unused, n): AuditEvent => ({ id: `${id}-${n}`, at: day(1), kind: 'data', action: 'update', subject: { type: 'orders', id }, outcome: 'ok', actor: 'user:u1', data: { n } })));
+    await insertRows(db.driver('sqlite'), table, events.map(storedColumns));
+    DI.register(StatementCounter).as(QueryMiddleware);
+    DI.uncache(Array.ofType(QueryMiddleware));
+    try {
+      const redacted = await new TableAuditReader().redactSubjects(trailConfig(trail), 'orders', ids);
+      expect([...redacted.keys()].sort()).to.deep.eq(ids.slice(0, 600).sort());
+      expect([...redacted.values()].every((count) => count === 5)).to.eq(true);
+      expect(counted).to.deep.eq({ select: 3, update: 6 });
+    } finally {
+      DI.unregister(StatementCounter);
+      DI.uncache(StatementCounter);
+      DI.uncache(Array.ofType(QueryMiddleware));
+      await db.drop('sqlite', table);
+    }
+  });
+
+  it('confines a data-subject erasure to the caller tenant', async () => {
+    const trail = trailOf('sqlite');
+    const table = tableOf('sqlite');
+    await db.migrate('sqlite', table);
+    try {
+      await inTenant('acme', () => audit().record(order('1', 'users:42'), { trail }));
+      await inTenant('globex', () => audit().record(order('2', 'users:42'), { trail }));
+      await confinedToAcme(async () => {
+        expect((await audit().trail(trail).about('users:42')).map((e) => e.tenant)).to.deep.eq(['acme']);
+        expect(await audit().trail(trail).forgetDataSubject('users:42')).to.eq(1);
+        expect(await audit().trail(trail).forgetSubjects('orders', ['2'])).to.eq(0);
+      });
+      const rows = (await db.rows('sqlite', table)).map((r) => [r.tenant, r.action, r.data === '' ? 'blank' : 'kept']);
+      expect(rows).to.deep.eq([['acme', 'update', 'blank'], ['globex', 'update', 'kept'], [null, 'erasure', 'kept']]);
+    } finally {
+      await db.drop('sqlite', table);
+    }
   });
 
   it('leaves a table of the trail name without the trail columns alone', async function () {
@@ -358,6 +499,32 @@ describe('TableAuditReader', function () {
         const [lukasz] = await events.of(user('Łukasz-7'));
         expect([lukasz?.subject, lukasz?.data]).to.deep.eq([user('Łukasz-7'), { name: 'Łukasz Żółć' }]);
         expect((await events.of(user('ABC'))).map((e) => [e.subject?.id, e.redacted])).to.deep.eq([['ABC', false]]);
+      });
+
+      it('matches subject ids and data subjects byte for byte when it erases', async () => {
+        const of = (id: string, dataSubject: string): AuditInput => ({ kind: 'data', action: 'update', subject: { type: 'orders', id }, dataSubject, data: { n: 1 }, at: day(1) });
+        await audit().record([of('Ab', 'Users:42'), of('ab', 'users:7'), of('ab ', 'users:42 '), of('c', 'users:42')], { trail });
+        expect(await audit().trail(trail).forgetSubjects('orders', ['ab'])).to.eq(1);
+        expect(await audit().trail(trail).forgetDataSubject('users:42')).to.eq(1);
+        const rows = (await db.rows(dialect, tableOf(dialect))).filter((r) => r.subject_type === 'orders' && r.action === 'update');
+        expect(rows.map((r) => [r.subject_id, r.data === '' ? 'blank' : 'kept'])).to.deep.eq([
+          ['Ab', 'kept'],
+          ['ab', 'blank'],
+          ['ab ', 'kept'],
+          ['c', 'blank'],
+        ]);
+      });
+
+      it('lists and redacts the events of one data subject, keeping their hashes', async () => {
+        await audit().record([order('1', 'users:42'), order('2', 'users:7'), order('3', 'users:42')], { trail });
+        const config = trailConfig(trail);
+        const reader = new TableAuditReader();
+        expect((await reader.list(config, { dataSubject: 'users:42', order: 'asc', limit: 100 })).map((e) => e.subject?.id)).to.deep.eq(['1', '3']);
+        const before = (await db.rows(dialect, tableOf(dialect))).filter((r) => r.data_subject === 'users:42');
+        expect(await reader.redactDataSubject(config, 'users:42')).to.eq(2);
+        const after = (await db.rows(dialect, tableOf(dialect))).filter((r) => r.data_subject === 'users:42');
+        expect(after.map((r) => [r.data, r.data_hash])).to.deep.eq(before.map((r) => ['', r.data_hash]));
+        expect((await db.rows(dialect, tableOf(dialect))).filter((r) => r.data_subject === 'users:7').map((r) => r.data)).to.deep.eq(['{"n":1}']);
       });
 
       it('prunes more than one chunk', async () => {

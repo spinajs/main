@@ -8,6 +8,17 @@
     ".": {
       "types": "./lib/index.d.ts",
       "import": "./lib/index.js"
+    },
+    "./orm": {
+      "types": "./lib/orm/index.d.ts",
+      "import": "./lib/orm/index.js"
+    }
+  },
+  "typesVersions": {
+    "*": {
+      "orm": [
+        "lib/orm/index.d.ts"
+      ]
     }
   },
   "type": "module",
@@ -52,11 +63,27 @@
     "@spinajs/exceptions": "3.0.23",
     "@spinajs/http": "3.0.23",
     "@spinajs/log": "3.0.23",
+    "@spinajs/log-common": "3.0.23",
     "@spinajs/principal": "3.0.23"
   },
+  "peerDependencies": {
+    "@spinajs/cache-orm": "3.0.23",
+    "@spinajs/orm": "3.0.23"
+  },
+  "peerDependenciesMeta": {
+    "@spinajs/cache-orm": {
+      "optional": true
+    },
+    "@spinajs/orm": {
+      "optional": true
+    }
+  },
   "devDependencies": {
+    "@spinajs/cache-orm": "3.0.23",
     "@spinajs/fs": "3.0.23",
     "@spinajs/intl-http": "3.0.23",
+    "@spinajs/orm": "3.0.23",
+    "@spinajs/orm-sqlite": "3.0.23",
     "@spinajs/testing": "3.0.23",
     "@types/express": "^5.0.1",
     "express": "^5.1.0",

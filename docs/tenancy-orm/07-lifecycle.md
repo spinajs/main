@@ -177,13 +177,12 @@ reads, those reads must still go to the primary, or a call is refused as a confl
   (5000 ms by default) after `suspend()` returned. Until then it still admits new requests, jobs and socket handshakes
   of the tenant. Lower the setting where that window matters more than the reads the cache saves.
 
-A suspension is checked only where work enters the tenant through the HTTP middleware, the socket handshake or the
-queue consumer. It does not stop:
+A suspension is checked where work enters the tenant through the HTTP middleware, the socket handshake or the
+queue consumer. A WebSocket connection opened before the suspension is ended by `@spinajs/tenancy-http/socket`: within
+5 seconds in a process the `TenantChangeBus` reaches, and otherwise by its sweep, at most `tenancy.registryCacheMs` + 5
+seconds later (see [Sockets of a tenant that is no longer active](../tenancy-http/03-sockets.md#sockets-of-a-tenant-that-is-no-longer-active));
+until then its messages still run in the tenant. A suspension does not stop:
 
-- **A WebSocket connection opened before the suspension.** It is not checked again: its messages run in the tenant, in
-  every process, until the connection closes (until the socket branch of `@spinajs/tenancy-http` ends such
-  connections). Unbounded. Today an application that suspends tenants with live sockets closes those connections
-  itself, in every process.
 - **Code that enters a tenant with `runInTenant` itself** (a scheduled task, a workflow step, your own code), and
   `forEachTenant` with a `states` list that includes `suspended`: never refused by a suspension. Such code checks the
   state itself before it enters the tenant (`admitTenant(id)` refuses a suspended tenant). `forEachTenant` with its

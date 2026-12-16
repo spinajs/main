@@ -104,7 +104,7 @@ console.log(`manifest ${manifest?.hash ?? 'none'} is intact`);
 ```
 
 - **Fail on widening in a script.** `failsOn(diff, 'widening')` gives the same answer as `manifest:diff --fail-on widening`.
-- **Other sections.** `models` (tables, columns, relations), `migrations`, `schedules`, `commands`, `socketControllers`, `configModules` and the `authz`, `tenancy` and `cacheModels` sections are read the same way ([Authorization facts](../README.md#authorization-facts), [Tenancy facts](../README.md#tenancy-facts)).
+- **Other sections.** `models` (tables, columns, relations), `migrations`, `schedules`, `commands`, `socketControllers`, `configModules` and the `authz`, `tenancy`, `cacheModels` and `personalData` sections are read the same way ([Authorization facts](../README.md#authorization-facts), [Tenancy facts](../README.md#tenancy-facts), [Personal data](../README.md#personal-data)).
 
 ## Pitfalls
 

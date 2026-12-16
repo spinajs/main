@@ -304,10 +304,16 @@ describe('build', function () {
         '{"version":2,"types":{},"permissions":{},"caveats":{},"combine":{"default":{"algorithm":"x"}},"principal":{},"opaque":[],"policyHash":"deadbeef"}',
         JSON.stringify({ ...policyIr, policyHash: 'deadbeef' }),
         JSON.stringify({ ...policyIr, principal: { ...policyIr.principal, extra: true } }),
+        JSON.stringify({ ...policyIr, principal: { ...policyIr.principal, companions: 'allow' } }),
       ]) {
         writeFileSync(file(), text);
         expect(await problem(new WithIr(fakeIr())), text).to.equal('not a policy IR');
       }
+    });
+
+    it('accepts a principal section that refuses companions, as the IR schema does', async () => {
+      writeFileSync(file(), JSON.stringify({ ...policyIr, principal: { ...policyIr.principal, companions: 'refuse' } }));
+      expect(await received(new WithIr(fakeIr()))).to.deep.include({ policy: { ir: 'CANON', policyHash: 'HASH' } });
     });
 
     it('names the file it read, relative to the application root', async () => {

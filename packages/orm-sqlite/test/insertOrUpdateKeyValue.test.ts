@@ -1,6 +1,6 @@
 import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { Connection, Int64, Model, ModelBase, OrmException, Primary, QueryContext, UniqueViolation } from '@spinajs/orm';
+import { Connection, InsertBehaviour, Int64, Model, ModelBase, OrmException, Primary, QueryContext, UniqueViolation } from '@spinajs/orm';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import 'mocha';

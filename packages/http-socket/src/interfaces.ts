@@ -320,6 +320,8 @@ export interface ISocketCallStorage extends IAuthnPrincipalStorage, IAuthzAsyncS
   Principal: Principal;
   /** written by SocketAccessPolicy, as authz-http's AccessPolicy writes req.storage.AuthzDecision */
   AuthzDecision?: Decision;
+  /** The claim's `scopedKey`, while the command of a claimed idempotency key runs; as http's `req.storage.IdempotencyKey`. */
+  IdempotencyKey?: string;
   [key: string]: unknown;
 }
 
@@ -518,4 +520,9 @@ export interface ISocketIdempotencyClaim {
   start(): void;
   /** `start()` was called, or the command's handler started. */
   readonly started: boolean;
+  /**
+   * The key the store holds for the claim, the SHA-256 hex of `@spinajs/idempotency`'s `idempotencyKey()`. Unset on a
+   * 3.x store, whose key holds the client's text.
+   */
+  readonly scopedKey?: string;
 }

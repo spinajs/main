@@ -1,10 +1,16 @@
 import { expect } from 'chai';
 import 'mocha';
 import type { OrmDriver, OrmMigration } from '@spinajs/orm';
-import { AuditArchiveTableMigration, AuditTrailTableMigration } from '../src/index.js';
+import { AuditArchiveTableMigration, AuditDataSubjectIndexMigration, AuditTrailTableMigration } from '../src/index.js';
 import { TestDb } from './support/db.js';
 
 class BillingTrailMigration extends AuditTrailTableMigration {
+  protected override table(): string {
+    return 'audit_billing';
+  }
+}
+
+class BillingDataSubjectMigration extends AuditDataSubjectIndexMigration {
   protected override table(): string {
     return 'audit_billing';
   }
@@ -58,6 +64,20 @@ describe('audit-orm migrations: the subject type feed index', function () {
           await migration().down(driver());
         });
       }
+
+      it('adds <table>_data_subject to an existing trail table, and drops only that index', async () => {
+        const trail = new BillingTrailMigration();
+        const index = new BillingDataSubjectMigration();
+        await trail.down(driver());
+        await trail.up(driver());
+        await index.up(driver());
+        expect(await indexColumns(driver(), 'audit_billing', 'audit_billing_data_subject')).to.deep.eq(['data_subject', 'seq']);
+
+        await index.down(driver());
+        expect(await indexColumns(driver(), 'audit_billing', 'audit_billing_data_subject')).to.eq(undefined);
+        expect(await indexColumns(driver(), 'audit_billing', 'audit_billing_type_seq')).to.deep.eq(['subject_type', 'seq']);
+        await trail.down(driver());
+      });
     });
   }
 });
