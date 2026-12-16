@@ -155,7 +155,7 @@ Listeners shipped with SpinaJS:
 
 The audit event's own `actor`, `onBehalfOf`, `origin` and `traceId` are stamped from the request, as for every audit producer: the audit event's `actor` is the request's principal, and the authentication event's `actor` is in `data.actor`.
 
-**The default.** With `audit.authn.trail` unset, events go to the built-in `security` trail: one line per event on the logger `audit.security`, with `actor`, `onBehalfOf`, `origin`, `data.identity`, `data.actor`, `data.ip` and `data.session` as keyed hashes made with `audit.hashKey.secret`. The line never carries `data.userAgent` or `data.detail`, and an identity or actor id holding `@` stays hashed even when the trail's hash list is emptied. Since that trail hashes `data.identity`, its events have no subject and carry `data.subjectOmitted: true`: a subject cannot be hashed.
+**The default.** With `audit.authn.trail` unset, events go to the built-in `security` trail: one line per event on the logger `audit.security`, with `actor`, `onBehalfOf`, `origin`, `dataSubject`, `data.identity`, `data.actor`, `data.ip` and `data.session` as keyed hashes made with `audit.hashKey.secret`. The line never carries `data.userAgent` or `data.detail`, and an identity or actor id holding `@` stays hashed even when the trail's hash list is emptied. Since that trail hashes `data.identity`, its events have no subject and carry `data.subjectOmitted: true`: a subject cannot be hashed.
 
 **A login history.** Point the recorder at a table trail:
 
