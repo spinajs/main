@@ -57,7 +57,7 @@ describe('generated RLS on Postgres', function () {
     await db.raw(`CREATE ROLE "${role}" NOLOGIN`, [], 'postgres');
     await db.raw(`GRANT USAGE ON SCHEMA "${schema}" TO "${role}"`, [], 'postgres');
     await db.raw(`GRANT SELECT, INSERT, UPDATE, DELETE ON "${table}" TO "${role}"`, [], 'postgres');
-    const out = await generateRls({ models, permissions, resources: rlsResources([Doc]).map((r) => r.resource), sources: new Map([['rbac', new Source()]]), compilers: new Map([['relation.owner', new RelationOwnerTerm()]]), bypassRole: role });
+    const out = await generateRls({ driver: db.driver('postgres'), models, permissions, resources: rlsResources([Doc]).map((r) => r.resource), sources: new Map([['rbac', new Source()]]), compilers: new Map([['relation.owner', new RelationOwnerTerm()]]), bypassRole: role });
     expect(out.diagnostics).to.deep.equal([]);
     for (const sql of out.up) await db.raw(sql, [], 'postgres');
   });
@@ -102,7 +102,7 @@ describe('generated RLS on Postgres', function () {
     expect(policy).to.have.length(1);
   });
 
-  const generate = (resources: RlsResource[]) => generateRls({ models, permissions, resources, sources: new Map([['rbac', new Source()]]), compilers: new Map([['relation.owner', new RelationOwnerTerm()]]), bypassRole: role });
+  const generate = (resources: RlsResource[]) => generateRls({ driver: db!.driver('postgres'), models, permissions, resources, sources: new Map([['rbac', new Source()]]), compilers: new Map([['relation.owner', new RelationOwnerTerm()]]), bypassRole: role });
   const runAll = async (sql: readonly string[]) => {
     for (const s of sql) await db!.raw(s, [], 'postgres');
   };

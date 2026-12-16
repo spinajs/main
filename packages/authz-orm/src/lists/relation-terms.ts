@@ -4,7 +4,7 @@ import { Wrapper } from '@spinajs/orm';
 import type { IWhereBuilder } from '@spinajs/orm';
 
 import { PlanTermCompiler, RELATION_COLUMN_OP, RELATION_OWNER_OP, RELATION_SELF_OP, sessionPrincipalsMatch } from '../plan/index.js';
-import type { PlanRow, RlsSqlContext } from '../plan/index.js';
+import type { PlanRow, RlsRow, RlsSqlContext } from '../plan/index.js';
 
 type Where = IWhereBuilder<unknown>;
 type Columns = { readonly column: string; readonly typeColumn?: string };
@@ -72,6 +72,12 @@ function sessionColumns(ctx: RlsSqlContext, name: string, decorator: string): Co
   return rel;
 }
 
+function rlsColumns(row: RlsRow, name: string, decorator: string): Columns {
+  const rel = row.relation(name);
+  if (rel === undefined) throw new AuthzConfigError(`authz-orm: RLS: resource type '${row.type}' has no ${name} column (${decorator})`);
+  return rel;
+}
+
 /** The row's owner is one of the principals (design §5). */
 @Singleton()
 @Injectable(PlanTermCompiler)
@@ -80,6 +86,10 @@ export class RelationOwnerTerm extends PlanTermCompiler {
 
   apply(args: unknown, where: IWhereBuilder<unknown>, row: PlanRow): void {
     principalsMatch(where, columnsOf(row, 'owner'), principalsOf(args, this.op));
+  }
+
+  applyRls(_args: unknown, where: IWhereBuilder<unknown>, row: RlsRow): void {
+    row.principalIn(where, rlsColumns(row, 'owner', '@Owner()'));
   }
 
   renderSql(_args: unknown, ctx: RlsSqlContext): string {
@@ -99,6 +109,10 @@ export class RelationSelfTerm extends PlanTermCompiler {
 
   apply(args: unknown, where: IWhereBuilder<unknown>, row: PlanRow): void {
     idIn(where, columnsOf(row, 'self').column, userIds(principalsOf(args, this.op)));
+  }
+
+  applyRls(_args: unknown, where: IWhereBuilder<unknown>, row: RlsRow): void {
+    row.principalIn(where, { column: rlsColumns(row, 'self', '@Self()').column });
   }
 
   renderSql(_args: unknown, ctx: RlsSqlContext): string {
@@ -129,6 +143,11 @@ export class RelationColumnTerm extends PlanTermCompiler {
     const columns = row.relation(relation);
     if (columns === undefined) throw new AuthzConfigError(`authz-orm: ${this.op}: resource type '${row.type}' has no column relation '${relation}' (@Relation('${relation}'))`);
     principalsMatch(where, columns, principalsOf(args, this.op));
+  }
+
+  applyRls(args: unknown, where: IWhereBuilder<unknown>, row: RlsRow): void {
+    const relation = columnRelationOf(args, this.op);
+    row.principalIn(where, rlsColumns(row, relation, `@Relation('${relation}')`));
   }
 
   renderSql(args: unknown, ctx: RlsSqlContext): string {

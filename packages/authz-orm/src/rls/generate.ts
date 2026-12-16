@@ -1,7 +1,11 @@
+import { AuthzConfigError } from '@spinajs/authz';
 import type { AuthorizationModel, ModelListPlan, PermissionDef, PlanTerm, ResourceType } from '@spinajs/authz';
+import { RawQuery } from '@spinajs/orm';
+import type { CreatePolicyQueryBuilder, ICompilerOutput, IWhereBuilder, OrmDriver } from '@spinajs/orm';
 
-import type { PlanTermCompiler, RlsPlanSource, RlsSqlContext } from '../plan/index.js';
-import { SESSION_BYPASS, pgIdent, pgLiteral, rlsContext } from './sql.js';
+import type { PlanTermCompiler, RlsPlanSource, RlsRow } from '../plan/index.js';
+import { rlsRow } from './row.js';
+import { RLS_SETTINGS, pgIdent, pgLiteral, rlsContext } from './sql.js';
 import type { RlsTable } from './sql.js';
 
 /** `@AccessResource(type, { rls })`: `true` refuses what the database cannot evaluate (AUTHZ020), `'partial'` widens it (AUTHZ021). */
@@ -31,6 +35,8 @@ export interface RlsGenerateInput {
   readonly compilers: ReadonlyMap<string, PlanTermCompiler>;
   /** The database role SYSTEM connects as; it alone may use `spina.bypass`. */
   readonly bypassRole?: string;
+  /** The connection the policies go on; its dialect writes them. */
+  readonly driver: OrmDriver;
 }
 
 export interface RlsOutput {
@@ -84,70 +90,131 @@ async function modelPlans(input: RlsGenerateInput, def: PermissionDef, type: Res
   return plans;
 }
 
-function renderTerms(terms: readonly PlanTerm[], side: 'permit' | 'deny', ctx: RlsSqlContext, input: RlsGenerateInput, f: Findings): string[] {
-  const out: string[] = [];
+type Part = (where: IWhereBuilder<unknown>) => void;
+
+function parts(terms: readonly PlanTerm[], side: 'permit' | 'deny', r: RlsResource, row: RlsRow, input: RlsGenerateInput, f: Findings): { parts: Part[]; widened: boolean } {
+  const out: Part[] = [];
+  let widened = false;
   for (const term of terms) {
     const compiler = input.compilers.get(term.op);
-    if (compiler?.renderSql === undefined) {
+    if (compiler?.applyRls !== undefined) {
+      const apply = compiler.applyRls.bind(compiler);
+      out.push((where) => {
+        apply(term.args, where, row);
+        // An empty group is dropped from the OR around it: a deny that adds nothing would stop denying.
+        if (!where.hasCondition()) throw new AuthzConfigError(`authz:rls: term ${JSON.stringify(term.op)} added no condition for ${row.type}; a term that matches no row adds where(false)`);
+      });
+    } else if (compiler?.renderSql !== undefined) {
+      const sql = compiler.renderSql(term.args, rlsContext(r));
+      out.push((where) => void where.where(RawQuery.create(`(${sql})`)));
+    } else {
       f.opaque(`term ${JSON.stringify(term.op)}`, side);
-      if (side === 'permit' && f.partial) out.push('TRUE');
-      continue;
+      if (side === 'permit' && f.partial) widened = true;
     }
-    out.push(`(${compiler.renderSql(term.args, ctx)})`);
   }
-  return out;
+  return { parts: out, widened };
+}
+
+function anyOf(where: IWhereBuilder<unknown>, list: readonly Part[]): void {
+  for (const part of list) {
+    where.orWhere(function () {
+      part(this);
+    });
+  }
 }
 
 /** The engine's combination (deny-overrides over the models' plans): any deny-all is FALSE, no permit is FALSE. */
-function predicate(plans: readonly ModelListPlan[], ctx: RlsSqlContext, input: RlsGenerateInput, f: Findings): string {
-  if (plans.some((p) => p.kind === 'deny-all')) return 'FALSE';
+function using(policy: CreatePolicyQueryBuilder, plans: readonly ModelListPlan[], r: RlsResource, row: RlsRow, input: RlsGenerateInput, f: Findings): void {
+  if (plans.some((p) => p.kind === 'deny-all')) {
+    policy.where(false);
+    return;
+  }
   let all = false;
-  const permits: string[] = [];
-  const denies: string[] = [];
+  const permits: Part[] = [];
+  const denies: Part[] = [];
   for (const plan of plans) {
     if (plan.kind === 'all') {
       all = true;
-      denies.push(...renderTerms(plan.deny ?? [], 'deny', ctx, input, f));
+      denies.push(...parts(plan.deny ?? [], 'deny', r, row, input, f).parts);
     } else if (plan.kind === 'terms') {
-      permits.push(...renderTerms(plan.permit, 'permit', ctx, input, f));
-      denies.push(...renderTerms(plan.deny, 'deny', ctx, input, f));
+      const permit = parts(plan.permit, 'permit', r, row, input, f);
+      all ||= permit.widened;
+      permits.push(...permit.parts);
+      denies.push(...parts(plan.deny, 'deny', r, row, input, f).parts);
     }
   }
-  const permit = all || permits.includes('TRUE') ? 'TRUE' : permits.length === 0 ? 'FALSE' : permits.join(' OR ');
-  return denies.length === 0 ? permit : `(${permit}) AND NOT (${denies.join(' OR ')})`;
+  if (all) {
+    // USING stays 1 = 1, but a broken permit term must still fail generation as it would without the widening.
+    for (const part of permits) part(input.driver.select<unknown>());
+    policy.where(true);
+  } else if (permits.length === 0) policy.where(false);
+  else
+    policy.where(function () {
+      anyOf(this, permits);
+    });
+  if (denies.length > 0)
+    policy.whereNot(function () {
+      anyOf(this, denies);
+    });
 }
 
-const policyName = (type: ResourceType, suffix: string): string => pgIdent(`spina_${type.replace(/[^A-Za-z0-9_]/g, '_')}_${suffix}`);
+const policyName = (type: ResourceType, suffix: string): string => `spina_${type.replace(/[^A-Za-z0-9_]/g, '_')}_${suffix}`;
+
+/** A policy statement as the migration runs it: without parameters. */
+function statement(builder: { toDB(): ICompilerOutput }): string {
+  const { expression, bindings } = builder.toDB();
+  const kept = bindings?.length ?? 0;
+  if (kept > 0) throw new Error(`authz:rls: a policy statement kept ${kept} bound value(s)`);
+  return expression as string;
+}
 
 async function tablePolicies(r: RlsResource, input: RlsGenerateInput, diagnostics: RlsDiagnostic[]): Promise<{ up: string[]; down: string[] }> {
-  const ctx = rlsContext(r);
-  const table = ctx.table;
+  const schema = input.driver.schema();
+  const row = rlsRow(input.driver, r);
+  const table = pgIdent(r.table);
   const up = [`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`, `ALTER TABLE ${table} FORCE ROW LEVEL SECURITY`];
   const names: string[] = [];
   for (const [command, action] of COMMANDS) {
     const permission = `${r.type}:${action}`;
     const f = new Findings(r.mode, r.type, permission, diagnostics);
     const def = input.permissions.get(permission);
-    let using: string;
-    if (def === undefined) {
-      f.opaque(`permission '${permission}' is not registered`, 'permit');
-      using = f.partial ? 'TRUE' : 'FALSE';
-    } else {
-      using = predicate(await modelPlans(input, def, r.type, f), ctx, input, f);
-    }
+    if (def === undefined) f.opaque(`permission '${permission}' is not registered`, 'permit');
+    const plans = def === undefined ? undefined : await modelPlans(input, def, r.type, f);
     const name = policyName(r.type, action);
     names.push(name);
-    // UPDATE would check the new row against USING too; the application stays the only gate on written values (G17).
-    up.push(`CREATE POLICY ${name} ON ${table} FOR ${command} USING (${using})${command === 'UPDATE' ? ' WITH CHECK (true)' : ''}`);
+    up.push(
+      statement(
+        schema.createPolicy(name, r.table, (p) => {
+          p.for(command);
+          if (plans === undefined) p.where(f.partial);
+          else using(p, plans, r, row, input, f);
+          // UPDATE would check the new row against USING too; the application stays the only gate on written values (G17).
+          if (command === 'UPDATE') p.withCheck(true);
+        }),
+      ),
+    );
   }
   // No INSERT policy would refuse every insert under FORCE; inserts are the application's to gate (G17).
   names.push(policyName(r.type, 'insert'));
-  up.push(`CREATE POLICY ${policyName(r.type, 'insert')} ON ${table} FOR INSERT WITH CHECK (true)`);
+  up.push(
+    statement(
+      schema.createPolicy(policyName(r.type, 'insert'), r.table, (p) => {
+        p.for('INSERT').withCheck(true);
+      }),
+    ),
+  );
   if (input.bypassRole !== undefined) {
+    const bypassRole = input.bypassRole;
     names.push(policyName(r.type, 'bypass'));
-    up.push(`CREATE POLICY ${policyName(r.type, 'bypass')} ON ${table} FOR ALL TO ${pgIdent(input.bypassRole)} USING (${SESSION_BYPASS}) WITH CHECK (true)`);
+    up.push(
+      statement(
+        schema.createPolicy(policyName(r.type, 'bypass'), r.table, (p) => {
+          p.for('ALL').to(bypassRole).whereSessionSetting(RLS_SETTINGS.bypass, 'on').withCheck(true);
+        }),
+      ),
+    );
   }
-  const down = [...names.map((n) => `DROP POLICY IF EXISTS ${n} ON ${table}`), disableWhenNoPolicyLeft(table)];
+  const down = [...names.map((n) => statement(schema.dropPolicy(n, r.table).ifExists())), disableWhenNoPolicyLeft(table)];
   return { up, down };
 }
 

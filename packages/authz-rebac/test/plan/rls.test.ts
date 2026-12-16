@@ -3,8 +3,10 @@ import type { AuthorizationModel, PermissionDef } from '@spinajs/authz';
 import { generateRls } from '@spinajs/authz-orm';
 import type { PlanRow, RlsSqlContext } from '@spinajs/authz-orm/plan';
 import { fakeModelInitContext, userPrincipal } from '@spinajs/authz-testing';
+import { DI } from '@spinajs/di';
 import { Wrapper } from '@spinajs/orm';
 import type { IWhereBuilder } from '@spinajs/orm';
+import { PostgresOrmDriver } from '@spinajs/orm-postgres';
 import * as chai from 'chai';
 import 'mocha';
 
@@ -156,12 +158,14 @@ describe('authz-rebac: rebac.rls, the ReBAC list plan for any principal', functi
     const conditional = await caveatModel();
     expect(() => new RebacRlsPlanSource().plan(conditional, def('doc:read'), 'doc')).to.throw(/conditional relation doc#viewer/);
     const permissions = { get: (name: string) => (name === 'doc:read' ? ({ name, resource: 'doc', action: 'read', types: ['doc'], list: true, source: 'test' } as PermissionDef) : undefined) };
-    const generate = (mode: true | 'partial') => generateRls({ models: [conditional], permissions, resources: [{ type: 'doc', table: DOCS, idColumn: 'id', relations: () => undefined, ancestorTable: 'authz_resource_ancestor', mode }], sources: new Map([['rebac', new RebacRlsPlanSource()]]), compilers: new Map([['rebac.rls', new RebacRlsTerm()]]) });
+    // This suite runs on SQLite: the policies compile with a Postgres driver that never connects.
+    const driver = await DI.child().resolve(PostgresOrmDriver, [{ Name: 'rebac-rls-generate', Driver: 'orm-driver-postgres' }]);
+    const generate = (mode: true | 'partial') => generateRls({ driver, models: [conditional], permissions, resources: [{ type: 'doc', table: DOCS, idColumn: 'id', relations: () => undefined, ancestorTable: 'authz_resource_ancestor', mode }], sources: new Map([['rebac', new RebacRlsPlanSource()]]), compilers: new Map([['rebac.rls', new RebacRlsTerm()]]) });
     const strict = await generate(true);
     expect(strict.diagnostics.filter((d) => d.permission === 'doc:read').map((d) => d.code)).to.deep.equal(['AUTHZ020']);
     const partial = await generate('partial');
     expect(partial.diagnostics.filter((d) => d.permission === 'doc:read').map((d) => d.code)).to.deep.equal(['AUTHZ021']);
-    expect(partial.up.find((s) => s.includes('FOR SELECT'))).to.match(/USING \(TRUE\)$/);
+    expect(partial.up.find((s) => s.includes('FOR SELECT'))).to.match(/USING \(1 = 1\)$/);
   });
 
   it('refuses every route to a conditional relation: subject set, arrow, tupleset, union, intersection, exclusion', async () => {

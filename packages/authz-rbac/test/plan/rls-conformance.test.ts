@@ -142,7 +142,7 @@ describe('RLS conformance: RBAC (postgres)', function () {
     await d.insert().into(ANCESTORS).values(links);
     await rebuildModel([]);
     const resource: RlsResource = { type: 'doc', table: DOCS, idColumn: 'id', relations, ancestorTable: ANCESTORS, mode: true };
-    const out = await generateRls({ models: [model], permissions: reg, resources: [resource], sources: new Map([['rbac', new RbacRlsPlanSource()]]), compilers });
+    const out = await generateRls({ driver: db.driver, models: [model], permissions: reg, resources: [resource], sources: new Map([['rbac', new RbacRlsPlanSource()]]), compilers });
     if (out.diagnostics.length > 0) throw new Error(JSON.stringify(out.diagnostics));
     for (const sql of out.up) await rawQuery(d, sql);
     await rawQuery(d, `DROP ROLE IF EXISTS "${ROLE}"`);
