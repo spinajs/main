@@ -257,4 +257,4 @@ What differs from lane L's replay:
 - A read's `seq` is the trail's, `limits.changes` counts trail events, and the instant in a coverage reason is when the trail's coverage began or moved.
 - A scope attribute read is keyed by the row `id` (`scopeAttributeId`), not by the changelog's hash.
 - A replay that runs past `timeoutMs` reports no reads; a change the history holds without an image (after `forget`) is a gap.
-- `spinajs authz:replay` still replays with lane L: a CLI process loads only command files, and that command belongs to `@spinajs/authz-orm`.
+- `spinajs authz:replay <decisionId>` is a command of this package, with lane L's flags, output and exit codes. A CLI process loads only command files: the command imports this package when it runs, before the ORM boots, and the store subpaths and `@AccessResource` models only when a file of the application's `system.dirs.cli` imports them.
