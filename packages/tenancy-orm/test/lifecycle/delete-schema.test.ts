@@ -5,9 +5,10 @@ import { ResourceDuplicated } from '@spinajs/exceptions';
 import { QueryContext } from '@spinajs/orm';
 import { TenantDataPart, runInTenant } from '@spinajs/tenancy';
 
-import { SchemaTenantProvisioner, TenantDeletionStopped, TenantLifecycle, TenantModel } from '../../src/index.js';
+import { SchemaTenantProvisioner, TenantDeletionStopped, TenantLifecycle, TenantLifecycleEvents, TenantModel } from '../../src/index.js';
 import { requireRow } from '../../src/lifecycle/record.js';
 import { clearTenants, seedTenant } from '../support/tenants.js';
+import { RecordedEvents } from './support/events.js';
 import { bootSchemaApp, tablesOf } from './support/schema-app.js';
 import type { SchemaApp } from './support/schema-app.js';
 import { LcpDocument, LcpMember } from './support/schema-models.js';
@@ -34,7 +35,10 @@ describe('deleting a schema-mode tenant', function () {
   let lifecycle: TenantLifecycle;
 
   before(async () => {
-    placed = await bootSchemaApp({}, (c) => c.register(Stop).as(TenantDataPart));
+    placed = await bootSchemaApp({}, (c) => {
+      c.register(Stop).as(TenantDataPart);
+      c.register(RecordedEvents).as(TenantLifecycleEvents);
+    });
     lifecycle = await placed.app.resolve(TenantLifecycle);
   });
 
@@ -45,6 +49,7 @@ describe('deleting a schema-mode tenant', function () {
   beforeEach(async () => {
     await clearTenants();
     Stop.failures = 0;
+    RecordedEvents.clear();
   });
 
   // The PGlite instance is shared by every suite of the process.
@@ -135,5 +140,28 @@ describe('deleting a schema-mode tenant', function () {
     await lifecycle.delete('acme', { reason: 'imported row' });
     expect((await requireRow('acme')).state).to.eq('deleted');
     expect(await new SchemaTenantProvisioner().owner(placed.base, 't_acme')).to.include({ tenant: 'acme', deleted: true });
+  });
+
+  it('stops at a schema without a tenant mark, records where it stopped and drops nothing', async () => {
+    await lifecycle.provision({ id: 'acme', slug: 'acme', name: 'Acme' });
+    await runInTenant('acme', () => LcpDocument.insert({ Id: 1, title: 'acme contract' }));
+    await lifecycle.suspend('acme', 'contract ended');
+    await placed.base.executeOnDb('COMMENT ON SCHEMA t_acme IS NULL', [], QueryContext.Schema);
+
+    const stopped: unknown = await lifecycle.delete('acme', { reason: 'contract ended' }).then(
+      () => undefined,
+      (err: unknown) => err,
+    );
+    expect(stopped).to.be.instanceOf(TenantDeletionStopped).and.deep.include({ tenant: 'acme', step: 'schema', objects: ['lcp'] });
+    expect(stopped).to.have.property('message').that.includes('carries no tenant mark').and.includes('it holds lcp_document');
+    const failed = RecordedEvents.events.find((e) => e.action === 'tenant.delete' && e.outcome === 'failed');
+    expect(failed?.data).to.deep.include({ stopped: { step: 'schema', objects: ['lcp'] } });
+    expect((await requireRow('acme')).state).to.eq('deleting');
+    expect(await placed.base.executeOnDb('SELECT title FROM t_acme.lcp_document', [], QueryContext.Select)).to.deep.eq([{ title: 'acme contract' }]);
+
+    const token = (await requireRow('acme')).lifecycleRecord().schemaToken ?? '';
+    await placed.base.executeOnDb(`COMMENT ON SCHEMA t_acme IS 'spinajs:tenant:acme:${token}'`, [], QueryContext.Schema);
+    await lifecycle.delete('acme', { reason: 'contract ended' });
+    expect((await requireRow('acme')).state).to.eq('deleted');
   });
 });
