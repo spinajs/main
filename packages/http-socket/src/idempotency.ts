@@ -514,6 +514,7 @@ export class SocketIdempotency {
       start: () => {
         started = true;
       },
+      ...(this.Store instanceof LegacySocketIdempotencyStore ? {} : { scopedKey: scoped }),
       settle: (outcome) => (detached ? Promise.resolve(null) : finish(outcome)),
       detach: (running) => {
         if (answer || detached) {

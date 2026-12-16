@@ -1,11 +1,10 @@
-import { Injectable } from '@spinajs/di';
+import { DI, Injectable } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation, ResourceDuplicated } from '@spinajs/exceptions';
 import type { TenantRecord } from '@spinajs/tenancy';
 import { DateTime } from 'luxon';
 
 import { isTenantDomain } from '../db-registry.js';
-import { TenantModel } from '../models/TenantModel.js';
-import { toTenantRecord } from '../records.js';
+import { TENANT_MODEL } from '../models/TenantModel.js';
 import { announce, refuseTenantScope } from './announce.js';
 import { requireRow } from './record.js';
 
@@ -24,7 +23,7 @@ export function normalizeDomains(domains: readonly unknown[]): string[] {
 export async function assertDomainsFree(id: string, domains: readonly string[]): Promise<void> {
   // spinajs-orm-ignore ORM102: one lookup per domain of one tenant, a handful
   for (const domain of domains) {
-    const [holder] = await TenantModel.query().whereInSet('domains', [domain]).where('id', '!=', id).where('state', '!=', 'deleted').take(1);
+    const [holder] = await DI.resolve(TENANT_MODEL).query().whereInSet('domains', [domain]).where('id', '!=', id).where('state', '!=', 'deleted').take(1);
     if (holder !== undefined) throw new ResourceDuplicated(`tenancy-orm: the domain "${domain}" belongs to tenant "${holder.id}"`);
   }
 }
@@ -42,6 +41,6 @@ export class TenantDomainService {
     row.updated_at = DateTime.utc();
     await row.update();
     await announce(id);
-    return toTenantRecord(row);
+    return row.toRecord();
   }
 }

@@ -95,7 +95,7 @@ export async function checkBilling(loggedHead: { toSeq: number; hash: string }):
 | `staleUnsealed` | Of those, events whose `at` is older than the sealing window. |
 | `head` | The last seal that verified (`toSeq`, `hash`). |
 | `uncovered` | Rows inside a sealed range that their seal does not cover: `late` (committed after its range was sealed, or inserted into it later with an earlier `at`; the two look the same) or `pruned` (written into a range retention removed). Their content is protected by no seal. |
-| `unexplainedRedactions` | Seqs of erased payloads that no vouched-for `erasure` event of their subject, at or after them, explains ([below](#erasure-records)). |
+| `unexplainedRedactions` | Seqs of erased payloads that no vouched-for `erasure` event of their subject or of their data subject, at or after them, explains ([below](#erasure-records)). |
 | `earlyPrunes` | Seals marked pruned that this application's retention does not explain: pruned younger than the trail's `retentionDays`, or with no `retentionDays` at all. |
 
 | `tampered.reason` | Means | `seq` |
@@ -120,6 +120,8 @@ The sealing window is twice `settleSeconds` rounded up to the seal period, plus 
 ### Erasure records
 
 An `erasure` event explains a blanked payload of its subject at or before its `at` only where it can be vouched for: inside a seal that verified (and that covers it), or in the unsealed tail while it is younger than the sealing window. A forged erasure record that got sealed proves nothing against someone who can write the trail table: they can append the record and let the sealer seal it, a keyed sealer included. Against such a writer only the head hash shipped out of the database helps, pinned before the blanking.
+
+The erasure record of `forgetDataSubject` (subject type `data_subject`, [Data subjects](11-data-subjects.md#forgetting-a-person)) explains, on the same terms, every blanked payload whose `data_subject` equals its own, byte for byte, at or before its `at`. It explains no other person's rows, and a row without a data subject only through an erasure record of its subject.
 
 A **pinned head** is a seal end and hash kept outside the database, for example the sealer's log line. The walk must meet a seal ending at its `toSeq` with that hash, else `chain`. It protects the chain up to that seal only: pin the latest logged head.
 

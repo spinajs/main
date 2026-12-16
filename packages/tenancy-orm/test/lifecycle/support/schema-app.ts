@@ -25,7 +25,7 @@ export async function bootSchemaApp(tenancy: Record<string, unknown> = {}, regis
     config: {
       logger: SILENT,
       db: { DefaultConnection: 'lcp', StrictTableCheck: false, Connections: [db.config], Aliases: { tenancy: 'lcp' } },
-      tenancy: { registry: 'DbTenantRegistry', registryCacheMs: 0, ...tenancy },
+      tenancy: { registry: 'DbTenantRegistry', registryCacheMs: 0, lifecycle: { drainMs: 0 }, ...tenancy },
     },
     register: (c) => {
       c.register(PgliteOrmDriver).as('orm-driver-pglite');

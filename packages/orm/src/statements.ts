@@ -363,6 +363,53 @@ export function outer(column: string | Wrap, levels = 1): OuterColumn {
   return new OuterColumn(column, levels);
 }
 
+/** What a {@link SessionSettingStatement} compares with a transaction-local session setting. */
+export type SessionSettingMatch =
+  | { readonly kind: 'equals'; readonly value: string }
+  | { readonly kind: 'list'; readonly column: string | Wrap }
+  | { readonly kind: 'records'; readonly fields: Readonly<Record<string, string | Wrap>>; readonly where: Readonly<Record<string, string>> };
+
+// The dialects write these names into SQL text, so only names that need no quoting pass.
+const SETTING_NAME = /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+$/;
+const FIELD_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/**
+ * A condition on a setting that `ConnectionSessionSettings` set for the transaction: `equals` compares its text,
+ * `list` and `records` read it as a JSON array of strings or of objects. An unset or empty setting is an empty list.
+ */
+@NewInstance()
+export abstract class SessionSettingStatement extends QueryStatement {
+  public readonly Match: SessionSettingMatch;
+
+  constructor(
+    public readonly Setting: string,
+    match: SessionSettingMatch,
+    protected _builder: WhereBuilder<any>,
+  ) {
+    super();
+
+    // Copied, so a key the caller adds to its own object later never reaches SQL text unvalidated.
+    this.Match = match.kind === 'records' ? Object.freeze({ kind: 'records', fields: Object.freeze({ ...match.fields }), where: Object.freeze({ ...match.where }) }) : match;
+
+    if (!SETTING_NAME.test(Setting)) {
+      throw new InvalidArgument(`a session setting name is a dotted identifier such as 'app.user', got '${Setting}'`);
+    }
+
+    if (this.Match.kind === 'records') {
+      if (Object.keys(this.Match.fields).length === 0) {
+        throw new InvalidArgument('whereInSessionRecords(): name at least one field');
+      }
+      for (const name of [...Object.keys(this.Match.fields), ...Object.keys(this.Match.where)]) {
+        if (!FIELD_NAME.test(name)) {
+          throw new InvalidArgument(`a session record field is an identifier, got '${name}'`);
+        }
+      }
+    }
+  }
+
+  public abstract build(): IQueryStatementResult;
+}
+
 /** A part of {@link concat}: a value, bound as a parameter, or a column ( `outer()`, or a `Wrap` of the query's own column ). */
 export type ConcatPart = string | number | OuterColumn | Wrap;
 
@@ -792,6 +839,31 @@ export abstract class ExactlyStatement extends QueryStatement {
 
     return this._value;
   }
+}
+
+/**
+ * `column` holds a datetime the driver reads back as a valid date; NULL does not. Each dialect writes its
+ * `SqlExpressions.readableDatetime()`, which names the stored values its converter cannot read.
+ */
+@NewInstance()
+export abstract class ReadableDatetimeStatement extends QueryStatement {
+  protected _column: string;
+  protected _model?: Constructor<ModelBase>;
+  protected _isAggregate: boolean;
+
+  public get IsAggregate(): boolean {
+    return this._isAggregate;
+  }
+
+  constructor(column: string, tableAlias: string, model?: Constructor<ModelBase>) {
+    super(tableAlias);
+
+    this._column = column || '';
+    this._model = model;
+    this._isAggregate = isAggregateColumn(model, this._column);
+  }
+
+  public abstract build(): IQueryStatementResult;
 }
 
 /**

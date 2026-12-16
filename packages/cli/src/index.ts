@@ -1,7 +1,7 @@
 import { CliCommand, IArgument, ICommand, IOption } from './interfaces.js';
 import { META_ARGUMENT, META_COMMAND, META_OPTION } from './decorators.js';
 import { CLI_ARGV_PROVIDER } from './tokens.js';
-import { AsyncService, Autoinject, ClassInfo, DI } from '@spinajs/di';
+import { AsyncService, Autoinject, Class, ClassInfo, DI, isToken, Token } from '@spinajs/di';
 import { Log } from '@spinajs/log-common';
 import { Configuration } from '@spinajs/configuration';
 import { Command, Option, Argument, CommandOptions, InvalidArgumentError } from 'commander';
@@ -218,7 +218,7 @@ export class Cli extends AsyncService {
       let instance: Promise<CliCommand> | null = null;
       const getInstance = () => {
         if (!instance) {
-          instance = Promise.resolve(DI.resolve(cmd.type) as CliCommand | Promise<CliCommand>).catch((err: Error) => {
+          instance = this.resolveCommand(cmd.type, cMeta.dependencies ?? []).catch((err: Error) => {
             this.Log.error({ error: err, command: cmd.name, file: cmd.file }, 'Cannot resolve command ${command} ( ${file} )');
             throw err;
           });
@@ -308,6 +308,14 @@ export class Cli extends AsyncService {
       }
       throw err;
     }
+  }
+
+  /** One after another: a later dependency may need an earlier one started. */
+  protected async resolveCommand(type: Class<CliCommand>, dependencies: ReadonlyArray<Class<unknown> | Token<unknown>>): Promise<CliCommand> {
+    for (const dependency of dependencies) {
+      await (isToken(dependency) ? DI.resolve(dependency) : DI.resolve(dependency));
+    }
+    return DI.resolve(type);
   }
 
   /** Resolved once per run, before the program is built, because hooks add options to it. */

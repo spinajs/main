@@ -29,10 +29,14 @@ declare module '@spinajs/orm' {
     cache?: CacheQueryMark;
   }
   interface ISelectQueryBuilder<T> {
-    /** Caches the rows of this select and of its populate selects. */
+    /**
+     * Caches the rows of this select and of its populate selects.
+     * @spinajs cache-query
+     */
     cache(options: CacheQueryOptions): CachedQuery<this, T>;
   }
   interface SelectQueryBuilder<T> {
+    /** @spinajs cache-query */
     cache(options: CacheQueryOptions): CachedQuery<this, T>;
   }
 }

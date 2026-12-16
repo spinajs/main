@@ -6,7 +6,7 @@ import chaiHttp from 'chai-http';
 import '@spinajs/audit/testing';
 import { FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import type { Class } from '@spinajs/di';
+import type { Class, IContainer } from '@spinajs/di';
 import { fsService } from '@spinajs/fs';
 import { BaseController, Controllers, HttpServer, defaultMiddlewares } from '@spinajs/http';
 import { Intl } from '@spinajs/intl';
@@ -29,6 +29,8 @@ export interface AuditAppOptions {
   readonly controllers: readonly Class<BaseController>[];
   /** `child` boots the server in a child container of the root. */
   readonly scope?: 'root' | 'child';
+  /** More registrations for this app, made before anything resolves. */
+  readonly register?: (container: IContainer) => void;
 }
 
 // Replaces the loaded configuration instead of merging into it: every @spinajs package in node_modules ships a config,
@@ -79,6 +81,7 @@ export async function auditApp(options: AuditAppOptions): Promise<TestApp> {
     configuration: configurationOf(options),
     register: (container) => {
       for (const controller of options.controllers) container.register(controller).as(BaseController);
+      options.register?.(container);
     },
     // The fs bootstrapper's provider factory throws unless fsService was resolved first.
     resolve: [fsService, Intl, Controllers],

@@ -49,6 +49,10 @@ export class SqlLiteralQuoter extends LiteralQuoter {
   }
 
   protected quoteDate(value: Date | DateTime): string {
+    return this.quoteString(this.dateText(value));
+  }
+
+  protected dateText(value: Date | DateTime): string {
     const converter = this.container.resolve<DatetimeValueConverter>(DatetimeValueConverter);
     const converted = converter.toDB(value, null as any, null as any);
 
@@ -58,7 +62,7 @@ export class SqlLiteralQuoter extends LiteralQuoter {
       throw new InvalidArgument('cannot write an invalid date as an SQL literal');
     }
 
-    return this.quoteString(String(converted));
+    return String(converted);
   }
 }
 

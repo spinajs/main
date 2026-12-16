@@ -1,4 +1,4 @@
-import { RawQuery, SortOrder, SqlOperator } from '@spinajs/orm';
+import { RawQuery, SortOrder, SqlOperator, Wrapper } from '@spinajs/orm';
 import type { ColumnName, ISelectQueryBuilder, ModelBase } from '@spinajs/orm';
 import { Upload, User } from '../models.js';
 
@@ -91,6 +91,17 @@ export async function literalColumnsStrict(legacy: 'users.legacy_column' | 'team
   await User.query().where('users.legacy_column', 1).where(legacy, '>', 1).whereColumn('Id', '=', 'o.Id').columns(['t.Id', legacy, declared]);
   await User.query().order({ column: legacy }).order([{ column: 'x.Id' }, { column: declared, order: SortOrder.ASC }]).count(legacy, 'c');
   await User.where('users.legacy_column', 1).whereIn(legacy, [1]).groupBy(legacy).max(legacy);
+  await User.query().whereInSessionList(legacy, 'app.keys').whereInSessionRecords({ type: 'users.legacy_column', id: declared, name: 'Email' }, 'app.people');
+  await User.query().whereInSessionRecords({ id: legacy, name: Wrapper.Text('teams.Name') }, 'app.people', { type: 'user' });
+
+  // @ts-expect-error unknown column in whereInSessionRecords
+  User.query().whereInSessionRecords({ id: 'Nmae' }, 'app.people');
+  // @ts-expect-error a plain string in whereInSessionRecords
+  User.query().whereInSessionRecords({ id: dynamic }, 'app.people');
+  // @ts-expect-error a template pattern in whereInSessionRecords
+  User.query().whereInSessionRecords({ type: 'Email', id: `users.${dynamic}` }, 'app.people');
+  // @ts-expect-error a template pattern in whereInSessionList
+  User.query().whereInSessionList(`users.${dynamic}`, 'app.keys');
 
   // @ts-expect-error a template pattern in orderBy
   User.query().orderBy(`users.${dynamic}`);

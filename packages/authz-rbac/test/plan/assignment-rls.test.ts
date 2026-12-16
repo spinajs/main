@@ -1,11 +1,12 @@
-import type { PlanRow } from '@spinajs/authz-orm/plan';
-import { rlsContext } from '@spinajs/authz-orm';
+import { PlanTermCompiler } from '@spinajs/authz-orm/plan';
+import type { PlanRow, RlsRow } from '@spinajs/authz-orm/plan';
+import { rlsRow } from '@spinajs/authz-orm';
 import { QueryContext, Wrapper } from '@spinajs/orm';
 import type { IWhereBuilder } from '@spinajs/orm';
 import * as chai from 'chai';
 import 'mocha';
 
-import { AUTHZ_ASSIGNMENT_TABLE, RbacAssignmentTerm, rbacPlanArgs } from '../../src/index.js';
+import { AUTHZ_ASSIGNMENT_TABLE, RBAC_ASSIGNMENT_PLAN_OP, RbacAssignmentTerm, applyRbacAssignment, applyRbacAssignmentRls, parseRbacPlanArgs, rbacPlanArgs } from '../../src/index.js';
 import type { RbacAssignmentPlanArgs } from '../../src/index.js';
 import { bootDb, rawQuery } from '../support/db.js';
 import type { TestDb } from '../support/db.js';
@@ -26,8 +27,8 @@ function assignment(id: string, subjectKey: string, role: string, scopeType: str
   return { id, subject_type: type, subject_id: subjectId, subject_role: subjectRole ?? '', subject_key: subjectKey, role, scope_type: scopeType, scope_id: scopeId, tags: extra.tags ?? '', expires_at: extra.expiresAt ?? null, created_at: new Date() };
 }
 
-/** rbac.assignment rendered for row level security agrees with the query-builder form on the same rows, with the subjects read from the session. */
-describe('rbac.assignment as RLS SQL (postgres)', function () {
+/** rbac.assignment built for row level security agrees with the list form on the same rows, with the subjects read from the session. */
+describe('rbac.assignment in a row level security policy (postgres)', function () {
   this.timeout(60000);
 
   let db: TestDb;
@@ -96,11 +97,18 @@ describe('rbac.assignment as RLS SQL (postgres)', function () {
   });
 
   async function rls(keys: string[], a: RbacAssignmentPlanArgs, relations: Relations = { owner: { column: 'owner_id' } }): Promise<number[]> {
-    const ctx = rlsContext({ type: 'task', table: TASK, idColumn: 'id', relations: relationsOf(relations), ancestorTable: ANCESTOR });
+    const row = rlsRow(db.driver, { type: 'task', table: TASK, idColumn: 'id', relations: relationsOf(relations), ancestorTable: ANCESTOR });
     const rows = (await db.driver.transaction(async () => {
       await rawQuery(db.driver, "SELECT set_config('spina.subject_keys', ?, true)", [JSON.stringify(keys)]);
       await rawQuery(db.driver, `SELECT set_config('spina.principal', ?, true)`, [JSON.stringify(keys.filter((k) => !k.includes('#')).map((k) => ({ type: k.split(':')[0], id: k.split(':')[1] })))]);
-      return rawQuery(db.driver, `SELECT id FROM "${TASK}" WHERE ${term.renderSql(a, ctx)}`) as Promise<{ id: unknown }[]>;
+      return db.driver
+        .select()
+        .select('id')
+        .from(TASK)
+        .where(function (this: IWhereBuilder<unknown>) {
+          term.applyRls(a, this, row);
+        })
+        .asRaw<{ id: unknown }[]>();
     })) as { id: unknown }[];
     return rows.map((r) => Number(r.id)).sort((x, y) => x - y);
   }
@@ -124,6 +132,36 @@ describe('rbac.assignment as RLS SQL (postgres)', function () {
       expect(await rls(keys, a)).to.deep.equal(await builder(rbacPlanArgs({ ...a, subjects: keys })));
     }
     expect(await rls(keys, args())).to.deep.equal([1, 3, 5]);
+  });
+
+  it('gives a replacement term that delegates to the exported applyRbacAssignmentRls the policy of the built-in term', async () => {
+    // The composing term described in docs/authz-rbac/01-list-filter-term.md.
+    class ComposingTerm extends PlanTermCompiler {
+      readonly op = RBAC_ASSIGNMENT_PLAN_OP;
+      apply(a: unknown, where: IWhereBuilder<unknown>, row: PlanRow): void {
+        applyRbacAssignment(parseRbacPlanArgs(a), where, row);
+      }
+      applyRls(a: unknown, where: IWhereBuilder<unknown>, row: RlsRow): void {
+        applyRbacAssignmentRls(parseRbacPlanArgs(a), where, row);
+      }
+    }
+    const composing = new ComposingTerm();
+    const row = rlsRow(db.driver, { type: 'task', table: TASK, idColumn: 'id', relations: relationsOf({ owner: { column: 'owner_id' } }), ancestorTable: ANCESTOR });
+    const policy = (t: RbacAssignmentTerm | ComposingTerm, a: RbacAssignmentPlanArgs) =>
+      db.driver
+        .schema()
+        .createPolicy('spina_task_read', TASK, (p) => {
+          p.for('SELECT').where(function (this: IWhereBuilder<unknown>) {
+            t.applyRls(a, this, row);
+          });
+        })
+        .toDB();
+    const tagHolders = [{ roles: ['billing', 'member'] }];
+    for (const a of [args(), args({ roles: [{ role: 'blocked' }], global: true, deny: true }), args({ roles: [{ role: 'billing', tag: 'paid' }], tagHolders }), args({ roles: [{ role: 'member', relation: 'owner' }] })]) {
+      const built = policy(composing, a);
+      expect(built.expression).to.contain('CREATE POLICY');
+      expect(built).to.deep.equal(policy(term, a));
+    }
   });
 
   it('matches nothing without session keys (fail closed)', async () => {

@@ -40,6 +40,13 @@ module.exports = {
       to: { path: ['^packages/authn[^/]*/', 'node_modules/@spinajs/authn[^/]*/'] },
     },
     {
+      name: 'privacy-tenancy-subpath-only',
+      severity: 'error',
+      comment: 'privacy installs without tenancy: only the optional @spinajs/privacy/tenancy subpath may import it.',
+      from: { path: '^packages/privacy/src/', pathNot: '^packages/privacy/src/tenancy/' },
+      to: { path: ['^packages/tenancy(-orm)?/', 'node_modules/@spinajs/tenancy(-orm)?/'] },
+    },
+    {
       name: 'not-to-unresolvable',
       severity: 'error',
       from: {},
