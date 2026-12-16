@@ -86,6 +86,8 @@ Before deleting rows, retention looks at every model with a relation into the de
 | nullable (`NewsletterTag.NewsletterId`) | sets it to `NULL` first, whoever's row holds it, inside the delete's transaction and only for the rows still expired when it reads them there; a row refreshed between that read and the delete whose references it set to `NULL` fails the model, and the nullify rolls back; a refreshed row without references is kept. On another connection it runs in its own transaction just before the delete, from keys read again, so only a row refreshed in between loses the reference. The run then fails the model with those rows and the referencing rows set to `NULL`, also when the model fails for another reason, so the references can be restored by hand; the model's other rows stay deleted and it shows in both `deleted` and `failed` |
 | `NOT NULL` | fails the model: `references-deleted-rows` |
 | nullability unknown (table info not loaded) | fails the model: `unknown-nullability` |
+| held by a tenant model, for a model of the global run | fails the model before any write: the global run reads no tenant's rows, so it could not clear them. Blank the deleted model instead (`erase: 'blank'`, which also makes erasure blank its rows rather than delete them) or make the deleted model a tenant model |
+| held by a global model, for a tenant model's delete | fails the model before any write: inside one tenant its keys can also name other tenants' rows (as erasure refuses, see [Erasure, tenant scope](04-erasure.md#tenant-scope)). Blank the model instead (`erase: 'blank'`) or make the referencing model a tenant model |
 
 Make the key nullable to let the rows go: retention deletes the rows of the expired model only, never the rows that
 reference them.
