@@ -7,7 +7,6 @@ import type { OrmDriver } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 import { TenantMismatch } from '@spinajs/tenancy';
 import sinon from 'sinon';
-import { recordProcessBridges } from '../src/index.js';
 import { bootApp } from './support/app.js';
 import { Carrier, Depot, Folder, Invoice, InvoiceLine, InvoiceTag, Tag } from './support/models.js';
 import { everywhere, inTenant } from './support/scope.js';
@@ -47,9 +46,6 @@ describe('TenantScopeMiddleware, foreign keys to a tenant model', function () {
     const connection = (await app.resolve(Orm)).Connections.get('default');
     if (!connection) throw new Error('no default connection');
     driver = connection;
-    // The Orm resolves before the migrations, so its write of the bridges other files registered fails and is retried in
-    // the background at a later tenant entry, inside a test that counts statements. Written now, it is not retried.
-    await recordProcessBridges();
   });
 
   after(async () => {
