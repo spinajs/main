@@ -234,9 +234,9 @@ describe('a guard decorator of the other transport', function () {
 
   // Known gap, closed by a later branch: the options of a socket entry come from the first of @Access / @SocketAccess,
   // so the manifest can be stricter or looser than the run time. This pins the stricter case.
-  it('takes the options of an @Access written above @SocketAccess, which can differ from the run time in either direction, and warns there', () => {
+  it('takes the options of @SocketAccess, not of an @Access written above it, and warns at the @Access', () => {
     expect(command(lib, 'GapSocket', 'peek').policies).to.deep.equal([[{ type: 'SocketAccessPolicy', options: ['handler'] }]]);
-    expect(entryPoint(lib, 'gap.peek')?.access).to.deep.equal([[{ type: 'SocketAccessPolicy', options: ['gap:socket'] }]]);
+    expect(entryPoint(lib, 'gap.peek')?.access).to.deep.equal([[{ type: 'SocketAccessPolicy', options: ['gap:socket', { allowAnonymous: true }] }]]);
     expect(lib.diagnostics.some((d) => d.code === 'AUTHZ013' && lineAt(d.source!.line) === "@Access('gap:http')")).to.equal(true);
   });
 });
