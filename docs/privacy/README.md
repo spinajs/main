@@ -45,10 +45,11 @@ registry.personal(Order)?.columns; // [{ column: 'DeliveryAddress', category: 'a
 | [The cascade plan](02-cascade-plan.md) | `graphFromOrm`, `cascadePlan`: which rows belong to a data subject, and in which order they are erased |
 | [Subject export](03-subject-export.md) | `privacy().export()`: what an export holds, the capture read scope, tenant scope, `PrivacyListener`, `SubjectExportContributor` |
 | [Erasure](04-erasure.md) | `privacy().erase()`: blank, delete, nullify, outward and shared rows, the refusals, transactions per connection, the self-check, dry runs, tenant scope and `@spinajs/privacy/tenancy`, `forgetAudit` |
+| [Retention](05-retention.md) | `applyRetention()` and the schedule `privacy.retention` of `@spinajs/privacy/scheduler`: what expires, deleted rows and their keys, refusals, partial runs |
 | [Data map and the plan from the manifest](06-data-map.md) | `privacy:map`, `graphFromManifest`, `privacy:plan`: the personal data and the cascade plan read from `app.manifest.json` |
 | [CLI commands](07-cli.md) | `privacy:plan`, `privacy:map`, `privacy:export`, `privacy:erase`, `privacy:forget-audit`, tenant scope on the command line |
 
-The package grows in steps. Coming next: retention on the scheduler. Integrations come as subpaths with optional
+The package grows in steps. Coming next: retention of tenant models inside each tenant. Integrations come as subpaths with optional
 peer dependencies, so an app installs only what it uses:
 
 | Subpath | Needs | Does |

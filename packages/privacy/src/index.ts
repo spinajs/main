@@ -17,3 +17,5 @@ export type { BlockedStep, ErasurePlan, NullifyStep, OutwardStep, PersonalModels
 export type { EraseOptions } from './erase.js';
 export { NoPersonalDataScope, PersonalDataScope } from './scope.js';
 export type { ErasureScope } from './scope.js';
+export { RetentionFailed, applyRetention } from './retention.js';
+export type { RetentionOptions, RetentionResult } from './retention.js';

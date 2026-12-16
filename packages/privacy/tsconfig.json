@@ -8,5 +8,5 @@
   },
   "include": ["src/**/*", "test/**/*"],
   "exclude": ["test/fixtures/**"],
-  "references": [{ "path": "../configuration/tsconfig.json" }, { "path": "../cli/tsconfig.json" }, { "path": "../di/tsconfig.json" }, { "path": "../durable/tsconfig.json" }, { "path": "../exceptions/tsconfig.json" }, { "path": "../log-common/tsconfig.json" }, { "path": "../manifest/tsconfig.json" }, { "path": "../orm/tsconfig.json" }, { "path": "../log/tsconfig.json" }, { "path": "../orm-sqlite/tsconfig.json" }, { "path": "../tenancy/tsconfig.json" }, { "path": "../tenancy-orm/tsconfig.json" }, { "path": "../testing/tsconfig.json" }]
+  "references": [{ "path": "../configuration/tsconfig.json" }, { "path": "../cli/tsconfig.json" }, { "path": "../di/tsconfig.json" }, { "path": "../durable/tsconfig.json" }, { "path": "../exceptions/tsconfig.json" }, { "path": "../log-common/tsconfig.json" }, { "path": "../manifest/tsconfig.json" }, { "path": "../orm/tsconfig.json" }, { "path": "../scheduler/tsconfig.json" }, { "path": "../log/tsconfig.json" }, { "path": "../orm-sqlite/tsconfig.json" }, { "path": "../tenancy/tsconfig.json" }, { "path": "../tenancy-orm/tsconfig.json" }, { "path": "../testing/tsconfig.json" }]
 }

@@ -12,12 +12,19 @@
     "./tenancy": {
       "types": "./lib/tenancy/index.d.ts",
       "import": "./lib/tenancy/index.js"
+    },
+    "./scheduler": {
+      "types": "./lib/scheduler.d.ts",
+      "import": "./lib/scheduler.js"
     }
   },
   "typesVersions": {
     "*": {
       "tenancy": [
         "lib/tenancy/index.d.ts"
+      ],
+      "scheduler": [
+        "lib/scheduler.d.ts"
       ]
     }
   },
@@ -67,11 +74,15 @@
   },
   "peerDependencies": {
     "@spinajs/cli": "3.0.23",
+    "@spinajs/scheduler": "3.0.23",
     "@spinajs/tenancy": "3.0.23",
     "@spinajs/tenancy-orm": "3.0.23"
   },
   "peerDependenciesMeta": {
     "@spinajs/cli": {
+      "optional": true
+    },
+    "@spinajs/scheduler": {
       "optional": true
     },
     "@spinajs/tenancy": {
@@ -85,6 +96,7 @@
     "@spinajs/cli": "3.0.23",
     "@spinajs/log": "3.0.23",
     "@spinajs/orm-sqlite": "3.0.23",
+    "@spinajs/scheduler": "3.0.23",
     "@spinajs/tenancy": "3.0.23",
     "@spinajs/tenancy-orm": "3.0.23",
     "@spinajs/testing": "3.0.23",
