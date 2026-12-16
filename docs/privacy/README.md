@@ -46,6 +46,7 @@ registry.personal(Order)?.columns; // [{ column: 'DeliveryAddress', category: 'a
 | [Subject export](03-subject-export.md) | `privacy().export()`: what an export holds, the capture read scope, tenant scope, `PrivacyListener`, `SubjectExportContributor` |
 | [Erasure](04-erasure.md) | `privacy().erase()`: blank, delete, nullify, outward and shared rows, the refusals, transactions per connection, the self-check, dry runs, tenant scope and `@spinajs/privacy/tenancy`, `forgetAudit` |
 | [Retention](05-retention.md) | `applyRetention()`, the schedule `privacy.retention` of `@spinajs/privacy/scheduler` and `privacy.retention.tenants` of `@spinajs/privacy/tenancy/scheduler`: what expires, deleted rows and their keys, refusals, partial runs, tenant models |
+| [CLI commands](07-cli.md) | `privacy:plan`, `privacy:export`, `privacy:erase`, tenant scope on the command line |
 | [Audit trail](08-audit.md) | `@spinajs/privacy/audit`: data subjects on audit events, what erasure and retention forget on each trail, `privacy.audit.keep`, trails that cannot be erased, the required listener, the person's audit events in an export; `@spinajs/privacy/audit-orm`: reads of personal columns |
 
 Integrations come as subpaths with optional
