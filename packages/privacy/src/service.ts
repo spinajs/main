@@ -13,14 +13,13 @@ import type { SubjectExport, SubjectRef } from './export.js';
 import { graphFromOrm } from './graph.js';
 import type { RelationGraph } from './graph.js';
 import { tellPrivacyListeners } from './listener.js';
-import { erasePerTenant, perTenantRoute } from './per-tenant.js';
+import { erasePerTenant, exportPerTenant, perTenantRoute } from './per-tenant.js';
 import { cascadePlan } from './plan.js';
 import type { ErasureReport } from './listener.js';
 import type { ErasurePlan, PersonalModels } from './plan.js';
 import { PersonalDataRegistry, dataSubjectKey, subjectErased } from './registry.js';
 import { ModelRows } from './rows.js';
-import { PersonalDataScope, scopeOf, tenantScopeCheck } from './scope.js';
-import type { ErasureScope } from './scope.js';
+import { describedScope as described, PersonalDataScope, scopeOf, tenantScopeCheck } from './scope.js';
 
 /**
  * Export and erasure of a data subject's rows. A privileged operation: it reads through the capture read scope, past
@@ -97,12 +96,14 @@ export class DefaultPrivacyService extends PrivacyService {
     await DI.resolve(PersonalDataRegistry);
     await DI.resolve(PersonalDataScope).ready();
     const { plan, graph, registry, rows } = this.planned(subject.type);
-    this.checkScope('export', dataSubjectKey(registry.subject(subject.type).type, subject.id), plan, rows, [...plan.steps.map((s) => s.model), ...plan.outward.map((o) => o.model)]);
-    const models = await captureReadScope().run(async () => exportedRows(rows, registry, plan, await subjectRows(rows, graph, plan, subject.id)));
     const key = dataSubjectKey(registry.subject(subject.type).type, subject.id);
+    const scope = this.checkScope('export', key, plan, rows, [...plan.steps.map((s) => s.model), ...plan.outward.map((o) => o.model)]);
+    const placed = perTenantRoute(scope, { plan, rows }) ? await exportPerTenant({ plan, graph, rows, registry, subject: key, key: subject.id }, scope) : undefined;
+    const models = placed?.models ?? (await captureReadScope().run(async () => exportedRows(rows, registry, plan, await subjectRows(rows, graph, plan, subject.id))));
     const extra = await contributions(key);
-    await tellPrivacyListeners({ type: 'exported', subject: key, rows: Object.values(models).reduce((n, list) => n + list.length, 0) }, this.log);
-    return { subject: key, generatedAt: new Date().toISOString(), models, extra };
+    const count = (byModel: Record<string, readonly unknown[]>): number => Object.values(byModel).reduce((n, list) => n + list.length, 0);
+    await tellPrivacyListeners({ type: 'exported', subject: key, rows: count(models) + Object.values(placed?.tenants ?? {}).reduce((n, part) => n + count(part), 0) }, this.log);
+    return { subject: key, generatedAt: new Date().toISOString(), models, extra, ...(placed ? { tenants: placed.tenants, notVisited: placed.notVisited } : {}) };
   }
 
   public async erase(subject: SubjectRef, options: EraseOptions = {}): Promise<ErasureReport> {

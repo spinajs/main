@@ -15,7 +15,7 @@ import { GRAPH_MODELS, GRAPH_TABLES } from '../models/graph.js';
 import { REFUSED_TABLES } from '../models/refused.js';
 import { TABLES } from '../models/shop.js';
 import { KEY_MODELS, KEY_TABLES } from '../models/keys.js';
-import { RETENTION_MODELS, RETENTION_TABLES } from '../models/retention.js';
+import { RETENTION_MODELS, RETENTION_REMOTE_MODELS, RETENTION_REMOTE_TABLES, RETENTION_TABLES } from '../models/retention.js';
 import { TENANT_MODELS, TENANT_TABLES } from '../models/tenancy.js';
 import { TestPersonalDataScope } from './scope.js';
 
@@ -63,9 +63,9 @@ export async function boot(options: BootOptions = {}): Promise<PersonalDataRegis
     },
   });
   // Mounted inside the app: its dispose restores the root registrations, which drops the model again.
-  const tables = new Map([...REFUSED_TABLES, ...GRAPH_MODELS, ...TENANT_MODELS, ...ERASE_MODELS, ...KEY_MODELS, ...RETENTION_MODELS, ...AUDIT_MODELS]);
+  const tables = new Map([...REFUSED_TABLES, ...GRAPH_MODELS, ...TENANT_MODELS, ...ERASE_MODELS, ...KEY_MODELS, ...RETENTION_MODELS, ...RETENTION_REMOTE_MODELS]);
   for (const model of [options.extra ?? []].flat()) {
-    applyDecorator(Connection(THIRD_MODELS.has(model) ? 'third' : REMOTE_MODELS.has(model) ? 'remote' : 'sqlite'), model);
+    applyDecorator(Connection(THIRD_MODELS.has(model) ? 'third' : REMOTE_MODELS.has(model) || RETENTION_REMOTE_MODELS.has(model) ? 'remote' : 'sqlite'), model);
     applyDecorator(Model(tables.get(model) ?? ''), model);
   }
   const { orm } = await migrateTestDatabase(app.container);
@@ -80,7 +80,7 @@ export async function boot(options: BootOptions = {}): Promise<PersonalDataRegis
     }
     for (const [table, create] of Object.entries({ ...TENANT_TABLES, ...KEY_TABLES })) await driver.schema().createTable(table, create);
     // `third` exists only in a boot that configures it.
-    for (const [name, tables] of [['remote', REMOTE_TABLES], ['third', THIRD_TABLES]] as const) {
+    for (const [name, tables] of [['remote', { ...REMOTE_TABLES, ...RETENTION_REMOTE_TABLES }], ['third', THIRD_TABLES]] as const) {
       const other = orm.Connections.get(name);
       for (const [table, columns] of other ? Object.entries(tables) : []) {
         await other?.schema().createTable(table, (t) => {
