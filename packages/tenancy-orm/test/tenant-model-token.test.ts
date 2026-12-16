@@ -75,6 +75,18 @@ describe('TENANT_MODEL', function () {
       expect(update.called).to.eq(true);
     });
 
+    it('is the class a resume and a suspension write through', async () => {
+      const states = await app.resolve(TenantStateService);
+      await states.transition('t1', 'suspended');
+      const update = spy(BrandedTenant, 'update');
+      await states.transition('t1', 'active');
+      expect(update.callCount).to.eq(1);
+
+      const row = await requireRow('t1');
+      expect(await row.writeSuspension('suspended', { reason: 'billing', at: '2026-12-16T00:00:00.000Z' })).to.eq(true);
+      expect(update.callCount).to.eq(2);
+    });
+
     it('hands out the record the model builds, an override included', async () => {
       const registry = await app.resolve(DbTenantRegistry);
       const record = await registry.get('t1');

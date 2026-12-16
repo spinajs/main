@@ -102,7 +102,7 @@ export class TenantModel extends ModelBase<TenantModel> {
   }
 
   private async move(from: TenantState, to: TenantState, suspension: TenantSuspension | null): Promise<boolean> {
-    const query = TenantModel.update({ state: to, suspension, updated_at: DateTime.utc() }).where('id', this.id).where('state', from);
+    const query = (this.constructor as typeof TenantModel).update({ state: to, suspension, updated_at: DateTime.utc() }).where('id', this.id).where('state', from);
     // A deletion writes its record under its lease while the tenant is still suspended or provisioning; a move to active
     // without that lease checks the record as read too (RC-7); the converter writes it in writeLifecycle's JSON.stringify form.
     if (to === 'active') {
