@@ -51,9 +51,6 @@ audit: erased on history
 audit: security not erasable, left as it is (<reason the listener gave>)
 ```
 
-`audit: no listener reported on audit payloads` means no listener erased audit payloads; see
-[Erasure](04-erasure.md) for what that leaves.
-
 When the erasure fails, stdout gets the message and stderr gets only the `ErasureFailed` report as one line of JSON,
 with the keys of every step. Keep it, and after an audit listener failed replay it in the same tenant scope with
 `privacy().forgetAudit(report)` (see [Erasure](04-erasure.md)):

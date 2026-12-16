@@ -50,9 +50,6 @@ personal models of other data subjects, not erased with this one: CustomerNote
 personal models no plan reaches: Device, Phonebook
 ```
 
-A model with a key into `newsletters`, say `NewsletterTag.NewsletterId`, would add the line
-`blocked: NewsletterTag.NewsletterId into Newsletter: check nullability: …`.
-
 "entered only through" names the key of an owned model (one with a direct key to the subject) that the plan
 follows; its other keys into the plan are not followed, so an `OrderItem` of 42's order that someone else reviewed is
 neither exported nor erased with 42.
