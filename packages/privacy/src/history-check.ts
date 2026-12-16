@@ -38,11 +38,11 @@ function keptInHistory(statements: readonly PlannedStatement[]): string[] {
   return [...kept];
 }
 
-/** Refusal 1d: personal data an erasure writes would stay in a history trail that no required listener erases. */
-export async function historyCheck(statements: readonly PlannedStatement[]): Promise<void> {
+/** Refusal 1d: personal data an erasure or a retention run writes would stay in a history trail that no required listener erases. */
+export async function historyCheck(statements: readonly PlannedStatement[], what: 'erasure' | 'retention' = 'erasure'): Promise<void> {
   const kept = keptInHistory(statements);
   if (kept.length === 0) return;
   const listeners = (await DI.resolve(Array.ofType(PrivacyListener))) ?? [];
   if (listeners.some((l) => l.required === true && l.erasesAudit === true)) return;
-  throw new PrivacyConfigError(`erasure would leave personal data in the history trail (${kept.join(', ')}); import @spinajs/privacy/audit`);
+  throw new PrivacyConfigError(`${what} would leave personal data in the history trail (${kept.join(', ')}); import @spinajs/privacy/audit`);
 }
