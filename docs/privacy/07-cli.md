@@ -10,6 +10,7 @@ configuration file lists `lib/cli/commands` in `system.dirs.cli`, so the command
 | `privacy:export <subjectType> <id> [-o <file>] [--force]` | the database | the app's configuration and models |
 | `privacy:erase <subjectType> <id> [--dry-run] [--allow-unreachable] [-y]` | the database | as export |
 | `privacy:forget-audit --report <file>` | a saved erasure report | as export |
+| `privacy:retention [-y]` | the database | as export |
 
 `-m, --manifest` defaults to `app.manifest.json`, as for the other manifest commands. The two manifest commands are
 described in [Data map and the plan from the manifest](06-data-map.md).

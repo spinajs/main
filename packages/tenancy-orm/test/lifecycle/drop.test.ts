@@ -37,7 +37,7 @@ describe('dropping a tenant schema', function () {
 
   it('drops a schema marked for this row and leaves a tombstone over every relation it held', async () => {
     await provisioner.create(placed.base, 't_alpha', 'alpha', T1);
-    await migrateTenantSchema(placed.orm, 't_alpha');
+    await migrateTenantSchema(placed.orm, 't_alpha', 'alpha');
     await sql(`INSERT INTO t_alpha.lcp_document ("Id", title) VALUES (1, 'kept data')`, QueryContext.Insert);
     // a relation no model of this process knows: made by hand, or by a model only another process loads
     await sql('CREATE TABLE t_alpha.legacy_notes (id int)');
@@ -76,7 +76,7 @@ describe('dropping a tenant schema', function () {
 
   it('drops nothing while a shared view depends on the schema, and names the view', async () => {
     await provisioner.create(placed.base, 't_kappa', 'kappa', T1);
-    await migrateTenantSchema(placed.orm, 't_kappa');
+    await migrateTenantSchema(placed.orm, 't_kappa', 'kappa');
     await sql(`INSERT INTO t_kappa.lcp_document ("Id", title) VALUES (1, 'kappa data')`, QueryContext.Insert);
     await sql('CREATE VIEW kappa_report AS SELECT title FROM t_kappa.lcp_document');
 
