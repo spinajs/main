@@ -36,10 +36,7 @@ const SEED: Record<string, Row[]> = {
 // The fixture models of support/db.ts that no relation reaches stay personal on sqlite.
 const erase = (id: number): Promise<ErasureReport> => privacy().erase({ type: 'pooled_users', id }, { allowUnreachable: true });
 
-/**
- * Keeps a transaction open on another pooled connection until the returned function is called, so a select the
- * erasure issues outside its own transaction cannot reuse the transaction's connection by chance.
- */
+/** Keeps a second pooled connection in a transaction while the erasure runs (plan review I4). */
 async function holdAConnection(driver: OrmDriver): Promise<() => Promise<void>> {
   let release = (): void => undefined;
   const released = new Promise<void>((resolve) => (release = resolve));
@@ -62,7 +59,7 @@ for (const server of [POSTGRES, MYSQL_SERVER]) {
     this.timeout(120_000);
 
     let db: PooledApp;
-    let release: () => Promise<void>;
+    let release: () => Promise<void> = async () => undefined;
 
     const row = async (table: string, id: number): Promise<Row | undefined> => (await db.driver.select<Row[]>().from(table).where('Id', id))[0];
 

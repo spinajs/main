@@ -163,18 +163,28 @@ export interface PooledApp {
 export async function bootPooled(server: PooledServer, register?: (container: IContainer) => void): Promise<PooledApp> {
   const database = `privacy_gv10e_${randomBytes(4).toString('hex')}`;
   await onServer(server, server.createDatabase(database));
-  const app = await createTestApp({
-    config: { ...CONFIG, db: { ...CONFIG.db, Connections: [...CONFIG.db.Connections, server.connection('pooled', database)] } },
-    register: (c) => {
-      server.register(c);
-      c.register(TestPersonalDataScope).as(PersonalDataScope);
-      register?.(c);
-    },
-  });
+  const drop = (): Promise<void> => onServer(server, server.dropDatabase(database));
+  let app: TestApp;
+  try {
+    app = await createTestApp({
+      config: { ...CONFIG, db: { ...CONFIG.db, Connections: [...CONFIG.db.Connections, server.connection('pooled', database)] } },
+      register: (c) => {
+        server.register(c);
+        c.register(TestPersonalDataScope).as(PersonalDataScope);
+        register?.(c);
+      },
+    });
+  } catch (err) {
+    await drop();
+    throw err;
+  }
 
   const dispose = async (): Promise<void> => {
-    await app.dispose();
-    await onServer(server, server.dropDatabase(database));
+    try {
+      await app.dispose();
+    } finally {
+      await drop();
+    }
   };
 
   try {
