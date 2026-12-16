@@ -2,7 +2,7 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { audit, trailConfig } from '@spinajs/audit';
+import { AuditNotSupported, audit, trailConfig } from '@spinajs/audit';
 import type { AuditEvent, AuditInput, TrailConfig } from '@spinajs/audit';
 import { DI } from '@spinajs/di';
 import { QueryMiddleware } from '@spinajs/orm';
@@ -214,6 +214,19 @@ describe('TableAuditReader', function () {
   it('reads a missing table as none, also from a driver that answers null for it (MSSQL)', async () => {
     expect(await trailTableOn({ tableInfo: () => Promise.resolve(null) }, 'audit_missing')).to.eq('none');
     expect(await trailTableOn(db.driver('sqlite'), 'audit_missing')).to.eq('none');
+  });
+
+  it("refuses a read by data subject it cannot filter rather than return other people's events", async () => {
+    const trail = trailOf('sqlite');
+    const table = tableOf('sqlite');
+    await db.migrate('sqlite', table);
+    try {
+      const order = (id: string, dataSubject: string): AuditInput => ({ kind: 'data', action: 'update', subject: { type: 'orders', id }, dataSubject, data: { n: 1 }, at: day(1) });
+      await audit().record([order('1', 'users:42'), order('2', 'users:7')], { trail });
+      await expect(audit().trail(trail).about('users:42')).to.be.rejectedWith(AuditNotSupported, `audit: the reader TableAuditReader of trail "${trail}" does not filter by dataSubject`);
+    } finally {
+      await db.drop('sqlite', table);
+    }
   });
 
   it('leaves a table of the trail name without the trail columns alone', async function () {

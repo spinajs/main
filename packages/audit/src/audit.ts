@@ -199,7 +199,7 @@ export class DefaultAuditService extends AuditService {
   }
 
   trail(name?: string): AuditTrail {
-    const recordErasure: RecordErasure = (subject, redacted, options) => this.submit([{ ...ERASURE, subject, data: { redacted } }], { ...options, mode: 'confirmed' });
+    const recordErasure: RecordErasure = (erasures, options) => this.submit(erasures.map(({ subject, redacted, dataSubject }) => ({ ...ERASURE, subject, dataSubject, data: { redacted } })), { ...options, mode: 'confirmed' });
     return new StoreAuditTrail(recordErasure, trailConfig(name, this.Container), this.Container);
   }
 
