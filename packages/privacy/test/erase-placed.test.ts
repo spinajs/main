@@ -144,7 +144,7 @@ describe('erase across tenants under schema isolation', function () {
     expect(await pv.rows('pv_newsletters')).to.have.length(1);
 
     told.length = 0;
-    await expect(runAcrossTenants('replay', () => privacy().forgetAudit(failed.report))).to.be.rejectedWith(PrivacyConfigError, /global part of the report of pv_users:42 did not commit/);
+    await expect(runAcrossTenants('replay', () => privacy().forgetAudit(failed.report))).to.be.rejectedWith(PrivacyConfigError, /pv_users:42 did not commit, so the subject's rows still exist/);
     expect(told).to.deep.eq([]);
 
     failUpdateIn = undefined;
