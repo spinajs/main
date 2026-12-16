@@ -14,14 +14,18 @@ import './models.js';
 
 export const SILENT = { targets: [{ name: 'Empty', type: 'BlackHoleTarget', layout: '{message}' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] };
 
-const SQLITE = { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'lc', Migration: { Table: 'orm_migrations', Transaction: { Mode: MigrationTransactionMode.PerMigration } } };
+const sqlite = (filename: string) => ({ Driver: 'orm-driver-sqlite', Filename: filename, Name: 'lc', Migration: { Table: 'orm_migrations', Transaction: { Mode: MigrationTransactionMode.PerMigration } } });
 
-/** sqlite in memory on the connection `lc`, which also holds the tenant table; `tenancy` is laid over the suite's. */
-export async function bootRowApp(tenancy: Record<string, unknown> = {}, register?: (container: IContainer) => void, filename = ':memory:'): Promise<TestApp> {
-  const app = await createTestApp({
-    config: { logger: SILENT, system: { dirs: SRC_MIGRATION_DIRS }, db: { DefaultConnection: 'lc', Connections: [{ ...SQLITE, Filename: filename }], Aliases: { tenancy: 'lc' } }, tenancy: { registry: 'DbTenantRegistry', registryCacheMs: 0, lifecycle: { drainMs: 0 }, ...tenancy } },
+function createRowApp(filename: string, tenancy: Record<string, unknown>, register?: (container: IContainer) => void): Promise<TestApp> {
+  return createTestApp({
+    config: { logger: SILENT, system: { dirs: SRC_MIGRATION_DIRS }, db: { DefaultConnection: 'lc', Connections: [sqlite(filename)], Aliases: { tenancy: 'lc' } }, tenancy: { registry: 'DbTenantRegistry', registryCacheMs: 0, lifecycle: { drainMs: 0 }, ...tenancy } },
     ...(register === undefined ? {} : { register }),
   });
+}
+
+/** sqlite in memory, or in `filename`, on the connection `lc`, which also holds the tenant table; `tenancy` is laid over the suite's. */
+export async function bootRowApp(tenancy: Record<string, unknown> = {}, register?: (container: IContainer) => void, filename = ':memory:'): Promise<TestApp> {
+  const app = await createRowApp(filename, tenancy, register);
 
   try {
     await migrateTestDatabase(app.container);
@@ -31,6 +35,14 @@ export async function bootRowApp(tenancy: Record<string, unknown> = {}, register
   }
 
   return app;
+}
+
+/**
+ * An app on the file database a bootRowApp() before it migrated, as `migrate-up` runs before an application starts:
+ * its Orm resolves, after the migration check, only when something resolves it.
+ */
+export function bootMigratedApp(filename: string, register?: (container: IContainer) => void): Promise<TestApp> {
+  return createRowApp(filename, {}, register);
 }
 
 export async function leaseColumns(id: string): Promise<Record<string, unknown>> {
