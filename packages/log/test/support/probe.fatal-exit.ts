@@ -84,6 +84,26 @@ if (mode === 'disposed' || mode === 'restored') {
   printListeners('one-left');
   await second.dispose();
   printListeners('after');
+} else if (mode === 'restored-after-dispose') {
+  printListeners('before');
+  const first = DI.RootContainer.child({ isolateSingletons: true });
+  const second = DI.RootContainer.child({ isolateSingletons: true });
+  first.resolve(LogBotstrapper).bootstrap();
+  const booted = first.snapshot();
+  second.resolve(LogBotstrapper).bootstrap();
+  printListeners('booted');
+  await first.dispose();
+  await first.restore(booted);
+  await first.dispose();
+  printListeners('one-left');
+  await second.dispose();
+  printListeners('after');
+} else if (mode === 'booted-twice') {
+  printListeners('before');
+  await boot();
+  await boot();
+  await DI.RootContainer.dispose();
+  printListeners('after');
 } else if (mode === 'invalid-unawaited') {
   // An entry that starts its boot and neither awaits nor catches it.
   void boot();

@@ -139,6 +139,21 @@ describe('LogBotstrapper process handlers', function () {
     expect(r.status, r.out).to.equal(0);
   });
 
+  it('count a container once when a restore puts its disposed owner back and it is disposed again', () => {
+    const r = probe('restored-after-dispose');
+
+    expect(listeners(r.out, 'one-left'), r.out).to.equal(listeners(r.out, 'booted'));
+    expect(listeners(r.out, 'after'), r.out).to.equal(listeners(r.out, 'before'));
+    expect(r.status, r.out).to.equal(0);
+  });
+
+  it('remove the process handlers when a container that booted twice is disposed', () => {
+    const r = probe('booted-twice');
+
+    expect(listeners(r.out, 'after'), r.out).to.equal(listeners(r.out, 'before'));
+    expect(r.status, r.out).to.equal(0);
+  });
+
   it('with logger.exitOnUncaught false, log an uncaught exception and keep the process running, which then exits with 1', () => {
     const r = probe('throw-keep');
 

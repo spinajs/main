@@ -79,6 +79,9 @@ class ProcessHandlerOwner extends SyncService {
   }
 
   public async dispose(): Promise<void> {
+    // restore() can put an owner that was already disposed back into the cache
+    if (!this.resolved) return;
+    this.resolved = false;
     if (--processHandlerOwners === 0) {
       process.removeListener("uncaughtException", uncaughtExceptionHandler);
       process.removeListener("unhandledRejection", unhandledRejection);
