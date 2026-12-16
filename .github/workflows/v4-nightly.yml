@@ -1,0 +1,116 @@
+name: v4-nightly
+
+# GitHub starts `schedule` and `workflow_dispatch` runs only from the default branch's copy of a workflow, so v4's
+# nightly.yml never runs on its own. This file runs its jobs against v4. v4's nightly.yml has no `workflow_call`
+# trigger, so the jobs are copied: keep them in step with v4's copy until v4 reaches master.
+#
+# Long simulation runs: 1 600 seeds per suite in four shards of 400; the workflow suite 120 in four shards of 30
+# (a seed takes up to 460 s). Each night starts from a new seed
+# range ( run_number * 100000 ), so the runs keep exploring. A failing SimReport holds its replay command
+# and is uploaded as an artifact.
+
+on:
+  schedule:
+    # Off the top of the hour: GitHub delays or drops scheduled runs most at the start of every hour.
+    - cron: '23 1 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  simulation:
+    name: simulation (${{ matrix.suite }}, ${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [scheduler, idempotency, outbox, workflow]
+        shard: [0, 1, 2, 3]
+        include:
+          - seeds: 400
+          - suite: workflow
+            seeds: 30
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: npm
+
+      - name: install
+        run: npm ci
+
+      - name: build monorepo
+        run: npm run build
+
+      # 400 seeds at the 25 s per seed measured on 2026-11-04 is 2.8 h; above ~40 s per seed the step limit cuts the
+      # shard short, and the reports still upload. The program plan's 2 500 per shard needs cheaper seeds first.
+      - name: simulate ${{ matrix.suite }} shard ${{ matrix.shard }}
+        timeout-minutes: 270
+        run: |
+          FIRST=$(( ${{ github.run_number }} * 100000 + ${{ matrix.shard }} * ${{ matrix.seeds }} + 1 ))
+          npm run sim -- --suite ${{ matrix.suite }} --seed "$FIRST" --seeds "${{ matrix.seeds }}" --out sim-reports
+
+      - name: upload failing reports
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sim-${{ matrix.suite }}-${{ matrix.shard }}
+          path: sim-reports/
+          if-no-files-found: ignore
+
+  # The only scheduled run of the Postgres halves of the authz-replay suites: no pull request runs an authz suite
+  # against Postgres, and without a server those suites skip and exit 0. L2_REQUIRE_PG=1 turns the skip into a failure.
+  authz-replay-postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+
+    services:
+      postgres:
+        image: postgres:16.6
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: test
+        ports:
+          - 15432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: npm
+
+      - name: install
+        run: npm ci
+
+      # ts-node type-checks the test support files of authz-testing and authz-rbac the suites import, so their drivers
+      # are built too (orm-mysql for a type-only import there).
+      - name: build authz-replay and its test dependencies
+        run: node node_modules/typescript-7/lib/tsc.js -b packages/authz-replay/tsconfig.build.json packages/authz-testing/tsconfig.build.json packages/orm-postgres/tsconfig.build.json packages/orm-sqlite/tsconfig.build.json packages/orm-pglite/tsconfig.build.json packages/orm-mysql/tsconfig.build.json packages/testing/tsconfig.build.json packages/log/tsconfig.build.json
+
+      # With Postgres on a loaded dev host (2026-12-16) the switch group took 57-85 min; the whole package suite 58 min
+      # in one of those runs.
+      # --ignore-scripts skips the pretest compile, as scripts/test-all.mjs does: the step above built lib/.
+      - name: authz-replay suite on postgres
+        working-directory: packages/authz-replay
+        timeout-minutes: 210
+        env:
+          L2_REQUIRE_PG: '1'
+        run: npm test --ignore-scripts
