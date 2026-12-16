@@ -38,31 +38,6 @@ export interface PlanRow {
 }
 
 /**
- * What `PlanTermCompiler.renderSql` renders a term against: one table of a row level security policy.
- * Identifiers come quoted and columns qualified with the table; the principal comes from the session
- * settings the authz-orm session middleware sets, never from the term's args.
- */
-export interface RlsSqlContext {
-  readonly type: ResourceType;
-  /** The policy's table, quoted. */
-  readonly table: string;
-  /** The row's id column as text: `scope_id = ${ctx.id}`. */
-  readonly id: string;
-  /** The quoted, qualified columns of the row's relation `name` (owner, self, or a named column relation). */
-  relation(name: string): { readonly column: string; readonly typeColumn?: string } | undefined;
-  /** authz_resource_ancestor, quoted. */
-  readonly ancestorTable: string;
-  /** A sub-select of the session's subject keys: `subject_key IN (${ctx.subjectKeys})`. */
-  readonly subjectKeys: string;
-  /** A sub-select of the session's principals as `principal_type, principal_id` rows. */
-  readonly principals: string;
-  /** The database's current instant. */
-  readonly now: string;
-  literal(value: string): string;
-  ident(name: string): string;
-}
-
-/**
  * The row a row level security term filters: one table of a policy. `from()` sub-queries correlate with it through
  * `outer(row.id)`. The principal comes from the session settings the authz-orm session middleware sets, never from
  * the term's args.
@@ -89,18 +64,11 @@ export abstract class PlanTermCompiler {
   atoms?(args: unknown): readonly unknown[];
   /**
    * The term for a row level security policy (`authz:rls`): args come from an `RlsPlanSource` (the plan for any
-   * principal), the principal from the session through `row`. The policy's dialect compiles it. Without it (and
-   * without `renderSql`), a term is something the database cannot evaluate (AUTHZ020). It adds at least one
-   * condition: a term that matches no row adds `where(false)`; the generator refuses one that adds none.
+   * principal), the principal from the session through `row`. The policy's dialect compiles it. Without it, a term
+   * is something the database cannot evaluate (AUTHZ020). It adds at least one condition: a term that matches no
+   * row adds `where(false)`; the generator refuses one that adds none.
    */
   applyRls?(args: unknown, where: IWhereBuilder<unknown>, row: RlsRow): void;
-  /**
-   * The term as a Postgres boolean expression for a row level security policy (`authz:rls`): args come from an
-   * `RlsPlanSource` (the plan for any principal) and the principal from the session (`ctx.subjectKeys`,
-   * `ctx.principals`). Without it, a term is something the database cannot evaluate (AUTHZ020).
-   * @deprecated use applyRls
-   */
-  renderSql?(args: unknown, ctx: RlsSqlContext): string;
   /**
    * For a cache that keeps the filtered rows per principal: the decision tags (`subject:`, `link:`, `model:`, `scope:`,
    * `*`) the term's SQL rests on besides the rows of the filtered table and the plan's own tags. Undefined for args it
@@ -112,7 +80,7 @@ export abstract class PlanTermCompiler {
 /**
  * A model's list plan for any principal, for row level security (`authz:rls`): the terms of `.accessible()`
  * with what does not depend on the principal filled in (every role that grants the permission, the
- * relation's rewrite) and the principal parts left for `renderSql` to read from the session. A routed
+ * relation's rewrite) and the principal parts left for `applyRls` to read from the session. A routed
  * model with no source is opaque to the generator.
  */
 export abstract class RlsPlanSource {
@@ -125,14 +93,8 @@ export abstract class RlsPlanSource {
   abstract plan(model: AuthorizationModel, permission: PermissionDef, type: ResourceType): ModelListPlan | Promise<ModelListPlan>;
 }
 
-/** RLS: the row's relation columns hold one of the session's principals (`spina.principal`); without a type column, a user. */
-export function sessionPrincipalsMatch(ctx: RlsSqlContext, { column, typeColumn }: { readonly column: string; readonly typeColumn?: string }): string {
-  if (typeColumn === undefined) return `${column}::text IN (SELECT principal_id FROM (${ctx.principals}) AS sp WHERE principal_type = 'user')`;
-  return `(${typeColumn}::text, ${column}::text) IN (SELECT principal_type, principal_id FROM (${ctx.principals}) AS sp)`;
-}
-
 /**
- * The subject keys a principal acts as in a model's RLS terms (`ctx.subjectKeys`): the session
+ * The subject keys a principal acts as in a model's RLS terms (`RlsRow.subjectKeyIn`): the session
  * middleware sets `spina.subject_keys` to the union over the domain's models that have one.
  */
 export abstract class RlsSubjectKeys {

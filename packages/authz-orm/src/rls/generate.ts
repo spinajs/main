@@ -1,11 +1,10 @@
 import { AuthzConfigError } from '@spinajs/authz';
 import type { AuthorizationModel, ModelListPlan, PermissionDef, PlanTerm, ResourceType } from '@spinajs/authz';
-import { RawQuery } from '@spinajs/orm';
 import type { CreatePolicyQueryBuilder, ICompilerOutput, IWhereBuilder, OrmDriver } from '@spinajs/orm';
 
 import type { PlanTermCompiler, RlsPlanSource, RlsRow } from '../plan/index.js';
 import { rlsRow } from './row.js';
-import { RLS_SETTINGS, pgIdent, pgLiteral, rlsContext } from './sql.js';
+import { RLS_SETTINGS, pgIdent, pgLiteral } from './sql.js';
 import type { RlsTable } from './sql.js';
 
 /** `@AccessResource(type, { rls })`: `true` refuses what the database cannot evaluate (AUTHZ020), `'partial'` widens it (AUTHZ021). */
@@ -92,7 +91,7 @@ async function modelPlans(input: RlsGenerateInput, def: PermissionDef, type: Res
 
 type Part = (where: IWhereBuilder<unknown>) => void;
 
-function parts(terms: readonly PlanTerm[], side: 'permit' | 'deny', r: RlsResource, row: RlsRow, input: RlsGenerateInput, f: Findings): { parts: Part[]; widened: boolean } {
+function parts(terms: readonly PlanTerm[], side: 'permit' | 'deny', row: RlsRow, input: RlsGenerateInput, f: Findings): { parts: Part[]; widened: boolean } {
   const out: Part[] = [];
   let widened = false;
   for (const term of terms) {
@@ -104,9 +103,6 @@ function parts(terms: readonly PlanTerm[], side: 'permit' | 'deny', r: RlsResour
         // An empty group is dropped from the OR around it: a deny that adds nothing would stop denying.
         if (!where.hasCondition()) throw new AuthzConfigError(`authz:rls: term ${JSON.stringify(term.op)} added no condition for ${row.type}; a term that matches no row adds where(false)`);
       });
-    } else if (compiler?.renderSql !== undefined) {
-      const sql = compiler.renderSql(term.args, rlsContext(r));
-      out.push((where) => void where.where(RawQuery.create(`(${sql})`)));
     } else {
       f.opaque(`term ${JSON.stringify(term.op)}`, side);
       if (side === 'permit' && f.partial) widened = true;
@@ -124,7 +120,7 @@ function anyOf(where: IWhereBuilder<unknown>, list: readonly Part[]): void {
 }
 
 /** The engine's combination (deny-overrides over the models' plans): any deny-all is FALSE, no permit is FALSE. */
-function using(policy: CreatePolicyQueryBuilder, plans: readonly ModelListPlan[], r: RlsResource, row: RlsRow, input: RlsGenerateInput, f: Findings): void {
+function using(policy: CreatePolicyQueryBuilder, plans: readonly ModelListPlan[], row: RlsRow, input: RlsGenerateInput, f: Findings): void {
   if (plans.some((p) => p.kind === 'deny-all')) {
     policy.where(false);
     return;
@@ -135,12 +131,12 @@ function using(policy: CreatePolicyQueryBuilder, plans: readonly ModelListPlan[]
   for (const plan of plans) {
     if (plan.kind === 'all') {
       all = true;
-      denies.push(...parts(plan.deny ?? [], 'deny', r, row, input, f).parts);
+      denies.push(...parts(plan.deny ?? [], 'deny', row, input, f).parts);
     } else if (plan.kind === 'terms') {
-      const permit = parts(plan.permit, 'permit', r, row, input, f);
+      const permit = parts(plan.permit, 'permit', row, input, f);
       all ||= permit.widened;
       permits.push(...permit.parts);
-      denies.push(...parts(plan.deny, 'deny', r, row, input, f).parts);
+      denies.push(...parts(plan.deny, 'deny', row, input, f).parts);
     }
   }
   if (all) {
@@ -165,7 +161,8 @@ function statement(builder: { toDB(): ICompilerOutput }): string {
   const { expression, bindings } = builder.toDB();
   const kept = bindings?.length ?? 0;
   if (kept > 0) throw new Error(`authz:rls: a policy statement kept ${kept} bound value(s)`);
-  return expression as string;
+  if (!expression) throw new Error('authz:rls: a policy statement compiled to nothing');
+  return expression;
 }
 
 async function tablePolicies(r: RlsResource, input: RlsGenerateInput, diagnostics: RlsDiagnostic[]): Promise<{ up: string[]; down: string[] }> {
@@ -187,7 +184,7 @@ async function tablePolicies(r: RlsResource, input: RlsGenerateInput, diagnostic
         schema.createPolicy(name, r.table, (p) => {
           p.for(command);
           if (plans === undefined) p.where(f.partial);
-          else using(p, plans, r, row, input, f);
+          else using(p, plans, row, input, f);
           // UPDATE would check the new row against USING too; the application stays the only gate on written values (G17).
           if (command === 'UPDATE') p.withCheck(true);
         }),

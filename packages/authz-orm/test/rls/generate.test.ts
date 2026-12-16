@@ -9,7 +9,6 @@ import { PostgresOrmDriver } from '@spinajs/orm-postgres';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 
 import { PlanTermCompiler, RlsPlanSource } from '../../src/plan/index.js';
-import type { RlsSqlContext } from '../../src/plan/index.js';
 import { RelationOwnerTerm } from '../../src/lists/relation-terms.js';
 import { generateRls, rlsMigrationSource } from '../../src/rls/index.js';
 import type { RlsGenerateInput, RlsResource } from '../../src/rls/index.js';
@@ -24,20 +23,6 @@ class FlagTerm extends PlanTermCompiler {
   applyRls(args: unknown, where: IWhereBuilder<unknown>): void {
     where.where('flag', (args as { flag: string }).flag);
   }
-  renderSql(args: unknown, ctx: RlsSqlContext): string {
-    return `${ctx.table}."flag" = ${ctx.literal((args as { flag: string }).flag)}`;
-  }
-}
-
-/** Only the string form a term package wrote before applyRls. */
-class RenderOnlyTerm extends PlanTermCompiler {
-  readonly op = 'test.render';
-  apply(_args: unknown, where: IWhereBuilder<unknown>): void {
-    where.where(false);
-  }
-  renderSql(_args: unknown, ctx: RlsSqlContext): string {
-    return `${ctx.table}."flag" = ${ctx.literal('legacy')}`;
-  }
 }
 
 class EmptyTerm extends PlanTermCompiler {
@@ -48,7 +33,7 @@ class EmptyTerm extends PlanTermCompiler {
   applyRls(): void {}
 }
 
-/** Has no renderSql: what the database cannot evaluate. */
+/** Has no applyRls: what the database cannot evaluate. */
 class OpaqueTerm extends PlanTermCompiler {
   readonly op = 'test.opaque';
   apply(_args: unknown, where: IWhereBuilder<unknown>): void {
@@ -107,7 +92,6 @@ const input = (over: Partial<RlsGenerateInput> = {}): RlsGenerateInput => ({
   ]),
   compilers: new Map<string, PlanTermCompiler>([
     ['test.flag', new FlagTerm()],
-    ['test.render', new RenderOnlyTerm()],
     ['test.empty', new EmptyTerm()],
     ['test.opaque', new OpaqueTerm()],
     ['relation.owner', new RelationOwnerTerm()],
@@ -197,12 +181,6 @@ describe('generateRls', () => {
       expect(out.diagnostics.map((d) => [d.code, d.permission])).to.deep.equal([['AUTHZ020', 'invoice:delete']]);
       expect(out.up).to.include('CREATE POLICY "spina_invoice_delete" ON "invoices" FOR DELETE USING (1 = 0)');
     });
-  });
-
-  it('keeps a term that has only renderSql: its text lands in USING', async () => {
-    const out = await generateRls(input({ sources: new Map([['rbac', new Source('rbac', { 'invoice:read': { kind: 'terms', permit: [{ op: 'test.render', args: {} }], deny: [] }, 'invoice:update': { kind: 'all' }, 'invoice:delete': { kind: 'all' } })]]) }));
-    expect(out.diagnostics).to.deep.equal([]);
-    expect(out.up).to.include(`CREATE POLICY "spina_invoice_read" ON "invoices" FOR SELECT USING (( ( ("invoices"."flag" = 'legacy') ) ))`);
   });
 
   it('refuses a term that adds no condition', async () => {
