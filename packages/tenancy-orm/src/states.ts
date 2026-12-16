@@ -1,13 +1,14 @@
 import { DI, Injectable } from '@spinajs/di';
-import { ConcurrencyConflict, InvalidOperation } from '@spinajs/exceptions';
+import { ConcurrencyConflict } from '@spinajs/exceptions';
 import { TenantUnavailable, isTenantId } from '@spinajs/tenancy';
 import type { TenantRecord, TenantState } from '@spinajs/tenancy';
 import { DateTime } from 'luxon';
 
 import { announce } from './lifecycle/announce.js';
+import { TenantStateConflict } from './lifecycle/contracts.js';
 import { refuseOvertakenActivation } from './lifecycle/record.js';
-import { TenantModel } from './models/TenantModel.js';
-import { toTenantRecord } from './records.js';
+import { TENANT_MODEL } from './models/TenantModel.js';
+import type { TenantModel } from './models/TenantModel.js';
 import { canTransition } from './state-machine.js';
 
 /** Moves a tenant from one state to the next; `nextStates` says which steps exist. */
@@ -20,7 +21,7 @@ export class TenantStateService {
   public async transition(id: string, to: TenantState): Promise<TenantRecord> {
     const row = await this.current(id);
     const from = row.state;
-    if (!canTransition(from, to)) throw new InvalidOperation(`tenancy-orm: tenant "${id}" cannot go from ${from} to ${to}`);
+    if (!canTransition(from, to)) throw new TenantStateConflict(`tenancy-orm: tenant "${id}" cannot go from ${from} to ${to}`);
     if (to === 'active') {
       // The record as read is a condition too, so a deletion that recorded itself meanwhile wins (resume()'s statement from suspended).
       if (!(await (from === 'suspended' ? row.writeSuspension('active', null) : row.writeActivation()))) {
@@ -29,7 +30,7 @@ export class TenantStateService {
       }
     } else {
       // The old state is part of the condition: of two concurrent moves from one state, one changes the row.
-      const result = await TenantModel.update({ state: to, updated_at: DateTime.utc() }).where('id', id).where('state', from);
+      const result = await DI.resolve(TENANT_MODEL).update({ state: to, updated_at: DateTime.utc() }).where('id', id).where('state', from);
       if (result.RowsAffected !== 1) throw new ConcurrencyConflict(`tenancy-orm: tenant "${id}" left state ${from} while it was moved to ${to}`);
     }
     // DbTenantRegistry is read through the registry caches of @spinajs/tenancy; without this they keep the old state for tenancy.registryCacheMs.

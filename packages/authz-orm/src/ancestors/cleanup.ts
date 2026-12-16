@@ -17,6 +17,11 @@ export function adminBackendName(): string {
   return typeof v === 'string' && v !== '' ? v : 'MemoryAuthzAdminBackend';
 }
 
+/** Whether a delete's observer forgets the deleted rows' grants inside the delete's own transaction, not after its commit. */
+export function forgetsInDeleteTransaction(): boolean {
+  return adminBackendName() === 'DbAuthzAdminBackend';
+}
+
 function publishAndAudit(domain: string, deleted: readonly ResourceRef[], tags: readonly string[]): Promise<void> {
   return (async () => {
     const bus = await changeBusOf(domain);
@@ -34,12 +39,12 @@ export async function cleanupDeleted(driver: OrmDriver, deleted: readonly Resour
   if (deleted.length === 0) return;
   const domain = ormDomain();
   const container = domainContainer(domain);
-  const backendName = adminBackendName();
-  if (backendName === 'DbAuthzAdminBackend') {
+  if (forgetsInDeleteTransaction()) {
     const { tags } = await forgetScopesInTx(container, deleted, { driver }, DELETED);
     await afterCommit(driver, 'publishing the change', () => publishAndAudit(domain, deleted, tags));
     return;
   }
+  const backendName = adminBackendName();
   await afterCommit(driver, `forgetting the deleted scopes through ${backendName}`, async () => {
     const backend = await pickNamed(container, AuthzAdminBackend, backendName, 'authz.admin.backend', 'authz-orm');
     const { tags } = await backend.transaction(domain, async (tx) => {
