@@ -114,7 +114,7 @@ export class HttpAuditReader extends AuditReader {
 }
 ```
 
-A reader over a trail table gets `verify` by extending `TableAuditReader` (or `ArchiveAuditReader`) and overriding `driver(trail, source)` or `table(trail)`; `verifyTable(driver, table, options?)` runs the same check on a table you reach yourself (`options`: `pinned`, the trail's `retentionDays` for `earlyPrunes`, `clockSkewMs`, default 5000, `keys`, default `audit.seal.keys`, and `keylessUpTo`, default the table's `audit.seal.keylessUpTo` entry, else 0 when keys are set).
+A reader over a trail table gets `verify` by extending `TableAuditReader` (or `ArchiveAuditReader`) and overriding `driver(trail, source)` or `table(trail)`; `verifyTable(driver, table, options?)` runs the same check on a table you reach yourself (`options`: `pinned`, the trail's `retentionDays` for `earlyPrunes`, `clockSkewMs`, default 5000, `keys`, default `audit.seal.keys`, and `keylessUpTo`, default the table's `audit.seal.keylessUpTo` entry, else 0 when keys are set). Give the table a unique index on `id` (see Limits).
 
 ```ts sample
 import type { TrailConfig } from '@spinajs/audit';
@@ -134,6 +134,7 @@ export class LegacyAuditReader extends TableAuditReader {
 ## Limits
 
 - A sink that does not deduplicate on `id` stores duplicates: delivery is at least once.
+- The table behind a reader of your own needs a unique index on `id`, as the archive table has ([Shipping](06-shipping.md)). The sink deduplicates on it, and `redactEvents` blanks up to 500 events per UPDATE by `id`: without the index each of those statements scans the table.
 - A store without `joinsTransaction` cannot take transactional writes, and one without a reader cannot be read, erased, pruned or verified from the application.
 - A `TableAuditReader` subclass whose `table(trail)` or `driver(trail, undefined)` is not the trail's table on the trail's connection is erased there only, not on every connection that holds the trail table. Table names are compared as exact strings: the trail table under another spelling (`public.audit_event`, another case) counts as another table, so keep `table(trail)` returning `trail.table` as written when you mean it. Retention still finds connections by `trail.table` and calls `prune(trail, before, source)` once for each that holds it; override `prune` if your table lives elsewhere.
 - A custom reader's `redact` must keep `data_hash` and every sealed field, or the seals of a sealed trail fail after an erasure, and must leave erasure records (`kind: 'custom'`, `action: 'erasure'`, `ERASURE` and `isErasureRecord` in `@spinajs/audit`) alone.
