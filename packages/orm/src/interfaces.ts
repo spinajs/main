@@ -1475,6 +1475,12 @@ export interface IWhereBuilder<T> {
   /** `column = value` byte for byte on every dialect, trailing spaces included; an index on `column` is still sought. */
   whereExactly(column: DeclaredColumn<Unbox<T>>, value: string): this;
   whereExactly<C extends ColumnRef<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>, value: string): this;
+  /**
+   * `column` holds a datetime the driver reads back as a valid date: not NULL, and not a value the database keeps but the
+   * converter cannot read (an infinity, a zero day, malformed text). `whereNot()` of it finds the NULL and the unreadable values.
+   */
+  whereReadableDatetime(column: DeclaredColumn<Unbox<T>>): this;
+  whereReadableDatetime<C extends ColumnRef<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>): this;
 
   // join-scoped conditions - land in relation JOIN ON clause instead of parent WHERE
   whereOnJoin(callback: WhereFunction<T>): this;

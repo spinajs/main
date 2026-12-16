@@ -77,7 +77,7 @@ function assignments(row: PlanRow, args: RbacAssignmentPlanArgs, branch: Branch,
   else if (branch === 'global') s.where('scope_type', GLOBAL_TYPE);
   else s.whereColumn('scope_type', '=', outer('ancestor_type')).whereColumn('scope_id', '=', outer('ancestor_id'));
   s.whereIn('subject_key', [...args.subjects]);
-  live(s, 'authz_s', row, args.deny === true);
+  live(s, row, args.deny === true);
   withRoles(s);
   if (branch !== 'ancestor') return s;
   const a = row.from(row.ancestorTable, 'authz_a');
@@ -95,7 +95,7 @@ function denyShape(where: Where, row: PlanRow, args: RbacAssignmentPlanArgs): vo
     .whereColumn('ancestor_id', '=', outer('scope_id'));
   const d = row.from(AUTHZ_ASSIGNMENT_TABLE, 'authz_d');
   d.whereIn('subject_key', [...args.subjects]).whereIn('role', [...new Set(args.roles.map((r) => r.role))]);
-  live(d, 'authz_d', row, args.deny === true);
+  live(d, row, args.deny === true);
   d.where(function () {
     this.where(function () {
       this.where('scope_type', row.type).whereColumn('scope_id', '=', outer(row.id));
