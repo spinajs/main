@@ -4,7 +4,7 @@ import { DecisionReplay, ReplayBusy, ReplayInTransaction, resourceKey } from '@s
 import type { ReplayOptions, ReplayReport, ReplayTreeNode, ReplayVerdict } from '@spinajs/authz';
 import { AuthzCliBase } from '@spinajs/authz/cli';
 import { Argument, Command, Option, SystemTask } from '@spinajs/cli';
-import { Orm } from '@spinajs/orm';
+import { OrmMigrationGuard, resolveMigrationTool } from '@spinajs/orm';
 
 interface ReplayCliOptions {
   readonly format?: string;
@@ -57,13 +57,16 @@ export class AuthzReplayCommand extends AuthzCliBase {
   }
 
   /**
-   * Imports the package before the ORM boots, so the ORM knows its models and a pending migration fails the command with
-   * its own message. Not imported by this file: every spinajs run imports each command file to list the commands, and
-   * migrate-up then checks a table for each model registered.
+   * A replay reads history and must not vouch for it: booted as a migration tool's, the Orm gets no coverage recorded by
+   * any package, and the two checks of an application's boot run here. The package is imported first, so the Orm knows
+   * its models; not by this file: every spinajs run imports each command file to list the commands, and migrate-up then
+   * checks a table for each model registered.
    */
   protected override async prepare(): Promise<void> {
     await import('../../index.js');
-    await this.Container.resolve(Orm);
+    const { Orm: orm } = await resolveMigrationTool(this.Container);
+    await this.Container.child().resolve(OrmMigrationGuard, [{ Enabled: true }]).check(orm);
+    if (orm.StrictTableCheck) await orm.reloadTableInfo({ strict: true });
   }
 
   private async replayOnce(id: string, options: ReplayOptions): Promise<ReplayReport | undefined> {
