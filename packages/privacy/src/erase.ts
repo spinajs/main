@@ -1,3 +1,4 @@
+import { DI } from '@spinajs/di';
 import { DeleteQueryBuilder, UpdateQueryBuilder, captureReadScope, createQuery } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 import type { Log } from '@spinajs/log-common';
@@ -15,6 +16,7 @@ import { subjectErased } from './registry.js';
 import type { PersonalDataRegistry } from './registry.js';
 import { distinct, valueOf } from './rows.js';
 import type { ModelRows } from './rows.js';
+import { PersonalDataScope } from './scope.js';
 import type { ErasureScope } from './scope.js';
 import { checkBlanked, checkDeleted, checkNullified } from './self-check.js';
 
@@ -77,7 +79,8 @@ export async function refusals(e: Erasure, options: EraseOptions): Promise<void>
   const { plan, graph, rows } = e;
   if (plan.blocked.length > 0) {
     const what = plan.blocked.map((b) => `${b.model}${b.edge ? `.${b.edge.column}` : ''} (${b.reason})`).join(', ');
-    const unread = [...new Set(plan.blocked.filter((b) => b.reason === 'unknown-nullability').map((b) => b.model))];
+    const scope = DI.resolve(PersonalDataScope);
+    const unread = [...new Set(plan.blocked.filter((b) => b.reason === 'unknown-nullability' && scope.placed(rows.model(b.model))).map((b) => b.model))];
     const cause = unread.length > 0 ? `. The columns of ${unread.join(', ')} were not read, so the nullability of their keys is unknown; a schema-mode tenant model's columns are read from an active tenant's schema` : '';
     throw new PrivacyConfigError(`privacy: erasure of ${e.subject} is blocked by ${what}; make each key nullable, mark its model erase: 'delete', or break the cycle${cause}`);
   }
