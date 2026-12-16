@@ -54,7 +54,7 @@ await historyOf(ScopeAttributeRecord).of(scopeAttributeId('org', 'o1', 'level'))
 ```
 
 A replaced leaf is a delete event and an insert event of one `id`, never an update. A replay report names an attribute
-read by that `id` (`reads[].key`), where lane L's `@spinajs/authz-orm/replay` names it by its changelog key; the
+read by that `id` (`reads[].key`), where lane L's removed replay named it by its changelog key; the
 divergence of a leaf keeps the name `<scope>#<path>`. Every leaf of a captured node is one key of the replay: a node with
 more leaves than `replay.domains.authz.maxKeys` (default 5,000) is `unreplayable` with the missing input
 `history-budget`.
