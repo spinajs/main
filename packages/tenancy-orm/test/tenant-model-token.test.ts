@@ -87,6 +87,13 @@ describe('TENANT_MODEL', function () {
       expect(update.callCount).to.eq(2);
     });
 
+    it('is the class an activation writes through', async () => {
+      await seedTenant({ id: 't2', state: 'provisioning' });
+      const update = spy(BrandedTenant, 'update');
+      expect(await (await requireRow('t2')).writeActivation()).to.eq(true);
+      expect(update.callCount).to.eq(1);
+    });
+
     it('hands out the record the model builds, an override included', async () => {
       const registry = await app.resolve(DbTenantRegistry);
       const record = await registry.get('t1');
