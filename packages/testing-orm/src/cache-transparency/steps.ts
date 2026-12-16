@@ -3,6 +3,7 @@ import { TRANSPARENCY_READS } from './reads.js';
 
 export type WriteStep =
   | { readonly kind: 'insert-order'; readonly client: number; readonly total: number }
+  | { readonly kind: 'insert-orders'; readonly clients: readonly [number, number]; readonly total: number }
   | { readonly kind: 'update-order'; readonly order: number; readonly total: number }
   | { readonly kind: 'move-order'; readonly order: number; readonly client: number }
   | { readonly kind: 'destroy-order'; readonly order: number }
@@ -46,6 +47,7 @@ const amount = fc.integer({ min: 0, max: 100 });
 
 const writeStep: fc.Arbitrary<WriteStep> = fc.oneof(
   fc.record({ kind: fc.constant('insert-order' as const), client: row, total: amount }),
+  fc.record({ kind: fc.constant('insert-orders' as const), clients: fc.tuple(row, row), total: amount }),
   fc.record({ kind: fc.constant('update-order' as const), order: row, total: amount }),
   fc.record({ kind: fc.constant('move-order' as const), order: row, client: row }),
   fc.record({ kind: fc.constant('destroy-order' as const), order: row }),

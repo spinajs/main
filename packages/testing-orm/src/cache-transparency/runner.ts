@@ -43,6 +43,14 @@ async function insertOrder(client: number, total: number): Promise<void> {
   await new CtOrder({ client_id: client, Total: total }).insert();
 }
 
+/** One statement for two rows, so plan C reports a key and a partition per row (P5). */
+async function insertOrders(first: number, second: number, total: number): Promise<void> {
+  await CtOrder.insert([
+    { client_id: first, Total: total },
+    { client_id: second, Total: total + 1 },
+  ]);
+}
+
 async function updateOrder(id: number, data: Partial<CtOrder>): Promise<void> {
   const order: CtOrder | undefined = await CtOrder.where('Id', id).first();
   if (order !== undefined) await order.update(data);
@@ -112,6 +120,27 @@ async function bulkDeleteItems(order: number): Promise<void> {
   await CtOrderItem.destroy().where('order_id', order);
 }
 
+type OrderWrite = Extract<WriteStep, { readonly kind: 'insert-order' | 'insert-orders' | 'update-order' | 'move-order' | 'destroy-order' | 'tag-order' | 'untag-order' }>;
+
+function writeOrder(step: OrderWrite, keys: Keys): Promise<void> {
+  switch (step.kind) {
+    case 'insert-order':
+      return insertOrder(at(keys.clients, step.client), step.total);
+    case 'insert-orders':
+      return insertOrders(at(keys.clients, step.clients[0]), at(keys.clients, step.clients[1]), step.total);
+    case 'update-order':
+      return updateOrder(at(keys.orders, step.order), { Total: step.total });
+    case 'move-order':
+      return updateOrder(at(keys.orders, step.order), { client_id: at(keys.clients, step.client) });
+    case 'destroy-order':
+      return destroyOrder(at(keys.orders, step.order));
+    case 'tag-order':
+      return tagOrder(at(keys.orders, step.order), at(keys.tags, step.tag));
+    case 'untag-order':
+      return untagOrder(at(keys.links, step.link));
+  }
+}
+
 export class TransparencyRunner {
   public reads = 0;
 
@@ -120,6 +149,9 @@ export class TransparencyRunner {
   private caseNumber = 0;
 
   private keys: Keys | undefined;
+
+  /** The keys were read before the last write; the read that follows it uses them, then they are read again. */
+  private keysStale = false;
 
   private readonly ask: Ask;
 
@@ -177,7 +209,7 @@ export class TransparencyRunner {
     } catch (error) {
       if (!(error instanceof Rollback)) throw error;
     } finally {
-      this.keys = undefined;
+      this.keysStale = true;
     }
   }
 
@@ -187,12 +219,25 @@ export class TransparencyRunner {
 
   private async compare(read: TransparencyRead, args: ReadArguments, path: string): Promise<void> {
     this.reads += 1;
-    const fresh = await this.scope.bypassing(() => read.run(leave, args));
     if (read.refusal !== undefined) {
+      await this.scope.bypassing(() => read.run(leave, args));
       await this.refused(read, read.refusal, args, path);
       return;
     }
-    const served = await read.run(read.auto === true ? leave : this.ask, args);
+    await this.against(read, args, await this.serve(read, args), path);
+  }
+
+  /** The cached read, before any other statement: a bump still on its way when a write returned must not land first (BET8-C-F5). */
+  private serve(read: TransparencyRead, args: ReadArguments): Promise<unknown[]> {
+    return read.run(read.auto === true ? leave : this.ask, args);
+  }
+
+  private async against(read: TransparencyRead, args: ReadArguments, served: unknown[], path: string): Promise<void> {
+    const fresh = await this.scope.bypassing(() => read.run(leave, args));
+    if (this.keysStale) {
+      this.keys = undefined;
+      this.keysStale = false;
+    }
     if (!isDeepStrictEqual(served, fresh)) {
       throw new TransparencyViolation(
         `case ${this.caseNumber}, step ${path}: ${read.name} ${JSON.stringify(args)} answered ${JSON.stringify(served)} with the cache and ${JSON.stringify(fresh)} without it`,
@@ -212,17 +257,10 @@ export class TransparencyRunner {
   }
 
   private async write(step: WriteStep): Promise<void> {
+    if (this.keysStale) this.keys = undefined;
     const keys = await this.knownKeys();
-    this.keys = undefined;
+    this.keysStale = true;
     switch (step.kind) {
-      case 'insert-order':
-        return insertOrder(at(keys.clients, step.client), step.total);
-      case 'update-order':
-        return updateOrder(at(keys.orders, step.order), { Total: step.total });
-      case 'move-order':
-        return updateOrder(at(keys.orders, step.order), { client_id: at(keys.clients, step.client) });
-      case 'destroy-order':
-        return destroyOrder(at(keys.orders, step.order));
       case 'insert-item':
         return insertItem(at(keys.orders, step.order), step.qty);
       case 'destroy-item':
@@ -239,10 +277,8 @@ export class TransparencyRunner {
         return bulkUpdate(step.total, step.below);
       case 'bulk-delete-items':
         return bulkDeleteItems(at(keys.orders, step.order));
-      case 'tag-order':
-        return tagOrder(at(keys.orders, step.order), at(keys.tags, step.tag));
-      case 'untag-order':
-        return untagOrder(at(keys.links, step.link));
+      default:
+        return writeOrder(step, keys);
     }
   }
 
@@ -265,6 +301,7 @@ export class TransparencyRunner {
 
   private async reset(): Promise<void> {
     this.keys = undefined;
+    this.keysStale = false;
     for (const table of TABLES) {
       await this.driver.truncate(table);
     }
