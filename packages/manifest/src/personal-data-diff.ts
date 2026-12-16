@@ -31,6 +31,7 @@ function retentionMs(value: string): number | undefined {
 }
 
 function retentionLoosened(before: string | undefined, after: string | undefined): boolean {
+  if (before === after) return false;
   if (before === undefined) return false;
   if (after === undefined) return true;
   const [b, a] = [retentionMs(before), retentionMs(after)];
@@ -43,6 +44,13 @@ const loosened = (before: PersonalDataEntry, after: PersonalDataEntry): boolean 
   retentionLoosened(before.retention, after.retention) ||
   before.retentionFrom !== after.retentionFrom ||
   (after.category === 'credential' && before.category !== 'credential');
+
+/** An added `@PersonalData.Model` with `retentionFrom` moves the start of each existing column retention that names none. */
+const movesInheritedStart = (entry: PersonalDataEntry, before: Map<string, PersonalDataEntry>, head: Manifest): boolean =>
+  entry.subject !== true &&
+  entry.column === undefined &&
+  entry.retentionFrom !== undefined &&
+  (head.personalData ?? []).some((c) => c.model === entry.model && c.column !== undefined && c.retention !== undefined && c.retentionFrom === undefined && before.get(keyOf(c))?.retention !== undefined);
 
 function described(entry: PersonalDataEntry): string {
   const stated = FACETS.flatMap(([name, of]) => {
@@ -63,7 +71,7 @@ export function personalDataChanges(base: Manifest, head: Manifest): PersonalDat
   for (const [id, entry] of after) {
     const old = before.get(id);
     if (old === undefined) {
-      out.push({ kind: 'added', id, breaking: false, detail: `${entry.subject === true ? 'now a data subject' : 'now personal data'}${described(entry)}` });
+      out.push({ kind: 'added', id, breaking: false, ...(movesInheritedStart(entry, before, head) ? { widening: true as const } : {}), detail: `${entry.subject === true ? 'now a data subject' : 'now personal data'}${described(entry)}` });
       continue;
     }
     const moved = FACETS.filter((f) => shown(f, old) !== shown(f, entry)).map((f) => `${f[0]} changed from ${shown(f, old)} to ${shown(f, entry)}`);

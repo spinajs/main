@@ -202,7 +202,7 @@ The `authz` section compares the manifest `authz` sections: entry-point access, 
 | An access resource removed: its lists stop being filtered | no | yes |
 | An access resource added, an ignore comment added or removed, the policy hash changed | no | no |
 
-A route is listed here only when its change widens access or lies where the `permissions` section does not look (an options object, `Public`, `AllowAnonymous`); added and removed routes stay in `routes`. A widening row reads `(widening)` after its detail. When any row widens, the report's second line is `Access: widened, or a widening could not be ruled out (see authz)`. A widening alone never fails `--fail-on breaking`.
+A route is listed here only when its change widens access or lies where the `permissions` section does not look (an options object, `Public`, `AllowAnonymous`); added and removed routes stay in `routes`. A widening row reads `(widening)` after its detail. When any row widens, the report's line after `Result:` is `Access: widened, or a widening could not be ruled out (see authz)` (a personal-data widening has its own line, see [Personal data](#personal-data)). A widening alone never fails `--fail-on breaking`.
 
 ### Authz permissions
 
@@ -241,12 +241,12 @@ The `personalData` section compares the personal-data declarations of `@spinajs/
 
 | Row | Id | Widening | Detail |
 | --- | --- | --- | --- |
-| A declaration appears | any | no | `now personal data (category contact, retention 2y)`, `now a data subject (subjectType user)` |
+| A declaration appears | any | only a `@PersonalData.Model` that adds `retentionFrom` while a column of the model keeps a retention without its own `retentionFrom` | `now personal data (category contact, retention 2y)`, `now a data subject (subjectType user)` |
 | A declaration disappears | `model …`, `column …` | yes | `no longer personal data: export, erasure and retention skip it` |
 | A data subject disappears | `subject <model>` | yes | `no longer a data subject` |
 | A facet changes (`subjectType`, `category`, `erase`, `erasedValue`, `retention`, `retentionFrom`, `purpose`) | any | when loosened, see below | `retention changed from 2y to 7y; purpose changed from shipping to none` |
 
-A changed row is a widening when `erase` goes from `delete` to `blank` (an absent `erase` is `blank`), when `retention` is removed or becomes longer, when `retentionFrom` changes (the diff cannot tell whether the new column starts the period later), or when `category` becomes `credential` (an Art. 15 export leaves such a column out). Retentions are compared in the grammar `@spinajs/privacy` reads: a number with `ms`, `s`, `m`, `h`, `d` or `w` (decimals allowed), or whole years `<n>y` of 365 days, so `90d` to `2160h` is no widening. Any other form, such as `P2Y` or a `?` the build could not read, cannot be compared and counts as a widening.
+A changed row is a widening when `erase` goes from `delete` to `blank` (an absent `erase` is `blank`), when `retention` is removed or becomes longer, when `retentionFrom` changes (the diff cannot tell whether the new column starts the period later), or when `category` becomes `credential` (an Art. 15 export leaves such a column out). Retentions are compared in the grammar `@spinajs/privacy` reads: a number with `ms`, `s`, `m`, `h`, `d` or `w` (decimals allowed), or whole years `<n>y` of 365 days, so `90d` to `2160h` is no widening. Any other form, such as `P2Y`, cannot be compared and counts as a widening. An option the build could not read as a literal is absent from the manifest (`CMP001`), so it compares as not declared: an unreadable head retention counts as removed.
 
 A removed model also removes its declarations: each shows as a widening removal next to the model's own row in `models`.
 

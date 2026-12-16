@@ -47,6 +47,21 @@ describe('diffManifest personalData', () => {
     expect(widened({ retention: '1.5w' }, { retention: '10 D' }), 'retention 1.5w -> 10 D').to.equal(undefined);
     expect(widened({ category: 'contact' }, { category: 'identity' }), 'category contact -> identity').to.equal(undefined);
     expect(widened({ erase: 'blank' }, { erase: 'delete' }), 'erase blank -> delete').to.equal(undefined);
+    expect(widened({ retention: '1y' }, { retention: '366d' }), 'retention 1y -> 366d').to.equal(true);
+    expect(widened({ retention: '1.5y' }, { retention: '2y' }), 'retention 1.5y is no privacy duration').to.equal(true);
+    expect(widened({ retention: '2y' }, { retention: '1.5y' }), 'retention 2y -> 1.5y, no privacy duration').to.equal(true);
+    expect(widened({ retention: '1y' }, { retention: '365d' }), 'retention 1y -> 365d').to.equal(undefined);
+    expect(widened({ category: 'contact' }, { category: 'contact', retention: '2y' }), 'retention added').to.equal(undefined);
+    expect(widened({ category: 'credential', purpose: 'a' }, { category: 'credential', purpose: 'b' }), 'credential stays credential').to.equal(undefined);
+    expect(widened({ retention: 'P2Y', purpose: 'a' }, { retention: 'P2Y', purpose: 'b' }), 'unparseable retention unchanged').to.equal(undefined);
+  });
+
+  it('flags an added model retentionFrom that moves the start of an inherited column retention', () => {
+    const col = column('app:Order', 'DeliveryAddress', { category: 'address', retention: '2y' });
+    const added = rows(declared(col), declared({ model: 'app:Order', retentionFrom: 'ClosedAt', source: src() }, col));
+    expect(added.map((c) => [c.id, c.widening])).to.deep.equal([['model app:Order', true]]);
+    const own = column('app:Order', 'DeliveryAddress', { category: 'address', retention: '2y', retentionFrom: 'CreatedAt' });
+    expect(rows(declared(own), declared({ model: 'app:Order', retentionFrom: 'ClosedAt', source: src() }, own))[0]?.widening).to.equal(undefined);
   });
 
   it('joins the changed facets of one entry into one row', () => {
@@ -72,6 +87,13 @@ describe('diffManifest personalData', () => {
       const md = renderMarkdown(loosened);
       expect(md).to.contain('Personal data: a declaration was removed or loosened (see personalData)');
       expect(md).to.not.contain('Access:');
+    });
+
+    it('prints no personal-data line for an access widening alone', () => {
+      const permissions: AuthzPermissionInput = { rows: [{ holder: 'role:clerk', permission: 'order:read', before: 'never', after: 'always', widening: true }] };
+      const md = renderMarkdown(diffManifest(manifestWith(), manifestWith(), { permissions }));
+      expect(md).to.contain('Access: widened');
+      expect(md).to.not.contain('Personal data:');
     });
 
     it('prints both reasons when access and personal data both widen', () => {
