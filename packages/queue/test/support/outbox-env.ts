@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { Bootstrapper, Constructor, DI, Injectable, PerInstanceCheck, type ContainerSnapshot } from '@spinajs/di';
 import { Clock, DbTimeSource, DurableSystemClock, FaultInjector, type FaultPointName } from '@spinajs/durable';
@@ -118,11 +119,13 @@ export interface OutboxEnvOptions {
   bootstrap?: boolean;
   /** Registrations of one test, made after the defaults and before anything resolves. */
   register?: () => void;
+  /** One sqlite file per connection in this folder instead of :memory:, for a test that starts another process. */
+  dbDir?: string;
 }
 
-const sqlite = (name: string) => ({
+const sqlite = (name: string, dbDir?: string) => ({
   Driver: 'orm-driver-sqlite',
-  Filename: ':memory:',
+  Filename: dbDir ? join(dbDir, `${name}.sqlite`) : ':memory:',
   Name: name,
   Migration: { OnStartup: true, Table: 'orm_migrations', Transaction: { Mode: MigrationTransactionMode.PerMigration } },
 });
@@ -157,7 +160,7 @@ class OutboxConf extends FrameworkConfiguration {
   protected onLoad() {
     return {
       logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget', layout: '{message}' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
-      db: { DefaultConnection: 'orders', Connections: [sqlite('orders'), sqlite('billing'), sqlite('queue')] },
+      db: { DefaultConnection: 'orders', Connections: [sqlite('orders', current.dbDir), sqlite('billing', current.dbDir), sqlite('queue', current.dbDir)] },
       queue: {
         default: 'bus-a',
         routing: current.routing ?? {},
