@@ -1956,6 +1956,11 @@ export abstract class DropPolicyCompiler implements IQueryCompiler {
 }
 
 @NewInstance()
+export abstract class RowSecurityCompiler implements IQueryCompiler {
+  public abstract compile(): ICompilerOutput;
+}
+
+@NewInstance()
 export abstract class CreateDatabaseCompiler implements IQueryCompiler {
   public abstract compile(): ICompilerOutput;
 }

@@ -9,6 +9,7 @@ import { QueryBuilder } from '../base.js';
 import { TableQueryBuilder, CloneTableQueryBuilder, AlterTableQueryBuilder, DropTableQueryBuilder, TableExistsQueryBuilder } from './table.js';
 import { CreateViewQueryBuilder, DropViewQueryBuilder } from './view.js';
 import { CreatePolicyQueryBuilder, DropPolicyQueryBuilder } from './policy.js';
+import { RowSecurityQueryBuilder } from './row-security.js';
 import { CreateDatabaseQueryBuilder, DropDatabaseQueryBuilder } from './database.js';
 import { EventQueryBuilder, DropEventQueryBuilder } from './event.js';
 
@@ -60,6 +61,10 @@ export class SchemaQueryBuilder {
 
   public dropPolicy(name: string, table: string) {
     return new DropPolicyQueryBuilder(this.container, this.driver, name, table);
+  }
+
+  public rowSecurity(table: string) {
+    return new RowSecurityQueryBuilder(this.container, this.driver, table);
   }
 
   /**

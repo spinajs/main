@@ -2,10 +2,11 @@
 import { NewInstance, Inject, Container, IContainer, Autoinject } from '@spinajs/di';
 import { InvalidArgument, MethodNotImplemented, NotSupported } from '@spinajs/exceptions';
 import { Logger, Log } from '@spinajs/log';
-import { ICompilerOutput, SessionSettingsQueryBuilder, SessionSettingsQueryCompiler, RawQuery, OnDuplicateQueryBuilder, InsertQueryBuilder, TableExistsCompiler, TableExistsQueryBuilder, SchemaExistsCompiler, SchemaExistsQueryBuilder, TablesInCompiler, TablesInQueryBuilder, OrmException, LimitQueryCompiler, LimitBuilder, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, IdentifierQuoter, ColumnQueryCompiler, TableAliasCompiler, CreateViewQueryBuilder, TableCloneQueryCompiler, CloneTableQueryBuilder, CreatePolicyCompiler, CreatePolicyQueryBuilder, DropPolicyCompiler, DropPolicyQueryBuilder, LiteralQuoter, asExecutionBuild } from '@spinajs/orm';
+import { ICompilerOutput, SessionSettingsQueryBuilder, SessionSettingsQueryCompiler, RawQuery, OnDuplicateQueryBuilder, InsertQueryBuilder, TableExistsCompiler, TableExistsQueryBuilder, SchemaExistsCompiler, SchemaExistsQueryBuilder, TablesInCompiler, TablesInQueryBuilder, OrmException, LimitQueryCompiler, LimitBuilder, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, IdentifierQuoter, ColumnQueryCompiler, TableAliasCompiler, CreateViewQueryBuilder, TableCloneQueryCompiler, CloneTableQueryBuilder, CreatePolicyCompiler, CreatePolicyQueryBuilder, DropPolicyCompiler, DropPolicyQueryBuilder, RowSecurityCompiler, RowSecurityQueryBuilder, LiteralQuoter, asExecutionBuild } from '@spinajs/orm';
 import { SqlInsertQueryCompiler, SqlColumnQueryCompiler, SqlAlterColumnQueryCompiler, SqlOnDuplicateQueryCompiler, SqlDefaultValueBuilder, escapeStringLiteral, assertCharsetName, SqlCreateViewQueryCompiler, SqlIndexQueryCompiler, SqlWhereCompiler, inlineBindings } from '@spinajs/orm-sql';
 import _ from 'lodash';
 import { PostgresNowExpression } from './statements.js';
+import { policiesExist } from './catalog.js';
 
 @NewInstance()
 export class PostgresTableExistsCompiler implements TableExistsCompiler {
@@ -552,6 +553,32 @@ export class PostgresDropPolicyCompiler extends DropPolicyCompiler {
   public compile(): ICompilerOutput {
     const b = this.builder;
     return { expression: `DROP POLICY ${b.Exists ? 'IF EXISTS ' : ''}${this.Quoter.quote(b.Name)} ON ${this.container.resolve(TableAliasCompiler).compile(b)}`, bindings: [] };
+  }
+}
+
+@NewInstance()
+@Inject(Container)
+export class PostgresRowSecurityCompiler extends RowSecurityCompiler {
+  @Autoinject(LiteralQuoter)
+  public Literals: LiteralQuoter;
+
+  constructor(protected container: IContainer, protected builder: RowSecurityQueryBuilder) {
+    super();
+  }
+
+  public compile(): ICompilerOutput {
+    const b = this.builder;
+    const table = this.container.resolve(TableAliasCompiler).compile(b);
+    const switches = [b.Enabled === true ? 'ENABLE' : undefined, b.Forced === undefined ? undefined : b.Forced ? 'FORCE' : 'NO FORCE', b.Enabled === false ? 'DISABLE' : undefined].filter((s) => s !== undefined);
+    const alter = `ALTER TABLE ${table} ${switches.map((s) => `${s} ROW LEVEL SECURITY`).join(', ')}`;
+    if (!b.OnlyWithoutPolicies) return { expression: alter, bindings: [] };
+
+    const policies = policiesExist(table);
+    const body = `BEGIN IF NOT ${inlineBindings(policies.sql, policies.bindings, this.Literals)} THEN ${alter}; END IF; END`;
+    // A quoted table name may hold '$$', which would end a plain dollar quote.
+    let tag = '$$';
+    for (let n = 0; body.includes(tag); n++) tag = `$do${n}$`;
+    return { expression: `DO ${tag} ${body} ${tag}`, bindings: [] };
   }
 }
 
