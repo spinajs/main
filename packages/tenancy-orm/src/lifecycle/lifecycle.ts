@@ -91,14 +91,17 @@ function sameInput(row: TenantModel, plan: ProvisionPlan): boolean {
 
 /**
  * The operation's first record write. A move to active takes no lease and may commit after admit's read, so a deletion's
- * also needs the state admit read; when it wrote nothing, admit on the row as it is now names why.
+ * first write also needs the state that admit read; when it wrote nothing, admit on the row as it is now names why.
  */
 async function firstWrite(write: (fence: Readonly<Record<string, unknown>>) => Promise<void>, kind: LifecycleOperationKind, lease: LifecycleLease, row: TenantModel, admit?: (row: TenantModel) => void): Promise<void> {
   if (kind !== 'delete') return write(lease.fence);
   try {
     await write({ ...lease.fence, state: row.state });
   } catch (err) {
-    if (err instanceof ConcurrencyConflict) admit?.(await requireRow(row.id));
+    if (!(err instanceof ConcurrencyConflict)) throw err;
+    const current = await requireRow(row.id);
+    admit?.(current);
+    if (current.state !== row.state) throw new ConcurrencyConflict(`tenancy-orm: tenant "${row.id}" moved from ${row.state} to ${current.state} while its deletion started; run the deletion again`);
     throw err;
   }
 }

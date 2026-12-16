@@ -43,10 +43,11 @@ await lifecycle.delete('acme', { reason: 'contract ended, ticket 4711', keepExpo
 ```
 
 A deletion cannot be undone. It needs a reason and a suspended tenant (an active one is refused; a `provisioning`
-one whose provisioning failed for good may be deleted too). A resume or a move to `active` that commits after the
-deletion read the tenant under its lease is refused by the deletion's first record write, which also needs the state
-it read: the deletion fails with "is active; suspend it first" and leaves no started deletion on the tenant. It runs
-these steps, each written down and skipped when the deletion runs again:
+one whose provisioning failed for good may be deleted too). If a resume or a move to `active` commits after the
+deletion read the tenant under its lease, the deletion's first record write, which also needs the state it read,
+changes nothing: the deletion fails with "is active; suspend it first", the tenant stays `active`, and no started
+deletion is left on it. A move to another state by hand in that window fails the deletion with a `ConcurrencyConflict`
+that names the move; run the deletion again. It runs these steps, each written down and skipped when the deletion runs again:
 
 | Step | What is removed |
 |---|---|

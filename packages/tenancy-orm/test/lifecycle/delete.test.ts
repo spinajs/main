@@ -2,13 +2,13 @@ import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { DI } from '@spinajs/di';
-import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
+import { ConcurrencyConflict, InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import type { TestApp } from '@spinajs/testing';
 import { Orm } from '@spinajs/orm';
 import { TenantDataPart, TenantExportStore, TenantUnavailable, admitTenant, currentTenant, runAcrossTenants, runInTenant } from '@spinajs/tenancy';
 import type { TenantDataPartContext } from '@spinajs/tenancy';
 
-import { DefaultTenantLifecycle, TenantDeletionStopped, TenantLifecycle, TenantLifecycleEvents, TenantStateService } from '../../src/index.js';
+import { DefaultTenantLifecycle, TENANTS_TABLE, TenantDeletionStopped, TenantLifecycle, TenantLifecycleEvents, TenantStateService } from '../../src/index.js';
 import type { LifecycleOperationKind, LifecycleSteps, TenantLifecycleState, TenantModel } from '../../src/index.js';
 import type { LifecycleLease } from '../../src/lifecycle/lease.js';
 import { requireRow, tenancyDriver } from '../../src/lifecycle/record.js';
@@ -317,6 +317,27 @@ describe('a deletion overtaken by a move to active after it read the row under t
     expect([row.state, row.lifecycleRecord().operation?.kind]).to.deep.eq(['active', 'provision']);
 
     await lifecycle.suspend('acme', 'unpaid');
+    await lifecycle.delete('acme', { reason: 'contract ended' });
+    expect((await requireRow('acme')).state).to.eq('deleted');
+  });
+
+  it('refuses with the takeover conflict when another process took the lease before the first write, and moves nothing', async () => {
+    await seedTenant({ id: 'acme', state: 'suspended' });
+    ActivatedAfterAdmit.activation = async () => (await tenancyDriver()).update().in(TENANTS_TABLE).update({ lifecycle_owner: 'another-process' }).where('id', 'acme');
+
+    await expect(lifecycle.delete('acme', { reason: 'contract ended' })).to.be.rejectedWith(ConcurrencyConflict, 'tenant "acme" was taken over by another lifecycle operation');
+    const row = await requireRow('acme');
+    expect([row.state, row.lifecycleRecord().operation]).to.deep.eq(['suspended', undefined]);
+  });
+
+  it('names the move when the tenant was moved to another state by hand, and finishes when run again', async () => {
+    await seedTenant({ id: 'acme', state: 'suspended' });
+    const states = await DI.resolve(TenantStateService);
+    ActivatedAfterAdmit.activation = () => states.transition('acme', 'deleting');
+
+    await expect(lifecycle.delete('acme', { reason: 'contract ended' })).to.be.rejectedWith(ConcurrencyConflict, 'tenant "acme" moved from suspended to deleting while its deletion started; run the deletion again');
+    expect((await requireRow('acme')).lifecycleRecord().operation).to.eq(undefined);
+
     await lifecycle.delete('acme', { reason: 'contract ended' });
     expect((await requireRow('acme')).state).to.eq('deleted');
   });
