@@ -130,6 +130,24 @@ Take any `IWhereBuilder` or `IOrderByBuilder` and the model descriptor (`Model.g
 
 All four except `orderByPk` throw `OrmException` for a model without a primary key. A composite value is an array in key order or an object keyed by column name.
 
+#### Conditions on session settings
+
+Three conditions read a setting that `ConnectionSessionSettings` set for the transaction. They are meant for SQL the database stores and runs later for every session, such as a row level security policy. Postgres and PGlite only; other drivers throw `NotSupported` when the query compiles.
+
+| Method | Setting holds | Emits on PostgreSQL |
+| --- | --- | --- |
+| `whereInSessionList(column, setting)` | a JSON array of strings, `["a", "b"]` | `column IN (SELECT jsonb_array_elements_text(...))` |
+| `whereInSessionRecords(fields, setting, where?)` | a JSON array of objects, `[{ "type": "user", "id": "7" }]` | `(col1, col2) IN (SELECT e->>'type', e->>'id' FROM jsonb_array_elements(...) AS e WHERE e->>'kind' = ?)` |
+| `whereSessionSetting(setting, value)` | text | `current_setting(setting, true) = ?` |
+
+```ts
+query.whereInSessionList('OwnerKey', 'app.subject_keys');
+query.whereInSessionRecords({ type: 'OwnerType', id: Wrapper.Text('OwnerId') }, 'app.principals', { tenant: 't1' });
+query.whereSessionSetting('app.bypass', 'on');
+```
+
+Both list conditions compare text, since the setting holds JSON strings: wrap a non-text column with `Wrapper.Text()`, or Postgres fails on a uuid or integer column. `fields` maps a field of each object to a column. `where` names field values the object must have; they are bound. Columns are qualified like `whereColumn()` columns. An unset or empty list setting is an empty list and matches no row. A setting name is a dotted identifier (`app.user`) and a field name an identifier; anything else, or `whereInSessionRecords()` with no field, throws `InvalidArgument`.
+
 ### Columns and aggregates
 
 Available on `SelectQueryBuilder`. `InsertQueryBuilder` shares `columns()` and `clearColumns()`.

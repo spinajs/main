@@ -1,6 +1,7 @@
-import { Container, IContainer, Inject, NewInstance } from '@spinajs/di';
-import { IdentifierQuoter, NowExpression, OrmDriver } from '@spinajs/orm';
-import { SqlDateTimeWrapper, SqlInStatement, SqlJoinStatement, SqlLiteralQuoter } from '@spinajs/orm-sql';
+import { Autoinject, Container, IContainer, Inject, NewInstance } from '@spinajs/di';
+import { IdentifierQuoter, NowExpression, OrmDriver, SessionSettingStatement, Wrap, qualifierOf } from '@spinajs/orm';
+import type { IQueryStatement, IQueryStatementResult, QueryBuilder, SelectQueryBuilder, WhereBuilder, WrapStatement } from '@spinajs/orm';
+import { _columnWrap, SqlDateTimeWrapper, SqlInStatement, SqlJoinStatement, SqlLiteralQuoter } from '@spinajs/orm-sql';
 import pg from 'pg';
 import { hasSearchPathList, searchPathOf } from './search-path.js';
 
@@ -92,5 +93,47 @@ export class PostgresDateTimeWrapper extends SqlDateTimeWrapper {
   public wrap(): string {
     const column = this._tableAlias ? `${this.Quoter.quote(this._tableAlias)}.${this.Quoter.quote(this._value as string)}` : this.Quoter.quote(this._value as string);
     return `CAST(${column} AS TIMESTAMP)`;
+  }
+}
+
+const jsonArraySetting = (name: string): string => `COALESCE(NULLIF(current_setting('${name}', true), ''), '[]')::jsonb`;
+
+/** Reads the setting with current_setting(name, true): an unset one is NULL, an empty or unset list matches no row. */
+@NewInstance()
+export class PostgresSessionSettingStatement extends SessionSettingStatement {
+  @Autoinject(IdentifierQuoter)
+  public Quoter: IdentifierQuoter;
+
+  public build(): IQueryStatementResult {
+    const match = this.Match;
+
+    if (match.kind === 'equals') {
+      return { Bindings: [match.value], Statements: [`current_setting('${this.Setting}', true) = ?`] };
+    }
+
+    if (match.kind === 'list') {
+      return { Bindings: [], Statements: [`${this.column(match.column)} IN (SELECT jsonb_array_elements_text(${jsonArraySetting(this.Setting)}))`] };
+    }
+
+    const names = Object.keys(match.fields);
+    const filters = Object.keys(match.where);
+    const left = names.map((n) => this.column(match.fields[n]));
+    const where = filters.length === 0 ? '' : ` WHERE ${filters.map((n) => `e->>'${n}' = ?`).join(' AND ')}`;
+
+    return {
+      Bindings: filters.map((n) => match.where[n]),
+      Statements: [`${left.length === 1 ? left[0] : `(${left.join(', ')})`} IN (SELECT ${names.map((n) => `e->>'${n}'`).join(', ')} FROM jsonb_array_elements(${jsonArraySetting(this.Setting)}) AS e${where})`],
+    };
+  }
+
+  public clone<T extends QueryBuilder | SelectQueryBuilder | WhereBuilder<any>>(parent?: T): IQueryStatement {
+    const copy = new PostgresSessionSettingStatement(this.Setting, this.Match, (parent ?? this._builder) as WhereBuilder<any>);
+    copy.Quoter = this.Quoter;
+    return copy;
+  }
+
+  private column(column: string | Wrap): string {
+    const qualifier = qualifierOf(this._builder);
+    return column instanceof Wrap ? this._builder.Container.resolve<WrapStatement>(column.Wrapper, [column.Column, qualifier]).wrap() : _columnWrap(this.Quoter, column, qualifier);
   }
 }

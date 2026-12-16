@@ -47,4 +47,9 @@ describe('session settings on a dialect without them', () => {
     await expect(connection().transaction(async () => (ran = true))).to.be.rejectedWith(NotSupported);
     expect(ran).to.equal(false);
   });
+
+  it('refuses a condition on a session setting, naming the setting', () => {
+    const query = connection().select().from('docs').whereInSessionList('owner', 'spina.keys');
+    expect(() => query.toDB()).to.throw(NotSupported, /spina\.keys/);
+  });
 });

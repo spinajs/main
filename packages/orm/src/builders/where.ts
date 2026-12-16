@@ -7,7 +7,7 @@ import { WhereBoolean, SqlOperator } from '../enums.js';
 import type { Op } from '../enums.js';
 import { RelationType } from '../interfaces.js';
 import type { IWhereBuilder, ISelectQueryBuilder, IRelationDescriptor, WhereBranch } from '../interfaces.js';
-import { BetweenStatement, ExactlyStatement, ExistsQueryStatement, InQueryStatement, InSetStatement, InStatement, StartsWithStatement, RawQueryStatement, WhereQueryStatement, WhereStatement, Wrap, LazyQueryStatement, ColumnCompareStatement } from '../statements.js';
+import { BetweenStatement, ExactlyStatement, ExistsQueryStatement, InQueryStatement, InSetStatement, InStatement, StartsWithStatement, RawQueryStatement, WhereQueryStatement, WhereStatement, Wrap, LazyQueryStatement, ColumnCompareStatement, SessionSettingStatement } from '../statements.js';
 import type { ConcatExpression, IQueryStatement, OuterColumn } from '../statements.js';
 import type { ModelDataWithRelationDataSearchable, PickRelations, Unbox, WhereFunction } from '../types.js';
 import type { ModelBase } from '../model.js';
@@ -697,6 +697,21 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
   public whereNotInSet(column: string, val: any[]): this {
     this.pushStatement(this._container.resolve<InSetStatement>(InSetStatement, [column, val, true, this.TableAlias, this._model]));
     return this;
+  }
+
+  /** `column` equals, as text, one element of the JSON array of strings in the transaction-local session setting `setting`; wrap a non-text column with `Wrapper.Text()`. */
+  public whereInSessionList(column: string | Wrap, setting: string): this {
+    return this.pushStatement(this._container.resolve<SessionSettingStatement>(SessionSettingStatement, [setting, { kind: 'list', column }, this]));
+  }
+
+  /** The columns equal, as text, the fields of one object of the JSON array in `setting`; `where` names field values that object must have. */
+  public whereInSessionRecords(fields: Readonly<Record<string, string | Wrap>>, setting: string, where: Readonly<Record<string, string>> = {}): this {
+    return this.pushStatement(this._container.resolve<SessionSettingStatement>(SessionSettingStatement, [setting, { kind: 'records', fields, where }, this]));
+  }
+
+  /** The text of the transaction-local session setting `setting` is `value`. */
+  public whereSessionSetting(setting: string, value: string): this {
+    return this.pushStatement(this._container.resolve<SessionSettingStatement>(SessionSettingStatement, [setting, { kind: 'equals', value }, this]));
   }
 
   public whereColumn(left: string | Wrap, operator: Op, right: string | Wrap | OuterColumn | ConcatExpression): this {
