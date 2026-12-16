@@ -343,7 +343,7 @@ describe("privacy/audit: erase inside the caller's transaction on a connection t
   });
   after(shutdown);
 
-  it('is refused: a table trail forgets on every connection that holds its table, and would join the transaction', async () => {
+  it('is refused: the recorder names every ORM connection, so a transaction on one the erasure does not write is refused too', async () => {
     const remote = (await DI.resolve(Orm)).Connections.get('remote');
     if (!remote) throw new Error('no remote connection');
     await expect(remote.transaction(() => eraseUser(42))).to.be.rejectedWith(PrivacyConfigError, /outside the transaction open on connection remote$/);
