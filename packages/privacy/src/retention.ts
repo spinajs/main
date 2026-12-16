@@ -207,19 +207,19 @@ async function planModel(run: Run, spec: PersonalModelSpec, driver: OrmDriver): 
       const keys = expired.map((r) => valueOf(r, spec.pk));
       for (const k of keys) gone.add(text(k));
       if (keys.length === 0) continue;
-      // `now`: the rows as read just before the write, whose non-key target values win over the plan-time read.
+      // `now`: the rows as read just before the write; a non-key edge matches their target values only.
       const inward: { readonly n: NullifyStep; readonly here: boolean; readonly targets: (of: ReadonlySet<string>, now: ReadonlyMap<string, Row>) => unknown[] }[] = [];
       // The rows each nullify on another connection set to NULL: committed before the delete, so only reported.
       const remote = new Map<NullifyStep, Row[]>();
       for (const n of inwardEdges(run, spec)) {
-        const pairs = n.edge.toColumn === spec.pk ? undefined : await run.rows.where(spec.id, spec.pk, keys, [spec.pk, n.edge.toColumn]);
+        const byValue = n.edge.toColumn !== spec.pk;
         const here = run.rows.driver(n.model) === driver;
         const targets = (d: ReadonlySet<string>, now: ReadonlyMap<string, Row>) =>
-          pairs ? pairs.filter((r) => d.has(text(valueOf(r, spec.pk)))).map((r) => valueOf(now.get(text(valueOf(r, spec.pk))) ?? r, n.edge.toColumn)) : keys.filter((k) => d.has(text(k)));
+          byValue ? [...now].filter(([k]) => d.has(k)).map(([, r]) => valueOf(r, n.edge.toColumn)) : keys.filter((k) => d.has(text(k)));
         inward.push({ n, here, targets });
         if (here || (await nullifyKeys(run.rows, n, new Map([[spec.id, keys]]))).length === 0) continue;
         // On another connection the nullify commits before the delete, so its keys are read again just before it.
-        const fresh = async () => byKey(await stillExpired(run, spec, x, keys, pairs ? [n.edge.toColumn] : []));
+        const fresh = async () => byKey(await stillExpired(run, spec, x, keys, byValue ? [n.edge.toColumn] : []));
         const pk = run.rows.pk(n.model);
         planned.elsewhere.push({
           driver: run.rows.driver(n.model),

@@ -328,6 +328,24 @@ describe('retention of particular rows, and racing another writer', function () 
     expect(notes?.map((n) => n.SubscriptionEmail)).to.deep.eq(['old@example.com', null]);
   });
 
+  it('fails the model when a reference on another connection holds the non-key value the transaction reads after its nullify', async () => {
+    concurrent = {
+      model: 'RemoteSubscriptionNote',
+      write: async () => {
+        await (await sqlite()).update().in('subscriptions').update({ Email: 'new@example.com' }).where('Id', 1);
+        await (await DI.resolve(Orm)).Connections.get('remote')?.insert().into('remote_subscription_notes').values([{ Id: 2, SubscriptionEmail: 'new@example.com' }]);
+      },
+    };
+    await boot({ extra: [Subscription, RemoteSubscriptionNote], register: (c: IContainer) => c.register(ConcurrentWriter).as(QueryMiddleware) });
+    await seed({ subscriptions: [{ Id: 1, Email: 'old@example.com', CreatedAt: ago(366) }] });
+    const remote = (await DI.resolve(Orm)).Connections.get('remote');
+    await remote?.insert().into('remote_subscription_notes').values([{ Id: 1, SubscriptionEmail: 'old@example.com' }]);
+    const err = await retain().catch((e: unknown) => e);
+    expect(err).to.be.instanceOf(RetentionFailed);
+    expect((err as RetentionFailed).result.failed.Subscription).to.match(/RemoteSubscriptionNote rows 2 still referencing deleted Subscription rows/);
+    expect(await row('subscriptions', 1)).to.include({ Email: 'new@example.com' });
+  });
+
   it('fails the model when a row referencing a deleted row was written after the keys were read', async () => {
     concurrent = { model: 'Newsletter', write: async () => await (await sqlite()).insert().into('newsletter_tags').values([{ Id: 9, NewsletterId: 20, Label: 'late' }]) };
     await boot({ extra: NewsletterTag, register: (c: IContainer) => c.register(ConcurrentWriter).as(QueryMiddleware) });

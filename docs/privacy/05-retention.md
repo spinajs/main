@@ -93,8 +93,8 @@ Make the key nullable to let the rows go: retention deletes the rows of the expi
 reference them.
 
 A key into a column other than the primary key (`SubscriptionNote.SubscriptionEmail` into `Subscription.Email`) is
-matched against the value the deleted row holds when the transaction reads it again, not the value the run planned
-with: a reference to an email changed during the run is set to `NULL`, and one to the email it held before is left,
+matched against the value the deleted row holds when the transaction reads it again (on another connection: when it
+is read again just before that connection's nullify), not the value the run planned with: a reference to an email changed during the run is set to `NULL`, and one to the email it held before is left,
 since that value may belong to another row by then.
 
 ## Refusals and failures
