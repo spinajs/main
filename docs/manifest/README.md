@@ -216,7 +216,7 @@ A tool that reads the section uses the same rules the merge does: `entryTenancie
 | `@PersonalData.Model(options)` | no `column`; `erase`, `retention`, `retentionFrom`, `purpose` |
 | `@PersonalData(options)` on a column, `registerPersonalData(Model, column, options)` | `column`, `category`, `erasedValue`, `retention`, `retentionFrom`, `purpose` |
 
-`erasedValue` is `unique` for `erasedValue: 'unique'` (erasure writes a value per row, for a column under a unique index) and `constant` for any other literal; the value itself is not recorded.
+`erasedValue` is `unique` for `erasedValue: 'unique'` (erasure writes a value per row, for a column under a unique index) and `constant` for any other literal; the value itself is not recorded. `manifest:diff` compares the section and flags a removed or loosened declaration as a widening (see [Personal data](diff-and-ci.md#personal-data)).
 
 ### Data map
 
