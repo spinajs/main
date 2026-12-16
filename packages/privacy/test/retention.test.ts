@@ -461,4 +461,20 @@ describe('retention under a filter of the caller', function () {
       }
     });
   }
+
+  it('fails the model when a row hidden by a filter of the caller is refreshed after its references were nullified', async () => {
+    hidden = { model: 'Newsletter', id: 20 };
+    concurrent = { model: 'NewsletterTag', write: async () => await (await sqlite()).update().in('newsletters').update({ SubscribedAt: NOW.toISOString() }).where('Id', 20) };
+    await boot({
+      extra: NewsletterTag,
+      register: (c: IContainer) => {
+        c.register(FlaggingCaptureScope).as(CaptureReadScope);
+        c.register(HidesARow).as(QueryMiddleware);
+        c.register(ConcurrentWriter).as(QueryMiddleware);
+      },
+    });
+    await seed({ newsletters: [{ Id: 20, UserId: 42, Email: 'ann@example.com', SubscribedAt: ago(366) }], newsletter_tags: [{ Id: 1, NewsletterId: 20, Label: 'vip' }] });
+    expect((await failure(retain())).result.failed.Newsletter).to.match(/rows 20 were refreshed after their references were read; rolled back/);
+    expect(await row('newsletter_tags', 1)).to.include({ NewsletterId: 20 });
+  });
 });
