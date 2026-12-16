@@ -162,9 +162,10 @@ function reachedThroughDeletes(plan: ErasurePlan): [string, string][] {
 
 /**
  * One transaction per connection. A connection whose rows are reached through rows another connection deletes or
- * unlinks commits first: otherwise a failure between the two leaves rows a rerun cannot find. Among the rest, the order
- * of their first write, with the subject's connection as late as it can go, so a failure elsewhere leaves the subject row
- * for a rerun.
+ * unlinks commits first: otherwise a failure between the two leaves rows a rerun cannot find. Only models this subject
+ * writes rows of order connections: without rows of `first` nothing is lost, without rows of `then` no path is cut.
+ * Among the rest, the order of their first write, with the subject's connection as late as it can go, so a failure
+ * elsewhere leaves the subject row for a rerun.
  */
 function byConnection(e: Erasure, writes: readonly Write[]): Map<OrmDriver, Write[]> {
   const groups = new Map<OrmDriver, Write[]>();
@@ -172,10 +173,12 @@ function byConnection(e: Erasure, writes: readonly Write[]): Map<OrmDriver, Writ
     const driver = e.rows.driver(w.model);
     groups.set(driver, [...(groups.get(driver) ?? []), w]);
   }
+  const keyed = new Set(writes.filter((w) => w.run && w.keys.length > 0).map((w) => w.model));
   const before = new Map<OrmDriver, Set<OrmDriver>>();
   for (const [first, then] of reachedThroughDeletes(e.plan)) {
+    if (!keyed.has(first) || !keyed.has(then)) continue;
     const [a, b] = [e.rows.driver(first), e.rows.driver(then)];
-    if (a !== b && groups.has(a) && groups.has(b)) before.set(b, (before.get(b) ?? new Set()).add(a));
+    if (a !== b) before.set(b, (before.get(b) ?? new Set()).add(a));
   }
   const subject = e.rows.driver(e.plan.subject);
   const order: OrmDriver[] = [];
@@ -192,6 +195,15 @@ function byConnection(e: Erasure, writes: readonly Write[]): Map<OrmDriver, Writ
   return new Map(order.map((d) => [d, groups.get(d) ?? []]));
 }
 
+/** A nested `transaction()` is a savepoint: the report and the listeners would claim writes the caller may still roll back. */
+export function refuseCallerTransaction(drivers: Iterable<OrmDriver>): void {
+  for (const driver of drivers) {
+    if (driver.CurrentTransaction !== undefined) {
+      throw new PrivacyConfigError(`privacy: erase() commits on each connection and tells its listeners after the commits; call it outside the transaction open on connection ${driver.Options.Name}`);
+    }
+  }
+}
+
 function stepReport(e: Erasure, w: Write, rows: number, committed: boolean): ErasureStepReport {
   return { model: w.model, table: e.graph.models.get(w.model)?.table ?? w.model, action: w.action, rows, connection: e.graph.models.get(w.model)?.connection, committed, keys: w.keys.map((k) => e.rows.keyTextOf(w.model, k)) };
 }
@@ -206,6 +218,7 @@ export async function erase(e: Erasure, options: EraseOptions = {}): Promise<Era
   // Before the dry-run return: the connection order refuses too.
   const groups = byConnection(e, writes);
   if (options.dryRun === true) return { subject: e.subject, dryRun: true, scope: e.scope, steps: writes.map((w) => stepReport(e, w, w.keys.length, false)) };
+  refuseCallerTransaction(groups.keys());
   const written = new Map<Write, number>();
   let failure: { readonly connection: string; readonly error: unknown } | undefined;
   for (const [driver, group] of groups) {
