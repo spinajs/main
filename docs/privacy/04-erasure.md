@@ -192,7 +192,9 @@ const report = await runAcrossTenants('erasure request 17', () => privacy().eras
 - **Columns.** tenancy-orm reads the columns of schema-mode models from an active tenant's schema, at boot without
   waiting. `erase()` and `export()` wait for that read first, so the first call of a fresh process (a CLI run) sees the
   nullability of their keys. With no active tenant to read from, a nullable key stays unknown and blocks the plan; the
-  refusal names the models whose columns were not read.
+  refusal names the models whose columns were not read. `plan()` is synchronous and does not wait: in a fresh process
+  await `DI.resolve(PersonalDataScope).ready()` before it, or its preview can show such a key as blocked while
+  `erase()` succeeds.
 - **Order.** The refusals of the whole plan run first. Then the global part's keys are read, its connection order and
   the caller-transaction refusal run, all before any tenant is written. On this route that refusal also stops a dry
   run on the tenants' base connections: inside a tenant, tenancy-orm refuses every statement while the caller holds a

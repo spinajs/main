@@ -27,6 +27,10 @@ import type { ErasureScope } from './scope.js';
  * the authorization filters of the ORM, so expose it only behind an access check of your own.
  */
 export abstract class PrivacyService {
+  /**
+   * The plan from the columns known now. It does not await PersonalDataScope.ready(): in a fresh process await that
+   * first, or a schema-mode model's key may be listed as blocked (unknown-nullability) while erase() erases it.
+   */
   public abstract plan(subjectType: string): ErasurePlan;
   public abstract export(subject: SubjectRef): Promise<SubjectExport>;
   public abstract erase(subject: SubjectRef, options?: EraseOptions): Promise<ErasureReport>;
