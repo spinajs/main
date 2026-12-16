@@ -124,6 +124,49 @@ describe('retention of a model with a model and a column retention', function ()
   });
 });
 
+let concurrent: { readonly model: string; readonly write: () => Promise<unknown> } | undefined;
+
+/** Stands in for another writer: runs once, just before retention's first write of the model. */
+class ConcurrentWriter extends QueryMiddleware {
+  public async beforeQueryExecution(query: QueryBuilder): Promise<void> {
+    const run = concurrent;
+    if (!run || query.Model?.name !== run.model || !(query instanceof UpdateQueryBuilder || query instanceof DeleteQueryBuilder)) return;
+    concurrent = undefined;
+    await run.write();
+  }
+}
+
+describe('retention racing another writer', function () {
+  this.timeout(30000);
+
+  afterEach(shutdown);
+
+  it('leaves a row whose from column moved past the cutoff after the keys were read', async () => {
+    concurrent = { model: 'Contact', write: async () => await (await sqlite()).update().in('contacts').update({ Phone: 'new', CreatedAt: NOW.toISOString() }).where('Id', 1) };
+    await boot({ extra: Contact, register: (c: IContainer) => c.register(ConcurrentWriter).as(QueryMiddleware) });
+    await seed({ contacts: [contact(1, EXPIRED)] });
+    expect(await retain()).to.deep.eq({ blanked: {}, deleted: {}, failed: {} });
+    expect(await row('contacts', 1)).to.include({ Phone: 'new', Handle: 'h1' });
+  });
+
+  it('keeps a row re-subscribed after the keys were read', async () => {
+    concurrent = { model: 'Newsletter', write: async () => await (await sqlite()).update().in('newsletters').update({ SubscribedAt: NOW.toISOString() }).where('Id', 20) };
+    await boot({ extra: NewsletterTag, register: (c: IContainer) => c.register(ConcurrentWriter).as(QueryMiddleware) });
+    await seed({ newsletters: [{ Id: 20, UserId: 42, Email: 'ann@example.com', SubscribedAt: ago(366) }] });
+    expect(await retain()).to.deep.eq({ blanked: {}, deleted: {}, failed: {} });
+    expect(await row('newsletters', 20)).to.include({ Email: 'ann@example.com' });
+  });
+
+  it('fails the model when a row referencing a deleted row was written after the keys were read', async () => {
+    concurrent = { model: 'Newsletter', write: async () => await (await sqlite()).insert().into('newsletter_tags').values([{ Id: 9, NewsletterId: 20, Label: 'late' }]) };
+    await boot({ extra: NewsletterTag, register: (c: IContainer) => c.register(ConcurrentWriter).as(QueryMiddleware) });
+    await seed({ newsletters: [{ Id: 20, UserId: 42, Email: 'ann@example.com', SubscribedAt: ago(366) }] });
+    const err = await failure(retain());
+    expect(err.result.failed.Newsletter).to.match(/NewsletterTag rows 9 still referencing deleted Newsletter rows through NewsletterId/);
+    expect(await row('newsletters', 20)).to.include({ Email: 'ann@example.com' });
+  });
+});
+
 describe('retention with a blocked inward edge', function () {
   this.timeout(30000);
 

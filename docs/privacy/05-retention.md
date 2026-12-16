@@ -59,12 +59,15 @@ Per model, with its retention:
 2. A row whose personal columns already hold their erased values is skipped, so a daily run writes only new expiries and
    the history trail records only real changes.
 3. The columns are blanked to their erased values, or the rows of an `erase: 'delete'` model are deleted, as the caller,
-   in one transaction of the model's connection. When a write reaches fewer rows than were read (a filter of the
-   caller kept some), the model fails and its transaction rolls back.
+   in one transaction of the model's connection. Each write repeats the cutoff, so a row whose `from` column moved past
+   it since the read (a contact changed, a newsletter re-subscribed) is left as it is. Inside the transaction the written
+   keys are read again: a row still expired and not erased (a filter of the caller kept it from the write), or a row
+   still referencing a deleted row (also one written since the read), fails the model and rolls its transaction back.
 4. `retained` is told to the `PrivacyListener`s, awaited, with the keys of the written rows as text
    (`{ type: 'retained', model, table, keys }`); `@spinajs/privacy/audit` forgets their history with it.
 
-A column retention blanks that column only; a model retention blanks every personal column of the row, or deletes it.
+A column retention blanks that column only; a model retention blanks every personal column of the row, or deletes it. A row
+past both a model retention of an `erase: 'delete'` model and a column retention is deleted, not blanked first.
 
 ### Deleted rows and the keys that point at them
 
