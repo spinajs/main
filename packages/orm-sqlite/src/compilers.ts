@@ -2,8 +2,8 @@
 /* eslint-disable prettier/prettier */
 
 import { SqlColumnQueryCompiler, SqlTableQueryCompiler, SqlOnDuplicateQueryCompiler, SqlInsertQueryCompiler, SqlAlterColumnQueryCompiler, SqlCreateViewQueryCompiler, SqlLimitQueryCompiler, escapeStringLiteral, SqlIndexQueryCompiler } from '@spinajs/orm-sql';
-import { ICompilerOutput, OrderByBuilder, OrderByQueryCompiler, RawQuery, OnDuplicateQueryBuilder, ColumnStatement, InsertQueryBuilder, TableExistsCompiler, TableExistsQueryBuilder, OrmException, TableQueryCompiler, TableQueryBuilder, TableAliasCompiler, ColumnAlterationType, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, CreateViewQueryBuilder, IdentifierQuoter, extractModelDescriptor, pkColumns, pkGeneration } from '@spinajs/orm';
-import { InvalidArgument, NotSupported } from '@spinajs/exceptions';
+import { ICompilerOutput, OrderByBuilder, OrderByQueryCompiler, RawQuery, OnDuplicateQueryBuilder, ColumnStatement, InsertQueryBuilder, TableExistsCompiler, TableExistsQueryBuilder, OrmException, TableQueryCompiler, TableQueryBuilder, TableAliasCompiler, ColumnAlterationType, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, CreateViewQueryBuilder, IdentifierQuoter, extractModelDescriptor, pkColumns, pkGeneration, SchemaExistsCompiler, SchemaExistsQueryBuilder, TablesInCompiler, TablesInQueryBuilder, TableCloneQueryCompiler, CloneTableQueryBuilder } from '@spinajs/orm';
+import { InvalidArgument, NotSupported, MethodNotImplemented } from '@spinajs/exceptions';
 import { NewInstance, Inject, Container, IContainer, Autoinject } from '@spinajs/di';
 import { Logger, Log } from '@spinajs/log';
 import _ from 'lodash';
