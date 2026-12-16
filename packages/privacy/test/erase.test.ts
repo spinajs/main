@@ -9,7 +9,7 @@ import { runAcrossTenants, runInTenant } from '@spinajs/tenancy';
 
 import { ErasureFailed, PrivacyConfigError, PrivacyListener, privacy } from '../src/index.js';
 import type { ErasureReport, PrivacyEvent } from '../src/index.js';
-import { Alias, LetterPart, MailPart, NewsletterLink, NewsletterTag, RemoteLetter, RemoteNote, RemoteTag, Stamp } from './models/erase.js';
+import { Alias, LabelNote, LetterPart, MailPart, NewsletterLink, NewsletterTag, RemoteLabel, RemoteLetter, RemoteNote, RemoteTag, Stamp, TagNote } from './models/erase.js';
 import { Address, GRAPH_MODELS, Team, TeamMember } from './models/graph.js';
 import { Holder, Spot } from './models/keys.js';
 import { Seat } from './models/refused.js';
@@ -341,6 +341,69 @@ describe('erase across two connections that each delete rows the other reaches t
 
   it('refuses a dry run as it refuses the real run', async () => {
     for (const dryRun of [false, true]) await expect(privacy().erase({ type: 'users', id: 42 }, { allowUnreachable: true, dryRun })).to.be.rejectedWith(PrivacyConfigError, /no order of their commits/);
+  });
+});
+
+describe('erase across two connections whose cycle runs through rows a subject may not have', function () {
+  this.timeout(30000);
+
+  // The plan cycles: tag notes (sqlite) are reached through tags (remote), which are reached through deleted newsletters (sqlite).
+  before(async () => {
+    await boot({ extra: [RemoteTag, TagNote] });
+    await seed({
+      users: [{ Id: 42, Email: 'ann@example.com', Name: 'Ann' }, { Id: 7, Email: 'bob@example.com', Name: 'Bob' }, { Id: 43, Email: 'dan@example.com', Name: 'Dan' }],
+      newsletters: [{ Id: 20, UserId: 42, Email: 'ann@example.com', SubscribedAt: '2026-01-01 00:00:00' }, { Id: 22, UserId: 43, Email: 'dan@example.com', SubscribedAt: '2026-01-01 00:00:00' }],
+      tag_notes: [{ Id: 1, TagId: 1, Text: 'note' }],
+    });
+    await (await sqlite('remote')).insert().into('remote_tags').values([{ Id: 1, NewsletterId: 20, Text: 'tag' }, { Id: 2, NewsletterId: 22, Text: 'tag' }]);
+  });
+  after(shutdown);
+
+  const remoteTag = async (id: number): Promise<Row | undefined> => (await (await sqlite('remote')).select<Row[]>().from('remote_tags').where('Id', id))[0];
+  const dryRun = (id: number): Promise<ErasureReport> => privacy().erase({ type: 'users', id }, { allowUnreachable: true, dryRun: true });
+
+  it('refuses a user with rows on both sides of the cycle, in a dry run too, and writes nothing', async () => {
+    await expect(eraseUser(42)).to.be.rejectedWith(PrivacyConfigError, /no order of their commits/);
+    await expect(dryRun(42)).to.be.rejectedWith(PrivacyConfigError, /no order of their commits/);
+    expect(await row('users', 42)).to.include({ Email: 'ann@example.com' });
+    expect(await row('newsletters', 20)).to.include({ UserId: 42 });
+    expect(await row('tag_notes', 1)).to.include({ Text: 'note' });
+    expect(await remoteTag(1)).to.include({ NewsletterId: 20, Text: 'tag' });
+  });
+
+  it('erases a user with no newsletter: no row of theirs lies in the cycle', async () => {
+    expect(step(await dryRun(7), 'User')?.rows).to.eq(1);
+    const report = await eraseUser(7);
+    expect(step(report, 'User')?.committed).to.eq(true);
+    expect(await row('users', 7)).to.not.include({ Email: 'bob@example.com' });
+  });
+
+  it('erases a user whose newsletter has a tag but no tag note: only the tags order the connections', async () => {
+    expect(step(await dryRun(43), 'RemoteTag', 'nullify')?.rows).to.eq(1);
+    await eraseUser(43);
+    expect(await row('newsletters', 22)).to.eq(undefined);
+    expect(await remoteTag(2)).to.include({ NewsletterId: null, Text: null });
+    expect(await remoteTag(1)).to.include({ NewsletterId: 20, Text: 'tag' });
+  });
+});
+
+describe('erase across two connections whose cycle is cut by a model that is not personal', function () {
+  this.timeout(30000);
+
+  before(async () => {
+    await boot({ extra: [RemoteLabel, LabelNote] });
+    await seed({
+      users: [{ Id: 42, Email: 'ann@example.com', Name: 'Ann' }],
+      newsletters: [{ Id: 20, UserId: 42, Email: 'ann@example.com', SubscribedAt: '2026-01-01 00:00:00' }],
+      label_notes: [{ Id: 1, LabelId: 1, Text: 'note' }],
+    });
+    await (await sqlite('remote')).insert().into('remote_labels').values([{ Id: 1, NewsletterId: 20 }]);
+  });
+  after(shutdown);
+
+  it('refuses: the label is keyed by its nullify write alone', async () => {
+    await expect(eraseUser(42)).to.be.rejectedWith(PrivacyConfigError, /no order of their commits/);
+    expect(await row('label_notes', 1)).to.include({ Text: 'note' });
   });
 });
 
