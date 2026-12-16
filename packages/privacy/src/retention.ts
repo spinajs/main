@@ -2,7 +2,7 @@ import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { Log } from '@spinajs/log-common';
-import { DeleteQueryBuilder, Orm, SelectQueryBuilder, UpdateQueryBuilder, captureReadScope, createQuery } from '@spinajs/orm';
+import { DeleteQueryBuilder, Orm, SelectQueryBuilder, UpdateQueryBuilder, captureReadScope, createQuery, supportsRowLocks } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 
 import { nullifyKeys } from './erase.js';
@@ -147,12 +147,17 @@ async function expiredRows(run: Run, spec: PersonalModelSpec, x: Expiry): Promis
   }
 }
 
-/** The rows of `keys` still past the expiry: a concurrent write may have moved their `from` column since the read. */
-async function stillExpired(run: Run, spec: PersonalModelSpec, x: Expiry, keys: readonly unknown[], columns: readonly string[]): Promise<Row[]> {
+/**
+ * The rows of `keys` still past the expiry: a concurrent write may have moved their `from` column since the read.
+ * `lock`: under READ COMMITTED a later statement of the transaction sees other writers' commits, so the rows read are
+ * locked until it ends.
+ */
+async function stillExpired(run: Run, spec: PersonalModelSpec, x: Expiry, keys: readonly unknown[], columns: readonly string[], lock = false): Promise<Row[]> {
   const out: Row[] = [];
   for (const chunk of run.rows.chunks(keys)) {
     const { query } = createQuery(run.rows.model(spec.id), SelectQueryBuilder);
     query.withDeleted().withArchived().columns([spec.pk, ...columns]).whereIn(spec.pk, chunk).where(x.from, '<', cutoffOf(run, x));
+    if (lock) query.forUpdate();
     out.push(...(await query.asRaw<Row[]>()));
   }
   return out;
@@ -236,7 +241,7 @@ async function planModel(run: Run, spec: PersonalModelSpec, driver: OrmDriver): 
       planned.steps.push(async () => {
         // Read again in the transaction: only the rows still expired lose their references.
         const toColumns = [...new Set(inward.map((i) => i.n.edge.toColumn).filter((c) => c !== spec.pk))];
-        const now = byKey(await captureReadScope().run(() => stillExpired(run, spec, x, keys, toColumns)));
+        const now = byKey(await captureReadScope().run(() => stillExpired(run, spec, x, keys, toColumns, supportsRowLocks(driver))));
         const due = new Set(now.keys());
         const unlinked = new Map<NullifyStep, Set<string>>();
         for (const { n, targets } of inward.filter((i) => i.here)) {
