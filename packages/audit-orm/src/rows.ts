@@ -17,17 +17,25 @@ export const DATA_SUBJECT_TYPE = 'data_subject';
 /** The column in which each event records the scope it was written in (`auditEventColumns`). */
 export const SCOPE_COLUMN = 'tenant';
 
-/** Blanks the payload of these events; `data_hash` is kept, as `redact` keeps it, so a seal over these rows still verifies. */
-export async function blankIds(driver: OrmDriver, table: string, ids: readonly string[]): Promise<void> {
-  // spinajs-orm-ignore ORM102: deliberate batching, one UPDATE per ID_CHUNK ids
-  for (let i = 0; i < ids.length; i += ID_CHUNK) {
+/**
+ * Blanks the payload of these events, found by `column`; `data_hash` is kept, as `redact` keeps it, so a seal over these
+ * rows still verifies.
+ */
+async function blank(driver: OrmDriver, table: string, column: 'id' | 'seq', keys: readonly (string | number)[]): Promise<void> {
+  // spinajs-orm-ignore ORM102: deliberate batching, one UPDATE per ID_CHUNK keys
+  for (let i = 0; i < keys.length; i += ID_CHUNK) {
     await driver
       .update()
       .in(table)
       .update({ data: REDACTED_DATA })
-      .whereIn('id', ids.slice(i, i + ID_CHUNK))
+      .whereIn(column, keys.slice(i, i + ID_CHUNK))
       .where('data', '<>', REDACTED_DATA);
   }
+}
+
+/** Blanks these events by `id`, which only an archive indexes: a caller that selected the rows blanks them by `seq` instead. */
+export function blankIds(driver: OrmDriver, table: string, ids: readonly string[]): Promise<void> {
+  return blank(driver, table, 'id', ids);
 }
 
 /** A where clause for erasure records. */
@@ -66,18 +74,19 @@ export async function blankSubjects(driver: OrmDriver, table: string, type: stri
   for (let i = 0; i < ids.length; i += ID_CHUNK) {
     const chunk = ids.slice(i, i + ID_CHUNK);
     const wanted = new Set(chunk);
-    const select = driver.select().from(table).columns(['id', 'subject_id']);
+    const select = driver.select().from(table).columns(['seq', 'subject_id']);
     narrow(select);
     select.whereExactly('subject_type', type).whereIn('subject_id', chunk).where(exceptErasureRecords).where('data', '<>', REDACTED_DATA);
-    const blank: string[] = [];
+    const seqs: (string | number)[] = [];
     // whereIn and a group by follow the column collation, case-insensitive on MySQL by default: the rows are matched
-    // and counted here, byte for byte, and blanked by id. The ids come from the scoped select, so the UPDATE needs no scope.
+    // and counted here, byte for byte, and blanked by seq, the primary key. The seqs come from the scoped select, so the
+    // UPDATE needs no scope.
     for (const row of rowsOf(await select)) {
-      if (typeof row.id !== 'string' || typeof row.subject_id !== 'string' || !wanted.has(row.subject_id)) continue;
-      blank.push(row.id);
+      if ((typeof row.seq !== 'number' && typeof row.seq !== 'string') || typeof row.subject_id !== 'string' || !wanted.has(row.subject_id)) continue;
+      seqs.push(row.seq);
       redacted.set(row.subject_id, (redacted.get(row.subject_id) ?? 0) + 1);
     }
-    await blankIds(driver, table, blank);
+    await blank(driver, table, 'seq', seqs);
   }
   return redacted;
 }
