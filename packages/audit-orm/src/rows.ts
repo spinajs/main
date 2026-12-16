@@ -17,9 +17,6 @@ export const DATA_SUBJECT_TYPE = 'data_subject';
 /** The column in which each event records the scope it was written in (`auditEventColumns`). */
 export const SCOPE_COLUMN = 'tenant';
 
-/** The tenant whose events an erasure record covers; none (every tenant's) when `forget` ran with no scope or across tenants (`'*'`, as AmbientAuditContext stamps it). */
-export const erasedTenant = (tenant: unknown): string | undefined => (typeof tenant === 'string' && tenant !== '' && tenant !== '*' ? tenant : undefined);
-
 /** Blanks the payload of these events; `data_hash` is kept, as `redact` keeps it, so a seal over these rows still verifies. */
 export async function blankIds(driver: OrmDriver, table: string, ids: readonly string[]): Promise<void> {
   // spinajs-orm-ignore ORM102: deliberate batching, one UPDATE per ID_CHUNK ids
@@ -44,6 +41,9 @@ export function exceptErasureRecords(this: IWhereBuilder<unknown>): void {
   this.where('kind', '<>', ERASURE.kind);
   this.orWhere('action', '<>', ERASURE.action);
 }
+
+/** The tenant whose events an erasure record covers; none (every tenant's) when `forget` ran with no scope or across tenants (`'*'`, as AmbientAuditContext stamps it). */
+export const erasedTenant = (tenant: unknown): string | undefined => (typeof tenant === 'string' && tenant !== '' && tenant !== '*' ? tenant : undefined);
 
 /** A where clause for the rows of `subject`, its type and id compared byte for byte. */
 export function ofSubject(subject: AuditSubject): (this: IWhereBuilder<unknown>) => void {
