@@ -199,6 +199,7 @@ async function checkInward(run: Run, spec: PersonalModelSpec, n: NullifyStep, ta
 async function planModel(run: Run, spec: PersonalModelSpec, driver: OrmDriver): Promise<Planned> {
   const planned: Planned = { elsewhere: [], steps: [], unlinked: [] };
   const text = (key: unknown) => run.rows.keyTextOf(spec.id, key);
+  const byKey = (rows: readonly Row[]): Map<string, Row> => new Map(rows.map((r) => [text(valueOf(r, spec.pk)), r]));
   const gone = new Set<string>();
   for (const x of expiriesOf(spec)) {
     const expired = await expiredRows(run, spec, x);
@@ -206,22 +207,27 @@ async function planModel(run: Run, spec: PersonalModelSpec, driver: OrmDriver): 
       const keys = expired.map((r) => valueOf(r, spec.pk));
       for (const k of keys) gone.add(text(k));
       if (keys.length === 0) continue;
-      const inward: { readonly n: NullifyStep; readonly here: boolean; readonly targets: (of: ReadonlySet<string>) => unknown[] }[] = [];
+      // `now`: the rows as read just before the write, whose non-key target values win over the plan-time read.
+      const inward: { readonly n: NullifyStep; readonly here: boolean; readonly targets: (of: ReadonlySet<string>, now: ReadonlyMap<string, Row>) => unknown[] }[] = [];
       // The rows each nullify on another connection set to NULL: committed before the delete, so only reported.
       const remote = new Map<NullifyStep, Row[]>();
       for (const n of inwardEdges(run, spec)) {
         const pairs = n.edge.toColumn === spec.pk ? undefined : await run.rows.where(spec.id, spec.pk, keys, [spec.pk, n.edge.toColumn]);
         const here = run.rows.driver(n.model) === driver;
-        const targets = (d: ReadonlySet<string>) => (pairs ? pairs.filter((r) => d.has(text(valueOf(r, spec.pk)))).map((r) => valueOf(r, n.edge.toColumn)) : keys.filter((k) => d.has(text(k))));
+        const targets = (d: ReadonlySet<string>, now: ReadonlyMap<string, Row>) =>
+          pairs ? pairs.filter((r) => d.has(text(valueOf(r, spec.pk)))).map((r) => valueOf(now.get(text(valueOf(r, spec.pk))) ?? r, n.edge.toColumn)) : keys.filter((k) => d.has(text(k)));
         inward.push({ n, here, targets });
         if (here || (await nullifyKeys(run.rows, n, new Map([[spec.id, keys]]))).length === 0) continue;
         // On another connection the nullify commits before the delete, so its keys are read again just before it.
-        const fresh = async () => new Set((await stillExpired(run, spec, x, keys, [])).map((r) => text(valueOf(r, spec.pk))));
+        const fresh = async () => byKey(await stillExpired(run, spec, x, keys, pairs ? [n.edge.toColumn] : []));
         const pk = run.rows.pk(n.model);
         planned.elsewhere.push({
           driver: run.rows.driver(n.model),
           write: async () => {
-            const refs = await captureReadScope().run(async () => run.rows.where(n.model, n.edge.column, distinct(targets(await fresh())), [pk, n.edge.column]));
+            const refs = await captureReadScope().run(async () => {
+              const now = await fresh();
+              return run.rows.where(n.model, n.edge.column, distinct(targets(new Set(now.keys()), now)), [pk, n.edge.column]);
+            });
             remote.set(n, refs);
             return nullify(run, n, distinct(refs.map((r) => valueOf(r, pk))));
           },
@@ -229,11 +235,13 @@ async function planModel(run: Run, spec: PersonalModelSpec, driver: OrmDriver): 
       }
       planned.steps.push(async () => {
         // Read again in the transaction: only the rows still expired lose their references.
-        const due = new Set((await captureReadScope().run(() => stillExpired(run, spec, x, keys, []))).map((r) => text(valueOf(r, spec.pk))));
+        const toColumns = [...new Set(inward.map((i) => i.n.edge.toColumn).filter((c) => c !== spec.pk))];
+        const now = byKey(await captureReadScope().run(() => stillExpired(run, spec, x, keys, toColumns)));
+        const due = new Set(now.keys());
         const unlinked = new Map<NullifyStep, Set<string>>();
         for (const { n, targets } of inward.filter((i) => i.here)) {
           const pk = run.rows.pk(n.model);
-          const refs = await captureReadScope().run(() => run.rows.where(n.model, n.edge.column, distinct(targets(due)), [pk, n.edge.column]));
+          const refs = await captureReadScope().run(() => run.rows.where(n.model, n.edge.column, distinct(targets(due, now)), [pk, n.edge.column]));
           if (refs.length > 0) await nullify(run, n, distinct(refs.map((r) => valueOf(r, pk))));
           // The database matches the values (a collation may fold case), so it names the rows that owned the unlinked ones.
           const owners = refs.length === 0 ? [] : await captureReadScope().run(() => run.rows.where(spec.id, n.edge.toColumn, distinct(refs.map((r) => valueOf(r, n.edge.column))), [spec.pk]));
@@ -250,7 +258,7 @@ async function planModel(run: Run, spec: PersonalModelSpec, driver: OrmDriver): 
         if (relinked.size > 0) {
           throw new InvalidOperation(`privacy: retention of ${spec.id}: rows ${[...relinked].join(', ')} were refreshed after their references were read; rolled back, the next run retries`);
         }
-        for (const { n, targets } of inward) await captureReadScope().run(() => checkInward(run, spec, n, targets(done)));
+        for (const { n, targets } of inward) await captureReadScope().run(() => checkInward(run, spec, n, targets(done, now)));
         return { deleted: keys.filter((k) => done.has(text(k))) };
       });
       const ours = new Set(keys.map(text));

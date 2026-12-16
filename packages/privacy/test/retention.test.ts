@@ -105,13 +105,17 @@ describe('retention of global personal models', function () {
   });
 });
 
-let concurrent: { readonly model: string; readonly onRead?: true; readonly write: () => Promise<unknown> } | undefined;
+let concurrent: { readonly model: string; readonly onRead?: true | 'in-transaction'; readonly write: () => Promise<unknown> } | undefined;
 
-/** Stands in for another writer: runs once, just before retention's first write (or `onRead`, read) of the model. */
+/**
+ * Stands in for another writer: runs once, just before retention's first write (or `onRead`, read) of the model;
+ * `'in-transaction'`: its first read inside a transaction on any connection, after the plan-time reads.
+ */
 class ConcurrentWriter extends QueryMiddleware {
   public async beforeQueryExecution(query: QueryBuilder): Promise<void> {
     const run = concurrent;
     if (!run || query.Model?.name !== run.model || !(run.onRead ? query instanceof SelectQueryBuilder : query instanceof UpdateQueryBuilder || query instanceof DeleteQueryBuilder)) return;
+    if (run.onRead === 'in-transaction' && ![...(await DI.resolve(Orm)).Connections.values()].some((d) => d.CurrentTransaction !== undefined)) return;
     concurrent = undefined;
     await run.write();
   }
@@ -287,6 +291,41 @@ describe('retention of particular rows, and racing another writer', function () 
     await seed({ subscriptions: [{ Id: 1, Email: 'Ann@Example.com', CreatedAt: ago(366) }], subscription_notes: [{ Id: 1, SubscriptionEmail: 'ann@example.com' }] });
     expect((await failure(retain())).result.failed.Subscription).to.match(/rows 1 were refreshed after their references were read; rolled back/);
     expect(await row('subscription_notes', 1)).to.include({ SubscriptionEmail: 'ann@example.com' });
+  });
+
+  it('nulls a reference to the non-key value a row holds when the transaction reads it, not the planned one', async () => {
+    concurrent = {
+      model: 'Subscription',
+      onRead: 'in-transaction',
+      write: async () => {
+        await (await sqlite()).update().in('subscriptions').update({ Email: 'new@example.com' }).where('Id', 1);
+        await (await sqlite()).insert().into('subscription_notes').values([{ Id: 2, SubscriptionEmail: 'new@example.com' }]);
+      },
+    };
+    await boot({ extra: [Subscription, SubscriptionNote], register: (c: IContainer) => c.register(ConcurrentWriter).as(QueryMiddleware) });
+    await seed({ subscriptions: [{ Id: 1, Email: 'old@example.com', CreatedAt: ago(366) }], subscription_notes: [{ Id: 1, SubscriptionEmail: 'old@example.com' }] });
+    expect(await retain()).to.deep.eq({ blanked: {}, deleted: { Subscription: 1 }, failed: {} });
+    expect(await row('subscription_notes', 2)).to.include({ SubscriptionEmail: null });
+    // No longer the deleted row's value: another row may hold it now.
+    expect(await row('subscription_notes', 1)).to.include({ SubscriptionEmail: 'old@example.com' });
+  });
+
+  it('nulls a reference on another connection to the non-key value read just before its nullify', async () => {
+    concurrent = {
+      model: 'Subscription',
+      onRead: 'in-transaction',
+      write: async () => {
+        await (await sqlite()).update().in('subscriptions').update({ Email: 'new@example.com' }).where('Id', 1);
+        await (await DI.resolve(Orm)).Connections.get('remote')?.insert().into('remote_subscription_notes').values([{ Id: 2, SubscriptionEmail: 'new@example.com' }]);
+      },
+    };
+    await boot({ extra: [Subscription, RemoteSubscriptionNote], register: (c: IContainer) => c.register(ConcurrentWriter).as(QueryMiddleware) });
+    await seed({ subscriptions: [{ Id: 1, Email: 'old@example.com', CreatedAt: ago(366) }] });
+    const remote = (await DI.resolve(Orm)).Connections.get('remote');
+    await remote?.insert().into('remote_subscription_notes').values([{ Id: 1, SubscriptionEmail: 'old@example.com' }]);
+    expect(await retain()).to.deep.eq({ blanked: {}, deleted: { Subscription: 1 }, failed: {} });
+    const notes = await remote?.select<Row[]>().from('remote_subscription_notes').orderBy('Id');
+    expect(notes?.map((n) => n.SubscriptionEmail)).to.deep.eq(['old@example.com', null]);
   });
 
   it('fails the model when a row referencing a deleted row was written after the keys were read', async () => {

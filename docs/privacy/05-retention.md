@@ -92,6 +92,11 @@ Before deleting rows, retention looks at every model with a relation into the de
 Make the key nullable to let the rows go: retention deletes the rows of the expired model only, never the rows that
 reference them.
 
+A key into a column other than the primary key (`SubscriptionNote.SubscriptionEmail` into `Subscription.Email`) is
+matched against the value the deleted row holds when the transaction reads it again, not the value the run planned
+with: a reference to an email changed during the run is set to `NULL`, and one to the email it held before is left,
+since that value may belong to another row by then.
+
 ## Refusals and failures
 
 A run refuses before any write, with `PrivacyConfigError`:
