@@ -35,6 +35,13 @@ another registry the two can disagree.
 { "authz": { "rbac": { "roles": { "platform.operator": { "scopeTypes": ["$global"], "grants": ["tenant:read", "tenant:create", "tenant:suspend", "tenant:resume", "tenant:migrate", "tenant:export", "tenant:delete", "tenant:settings.manage"] } } } } }
 ```
 
+Every body is checked against its schema (`CreateTenantBody`, `SuspendTenantBody`, `ExportTenantBody`,
+`DeleteTenantBody`, `SetTenantDomainsBody`, `SetTenantSettingBody`, `AddTenantMemberBody`, exported by the
+subpath) before the route runs, and a body that does not match answers 400: a missing or blank text, a field the
+schema does not name, `domains` that is not a list of texts, `keepExport` that is not a boolean. `PUT
+/tenants/:tenant/domains` needs `domains` (`[]` removes every host name), and `DELETE /tenants/:tenant/settings`
+needs `path`.
+
 A deletion needs a suspended tenant, a `reason`, and `confirm` repeating the tenant id; a body without them is
 refused before the lifecycle is called. Deleting or resuming a tenant that is not suspended answers 409, and a
 tenant the registry does not know answers 404. The deletion takes no `leaveBridges` over HTTP: leave a bridge with

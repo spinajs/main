@@ -32,6 +32,7 @@
     "./sessions": {
       "types": "./lib/sessions.d.ts",
       "import": "./lib/sessions.js"
+    },
     "./idempotency": {
       "types": "./lib/idempotency.d.ts",
       "import": "./lib/idempotency.js"
@@ -123,7 +124,7 @@
     "@spinajs/scheduler": "3.0.23",
     "@spinajs/testing": "3.0.23",
     "@spinajs/workflow": "3.0.23",
-    "@spinajs/idempotency": "3.0.23"
+    "@spinajs/idempotency": "3.0.23",
     "luxon": "^3.6.1"
   },
   "spinajs": {
