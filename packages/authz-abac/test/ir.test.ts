@@ -2,7 +2,7 @@ import * as chai from 'chai';
 import 'mocha';
 import { DefaultConditionCompiler, PermissionRegistryImpl } from '@spinajs/authz';
 import { IREvaluator, MemoryTupleSource, boundTypes, mergeFragments, storedPolicyName, validateIR } from '@spinajs/authz-ir';
-import type { CaveatContext, PolicyIR, Truth } from '@spinajs/authz-ir';
+import type { CaveatContext, PolicyIR, PrincipalFacts, Truth } from '@spinajs/authz-ir';
 import { fakeModelInitContext } from '@spinajs/authz-testing';
 
 import { AbacModel, ConfigPolicyStore, MemoryPolicyStore, abacToIR, loadPolicy } from '../src/index.js';
