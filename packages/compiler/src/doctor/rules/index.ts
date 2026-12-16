@@ -33,7 +33,7 @@ import { tenancyRawSql } from './tenancy-sql.js';
 import { flowTenantEscape, flowUnscopedTenantQuery } from './tenancy-reaches.js';
 import { misplacedCacheDeclaration, publicWithoutVary, sharedRedactedReply } from './cache-rules.js';
 import { rawWriteOnCachedTable } from './cache-raw-writes.js';
-import { cacheCallThatThrows } from './cache-build-findings.js';
+import { cacheCallThatThrows, sharedReplyReadsPerPrincipal } from './cache-build-findings.js';
 
 export const DEFAULT_RULES: DoctorRule[] = [
   unresolvedInjection,
@@ -91,6 +91,7 @@ export const DEFAULT_RULES: DoctorRule[] = [
   sharedRedactedReply,
   rawWriteOnCachedTable,
   cacheCallThatThrows,
+  sharedReplyReadsPerPrincipal,
 ];
 
 export {

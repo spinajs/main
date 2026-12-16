@@ -1,7 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import type { Diagnostic } from '@spinajs/manifest';
-import { cacheCallThatThrows } from '../../src/doctor/rules/cache-build-findings.js';
+import { cacheCallThatThrows, sharedReplyReadsPerPrincipal } from '../../src/doctor/rules/cache-build-findings.js';
 import { fixture, src } from './fixture.js';
 
 const ctx = { cwd: '/fixture', fileExists: () => true, fragmentMtime: () => undefined, libMtime: () => undefined };
@@ -12,5 +12,12 @@ describe('cache findings of the build', () => {
     const m = fixture({ diagnostics: [found('CACHE005', 7), found('HTTP007', 3), found('CACHE005', 9, '@acme/billing'), found('CACHE005', 10, 'other-lib'), found('CACHE005', 12)] });
     expect(cacheCallThatThrows.run(m, ctx)).to.deep.equal([found('CACHE005', 7), found('CACHE005', 12)]);
     expect(cacheCallThatThrows.run(m, { ...ctx, ownPackages: ['@acme/*'] })).to.deep.equal([found('CACHE005', 7), found('CACHE005', 9, '@acme/billing'), found('CACHE005', 12)]);
+  });
+});
+
+describe('cached replies that read per principal, from the build', () => {
+  it("repeats the app's own CACHE010 findings", () => {
+    const m = fixture({ diagnostics: [found('CACHE010', 8), found('CACHE005', 7), found('CACHE010', 26, '@acme/reports')] });
+    expect(sharedReplyReadsPerPrincipal.run(m, ctx)).to.deep.equal([found('CACHE010', 8)]);
   });
 });
