@@ -119,11 +119,11 @@ Detail: [Decorators](../02-tenant-middleware.md#decorators) and [Running across 
 
 ## Pitfalls
 
-- **`@AllTenants` without a policy.** The declaration checks nobody: every caller, anonymous ones included, runs in the cross-tenant scope. Guard every such route or controller.
+- **`@AllTenants` without a policy.** The declaration refuses only a session or token bound to one tenant: every other caller, anonymous ones included, runs in the cross-tenant scope. Guard every such route or controller.
 - **Calling `requireTenant()` in a cross-tenant route.** It throws `TenantRequired`. Enter a tenant with `runInTenant()` first, or use `forEachTenant()`.
 - **A blank reason.** `@AllTenants('')` throws `InvalidArgument` when the module loads. Write a reason a reviewer understands.
 - **Forgetting `@NoTenant()` on the health check.** With the global mount, a probe without a tenant host gets 404.
-- **Session binding is not checked here.** `@NoTenant()` and `@AllTenants` admit no tenant, so a session bound to another tenant is not refused on them. The policy must decide.
+- **Signing operators in on a tenant's host.** `@AllTenants` refuses a session or token bound to one tenant, so an operator signed in on `acme.example.com` is refused there. Sign operators in on a host without a tenant (a `@NoTenant()` login), whose session is bound to none. `@NoTenant()` routes do not check the binding at all; the policy must decide.
 
 ## See also
 
