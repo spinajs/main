@@ -108,6 +108,7 @@ graphify-out/
 !/docs/audit-http/
 !/docs/audit-orm/
 !/docs/audit-scheduler/
+!/docs/audit-workflow/
 !/docs/authn/
 !/docs/authn-cache/
 !/docs/authn-http/

@@ -407,6 +407,9 @@
       "path": "packages/audit-scheduler/tsconfig.build.json"
     },
     {
+      "path": "packages/audit-workflow/tsconfig.build.json"
+    },
+    {
       "path": "packages/compliance/tsconfig.build.json"
     },
     {
