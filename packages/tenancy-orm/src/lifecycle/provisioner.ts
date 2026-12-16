@@ -5,7 +5,7 @@ import type { OrmDriver } from '@spinajs/orm';
 import { isTenantId } from '@spinajs/tenancy';
 
 import { askSchemaDriverAsync } from '../placed-read.js';
-import { checkTenantSchema } from './placement.js';
+import { checkTenantSchema } from './schema-checks.js';
 import { isSchemaToken } from './state.js';
 
 /** The comment of a tenant's schema: this, the tenant id, ':' and the token of the tenant's row. Nothing else writes it. */

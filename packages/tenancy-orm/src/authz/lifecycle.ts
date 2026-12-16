@@ -1,7 +1,8 @@
-import { SYSTEM, runWithPrincipal } from '@spinajs/authz';
-import type { AuthzCommand, ResourceRef } from '@spinajs/authz';
-import { OrmResourceAdapter, entryOf } from '@spinajs/authz-orm';
-import { DI, Injectable } from '@spinajs/di';
+import { AuthzContributor, SYSTEM, runWithPrincipal } from '@spinajs/authz';
+import type { AuthzCommand, AuthzContribution, ResourceRef } from '@spinajs/authz';
+import { OrmResourceAdapter, entryOf, forgetsInDeleteTransaction } from '@spinajs/authz-orm';
+import { DI, Injectable, Singleton } from '@spinajs/di';
+import { Log } from '@spinajs/log-common';
 import { Orm } from '@spinajs/orm';
 import { TenantDataPart, assertDeletingTenant } from '@spinajs/tenancy';
 import type { TenantDataPartContext } from '@spinajs/tenancy';
@@ -60,5 +61,18 @@ export class TenantAuthzPart extends TenantDataPart {
 export class AuthzTenantSystemScope extends TenantSystemScope {
   public run<T>(fn: () => Promise<T>): Promise<T> {
     return runWithPrincipal(SYSTEM, fn);
+  }
+}
+
+const DELETION_BACKEND_WARNING =
+  "authz.admin.backend is not DbAuthzAdminBackend: a row that work admitted before a tenant's suspension writes after the deletion's part:authz step, and that its rows: step deletes, keeps its grants until authz-orm's delete observer forgets them after the commit, best effort (a failure is only logged); another tenant's row that takes the same key later would inherit them. Set authz.admin.backend to DbAuthzAdminBackend where tenants are deleted";
+
+/** TL-DRAIN-WINDOW: only DbAuthzAdminBackend forgets a deleted row's grants in the delete's own transaction. */
+@Singleton()
+@Injectable(AuthzContributor)
+export class TenantDeletionBackendCheck extends AuthzContributor {
+  public contribute(_domain: string): AuthzContribution {
+    if (!forgetsInDeleteTransaction()) DI.resolve(Log, ['tenancy-orm']).warnOnce('tenant-deletion-backend', DELETION_BACKEND_WARNING);
+    return {};
   }
 }

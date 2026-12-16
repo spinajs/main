@@ -1,8 +1,10 @@
 import 'mocha';
 import { expect } from 'chai';
-import { SYSTEM, currentPrincipal, runWithPrincipal } from '@spinajs/authz';
+import sinon from 'sinon';
+import { AuthzContributor, ROOT_DOMAIN, SYSTEM, currentPrincipal, runWithPrincipal } from '@spinajs/authz';
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
+import { Log } from '@spinajs/log-common';
 import { TenantDataPart } from '@spinajs/tenancy';
 
 import { TENANT_MEMBER_ROLE, TenantAuthzPart, tenancyAuthz, tenantResource } from '../../src/authz/index.js';
@@ -91,6 +93,30 @@ describe('authz in the deletion of a tenant', function () {
     expect(refused instanceof Error ? refused.message : '').to.include('only while it is deleting');
     const elsewhere: unknown = await inTenant('acme', () => new TenantAuthzPart().purge(deleting('initech'))).catch((err: unknown) => err);
     expect(elsewhere instanceof Error ? elsewhere.message : '').to.include('only while it is deleting');
+  });
+
+  it('warns at the authz boot when the admin backend forgets a deleted row only after the commit (TL-DRAIN-WINDOW)', async () => {
+    const cfg = DI.get(Configuration);
+    if (cfg === null || cfg === undefined) throw new Error('the authz stack has no configuration');
+    const contributors = await DI.resolve(Array.ofType(AuthzContributor));
+    const warned = sinon.stub(Log.prototype, 'warnOnce').returns(true);
+    const boot = async (): Promise<string[]> => {
+      warned.resetHistory();
+      for (const contributor of contributors) await contributor.contribute(ROOT_DOMAIN);
+      return warned.getCalls().map((call) => call.args.map(String).join(' '));
+    };
+    try {
+      expect(await boot(), 'DbAuthzAdminBackend forgets in the delete transaction').to.deep.eq([]);
+      for (const backend of [undefined, 'MemoryAuthzAdminBackend', 'CustomAuthzAdminBackend']) {
+        cfg.set(['authz', 'admin', 'backend'], backend);
+        const warnings = await boot();
+        expect(warnings, String(backend)).to.have.length(1);
+        expect(warnings[0]).to.include('authz.admin.backend').and.to.include('DbAuthzAdminBackend').and.to.include('part:authz');
+      }
+    } finally {
+      cfg.set(['authz', 'admin', 'backend'], 'DbAuthzAdminBackend');
+      warned.restore();
+    }
   });
 
   it('registers the part and runs the lifecycle steps as SYSTEM', async () => {

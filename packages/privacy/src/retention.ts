@@ -15,7 +15,7 @@ import { tellPrivacyListeners } from './listener.js';
 import type { NullifyStep } from './plan.js';
 import { PersonalDataRegistry } from './registry.js';
 import type { PersonalColumnSpec, PersonalModelSpec } from './registry.js';
-import { ModelRows, valueOf } from './rows.js';
+import { ModelRows, distinct, valueOf } from './rows.js';
 import type { Row } from './rows.js';
 import { PersonalDataScope, assertScopePort } from './scope.js';
 import { holds } from './self-check.js';
@@ -58,6 +58,9 @@ interface Run {
   readonly batch: number;
   readonly now: number;
   readonly log: Log;
+  /** Whether a model's rows lie outside the run: a tenant model on the global run, a global model on a tenant run. */
+  readonly outOfReach: (model: string) => boolean;
+  readonly scope: RetentionOptions['scope'];
 }
 
 type Write = () => Promise<number>;
@@ -69,6 +72,8 @@ interface Planned {
   /** Nullifications on other connections than the model's: committed before its own transaction. */
   readonly elsewhere: { readonly driver: OrmDriver; readonly write: Write }[];
   readonly steps: Step[];
+  /** After the model's transaction, committed or rolled back: the kept rows whose references another connection set to NULL. */
+  readonly unlinked: (() => Promise<string[]>)[];
 }
 
 const cutoffOf = (run: Run, x: Expiry): Date => new Date(run.now - x.ms);
@@ -87,6 +92,16 @@ export function expiriesOf(spec: PersonalModelSpec): Expiry[] {
 /** Rule 10 of the cascade plan for the rows a retention deletes: every edge into the model gets nullified, or blocks. */
 function inwardEdges(run: Run, spec: PersonalModelSpec): NullifyStep[] {
   const edges = run.graph.edges.filter((e) => e.to === spec.id);
+  const across = edges.filter((e) => run.outOfReach(e.from));
+  if (across.length > 0) {
+    const what = across.map((e) => `${e.from}.${e.column}`).join(', ');
+    const many = across.length > 1;
+    throw new PrivacyConfigError(
+      run.scope === 'global'
+        ? `privacy: retention cannot delete ${spec.id} rows on the global run: the tenant model${many ? 's' : ''} ${what} reference${many ? '' : 's'} them, and the global run reads no tenant's rows; blank ${spec.id} instead (erase: 'blank') or make ${spec.id} a tenant model`
+        : `privacy: retention cannot delete ${spec.id} rows inside a tenant: the global model${many ? 's' : ''} ${what} reference${many ? '' : 's'} them, and their keys can name rows of other tenants; blank ${spec.id} instead (erase: 'blank') or make ${many ? 'them tenant models' : `${across[0].from} a tenant model`}`,
+    );
+  }
   const blocked = edges.filter((e) => e.nullable !== true);
   if (blocked.length > 0) {
     const what = blocked.map((e) => `${e.from}.${e.column} (${e.nullable === false ? 'references-deleted-rows' : 'unknown-nullability'})`).join(', ');
@@ -182,7 +197,7 @@ async function checkInward(run: Run, spec: PersonalModelSpec, n: NullifyStep, ta
 
 /** Reads every key first, inside the capture read scope, so no filter of the caller hides an expired row. */
 async function planModel(run: Run, spec: PersonalModelSpec, driver: OrmDriver): Promise<Planned> {
-  const planned: Planned = { elsewhere: [], steps: [] };
+  const planned: Planned = { elsewhere: [], steps: [], unlinked: [] };
   const text = (key: unknown) => run.rows.keyTextOf(spec.id, key);
   const gone = new Set<string>();
   for (const x of expiriesOf(spec)) {
@@ -192,29 +207,71 @@ async function planModel(run: Run, spec: PersonalModelSpec, driver: OrmDriver): 
       for (const k of keys) gone.add(text(k));
       if (keys.length === 0) continue;
       const inward: { readonly n: NullifyStep; readonly here: boolean; readonly targets: (of: ReadonlySet<string>) => unknown[] }[] = [];
+      // The rows each nullify on another connection set to NULL: committed before the delete, so only reported.
+      const remote = new Map<NullifyStep, Row[]>();
       for (const n of inwardEdges(run, spec)) {
-        const referencing = await nullifyKeys(run.rows, n, new Map([[spec.id, keys]]));
         const pairs = n.edge.toColumn === spec.pk ? undefined : await run.rows.where(spec.id, spec.pk, keys, [spec.pk, n.edge.toColumn]);
         const here = run.rows.driver(n.model) === driver;
-        inward.push({ n, here: here && referencing.length > 0, targets: (d) => (pairs ? pairs.filter((r) => d.has(text(valueOf(r, spec.pk)))).map((r) => valueOf(r, n.edge.toColumn)) : keys.filter((k) => d.has(text(k)))) });
-        if (referencing.length === 0) continue;
+        const targets = (d: ReadonlySet<string>) => (pairs ? pairs.filter((r) => d.has(text(valueOf(r, spec.pk)))).map((r) => valueOf(r, n.edge.toColumn)) : keys.filter((k) => d.has(text(k))));
+        inward.push({ n, here, targets });
+        if (here || (await nullifyKeys(run.rows, n, new Map([[spec.id, keys]]))).length === 0) continue;
         // On another connection the nullify commits before the delete, so its keys are read again just before it.
-        const fresh = async () => (await stillExpired(run, spec, x, keys, [])).map((r) => valueOf(r, spec.pk));
-        if (here) planned.steps.push(() => nullify(run, n, referencing).then(() => ({})));
-        else planned.elsewhere.push({ driver: run.rows.driver(n.model), write: async () => nullify(run, n, await captureReadScope().run(async () => nullifyKeys(run.rows, n, new Map([[spec.id, await fresh()]])))) });
+        const fresh = async () => new Set((await stillExpired(run, spec, x, keys, [])).map((r) => text(valueOf(r, spec.pk))));
+        const pk = run.rows.pk(n.model);
+        planned.elsewhere.push({
+          driver: run.rows.driver(n.model),
+          write: async () => {
+            const refs = await captureReadScope().run(async () => run.rows.where(n.model, n.edge.column, distinct(targets(await fresh())), [pk, n.edge.column]));
+            remote.set(n, refs);
+            return nullify(run, n, distinct(refs.map((r) => valueOf(r, pk))));
+          },
+        });
       }
       planned.steps.push(async () => {
-        const count = await remove(run, spec, x, keys);
+        // Read again in the transaction: only the rows still expired lose their references.
+        const due = new Set((await captureReadScope().run(() => stillExpired(run, spec, x, keys, []))).map((r) => text(valueOf(r, spec.pk))));
+        const unlinked = new Map<NullifyStep, Set<string>>();
+        for (const { n, targets } of inward.filter((i) => i.here)) {
+          const pk = run.rows.pk(n.model);
+          const refs = await captureReadScope().run(() => run.rows.where(n.model, n.edge.column, distinct(targets(due)), [pk, n.edge.column]));
+          if (refs.length > 0) await nullify(run, n, distinct(refs.map((r) => valueOf(r, pk))));
+          // The database matches the values (a collation may fold case), so it names the rows that owned the unlinked ones.
+          const owners = refs.length === 0 ? [] : await captureReadScope().run(() => run.rows.where(spec.id, n.edge.toColumn, distinct(refs.map((r) => valueOf(r, n.edge.column))), [spec.pk]));
+          unlinked.set(n, new Set(owners.map((r) => text(valueOf(r, spec.pk)))));
+        }
+        const count = await remove(run, spec, x, keys.filter((k) => due.has(text(k))));
         // A row still past the cutoff was kept from the delete; one no longer past it was refreshed since the read.
         if ((await captureReadScope().run(() => stillExpired(run, spec, x, keys, []))).length > 0) throw keptFrom('deleted', count, keys, spec.id, 'delete');
         const left = new Set((await captureReadScope().run(() => run.rows.where(spec.id, spec.pk, keys, [spec.pk]))).map((r) => text(valueOf(r, spec.pk))));
         const done = new Set(keys.map(text).filter((k) => !left.has(k)));
-        // The rows left were refreshed since the read; references to them nullified above roll back with this throw.
-        if (left.size > 0 && inward.some(({ here, targets }) => here && targets(left).length > 0)) {
-          throw new InvalidOperation(`privacy: retention of ${spec.id}: rows ${[...left].join(', ')} were refreshed after their references were read; rolled back, the next run retries`);
+        // Refreshed between the read above and the delete, after its references were nullified: this throw rolls them back.
+        const relinked = new Set<string>();
+        for (const { n } of inward) for (const k of left) if (unlinked.get(n)?.has(k)) relinked.add(k);
+        if (relinked.size > 0) {
+          throw new InvalidOperation(`privacy: retention of ${spec.id}: rows ${[...relinked].join(', ')} were refreshed after their references were read; rolled back, the next run retries`);
         }
         for (const { n, targets } of inward) await captureReadScope().run(() => checkInward(run, spec, n, targets(done)));
         return { deleted: keys.filter((k) => done.has(text(k))) };
+      });
+      const ours = new Set(keys.map(text));
+      planned.unlinked.push(async () => {
+        if (remote.size === 0) return [];
+        const expiredNow = new Set((await stillExpired(run, spec, x, keys, [])).map((r) => text(valueOf(r, spec.pk))));
+        const out: string[] = [];
+        for (const [n, refs] of remote) {
+          const values = distinct(refs.map((r) => valueOf(r, n.edge.column)));
+          const owners = values.length === 0 ? [] : await run.rows.where(spec.id, n.edge.toColumn, values, [spec.pk, n.edge.toColumn]);
+          // A row still expired after a rolled-back delete goes in the next run; only a refreshed one keeps no link.
+          const kept = owners.filter((r) => ours.has(text(valueOf(r, spec.pk))) && !expiredNow.has(text(valueOf(r, spec.pk))));
+          if (kept.length === 0) continue;
+          // Picks the referencing rows to name only; the database matched the owners above.
+          const held = new Set(kept.map((r) => String(valueOf(r, n.edge.toColumn))));
+          const pk = run.rows.pk(n.model);
+          const named = refs.filter((r) => held.has(String(valueOf(r, n.edge.column))));
+          const refKeys = distinct((named.length > 0 ? named : refs).map((r) => run.rows.keyTextOf(n.model, valueOf(r, pk))));
+          out.push(`rows ${distinct(kept.map((r) => text(valueOf(r, spec.pk)))).join(', ')} were refreshed during the run after ${n.model}.${n.edge.column} of rows ${refKeys.join(', ')} on another connection was set to NULL`);
+        }
+        return out;
       });
       continue;
     }
@@ -242,23 +299,40 @@ async function planModel(run: Run, spec: PersonalModelSpec, driver: OrmDriver): 
 async function retainModel(run: Run, spec: PersonalModelSpec, blanked: Record<string, number>, deleted: Record<string, number>): Promise<void> {
   const driver = run.rows.driver(spec.id);
   const planned = await captureReadScope().run(() => planModel(run, spec, driver));
-  for (const n of planned.elsewhere) await n.driver.transaction(n.write);
-  const done = await driver.transaction(async () => {
-    const out: Awaited<ReturnType<Step>>[] = [];
-    for (const step of planned.steps) out.push(await step());
-    return out;
-  });
+  const unlinked = (): Promise<string[]> =>
+    captureReadScope().run(async () => {
+      const out: string[] = [];
+      for (const check of planned.unlinked) out.push(...(await check()));
+      return out;
+    });
+  let done: Awaited<ReturnType<Step>>[];
+  try {
+    for (const n of planned.elsewhere) await n.driver.transaction(n.write);
+    done = await driver.transaction(async () => {
+      const out: Awaited<ReturnType<Step>>[] = [];
+      for (const step of planned.steps) out.push(await step());
+      return out;
+    });
+  } catch (err) {
+    // A nullify on another connection committed before the failure; its loss is reported with it.
+    const lost = await unlinked();
+    if (lost.length > 0) throw new InvalidOperation(`${messageOf(err)}; ${lost.join('; ')}; restore those references by hand`);
+    throw err;
+  }
   const texts = (keys: readonly unknown[]): string[] => [...new Set(keys.map((k) => run.rows.keyTextOf(spec.id, k)))];
   const gone = texts(done.flatMap((d) => d.deleted ?? []));
   const kept = texts(done.flatMap((d) => d.blanked ?? []));
   if (gone.length > 0) deleted[spec.id] = gone.length;
   if (kept.length > 0) blanked[spec.id] = kept.length;
   const keys = [...gone, ...kept];
-  if (keys.length === 0) return;
-  const told = await tellPrivacyListeners({ type: 'retained', model: spec.id, table: spec.table, keys }, run.log);
-  if (told.failures.length > 0) {
-    throw new InvalidOperation(`privacy: retention of ${spec.id} is written, but ${told.failures.map((f) => `${f.listener} (${f.error})`).join(', ')} failed on the retained event`);
+  const problems: string[] = [];
+  if (keys.length > 0) {
+    const told = await tellPrivacyListeners({ type: 'retained', model: spec.id, table: spec.table, keys }, run.log);
+    if (told.failures.length > 0) problems.push(`${told.failures.map((f) => `${f.listener} (${f.error})`).join(', ')} failed on the retained event`);
   }
+  const lost = await unlinked();
+  if (lost.length > 0) problems.push(`${lost.join('; ')}; restore those references by hand`);
+  if (problems.length > 0) throw new InvalidOperation(`privacy: retention of ${spec.id} is written, but ${problems.join('; ')}`);
 }
 
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -280,10 +354,15 @@ export function retainedModels(registry: PersonalDataRegistry, scope: PersonalDa
  */
 export async function applyRetention(options: RetentionOptions): Promise<RetentionResult> {
   const registry = await DI.resolve(PersonalDataRegistry);
-  const models = retainedModels(registry, DI.resolve(PersonalDataScope), options.scope);
+  const scope = DI.resolve(PersonalDataScope);
+  const models = retainedModels(registry, scope, options.scope);
   const batch = (await DI.resolve(Configuration)).get<number>('privacy.retention.batch', 500);
   const rows = new ModelRows(await DI.resolve(Orm), batch);
-  const run: Run = { rows, graph: graphFromOrm(rows.models()), registry, batch, now: (options.now ?? new Date()).getTime(), log: DI.resolve(Log, ['privacy']) };
+  const run: Run = { rows, graph: graphFromOrm(rows.models()), registry, batch, now: (options.now ?? new Date()).getTime(),
+    log: DI.resolve(Log, ['privacy']),
+    scope: options.scope,
+    outOfReach: (model) => scope.isTenantModel(rows.model(model)) !== (options.scope === 'tenant'),
+  };
 
   const blanked: Record<string, number> = {};
   const deleted: Record<string, number> = {};

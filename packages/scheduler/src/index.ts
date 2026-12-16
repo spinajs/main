@@ -23,6 +23,7 @@ export * from './models/ErrorGroupModel.js';
 export * from './migrations/Scheduler_2026_10_15_00_00_00.js';
 export * from './migrations/Scheduler_2026_11_16_00_00_00.js';
 export * from './migrations/Scheduler_2026_11_26_00_00_00.js';
+export * from './migrations/Scheduler_2026_12_16_00_00_00.js';
 export * from './decorators.js';
 export { SystemTask, systemTaskOf } from '@spinajs/queue';
 export * from './registry/definitions.js';
