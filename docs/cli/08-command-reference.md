@@ -85,7 +85,7 @@ spinajs manifest:diff <base> <head> [--format <format>] [--fail-on <level>] [-o,
 | --- | --- | --- |
 | `<base>`, `<head>` | required | Two manifest files, the earlier and the later |
 | `--format <format>` | `markdown` | `markdown` or `json` |
-| `--fail-on <level>` | none | `breaking`: exit 1 when the diff holds a breaking change or the head lost its policy IR. `widening`: that, and access that widened or could not be compared |
+| `--fail-on <level>` | none | `breaking`: exit 1 when the diff holds a breaking change or the head lost its policy IR. `widening`: that, access that widened or could not be compared, and a removed or loosened personal-data declaration |
 | `-o, --out <path>` | stdout | Write the report to this file. Stdout also carries the framework log, so use `--out` whenever a tool reads the report |
 
 Details, classification and the CI workflow: [Manifest diff and CI](../manifest/diff-and-ci.md).
@@ -223,7 +223,7 @@ The `@spinajs/orm-cli` commands are described in [`@spinajs/orm-cli`](../orm-cli
 | `build` | An analyzer error, `CMP007`, `CLI002`, or a warning of the app with `--fail-on-warning` |
 | `doctor` | A diagnostic reaches `--fail-on` (default `error`); a warning of an installed package never does |
 | `upgrade` | A transform failed on a file |
-| `manifest:diff` | `--fail-on breaking` and the diff is breaking or the head lost its policy IR; `--fail-on widening` and, in addition, access widened or could not be compared |
+| `manifest:diff` | `--fail-on breaking` and the diff is breaking or the head lost its policy IR; `--fail-on widening` and, in addition, access widened or could not be compared, or a personal-data declaration was removed or loosened |
 | `authz:verify` | A diagnostic reaches `--fail-on` (default `error`); under `--fail-on bounded` an error, a bounded holds (`AZV007`) or an undecided assertion (`AZV003` "not decided", `AZV090`) |
 
 A command that throws (a missing optional package, an unreadable manifest in `manifest:diff` or a generator) makes the bin log the message and exit with code `-1` ([Running the CLI](01-running-the-cli.md#exit-codes)). The generators set no exit code of their own.

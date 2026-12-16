@@ -107,7 +107,8 @@ class TeamsHttpTestConfiguration extends FrameworkConfiguration {
     }
     if (TeamsHttpTestConfiguration.tenancy) {
       this.set(['teams', 'tenancy'], true);
-      this.set(['tenancy', 'tenants'], [{ id: 'acme' }, { id: 'globex' }]);
+      // The tenant table, so a tenant created over HTTP is one the admin routes find; startTeamsApp provisions acme and globex.
+      this.set(['tenancy', 'registry'], 'DbTenantRegistry');
       this.set(['tenancy', 'http', 'resolvers'], ['header']);
       this.set(['db', 'Aliases', 'tenancy'], 'default');
       // The platform operator of tenancy-http's admin routes (docs/tenancy-http/05-admin-routes.md).
@@ -116,6 +117,7 @@ class TeamsHttpTestConfiguration extends FrameworkConfiguration {
         grants: ['tenant:read', 'tenant:create', 'tenant:suspend', 'tenant:resume', 'tenant:migrate', 'tenant:export', 'tenant:delete', 'tenant:settings.manage'],
       });
       this.set(['authz', 'rbac', 'roles', 'test.tenant-reader'], { scopeTypes: ['$global'], grants: ['tenant:read'] });
+      this.set(['authz', 'rbac', 'roles', 'test.tenant-auditor'], { scopeTypes: ['tenant'], grants: ['tenant:read'] });
       // First among the global route middlewares: the scope must exist before any other beforePolicy middleware.
       this.set(['http', 'routes', 'middlewares'], ['TenantMiddleware', ...(this.get<unknown[]>(['http', 'routes', 'middlewares']) ?? [])]);
     }
@@ -204,6 +206,11 @@ export async function startTeamsApp(options: { readonly tenancy?: boolean } = {}
   config.set(['authz', 'models'], [abac.name, 'RbacModel']);
   await DI.resolve(fsService);
   await migrateTestDatabase();
+  if (TeamsHttpTestConfiguration.tenancy) {
+    const { TenantLifecycle } = await import('@spinajs/tenancy-orm');
+    const lifecycle = await DI.resolve(TenantLifecycle);
+    for (const id of ['acme', 'globex']) await lifecycle.provision({ id, slug: id, name: id, domains: [] });
+  }
 
   for (const c of TEAMS_HTTP_CONTROLLERS) DI.register(c as Class<BaseController>).as(BaseController);
   await DI.resolve(Controllers);
