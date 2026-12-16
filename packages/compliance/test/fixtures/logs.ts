@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { AuditStore, trailConfig } from '@spinajs/audit';
-import type { AuditEvent, AuditFilter, AuditVerifyReport, StoredAuditEvent, TrailConfig } from '@spinajs/audit';
+import type { AuditEvent, AuditFilter, AuditPage, AuditVerifyReport, StoredAuditEvent, TrailConfig } from '@spinajs/audit';
 import { MemoryAuditReader, MemoryAuditStore } from '@spinajs/audit/testing';
 import { DecisionLogReader } from '@spinajs/authz';
 import type { DecisionLogQuery, DecisionLogSummary, DecisionRecord } from '@spinajs/authz';
@@ -36,10 +36,20 @@ export const REPORTS: Record<string, AuditVerifyReport> = {
   stopped: { ...REPORT, trail: 'stopped', table: 'audit_stopped', unverifiable: { keyId: 'k2', fromSeq: 9, toSeq: 12 }, staleUnsealed: 2, unexplainedRedactions: [5], earlyPrunes: [{ fromSeq: 1, toSeq: 4 }] },
 };
 
+/** The other connection that holds every trail's table; `seedOn` writes there. */
+export const ELSEWHERE = 'orders';
+const onElsewhere = (trail: string): string => `${trail}@${ELSEWHERE}`;
+
 class ScopedReader extends MemoryAuditReader {
   override async list(trail: TrailConfig, filter: AuditFilter): Promise<readonly StoredAuditEvent[]> {
     const all = await super.list(trail, { ...filter, limit: Number.MAX_SAFE_INTEGER });
     return confined(all, (e) => e.tenant, filter.allScopes, `audit trail "${trail.name}"`).slice(0, filter.limit);
+  }
+
+  // Walks the trail's own connection, then ELSEWHERE, as a table reader walks every connection that holds the table.
+  override async *listEach(trail: TrailConfig, filter: AuditFilter): AsyncGenerator<AuditPage> {
+    yield* super.listEach(trail, filter);
+    if (filter.source === undefined) yield* super.listEach({ ...trail, name: onElsewhere(trail.name) }, { ...filter, source: ELSEWHERE });
   }
 
   verify(trail: TrailConfig): Promise<AuditVerifyReport> {
@@ -62,6 +72,11 @@ export function event(over: Partial<AuditEvent> & Pick<AuditEvent, 'kind' | 'act
 
 export async function seed(trail: string, events: readonly AuditEvent[]): Promise<void> {
   await new ScopedAuditStore().append({ trail: trailConfig(trail), events });
+}
+
+/** Events a transaction wrote to the trail's table on ELSEWHERE. */
+export async function seedElsewhere(trail: string, events: readonly AuditEvent[]): Promise<void> {
+  await new ScopedAuditStore().append({ trail: { ...trailConfig(trail), name: onElsewhere(trail) }, events });
 }
 
 export interface TenantRecord {
