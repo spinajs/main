@@ -1,6 +1,6 @@
 import { expect } from 'chai';
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import 'mocha';
@@ -35,6 +35,14 @@ describe('replay-orm cli discovery', function () {
     const dirs = replayOrmCli.system.dirs.cli;
     expect(dirs).to.have.length(2);
     for (const d of dirs) expect(d.split(/[\\/]/).slice(-5)).to.deep.equal(['@spinajs', 'replay-orm', 'lib', 'cli', 'commands']);
+  });
+
+  // Under a manifest the Cli lists only the commands of the fragments `spinajs build` took, and it takes none without the field.
+  it('declares its manifest fragment, which lists replay', () => {
+    const pkg: unknown = JSON.parse(readFileSync(join(PKG_ROOT, 'package.json'), 'utf8'));
+    expect(pkg).to.have.nested.property('spinajs.manifest', 'lib/manifest.fragment.json');
+    const fragment: unknown = JSON.parse(readFileSync(join(PKG_ROOT, 'lib', 'manifest.fragment.json'), 'utf8'));
+    expect(fragment).to.have.nested.property('commands[0].name', 'replay');
   });
 
   it('finds exactly one command: the first export of every built file is a command', () => {
