@@ -1,0 +1,63 @@
+import '@spinajs/orm-sqlite';
+import '@spinajs/log';
+import { DI } from '@spinajs/di';
+import { Connection, Model } from '@spinajs/orm';
+import type { ModelBaseClass } from '@spinajs/orm';
+import { migrateTestDatabase } from '@spinajs/orm/testing';
+import { createTestApp } from '@spinajs/testing';
+import type { TestApp } from '@spinajs/testing';
+
+import { PersonalDataRegistry } from '../../src/index.js';
+import { REFUSED_TABLES } from '../models/refused.js';
+import { TABLES } from '../models/shop.js';
+
+const CONFIG = {
+  logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
+  db: { DefaultConnection: 'sqlite', StrictTableCheck: false, Connections: [{ Driver: 'orm-driver-sqlite', Name: 'sqlite', Filename: ':memory:' }] },
+};
+
+/** Applies a decorator of `@spinajs/orm` by hand: its factories return `any`, which no-unsafe-call refuses to call. */
+function applyDecorator(decorator: unknown, target: object): void {
+  if (typeof decorator !== 'function') throw new TypeError('applyDecorator: not a decorator');
+  Reflect.apply(decorator, undefined, [target]);
+}
+
+export interface BootOptions {
+  /** Create the tables and read their info; default true. Without them the ORM knows only the declared columns. */
+  readonly tables?: boolean;
+  /** A model of `models/refused.ts` loaded in this boot only. */
+  readonly extra?: ModelBaseClass;
+}
+
+let app: TestApp | undefined;
+
+/** An ORM over sqlite `:memory:` with the fixture models, and the registry resolved over it. */
+export async function boot(options: BootOptions = {}): Promise<PersonalDataRegistry> {
+  await shutdown();
+  app = await createTestApp({ config: CONFIG });
+  // Mounted inside the app: its dispose restores the root registrations, which drops the model again.
+  if (options.extra) {
+    applyDecorator(Connection('sqlite'), options.extra);
+    applyDecorator(Model(REFUSED_TABLES.get(options.extra) ?? ''), options.extra);
+  }
+  const { orm } = await migrateTestDatabase(app.container);
+  if (options.tables !== false) {
+    const driver = orm.Connections.get('sqlite');
+    if (!driver) throw new Error('boot: no sqlite connection');
+    for (const [table, columns] of Object.entries(TABLES)) {
+      await driver
+        .schema()
+        .createTable(table, (t) => {
+          t.int('Id').primaryKey().autoIncrement();
+          columns(t);
+        });
+    }
+    await orm.reloadTableInfo();
+  }
+  return DI.resolve(PersonalDataRegistry);
+}
+
+export async function shutdown(): Promise<void> {
+  await app?.dispose();
+  app = undefined;
+}
