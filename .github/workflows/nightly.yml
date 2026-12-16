@@ -4,6 +4,10 @@ name: nightly
 # (a seed takes up to 460 s). Each night starts from a new seed
 # range ( run_number * 100000 ), so the runs keep exploring. A failing SimReport holds its replay command
 # and is uploaded as an artifact.
+#
+# The query cache's transparency suite runs 10 000 generated sequences per dialect and store. GitHub starts
+# schedule and workflow_dispatch only from the default branch's copy of a workflow: until v4 reaches master,
+# master's v4-nightly.yml runs these jobs on a checkout of v4. A job added here is added there too.
 
 on:
   schedule:
@@ -58,3 +62,47 @@ jobs:
           name: sim-${{ matrix.suite }}-${{ matrix.shard }}
           path: sim-reports/
           if-no-files-found: ignore
+
+  cache-transparency:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+
+    env:
+      CACHE_TRANSPARENCY_RUNS: 10000
+
+    strategy:
+      fail-fast: false
+      matrix:
+        dialect: [sqlite, pglite]
+        store: [memory, tiered]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: npm
+
+      - name: install
+        run: npm ci
+
+      - name: build monorepo
+        run: npm run build
+
+      # A failure prints fast-check's seed and path; CACHE_TRANSPARENCY_SEED and CACHE_TRANSPARENCY_PATH replay it locally.
+      - name: transparency ${{ matrix.dialect }} ${{ matrix.store }} ( 10 000 sequences )
+        timeout-minutes: 130
+        working-directory: packages/cache-orm
+        run: |
+          export CACHE_TRANSPARENCY_SEED=$(( ${{ github.run_number }} * 10 + ${{ strategy.job-index }} ))
+          npx ts-mocha -p tsconfig.json --exit --timeout 0 --grep "${{ matrix.dialect }} ${{ matrix.store }}:" "test/transparency/*.prop.ts"
+
+      - name: fault seeds ( 500 per transport and tier )
+        if: matrix.dialect == 'sqlite' && matrix.store == 'memory'
+        timeout-minutes: 30
+        working-directory: packages/cache-orm
+        run: |
+          export CACHE_FAULT_SEEDS=500
+          export CACHE_FAULT_FIRST_SEED=$(( ${{ github.run_number }} * 1000 + 1 ))
+          npx ts-mocha -p tsconfig.json --exit --timeout 0 "test/faults/*.test.ts"
