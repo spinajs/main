@@ -3,6 +3,8 @@ import { expect } from 'chai';
 
 import { GLOBAL } from '@spinajs/authz';
 import type { ResourceRef } from '@spinajs/authz';
+import { DI } from '@spinajs/di';
+import { TENANT_MODEL } from '@spinajs/tenancy-orm';
 import '@spinajs/tenancy-http/admin';
 
 import { as, grantAt, send, uniq } from '../support/client.js';
@@ -77,6 +79,17 @@ describe('the tenant admin routes of tenancy-http', function () {
     expect((await op.post('/tenants/acme/resume')).status).to.eq(409);
     expect((await op.post('/tenants/no-such-tenant/suspend', { reason: 'x' })).status).to.eq(404);
     expect((await as(acmeMember).get('/tenants/acme')).status).to.eq(200);
+  });
+
+  it('answers a lifecycle refusal of the state of the tenant with 409, a problem document like a duplicate id', async () => {
+    const op = as(operator);
+    const id = uniq('gone');
+    expect((await op.post('/tenants', { id })).status).to.eq(201);
+    await DI.resolve(TENANT_MODEL).update({ state: 'deleted' }).where('id', id);
+    const res = await op.post('/tenants', { id });
+    expect(res.status, JSON.stringify(res.body)).to.eq(409);
+    expect(res.body).to.include({ status: 409, title: 'Tenant State Conflict' });
+    expect(res.body).to.have.property('detail').that.includes('only a provisioning that did not finish');
   });
 
   it('answers a body or query its schema refuses with 400, before the lifecycle runs', async () => {

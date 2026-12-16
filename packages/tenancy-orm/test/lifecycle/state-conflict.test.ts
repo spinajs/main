@@ -56,6 +56,7 @@ describe('a lifecycle call refused by the state of the tenant', function () {
     await conflict(() => lifecycle.suspend('gone', 'x'), 'cannot go from deleted to suspended');
     await conflict(() => lifecycle.resume('live'), 'only a suspended tenant resumes');
     await conflict(() => lifecycle.migrate('gone'), 'a tenant on its way out is not migrated');
+    await conflict(() => lifecycle.resolveMigration('gone', 'Some_2026_01_01_00_00_00', 'applied'), 'a tenant on its way out is not migrated');
     await conflict(() => lifecycle.export('going', { fs: 'exports', path: 'going' }), 'only an active or suspended tenant is exported');
     await conflict(() => lifecycle.provision({ id: 'paused', slug: 'paused', name: 'paused', domains: [] }), 'only a provisioning that did not finish is provisioned again');
   });

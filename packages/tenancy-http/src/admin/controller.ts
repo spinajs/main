@@ -4,7 +4,6 @@ import { Access, CurrentPrincipal, fromParam, typedExtractor } from '@spinajs/au
 import { Autoinject, Injectable } from '@spinajs/di';
 import { BadRequestResponse, BaseController, BasePath, Body, Conflict, Created, Del, ForbiddenResponse, Get, NotFound, Ok, Param, Post, Put, Query } from '@spinajs/http';
 import type { Response } from '@spinajs/http';
-import { TenantStateConflict } from '@spinajs/tenancy-orm';
 import { TENANT_ENTER, TENANT_MEMBERS_ADD, TENANT_MEMBERS_REMOVE, TENANT_SETTINGS_MANAGE, TENANT_TYPE } from '@spinajs/tenancy-orm/authz';
 
 import { NoTenant } from '../decorators.js';
@@ -22,12 +21,11 @@ const platform = { resource: typedExtractor(GLOBAL.type, () => GLOBAL) };
 // The AuthzAdmin codes answer as on authz-http-admin's and teams-http's routes.
 const REFUSED = new Set(['forbidden', 'escalation', 'last_holder', 'self_lockout', 'protected_role']);
 
-/** Answers a refusal the client caused; anything else stays a server error. */
+/** Answers a member change the authz admin refuses; anything else goes to the http error map. */
 async function answered(route: () => Promise<Response>): Promise<Response> {
   try {
     return await route();
   } catch (e) {
-    if (e instanceof TenantStateConflict) return new Conflict({ error: { code: 'conflict', message: e.message } });
     if (!(e instanceof AuthzAdminFailure)) throw e;
     const body = { error: { code: e.code, message: e.message, ...(e.field === undefined ? {} : { field: e.field }) } };
     if (REFUSED.has(e.code)) return new ForbiddenResponse(body);
@@ -60,59 +58,57 @@ export class TenantsAdmin extends BaseController {
   @Post('/')
   @Access(TENANT_CREATE, platform)
   public async create(@Body() body: CreateTenantBody) {
-    return answered(async () => new Created(await this.Admin.create(body)));
+    return new Created(await this.Admin.create(body));
   }
 
   @Post(':tenant/suspend')
   @Access(TENANT_SUSPEND, platform)
   public async suspend(@Param() tenant: string, @Body() body: SuspendTenantBody) {
-    return answered(async () => new Ok(await this.Admin.suspend(tenant, body)));
+    return new Ok(await this.Admin.suspend(tenant, body));
   }
 
   @Post(':tenant/resume')
   @Access(TENANT_RESUME, platform)
   public async resume(@Param() tenant: string) {
-    return answered(async () => new Ok(await this.Admin.resume(tenant)));
+    return new Ok(await this.Admin.resume(tenant));
   }
 
   @Post(':tenant/migrate')
   @Access(TENANT_MIGRATE, platform)
   public async migrate(@Param() tenant: string) {
-    return answered(async () => new Ok(await this.Admin.migrate(tenant)));
+    return new Ok(await this.Admin.migrate(tenant));
   }
 
   @Post(':tenant/export')
   @Access(TENANT_EXPORT, platform)
   public async export(@Param() tenant: string, @Body() body: ExportTenantBody) {
-    return answered(async () => new Ok(await this.Admin.export(tenant, body)));
+    return new Ok(await this.Admin.export(tenant, body));
   }
 
   @Post(':tenant/delete')
   @Access(TENANT_DELETE, platform)
   public async remove(@Param() tenant: string, @Body() body: DeleteTenantBody) {
-    return answered(async () => {
-      await this.Admin.delete(tenant, body);
-      return new Ok({ tenant, state: 'deleted' });
-    });
+    await this.Admin.delete(tenant, body);
+    return new Ok({ tenant, state: 'deleted' });
   }
 
   // Host names are the platform's to hand out: a tenant admin who set its own could claim the platform's host.
   @Put(':tenant/domains')
   @Access(TENANT_SETTINGS_MANAGE, platform)
   public async setDomains(@Param() tenant: string, @Body() body: SetTenantDomainsBody) {
-    return answered(async () => new Ok(await this.Admin.setDomains(tenant, body)));
+    return new Ok(await this.Admin.setDomains(tenant, body));
   }
 
   @Put(':tenant/settings')
   @Access(TENANT_SETTINGS_MANAGE, inTenant)
   public async setSetting(@Param() tenant: string, @Body() body: SetTenantSettingBody) {
-    return answered(async () => new Ok(await this.Admin.setSetting(tenant, body)));
+    return new Ok(await this.Admin.setSetting(tenant, body));
   }
 
   @Del(':tenant/settings')
   @Access(TENANT_SETTINGS_MANAGE, inTenant)
   public async unsetSetting(@Param() tenant: string, @Query(textSchema(), { required: true }) path: string) {
-    return answered(async () => new Ok(await this.Admin.unsetSetting(tenant, path)));
+    return new Ok(await this.Admin.unsetSetting(tenant, path));
   }
 
   @Post(':tenant/members')

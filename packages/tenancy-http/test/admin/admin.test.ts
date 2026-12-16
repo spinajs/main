@@ -2,18 +2,19 @@ import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { accessDescriptorOf, extractorType } from '@spinajs/authz-http';
-import { Conflict } from '@spinajs/http';
+import { DI } from '@spinajs/di';
 import { InvalidArgument, ResourceNotFound } from '@spinajs/exceptions';
 import type { Principal, PrincipalRef } from '@spinajs/principal';
 import type { TenantRecord } from '@spinajs/tenancy';
 import { TenantMembership } from '@spinajs/tenancy-orm/authz';
-import { TenantDomainService, TenantLifecycle, TenantSettingsService, TenantStateConflict as LifecycleStateConflict } from '@spinajs/tenancy-orm';
+import { TenantLifecycle, TenantStateConflict as LifecycleStateConflict } from '@spinajs/tenancy-orm';
 import type { ExportReport, MigrationReport, TenantProvisionInput } from '@spinajs/tenancy-orm';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import { DataValidator } from '@spinajs/validation';
 
 import { AddTenantMemberBody, CreateTenantBody, DeleteTenantBody, ExportTenantBody, SetTenantDomainsBody, SetTenantSettingBody, SuspendTenantBody, TenantAdminService, TenantStateConflict, TenantsAdmin } from '../../src/admin/index.js';
+import { TenantConflict } from '../../src/admin/errors.js';
 import { SILENT_LOGGER, seedTenants } from '../support/source.js';
 
 // A mocha process of its own (.mocharc.admin.json): importing the admin subpath registers TenantsAdmin and tenancy-orm's
@@ -24,65 +25,34 @@ const expect = chai.expect;
 const calls: unknown[][] = [];
 const record = (id: string): TenantRecord => ({ id, slug: id, name: id, state: 'active', domains: [], settings: {} });
 
-// Set, every lifecycle call refuses as tenancy-orm does for a tenant in the wrong state.
-let refusing = false;
-const refuse = (): void => {
-  if (refusing) throw new LifecycleStateConflict('tenancy-orm: tenant "acme" is deleted');
-};
-
 class StubLifecycle extends TenantLifecycle {
   public provision(input: TenantProvisionInput): Promise<TenantRecord> {
-    refuse();
     calls.push(['provision', input]);
     return Promise.resolve(record(input.id));
   }
 
   public suspend(id: string, reason: string): Promise<void> {
-    refuse();
     calls.push(['suspend', id, reason]);
     return Promise.resolve();
   }
 
   public resume(id: string): Promise<void> {
-    refuse();
     calls.push(['resume', id]);
     return Promise.resolve();
   }
 
   public migrate(id: string): Promise<MigrationReport> {
-    refuse();
     return Promise.resolve({ tenant: id, status: 'skipped', executed: [] });
   }
 
   public export(id: string, target: { fs: string; path: string }): Promise<ExportReport> {
-    refuse();
     calls.push(['export', id, target]);
     return Promise.resolve({ tenant: id, target, models: [], parts: [], at: '2026-12-01T00:00:00.000Z' });
   }
 
   public delete(id: string, options: { reason: string; keepExport?: boolean }): Promise<void> {
-    refuse();
     calls.push(['delete', id, options]);
     return Promise.resolve();
-  }
-}
-
-class StubDomains extends TenantDomainService {
-  public override set(id: string): Promise<TenantRecord> {
-    refuse();
-    return Promise.resolve(record(id));
-  }
-}
-
-class StubSettings extends TenantSettingsService {
-  public override set(id: string): Promise<TenantRecord> {
-    refuse();
-    return Promise.resolve(record(id));
-  }
-
-  public override unset(id: string): Promise<TenantRecord> {
-    refuse();
-    return Promise.resolve(record(id));
   }
 }
 
@@ -112,8 +82,6 @@ describe('the tenant admin routes', function () {
       register: (c) => {
         c.register(StubLifecycle).as(TenantLifecycle);
         c.register(StubMembership).as(TenantMembership);
-        c.register(StubDomains).as(TenantDomainService);
-        c.register(StubSettings).as(TenantSettingsService);
       },
     });
     service = await app.resolve(TenantAdminService);
@@ -187,27 +155,8 @@ describe('the tenant admin routes', function () {
     expect(calls).to.deep.eq([]);
   });
 
-  it('answers a lifecycle refusal of the state of the tenant with 409 on every route that changes the tenant', async () => {
-    const admin = await app.resolve(TenantsAdmin);
-    const routes: Record<string, () => Promise<unknown>> = {
-      create: () => admin.create({ id: 'acme' }),
-      suspend: () => admin.suspend('acme', { reason: 'x' }),
-      resume: () => admin.resume('frozen'),
-      migrate: () => admin.migrate('acme'),
-      export: () => admin.export('acme', { fs: 'exports', path: 'acme' }),
-      remove: () => admin.remove('frozen', { reason: 'x', confirm: 'frozen' }),
-      setDomains: () => admin.setDomains('acme', { domains: [] }),
-      setSetting: () => admin.setSetting('acme', { path: 'theme', value: 'dark' }),
-      unsetSetting: () => admin.unsetSetting('acme', 'theme'),
-    };
-    refusing = true;
-    try {
-      for (const [route, run] of Object.entries(routes)) {
-        expect(await run().catch((e: unknown) => e), route).to.be.instanceOf(Conflict);
-      }
-    } finally {
-      refusing = false;
-    }
+  it("answers tenancy-orm's TenantStateConflict with 409 through the http error map", () => {
+    expect(DI.get<Map<string, unknown>>('__http_error_map__')?.get(LifecycleStateConflict.name)).to.eq(TenantConflict);
     expect(TenantStateConflict, 'the class tenancy-http exports is the one tenancy-orm throws').to.eq(LifecycleStateConflict);
   });
 

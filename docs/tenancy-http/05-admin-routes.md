@@ -47,7 +47,9 @@ refused before the lifecycle is called. Deleting or resuming a tenant that is no
 tenant the registry does not know answers 404. Every route that changes a tenant answers 409 when the lifecycle refuses
 the state of the tenant or another operation of it is running (`TenantStateConflict` of `@spinajs/tenancy-orm`, which
 `@spinajs/tenancy-http/admin` exports too): suspending a suspended tenant, migrating, exporting or changing the domains
-or settings of a deleted one, provisioning an id a deletion holds. The deletion takes no `leaveBridges` over HTTP: leave a bridge with
+or settings of a deleted one, provisioning an id a deletion holds. The 409 is a problem document, as for a
+duplicate id: `{ "title": "Tenant State Conflict", "status": 409, "detail": "<the refusal>" }`. Importing
+`@spinajs/tenancy-http/admin` maps the class for every route of the application, not only the admin routes. The deletion takes no `leaveBridges` over HTTP: leave a bridge with
 `spinajs tenant:delete --leave-bridge` (see [Tenant commands](../tenancy-orm/09-admin-cli.md)).
 
 The member routes act as the caller: the authz admin checks that the caller may change the members of that tenant.
