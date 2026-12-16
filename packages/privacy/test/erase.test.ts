@@ -151,6 +151,18 @@ class DeleteHistory extends WriteObserver {
   }
 }
 
+class AddressHistory extends WriteObserver {
+  public readonly keepsHistory = true;
+
+  public interest(statement: WriteStatement): CaptureInterest | undefined {
+    return statement.kind === 'update' && 'DeliveryAddress' in statement.query.Value ? { columns: '*', transactional: false, unrecorded: [] } : undefined;
+  }
+
+  public observe(): Promise<void> {
+    return Promise.resolve();
+  }
+}
+
 class RequiredOnly extends PrivacyListener {
   public readonly required = true;
 
@@ -196,6 +208,11 @@ describe('erase with a history trail', function () {
   it('asks the observers with the statement kind erasure writes: a history of deletes refuses only the deleted model', async () => {
     await boot({ register: (c: IContainer) => c.register(DeleteHistory).as(WriteObserver) });
     await expect(eraseUser(42)).to.be.rejectedWith(PrivacyConfigError, /history trail \(Newsletter\);/);
+  });
+
+  it('asks the observers with the columns erasure blanks: a history of address changes refuses only Order', async () => {
+    await boot({ register: (c: IContainer) => c.register(AddressHistory).as(WriteObserver) });
+    await expect(eraseUser(42)).to.be.rejectedWith(PrivacyConfigError, /history trail \(Order\);/);
   });
 });
 
