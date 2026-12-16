@@ -5,6 +5,7 @@ import { Tenant } from '@spinajs/tenancy-orm';
 
 import { Member, Person, Purchase, Ticket } from '../models/tenancy.js';
 import { boot } from './db.js';
+import type { BootOptions } from './db.js';
 
 type Row = Record<string, unknown>;
 
@@ -24,16 +25,15 @@ export const TENANT_SEED: Record<string, Row[]> = {
   ],
 };
 
-/** `before(bootTenants)` must stay possible: mocha passes `done` to a hook that declares a parameter. */
-export const bootTenants = (): Promise<void> => bootTenantsWith();
-
-export async function bootTenantsWith(config?: Readonly<Record<string, unknown>>): Promise<void> {
+/** `options.register` runs after the tenant declarations. */
+export async function bootTenants(options: Pick<BootOptions, 'config' | 'register'> = {}): Promise<void> {
   await boot({
-    config,
+    ...options,
     extra: [Member, Purchase, Person, Ticket],
     // Inside the app: its dispose drops the tenant declarations again.
-    register: () => {
+    register: (container) => {
       for (const model of [Member, Purchase, Ticket]) Tenant()(model);
+      options.register?.(container);
     },
   });
   const driver = (await DI.resolve(Orm)).Connections.get('sqlite');

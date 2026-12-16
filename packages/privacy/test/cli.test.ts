@@ -21,7 +21,7 @@ import type { PrivacyEvent } from '../src/index.js';
 import { GRAPH_MODELS } from './models/graph.js';
 import { boot, shutdown } from './support/db.js';
 import { FIXTURE_MANIFEST } from './support/manifest.js';
-import { bootTenantsWith } from './support/tenants.js';
+import { bootTenants } from './support/tenants.js';
 
 const expect = chai.expect;
 
@@ -163,9 +163,11 @@ describe('privacy cli', function () {
 
     before(async () => {
       dir = await mkdtemp(join(tmpdir(), 'privacy-cli-'));
-      await bootTenantsWith({
-        tenancy: { tenants: ['acme', 'globex'].map((id) => ({ id, slug: id, name: id, state: 'active', domains: [], settings: {} })) },
-        system: { dirs: { cli: [join(process.cwd(), 'src', 'cli', 'commands')] } },
+      await bootTenants({
+        config: {
+          tenancy: { tenants: ['acme', 'globex'].map((id) => ({ id, slug: id, name: id, state: 'active', domains: [], settings: {} })) },
+          system: { dirs: { cli: [join(process.cwd(), 'src', 'cli', 'commands')] } },
+        },
       });
     });
     after(async () => {
