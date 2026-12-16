@@ -14,7 +14,7 @@ import { NoPersonalDataScope, PersonalDataScope, PrivacyConfigError, PrivacyList
 import type { PrivacyEvent, RetentionResult } from '../src/index.js';
 import { PRIVACY_RETENTION_SCHEDULE, PrivacyRetentionTask } from '../src/scheduler.js';
 import { NewsletterLink, NewsletterTag, RemoteTag } from './models/erase.js';
-import { CallLog, Contact, SubscriberTag, Subscription, SubscriptionNote } from './models/retention.js';
+import { CallLog, Contact, RemoteSubscriptionNote, SubscriberTag, Subscription, SubscriptionNote } from './models/retention.js';
 import { boot, shutdown } from './support/db.js';
 import { TestPersonalDataScope } from './support/scope.js';
 
@@ -174,6 +174,66 @@ describe('retention of particular rows, and racing another writer', function () 
     await remote?.insert().into('remote_tags').values([{ Id: 1, NewsletterId: 20, Text: 'x' }]);
     expect(await retain()).to.deep.eq({ blanked: {}, deleted: {}, failed: {} });
     expect((await remote?.select<Row[]>().from('remote_tags').where('Id', 1))?.[0]).to.include({ NewsletterId: 20 });
+  });
+
+  it('reports a reference on another connection unlinked from a row refreshed after its keys were read again', async () => {
+    concurrent = { model: 'RemoteTag', write: async () => await (await sqlite()).update().in('newsletters').update({ SubscribedAt: NOW.toISOString() }).where('Id', 20) };
+    await boot({ extra: RemoteTag, register: (c: IContainer) => c.register(ConcurrentWriter).as(QueryMiddleware) });
+    await seed({
+      newsletters: [
+        { Id: 20, UserId: 42, Email: 'ann@example.com', SubscribedAt: ago(366) },
+        { Id: 21, UserId: 43, Email: 'bob@example.com', SubscribedAt: ago(366) },
+      ],
+    });
+    const remote = (await DI.resolve(Orm)).Connections.get('remote');
+    // Tag 2 lost the deleted newsletter 21, so the message names tag 1 only.
+    await remote?.insert().into('remote_tags').values([
+      { Id: 1, NewsletterId: 20, Text: 'x' },
+      { Id: 2, NewsletterId: 21, Text: 'y' },
+    ]);
+    const err = await failure(retain());
+    expect(err.result.failed.Newsletter).to.match(/rows 20 were refreshed during the run after RemoteTag\.NewsletterId of rows 1 on another connection was set to NULL/);
+    expect(err.result.deleted).to.deep.eq({ Newsletter: 1 });
+    expect(await row('newsletters', 20)).to.include({ Email: 'ann@example.com' });
+  });
+
+  it('does not report a reference on another connection of a row still expired after the model rolls back', async () => {
+    // On sqlite the refresh joins retention's transaction and rolls back with it, so 20 is still expired afterwards.
+    concurrent = { model: 'NewsletterTag', write: async () => await (await sqlite()).update().in('newsletters').update({ SubscribedAt: NOW.toISOString() }).where('Id', 20) };
+    await boot({ extra: [NewsletterTag, RemoteTag], register: (c: IContainer) => c.register(ConcurrentWriter).as(QueryMiddleware) });
+    await seed({ newsletters: [{ Id: 20, UserId: 42, Email: 'ann@example.com', SubscribedAt: ago(366) }], newsletter_tags: [{ Id: 1, NewsletterId: 20, Label: 'vip' }] });
+    await (await DI.resolve(Orm)).Connections.get('remote')?.insert().into('remote_tags').values([{ Id: 1, NewsletterId: 20, Text: 'x' }]);
+    const message = (await failure(retain())).result.failed.Newsletter;
+    expect(message).to.match(/rows 20 were refreshed after their references were read; rolled back/);
+    expect(message).not.to.match(/on another connection/);
+  });
+
+  it('reports a reference on another connection unlinked from a refreshed row when the model rolls back', async () => {
+    const resubscribe = (Id: number) => async () => await (await sqlite()).update().in('newsletters').update({ SubscribedAt: NOW.toISOString() }).where('Id', Id);
+    // ConcurrentWriter clears `concurrent` before the write, so the write arms the next one.
+    concurrent = {
+      model: 'RemoteTag',
+      write: async () => {
+        await resubscribe(20)();
+        concurrent = { model: 'NewsletterTag', write: resubscribe(22) };
+      },
+    };
+    await boot({ extra: [NewsletterTag, RemoteTag], register: (c: IContainer) => c.register(ConcurrentWriter).as(QueryMiddleware) });
+    await seed({ newsletters: [20, 22].map((Id) => ({ Id, UserId: Id, Email: `${Id}@example.com`, SubscribedAt: ago(366) })), newsletter_tags: [{ Id: 1, NewsletterId: 22, Label: 'vip' }] });
+    await (await DI.resolve(Orm)).Connections.get('remote')?.insert().into('remote_tags').values([{ Id: 1, NewsletterId: 20, Text: 'x' }]);
+    const message = (await failure(retain())).result.failed.Newsletter;
+    expect(message).to.match(/rows 22 were refreshed after their references were read; rolled back/);
+    expect(message).to.match(/rows 20 were refreshed during the run after RemoteTag\.NewsletterId of rows 1 on another connection was set to NULL/);
+  });
+
+  it('reports only the refreshed rows of the run that own a value unlinked on another connection, matched as the database compares', async () => {
+    concurrent = { model: 'RemoteSubscriptionNote', write: async () => await (await sqlite()).update().in('subscriptions').update({ CreatedAt: NOW.toISOString() }).where('Id', 1) };
+    await boot({ extra: [Subscription, RemoteSubscriptionNote], register: (c: IContainer) => c.register(ConcurrentWriter).as(QueryMiddleware) });
+    // Subscription 2 owns the same value under NOCASE but was never expired, so it is not this run's to report.
+    await seed({ subscriptions: [{ Id: 1, Email: 'Ann@Example.com', CreatedAt: ago(366) }, { Id: 2, Email: 'ann@example.com', CreatedAt: ago(1) }] });
+    await (await DI.resolve(Orm)).Connections.get('remote')?.insert().into('remote_subscription_notes').values([{ Id: 1, SubscriptionEmail: 'ann@example.com' }]);
+    const message = (await failure(retain())).result.failed.Subscription;
+    expect(message).to.match(/^privacy: retention of Subscription is written, but rows 1 were refreshed during the run after RemoteSubscriptionNote\.SubscriptionEmail of rows 1 on another connection was set to NULL/);
   });
 
   it('leaves a row whose from column moved past the cutoff after the keys were read', async () => {
