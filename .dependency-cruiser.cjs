@@ -54,6 +54,13 @@ module.exports = {
       to: { path: ['^packages/scheduler/', 'node_modules/@spinajs/scheduler/'] },
     },
     {
+      name: 'privacy-audit-subpaths-only',
+      severity: 'error',
+      comment: 'privacy installs without audit: only the optional @spinajs/privacy/audit and /audit-orm subpaths may import it.',
+      from: { path: '^packages/privacy/src/', pathNot: '^packages/privacy/src/audit(-orm)?/' },
+      to: { path: ['^packages/audit(-orm)?/', 'node_modules/@spinajs/audit(-orm)?/'] },
+    },
+    {
       name: 'not-to-unresolvable',
       severity: 'error',
       from: {},
