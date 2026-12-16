@@ -1,5 +1,6 @@
-// Relation and SingleRelation are value imports: the relation decorators read the class from the property's design:type.
-import { BelongsTo, Connection, HasMany, HasManyToMany, Model, ModelBase, OrphanPolicy, Primary, Relation, SingleRelation } from '@spinajs/orm';
+// Relation is a value import: HasMany and HasManyToMany read the list class from the property's design:type.
+import { BelongsTo, Connection, HasMany, HasManyToMany, Model, ModelBase, OrphanPolicy, Primary, Relation } from '@spinajs/orm';
+import type { SingleRelation } from '@spinajs/orm';
 
 // Copies of the unit-of-work fixture models of orm-sqlite's tests, on the app's default connection.
 
