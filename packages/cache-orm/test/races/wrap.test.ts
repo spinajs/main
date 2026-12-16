@@ -40,7 +40,7 @@ async function afterOverlappedRefresh(subject: Cache, clock: sinon.SinonFakeTime
 
 const statuses = (rows: readonly Invoice[]): string[] => rows.map((row) => row.Status);
 
-/** P3 through .cache({ swr }): its refresh runs the statement on the driver, held there across a write. */
+/** P3 through `.cache({ swr })`: its refresh runs the statement on the driver, held there across a write. */
 async function afterOverlappedOrmRefresh(clock: sinon.SinonFakeTimers): Promise<{ served: string[]; fresh: string[] }> {
   const read = async (): Promise<string[]> => statuses(await Invoice.where('customer_id', 1).orderBy('Id').cache({ ttl: '1m', swr: '10m' }));
   await read();

@@ -81,7 +81,7 @@ was held across the write. The other options:
 
 No time passes inside a sequence: what a clock decides (an entry's lifetime, `swr`) is tested by `@spinajs/cache`
 and by `packages/cache-orm/test/races/`, which checks the lifetime and the tag versions of an entry on each way it
-reaches the store: `lookup` and `fill`, `wrap()`, and the refresh of `wrap()` and of `.cache({ swr })`.
+reaches the store: `lookup` and `fill`, `wrap()`, and the refresh of `wrap()`, which `.cache({ swr })` also takes.
 One process only: what happens between replicas is the fault suite of
 `@spinajs/cache-orm` (`docs/cache-orm/04-guarantees.md`). Never generated: raw SQL invalidated with
 `invalidateModel` / `invalidateRow`, reads with `swr`, `consistency: 'strict'` or explicit `tags`, soft-deleted
