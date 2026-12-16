@@ -421,11 +421,16 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
     const blocked: string[] = [];
     const busy: string[] = [];
     const foreign: string[] = [];
+    const unmarked: { connection: string; holds: string; mark: string }[] = [];
     for (const base of bases) {
       const result = await provisioner.drop(base, schema, id, token);
       if (result.status === 'blocked') blocked.push(...result.dependents.map((object) => `${base.Options.Name}: ${object}`));
       if (result.status === 'busy') busy.push(base.Options.Name);
       if (result.status === 'foreign') foreign.push(`${base.Options.Name}: ${result.mark.tenant === id ? 'another row of this tenant id' : `tenant "${result.mark.tenant}"`}${result.mark.deleted ? ' (a tombstone)' : ''}`);
+      if (result.status === 'unmarked') {
+        const holds = result.relations.length > 0 ? result.relations.join(', ') : 'no table';
+        unmarked.push({ connection: base.Options.Name, holds, mark: base.schemaCommentStatement(schema, schemaMarkText(id, token)) });
+      }
     }
     if (blocked.length > 0) {
       throw new TenantDeletionStopped(id, 'schema', blocked, `objects outside its schema depend on it, and dropping the schema would drop them too: ${blocked.join('; ')}; remove them, or change them so they no longer use the schema "${schema}", then run the deletion again`);
@@ -441,6 +446,14 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
         'schema',
         foreign,
         `the schema "${schema}" carries the mark of ${foreign.join(', ')}, so it is not dropped. If it is this tenant's (its row was rewritten or restored without its token), mark it for this row: COMMENT ON SCHEMA "${schema}" IS '${schemaMarkText(id, token)}'; if it belongs to another installation or another tenant, this row names the wrong schema: UPDATE tenants SET placement = NULL WHERE id = '${id}'; then run the deletion again`,
+      );
+    }
+    if (unmarked.length > 0) {
+      throw new TenantDeletionStopped(
+        id,
+        'schema',
+        unmarked.map((u) => u.connection),
+        `the schema "${schema}" carries no tenant mark, so it is not dropped; ${unmarked.map((u) => `on ${u.connection} it holds ${u.holds}, which a drop removes`).join('; ')}. If it is tenant "${id}"'s (created by hand or before the lifecycle), mark it: ${unmarked.map((u) => u.mark).join('; ')}; then run the deletion again`,
       );
     }
   }
