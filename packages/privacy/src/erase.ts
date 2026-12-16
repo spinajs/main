@@ -195,6 +195,15 @@ function byConnection(e: Erasure, writes: readonly Write[]): Map<OrmDriver, Writ
   return new Map(order.map((d) => [d, groups.get(d) ?? []]));
 }
 
+/** A nested `transaction()` is a savepoint: the report and the listeners would claim writes the caller may still roll back. */
+export function refuseCallerTransaction(drivers: Iterable<OrmDriver>): void {
+  for (const driver of drivers) {
+    if (driver.CurrentTransaction !== undefined) {
+      throw new PrivacyConfigError(`privacy: erase() commits on each connection and tells its listeners after the commits; call it outside the transaction open on connection ${driver.Options.Name}`);
+    }
+  }
+}
+
 function stepReport(e: Erasure, w: Write, rows: number, committed: boolean): ErasureStepReport {
   return { model: w.model, table: e.graph.models.get(w.model)?.table ?? w.model, action: w.action, rows, connection: e.graph.models.get(w.model)?.connection, committed, keys: w.keys.map((k) => e.rows.keyTextOf(w.model, k)) };
 }
@@ -209,6 +218,7 @@ export async function erase(e: Erasure, options: EraseOptions = {}): Promise<Era
   // Before the dry-run return: the connection order refuses too.
   const groups = byConnection(e, writes);
   if (options.dryRun === true) return { subject: e.subject, dryRun: true, scope: e.scope, steps: writes.map((w) => stepReport(e, w, w.keys.length, false)) };
+  refuseCallerTransaction(groups.keys());
   const written = new Map<Write, number>();
   let failure: { readonly connection: string; readonly error: unknown } | undefined;
   for (const [driver, group] of groups) {
