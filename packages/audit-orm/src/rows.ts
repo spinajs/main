@@ -33,7 +33,7 @@ async function blank(driver: OrmDriver, table: string, column: 'id' | 'seq', key
   }
 }
 
-/** Blanks these events by `id`, which only an archive indexes: a caller that selected the rows blanks them by `seq` instead. */
+/** Blanks these events by `id`: an archive indexes it (`<table>_id`); a caller that selected the rows blanks them by `seq` instead. */
 export function blankIds(driver: OrmDriver, table: string, ids: readonly string[]): Promise<void> {
   return blank(driver, table, 'id', ids);
 }

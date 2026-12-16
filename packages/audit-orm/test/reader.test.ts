@@ -310,12 +310,17 @@ describe('TableAuditReader', function () {
     const trail = trailOf('sqlite');
     const table = tableOf('sqlite');
     const counted = { select: 0, update: 0 };
+    // Bindings of each UPDATE: the blank value, the keys, the blank value again.
+    const keysPerUpdate: number[] = [];
     class StatementCounter extends QueryMiddleware {
       afterQueryCreation(): void {}
       beforeQueryExecution(query: QueryBuilder): void {
         if (query.Table !== table) return;
         if (query instanceof SelectQueryBuilder) counted.select += 1;
-        if (query instanceof UpdateQueryBuilder) counted.update += 1;
+        if (query instanceof UpdateQueryBuilder) {
+          counted.update += 1;
+          keysPerUpdate.push(...[query.toDB()].flat().map((c) => (c.bindings ?? []).length - 2));
+        }
       }
       afterQueryExecution(): void {}
     }
@@ -330,6 +335,7 @@ describe('TableAuditReader', function () {
       expect([...redacted.keys()].sort()).to.deep.eq(ids.slice(0, 600).sort());
       expect([...redacted.values()].every((count) => count === 5)).to.eq(true);
       expect(counted).to.deep.eq({ select: 3, update: 6 });
+      expect(keysPerUpdate).to.deep.eq([500, 500, 500, 500, 500, 500]);
     } finally {
       DI.unregister(StatementCounter);
       DI.uncache(StatementCounter);
