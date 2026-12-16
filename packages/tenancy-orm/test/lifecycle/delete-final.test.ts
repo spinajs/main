@@ -29,7 +29,7 @@ const ledger = new Map<string, number>();
 const rowsOf = (tenant: string): number => ledger.get(tenant) ?? 0;
 
 class LedgerPart extends TenantDataPart {
-  /** A writer that does not end: it adds a row after every sweep. */
+  /** A writer that does not end: it adds a row after every purge and every sweep. */
   public static keepWriting = false;
   public readonly name = 'ledger';
   public readonly order = 900;
@@ -37,7 +37,8 @@ class LedgerPart extends TenantDataPart {
 
   public purge(context: TenantDataPartContext): Promise<void> {
     assertDeletingTenant(context, 'the ledger rows');
-    ledger.delete(context.tenant.id);
+    if (LedgerPart.keepWriting) ledger.set(context.tenant.id, 1);
+    else ledger.delete(context.tenant.id);
     return Promise.resolve();
   }
 
@@ -65,6 +66,19 @@ class Straggler extends TenantDataPart {
   }
 }
 
+/** A part that, as authz's does, reads the tenant's rows to forget what it keeps of them: it notes the names it saw. */
+class RowReader extends TenantDataPart {
+  public static seen: string[] = [];
+  public readonly name = 'row-reader';
+  public readonly order = 200;
+  public readonly module = 'test:row-reader';
+
+  public async purge(context: TenantDataPartContext): Promise<void> {
+    assertDeletingTenant(context, 'what it keeps of the rows');
+    RowReader.seen.push(...(await LcCustomer.where('tenant_id', context.tenant.id)).map((c) => c.name));
+  }
+}
+
 /** The test's clock and drain. */
 class Clocked extends DefaultTenantLifecycle {
   public clock = Date.parse('2026-12-01T10:00:00.000Z');
@@ -89,6 +103,7 @@ describe('the final pass of a deletion', function () {
       c.register(RecordedEvents).as(TenantLifecycleEvents);
       c.register(LedgerPart).as(TenantDataPart);
       c.register(Straggler).as(TenantDataPart);
+      c.register(RowReader).as(TenantDataPart);
     });
   });
 
@@ -102,8 +117,15 @@ describe('the final pass of a deletion', function () {
     ledger.clear();
     LedgerPart.keepWriting = false;
     Straggler.pending = 1;
+    RowReader.seen = [];
     lifecycle = new Clocked();
   });
+
+  const insertLateCustomer = async (): Promise<void> => {
+    const driver = (await app.resolve(Orm)).Connections.get('lc');
+    if (driver === undefined) throw new Error('no connection lc');
+    await driver.schema().raw(`INSERT INTO lc_customer (tenant_id, name, country_id) VALUES ('acme', 'late', NULL)`);
+  };
 
   it('removes what a writer added after its part ran, and reports deleted only after a clean sweep', async () => {
     await seedTenant({ id: 'acme', state: 'suspended' });
@@ -173,6 +195,31 @@ describe('the final pass of a deletion', function () {
     lifecycle.clock += 14 * MINUTE + 30_000;
     await lifecycle.delete('acme', { reason: 'x' });
     expect([(await requireRow('acme')).state, rowsOf('acme')]).to.deep.eq(['deleted', 0]);
+  });
+
+  it('runs the parts again before the final pass deletes a row written after their step, so they still read it', async () => {
+    await seedTenant({ id: 'acme' });
+    lifecycle.drain = 15 * MINUTE;
+    await lifecycle.suspend('acme', 'contract ended');
+    await expect(lifecycle.delete('acme', { reason: 'x' })).to.be.rejectedWith(TenantDeletionStopped);
+    await insertLateCustomer();
+
+    lifecycle.clock += 15 * MINUTE;
+    await lifecycle.delete('acme', { reason: 'x' });
+
+    expect([(await requireRow('acme')).state, RowReader.seen]).to.deep.eq(['deleted', ['late']]);
+  });
+
+  it('runs the parts before the rows again when a deletion that stopped at parts:verify runs again', async () => {
+    await seedTenant({ id: 'acme', state: 'suspended' });
+    LedgerPart.keepWriting = true;
+    await expect(lifecycle.delete('acme', { reason: 'x' })).to.be.rejectedWith(TenantDeletionStopped);
+    await insertLateCustomer();
+    LedgerPart.keepWriting = false;
+
+    await lifecycle.delete('acme', { reason: 'x' });
+
+    expect([(await requireRow('acme')).state, RowReader.seen]).to.deep.eq(['deleted', ['late']]);
   });
 
   // Every test app sets drainMs 0, so without the absent key a default of 0 would pass.

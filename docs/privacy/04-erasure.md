@@ -41,12 +41,27 @@ person's rows. Then the writes run as the caller, one `transaction()` per connec
 plan order, then the outward rows. A connection whose rows are reached through rows another connection deletes, or
 through a key it nullifies (a `LetterPart` on `sqlite` found through a `RemoteLetter` deleted on `remote`, or a
 `Stamp` found through a `MailPart` whose `MailId` a third connection nullifies), commits first; when two connections
-need each other first, the erasure is refused before any write. Otherwise connections run in the order of their first
-write, the subject's connection as late as it can, so a failure elsewhere leaves the subject row for a rerun.
+need each other first, the erasure is refused before any write. Only this person's rows order the connections: a pair
+counts when the person has rows of the model reached and of the model whose delete or nullify cuts its path. A schema
+whose deletes cut paths across two connections in both directions refuses a person for whom both directions hold (a
+newsletter, its tag and a tag note), and erases everyone else. Connections no pair orders run in the order of their
+first write, the subject's connection as late as it can, so a failure elsewhere leaves the subject row for a rerun.
+
+Call `erase()` outside any transaction of yours. Inside one, its `transaction()` would only take a savepoint: the
+report would say `committed` and the listeners would forget the history before your transaction commits, and a
+rollback would leave the data with its audit trail gone. So when a connection the erasure writes on has a transaction
+open, `erase()` refuses before any write. A dry run writes nothing and is allowed inside a transaction.
+
+```ts
+await driver.transaction(async () => {
+  await privacy().erase({ type: 'users', id: 42 }); // PrivacyConfigError: … call it outside the transaction open on connection sqlite
+});
+```
 
 A failure on one connection stops the run. The connections that committed stay committed: before `ErasureFailed` is
-raised, the `erased` listeners are told about the committed part, so the history of rows already deleted is still
-forgotten; when nothing committed, they are not told. `ErasureFailed.report` lists every step with its `keys` and
+raised, the `erased` listeners are told about the committed part, with `subjectErased: false` unless the subject was
+erased (the rule `forgetAudit` replays by), so the history of rows already deleted is still forgotten; when nothing
+committed, they are not told. The success path and a replay tell `subjectErased: true`. `ErasureFailed.report` lists every step with its `keys` and
 `committed`. Rerun the erasure: blanking is idempotent and deleted rows are gone.
 
 After the last commit `erased` is told and awaited, and the listeners' audit outcomes are merged into `report.audit`.
@@ -66,6 +81,17 @@ try {
 `report.scope` records the tenant scope the erasure ran in (`{ tenant: 'acme', acrossTenants: false }`). `forgetAudit`
 refuses outside that scope: a report made inside `acme` replayed outside any scope would forget `orders:7` of every
 tenant.
+
+`forgetAudit` replays only an erasure that reached the subject. It refuses, with a `PrivacyConfigError` that says to
+rerun the erasure, and tells no listener:
+
+- a dry-run report (`dryRun: true`): nothing was written;
+- a report whose subject step (`User`, `blank` or `delete`) did not commit, such as the `ErasureFailed.report` of a
+  failed connection: the subject's connection commits as late as it can, so the person's rows are still there, and an audit
+  listener that forgets their history must not run before they are gone.
+
+A subject model without personal columns keeps its row and has no step of its own, nor a connection that commits last;
+its report is replayed when every step committed (a `shared` step never commits and is left out).
 
 ## Self-check
 
@@ -96,7 +122,7 @@ in a real run.
 ## Refusals
 
 Each refusal is a `PrivacyConfigError`, raised before any row is read or written; the connection-order refusal comes
-after the keys are read, before any write.
+after the keys are read, before any write, and so does the refusal inside the caller's transaction.
 
 | Cause | Message |
 | --- | --- |
@@ -109,6 +135,7 @@ after the keys are read, before any write.
 | a tenant-model subject whose erasure writes rows of a global model (step, nullify or outward), or whose export reads a global step model | `members:42 is a row of the tenant model Member and would write rows of the global models MemberNote, whose keys can name rows of other tenants; make them tenant models` |
 | `@spinajs/tenancy-orm` is installed and `@spinajs/privacy/tenancy` is not imported | `@spinajs/tenancy-orm is installed: import @spinajs/privacy/tenancy so privacy can tell tenant models apart` |
 | two connections each delete or nullify rows the other's rows are reached through | `privacy: erasure of users:42 deletes or nullifies rows on connections sqlite, remote through which each other's rows are reached; no order of their commits lets a rerun find them` |
+| a connection the erasure writes on has a transaction of the caller open (not for a dry run) | `privacy: erase() commits on each connection and tells its listeners after the commits; call it outside the transaction open on connection sqlite` |
 | a history-keeping `WriteObserver` takes the writes, and no required listener erases audit | `erasure would leave personal data in the history trail (User, Order); import @spinajs/privacy/audit` |
 
 `otherSubjects` never refuses. `allowUnreachable: true` erases although some personal models are unreachable:
