@@ -19,8 +19,7 @@ import type { ErasureReport } from './listener.js';
 import type { ErasurePlan, PersonalModels } from './plan.js';
 import { PersonalDataRegistry, dataSubjectKey, subjectErased } from './registry.js';
 import { ModelRows } from './rows.js';
-import { PersonalDataScope, scopeOf, tenantScopeCheck } from './scope.js';
-import type { ErasureScope } from './scope.js';
+import { describedScope as described, PersonalDataScope, scopeOf, tenantScopeCheck } from './scope.js';
 
 /**
  * Export and erasure of a data subject's rows. A privileged operation: it reads through the capture read scope, past
