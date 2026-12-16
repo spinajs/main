@@ -59,7 +59,8 @@ join your transaction there, so a rollback would undo a forget the report claims
 ```ts
 class AuditMirror extends PrivacyListener {
   public override writesOn(): Iterable<OrmDriver> {
-    return [...(DI.get(Orm)?.Connections.values() ?? [])].filter((driver) => driver.Options.Name === 'audit');
+    const audit = DI.get(Orm)?.Connections.get('audit');
+    return audit ? [audit] : [];
   }
   // on(event) forgets the person's rows in the mirror on connection `audit`
 }
