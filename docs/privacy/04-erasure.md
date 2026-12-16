@@ -41,8 +41,11 @@ person's rows. Then the writes run as the caller, one `transaction()` per connec
 plan order, then the outward rows. A connection whose rows are reached through rows another connection deletes, or
 through a key it nullifies (a `LetterPart` on `sqlite` found through a `RemoteLetter` deleted on `remote`, or a
 `Stamp` found through a `MailPart` whose `MailId` a third connection nullifies), commits first; when two connections
-need each other first, the erasure is refused before any write. Otherwise connections run in the order of their first
-write, the subject's connection as late as it can, so a failure elsewhere leaves the subject row for a rerun.
+need each other first, the erasure is refused before any write. Only this person's rows order the connections: a pair
+counts when the person has rows of the model reached and of the model whose delete or nullify cuts its path. A schema
+whose deletes cut paths across two connections in both directions refuses a person for whom both directions hold (a
+newsletter, its tag and a tag note), and erases everyone else. Connections no pair orders run in the order of their
+first write, the subject's connection as late as it can, so a failure elsewhere leaves the subject row for a rerun.
 
 A failure on one connection stops the run. The connections that committed stay committed: before `ErasureFailed` is
 raised, the `erased` listeners are told about the committed part, with `subjectErased: false` unless the subject was
@@ -120,7 +123,7 @@ after the keys are read, before any write.
 | a global subject with rows in tenant models, inside one tenant | `people:5 has rows in tenant models (Ticket); erase it across tenants: runAcrossTenants(reason) or --all-tenants <reason>` |
 | a tenant-model subject whose erasure writes rows of a global model (step, nullify or outward), or whose export reads a global step model | `members:42 is a row of the tenant model Member and would write rows of the global models MemberNote, whose keys can name rows of other tenants; make them tenant models` |
 | `@spinajs/tenancy-orm` is installed and `@spinajs/privacy/tenancy` is not imported | `@spinajs/tenancy-orm is installed: import @spinajs/privacy/tenancy so privacy can tell tenant models apart` |
-| two connections each delete or nullify rows the other's rows are reached through | `privacy: erasure of users:42 deletes or nullifies rows on connections sqlite, remote through which each other's rows are reached; no order of their commits lets a rerun find them` |
+| two connections each delete or nullify this person's rows through which the other connection's rows of this person are reached; refused only when both directions hold for this person | `privacy: erasure of users:42 deletes or nullifies rows on connections sqlite, remote through which each other's rows are reached; no order of their commits lets a rerun find them` |
 | a history-keeping `WriteObserver` takes the writes, and no required listener erases audit | `erasure would leave personal data in the history trail (User, Order); import @spinajs/privacy/audit` |
 
 `otherSubjects` never refuses. `allowUnreachable: true` erases although some personal models are unreachable:
