@@ -40,7 +40,7 @@ export class AuditShipped_2026_11_17_00_00_01 extends AuditArchiveTableMigration
 }
 ```
 
-The archive table is the trail's `table` plus a `source` column (64 characters) and a unique index on `id`; `seq` there is the arrival order. Its indexes by subject and by actor lead with `source`, which every read of the archive filters on; the feed of one subject type uses `<table>_type_seq` on `(source, subject_type, seq)`. One archive table per trail: the table-per-trail rule of [Trails and guarantees](01-trails-and-guarantees.md#tables) holds for archives too. A shipping trail without `table` archives into `audit_<trail>` (`audit_shipped` above); `AuditArchiveTableMigration` creates `audit_event` unless `table()` is overridden, so override it as above. A shipping trail without an archive in this application (`archiveConnection` unset: shipped through a queue or a custom sink) claims no table.
+The archive table is the trail's `table` plus a `source` column (64 characters) and a unique index on `id`; `seq` there is the arrival order. Its indexes by subject and by actor lead with `source`, which every read of the archive filters on; the feed of one subject type uses `<table>_type_seq` on `(source, subject_type, seq)`. `<table>_data_subject` on `(data_subject, seq)` does not lead with `source`: an erasure by data subject covers every source. One archive table per trail: the table-per-trail rule of [Trails and guarantees](01-trails-and-guarantees.md#tables) holds for archives too. A shipping trail without `table` archives into `audit_<trail>` (`audit_shipped` above); `AuditArchiveTableMigration` creates `audit_event` unless `table()` is overridden, so override it as above. A shipping trail without an archive in this application (`archiveConnection` unset: shipped through a queue or a custom sink) claims no table.
 
 ## The shipping task
 
@@ -77,7 +77,7 @@ Retention of a trail with an archive prunes the archive once, for every source; 
 
 `forgetDataSubject` and `forgetSubjects` ([Data subjects](11-data-subjects.md#forgetting-a-person)) work on a shipping trail as `forget` does: they blank the buffered events in `audit_outbox` (on `source`, or without one on every connection that buffers) and the archived ones through the trail's reader, and `forgetSubjects` adds the buffered and the archived count of each subject in its erasure record. An event blanked while its delivery is in flight is blanked at the archive by id when the delivery returns. With a reader that is not a table reader it is redacted by subject, or by data subject when it has no subject; a reader that cannot redact by data subject gets an error log line (without the person) and the rows leave the buffer. `ArchiveAuditReader` maps `source` to the driver name, as for its reads.
 
-The archive table has no `data_subject` index of its own. Give it one on the archive connection, as for an own trail table (here the `shipped` trail above):
+`AuditArchiveTableMigration` creates `<table>_data_subject (data_subject, seq)` with the table, which reads and erasures by data subject use. An archive created by an earlier version has no such index: give it one on the archive connection, as for an own trail table (here the `shipped` trail above). `AuditDataSubjectIndexMigration` adds nothing to a table that already has an index of that name, so the migration also runs on a new database whose archive got the index at creation:
 
 ```ts sample
 import { AuditDataSubjectIndexMigration } from '@spinajs/audit-orm';
