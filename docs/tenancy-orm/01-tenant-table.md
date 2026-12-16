@@ -57,8 +57,10 @@ that does not parse fails the lookup. `admitTenant` of `@spinajs/tenancy` then r
 
 These statements run in any tenant scope, and with none: the tenant table is where a scope is looked up.
 
-Each lookup awaits `DI.resolve(Orm)` before its first query, so the registry works in a process where nothing else
-resolved the `Orm` yet: `spinajs <command> --tenant acme` looks the tenant up before the command runs. The CLI has no
+The registry depends on the `Orm` through DI, so resolving it resolves the `Orm` first and the registry works in a
+process where nothing else resolved the `Orm` yet: `spinajs <command> --tenant acme` looks the tenant up before the
+command runs. Create it through DI only (`tenancy.registry`, `DI.resolve(DbTenantRegistry)`, a subclass resolved by
+DI); `new DbTenantRegistry()` gets no `Orm`. The CLI has no
 app entry: a CLI process registers `DbTenantRegistry` only when a file it loads imports `@spinajs/tenancy-orm` and the
 database driver, such as the application's configuration or a file of its own `system.dirs.cli` folder; otherwise
 `--tenant` fails with `tenancy.registry "DbTenantRegistry": no TenantRegistry is registered under that name`. The
