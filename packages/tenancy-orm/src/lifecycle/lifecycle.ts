@@ -1,7 +1,7 @@
 import { DI, Injectable } from '@spinajs/di';
 import { DbClock } from '@spinajs/durable';
 import { ConcurrencyConflict, InvalidArgument, InvalidOperation, ResourceDuplicated } from '@spinajs/exceptions';
-import { checkTenantSettings, isTenantId, tenantChanged, tenantRef, tenantRegistry } from '@spinajs/tenancy';
+import { checkTenantSettings, isTenantId, sweepTenantPart, tenantChanged, tenantRef, tenantRegistry } from '@spinajs/tenancy';
 import { Orm } from '@spinajs/orm';
 import type { TenantDataPartContext, TenantExportTarget, TenantPlacement, TenantRecord } from '@spinajs/tenancy';
 import { DateTime } from 'luxon';
@@ -21,7 +21,7 @@ import type { LifecycleLease } from './lease.js';
 import { assertSchemaFree, checkTenantSchema, migrateTenantSchema, placedBaseDrivers, releaseTenantConnections, resolveTenantMigration, tenantSchemaOf } from './placement.js';
 import { TenantProvisioner, newSchemaToken, schemaMarkText } from './provisioner.js';
 import { assertBridges, lifecycleBridges, withBridges } from './bridges.js';
-import { TenantDeletionStopped, deleteTenantRows, onSharedConnection, scrubDeletedTenant } from './delete.js';
+import { TenantDeletionStopped, deleteTenantRows, lifecycleDrainMs, onSharedConnection, scrubDeletedTenant } from './delete.js';
 import { recordLifecycleEvent } from './events.js';
 import { exportTargetOf, exportTenantData, pageTenantRows, tenantDataParts } from './export.js';
 import { iso, requireRow, writeLifecycle } from './record.js';
@@ -279,7 +279,7 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
     });
   }
 
-  /** TL-7: deleting, every data part, the schema, the rows children first, the second pass over the rows, deleted. */
+  /** TL-7: deleting, every data part, the schema, the rows children first, the drain, the final pass, deleted. */
   protected async deleteSteps(id: string, record: TenantRecord, plan: TenantDataPlan, keepExport: boolean, steps: LifecycleSteps): Promise<void> {
     const orm = await DI.resolve(Orm);
     // Read again under the lease: an export that ended between delete()'s first read and the claim is kept.
@@ -292,7 +292,8 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
     // `record` was read before the step above; a part is told the state the tenant has now.
     const context: TenantDataPartContext = { tenant: { ...record, state: 'deleting' }, keep };
     const inScope = <T>(fn: () => Promise<T>): Promise<T> => withSystemScope(() => inTenant(id, () => onSharedConnection(fn)));
-    for (const part of await tenantDataParts()) {
+    const parts = await tenantDataParts();
+    for (const part of parts) {
       await steps.step(`part:${part.name}`, () => inScope(() => part.purge(context)));
     }
     const placement = record.placement;
@@ -302,13 +303,48 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
         await inScope(() => deleteTenantRows(model, id));
       });
     }
+    // The final pass runs once nothing admitted before the tenant was closed can still write.
+    await steps.step('drain', () => this.awaitDrain(id));
     // A request or job admitted before the suspension may have written a row after its model's step. Delete again in
     // the same order, then count; rows that keep coming stop the deletion.
     await steps.step('rows:verify', () => this.verifyRows(id, plan, inScope));
+    // The same for what the parts keep (the outbox, sessions, idempotency, scheduler rows).
+    await steps.step('parts:verify', async () => {
+      // rows:verify is done once this step stopped; what kept a part busy may have written rows until the rerun.
+      await this.verifyRows(id, plan, inScope);
+      const busy: string[] = [];
+      for (const part of parts) {
+        const left = await inScope(() => sweepTenantPart(part, context));
+        if (left > 0) busy.push(`${part.name} (${left})`);
+      }
+      if (busy.length > 0) {
+        throw new TenantDeletionStopped(id, 'parts:verify', busy, `${busy.join(', ')} still received data of the tenant after three sweeps; something admitted before the suspension still writes; run the deletion again when it ended`);
+      }
+    });
     await steps.step('deleted', async () => {
       await scrubDeletedTenant(id);
       if ((await requireRow(id)).state !== 'deleted') await (await this.states()).transition(id, 'deleted');
     });
+  }
+
+  /** Step `drain`: `tenancy.lifecycle.drainMs` has passed since the tenant stopped admitting work (its suspension). */
+  protected async awaitDrain(id: string): Promise<void> {
+    const row = await requireRow(id);
+    const closedAt = [row.suspensionRecord()?.at, row.lifecycleRecord().operation?.startedAt].map((at) => Date.parse(at ?? '')).find(Number.isFinite);
+    const closed = closedAt ?? this.now();
+    const drainMs = this.drainMs();
+    if (this.now() >= closed + drainMs) return;
+    throw new TenantDeletionStopped(
+      id,
+      'drain',
+      [],
+      `the final pass runs only once every request, job and command admitted before the tenant was closed (${iso(closed)}) had tenancy.lifecycle.drainMs (${drainMs} ms) to end; its data is removed, and the tenant stays deleting and refused until the deletion runs again, which nothing does on its own: run the deletion again after ${iso(closed + drainMs)}`,
+    );
+  }
+
+  /** A test sets its own. */
+  protected drainMs(): number {
+    return lifecycleDrainMs();
   }
 
   protected async verifyRows(id: string, plan: TenantDataPlan, inScope: <T>(fn: () => Promise<T>) => Promise<T>): Promise<void> {

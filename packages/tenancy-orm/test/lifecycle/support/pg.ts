@@ -74,7 +74,7 @@ export async function bootPgSchemaApp(tenancy: Record<string, unknown> = {}, reg
     config: {
       logger: SILENT,
       db: { DefaultConnection: 'lcp', StrictTableCheck: false, Connections: [connection], Aliases: { tenancy: 'lcp' } },
-      tenancy: { registry: 'DbTenantRegistry', registryCacheMs: 0, ...tenancy },
+      tenancy: { registry: 'DbTenantRegistry', registryCacheMs: 0, lifecycle: { drainMs: 0 }, ...tenancy },
     },
     register: (c) => {
       c.register(PostgresOrmDriver).as('orm-driver-postgres');
