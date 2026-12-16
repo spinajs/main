@@ -32,11 +32,11 @@ const TABLE = new Map(
   }),
 );
 
-/** `From.Column>To.Column`; `?` after the column marks a nullable key, `@Junction` an edge of a many-to-many relation. */
+/** `From.Column>To.Column`; after the column `?` marks a nullable key and `~` one of unknown nullability; `@Junction` an edge of a many-to-many relation. */
 function edge(spec: string): GraphEdge {
-  const m = /^(\w+)\.(\w+)(\??)>(\w+)\.(\w+)(?:@(\w+))?$/.exec(spec);
+  const m = /^(\w+)\.(\w+)([?~]?)>(\w+)\.(\w+)(?:@(\w+))?$/.exec(spec);
   if (!m) throw new Error(`bad edge ${spec}`);
-  return { from: m[1], column: m[2], nullable: m[3] === '?', to: m[4], toColumn: m[5], ...(m[6] ? { via: m[6] } : {}) };
+  return { from: m[1], column: m[2], nullable: m[3] === '~' ? undefined : m[3] === '?', to: m[4], toColumn: m[5], ...(m[6] ? { via: m[6] } : {}) };
 }
 
 function graphOf(specs: readonly string[], extra: readonly string[] = []): RelationGraph {
@@ -140,7 +140,8 @@ describe('cascadePlan', () => {
   it('never enters another data-subject model', () => {
     const plan = cascadePlan(customerGraph, 'User', customerModels);
     expect(plan.steps.map((s) => s.model)).to.not.include.members(['Customer', 'CustomerNote']);
-    expect(plan.otherSubjects).to.include('CustomerNote');
+    expect(plan.otherSubjects).to.deep.eq(['CustomerNote']);
+    expect(cascadePlan(customerGraph, 'Customer', customerModels).otherSubjects).to.not.include('User');
     expect(plan.unreachable).to.deep.eq([]);
     expect(cascadePlan(customerGraph, 'Customer', customerModels).steps.map((s) => s.model)).to.deep.eq(['CustomerNote', 'Customer']);
   });
@@ -175,6 +176,57 @@ describe('cascadePlan', () => {
 
   it('refuses a subject model that is no data subject', () => {
     expect(() => cascadePlan(graph, 'Order', models)).to.throw(/Order is no @DataSubject model/);
+  });
+});
+
+describe('cascadePlan out of the steps and into deleted rows', () => {
+  const ADDRESS = 'User.AddressId?>Address.Id';
+  const CLICK_USER = 'NewsletterClick.UserId>User.Id';
+  const NOTE_NEWSLETTER = 'NewsletterNote.NewsletterId>Newsletter.Id';
+  const NEWSLETTER_DELETE = { erase: 'delete' as const, columns: ['Email'] };
+
+  it('follows the subject row out to a personal address', () => {
+    const plan = cascadePlan(graphOf([...BASE, ADDRESS, 'Invoice.OrderId>Order.Id', 'Invoice.BillingId?>Billing.Id']), 'User', modelsOf(['User'], { User: USER, Order: blank('DeliveryAddress'), Address: blank('Street'), Billing: blank('Iban') }));
+    expect(plan.outward.map((o) => [o.model, o.table, `${o.edge.from}.${o.edge.column}`, o.columns])).to.deep.eq([['Address', 'Address', 'User.AddressId', ['Street']]]);
+    // Invoice is a keep step: nothing of the person in it, so its keys are not followed out.
+    expect(plan.unreachable).to.deep.eq(['Billing']);
+  });
+
+  it("does not follow an edge out to another subject or to another subject's row", () => {
+    const g = graphOf([SENDER, RECIPIENT, MANAGER, 'Message.ReplyToId?>Message.Id', CLICK_USER, 'Message.ClickId?>NewsletterClick.Id', ...CUSTOMER, 'Message.CustomerId?>Customer.Id', 'Message.CustomerNoteId?>CustomerNote.Id', ORDER, NOTE, 'Order.LastNoteId?>OrderNote.Id']);
+    const personal = { User: USER, Message: blank('Body'), NewsletterClick: blank('Ip'), Customer: blank('Name'), CustomerNote: blank('Text'), Order: blank('DeliveryAddress'), OrderNote: blank('Text') };
+    expect(cascadePlan(g, 'User', modelsOf(['User', 'Customer'], personal)).outward).to.deep.eq([]);
+  });
+
+  it('nullifies a nullable reference to deleted rows', () => {
+    const plan = cascadePlan(graphOf([...BASE, 'NewsletterTag.NewsletterId?>Newsletter.Id']), 'User', models);
+    expect(plan.nullify.map((n) => [n.model, n.edge.column, n.edge.to])).to.deep.eq([['NewsletterTag', 'NewsletterId', 'Newsletter']]);
+    expect(plan.blocked).to.deep.eq([]);
+  });
+
+  it('blocks a non-nullable or unknown reference to deleted rows, personal or not, in the plan or not', () => {
+    const g = graphOf([...BASE, CLICK_USER, 'NewsletterClick.NewsletterId>Newsletter.Id', NOTE_NEWSLETTER, 'NewsletterDraft.NewsletterId~>Newsletter.Id', 'NewsletterLog.NewsletterId>Newsletter.Id', ...CUSTOMER, 'CustomerNote.NewsletterId>Newsletter.Id']);
+    const personal = { User: USER, Newsletter: NEWSLETTER_DELETE, NewsletterNote: blank('Text'), NewsletterLog: { erase: 'delete' as const, columns: ['Address'] }, CustomerNote: blank('Text') };
+    const plan = cascadePlan(g, 'User', modelsOf(['User', 'Customer'], personal));
+    expect(plan.blocked.map((b) => [b.model, b.edge?.column, b.reason])).to.deep.eq([
+      ['CustomerNote', 'NewsletterId', 'references-deleted-rows'],
+      ['NewsletterClick', 'NewsletterId', 'references-deleted-rows'],
+      ['NewsletterDraft', 'NewsletterId', 'unknown-nullability'],
+      ['NewsletterNote', 'NewsletterId', 'references-deleted-rows'],
+    ]);
+    expect(keysOf(plan.steps.find((s) => s.model === 'NewsletterClick')!.paths)).to.deep.eq([['NewsletterClick.UserId']]);
+  });
+
+  it('checks a key an earlier delete step was not entered through', () => {
+    const g = graphOf([...BASE, CLICK_USER, 'NewsletterClick.NewsletterId>Newsletter.Id']);
+    const plan = cascadePlan(g, 'User', modelsOf(['User'], { User: USER, Newsletter: NEWSLETTER_DELETE, NewsletterClick: { erase: 'delete', columns: ['Ip'] } }));
+    expect(plan.blocked.map((b) => [b.model, b.edge?.column, b.reason])).to.deep.eq([['NewsletterClick', 'NewsletterId', 'references-deleted-rows']]);
+  });
+
+  it('blocks a delete inside a cycle', () => {
+    const g = graphOf(['Post.AuthorId>User.Id', 'Post.ThreadId>Thread.Id', 'Thread.LastPostId?>Post.Id']);
+    const plan = cascadePlan(g, 'User', modelsOf(['User'], { User: USER, Post: { erase: 'delete', columns: ['Body'] }, Thread: { erase: 'delete', columns: ['Title'] } }));
+    expect(plan.blocked.filter((b) => b.reason === 'delete-in-cycle').map((b) => b.model)).to.deep.eq(['Thread', 'Post']);
   });
 });
 
