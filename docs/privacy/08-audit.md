@@ -8,12 +8,14 @@ and it blanks that person's audit and history payloads when they are erased.
 import '@spinajs/privacy/audit';
 ```
 
-The import registers two classes:
+The import registers four classes:
 
 | Class | Port | Does |
 | --- | --- | --- |
 | `PersonalDataSubjectResolver` | `DataSubjectResolver` of `@spinajs/audit` | stamps `dataSubject` on events about a person's rows |
 | `PrivacyAuditRecorder` | `PrivacyListener` | blanks audit payloads on `erased`, records `privacy.erasure` and `privacy.export` |
+| `AuditExportContributor` | `SubjectExportContributor` | adds the person's audit events to an export, as `extra.audit` |
+| `NoSubjectPrincipalMatcher` | `SubjectPrincipalMatcher` | recognises nobody, so every party on an exported event is `'other'` |
 
 With `@spinajs/orm-history` installed, erasure refuses to run until this subpath is imported: an erasure writes through
 the ORM, so without it the history trail would only gain one more copy of the old values
@@ -119,6 +121,75 @@ try {
 
 `forgetAudit` forgets the history of the rows the failed erasure deleted, which a rerun of `erase` could no longer
 find.
+
+## Audit events in an export
+
+`privacy().export()` adds, under `extra.audit`, the events about the person on every trail of `trailNames()` except
+those in `privacy.audit.keep`, oldest first:
+
+```json
+{
+  "audit": {
+    "trails": {
+      "history": [{ "seq": 7, "action": "update", "at": "2026-11-02T10:00:00.000Z", "actor": "other", "subject": { "type": "orders", "id": "10" }, "dataSubject": "users:42", "redacted": false, "data": { "changed": ["DeliveryAddress"] } }]
+    },
+    "unavailable": [{ "trail": "security", "reason": "audit: trail \"security\" hashes dataSubject without audit.hashKey.secret; …" }]
+  }
+}
+```
+
+- A table trail is read on its own connection and on every boot connection that holds its table, because
+  transactional events sit on the connection of each audited write. Connections opened later, per tenant, are not read.
+- A trail that cannot be read by data subject is listed in `unavailable` with the reason: one whose `mask` or `omit`
+  lists `dataSubject`, one that hashes it without `audit.hashKey.secret`, and one whose store has no reader. Any other
+  read error fails the export.
+- Each event loses `origin`, the client address. Its `actor` and `onBehalfOf` become `'other'` unless they are the
+  person's own principal: the staff and other users on the person's events are not handed over (GDPR Art. 15(4)).
+  Blanked events are included as they are stored, with `redacted: true`.
+
+The default `SubjectPrincipalMatcher` recognises nobody. Register one that knows how a principal key relates to the
+data subject key, so the person's own actions keep their actor:
+
+```ts
+import { DI } from '@spinajs/di';
+import { SubjectPrincipalMatcher } from '@spinajs/privacy/audit';
+
+class UserIsSubject extends SubjectPrincipalMatcher {
+  public isSubject(principal: string, dataSubject: string): boolean {
+    return dataSubject.startsWith('users:') && principal === `user:${dataSubject.slice('users:'.length)}`;
+  }
+}
+
+DI.register(UserIsSubject).as(SubjectPrincipalMatcher);
+```
+
+Register it after `@spinajs/privacy/audit` is imported: the matcher registered last is the one the export uses.
+
+The events are read in the async context of the export: inside `acme` only the events written in `acme`. Export a
+global subject, such as a user who works in several tenants, outside any tenant scope or across tenants
+(`runAcrossTenants(reason)`) to get its events of every tenant; inside one tenant the others are not read.
+
+## Reads of personal columns
+
+`@spinajs/privacy/audit-orm` (optional peer `@spinajs/audit-orm`) records who read personal data. With
+
+```json
+{ "privacy": { "audit": { "reads": true } } }
+```
+
+and the subpath imported, every personal model that has no read rule of its own, or of an ancestor, gets
+`registerAuditReads(model, { mode: 'query', columns: <its personal columns> })` when `PersonalDataRegistry` resolves:
+one `read` event per select that returns a personal column, on the default trail, `onFailure: 'reject'`
+([Read auditing](../audit/03-read-auditing.md)). A select of `Order.Id` and `Order.Amount` records nothing; a select of
+`Order.DeliveryAddress` records `{ kind: 'read', action: 'orders.read', data: { columns: ['DeliveryAddress'], rows, filter } }`.
+A personal model with no marked column (`@PersonalData.Model` alone) records every select. A personal subclass gets
+its own rule over its personal columns and those of its base; models that share one table are covered by one rule on
+the base.
+
+A model with its own `@AuditReads` keeps it. Register an app's own rule before boot, with `@AuditReads` or
+`registerAuditReads` at import: once the registry has resolved, `registerAuditReads` on a model this subpath covered
+throws "already has a read rule". The events carry the caller's tenant: a select inside `acme` records `tenant: 'acme'`.
+The registry resolves with the ORM; selects that run before the ORM has resolved are not recorded.
 
 ## Tenant scope
 

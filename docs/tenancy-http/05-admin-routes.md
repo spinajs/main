@@ -11,7 +11,7 @@ the routes act through `TenantLifecycle`, `TenantDomainService`, `TenantSettings
 | Route | Needs |
 |---|---|
 | `GET /tenants?after=&limit=` | `tenant:read` at the global scope |
-| `GET /tenants/:tenant` | `tenant:enter` at `tenant:<tenant>` |
+| `GET /tenants/:tenant` | `tenant:enter` or `tenant:read` at `tenant:<tenant>`; `tenant:read` held at the global scope holds there too |
 | `POST /tenants` `{ "id", "slug"?, "name"?, "domains"?, "settings"? }` | `tenant:create` at the global scope |
 | `POST /tenants/:tenant/suspend` `{ "reason" }`, `/resume`, `/migrate` | `tenant:suspend`, `tenant:resume`, `tenant:migrate` at the global scope |
 | `POST /tenants/:tenant/export` `{ "fs", "path" }` | `tenant:export` at the global scope |
@@ -23,11 +23,12 @@ the routes act through `TenantLifecycle`, `TenantDomainService`, `TenantSettings
 The routes run with no tenant scope (`@NoTenant()`): they name the tenant they act on. The lifecycle permissions
 (`tenant:read` to `tenant:delete`) are checked at the global scope, and no role grants them by default: give them to
 a role of the platform's operators and assign that role at the global scope. A role that holds one of them at a
-single tenant passes none of these routes, also not for its own tenant. The host names of a tenant are the
-platform's to hand out: `PUT /tenants/:tenant/domains` needs `tenant:settings.manage` at the global scope.
+single tenant passes none of these routes, also not for its own tenant; only `GET /tenants/:tenant` takes `tenant:read`
+at the tenant it reads, and since a grant at the global scope holds at every tenant, an operator reads any one tenant
+without being its member. The host names of a tenant are the platform's to hand out: `PUT /tenants/:tenant/domains` needs `tenant:settings.manage` at the global scope.
 
 `GET /tenants/:tenant` returns `settings` only to a caller who holds `tenant:settings.manage` at that tenant or
-`tenant:read` at the global scope; any other member gets the record without them. The routes expect tenancy-orm's
+`tenant:read` at the global scope; any other caller gets the record without them. The routes expect tenancy-orm's
 tenant registry: `GET /tenants/:tenant` reads `tenantRegistry()` and `GET /tenants` reads the tenant table, so with
 another registry the two can disagree.
 
@@ -44,7 +45,12 @@ needs `path`.
 
 A deletion needs a suspended tenant, a `reason`, and `confirm` repeating the tenant id; a body without them is
 refused before the lifecycle is called. Deleting or resuming a tenant that is not suspended answers 409, and a
-tenant the registry does not know answers 404. The deletion takes no `leaveBridges` over HTTP: leave a bridge with
+tenant the registry does not know answers 404. Every route that changes a tenant answers 409 when the lifecycle refuses
+the state of the tenant or another operation of it is running (`TenantStateConflict` of `@spinajs/tenancy-orm`, which
+`@spinajs/tenancy-http/admin` exports too): suspending a suspended tenant, migrating, exporting or changing the domains
+or settings of a deleted one, provisioning an id a deletion holds. The 409 is a problem document, as for a
+duplicate id: `{ "title": "Tenant State Conflict", "status": 409, "detail": "<the refusal>" }`. Importing
+`@spinajs/tenancy-http/admin` maps the class for every route of the application, not only the admin routes. The deletion takes no `leaveBridges` over HTTP: leave a bridge with
 `spinajs tenant:delete --leave-bridge` (see [Tenant commands](../tenancy-orm/09-admin-cli.md)).
 
 The member routes act as the caller: the authz admin checks that the caller may change the members of that tenant.
