@@ -114,6 +114,26 @@ try {
 `forgetAudit` forgets the history of the rows the failed erasure deleted, which a rerun of `erase` could no longer
 find.
 
+## Reads of personal columns
+
+`@spinajs/privacy/audit-orm` (optional peer `@spinajs/audit-orm`) records who read personal data. With
+
+```json
+{ "privacy": { "audit": { "reads": true } } }
+```
+
+and the subpath imported, every personal model that has no read rule of its own, or of an ancestor, gets
+`registerAuditReads(model, { mode: 'query', columns: <its personal columns> })` when `PersonalDataRegistry` resolves:
+one `read` event per select that returns a personal column, on the default trail, `onFailure: 'reject'`
+([Read auditing](../audit/03-read-auditing.md)). A select of `Order.Id` and `Order.Amount` records nothing; a select of
+`Order.DeliveryAddress` records `{ kind: 'read', action: 'orders.read', data: { columns: ['DeliveryAddress'], rows, filter } }`.
+A personal model with no marked column (`@PersonalData.Model` alone) records every select.
+
+A model with its own `@AuditReads` keeps it. Register an app's own rule before boot, with `@AuditReads` or
+`registerAuditReads` at import: once the registry has resolved, `registerAuditReads` on a model this subpath covered
+throws "already has a read rule". The events carry the caller's tenant: a select inside `acme` records `tenant: 'acme'`.
+Resolve the registry at boot (`await DI.resolve(PersonalDataRegistry)`); selects before that are not recorded.
+
 ## Tenant scope
 
 The recorder runs in the async context of the call that raised the event. Inside a tenant scope every read and forget

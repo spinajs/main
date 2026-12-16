@@ -21,11 +21,11 @@ DI.unregister(PrivacyListener, PrivacyAuditRecorder);
 DI.unregister(DataSubjectResolver, PersonalDataSubjectResolver);
 
 /** The built-in trails `default` and `history` in memory; `security` stays on LogAuditStore. Every model keeps history. */
-export function auditOptions(options: { readonly trails?: Readonly<Record<string, object>>; readonly keep?: readonly string[]; readonly register?: (container: IContainer) => void } = {}): BootOptions {
+export function auditOptions(options: { readonly trails?: Readonly<Record<string, object>>; readonly keep?: readonly string[]; readonly reads?: boolean; readonly register?: (container: IContainer) => void } = {}): BootOptions {
   return {
     config: {
       audit: { trails: { default: { store: 'MemoryAuditStore' }, history: { store: 'MemoryAuditStore' }, ...options.trails }, data: { rules: [{ models: '*' }] } },
-      privacy: { audit: { keep: options.keep ?? [] } },
+      privacy: { audit: { keep: options.keep ?? [], reads: options.reads ?? false } },
     },
     register: (container) => {
       MemoryAuditStore.clear();
