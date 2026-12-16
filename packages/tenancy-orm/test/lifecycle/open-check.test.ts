@@ -1,6 +1,7 @@
 import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
+import sinon from 'sinon';
 import { QueryContext } from '@spinajs/orm';
 import { TenantUnavailable, runInTenant } from '@spinajs/tenancy';
 
@@ -92,5 +93,34 @@ describe('a tenant connection opens only on the schema marked for its row', func
     await reopen('zeta');
     const refused = await refusal('zeta');
     expect(refused instanceof Error ? refused.message : '').to.include('holds lcp_member');
+  });
+
+  it('reads the tenant row once and the tables of its schema once at every open, never from an earlier open', async () => {
+    await lifecycle.provision({ id: 'acme', slug: 'acme', name: 'Acme' });
+    const read = async (): Promise<number> => (await runInTenant('acme', async () => await LcpDocument.all())).length;
+    await read();
+    const statements = sinon.spy(placed.base, 'executeOnDb');
+    const tables = sinon.spy(placed.base, 'tablesIn');
+    const rowReads = (): number => statements.getCalls().filter((call) => /\bfrom\s+"?tenants"?/i.test(String(call.args[0]))).length;
+    const schemaReads = (): number => tables.getCalls().filter((call) => call.args[0] === 't_acme').length;
+    try {
+      // admission reads the row too (registryCacheMs: 0): a run on an open connection gives that count
+      await read();
+      const admission = rowReads();
+      for (let open = 1; open <= 2; open++) {
+        statements.resetHistory();
+        tables.resetHistory();
+        await reopen('acme');
+        await read();
+        expect({ open, rows: rowReads() - admission, tables: schemaReads() }).to.deep.eq({ open, rows: 1, tables: 1 });
+      }
+    } finally {
+      statements.restore();
+      tables.restore();
+    }
+    await TenantModel.update({ state: 'deleting' }).where('id', 'acme');
+    await reopen('acme');
+    const refused = await refusal('acme');
+    expect(refused instanceof Error ? refused.message : '').to.include('tenant "acme" is deleting');
   });
 });
