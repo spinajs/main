@@ -15,7 +15,8 @@ through the `admin.scheduler` sub-role.
 
 Installing the package turns it on. `@spinajs/configuration` merges the config of every installed `@spinajs/*`
 package, so the routes and permissions above are there in any app with the package in `node_modules`, whether the
-app imports it or not. The controllers use the models of `@spinajs/scheduler`, and the Orm binds only the models
+app imports it or not (without a manifest; in the manifest's `prefer` and `require` modes only the packages the app
+depends on load, see [config files](../../docs/configuration/03-config-files.md#with-a-manifest)). The controllers use the models of `@spinajs/scheduler`, and the Orm binds only the models
 registered before it resolves. Import `@spinajs/scheduler` before `Orm` resolves:
 
 ```ts
