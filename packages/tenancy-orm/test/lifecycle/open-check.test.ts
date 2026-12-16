@@ -104,15 +104,12 @@ describe('a tenant connection opens only on the schema marked for its row', func
     const rowReads = (): number => statements.getCalls().filter((call) => /\bfrom\s+"?tenants"?/i.test(String(call.args[0]))).length;
     const schemaReads = (): number => tables.getCalls().filter((call) => call.args[0] === 't_acme').length;
     try {
-      // admission reads the row too (registryCacheMs: 0): a run on an open connection gives that count
-      await read();
-      const admission = rowReads();
       for (let open = 1; open <= 2; open++) {
         statements.resetHistory();
         tables.resetHistory();
         await reopen('acme');
         await read();
-        expect({ open, rows: rowReads() - admission, tables: schemaReads() }).to.deep.eq({ open, rows: 1, tables: 1 });
+        expect({ open, rows: rowReads(), tables: schemaReads() }).to.deep.eq({ open, rows: 1, tables: 1 });
       }
     } finally {
       statements.restore();
