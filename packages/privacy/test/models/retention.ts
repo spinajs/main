@@ -1,4 +1,4 @@
-import { CreatedAt, ModelBase, Primary, SoftDelete, UpdatedAt } from '@spinajs/orm';
+import { Column, CreatedAt, ModelBase, Primary, SoftDelete, UpdatedAt } from '@spinajs/orm';
 import type { ModelBaseClass, TableQueryBuilder } from '@spinajs/orm';
 import { DateTime } from 'luxon';
 
@@ -26,7 +26,15 @@ export class CallLog extends ModelBase<CallLog> {
   @CreatedAt() public CreatedAt: DateTime;
 }
 
-export const RETENTION_MODELS: ReadonlyMap<ModelBaseClass, string> = new Map<ModelBaseClass, string>([[Contact, 'contacts'], [CallLog, 'call_logs']]);
+/** A tenant model: tenancy/retention.test.ts declares it a tenant model in its boot. */
+export class Shipment extends ModelBase<Shipment> {
+  @Primary() public Id: number;
+  @Column({ family: 'text', length: 64 }) public tenant_id: string;
+  @PersonalData({ category: 'address', retention: '7y' }) public DeliveryAddress: string | null;
+  @CreatedAt() public CreatedAt: DateTime;
+}
+
+export const RETENTION_MODELS: ReadonlyMap<ModelBaseClass, string> = new Map<ModelBaseClass, string>([[Contact, 'contacts'], [CallLog, 'call_logs'], [Shipment, 'shipments']]);
 
 export const RETENTION_TABLES: Readonly<Record<string, (t: TableQueryBuilder) => void>> = {
   contacts: (t) => {
@@ -39,6 +47,11 @@ export const RETENTION_TABLES: Readonly<Record<string, (t: TableQueryBuilder) =>
   call_logs: (t) => {
     t.text('Phone');
     t.text('Caller');
+    t.dateTime('CreatedAt');
+  },
+  shipments: (t) => {
+    t.text('tenant_id').notNull();
+    t.text('DeliveryAddress');
     t.dateTime('CreatedAt');
   },
 };

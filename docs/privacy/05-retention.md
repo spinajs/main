@@ -2,7 +2,8 @@
 
 A personal column marked with a `retention` is blanked that long after its row was created; the rows of a model marked
 `@PersonalData.Model({ erase: 'delete', retention })` are deleted. `applyRetention()` does it once; the subpath
-`@spinajs/privacy/scheduler` runs it daily.
+`@spinajs/privacy/scheduler` runs it daily, and `@spinajs/privacy/tenancy/scheduler` runs it inside each tenant for the
+tenant models.
 
 ```ts
 import { CreatedAt, Model, ModelBase, Primary } from '@spinajs/orm';
@@ -122,8 +123,31 @@ export default {
 ```
 
 The task runs `applyRetention({ scope: 'global' })`: the personal models that are not tenant models. The run's result is
-stored on the run, a failed run's too. Tenant models need a run inside each tenant, which a coming
-`@spinajs/privacy/tenancy/scheduler` schedules.
+stored on the run, a failed run's too.
+
+## Tenant models
+
+A tenant model's statements run inside one tenant only, so its retention runs once inside each tenant:
+
+```ts
+import '@spinajs/tenancy/scheduler'; // the tenant source: which tenants are active
+import '@spinajs/privacy/tenancy/scheduler'; // declares the schedule privacy.retention.tenants
+```
+
+`PrivacyTenantRetentionTask` (`privacy.retention.tenants`) has the timing of `privacy.retention` and `tenancy: 'each'`:
+the scheduler runs one instance inside every active tenant, and each runs `applyRetention({ scope: 'tenant' })`, the
+tenant models of that tenant only. The subpath imports `@spinajs/privacy/tenancy`, so tenant models are told apart
+whenever the task is declared. Without a tenant source the scheduler logs an error at boot and the task never runs. An
+app with tenancy but no scheduler imports `@spinajs/privacy/tenancy` alone.
+
+```ts
+@Tenant()
+@Model('shipments')
+export class Shipment extends ModelBase<Shipment> {
+  @PersonalData({ category: 'address', retention: '7y' }) public DeliveryAddress: string | null;
+}
+// Inside acme, the run blanks acme's shipments older than seven years; globex's rows wait for globex's run.
+```
 
 ## Configuration
 
