@@ -31,7 +31,7 @@ export const CONFIG = {
 };
 
 /** Applies a decorator of `@spinajs/orm` by hand: its factories return `any`, which no-unsafe-call refuses to call. */
-function applyDecorator(decorator: unknown, target: object): void {
+export function applyDecorator(decorator: unknown, target: object): void {
   if (typeof decorator !== 'function') throw new TypeError('applyDecorator: not a decorator');
   Reflect.apply(decorator, undefined, [target]);
 }
