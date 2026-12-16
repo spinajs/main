@@ -175,6 +175,17 @@ describe('retention of particular rows, and racing another writer', function () 
     expect((await remote?.select<Row[]>().from('remote_tags').where('Id', 1))?.[0]).to.include({ NewsletterId: 20 });
   });
 
+  it('reports a reference on another connection unlinked from a row refreshed after its keys were read again', async () => {
+    concurrent = { model: 'RemoteTag', write: async () => await (await sqlite()).update().in('newsletters').update({ SubscribedAt: NOW.toISOString() }).where('Id', 20) };
+    await boot({ extra: RemoteTag, register: (c: IContainer) => c.register(ConcurrentWriter).as(QueryMiddleware) });
+    await seed({ newsletters: [{ Id: 20, UserId: 42, Email: 'ann@example.com', SubscribedAt: ago(366) }] });
+    const remote = (await DI.resolve(Orm)).Connections.get('remote');
+    await remote?.insert().into('remote_tags').values([{ Id: 1, NewsletterId: 20, Text: 'x' }]);
+    const err = await failure(retain());
+    expect(err.result.failed.Newsletter).to.match(/rows 20 were refreshed during the run after their references on another connection were set to NULL/);
+    expect(await row('newsletters', 20)).to.include({ Email: 'ann@example.com' });
+  });
+
   it('leaves a row whose from column moved past the cutoff after the keys were read', async () => {
     concurrent = { model: 'Contact', write: async () => await (await sqlite()).update().in('contacts').update({ Phone: 'new', CreatedAt: NOW.toISOString() }).where('Id', 1) };
     await boot({ extra: Contact, register: (c: IContainer) => c.register(ConcurrentWriter).as(QueryMiddleware) });
