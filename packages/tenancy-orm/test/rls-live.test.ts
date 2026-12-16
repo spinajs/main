@@ -357,13 +357,15 @@ describe('sendsTenantSettings', function () {
     expect(await inTenant('t1', () => new TenantSessionSettings().settings(driver))).to.deep.eq({ 'spina.tenant': 't1', 'spina.tenant_all': 'off' });
   });
 
-  it('is false for the same driver once it does not declare them, and its provider sends nothing', async () => {
-    const { driver } = app();
-    const real = driver.supportedFeatures();
-    sinon.stub(driver, 'supportedFeatures').returns({ ...real, sessionSettings: undefined });
-    expect(sendsTenantSettings(driver)).to.eq(false);
-    expect(await inTenant('t1', () => new TenantSessionSettings().settings(driver))).to.eq(undefined);
-  });
+  for (const declared of [undefined, false]) {
+    it(`is false for the same driver when it declares sessionSettings ${String(declared)}, and its provider sends nothing`, async () => {
+      const { driver } = app();
+      const real = driver.supportedFeatures();
+      sinon.stub(driver, 'supportedFeatures').returns({ ...real, sessionSettings: declared });
+      expect(sendsTenantSettings(driver)).to.eq(false);
+      expect(await inTenant('t1', () => new TenantSessionSettings().settings(driver))).to.eq(undefined);
+    });
+  }
 
   it('follows the declared feature, not the dialect, on a connection that holds a model with rls', () => {
     // Ledger has rls on connection default, the sqlite connection here.
