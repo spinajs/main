@@ -69,6 +69,20 @@ function pluginsFor(options: AnalyzeOptions, root: string): Promise<LoadedPlugin
   return Promise.resolve({ plugins: [...options.plugins], trusted: trustedPackages(root, diagnostics), diagnostics });
 }
 
+/** The list sections a fragment carries only when they have entries, in fragment order. */
+function optionalLists(result: PluginRun<ExtractorContext>): Pick<ManifestFragment, 'sqlQueries' | 'sqlDialects' | 'cacheModels' | 'personalData'> {
+  const sqlQueries = result.list('sqlQueries');
+  const sqlDialects = result.list('sqlDialects');
+  const cacheModels = result.list('cacheModels');
+  const personalData = result.list('personalData');
+  return {
+    ...(sqlQueries.length ? { sqlQueries } : {}),
+    ...(sqlDialects.length ? { sqlDialects } : {}),
+    ...(cacheModels.length ? { cacheModels } : {}),
+    ...(personalData.length ? { personalData } : {}),
+  };
+}
+
 export async function analyzePackage(options: AnalyzeOptions): Promise<ManifestFragment> {
   const root = resolve(options.packageRoot);
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { name: string; version: string; main?: string };
@@ -112,11 +126,8 @@ export async function analyzePackage(options: AnalyzeOptions): Promise<ManifestF
   const controllerBases = result.controllerBases();
   const socketControllerBases = result.socketControllerBases();
   const classProperties = result.list('classProperties');
-  const sqlQueries = result.list('sqlQueries');
-  const sqlDialects = result.list('sqlDialects');
   const authz = result.keyed('authz');
   const tenancy = result.keyed('tenancy');
-  const cacheModels = result.list('cacheModels');
 
   return {
     manifestVersion: MANIFEST_VERSION,
@@ -144,9 +155,7 @@ export async function analyzePackage(options: AnalyzeOptions): Promise<ManifestF
     ...(discovered?.scanFiles.length ? { scanFiles: discovered.scanFiles } : {}),
     queueMessages: result.list('queueMessages'),
     ...(workflows.length ? { workflows: marked('workflows', workflows) } : {}),
-    ...(sqlQueries.length ? { sqlQueries } : {}),
-    ...(sqlDialects.length ? { sqlDialects } : {}),
-    ...(cacheModels.length ? { cacheModels } : {}),
+    ...optionalLists(result),
     ...(authz ? { authz } : {}),
     ...(tenancy ? { tenancy } : {}),
     schemas: Object.fromEntries([...Object.entries(ctx.schemas), ...ctx.schemaRegistry].sort(([a], [b]) => compareCodeUnits(a, b))),

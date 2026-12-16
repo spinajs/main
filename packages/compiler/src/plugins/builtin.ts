@@ -86,11 +86,11 @@ const workflows: EngineStep = { name: 'engine:workflows', owners: ['@spinajs/wor
 const models: EngineStep = {
   name: 'engine:models',
   owners: ['@spinajs/orm'],
-  writes: ['models', 'cacheModels'],
+  writes: ['models', 'cacheModels', 'personalData'],
   analyze(ctx) {
     const models = run(ctx, extractModels);
     // `cacheModelsOf` needs the entries `extractModels` returned: a reader of `models` gets amended copies without their class declaration.
-    return { models, cacheModels: sortBySource(cacheModelsOf(ctx, ctx.sourceFiles, models)) };
+    return { models, cacheModels: sortBySource(cacheModelsOf(ctx, ctx.sourceFiles, models)), personalData: [] };
   },
 };
 

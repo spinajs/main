@@ -146,6 +146,7 @@ export function mergeFragments(app: ManifestFragment, deps: ManifestFragment[], 
   const sqlQueries = collect((f) => f.sqlQueries ?? []);
   const sqlDialects = plain((f) => f.sqlDialects ?? []);
   const cacheModels = plain((f) => f.cacheModels ?? []);
+  const personalData = plain((f) => f.personalData ?? []);
 
   const manifest: Manifest = {
     manifestVersion: MANIFEST_VERSION,
@@ -172,6 +173,7 @@ export function mergeFragments(app: ManifestFragment, deps: ManifestFragment[], 
     ...(sqlQueries.length ? { sqlQueries } : {}),
     ...(sqlDialects.length ? { sqlDialects } : {}),
     ...(cacheModels.length ? { cacheModels } : {}),
+    ...(personalData.length ? { personalData } : {}),
     ...(authz ? { authz } : {}),
     ...(tenancy ? { tenancy } : {}),
     schemas,
