@@ -19,7 +19,8 @@ import type { ExportReport, MigrationReport, TenantProvisionInput } from './cont
 import { assertDomainsFree, normalizeDomains } from './domains.js';
 import { LIFECYCLE_LEASE_MS, claimLifecycle } from './lease.js';
 import type { LifecycleLease } from './lease.js';
-import { assertSchemaFree, checkTenantSchema, migrateTenantSchema, placedBaseDrivers, releaseTenantConnections, resolveTenantMigration, tenantSchemaOf } from './placement.js';
+import { assertSchemaFree, migrateTenantSchema, placedBaseDrivers, releaseTenantConnections, resolveTenantMigration, tenantSchemaOf } from './placement.js';
+import { checkTenantSchema } from './schema-checks.js';
 import { TenantProvisioner, newSchemaToken, schemaMarkText } from './provisioner.js';
 import { assertBridges, checkLeftBridges, lifecycleBridges, withBridges } from './bridges.js';
 import { TenantDeletionStopped, deleteTenantRows, lifecycleDrainMs, onSharedConnection, scrubDeletedTenant } from './delete.js';
