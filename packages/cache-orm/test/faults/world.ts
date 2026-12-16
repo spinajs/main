@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { DEFAULT_CACHE, InProcessTagBus, MemoryCacheStore, NamedCache, TieredCacheStore, cacheSettings } from '@spinajs/cache';
+import { Breaker, DEFAULT_CACHE, InProcessTagBus, MemoryCacheStore, NamedCache, TieredCacheStore, cacheSettings } from '@spinajs/cache';
 import type { CacheEntry, CacheHost, CacheService, CacheStore, CacheStoreRead, CacheStoreReadOptions, TagBump } from '@spinajs/cache';
 import { SelectQueryBuilder } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
@@ -278,7 +278,10 @@ export class FaultWorld {
 
   public storeFor(): CacheStore {
     const shared = this.options.client?.(this.lower) ?? this.lower;
-    return this.options.tiering === 'memory' ? new MemoryCacheStore() : new TieredCacheStore().useTiers(new MemoryCacheStore(), shared);
+    if (this.options.tiering === 'memory') return new MemoryCacheStore();
+    // Date moves only when a test expires entries, so a breaker with a reset period would stay open until then and send
+    // every read to the database, past the shared tier a fault left behind.
+    return new TieredCacheStore().useTiers(new MemoryCacheStore(), shared, new Breaker(5, 0));
   }
 
   public host(store: CacheStore): CacheHost {
@@ -344,8 +347,10 @@ export async function resetFaultData(): Promise<void> {
   const driver = mainDriver();
   await driver.truncate('invoice');
   await driver.truncate('customer');
-  await driver.truncate('cache_tag_log');
   await seed();
+  // After the seed: a new tail reads its log from a lag window back, and the seed's rows would version every tag
+  // before the first read of a seed.
+  await driver.truncate('cache_tag_log');
 }
 
 /** The tags plan C gives a fault read. */
@@ -376,7 +381,7 @@ export function faultSeeds(): number[] {
 const NAMES = ['A', 'B', 'C'];
 const OTHERS = ['B', 'C'];
 
-type Action = 'write' | 'read' | 'poll' | 'partition' | 'heal' | 'restart' | 'outage';
+type Action = 'write' | 'read' | 'poll' | 'partition' | 'heal' | 'restart' | 'outage' | 'lose' | 'expire' | 'reboot';
 
 const ACTIONS: readonly Action[] = ['write', 'write', 'write', 'read', 'read', 'read', 'read', 'poll', 'poll', 'partition', 'heal', 'restart'];
 
@@ -386,14 +391,29 @@ export class SeedRun {
 
   public stale = 0;
 
+  /** Reads of a replica whose incarnation began after a refused bump it never kept: the case of BET8-A-Q1 = B that is bounded. */
+  public lateReads = 0;
+
   /** DbTagBus: replicas that may lack a committed write until their next tail. */
   private readonly pending = new Set<string>();
 
   /** Pub/sub: some replica missed a message. */
   private missed = false;
 
-  /** The shared tier was down at some point. */
-  private outaged = false;
+  private step = 0;
+
+  /** The step at which each replica's current incarnation began. */
+  private readonly started = new Map<string, number>();
+
+  /** The first step at which the shared tier refused a bump that has not reached it since. */
+  private refusedAt: number | undefined;
+
+  /** Replicas that read while they could copy an old entry of the shared tier into their memory tier; excused until the TTL. */
+  private readonly tainted = new Set<string>();
+
+  private expire: (() => void) | undefined;
+
+  private outageEnds = 0;
 
   constructor(
     private readonly world: FaultWorld,
@@ -401,26 +421,35 @@ export class SeedRun {
     private readonly writes: readonly FaultWrite[],
   ) {}
 
-  public async run(steps: number, outages: boolean): Promise<void> {
-    for (const name of NAMES) this.world.replica(name);
-    const actions: readonly Action[] = outages ? [...ACTIONS, 'outage'] : ACTIONS;
-    for (let step = 0; step < steps; step += 1) {
+  /** `expire` moves Date past the TTL; given, a seed also expires between faults and checks again after them (P10). */
+  public async run(steps: number, outages: boolean, expire?: () => void): Promise<void> {
+    this.expire = expire;
+    for (const name of NAMES) {
+      this.world.replica(name);
+      this.started.set(name, 0);
+    }
+    const actions: Action[] = [...ACTIONS];
+    // A restart of a running process twice: without it nothing restarts in an outage seed, which has no crash rule.
+    if (outages) actions.push('outage', 'lose', 'reboot', 'reboot');
+    if (expire !== undefined) actions.push('expire');
+    for (this.step = 1; this.step <= steps; this.step += 1) {
       await this.act(this.world.random.pick(actions));
+      this.noteRefusals();
+      if (this.world.lower.down && this.step >= this.outageEnds) await this.outageOver();
     }
   }
 
-  /** Healed, restarted, tailed and, where a loss or an outage happened, expired: every replica must answer what the database answers. */
+  /** Healed, restarted, tailed and, where a loss or an unrepaired outage is left, expired: every replica must answer what the database answers. */
   public async quiesce(expire: () => void): Promise<void> {
     this.world.lower.down = false;
     for (const name of NAMES) {
       this.world.heal(name);
-      if (this.world.replicas.isCrashed(name)) this.world.restart(name);
+      if (this.world.replicas.isCrashed(name)) this.restart(name);
       await this.world.poll(name);
     }
-    if (this.missed || this.outaged) expire();
+    this.noteRefusals();
+    if (this.missed || this.refusedAt !== undefined || this.tainted.size > 0) this.expired(expire);
     this.pending.clear();
-    this.missed = false;
-    this.outaged = false;
     for (const name of NAMES) {
       for (const read of this.catalog) await this.check(name, read);
     }
@@ -447,10 +476,53 @@ export class SeedRun {
         for (const name of NAMES) if (this.world.replicas.isCrashed(name)) this.restart(name);
         break;
       case 'outage':
-        this.world.lower.down = !this.world.lower.down;
-        this.outaged ||= this.world.lower.down;
+        await this.outage();
         break;
+      case 'lose':
+        await this.world.lower.loseVersions([]);
+        break;
+      case 'expire':
+        if (this.expire !== undefined) this.expired(this.expire);
+        break;
+      case 'reboot': {
+        // A process started again serves at once, so the read of its new incarnation is part of the action.
+        const name = this.world.random.pick(NAMES);
+        this.restart(name);
+        await this.check(name, this.world.random.pick(this.catalog));
+        break;
+      }
     }
+  }
+
+  /** An outage that refuses nothing tests nothing, so it starts with a write; it ends a few steps later. */
+  private async outage(): Promise<void> {
+    this.world.lower.down = true;
+    this.outageEnds = this.step + 1 + this.world.random.int(3);
+    await this.write();
+  }
+
+  /** The moment an old entry a refused bump left valid can be read back from the shared tier: every running replica reads it all. */
+  private async outageOver(): Promise<void> {
+    this.world.lower.down = false;
+    for (const name of NAMES) {
+      if (this.world.replicas.isCrashed(name)) continue;
+      for (const read of this.catalog) await this.check(name, read);
+    }
+  }
+
+  /** Every entry from before now is gone, so what a lost message, a missed tail or an outage left behind ends here. */
+  private expired(expire: () => void): void {
+    expire();
+    this.pending.clear();
+    this.missed = false;
+    this.tainted.clear();
+    this.refusedAt = undefined;
+    this.world.lower.forgive();
+  }
+
+  private noteRefusals(): void {
+    if (!this.world.lower.unrepaired) this.refusedAt = undefined;
+    else this.refusedAt ??= this.step;
   }
 
   private async write(): Promise<void> {
@@ -479,9 +551,20 @@ export class SeedRun {
   private restart(name: string): void {
     this.world.restart(name);
     this.pending.add(name);
+    this.started.set(name, this.step);
+    this.tainted.delete(name);
+  }
+
+  /** Not running when the shared tier first refused a bump it still lacks, so it kept none to send before it reads the tier (plan A K22, RB8A-3). */
+  private late(name: string): boolean {
+    return this.refusedAt !== undefined && (this.started.get(name) ?? 0) > this.refusedAt;
   }
 
   private async check(name: string, read: FaultRead): Promise<void> {
+    if (this.late(name)) {
+      this.tainted.add(name);
+      this.lateReads += 1;
+    }
     const served = await this.world.replica(name).read(read.build);
     const fresh = await this.world.fresh(read.build);
     this.reads += 1;
@@ -497,7 +580,7 @@ export class SeedRun {
   }
 
   private mayBeStale(name: string): boolean {
-    if (this.outaged) return true;
+    if (this.tainted.has(name)) return true;
     return this.world.options.transport === 'db' ? this.pending.has(name) : this.missed;
   }
 }

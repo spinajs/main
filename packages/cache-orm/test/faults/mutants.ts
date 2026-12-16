@@ -1,7 +1,7 @@
 import sinon from 'sinon';
 import { CacheService, CacheStore, DEFAULT_CACHE, NamedCache, stampBumps } from '@spinajs/cache';
 import type { Cache, CacheEntry, CacheOptions, CacheStoreRead, CacheStoreReadOptions, TagBump } from '@spinajs/cache';
-import { OutageStore } from './world.js';
+import { FAULT_TTL_MS, FaultyInProcessTagBus, OutageStore } from './world.js';
 
 // Broken implementations the fault suite must see fail (FX-1); none of them is product code.
 
@@ -156,4 +156,33 @@ export function applyToAskedCachesOnly(): void {
       if (named instanceof NamedCache) await named.applyBumps(bumps);
     }
   });
+}
+
+/** M10b: a client of the shared tier that reports a refused bump as taken, so nobody keeps it (plan A K22 defeated). */
+export class SwallowsFailedBumps extends ForwardingStore {
+  public override async bump(bumps: readonly TagBump[]): Promise<void> {
+    try {
+      await this.tier.bump(bumps);
+    } catch {
+      // the defect: the refusal is not passed on
+    }
+  }
+}
+
+/** M10: a pub/sub bus that drops every publish once Date has passed one TTL, a loss no rule records: only a seed that keeps checking after an expiry meets it. */
+export class LateLossBus extends FaultyInProcessTagBus {
+  private readonly since = Date.now();
+
+  public override async publish(bumps: readonly TagBump[]): Promise<void> {
+    if (Date.now() - this.since > FAULT_TTL_MS) return;
+    await super.publish(bumps);
+  }
+}
+
+/** A client of the shared tier that hands an entry out as if stored now, so a replica's copy of it starts a lifetime of its own. */
+export class RestampingClient extends ForwardingStore {
+  public override async get(key: string, options?: CacheStoreReadOptions): Promise<CacheStoreRead | undefined> {
+    const found = await this.tier.get(key, options);
+    return found === undefined ? undefined : { ...found, entry: { ...found.entry, storedAt: Date.now() } };
+  }
 }

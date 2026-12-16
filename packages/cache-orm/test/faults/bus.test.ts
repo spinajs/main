@@ -159,7 +159,7 @@ for (const transport of ['db', 'pubsub'] as const) {
           await resetFaultData();
           const current = open(tiering, seed, [{ point: POINT[transport], when: { probability: 0.2 }, effect: 'crash', replica: 'A' }]);
           const run = new SeedRun(current, FAULT_READS, FAULT_WRITES);
-          await run.run(30, false);
+          await run.run(30, false, () => clock.tick(FAULT_TTL_MS + 1));
           await run.quiesce(() => clock.tick(FAULT_TTL_MS + 1));
           crashes += current.faults.hits.length;
           reads += run.reads;
