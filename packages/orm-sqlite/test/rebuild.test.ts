@@ -7,7 +7,7 @@ import { createTableParts, definedColumn, modifiedDefinition, withoutUnique } fr
 
 const expect = chai.expect;
 
-const column = (spec: Partial<AlterColumnQueryBuilder>) => ({ Name: 'c', PrimaryKey: false, Unique: false, Collation: '', ...spec } as AlterColumnQueryBuilder);
+const column = (spec: Partial<AlterColumnQueryBuilder>) => ({ Name: 'c', PrimaryKey: false, Unique: false, Collation: '', ...spec }) as AlterColumnQueryBuilder;
 
 describe('sqlite table rebuild', () => {
   it('splits a table body at its top-level commas', () => {
@@ -62,5 +62,6 @@ describe('sqlite withoutUnique', () => {
 
   it('returns undefined when there is no such UNIQUE', () => {
     expect(withoutUnique(['"slug" TEXT UNIQUE', '"code" TEXT', 'UNIQUE (slug, code)'], ['code'])).to.equal(undefined);
+    expect(withoutUnique(['"slug" TEXT UNIQUE', '"code" TEXT', 'UNIQUE (slug, code)'], ['slug', 'code'])).to.deep.equal(['"slug" TEXT UNIQUE', '"code" TEXT']);
   });
 });
