@@ -53,7 +53,7 @@ The `security` events of the window (the authentication events `@spinajs/audit-a
 
 ## `integrity`
 
-Whether the log is whole: `verify()` of every sealed trail, run over the whole chain at the time of the call, not only the window.
+Whether the log is whole: `verifyEach()` of every sealed trail, run over the whole chain at the time of the call, not only the window. A table trail is verified on its own connection and then on every other connection that holds its table: a transaction writes its events on the connection of the audited write, and the sealer seals each of those tables as a chain of its own. The section has one row per trail and connection; the row of another connection than the trail's own carries `connection` (the trail's own row has no `connection`, as before). A failure after the first verdict of a trail, for example a connection whose catalog cannot be read, fails the bundle.
 
 | Row | Meaning |
 | --- | --- |
@@ -62,7 +62,7 @@ Whether the log is whole: `verify()` of every sealed trail, run over the whole c
 | `{ sealed: true, verified: true, tampered, complete }` | The same verdict with scope `'current'`. |
 | `{ sealed: true, verified: false, reason }` | The trail is sealed, but it cannot be verified here: its reader cannot verify (`AuditNotSupported`), or its store is not registered (`AuditConfigError`). The bundle is still written. |
 
-`verify()` reads the whole chain, which spans every tenant, so with scope `'current'` the section carries the verdicts only: the counts and the report would describe every tenant's events.
+`verifyEach()` reads the whole chain, which spans every tenant, so with scope `'current'` the section carries the verdicts only: the counts and the report would describe every tenant's events.
 
 ## Without `@spinajs/audit`
 

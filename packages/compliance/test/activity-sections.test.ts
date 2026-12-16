@@ -11,7 +11,7 @@ import type { TestApp } from '@spinajs/testing';
 
 import { DeletionsSource, DenialsSource, IntegritySource, PersonalReadsSource, SecuritySource, collectEvidence } from '../src/index.js';
 import type { EvidenceOptions } from '../src/index.js';
-import { MemoryDecisionLog, REPORT, REPORTS, decision, event, inTenant, seed } from './fixtures/logs.js';
+import { MemoryDecisionLog, REPORT, REPORTS, SPREAD_ORDERS, decision, event, inTenant, seed } from './fixtures/logs.js';
 import { manifestWith } from './fixtures/manifest.js';
 import { auditModule, eachPage, notInstalled } from '../src/sections/trails.js';
 
@@ -26,6 +26,7 @@ const TRAILS = {
   security: { store: 'ScopedAuditStore' },
   sealed: { store: 'ScopedAuditStore', integrity: 'sealed' },
   stopped: { store: 'ScopedAuditStore', integrity: 'sealed' },
+  spread: { store: 'ScopedAuditStore', integrity: 'sealed' },
   orphan: { store: 'NoSuchStore', integrity: 'sealed' },
   unverifiable: { store: 'MemoryAuditStore', integrity: 'sealed' },
   logged: { store: 'LogAuditStore' },
@@ -135,6 +136,16 @@ describe('activity evidence sections', function () {
     expect(orphan && 'reason' in orphan ? orphan.reason : '').to.contain('no AuditStore is registered');
     expect(data.find((r) => r.trail === 'default')).to.deep.equal({ trail: 'default', sealed: false });
     expect((await collectEvidence(manifest, window)).sections.map((s) => s.id)).to.include('integrity');
+  });
+
+  it('integrity: verifies a sealed trail on every connection that holds its table, one row per connection', async () => {
+    const rows = (await new IntegritySource().collect(manifest, window, all))!.data.filter((r) => r.trail === 'spread');
+
+    expect(rows).to.have.length(2);
+    expect(rows[0]).to.deep.include({ trail: 'spread', verified: true, tampered: false }).and.not.have.property('connection');
+    expect(rows[1]).to.deep.include({ trail: 'spread', connection: 'orders', sealed: true, verified: true, tampered: true, complete: false, intact: 1, report: SPREAD_ORDERS });
+    const current = await inTenant('acme', () => new IntegritySource().collect(manifest, window, { scope: 'current' }));
+    expect(current!.data.filter((r) => r.trail === 'spread')[1]).to.deep.equal({ trail: 'spread', connection: 'orders', sealed: true, verified: true, tampered: true, complete: false });
   });
 
   it('denials: the decision log summary and the first denied records; no reader omits the section with a note', async () => {

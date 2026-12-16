@@ -107,6 +107,7 @@ describe('control map and evidence writer', () => {
       { trail: 'history', sealed: true, verified: true, tampered: true, complete: false },
       { trail: 'sealed', sealed: true, verified: true, tampered: false, complete: false },
       { trail: 'security', sealed: true, verified: true, tampered: false, complete: true },
+      { trail: 'security', connection: 'orders', sealed: true, verified: true, tampered: true, complete: false },
     ];
     await writeEvidence({ ...bundle, sections }, dir);
     const readme = await readFile(join(dir, 'README.md'), 'utf8');
@@ -117,6 +118,6 @@ describe('control map and evidence writer', () => {
 
     const out = join(dir, 'verified');
     await writeEvidence({ ...bundle, sections: [{ id: 'integrity', title: 'Audit log integrity', data: integrity, sources: ['audit-log'] }] }, out);
-    expect(await readFile(join(out, 'README.md'), 'utf8')).to.contain('| [Audit log integrity](integrity.json) | audit-log | SOC 2 CC7.2, ISO 27001 A.8.15 | history tampered, sealed incomplete |');
+    expect(await readFile(join(out, 'README.md'), 'utf8')).to.contain('| [Audit log integrity](integrity.json) | audit-log | SOC 2 CC7.2, ISO 27001 A.8.15 | history tampered, sealed incomplete, security on orders tampered |');
   });
 });

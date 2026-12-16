@@ -10,6 +10,7 @@
 | `since(seq, query?)` | Events after a `seq`, for a consumer that pages through the trail. |
 | `forget(subject, source?)` | See [Erasure](08-erasure.md). |
 | `verify(source?, pinned?)` | See [Integrity and verification](07-integrity-and-verification.md). |
+| `verifyEach()` | `{ connection, report }` per connection that holds the trail's table, the trail's own first (`connection` undefined); see [Integrity and verification](07-integrity-and-verification.md). |
 
 `AuditQuery` narrows a read:
 

@@ -93,6 +93,18 @@ describe('audit verification', function () {
       }
     });
 
+    it('verifies the trail on its own connection, then on every other connection that holds its table', async () => {
+      await db.driver('pglite').update().in(TABLE).update({ actor: 'user:intruder' }).where('seq', 1);
+
+      const verdicts: unknown[] = [];
+      for await (const { connection, report } of audit().trail('sealed').verifyEach()) verdicts.push([connection, report.connection, report.intact, report.tampered?.reason]);
+
+      expect(verdicts).to.deep.eq([
+        [undefined, db.connectionName('sqlite'), 2, undefined],
+        [db.connectionName('pglite'), db.connectionName('pglite'), 0, 'seal'],
+      ]);
+    });
+
     it('finds the erasure record on every connection a subject was forgotten on', async () => {
       expect(await forget()).to.eq(2);
       for (const dialect of both) {
