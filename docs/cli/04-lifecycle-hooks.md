@@ -7,12 +7,13 @@
 For `spinajs <command> ...`:
 
 1. **Select.** Commander matches `<command>` and fires the parent's `preSubcommand` hook, which `Cli` registered on the program and on every command.
-2. **Resolve.** The hook resolves the command instance with `DI.resolve()` (memoized for the run), including its async `resolve()`.
-3. **`onCreation(command)`.** Called with the commander `Command` of the selected command, before it parses its own arguments and options. Changes made here apply to this run's parsing and `--help`.
-4. **Parse.** Commander parses options, reads `env`, applies `implies`, checks required and conflicting options, then processes arguments. Errors here stop the run before any action hook.
-5. **`onPreAction(thisCommand, actionCommand)`.** Commander runs every `preAction` hook from the program down to the invoked command. `thisCommand` is the command whose instance the hook belongs to; `actionCommand` is the command about to run.
-6. **`execute(...)`.**
-7. **`onPostAction(thisCommand, actionCommand)`.** The same hooks in reverse order: the invoked command first, then its parents.
+2. **Dependencies.** The hook resolves the services listed in the command's `dependencies`, in the listed order. A failure stops the run before the command is created.
+3. **Resolve.** The hook resolves the command instance with `DI.resolve()` (memoized for the run), including its async `resolve()`.
+4. **`onCreation(command)`.** Called with the commander `Command` of the selected command, before it parses its own arguments and options. Changes made here apply to this run's parsing and `--help`.
+5. **Parse.** Commander parses options, reads `env`, applies `implies`, checks required and conflicting options, then processes arguments. Errors here stop the run before any action hook.
+6. **`onPreAction(thisCommand, actionCommand)`.** Commander runs every `preAction` hook from the program down to the invoked command. `thisCommand` is the command whose instance the hook belongs to; `actionCommand` is the command about to run.
+7. **`execute(...)`.**
+8. **`onPostAction(thisCommand, actionCommand)`.** The same hooks in reverse order: the invoked command first, then its parents.
 
 For `spinajs db migrate`, the order is:
 
@@ -30,6 +31,7 @@ sequenceDiagram
   participant DI
   participant Cmd as CliCommand instance
   Commander->>Cli: preSubcommand(parent, sub)
+  Cli->>DI: resolve(each of dependencies) (once, in order)
   Cli->>DI: resolve(command class) (once)
   DI-->>Cli: instance (after resolve())
   Cli->>Cmd: onCreation(sub)

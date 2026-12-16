@@ -32,6 +32,9 @@
     "./sessions": {
       "types": "./lib/sessions.d.ts",
       "import": "./lib/sessions.js"
+    "./idempotency": {
+      "types": "./lib/idempotency.d.ts",
+      "import": "./lib/idempotency.js"
     }
   },
   "type": "module",
@@ -82,7 +85,8 @@
     "@spinajs/fs": "3.0.23",
     "@spinajs/queue": "3.0.23",
     "@spinajs/scheduler": "3.0.23",
-    "@spinajs/workflow": "3.0.23"
+    "@spinajs/workflow": "3.0.23",
+    "@spinajs/idempotency": "3.0.23"
   },
   "peerDependenciesMeta": {
     "@spinajs/authn-session": {
@@ -102,6 +106,9 @@
     },
     "@spinajs/workflow": {
       "optional": true
+    },
+    "@spinajs/idempotency": {
+      "optional": true
     }
   },
   "devDependencies": {
@@ -115,7 +122,9 @@
     "@spinajs/queue": "3.0.23",
     "@spinajs/scheduler": "3.0.23",
     "@spinajs/testing": "3.0.23",
-    "@spinajs/workflow": "3.0.23"
+    "@spinajs/workflow": "3.0.23",
+    "@spinajs/idempotency": "3.0.23"
+    "luxon": "^3.6.1"
   },
   "spinajs": {
     "manifest": "lib/manifest.fragment.json"

@@ -16,6 +16,10 @@
     "./teams": {
       "types": "./lib/teams/index.d.ts",
       "import": "./lib/teams/index.js"
+    },
+    "./audit": {
+      "types": "./lib/audit/index.d.ts",
+      "import": "./lib/audit/index.js"
     }
   },
   "type": "module",
@@ -32,7 +36,7 @@
     "rimraf": "./node_modules/rimraf/bin.js",
     "clean": "rimraf lib/ && rimraf tsconfig.tsbuildinfo",
     "pretest": "npm run compile",
-    "test": "node ../../scripts/run-each.mjs ts-mocha -p tsconfig.json --exit \"test/*.test.ts\" --- ts-mocha -p tsconfig.json --exit \"test/lifecycle/*.test.ts\" --- ts-mocha -p tsconfig.json --exit \"test/authz/*.test.ts\" --- ts-mocha -p tsconfig.json --exit \"test/authz-cli/*.test.ts\" --- ts-mocha -p tsconfig.json --exit \"test/teams/*.test.ts\" --- ts-mocha -p tsconfig.json --exit \"test/teams-pglite/*.test.ts\" --",
+    "test": "node ../../scripts/run-each.mjs ts-mocha -p tsconfig.json --exit \"test/*.test.ts\" --- ts-mocha -p tsconfig.json --exit \"test/lifecycle/*.test.ts\" --- ts-mocha -p tsconfig.json --exit \"test/authz/*.test.ts\" --- ts-mocha -p tsconfig.json --exit \"test/authz-cli/*.test.ts\" --- ts-mocha -p tsconfig.json --exit \"test/teams/*.test.ts\" --- ts-mocha -p tsconfig.json --exit \"test/teams-pglite/*.test.ts\" --- ts-mocha -p tsconfig.json --exit \"test/audit/*.test.ts\" --",
     "coverage": "c8 npm run test",
     "format": "prettier --write \"src/**/*.ts\"",
     "lint": "cd ../.. && npm run lint -- packages/tenancy-orm",
@@ -72,6 +76,7 @@
     "luxon": "^3.6.1"
   },
   "peerDependencies": {
+    "@spinajs/audit": "3.0.23",
     "@spinajs/authz": "3.0.23",
     "@spinajs/authz-orm": "3.0.23",
     "@spinajs/authz-rbac": "3.0.23",
@@ -79,6 +84,9 @@
     "@spinajs/teams": "3.0.23"
   },
   "peerDependenciesMeta": {
+    "@spinajs/audit": {
+      "optional": true
+    },
     "@spinajs/authz": {
       "optional": true
     },
@@ -96,6 +104,7 @@
     }
   },
   "devDependencies": {
+    "@spinajs/audit": "3.0.23",
     "@spinajs/authz": "3.0.23",
     "@spinajs/authz-ir": "3.0.23",
     "@spinajs/authz-orm": "3.0.23",

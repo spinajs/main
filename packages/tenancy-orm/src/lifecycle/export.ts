@@ -36,7 +36,7 @@ export function exportTargetOf(target: unknown): TenantExportTarget {
 
 async function exportStore(): Promise<TenantExportStore> {
   if (!DI.RootContainer.hasRegistered(TenantExportStore)) {
-    throw new InvalidOperation('tenancy-orm: an export needs a TenantExportStore; register one in the container');
+    throw new InvalidOperation("tenancy-orm: an export needs a TenantExportStore; import '@spinajs/tenancy/fs' for FsTenantExportStore, which writes to a file provider, or register your own");
   }
   return DI.resolve(TenantExportStore);
 }

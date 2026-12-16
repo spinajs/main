@@ -46,6 +46,10 @@ describe('mysql sql expressions', function () {
     expect(expressions.concat('`Name`')).to.eq('`Name`');
   });
 
+  it('reads a datetime with a zero day or month as unreadable', () => {
+    expect(expressions.readableDatetime('`g`.`expires_at`')).to.eq('(`g`.`expires_at` IS NOT NULL AND DAYOFMONTH(`g`.`expires_at`) <> 0 AND MONTH(`g`.`expires_at`) <> 0)');
+  });
+
   it('ago() subtracts an INTERVAL from UTC_TIMESTAMP(3), the clock of now(), by default', () => {
     expect(driver.now().Query).to.eq('UTC_TIMESTAMP(3)');
     expect(expressions.ago(7, 'day')).to.eq('(UTC_TIMESTAMP(3) - INTERVAL 7 DAY)');

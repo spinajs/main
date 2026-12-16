@@ -43,7 +43,7 @@ describe('the outbox inside a schema-mode tenant', function () {
   before(async () => {
     placed = await bootPlacedApp({}, { queue: QUEUE });
     await seedTenant({ id: 'acme', placement: { kind: 'schema', schema: 't_acme' } });
-    await provisionSchema(placed.orm, placed.base, 't_acme');
+    await provisionSchema(placed.orm, placed.base, 't_acme', 'acme');
     await refreshPlacedColumns('t_acme');
     // resolved, and the database time read, outside every tenant transaction: PGlite has one session
     queue = await DI.resolve(QueueService);

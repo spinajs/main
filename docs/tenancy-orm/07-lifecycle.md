@@ -60,8 +60,10 @@ upsert on a key, not a plain insert).
 
 When the application has a model declared `@Tenant({ isolation: 'schema' })`, every new tenant gets a schema:
 `t_<id>` for an id of `a-z`, `0-9` and `_`, otherwise `th_` and a name with a hash of the id (PostgreSQL names are at
-most 63 bytes). Pass `placement: { kind: 'schema', schema: 'customer_acme' }` to choose it; it must be an unquoted name
-no other tenant uses and no schema of the database has yet. The data of a migration marked `PerPlacement` is not
+most 63 bytes). Pass `placement: { kind: 'schema', schema: 'customer_acme' }` to choose it; it must be a name the
+driver of every schema-mode connection accepts (`schemaNameRefusal()`; on PostgreSQL `a-z`, `0-9` and `_`, not starting
+with a digit, at most 63 bytes, not `pg_*`, `public` or `information_schema`), no other tenant uses and no schema of the database has yet. A
+driver without schema operations refuses every name with `TEN006`. The data of a migration marked `PerPlacement` is not
 seeded per tenant: write a `TenantSeeder`.
 
 The provisioning marks the schema it creates with the comment `spinajs:tenant:<id>:<token>`, where the token is a
@@ -80,7 +82,9 @@ Provisioning and `migrate()` refuse such a schema and name the table.
 ## Dropping a tenant's schema
 
 `TenantProvisioner.drop()` drops a tenant's schema only when it carries this row's mark, and only when dropping it
-drops or changes nothing outside the schema. `DROP SCHEMA ... CASCADE` drops every object of the schema and, with each
+drops or changes nothing outside the schema. `SchemaTenantProvisioner` reads the mark with the connection's
+`OrmDriver.schemaComment()` and drops through `dropSchema()`; a driver without these refuses with `NotSupported`
+(`TEN006`). `DROP SCHEMA ... CASCADE` drops every object of the schema and, with each
 of them, every object that depends on one, in whatever schema it lives. So before it drops anything, `drop()` reads
 from the catalog everything the `DROP` would take, of any kind, and answers `blocked` with each object named when one
 of them is outside the schema. For example: a view or materialized view over a tenant table (a cross-tenant report),
@@ -120,6 +124,39 @@ being deleted. The drop names the schema again when it drops it, so do not renam
 name, while the tenant is being deleted. When the drop names a shared object that other shared objects depend on (a
 view over that view), remove those first.
 
+## Migrating every tenant
+
+```bash
+spinajs migrate-up --all-tenants "release 4.1"   # the shared migrations, then every active and suspended tenant
+spinajs migrate-up --tenant acme                  # the shared migrations, then acme's schema
+```
+
+`migrate-up` prints one line per tenant (`migrated`, `current`, `skipped`, `FAILED - <reason>`) and exits with 1 when
+one failed. `tenancy.migrations.concurrency` (default 4) tenants run at once, each on a connection of its own. One
+row of the tenant table that cannot be read stops the tenant part before any tenant is migrated, and the report
+names it. With `--tenant` or `--all-tenants`, `--name`, `--connection` and `--fake` are refused before anything is applied (exit code 1). `migrate-up --dry-run` prints the shared plan only
+and looks at no tenant.
+
+A migration that FAILED in a tenant's schema blocks that tenant until its outcome is recorded:
+`DefaultTenantLifecycle.resolveMigration(id, name, 'applied' | 'rolled-back')`. It also works for a tenant that is
+still `provisioning`: resolve the migration, then call `provision()` again. For an active or suspended tenant, run
+`tenant:migrate` (or `migrate-up --tenant <id>`) after the resolve: it writes down what the schema holds now, which is
+what the check below reads.
+
+## Opening a tenant's connection
+
+A tenant connection opens only when the tenant is not `deleting` or `deleted`, its schema carries this row's mark, and
+the schema holds no copy of a table of the shared schema. Otherwise the statement fails with `TenantUnavailable`
+(reason `inactive`) naming what is wrong. The check runs once per open of the connection, on the base connection: a
+read of the tenant row, of the schema's comment and of the tables of the shared schemas and of the tenant's.
+
+With `tenancy.migrations.onPending: 'reject'` (the default) a tenant whose schema misses a `PerPlacement` migration of
+the running code is refused the same way, until `migrate-up --tenant <id>` or `--all-tenants` migrated it. Run the
+migrations before the new code serves. `'serve'` lets such a tenant in.
+
+Every process that the `TenantChangeBus` reaches closes the connections of a tenant that was suspended, deleted or
+given another schema when the change is announced; the next statement of an active tenant opens it again.
+
 ## Domains
 
 `provision({ domains })` and `TenantDomainService.set(id, domains)` lower-case the host names and refuse one that
@@ -138,7 +175,8 @@ the row's `suspension` column; `resume(id)` moves a `suspended` tenant back to `
 one statement whose condition is the state it moves from (`active` for a suspension, `suspended` for a resume), so a
 state and its reason are written together and of two calls at once only one changes the row. The model member that
 writes it, `row.writeSuspension(to, suspension)`, makes only these two moves: for a tenant in any other state it changes
-nothing and answers `false`, whatever state the row was read in; a move to `active` of a row whose lifecycle record
+nothing and answers `false`, whatever state the row was read in; a move to `active` also answers `false` when the
+lifecycle record changed since the row was read; a move to `active` of a row whose lifecycle record
 names a deletion, or cannot be read, throws `InvalidOperation` instead (also for a `deleting` row). Neither call takes the lease: a suspension does not
 wait for a running operation and never writes the `lifecycle` record that operation holds. A suspension also closes
 the tenant's database connections in this process (`suspend()` releases them after the statement); other processes
@@ -152,16 +190,18 @@ Refused, with the row left as it was:
 - a `provisioning`, `deleting` or `deleted` tenant (`InvalidOperation` "cannot go from ... to suspended"). A running
   provisioning is not interrupted; its tenant is refused traffic until it is active anyway;
 - a resume of a tenant that is not `suspended`, a `deleting` one included, and of a suspended tenant whose lifecycle
-  record names a deletion (`InvalidOperation`): a deletion that started is finished, never undone by a resume. The
-  record is read before the statement, so a deletion that records itself while the resume runs is not seen by it and
-  the resume is done. Such a deletion is refused by the state instead: its first step, before it removes anything, is
-  the move from `suspended` to `deleting` (`delete()` is not built in this version). Nothing is removed, but the tenant
-  then stays `active` with the deletion's record: after any later suspension it cannot be resumed until the deletion is
-  run again or the record is cleared (an operator sets the row's `lifecycle` column to `NULL` while no lifecycle
-  operation holds the tenant);
-- a concurrent suspend and resume that moved the tenant between the read and the statement (`ConcurrencyConflict`
-  "tenant ... changed while it was moved to ...; try again"): the row is as the other call left it. Nothing was
-  written, so calling again is safe; the next call is done or refused by the state it then finds.
+  record names a deletion (`InvalidOperation`): a deletion that started is finished, never undone by a resume;
+- a resume that a deletion overtook: the deletion wrote its record after the resume read the row (`ConcurrencyConflict`
+  "the deletion of tenant ... started while it was resumed"). The lifecycle record as read is a condition of the
+  resume's statement, so nothing is written, the tenant stays `suspended` and the deletion goes on;
+- a concurrent suspend or resume that moved the tenant, or a lifecycle operation that rewrote the tenant's record,
+  between the read and the statement (`ConcurrencyConflict` "tenant ... changed while it was moved to ...; try again"):
+  the row is as the other call left it. Nothing was written, so calling again is safe; the next call is done or refused
+  by the state it then finds;
+- a resume of a tenant whose `lifecycle` record was written past tenancy-orm in another JSON form (spacing, key order):
+  it never equals what the resume compares, so every resume fails (`InvalidOperation` "is not in the form tenancy-orm
+  writes"). Write it back as compact JSON (the form `JSON.stringify` gives) while no lifecycle operation holds the
+  tenant; set it to `NULL` only when it holds no schema token, bridges or exports you need.
 
 The reads before the statement only choose the message; the statement's condition decides. Once read replicas serve
 reads, those reads must still go to the primary, or a call is refused as a conflict instead of by its reason.
@@ -170,18 +210,18 @@ reads, those reads must still go to the primary, or a call is refused as a confl
 
 - The process that suspended the tenant refuses every new request, job and socket handshake of it once `suspend()`
   returned: the call announces the tenant with `tenantChanged(id)`, which forgets it in this process's registry cache.
-- A process the `TenantChangeBus` reaches refuses them at once too; with the default bus that is no other process.
+- A process the `TenantChangeBus` reaches refuses them at once too, and closes its open connections of the tenant's
+  schema; with the default bus that is no other process.
 - Every other process refuses them when its own cache entry of the tenant expires, at most `tenancy.registryCacheMs`
   (5000 ms by default) after `suspend()` returned. Until then it still admits new requests, jobs and socket handshakes
   of the tenant. Lower the setting where that window matters more than the reads the cache saves.
 
-A suspension is checked only where work enters the tenant through the HTTP middleware, the socket handshake or the
-queue consumer. It does not stop:
+A suspension is checked where work enters the tenant through the HTTP middleware, the socket handshake or the
+queue consumer. A WebSocket connection opened before the suspension is ended by `@spinajs/tenancy-http/socket`: within
+5 seconds in a process the `TenantChangeBus` reaches, and otherwise by its sweep, at most `tenancy.registryCacheMs` + 5
+seconds later (see [Sockets of a tenant that is no longer active](../tenancy-http/03-sockets.md#sockets-of-a-tenant-that-is-no-longer-active));
+until then its messages still run in the tenant. A suspension does not stop:
 
-- **A WebSocket connection opened before the suspension.** It is not checked again: its messages run in the tenant, in
-  every process, until the connection closes (until the socket branch of `@spinajs/tenancy-http` ends such
-  connections). Unbounded. Today an application that suspends tenants with live sockets closes those connections
-  itself, in every process.
 - **Code that enters a tenant with `runInTenant` itself** (a scheduled task, a workflow step, your own code), and
   `forEachTenant` with a `states` list that includes `suspended`: never refused by a suspension. Such code checks the
   state itself before it enters the tenant (`admitTenant(id)` refuses a suspended tenant). `forEachTenant` with its
