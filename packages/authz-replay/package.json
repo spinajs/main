@@ -83,6 +83,7 @@
     "@spinajs/authz": "3.0.23",
     "@spinajs/authz-ir": "3.0.23",
     "@spinajs/authz-orm": "3.0.23",
+    "@spinajs/cli": "3.0.23",
     "@spinajs/di": "3.0.23",
     "@spinajs/exceptions": "3.0.23",
     "@spinajs/orm": "3.0.23",
