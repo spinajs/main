@@ -127,6 +127,7 @@ One folder per package under `docs/`. Each package page lists its features and l
 | [`@spinajs/audit-fs`](audit-fs/README.md) | File actions of `@spinajs/fs` providers in the audit trail | Integration |
 | [`@spinajs/audit-scheduler`](audit-scheduler/README.md) | What operators do to the scheduler, and how its runs end, in the audit trail | Integration |
 | [`@spinajs/orm-history`](orm-history/README.md) | Row history of ORM models in an audit trail: `@History()`, `audit.data.rules`, `Model.history()`, `asOf` and erasure | Integration |
+| [`@spinajs/compliance`](compliance/README.md) | Compliance evidence from the manifest: who can access what, entry points and their access, the personal data map | Tooling |
 | [`@spinajs/privacy`](privacy/README.md) | Personal data of ORM models: `@PersonalData`, `@DataSubject` and the personal-data registry | Integration |
 
 ## Messaging, email and templates
