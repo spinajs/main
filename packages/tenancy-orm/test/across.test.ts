@@ -36,6 +36,13 @@ class BetweenReadAndUpsert extends QueryMiddleware {
 // At load, before the ORM boots.
 DI.register(BetweenReadAndUpsert).as(QueryMiddleware);
 
+function armedMiddleware(): BetweenReadAndUpsert {
+  const middlewares: QueryMiddleware[] = DI.resolve(Array.ofType(QueryMiddleware));
+  const race = middlewares.find((m): m is BetweenReadAndUpsert => m instanceof BetweenReadAndUpsert);
+  if (race === undefined) throw new Error('BetweenReadAndUpsert is not among the query middlewares');
+  return race;
+}
+
 describe('.acrossTenants()', function () {
   this.timeout(30_000);
 
@@ -498,8 +505,7 @@ describe('.acrossTenants()', function () {
     });
 
     it("leaves a row of another tenant written between the read and the upsert", async () => {
-      const race = DI.resolve(Array.ofType(QueryMiddleware)).find((m): m is BetweenReadAndUpsert => m instanceof BetweenReadAndUpsert);
-      if (race === undefined) throw new Error('BetweenReadAndUpsert is not among the query middlewares');
+      const race = armedMiddleware();
       race.armed = async () => {
         await driver.execute(driver.insert().into('invoice_line').values({ Id: 777, invoice_id: b1.Id, sku: 'raced', tenant_id: 't2' }));
       };
@@ -508,8 +514,7 @@ describe('.acrossTenants()', function () {
     });
 
     it('guards the update half with whenSame() on the tenant column, which it does not update', async () => {
-      const race = DI.resolve(Array.ofType(QueryMiddleware)).find((m): m is BetweenReadAndUpsert => m instanceof BetweenReadAndUpsert);
-      if (race === undefined) throw new Error('BetweenReadAndUpsert is not among the query middlewares');
+      const race = armedMiddleware();
       let sent: { guard: string | undefined; columns: unknown[] } | undefined;
       race.armed = (query) => {
         sent = { guard: query.DuplicateQueryBuilder.getGuard(), columns: query.DuplicateQueryBuilder.getColumnsToUpdate() };

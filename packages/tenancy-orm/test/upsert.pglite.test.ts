@@ -30,6 +30,13 @@ class RaceOnPglite extends QueryMiddleware {
 // At load, before the ORM boots.
 DI.register(RaceOnPglite).as(QueryMiddleware);
 
+function armedMiddleware(): RaceOnPglite {
+  const middlewares: QueryMiddleware[] = DI.resolve(Array.ofType(QueryMiddleware));
+  const race = middlewares.find((m): m is RaceOnPglite => m instanceof RaceOnPglite);
+  if (race === undefined) throw new Error('RaceOnPglite is not among the query middlewares');
+  return race;
+}
+
 describe('an upsert in the all-tenants scope on PGlite', function () {
   this.timeout(60_000);
 
@@ -56,8 +63,7 @@ describe('an upsert in the all-tenants scope on PGlite', function () {
     await inTenant('t2', () => Invoice.insert({ code: 'B-1', status: 'open' }));
     const [a1] = await inTenant('t1', () => Invoice.where('code', 'A-1'));
     const [b1] = await inTenant('t2', () => Invoice.where('code', 'B-1'));
-    const race = DI.resolve(Array.ofType(QueryMiddleware)).find((m): m is RaceOnPglite => m instanceof RaceOnPglite);
-    if (race === undefined) throw new Error('RaceOnPglite is not among the query middlewares');
+    const race = armedMiddleware();
     race.armed = async () => {
       await driver.execute(driver.insert().into('invoice_line').values({ Id: 777, invoice_id: b1.Id, sku: 'raced', tenant_id: 't2' }));
     };

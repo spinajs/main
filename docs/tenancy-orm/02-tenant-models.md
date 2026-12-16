@@ -410,7 +410,7 @@ collation treats as the tenant column is not caught there.
     another tenant's row only leaves it unchanged.
   - SQL Server: one row per statement, as orm-mssql's `MERGE` takes.
   - Refused with `NotSupported`: an upsert on a driver that does not declare `supportedFeatures().upsertGuard` (every
-    driver of this repository declares it), an update half with raw expressions, and every `orReplace()` /
+    SQL driver of this repository declares it), an update half with raw expressions, and every `orReplace()` /
     `InsertOrReplace` (a replace deletes the conflicting row).
 - Import the package before the Orm resolves: the Orm adds `.acrossTenants()` and registers `TenantModel` and its
   migration only then. The middleware applies to every builder created after the import.
