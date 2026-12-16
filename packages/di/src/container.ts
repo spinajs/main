@@ -2,7 +2,7 @@ import { InvalidArgument } from '@spinajs/exceptions';
 import { uniqueBy } from '@spinajs/util';
 import 'reflect-metadata';
 import { ChainArray, TypedArray } from './array.js';
-import { DI_DESCRIPTION_SYMBOL } from './decorators.js';
+import { DI_DESCRIPTION_SYMBOL } from './descriptor-key.js';
 import { ResolveType } from './enums.js';
 import { getTypeName, isAsyncService, isChainArray, isContextual, isFactory, isTypedArray, isPromise } from './helpers.js';
 import { isToken, Token } from './token.js';
