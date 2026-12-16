@@ -1,5 +1,7 @@
 import * as fc from 'fast-check';
-import { CacheScope, scopeSegments } from '@spinajs/cache';
+import { CacheScope, CacheStore, MemoryCacheStore, scopeSegments } from '@spinajs/cache';
+import type { TagBump } from '@spinajs/cache';
+import { Injectable, NewInstance } from '@spinajs/di';
 import type { Constructor, IContainer } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import type { ModelBase } from '@spinajs/orm';
@@ -10,14 +12,16 @@ import { CtClient, CtNode, CtOrder, CtOrderItem, CtTag } from './models.js';
 import { TransparencyRunner } from './runner.js';
 import { TransparencyScope } from './scope.js';
 import { transparencySteps } from './steps.js';
+import type { TransparencyStep } from './steps.js';
 import type { CacheTransparencySubject, TransparencyDeclaration } from './subject.js';
 
 export * from './models.js';
 export { CacheTransparencyTables_2026_11_25_00_00_00 } from './migration.js';
 export { TransparencyViolation } from './runner.js';
 export type { CacheTransparencySubject, TransparencyDeclaration, TransparencyRefusal } from './subject.js';
+export type { OverlapStep, ReadStep, SavepointStep, TransactionStep, TransparencyStep, WriteStep } from './steps.js';
 
-export type TransparencyStore = 'memory' | 'tiered';
+export type TransparencyStore = 'memory' | 'tiered' | 'slow';
 
 export interface CacheTransparencyOptions {
   readonly subject: CacheTransparencySubject;
@@ -31,6 +35,8 @@ export interface CacheTransparencyOptions {
   readonly maxSteps?: number;
   /** Shrink a failing sequence before reporting it; default true. */
   readonly shrink?: boolean;
+  /** Sequences fast-check runs before the generated ones: the case a mutant test needs. */
+  readonly examples?: ReadonlyArray<readonly TransparencyStep[]>;
   /** More of `cache.*`, laid over the suite's own `ttlJitter` and `caches`. */
   readonly cache?: Readonly<Record<string, unknown>>;
   readonly register?: (container: IContainer) => unknown;
@@ -40,6 +46,8 @@ export interface CacheTransparencyReport {
   readonly runs: number;
   readonly reads: number;
   readonly refusals: number;
+  /** Overlap steps whose first read was held across the write; 0 means no read overlapped one. */
+  readonly overlaps: number;
   readonly hits: number | undefined;
 }
 
@@ -54,9 +62,20 @@ export const TRANSPARENCY_DECLARATIONS: ReadonlyArray<readonly [Constructor<Mode
   [CtNode, { partitionBy: ['parent_id'] }],
 ];
 
+/** A memory store whose bumps land one macrotask late, as a remote store's do: the store 'slow'. */
+@NewInstance()
+@Injectable(CacheStore)
+export class SlowBumpStore extends MemoryCacheStore {
+  public override async bump(bumps: readonly TagBump[]): Promise<void> {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    await super.bump(bumps);
+  }
+}
+
 const STORES: Readonly<Record<TransparencyStore, Readonly<Record<string, string>>>> = {
   memory: { store: 'MemoryCacheStore' },
   tiered: { store: 'TieredCacheStore', upper: 'MemoryCacheStore', lower: 'MemoryCacheStore', consistency: 'eventual' },
+  slow: { store: 'SlowBumpStore' },
 };
 
 const SILENT_LOGGER = { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] };
@@ -110,11 +129,20 @@ export async function cacheTransparency(options: CacheTransparencyOptions): Prom
     const driver = orm.Connections.get('default');
     if (driver === undefined) throw new InvalidOperation('cacheTransparency: the default connection did not open');
     const runner = new TransparencyRunner(driver, options.subject, await transparencyScope(app.container));
-    await fc.assert(
-      fc.asyncProperty(transparencySteps(options.maxSteps ?? 12), (steps) => runner.runCase(steps)),
-      { numRuns: runs, endOnFailure: options.shrink === false, ...replay(options.seed) },
-    );
-    return { runs, reads: runner.reads, refusals: runner.refusals, hits: options.subject.hits?.() };
+    try {
+      await fc.assert(
+        fc.asyncProperty(transparencySteps(options.maxSteps ?? 12), (steps) => runner.runCase(steps)),
+        {
+          numRuns: runs,
+          endOnFailure: options.shrink === false,
+          examples: options.examples?.map((steps): [TransparencyStep[]] => [[...steps]]),
+          ...replay(options.seed),
+        },
+      );
+    } finally {
+      runner.dispose();
+    }
+    return { runs, reads: runner.reads, refusals: runner.refusals, overlaps: runner.overlaps, hits: options.subject.hits?.() };
   } finally {
     await app.dispose();
     await database.dispose();

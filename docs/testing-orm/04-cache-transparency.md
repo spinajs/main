@@ -19,20 +19,28 @@ const report = await cacheTransparency({ subject, dialect: 'pglite', store: 'tie
 | `declare(model, declaration)` | `registerCacheable(model, declaration)`; the suite calls it before it boots its app |
 | `refusal(error)` | `'opaque'` for `CacheOpaqueStatement`, `'untracked'` for `CacheUntrackedTable`, `'merged'` for `InvalidOperation` |
 | `hits()` (optional) | the number of `cache.hit` counts |
+| `wrap(query, ttl)` (optional) | `cache().wrap()` under the statement's key and tags (`planStatement`, `statementKey`); outside a transaction only, as the query cache itself |
 
 ## What it generates
 
 Models copied from the unit-of-work fixture (`CtClient`, `CtOrder`, `CtOrderItem`, `CtTag`, `CtOrderTag`,
-`CtNode`) on the app's default connection. Writes: instance insert, update and destroy; a `save()` of a client
-with changed, removed and new orders and items; linking and unlinking a tag through the undeclared junction;
-static `update().where()` and `destroy().where()`;
-transactions of up to four steps, with savepoints, each of which may roll back. Steps of one transaction run
-one after another. Reads: lists, lookups by key, partition lists, populated graphs (hasMany, belongsTo,
-many-to-many, a self relation), and four reads the cache must refuse (raw SQL, an undeclared table, `.cache()`
-in a belongsTo populate callback, a statement scoped to the user).
+`CtNode`) on the app's default connection. Writes: instance insert, update and destroy; a static insert of two
+rows; a `save()` of a client with changed, removed and new orders and items; linking and unlinking a tag through
+the undeclared junction; static `update().where()` and `destroy().where()`; transactions of up to four steps,
+with savepoints, each of which may roll back. Steps of one transaction run one after another. Reads: lists,
+lookups by key, partition lists, populated graphs (hasMany, belongsTo, many-to-many, a self relation), and four
+reads the cache must refuse (raw SQL, an undeclared table, `.cache()` in a belongsTo populate callback, a
+statement scoped to the user).
+
+A read may also overlap a write: the read fetches its rows (or, for a populated read, its first child does), is
+held at the driver, the write runs, the same read runs again, and the first is let go; both later reads must answer
+what the database answers. When the subject offers `wrap`, the read `orders-wrapped` goes through `cache().wrap()`,
+the form where single flight lives. After a write the cached read is the first statement, so an invalidation still
+on its way cannot land before it.
 
 Every sequence starts from the same rows and with cache keys of its own (a registered `CacheScope`), so no
-entry of an earlier sequence is ever read.
+entry of an earlier sequence is ever read. It reads the whole catalog once before its steps, so its writes meet
+filled entries, and once after them.
 
 ## Counts and replay
 
@@ -50,10 +58,14 @@ CACHE_TRANSPARENCY_SEED=<seed> CACHE_TRANSPARENCY_PATH=<path> npm run test:trans
 ```
 
 Pull requests run the same 300 sequences for each dialect (sqlite, PGlite) and store (memory, tiered) every
-time, plus one sqlite leg with `cache.orm.bulkWrites: 'capture'`. The nightly workflow runs 10 000 sequences for each
-dialect and store and for the capture leg, from a seed that changes every night.
+time, plus two sqlite legs: the store `'slow'` and `cache.orm.bulkWrites: 'capture'`. The nightly workflow runs
+10 000 sequences for each of these legs, from a seed that changes every night.
 
-Options of `cacheTransparency()` besides `subject`, `dialect` and `store`:
+## Stores and options
+
+`store` is `'memory'`, `'tiered'` (a memory tier over a second memory store) or `'slow'` (a memory store whose
+bumps land a macrotask late, as a remote store's do). The report counts `overlaps`, the overlap steps whose read
+was held across the write. The other options:
 
 | Option | Default | Meaning |
 |---|---|---|
@@ -61,10 +73,20 @@ Options of `cacheTransparency()` besides `subject`, `dialect` and `store`:
 | `seed` | `CACHE_TRANSPARENCY_SEED`, else 20261125 | fast-check's seed; never combined with `CACHE_TRANSPARENCY_PATH` |
 | `maxSteps` | 12 | longest sequence |
 | `shrink` | `true` | shrink a failing sequence before reporting it |
+| `examples` | none | sequences fast-check runs before the generated ones |
 | `cache` | none | more of `cache.*`, laid over the suite's `ttlJitter` and `caches` |
 | `register` | none | registers more services in the app's container |
 
 ## What it does not cover
 
-Every step runs alone and no time passes: a read never overlaps a write, no store is slow or loses a tag
-version, and the clock never reaches `cache.maxTtl`.
+No time passes inside a sequence: what a clock decides (an entry's lifetime, `swr`) is tested by `@spinajs/cache`.
+One process only: what happens between replicas is the fault suite of
+`@spinajs/cache-orm` (`docs/cache-orm/04-guarantees.md`). Never generated: raw SQL invalidated with
+`invalidateModel` / `invalidateRow`, reads with `swr`, `consistency: 'strict'` or explicit `tags`, soft-deleted
+models, a declared junction written through `sync()`, and a model on a second connection; the suites of
+`@spinajs/cache-orm` and `@spinajs/cache` test those, this one does not.
+
+Every run reads as one tenant and one user. Whether a cached answer of one tenant or user can reach another (a key
+without the tenant's scope, or without the user a statement is filtered for) cannot show here. The suites of
+`@spinajs/tenancy-cache` (the tenant's cache scope, `test/scope.test.ts`) and `@spinajs/authz` (the cached plans of
+`.accessible()`, keyed by the whole principal, `test/engine/plan-cache.test.ts`) test it.

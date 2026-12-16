@@ -6,6 +6,9 @@ import type { TransparencyRefusal } from './subject.js';
 /** Asks the cache for a select, or leaves it as written. */
 export type Ask = <Q extends ISelectQueryBuilder<unknown>>(query: Q) => Q;
 
+/** Reads a select through the cache's application form; undefined when the subject offers none. */
+export type Wrap = (query: ISelectQueryBuilder<unknown>) => Promise<unknown>;
+
 export interface ReadArguments {
   readonly client: number;
   readonly order: number;
@@ -20,7 +23,7 @@ export interface TransparencyRead {
   readonly auto?: boolean;
   /** The query cache must refuse this read when asked. */
   readonly refusal?: TransparencyRefusal;
-  run(ask: Ask, args: ReadArguments): Promise<unknown[]>;
+  run(ask: Ask, args: ReadArguments, wrap?: Wrap): Promise<unknown[]>;
 }
 
 const idOf = (value: unknown): number => (typeof value === 'object' && value !== null ? Number(Reflect.get(value, 'Id')) : Number.NaN);
@@ -35,6 +38,13 @@ export function normalize(value: unknown): unknown {
 }
 
 const snap = (rows: ReadonlyArray<{ dehydrateWithRelations(): unknown }>): unknown[] => rows.map((row) => normalize(row.dehydrateWithRelations()));
+
+/** Rows as the driver answers them, ordered by key. */
+const rowsOf = (value: unknown): unknown[] => {
+  if (!Array.isArray(value)) return [];
+  const rows: unknown[] = value;
+  return rows.map(normalize).sort((a, b) => idOf(a) - idOf(b));
+};
 
 export const TRANSPARENCY_READS: readonly TransparencyRead[] = [
   { name: 'clients', run: async (ask) => snap(await ask(CtClient.query().orderBy('Id'))) },
@@ -57,6 +67,11 @@ export const TRANSPARENCY_READS: readonly TransparencyRead[] = [
   { name: 'items-of-order', run: async (ask, a) => snap(await ask(CtOrderItem.where('order_id', a.order).orderBy('Id'))) },
   { name: 'children-of-node', run: async (ask, a) => snap(await ask(CtNode.where('parent_id', a.node).populate('Children').orderBy('Id'))) },
   { name: 'tag-by-id', auto: true, run: async (_ask, a) => snap(await CtTag.where('Id', a.tag)) },
+  {
+    name: 'orders-wrapped',
+    // The application form, where single flight lives (plan A K5); without a wrap() it reads as .cache() does.
+    run: async (ask, _a, wrap) => (wrap === undefined ? snap(await ask(CtOrder.query().orderBy('Id'))) : rowsOf(await wrap(CtOrder.query().orderBy('Id')))),
+  },
   { name: 'raw-orders', refusal: 'opaque', run: async (ask, a) => snap(await ask(CtOrder.where(RawQuery.create('"Total" > ?', [a.value])).orderBy('Id'))) },
   { name: 'order-tags', refusal: 'untracked', run: async (ask) => snap(await ask(CtOrderTag.query().orderBy('Id'))) },
   {

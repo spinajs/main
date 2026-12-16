@@ -1,10 +1,12 @@
 import { isDeepStrictEqual } from 'node:util';
+import { InvalidOperation } from '@spinajs/exceptions';
+import { SelectQueryBuilder } from '@spinajs/orm';
 import type { ISelectQueryBuilder, OrmDriver } from '@spinajs/orm';
 import { CtClient, CtNode, CtOrder, CtOrderItem, CtOrderTag, CtTag } from './models.js';
 import { readNamed, TRANSPARENCY_READS } from './reads.js';
-import type { Ask, ReadArguments, TransparencyRead } from './reads.js';
+import type { Ask, ReadArguments, TransparencyRead, Wrap } from './reads.js';
 import type { TransparencyScope } from './scope.js';
-import type { ReadStep, SaveGraphStep, TransactionStep, TransparencyStep, WriteStep } from './steps.js';
+import type { OverlapStep, ReadStep, SaveGraphStep, TransactionStep, TransparencyStep, WriteStep } from './steps.js';
 import type { CacheTransparencySubject, TransparencyRefusal } from './subject.js';
 
 /** A cached answer that differs from the uncached one, or a read the cache answered instead of refusing. */
@@ -41,6 +43,14 @@ async function keysOf(driver: OrmDriver, table: string): Promise<number[]> {
 
 async function insertOrder(client: number, total: number): Promise<void> {
   await new CtOrder({ client_id: client, Total: total }).insert();
+}
+
+/** One statement for two rows, so plan C reports a key and a partition per row (P5). */
+async function insertOrders(first: number, second: number, total: number): Promise<void> {
+  await CtOrder.insert([
+    { client_id: first, Total: total },
+    { client_id: second, Total: total + 1 },
+  ]);
 }
 
 async function updateOrder(id: number, data: Partial<CtOrder>): Promise<void> {
@@ -112,6 +122,89 @@ async function bulkDeleteItems(order: number): Promise<void> {
   await CtOrderItem.destroy().where('order_id', order);
 }
 
+type OrderWrite = Extract<WriteStep, { readonly kind: 'insert-order' | 'insert-orders' | 'update-order' | 'move-order' | 'destroy-order' | 'tag-order' | 'untag-order' }>;
+
+function writeOrder(step: OrderWrite, keys: Keys): Promise<void> {
+  switch (step.kind) {
+    case 'insert-order':
+      return insertOrder(at(keys.clients, step.client), step.total);
+    case 'insert-orders':
+      return insertOrders(at(keys.clients, step.clients[0]), at(keys.clients, step.clients[1]), step.total);
+    case 'update-order':
+      return updateOrder(at(keys.orders, step.order), { Total: step.total });
+    case 'move-order':
+      return updateOrder(at(keys.orders, step.order), { client_id: at(keys.clients, step.client) });
+    case 'destroy-order':
+      return destroyOrder(at(keys.orders, step.order));
+    case 'tag-order':
+      return tagOrder(at(keys.orders, step.order), at(keys.tags, step.tag));
+    case 'untag-order':
+      return untagOrder(at(keys.links, step.link));
+  }
+}
+
+/** Holds the rows of a select at the driver until let go: a read that began before a write ends after it (FX-2). */
+class DriverGate {
+  public held = 0;
+
+  private armed = false;
+
+  /** Selects to let pass before the one that is held. */
+  private skip = 0;
+
+  private reached: () => void = () => undefined;
+
+  private release: () => void = () => undefined;
+
+  private opened: Promise<void> = Promise.resolve();
+
+  constructor(private readonly driver: OrmDriver) {
+    const execute: unknown = Reflect.get(driver, 'execute');
+    if (typeof execute !== 'function') throw new InvalidOperation('cacheTransparency: the driver has no execute()');
+    // An own property over the prototype's method, for the length of one run; dispose() deletes it again.
+    driver.execute = async (builder) => {
+      const rows: unknown = await Reflect.apply(execute, driver, [builder]);
+      if (this.armed && builder instanceof SelectQueryBuilder) {
+        if (this.skip > 0) {
+          this.skip -= 1;
+          return rows;
+        }
+        this.armed = false;
+        this.held += 1;
+        this.reached();
+        await this.opened;
+      }
+      return rows;
+    };
+  }
+
+  /** Holds the select after the next `skip` ones, once its rows are read; settles when one is held. */
+  public arm(skip = 0): Promise<void> {
+    this.armed = true;
+    this.skip = skip;
+    this.opened = new Promise<void>((resolve) => {
+      this.release = resolve;
+    });
+    return new Promise<void>((resolve) => {
+      this.reached = resolve;
+    });
+  }
+
+  public disarm(): void {
+    this.armed = false;
+  }
+
+  public letGo(): void {
+    this.armed = false;
+    this.release();
+  }
+
+  public dispose(): void {
+    this.letGo();
+    Reflect.deleteProperty(this.driver, 'execute');
+  }
+}
+
 export class TransparencyRunner {
   public reads = 0;
 
@@ -121,7 +214,14 @@ export class TransparencyRunner {
 
   private keys: Keys | undefined;
 
+  /** The keys were read before the last write; the read that follows it uses them, then they are read again. */
+  private keysStale = false;
+
   private readonly ask: Ask;
+
+  private readonly wrapRead: Wrap | undefined;
+
+  private readonly gate: DriverGate;
 
   constructor(
     private readonly driver: OrmDriver,
@@ -129,6 +229,18 @@ export class TransparencyRunner {
     private readonly scope: TransparencyScope,
   ) {
     this.ask = <Q extends ISelectQueryBuilder<unknown>>(query: Q): Q => this.subject.cache(query, ENTRY_TTL);
+    const wrap = subject.wrap;
+    this.wrapRead = wrap === undefined ? undefined : (query) => wrap(query, ENTRY_TTL);
+    this.gate = new DriverGate(driver);
+  }
+
+  /** Overlap steps whose first read was held at the driver. */
+  public get overlaps(): number {
+    return this.gate.held;
+  }
+
+  public dispose(): void {
+    this.gate.dispose();
   }
 
   /** Every read of the catalog on fresh rows, so later writes meet filled entries; then one generated sequence and every read once more. */
@@ -148,6 +260,7 @@ export class TransparencyRunner {
 
   private async step(step: TransparencyStep, path: string): Promise<void> {
     if (step.kind === 'read') return this.read(step, path);
+    if (step.kind === 'overlap') return this.overlap(step, path);
     if (step.kind === 'transaction') return this.transaction(step, path);
     await this.write(step);
   }
@@ -167,17 +280,43 @@ export class TransparencyRunner {
     });
   }
 
+  /** A read that began before a write ends after it; the same read then runs once more, and again after the first stored its entry (plan A K2, K5). */
+  private async overlap(step: OverlapStep, path: string): Promise<void> {
+    const read = readNamed(step.read);
+    const args = await this.argumentsAt(step.row, step.value);
+    const held = this.gate.arm(step.hold);
+    const first = this.serve(read, args);
+    // A hit never reaches the driver, nor does a read with fewer selects than `hold`: nothing is held then, and the steps below run one after another.
+    await Promise.race([held, first]);
+    this.gate.disarm();
+    await this.write(step.write);
+    // A wrapped read reaches the cache within this call (the subject holds the resolved service), so a cache that joins
+    // by key alone has joined the held computation when serve() returns: no timer orders the two (M3).
+    const second = this.serve(read, args);
+    void second.catch(() => undefined);
+    // A .cache() read joins no computation: it ends before the first is let go, so the first's fill is the key's last store (M2).
+    if (read.name !== 'orders-wrapped' || this.wrapRead === undefined) await second;
+    this.gate.letGo();
+    const answered = await second;
+    await first;
+    this.reads += 1;
+    await this.against(read, args, answered, `${path}.after`);
+    await this.compare(read, args, `${path}.late`);
+  }
+
   /** One transaction, or a savepoint inside the one in scope; its steps run one after another. */
   private async atomically(rollback: boolean, body: () => Promise<void>): Promise<void> {
     try {
       await this.driver.transaction(async () => {
         await body();
+        // The read after the commit addresses the rows known here, so it is the first statement after the commit's bumps.
+        await this.knownKeys();
         if (rollback) throw new Rollback();
       });
     } catch (error) {
       if (!(error instanceof Rollback)) throw error;
     } finally {
-      this.keys = undefined;
+      this.keysStale = true;
     }
   }
 
@@ -187,12 +326,25 @@ export class TransparencyRunner {
 
   private async compare(read: TransparencyRead, args: ReadArguments, path: string): Promise<void> {
     this.reads += 1;
-    const fresh = await this.scope.bypassing(() => read.run(leave, args));
     if (read.refusal !== undefined) {
+      await this.scope.bypassing(() => read.run(leave, args, this.wrapRead));
       await this.refused(read, read.refusal, args, path);
       return;
     }
-    const served = await read.run(read.auto === true ? leave : this.ask, args);
+    await this.against(read, args, await this.serve(read, args), path);
+  }
+
+  /** The cached read, before any other statement: a bump still on its way when a write returned must not land first (BET8-C-F5). */
+  private serve(read: TransparencyRead, args: ReadArguments): Promise<unknown[]> {
+    return read.run(read.auto === true ? leave : this.ask, args, this.wrapRead);
+  }
+
+  private async against(read: TransparencyRead, args: ReadArguments, served: unknown[], path: string): Promise<void> {
+    const fresh = await this.scope.bypassing(() => read.run(leave, args, this.wrapRead));
+    if (this.keysStale) {
+      this.keys = undefined;
+      this.keysStale = false;
+    }
     if (!isDeepStrictEqual(served, fresh)) {
       throw new TransparencyViolation(
         `case ${this.caseNumber}, step ${path}: ${read.name} ${JSON.stringify(args)} answered ${JSON.stringify(served)} with the cache and ${JSON.stringify(fresh)} without it`,
@@ -212,17 +364,10 @@ export class TransparencyRunner {
   }
 
   private async write(step: WriteStep): Promise<void> {
+    if (this.keysStale) this.keys = undefined;
     const keys = await this.knownKeys();
-    this.keys = undefined;
+    this.keysStale = true;
     switch (step.kind) {
-      case 'insert-order':
-        return insertOrder(at(keys.clients, step.client), step.total);
-      case 'update-order':
-        return updateOrder(at(keys.orders, step.order), { Total: step.total });
-      case 'move-order':
-        return updateOrder(at(keys.orders, step.order), { client_id: at(keys.clients, step.client) });
-      case 'destroy-order':
-        return destroyOrder(at(keys.orders, step.order));
       case 'insert-item':
         return insertItem(at(keys.orders, step.order), step.qty);
       case 'destroy-item':
@@ -239,10 +384,8 @@ export class TransparencyRunner {
         return bulkUpdate(step.total, step.below);
       case 'bulk-delete-items':
         return bulkDeleteItems(at(keys.orders, step.order));
-      case 'tag-order':
-        return tagOrder(at(keys.orders, step.order), at(keys.tags, step.tag));
-      case 'untag-order':
-        return untagOrder(at(keys.links, step.link));
+      default:
+        return writeOrder(step, keys);
     }
   }
 
@@ -265,6 +408,7 @@ export class TransparencyRunner {
 
   private async reset(): Promise<void> {
     this.keys = undefined;
+    this.keysStale = false;
     for (const table of TABLES) {
       await this.driver.truncate(table);
     }
