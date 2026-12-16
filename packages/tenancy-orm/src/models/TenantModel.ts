@@ -80,12 +80,19 @@ export class TenantModel extends ModelBase<TenantModel> {
    * a state and its reason never part; false when the tenant is in any other state, also when another call moved it
    * first. The source state is a condition of the statement, never the state this row was read in. A move to active
    * throws `InvalidOperation`, before the state is looked at, once a deletion started or when the lifecycle record
-   * cannot be read.
+   * cannot be read; it is also false when the lifecycle record changed since this row was read.
    */
   public async writeSuspension(to: 'active' | 'suspended', suspension: TenantSuspension | null): Promise<boolean> {
     if (to === 'active') this.assertDeletionNotStarted();
     const from: TenantState = to === 'suspended' ? 'active' : 'suspended';
-    const result = await (this.constructor as typeof TenantModel).update({ state: to, suspension, updated_at: DateTime.utc() }).where('id', this.id).where('state', from);
+    const query = TenantModel.update({ state: to, suspension, updated_at: DateTime.utc() }).where('id', this.id).where('state', from);
+    // A deletion writes its record under its lease while the tenant is still suspended; a resume takes no lease, so the
+    // record as read is a condition too (RC-7); the column's converter writes it in writeLifecycle's JSON.stringify form.
+    if (to === 'active') {
+      if (this.lifecycle === null || this.lifecycle === undefined) query.whereNull('lifecycle');
+      else query.where('lifecycle', this.lifecycle);
+    }
+    const result = await query;
     if (result.RowsAffected !== 1) return false;
     this.state = to;
     this.suspension = suspension;

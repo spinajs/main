@@ -25,7 +25,7 @@ import { TenantDeletionStopped, deleteTenantRows, lifecycleDrainMs, onSharedConn
 import { recordLifecycleEvent } from './events.js';
 import { installationBridges } from './known-bridges.js';
 import { exportTargetOf, exportTenantData, pageTenantRows, tenantDataParts } from './export.js';
-import { iso, requireRow, writeLifecycle } from './record.js';
+import { iso, lifecycleTextIsForeign, requireRow, writeLifecycle } from './record.js';
 import type { LifecycleOperation, LifecycleOperationKind, TenantLifecycleState, TenantSuspension } from './state.js';
 import { withSystemScope } from './system.js';
 import { tenantDataPlan } from './walker.js';
@@ -454,7 +454,15 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
     const row = await requireRow(id);
     await this.admitSuspension(row, to);
     if (!(await row.writeSuspension(to, suspension))) {
-      await this.admitSuspension(await requireRow(id), to);
+      const current = await requireRow(id);
+      if (to === 'active' && current.lifecycleRecord().operation?.kind === 'delete') {
+        throw new ConcurrencyConflict(`tenancy-orm: the deletion of tenant "${id}" started while it was resumed; the deletion goes on and the tenant stays suspended`);
+      }
+      // A record written past tenancy-orm in another JSON form never equals the statement's value, so no retry helps.
+      if (to === 'active' && (await lifecycleTextIsForeign(id))) {
+        throw new InvalidOperation(`tenancy-orm: the lifecycle record of tenant "${id}" is not in the form tenancy-orm writes, so a resume cannot compare it; write it back as compact JSON (the form JSON.stringify gives) while no lifecycle operation holds the tenant, then resume it`);
+      }
+      await this.admitSuspension(current, to);
       throw new ConcurrencyConflict(`tenancy-orm: tenant "${id}" changed while it was moved to ${to}; try again`);
     }
     await announce(id);
