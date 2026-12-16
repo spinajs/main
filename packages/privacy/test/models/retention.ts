@@ -1,8 +1,9 @@
-import { Column, CreatedAt, ModelBase, Primary, SoftDelete, UpdatedAt } from '@spinajs/orm';
-import type { ModelBaseClass, TableQueryBuilder } from '@spinajs/orm';
+import { BelongsTo, CreatedAt, ModelBase, Primary, SoftDelete, UpdatedAt } from '@spinajs/orm';
+import type { ModelBaseClass, SingleRelation, TableQueryBuilder } from '@spinajs/orm';
 import { DateTime } from 'luxon';
 
 import { PersonalData } from '../../src/index.js';
+import { Newsletter } from './shop.js';
 
 // No @Model here: the retention tests mount these through support/db.ts.
 
@@ -26,15 +27,34 @@ export class CallLog extends ModelBase<CallLog> {
   @CreatedAt() public CreatedAt: DateTime;
 }
 
-/** A tenant model: tenancy/retention.test.ts declares it a tenant model in its boot. */
-export class Shipment extends ModelBase<Shipment> {
+/** References newsletters by UserId, a value several newsletters share. */
+export class SubscriberTag extends ModelBase<SubscriberTag> {
   @Primary() public Id: number;
-  @Column({ family: 'text', length: 64 }) public tenant_id: string;
-  @PersonalData({ category: 'address', retention: '7y' }) public DeliveryAddress: string | null;
+  public NewsletterUserId: number | null;
+  @BelongsTo(Newsletter, 'NewsletterUserId', 'UserId') public Newsletter: SingleRelation<Newsletter>;
+}
+
+/** Referenced by Email, compared case-insensitively, as MySQL and MSSQL compare text by default. */
+@PersonalData.Model({ erase: 'delete', retention: '1y' })
+export class Subscription extends ModelBase<Subscription> {
+  @Primary() public Id: number;
+  @PersonalData({ category: 'contact' }) public Email: string | null;
   @CreatedAt() public CreatedAt: DateTime;
 }
 
-export const RETENTION_MODELS: ReadonlyMap<ModelBaseClass, string> = new Map<ModelBaseClass, string>([[Contact, 'contacts'], [CallLog, 'call_logs'], [Shipment, 'shipments']]);
+export class SubscriptionNote extends ModelBase<SubscriptionNote> {
+  @Primary() public Id: number;
+  public SubscriptionEmail: string | null;
+  @BelongsTo(Subscription, 'SubscriptionEmail', 'Email') public Subscription: SingleRelation<Subscription>;
+}
+
+export const RETENTION_MODELS: ReadonlyMap<ModelBaseClass, string> = new Map<ModelBaseClass, string>([
+  [Contact, 'contacts'],
+  [CallLog, 'call_logs'],
+  [SubscriberTag, 'subscriber_tags'],
+  [Subscription, 'subscriptions'],
+  [SubscriptionNote, 'subscription_notes'],
+]);
 
 export const RETENTION_TABLES: Readonly<Record<string, (t: TableQueryBuilder) => void>> = {
   contacts: (t) => {
@@ -49,9 +69,14 @@ export const RETENTION_TABLES: Readonly<Record<string, (t: TableQueryBuilder) =>
     t.text('Caller');
     t.dateTime('CreatedAt');
   },
-  shipments: (t) => {
-    t.text('tenant_id').notNull();
-    t.text('DeliveryAddress');
+  subscriber_tags: (t) => {
+    t.int('NewsletterUserId');
+  },
+  subscriptions: (t) => {
+    t.text('Email').collation('NOCASE');
     t.dateTime('CreatedAt');
+  },
+  subscription_notes: (t) => {
+    t.text('SubscriptionEmail').collation('NOCASE');
   },
 };

@@ -14,7 +14,7 @@ import { NoPersonalDataScope, PersonalDataScope, PrivacyConfigError, PrivacyList
 import type { PrivacyEvent, RetentionResult } from '../src/index.js';
 import { PRIVACY_RETENTION_SCHEDULE, PrivacyRetentionTask } from '../src/scheduler.js';
 import { NewsletterLink, NewsletterTag, RemoteTag } from './models/erase.js';
-import { CallLog, Contact } from './models/retention.js';
+import { CallLog, Contact, SubscriberTag, Subscription, SubscriptionNote } from './models/retention.js';
 import { boot, shutdown } from './support/db.js';
 import { TestPersonalDataScope } from './support/scope.js';
 
@@ -121,6 +121,16 @@ describe('retention of particular rows, and racing another writer', function () 
 
   afterEach(shutdown);
 
+  it('nullifies a reference shared by expired rows read in different chunks once', async () => {
+    await boot({ extra: SubscriberTag, config: { privacy: { retention: { batch: 2 } } } });
+    await seed({
+      newsletters: [20, 21, 22].map((Id) => ({ Id, UserId: Id === 21 ? 7 : 42, Email: `${Id}@example.com`, SubscribedAt: ago(366) })),
+      subscriber_tags: [{ Id: 1, NewsletterUserId: 42 }],
+    });
+    expect(await retain()).to.deep.eq({ blanked: {}, deleted: { Newsletter: 3 }, failed: {} });
+    expect(await row('subscriber_tags', 1)).to.include({ NewsletterUserId: null });
+  });
+
   it('deletes a row past both a model and a column retention, and blanks the younger row', async () => {
     await boot({ extra: CallLog });
     await seed({ call_logs: [{ Id: 1, Phone: 'p', Caller: 'c1', CreatedAt: ago(400) }, { Id: 2, Phone: 'q', Caller: 'c2', CreatedAt: ago(40) }] });
@@ -189,6 +199,33 @@ describe('retention of particular rows, and racing another writer', function () 
     expect((await failure(retain())).result.failed.Newsletter).to.match(/rows 20 were refreshed after their references were read; rolled back/);
     expect(await row('newsletters', 20)).to.include({ Email: 'ann@example.com' });
     expect(await row('newsletter_tags', 1)).to.include({ NewsletterId: 20 });
+  });
+
+  it('keeps the references of a row refreshed before the transaction reads the keys again', async () => {
+    concurrent = { model: 'RemoteTag', onRead: true, write: async () => await (await sqlite()).update().in('newsletters').update({ SubscribedAt: NOW.toISOString() }).where('Id', 20) };
+    await boot({ extra: [NewsletterTag, RemoteTag], register: (c: IContainer) => c.register(ConcurrentWriter).as(QueryMiddleware) });
+    await seed({ newsletters: [{ Id: 20, UserId: 42, Email: 'ann@example.com', SubscribedAt: ago(366) }], newsletter_tags: [{ Id: 1, NewsletterId: 20, Label: 'vip' }] });
+    expect(await retain()).to.deep.eq({ blanked: {}, deleted: {}, failed: {} });
+    expect(await row('newsletter_tags', 1)).to.include({ NewsletterId: 20 });
+  });
+
+  it('deletes the other rows when a row without references was refreshed after the keys were read', async () => {
+    concurrent = { model: 'NewsletterTag', write: async () => await (await sqlite()).update().in('newsletters').update({ SubscribedAt: NOW.toISOString() }).where('Id', 21) };
+    await boot({ extra: NewsletterTag, register: (c: IContainer) => c.register(ConcurrentWriter).as(QueryMiddleware) });
+    const newsletters = [20, 21].map((Id) => ({ Id, UserId: Id, Email: `${Id}@example.com`, SubscribedAt: ago(366) }));
+    await seed({ newsletters, newsletter_tags: [{ Id: 1, NewsletterId: 20, Label: 'vip' }] });
+    expect(await retain()).to.deep.eq({ blanked: {}, deleted: { Newsletter: 1 }, failed: {} });
+    expect(await row('newsletters', 20)).to.eq(undefined);
+    expect(await row('newsletters', 21)).to.include({ Email: '21@example.com' });
+    expect(await row('newsletter_tags', 1)).to.include({ NewsletterId: null });
+  });
+
+  it('fails the model when a row whose reference matched in another case was refreshed after the read', async () => {
+    concurrent = { model: 'SubscriptionNote', write: async () => await (await sqlite()).update().in('subscriptions').update({ CreatedAt: NOW.toISOString() }).where('Id', 1) };
+    await boot({ extra: [Subscription, SubscriptionNote], register: (c: IContainer) => c.register(ConcurrentWriter).as(QueryMiddleware) });
+    await seed({ subscriptions: [{ Id: 1, Email: 'Ann@Example.com', CreatedAt: ago(366) }], subscription_notes: [{ Id: 1, SubscriptionEmail: 'ann@example.com' }] });
+    expect((await failure(retain())).result.failed.Subscription).to.match(/rows 1 were refreshed after their references were read; rolled back/);
+    expect(await row('subscription_notes', 1)).to.include({ SubscriptionEmail: 'ann@example.com' });
   });
 
   it('fails the model when a row referencing a deleted row was written after the keys were read', async () => {
@@ -437,4 +474,20 @@ describe('retention under a filter of the caller', function () {
       }
     });
   }
+
+  it('fails the model when a row hidden by a filter of the caller is refreshed after its references were nullified', async () => {
+    hidden = { model: 'Newsletter', id: 20 };
+    concurrent = { model: 'NewsletterTag', write: async () => await (await sqlite()).update().in('newsletters').update({ SubscribedAt: NOW.toISOString() }).where('Id', 20) };
+    await boot({
+      extra: NewsletterTag,
+      register: (c: IContainer) => {
+        c.register(FlaggingCaptureScope).as(CaptureReadScope);
+        c.register(HidesARow).as(QueryMiddleware);
+        c.register(ConcurrentWriter).as(QueryMiddleware);
+      },
+    });
+    await seed({ newsletters: [{ Id: 20, UserId: 42, Email: 'ann@example.com', SubscribedAt: ago(366) }], newsletter_tags: [{ Id: 1, NewsletterId: 20, Label: 'vip' }] });
+    expect((await failure(retain())).result.failed.Newsletter).to.match(/rows 20 were refreshed after their references were read; rolled back/);
+    expect(await row('newsletter_tags', 1)).to.include({ NewsletterId: 20 });
+  });
 });
