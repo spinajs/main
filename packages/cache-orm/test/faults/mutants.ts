@@ -114,6 +114,8 @@ export class ZeroOnLossStore extends OutageStore {
   public override async bump(bumps: readonly TagBump[]): Promise<void> {
     if (this.down) return super.bump(bumps);
     for (const { tag } of bumps) this.naiveVersions.set(tag, (this.naiveVersions.get(tag) ?? 0) + 1);
+    // Clears the refusals a bump repairs; the naive maps above stay the versions this store answers.
+    await super.bump(bumps);
   }
 
   public override async loseVersions(_tags: readonly string[]): Promise<void> {

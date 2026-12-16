@@ -391,7 +391,7 @@ export class SeedRun {
 
   public stale = 0;
 
-  /** Reads of a replica whose incarnation began after a refused bump it never kept: the case of BET8-A-Q1 = B that is bounded. */
+  /** Reads, with the shared tier up, of a replica whose incarnation began after a refused bump it never kept: the case of BET8-A-Q1 = B that is bounded. */
   public lateReads = 0;
 
   /** DbTagBus: replicas that may lack a committed write until their next tail. */
@@ -563,7 +563,7 @@ export class SeedRun {
   private async check(name: string, read: FaultRead): Promise<void> {
     if (this.late(name)) {
       this.tainted.add(name);
-      this.lateReads += 1;
+      if (!this.world.lower.down) this.lateReads += 1;
     }
     const served = await this.world.replica(name).read(read.build);
     const fresh = await this.world.fresh(read.build);
