@@ -116,7 +116,8 @@ function refusePastModel(query: QueryBuilder): void {
 
 function writesOwnTable({ model, query }: WriteStatement): boolean {
   const table = extractModelDescriptor(model)?.TableName;
-  return table !== undefined && sameTable(table, query.Table);
+  // createQuery() sets exactly TableName, so any other spelling came from into(), in() or from().
+  return table !== undefined && table === query.Table;
 }
 
 function planOf(query: QueryBuilder): Plan | undefined {
