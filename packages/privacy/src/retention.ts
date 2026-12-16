@@ -243,7 +243,8 @@ async function planModel(run: Run, spec: PersonalModelSpec, driver: OrmDriver): 
         // A row still past the cutoff was kept from the delete; one no longer past it was refreshed since the read.
         if ((await captureReadScope().run(() => stillExpired(run, spec, x, keys, []))).length > 0) throw keptFrom('deleted', count, keys, spec.id, 'delete');
         const left = new Set((await captureReadScope().run(() => run.rows.where(spec.id, spec.pk, keys, [spec.pk]))).map((r) => text(valueOf(r, spec.pk))));
-        const done = new Set(keys.map(text).filter((k) => !left.has(k)));
+        // A row another writer deleted after the keys were read is not in `due`: not this run's to count or tell.
+        const done = new Set(keys.map(text).filter((k) => due.has(k) && !left.has(k)));
         // Refreshed between the read above and the delete, after its references were nullified: this throw rolls them back.
         const relinked = new Set<string>();
         for (const { n } of inward) for (const k of left) if (unlinked.get(n)?.has(k)) relinked.add(k);
