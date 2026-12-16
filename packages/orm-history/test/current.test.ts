@@ -69,6 +69,17 @@ describe('the current rows of a tracked model', function () {
         expect(last.get('d2')?.before).to.deep.eq(lastImage);
       });
 
+      if (dialect === 'pglite') {
+        it('reads a timestamp[] that holds infinity with the marker of each element, never as null', async () => {
+          const Slot = await db.define({ name: 'Slot', table: 'slot', columns: { label: 'TEXT' }, decorate: (c) => registerHistory(c) }, dialect);
+          await db.driver(dialect).schema().raw('ALTER TABLE slot ADD COLUMN ats timestamp[]');
+          await Slot.insert({ id: 's1', label: 'open' });
+          await db.driver(dialect).schema().raw("UPDATE slot SET ats = '{infinity,-infinity}' WHERE id = 's1'");
+
+          expect((await Slot.history().current(['s1'])).get('s1')?.ats).to.deep.eq([{ $nonFinite: 'Infinity' }, { $nonFinite: '-Infinity' }]);
+        });
+      }
+
       it('leaves out what an entry leaves out: untracked, excluded and masked columns', async () => {
         const models = [
           await withNote('ByColumns', (c) => registerHistory(c, { columns: ['status'] })),

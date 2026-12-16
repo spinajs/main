@@ -27,7 +27,21 @@ export function toHistoryValue(value: unknown): unknown {
   if (typeof value === 'number' && !Number.isFinite(value)) return { $nonFinite: String(value) };
   if (typeof value === 'bigint') return value.toString();
   if (value instanceof Uint8Array) return { $bytes: Buffer.from(value).toString('base64') };
+  // A parsed JSON column cannot hold any of the above, so it keeps its identity and comes out as it went in.
+  if (Array.isArray(value)) return changedOrSame(value, value.map(toHistoryValue));
+  if (isPlainObject(value)) return changedOrSame(value, Object.fromEntries(Object.entries(value).map(([k, v]) => [k, toHistoryValue(v)])));
   return value;
+}
+
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  if (typeof v !== 'object' || v === null) return false;
+  const proto: unknown = Object.getPrototypeOf(v);
+  return proto === Object.prototype || proto === null;
+}
+
+function changedOrSame<T extends object>(value: T, mapped: T): T {
+  const after = Object.values(mapped);
+  return Object.values(value).every((v, i) => Object.is(v, after.at(i))) ? value : mapped;
 }
 
 const isObject = (v: unknown): v is object => typeof v === 'object' && v !== null;
