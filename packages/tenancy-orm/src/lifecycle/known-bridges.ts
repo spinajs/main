@@ -111,7 +111,7 @@ class BridgeRecorder {
   // Never resolves the Orm: resolved here, it boots as an application's Orm in a container a migration tool has yet to
   // migrate, or one whose app is gone. The write waits for the next trigger instead.
   private async attemptThroughResolvedOrm(): Promise<void> {
-    const orm = DI.RootContainer.isResolved(Orm) ? DI.RootContainer.get(Orm) : null;
+    const orm = DI.get(Orm);
     if (orm) await this.attempt(orm);
   }
 }
