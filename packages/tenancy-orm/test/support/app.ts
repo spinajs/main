@@ -6,7 +6,7 @@ import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 // registers the configuration schema and the query middleware before the Orm resolves
-import '../../src/index.js';
+import { recordProcessBridges } from '../../src/index.js';
 import { SRC_MIGRATION_DIRS } from './migrations.js';
 import { TestTenantModels } from './tenant-models.js';
 import './models.js';
@@ -27,6 +27,9 @@ export async function bootApp(tenancy?: Record<string, unknown>, declare?: (mode
 
   try {
     await migrateTestDatabase(app.container);
+    // The Orm resolved before the migrations, so its write of the bridges other files registered failed. Written now,
+    // it is not retried in the background at a later tenant entry, inside a test that counts statements.
+    await recordProcessBridges();
   } catch (err) {
     await app.dispose();
     throw err;
@@ -46,6 +49,7 @@ export async function bootPgliteApp(): Promise<TestApp> {
 
   try {
     await migrateTestDatabase(app.container);
+    await recordProcessBridges();
   } catch (err) {
     await app.dispose();
     throw err;

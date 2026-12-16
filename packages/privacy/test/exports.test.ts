@@ -25,6 +25,7 @@ describe('the package index', () => {
       'applyRetention',
       'cascadePlan',
       'dataSubjectKey',
+      'graphFromManifest',
       'graphFromOrm',
       'privacy',
       'registerDataSubject',
