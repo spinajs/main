@@ -76,7 +76,9 @@ export async function refusals(e: Erasure, options: EraseOptions): Promise<void>
   const { plan, graph, rows } = e;
   if (plan.blocked.length > 0) {
     const what = plan.blocked.map((b) => `${b.model}${b.edge ? `.${b.edge.column}` : ''} (${b.reason})`).join(', ');
-    throw new PrivacyConfigError(`privacy: erasure of ${e.subject} is blocked by ${what}; make each key nullable, mark its model erase: 'delete', or break the cycle`);
+    const unread = [...new Set(plan.blocked.filter((b) => b.reason === 'unknown-nullability').map((b) => b.model))];
+    const cause = unread.length > 0 ? `. The columns of ${unread.join(', ')} were not read, so the nullability of their keys is unknown; a schema-mode tenant model's columns are read from an active tenant's schema` : '';
+    throw new PrivacyConfigError(`privacy: erasure of ${e.subject} is blocked by ${what}; make each key nullable, mark its model erase: 'delete', or break the cycle${cause}`);
   }
   if (plan.unreachable.length > 0 && options.allowUnreachable !== true) {
     throw new PrivacyConfigError(`privacy: no data subject's plan reaches the personal models ${plan.unreachable.join(', ')}; declare their relations, or erase with allowUnreachable`);

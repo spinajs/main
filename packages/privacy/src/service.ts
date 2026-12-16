@@ -90,6 +90,7 @@ export class DefaultPrivacyService extends PrivacyService {
 
   public async export(subject: SubjectRef): Promise<SubjectExport> {
     await DI.resolve(PersonalDataRegistry);
+    await DI.resolve(PersonalDataScope).ready();
     const { plan, graph, registry, rows } = this.planned(subject.type);
     this.checkScope('export', dataSubjectKey(registry.subject(subject.type).type, subject.id), plan, rows, [...plan.steps.map((s) => s.model), ...plan.outward.map((o) => o.model)]);
     const models = await captureReadScope().run(async () => exportedRows(rows, registry, plan, await subjectRows(rows, graph, plan, subject.id)));
@@ -101,6 +102,7 @@ export class DefaultPrivacyService extends PrivacyService {
 
   public async erase(subject: SubjectRef, options: EraseOptions = {}): Promise<ErasureReport> {
     await DI.resolve(PersonalDataRegistry);
+    await DI.resolve(PersonalDataScope).ready();
     const { plan, graph, registry, rows } = this.planned(subject.type);
     const key = dataSubjectKey(registry.subject(subject.type).type, subject.id);
     const scope = this.checkScope('erase', key, plan, rows, touchedModels(plan));

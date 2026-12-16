@@ -177,6 +177,10 @@ const report = await runAcrossTenants('erasure request 17', () => privacy().eras
 // report.notVisited = [{ tenant: 'hooli', state: 'deleting' }]
 ```
 
+- **Columns.** tenancy-orm reads the columns of schema-mode models from an active tenant's schema, at boot without
+  waiting. `erase()` and `export()` wait for that read first, so the first call of a fresh process (a CLI run) sees the
+  nullability of their keys. With no active tenant to read from, a nullable key stays unknown and blocks the plan; the
+  refusal names the models whose columns were not read.
 - **Order.** The refusals of the whole plan run first. Then the global part's keys are read, its connection order and
   the caller-transaction refusal run, all before any tenant is written. On this route that refusal also stops a dry
   run on the tenants' base connections: inside a tenant, tenancy-orm refuses every statement while the caller holds a
@@ -213,7 +217,8 @@ rows of a tenant that was not visited stay, while the plain run across tenants o
 erases them in every tenant.
 
 A custom `PersonalDataScope` that serves schema-mode tenants implements `placed()`, `eachTenant()` and `inTenant()`;
-the defaults (`false`, rejecting) keep such subjects off the route.
+the defaults (`false`, rejecting) keep such subjects off the route. Its `ready()`, awaited before the plan is read,
+reads columns that are read late; the default resolves at once.
 
 ## A privileged operation
 

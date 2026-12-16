@@ -24,6 +24,11 @@ export abstract class PersonalDataScope {
   /** true under runAcrossTenants / --all-tenants */
   public abstract acrossTenants(): boolean;
 
+  /** Awaited before erase() and export() read the relation graph: a scope whose models' columns are read late reads them here. */
+  public ready(): Promise<void> {
+    return Promise.resolve();
+  }
+
   /** A tenant model with a table per tenant: its rows are read only inside one tenant. */
   public placed(_model: ModelBaseClass): boolean {
     return false;

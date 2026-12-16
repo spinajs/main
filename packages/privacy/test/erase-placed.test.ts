@@ -255,8 +255,10 @@ describe('erase across tenants: a tenant part refused inside its tenant', functi
   afterEach(() => pv?.dispose());
 
   it('refuses a NOT NULL placed column found inside each tenant before its first write, and skips the global part', async () => {
-    // Without the boot-time read, PvPick's nullability is unknown too and blocks the plan before the route.
+    // Without a read before the plan, PvPick's nullability is unknown too and blocks the plan before the route.
     pv = await bootPv({ columnsAtBoot: false, without: [PvPick], ddl: { pv_orders: '"Id" int PRIMARY KEY, "UserId" int NOT NULL, "DeliveryAddress" text NOT NULL' } });
+    // With no active tenant ready() reads nothing: the columns are first read inside each (suspended) tenant.
+    await pv.base.executeOnDb(`UPDATE tenants SET state = 'suspended' WHERE state = 'active'`, [], QueryContext.Schema);
     const err: unknown = await erase42().catch((e: unknown) => e);
     expect(err).to.be.instanceOf(ErasureFailed);
     const report = (err as ErasureFailed).report;
@@ -269,5 +271,25 @@ describe('erase across tenants: a tenant part refused inside its tenant', functi
     expect((await pv.rows('pv_visits')).every((v) => v.Ip !== null)).to.eq(true);
     expect(await pv.rows('pv_newsletters')).to.have.length(1);
     expect((await pv.rows('pv_users')).map((u) => u.Email)).to.deep.eq(['bob@example.com', 'ann@example.com']);
+  });
+});
+
+describe('erase across tenants right after boot', function () {
+  this.timeout(60_000);
+  let pv: PvApp | undefined;
+  afterEach(() => pv?.dispose());
+
+  it('reads the placed columns before the plan, so the first call is not blocked by their unknown nullability', async () => {
+    pv = await bootPv({ columnsAtBoot: false });
+    await erase42();
+    expect(await addressOf(pv, 'acme')).to.eq(null);
+    expect((await pv.rows('pv_picks', 'acme')).map((p) => p.NewsletterId)).to.deep.eq([null]);
+  });
+
+  it('names the unread columns when no active tenant has a schema to read them from', async () => {
+    pv = await bootPv({ columnsAtBoot: false });
+    await pv.base.executeOnDb(`UPDATE tenants SET state = 'suspended' WHERE state = 'active'`, [], QueryContext.Schema);
+    await expect(erase42()).to.be.rejectedWith(PrivacyConfigError, /PvPick\.NewsletterId \(unknown-nullability\).*The columns of PvPick were not read/);
+    expect(await addressOf(pv, 'acme')).to.eq('acme street 1');
   });
 });
