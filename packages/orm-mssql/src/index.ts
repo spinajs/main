@@ -1,5 +1,5 @@
 import { MsSqlSqlExpressions } from './expressions.js';
-import { DatetimeValueConverter, DefaultValueBuilder, NowExpression, DeleteQueryCompiler, SelectQueryCompiler, TableAliasCompiler, OnDuplicateQueryCompiler, OrderByQueryCompiler, TableQueryCompiler, ColumnQueryCompiler, InsertQueryCompiler, QueryContext, OrmDriver, IColumnDescriptor, TableExistsCompiler, LimitQueryCompiler, IDriverOptions, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, InSetStatement, InStatement, StartsWithStatement, IdentifierQuoter, TruncateTableQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, TextWrapper, ServerResponseMapper, DbServerResponse, AlterTableQueryCompiler, AlterColumnQueryCompiler, SqlExpressions, LiveForeignKey, LiveIndex, groupIndexColumns, referentialRule, SqlDialect, MigrationLock, DefaultMigrationService, WhereStatement, JoinStatement, TableCloneQueryCompiler, SchemaExistsCompiler, TablesInCompiler } from '@spinajs/orm';
+import { DatetimeValueConverter, DefaultValueBuilder, NowExpression, DeleteQueryCompiler, SelectQueryCompiler, TableAliasCompiler, OnDuplicateQueryCompiler, OrderByQueryCompiler, TableQueryCompiler, ColumnQueryCompiler, InsertQueryCompiler, QueryContext, OrmDriver, IColumnDescriptor, TableExistsCompiler, LimitQueryCompiler, IDriverOptions, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, InSetStatement, InStatement, StartsWithStatement, IdentifierQuoter, TruncateTableQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, TextWrapper, ServerResponseMapper, DbServerResponse, AlterTableQueryCompiler, AlterColumnQueryCompiler, SqlExpressions, LiveForeignKey, LiveIndex, groupIndexColumns, referentialRule, SqlDialect, MigrationLock, TableKeyOperations, DefaultMigrationService, WhereStatement, JoinStatement, TableCloneQueryCompiler, SchemaExistsCompiler, TablesInCompiler } from '@spinajs/orm';
 import type { InsertQueryBuilder } from '@spinajs/orm';
 import { MSSQL_SQL_DIALECT } from './sql-dialect.js';
 export { MSSQL_SQL_DIALECT } from './sql-dialect.js';
@@ -13,6 +13,7 @@ import { BracketIdentifierQuoter, MsSqlInSetStatement, MsSqlInStatement, MsSqlJo
 import { mapMsSqlError } from './errors.js';
 import { MsSqlMigrationLock } from './migration-lock.js';
 import { MsSqlMigrationService } from './migration-service.js';
+import { MsSqlTableKeyOperations } from './table-key-operations.js';
 import { columnDefault } from './column-default.js';
 import { toNamedParameters } from './named-parameters.js';
 import { keyValue, outputKeys } from './inserted-keys.js';
@@ -24,6 +25,7 @@ export { MsSqlStartsWithStatement, MsSqlWhereStatement } from './statements.js';
 export * from './expressions.js';
 export * from './migration-lock.js';
 export * from './migration-service.js';
+export * from './table-key-operations.js';
 
 export interface IMsSqlTransactionContext extends ITransactionContext {
   transaction: mssql.Transaction;
@@ -299,6 +301,7 @@ export class MsSqlOrmDriver extends SqlDriver {
     this.Container.register(MsSqlTableAliasCompiler).as(TableAliasCompiler);
     this.Container.register(IsoDatetimeValueConverter).as(DatetimeValueConverter);
     this.Container.register(MsSqlOnDuplicateQueryCompiler).as(OnDuplicateQueryCompiler);
+    this.Container.register(MsSqlTableKeyOperations).as(TableKeyOperations);
     this.Container.register(MsSqlInSetStatement).as(InSetStatement);
     this.Container.register(MsSqlInStatement).as(InStatement);
     this.Container.register(MsSqlTextWrapper).as(TextWrapper);
@@ -442,7 +445,7 @@ export class MsSqlOrmDriver extends SqlDriver {
        JOIN ${prefix}sys.schemas s ON s.schema_id = t.schema_id
        WHERE t.name = ? AND s.name = ? AND i.type > 0 AND ic.is_included_column = 0
        ORDER BY i.name, ic.key_ordinal`,
-      [name, this.tableSchema()],
+      [name, this.tableSchemaName()],
       QueryContext.Select,
     )) as Array<{ name: string; col: string; is_unique: boolean; is_primary: boolean }>;
 
@@ -465,14 +468,15 @@ export class MsSqlOrmDriver extends SqlDriver {
        JOIN ${prefix}sys.columns rc ON rc.object_id = fkc.referenced_object_id AND rc.column_id = fkc.referenced_column_id
        WHERE t.name = ? AND s.name = ?
        ORDER BY fk.name, fkc.constraint_column_id`,
-      [name, this.tableSchema()],
+      [name, this.tableSchemaName()],
       QueryContext.Select,
     )) as Array<{ name: string; col: string; ref_table: string; ref_col: string; on_delete: string; on_update: string }>;
 
     return rows.map((r) => ({ name: r.name, column: r.col, table: r.ref_table, references: r.ref_col, onDelete: referentialRule(r.on_delete), onUpdate: referentialRule(r.on_update) }));
   }
 
-  private tableSchema(): string {
+  /** The schema of the tables this connection reads and changes: `Options.Schema`, else dbo, never the login's default schema. */
+  public tableSchemaName(): string {
     return connectionSchema(this.Options) ?? 'dbo';
   }
 

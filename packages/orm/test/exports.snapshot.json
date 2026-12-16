@@ -299,6 +299,7 @@
   "TableCloneQueryCompiler",
   "TableExistsCompiler",
   "TableExistsQueryBuilder",
+  "TableKeyOperations",
   "TableMigrationLock",
   "TableQueryBuilder",
   "TableQueryCompiler",

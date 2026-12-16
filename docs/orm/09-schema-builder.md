@@ -200,6 +200,31 @@ MySQL's `_bin` collations and MSSQL's `=` still ignore trailing blanks. To compa
 | `unique()` | `CREATE UNIQUE INDEX`. |
 | `drop()` | Drops the index named by `name()` instead of creating it. MySQL and MSSQL emit `DROP INDEX <name> ON <table>`; SQLite and PostgreSQL, where index names are schema-wide, `DROP INDEX <name>`. |
 
+### Drop a unique key the database named
+
+`driver.dropUnique(table, columns)` drops every unique key over exactly `columns`, in that order. Use it when a migration has to remove a unique key whose name the database picked, such as the constraint behind a column `unique()`.
+
+```ts
+await driver.schemaChangeTransaction(async () => {
+  await driver.dropUnique('teams', ['slug']);
+  await driver.index().table('teams').name('teams_tenant_slug').columns(['tenant_id', 'slug']).unique();
+});
+```
+
+- A unique constraint and a unique index over the same columns are both dropped: after the call no unique key over them is left.
+- The primary key never matches. Neither does a partial (filtered) unique index, an expression index or a prefix index.
+- With no matching key it throws `OrmException` (`table teams has no unique key over (slug)`) and changes nothing.
+- `schemaChangeTransaction(run)` runs `run` in a transaction a schema change may rebuild a table in. Without a registered implementation it is `driver.transaction()`.
+
+| Driver | `dropUnique()` |
+| --- | --- |
+| PostgreSQL, PGlite | `ALTER TABLE ... DROP CONSTRAINT` for a constraint, `DROP INDEX` otherwise, in one transaction |
+| MySQL | `DROP INDEX ... ON`; MySQL DDL commits on its own, so there is no transaction |
+| MSSQL | `ALTER TABLE ... DROP CONSTRAINT` for a constraint, `DROP INDEX ... ON` otherwise, in one transaction |
+| SQLite | not supported: throws `NotSupported` |
+
+A driver supplies both through a `TableKeyOperations` subclass registered in its container; without one `dropUnique()` throws `NotSupported` naming the driver class.
+
 ### Drop, truncate, clone, exists
 
 | Builder | Methods | Notes |
@@ -375,6 +400,7 @@ See the dialect pages for the details: [MySQL](../orm-mysql/06-schema-views-and-
 | --- | --- | --- | --- |
 | `DefaultValueBuilder<T>` | Builds the `DEFAULT` clause of a column; `ColumnQueryBuilder.default()` resolves it with the column as its owner. | `SqlDefaultValueBuilder` from `@spinajs/orm-sql` | Register a subclass against `DefaultValueBuilder` in the driver's container. |
 | Schema compilers (`TableQueryCompiler`, `AlterTableQueryCompiler`, `ColumnQueryCompiler`, `IndexQueryCompiler`, `CreateViewCompiler`, `EventQueryCompiler`, ...) | Turn a builder into SQL. | The `Sql*` compilers of `@spinajs/orm-sql`, overridden per dialect | See [Architecture](12-architecture.md) and [overriding a compiler](../orm-sql/02-query-compilers.md#services-and-extension-points). |
+| `TableKeyOperations` | `@NewInstance()`, resolved with `[driver]` by `dropUnique()` and `schemaChangeTransaction()`. | One per driver: `PostgresTableKeyOperations`, `MySqlTableKeyOperations`, `MsSqlTableKeyOperations` | Subclass and register it `.as(TableKeyOperations)` in the driver's `resolve()`. |
 | `ISupportedFeature` | `driver.supportedFeatures()`; `events` gates the event API, `nativeJson` tells whether `json()` is a JSON type or text. | Declared by each driver | Implement `supportedFeatures()` in a custom driver; see [Adding a new SQL dialect](../orm-sql/07-adding-a-sql-dialect.md#feature-flags). |
 
 ## Important behaviour
