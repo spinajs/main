@@ -622,7 +622,7 @@ export class Orm extends AsyncService {
       this.Log.trace({ connection: c.Name, driver: c.Driver }, 'Trying to create connection name: ${connection}, driver: ${driver}');
 
       if (!this.Container.hasRegistered(c.Driver)) {
-        throw new OrmException(`ORM connection driver ${c.Driver} not registerd`);
+        throw new OrmException(`ORM connection driver ${c.Driver} not registered`);
       }
       assertReplicaDrivers(c);
 
@@ -711,7 +711,7 @@ export class Orm extends AsyncService {
     }
 
     if (!this.Container.hasRegistered(options.Driver)) {
-      throw new OrmException(`ORM connection driver ${options.Driver} not registerd`);
+      throw new OrmException(`ORM connection driver ${options.Driver} not registered`);
     }
 
     if ((options.Replicas ?? []).length > 0) {
