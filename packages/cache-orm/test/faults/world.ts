@@ -2,10 +2,12 @@ import { isDeepStrictEqual } from 'node:util';
 import { DEFAULT_CACHE, InProcessTagBus, MemoryCacheStore, NamedCache, TieredCacheStore, cacheSettings } from '@spinajs/cache';
 import type { CacheEntry, CacheHost, CacheService, CacheStore, CacheStoreRead, CacheStoreReadOptions, TagBump } from '@spinajs/cache';
 import { SelectQueryBuilder } from '@spinajs/orm';
+import type { OrmDriver } from '@spinajs/orm';
 import { SimClock, SimCrash, SimFaults, SimRandom, SimReplicas, currentContext, runInContext } from '@spinajs/simulation';
 import type { FaultRule } from '@spinajs/simulation';
 import { DbTagBus, planStatement, statementKey } from '../../src/index.js';
 import { mainDriver, seed } from '../support/app.js';
+import { logRows } from '../support/log.js';
 import { Customer, Invoice } from '../support/models.js';
 
 export type Transport = 'db' | 'pubsub';
@@ -16,9 +18,23 @@ export const FAULT_TTL_MS = 60_000;
 
 const outage = (): Error => new Error('simulated outage of the shared cache tier');
 
-/** The shared lower tier; the suite takes it down as a Redis outage would. */
+/** The shared lower tier; the suite takes it down as a Redis outage would, and makes it lose tag versions as an eviction would. */
 export class OutageStore extends MemoryCacheStore {
   public down = false;
+
+  private readonly refusedTags = new Set<string>();
+
+  private losses = 0;
+
+  /** A small tagLimit lets loseVersions() push every version out (plan A K1: past maxTags, least recently used first). */
+  constructor(private readonly tagLimit = 64) {
+    super({ maxTags: tagLimit });
+  }
+
+  /** A bump this tier refused has not reached it since; plan A K22 sends it before its keeper uses the tier again. */
+  public get unrepaired(): boolean {
+    return this.refusedTags.size > 0;
+  }
 
   public override get(key: string, _options?: CacheStoreReadOptions): Promise<CacheStoreRead | undefined> {
     return this.down ? Promise.reject(outage()) : super.get(key);
@@ -36,8 +52,24 @@ export class OutageStore extends MemoryCacheStore {
     return this.down ? Promise.reject(outage()) : super.versions(tags);
   }
 
-  public override bump(bumps: readonly TagBump[]): Promise<void> {
-    return this.down ? Promise.reject(outage()) : super.bump(bumps);
+  public override async bump(bumps: readonly TagBump[]): Promise<void> {
+    if (this.down) {
+      for (const { tag } of bumps) this.refusedTags.add(tag);
+      throw outage();
+    }
+    await super.bump(bumps);
+    for (const { tag } of bumps) this.refusedTags.delete(tag);
+  }
+
+  /** Every entry from before the refused bumps has expired, so they can no longer make one valid. */
+  public forgive(): void {
+    this.refusedTags.clear();
+  }
+
+  /** Drops the versions of `tags` and of every other tag; a Redis tier deletes `<keyPrefix>v:<encodeURIComponent(tag)>` instead. */
+  public async loseVersions(_tags: readonly string[]): Promise<void> {
+    this.losses += 1;
+    this.versionsNow(Array.from({ length: this.tagLimit + 1 }, (_, i) => `lost:${this.losses}:${i}`));
   }
 }
 
@@ -57,6 +89,12 @@ export class FaultyDbTagBus extends DbTagBus {
       () => super.deliver(bumps),
       () => undefined,
     );
+  }
+
+  /** Outside a transaction the write and its log row are two statements: a crash here leaves no row to tail (BET8-C-R1). */
+  public override async publishIn(driver: OrmDriver, bumps: readonly TagBump[]): Promise<void> {
+    if (driver.CurrentTransaction === undefined) await this.faults?.point('test.cache.append');
+    await super.publishIn(driver, bumps);
   }
 }
 
@@ -86,6 +124,12 @@ export interface FaultWorldOptions {
   readonly tiering: Tiering;
   readonly seed: number;
   readonly rules: readonly FaultRule[];
+  /** The cache of every replica; a mutant test passes a broken one. */
+  readonly cache?: (name: string, host: CacheHost) => NamedCache;
+  /** The shared tier; a mutant test passes a broken one. */
+  readonly lower?: OutageStore;
+  /** What each replica's tiered store talks to in place of the shared tier itself: a broken client. */
+  readonly client?: (lower: OutageStore) => CacheStore;
 }
 
 /** One process's cache: a NamedCache over a store of its own and, with DbTagBus, a tail of its own. */
@@ -102,7 +146,8 @@ export class CacheReplica {
   ) {}
 
   public start(): void {
-    this.cache = new NamedCache(DEFAULT_CACHE, this.world.host(this.world.storeFor()));
+    const host = this.world.host(this.world.storeFor());
+    this.cache = this.world.options.cache?.(DEFAULT_CACHE, host) ?? new NamedCache(DEFAULT_CACHE, host);
     if (this.world.options.transport !== 'db') return;
     const tail = new DbTagBus();
     this.untail = tail.subscribe((bumps) => this.world.applyTo(this, bumps));
@@ -135,7 +180,7 @@ export class FaultWorld {
 
   public readonly faults: SimFaults;
 
-  public readonly lower = new OutageStore();
+  public readonly lower: OutageStore;
 
   private readonly members = new Map<string, CacheReplica>();
 
@@ -147,6 +192,7 @@ export class FaultWorld {
     private readonly service: CacheService,
     public readonly options: FaultWorldOptions,
   ) {
+    this.lower = options.lower ?? new OutageStore();
     this.random = new SimRandom(options.seed);
     // A stream of its own, as the simulation harness keeps it: editing the rules must not reshuffle the actions.
     this.faults = new SimFaults(options.rules, new SimRandom(options.seed ^ 0x9e3779b9));
@@ -231,7 +277,8 @@ export class FaultWorld {
   }
 
   public storeFor(): CacheStore {
-    return this.options.tiering === 'memory' ? new MemoryCacheStore() : new TieredCacheStore().useTiers(new MemoryCacheStore(), this.lower);
+    const shared = this.options.client?.(this.lower) ?? this.lower;
+    return this.options.tiering === 'memory' ? new MemoryCacheStore() : new TieredCacheStore().useTiers(new MemoryCacheStore(), shared);
   }
 
   public host(store: CacheStore): CacheHost {
@@ -299,6 +346,16 @@ export async function resetFaultData(): Promise<void> {
   await driver.truncate('customer');
   await driver.truncate('cache_tag_log');
   await seed();
+}
+
+/** The tags plan C gives a fault read. */
+export function tagsOf(read: FaultRead): readonly string[] {
+  return planStatement(selectOf(read.build()))?.options.tags ?? [];
+}
+
+/** Rows of the tag log, to tell whether a write reached it. */
+export async function tagLogRows(): Promise<number> {
+  return (await logRows()).length;
 }
 
 function wholeNumber(name: string): number | undefined {

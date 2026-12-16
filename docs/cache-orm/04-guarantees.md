@@ -2,8 +2,7 @@
 
 A cached read answers what the same read answers without the cache (`@spinajs/testing-orm/cache-transparency`
 checks it on every pull request). When something breaks, a stale answer can appear; this page states how long it
-can live. `packages/cache-orm/test/faults/` checks every row with `@spinajs/simulation`, except a writer that dies between a write and its log row (second row), whose
-test arrives with the shared-tier fault suite.
+can live. `packages/cache-orm/test/faults/` checks every row with `@spinajs/simulation`.
 
 | Fault | `DbTagBus` (the default) | in-process or pub/sub bus |
 |---|---|---|
