@@ -75,8 +75,26 @@ for (const transport of ['db', 'pubsub'] as const) {
         expect(await current.replica('B').read(list.build)).not.to.deep.equal(fresh);
         await catchUp(current, 'B');
         expect(await current.replica('B').read(list.build)).to.deep.equal(fresh);
+      },
+    );
+
+    // Tiered, so A's entry from before the write survives the restart in the shared tier, and no other replica tails before A.
+    it(
+      transport === 'db'
+        ? 'a writer restarted after a crash between commit and local apply is fresh after its own tail, tiered'
+        : 'a writer restarted after a crash at publish is fresh after the TTL, tiered',
+      async () => {
+        const current = open('tiered', 4, [{ point: POINT[transport], when: { nth: 1 }, effect: 'crash', replica: 'A' }]);
+        const list = FAULT_READS[0];
+        await current.replica('A').read(list.build);
+
+        await current.write('A', () => FAULT_WRITES[0](current.random));
+
+        expect(current.replicas.isCrashed('A')).to.eq(true);
+        const fresh = await current.fresh(list.build);
         current.restart('A');
-        await current.poll('A');
+        expect(await current.replica('A').read(list.build)).not.to.deep.equal(fresh);
+        await catchUp(current, 'A');
         expect(await current.replica('A').read(list.build)).to.deep.equal(fresh);
       },
     );
