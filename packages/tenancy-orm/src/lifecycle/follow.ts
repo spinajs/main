@@ -4,7 +4,7 @@ import { Orm } from '@spinajs/orm';
 import { TenantChangeBus } from '@spinajs/tenancy';
 import type { TenantChange } from '@spinajs/tenancy';
 
-import { TenantModel } from '../models/TenantModel.js';
+import { TENANT_MODEL } from '../models/TenantModel.js';
 import { tenantRouter } from '../placements.js';
 
 /** The tenant connections of `tenant` (of every tenant without one) whose tenant is not active any more or has another schema. */
@@ -15,7 +15,7 @@ export async function staleConnections(orm: Orm, tenant: string | undefined): Pr
   for (const driver of [...orm.Connections.values()]) {
     const placement = router.placementOf(driver);
     if (placement === undefined || (tenant !== undefined && placement.tenant !== tenant)) continue;
-    const row = await router.onBase(async () => await TenantModel.where('id', placement.tenant).first());
+    const row = await router.onBase(async () => await DI.resolve(TENANT_MODEL).where('id', placement.tenant).first());
     if (!row || row.state !== 'active' || row.placement?.schema !== placement.schema) stale.push(driver.Options.Name);
   }
   return stale;

@@ -7,6 +7,14 @@ export interface EvidenceWindow {
   readonly to: Date;
 }
 
+/**
+ * `all` (default): every tenant's records, read with `allScopes`, which `@spinajs/tenancy-orm` refuses inside a tenant
+ * scope; `current`: the records of the scope the call runs in.
+ */
+export interface EvidenceOptions {
+  readonly scope: 'all' | 'current';
+}
+
 export type EvidenceOrigin = 'manifest' | 'decision-log' | 'audit-log';
 
 export interface EvidenceSection<T = unknown> {
@@ -35,19 +43,20 @@ export abstract class EvidenceSource {
   public abstract readonly id: string;
   /** Why the section can be absent, written as the bundle's note. */
   public readonly missing?: string;
-  public abstract collect(manifest: Manifest, window: EvidenceWindow): Promise<EvidenceSection | undefined>;
+  public abstract collect(manifest: Manifest, window: EvidenceWindow, options: EvidenceOptions): Promise<EvidenceSection | undefined>;
 }
 
-/** Every registered `EvidenceSource`, sorted by id; `generatedAt` is the time of the call. */
-export async function collectEvidence(manifest: Manifest, window: EvidenceWindow): Promise<EvidenceBundle> {
+/** Every registered `EvidenceSource`, sorted by id; `generatedAt` is the time of the call. A source that throws fails the bundle. */
+export async function collectEvidence(manifest: Manifest, window: EvidenceWindow, options: Partial<EvidenceOptions> = {}): Promise<EvidenceBundle> {
   if (Number.isNaN(window.from.getTime()) || Number.isNaN(window.to.getTime())) throw new InvalidArgument('the evidence window needs valid from and to dates');
   if (window.from > window.to) throw new InvalidArgument(`the evidence window starts (${window.from.toISOString()}) after it ends (${window.to.toISOString()})`);
   const generatedAt = new Date().toISOString();
   const sources = [...DI.resolve(Array.ofType(EvidenceSource))].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const sections: EvidenceSection[] = [];
   const notes: string[] = [];
+  const resolved: EvidenceOptions = { scope: options.scope ?? 'all' };
   for (const source of sources) {
-    const section = await source.collect(manifest, window);
+    const section = await source.collect(manifest, window, resolved);
     if (section === undefined) notes.push(`${source.id}: ${source.missing ?? 'no input for this section'}`);
     else sections.push(section);
   }

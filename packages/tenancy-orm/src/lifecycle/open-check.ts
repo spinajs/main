@@ -2,7 +2,7 @@ import { DI } from '@spinajs/di';
 import type { Orm } from '@spinajs/orm';
 import { TenantUnavailable } from '@spinajs/tenancy';
 
-import { TenantModel } from '../models/TenantModel.js';
+import { TENANT_MODEL } from '../models/TenantModel.js';
 import { sharedCopiesIn } from './placement.js';
 import { TenantProvisioner } from './provisioner.js';
 import type { TenantSchemaMark } from './provisioner.js';
@@ -15,7 +15,7 @@ const described = (mark: TenantSchemaMark | null | undefined): string =>
  * base in `bases` the schema is this row's (`spinajs:tenant:<id>:<token>`) and holds no copy of a shared table.
  */
 export async function assertTenantSchemaOpen(orm: Orm, bases: ReadonlySet<string>, tenant: string, schema: string): Promise<void> {
-  const row = await TenantModel.where('id', tenant).first();
+  const row = await DI.resolve(TENANT_MODEL).where('id', tenant).first();
   if (!row || row.state === 'deleting' || row.state === 'deleted') {
     throw new TenantUnavailable('inactive', `tenancy-orm: tenant "${tenant}" is ${row?.state ?? 'unknown'}; no connection of its schema is opened`);
   }
