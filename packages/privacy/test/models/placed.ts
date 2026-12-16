@@ -79,6 +79,21 @@ export class PvCampaign extends ModelBase<PvCampaign> {
   @BelongsTo(PvCoupon, 'CouponId', 'Id') public Coupon: SingleRelation<PvCoupon>;
 }
 
+/** A global outward model that no tenant model references: allowed on the route. */
+export class PvBadge extends ModelBase<PvBadge> {
+  @Primary() public Id: number;
+  @PersonalData({ category: 'other' }) public Label: string | null;
+}
+
+export class PvProfile extends ModelBase<PvProfile> {
+  @Primary() public Id: number;
+  public UserId: number;
+  public BadgeId: number | null;
+  @PersonalData({ category: 'other' }) public Bio: string | null;
+  @BelongsTo(PvUser, 'UserId', 'Id') public User: SingleRelation<PvUser>;
+  @BelongsTo(PvBadge, 'BadgeId', 'Id') public Badge: SingleRelation<PvBadge>;
+}
+
 /** R2: a global outward model that tenant rows reference. */
 export class PvAddress extends ModelBase<PvAddress> {
   @Primary() public Id: number;
@@ -102,6 +117,8 @@ export const PV_TABLES: ReadonlyMap<ModelBaseClass, string> = new Map<ModelBaseC
   [PvPick, 'pv_picks'],
   [PvVisit, 'pv_visits'],
   [PvInvoice, 'pv_invoices'],
+  [PvBadge, 'pv_badges'],
+  [PvProfile, 'pv_profiles'],
   [PvCoupon, 'pv_coupons'],
   [PvOrderWithCoupon, 'pv_coupon_orders'],
   [PvCampaign, 'pv_campaigns'],
@@ -124,6 +141,8 @@ export const PV_DDL: ReadonlyMap<string, string> = new Map(
   pv_picks: '"Id" int PRIMARY KEY, "NewsletterId" int',
   pv_visits: '"Id" int PRIMARY KEY, "tenant_id" text NOT NULL, "UserId" int NOT NULL, "Ip" text',
   pv_invoices: '"Id" int PRIMARY KEY, "OrderId" int NOT NULL, "Memo" text',
+  pv_badges: '"Id" int PRIMARY KEY, "Label" text',
+  pv_profiles: '"Id" int PRIMARY KEY, "UserId" int NOT NULL, "BadgeId" int, "Bio" text',
   pv_coupons: '"Id" int PRIMARY KEY, "Code" text',
   pv_coupon_orders: '"Id" int PRIMARY KEY, "UserId" int NOT NULL, "CouponId" int, "DeliveryAddress" text',
   pv_campaigns: '"Id" int PRIMARY KEY, "CouponId" int',

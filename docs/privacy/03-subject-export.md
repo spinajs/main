@@ -102,8 +102,10 @@ const data = await runAcrossTenants('access request 15', () => privacy().export(
 - Inside each `active` or `suspended` tenant the export reads the whole plan's keys and the rows of the tenant models;
   then, across tenants, the global rows.
 - A tenant that fails fails the export with `InvalidOperation` naming it: a partial answer is refused.
-- `provisioning` and `deleting` tenants cannot be read and are listed in `notVisited`: the answer covers the visited
-  tenants and names the others.
+- `provisioning` and `deleting` tenants are not visited and are listed in `notVisited`; the answer covers the visited
+  tenants and names the others. Their rows are not in the answer, row-mode rows included, while the plain export across
+  tenants of an app without schema-mode models returns those. A tenant that changes state while the export runs fails
+  it; a tenant created while it runs is not in the answer.
 - Contributors run once, across tenants; `exported` is told once, with the row count of every part.
 - The model shapes R1 and R2 of erasure are refused here too.
 
