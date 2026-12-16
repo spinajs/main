@@ -3,6 +3,8 @@ import { DI } from '@spinajs/di';
 
 export type OpaquePolicy = 'throw' | 'skip';
 
+export type BulkWritesPolicy = 'table' | 'capture';
+
 export interface TagLogSettings {
   readonly pollMs: number;
   readonly retentionHours: number;
@@ -14,7 +16,7 @@ export interface TagLogSettings {
 export interface CacheOrmSettings {
   readonly replicaGuardMs: number;
   readonly onOpaque: OpaquePolicy;
-  readonly bulkWrites: 'table';
+  readonly bulkWrites: BulkWritesPolicy;
   readonly tagLog: TagLogSettings;
 }
 
@@ -34,7 +36,7 @@ export const CACHE_ORM_CONFIGURATION_SCHEMA = {
   properties: {
     replicaGuardMs: { type: 'integer', minimum: 0, default: 5000, description: 'A miss this soon after a bump of one of its tags reads the primary' },
     onOpaque: { enum: ['throw', 'skip'], default: 'throw', description: '.cache() on a statement whose reads cannot be described: throw, or run it uncached' },
-    bulkWrites: { enum: ['table'], default: 'table', description: 'A write whose rows are not known invalidates the whole table' },
+    bulkWrites: { enum: ['table', 'capture'], default: 'table', description: "An update or delete whose rows are not known invalidates the whole table ('table') or the rows the ORM write capture reads ('capture')" },
     tagLog: {
       type: 'object',
       properties: {
@@ -62,7 +64,7 @@ export function cacheOrmSettings(): CacheOrmSettings {
   return {
     replicaGuardMs: integer(Reflect.get(own, 'replicaGuardMs'), CACHE_ORM_DEFAULTS.replicaGuardMs),
     onOpaque: Reflect.get(own, 'onOpaque') === 'skip' ? 'skip' : 'throw',
-    bulkWrites: 'table',
+    bulkWrites: Reflect.get(own, 'bulkWrites') === 'capture' ? 'capture' : 'table',
     tagLog: {
       pollMs: integer(Reflect.get(log, 'pollMs'), defaults.pollMs),
       retentionHours: integer(Reflect.get(log, 'retentionHours'), defaults.retentionHours),

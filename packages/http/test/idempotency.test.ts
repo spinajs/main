@@ -7,10 +7,10 @@ import { IdempotencyClaimConflict, IdempotencyService } from '@spinajs/idempoten
 import { Intl } from '@spinajs/intl';
 import type { TestApp } from '@spinajs/testing';
 import { httpApp, req, TestConfiguration } from './common.js';
-import { BaseController, BasePath, BasePolicy, Body, CodedHttpException, Controllers, Created, HttpServer, Idempotent, Middleware, Ok, Param, Policy, Post, ReplayedResponse, RouteMiddleware } from '../src/index.js';
+import { BaseController, BasePath, BasePolicy, Body, CodedHttpException, Controllers, Created, HttpServer, Idempotent, Middleware, Ok, Param, Policy, Post, ReplayedResponse, Req, RouteMiddleware } from '../src/index.js';
 import type { IMiddlewareContext, IReplyContext, MiddlewareStage, Request } from '../src/interfaces.js';
 
-const state = { calls: 0, afterCalls: 0, perRequest: 0, sawReplay: [] as boolean[], outerAfter: [] as string[], closed: false, inPolicy: false, hold: undefined as Promise<void> | undefined, policyHold: undefined as Promise<void> | undefined };
+const state = { storedKeys: [] as (string | undefined)[], outerKeys: [] as (string | undefined)[], calls: 0, afterCalls: 0, perRequest: 0, sawReplay: [] as boolean[], outerAfter: [] as string[], closed: false, inPolicy: false, hold: undefined as Promise<void> | undefined, policyHold: undefined as Promise<void> | undefined };
 
 /** Counts onAfter (the inner middlewares are not entered for a replay, so it runs for the first answer only) and sees the connection close. */
 class AfterProbe extends RouteMiddleware {
@@ -31,7 +31,8 @@ class AfterProbe extends RouteMiddleware {
 class OuterAfterProbe extends RouteMiddleware {
   public override readonly Stage: MiddlewareStage = 'outer';
 
-  public async onAfter({ response, res }: IReplyContext): Promise<void> {
+  public async onAfter({ req, response, res }: IReplyContext): Promise<void> {
+    state.outerKeys.push((req as Request).storage.IdempotencyKey);
     state.outerAfter.push(String(response.statusCode));
     res.setHeader('X-Outer-After', String(state.outerAfter.length));
   }
@@ -169,6 +170,14 @@ class IdemController extends BaseController {
     return new Ok({ call: state.calls });
   }
 
+  @Post()
+  @Idempotent()
+  public async storeKey(@Req() req: Request) {
+    state.calls++;
+    state.storedKeys.push(req.storage.IdempotencyKey);
+    return new Ok({ call: state.calls });
+  }
+
   @Post(':id/pay')
   @Idempotent()
   public async pay(@Param() id: string) {
@@ -221,6 +230,8 @@ describe('Idempotency-Key', function () {
   after(() => app.dispose());
 
   beforeEach(() => {
+    state.storedKeys = [];
+    state.outerKeys = [];
     state.calls = 0;
     state.afterCalls = 0;
     state.outerAfter = [];
@@ -493,6 +504,30 @@ describe('Idempotency-Key', function () {
     expect(state.calls).to.equal(2);
     expect(headersOf(replay)['idempotent-replayed']).to.equal('true');
     expect(bodyOf(replay).call).to.equal(1);
+  });
+
+  it('puts the scoped key the store holds on the request store while the route runs, and none on a replay', async () => {
+    const service = await app.resolve(IdempotencyService);
+    const run = sinon.spy(service, 'run');
+
+    await post('storeKey', 'order-2026-12-15-jan', 'u1').send({});
+    await post('storeKey', 'order-2026-12-15-jan', 'u1').send({});
+    await post('storeKey', 'order-2026-12-15-jan', 'u2').send({});
+
+    const [scope, key] = run.firstCall.args;
+    expect(state.storedKeys).to.have.length(2);
+    expect(state.storedKeys[0]).to.match(/^[0-9a-f]{64}$/);
+    expect(state.storedKeys[0]).to.equal(service.scopedKey(scope, key));
+    expect(state.storedKeys[1]).to.equal(service.scopedKey(run.lastCall.args[0], key));
+    expect(state.storedKeys[1]).to.not.equal(state.storedKeys[0]);
+    // outer middlewares see the key of the run, and nothing on the replay
+    expect(state.outerKeys).to.deep.equal([state.storedKeys[0], undefined, state.storedKeys[1]]);
+  });
+
+  it('leaves the request store without a key on a route run without the header', async () => {
+    await post('storeKey', undefined, 'u1').send({});
+
+    expect(state.storedKeys).to.deep.equal([undefined]);
   });
 
   it('does not store a reply above maxReplyBytes', async () => {

@@ -54,6 +54,8 @@
     "@spinajs/util": "3.0.23"
   },
   "devDependencies": {
+    "@spinajs/authz": "3.0.23",
+    "@spinajs/authz-http": "3.0.23",
     "@spinajs/fs": "3.0.23",
     "@spinajs/idempotency": "3.0.23",
     "@spinajs/intl": "3.0.23",

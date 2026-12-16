@@ -4,10 +4,10 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { Socket as ClientSocket } from 'socket.io-client';
 import { DI } from '@spinajs/di';
 import { AuthzDomains, AuthzService, ResourceAdapter } from '@spinajs/authz';
-import type { ResourceRef } from '@spinajs/authz';
+import type { Decision, Principal, ResourceRef } from '@spinajs/authz';
 import { BaseSocketController } from '../src/controller.js';
 import { Command, SocketController } from '../src/decorators.js';
-import { SocketAccess, fromPayload } from '../src/access.js';
+import { SocketAccess, SocketAccessPolicy, fromPayload } from '../src/access.js';
 import { ISocketCallStorage } from '../src/interfaces.js';
 import { ITestServer, command, errorOf, open, resultOf, startServer } from './harness.js';
 import { ScriptedSocketAuthz, ScriptedSocketDomains } from './scripted-authz.js';
@@ -150,5 +150,32 @@ describe('@SocketAccess conditional allow (M1), as authz-http AccessPolicy', fun
   it('type-only-resource: leaves a type-level conditional allow to the handler and loads nothing', async () => {
     expect(resultOf(await command(alice, 'cond.list'))).to.deep.equal({ allowed: true, residual: 'relation' });
     expect(loads).to.have.length(0);
+  });
+});
+
+class RowlessPolicy extends SocketAccessPolicy {
+  public decideOn(authz: ScriptedSocketAuthz, principal: Principal, resource: ResourceRef): Promise<Decision> {
+    return this.decide(authz, 'root', principal, resource);
+  }
+
+  protected override async load(): Promise<unknown> {
+    return null;
+  }
+}
+
+describe('@SocketAccess conditional allow whose row is missing', () => {
+  afterEach(() => {
+    ScriptedSocketAuthz.script = () => ({ allowed: false });
+  });
+
+  it("denies with unknown_resource and leaves out the allow's id, which names the allow's decision-log record", async () => {
+    const allowId = '0193b2c4-5d6e-7f80-9a1b-2c3d4e5f6a7b';
+    ScriptedSocketAuthz.script = () => ({ allowed: true, residual: { op: 'cmp', field: 'owner', cmp: 'eq', value: '1' }, id: allowId });
+    const principal: Principal = { type: 'user', id: '1', authenticated: true, source: 'test', attributes: {} };
+
+    const denied = await new RowlessPolicy({ permissions: ['invoice:read'], scope: 'handler' }).decideOn(new ScriptedSocketAuthz(), principal, { type: 'invoice', id: 'i9' });
+
+    expect(denied).to.deep.include({ allowed: false, reason: { code: 'unknown_resource' } });
+    expect(denied).to.not.have.property('id');
   });
 });

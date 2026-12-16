@@ -146,6 +146,7 @@ graphify-out/
 !/docs/codemods/
 !/docs/compiler/
 !/docs/compiler-api/
+!/docs/compliance/
 !/docs/configuration/
 !/docs/configuration-aws-secretmanager-protocol/
 !/docs/configuration-common/
@@ -203,6 +204,7 @@ graphify-out/
 !/docs/orm-sqlite/
 !/docs/orm-threading/
 !/docs/principal/
+!/docs/privacy/
 !/docs/queue/
 !/docs/queue-amqp-transport/
 !/docs/queue-http-progress/

@@ -88,8 +88,22 @@ describe('AmbientAuditContext', () => {
     expect(run({}, () => ctx.tenant())).to.eq(undefined);
   });
 
-  it('leaves the links nothing publishes yet empty', () => {
-    expect([ctx.decisionId(), ctx.idempotencyKey()]).to.deep.eq([undefined, undefined]);
+  it('takes the id of the allowing decision authz left on the store', () => {
+    const id = '0193b2c4-5d6e-7f80-9a1b-2c3d4e5f6a7b';
+    expect(run({ AuthzDecision: { id, allowed: true } }, () => ctx.decisionId())).to.eq(id);
+    expect(run({ AuthzDecision: { allowed: true } }, () => ctx.decisionId())).to.eq(undefined);
+    expect(run({ AuthzDecision: { id: 'not-a-uuid' } }, () => ctx.decisionId())).to.eq(undefined);
+    expect(run({ AuthzDecision: id, decisionId: id }, () => ctx.decisionId())).to.eq(undefined);
+    expect(ctx.decisionId()).to.eq(undefined);
+  });
+
+  it('takes the scoped idempotency key http or sockets left on the store', () => {
+    const key = 'a'.repeat(64);
+    expect(run({ IdempotencyKey: key }, () => ctx.idempotencyKey())).to.eq(key);
+    expect(run({ IdempotencyKey: 'order-2026-12-15-jan' }, () => ctx.idempotencyKey())).to.eq(undefined);
+    expect(run({ IdempotencyKey: 'A'.repeat(64) }, () => ctx.idempotencyKey())).to.eq(undefined);
+    expect(run({ headers: { 'idempotency-key': key } }, () => ctx.idempotencyKey())).to.eq(undefined);
+    expect(ctx.idempotencyKey()).to.eq(undefined);
   });
 });
 
