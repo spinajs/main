@@ -112,7 +112,7 @@ Owned by `@spinajs/authz-orm`; the `ancestor` branch and the deny form join it o
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `RbacAssignmentTerm` | `PlanTermCompiler` (`@spinajs/authz-orm/plan`), singleton, registered at import of `@spinajs/authz-rbac` | `RbacAssignmentTerm` (`op: 'rbac.assignment'`) | none | `DI.unregister(RbacAssignmentTerm)`, then register a `PlanTermCompiler` with the same `op` that wraps `applyRbacAssignment`. Two compilers for one `op` are a configuration error. |
+| `RbacAssignmentTerm` | `PlanTermCompiler` (`@spinajs/authz-orm/plan`), singleton, registered at import of `@spinajs/authz-rbac` | `RbacAssignmentTerm` (`op: 'rbac.assignment'`) | none | `DI.unregister(RbacAssignmentTerm)`, then register a subclass of `RbacAssignmentTerm` that overrides `apply`, or a `PlanTermCompiler` with the same `op` that calls `applyRbacAssignment` and `applyRbacAssignmentRls`. Two compilers for one `op` are a configuration error. |
 
 Public functions:
 
@@ -122,25 +122,24 @@ Public functions:
 | `rbacPlanArgs(args)` | Canonical, frozen args. |
 | `parseRbacPlanArgs(args)` | Checks `unknown` args; throws `Error` naming the problem. |
 | `applyRbacAssignment(args, where, row)` | Adds the term's conditions to a where-group. |
+| `applyRbacAssignmentRls(args, where, row)` | Adds the term's row level security conditions to a policy's where-group, the subjects read from the session. |
 | `rbacListPlan(state)` | The RBAC list plan from the model state. |
 | `rbacListSupport(sources, permission, type)` | `true`, or the reason a permission cannot be listed on a type. |
 
 ### `RbacAssignmentTerm`: custom implementation
 
-Wrap the compiler when you need a policy on top of the SQL, such as a limit on how many subjects one list may carry. Parse the args, apply your check, then call `applyRbacAssignment`.
+Extend the compiler when you need a policy on top of the SQL, such as a limit on how many subjects one list may carry. Override `apply` only: parse the args, apply your check, then call `applyRbacAssignment`. The subclass inherits `atoms` (one field-set decision per role, so rows reached by different roles do not share one `.withFields()` result), `cacheTags` (list caching) and `applyRls` (`authz:rls`).
 
 ```ts sample
 import { PlanTermCompiler } from '@spinajs/authz-orm/plan';
 import type { PlanRow } from '@spinajs/authz-orm/plan';
-import { RBAC_ASSIGNMENT_PLAN_OP, RbacAssignmentTerm, applyRbacAssignment, parseRbacPlanArgs } from '@spinajs/authz-rbac';
+import { RbacAssignmentTerm, applyRbacAssignment, parseRbacPlanArgs } from '@spinajs/authz-rbac';
 import { DI } from '@spinajs/di';
 import type { IWhereBuilder } from '@spinajs/orm';
 
 const MAX_SUBJECTS = 500;
 
-export class CappedRbacAssignmentTerm extends PlanTermCompiler {
-  readonly op = RBAC_ASSIGNMENT_PLAN_OP;
-
+export class CappedRbacAssignmentTerm extends RbacAssignmentTerm {
   apply(args: unknown, where: IWhereBuilder<unknown>, row: PlanRow): void {
     const parsed = parseRbacPlanArgs(args);
     if (parsed.subjects.length > MAX_SUBJECTS) {
@@ -157,6 +156,8 @@ DI.register(CappedRbacAssignmentTerm).as(PlanTermCompiler);
 
 Swap the compilers at boot, before the first list runs.
 
+A term that extends `PlanTermCompiler` directly, to combine the RBAC conditions with its own, calls `applyRbacAssignment` in `apply` and `applyRbacAssignmentRls` in `applyRls`, and implements `atoms` and `cacheTags` itself. Without `applyRls` the term is opaque to `authz:rls`, which reports AUTHZ020 for every RBAC permission.
+
 - A second compiler for `rbac.assignment` does **not** replace `RbacAssignmentTerm`. With both registered, every `.accessible()` and `.withAccess()` query fails with `AuthzConfigError` (`authz-orm: two PlanTermCompilers for op "rbac.assignment" (...)`), whatever ops its plan holds. Registering the same instance twice is not a conflict. See [Plan term compilers](../authz-orm/02-plan-term-compilers.md).
 - An error thrown by `apply` is not caught or wrapped: the query's `await` rejects with it, no statement reaches the database, and the builder keeps the caller's conditions.
 
@@ -169,6 +170,7 @@ Swap the compilers at boot, before the first list runs.
 - **Plan expiry.** The plan's `validUntil` is the earliest expiry among the assignments and set memberships that contributed, the scoped assignments a permit term reads and the deny assignments a deny term reads included: the term's SQL drops such a row when it expires, and nothing announces that.
 - **Kept plans.** `RbacModel.listPlanCacheable()` answers `true`, so a list cache may keep an RBAC plan until its `validUntil`; `rbac.assignment` names the `subject:<principalKey>` tag of each holder key (`cacheTags`), the tag a change of that holder's assignments or memberships publishes. A deny term keeps `deny: true`, so a deny whose `expires_at` the database cannot read still hides its rows in a kept plan.
 - **Relations need the column.** A relation term on a model without an `owner`/`self` relation column adds nothing for that relation.
+- **Row level security.** `RbacAssignmentTerm.applyRls` builds the term of an `authz:rls` policy with the same query builder as the list form, and both forms share one expiry test. The policy form reads the session's subject keys instead of `subjects`, and one `EXISTS` over `authz_assignment` covers the row, its ancestors and `$global`; a relation role gets its own `EXISTS`, ANDed with the match of the row's relation column against the session's principals. See [Row level security: `applyRls`](../authz-orm/02-plan-term-compilers.md#row-level-security-applyrls).
 
 ## Best practices
 

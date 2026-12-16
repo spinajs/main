@@ -135,7 +135,7 @@ describe('workflows of a schema-mode tenant', function () {
       { workflow: 'td5', queue: 'td5' },
     );
     await seedTenant({ id: 'acme', placement: { kind: 'schema', schema: 't_acme' } });
-    await provisionSchema(placed.orm, placed.base, 't_acme');
+    await provisionSchema(placed.orm, placed.base, 't_acme', 'acme');
     await refreshPlacedColumns('t_acme');
     // resolved outside every tenant transaction, as the outbox proof does: PGlite has one session
     queue = await DI.resolve(QueueService);

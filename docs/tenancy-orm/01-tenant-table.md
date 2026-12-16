@@ -57,8 +57,54 @@ that does not parse fails the lookup. `admitTenant` of `@spinajs/tenancy` then r
 
 These statements run in any tenant scope, and with none: the tenant table is where a scope is looked up.
 
-`toTenantRecord(row)` is the conversion the registry uses, with the same checks, for code that reads `TenantModel`
+The registry depends on the `Orm` through DI, so resolving it resolves the `Orm` first and the registry works in a
+process where nothing else resolved the `Orm` yet: `spinajs <command> --tenant acme` looks the tenant up before the
+command runs. Create it through DI only (`tenancy.registry`, `DI.resolve(DbTenantRegistry)`, a subclass resolved by
+DI); `new DbTenantRegistry()` gets no `Orm`. The CLI has no
+app entry: a CLI process registers `DbTenantRegistry` only when a file it loads imports `@spinajs/tenancy-orm` and the
+database driver, such as the application's configuration or a file of its own `system.dirs.cli` folder; otherwise
+`--tenant` fails with `tenancy.registry "DbTenantRegistry": no TenantRegistry is registered under that name`. The
+lookup boots the `Orm` as an application, so a migration command (`migrate-up`, `tenant:rls`) cannot take `--tenant`
+over this registry: it then fails with `resolveMigrationTool() needs the boot guard disabled`.
+
+`row.toRecord()` is the conversion the registry uses, with the same checks, for code that reads `TenantModel`
 rows itself.
+
+## Extending the tenant model
+
+The tenant table's model class comes from DI under the token `TENANT_MODEL`, `TenantModel` by default. Register a
+subclass under it before the `Orm` resolves, and import the subclass before that too:
+
+```ts
+import { DI } from '@spinajs/di';
+import { Connection, Model } from '@spinajs/orm';
+import { TENANCY_CONNECTION, TENANTS_TABLE, TENANT_MODEL, TenantModel } from '@spinajs/tenancy-orm';
+
+@Connection(TENANCY_CONNECTION)
+@Model(TENANTS_TABLE)
+export class AppTenant extends TenantModel {
+  public billingPlan(): string {
+    return (this.settings.plan as string | undefined) ?? 'free';
+  }
+}
+
+// before the Orm resolves, e.g. in the file that imports @spinajs/tenancy-orm
+DI.register(() => AppTenant).asToken(TENANT_MODEL);
+```
+
+The registry, the lifecycle and the state and settings services query `AppTenant` from then on, and the rows they read
+are `AppTenant` instances. The records they hand out stay `TenantRecord`. The subclass maps the same table, so a new
+column needs a migration of the tenant table.
+
+Override `toRecord()` to change what callers of the registry see. Call `super.toRecord()` first, so the row is checked,
+and keep the result frozen:
+
+```ts
+public override toRecord(): TenantRecord {
+  const record = super.toRecord();
+  return Object.freeze({ ...record, settings: Object.freeze({ ...record.settings, plan: this.billingPlan() }) });
+}
+```
 
 ## Services and extension points
 
@@ -89,15 +135,21 @@ checks neither the state machine nor a started deletion. To suspend a tenant wit
 `TenantLifecycle.suspend(id, reason)` and `resume(id)` ([the tenant lifecycle](07-lifecycle.md#suspending-and-resuming)).
 `transition` refuses a move to `active` once the tenant's lifecycle record names a deletion, with the refusal `resume()`
 gives (a deletion that started is finished, never undone), and a lifecycle record it cannot read is refused the same
-way; a move to `active` clears the suspension record.
+way. A move to `active`, from `suspended` or from `provisioning`, also has the lifecycle record as read as a condition
+of its statement: a deletion that records itself after the move read the row (from `provisioning`: one that takes over
+an abandoned provisioning) makes it fail with `ConcurrencyConflict` ("the deletion of tenant ... started while it was
+resumed" or "... activated"), the tenant stays in its state and the deletion goes on. A record written by hand in
+another JSON form is refused with `InvalidOperation` ("is not in the form tenancy-orm writes"). A move to `active` clears the suspension record.
 `suspend()` / `resume()` do not call `transition`, so an override of it does not see them.
 
 `nextStates(from)` lists the states a tenant may move to, `canTransition(from, to)` checks one step, and
 `isTenantState(value)` checks a value.
 
 `transition` throws `TenantUnavailable` for an unknown tenant, `InvalidOperation` for a step the machine does not have,
-or for a move to `active` of a tenant whose deletion started or whose lifecycle record cannot be read, and
-`ConcurrencyConflict` when the tenant left its state while the call was running: the update names the old state in
+or for a move to `active` of a tenant whose deletion started or whose lifecycle record cannot be read or is written
+by hand in another JSON form, and `ConcurrencyConflict` when the tenant left its state while the call was running (for
+a move to `active`, also when a lifecycle operation rewrote its record meanwhile; a retry then succeeds): the update
+names the old state in
 its condition, so of two concurrent moves from one state only one changes the row. A row the registry cannot read is still moved,
 so that a broken tenant can be suspended or deleted; `transition` then throws `InvalidOperation` when it reads the row
 back, after it dropped the tenant from the cache.

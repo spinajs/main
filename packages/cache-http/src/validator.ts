@@ -1,7 +1,8 @@
-import { hashKey } from '@spinajs/cache';
+import { CACHE_METRICS, hashKey } from '@spinajs/cache';
 import { Injectable, NewInstance } from '@spinajs/di';
 import { BaseController, NotModified, RouteClientGone, ServerMiddleware, etagMatches, sendReply } from '@spinajs/http';
 import type { CapturedJsonReply, IActionLocalStoregeContext, IRouteInvocation, IRouteMiddlewareDoc, IRouteOutcome, RouteMiddleware } from '@spinajs/http';
+import { Perf } from '@spinajs/log-common';
 import { ResponseCacheMiddleware } from './middleware.js';
 import { ResponseReads } from './reads.js';
 import type { ReadRefusal } from './reads.js';
@@ -138,6 +139,7 @@ export class ResponseValidatorMiddleware extends ResponseCacheMiddleware {
   }
 
   private refused(reason: ReadRefusal | undefined): void {
+    if (reason !== undefined && reason !== 'replayed') Perf.count(CACHE_METRICS.skip, 1, { cache: this.replies.name, layer: 'http', reason });
     if (reason === 'principal') {
       this.warnOnce('its action read rows filtered by who is asking (.accessible(), .withAccess(), .withFields(), .within()), so nothing is kept for it');
     }

@@ -10,7 +10,7 @@ A resource extractor tells `@Access` which object the request works on: `{ type:
 4. A `null` or `undefined` result throws `InvalidArgument` (400, `fieldName: 'resource'`). The shipped builders throw `InvalidArgument` (400) themselves when the value is missing.
 5. A `fromModel` result is an unloaded model instance. `AccessPolicy.refOf()` asks the domain's `ResourceAdapter`s for the first one whose `accepts(instance)` is true and checks the ref its `refOf(instance)` gives. No adapter: `AuthzConfigError` (500).
 6. Any other result goes to `authz.check()` as the resource.
-7. On a conditional allow for a ref with an id, unless the rule says `conditional: 'action'`, `AccessPolicy.load()` asks the first adapter of the domain that has `load()` and serves the ref's type for the row, then checks again with `subject: row`. No such adapter, or no row: the decision becomes a deny with reason `unknown_resource` (403). A type-level ref loads nothing and keeps its residual. The row is loaded once per request, whatever the number of permissions.
+7. On a conditional allow for a ref with an id, unless the rule says `conditional: 'action'`, `AccessPolicy.load()` asks the first adapter of the domain that has `load()` and serves the ref's type for the row, then checks again with `subject: row`. No such adapter, or no row: the decision becomes a deny with reason `unknown_resource` (403); that 403 carries no `decisionId`, since the engine logged the conditional allow, not this deny. A type-level ref loads nothing and keeps its residual. The row is loaded once per request, whatever the number of permissions.
 
 ## Extractors
 

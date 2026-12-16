@@ -12,7 +12,7 @@
     "test/membership/stores.test.ts",
     "test/migrations/**",
     "test/perf/**",
-    "test/plan/assignment-sql.test.ts",
+    "test/plan/assignment-rls.test.ts",
     "test/plan/assignment-term.test.ts",
     "test/plan/rls-conformance.test.ts",
     "test/stores/changelog.test.ts",

@@ -6,7 +6,8 @@ import type { ScheduleVisibility } from '../../src/index.js';
 const entered = new AsyncLocalStorage<string>();
 
 /**
- * What the double answers; reset, it answers what NoScheduleTenancy answers. `fail`: the source throws. `enter` is what
+ * What the double answers; reset, it answers what NoScheduleTenancy answers, except that `entersRuns` is true, so
+ * tenant runs are claimed. `fail`: the source throws. `enter` is what
  * a stand-in for the tenancy hook calls: inside it `visibility()` answers that tenant, as tenancy's scope would.
  * `entersRuns`: whether the source says the hook that enters its tenants is registered.
  */

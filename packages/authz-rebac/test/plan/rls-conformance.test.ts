@@ -87,7 +87,7 @@ describe('RLS conformance: ReBAC (postgres)', function () {
     const registry = { get: (name: string) => (name === 'doc:read' ? ({ name, resource: 'doc', action: 'read', types: ['doc'], list: true, source: 'test' } as PermissionDef) : undefined) };
     for (const table of [DOCS, BENCH, CDOCS]) {
       const resource = { type: 'doc', table, idColumn: 'id', relations: () => undefined, ancestorTable: 'authz_resource_ancestor', mode: table === CDOCS ? ('partial' as const) : (true as const) };
-      const out = await generateRls({ models: [table === CDOCS ? conditional : model], permissions: registry, resources: [resource], sources: new Map([['rebac', new RebacRlsPlanSource()]]), compilers });
+      const out = await generateRls({ driver: db.driver, models: [table === CDOCS ? conditional : model], permissions: registry, resources: [resource], sources: new Map([['rebac', new RebacRlsPlanSource()]]), compilers });
       // doc:update and doc:delete are not in this fixture: their policies match no row.
       const read = out.diagnostics.filter((d) => d.permission === 'doc:read').map((d) => d.code);
       if (read.join() !== (table === CDOCS ? 'AUTHZ021' : '')) throw new Error(JSON.stringify(out.diagnostics));

@@ -219,6 +219,23 @@ describe('audit verification', function () {
         expect(await verify()).to.deep.include({ intact: 0, redacted: 3, tampered: undefined, unexplainedRedactions: [3] });
       });
 
+      it('reports no unexplained redaction for a data-subject erasure', async () => {
+        await append(event(1, { dataSubject: 'users:42' }), event(2, { dataSubject: 'users:7' }), event(3, { dataSubject: 'users:42' }));
+        await sealNow();
+        expect(await audit().trail('sealed').forgetDataSubject('users:42')).to.eq(2);
+        await sealNow();
+        expect(await verify()).to.deep.include({ redacted: 2, tampered: undefined, unexplainedRedactions: [] });
+      });
+
+      it("does not explain another person's blanked row by a data-subject erasure", async () => {
+        await append(event(1, { dataSubject: 'users:42' }), event(2, { dataSubject: 'users:7' }));
+        await sealNow();
+        expect(await audit().trail('sealed').forgetDataSubject('users:42')).to.eq(1);
+        await edit(2, { data: '' });
+        await sealNow();
+        expect(await verify()).to.deep.include({ redacted: 2, tampered: undefined, unexplainedRedactions: [2] });
+      });
+
       it('counts an erasure record only where it is sealed, or fresh in the tail', async () => {
         const erasure = (n: number, at: Date): AuditEvent => event(n, { action: 'erasure', subject: { type: 'contract', id: 'c1' }, at, data: { redacted: 1 } });
         await append(event(1), event(2), event(3));

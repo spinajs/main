@@ -11,6 +11,11 @@ const TRACE_ID = /^[0-9a-f]{32}$/;
 // @spinajs/tenancy's TENANT_ID_PATTERN: the scope is read from the store by name, and audit does not depend on tenancy.
 const TENANT_ID = /^[a-z0-9_-]{1,64}$/;
 
+const DECISION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// @spinajs/idempotency's idempotencyKey(): the scoped SHA-256 hex, never the client's own text.
+const SCOPED_KEY = /^[0-9a-f]{64}$/;
+
 export abstract class AuditContext {
   abstract actor(): string;
   abstract onBehalfOf(): string | undefined;
@@ -43,7 +48,10 @@ function effectivePrincipal(): Ref | undefined {
   return isRef(authn) ? authn : undefined;
 }
 
-/** The request store http, authn and authz share: authz's `Principal` (runAs included), else authn's `AuthnPrincipal`; http's `traceId`; the client address. */
+/**
+ * The request store http, authn and authz share: authz's `Principal` (runAs included), else authn's `AuthnPrincipal`; http's `traceId`;
+ * the client address; the tenant scope; authz's `AuthzDecision`; the scoped `IdempotencyKey`.
+ */
 export class AmbientAuditContext extends AuditContext {
   actor(): string {
     const principal = effectivePrincipal();
@@ -81,6 +89,19 @@ export class AmbientAuditContext extends AuditContext {
     const tenant: unknown = scope.kind === 'tenant' ? scope.tenant : undefined;
     const id: unknown = isRecord(tenant) ? tenant.id : undefined;
     return typeof id === 'string' && TENANT_ID.test(id) ? id : undefined;
+  }
+
+  /** The allowing decision of the entry point's `@Access` (authz-http, http-socket); none under runAs, which drops it. */
+  override decisionId(): string | undefined {
+    const decision: unknown = store()?.AuthzDecision;
+    const id: unknown = isRecord(decision) ? decision.id : undefined;
+    return typeof id === 'string' && DECISION_ID.test(id) ? id : undefined;
+  }
+
+  /** The scoped key an `@Idempotent` route or an idempotent socket command left on the store. */
+  override idempotencyKey(): string | undefined {
+    const key: unknown = store()?.IdempotencyKey;
+    return typeof key === 'string' && SCOPED_KEY.test(key) ? key : undefined;
   }
 }
 

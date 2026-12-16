@@ -32,7 +32,9 @@ describe('authz:rls', function () {
   const undo: (() => void)[] = [];
 
   before(async () => {
-    db = await TestDb.open();
+    db = await TestDb.open({ pglite: true });
+    // The authz boot wants @AccessResource models on the authz connection.
+    await db.useAuthz('pglite');
   });
 
   after(async () => {
@@ -42,7 +44,7 @@ describe('authz:rls', function () {
   beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'authz-rls-'));
     out.length = 0;
-    await db.define({ name: 'Memo', columns: { author_id: 'TEXT' }, decorate: (c, p) => (AccessResource('memo', { rls: true })(c), Owner()(p, 'author_id')) });
+    await db.define({ name: 'Memo', columns: { author_id: 'TEXT' }, decorate: (c, p) => (AccessResource('memo', { rls: true })(c), Owner()(p, 'author_id')) }, 'pglite');
     undo.push(testHost.registerInRoot(RlsPlanSource, Source));
     const service = await (await testHost.domains()).service('root');
     sinon.stub(service, 'models').returns([{ name: 'fake', applies: () => true } as unknown as AuthorizationModel]);
@@ -87,5 +89,12 @@ describe('authz:rls', function () {
     expect(readdirSync(dir)).to.deep.equal([]);
     expect(out.some((l) => l.startsWith('error AUTHZ020'))).to.equal(true);
     expect(out.at(-1)).to.match(/^FAIL authz:rls: AUTHZ020, nothing written/);
+  });
+
+  it('writes no migration when a connection has no row level security', async () => {
+    await db.define({ name: 'Note', columns: {}, decorate: (c) => AccessResource('note', { rls: true })(c) }, 'sqlite');
+    await run({});
+    expect(out.at(-1)).to.match(/^FAIL .*row level security/);
+    expect(readdirSync(dir)).to.deep.equal([]);
   });
 });

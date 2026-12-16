@@ -1,8 +1,10 @@
 import { Injectable } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
-import { WorkflowTenancy } from '@spinajs/workflow';
+import { WorkflowTenancy, deleteWorkflowTenantRows } from '@spinajs/workflow';
 import type { WorkflowInstanceRef, WorkflowVisibility, WorkflowWriteAction } from '@spinajs/workflow';
 import { TenantMismatch, TenantRequired, admitTenant, currentTenant, tenantScope, tenantScopeOf } from './index.js'; // the entry registers the registries: an engine process may load nothing else
+import { TenantDataPart, assertDeletingTenant } from './lifecycle.js';
+import type { TenantDataPartContext } from './lifecycle.js';
 import { establishTenantScope } from './scope.js';
 
 /**
@@ -47,5 +49,24 @@ export class TenantWorkflowTenancy extends WorkflowTenancy {
 
   public entersActivations(): boolean {
     return true;
+  }
+}
+
+/** The workflow instances of a deleted tenant go with it, with their steps and events (owner answer TL-16 = A). */
+@Injectable(TenantDataPart)
+export class TenantWorkflowPart extends TenantDataPart {
+  public readonly name = 'workflow';
+
+  public readonly order = 30;
+
+  public readonly module = '@spinajs/tenancy/workflow';
+
+  public async purge(context: TenantDataPartContext): Promise<void> {
+    await this.sweep(context);
+  }
+
+  public override sweep(context: TenantDataPartContext): Promise<number> {
+    assertDeletingTenant(context, 'the workflow instances');
+    return deleteWorkflowTenantRows(context.tenant.id);
   }
 }

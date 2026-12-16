@@ -293,6 +293,72 @@ describe('audit queue sink', function () {
       await arrive(of(8, 'globex'));
       expect(await payloads(2, 3, 4, 6, 7, 8)).to.deep.eq(['', '', '', '', '', '']);
     });
+
+    describe('by data subject', () => {
+      const person = { type: 'data_subject', id: 'users:42' };
+      const of = (n: number, dataSubject: string, extra: Partial<AuditEvent> = {}): AuditEvent => event(n, { dataSubject, ...extra });
+      const forgotten = (n: number, at: Date, extra: Partial<AuditEvent> = {}): AuditEvent => event(n, { action: 'erasure', subject: person, dataSubject: 'users:42', at, data: { redacted: 0 }, ...extra });
+      const payloads = (...n: number[]): Promise<unknown[]> => Promise.all(n.map((i) => data(event(i).id)));
+      const halfPast = new Date(Date.UTC(2026, 10, 16, 10, 30));
+
+      it("an arriving data-subject erasure blanks that person's archived events and their later arrivals, no one else's", async () => {
+        await arrive(of(1, 'users:42'), of(2, 'users:7'), of(3, 'Users:42'), of(30, 'users:42', { at: new Date(Date.UTC(2026, 10, 16, 11)) }));
+        await arrive(forgotten(10, halfPast));
+        expect(await payloads(1, 2, 3, 30, 10)).to.deep.eq(['', '{"version":2}', '{"version":3}', '{"version":30}', '{"redacted":0}']);
+
+        // Recorded before the erasure, arriving after it.
+        await arrive(of(4, 'users:42'), of(5, 'users:42'), of(6, 'users:7'), of(31, 'users:42', { at: new Date(Date.UTC(2026, 10, 16, 11)) }));
+        expect(await payloads(4, 5, 6, 31)).to.deep.eq(['', '', '{"version":6}', '{"version":31}']);
+      });
+
+      it('blanks on arrival a late event that has a data subject and no subject', async () => {
+        await arrive(forgotten(10, halfPast));
+        await arrive(of(1, 'users:42', { subject: undefined }), of(2, 'users:7', { subject: undefined }));
+        expect(await payloads(1, 2)).to.deep.eq(['', '{"version":2}']);
+      });
+
+      it("an arriving data-subject erasure recorded inside a tenant blanks only that tenant's events", async () => {
+        await arrive(of(1, 'users:42', { tenant: 'acme' }), of(2, 'users:42', { tenant: 'globex' }));
+        await arrive(forgotten(10, halfPast, { tenant: 'acme' }));
+        await arrive(of(3, 'users:42', { tenant: 'acme' }), of(4, 'users:42', { tenant: 'globex' }));
+        expect(await payloads(1, 2, 3, 4)).to.deep.eq(['', '{"version":2}', '', '{"version":4}']);
+      });
+
+      it('blanks what arrives of a data subject whose erasure this service has not shipped yet', async () => {
+        expect(await audit().trail('remote').forgetDataSubject('users:42')).to.eq(0);
+        expect(await archived()).to.have.length(0);
+        await arrive(of(7, 'users:42'), of(8, 'users:7'));
+        expect(await payloads(7, 8)).to.deep.eq(['', '{"version":8}']);
+      });
+
+      it('matches the keyed hash on a trail that hashes dataSubject, and stores no raw data subject', async () => {
+        config().set(['audit', 'hashKey'], { secret: 'queue-data-subject-hash-secret-0001' });
+        setTrail('remote', { store: 'OutboxAuditStore', sink: 'QueueAuditSink', reader: 'ArchiveAuditReader', table: ARCHIVE, connection: db.connectionName('sqlite'), archiveConnection: db.connectionName('sqlite'), hash: ['dataSubject'] });
+        try {
+          await audit().record({ kind: 'custom', action: 'contract.signed', subject: c1, dataSubject: 'users:42', data: { n: 1 } }, { trail: 'remote', mode: 'confirmed' });
+          await shipAudit({ trail: 'remote' });
+          const [stored] = await archived();
+          const hashed = String(stored.data_subject);
+          expect(hashed).to.not.eq('users:42');
+
+          // Recorded elsewhere before the erasure, arriving after it.
+          const late = of(9, hashed, { at: new Date(Date.now() - 60000) });
+          expect(await audit().trail('remote').forgetDataSubject('users:42')).to.eq(1);
+          await shipAudit({ trail: 'remote' });
+          await arrive(late);
+
+          const rows = await archived();
+          expect(rows.map((r) => [r.action, r.data_subject, r.action === 'erasure' ? r.data : r.data === ''])).to.deep.eq([
+            ['contract.signed', hashed, true],
+            ['erasure', hashed, '{"redacted":1}'],
+            ['contract.signed', hashed, true],
+          ]);
+          expect(JSON.stringify([...rows, ...(await tableRows(driver(), 'audit_outbox'))])).to.not.include('users:42');
+        } finally {
+          config().set(['audit', 'hashKey'], undefined);
+        }
+      });
+    });
   });
 
   describe('signed batches', () => {

@@ -348,6 +348,26 @@ export interface SqlDialectEntry { drivers: string[]; profile: SqlDialectProfile
  */
 export interface CacheModelEntry { model: string; ttl?: number | string; partitionBy?: string[]; cache?: string; source: SourceRef }
 
+/**
+ * A personal-data declaration of `@spinajs/privacy`: `@PersonalData(options)` or `registerPersonalData(Model, column, options)`
+ * when `column` is set; `@PersonalData.Model(options)` or `@DataSubject(options)` (`subject: true`) when it is absent.
+ * `model` is a `ModelEntry.id`, also of a model another package declares; an option is recorded only as a literal.
+ * `erasedValue` says only whether erasure writes a value per row (`unique`) or one literal value (`constant`), never the value.
+ */
+export interface PersonalDataEntry {
+  model: string;
+  column?: string;
+  subject?: true;
+  subjectType?: string;
+  category?: string;
+  erase?: 'blank' | 'delete';
+  erasedValue?: 'unique' | 'constant';
+  retention?: string;
+  retentionFrom?: string;
+  purpose?: string;
+  source: SourceRef;
+}
+
 export interface Diagnostic { code: string; severity: 'error' | 'warning' | 'info'; message: string; source?: SourceRef }
 
 /**
@@ -464,6 +484,8 @@ export interface ManifestFragment {
   sqlDialects?: SqlDialectEntry[];
   /** Omitted when the package declares no cacheable model. */
   cacheModels?: CacheModelEntry[];
+  /** Omitted when the package declares no personal data. */
+  personalData?: PersonalDataEntry[];
   /** Omitted when the package declares no resource, permission, entry point or ignore. */
   authz?: AuthzSection;
   /** Omitted when the package declares no tenant model, entry-point tenancy, escape or ignore. */

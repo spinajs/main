@@ -96,7 +96,7 @@ A replay scans about 0.5 KB per change, so the default scan peaks near 25 MB.
 
 - **Never inside a transaction.** `DbDecisionReplay` refuses to run inside a transaction open on the authz connection (`ReplayInTransaction`, an `AuthzConfigError`): the changelog would be read from the transaction's snapshot while the stores' rows stay fresh.
 - **Primary only.** Every read goes to the primary; a lagging replica would pair a stale row with a fresh changelog.
-- **No tenant scope.** With `@spinajs/tenancy-orm` installed, `readDecisionRecord` throws `NotSupported` inside a tenant scope: the log holds the decisions of every tenant. A replay, and `GET /authz/decisions/:id/explain`, runs with no tenant scope or inside `runAcrossTenants(reason)`.
+- **Inside a tenant scope.** With `@spinajs/tenancy-orm` installed, `readDecisionRecord`, and every replay read of a log row, sees only the records logged in that tenant: another tenant's record, one logged across all tenants (`tenant` `'*'`) and one logged with no scope answer as an unknown id. Read those with no tenant scope or inside `runAcrossTenants(reason)`. A replay may still be refused (`NotSupported`) by a history read that answers a state.
 - **Policy versions are required.** A record whose hash has no row is `unreplayable` with `{ input: 'policy_version', key: <hash> }`; `spinajs authz:compile --record` stores it.
 
 ## Related

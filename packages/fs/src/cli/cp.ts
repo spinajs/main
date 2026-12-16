@@ -1,13 +1,17 @@
 import { CliCommand, Command, Argument, Option } from '@spinajs/cli';
 import { Logger, Log } from '@spinajs/log-common';
 import { _copy } from '../fp.js';
-import { ensureProviders } from './fs.js';
+import { fsService } from '../index.js';
 
 interface CpOptions {
   dstFs?: string;
 }
 
-@Command('fs-cp', 'Copies a file or directory, optionally between filesystems')
+@Command({
+  nameAndArgs: 'fs-cp',
+  description: 'Copies a file or directory, optionally between filesystems',
+  dependencies: [fsService],
+})
 @Argument('fs', true, 'Source filesystem name')
 @Argument('src', true, 'Source path ( relative to source fs )')
 @Argument('dst', true, 'Destination path')
@@ -17,8 +21,6 @@ export class FsCpCommand extends CliCommand {
   protected Log: Log;
 
   public async execute(fsName: string, src: string, dst: string, options: CpOptions): Promise<void> {
-    await ensureProviders();
-
     try {
       await _copy(src, dst, fsName, options.dstFs);
       this.Log.success(

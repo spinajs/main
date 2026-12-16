@@ -308,7 +308,7 @@ describe('TenantSettingsService', function () {
 
   it('another process sees the new value once its settings are older than tenancy.registryCacheMs', async () => {
     // Another process: its own registry cache and settings snapshot over the same table.
-    const other = new TenantSettings(new CachedTenantRegistry(new DbTenantRegistry(), () => CACHE_MS), () => CACHE_MS, () => undefined);
+    const other = new TenantSettings(new CachedTenantRegistry(await DI.resolve(DbTenantRegistry), () => CACHE_MS), () => CACHE_MS, () => undefined);
     await other.load('acme');
 
     await service.set('acme', 'mail.from', 'new@acme.test');
