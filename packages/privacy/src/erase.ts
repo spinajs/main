@@ -11,6 +11,7 @@ import type { PlannedStatement } from './history-check.js';
 import { tellPrivacyListeners } from './listener.js';
 import type { ErasureReport, ErasureStepReport, ListenersOutcome } from './listener.js';
 import type { ErasurePlan, NullifyStep } from './plan.js';
+import { subjectErased } from './registry.js';
 import type { PersonalDataRegistry } from './registry.js';
 import { distinct, valueOf } from './rows.js';
 import type { ModelRows } from './rows.js';
@@ -263,22 +264,24 @@ export async function erase(e: Erasure, options: EraseOptions = {}, only?: Reado
   const steps = writes.map((w) => stepReport(e, w, w.run ? (written.get(w) ?? 0) : w.keys.length, w.run !== undefined && written.has(w)));
   const report: ErasureReport = { subject: e.subject, dryRun: false, scope: e.scope, steps };
 
+  // A tenant part never writes the global subject: only the global part may tell it erased.
+  const reached = only === undefined;
   if (failure) {
     // The committed part is told first, so the history of rows already deleted is still forgotten; nothing, when nothing committed.
     const committed = steps.filter((s) => s.committed);
-    const told: ListenersOutcome = committed.length > 0 ? await tellPrivacyListeners({ type: 'erased', subject: e.subject, report: { ...report, steps: committed } }, e.log) : { failures: [] };
+    const told: ListenersOutcome = committed.length > 0 ? await tellPrivacyListeners({ type: 'erased', subject: e.subject, report: { ...report, steps: committed }, subjectErased: reached && subjectErased(e.registry, report) }, e.log) : { failures: [] };
     const reason = failure.error instanceof Error ? failure.error.message : String(failure.error);
     throw new ErasureFailed(`privacy: erasure of ${e.subject} failed on connection ${failure.connection} (${reason}); ${committed.length} steps committed, rerun it`, withAudit(report, told.audit), told.failures, { cause: failure.error });
   }
-  return tellErased(e, report);
+  return tellErased(e, report, reached);
 }
 
 /**
  * Tells `erased` (awaited) with the committed steps only: a `shared` step holds keys of other people's rows. A required
  * listener's failure becomes ErasureFailed with the whole report.
  */
-export async function tellErased(e: Pick<Erasure, 'subject' | 'log'>, report: ErasureReport): Promise<ErasureReport> {
-  const outcome = await tellPrivacyListeners({ type: 'erased', subject: e.subject, report: { ...report, steps: report.steps.filter((s) => s.committed) } }, e.log);
+export async function tellErased(e: Pick<Erasure, 'subject' | 'log'>, report: ErasureReport, reached = true): Promise<ErasureReport> {
+  const outcome = await tellPrivacyListeners({ type: 'erased', subject: e.subject, report: { ...report, steps: report.steps.filter((s) => s.committed) }, subjectErased: reached }, e.log);
   const out = withAudit(report, outcome.audit);
   if (outcome.failures.length > 0) {
     throw new ErasureFailed(`privacy: ${e.subject} is erased, but ${outcome.failures.map((f) => f.listener).join(', ')} failed; replay the report with forgetAudit(err.report)`, out, outcome.failures);
