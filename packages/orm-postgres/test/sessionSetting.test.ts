@@ -3,7 +3,7 @@ import { expect } from 'chai';
 
 import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { Wrapper } from '@spinajs/orm';
+import { outer, Wrapper } from '@spinajs/orm';
 
 import { PostgresOrmDriver } from '../src/index.js';
 
@@ -80,6 +80,37 @@ describe('postgres session setting conditions', function () {
     const original = q.toDB();
     const copy = q.clone().toDB();
     expect(original.expression).to.eq(expected);
+    expect(copy.expression).to.eq(expected);
+    expect(copy.bindings).to.deep.eq(original.bindings);
+  });
+
+  it('quotes plain-string columns in a clone', () => {
+    const q = driver.select().from('docs', 'd').whereInSessionList('owner', 'app.keys').whereInSessionRecords({ type: 'owner_type', id: 'owner_id' }, 'app.people', { kind: 'user' });
+
+    const copy = q.clone().toDB();
+    expect(copy.expression).to.eq(
+      `SELECT * FROM "docs" as "d" WHERE "d"."owner" IN (SELECT jsonb_array_elements_text(${LIST})) AND ("d"."owner_type", "d"."owner_id") IN (SELECT e->>'type', e->>'id' FROM jsonb_array_elements(${PEOPLE}) AS e WHERE e->>'kind' = ?)`,
+    );
+    expect(copy.bindings).to.deep.eq(['user']);
+  });
+
+  it('qualifies a condition inside a whereExist sub-query by the sub-query, also in a clone of the outer query', () => {
+    const grants = driver
+      .select()
+      .from('grants', 'g')
+      .whereColumn('doc_id', '=', outer('id'))
+      .whereInSessionList('subject', 'app.keys')
+      .whereInSessionRecords({ id: Wrapper.Text('owner_id') }, 'app.people', { type: 'user' })
+      .whereSessionSetting('app.mode', 'strict');
+    const q = driver.select().from('docs', 'd').where('archived', false).whereExist(grants);
+
+    const expected =
+      `SELECT * FROM "docs" as "d" WHERE "d"."archived" = ? AND EXISTS ( SELECT * FROM "grants" as "g" WHERE "g"."doc_id" = "d"."id" AND "g"."subject" IN (SELECT jsonb_array_elements_text(${LIST}))` +
+      ` AND CAST("g"."owner_id" AS TEXT) IN (SELECT e->>'id' FROM jsonb_array_elements(${PEOPLE}) AS e WHERE e->>'type' = ?) AND current_setting('app.mode', true) = ? )`;
+    const original = q.toDB();
+    const copy = q.clone().toDB();
+    expect(original.expression).to.eq(expected);
+    expect(original.bindings).to.deep.eq([false, 'user', 'strict']);
     expect(copy.expression).to.eq(expected);
     expect(copy.bindings).to.deep.eq(original.bindings);
   });
