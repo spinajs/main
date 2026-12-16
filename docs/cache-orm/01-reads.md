@@ -62,7 +62,8 @@ The package reads its settings from `cache.orm`; every key is optional:
 { "cache": { "orm": { "replicaGuardMs": 5000, "onOpaque": "throw", "bulkWrites": "table", "tagLog": { "pollMs": 1000, "retentionHours": 24, "lagWindowMs": 30000, "batch": 1000, "connection": "default" } } } }
 ```
 
-`bulkWrites` takes only `'table'` today: a write whose rows are not known bumps the whole table.
+`bulkWrites` is `'table'` (a write whose rows are not known bumps the whole table) or `'capture'` (a bulk update or
+delete bumps the rows the ORM write capture reads: [Bulk writes through the write capture](02-invalidation.md#bulk-writes-through-the-write-capture)).
 
 ## Asking for a cache
 
@@ -175,6 +176,8 @@ adds the author's own tags.
 
 Each message names the line that called `.cache()`. A populate select that only inherited `.cache()` never throws: it
 runs uncached and `cache.skip` is counted with the reason (`untracked`, `opaque` or `principal`).
+
+`spinajs build` reports the refusals it can see in the source as `CACHE005` warnings, and `spinajs doctor` repeats them, so most of them fail CI before they fail a request (see [the doctor rules](../compiler/doctor.md)).
 
 ## Transactions
 

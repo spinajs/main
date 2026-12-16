@@ -26,7 +26,7 @@ public invoices(@Query() page: number) { ... }
 | `scope` | `'principal'` | Who shares a stored reply: the principal that asked, every principal of the tenant (`'tenant'`), everyone (`'shared'`) |
 | `sharedBecause` | none | Required with `'tenant'` and `'shared'`, refused with `'principal'`: why the reply is the same for every caller who gets it, as `@AllTenants(reason)` asks for its reason |
 | `vary` | `[]` | Request headers whose values are part of the key |
-| `tags` | `[]` | Tags the reply depends on: `cache().invalidate(tags)` drops it (later also a write on a cacheable model, once `@spinajs/cache-orm` ships) |
+| `tags` | `[]` | Tags the reply depends on: `cache().invalidate(tags)` drops it, and so does a write through the ORM that bumps one of them ([Tags from the ORM](01-tags-and-validators.md#tags-from-the-orm)) |
 | `cache` | `'default'` | The cache (`cache.caches.<name>`) that keeps the replies |
 | `store` | `'body'` | `'validator'` keeps only the `ETag` of the reply, not the reply ([Tags and validators](01-tags-and-validators.md)) |
 
@@ -237,7 +237,9 @@ A stored reply is not checked again until it ends, `ttl` plus `swr`, at most `ca
 
 - The rows an `.accessible()` or `@spinajs/authz-orm`-filtered query returned for the caller stay in a stored reply,
   so a caller whose access to a row was revoked keeps seeing it from the cache until then. Cache a row-filtered list
-  with scope `'principal'` and a short `ttl` (and no `swr`), or do not cache it.
+  with scope `'principal'` and a short `ttl` (and no `swr`), or do not cache it. With `import '@spinajs/cache-http/orm'`
+  nothing is kept for a request whose action ran such a query
+  ([Tags from the ORM](01-tags-and-validators.md#tags-from-the-orm)).
 - A check the action makes itself is kept with its result: after
   `if (await authz.can(principal, 'salary:read'))` turned false for a caller, the caller still gets the stored reply,
   or a 304 for it, until it ends. Keep the `ttl` of such a route as short as the delay you accept, or do not cache it.
@@ -256,5 +258,5 @@ A stored reply is not checked again until it ends, `ttl` plus `swr`, at most `ca
 
 | Page | What |
 |---|---|
-| [Tags and validators](01-tags-and-validators.md) | The reply's `ETag` kept under its tags, 304 before the action, `store: 'validator'`, reads the action reports |
+| [Tags and validators](01-tags-and-validators.md) | The reply's `ETag` kept under its tags, 304 before the action, `store: 'validator'`, reads the action reports, tags from the ORM (`@spinajs/cache-http/orm`) |
 | [Recipes](recipes/README.md) | Task-first guides: per-user and shared reply caches, 304 before the action, your own key parts |

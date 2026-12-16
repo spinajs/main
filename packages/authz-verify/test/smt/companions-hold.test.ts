@@ -168,6 +168,13 @@ describe('relations marked companionsHold in the bounded engine', () => {
     expect([v.result, v.engine]).to.deep.equal(['unknown', 'bounded']);
   });
 
+  it('separated is proved exactly beside a marked relation when one permission has no path', async () => {
+    const ir = rolesIR();
+    ir.types.doc.permissions.can_read = { union: [] };
+    const v = await verifyAssertion(ir, separated, { k: 2, solver: () => Promise.resolve(undefined) });
+    expect([v.result, v.engine]).to.deep.equal(['holds', 'exact']);
+  });
+
   describe('with z3', function () {
     this.timeout(60_000);
     let z3: SatSolver | undefined;

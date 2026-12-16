@@ -9,11 +9,11 @@ import { logAt } from '../support/plumbing.js';
 import type { ReadRecorder } from '../support/reads.js';
 import type { Checked, Engine, Run } from '../types.js';
 
-/** A decision from the L1 or the L2: the top-level one is marked cached, so its taps know nothing was read now; a denial gets an id of its own. */
+/** A decision from the L1 or the L2: the top-level one is marked cached, so its taps know nothing was read now, and gets an id of its own, so two checks never share one. */
 export function cacheHit(run: Run, hit: Checked): Checked {
   if (run.depth > 0 || run.reads === undefined) return hit;
   run.reads.cached = true;
-  return hit.decision.allowed ? hit : { ...hit, decision: Object.freeze({ ...hit.decision, id: newDecisionId() }) };
+  return { ...hit, decision: Object.freeze({ ...hit.decision, id: newDecisionId() }) };
 }
 
 /** Runs after finish, so the taps see the decision as it was audited and cached. */

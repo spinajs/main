@@ -206,6 +206,31 @@ A tool that reads the section uses the same rules the merge does: `entryTenancie
 
 `cacheModels` lists every model whose writes `@spinajs/cache-orm` tracks: each `@Cacheable(options)` class, also through a base class, and each `registerCacheable(Model, options)` call, by `ModelEntry.id`, with what the options state as literals (`ttl`, `partitionBy`, `cache`). A fragment has the section only when its package declares such a model; an application without `@spinajs/cache-orm` has none. `spinajs doctor` reads it for `CACHE003`, and `manifest:diff` compares it (see [Cache](diff-and-ci.md#cache)).
 
+### Personal data
+
+`personalData` lists the personal-data declarations of `@spinajs/privacy`, one `PersonalDataEntry` per declaration, by `ModelEntry.id` (also of a model another package declares):
+
+| Declaration | Entry |
+|---|---|
+| `@DataSubject(options)`, `registerDataSubject(Model, options)` | `subject: true`, `subjectType` |
+| `@PersonalData.Model(options)` | no `column`; `erase`, `retention`, `retentionFrom`, `purpose` |
+| `@PersonalData(options)` on a column, `registerPersonalData(Model, column, options)` | `column`, `category`, `erasedValue`, `retention`, `retentionFrom`, `purpose` |
+
+`erasedValue` is `unique` for `erasedValue: 'unique'` (erasure writes a value per row, for a column under a unique index) and `constant` for any other literal; the value itself is not recorded.
+
+### Data map
+
+`dataMap(manifest)` turns the section into the data map a compliance report or Studio shows: `subjects` (each `@DataSubject` model with its type, the declared `subjectType` or else the table name) and `models`, every model with a personal column or a `@PersonalData.Model` declaration, sorted by model id. A model has its `table`, `connection`, `accessResource` and `tenant` (a tenant model) from its `ModelEntry`, its `erase` (`blank` unless declared `delete`), `retention` and `purpose`, and its `columns` sorted by name with `category`, `retention` and `purpose`. A category the build could not read is `?`. When two packages declare the same key (the subject, the model or one column), the later fragment wins, which is the app over its dependencies. `manifestHash` names the manifest the map was made from. `dataMapMarkdown(map)` renders it as Markdown: the data subjects, then one section per model with its facts and a column table.
+
+```ts
+import { dataMap, dataMapMarkdown, readManifest } from '@spinajs/manifest';
+
+const map = dataMap(await readManifest('.spinajs/manifest.json'));
+console.log(dataMapMarkdown(map));
+```
+
+An option is recorded only when the source states it as a literal. `mergeFragments` lists the entries of the dependencies first, then the app's. A fragment has the section only when its package declares personal data, so the manifest of an app without `@spinajs/privacy` is unchanged, hash included, and `manifestVersion` stays 2.
+
 ### Route pagination
 
 A route whose reply is the `@spinajs/http` `Page<T>` or `CursorPage<T>` (see [Paginated replies](../http/10-responses.md#paginated-replies)) carries `pagination`. Every other route has no such key, so a manifest of an app without paginated routes is byte for byte what it was before the field existed, hash included. `manifestVersion` stays 2.
