@@ -8,11 +8,13 @@ any other table bumps nothing and costs one lookup.
 | `instance.update()`, `instance.destroy()`, `save()` of a loaded row | `row:<table>:<key>`, `part:` of the row's old and new partition values, `any:<table>` |
 | insert whose keys are known: given in the payload, or reported by the connection for every row (`RETURNING` on sqlite and Postgres) | `row:` of each key, `part:` of its partition values, `any:<table>` |
 | `Model.update(...).where(key, v)`, `Model.destroy(v)` on a model without `partitionBy` | `row:` of the keys, `any:<table>` |
+| with `cache.orm.bulkWrites: 'capture'`: `Model.update(...).where(...)`, `Model.destroy().where(...)`, and a `WHERE` on the key of a model with `partitionBy` | `row:` of each row the write capture read, `part:` of their old and new partition values, `any:<table>` ([Bulk writes through the write capture](#bulk-writes-through-the-write-capture)) |
 | any other write: bulk updates and deletes, inserts whose keys the connection does not report (several rows on MSSQL, an insert built without a model), upserts, truncate, schema changes, rows loaded without their partition columns, a partition value without an exact text (`'05'`, a boolean, a date, a raw expression, a column left to its default), an update that sets the primary key, a write with a `whereOnJoin()` condition | `any:<table>`, `bulk:<table>`: every entry of the table |
 
 A `row:` or `part:` entry also carries `bulk:<table>`; a list of one customer's invoices therefore survives a change to
-another customer's invoice, and a lookup by key survives a change to another row. No write reads a row to find its
-tags: they come from what the code that issued the write already held.
+another customer's invoice, and a lookup by key survives a change to another row. With the default
+`bulkWrites: 'table'` no write reads a row to find its tags: they come from what the code that issued the write
+already held.
 
 ## After the commit
 
@@ -42,3 +44,57 @@ Raw SQL through `executeSql` or a driver's `executeOnDb`, another application an
 Both publish like a write: inside a transaction, after its commit, and with `DbTagBus` a failed append to the tag log
 fails that transaction with `CacheTagLogWriteFailed`. A model that is not declared cacheable throws
 `InvalidArgument`. Every entry also has a TTL, capped by `cache.maxTtl`.
+
+## Bulk writes through the write capture
+
+By default a bulk update or delete drops every entry of its table, because no write reads a row to find its tags.
+With `cache.orm.bulkWrites: 'capture'` the ORM's [write capture](../orm/25-write-capture.md) reads the rows such a
+statement reaches, once for every observer, and the cache bumps only their row and partition tags:
+
+```json
+{ "cache": { "orm": { "bulkWrites": "capture" } } }
+```
+
+```ts
+await Invoice.update({ status: 'void' }).where('due', '<', cutoff);
+// 'table':   any:invoice, bulk:invoice
+// 'capture': row:invoice:40, row:invoice:41, part:invoice:customer_id=5, any:invoice
+```
+
+What it costs, per bulk update or delete of a `@Cacheable` model that reaches n rows: a transaction around it when
+none is open, a locking key select, a read of the rows before the statement and one after it (each one statement per
+500 rows), and one tag-log row per bumped tag (about n). Every key and partition value of those rows is held in
+memory until the transaction ends, and nothing bounds n: `db.WriteCapture.MaxRows` switches this setting off instead
+of limiting it. Keep `'table'` if the application runs bulk writes over a large part of a table. Two writers that
+lock the same rows in another order can deadlock.
+
+The capture limits such a statement to the rows its key select read and locks them until the commit, so the
+statement changes no row the cache did not read. The cache bumps every row read: a row the statement left alone (a
+condition an access list added, a value that was already set) costs a cache miss, never a stale answer.
+
+The write stays whole-table when:
+
+- `db.WriteCapture.MaxRows` is set: above the limit the capture would fail the write;
+- `db.WriteCapture.Required` lists any table: the cache never takes a write that list could refuse;
+- the connection's dialect cannot lock the rows a select reads (`supportsRowLocks`; PostgreSQL, MySQL, SQL Server
+  and SQLite all can): the rows read would not be the rows the statement changes;
+- the model's key has several columns, or a `partitionBy` column is not a column of the table;
+- the update writes the primary key;
+- the statement's count of affected rows does not fit the rows the capture read: for an update more than it read,
+  or fewer than the rows whose read values changed (a trigger); for a delete not the number of them that are gone;
+  it reached a key without text; a partition value has no exact text.
+
+With `'capture'` the ORM capture can refuse a bulk write that `'table'` lets through: one whose keys have no key
+text (bytes, such as a MySQL `BINARY(16)` uuid) and number more than the connection binds in one statement, or a key
+the connection returns as a number above 2^53. Keep `'table'` for such models.
+
+What it does not see: rows the database changes by itself. A bulk delete of a table with a self-referencing
+`ON DELETE CASCADE`, or a bulk write whose trigger changes other rows of the same table, drops every entry of the
+table with `'table'` and only the rows the capture read with `'capture'`. For such a table keep `'table'`, or call
+`invalidateModel(Model)` after the write. The setting is one switch for every `@Cacheable` model.
+
+Writes whose rows are known already (instance writes, unit-of-work saves, inserts, a `WHERE` on the key of a model
+without `partitionBy`) are not read. An instance write whose rows cannot be named from what it holds (a row loaded
+without its partition column, a partition value without an exact text) is read like a bulk write. Upserts and truncate stay whole-table. A statement built without a model is not
+read by the capture and gets the tags of the rules above; raw SQL is not seen at all: call `invalidateModel(Model)`
+after it.
