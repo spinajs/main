@@ -8,6 +8,8 @@ import type { IDriverOptions, IPoolOptions, ModelBase, OrmDriver, QueryBuilder }
 import { TenantMismatch, TenantRequired, TenantUnavailable, tenantRegistry, tenantScope } from '@spinajs/tenancy';
 import type { TenantScope } from '@spinajs/tenancy';
 
+import { assertTenantSchemaOpen } from './lifecycle/open-check.js';
+import { assertPlacementCurrent } from './lifecycle/pending.js';
 import { askSchemaDriver, readPlacedColumns, requirePlacedTablesOf, isolationSchemasOf } from './placed-read.js';
 import { TENANCY_ORM_DEFAULTS } from './schema.js';
 import { TenantModels } from './tenant-models.js';
@@ -19,6 +21,8 @@ export interface TenantPlacementConnection {
   /** The configured `Name` of the connection the placement derives from. */
   readonly base: string;
   readonly tenant: string;
+  /** The tenant's schema the connection opened with; unset until it opened. */
+  readonly schema?: string;
 }
 
 interface PlacementOpening {
@@ -205,12 +209,17 @@ export class TenantConnectionRouter extends ConnectionRouter {
     // the connection opens before a transaction on it begins, so a transaction never waits for this read
     const orm = DI.get(Orm);
     if (orm) {
+      const bases = new Set([base]);
+      await assertTenantSchemaOpen(orm, bases, tenant, schema);
+      await assertPlacementCurrent(orm, bases, tenant);
       requirePlacedTablesOf(orm, base, schema, await own.tablesIn(schema));
       // known columns serve the tenant; a refresh running meanwhile reads another schema and may fail there
       if (!this.columnsKnown(orm)) await this.readColumns(orm, schema);
     }
 
-    return askSchemaDriver(own, () => own.optionsForSchemas([schema, ...shared], current));
+    const options = askSchemaDriver(own, () => own.optionsForSchemas([schema, ...shared], current));
+    this.placements.set(current.Name, { base, tenant, schema });
+    return options;
   }
 }
 
