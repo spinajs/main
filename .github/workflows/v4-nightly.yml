@@ -114,3 +114,62 @@ jobs:
         env:
           L2_REQUIRE_PG: '1'
         run: npm test --ignore-scripts
+
+  # The only scheduled run of the Postgres halves of the authz-orm suites and of the authz-testing e2e: without a
+  # server they skip and exit 0. authz-orm's TestDb has no flag that turns the skip into a failure, so a step first
+  # checks that Postgres answers where TestDb connects (localhost, port 15432); the e2e fails on its own under
+  # L2_REQUIRE_PG=1. authz-rls-postgres.yml covers only the RLS files. The MySQL halves still skip: no MySQL service.
+  authz-orm-postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    services:
+      postgres:
+        image: postgres:16.6
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: test
+        ports:
+          - 15432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: npm
+
+      - name: install
+        run: npm ci
+
+      # ts-node type-checks the test files and the authz-rbac test support the e2e imports, so their drivers are built
+      # too (orm-mysql and orm-pglite for type-only imports there).
+      - name: build authz-orm, authz-testing and their test dependencies
+        run: node node_modules/typescript-7/lib/tsc.js -b packages/authz-orm/tsconfig.build.json packages/authz-testing/tsconfig.build.json packages/authz-rbac/tsconfig.build.json packages/authz-abac/tsconfig.build.json packages/authz-http/tsconfig.build.json packages/orm-postgres/tsconfig.build.json packages/orm-sqlite/tsconfig.build.json packages/orm-pglite/tsconfig.build.json packages/orm-mysql/tsconfig.build.json packages/testing/tsconfig.build.json packages/log/tsconfig.build.json
+
+      - name: postgres answers where the suites connect
+        run: |
+          node -e "require('node:net').connect(15432, 'localhost').once('connect', () => process.exit(0)).once('error', (e) => { console.error('Postgres at localhost:15432 does not answer: ' + (e.code || e.message)); process.exit(1); })"
+
+      # --ignore-scripts skips the pretest compile, as scripts/test-all.mjs does: the build step made lib/.
+      - name: authz-orm suite on postgres
+        working-directory: packages/authz-orm
+        timeout-minutes: 45
+        run: npm test --ignore-scripts
+
+      - name: authz-testing e2e on postgres
+        working-directory: packages/authz-testing
+        timeout-minutes: 30
+        env:
+          L2_REQUIRE_PG: '1'
+          TS_NODE_PROJECT: tsconfig.json
+        run: npx mocha --no-config --extension ts --node-option experimental-specifier-resolution=node --node-option loader=ts-node/esm --timeout 600000 --exit 'test/e2e/**/*.test.ts'
