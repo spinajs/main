@@ -25,10 +25,7 @@ export class CallLog extends ModelBase<CallLog> {
   @CreatedAt() public CreatedAt: DateTime;
 }
 
-export const RETENTION_MODELS: ReadonlyMap<ModelBaseClass, string> = new Map<ModelBaseClass, string>([
-  [Contact, 'contacts'],
-  [CallLog, 'call_logs'],
-]);
+export const RETENTION_MODELS: ReadonlyMap<ModelBaseClass, string> = new Map<ModelBaseClass, string>([[Contact, 'contacts'], [CallLog, 'call_logs']]);
 
 export const RETENTION_TABLES: Readonly<Record<string, (t: TableQueryBuilder) => void>> = {
   contacts: (t) => {

@@ -50,10 +50,7 @@ const contact = (Id: number, CreatedAt: string | null, UpdatedAt: string | null 
 const retain = (now = NOW): Promise<RetentionResult> => applyRetention({ scope: 'global', now });
 
 async function failure(run: Promise<unknown>): Promise<RetentionFailed> {
-  const err: unknown = await run.then(
-    () => undefined,
-    (e: unknown) => e,
-  );
+  const err: unknown = await run.then(() => undefined, (e: unknown) => e);
   if (!(err instanceof RetentionFailed)) throw new Error(`expected RetentionFailed, got ${String(err)}`);
   return err;
 }
@@ -70,10 +67,7 @@ describe('retention of global personal models', function () {
       // 4 was updated yesterday: an unrelated write does not postpone retention (GV-Q11 B).
       contacts: [contact(1, EXPIRED), contact(2, FRESH), contact(3, null, ago(1)), contact(4, EXPIRED, ago(1)), contact(5, EXPIRED), contact(6, EXPIRED)],
       // Newsletter keeps rows for a year from SubscribedAt and is erased by delete.
-      newsletters: [
-        { Id: 20, UserId: 42, Email: 'ann@example.com', SubscribedAt: ago(366) },
-        { Id: 21, UserId: 7, Email: 'bob@example.com', SubscribedAt: ago(364) },
-      ],
+      newsletters: [{ Id: 20, UserId: 42, Email: 'ann@example.com', SubscribedAt: ago(366) }, { Id: 21, UserId: 7, Email: 'bob@example.com', SubscribedAt: ago(364) }],
       newsletter_tags: [{ Id: 1, NewsletterId: 20, Label: 'vip' }, { Id: 2, NewsletterId: 21, Label: 'new' }],
     });
     first = await retain();
@@ -110,20 +104,6 @@ describe('retention of global personal models', function () {
   });
 });
 
-describe('retention of a model with a model and a column retention', function () {
-  this.timeout(30000);
-
-  after(shutdown);
-
-  it('deletes a row past both a model and a column retention, and blanks the younger row', async () => {
-    await boot({ extra: CallLog });
-    await seed({ call_logs: [{ Id: 1, Phone: 'p', CreatedAt: ago(400) }, { Id: 2, Phone: 'q', CreatedAt: ago(40) }] });
-    expect(await retain()).to.deep.eq({ blanked: { CallLog: 1 }, deleted: { CallLog: 1 }, failed: {} });
-    expect(await row('call_logs', 1)).to.eq(undefined);
-    expect(await row('call_logs', 2)).to.include({ Phone: null });
-  });
-});
-
 let concurrent: { readonly model: string; readonly write: () => Promise<unknown> } | undefined;
 
 /** Stands in for another writer: runs once, just before retention's first write of the model. */
@@ -136,32 +116,31 @@ class ConcurrentWriter extends QueryMiddleware {
   }
 }
 
-describe('retention of particular rows', function () {
+describe('retention of particular rows, and racing another writer', function () {
   this.timeout(30000);
 
   afterEach(shutdown);
 
-  it('blanks a row whose other personal column is already erased', async () => {
-    await boot({ extra: Contact });
-    await seed({ contacts: [{ ...contact(7, EXPIRED), Phone: null }] });
-    expect((await retain()).blanked).to.deep.eq({ Contact: 1 });
-    expect(await row('contacts', 7)).to.include({ Phone: null, Handle: 'erased:contacts:7' });
+  it('deletes a row past both a model and a column retention, and blanks the younger row', async () => {
+    await boot({ extra: CallLog });
+    await seed({ call_logs: [{ Id: 1, Phone: 'p', CreatedAt: ago(400) }, { Id: 2, Phone: 'q', CreatedAt: ago(40) }] });
+    expect(await retain()).to.deep.eq({ blanked: { CallLog: 1 }, deleted: { CallLog: 1 }, failed: {} });
+    expect(await row('call_logs', 1)).to.eq(undefined);
+    expect(await row('call_logs', 2)).to.include({ Phone: null });
   });
 
-  it('blanks a soft-deleted row', async () => {
+  it('blanks a row whose other personal column is already erased, and a soft-deleted row', async () => {
     await boot({ extra: Contact });
-    await seed({ contacts: [{ ...contact(8, EXPIRED), DeletedAt: ago(1) }] });
-    expect((await retain()).blanked).to.deep.eq({ Contact: 1 });
-    expect(await row('contacts', 8)).to.include({ Phone: null });
+    await seed({ contacts: [{ ...contact(7, EXPIRED), Phone: null, DeletedAt: null }, { ...contact(8, EXPIRED), DeletedAt: ago(1) }] });
+    expect((await retain()).blanked).to.deep.eq({ Contact: 2 });
+    expect([await row('contacts', 7), await row('contacts', 8)].map((r) => [r?.Phone, r?.Handle])).to.deep.eq([[null, 'erased:contacts:7'], [null, 'erased:contacts:8']]);
   });
 
   it('refuses a column found NOT NULL after the registry was built, blanked to null', async () => {
     await boot({ extra: Contact, tables: false });
     await (await sqlite()).schema().createTable('contacts', (t) => {
-      t.int('Id').primaryKey().autoIncrement();
+      t.int('Id').primaryKey();
       t.text('Phone').notNull();
-      t.text('Handle');
-      t.dateTime('CreatedAt');
     });
     await (await DI.resolve(Orm)).reloadTableInfo();
     const err = await failure(retain());
@@ -176,12 +155,6 @@ describe('retention of particular rows', function () {
     expect((await retain()).deleted).to.deep.eq({ Newsletter: 1 });
     expect((await remote?.select<Row[]>().from('remote_tags').where('Id', 1))?.[0]).to.include({ NewsletterId: null });
   });
-});
-
-describe('retention racing another writer', function () {
-  this.timeout(30000);
-
-  afterEach(shutdown);
 
   it('leaves a row whose from column moved past the cutoff after the keys were read', async () => {
     concurrent = { model: 'Contact', write: async () => await (await sqlite()).update().in('contacts').update({ Phone: 'new', CreatedAt: NOW.toISOString() }).where('Id', 1) };

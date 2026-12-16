@@ -170,10 +170,7 @@ async function remove(run: Run, spec: PersonalModelSpec, x: Expiry, keys: readon
   return count;
 }
 
-/**
- * After the delete, as erasure's checkNullified: no row may still reference a deleted row, also one written after its
- * referencing keys were read.
- */
+/** As erasure's checkNullified, after the delete: also finds a row written after the referencing keys were read. */
 async function checkInward(run: Run, spec: PersonalModelSpec, n: NullifyStep, targets: readonly unknown[]): Promise<void> {
   const pk = run.rows.pk(n.model);
   const left = await run.rows.where(n.model, n.edge.column, targets, [pk]);
