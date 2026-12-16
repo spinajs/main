@@ -1,4 +1,4 @@
-import { ORM_DB_VALUE_CONVERTERS, IQueryStatement, JoinMethod, LazyQueryStatement, QueryBuilder, SelectQueryBuilder, WhereBuilder, ModelBase, SqlOperator, BetweenStatement, JoinStatement, ColumnStatement, ColumnRawStatement, InStatement, InQueryStatement, InSetStatement, StartsWithStatement, ExactlyStatement, IQueryStatementResult, RawQueryStatement, WhereStatement, ExistsQueryStatement, ColumnMethodStatement, WhereQueryStatement, WithRecursiveStatement, GroupByStatement, RawQuery, DateWrapper, DateTimeWrapper, TextWrapper, Wrap, ColumnCompareStatement, ColumnConditionStatement, IWhereBuilder, OuterColumn, outerBuilder, qualifierOf, queryOf, WrapStatement, ValueConverter, extractModelDescriptor, escapeLikeValue, IdentifierQuoter, LIKE_ESCAPE_CHARACTER, SET_DELIMITER, IJoinStatementOptions, OrmDriver, ConcatExpression, SqlExpressions, LikeLiteral, IJoinBuilder, confinesEveryLevel, SessionSettingStatement } from '@spinajs/orm';
+import { ORM_DB_VALUE_CONVERTERS, IQueryStatement, JoinMethod, LazyQueryStatement, QueryBuilder, SelectQueryBuilder, WhereBuilder, ModelBase, SqlOperator, BetweenStatement, JoinStatement, ColumnStatement, ColumnRawStatement, InStatement, InQueryStatement, InSetStatement, StartsWithStatement, ExactlyStatement, ReadableDatetimeStatement, IQueryStatementResult, RawQueryStatement, WhereStatement, ExistsQueryStatement, ColumnMethodStatement, WhereQueryStatement, WithRecursiveStatement, GroupByStatement, RawQuery, DateWrapper, DateTimeWrapper, TextWrapper, Wrap, ColumnCompareStatement, ColumnConditionStatement, IWhereBuilder, OuterColumn, outerBuilder, qualifierOf, queryOf, WrapStatement, ValueConverter, extractModelDescriptor, escapeLikeValue, IdentifierQuoter, LIKE_ESCAPE_CHARACTER, SET_DELIMITER, IJoinStatementOptions, OrmDriver, ConcatExpression, SqlExpressions, LikeLiteral, IJoinBuilder, confinesEveryLevel, SessionSettingStatement } from '@spinajs/orm';
 /* eslint-disable prettier/prettier */
 import type { ISelectQueryBuilder, JoinMiddlewareLists } from '@spinajs/orm';
 import { SqlWhereCompiler } from './compilers.js';
@@ -805,6 +805,28 @@ export class SqlExactlyStatement extends ExactlyStatement {
 
   public clone(): IQueryStatement {
     const clone = _carryQuoter(new (this.constructor as new (column: string, value: string, tableAlias: string, model?: Constructor<ModelBase>) => SqlExactlyStatement)(this._column, this._value, this._tableAlias!, this._model), this);
+    clone.Expressions = this.Expressions;
+    return clone;
+  }
+}
+
+@NewInstance()
+export class SqlReadableDatetimeStatement extends ReadableDatetimeStatement {
+  @Autoinject(IdentifierQuoter)
+  public Quoter: IdentifierQuoter;
+
+  @Autoinject(SqlExpressions)
+  public Expressions: SqlExpressions;
+
+  public build(): IQueryStatementResult {
+    return {
+      Bindings: [],
+      Statements: [this.Expressions.readableDatetime(_columnWrap(this.Quoter, this._column, this._tableAlias, this.IsAggregate))],
+    };
+  }
+
+  public clone(): IQueryStatement {
+    const clone = _carryQuoter(new SqlReadableDatetimeStatement(this._column, this._tableAlias!, this._model), this);
     clone.Expressions = this.Expressions;
     return clone;
   }

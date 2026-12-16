@@ -19,6 +19,7 @@ const state = {
   hold: undefined as Promise<void> | undefined,
   beforePolicyAfter: [] as Array<{ status: number; replay: boolean }>,
   outerAfter: [] as number[],
+  beforePolicyKeys: [] as (string | undefined)[],
 };
 
 interface ReplayRecord {
@@ -75,8 +76,9 @@ class SignIn extends RouteMiddleware {
     return req.headers['x-maintenance'] ? new Ok({ maintenance: true }) : undefined;
   }
 
-  public onAfter({ response }: IReplyContext): void {
+  public onAfter({ response, storage }: IReplyContext): void {
     state.beforePolicyAfter.push({ status: response.statusCode, replay: response instanceof ReplayedResponse });
+    state.beforePolicyKeys.push(storage.IdempotencyKey);
   }
 }
 
@@ -209,6 +211,7 @@ describe('Idempotency-Key replay before the policy gate', function () {
     state.hold = undefined;
     state.beforePolicyAfter = [];
     state.outerAfter = [];
+    state.beforePolicyKeys = [];
     ReplayRecorder.records = [];
   });
 
@@ -305,6 +308,17 @@ describe('Idempotency-Key replay before the policy gate', function () {
     expect(replayed.status).to.eq(200);
     expect(replayed.method).to.eq('DELETE');
     expect(replayed.principal).to.include({ type: 'user', id: 'u1' });
+  });
+
+  it('puts no idempotency key on the request store of a replay answered before the policies', async () => {
+    await remove('a', 'del-key-1', 'u1');
+    const again = await remove('a', 'del-key-1', 'u1');
+
+    expect(again.headers['idempotent-replayed']).to.eq('true');
+    expect(state.outerAfter).to.deep.eq([200]);
+    expect(state.beforePolicyKeys).to.have.length(2);
+    expect(state.beforePolicyKeys[0]).to.match(/^[0-9a-f]{64}$/);
+    expect(state.beforePolicyKeys[1]).to.eq(undefined);
   });
 
   it("judges an answer of a 'beforePolicy' middleware by the policies instead of replaying", async () => {

@@ -62,6 +62,14 @@ describe('schema hooks of compiler plugins', () => {
     expect(ctx.plainTypeRef(ctx.checker.getTypeAtLocation(named('boxed'))).text).to.equal('Envelope');
   });
 
+  it('unwraps a plugin wrapper inside a nullable Promise', () => {
+    const wrapper: SchemaHooks = {
+      wrapper: (type, checker) => (isNamed(type, 'Wrapped') && isReference(type) ? { name: 'Wrapped', payload: checker.getTypeArguments(type)[0] } : undefined),
+    };
+    const ctx = context([wrapper]);
+    expect(ctx.plainTypeRef(ctx.checker.getTypeAtLocation(named('maybeBoxed'))).text).to.equal('Envelope | null');
+  });
+
   it('keeps a wrapper without a payload as bare text, with no schema', () => {
     const ctx = context([{ wrapper: (type) => (isNamed(type, 'Wrapped') ? { name: 'Wrapped' } : undefined) }]);
     const boxed = refOf(ctx, 'boxed');

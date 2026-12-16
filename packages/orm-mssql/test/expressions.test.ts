@@ -42,6 +42,10 @@ describe('mssql sql expressions', function () {
     expect(expressions.concat('[Name]')).to.eq('[Name]');
   });
 
+  it('reads every non-null datetime as readable', () => {
+    expect(expressions.readableDatetime('[g].[expires_at]')).to.eq('[g].[expires_at] IS NOT NULL');
+  });
+
   it('ago() is a DATEADD on SYSDATETIMEOFFSET(), the clock of now()', () => {
     expect(expressions.ago(7, 'day')).to.eq('(DATEADD(day, -7, SYSDATETIMEOFFSET()))');
     expect(driver.ago(30, 'second').Query).to.eq('(DATEADD(second, -30, SYSDATETIMEOFFSET()))');

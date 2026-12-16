@@ -64,7 +64,7 @@ function tag(q: Where, t: string, holders: readonly RbacTagHolders[] | undefined
   }
   const g = row.from(AUTHZ_ASSIGNMENT_TABLE, 'authz_g');
   row.subjectKeyIn(g, 'subject_key');
-  live(g, 'authz_g', row, deny);
+  live(g, row, deny);
   holder(g, holders);
   scope(g, row, 2, false, true);
   g.whereInSet('tags', [t]);
@@ -89,7 +89,7 @@ function role(q: Where, r: RbacPlanRole, args: RbacAssignmentPlanArgs, row: RlsR
 function assignments(row: RlsRow, args: RbacAssignmentPlanArgs, roles: readonly RbacPlanRole[]): ISelectQueryBuilder<unknown> {
   const s = row.from(AUTHZ_ASSIGNMENT_TABLE, 'authz_s');
   row.subjectKeyIn(s, 'subject_key');
-  live(s, 'authz_s', row, args.deny === true);
+  live(s, row, args.deny === true);
   s.where(function () {
     for (const r of roles) {
       this.orWhere(function () {

@@ -108,6 +108,7 @@ graphify-out/
 !/docs/audit-http/
 !/docs/audit-orm/
 !/docs/audit-scheduler/
+!/docs/audit-workflow/
 !/docs/authn/
 !/docs/authn-cache/
 !/docs/authn-http/
@@ -137,14 +138,15 @@ graphify-out/
 !/docs/authz-verify/
 !/docs/authz-workflow/
 !/docs/cache/
-!/docs/cache-orm/
 !/docs/cache-http/
+!/docs/cache-orm/
 !/docs/cache-redis/
 !/docs/cli/
 !/docs/client/
 !/docs/codemods/
 !/docs/compiler/
 !/docs/compiler-api/
+!/docs/compliance/
 !/docs/configuration/
 !/docs/configuration-aws-secretmanager-protocol/
 !/docs/configuration-common/
@@ -202,6 +204,7 @@ graphify-out/
 !/docs/orm-sqlite/
 !/docs/orm-threading/
 !/docs/principal/
+!/docs/privacy/
 !/docs/queue/
 !/docs/queue-amqp-transport/
 !/docs/queue-http-progress/

@@ -94,14 +94,21 @@ describe('postgres row level security policies', function () {
     ).to.eq(`CREATE POLICY "docs_read" ON "docs" FOR INSERT WITH CHECK (false)`);
   });
 
-  it('refuses a list too long to write as literals', () => {
-    // Above SqlInStatement.listThreshold postgres binds the list as one array, which has no literal form yet (F5).
+  it('writes a list longer than SqlInStatement.listThreshold as one untyped array literal', () => {
     const many = Array.from({ length: 2000 }, (_, i) => `v${i}`);
-    expect(() =>
+    const array = `'{${many.map((v) => `"${v}"`).join(',')}}'`;
+
+    const allowed = policy((p) => {
+      p.for('SELECT').whereIn('role', many);
+    });
+    expect(allowed.expression).to.eq(`CREATE POLICY "docs_read" ON "docs" FOR SELECT USING ("role" = ANY(${array}))`);
+    expect(allowed.bindings).to.deep.eq([]);
+
+    expect(
       policy((p) => {
-        p.for('SELECT').whereIn('role', many);
-      }),
-    ).to.throw(/as an SQL literal/);
+        p.for('SELECT').whereNotIn('role', many);
+      }).expression,
+    ).to.eq(`CREATE POLICY "docs_read" ON "docs" FOR SELECT USING ("role" <> ALL(${array}))`);
   });
 
   it('refuses a command postgres has no policy for', () => {

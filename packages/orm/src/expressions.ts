@@ -33,6 +33,11 @@ export class SqlExpressions {
     throw this.unsupported('equalsExactly');
   }
 
+  /** True where the datetime column `expression` holds a value the driver's converter reads as a valid date; false for NULL. */
+  public readableDatetime(_expression: string): string {
+    throw this.unsupported('readableDatetime');
+  }
+
   /** The current instant in epoch milliseconds, read when the statement runs rather than when its transaction began. */
   public epochMillis(): string {
     throw this.unsupported('epochMillis');

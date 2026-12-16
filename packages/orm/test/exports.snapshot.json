@@ -239,6 +239,7 @@
   "RawQueryStatement",
   "RawSchemaQueryBuilder",
   "RawSchemaQueryCompiler",
+  "ReadableDatetimeStatement",
   "Recursive",
   "RecursiveQueryCompiler",
   "ReferentialAction",
