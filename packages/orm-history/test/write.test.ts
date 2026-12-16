@@ -541,7 +541,7 @@ describe('history writes', function () {
     it('leaves a model whose @Uuid() key is stored as bytes untracked under a match-all rule, with a warning', async () => {
       rules([{ models: '*' }]);
       const Device = await db.define({ name: 'Device', table: 'device', columns: { v: 'TEXT' }, decorate: (_, p) => applyDecorator(Uuid(), p, 'id') }, 'sqlite');
-      await Device.insert({ v: 'x' });
+      await Device.insert({ id: '6f1c2b0e-4d6a-4c55-9a51-3f7d2b8c9e10', v: 'x' });
       expect(await db.rows('device', 'sqlite')).to.have.length(1);
       expect(await db.rows('orm_history', 'sqlite')).to.have.length(0);
       expect(db.warnings()).to.deep.eq(['orm-history: Device matches audit.data.rules but its primary key id is stored as bytes by @Uuid(), so it is not tracked']);
