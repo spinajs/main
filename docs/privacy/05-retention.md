@@ -1,0 +1,132 @@
+# Retention
+
+A personal column marked with a `retention` is blanked that long after its row was created; the rows of a model marked
+`@PersonalData.Model({ erase: 'delete', retention })` are deleted. `applyRetention()` does it once; the subpath
+`@spinajs/privacy/scheduler` runs it daily.
+
+```ts
+import { CreatedAt, Model, ModelBase, Primary } from '@spinajs/orm';
+import { PersonalData } from '@spinajs/privacy';
+import { DateTime } from 'luxon';
+
+@Model('contacts')
+export class Contact extends ModelBase<Contact> {
+  @Primary() public Id: number;
+  @PersonalData({ category: 'contact', retention: '2y' }) public Phone: string | null;
+  @CreatedAt() public CreatedAt: DateTime;
+}
+
+@PersonalData.Model({ erase: 'delete', retention: '1y', retentionFrom: 'SubscribedAt' })
+@Model('newsletters')
+export class Newsletter extends ModelBase<Newsletter> {
+  @Primary() public Id: number;
+  @PersonalData({ category: 'contact', erasedValue: '' }) public Email: string;
+  public SubscribedAt: DateTime;
+}
+```
+
+```ts
+import '@spinajs/privacy/scheduler'; // declares the schedule privacy.retention
+
+import { applyRetention } from '@spinajs/privacy';
+
+const result = await applyRetention({ scope: 'global' });
+// { blanked: { Contact: 4 }, deleted: { Newsletter: 1 }, failed: {} }
+```
+
+`blanked` and `deleted` count the rows written per model; a model that wrote none is left out.
+
+## From when it counts
+
+Retention counts from the model's `@CreatedAt` column, or from the column `retentionFrom` names. It does not count from
+`UpdatedAt`: a status sync that touches a row every month would otherwise keep its personal data forever. For "two
+years after the contact data last changed", keep that time in a column of your own and name it:
+
+```ts
+@PersonalData({ category: 'contact', retention: '2y', retentionFrom: 'ContactChangedAt' })
+public Phone: string | null;
+```
+
+A row whose `from` column is `NULL` never expires.
+
+## What a run writes
+
+Per model, with its retention:
+
+1. The keys of the expired rows (the `from` column older than now minus the retention) are read inside
+   `captureReadScope()`, so an authorization filter of the ORM hides none of them, `privacy.retention.batch` rows per
+   statement.
+2. A row whose personal columns already hold their erased values is skipped, so a daily run writes only new expiries and
+   the history trail records only real changes.
+3. The columns are blanked to their erased values, or the rows of an `erase: 'delete'` model are deleted, as the caller,
+   in one transaction of the model's connection. Each write repeats the cutoff, so a row whose `from` column moved past
+   it since the read (a contact changed, a newsletter re-subscribed) is left as it is. Inside the transaction the written
+   keys are read again: a row still expired and not erased (a filter of the caller kept it from the write), or a row
+   still referencing a deleted row (also one written since the read), fails the model and rolls its transaction back.
+4. `retained` is told to the `PrivacyListener`s, awaited, with the keys of the written rows as text
+   (`{ type: 'retained', model, table, keys }`); the coming `@spinajs/privacy/audit` forgets their history with it. They
+   are told after the commit: a failing listener fails the model, and its rows stay written, so the result can name a
+   model in both `blanked` and `failed`.
+
+A column retention blanks that column only; a model retention blanks every personal column of the row, or deletes it. A row
+past both a model retention of an `erase: 'delete'` model and a column retention is deleted, not blanked first.
+
+On SQLite a `from` column stored as SQL text (`2024-06-01 00:01:00`, as `DEFAULT CURRENT_TIMESTAMP` and raw inserts
+write it) compares as text against the ISO cutoff, so its row can expire up to a day early. The ORM writes ISO text;
+store the column that way or as a number.
+
+### Deleted rows and the keys that point at them
+
+Before deleting rows, retention looks at every model with a relation into the deleted model (rule 10 of the
+[cascade plan](02-cascade-plan.md)):
+
+| The referencing key | Retention |
+| --- | --- |
+| nullable (`NewsletterTag.NewsletterId`) | sets it to `NULL` first, whoever's row holds it; a row refreshed since the read then fails the model and rolls that back. On another connection it runs in its own transaction just before the delete, from keys read again, so only a row refreshed in between loses the reference, and nothing reports it |
+| `NOT NULL` | fails the model: `references-deleted-rows` |
+| nullability unknown (table info not loaded) | fails the model: `unknown-nullability` |
+
+Make the key nullable to let the rows go: retention deletes the rows of the expired model only, never the rows that
+reference them.
+
+## Refusals and failures
+
+A run refuses before any write, with `PrivacyConfigError`:
+
+- when an `@spinajs/orm-history` observer keeps the history of a model retention writes and no required listener that
+  erases audit payloads is registered: `retention would leave personal data in the history trail (Contact); import
+  @spinajs/privacy/audit`;
+- when `@spinajs/tenancy-orm` is installed and `@spinajs/privacy/tenancy` is not imported;
+- for `scope: 'tenant'` outside a tenant scope or across tenants.
+
+A model that fails (a blocked key, a write a filter cut short, a required listener that failed on `retained`, a
+statement tenancy-orm refused) does not stop the others. After the last model the run rejects with `RetentionFailed`;
+its `result.failed` names each failed model with its reason. The rows of a model whose only failure was a listener are
+already written: retention does not write them again, so their history stays until the listener's own store is
+repaired and cleaned (the next run tells it nothing about them).
+
+## The schedule
+
+```ts
+import '@spinajs/privacy/scheduler';
+```
+
+declares `PrivacyRetentionTask` under the name `privacy.retention`: every 24 hours on the leader, a run that is still
+going skips the next one, and a missed run runs once. A `scheduler.schedules` entry of the same name overrides the
+timing:
+
+```ts
+export default {
+  scheduler: { schedules: [{ name: 'privacy.retention', cron: '0 3 * * *' }] },
+};
+```
+
+The task runs `applyRetention({ scope: 'global' })`: the personal models that are not tenant models. The run's result is
+stored on the run, a failed run's too. Tenant models need a run inside each tenant, which a coming
+`@spinajs/privacy/tenancy/scheduler` schedules.
+
+## Configuration
+
+| Key | Meaning | Default |
+| --- | --- | --- |
+| `privacy.retention.batch` | rows per statement when a run reads and writes | `500` |
