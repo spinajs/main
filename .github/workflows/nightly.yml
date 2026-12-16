@@ -75,6 +75,8 @@ jobs:
       matrix:
         dialect: [sqlite, pglite]
         store: [memory, tiered]
+        include:
+          - { dialect: sqlite, store: memory capture }
 
     steps:
       - uses: actions/checkout@v4
@@ -99,7 +101,7 @@ jobs:
           npx ts-mocha -p tsconfig.json --exit --timeout 0 --grep "${{ matrix.dialect }} ${{ matrix.store }}:" "test/transparency/*.prop.ts"
 
       - name: fault seeds ( 500 per transport and tier )
-        if: matrix.dialect == 'sqlite' && matrix.store == 'memory'
+        if: ${{ !cancelled() && matrix.dialect == 'sqlite' && matrix.store == 'memory' }}
         timeout-minutes: 30
         working-directory: packages/cache-orm
         run: |

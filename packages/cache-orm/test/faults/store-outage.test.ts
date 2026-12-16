@@ -46,7 +46,7 @@ for (const transport of ['db', 'pubsub'] as const) {
       clock.restore();
     });
 
-    it('answers from the database while the shared tier is down, and fails no write', async () => {
+    it('answers fresh while the shared tier is down, and fails no write', async () => {
       const current = open(1);
       const list = FAULT_READS[0];
       await current.poll('B');

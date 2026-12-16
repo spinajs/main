@@ -45,9 +45,18 @@ export class OutageStore extends MemoryCacheStore {
 export class FaultyDbTagBus extends DbTagBus {
   public faults: SimFaults | undefined;
 
+  // deliver() is synchronous and nobody awaits it: a crash throws here, a delay defers the delivery, and a crash while
+  // parked delivers nothing.
   protected override deliver(bumps: readonly TagBump[]): void {
-    void this.faults?.point('test.cache.deliver');
-    super.deliver(bumps);
+    const delayed = this.faults?.point('test.cache.deliver');
+    if (delayed === undefined) {
+      super.deliver(bumps);
+      return;
+    }
+    void delayed.then(
+      () => super.deliver(bumps),
+      () => undefined,
+    );
   }
 }
 
