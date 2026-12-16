@@ -32,7 +32,8 @@ export function workflowAuditRules(section: unknown): WorkflowAuditRules | undef
   };
 }
 
-const errorOf = (error: SerializedError | null): Record<string, unknown> => (error === null ? {} : { error: { name: error.name, message: error.message } });
+// The message is left out: it can quote the data the step worked on, and a trail may be kept for years with no data subject to erase it by.
+const errorOf = (error: SerializedError | null): Record<string, unknown> => (error === null ? {} : { error: { name: error.name, ...(error.step === undefined ? {} : { step: error.step }) } });
 
 function outcomeOf(event: WorkflowLifecycleEvent): AuditOutcome {
   switch (event.type) {
