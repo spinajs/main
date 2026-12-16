@@ -29,6 +29,7 @@ export const handshakeScopes: Array<TenantScope | null> = [];
 /**
  * `auth.user`: alice (member of acme, attribute `tenant: acme`), carol (member of globex), erin (member of both), bob
  * (member of none). `auth.sessionTenant`: dana, a member of both, signed in by a session bound to that tenant ('' for none).
+ * `auth.tokenTenant`: dana again, signed in by an API token bound to that tenant ('' for none).
  */
 class TestPrincipalSource extends SocketPrincipalSource {
   public readonly name = 'tenancy-test';
@@ -39,6 +40,11 @@ class TestPrincipalSource extends SocketPrincipalSource {
     const bound = handshake.auth.sessionTenant;
     if (typeof bound === 'string') {
       const authn = { method: 'password', strategy: 'local', assurance: 'aal1' as const, mfa: [], authenticatedAt: new Date(), sessionHandle: 'h-dana', ...(bound === '' ? {} : { tenant: bound }) };
+      return Promise.resolve({ ...user('dana', { tenants: ['acme', 'globex'] }), authn });
+    }
+    const tokenBound = handshake.auth.tokenTenant;
+    if (typeof tokenBound === 'string') {
+      const authn = { method: 'token', strategy: 'token', assurance: 'aal1' as const, mfa: [], authenticatedAt: new Date(), ...(tokenBound === '' ? {} : { tenant: tokenBound }) };
       return Promise.resolve({ ...user('dana', { tenants: ['acme', 'globex'] }), authn });
     }
     const members = new Map<unknown, Principal>([

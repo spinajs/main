@@ -24,7 +24,7 @@ Validation of a presented token (`validate`) is described in [API token authenti
 6. `TokenOwnerResolver.rowIdOf(owner)` finds the owner's row id. An unknown owner throws `InvalidOperation`.
 7. When a `RoleSource` was injected, every requested role must be one the owner holds, or the result is `invalid_scope`. Without a `RoleSource`, the roles are stored as given.
 8. The `AccessTokenGenerationProvider` named by `authn.token.generation.service` mints `{ Plaintext, Hash }`. The plaintext must start with the prefix, carry at least the configured length of base64url and fit in 1024 characters, or `create` throws `UnexpectedServerError` and stores nothing.
-9. A new `AccessToken` row is inserted with the hash, never the plaintext.
+9. A new `AccessToken` row is inserted with the hash, never the plaintext, and with `Tenant` set to the tenant scope of the call (the tenant id, `'*'` in an all-tenants scope; none outside a scope). The binding never changes afterwards; `TokenRecord.tenant` answers it.
 10. A `token.create` event goes through `AuthnAudit.publishIn` to every `AuthnEventListener`. When a blocking listener stops it, the new token is revoked, `token.create` is published again as a failure with `reason: 'listener_failed'`, and `create` rejects with `AuthnListenerFailed`.
 11. The result is `{ ok: true, plaintext, record }`. The plaintext is never stored, logged or returned again.
 

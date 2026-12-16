@@ -9,10 +9,11 @@ import { v4 as uuidv4 } from 'uuid';
 
 import { AccessToken } from '../../src/models/AccessToken.js';
 import { AuthnTokenRotation_2026_10_21_00_00_00 } from '../../src/migrations/AuthnTokenRotation_2026_10_21_00_00_00.js';
+import { AuthnTokenTenant_2026_12_15_00_00_00 } from '../../src/migrations/AuthnTokenTenant_2026_12_15_00_00_00.js';
 import { RbacHttpTokenInitial_2026_08_11_01_00_00 } from '../../src/migrations/RbacHttpTokenInitial_2026_08_11_01_00_00.js';
 import { bootV3Db, insertUserRow, shutdownV3Db } from './db.js';
 
-const COLUMNS = ['Id', 'Uuid', 'Name', 'Token', 'Roles', 'Profile', 'ExpiresAt', 'CreatedAt', 'LastUsedAt', 'user_id', 'Scope', 'Kind', 'RevokedAt', 'LastUsedIp', 'PreviousToken', 'PreviousValidUntil'];
+const COLUMNS = ['Id', 'Uuid', 'Name', 'Token', 'Roles', 'Profile', 'ExpiresAt', 'CreatedAt', 'LastUsedAt', 'user_id', 'Scope', 'Kind', 'RevokedAt', 'LastUsedIp', 'PreviousToken', 'PreviousValidUntil', 'Tenant'];
 
 describe('RbacHttpTokenInitial migration', function () {
   this.timeout(15000);
@@ -120,6 +121,7 @@ describe('RbacHttpTokenInitial migration', function () {
     } finally {
       await migration.up(connection);
       await new AuthnTokenRotation_2026_10_21_00_00_00().up(connection);
+      await new AuthnTokenTenant_2026_12_15_00_00_00().up(connection);
     }
 
     expect(await columns()).to.have.members(COLUMNS);

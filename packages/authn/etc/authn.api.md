@@ -213,6 +213,11 @@ export type StrategyOutcome = {
     readonly attributes?: Readonly<Record<string, unknown>>;
     /** Default 'aal1'. 'aal2' only for a credential that is two factors on its own: a passkey with user verification (D7). */
     readonly assurance?: "aal1" | "aal2";
+    /**
+     * The tenant the credential is bound to: a tenant id, '*' across all tenants. It becomes AuthnFacts.tenant of a
+     * per-request success; an interactive login's session is bound by its issuer, and this is ignored there.
+     */
+    readonly tenant?: string;
 } | {
     readonly ok: false;
     readonly reason: AuthnFailure;
@@ -1433,6 +1438,8 @@ export interface TokenRecord {
     readonly expiresAt: Date;
     readonly lastUsedAt?: Date;
     readonly lastUsedIp?: string;
+    /** The tenant scope the token was created in: a tenant id, '*' across all tenants; absent for one created outside any. */
+    readonly tenant?: string;
 }
 export type TokenCreateResult = {
     readonly ok: true;
@@ -1569,7 +1576,7 @@ export interface AuthnFacts {
         readonly provider: string;
         readonly sid?: string;
     };
-    /** The tenant scope the session was issued, rotated, elevated or reissued in: a tenant id, '*' across all tenants; absent when bound to none. */
+    /** The tenant the session or per-request credential is bound to: a tenant id, '*' across all tenants; absent when bound to none. */
     readonly tenant?: string;
 }
 
