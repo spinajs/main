@@ -116,7 +116,7 @@ Each statement of the store is one capture of its rows, and the store keeps ever
 
 A replay that reads one relation holding more current tuples than `replay.maxKeys` (or `replay.domains.authz.maxKeys`), or more objects of one subject in a relation, is `unreplayable` with `history-budget`. The read of the current tuples fetches at most one row past that budget.
 
-The tests of each store subpath run in a mocha process of their own (`.mocharc.stores.json`): a subpath registers its row part for the whole process.
+The tests of each store subpath run in a mocha process of their own (`.mocharc.stores.json`): a subpath registers its row part for the whole process. The `fs` tests have a process of their own again (`.mocharc.fs.json`): once its row part is registered, every replay in the process reads `fs_acl`, which the apps of the other store tests do not configure.
 
 ## ABAC policies: `@spinajs/authz-replay/abac`
 
@@ -216,6 +216,8 @@ Pointing `db.Aliases['authz-fs-acl']` at another connection later: `migrate-up` 
 
 The trail must stay a table trail without payload masks: with another `store`, or with `omit`, `mask` or `hash` paths on `audit.trails['authz-state']`, the rows are still recorded but replay treats `fs_acl` as not covered.
 
-The subpath registers no row part: the policy IR has no term for a relation a `RelationResolver` answers and binds every `fs:*` permission to the type `fs` only, so file decisions are not replayed from this history yet. Until the policy and `@spinajs/authz-replay/fs` are updated, an allowed `fs:*` decision on a file or a directory replays as `divergent` whatever granted it (a role or an ACL row); that verdict is a known false one, not an authorization error. A denied one replays `faithful`.
+The subpath also registers the row part of `fs_acl` (kind `acl`): a replay reads the rows of a file decision's path, its parent directories and the filesystem root as they were at the decision's instant, so a decision an ACL row allowed replays `faithful`. A decision whose relation grant carries `on` replays `unreplayable`: the policy IR keeps `on` an opaque term. So does every file decision made before a later move or rename of any path that has ACL rows, in any filesystem: a moved row keeps its id, and the replay does not rebuild where it was (until `@spinajs/authz-replay` replays moves). A role assigned at a filesystem or a directory is not read for the files under it (the policy IR gives a file no parent but the root), so a decision such a role decided can replay `divergent` although it was right. ACL rows carry no tenant: in a tenant application the replay reads the rows of every tenant for the path. A decision logged under a policy compiled before the IR named these relations keeps that policy's verdict.
+
+Every replay then scans the `fs_acl` changes since the decision, whatever its resource (owner stamping writes one per created file); raise `replay.maxChanges` (or `replay.domains.authz.maxChanges`) if older decisions run into `history-budget`.
 
 File ACL rows are not per tenant: one tenant's row answers for the same path in every tenant, and the events of every tenant are one entity of the trail, with the application's paths. A provider whose paths are per scope (`ScopedPaths`, such as a tenant provider of `@spinajs/tenancy/fs`) is refused for file ACLs, so `fs_acl` holds no row for it.

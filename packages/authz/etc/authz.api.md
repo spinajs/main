@@ -237,7 +237,7 @@ export interface AdminContext {
 
 ```ts
 import type { ResourceType } from "./principal.js";
-/** The kinds of authz state the changelog records (G15). `column`: a relation column of an access resource row. */
+/** The kinds of authz state the changelog records (G15). `column`: a relation column of an access resource row; `acl`: a row of a resource adapter's access list (`fs_acl`). */
 export declare const CHANGE_KINDS: readonly [
     "tuple",
     "assignment",
@@ -245,7 +245,8 @@ export declare const CHANGE_KINDS: readonly [
     "rule",
     "policy",
     "attribute",
-    "column"
+    "column",
+    "acl"
 ];
 export type ChangeKind = (typeof CHANGE_KINDS)[number];
 /** `put` replaces what the key held, `add` and `remove` create and delete it. */
@@ -338,7 +339,8 @@ const CHANGE_KINDS = Object.freeze([
     "rule",
     "policy",
     "attribute",
-    "column"
+    "column",
+    "acl"
 ] as const);
 ```
 
