@@ -232,5 +232,6 @@ These stay with GV-Q3 A too:
 - the decision log of `@spinajs/authz`, workflow inputs and step results, and stored idempotency replies until their ttl;
 - a tenant-model subject whose rows a global model holds, and the model shapes R1 and R2 of the
   [per-tenant route](#the-per-tenant-route): erasure refuses them;
-- on the per-tenant route, tenants created while it runs and tenants not visited (`report.notVisited`), row-mode rows
-  of those included: an erasure request is answered for the tenants that exist and can be opened when it runs.
+- on the per-tenant route, tenants not visited (`report.notVisited`, also one created while the route runs that is
+  still `provisioning` when it ends) and tenants created after it ends, row-mode rows of those included. A tenant
+  created and made `active` while the route runs, but not visited, fails it.
