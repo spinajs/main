@@ -1,6 +1,6 @@
 import { GLOBAL_OBJECT, GLOBAL_TYPE, StoreUnreadable, TupleSourceGap } from '@spinajs/authz-ir';
 import type { CurrentItem, HistoryEdge, ObjectRef, RelationDef, RelationName, ReplayChange, TupleSubjectRef, TypeName } from '@spinajs/authz-ir';
-import { FS_ACL_LIMITS, FS_ACL_TABLE, FS_RESOURCE_TYPES, FsAclRecord, aclPathChain, aclPathHash, fsAclConfig, parseFsRef, subjectOfKey } from '@spinajs/authz-fs';
+import { FS_ACL_LIMITS, FS_ACL_TABLE, FS_ANCESTRY, FS_RESOURCE_TYPES, FsAclRecord, aclPathChain, aclPathHash, fsAclConfig, fsAncestors, parseFsRef, subjectOfKey } from '@spinajs/authz-fs';
 import { roleRelation } from '@spinajs/authz-rbac';
 import type { AssignmentSubject } from '@spinajs/authz-rbac';
 import { Injectable, Singleton } from '@spinajs/di';
@@ -69,7 +69,8 @@ const isFsType = (type: TypeName): boolean => FS_RESOURCE_TYPES.some((t) => t ==
 /**
  * Rebuilds the file ACL relations (`FsAclRelation`, kind `acl`) at a decision's instant from the row history of
  * `fs_acl`. A row on a path holds on the path, everything under it and nothing else, as `FsAclRelation` reads it: a read
- * of a ref takes the rows of its path chain, and a change reaches the reads of every ref under the row's path.
+ * of a ref takes the rows of its path chain, and a change reaches the reads of every ref under the row's path. The
+ * `parent` of a file or a directory (`ancestor` via `fs`) is derived from its path, with no history.
  */
 @Singleton()
 @Injectable(RowContributors)
@@ -80,6 +81,7 @@ export class FsAclRowContributor extends RowContributors {
   readonly layout: KindLayout = oneEntity('acl', FS_ACL_TABLE);
 
   serves(source: RelationDef['source']): boolean {
+    if (source.kind === 'ancestor') return source.via === FS_ANCESTRY;
     return source.kind === 'resolver' && isFsType(source.type) && fsAclConfig().relations.includes(source.relation);
   }
 
@@ -100,9 +102,10 @@ export class FsAclRowContributor extends RowContributors {
     return out;
   }
 
-  currentReverse(subject: TupleSubjectRef, relation: RelationName, objectType: TypeName): Promise<CurrentItem<ObjectRef>[]> {
+  currentReverse(subject: TupleSubjectRef, relation: RelationName, objectType: TypeName, source?: RelationDef['source']): Promise<CurrentItem<ObjectRef>[]> {
     const key = `${objectType}#${relation}@${subject.type}:${subject.id}`;
-    return Promise.reject(new TupleSourceGap([], [{ kind: 'acl', key, origin: 'gap', reason: 'a file ACL row holds on the paths under it, which no row lists' }]));
+    const reason = source?.kind === 'ancestor' ? 'the paths under a directory are not listed' : 'a file ACL row holds on the paths under it, which no row lists';
+    return Promise.reject(new TupleSourceGap([], [{ kind: 'acl', key, origin: 'gap', reason }]));
   }
 
   /**
@@ -124,6 +127,14 @@ export class FsAclRowContributor extends RowContributors {
     const read = parseFsRef(object);
     const row = parseFsRef(edge.object);
     return read !== undefined && row !== undefined && read.fs === row.fs && aclPathChain(read.path).includes(row.path);
+  }
+
+  derived(object: ObjectRef, _relation: RelationName, source: RelationDef['source']): TupleSubjectRef[] | undefined {
+    if (source.kind !== 'ancestor') return undefined;
+    // A filesystem's parent is $global, which the IR reads without asking a contributor.
+    const parent = object.type === 'fs' ? undefined : fsAncestors(object)?.[1];
+    if (parent === undefined || typeof parent.id !== 'string') throw new StoreUnreadable(`${object.type}:${object.id} is not a file or directory ref`);
+    return [{ type: parent.type, id: parent.id }];
   }
 
   subjectAt(image: unknown, at: Date): TupleSubjectRef | undefined {

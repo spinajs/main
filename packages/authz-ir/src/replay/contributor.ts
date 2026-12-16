@@ -53,6 +53,13 @@ export interface HistoryContributor {
    */
   covers?(edge: HistoryEdge, object: ObjectRef): boolean;
   /**
+   * The subjects of `object#relation` that follow from the object's id alone (a path's parent directory): read with no
+   * history and no coverage, since they cannot change. Undefined: the relation is read from history. Throws
+   * `StoreUnreadable` for an id it cannot read, which makes the read a gap. `reverse` reads do not ask it: a contributor
+   * that defines `derived` answers `currentReverse` of that relation as a gap.
+   */
+  derived?(object: ObjectRef, relation: RelationName, source: RelationDef['source']): readonly TupleSubjectRef[] | undefined;
+  /**
    * The change as `stateAt` reads it: payload and before-image in the shape `current` returns (the column kind logs
    * `{ old, new }`), or undefined when it does not touch the item. Default: the change as logged. The op must follow
    * the projected states, as `stateAt` links changes by op: a column `put` from `null` becomes an `add`, one to `null`
