@@ -319,7 +319,8 @@ Joined columns are not selected unless a `queryCallback` or a `select(RawQuery)`
 - The guard column is never assigned, even when the update list names it: MySQL assigns left to right, and a later `IF` would read the new value.
 - A `RawQuery` in the update list throws `NotSupported`: a raw assignment cannot be wrapped per column.
 - A guard column the insert does not write throws `InvalidArgument` when the statement compiles; `whenSame('')` throws `InvalidArgument` at once.
-- A driver declares that its `OnDuplicateQueryCompiler` honours the guard with `supportedFeatures().upsertGuard`. Every driver of this repository sets it. A driver's own `OnDuplicateQueryCompiler` that overrides `compile()` must honour `getGuard()` and then set `supportedFeatures().upsertGuard`; callers that depend on the guard refuse a driver without the flag.
+- A driver declares that its `OnDuplicateQueryCompiler` honours the guard with `supportedFeatures().upsertGuard`. Every SQL driver of this repository sets it. A driver's own `OnDuplicateQueryCompiler` that overrides `compile()` must honour `getGuard()` and then set `supportedFeatures().upsertGuard`; callers that depend on the guard refuse a driver without the flag.
+- The guard compares with `=` under the column's collation: a `NULL` on either side never matches, so such a row is never updated, and a case-insensitive collation (MySQL's default, SQL Server's default) matches `'A'` with `'a'`. A row of another owner is still written to its own values, so row-level `UPDATE` triggers fire on it (and on PostgreSQL its `UPDATE` row-security policy is checked).
 
 ### Enums
 

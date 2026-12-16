@@ -86,6 +86,10 @@ describe('mysql upsert guarded by whenSame()', function () {
       .that.contains('missing');
   });
 
+  it('refuses orReplace() beside a guard', () => {
+    expect(() => upsert(['sku'], 'owner').orReplace().toDB()).to.throw(NotSupported);
+  });
+
   it('refuses an empty guard column name', () => {
     expect(() => upsert(['sku'], '')).to.throw(InvalidArgument);
   });

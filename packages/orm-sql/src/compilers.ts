@@ -916,6 +916,10 @@ export class SqlInsertQueryCompiler extends SqlQueryCompiler<InsertQueryBuilder>
   }
 
   protected upsort() {
+    const guard = this._builder.DuplicateQueryBuilder?.getGuard();
+    if (this._builder.Replace && guard !== undefined) {
+      throw new NotSupported(`insert into ${this._builder.Table} with orReplace() replaces a conflicting row whatever its ${guard}: whenSame() needs onDuplicate().update() without orReplace()`);
+    }
     if (this._builder.Update && !this._builder.Replace) {
       return this._container.resolve(OnDuplicateQueryCompiler, [this._builder.DuplicateQueryBuilder]).compile();
     }
