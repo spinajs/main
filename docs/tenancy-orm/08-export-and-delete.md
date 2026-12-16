@@ -212,11 +212,13 @@ installed but the bridge not imported, a row-level filter of authz could leave r
 
 The `authz` part runs before the `rows:` steps, while the rows still name their keys: for every row-mode tenant model
 that is an `@AccessResource`, it reads the tenant's rows (soft-deleted ones too) as SYSTEM and sends `scope.forget` for
-each one, in batches of `authz.admin.maxBatch`, then for `tenant:<id>`. A row written after the part ran (by work
-admitted before the suspension) is read the same way: `rows:verify` and `parts:verify` run every part again before they
-delete the rows, so the key of a deleted row inherits no grant when another tenant's row takes it later. Only a row
-written between that pass and the delete, after the drain, is left to authz-orm's delete observer: in the delete's own
-transaction with `DbAuthzAdminBackend`, after the commit and best effort with another backend.
+each one, in batches of `authz.admin.maxBatch`, then for `tenant:<id>`.
+A row written after the part ran (by work admitted before the suspension) that is still there at the final pass is
+read the same way: `rows:verify` and `parts:verify` run every part again before they delete the rows, so the key of
+such a row inherits no grant when another tenant's row takes it later. A row written after the part ran and deleted
+by its model's `rows:` step (before the drain), and a row written between the final pass's run of the parts and its
+delete, are left to authz-orm's delete observer: in the delete's own transaction with `DbAuthzAdminBackend`, after
+the commit and best effort with another backend.
 
 The commands run as SYSTEM through `AuthzAdmin`, which checks a permission at each node. At `tenant:<id>` the package's
 configuration maps `scope.forget` to `tenant:forget`, a permission no role grants. At a row the command needs
