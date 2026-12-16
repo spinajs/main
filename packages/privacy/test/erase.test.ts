@@ -460,6 +460,38 @@ describe("erase inside the caller's transaction", function () {
   });
 });
 
+class WritesOnRemote extends PrivacyListener {
+  public override writesOn(): Iterable<OrmDriver> {
+    return [...(DI.get(Orm)?.Connections.values() ?? [])].filter((d) => d.Options.Name === 'remote');
+  }
+
+  public on(event: PrivacyEvent): Promise<void> {
+    told.push(event);
+    return Promise.resolve();
+  }
+}
+
+describe("erase inside the caller's transaction on a connection only a listener writes", function () {
+  this.timeout(30000);
+
+  before(async () => {
+    await boot({ register: (c: IContainer) => c.register(WritesOnRemote).as(PrivacyListener) });
+    await seed({ users: [{ Id: 42, Email: 'ann@example.com', Name: 'Ann' }] });
+  });
+  after(shutdown);
+
+  it('refuses before any write and tells no one; a dry run and a run outside it pass', async () => {
+    told.length = 0;
+    const remote = await sqlite('remote');
+    await expect(remote.transaction(() => eraseUser(42))).to.be.rejectedWith(PrivacyConfigError, /outside the transaction open on connection remote$/);
+    expect(await row('users', 42)).to.include({ Email: 'ann@example.com' });
+    expect(told).to.deep.eq([]);
+    expect((await remote.transaction(() => privacy().erase({ type: 'users', id: 42 }, { allowUnreachable: true, dryRun: true }))).dryRun).to.eq(true);
+    expect(step(await eraseUser(42), 'User')).to.deep.include({ rows: 1, committed: true });
+    expect(told.map((e) => e.type)).to.deep.eq(['erased']);
+  });
+});
+
 describe('erase across two connections through deleted rows', function () {
   this.timeout(30000);
 

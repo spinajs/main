@@ -122,6 +122,10 @@ try {
 `forgetAudit` forgets the history of the rows the failed erasure deleted, which a rerun of `erase` could no longer
 find.
 
+The recorder's `writesOn()` names every ORM connection: a table trail forgets on every connection that holds its table,
+and which ones do only a statement can tell. So with `@spinajs/privacy/audit` imported, `erase()` refuses inside a
+transaction of yours on any connection, before any write; a dry run is still allowed.
+
 ## Audit events in an export
 
 `privacy().export()` adds, under `extra.audit`, the events about the person on every trail of `trailNames()` except
