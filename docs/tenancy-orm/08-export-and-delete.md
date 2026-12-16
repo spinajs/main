@@ -35,10 +35,95 @@ The models are the tenant models of the running application, read from the ORM's
 that points at a tenant model is not exported. `tenantDataPlan(orm)` answers that list, the order a deletion removes
 the row-mode models in, and the shared models that point at a tenant model.
 
-### Services and extension points
+## Deletion
+
+```ts
+await lifecycle.suspend('acme', 'contract ended');
+await lifecycle.delete('acme', { reason: 'contract ended, ticket 4711', keepExport: true });
+```
+
+A deletion cannot be undone. It needs a reason and a suspended tenant (an active one is refused; a `provisioning`
+one whose provisioning failed for good may be deleted too). It runs these steps, each written down and skipped when
+the deletion runs again:
+
+| Step | What is removed |
+|---|---|
+| `deleting` | nothing: the state moves to `deleting`, and the process that runs the deletion closes its connections of the tenant |
+| `part:<name>` | what each registered data part keeps of the tenant, in the parts' `order` (see "What a deletion leaves") |
+| `schema` | on every connection with schema-mode models, only for a schema that carries this row's mark and whose drop takes nothing outside it, in one transaction: `DROP SCHEMA "<schema>" CASCADE`, then a tombstone of that name (marked `spinajs:tenant-deleted:...`) whose tables and views refuse every statement, so a connection another process still holds fails instead of reaching a shared table. A schema marked for another row, one whose drop would take an object outside it, and one whose tables a unit of work still holds stop the deletion here (see "A deletion that stops") |
+| `rows:<Model>` | the tenant's rows of each row-mode tenant model, soft-deleted ones included, a model before every model it references |
+| `rows:verify` | the same deletes once more, then a count: rows written meanwhile by something admitted before the suspension go too; rows that keep coming stop the deletion here |
+| `deleted` | the row's domains and settings; the state moves to `deleted`. The row, its id, slug and name stay, so the id is never reused; so does the tombstone's schema name |
+
+A data part runs only in a process that registered it; its package's page names the import that does. Every
+lifecycle operation writes the modules of its process's data parts and event sink onto the tenant's row, so a process
+that misses one refuses to export or delete that tenant before anything is removed, and names the import:
+
+```text
+tenancy-orm: tenant "acme" was served with @spinajs/tenancy-orm/teams, which this process did not import, so its delete would leave their data out
+```
+
+The `spinajs` CLI loads its command files, not the application's imports: import the bridges in a file of the
+application's own `system.dirs.cli`. A tenant whose deletion failed stays `deleting`, which refuses every request, job
+and command; calling `delete()` again continues with the step that failed.
+
+Before anything is removed, the event `tenant.delete` with outcome `attempt` goes to the registered
+`TenantLifecycleEvents`; a sink that refuses it stops the deletion. The event carries the notes of the walker: a
+shared model that points at a tenant model keeps its rows. When the database enforces such a reference, the `rows:`
+step of the tenant model fails until the application removed them. `provision()`, `suspend()`, `resume()` and
+`export()` report an `ok` event too.
+
+Tenant models that reference each other in a circle cannot be ordered: such a deletion is refused before it starts.
+
+## A deletion that stops
+
+A deletion never reports `deleted` with something of the tenant left that it can see, and never drops what is not
+the tenant's. When it cannot go on it throws `TenantDeletionStopped` (`step`, `objects`), records the `failed` event
+with `data.stopped`, and leaves the tenant `deleting`: refused everywhere, and continued by the next call of
+`delete()` from the step that stopped.
+
+```text
+tenancy-orm: the deletion of tenant "acme" stopped at step schema: objects outside its schema depend on it, and dropping the schema would drop them too: lcp: rule _RETURN on view acme_report
+```
+
+| Step | Why it stops | What to do |
+|---|---|---|
+| `schema` | dropping the tenant's schema would drop or change an object outside it, of any kind (a shared view, a foreign key into it, a shared column or index that uses one of its types, collations, functions, operators or text search configurations, a default, trigger or policy using one of its functions or tables, an extension installed into it, a table of it that is a partition of a shared table); the message lists them (see "Dropping a tenant's schema" in [the lifecycle](07-lifecycle.md)) | remove them, or change them so they no longer use the schema, and run the deletion again |
+| `schema` | a unit of work still holds a table of the schema (a request or job admitted before the suspension, a session idle in a transaction), so the drop did not get its lock within 30 seconds; nothing was dropped | let that work end (`pg_stat_activity` shows the session) and run the deletion again |
+| `schema` | the schema carries the mark of another row: another installation on the same database, another tenant, or this tenant's row rewritten without its token | if the data is this tenant's, run the `COMMENT ON SCHEMA` statement the message prints; if it is someone else's, this row names the wrong schema: `UPDATE tenants SET placement = NULL WHERE id = '<id>'`; then run the deletion again |
+| `schema` | the schema carries no tenant mark (created by hand or before the lifecycle); nothing was dropped | if it is this tenant's, run the `COMMENT ON SCHEMA` statement the message prints, then run the deletion again |
+| `rows:verify` | something keeps writing for the tenant | find what still runs for it (a long job, a socket, code that enters the tenant without admitting it) and run the deletion again when it ended |
+
+## What a deletion leaves
+
+A deletion is not an erasure. It removes the tenant's data and the rows that would act for the tenant; it keeps the
+trails that record what happened:
+
+| Kept | Why, and until when |
+|---|---|
+| `orm_history` | the before and after images of the tenant's rows stay readable, field by field, until the history's retention removes them |
+| the audit trail | its hash chain cannot lose rows; the `tenant.delete` events are in it once a sink writes them there |
+| the authz change log | what was granted and revoked, and by whom |
+| cache entries tagged with the tenant | they live to their TTL; no request of the tenant reaches them, since a deleted tenant is never admitted |
+| jobs already in a broker | they cannot be taken back; when one arrives, `@spinajs/tenancy/queue` refuses it (`TenantQueueHook` admits the tenant first, and a deleted tenant is not admitted: `PermanentJobFailure` `tenant_unavailable`). A job emitted with `tenancy: 'none'` or without the tenant header is not a tenant's job and runs |
+
+What acts for the tenant goes, each through the data part of the package that keeps it. These parts delete; they
+write nothing into an export.
+
+<!-- one line per control-plane part; the branches v4-tl-05a to v4-tl-05e each add theirs -->
+
+The tenant is `deleting` from the first step: no request, job or command of it is admitted, at once in a process that
+listens on the tenant change bus, otherwise once `tenancy.registryCacheMs` passed. The process that runs the deletion
+closes its own connections of the tenant; a connection another process still holds fails on the tombstone after the
+schema step.
+A unit of work admitted before the suspension may still be running: a statement it sends on a placed table after the
+schema step fails on the tombstone, and what it writes to row-mode tables is removed by `rows:verify`.
+
+## Services and extension points
 
 | Service | Token | Default | How to replace or extend |
 | --- | --- | --- | --- |
 | Export store | `TenantExportStore` (`@spinajs/tenancy`) | none: `export()` refuses without one | Register a class with `open(target)` that answers a `TenantExportWriter` and refuses a target that holds an export. |
 | Data parts | `TenantDataPart` (`@spinajs/tenancy`), every registered one, by `order` | none | Register a subclass: `export()` writes what the part keeps of the tenant and answers how many items; `purge()` and `sweep()` serve the deletion. |
-| System scope | `TenantSystemScope` (`@spinajs/tenancy-orm`) | `AmbientTenantSystemScope`: runs the export as it is | Register a subclass whose `run(fn)` gives the export the rights of a system task. |
+| System scope | `TenantSystemScope` (`@spinajs/tenancy-orm`) | `AmbientTenantSystemScope`: runs the export and the deletion steps as they are | Register a subclass whose `run(fn)` gives them the rights of a system task. |
+| Lifecycle events | `TenantLifecycleEvents` (`@spinajs/tenancy-orm`) | `NoTenantLifecycleEvents`: drops every event | Register a subclass whose `record(event)` keeps them; set `module` to the import that registers it, so a process without that import refuses to export or delete. |

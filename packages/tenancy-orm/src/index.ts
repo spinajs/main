@@ -39,6 +39,11 @@ export { DefaultTenantLifecycle } from './lifecycle/lifecycle.js';
 export { AmbientTenantSystemScope, TenantSystemScope, withSystemScope } from './lifecycle/system.js';
 export { tenantDataPlan } from './lifecycle/walker.js';
 export { EXPORT_FORMAT, tenantDataParts } from './lifecycle/export.js';
+// Registers NoTenantLifecycleEvents as the TenantLifecycleEvents.
+export { NoTenantLifecycleEvents, TenantLifecycleEvents, recordLifecycleEvent } from './lifecycle/events.js';
+export type { TenantLifecycleAction, TenantLifecycleEvent } from './lifecycle/events.js';
+export { lifecycleBridges } from './lifecycle/bridges.js';
+export { TenantDeletionStopped } from './lifecycle/delete.js';
 export type { TenantDataModel, TenantDataPlan } from './lifecycle/walker.js';
 export type { LifecycleSteps, ProvisionPlan } from './lifecycle/lifecycle.js';
 export { TenantDomainService } from './lifecycle/domains.js';
