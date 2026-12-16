@@ -6,6 +6,7 @@ import { authzFlowOf, flowPassOf } from '../extractors/authz-flow.js';
 import { authzSectionOf, sourceKey } from '../extractors/authz.js';
 import { reportSharedScopedReads } from '../extractors/cache-flow.js';
 import { cacheModelsOf } from '../extractors/cache-models.js';
+import { personalDataOf } from '../extractors/personal-data.js';
 import { checkCacheQueries } from '../extractors/cache-queries.js';
 import { extractCommands } from '../extractors/commands.js';
 import { extractConfigModules, extractConfigUsages } from '../extractors/config.js';
@@ -89,8 +90,8 @@ const models: EngineStep = {
   writes: ['models', 'cacheModels', 'personalData'],
   analyze(ctx) {
     const models = run(ctx, extractModels);
-    // `cacheModelsOf` needs the entries `extractModels` returned: a reader of `models` gets amended copies without their class declaration.
-    return { models, cacheModels: sortBySource(cacheModelsOf(ctx, ctx.sourceFiles, models)), personalData: [] };
+    // `cacheModelsOf` and `personalDataOf` need the entries `extractModels` returned: a reader of `models` gets amended copies without their class declaration.
+    return { models, cacheModels: sortBySource(cacheModelsOf(ctx, ctx.sourceFiles, models)), personalData: sortBySource(personalDataOf(ctx, ctx.sourceFiles, models)) };
   },
 };
 
