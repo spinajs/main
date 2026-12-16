@@ -19,6 +19,8 @@ export { TenantTeamMembershipHook, holdsDirectly } from './membership.js';
 export { TenantTeamGrantHook } from './grant-hook.js';
 export { tenancyAuthzContainer } from '../authz/host.js';
 export { removeTenantMember } from './removal.js';
+// Registers TeamsTenantMembership as the TenantMembership.
+export { TeamsTenantMembership } from './members.js';
 export type { RemovedFromTenant } from './removal.js';
 export { purgeTenantTeams } from './purge.js';
 // Registers TenantInvitationAcceptance: an invitation is accepted inside its own tenant, found by its token hash.
