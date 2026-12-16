@@ -58,6 +58,8 @@ interface Run {
   readonly batch: number;
   readonly now: number;
   readonly log: Log;
+  /** On the global run: whether the model is a tenant model, whose rows it cannot reach. */
+  readonly outOfReach: (model: string) => boolean;
 }
 
 type Write = () => Promise<number>;
@@ -87,6 +89,13 @@ function expiriesOf(spec: PersonalModelSpec): Expiry[] {
 /** Rule 10 of the cascade plan for the rows a retention deletes: every edge into the model gets nullified, or blocks. */
 function inwardEdges(run: Run, spec: PersonalModelSpec): NullifyStep[] {
   const edges = run.graph.edges.filter((e) => e.to === spec.id);
+  const tenant = edges.filter((e) => run.outOfReach(e.from));
+  if (tenant.length > 0) {
+    const what = tenant.map((e) => `${e.from}.${e.column}`).join(', ');
+    throw new PrivacyConfigError(
+      `privacy: retention cannot delete ${spec.id} rows on the global run: the tenant model${tenant.length > 1 ? 's' : ''} ${what} reference${tenant.length > 1 ? '' : 's'} them, and the global run reads no tenant's rows; blank ${spec.id} instead (erase: 'blank') or make it a tenant model`,
+    );
+  }
   const blocked = edges.filter((e) => e.nullable !== true);
   if (blocked.length > 0) {
     const what = blocked.map((e) => `${e.from}.${e.column} (${e.nullable === false ? 'references-deleted-rows' : 'unknown-nullability'})`).join(', ');
@@ -278,7 +287,10 @@ export async function applyRetention(options: RetentionOptions): Promise<Retenti
   }
   const batch = (await DI.resolve(Configuration)).get<number>('privacy.retention.batch', 500);
   const rows = new ModelRows(await DI.resolve(Orm), batch);
-  const run: Run = { rows, graph: graphFromOrm(rows.models()), registry, batch, now: (options.now ?? new Date()).getTime(), log: DI.resolve(Log, ['privacy']) };
+  const run: Run = { rows, graph: graphFromOrm(rows.models()), registry, batch, now: (options.now ?? new Date()).getTime(),
+    log: DI.resolve(Log, ['privacy']),
+    outOfReach: (model) => options.scope === 'global' && scope.isTenantModel(rows.model(model)),
+  };
   const models = registry.personalModels().filter((spec) => expiriesOf(spec).length > 0 && scope.isTenantModel(spec.model) === (options.scope === 'tenant'));
 
   const blanked: Record<string, number> = {};

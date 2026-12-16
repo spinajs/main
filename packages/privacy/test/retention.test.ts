@@ -322,6 +322,13 @@ class ContactIsTenant extends TestPersonalDataScope {
   }
 }
 
+/** NewsletterTag counts as a tenant model: its key references the global Newsletter. */
+class TagIsTenant extends TestPersonalDataScope {
+  public isTenantModel(model: ModelBaseClass): boolean {
+    return model === NewsletterTag || super.isTenantModel(model);
+  }
+}
+
 // The default scope, registered last: a test file that imports the tenancy subpath registered TenantPersonalDataScope after it.
 class DefaultScope extends NoPersonalDataScope {}
 
@@ -336,6 +343,15 @@ describe('retention and the tenant scope', function () {
     const out = await retain();
     expect(out.blanked).to.not.have.property('Contact');
     expect(await row('contacts', 1)).to.include({ Handle: 'h1' });
+  });
+
+  it('fails a global delete model that a tenant model references, before any write', async () => {
+    await boot({ extra: NewsletterTag, scope: false, register: (c: IContainer) => c.register(TagIsTenant).as(PersonalDataScope) });
+    await seed({ newsletters: [{ Id: 20, UserId: 42, Email: 'ann@example.com', SubscribedAt: ago(366) }], newsletter_tags: [{ Id: 1, NewsletterId: 20, Label: 'vip' }] });
+    const err = await failure(retain());
+    expect(err.result.failed.Newsletter).to.match(/cannot delete Newsletter rows on the global run: the tenant model NewsletterTag\.NewsletterId references them/);
+    expect(await row('newsletters', 20)).to.include({ Email: 'ann@example.com' });
+    expect(await row('newsletter_tags', 1)).to.include({ NewsletterId: 20 });
   });
 
   it('runs tenant models only inside one tenant', async () => {
