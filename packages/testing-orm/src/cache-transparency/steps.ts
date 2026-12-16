@@ -13,7 +13,9 @@ export type WriteStep =
   | { readonly kind: 'move-node'; readonly node: number; readonly parent: number }
   | { readonly kind: 'save-graph'; readonly client: number; readonly total: number; readonly retotal: number; readonly dropItem: boolean }
   | { readonly kind: 'bulk-update'; readonly total: number; readonly below: number }
-  | { readonly kind: 'bulk-delete-items'; readonly order: number };
+  | { readonly kind: 'bulk-delete-items'; readonly order: number }
+  | { readonly kind: 'tag-order'; readonly order: number; readonly tag: number }
+  | { readonly kind: 'untag-order'; readonly link: number };
 
 export type SaveGraphStep = Extract<WriteStep, { readonly kind: 'save-graph' }>;
 
@@ -55,6 +57,8 @@ const writeStep: fc.Arbitrary<WriteStep> = fc.oneof(
   fc.record({ kind: fc.constant('save-graph' as const), client: row, total: amount, retotal: amount, dropItem: fc.boolean() }),
   fc.record({ kind: fc.constant('bulk-update' as const), total: amount, below: amount }),
   fc.record({ kind: fc.constant('bulk-delete-items' as const), order: row }),
+  fc.record({ kind: fc.constant('tag-order' as const), order: row, tag: row }),
+  fc.record({ kind: fc.constant('untag-order' as const), link: row }),
 );
 
 const readStep: fc.Arbitrary<ReadStep> = fc.record({
