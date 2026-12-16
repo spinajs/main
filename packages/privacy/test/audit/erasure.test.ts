@@ -6,13 +6,14 @@ import type { AuditAppend, StoredAuditEvent, TrailConfig } from '@spinajs/audit'
 import { MemoryAuditReader, MemoryAuditStore } from '@spinajs/audit/testing';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { Orm } from '@spinajs/orm';
+import { Orm, QueryMiddleware, UpdateQueryBuilder } from '@spinajs/orm';
+import type { QueryBuilder } from '@spinajs/orm';
 import { runInTenant } from '@spinajs/tenancy';
 
 import { ErasureFailed, privacy } from '../../src/index.js';
 import type { ErasureReport } from '../../src/index.js';
 import { Member } from '../models/tenancy.js';
-import { NewsletterTag } from '../models/erase.js';
+import { NewsletterTag, RemoteNote } from '../models/erase.js';
 import { Newsletter, Order, OrderNote, User } from '../models/shop.js';
 import { auditOptions, eventsOf } from '../support/audit.js';
 import { boot, shutdown } from '../support/db.js';
@@ -270,5 +271,39 @@ describe('privacy/audit: two tenants', function () {
       ['update', 'members:42', true],
     ]);
     expect(events('globex').map((e) => [e.action, e.dataSubject, e.redacted])).to.deep.eq([['update', 'members:42', false]]);
+  });
+});
+
+let failUsers = false;
+
+class FailsUserWrites extends QueryMiddleware {
+  public beforeQueryExecution(query: QueryBuilder): void {
+    if (failUsers && query instanceof UpdateQueryBuilder && query.Model?.name === 'User') throw new Error('users table locked');
+  }
+}
+
+describe('privacy/audit: an erasure that failed before the subject', function () {
+  this.timeout(30000);
+
+  after(shutdown);
+
+  it("forgets the events of the rows that committed and keeps users:42's, whose row remains", async () => {
+    await boot({ ...auditOptions({ register: (c) => c.register(FailsUserWrites).as(QueryMiddleware) }), extra: RemoteNote });
+    await User.insert({ Id: 42, Email: 'ann@example.com', Name: 'Ann' });
+    await RemoteNote.insert({ Id: 1, UserId: 42, Text: 'remote' });
+    await recordOn('history');
+    failUsers = true;
+    try {
+      const err = await erasureFailure(42);
+      expect(err.message).to.match(/users table locked/);
+    } finally {
+      failUsers = false;
+    }
+    const driver = (await DI.resolve(Orm)).Connections.get('sqlite');
+    if (!driver) throw new Error('no sqlite connection');
+    const [user] = await driver.select<Record<string, unknown>[]>().from('users').where('Id', 42);
+    expect(user).to.include({ Email: 'ann@example.com' });
+    expect(redactedOf(eventsOf('history', 'remote_notes', '1'))).to.not.include(false);
+    expect(eventsOf('history', 'users', '42').filter((e) => e.action === 'update' && !e.redacted)).to.have.length(1);
   });
 });

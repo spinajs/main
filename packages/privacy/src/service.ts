@@ -16,7 +16,7 @@ import { tellPrivacyListeners } from './listener.js';
 import { cascadePlan } from './plan.js';
 import type { ErasureReport } from './listener.js';
 import type { ErasurePlan, PersonalModels } from './plan.js';
-import { PersonalDataRegistry, dataSubjectKey } from './registry.js';
+import { PersonalDataRegistry, dataSubjectKey, subjectErased } from './registry.js';
 import { ModelRows } from './rows.js';
 import { PersonalDataScope, scopeOf, tenantScopeCheck } from './scope.js';
 import type { ErasureScope } from './scope.js';
@@ -38,17 +38,6 @@ export abstract class PrivacyService {
 }
 
 const described = (scope: ErasureScope): string => (scope.acrossTenants ? 'across tenants' : scope.tenant !== undefined ? `inside tenant ${scope.tenant}` : 'outside any tenant scope');
-
-/**
- * The subject's connection commits as late as it can, so a report whose subject step did not commit belongs to an
- * erasure that has to be rerun. A subject model without personal columns keeps its row and has no step of its own, nor
- * a connection that commits last: there every write has to have committed.
- */
-function subjectErased(registry: PersonalDataRegistry, report: ErasureReport): boolean {
-  const spec = registry.subject(report.subject.split(':')[0]);
-  if (registry.personal(spec.model) === undefined) return report.steps.some((s) => s.committed) && report.steps.every((s) => s.committed || s.action === 'shared');
-  return report.steps.some((s) => s.model === spec.id && (s.action === 'blank' || s.action === 'delete') && s.committed);
-}
 
 export function personalModelsOf(registry: PersonalDataRegistry): PersonalModels {
   return {
