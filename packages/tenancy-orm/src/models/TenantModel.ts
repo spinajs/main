@@ -1,3 +1,4 @@
+import { DI, token } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { Connection, CreatedAt, Json, Model, ModelBase, Primary, Set, UpdatedAt } from '@spinajs/orm';
 import type { TenantPlacement, TenantState } from '@spinajs/tenancy';
@@ -78,10 +79,15 @@ export class TenantModel extends ModelBase<TenantModel> {
   public async writeSuspension(to: 'active' | 'suspended', suspension: TenantSuspension | null): Promise<boolean> {
     if (to === 'active') this.assertDeletionNotStarted();
     const from: TenantState = to === 'suspended' ? 'active' : 'suspended';
-    const result = await TenantModel.update({ state: to, suspension, updated_at: DateTime.utc() }).where('id', this.id).where('state', from);
+    const result = await (this.constructor as typeof TenantModel).update({ state: to, suspension, updated_at: DateTime.utc() }).where('id', this.id).where('state', from);
     if (result.RowsAffected !== 1) return false;
     this.state = to;
     this.suspension = suspension;
     return true;
   }
 }
+
+/** The tenant table's model class: register a subclass under it to extend the model, before the Orm resolves. */
+export const TENANT_MODEL = token<typeof TenantModel>('tenancy-orm:TenantModel');
+
+DI.register(() => TenantModel).asToken(TENANT_MODEL);
