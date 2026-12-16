@@ -96,7 +96,7 @@ describe('migrate-up for the tenants', function () {
     await expect(defaults.resolveMigration('kappa', 'LcpDocuments_2026_12_01_00_00_01', 'applied')).to.be.rejectedWith(Error);
   });
 
-  it('tenant:migrate-resolve records a FAILED migration of one tenant schema as rolled back, and leaves the other tenants', async () => {
+  it('tenant:migrate-resolve records a FAILED migration of one tenant schema as rolled back or applied, and leaves the other tenants', async () => {
     await lifecycle.provision({ id: 'kappa', slug: 'kappa', name: 'Kappa' });
     await lifecycle.provision({ id: 'iota', slug: 'iota', name: 'Iota' });
     for (const schema of ['t_kappa', 't_iota']) {
@@ -114,5 +114,15 @@ describe('migrate-up for the tenants', function () {
     };
     expect(await read('t_kappa')).to.deep.eq([[null, true]]);
     expect(await read('t_iota')).to.deep.eq([['boom', false]]);
+
+    await command.execute('iota', 'LcpDocuments_2026_12_01_00_00_01', { applied: true });
+
+    expect(lines.pop()).to.eq('iota: LcpDocuments_2026_12_01_00_00_01 is recorded as applied');
+    const finished = async (schema: string): Promise<unknown> => {
+      const rows: { FinishedAt: unknown; RolledBackAt: unknown }[] = await placed.base.executeOnDb(`SELECT "FinishedAt", "RolledBackAt" FROM ${schema}.${MIGRATION_TABLE_NAME} WHERE "Migration" = 'LcpDocuments_2026_12_01_00_00_01'`, [], QueryContext.Select);
+      return rows.map((r) => [r.FinishedAt !== null, r.RolledBackAt !== null]);
+    };
+    expect(await finished('t_iota')).to.deep.eq([[true, false]]);
+    expect(await finished('t_kappa')).to.deep.eq([[false, true]]);
   });
 });
