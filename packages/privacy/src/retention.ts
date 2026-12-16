@@ -58,8 +58,9 @@ interface Run {
   readonly batch: number;
   readonly now: number;
   readonly log: Log;
-  /** On the global run: whether the model is a tenant model, whose rows it cannot reach. */
+  /** Whether a model's rows lie outside the run: a tenant model on the global run, a global model on a tenant run. */
   readonly outOfReach: (model: string) => boolean;
+  readonly scope: RetentionOptions['scope'];
 }
 
 type Write = () => Promise<number>;
@@ -89,11 +90,14 @@ function expiriesOf(spec: PersonalModelSpec): Expiry[] {
 /** Rule 10 of the cascade plan for the rows a retention deletes: every edge into the model gets nullified, or blocks. */
 function inwardEdges(run: Run, spec: PersonalModelSpec): NullifyStep[] {
   const edges = run.graph.edges.filter((e) => e.to === spec.id);
-  const tenant = edges.filter((e) => run.outOfReach(e.from));
-  if (tenant.length > 0) {
-    const what = tenant.map((e) => `${e.from}.${e.column}`).join(', ');
+  const across = edges.filter((e) => run.outOfReach(e.from));
+  if (across.length > 0) {
+    const what = across.map((e) => `${e.from}.${e.column}`).join(', ');
+    const many = across.length > 1;
     throw new PrivacyConfigError(
-      `privacy: retention cannot delete ${spec.id} rows on the global run: the tenant model${tenant.length > 1 ? 's' : ''} ${what} reference${tenant.length > 1 ? '' : 's'} them, and the global run reads no tenant's rows; blank ${spec.id} instead (erase: 'blank') or make it a tenant model`,
+      run.scope === 'global'
+        ? `privacy: retention cannot delete ${spec.id} rows on the global run: the tenant model${many ? 's' : ''} ${what} reference${many ? '' : 's'} them, and the global run reads no tenant's rows; blank ${spec.id} instead (erase: 'blank') or make ${spec.id} a tenant model`
+        : `privacy: retention cannot delete ${spec.id} rows inside a tenant: the global model${many ? 's' : ''} ${what} reference${many ? '' : 's'} them, and their keys can name rows of other tenants; blank ${spec.id} instead (erase: 'blank') or make ${many ? 'them tenant models' : `${across[0].from} a tenant model`}`,
     );
   }
   const blocked = edges.filter((e) => e.nullable !== true);
@@ -289,7 +293,8 @@ export async function applyRetention(options: RetentionOptions): Promise<Retenti
   const rows = new ModelRows(await DI.resolve(Orm), batch);
   const run: Run = { rows, graph: graphFromOrm(rows.models()), registry, batch, now: (options.now ?? new Date()).getTime(),
     log: DI.resolve(Log, ['privacy']),
-    outOfReach: (model) => options.scope === 'global' && scope.isTenantModel(rows.model(model)),
+    scope: options.scope,
+    outOfReach: (model) => scope.isTenantModel(rows.model(model)) !== (options.scope === 'tenant'),
   };
   const models = registry.personalModels().filter((spec) => expiriesOf(spec).length > 0 && scope.isTenantModel(spec.model) === (options.scope === 'tenant'));
 
