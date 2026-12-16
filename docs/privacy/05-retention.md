@@ -2,7 +2,8 @@
 
 A personal column marked with a `retention` is blanked that long after its row was created; the rows of a model marked
 `@PersonalData.Model({ erase: 'delete', retention })` are deleted. `applyRetention()` does it once; the subpath
-`@spinajs/privacy/scheduler` runs it daily.
+`@spinajs/privacy/scheduler` runs it daily, and `@spinajs/privacy/tenancy/scheduler` runs it inside each tenant for the
+tenant models.
 
 ```ts
 import { CreatedAt, Model, ModelBase, Primary } from '@spinajs/orm';
@@ -64,9 +65,9 @@ Per model, with its retention:
    keys are read again: a row still expired and not erased (a filter of the caller kept it from the write), or a row
    still referencing a deleted row (also one written since the read), fails the model and rolls its transaction back.
 4. `retained` is told to the `PrivacyListener`s, awaited, with the keys of the written rows as text
-   (`{ type: 'retained', model, table, keys }`); the coming `@spinajs/privacy/audit` forgets their history with it. They
-   are told after the commit: a failing listener fails the model, and its rows stay written, so the result can name a
-   model in both `blanked` and `failed`.
+   (`{ type: 'retained', model, table, keys }`); `@spinajs/privacy/audit` forgets their history with it
+   ([Audit trail](08-audit.md#retention)). They are told after the commit: a failing listener fails the model, and its
+   rows stay written, so the result can name a model in both `blanked` and `failed`.
 
 A column retention blanks that column only; a model retention blanks every personal column of the row, or deletes it. A row
 past both a model retention of an `erase: 'delete'` model and a column retention is deleted, not blanked first.
@@ -82,7 +83,7 @@ Before deleting rows, retention looks at every model with a relation into the de
 
 | The referencing key | Retention |
 | --- | --- |
-| nullable (`NewsletterTag.NewsletterId`) | sets it to `NULL` first, whoever's row holds it; a row refreshed since the read then fails the model and rolls that back. On another connection it runs in its own transaction just before the delete, from keys read again, so only a row refreshed in between loses the reference, and nothing reports it |
+| nullable (`NewsletterTag.NewsletterId`) | sets it to `NULL` first, whoever's row holds it, inside the delete's transaction and only for the rows still expired when it reads them there; a row refreshed between that read and the delete whose references it set to `NULL` fails the model, and the nullify rolls back; a refreshed row without references is kept. On another connection it runs in its own transaction just before the delete, from keys read again, so only a row refreshed in between loses the reference. The run then fails the model with those rows and the referencing rows set to `NULL`, also when the model fails for another reason, so the references can be restored by hand; the model's other rows stay deleted and it shows in both `deleted` and `failed` |
 | `NOT NULL` | fails the model: `references-deleted-rows` |
 | nullability unknown (table info not loaded) | fails the model: `unknown-nullability` |
 | held by a tenant model, for a model of the global run | fails the model before any write: the global run reads no tenant's rows, so it could not clear them. Blank the deleted model instead (`erase: 'blank'`, which also makes erasure blank its rows rather than delete them) or make the deleted model a tenant model |
@@ -124,8 +125,34 @@ export default {
 ```
 
 The task runs `applyRetention({ scope: 'global' })`: the personal models that are not tenant models. The run's result is
-stored on the run, a failed run's too. Tenant models need a run inside each tenant, which a coming
-`@spinajs/privacy/tenancy/scheduler` schedules.
+stored on the run, a failed run's too.
+
+## Tenant models
+
+A tenant model's statements run inside one tenant only, so its retention runs once inside each tenant:
+
+```ts
+import '@spinajs/tenancy/scheduler'; // the tenant source: which tenants are active
+import '@spinajs/privacy/scheduler'; // privacy.retention: the models that are not tenant models
+import '@spinajs/privacy/tenancy/scheduler'; // privacy.retention.tenants: the tenant models, inside each tenant
+```
+
+`PrivacyTenantRetentionTask` (`privacy.retention.tenants`) runs every 24 hours on the leader, like `privacy.retention`,
+with `tenancy: 'each'`; a `scheduler.schedules` entry named `privacy.retention.tenants` overrides its timing. The
+scheduler runs one instance inside every active tenant, and each runs `applyRetention({ scope: 'tenant' })`, the
+tenant models of that tenant only. A suspended tenant has no instance: its expired rows stay until it is active again,
+and its first run is then the next occurrence. The subpath imports `@spinajs/privacy/tenancy`, so tenant models are told apart
+whenever the task is declared. Without a tenant source the scheduler logs an error at boot and the task never runs. An
+app with tenancy but no scheduler imports `@spinajs/privacy/tenancy` alone.
+
+```ts
+@Tenant()
+@Model('shipments')
+export class Shipment extends ModelBase<Shipment> {
+  @PersonalData({ category: 'address', retention: '7y' }) public DeliveryAddress: string | null;
+}
+// Inside acme, the run blanks acme's shipments older than seven years; globex's rows wait for globex's run.
+```
 
 ## Configuration
 
