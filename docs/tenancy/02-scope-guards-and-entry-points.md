@@ -140,6 +140,18 @@ A second hook of `@spinajs/tenancy/queue`, `TenantInitiatorQueueHook` (order -40
 `TenantAccess.canEnter(initiator, tenant)` for a job with `runAs: 'initiator'` and fails it with
 `PermanentJobFailure('tenant_forbidden')` when the initiator may no longer enter the tenant.
 
+With the defaults, every `runAs: 'initiator'` job handled in a tenant fails this way. authz-queue's
+`StampedInitiatorPrincipalFactory` rebuilds the initiator from the stamp alone (type, id and ceiling), so the principal
+has no attributes, and `PrincipalAttributeTenantAccess` refuses a principal without `attributes.tenants`. Pick one of
+two remedies:
+
+- Register an `InitiatorPrincipalFactory` that reloads the user, so the principal the job runs as carries
+  `attributes.tenants` again. `UserInitiatorPrincipalFactory` from `@spinajs/users/queue` is one; it keeps the
+  attributes your user principal has.
+- Use a `TenantAccess` that reads membership from somewhere other than the principal's attributes. For example,
+  `AuthzTenantAccess` from `@spinajs/tenancy-orm/authz` asks authz for `tenant:enter` on `tenant:<id>`
+  ([Tenant admission and access](04-admission-and-access.md)).
+
 ## Related
 
 - [Tenant scope](01-tenant-scope.md): the scope and the store keys guards protect.
