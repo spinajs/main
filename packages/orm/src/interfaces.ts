@@ -3,7 +3,7 @@ import type { JoinMethod, Op, SqlOperator } from './enums.js';
 import type { QueryBuilder } from './builders/base.js';
 import type { RawQuery } from './builders/raw.js';
 import type { SortOrder } from './enums.js';
-import type { ConcatExpression, IQueryStatement, OuterColumn, Wrap } from './statements.js';
+import type { ConcatExpression, IQueryStatement, OuterColumn, PolicyFilter, Wrap } from './statements.js';
 import type { ModelData, ModelDataWithRelationData, ModelDataWithRelationDataSearchable, PartialArray, PickRelations, Unbox, WhereFunction } from './types.js';
 import type { IOrmRelation } from './relations.js';
 import type { OrmDriver } from './driver.js';
@@ -1460,6 +1460,21 @@ export interface IWhereBuilder<T> {
   whereInSet<C extends ColumnRef<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>, val: unknown[]): this;
   whereNotInSet(column: DeclaredColumn<Unbox<T>>, val: unknown[]): this;
   whereNotInSet<C extends ColumnRef<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>, val: unknown[]): this;
+  /** `column` equals, as text, one element of the JSON array of strings in the transaction-local session setting `setting`; wrap a non-text column with `Wrapper.Text()`. */
+  whereInSessionList(column: DeclaredColumn<Unbox<T>> | Wrap, setting: string): this;
+  whereInSessionList<C extends ColumnRef<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>, setting: string): this;
+  /** The columns equal, as text, the fields of one object of the JSON array in `setting`; `where` names field values that object must have. */
+  whereInSessionRecords(fields: Readonly<Record<string, DeclaredColumn<Unbox<T>> | Wrap>>, setting: string, where?: Readonly<Record<string, string>>): this;
+  whereInSessionRecords<const F extends Readonly<Record<string, ColumnRef<Unbox<T>> | Wrap>>>(fields: F & NoInfer<{ readonly [K in keyof F]: F[K] extends Wrap ? F[K] : LiteralColumn<Unbox<T>, F[K]> }>, setting: string, where?: Readonly<Record<string, string>>): this;
+  /** The text of the transaction-local session setting `setting` is `value`. */
+  whereSessionSetting(setting: string, value: string): this;
+  /** `column` equals the text of the transaction-local session setting `setting`; an unset or empty setting matches no row. */
+  whereColumnIsSessionSetting(column: DeclaredColumn<Unbox<T>> | Wrap, setting: string): this;
+  whereColumnIsSessionSetting<C extends ColumnRef<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>, setting: string): this;
+  /** The database user running the statement is a member of `role`, directly or through other roles. */
+  whereMemberOfRole(role: string): this;
+  /** `table` has a row level security policy that `filter` keeps; `whereNot()` around it asks for none. */
+  wherePolicyExists(table: string, filter?: PolicyFilter): this;
   /** `left <op> right` over two columns; `right` may be `outer(column)`, a column of an enclosing query, or `concat(...)` of values and columns. */
   whereColumn(left: DeclaredColumn<Unbox<T>> | Wrap, operator: Op, right: DeclaredColumn<Unbox<T>> | Wrap | OuterColumn | ConcatExpression): this;
   whereColumn<C extends ColumnRef<Unbox<T>>, R extends ColumnRef<Unbox<T>>>(left: LiteralColumn<Unbox<T>, C> | Wrap, operator: Op, right: LiteralColumn<Unbox<T>, R> | Wrap | OuterColumn | ConcatExpression): this;
@@ -1468,6 +1483,12 @@ export interface IWhereBuilder<T> {
   /** `column = value` byte for byte on every dialect, trailing spaces included; an index on `column` is still sought. */
   whereExactly(column: DeclaredColumn<Unbox<T>>, value: string): this;
   whereExactly<C extends ColumnRef<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>, value: string): this;
+  /**
+   * `column` holds a datetime the driver reads back as a valid date: not NULL, and not a value the database keeps but the
+   * converter cannot read (an infinity, a zero day, malformed text). `whereNot()` of it finds the NULL and the unreadable values.
+   */
+  whereReadableDatetime(column: DeclaredColumn<Unbox<T>>): this;
+  whereReadableDatetime<C extends ColumnRef<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>): this;
 
   // join-scoped conditions - land in relation JOIN ON clause instead of parent WHERE
   whereOnJoin(callback: WhereFunction<T>): this;
@@ -1928,6 +1949,21 @@ export abstract class DropViewCompiler implements IQueryCompiler {
 
 @NewInstance()
 export abstract class CreateViewCompiler implements IQueryCompiler {
+  public abstract compile(): ICompilerOutput;
+}
+
+@NewInstance()
+export abstract class CreatePolicyCompiler implements IQueryCompiler {
+  public abstract compile(): ICompilerOutput;
+}
+
+@NewInstance()
+export abstract class DropPolicyCompiler implements IQueryCompiler {
+  public abstract compile(): ICompilerOutput;
+}
+
+@NewInstance()
+export abstract class RowSecurityCompiler implements IQueryCompiler {
   public abstract compile(): ICompilerOutput;
 }
 

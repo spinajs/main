@@ -1,9 +1,13 @@
 import { CliCommand, Command, Argument } from '@spinajs/cli';
 import { Logger, Log } from '@spinajs/log-common';
 import { _rm } from '../fp.js';
-import { ensureProviders } from './fs.js';
+import { fsService } from '../index.js';
 
-@Command('fs-rm', 'Deletes a file or directory ( recursively ) from a filesystem')
+@Command({
+  nameAndArgs: 'fs-rm',
+  description: 'Deletes a file or directory ( recursively ) from a filesystem',
+  dependencies: [fsService],
+})
 @Argument('fs', true, 'Name of filesystem to use')
 @Argument('path', true, 'Path to remove ( relative to selected fs base dir )')
 export class FsRmCommand extends CliCommand {
@@ -11,8 +15,6 @@ export class FsRmCommand extends CliCommand {
   protected Log: Log;
 
   public async execute(fsName: string, path: string): Promise<void> {
-    await ensureProviders();
-
     try {
       await _rm(path, fsName);
       this.Log.success({ path, fsName }, 'Removed ${path} from filesystem ${fsName}');

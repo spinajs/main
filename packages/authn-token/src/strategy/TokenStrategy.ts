@@ -114,6 +114,7 @@ export class TokenStrategy extends AuthenticationStrategy {
       ...(v.ceiling !== undefined ? { ceiling: v.ceiling } : {}),
       ...(v.delegation !== undefined ? { delegation: v.delegation } : {}),
       ...(v.profile !== undefined ? { attributes: { profile: v.profile } } : {}),
+      ...(v.token.tenant !== undefined ? { tenant: v.token.tenant } : {}),
     };
   }
 

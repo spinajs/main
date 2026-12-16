@@ -26,6 +26,7 @@ import type { TokenCacheConfig, ValidatedToken } from './cache.js';
 import { TokenOwnerResolver } from './owner-resolver.js';
 import { TokenProfilePolicy } from './profile-policy.js';
 import { PROFILE_REFUSED } from './profile-hook.js';
+import { ambientTenant, isTokenTenant } from './tenant.js';
 
 const MAX_NAME_LENGTH = 128;
 const MAX_TOKEN_CACHE_SECONDS = 300;
@@ -348,6 +349,7 @@ export class DbTokenService extends TokenService {
     const generated = await this.Generator.generate();
     this.checkGenerated(generated?.Plaintext);
 
+    const tenant = ambientTenant();
     const token = new AccessToken({
       Name: name,
       Token: generated.Hash,
@@ -358,6 +360,7 @@ export class DbTokenService extends TokenService {
       user_id: rowId,
       ...(profile !== undefined ? { Profile: profile } : {}),
       ...(scope !== undefined ? { Scope: scope } : {}),
+      ...(tenant !== undefined ? { Tenant: tenant } : {}),
     });
     await token.insert();
 
@@ -392,7 +395,12 @@ export class DbTokenService extends TokenService {
       return [];
     }
 
-    const rows = await AccessToken.where('user_id', rowId).whereNull('RevokedAt');
+    const query = AccessToken.where('user_id', rowId).whereNull('RevokedAt');
+    const tenant = ambientTenant();
+    if (tenant !== undefined) {
+      query.where('Tenant', tenant);
+    }
+    const rows = await query;
     return rows.map((t) => this.recordOf(t, owner));
   }
 
@@ -417,7 +425,7 @@ export class DbTokenService extends TokenService {
       return false;
     }
 
-    const token = await this.revokeRow(id, now, rowId);
+    const token = await this.revokeRow(id, now, rowId, ambientTenant());
     if (!token) {
       return false;
     }
@@ -612,6 +620,28 @@ export class DbTokenService extends TokenService {
     return count;
   }
 
+  /**
+   * Revokes every live token bound to tenant `tenant`, for the deletion of a tenant; answers how many. Not part of the
+   * TokenService contract. Tokens bound across all tenants ('*') are not revoked by tenant.
+   */
+  public async revokeTenant(tenant: string, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef }): Promise<number> {
+    if (tenant === '*' || !isTokenTenant(tenant)) {
+      throw new InvalidArgument(`authn-token: ${JSON.stringify(tenant)} is not a tenant id; the tokens bound across all tenants are not revoked by tenant`);
+    }
+    const now = this.nowOf(ctx);
+    const result = await AccessToken.update({ RevokedAt: DateTime.fromMillis(now) as DateTime<true> })
+      .where('Tenant', tenant)
+      .whereNull('RevokedAt');
+    const count = this.affected(result);
+    if (count > 0) {
+      // The cache evicts by token id or owner, and a tenant's tokens span owners.
+      await this.changed({ kind: 'all' });
+    }
+
+    await this.publish(ctx, now, 'token.revoke', null, { tenant, count }, opts?.actor);
+    return count;
+  }
+
   /** A credential's holder revoking it is never refused: its hooks only observe. */
   public async revokeByPlaintext(raw: string, ctx: AuthnContext): Promise<boolean> {
     return this.runHooked('authn.token.selfRevoke', { ctx }, () => this.revokeByPlaintextNow(raw, ctx), { mutable: [], refusable: false });
@@ -693,6 +723,11 @@ export class DbTokenService extends TokenService {
     const scope = storedScope(token.Scope, agent);
     // An agent acts with its owner's roles narrowed by its scope; a row that also pins roles or a profile was edited.
     if (scope === null || (agent && ((token.Roles ?? []).some(isNonEmptyString) || !!token.Profile))) {
+      return fail('invalid_credentials');
+    }
+    // Read as no binding, a hand-written value would let the token act in every tenant.
+    const bound: unknown = token.Tenant;
+    if (bound !== undefined && bound !== null && !isTokenTenant(bound)) {
       return fail('invalid_credentials');
     }
 
@@ -796,6 +831,7 @@ export class DbTokenService extends TokenService {
       expiresAt: toDate(t.ExpiresAt) ?? createdAt,
       ...(lastUsedAt !== null ? { lastUsedAt } : {}),
       ...(t.LastUsedIp ? { lastUsedIp: t.LastUsedIp } : {}),
+      ...(isTokenTenant(t.Tenant) ? { tenant: t.Tenant } : {}),
     };
   }
 
@@ -891,14 +927,22 @@ export class DbTokenService extends TokenService {
     if (rowId === null) {
       return null;
     }
-    return (await AccessToken.where('Uuid', id).where('user_id', rowId).whereNull('RevokedAt').first()) ?? null;
+    const query = AccessToken.where('Uuid', id).where('user_id', rowId).whereNull('RevokedAt');
+    const tenant = ambientTenant();
+    if (tenant !== undefined) {
+      query.where('Tenant', tenant);
+    }
+    return (await query.first()) ?? null;
   }
 
-  /** Revokes the live token `id`, of the owner's row when `rowId` is given; null when this call revoked nothing. */
-  protected async revokeRow(id: string, now: number, rowId?: number): Promise<AccessToken | null> {
+  /** Revokes the live token `id`, of the owner's row when `rowId` is given and of tenant `tenant` when given; null when this call revoked nothing. */
+  protected async revokeRow(id: string, now: number, rowId?: number, tenant?: string): Promise<AccessToken | null> {
     const query = AccessToken.where('Uuid', id).whereNull('RevokedAt');
     if (rowId !== undefined) {
       query.where('user_id', rowId);
+    }
+    if (tenant !== undefined) {
+      query.where('Tenant', tenant);
     }
     const token = await query.first();
     if (!token) {

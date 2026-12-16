@@ -3,7 +3,7 @@ import type { AuditPinnedHead, AuditSubject, AuditTamper, AuditUncoveredRow, Aud
 import { InvalidOperation } from '@spinajs/exceptions';
 import type { OrmDriver, SelectQueryBuilder } from '@spinajs/orm';
 
-import { erasureRecords, rowsOf, toStored } from '../rows.js';
+import { DATA_SUBJECT_TYPE, erasureRecords, rowsOf, toStored } from '../rows.js';
 import type { AuditRow } from '../rows.js';
 import { keylessUpToFor, sealConfig } from './config.js';
 import type { SealKey } from './config.js';
@@ -46,6 +46,7 @@ interface Checked {
   readonly digest: string;
   readonly redacted: boolean;
   readonly subject: AuditSubject | undefined;
+  readonly dataSubject: string | undefined;
   readonly at: number;
 }
 
@@ -80,7 +81,7 @@ function check(row: AuditRow, seal: AuditSeal): Checked | AuditTamper {
   }
   const kept = storedHash(row);
   if (!stored.redacted && kept !== undefined && kept !== payloadHash(stored.data)) return tamper(seal, 'payload', stored.seq);
-  return { seq: stored.seq, digest: rowDigest(row, stored), redacted: stored.redacted, subject: stored.subject, at: stored.at.getTime() };
+  return { seq: stored.seq, digest: rowDigest(row, stored), redacted: stored.redacted, subject: stored.subject, dataSubject: stored.dataSubject, at: stored.at.getTime() };
 }
 
 function* choices(n: number, k: number, from = 0): Generator<number[]> {
@@ -187,7 +188,24 @@ interface Vouched {
 // An erasure record counts only where a seal vouches for it, or in the tail while a genuine one could still be unsealed.
 const vouched = (erasure: StoredAuditEvent, v: Vouched): boolean => (erasure.seq <= v.verifiedTo && !v.uncovered.has(erasure.seq)) || (erasure.seq > v.sealedTo && erasure.at.getTime() >= v.freshFrom);
 
-/** The redacted events that no vouched-for `erasure` record of their subject, at or after them, explains. */
+// The latest vouched erasure record (`forgetDataSubject`'s, subject type 'data_subject') of each data subject. whereIn
+// follows the column collation, so the match is made again in JS, byte for byte.
+async function dataSubjectErasures(driver: OrmDriver, table: string, redactions: readonly Checked[], v: Vouched): Promise<Map<string, number>> {
+  const people = [...new Set(redactions.flatMap((r) => (r.dataSubject === undefined ? [] : [r.dataSubject])))];
+  const erasedAt = new Map<string, number>();
+  // spinajs-orm-ignore ORM102: deliberate batching, one SELECT per SUBJECT_CHUNK erased data subjects
+  for (let i = 0; i < people.length; i += SUBJECT_CHUNK) {
+    const chunk = people.slice(i, i + SUBJECT_CHUNK);
+    const select = driver.select().from(table).where(erasureRecords).whereExactly('subject_type', DATA_SUBJECT_TYPE).whereIn('data_subject', chunk);
+    for (const erasure of rowsOf(await select).map(toStored)) {
+      if (erasure.dataSubject === undefined || !chunk.includes(erasure.dataSubject) || !vouched(erasure, v)) continue;
+      erasedAt.set(erasure.dataSubject, Math.max(erasedAt.get(erasure.dataSubject) ?? Number.NEGATIVE_INFINITY, erasure.at.getTime()));
+    }
+  }
+  return erasedAt;
+}
+
+/** The redacted events that no vouched-for `erasure` record of their subject or of their data subject, at or after them, explains. */
 async function unexplained(driver: OrmDriver, table: string, redactions: readonly Checked[], v: Vouched): Promise<number[]> {
   const subjects = [...new Map(redactions.flatMap((r) => (r.subject === undefined ? [] : [[keyOf(r.subject), r.subject] as const]))).values()];
   const erasedAt = new Map<string, number>();
@@ -202,7 +220,9 @@ async function unexplained(driver: OrmDriver, table: string, redactions: readonl
       erasedAt.set(key, Math.max(erasedAt.get(key) ?? Number.NEGATIVE_INFINITY, erasure.at.getTime()));
     }
   }
-  return redactions.filter((r) => !(r.at <= (erasedAt.get(keyOf(r.subject)) ?? Number.NEGATIVE_INFINITY))).map((r) => r.seq);
+  const personErasedAt = await dataSubjectErasures(driver, table, redactions, v);
+  const explained = (r: Checked): boolean => r.at <= (erasedAt.get(keyOf(r.subject)) ?? Number.NEGATIVE_INFINITY) || (r.dataSubject !== undefined && r.at <= (personErasedAt.get(r.dataSubject) ?? Number.NEGATIVE_INFINITY));
+  return redactions.filter((r) => !explained(r)).map((r) => r.seq);
 }
 
 /**

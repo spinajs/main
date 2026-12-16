@@ -29,13 +29,14 @@ Boot fails when:
 | `throttleKeys(credentials, ctx)` | The keys this attempt counts against. A per-request strategy derives them from the credential's stable id (a token id, a key id), never from the raw secret |
 | `verify(credentials, ctx)` | Returns a `StrategyOutcome`. It must take the same time for an unknown account as for a known one |
 
-`StrategyOutcome` is `{ ok: false, reason, retryAfterSeconds? }` or `{ ok: true, method, identity | external, ceiling?, delegation?, attributes? }`:
+`StrategyOutcome` is `{ ok: false, reason, retryAfterSeconds? }` or `{ ok: true, method, identity | external, ceiling?, delegation?, attributes?, tenant? }`:
 
 - exactly one of `identity` (an `IdentityRef`) and `external` (an `ExternalSubject` the core links to an identity);
 - `method` becomes `AuthnFacts.method`. `DefaultMfaPolicy` asks for MFA only when it is `password`;
 - `ceiling` narrows what the principal may do (a token's roles or scope);
 - `delegation` makes the principal act on behalf of another identity (agent tokens);
 - `attributes` reach `Principal.attributes`. Set only keys your strategy owns, from server-side records or validated claims.
+- `tenant` binds a per-request credential to a tenant (a tenant id, `'*'` across all tenants): it becomes `AuthnFacts.tenant`, which `@spinajs/tenancy-http` compares with the admitted tenant. Set it only from a server-side record. An interactive login ignores it: its session is bound by the issuer. A `tenant` that is not a non-empty string counts as a broken strategy.
 
 A `reason` must be one of `invalid_credentials`, `unsupported_credentials`, `expired`, `revoked`, `not_linked`, `throttled`. Any other shape counts as a broken strategy and fails the attempt.
 

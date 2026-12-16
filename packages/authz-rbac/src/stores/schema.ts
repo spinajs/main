@@ -4,6 +4,7 @@ import { DEFAULT_ASSIGNMENTS_TTL_SECONDS, DEFAULT_MAX_CACHED_SUBJECTS, DEFAULT_R
 import { DEFAULT_MAX_SET_DEPTH, MAX_SET_DEPTH_LIMIT } from '../membership/closure.js';
 import { DEFAULT_GROUP_PRINCIPAL } from '../model/sets/resolver.js';
 import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+import { TAG_SEPARATOR } from './tag-separator.js';
 
 /** The shortest authz.rbac.links.secret, the HMAC key of share link tokens. */
 export const LINK_SECRET_MIN_LENGTH = 32;
@@ -30,7 +31,7 @@ const grant = {
         relation: { anyOf: [name, stringList] },
         on: { type: 'array', items: closed({ type: name, id: { type: 'string' } }, ['type']) },
         fields: closed({ read: stringList, write: stringList, hide: stringList }),
-        requiresTag: name,
+        requiresTag: { ...name, pattern: `^[^${TAG_SEPARATOR}]+$` },
         grantedAt: stringList,
       },
       ['permission'],

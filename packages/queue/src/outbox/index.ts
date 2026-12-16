@@ -6,3 +6,4 @@ export * from './errors.js';
 export * from './store.js';
 export * from './writer.js';
 export * from './relay.js';
+export * from './forget.js';

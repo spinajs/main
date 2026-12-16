@@ -7,14 +7,15 @@ import { SocketConnectionContext, SocketException } from '@spinajs/http-socket';
 import type { ISocketHandshake } from '@spinajs/http-socket';
 import { Log, Logger } from '@spinajs/log';
 import type { Principal } from '@spinajs/principal';
-import { TENANCY_DEFAULTS, TenantUnavailable, admitTenant, applyTenantScope, isTenantId, tenantScopeOf } from '@spinajs/tenancy';
+import { TENANCY_DEFAULTS, TenantUnavailable, admitTenant, applyTenantScope, tenantScopeOf } from '@spinajs/tenancy';
 import type { TenantResolver, TenantScope } from '@spinajs/tenancy';
 import { resolveTenant } from './admission.js';
+import { TenantSocketSweep, storedTenant } from './socket-sweep.js';
 import { requestHost } from './host.js';
 // a socket-only app imports only this entry, and its connections' idempotency keys must stay in their tenant too
 import './idempotency.js';
 import { tenantResolvers } from './resolvers.js';
-import { assertSessionTenant } from './session.js';
+import { assertCredentialTenant } from './credential.js';
 import type { TenantRequestSource } from './source.js';
 
 const NO_PROXY: ProxyTrust = Object.freeze({ hops: 0 });
@@ -31,18 +32,10 @@ export function socketSource(handshake: ISocketHandshake, principal: Principal, 
   return { host, headers, params: {}, principal, session: undefined };
 }
 
-/** The tenant id of a stored connection context's tenant scope; undefined for no scope and the all-tenants scope. */
-function storedTenant(context: Readonly<Record<string, unknown>>): string | undefined {
-  const scope: unknown = context.Tenant;
-  if (scope === null || typeof scope !== 'object' || Reflect.get(scope, 'kind') !== 'tenant') return undefined;
-  const tenant: unknown = Reflect.get(scope, 'tenant');
-  const id: unknown = tenant !== null && typeof tenant === 'object' ? Reflect.get(tenant, 'id') : undefined;
-  return isTenantId(id) ? id : undefined;
-}
-
 /**
  * Resolves the tenant of a connection once, in the handshake. The scope is kept in the connection's context, which
- * http-socket copies into the fresh store of every call; it is not checked again while the connection lives.
+ * http-socket copies into the fresh store of every call; TenantSocketSweep ends the connection once the tenant is no
+ * longer active, and a recovered connection is admitted again (restorable).
  */
 @Injectable(SocketConnectionContext)
 export class TenantSocketContext extends SocketConnectionContext {
@@ -67,7 +60,10 @@ export class TenantSocketContext extends SocketConnectionContext {
 
   public async establish(handshake: ISocketHandshake, principal: Principal): Promise<Readonly<Record<string, unknown>>> {
     const context: { Tenant?: TenantScope } = {};
-    applyTenantScope(context, await this.scopeOf(handshake, principal));
+    const scope = await this.scopeOf(handshake, principal);
+    // Started by the first socket bound to a tenant, so a process without one runs no sweep.
+    if (scope?.kind === 'tenant') await this.Container.resolve(TenantSocketSweep);
+    applyTenantScope(context, scope);
     return context;
   }
 
@@ -77,7 +73,9 @@ export class TenantSocketContext extends SocketConnectionContext {
     if (tenant === undefined) return true;
     try {
       await admitTenant(tenant, principal, this.Container);
+      assertCredentialTenant(principal, tenant);
       assertSessionTenant(principal, tenant);
+      await this.Container.resolve(TenantSocketSweep);
       return true;
     } catch (err) {
       if (!(err instanceof TenantUnavailable)) this.Log.warn({ error: err, tenant }, 'Socket recovery refused: the tenant registry failed to look up tenant ${tenant}');
@@ -98,7 +96,7 @@ export class TenantSocketContext extends SocketConnectionContext {
     try {
       const tenant = await resolveTenant(await this.chain, socketSource(handshake, principal, this.Header, await this.trust), this.Container);
       if (!tenant) return undefined;
-      assertSessionTenant(principal, tenant.id);
+      assertCredentialTenant(principal, tenant.id);
       return tenantScopeOf(tenant);
     } catch (err) {
       if (!(err instanceof TenantUnavailable)) throw err;

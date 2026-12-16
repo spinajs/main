@@ -18,12 +18,13 @@
    | `ExpiresAt` is set and later than `ctx.now` | `expired` |
    | `Kind` is `pat`, `service` or `agent` | `invalid_credentials` |
    | the stored `Scope` is well-formed and agrees with `Kind`; an agent row has no roles and no profile | `invalid_credentials` |
+   | a stored `Tenant` is `NULL` (no tenant), a tenant id or `'*'`; an empty string is refused | `invalid_credentials` |
    | `TokenOwnerResolver.refOf(user_id)` finds the owner | `invalid_credentials` |
    | `IdentityStore.status(owner)` is existing, active, not banned, not deleted | `invalid_credentials` |
    | a pinned `Profile` is still in `TokenProfilePolicy.allowedProfiles(owner)` | `invalid_credentials` |
 
 6. On success `validate` answers the identity, `method: 'token'`, the ceiling, the profile, the delegation for an agent token, and the `TokenRecord`. What each one holds is in [Token roles, scopes and agent tokens](03-token-scopes.md).
-7. `TokenStrategy` stamps the last use (see [Last-use stamp](#last-use-stamp)), then returns the outcome: `identity`, `method: 'token'`, `ceiling`, `delegation`, and `attributes: { profile }` for a pinned token. The `TokenRecord` is not passed on.
+7. `TokenStrategy` stamps the last use (see [Last-use stamp](#last-use-stamp)), then returns the outcome: `identity`, `method: 'token'`, `ceiling`, `delegation`, and `attributes: { profile }` for a pinned token, and `tenant` for a token bound to a tenant. The `TokenRecord` is not passed on.
 8. The core resets the throttle key and turns the result into a `Principal` with `authn.method = 'token'` and `authn.strategy = 'token'`. No session is issued.
 
 The caller sees the same HTTP 401 for every failure; the reason (`revoked`, `expired`, `invalid_credentials`) goes to audit only. See [Authentication flow](../authn/01-authentication-flow.md).

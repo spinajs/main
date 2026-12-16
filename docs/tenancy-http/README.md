@@ -20,6 +20,7 @@ For sockets, install `@spinajs/http-socket` too (an optional peer dependency) an
 | [`TenantMiddleware` and route declarations](02-tenant-middleware.md) | The route middleware that sets the scope before the policy gate; `@TenantRoute()`, `@NoTenant()`, `@AllTenants(reason)`; the `TenantRefused` answer |
 | [Tenant of a socket connection](03-sockets.md) | `TenantSocketContext`: one tenant per connection, resolved in the handshake and copied into every call |
 | [Configuration](04-configuration.md) | Every `tenancy.http.*` key: the chain, the header, the base domains, the refusal status |
+| [Admin routes](05-admin-routes.md) | `@spinajs/tenancy-http/admin`: `TenantsAdmin` under `/tenants` to create, list, suspend, resume, migrate, export and delete tenants, set their domains and settings, and add and remove members |
 
 ## Recipes
 

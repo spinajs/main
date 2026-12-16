@@ -6299,6 +6299,14 @@
       "count": 1
     }
   },
+  "packages/orm/src/builders/schema/policy.ts": {
+    "@typescript-eslint/no-empty-object-type": {
+      "count": 1
+    },
+    "@typescript-eslint/no-unsafe-declaration-merging": {
+      "count": 2
+    }
+  },
   "packages/orm/src/builders/schema/schema.ts": {
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 1

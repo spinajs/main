@@ -32,8 +32,8 @@ Errors: no `IdentifierQuoter` registration fails on the first query. `SqlLiteral
 | `NaN`, `Infinity` | throws `InvalidArgument` |
 | `boolean` | `quoteBoolean()`: `1` / `0` |
 | `string` | `quoteString()`: `'...'` with `'` doubled |
-| `Date`, luxon `DateTime` | `quoteDate()`: the connection's `DatetimeValueConverter.toDB()` result, then `quoteString()`; an invalid date throws |
-| anything else | throws `InvalidArgument` |
+| `Date`, luxon `DateTime` | `quoteDate()`: `dateText()`, the connection's `DatetimeValueConverter.toDB()` result, then `quoteString()`; an invalid date throws |
+| anything else | throws `InvalidArgument` (`PostgresLiteralQuoter` also writes arrays) |
 
 It is `@Inject(Container)`: its constructor takes the container, to resolve the `DatetimeValueConverter`.
 

@@ -108,6 +108,7 @@ graphify-out/
 !/docs/audit-http/
 !/docs/audit-orm/
 !/docs/audit-scheduler/
+!/docs/audit-workflow/
 !/docs/authn/
 !/docs/authn-cache/
 !/docs/authn-http/
@@ -203,6 +204,7 @@ graphify-out/
 !/docs/orm-sqlite/
 !/docs/orm-threading/
 !/docs/principal/
+!/docs/privacy/
 !/docs/queue/
 !/docs/queue-amqp-transport/
 !/docs/queue-http-progress/

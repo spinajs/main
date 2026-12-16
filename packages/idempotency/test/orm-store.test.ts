@@ -36,4 +36,12 @@ describe('OrmIdempotencyStore (sqlite)', function () {
     expect(row.State).to.equal('running');
     expect(row.Reply).to.equal(null);
   });
+
+  it('writes the tenant of a claim that takes over an expired record', async () => {
+    const store = await emptyStore();
+    await IdempotencyKeyModel.insert({ Key: 'k', Namespace: 'n', Fingerprint: null, State: 'running', Token: 't', LeaseUntil: 1, Reply: null, ExpiresAt: null, CreatedAt: 0, Tenant: null });
+
+    expect((await store.claim('k', { leaseMs: 60_000, now: 10, tenant: 'acme' })).state).to.equal('claimed');
+    expect(await store.forgetTenant('acme', 10)).to.equal(1);
+  });
 });

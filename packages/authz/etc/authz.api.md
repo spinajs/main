@@ -237,7 +237,7 @@ export interface AdminContext {
 
 ```ts
 import type { ResourceType } from "./principal.js";
-/** The kinds of authz state the changelog records (G15). `column`: a relation column of an access resource row. */
+/** The kinds of authz state the changelog records (G15). `column`: a relation column of an access resource row; `acl`: a row of a resource adapter's access list (`fs_acl`). */
 export declare const CHANGE_KINDS: readonly [
     "tuple",
     "assignment",
@@ -245,7 +245,8 @@ export declare const CHANGE_KINDS: readonly [
     "rule",
     "policy",
     "attribute",
-    "column"
+    "column",
+    "acl"
 ];
 export type ChangeKind = (typeof CHANGE_KINDS)[number];
 /** `put` replaces what the key held, `add` and `remove` create and delete it. */
@@ -338,7 +339,8 @@ const CHANGE_KINDS = Object.freeze([
     "rule",
     "policy",
     "attribute",
-    "column"
+    "column",
+    "acl"
 ] as const);
 ```
 
@@ -588,7 +590,7 @@ export interface Decision {
     readonly validUntil?: Date;
     readonly domain: string;
     readonly trace?: Trace;
-    /** UUIDv7 of a top-level denial, set while a DecisionTap is registered; its DecisionRecord and 403 carry it. */
+    /** UUIDv7 of a top-level decision (allow or deny), set while a DecisionTap is registered; the id of its DecisionRecord when the log keeps it, and of a denial's 403. */
     readonly id?: string;
 }
 /** A permit with nothing left to settle: a residual (a relation or a resource.* condition the subject did not settle) makes it no permit yet. */
@@ -1380,7 +1382,7 @@ export interface AuthnFacts {
         readonly provider: string;
         readonly sid?: string;
     };
-    /** The tenant scope the session was issued, rotated, elevated or reissued in: a tenant id, '*' across all tenants; absent when bound to none. */
+    /** The tenant the session or per-request credential is bound to: a tenant id, '*' across all tenants; absent when bound to none. */
     readonly tenant?: string;
 }
 

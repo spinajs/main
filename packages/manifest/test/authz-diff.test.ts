@@ -50,6 +50,16 @@ describe('diffAuthz', () => {
     expect(summary(route(access('note:admin')), route(access('note:read')))).to.deep.equal([['changed', 'route GET /notes', false, true, 'access (note:admin) -> (note:read)']]);
   });
 
+  it('reads access groups as alternatives: an open group leaves the entry unguarded', () => {
+    const orAnonymous: PolicyRef[][] = [...access('note:read'), [{ type: 'AllowAnonymous', options: [] }]];
+    expect(summary(command(access('note:read')), command(orAnonymous))).to.deep.equal([['changed', 'socket-command notes.add', false, true, 'access (note:read) -> (note:read) OR (AllowAnonymous)']]);
+    expect(summary(command(orAnonymous), command(access('note:read')))).to.deep.equal([['changed', 'socket-command notes.add', true, false, 'access (note:read) OR (AllowAnonymous) -> (note:read)']]);
+  });
+
+  it('ignores an empty access group, which the route builder drops', () => {
+    expect(summary(command(access('note:read')), command([...access('note:read'), []]))).to.deep.equal([['changed', 'socket-command notes.add', false, false, 'access (note:read) -> (note:read) OR ()']]);
+  });
+
   it('a pure strengthening is not: a requirement added, an alternative removed', () => {
     const either: PolicyRef[][] = [...access('note:read'), ...access('note:audit')];
     expect(summary(command(access('note:read')), command(access('note:read', 'note:write'))).map((c) => c[3])).to.deep.equal([false]);

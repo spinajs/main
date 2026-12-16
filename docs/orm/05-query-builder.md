@@ -112,6 +112,7 @@ Insert, update, delete and truncate builders resolve with whatever the dialect d
 | `where(column, 'like', LikeLiteral.contains(text))`, `LikeLiteral.startsWith(text)`, `LikeLiteral.endsWith(text)` | `column LIKE ? ESCAPE '~'`, bound `%text%`, `text%` or `%text` | Every character of `text` is literal (`%`, `_`, `~`, and `[` on MSSQL). Case variants match as the dialect's `LIKE` decides: SQLite, and MySQL / MSSQL under a case-insensitive collation, match them; PostgreSQL does not. A relation (`'Customer.Name'`) or aggregate column works as for any `where()`. A `LikeLiteral` with another operator throws `InvalidArgument`; text that is not a string throws `InvalidArgument`. A plain string operand of `like` stays a raw pattern. |
 | `whereStartsWith(column, prefix)` | dialect prefix test | Every character of `prefix` is literal (`%`, `_`, `~`, and `[`, `*`, `?` where the dialect reads them). Case variants match only where the dialect's test follows a column collation that ignores case (MySQL, MSSQL); PostgreSQL and SQLite never match them. A prefix that is not a string throws `InvalidArgument` when the query compiles. |
 | `whereExactly(column, value)` | `(column = ? AND <dialect exact equality>)` | Byte for byte on every dialect: case, accent and trailing-space variants never match, whatever the column collation (MySQL's `_bin` collations and MSSQL's `=` ignore trailing spaces). The plain equality stays so an index on `column` is still sought; the second part is the connection's `SqlExpressions.equalsExactly()`. A value that is not a string throws `InvalidArgument` when the query compiles. |
+| `whereReadableDatetime(column)` | `<dialect readable datetime test>` | The datetime column holds a value the driver reads back as a valid date. A value the database stores but the converter cannot read does not match: a PostgreSQL `infinity` or a date past JavaScript's range, a MySQL zero day or month, SQLite text the converter does not parse. NULL never matches, so `whereNot(function () { this.whereReadableDatetime(column); })` finds the NULL and the unreadable values. The SQL is the connection's `SqlExpressions.readableDatetime()`; a driver without it throws `NotSupported` when the query compiles. |
 | `whereOnJoin(callback)` | conditions from `callback` | In a populated relation they go to the relation's `JOIN ... ON`; on a root query they act as `WHERE`. |
 | `clearWhere()` | | Drops every where statement. |
 
@@ -129,6 +130,49 @@ Take any `IWhereBuilder` or `IOrderByBuilder` and the model descriptor (`Model.g
 | `orderByPk(builder, descriptor, order)` | One `ORDER BY` term per key column. Returns `false` when the model has no primary key. |
 
 All four except `orderByPk` throw `OrmException` for a model without a primary key. A composite value is an array in key order or an object keyed by column name.
+
+#### Conditions on session settings
+
+Four conditions read a setting that `ConnectionSessionSettings` set for the transaction. They are meant for SQL the database stores and runs later for every session, such as a row level security policy. Postgres and PGlite only; other drivers throw `NotSupported` when the query compiles.
+
+| Method | Setting holds | Emits on PostgreSQL |
+| --- | --- | --- |
+| `whereInSessionList(column, setting)` | a JSON array of strings, `["a", "b"]` | `column IN (SELECT jsonb_array_elements_text(...))` |
+| `whereInSessionRecords(fields, setting, where?)` | a JSON array of objects, `[{ "type": "user", "id": "7" }]` | `(col1, col2) IN (SELECT e->>'type', e->>'id' FROM jsonb_array_elements(...) AS e WHERE e->>'kind' = ?)` |
+| `whereSessionSetting(setting, value)` | text | `current_setting(setting, true) = ?` |
+| `whereColumnIsSessionSetting(column, setting)` | text | `column = NULLIF(current_setting(setting, true), '')` |
+
+```ts
+query.whereInSessionList('OwnerKey', 'app.subject_keys');
+query.whereInSessionRecords({ type: 'OwnerType', id: Wrapper.Text('OwnerId') }, 'app.principals', { tenant: 't1' });
+query.whereSessionSetting('app.bypass', 'on');
+query.whereColumnIsSessionSetting('TenantId', 'app.tenant');
+```
+
+Both list conditions compare text, since the setting holds JSON strings: wrap a non-text column with `Wrapper.Text()`, or Postgres fails on a uuid or integer column. `fields` maps a field of each object to a column. `where` names field values the object must have; they are bound. Columns are qualified like `whereColumn()` columns. An unset or empty list setting is an empty list and matches no row. `whereColumnIsSessionSetting()` compares the column with the setting's text, so it needs `Wrapper.Text()` on a uuid or integer column too; a wrapped column can no longer use an index on it. An unset or empty setting matches no row. A setting name is a dotted identifier (`app.user`) and a field name an identifier; anything else, or `whereInSessionRecords()` with no field, throws `InvalidArgument`.
+
+#### Conditions on the database role and the policy catalog
+
+Two more conditions read the database, not a setting the application sends, so a session cannot claim them. Like the session conditions they suit SQL the database stores, such as a row level security policy.
+
+| Method | True when | Emits on PostgreSQL |
+| --- | --- | --- |
+| `whereMemberOfRole(role)` | the database user running the statement is a member of `role`, directly or through other roles | `pg_has_role(?, 'MEMBER')` |
+| `wherePolicyExists(table, { permissive?, except? })` | `table` has a row level security policy that the filter keeps | `EXISTS (SELECT 1 FROM pg_catalog.pg_policy WHERE polrelid = ?::regclass ...)` |
+
+```ts
+// the all-tenants switch counts only for members of app_ops
+query.where(function () {
+  this.whereSessionSetting('app.tenant_all', 'on').whereMemberOfRole('app_ops');
+});
+
+// no permissive policy on invoice other than invoice_open
+query.whereNot(function () {
+  this.wherePolicyExists('invoice', { permissive: true, except: ['invoice_open'] });
+});
+```
+
+The role test is on `current_user`, which inside a `SECURITY DEFINER` function is the function's owner. A superuser is a member of every role. A role that does not exist makes the statement fail when the condition is evaluated; Postgres does not check it at `CREATE POLICY`. `permissive: true` counts only permissive policies, `false` only restrictive ones, unset both; `except` leaves policies out by name. For "no such policy" wrap the condition in `whereNot()`. `table` is a table name, not schema-qualified, resolved through the search path when the statement runs (when the policy is created, inside a policy); a table that does not exist fails the statement. An empty role or table name, an `except` that is not a list of non-empty names, or a `permissive` that is not a boolean throws `InvalidArgument`. Postgres and PGlite only; other drivers throw `NotSupported`.
 
 ### Columns and aggregates
 
@@ -471,9 +515,9 @@ query.Context.relationSync; // { readonly relation: string; readonly owner: Cons
 
 `query.Context.relationSync` names the relation list that built a statement: `relation` is the relation's property name on the owner, `owner` the owner's model class. It is set on the statements a [relation list's](06-relations.md) `sync()` or `update()` builds itself: the many-to-many select of existing links, the one-to-many orphan delete or soft-delete stamp and the many-to-many orphan delete of junction rows. It is `undefined` on every other builder, the member and junction inserts of `sync()` included (members are inserted through `ModelBase.insert`, links through a plain insert on the junction model). A `clone()` of such a statement carries it, like the rest of the builder's context. It is there in the `sync()` callback (`this.Context.relationSync`) and from `beforeQueryExecution` on, not in `afterQueryCreation`, which runs inside the builder's constructor.
 
-`query.Context.unconfined` names the code that built a statement on rows no scope can confine, for the refusal: an audit trail's table holds the events of every tenant. `@spinajs/audit-orm` sets it on the reads of a trail asked with `allScopes: true`, `readDecisionRecord` of `@spinajs/authz-orm` on its read. A package that confines statements to a scope refuses such a statement inside a narrower one: `@spinajs/tenancy-orm` throws `NotSupported` inside a tenant ([What is refused](../tenancy-orm/02-tenant-models.md#what-is-refused)). Set it on a statement of your own that reads or changes the rows of every tenant.
+`query.Context.unconfined` names the code that built a statement on rows no scope can confine, for the refusal: an audit trail's table holds the events of every tenant. `@spinajs/audit-orm` sets it on the reads of a trail asked with `allScopes: true`. A package that confines statements to a scope refuses such a statement inside a narrower one: `@spinajs/tenancy-orm` throws `NotSupported` inside a tenant ([What is refused](../tenancy-orm/02-tenant-models.md#what-is-refused)). Set it on a statement of your own that reads or changes the rows of every tenant.
 
-`query.Context.scopedBy` names the column in which each row of the statement's table records the scope it was written in, such as an audit trail's `tenant`. `@spinajs/audit-orm` sets it on the other reads and the erasures of a trail. A package that confines statements to a scope filters such a statement to its own rows: `@spinajs/tenancy-orm` appends `column = <tenant id>` inside a tenant ([What is confined](../tenancy-orm/02-tenant-models.md#what-is-confined)). With `unconfined` also set, the statement is refused.
+`query.Context.scopedBy` names the column in which each row of the statement's table records the scope it was written in, such as an audit trail's `tenant`. `@spinajs/audit-orm` sets it on the other reads and the erasures of a trail, `readDecisionRecord` of `@spinajs/authz-orm` on its read of the decision log (`tenant`). A package that confines statements to a scope filters such a statement to its own rows: `@spinajs/tenancy-orm` appends `column = <tenant id>` inside a tenant ([What is confined](../tenancy-orm/02-tenant-models.md#what-is-confined)). With `unconfined` also set, the statement is refused.
 
 ### Builder context
 

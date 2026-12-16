@@ -81,6 +81,12 @@ export class OutboxStore {
     return this.lease.release(target(claim.row), claim.owner, claim.epoch);
   }
 
+  /** Deletes the claimed row instead of publishing it, fenced by its claim. */
+  public async drop(claim: OutboxClaim): Promise<boolean> {
+    const r = await this.driver.del().from(OUTBOX_TABLE).where(this.lease.fenced(target(claim.row), claim.owner, claim.epoch));
+    return rowsAffected(r) === 1;
+  }
+
   public async markFailed(claim: OutboxClaim, failure: OutboxFailure): Promise<boolean> {
     const r = await this.driver
       .update()

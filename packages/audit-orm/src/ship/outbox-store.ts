@@ -1,12 +1,12 @@
 import { AuditConfigError, AuditNotSupported, AuditReader, AuditStore, AuditWriteFailed } from '@spinajs/audit';
-import type { AuditAppend, AuditFilter, AuditPinnedHead, AuditRedaction, AuditSubject, AuditVerifyReport, StoredAuditEvent, TrailConfig } from '@spinajs/audit';
+import type { AuditAppend, AuditFilter, AuditPinnedHead, AuditRedaction, AuditSubject, AuditSubjectsRedaction, AuditVerifyReport, StoredAuditEvent, TrailConfig } from '@spinajs/audit';
 import { DI, Injectable } from '@spinajs/di';
 import { Log } from '@spinajs/log-common';
 import type { OrmDriver } from '@spinajs/orm';
 
 import { insertForWrite, joinsCallerOn, quoted, writeDriver } from '../orm-store.js';
 import { findConnection } from '../rows.js';
-import { blankBuffered, bufferRows } from './outbox.js';
+import { blankBuffered, blankBufferedDataSubject, blankBufferedSubjects, bufferRows } from './outbox.js';
 import { distinctConnections, namedService } from './services.js';
 import { AUDIT_OUTBOX_TABLE, AUDIT_TRAIL_WIDTH } from './table.js';
 
@@ -25,30 +25,63 @@ export class ShippedAuditReader extends AuditReader {
   }
 
   /** A `source` that is no connection here names a shipping application's connection: only the destination holds its events. */
-  redact(trail: TrailConfig, subject: AuditSubject, source?: string): Promise<number> {
-    return this.erase(trail, subject, source, source === undefined ? undefined : findConnection(source));
+  async redact(trail: TrailConfig, subject: AuditSubject, source?: string): Promise<number> {
+    let pending = 0;
+    for (const driver of await this.buffers(source)) pending += await blankBuffered(driver, trail.name, subject);
+    return pending + (await this.shipped.redact(trail, subject, source));
+  }
+
+  override async *redactEach(trail: TrailConfig, subject: AuditSubject, source?: string): AsyncGenerator<AuditRedaction> {
+    const connection = await this.recordOn(trail, source);
+    yield { connection, redacted: await this.redact(trail, subject, source) };
+  }
+
+  async redactDataSubject(trail: TrailConfig, dataSubject: string, source?: string): Promise<number> {
+    let pending = 0;
+    for (const driver of await this.buffers(source)) pending += await blankBufferedDataSubject(driver, trail.name, dataSubject);
+    return pending + (await this.shipped.redactDataSubject(trail, dataSubject, source));
+  }
+
+  override async *redactDataSubjectEach(trail: TrailConfig, dataSubject: string, source?: string): AsyncGenerator<AuditRedaction> {
+    const connection = await this.recordOn(trail, source);
+    yield { connection, redacted: await this.redactDataSubject(trail, dataSubject, source) };
+  }
+
+  /** The buffered and the shipped count of each subject, added. */
+  async redactSubjects(trail: TrailConfig, type: string, ids: readonly string[], source?: string): Promise<ReadonlyMap<string, number>> {
+    const total = new Map<string, number>();
+    const add = (counts: ReadonlyMap<string, number>): void => counts.forEach((n, id) => total.set(id, (total.get(id) ?? 0) + n));
+    for (const driver of await this.buffers(source)) add(await blankBufferedSubjects(driver, trail.name, type, ids));
+    add(await this.shipped.redactSubjects(trail, type, ids, source));
+    return total;
+  }
+
+  override async *redactSubjectsEach(trail: TrailConfig, type: string, ids: readonly string[], source?: string): AsyncGenerator<AuditSubjectsRedaction> {
+    const connection = await this.recordOn(trail, source);
+    yield { connection, redacted: await this.redactSubjects(trail, type, ids, source) };
   }
 
   /**
-   * The erasure record of a foreign `source` is buffered on the trail's connection, where the queue consumer looks for
-   * pending erasures. A foreign name the destination holds nothing under may be a mistyped connection: it is logged.
+   * Where the erasure record goes. The record of a foreign `source` is buffered on the trail's connection, where the
+   * queue consumer looks for pending erasures. A foreign name the destination holds nothing under may be a mistyped
+   * connection: it is logged.
    */
-  override async *redactEach(trail: TrailConfig, subject: AuditSubject, source?: string): AsyncGenerator<AuditRedaction> {
-    const local = source === undefined ? undefined : findConnection(source);
-    const foreign = source !== undefined && local === undefined;
-    if (foreign && (await this.shipped.list(trail, { source, order: 'asc', limit: 1 })).length === 0) {
+  private async recordOn(trail: TrailConfig, source: string | undefined): Promise<string | undefined> {
+    if (source === undefined || findConnection(source) !== undefined) return source;
+    if ((await this.shipped.list(trail, { source, order: 'asc', limit: 1 })).length === 0) {
       DI.resolve(Log, ['audit-ship']).warn({ trail: trail.name, source }, 'audit: forget on trail ${trail} names source ${source}, which is neither a connection of this application nor a source the destination holds events of; nothing was erased under it');
     }
-    yield { connection: foreign ? undefined : source, redacted: await this.erase(trail, subject, source, local) };
+    return undefined;
   }
 
-  /** `local` is the connection `source` names here, if any; without a `source` every connection that buffers. */
-  private async erase(trail: TrailConfig, subject: AuditSubject, source: string | undefined, local: OrmDriver | undefined): Promise<number> {
-    let pending = 0;
+  /** The buffers an erasure reaches: the connection `source` names here, if any; without a `source` every connection that buffers. */
+  private async buffers(source: string | undefined): Promise<OrmDriver[]> {
+    const local = source === undefined ? undefined : findConnection(source);
+    const found: OrmDriver[] = [];
     for (const driver of source === undefined ? distinctConnections() : local === undefined ? [] : [local]) {
-      if (await driver.schema().tableExists(AUDIT_OUTBOX_TABLE)) pending += await blankBuffered(driver, trail.name, subject);
+      if (await driver.schema().tableExists(AUDIT_OUTBOX_TABLE)) found.push(driver);
     }
-    return pending + (await this.shipped.redact(trail, subject, source));
+    return found;
   }
 
   prune(trail: TrailConfig, before: Date, source?: string): Promise<number> {

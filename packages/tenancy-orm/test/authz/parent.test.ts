@@ -4,7 +4,8 @@ import chaiAsPromised from 'chai-as-promised';
 
 import { AuthzConfigError, AuthzContributor, SYSTEM, runWithPrincipal } from '@spinajs/authz';
 import { AccessResource, AncestorRecord, entryOf, rebuildNodes } from '@spinajs/authz-orm';
-import { Connection, Model, ModelBase, Primary } from '@spinajs/orm';
+import { Connection, Migration, Model, ModelBase, OrmMigration, Primary } from '@spinajs/orm';
+import type { OrmDriver } from '@spinajs/orm';
 import { DI } from '@spinajs/di';
 import { tenantRecord } from '@spinajs/tenancy';
 
@@ -40,6 +41,24 @@ class LeaseB extends ModelBase<LeaseB> {
   public Id: number;
 
   public tenant_id: string;
+}
+
+// The deletion's authz part (lifecycle.test.ts) reads the rows of every tenant @AccessResource model of the process.
+@Migration('default')
+export class TenancyAuthzParentTest_2026_12_02_00_00_00 extends OrmMigration {
+  public async up(connection: OrmDriver): Promise<void> {
+    for (const name of ['lease', 'lease_b']) {
+      await connection.schema().createTable(name, (table) => {
+        table.int('Id').primaryKey();
+        table.string('tenant_id', 64).notNull();
+      });
+    }
+  }
+
+  public async down(connection: OrmDriver): Promise<void> {
+    await connection.schema().dropTable('lease');
+    await connection.schema().dropTable('lease_b');
+  }
 }
 
 describe('the tenant parent of a tenant model that is an @AccessResource', function () {
