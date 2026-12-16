@@ -1,14 +1,14 @@
 import { SYSTEM, runWithPrincipal } from '@spinajs/authz';
-import { Injectable } from '@spinajs/di';
+import { DI, Injectable } from '@spinajs/di';
 import { TenantUnavailable, admitTenant, currentTenant, runAcrossTenants, runInTenant } from '@spinajs/tenancy';
 import { InvitationAcceptance, InvitationRefused, TeamInvitation } from '@spinajs/teams';
 
-import { tenantModelOf } from '../registry.js';
+import { TenantModels } from '../tenant-models.js';
 
 const ACROSS_REASON = 'an invitation is found by its token hash before its tenant is known';
 
 async function tenantOfInvitation(tokenHash: string): Promise<string | undefined> {
-  const column = tenantModelOf(TeamInvitation)?.column;
+  const column = DI.resolve(TenantModels).of(TeamInvitation)?.column;
   const row = await TeamInvitation.where('token_hash', tokenHash).first();
   const tenant: unknown = row === undefined || column === undefined ? undefined : Reflect.get(row, column);
   return typeof tenant === 'string' && tenant !== '' ? tenant : undefined;

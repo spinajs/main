@@ -23,12 +23,15 @@ const acme = await lifecycle.provision({ id: 'acme', slug: 'acme', name: 'Acme L
 
 ## Provisioning
 
-The row is written in state `provisioning`, which `admitTenant` refuses. Then each `TenantSeeder` runs (step
-`seed:<name>`, by `order`, then by name, inside `runInTenant(id)`), and last the step `activate` makes the tenant
-`active`. Each finished step is written into the row's `lifecycle` column. A failed step leaves the tenant
+The row is written in state `provisioning`, which `admitTenant` refuses. With schema-mode models, the steps
+`placement` (`CREATE SCHEMA` on every connection that holds one, marked for this row) and `migrate` (the
+`PerPlacement` migrations, with the tenant's schema alone on the search path) run first, so a tenant is never `active`
+without its tables; a provisioning killed after its schema was created completes on the retry. Then each
+`TenantSeeder` runs (step `seed:<name>`, by `order`, then by name, inside `runInTenant(id)`), and last the step
+`activate` makes the tenant `active`. Each finished step is written into the row's `lifecycle` column. A failed step leaves the tenant
 `provisioning`, and its error reaches the caller (a seeder's error is wrapped in an `InvalidOperation` that names the
 seeder). Calling `provision()` again **with the same input** continues with the next step; another slug, name,
-domains or settings is refused (`InvalidArgument`), so is an active tenant (`ResourceDuplicated`), a suspended or
+placement, domains or settings is refused (`InvalidArgument`), so is an active tenant (`ResourceDuplicated`), a suspended or
 deleted one (`InvalidOperation`), and a slug or domain of another tenant (`ResourceDuplicated`). Two seeders with one
 `name` are refused before the row is written (`InvalidOperation`), and so are settings the configuration schema
 refuses at a path `tenancy.config.overridable` lists (`InvalidConfiguration`, from `checkTenantSettings`, which

@@ -7,7 +7,7 @@ import type { IDriverOptions, Orm, OrmDriver } from '@spinajs/orm';
 import { TENANT_MODEL } from '../models/TenantModel.js';
 import { refreshPlacedColumns } from '../placed-columns.js';
 import { placementName, tenantRouter } from '../placements.js';
-import { tenantModelOf } from '../registry.js';
+import { TenantModels } from '../tenant-models.js';
 
 const PLAIN_ID = /^[a-z0-9_]{1,61}$/;
 const RESERVED = new Set(['public', 'information_schema']);
@@ -83,10 +83,11 @@ export interface SchemaMigration {
 
 /** The tables of the schema-mode models on `base`: the only tables a tenant schema may share a name with the shared schema. */
 export function placedTablesOf(orm: Orm, base: OrmDriver): string[] {
+  const models = DI.resolve(TenantModels);
   return orm.Models.flatMap((info) => {
     const descriptor = extractModelDescriptor(info.type);
     const driver = descriptor?.Connection ? orm.Connections.get(descriptor.Connection) : undefined;
-    const placed = tenantModelOf(info.type)?.isolation === 'schema';
+    const placed = models.isolationOf(info.type) === 'schema';
     return placed && driver?.Options.Name === base.Options.Name && descriptor?.TableName ? [descriptor.TableName] : [];
   });
 }

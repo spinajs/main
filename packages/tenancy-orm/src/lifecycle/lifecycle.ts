@@ -1,7 +1,7 @@
 import { DI, Injectable } from '@spinajs/di';
 import { DbClock } from '@spinajs/durable';
 import { ConcurrencyConflict, InvalidArgument, InvalidOperation, NotSupported, ResourceDuplicated } from '@spinajs/exceptions';
-import { checkTenantSettings, isTenantId, tenantRef } from '@spinajs/tenancy';
+import { checkTenantSettings, isTenantId, tenantChanged, tenantRef, tenantRegistry } from '@spinajs/tenancy';
 import { Orm } from '@spinajs/orm';
 import type { TenantPlacement, TenantRecord } from '@spinajs/tenancy';
 import { DateTime } from 'luxon';
@@ -78,7 +78,7 @@ function sameInput(row: TenantModel, plan: ProvisionPlan): boolean {
 export class DefaultTenantLifecycle extends TenantLifecycle {
   public async provision(input: TenantProvisionInput): Promise<TenantRecord> {
     refuseTenantScope('provision');
-    const plan = this.planProvision(input);
+    const plan = await this.planProvision(input);
     await checkTenantSettings(plan.settings);
     const seeders = await tenantSeeders();
     const row = await DI.resolve(TENANT_MODEL).where('id', plan.id).first();
@@ -156,7 +156,7 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
       checkTenantSchema(placement.schema, bases);
     }
     if (input.settings !== undefined && !isRecord(input.settings)) throw new InvalidArgument('tenancy-orm: the settings of a tenant are an object', 'settings');
-    return { id, slug: input.slug, name, domains: normalizeDomains(input.domains ?? []), settings: storableSettings(id, input.settings ?? {}), placement: undefined };
+    return { id, slug: input.slug, name, domains: normalizeDomains(input.domains ?? []), settings: storableSettings(id, input.settings ?? {}), placement };
   }
 
   /** A retry repairs a provisioning that did not finish; it does not edit it. */
