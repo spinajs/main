@@ -14,7 +14,7 @@ import { storableSettings } from '../settings.js';
 import { canTransition } from '../state-machine.js';
 import { TenantStateService } from '../states.js';
 import { announce, inTenant, messageOf, reasonOf, refuseTenantScope } from './announce.js';
-import { TenantLifecycle, TenantSeeder } from './contracts.js';
+import { TenantLifecycle, TenantSeeder, TenantStateConflict } from './contracts.js';
 import type { ExportReport, MigrationReport, TenantProvisionInput } from './contracts.js';
 import { assertDomainsFree, normalizeDomains } from './domains.js';
 import { LIFECYCLE_LEASE_MS, claimLifecycle } from './lease.js';
@@ -67,17 +67,17 @@ async function tenantSeeders(): Promise<TenantSeeder[]> {
 
 function assertMigratable(row: TenantModel): void {
   if (row.state === 'active' || row.state === 'suspended') return;
-  throw new InvalidOperation(`tenancy-orm: tenant "${row.id}" is ${row.state}; ${row.state === 'provisioning' ? 'provision() migrates it' : 'a tenant on its way out is not migrated'}`);
+  throw new TenantStateConflict(`tenancy-orm: tenant "${row.id}" is ${row.state}; ${row.state === 'provisioning' ? 'provision() migrates it' : 'a tenant on its way out is not migrated'}`);
 }
 
 function assertExportable(row: TenantModel): void {
   if (row.state === 'active' || row.state === 'suspended') return;
-  throw new InvalidOperation(`tenancy-orm: tenant "${row.id}" is ${row.state}; only an active or suspended tenant is exported`);
+  throw new TenantStateConflict(`tenancy-orm: tenant "${row.id}" is ${row.state}; only an active or suspended tenant is exported`);
 }
 
 /** A deletion needs a tenant that no longer serves: suspended, deleting, or a provisioning that never served (P6). */
 function assertDeletable(row: TenantModel): void {
-  if (row.state === 'active') throw new InvalidOperation(`tenancy-orm: tenant "${row.id}" is active; suspend it first, a deletion cannot be undone`);
+  if (row.state === 'active') throw new TenantStateConflict(`tenancy-orm: tenant "${row.id}" is active; suspend it first, a deletion cannot be undone`);
 }
 
 function sameInput(row: TenantModel, plan: ProvisionPlan): boolean {
@@ -169,7 +169,7 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
     refuseTenantScope('resolving a migration');
     const row = await requireRow(id);
     // A provisioning tenant too: a migration that FAILED in its `migrate` step blocks every retry of provision().
-    if (row.state === 'deleting' || row.state === 'deleted') throw new InvalidOperation(`tenancy-orm: tenant "${id}" is ${row.state}; a tenant on its way out is not migrated`);
+    if (row.state === 'deleting' || row.state === 'deleted') throw new TenantStateConflict(`tenancy-orm: tenant "${id}" is ${row.state}; a tenant on its way out is not migrated`);
     const placement = row.toRecord().placement;
     if (placement === undefined) throw new InvalidOperation(`tenancy-orm: tenant "${id}" has no schema of its own; resolve its migrations with migrate-resolve`);
     await this.leased(id, async () => resolveTenantMigration(await DI.resolve(Orm), placement.schema, name, action));
@@ -262,7 +262,7 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
     const unfinished = row.lifecycleRecord().operation?.kind === 'provision';
     if (row.state === 'active' && !unfinished) throw new ResourceDuplicated(`tenancy-orm: tenant "${row.id}" exists and is active`);
     if (row.state !== 'provisioning' && !(row.state === 'active' && unfinished)) {
-      throw new InvalidOperation(`tenancy-orm: tenant "${row.id}" is ${row.state}; only a provisioning that did not finish is provisioned again`);
+      throw new TenantStateConflict(`tenancy-orm: tenant "${row.id}" is ${row.state}; only a provisioning that did not finish is provisioned again`);
     }
     if (!sameInput(row, plan)) throw new InvalidArgument(`tenancy-orm: tenant "${row.id}" is being provisioned with another slug, name, placement, domains or settings; retry with the input of the first call`, 'input');
   }
@@ -506,12 +506,12 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
         // A suspension whose process died before it announced the change is announced by the call that repeats it. Not
         // after a commit: nothing is written, and the refusal below would roll a caller transaction back with it.
         await tenantChanged(row.id);
-        throw new InvalidOperation(`tenancy-orm: tenant "${row.id}" is already suspended`);
+        throw new TenantStateConflict(`tenancy-orm: tenant "${row.id}" is already suspended`);
       }
-      if (!canTransition(row.state, to)) throw new InvalidOperation(`tenancy-orm: tenant "${row.id}" cannot go from ${row.state} to suspended`);
+      if (!canTransition(row.state, to)) throw new TenantStateConflict(`tenancy-orm: tenant "${row.id}" cannot go from ${row.state} to suspended`);
       return;
     }
-    if (row.state !== 'suspended') throw new InvalidOperation(`tenancy-orm: tenant "${row.id}" is ${row.state}; only a suspended tenant resumes`);
+    if (row.state !== 'suspended') throw new TenantStateConflict(`tenancy-orm: tenant "${row.id}" is ${row.state}; only a suspended tenant resumes`);
     row.assertDeletionNotStarted();
   }
 
@@ -544,7 +544,7 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
       const running = state.operation;
       // A deletion may take over a provisioning that failed for good; nothing else takes over.
       if (running !== undefined && running.kind !== kind && !(kind === 'delete' && running.kind === 'provision')) {
-        throw new InvalidOperation(`tenancy-orm: tenant "${id}" is in the middle of ${running.kind}; finish it before ${kind}`);
+        throw new TenantStateConflict(`tenancy-orm: tenant "${id}" is in the middle of ${running.kind}; finish it before ${kind}`);
       }
       const resumed = running?.kind === kind ? running : undefined;
       const done = new Set(resumed?.done ?? []);

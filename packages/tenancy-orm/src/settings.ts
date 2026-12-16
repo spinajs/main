@@ -1,6 +1,6 @@
 import { Config } from '@spinajs/configuration';
 import { DI, Injectable } from '@spinajs/di';
-import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
+import { InvalidArgument } from '@spinajs/exceptions';
 import {
   CLOSED_CONFIGURATION_ROOTS,
   OVERRIDABLE_PATH_PATTERN,
@@ -17,6 +17,7 @@ import { KeyedMutex, isPlainObject, jsonValue, withOwnPath, withoutOwnPath } fro
 import { DateTime } from 'luxon';
 
 import { announce } from './lifecycle/announce.js';
+import { TenantStateConflict } from './lifecycle/contracts.js';
 import { TENANT_MODEL } from './models/TenantModel.js';
 import type { TenantModel } from './models/TenantModel.js';
 
@@ -69,7 +70,7 @@ export class TenantSettingsService {
 
   private readonly writing = new KeyedMutex();
 
-  /** @throws InvalidArgument for a path that is not listed, a non-finite number or settings over 65,535 bytes of JSON, TenantMismatch inside another tenant's scope, InvalidOperation for a deleting or deleted tenant, InvalidConfiguration for a refused value */
+  /** @throws InvalidArgument for a path that is not listed, a non-finite number or settings over 65,535 bytes of JSON, TenantMismatch inside another tenant's scope, TenantStateConflict for a deleting or deleted tenant, InvalidConfiguration for a refused value */
   public async set(id: string, path: string, value: unknown): Promise<TenantRecord> {
     const segments = this.listedPath(path);
     const json = jsonForm(value, 'value');
@@ -102,7 +103,7 @@ export class TenantSettingsService {
 
   protected async writeNow(id: string, change: (settings: Settings) => Record<string, unknown>): Promise<TenantRecord> {
     const row = await this.current(id);
-    if (row.state === 'deleting' || row.state === 'deleted') throw new InvalidOperation(`tenancy-orm: tenant "${id}" is ${row.state}; its settings are not changed any more`);
+    if (row.state === 'deleting' || row.state === 'deleted') throw new TenantStateConflict(`tenancy-orm: tenant "${id}" is ${row.state}; its settings are not changed any more`);
     const next = change(isPlainObject(row.settings) ? row.settings : {});
     await checkTenantSettings(next);
     row.settings = next;
