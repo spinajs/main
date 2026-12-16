@@ -48,6 +48,21 @@ export class SubscriptionNote extends ModelBase<SubscriptionNote> {
   @BelongsTo(Subscription, 'SubscriptionEmail', 'Email') public Subscription: SingleRelation<Subscription>;
 }
 
+/** On the second connection: references a subscription by its Email, compared case-insensitively. */
+export class RemoteSubscriptionNote extends ModelBase<RemoteSubscriptionNote> {
+  @Primary() public Id: number;
+  public SubscriptionEmail: string | null;
+  @BelongsTo(Subscription, 'SubscriptionEmail', 'Email') public Subscription: SingleRelation<Subscription>;
+}
+
+export const RETENTION_REMOTE_MODELS: ReadonlyMap<ModelBaseClass, string> = new Map<ModelBaseClass, string>([[RemoteSubscriptionNote, 'remote_subscription_notes']]);
+
+export const RETENTION_REMOTE_TABLES: Readonly<Record<string, (t: TableQueryBuilder) => void>> = {
+  remote_subscription_notes: (t) => {
+    t.text('SubscriptionEmail').collation('NOCASE');
+  },
+};
+
 export const RETENTION_MODELS: ReadonlyMap<ModelBaseClass, string> = new Map<ModelBaseClass, string>([
   [Contact, 'contacts'],
   [CallLog, 'call_logs'],
