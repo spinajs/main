@@ -1,10 +1,11 @@
 import { AuditNotSupported, audit, trailNames } from '@spinajs/audit';
 import type { AuditTrail } from '@spinajs/audit';
 import { Config } from '@spinajs/configuration';
-import { Injectable } from '@spinajs/di';
+import { DI, Injectable } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 
 import { PrivacyListener } from '../listener.js';
+import { PersonalDataRegistry, subjectErased } from '../registry.js';
 import type { AuditErasureOutcome, ErasureReport, PrivacyEvent, PrivacyListenerResult } from '../listener.js';
 
 // Not the reserved ERASURE pair of @spinajs/audit, and recorded without a dataSubject, so a later forgetDataSubject of
@@ -62,7 +63,10 @@ export class PrivacyAuditRecorder extends PrivacyListener {
       const { outcome } = await this.forget(undefined, new Map([[event.table, [...event.keys]]]));
       return { audit: outcome };
     }
-    const { outcome, redacted } = await this.forget(event.subject, keysByTable(event.report));
+    // erase() tells the committed part of a failed erasure too: until the subject's own step commits, the person's rows
+    // remain, so only the events of the rows already written are forgotten.
+    const reached = subjectErased(await DI.resolve(PersonalDataRegistry), event.report);
+    const { outcome, redacted } = await this.forget(reached ? event.subject : undefined, keysByTable(event.report));
     const data = { redacted, partial: outcome.partial.map((p) => p.trail), notErasable: outcome.notErasable.map((n) => n.trail) };
     await audit().record({ kind: 'custom', action: ERASURE_ACTION, subject: { type: 'data_subject', id: event.subject }, data }, { onFailure: 'reject' });
     return { audit: outcome };

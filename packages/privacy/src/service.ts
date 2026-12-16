@@ -16,7 +16,7 @@ import { tellPrivacyListeners } from './listener.js';
 import { cascadePlan } from './plan.js';
 import type { ErasureReport } from './listener.js';
 import type { ErasurePlan, PersonalModels } from './plan.js';
-import { PersonalDataRegistry, dataSubjectKey } from './registry.js';
+import { PersonalDataRegistry, dataSubjectKey, subjectErased } from './registry.js';
 import { ModelRows } from './rows.js';
 import { PersonalDataScope, scopeOf, tenantScopeCheck } from './scope.js';
 import type { ErasureScope } from './scope.js';
@@ -31,7 +31,8 @@ export abstract class PrivacyService {
   public abstract erase(subject: SubjectRef, options?: EraseOptions): Promise<ErasureReport>;
   /**
    * Tells the `erased` listeners again with the committed steps of `report` (from ErasureFailed.report): the operator's
-   * retry after an audit failure. Refused outside the tenant scope the report was made in.
+   * retry after an audit failure. Refused outside the tenant scope the report was made in, for a dry run, and when the
+   * subject's own step did not commit: those erasures are rerun, not replayed.
    */
   public abstract forgetAudit(report: ErasureReport): Promise<ErasureReport>;
 }
@@ -104,6 +105,10 @@ export class DefaultPrivacyService extends PrivacyService {
     // A report read back from JSON (the CLI's --report file) may lack what the type promises.
     const replayed: Partial<ErasureReport> = report;
     if (replayed.scope === undefined) throw new PrivacyConfigError(`privacy: the report of ${report.subject} has no scope; replay a report erase() returned`);
+    if (report.dryRun) throw new PrivacyConfigError(`privacy: the report of ${report.subject} is a dry run; rerun the erasure without dryRun instead of replaying it`);
+    if (!subjectErased(await DI.resolve(PersonalDataRegistry), report)) {
+      throw new PrivacyConfigError(`privacy: the subject's step in the report of ${report.subject} did not commit, so the subject's rows still exist; rerun the erasure instead of replaying it`);
+    }
     const scope = scopeOf(DI.resolve(PersonalDataScope));
     if (scope.tenant !== report.scope.tenant || scope.acrossTenants !== report.scope.acrossTenants) {
       throw new PrivacyConfigError(`privacy: the report of ${report.subject} was made ${described(report.scope)} and is replayed ${described(scope)}; replay it in the scope it was made in`);
