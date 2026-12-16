@@ -7,13 +7,14 @@ import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { CaptureReadScope, DeleteQueryBuilder, Orm, QueryMiddleware, SelectQueryBuilder, UpdateQueryBuilder, WriteObserver } from '@spinajs/orm';
 import type { CaptureInterest, CapturedWrite, ModelBaseClass, OrmDriver, QueryBuilder } from '@spinajs/orm';
+import { getScheduleDeclarations } from '@spinajs/scheduler';
 import { runAcrossTenants, runInTenant } from '@spinajs/tenancy';
 
 import { NoPersonalDataScope, PersonalDataScope, PrivacyConfigError, PrivacyListener, RetentionFailed, applyRetention } from '../src/index.js';
 import type { PrivacyEvent, RetentionResult } from '../src/index.js';
 import { PRIVACY_RETENTION_SCHEDULE, PrivacyRetentionTask } from '../src/scheduler.js';
 import { NewsletterLink, NewsletterTag, RemoteTag } from './models/erase.js';
-import { CallLog, Contact } from './models/retention.js';
+import { CallLog, Contact, RemoteSubscriptionNote, SubscriberTag, Subscription, SubscriptionNote } from './models/retention.js';
 import { Newsletter } from './models/shop.js';
 import { boot, shutdown } from './support/db.js';
 import { TestPersonalDataScope } from './support/scope.js';
