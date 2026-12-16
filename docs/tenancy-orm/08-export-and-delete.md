@@ -220,6 +220,11 @@ by its model's `rows:` step (before the drain), and a row written between the fi
 delete, are left to authz-orm's delete observer: in the delete's own transaction with `DbAuthzAdminBackend`, after
 the commit and best effort with another backend.
 
+So a process that deletes tenants needs `authz.admin.backend: 'DbAuthzAdminBackend'`. With any other backend (the
+default `MemoryAuthzAdminBackend` included) the deletion still runs, and the authz boot logs one warning
+(`tenancy-orm`, `authz.admin.backend is not DbAuthzAdminBackend: …`): a forget after the commit that fails is only
+logged, and another tenant's row that later takes such a row's key inherits its grants.
+
 The commands run as SYSTEM through `AuthzAdmin`, which checks a permission at each node. At `tenant:<id>` the package's
 configuration maps `scope.forget` to `tenant:forget`, a permission no role grants. At a row the command needs
 `authz:scope.forget`, which the core does not declare: declare it for the `@AccessResource` types of your row-mode
