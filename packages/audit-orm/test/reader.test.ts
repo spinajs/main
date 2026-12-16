@@ -338,25 +338,6 @@ describe('TableAuditReader', function () {
     }
   });
 
-  it('matches subject ids byte for byte when it redacts many subjects', async () => {
-    const trail = trailOf('sqlite');
-    const table = tableOf('sqlite');
-    await db.migrate('sqlite', table);
-    try {
-      const of = (id: string): AuditInput => ({ kind: 'data', action: 'update', subject: { type: 'orders', id }, data: { n: 1 }, at: day(1) });
-      await audit().record([of('Ab'), of('ab'), of('ab ')], { trail });
-      expect(await audit().trail(trail).forgetSubjects('orders', ['ab'])).to.eq(1);
-      expect((await db.rows('sqlite', table)).map((r) => [r.subject_id, r.data === '' ? 'blank' : 'kept'])).to.deep.eq([
-        ['Ab', 'kept'],
-        ['ab', 'blank'],
-        ['ab ', 'kept'],
-        ['ab', 'kept'],
-      ]);
-    } finally {
-      await db.drop('sqlite', table);
-    }
-  });
-
   it('confines a data-subject erasure to the caller tenant', async () => {
     const trail = trailOf('sqlite');
     const table = tableOf('sqlite');
@@ -518,6 +499,20 @@ describe('TableAuditReader', function () {
         const [lukasz] = await events.of(user('Łukasz-7'));
         expect([lukasz?.subject, lukasz?.data]).to.deep.eq([user('Łukasz-7'), { name: 'Łukasz Żółć' }]);
         expect((await events.of(user('ABC'))).map((e) => [e.subject?.id, e.redacted])).to.deep.eq([['ABC', false]]);
+      });
+
+      it('matches subject ids and data subjects byte for byte when it erases', async () => {
+        const of = (id: string, dataSubject: string): AuditInput => ({ kind: 'data', action: 'update', subject: { type: 'orders', id }, dataSubject, data: { n: 1 }, at: day(1) });
+        await audit().record([of('Ab', 'Users:42'), of('ab', 'users:7'), of('ab ', 'users:42 '), of('c', 'users:42')], { trail });
+        expect(await audit().trail(trail).forgetSubjects('orders', ['ab'])).to.eq(1);
+        expect(await audit().trail(trail).forgetDataSubject('users:42')).to.eq(1);
+        const rows = (await db.rows(dialect, tableOf(dialect))).filter((r) => r.subject_type === 'orders' && r.action === 'update');
+        expect(rows.map((r) => [r.subject_id, r.data === '' ? 'blank' : 'kept'])).to.deep.eq([
+          ['Ab', 'kept'],
+          ['ab', 'blank'],
+          ['ab ', 'kept'],
+          ['c', 'blank'],
+        ]);
       });
 
       it('lists and redacts the events of one data subject, keeping their hashes', async () => {

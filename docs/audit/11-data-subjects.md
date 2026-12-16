@@ -117,7 +117,7 @@ export class OrmHistoryDataSubject_2026_12_15_00_00_01 extends AuditDataSubjectI
 }
 ```
 
-Without it, `about` and `forgetDataSubject` scan the table.
+Without it, `about` and `forgetDataSubject` scan the table. On Postgres the index build blocks writes to the table while it runs; on a large trail table run the migration in a quiet window.
 
 ### Tenants
 

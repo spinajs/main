@@ -2,7 +2,7 @@ import { AUDIT_KINDS, AUDIT_OUTCOMES, AuditConfigError, ERASURE, canonicalJson, 
 import type { AuditEvent, AuditSubject, StoredAuditEvent } from '@spinajs/audit';
 import { DI } from '@spinajs/di';
 import { Orm, instantFromDb } from '@spinajs/orm';
-import type { IWhereBuilder, OrmDriver } from '@spinajs/orm';
+import type { IWhereBuilder, OrmDriver, SelectQueryBuilder } from '@spinajs/orm';
 
 // Keeps one INSERT of 18 columns (and the one or two a buffer or an archive adds) within the bind-parameter limit of every driver.
 const INSERT_CHUNK = 50;
@@ -10,6 +10,9 @@ export const ID_CHUNK = 500;
 
 /** What a redacted payload is stored as; `data_hash` keeps the hash of the text it replaced. */
 export const REDACTED_DATA = '';
+
+/** The subject type of the erasure record `forgetDataSubject` writes; its `data_subject` names the person. */
+export const DATA_SUBJECT_TYPE = 'data_subject';
 
 /** The column in which each event records the scope it was written in (`auditEventColumns`). */
 export const SCOPE_COLUMN = 'tenant';
@@ -51,6 +54,32 @@ export function ofDataSubject(dataSubject: string): (this: IWhereBuilder<unknown
   return function (this: IWhereBuilder<unknown>) {
     this.whereExactly('data_subject', dataSubject);
   };
+}
+
+/**
+ * Blanks the events of the listed subjects of one type, erasure records excepted, and returns how many it blanked per
+ * id. `narrow` marks the select's scope and adds the table's own conditions (a buffer's `trail`, an archive's `source`).
+ */
+export async function blankSubjects(driver: OrmDriver, table: string, type: string, ids: readonly string[], narrow: (select: SelectQueryBuilder<unknown>) => void): Promise<ReadonlyMap<string, number>> {
+  const redacted = new Map<string, number>();
+  // spinajs-orm-ignore ORM102: deliberate batching, one SELECT per ID_CHUNK keys
+  for (let i = 0; i < ids.length; i += ID_CHUNK) {
+    const chunk = ids.slice(i, i + ID_CHUNK);
+    const wanted = new Set(chunk);
+    const select = driver.select().from(table).columns(['id', 'subject_id']);
+    narrow(select);
+    select.whereExactly('subject_type', type).whereIn('subject_id', chunk).where(exceptErasureRecords).where('data', '<>', REDACTED_DATA);
+    const blank: string[] = [];
+    // whereIn and a group by follow the column collation, case-insensitive on MySQL by default: the rows are matched
+    // and counted here, byte for byte, and blanked by id. The ids come from the scoped select, so the UPDATE needs no scope.
+    for (const row of rowsOf(await select)) {
+      if (typeof row.id !== 'string' || typeof row.subject_id !== 'string' || !wanted.has(row.subject_id)) continue;
+      blank.push(row.id);
+      redacted.set(row.subject_id, (redacted.get(row.subject_id) ?? 0) + 1);
+    }
+    await blankIds(driver, table, blank);
+  }
+  return redacted;
 }
 
 /** A row of a trail table as a select without a model returns it: column names to driver values. */
