@@ -70,7 +70,7 @@ interface Planned {
   readonly deleted: unknown[];
 }
 
-/** A delete expiry first: blanking rows it deletes would be wasted writes. */
+/** A delete expiry first: the blank expiries leave out the rows it deletes. */
 function expiriesOf(spec: PersonalModelSpec): Expiry[] {
   const out: Expiry[] = [];
   if (spec.retention) out.push({ ...spec.retention, columns: spec.erase === 'delete' ? 'delete' : spec.columns });
@@ -140,10 +140,12 @@ async function remove(run: Run, model: string, keys: readonly unknown[]): Promis
 /** Reads every key first, inside the capture read scope, so no filter of the caller hides an expired row. */
 async function planModel(run: Run, spec: PersonalModelSpec, driver: OrmDriver): Promise<Planned> {
   const planned: Planned = { elsewhere: [], writes: [], blanked: [], deleted: [] };
+  const gone = new Set<string>();
   for (const x of expiriesOf(spec)) {
     const expired = await expiredRows(run, spec, x);
     if (x.columns === 'delete') {
       const keys = expired.map((r) => valueOf(r, spec.pk));
+      for (const k of keys) gone.add(run.rows.keyTextOf(spec.id, k));
       if (keys.length === 0) continue;
       for (const n of inwardEdges(run, spec)) {
         const referencing = await nullifyKeys(run.rows, n, new Map([[spec.id, keys]]));
@@ -161,7 +163,10 @@ async function planModel(run: Run, spec: PersonalModelSpec, driver: OrmDriver): 
     const value = (c: PersonalColumnSpec, key: unknown) => run.registry.erasedValueOf(spec, c, run.rows.keyTextOf(spec.id, key));
     const erased = (key: unknown): Record<string, unknown> => Object.fromEntries(columns.map((c) => [c.column, value(c, key)]));
     // Compared in JS: SQL `<>` never matches NULL, and an `erasedValue: 'unique'` differs per row. Rows already erased are not written again.
-    const keys = expired.filter((r) => columns.some((c) => !holds(valueOf(r, c.column), value(c, valueOf(r, spec.pk))))).map((r) => valueOf(r, spec.pk));
+    const keys = expired
+      .filter((r) => !gone.has(run.rows.keyTextOf(spec.id, valueOf(r, spec.pk))))
+      .filter((r) => columns.some((c) => !holds(valueOf(r, c.column), value(c, valueOf(r, spec.pk)))))
+      .map((r) => valueOf(r, spec.pk));
     if (keys.length === 0) continue;
     planned.writes.push(() => update(run, spec.id, keys, erased, columns.some((c) => c.erased.kind === 'unique')));
     planned.blanked.push(...keys);
@@ -178,7 +183,7 @@ async function retainModel(run: Run, spec: PersonalModelSpec, blanked: Record<st
   });
   const texts = (keys: readonly unknown[]): string[] => [...new Set(keys.map((k) => run.rows.keyTextOf(spec.id, k)))];
   const gone = texts(planned.deleted);
-  const kept = texts(planned.blanked).filter((k) => !gone.includes(k));
+  const kept = texts(planned.blanked);
   if (gone.length > 0) deleted[spec.id] = gone.length;
   if (kept.length > 0) blanked[spec.id] = kept.length;
   const keys = [...gone, ...kept];

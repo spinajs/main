@@ -15,7 +15,18 @@ export class Contact extends ModelBase<Contact> {
   @UpdatedAt() public UpdatedAt: DateTime;
 }
 
-export const RETENTION_MODELS: ReadonlyMap<ModelBaseClass, string> = new Map<ModelBaseClass, string>([[Contact, 'contacts']]);
+/** A row past both retentions is deleted, not blanked first. */
+@PersonalData.Model({ erase: 'delete', retention: '1y' })
+export class CallLog extends ModelBase<CallLog> {
+  @Primary() public Id: number;
+  @PersonalData({ category: 'contact', retention: '30d' }) public Phone: string | null;
+  @CreatedAt() public CreatedAt: DateTime;
+}
+
+export const RETENTION_MODELS: ReadonlyMap<ModelBaseClass, string> = new Map<ModelBaseClass, string>([
+  [Contact, 'contacts'],
+  [CallLog, 'call_logs'],
+]);
 
 export const RETENTION_TABLES: Readonly<Record<string, (t: TableQueryBuilder) => void>> = {
   contacts: (t) => {
@@ -23,5 +34,9 @@ export const RETENTION_TABLES: Readonly<Record<string, (t: TableQueryBuilder) =>
     t.text('Handle').unique();
     t.dateTime('CreatedAt');
     t.dateTime('UpdatedAt');
+  },
+  call_logs: (t) => {
+    t.text('Phone');
+    t.dateTime('CreatedAt');
   },
 };

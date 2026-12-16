@@ -14,7 +14,7 @@ import { NoPersonalDataScope, PersonalDataScope, PrivacyConfigError, PrivacyList
 import type { PrivacyEvent, RetentionResult } from '../src/index.js';
 import { PRIVACY_RETENTION_SCHEDULE, PrivacyRetentionTask } from '../src/scheduler.js';
 import { NewsletterLink, NewsletterTag } from './models/erase.js';
-import { Contact } from './models/retention.js';
+import { CallLog, Contact } from './models/retention.js';
 import { boot, shutdown } from './support/db.js';
 import { TestPersonalDataScope } from './support/scope.js';
 
@@ -107,6 +107,20 @@ describe('retention of global personal models', function () {
 
   it('writes nothing on a second run', async () => {
     expect(await retain()).to.deep.eq({ blanked: {}, deleted: {}, failed: {} });
+  });
+});
+
+describe('retention of a model with a model and a column retention', function () {
+  this.timeout(30000);
+
+  after(shutdown);
+
+  it('deletes a row past both a model and a column retention, and blanks the younger row', async () => {
+    await boot({ extra: CallLog });
+    await seed({ call_logs: [{ Id: 1, Phone: 'p', CreatedAt: ago(400) }, { Id: 2, Phone: 'q', CreatedAt: ago(40) }] });
+    expect(await retain()).to.deep.eq({ blanked: { CallLog: 1 }, deleted: { CallLog: 1 }, failed: {} });
+    expect(await row('call_logs', 1)).to.eq(undefined);
+    expect(await row('call_logs', 2)).to.include({ Phone: null });
   });
 });
 
