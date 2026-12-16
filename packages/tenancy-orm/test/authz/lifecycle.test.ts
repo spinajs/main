@@ -107,10 +107,12 @@ describe('authz in the deletion of a tenant', function () {
     };
     try {
       expect(await boot(), 'DbAuthzAdminBackend forgets in the delete transaction').to.deep.eq([]);
-      cfg.set(['authz', 'admin', 'backend'], 'MemoryAuthzAdminBackend');
-      const warnings = await boot();
-      expect(warnings).to.have.length(1);
-      expect(warnings[0]).to.include('authz.admin.backend').and.to.include('DbAuthzAdminBackend').and.to.include('part:authz');
+      for (const backend of [undefined, 'MemoryAuthzAdminBackend', 'CustomAuthzAdminBackend']) {
+        cfg.set(['authz', 'admin', 'backend'], backend);
+        const warnings = await boot();
+        expect(warnings, String(backend)).to.have.length(1);
+        expect(warnings[0]).to.include('authz.admin.backend').and.to.include('DbAuthzAdminBackend').and.to.include('part:authz');
+      }
     } finally {
       cfg.set(['authz', 'admin', 'backend'], 'DbAuthzAdminBackend');
       warned.restore();
