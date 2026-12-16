@@ -101,6 +101,29 @@ describe('tenant:rls', function () {
     expect(readdirSync(dir)).to.deep.eq([]);
   });
 
+  it('generates every connection before it writes, so a refusal on a later connection writes nothing', async () => {
+    const connections = rls?.orm.Connections;
+    // `ledger` (connection default) now reaches PostgreSQL and comes first; the rls tables reach sqlite and refuse.
+    const swapped = new Map([
+      ['default', connections?.get('rls')],
+      ['rls', connections?.get('default')],
+    ]);
+    const command = Object.assign(new TenantRlsCommand(), { Orm: { Connections: swapped }, Print: (line: string) => void lines.push(line) });
+    await expect(command.execute({ out: join(dir, 'migrations') })).to.be.rejectedWith(InvalidOperation, 'is on connection rls, whose driver has no row level security');
+    expect(readdirSync(dir)).to.deep.eq([]);
+  });
+
+  it('passes on a generation error that is not NotSupported', async () => {
+    const failing = {
+      schema: () => {
+        throw new InvalidArgument('boom');
+      },
+    };
+    const command = Object.assign(new TenantRlsCommand(), { Orm: { Connections: new Map([['default', failing], ['rls', failing]]) }, Print: () => undefined });
+    await expect(command.execute({ out: join(dir, 'migrations') })).to.be.rejectedWith(InvalidArgument, 'boom');
+    expect(readdirSync(dir)).to.deep.eq([]);
+  });
+
   it('refuses to write a migration without a table with rls', () =>
     withoutLedger(async () => {
       const models = DI.resolve(TestTenantModels);

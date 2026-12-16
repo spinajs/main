@@ -1,4 +1,4 @@
-import { InvalidArgument } from '@spinajs/exceptions';
+import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { DI } from '@spinajs/di';
 import { extractModelDescriptor } from '@spinajs/orm';
 import type { ICompilerOutput, IWhereBuilder, OrmDriver } from '@spinajs/orm';
@@ -60,8 +60,8 @@ function alone(where: Where, table: string): void {
 function statement(builder: { toDB(): ICompilerOutput }): string {
   const { expression, bindings } = builder.toDB();
   const kept = bindings?.length ?? 0;
-  if (kept > 0) throw new Error(`tenant:rls: a statement kept ${kept} bound value(s)`);
-  if (!expression) throw new Error('tenant:rls: a statement compiled to nothing');
+  if (kept > 0) throw new InvalidOperation(`tenant:rls: a statement kept ${kept} bound value(s)`);
+  if (!expression) throw new InvalidOperation('tenant:rls: a statement compiled to nothing');
   return expression;
 }
 
