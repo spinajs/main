@@ -322,7 +322,7 @@ describe('privacy cli', function () {
         await command.execute('customers', '8', { allowUnreachable: true, yes: true });
         expect(process.exitCode).to.eq(1);
         expect(JSON.parse(command.errors[0])).to.deep.include({ subject: 'customers:8', steps: [] });
-        expect(command.lines.at(-1)).to.match(/^privacy: customers:8 is erased, but RequiredRecorder failed; .*the report is on stderr$/);
+        expect(command.lines.at(-1)).to.match(/^privacy: customers:8 is erased, but RequiredRecorder failed; .*the report is on stderr; rerun privacy:erase, the report cannot be replayed$/);
         down = false;
         told.length = 0;
 
