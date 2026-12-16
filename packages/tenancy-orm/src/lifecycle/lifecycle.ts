@@ -7,7 +7,8 @@ import type { TenantPlacement, TenantRecord } from '@spinajs/tenancy';
 import { DateTime } from 'luxon';
 import { isDeepStrictEqual } from 'node:util';
 
-import { TenantModel } from '../models/TenantModel.js';
+import { TENANT_MODEL } from '../models/TenantModel.js';
+import type { TenantModel } from '../models/TenantModel.js';
 import { toTenantRecord } from '../records.js';
 import { storableSettings } from '../settings.js';
 import { canTransition } from '../state-machine.js';
@@ -81,7 +82,7 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
     const plan = this.planProvision(input);
     await checkTenantSettings(plan.settings);
     const seeders = await tenantSeeders();
-    const row = await TenantModel.where('id', plan.id).first();
+    const row = await DI.resolve(TENANT_MODEL).where('id', plan.id).first();
     if (row) this.assertResumable(row, plan);
     else await this.insertProvisioning(plan);
 
@@ -170,7 +171,7 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
   }
 
   protected async insertProvisioning(plan: ProvisionPlan): Promise<void> {
-    if (await TenantModel.where('slug', plan.slug).first()) throw new ResourceDuplicated(`tenancy-orm: the slug "${plan.slug}" belongs to another tenant`);
+    if (await DI.resolve(TENANT_MODEL).where('slug', plan.slug).first()) throw new ResourceDuplicated(`tenancy-orm: the slug "${plan.slug}" belongs to another tenant`);
     await assertDomainsFree(plan.id, plan.domains);
     if (plan.placement !== undefined) {
       await assertSchemaFree(plan.id, plan.placement.schema);
@@ -184,7 +185,8 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
     }
     const now = DateTime.utc();
     const lifecycle: TenantLifecycleState = { operation: { kind: 'provision', done: ['record'], startedAt: iso(this.now()) } };
-    await new TenantModel({ id: plan.id, slug: plan.slug, name: plan.name, state: 'provisioning', domains: [...plan.domains], placement: plan.placement ?? null, settings: plan.settings, lifecycle, created_at: now, updated_at: now }).insert();
+    const Tenants = DI.resolve(TENANT_MODEL);
+    await new Tenants({ id: plan.id, slug: plan.slug, name: plan.name, state: 'provisioning', domains: [...plan.domains], placement: plan.placement ?? null, settings: plan.settings, lifecycle, created_at: now, updated_at: now }).insert();
     // A lookup of the id before this insert left a remembered miss in the registry cache. Dropped here at once: inside a
     // caller transaction the announcement waits for the commit, and the seed step reads the tenant before it.
     (await tenantRegistry()).invalidate(plan.id);

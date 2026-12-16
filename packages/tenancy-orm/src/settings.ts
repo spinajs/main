@@ -1,5 +1,5 @@
 import { Config } from '@spinajs/configuration';
-import { Injectable } from '@spinajs/di';
+import { DI, Injectable } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import {
   CLOSED_CONFIGURATION_ROOTS,
@@ -17,7 +17,8 @@ import { KeyedMutex, isPlainObject, jsonValue, withOwnPath, withoutOwnPath } fro
 import { DateTime } from 'luxon';
 
 import { announce } from './lifecycle/announce.js';
-import { TenantModel } from './models/TenantModel.js';
+import { TENANT_MODEL } from './models/TenantModel.js';
+import type { TenantModel } from './models/TenantModel.js';
 import { toTenantRecord } from './records.js';
 
 type Settings = Readonly<Record<string, unknown>>;
@@ -119,7 +120,7 @@ export class TenantSettingsService {
 
   protected async current(id: string): Promise<TenantModel> {
     // MySQL and MSSQL would find `t1` for `t1 `, and the cache would then be invalidated for the wrong key.
-    const row = isTenantId(id) ? await TenantModel.where('id', id).first() : undefined;
+    const row = isTenantId(id) ? await DI.resolve(TENANT_MODEL).where('id', id).first() : undefined;
     if (!row) throw new TenantUnavailable('unknown', `tenancy-orm: no tenant "${id}"`);
     return row;
   }
