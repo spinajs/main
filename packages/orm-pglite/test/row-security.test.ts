@@ -57,4 +57,20 @@ describe('PGlite row level security, inherited from the postgres driver', functi
     await driver.schema().rowSecurity(ODD).noForce().disable().whenNoPolicyLeft();
     expect(await state(ODD)).to.deep.eq({ rls: false, forced: false });
   });
+
+  it('creates a restrictive policy with a WITH CHECK built from conditions', async () => {
+    await driver.schema().createPolicy('rs_only_t1', 'rs_plain', (p) => {
+      p.restrictive()
+        .for('ALL')
+        .where('tenant_id', 't1')
+        .withCheck(function () {
+          this.where('tenant_id', 't1');
+        });
+    });
+    const rows = await executeSql(sql<{ permissive: boolean; check: string }>`SELECT polpermissive AS permissive, pg_get_expr(polwithcheck, polrelid) AS check FROM pg_catalog.pg_policy WHERE polname = 'rs_only_t1'`, { connection: 'rowsec' });
+    expect(rows).to.have.length(1);
+    expect(rows[0].permissive).to.eq(false);
+    expect(rows[0].check).to.include("'t1'");
+    await driver.schema().dropPolicy('rs_only_t1', 'rs_plain');
+  });
 });

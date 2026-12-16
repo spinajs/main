@@ -4,6 +4,7 @@ import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { CreatePolicyQueryBuilder, SchemaQueryBuilder, Wrapper, outer } from '@spinajs/orm';
+import type { PolicyCommand, PolicyKind } from '@spinajs/orm';
 
 import { PostgresOrmDriver } from '../src/index.js';
 
@@ -122,5 +123,97 @@ describe('postgres row level security policies', function () {
   it('drops a policy', () => {
     expect(schema().dropPolicy('docs_read', 'docs').ifExists().toDB().expression).to.eq('DROP POLICY IF EXISTS "docs_read" ON "docs"');
     expect(schema().dropPolicy('docs_read', 'docs').toDB().expression).to.eq('DROP POLICY "docs_read" ON "docs"');
+  });
+
+  it('writes AS RESTRICTIVE or AS PERMISSIVE, and no AS clause when unset', () => {
+    expect(
+      policy((p) => {
+        p.restrictive().for('ALL').where('owner', 'a');
+      }).expression,
+    ).to.eq(`CREATE POLICY "docs_read" ON "docs" AS RESTRICTIVE FOR ALL USING ("owner" = 'a')`);
+    expect(
+      policy((p) => {
+        p.restrictive().permissive().for('SELECT').where('owner', 'a');
+      }).expression,
+    ).to.eq(`CREATE POLICY "docs_read" ON "docs" AS PERMISSIVE FOR SELECT USING ("owner" = 'a')`);
+    expect(
+      policy((p) => {
+        p.for('SELECT').where('owner', 'a');
+      }).expression,
+    ).to.not.include(' AS ');
+  });
+
+  it('refuses a restrictive INSERT policy without WITH CHECK, which would restrict nothing', () => {
+    expect(() =>
+      policy((p) => {
+        p.restrictive().for('INSERT');
+      }),
+    ).to.throw(InvalidArgument, /policy docs_read on docs.*RESTRICTIVE FOR INSERT.*no WITH CHECK/);
+  });
+
+  it('writes a restrictive INSERT policy with WITH CHECK (false)', () => {
+    expect(
+      policy((p) => {
+        p.restrictive().for('INSERT').withCheck(false);
+      }).expression,
+    ).to.eq(`CREATE POLICY "docs_read" ON "docs" AS RESTRICTIVE FOR INSERT WITH CHECK (false)`);
+  });
+
+  it('writes WITH CHECK from conditions, values as literals', () => {
+    const out = policy((p) => {
+      p.for('ALL')
+        .where('owner', 'a')
+        .withCheck(function () {
+          this.where('owner', `it's`).orWhere('level', '>', 2);
+        });
+    });
+    expect(out.expression).to.eq(`CREATE POLICY "docs_read" ON "docs" FOR ALL USING ("owner" = 'a') WITH CHECK ("owner" = 'it''s' OR "level" > 2)`);
+    expect(out.bindings).to.deep.eq([]);
+  });
+
+  it('correlates a sub-query of WITH CHECK with the policy table', () => {
+    const out = policy((p) => {
+      p.for('UPDATE')
+        .where(true)
+        .withCheck(function () {
+          this.whereExist(driver.select().from('grants', 's').whereColumn('scope_id', '=', outer(Wrapper.Text('id'))));
+        });
+    });
+    expect(out.expression).to.match(/WITH CHECK \(EXISTS \( SELECT .* FROM "grants" as "s" WHERE "s"\."scope_id" = (CAST\("docs"\."id" AS TEXT\)|"docs"\."id"::text) \)\)$/);
+  });
+
+  it('refuses WITH CHECK conditions that compile to nothing', () => {
+    expect(() =>
+      policy((p) => {
+        p.for('ALL')
+          .where('a', 1)
+          .withCheck(function () {
+            this.where(() => undefined);
+          });
+      }),
+    ).to.throw(InvalidArgument, /WITH CHECK/);
+  });
+
+  it('keeps the last withCheck call', () => {
+    expect(
+      policy((p) => {
+        p.for('UPDATE')
+          .where(true)
+          .withCheck(function () {
+            this.where('a', 1);
+          })
+          .withCheck(true);
+      }).expression,
+    ).to.match(/WITH CHECK \(true\)$/);
+  });
+
+  it('refuses a policy kind assigned outside the two values', () => {
+    // a JavaScript caller can assign any string to the public field
+    expect(() => policy((p) => { p.for('ALL').where('a', 1).Kind = 'RESTRICTIVE FOR ALL USING (true) --' as PolicyKind; })).to.throw(InvalidArgument, /policy kind/);
+  });
+
+  it('refuses a policy command assigned outside the for() values', () => {
+    // a JavaScript caller can assign any string to the public field
+    expect(() => policy((p) => { p.where('a', 1).Command = 'ALL USING (true) --' as PolicyCommand; })).to.throw(InvalidArgument, /policy command/);
   });
 });
