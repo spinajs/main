@@ -25,9 +25,29 @@ export class Club extends ModelBase<Club> {
   @HasMany(Badge, { foreignKey: 'ClubId', primaryKey: 'Id' }) public Badges: Relation<Badge, Club>;
 }
 
+/** Personal as a whole: no column is marked. */
+@PersonalData.Model({ erase: 'delete' })
+export class Consent extends ModelBase<Consent> {
+  @Primary() public Id: number;
+  public UserId: number;
+}
+
+/** A personal model whose subclass, on a table of its own, marks one more column. */
+export class Patron extends ModelBase<Patron> {
+  @Primary() public Id: number;
+  @PersonalData({ category: 'contact' }) public Email: string | null;
+}
+
+export class VipPatron extends Patron {
+  @PersonalData({ category: 'contact' }) public Phone: string | null;
+}
+
 export const AUDIT_MODELS: ReadonlyMap<ModelBaseClass, string> = new Map<ModelBaseClass, string>([
   [Badge, 'badges'],
   [Club, 'clubs'],
+  [Consent, 'consents'],
+  [Patron, 'patrons'],
+  [VipPatron, 'vip_patrons'],
 ]);
 
 export const AUDIT_TABLES: Readonly<Record<string, (t: TableQueryBuilder) => void>> = {
@@ -37,4 +57,10 @@ export const AUDIT_TABLES: Readonly<Record<string, (t: TableQueryBuilder) => voi
     t.text('Label');
   },
   clubs: (t) => t.text('Code'),
+  consents: (t) => t.int('UserId').notNull(),
+  patrons: (t) => t.text('Email'),
+  vip_patrons: (t) => {
+    t.text('Email');
+    t.text('Phone');
+  },
 };

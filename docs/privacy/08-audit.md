@@ -127,12 +127,14 @@ and the subpath imported, every personal model that has no read rule of its own,
 one `read` event per select that returns a personal column, on the default trail, `onFailure: 'reject'`
 ([Read auditing](../audit/03-read-auditing.md)). A select of `Order.Id` and `Order.Amount` records nothing; a select of
 `Order.DeliveryAddress` records `{ kind: 'read', action: 'orders.read', data: { columns: ['DeliveryAddress'], rows, filter } }`.
-A personal model with no marked column (`@PersonalData.Model` alone) records every select.
+A personal model with no marked column (`@PersonalData.Model` alone) records every select. A personal subclass gets
+its own rule over its personal columns and those of its base; models that share one table are covered by one rule on
+the base.
 
 A model with its own `@AuditReads` keeps it. Register an app's own rule before boot, with `@AuditReads` or
 `registerAuditReads` at import: once the registry has resolved, `registerAuditReads` on a model this subpath covered
 throws "already has a read rule". The events carry the caller's tenant: a select inside `acme` records `tenant: 'acme'`.
-Resolve the registry at boot (`await DI.resolve(PersonalDataRegistry)`); selects before that are not recorded.
+The registry resolves with the ORM; selects that run before the ORM has resolved are not recorded.
 
 ## Tenant scope
 
