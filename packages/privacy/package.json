@@ -24,6 +24,10 @@
     "./scheduler": {
       "types": "./lib/scheduler.d.ts",
       "import": "./lib/scheduler.js"
+    },
+    "./tenancy/scheduler": {
+      "types": "./lib/tenancy/scheduler.d.ts",
+      "import": "./lib/tenancy/scheduler.js"
     }
   },
   "typesVersions": {
@@ -39,6 +43,9 @@
       ],
       "scheduler": [
         "lib/scheduler.d.ts"
+      ],
+      "tenancy/scheduler": [
+        "lib/tenancy/scheduler.d.ts"
       ]
     }
   },
