@@ -8,3 +8,5 @@ export { TenantGuardConfinement } from './confinement.js';
 // Registers tenantParentOf as a parent source of authz-orm (every row-mode tenant @AccessResource model hangs under its
 // tenant from this import on) and TenantResourceCheck, which refuses schema-mode @AccessResource models at the boot.
 export { TenantResourceCheck, checkTenantResources, tenantParentOf } from './parents.js';
+// Registers TenantAuthzPart as a TenantDataPart and AuthzTenantSystemScope as the TenantSystemScope.
+export { AuthzTenantSystemScope, TenantAuthzPart } from './lifecycle.js';

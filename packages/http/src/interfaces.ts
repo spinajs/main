@@ -352,6 +352,11 @@ export interface IActionLocalStoregeContext {
   signal?: AbortSignal;
   /** When the request's deadline passes, in epoch milliseconds. */
   deadline?: number;
+  /**
+   * The scoped key `@Idempotent` claimed (`IdempotencyService.scopedKey()`, SHA-256 hex, never the client's header):
+   * set while the route of a claimed key runs, not on a replay.
+   */
+  IdempotencyKey?: string;
 }
 
 export interface IResponseHeader {

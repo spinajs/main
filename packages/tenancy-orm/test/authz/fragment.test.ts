@@ -5,9 +5,9 @@ import { TENANT_ADMIN_ROLE, TENANT_ENTER, TENANT_MEMBER_ROLE, TENANT_OWNER_ROLE,
 import tenancyAuthz from '../../src/config/tenancy-authz.js';
 
 describe('the tenant authz fragment', () => {
-  it('declares the four tenant permissions on the type tenant', () => {
+  it('declares the five tenant permissions on the type tenant', () => {
     const permissions = tenancyAuthz.authz.permissions;
-    expect(Object.keys(permissions).sort()).to.deep.eq(['tenant:enter', 'tenant:members.add', 'tenant:members.remove', 'tenant:settings.manage']);
+    expect(Object.keys(permissions).sort()).to.deep.eq(['tenant:enter', 'tenant:forget', 'tenant:members.add', 'tenant:members.remove', 'tenant:settings.manage']);
     for (const def of Object.values(permissions)) expect(def.types).to.deep.eq([TENANT_TYPE]);
   });
 
@@ -29,6 +29,7 @@ describe('the tenant authz fragment', () => {
     expect(permissions['set.addMember']).to.deep.eq({ tenant: 'tenant:members.add' });
     expect(permissions['set.*']).to.deep.eq({ tenant: 'tenant:members.remove' });
     expect(permissions['scope.setAttributes']).to.deep.eq({ tenant: 'tenant:settings.manage' });
+    expect(permissions['scope.forget']).to.deep.eq({ tenant: 'tenant:forget' });
     expect(guard.keepHolders).to.deep.eq([{ role: TENANT_OWNER_ROLE, scopeType: TENANT_TYPE }]);
   });
 

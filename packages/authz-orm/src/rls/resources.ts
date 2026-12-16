@@ -12,8 +12,8 @@ export function entryRelation(entry: ResourceEntry): RlsResource['relations'] {
 }
 
 /** The registered models with `rls`, each with its table; a class registered twice through inheritance counts once per table. */
-export function rlsResources(classes: readonly ModelClass[] = registeredClasses()): { readonly model: string; readonly connection?: string; readonly resource: RlsResource }[] {
-  const out: { model: string; connection?: string; resource: RlsResource }[] = [];
+export function rlsResources(classes: readonly ModelClass[] = registeredClasses()): { readonly model: string; readonly modelClass: ModelClass; readonly connection?: string; readonly resource: RlsResource }[] {
+  const out: { model: string; modelClass: ModelClass; connection?: string; resource: RlsResource }[] = [];
   for (const model of classes) {
     const entry = entryOf(model);
     if (entry?.rls === undefined) continue;
@@ -21,6 +21,7 @@ export function rlsResources(classes: readonly ModelClass[] = registeredClasses(
     if (!descriptor?.TableName) throw new AuthzConfigError(`authz:rls: ${nameOf(model)} (resource '${entry.type}') has no table`);
     out.push({
       model: nameOf(model),
+      modelClass: model,
       ...(descriptor.Connection ? { connection: descriptor.Connection } : {}),
       resource: { type: entry.type, table: descriptor.TableName, idColumn: entry.idColumn, relations: entryRelation(entry), ancestorTable: AUTHZ_RESOURCE_ANCESTOR_TABLE, mode: entry.rls },
     });

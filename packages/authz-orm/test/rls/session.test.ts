@@ -71,7 +71,7 @@ describe('RLS session settings on Postgres', function () {
     await db.raw(`GRANT USAGE ON SCHEMA "${schema}" TO "${role}"`, [], 'postgres');
     await db.raw(`GRANT SELECT ON "${table}" TO "${role}"`, [], 'postgres');
     const models = [{ name: 'fake', applies: () => true } as unknown as AuthorizationModel];
-    const out = await generateRls({ models, permissions: { get: (name) => ({ name }) as PermissionDef }, resources: rlsResources([Note]).map((r) => r.resource), sources: new Map([['fake', new Source()]]), compilers: new Map([['relation.owner', new RelationOwnerTerm()]]), bypassRole: role });
+    const out = await generateRls({ driver: db.driver('postgres'), models, permissions: { get: (name) => ({ name }) as PermissionDef }, resources: rlsResources([Note]).map((r) => r.resource), sources: new Map([['fake', new Source()]]), compilers: new Map([['relation.owner', new RelationOwnerTerm()]]), bypassRole: role });
     for (const sql of out.up) await db.raw(sql, [], 'postgres');
   });
 

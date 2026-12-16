@@ -97,7 +97,7 @@ The full flow and limits: [The admin-write guard](../05-admin-write-guard.md), a
 
 ## Variations
 
-- **Let undecided writes through.** A policy with `principalTypes`, `actorTypes`, a null test, a `scope` or an `expiresAt` is not decided by either engine. Under `'reject'` such a write on a permission an assertion names is refused with `AZV003`. Set `onUndecided: 'allow'` and show the notes to the admin.
+- **Let undecided writes through.** A policy with a null test, a `scope` or an `expiresAt` is not decided by either engine. Under `'reject'` such a write on a permission an assertion names is refused with `AZV003`. Set `onUndecided: 'allow'` and show the notes to the admin.
 - **Judge two policies in a script.** `judgePolicyChange` is exported, so a deployment tool can run the same verdict on two IR files: [Review a policy change before you deploy it](04-review-a-policy-change-before-deploying.md#variations).
 
 ## Pitfalls

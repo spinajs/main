@@ -6,6 +6,7 @@ import type { IContainer } from '@spinajs/di';
 import { Forbidden } from '@spinajs/exceptions';
 import { BaseController, BasePath, BasePolicy, CacheControl, Controllers, Get, Middleware, Ok, Policy, RouteMiddleware } from '@spinajs/http';
 import type { IReplyContext, IRoute, Request } from '@spinajs/http';
+import { Perf } from '@spinajs/log-common';
 import { ResponseCache, ResponseValidatorMiddleware } from '../src/index.js';
 import { collected, eventually, settle } from './support/reads.js';
 import { cacheWarnings, run, runs, useServer } from './support/server.js';
@@ -263,6 +264,22 @@ describe('ResponseValidatorMiddleware', function () {
 
     expect([await spared('/tagged/scoped', 'ivy', etag), await spared('/tagged/scoped', 'ivy', etag)]).to.deep.eq([false, false]);
     expect(cacheWarnings().filter((text) => text.includes('/tagged/scoped') && text.includes('filtered by who is asking'))).to.have.length(1);
+  });
+
+  it('counts cache.skip with the reason when it keeps nothing', async () => {
+    const count = sinon.spy(Perf, 'count');
+    try {
+      await etagOf('/tagged/scoped', 'kim');
+      await etagOf('/tagged/untagged', 'kim');
+      await settle(200);
+      const skips = count.getCalls().filter((call) => call.args[0] === 'cache.skip' && Reflect.get(Object(call.args[2]), 'layer') === 'http');
+      expect(skips.map((call) => call.args[2])).to.deep.eq([
+        { cache: 'default', layer: 'http', reason: 'principal' },
+        { cache: 'default', layer: 'http', reason: 'empty' },
+      ]);
+    } finally {
+      count.restore();
+    }
   });
 
   it('keeps the ETag under the tags the action reports, and drops it when one of them is invalidated', async () => {

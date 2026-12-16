@@ -53,7 +53,7 @@ A route whose method is not in the parsed class (inherited from a base class, in
 
 `spinajs http:controllers:cache [-r | --rebuild]` (`ControllersCacheCommand`, loaded from `system.dirs.cli`):
 
-1. Resolves the file providers and `DefaultControllerCache` (imported when the command runs, not when the CLI lists it).
+1. The CLI resolves `fsService`, listed in the command's `dependencies`, before it creates the command. The command then resolves `DefaultControllerCache` (imported when the command runs, not when the CLI lists it).
 2. Asks every [`ControllerSource`](03-controller-discovery.md) for controllers and keeps those with a real file, one per class name.
 3. With `--rebuild`, deletes every cache entry first (only names shaped like entries).
 4. Generates the missing entries and logs `<ok> ok, <failed> failed`.

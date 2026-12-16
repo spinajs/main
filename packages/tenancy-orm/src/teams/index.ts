@@ -23,3 +23,5 @@ export type { RemovedFromTenant } from './removal.js';
 export { purgeTenantTeams } from './purge.js';
 // Registers TenantInvitationAcceptance: an invitation is accepted inside its own tenant, found by its token hash.
 export { TenantInvitationAcceptance } from './acceptance.js';
+// Registers TenantTeamsPart as a TenantDataPart.
+export { TenantTeamsPart } from './lifecycle.js';

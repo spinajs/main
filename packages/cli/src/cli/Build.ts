@@ -47,7 +47,7 @@ function isCombineEntry(value: unknown): boolean {
 
 const isCombine = (value: unknown): boolean => isRecord(value) && hasExactKeys(value, ['default'], ['types']) && isCombineEntry(value.default) && (value.types === undefined || (isRecord(value.types) && Object.values(value.types).every(isCombineEntry)));
 
-const isPrincipal = (value: unknown): boolean => isRecord(value) && hasExactKeys(value, ['ceiling', 'delegation', 'ancestry', 'roles']) && typeof value.ceiling === 'boolean' && typeof value.delegation === 'boolean' && typeof value.ancestry === 'string' && isRecord(value.roles);
+const isPrincipal = (value: unknown): boolean => isRecord(value) && hasExactKeys(value, ['ceiling', 'delegation', 'ancestry', 'roles'], ['companions']) && typeof value.ceiling === 'boolean' && typeof value.delegation === 'boolean' && typeof value.ancestry === 'string' && isRecord(value.roles) && (value.companions === undefined || value.companions === 'refuse');
 
 /** The top level of `PolicyIR`, which `validateIR` assumes: it checks references only, so an extra key or a wrong `version` would be hashed and recorded. */
 function isPolicyIRShape(value: unknown): boolean {

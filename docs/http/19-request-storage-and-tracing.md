@@ -58,6 +58,7 @@ export default {
 | `serverTiming` | `ServerTiming` | `IServerTimingEntry[]`: `{ name, dur?, desc? }`; push your own. |
 | `perf` | `PerfRollup` | `IPerfScope` accumulator filled by the `Perf` facade. |
 | `signal`, `deadline` | `RequestDeadline`, `@Deadline` | `AbortSignal` aborted at the deadline or when the client goes away, and the deadline in epoch ms; see [Request deadlines](29-request-deadlines.md). |
+| `IdempotencyKey` | `@Idempotent` | The scoped key (SHA-256 hex) of the claimed `Idempotency-Key`, while the route runs; see [Idempotency-Key](26-idempotency.md#the-key-on-the-request-store). |
 
 The access log line carries `method`, `path` (the matched route's path, `/reset/:token`, with query values redacted; the static mount, `/public/*`, for a file `StaticFiles` served; `<unmatched>` when no route serves the path: a 404, but also any request a server middleware answered on such a path), `status`, `ms`, `ip`, `requestId` and `userAgent`.
 

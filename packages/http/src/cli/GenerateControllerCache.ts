@@ -20,15 +20,13 @@ interface IControllersCacheOptions {
  *
  * Exits non-zero when any controller fails, so image builds fail loudly.
  */
-@Command('http:controllers:cache', 'generate controllers cache ahead of time ( eg. during docker image build )')
+@Command({ nameAndArgs: 'http:controllers:cache', description: 'generate controllers cache ahead of time ( eg. during docker image build )', dependencies: [fsService] })
 @Option('-r, --rebuild', false, 'clear the cache directory and regenerate every entry')
 export class ControllersCacheCommand extends CliCommand {
   @Logger('http')
   protected Log: Log;
 
   public async execute(options: IControllersCacheOptions): Promise<void> {
-    await DI.resolve(fsService);
-
     const rebuild = options?.rebuild === true;
     // imported here so only this command, not the CLI that lists it, loads typescript
     const { DefaultControllerCache } = await import('../cache.js');
