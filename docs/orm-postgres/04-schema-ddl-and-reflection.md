@@ -121,6 +121,15 @@ A view built from a select builder has its bindings inlined as PostgreSQL litera
 
 `schemas()` returns the configured search path (`Options.Schema`, one name or a list), `['public']` when the connection names none; it reads the configuration, not the server. `optionsForSchemas(schemas, options = this.Options)` returns a copy of `options` whose `Options.Schema` is `schemas` as a list, also for one schema, so a connection opened from it looks tables up in that order and creates no schema; the other keys of `options` and `options.Options` are kept and the argument is not changed. An empty list, or an empty name in it, throws `InvalidArgument`: an empty search path would be read as unset. PGlite inherits both and refuses options without `Options.Shared` (see [PGlite](../orm-pglite/README.md#one-instance-many-schemas)).
 
+`schemaComment()`, `createSchema()`, `schemaCommentStatement()` and `dropSchema()` run on `PostgresSchemaOperations`, which the driver registers as `SchemaOperations`. The comment is read with `obj_description()`. `createSchema()` runs `CREATE SCHEMA` and `COMMENT ON SCHEMA` in one transaction. `dropSchema()` runs in one transaction:
+
+1. `SET LOCAL lock_timeout`, then `LOCK TABLE ONLY ... IN ACCESS EXCLUSIVE MODE` on the tables, partitioned tables, materialized views and foreign tables of the schema. Views are not locked, since locking a view locks every table its query reads, outside the schema too.
+2. The comment is read again under the locks.
+3. One catalog query reads everything `DROP SCHEMA ... CASCADE` would drop or change outside the schema, from the `pg_depend` closure of the namespace. It also reports an extension that owns an object of the schema, and a table of the schema that is a partition or inheritance child of one outside it. Any such object answers `blocked`.
+4. `DROP SCHEMA ... CASCADE`, then the tombstone: the schema again, its comment, `GRANT USAGE ... TO PUBLIC` (a search path skips a schema its role cannot use), a function `spinajs_schema_dropped()` that raises `drop.refusal`, and a view of that name over the function for every table, view, materialized view, foreign table and sequence the schema held.
+
+SQLSTATE `55P03` from the `LOCK` or from the `DROP` (a held sequence is not taken by `LOCK TABLE`) rolls the transaction back and answers `busy`. PGlite inherits `PostgresSchemaOperations`; with one session it never answers `busy`.
+
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
@@ -138,6 +147,7 @@ A view built from a select builder has its bindings inlined as PostgreSQL litera
 | View compiler | `CreateViewCompiler`, `@NewInstance()`, `@Inject(Container)` | `PostgresCreateViewCompiler` | | Subclass; override the [view hooks](../orm-sql/06-view-compiler-hooks.md). |
 | Event compilers | `EventQueryCompiler`, `DropEventQueryCompiler` | `UnsupportedEventQueryCompiler`, `UnsupportedDropEventQueryCompiler` (throw) | | Register a working compiler, e.g. on `pg_cron`. See the [example](07-customizing-dialect-compilers.md#schedule-jobs-with-pg_cron). |
 | Clone compiler | `TableCloneQueryCompiler` | `PostgresTableCloneQueryCompiler` (throws `MethodNotImplemented`) | `SqlTableCloneQueryCompiler` emits MySQL syntax | Register a PostgreSQL implementation (`CREATE TABLE t (LIKE src INCLUDING ALL)`) in a driver subclass. |
+| Schema operations | `SchemaOperations`, `@NewInstance()`, resolved with `[driver]` by `schemaComment()` / `createSchema()` / `schemaCommentStatement()` / `dropSchema()` | `PostgresSchemaOperations` (exported; PGlite inherits it) | | Subclass; override `writeTombstone()`, `dependentsOutside()`, `commentOn()` or `relationsOf()`; register it `.as(SchemaOperations)` in a driver subclass's `resolve()`. |
 | Reflection | `tableInfo(name, schema?)`, method of the driver | `PostgresOrmDriver.tableInfo()` | | Override in a [driver subclass](06-extending-the-driver.md), e.g. to fill `MaxLength`. |
 
 ## Important behaviour

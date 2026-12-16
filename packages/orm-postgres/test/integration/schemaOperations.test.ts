@@ -1,0 +1,192 @@
+import 'mocha';
+import * as chai from 'chai';
+import chaiAsPromised from 'chai-as-promised';
+import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
+import { QueryContext } from '@spinajs/orm';
+import type { ISchemaDrop, OrmDriver } from '@spinajs/orm';
+
+import { PostgresOrmDriver, PostgresSchemaOperations } from '../../src/index.js';
+import { openSuite } from './harness.js';
+import type { IPgSuite } from './harness.js';
+
+const expect = chai.expect;
+chai.use(chaiAsPromised);
+
+const OPS = `tl02b3_${process.pid}_ops`;
+const OTHER = `tl02b3_${process.pid}_other`;
+
+/** Throws after the tombstone was written, inside the drop's transaction. */
+class FailsAfterTombstone extends PostgresSchemaOperations {
+  protected override async writeTombstone(tx: OrmDriver, schema: string, drop: ISchemaDrop, relations: readonly string[]): Promise<void> {
+    await super.writeTombstone(tx, schema, drop, relations);
+    throw new Error('failed after the tombstone');
+  }
+}
+
+/** Reads the locks its own transaction holds on the table `held_outside` once the schema is gone. */
+class SeesItsLocks extends PostgresSchemaOperations {
+  public modes: string[] = [];
+
+  protected override async writeTombstone(tx: OrmDriver, schema: string, drop: ISchemaDrop, relations: readonly string[]): Promise<void> {
+    const rows: unknown = await tx.schema().raw(`SELECT mode FROM pg_locks WHERE relation = to_regclass('${OTHER}.held_outside') AND pid = pg_backend_pid()`);
+    this.modes = Array.isArray(rows) ? rows.flatMap((row: unknown) => (row !== null && typeof row === 'object' && 'mode' in row ? [String(row.mode)] : [])) : [];
+    await super.writeTombstone(tx, schema, drop, relations);
+  }
+}
+
+describe('postgres schema operations of the driver (integration)', function () {
+  this.timeout(120_000);
+
+  let suite: IPgSuite;
+  const sql = (text: string, context = QueryContext.Schema): Promise<unknown> => suite.driver.executeOnDb(text, [], context);
+  // A quote and a percent sign: the refusal is a literal, never a format string.
+  const drop = (over: Partial<ISchemaDrop> = {}): ISchemaDrop => ({ comment: 'live mark', tombstone: 'dropped mark', refusal: `it's gone: 100% of ${OPS}`, lockTimeoutMs: 30_000, ...over });
+
+  before(async function () {
+    suite = await openSuite(this, { name: 'tl02b3' });
+  });
+
+  after(async () => {
+    await suite?.close();
+  });
+
+  beforeEach(async () => {
+    await suite.driver.createSchema(OPS, 'live mark');
+    await sql(`CREATE TABLE ${OPS}.doc (id int PRIMARY KEY, title text)`);
+    await sql(`INSERT INTO ${OPS}.doc VALUES (1, 'kept')`, QueryContext.Insert);
+    await sql(`CREATE SCHEMA ${OTHER}`);
+  });
+
+  afterEach(async () => {
+    await sql(`DROP SCHEMA IF EXISTS ${OTHER} CASCADE`);
+    await sql(`DROP SCHEMA IF EXISTS ${OPS} CASCADE`);
+  });
+
+  it('creates a schema with its comment, reads the comment, and refuses to create it twice', async () => {
+    expect(await suite.driver.schemaComment(OPS)).to.equal('live mark');
+    expect(await suite.driver.schemaComment(OTHER)).to.equal(null);
+    expect(await suite.driver.schemaComment(`tl02b3_${process.pid}_missing`)).to.equal(undefined);
+    await expect(suite.driver.createSchema(OPS, 'second')).to.be.rejected;
+    expect(await suite.driver.schemaComment(OPS)).to.equal('live mark');
+  });
+
+  it('writes a comment statement that quotes the name and the text', async () => {
+    const statement = suite.driver.schemaCommentStatement(OTHER, "it's ours");
+    expect(statement).to.equal(`COMMENT ON SCHEMA "${OTHER}" IS 'it''s ours'`);
+    await sql(statement);
+    expect(await suite.driver.schemaComment(OTHER)).to.equal("it's ours");
+  });
+
+  it('drops the schema and leaves a tombstone over every relation it held', async () => {
+    await sql(`CREATE VIEW ${OPS}.doc_titles AS SELECT title FROM ${OPS}.doc`);
+    await sql(`CREATE SEQUENCE ${OPS}.counter`);
+
+    expect(await suite.driver.dropSchema(OPS, drop())).to.deep.equal({ status: 'dropped' });
+
+    expect(await suite.driver.schemaComment(OPS)).to.equal('dropped mark');
+    expect([...(await suite.driver.tablesIn(OPS))].sort()).to.deep.equal(['counter', 'doc', 'doc_titles']);
+    for (const relation of ['doc', 'doc_titles']) {
+      await expect(sql(`SELECT * FROM ${OPS}.${relation}`, QueryContext.Select)).to.be.rejectedWith(Error, `it's gone: 100% of ${OPS}`);
+    }
+    await expect(sql(`INSERT INTO ${OPS}.doc VALUES (2, 'new')`, QueryContext.Insert)).to.be.rejected;
+    await expect(sql(`SELECT nextval('${OPS}.counter')`, QueryContext.Select)).to.be.rejectedWith(Error, 'counter');
+  });
+
+  it('leaves a tombstone a role without privileges cannot fall through to a later schema', async () => {
+    const role = `tl02b3_${process.pid}_role`;
+    await sql(`DROP ROLE IF EXISTS ${role}`);
+    await sql(`CREATE ROLE ${role} NOLOGIN`);
+    await sql(`CREATE TABLE ${OTHER}.doc (id int)`);
+    await sql(`GRANT USAGE ON SCHEMA ${OTHER} TO ${role}`);
+    await sql(`GRANT SELECT ON ${OTHER}.doc TO ${role}`);
+    expect(await suite.driver.dropSchema(OPS, drop())).to.deep.equal({ status: 'dropped' });
+    try {
+      await expect(
+        suite.driver.transaction(async (tx) => {
+          await tx.schema().raw(`SET LOCAL ROLE ${role}`);
+          await tx.schema().raw(`SET LOCAL search_path TO ${OPS}, ${OTHER}`);
+          await tx.schema().raw('SELECT id FROM doc');
+        }),
+      ).to.be.rejected;
+    } finally {
+      await sql(`DROP OWNED BY ${role}`);
+      await sql(`DROP ROLE IF EXISTS ${role}`);
+    }
+  });
+
+  it('drops nothing while an object outside the schema depends on it, and names the object', async () => {
+    await sql(`CREATE VIEW ${OTHER}.doc_report AS SELECT title FROM ${OPS}.doc`);
+
+    const result = await suite.driver.dropSchema(OPS, drop());
+
+    expect(result.status).to.equal('blocked');
+    expect(result.status === 'blocked' ? result.dependents.join('\n') : '').to.include('doc_report');
+    expect(await sql(`SELECT title FROM ${OTHER}.doc_report`, QueryContext.Select)).to.deep.equal([{ title: 'kept' }]);
+    expect(await suite.driver.schemaComment(OPS)).to.equal('live mark');
+  });
+
+  it('refuses the drop when the schema carries another comment once its relations are locked', async () => {
+    await expect(suite.driver.dropSchema(OPS, drop({ comment: 'another mark' }))).to.be.rejectedWith(InvalidOperation, `the comment of schema ${OPS} changed before it was dropped`);
+    expect(await sql(`SELECT title FROM ${OPS}.doc`, QueryContext.Select)).to.deep.equal([{ title: 'kept' }]);
+  });
+
+  it('refuses a lock timeout that is not a whole number of milliseconds above 0', async () => {
+    for (const lockTimeoutMs of [0, -1, 1.5, Number.NaN]) {
+      await expect(suite.driver.dropSchema(OPS, drop({ lockTimeoutMs }))).to.be.rejectedWith(InvalidArgument, 'the lock timeout of a schema drop');
+    }
+    expect(await suite.driver.schemaComment(OPS)).to.equal('live mark');
+  });
+
+  it('drops, writes the tombstone and checks the comment in one transaction: a failure at the end keeps the schema, its data and its comment', async () => {
+    await expect(new FailsAfterTombstone(suite.driver).drop(OPS, drop())).to.be.rejectedWith(Error, 'failed after the tombstone');
+
+    expect(await suite.driver.schemaComment(OPS)).to.equal('live mark');
+    expect(await sql(`SELECT title FROM ${OPS}.doc`, QueryContext.Select)).to.deep.equal([{ title: 'kept' }]);
+  });
+
+  it('locks no table outside the schema that a view of the schema reads', async () => {
+    await sql(`CREATE TABLE ${OTHER}.held_outside (id int)`);
+    await sql(`CREATE VIEW ${OPS}.outside_ids AS SELECT id FROM ${OTHER}.held_outside`);
+    const probe = new SeesItsLocks(suite.driver);
+
+    expect(await probe.drop(OPS, drop())).to.deep.equal({ status: 'dropped' });
+    expect(probe.modes).to.not.include('AccessExclusiveLock');
+  });
+
+  describe('beside a session that holds a relation of the schema', () => {
+    const holderOf = (): PostgresOrmDriver => {
+      suite.orm.addConnection('tl02b3_holder', { ...suite.driver.Options, Name: 'tl02b3_holder', DefaultConnection: false, Replicas: undefined });
+      const holder = suite.orm.Connections.get('tl02b3_holder');
+      if (!(holder instanceof PostgresOrmDriver)) throw new Error('no holder connection');
+      return holder;
+    };
+
+    afterEach(async () => {
+      if (suite.orm.Connections.has('tl02b3_holder')) await suite.orm.removeConnection('tl02b3_holder');
+    });
+
+    it('answers busy and drops nothing while the session holds a table past the lock timeout', async () => {
+      const holder = holderOf();
+      await holder.transaction(async () => {
+        await holder.executeOnDb(`SELECT count(*) FROM ${OPS}.doc`, [], QueryContext.Select);
+        expect(await suite.driver.dropSchema(OPS, drop({ lockTimeoutMs: 300 }))).to.deep.equal({ status: 'busy' });
+      });
+
+      expect(await suite.driver.schemaComment(OPS)).to.equal('live mark');
+      expect(await sql(`SELECT title FROM ${OPS}.doc`, QueryContext.Select)).to.deep.equal([{ title: 'kept' }]);
+      expect(await suite.driver.dropSchema(OPS, drop({ lockTimeoutMs: 300 }))).to.deep.equal({ status: 'dropped' });
+    });
+
+    // LOCK TABLE cannot take a sequence, so this holder passes the LOCK and makes the DROP itself wait.
+    it('answers busy and drops nothing while the session holds only a sequence', async () => {
+      await sql(`CREATE SEQUENCE ${OPS}.counter`);
+      const holder = holderOf();
+      await holder.transaction(async () => {
+        await holder.executeOnDb(`SELECT nextval('${OPS}.counter')`, [], QueryContext.Select);
+        expect(await suite.driver.dropSchema(OPS, drop({ lockTimeoutMs: 300 }))).to.deep.equal({ status: 'busy' });
+      });
+
+      expect(await suite.driver.schemaComment(OPS)).to.equal('live mark');
+    });
+  });
+});

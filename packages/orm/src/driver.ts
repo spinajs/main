@@ -16,6 +16,8 @@ import { SqlExpressions } from './expressions.js';
 import { IdentifierQuoter } from './quoting.js';
 import type { IntervalUnit } from './expressions.js';
 import { MigrationLock, TableMigrationLock } from './migration-lock.js';
+import { SchemaOperations } from './schema-operations.js';
+import type { ISchemaDrop, SchemaDropResult } from './schema-operations.js';
 import { AsyncLocalStorage } from 'async_hooks';
 import { backoffDelay, ConnectionState, delay, isRetryableErrorCode } from './resilience.js';
 import type { IConnectionResilienceOptions } from './resilience.js';
@@ -415,6 +417,34 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
   /** `options` changed so that a connection of this driver reads `schemas`, in that order; PGlite needs `Options.Shared` in them. */
   public optionsForSchemas(_schemas: readonly string[], _options: IDriverOptions = this.Options): IDriverOptions {
     throw new NotSupported(`driver ${this.constructor.name} cannot set the schemas a connection reads`);
+  }
+
+  /** The comment of the schema; null: it has none; undefined: it does not exist. */
+  public async schemaComment(schema: string): Promise<string | null | undefined> {
+    return await this.schemaOperations().comment(schema);
+  }
+
+  /** Creates the schema with `comment` in one transaction, so no reader sees it without the comment; refused when it exists. */
+  public async createSchema(schema: string, comment: string): Promise<void> {
+    await this.schemaOperations().create(schema, comment);
+  }
+
+  /** The statement that gives the schema `comment`, for an operator to run by hand. */
+  public schemaCommentStatement(schema: string, comment: string): string {
+    return this.schemaOperations().commentStatement(schema, comment);
+  }
+
+  /** Drops the schema and leaves an empty one of that name whose relations refuse every statement; see `SchemaOperations.drop()`. */
+  public async dropSchema(schema: string, drop: ISchemaDrop): Promise<SchemaDropResult> {
+    return await this.schemaOperations().drop(schema, drop);
+  }
+
+  protected schemaOperations(): SchemaOperations {
+    if (!this.Container?.hasRegistered(SchemaOperations)) {
+      throw new NotSupported(`driver ${this.constructor.name} cannot create, comment or drop schemas`);
+    }
+
+    return this.Container.resolve(SchemaOperations, [this]);
   }
 
   /** The table's foreign keys, one entry per column. Absent on a driver that cannot read them. */
