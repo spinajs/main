@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { AuditStore, trailConfig } from '@spinajs/audit';
+import { AuditNotSupported, AuditStore, AuditWriteFailed, trailConfig } from '@spinajs/audit';
 import type { AuditEvent, AuditFilter, AuditVerification, AuditVerifyReport, StoredAuditEvent, TrailConfig } from '@spinajs/audit';
 import { MemoryAuditReader, MemoryAuditStore } from '@spinajs/audit/testing';
 import { DecisionLogReader } from '@spinajs/authz';
@@ -49,10 +49,13 @@ class ScopedReader extends MemoryAuditReader {
     return Promise.resolve(REPORTS[trail.name] ?? REPORT);
   }
 
-  /** Trail `spread` also holds its table on connection `orders`, where a row was tampered with. */
+  /** Trail `spread` also holds its table on connection `orders`, where a row was tampered with; `walled` fails before its first verdict, `cut` after it, `hollow` verifies no connection. */
   override async *verifyEach(trail: TrailConfig): AsyncGenerator<AuditVerification> {
+    if (trail.name === 'hollow') return;
+    if (trail.name === 'walled') throw new AuditWriteFailed('audit: a verification on trail "walled" could not look for table audit_walled on connection "orders", so nothing was verified: catalog refused');
     yield { connection: undefined, report: await this.verify(trail) };
     if (trail.name === 'spread') yield { connection: 'orders', report: SPREAD_ORDERS };
+    if (trail.name === 'cut') throw new AuditNotSupported('audit: connection orders cannot be verified');
   }
 }
 

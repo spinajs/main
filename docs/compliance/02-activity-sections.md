@@ -53,14 +53,14 @@ The `security` events of the window (the authentication events `@spinajs/audit-a
 
 ## `integrity`
 
-Whether the log is whole: `verifyEach()` of every sealed trail, run over the whole chain at the time of the call, not only the window. A table trail is verified on its own connection and then on every other connection that holds its table: a transaction writes its events on the connection of the audited write, and the sealer seals each of those tables as a chain of its own. The section has one row per trail and connection; the row of another connection than the trail's own carries `connection` (the trail's own row has no `connection`, as before). A failure after the first verdict of a trail, for example a connection whose catalog cannot be read, fails the bundle.
+Whether the log is whole: `verifyEach()` of every sealed trail, run over the whole chain at the time of the call, not only the window. A table trail is verified on its own connection and then on every other connection that holds its table: a transaction writes its events on the connection of the audited write, and the sealer seals each of those tables as a chain of its own. The section has one row per trail and connection; the row of another connection than the trail's own carries `connection` (the trail's own row has no `connection`, as before). Any failure after a trail's first verdict, and any failure other than `AuditNotSupported` or `AuditConfigError` (for example a connection whose catalog cannot be read, which is looked up before any connection is verified), fails the bundle.
 
 | Row | Meaning |
 | --- | --- |
 | `{ sealed: false }` | The trail has `integrity: 'none'`: nothing to verify. |
 | `{ sealed: true, verified: true, tampered, complete, intact, redacted, unsealed, keylessHead, staleUnsealed, unexplainedRedactions, earlyPrunes, report }` | The seals were recomputed. `tampered` is true when one did not match. `complete` is false when verification stopped before the end of the chain: at a mismatch, or at a seal whose key is not configured here (`report.unverifiable`). `unexplainedRedactions` and `earlyPrunes` count the report's lists; `report` is the full `AuditVerifyReport`. |
 | `{ sealed: true, verified: true, tampered, complete }` | The same verdict with scope `'current'`. |
-| `{ sealed: true, verified: false, reason }` | The trail is sealed, but it cannot be verified here: its reader cannot verify (`AuditNotSupported`), or its store is not registered (`AuditConfigError`). The bundle is still written. |
+| `{ sealed: true, verified: false, reason }` | The trail is sealed, but it cannot be verified here: its reader cannot verify or verified no connection (`AuditNotSupported`), or its store is not registered (`AuditConfigError`). The bundle is still written. |
 
 `verifyEach()` reads the whole chain, which spans every tenant, so with scope `'current'` the section carries the verdicts only: the counts and the report would describe every tenant's events.
 

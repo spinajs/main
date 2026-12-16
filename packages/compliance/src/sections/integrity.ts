@@ -54,6 +54,7 @@ export class IntegritySource extends EvidenceSource {
           );
           verified++;
         }
+        if (verified === 0) throw new audit.AuditNotSupported(`audit: the reader of trail ${JSON.stringify(name)} verified no connection`);
       } catch (e) {
         // No reader, a reader that cannot verify, or a store that is not registered. Any failure after a verdict fails the bundle.
         if (verified > 0 || !(e instanceof audit.AuditNotSupported || e instanceof audit.AuditConfigError)) throw e;

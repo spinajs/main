@@ -105,6 +105,21 @@ describe('audit verification', function () {
       ]);
     });
 
+    it('names a connection it cannot look at, and verifies nothing', async () => {
+      const pglite = db.driver('pglite');
+      Reflect.set(pglite, 'tableInfo', () => Promise.reject(new Error('catalog refused')));
+      const verdicts: unknown[] = [];
+      try {
+        const walk = async (): Promise<void> => {
+          for await (const { connection } of audit().trail('sealed').verifyEach()) verdicts.push(connection);
+        };
+        await expect(walk()).to.be.rejectedWith(AuditWriteFailed, `audit: a verification on trail "sealed" could not look for table ${TABLE} on connection "${pglite.Options.Name}", so nothing was verified: catalog refused`);
+      } finally {
+        Reflect.deleteProperty(pglite, 'tableInfo');
+      }
+      expect(verdicts).to.deep.eq([]);
+    });
+
     it('finds the erasure record on every connection a subject was forgotten on', async () => {
       expect(await forget()).to.eq(2);
       for (const dialect of both) {
