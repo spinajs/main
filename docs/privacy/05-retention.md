@@ -131,12 +131,15 @@ A tenant model's statements run inside one tenant only, so its retention runs on
 
 ```ts
 import '@spinajs/tenancy/scheduler'; // the tenant source: which tenants are active
-import '@spinajs/privacy/tenancy/scheduler'; // declares the schedule privacy.retention.tenants
+import '@spinajs/privacy/scheduler'; // privacy.retention: the models that are not tenant models
+import '@spinajs/privacy/tenancy/scheduler'; // privacy.retention.tenants: the tenant models, inside each tenant
 ```
 
-`PrivacyTenantRetentionTask` (`privacy.retention.tenants`) has the timing of `privacy.retention` and `tenancy: 'each'`:
-the scheduler runs one instance inside every active tenant, and each runs `applyRetention({ scope: 'tenant' })`, the
-tenant models of that tenant only. The subpath imports `@spinajs/privacy/tenancy`, so tenant models are told apart
+`PrivacyTenantRetentionTask` (`privacy.retention.tenants`) runs every 24 hours on the leader, like `privacy.retention`,
+with `tenancy: 'each'`; a `scheduler.schedules` entry named `privacy.retention.tenants` overrides its timing. The
+scheduler runs one instance inside every active tenant, and each runs `applyRetention({ scope: 'tenant' })`, the
+tenant models of that tenant only. A suspended tenant has no instance: its expired rows stay until it is active again,
+and its first run is then the next occurrence. The subpath imports `@spinajs/privacy/tenancy`, so tenant models are told apart
 whenever the task is declared. Without a tenant source the scheduler logs an error at boot and the task never runs. An
 app with tenancy but no scheduler imports `@spinajs/privacy/tenancy` alone.
 
