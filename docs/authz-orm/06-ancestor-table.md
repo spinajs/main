@@ -36,6 +36,8 @@ The cleanup's forget resolves the domain's `AuthzService`, so a process that del
 
 A step that runs after the commit cannot roll the delete back: its failure is logged (`authz-orm: <step> after a committed write failed`) and the delete stands. A rolled-back delete forgets and publishes nothing.
 
+`forgetsInDeleteTransaction()` answers which row of the table applies: `true` when `authz.admin.backend` is `'DbAuthzAdminBackend'`. `@spinajs/tenancy-orm/authz` reads it to warn at the boot when a tenant deletion would leave a late row's grants to the forget after the commit.
+
 ```mermaid
 sequenceDiagram
   participant App

@@ -3,7 +3,7 @@ import type { Orm } from '@spinajs/orm';
 import { TenantUnavailable } from '@spinajs/tenancy';
 
 import { TENANT_MODEL } from '../models/TenantModel.js';
-import { sharedCopiesIn } from './placement.js';
+import { sharedCopiesIn } from './schema-checks.js';
 import { TenantProvisioner } from './provisioner.js';
 import type { TenantSchemaMark } from './provisioner.js';
 

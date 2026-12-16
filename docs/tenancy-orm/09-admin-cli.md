@@ -8,6 +8,7 @@ spinajs tenant:list --state active suspended
 spinajs tenant:suspend acme --reason "unpaid invoice"
 spinajs tenant:resume acme
 spinajs tenant:migrate acme
+spinajs tenant:migrate-resolve acme Invoice_2026_12_05_00_00_00 --rolled-back
 spinajs tenant:export acme --fs exports --path acme-2026-11-30
 spinajs tenant:delete acme --reason "contract ended" --confirm acme --keep-export
 ```
@@ -19,6 +20,7 @@ spinajs tenant:delete acme --reason "contract ended" --confirm acme --keep-expor
 | `tenant:suspend <id> --reason <reason>` | suspends a tenant | `suspend()` |
 | `tenant:resume <id>` | lets a suspended tenant in again | `resume()` |
 | `tenant:migrate <id>` | applies what one tenant's schema misses | `migrate()` |
+| `tenant:migrate-resolve <id> <migration> (--applied \| --rolled-back)` | records the outcome of a FAILED migration in one tenant's schema | `resolveMigration()` of `DefaultTenantLifecycle` |
 | `tenant:export <id> --fs <fs> --path <path>` | writes the tenant's data to a file provider | `export()` |
 | `tenant:delete <id> --reason <reason> --confirm <id> [--keep-export] [--leave-bridge <module...>]` | deletes a suspended tenant for good | `delete()` |
 
