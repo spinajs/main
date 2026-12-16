@@ -54,8 +54,8 @@ that names the move; run the deletion again. It runs these steps, each written d
 | `schema` | on every connection with schema-mode models, only for a schema that carries this row's mark and whose drop takes nothing outside it, in one transaction: `DROP SCHEMA "<schema>" CASCADE`, then a tombstone of that name (marked `spinajs:tenant-deleted:...`) whose tables and views refuse every statement, so a connection another process still holds fails instead of reaching a shared table. A schema marked for another row, one whose drop would take an object outside it, and one whose tables a unit of work still holds stop the deletion here (see "A deletion that stops") |
 | `rows:<Model>` | the tenant's rows of each row-mode tenant model, soft-deleted ones included, a model before every model it references |
 | `drain` | nothing: the deletion goes on only once `tenancy.lifecycle.drainMs` (15 minutes) has passed since the suspension, so that the work admitted before it has ended if it runs shorter than that; before that it stops, and a later call goes on (see "A deletion that stops"; what the drain covers is written below the table of stops) |
-| `rows:verify` | the same deletes once more, then a count: rows written meanwhile by something admitted before the suspension go too; rows that keep coming stop the deletion here |
-| `parts:verify` | every part once more, until a pass removes nothing: what a unit of work wrote into a part's store after its part ran goes too; a store that keeps receiving rows stops the deletion here |
+| `rows:verify` | every part once more, while a row written after its part ran is still there to read; then the same deletes once more, then a count: rows written meanwhile by something admitted before the suspension go too; rows that keep coming stop the deletion here |
+| `parts:verify` | every part and the rows' deletes once more, as in `rows:verify`, then every part again until a pass removes nothing: what a unit of work wrote into a part's store after its part ran goes too; a store that keeps receiving rows stops the deletion here |
 | `deleted` | the row's domains and settings; the state moves to `deleted`. The row, its id, slug and name stay, so the id is never reused; so does the tombstone's schema name |
 
 A data part runs only in a process that registered it; its package's page names the import that does. Every
@@ -212,9 +212,10 @@ installed but the bridge not imported, a row-level filter of authz could leave r
 
 The `authz` part runs before the `rows:` steps, while the rows still name their keys: for every row-mode tenant model
 that is an `@AccessResource`, it reads the tenant's rows (soft-deleted ones too) as SYSTEM and sends `scope.forget` for
-each one, in batches of `authz.admin.maxBatch`, then for `tenant:<id>`. A key of a row present when the part runs
-inherits no grant when another tenant's row takes it later. A row written after the part ran (by work admitted before
-the suspension) is removed by `rows:verify`, and authz-orm's delete observer forgets its node: in the delete's own
+each one, in batches of `authz.admin.maxBatch`, then for `tenant:<id>`. A row written after the part ran (by work
+admitted before the suspension) is read the same way: `rows:verify` and `parts:verify` run every part again before they
+delete the rows, so the key of a deleted row inherits no grant when another tenant's row takes it later. Only a row
+written between that pass and the delete, after the drain, is left to authz-orm's delete observer: in the delete's own
 transaction with `DbAuthzAdminBackend`, after the commit and best effort with another backend.
 
 The commands run as SYSTEM through `AuthzAdmin`, which checks a permission at each node. At `tenant:<id>` the package's
