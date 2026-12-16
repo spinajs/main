@@ -10,7 +10,7 @@ import { DI } from '@spinajs/di';
 import type { ModelBase } from '@spinajs/orm';
 
 import { AccessResource, HorizonRecord, Owner, Parent, Relation, Self, changeLogPrecisionMs, columnFingerprint, ormToIR, recordCoverage } from '../../src/index.js';
-import { ColumnHistoryContributor } from '../../src/replay/index.js';
+import { ColumnHistoryContributor } from '../../src/replay/column-source.js';
 import { createAncestorTable, dropAncestorTable } from '../support/ancestors.js';
 import { TestDb } from '../support/db.js';
 import type { Dialect } from '../support/db.js';

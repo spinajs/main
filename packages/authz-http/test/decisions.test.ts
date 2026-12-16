@@ -222,7 +222,7 @@ describe('GET /authz/decisions/:id/explain', function () {
     expect(later.entries).to.have.length(0);
   });
 
-  it('DecisionsControllerSource refuses to hand over the route when enabled with no DecisionReplay registered, naming @spinajs/authz-orm/replay', async () => {
+  it('DecisionsControllerSource refuses to hand over the route when enabled with no DecisionReplay registered, naming @spinajs/authz-replay', async () => {
     const source = new DecisionsControllerSource();
     Object.defineProperty(source, 'Enabled', { value: true });
     expect(await source.getControllers()).to.have.length(1);
@@ -231,7 +231,7 @@ describe('GET /authz/decisions/:id/explain', function () {
     try {
       const error: unknown = await source.getControllers().then(() => null, (e: unknown) => e);
       expect(error).to.be.instanceOf(AuthzConfigError);
-      expect((error as Error).message).to.contain('@spinajs/authz-orm/replay');
+      expect((error as Error).message).to.contain('@spinajs/authz-replay');
     } finally {
       registerReplay();
     }
