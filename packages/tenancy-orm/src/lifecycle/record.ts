@@ -12,7 +12,11 @@ export const iso = (ms: number): string => new Date(ms).toISOString();
 
 /** The tenant table's connection, never a tenant's own one. */
 export async function tenancyDriver(): Promise<OrmDriver> {
-  const driver = (await DI.resolve(Orm)).Connections.get(TENANCY_CONNECTION);
+  return tenancyDriverOf(await DI.resolve(Orm));
+}
+
+export function tenancyDriverOf(orm: Orm): OrmDriver {
+  const driver = orm.Connections.get(TENANCY_CONNECTION);
   if (!driver) throw new InvalidOperation(`tenancy-orm: no connection answers to "${TENANCY_CONNECTION}" (db.Aliases.tenancy)`);
   return driver;
 }

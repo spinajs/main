@@ -2,11 +2,12 @@ import { DI } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { InternalLogger } from '@spinajs/internal-logger';
 import { Orm } from '@spinajs/orm';
+import type { OrmDriver } from '@spinajs/orm';
 import { onTenantScopeChange } from '@spinajs/tenancy';
 
 import { TENANCY_BRIDGES_TABLE } from '../connection.js';
 import { lifecycleBridges } from './bridges.js';
-import { tenancyDriver } from './record.js';
+import { tenancyDriver, tenancyDriverOf } from './record.js';
 
 const moduleOf = (row: unknown): string => {
   if (row !== null && typeof row === 'object' && 'module' in row && typeof row.module === 'string') return row.module;
@@ -15,16 +16,20 @@ const moduleOf = (row: unknown): string => {
 
 /** Every bridge module some process of this installation was served with, sorted; a result it cannot read is refused. */
 export async function knownBridges(): Promise<string[]> {
-  const rows: unknown = await (await tenancyDriver()).select().from(TENANCY_BRIDGES_TABLE).columns(['module']);
+  return bridgesIn(await tenancyDriver());
+}
+
+async function bridgesIn(driver: OrmDriver): Promise<string[]> {
+  const rows: unknown = await driver.select().from(TENANCY_BRIDGES_TABLE).columns(['module']);
   if (!Array.isArray(rows)) throw new InvalidOperation(`tenancy-orm: reading ${TENANCY_BRIDGES_TABLE} returned no rows list`);
   return rows.map(moduleOf).sort();
 }
 
 /** Adds `modules` to the installation's record; the record only grows. */
-export async function recordKnownBridges(modules: readonly string[], now: number): Promise<void> {
+export async function recordKnownBridges(modules: readonly string[], now: number, through?: OrmDriver): Promise<void> {
   if (modules.length === 0) return;
-  const known = new Set(await knownBridges());
-  const driver = await tenancyDriver();
+  const driver = through ?? (await tenancyDriver());
+  const known = new Set(await bridgesIn(driver));
   // spinajs-orm-ignore ORM102: a handful of modules, each written once per installation
   for (const module of modules) {
     if (known.has(module)) continue;
@@ -32,7 +37,7 @@ export async function recordKnownBridges(modules: readonly string[], now: number
       await driver.insert().into(TENANCY_BRIDGES_TABLE).values({ module, first_seen: now });
     } catch (err) {
       // Another process wrote the same module at the same moment; anything else is an error.
-      if (!(await knownBridges()).includes(module)) throw err;
+      if (!(await bridgesIn(driver)).includes(module)) throw err;
     }
   }
 }
@@ -67,17 +72,22 @@ class BridgeRecorder {
 
   /** One write after the one in flight; the caller gets its error. */
   public write(): Promise<string[]> {
-    const next = this.queue.catch(() => undefined).then(() => this.attempt());
+    return this.enqueue(() => this.attempt());
+  }
+
+  private enqueue<T>(attempt: () => Promise<T>): Promise<T> {
+    const next = this.queue.catch(() => undefined).then(attempt);
     this.queue = next;
     return next;
   }
 
-  private async attempt(): Promise<string[]> {
+  /** `orm` is the one to write through, or none to resolve it. */
+  private async attempt(orm?: Orm): Promise<string[]> {
     this.lastAttempt = Date.now();
     this.unwritten = false;
     try {
       const here = await lifecycleBridges();
-      await recordKnownBridges(here, Date.now());
+      await recordKnownBridges(here, Date.now(), orm === undefined ? undefined : tenancyDriverOf(orm));
       return here;
     } catch (err) {
       this.unwritten = true;
@@ -88,7 +98,7 @@ class BridgeRecorder {
   // Deferred: a registration runs while the bridge's module is still being imported, and the write resolves every part.
   private inBackground(): void {
     setImmediate(() => {
-      this.write().catch((err: unknown) => {
+      this.enqueue(() => this.attemptThroughResolvedOrm()).catch((err: unknown) => {
         InternalLogger.error(
           { error: err },
           'tenancy-orm: this process could not record its lifecycle bridges in tenancy_bridges (run migrate-up); it tries again at the next bridge it registers, the next tenant it enters and the next export or deletion',
@@ -96,6 +106,13 @@ class BridgeRecorder {
         );
       });
     });
+  }
+
+  // Never resolves the Orm: resolved here, it boots as an application's Orm in a container a migration tool has yet to
+  // migrate, or one whose app is gone. The write waits for the next trigger instead.
+  private async attemptThroughResolvedOrm(): Promise<void> {
+    const orm = DI.RootContainer.isResolved(Orm) ? DI.RootContainer.get(Orm) : null;
+    if (orm) await this.attempt(orm);
   }
 }
 
