@@ -123,6 +123,8 @@ An `erasure` event explains a blanked payload of its subject at or before its `a
 
 The erasure record of `forgetDataSubject` (subject type `data_subject`, [Data subjects](11-data-subjects.md#forgetting-a-person)) explains, on the same terms, every blanked payload whose `data_subject` equals its own, byte for byte, at or before its `at`. It explains no other person's rows, and a row without a data subject only through an erasure record of its subject.
 
+Both kinds explain only the rows their `forget` could blank. A record written inside a tenant (its `tenant` column is `acme`) explains the rows of `acme`; a blanked `globex` row of the same subject or person stays in `unexplainedRedactions`. A record without a tenant, or written across tenants (`'*'`), explains the rows of every tenant.
+
 A **pinned head** is a seal end and hash kept outside the database, for example the sealer's log line. The walk must meet a seal ending at its `toSeq` with that hash, else `chain`. It protects the chain up to that seal only: pin the latest logged head.
 
 ## `spinajs audit:verify`
