@@ -26,13 +26,15 @@ export class MsSqlTableKeyOperations extends TableKeyOperations {
         throw new OrmException(`table ${table} has no unique key over (${columns.join(', ')})`);
       }
 
+      // Named in the schema the keys were read from: an unqualified name resolves in the login's default schema.
+      const target = `${msSqlEscapeIdentifier(schema)}.${msSqlEscapeIdentifier(table)}`;
       for (const key of keys) {
         const constraint: unknown = await tx.schema().raw(UNIQUE_CONSTRAINT, [key.name, schema, table]);
         // The index behind a constraint cannot be dropped on its own.
         if (Array.isArray(constraint) && constraint.length > 0) {
-          await tx.schema().raw(`ALTER TABLE ${msSqlEscapeIdentifier(table)} DROP CONSTRAINT ${msSqlEscapeIdentifier(key.name)}`);
+          await tx.schema().raw(`ALTER TABLE ${target} DROP CONSTRAINT ${msSqlEscapeIdentifier(key.name)}`);
         } else {
-          await tx.index().table(table).name(key.name).drop();
+          await tx.schema().raw(`DROP INDEX ${msSqlEscapeIdentifier(key.name)} ON ${target}`);
         }
       }
     });
