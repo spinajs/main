@@ -147,10 +147,32 @@ describe('privacy/audit: extra.audit of an export', function () {
     await boot({ ...auditOptions({ register: (c) => c.register(Person42Matcher).as(SubjectPrincipalMatcher) }), extra: NewsletterTag });
     await as('42', undefined, () => audit().record(about('users:42', 1), { mode: 'confirmed' }));
     await as('7', '42', () => audit().record(about('users:42', 2), { mode: 'confirmed' }));
-    expect((await exportUser(42)).trails.default.map((e) => [e.actor, e.onBehalfOf])).to.deep.eq([
+    const exported = (await exportUser(42)).trails.default;
+    expect(exported.map((e) => [e.actor, e.onBehalfOf])).to.deep.eq([
       ['user:42', undefined],
       ['other', 'user:42'],
     ]);
+    expect(exported.map((e) => 'origin' in e)).to.deep.eq([false, false]);
+  });
+
+  it('asks the matcher with the export key on a trail that hashes dataSubject', async () => {
+    const options = auditOptions({ register: (c) => c.register(Person42Matcher).as(SubjectPrincipalMatcher) });
+    const trails = { default: { store: 'MemoryAuditStore' }, history: { store: 'MemoryAuditStore' }, hashed: { store: 'MemoryAuditStore', hash: ['dataSubject'] } };
+    await boot({ ...options, config: { ...options.config, audit: { trails, data: { rules: [{ models: '*' }] }, hashKey: { secret: 'privacy-export-test-secret-of-32-characters' } } }, extra: NewsletterTag });
+    await as('42', undefined, () => audit().record(about('users:42', 1), { trail: 'hashed', mode: 'confirmed' }));
+    const [event] = (await exportUser(42)).trails.hashed;
+    expect(event.dataSubject).to.not.eq('users:42');
+    expect(event.actor).to.eq('user:42');
+  });
+
+  it('exports every page of a trail, past the first 1000 events', async () => {
+    await boot({ ...auditOptions(), extra: NewsletterTag });
+    const inputs = Array.from({ length: 2101 }, (_, i): AuditInput => ({ kind: 'custom', action: `bulk.${i}`, dataSubject: i % 3 === 2 ? 'users:7' : 'users:42', data: { i } }));
+    for (let from = 0; from < inputs.length; from += 500) await audit().record(inputs.slice(from, from + 500), { mode: 'confirmed' });
+    const about42 = MemoryAuditStore.events('default').filter((e) => e.dataSubject === 'users:42');
+    expect(about42).to.have.length(1401);
+    const exported = (await exportUser(42)).trails.default;
+    expect(exported.map((e) => e.seq)).to.deep.eq(about42.map((e) => e.seq));
   });
 });
 

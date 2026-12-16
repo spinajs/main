@@ -162,7 +162,11 @@ class UserIsSubject extends SubjectPrincipalMatcher {
 DI.register(UserIsSubject).as(SubjectPrincipalMatcher);
 ```
 
-The events are read in the async context of the export: inside `acme` only the events written in `acme`.
+Register it after `@spinajs/privacy/audit` is imported: the matcher registered last is the one the export uses.
+
+The events are read in the async context of the export: inside `acme` only the events written in `acme`. Export a
+global subject, such as a user who works in several tenants, outside any tenant scope or across tenants
+(`runAcrossTenants(reason)`) to get its events of every tenant; inside one tenant the others are not read.
 
 ## Reads of personal columns
 
