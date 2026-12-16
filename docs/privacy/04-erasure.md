@@ -45,8 +45,9 @@ need each other first, the erasure is refused before any write. Otherwise connec
 write, the subject's connection as late as it can, so a failure elsewhere leaves the subject row for a rerun.
 
 A failure on one connection stops the run. The connections that committed stay committed: before `ErasureFailed` is
-raised, the `erased` listeners are told about the committed part, so the history of rows already deleted is still
-forgotten; when nothing committed, they are not told. `ErasureFailed.report` lists every step with its `keys` and
+raised, the `erased` listeners are told about the committed part, with `subjectErased: false` unless the subject was
+erased (the rule `forgetAudit` replays by), so the history of rows already deleted is still forgotten; when nothing
+committed, they are not told. The success path and a replay tell `subjectErased: true`. `ErasureFailed.report` lists every step with its `keys` and
 `committed`. Rerun the erasure: blanking is idempotent and deleted rows are gone.
 
 After the last commit `erased` is told and awaited, and the listeners' audit outcomes are merged into `report.audit`.

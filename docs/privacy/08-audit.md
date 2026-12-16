@@ -44,9 +44,10 @@ recorded earlier carry no data subject.
 On `erased`, for every trail of `trailNames()` (the built-in `default`, `history` and `security`, and every trail in
 `audit.trails`) except those listed in `privacy.audit.keep`:
 
-1. `forgetDataSubject('users:42')` blanks every event stamped with the person, once the subject's own step committed.
-   A failed erasure tells `erased` with its committed part only ([Erasure](04-erasure.md)); while the subject's step
-   has not committed the person's rows remain, so only step 2 runs, and the rerun forgets the rest;
+1. `forgetDataSubject('users:42')` blanks every event stamped with the person, when the event's `subjectErased` is
+   true. A failed erasure tells `erased` with its committed part only and `subjectErased: false` until the subject is
+   erased ([Erasure](04-erasure.md)), the rule `forgetAudit` applies: the person's rows remain, so only step 2 runs, and
+   the rerun forgets the rest;
 2. `forgetSubjects(<table>, keys)` blanks the events of every row the erasure blanked, deleted or blanked outward, one
    call per table, with the keys of `report.steps` (`captureKeyText` text, as the history trail stores them). This
    covers the rows the resolver does not stamp and the events the erasure itself wrote. Rows a `nullify` step unlinked
@@ -62,8 +63,10 @@ and then one record of the erasure as a whole goes to the default trail:
 
 ```json
 { "kind": "custom", "action": "privacy.erasure", "subject": { "type": "data_subject", "id": "users:42" },
-  "data": { "redacted": { "default": 0, "history": 7 }, "partial": [], "notErasable": ["security"] } }
+  "data": { "redacted": { "default": 0, "history": 7 }, "subjectErased": true, "partial": [], "notErasable": ["security"] } }
 ```
+
+`subjectErased: false` marks the record of a failed erasure's committed part: a rerun is pending.
 
 It has no `dataSubject` and is not the reserved `erasure` pair, so a later erasure of the same person does not blank
 it. An export writes `privacy.export` with `data: { rows }` in the same shape.

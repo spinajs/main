@@ -2,6 +2,7 @@ import { BelongsTo, ModelBase, Primary } from '@spinajs/orm';
 import type { ModelBaseClass, SingleRelation, TableQueryBuilder } from '@spinajs/orm';
 
 import { PersonalData } from '../../src/index.js';
+import { Customer } from './graph.js';
 import { Newsletter, User } from './shop.js';
 
 // No @Model here: the erasure tests mount these through support/db.ts.
@@ -77,8 +78,17 @@ export class RemoteNote extends ModelBase<RemoteNote> {
   @BelongsTo(User, 'UserId', 'Id') public Author: SingleRelation<User>;
 }
 
+/** On the second connection; a customer's only personal rows besides its notes. */
+export class RemoteCustomerNote extends ModelBase<RemoteCustomerNote> {
+  @Primary() public Id: number;
+  public CustomerId: number;
+  @PersonalData({ category: 'other' }) public Text: string | null;
+  @BelongsTo(Customer, 'CustomerId', 'Id') public Customer: SingleRelation<Customer>;
+}
+
 export const ERASE_MODELS: ReadonlyMap<ModelBaseClass, string> = new Map<ModelBaseClass, string>([
   [NewsletterTag, 'newsletter_tags'],
+  [RemoteCustomerNote, 'remote_customer_notes'],
   [NewsletterLink, 'newsletter_links'],
   [RemoteNote, 'remote_notes'],
   [RemoteLetter, 'remote_letters'],
@@ -89,7 +99,7 @@ export const ERASE_MODELS: ReadonlyMap<ModelBaseClass, string> = new Map<ModelBa
   [Alias, 'aliases'],
 ]);
 
-export const REMOTE_MODELS: ReadonlySet<ModelBaseClass> = new Set<ModelBaseClass>([RemoteNote, RemoteLetter, RemoteTag]);
+export const REMOTE_MODELS: ReadonlySet<ModelBaseClass> = new Set<ModelBaseClass>([RemoteNote, RemoteLetter, RemoteTag, RemoteCustomerNote]);
 
 /** On the connection `third`, which only a boot that configures it has. */
 export const THIRD_MODELS: ReadonlySet<ModelBaseClass> = new Set<ModelBaseClass>([MailPart]);
@@ -123,6 +133,10 @@ export const REMOTE_TABLES: Readonly<Record<string, (t: TableQueryBuilder) => vo
   remote_letters: (t) => {
     t.int('UserId').notNull();
     t.text('Subject');
+  },
+  remote_customer_notes: (t) => {
+    t.int('CustomerId').notNull();
+    t.text('Text');
   },
 };
 
