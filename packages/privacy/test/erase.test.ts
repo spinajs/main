@@ -309,6 +309,39 @@ describe('erase across two connections', function () {
   });
 });
 
+describe("erase inside the caller's transaction", function () {
+  this.timeout(30000);
+
+  before(async () => {
+    await boot({ extra: [RemoteNote] });
+    await seed({ users: [{ Id: 42, Email: 'ann@example.com', Name: 'Ann' }], orders: [{ Id: 10, UserId: 42, DeliveryAddress: 'Main 1', Amount: 5 }] });
+    await (await sqlite('remote')).insert().into('remote_notes').values([{ Id: 1, UserId: 42, Text: 'remote' }]);
+  });
+  after(shutdown);
+
+  const remoteNote = async (): Promise<Row | undefined> => (await (await sqlite('remote')).select<Row[]>().from('remote_notes').where('Id', 1))[0];
+
+  it('refuses before any write, naming the connection', async () => {
+    await expect((await sqlite()).transaction(() => eraseUser(42))).to.be.rejectedWith(PrivacyConfigError, /^privacy: erase\(\) commits on each connection and tells its listeners after the commits; call it outside the transaction open on connection sqlite$/);
+    expect(await row('users', 42)).to.include({ Email: 'ann@example.com', Name: 'Ann' });
+    expect(await row('orders', 10)).to.include({ DeliveryAddress: 'Main 1' });
+    expect(await remoteNote()).to.include({ Text: 'remote' });
+  });
+
+  it('allows a dry run, which reports the counts', async () => {
+    const report = await (await sqlite()).transaction(() => privacy().erase({ type: 'users', id: 42 }, { allowUnreachable: true, dryRun: true }));
+    expect(report.dryRun).to.eq(true);
+    expect(step(report, 'User')).to.deep.include({ rows: 1, committed: false });
+    expect(step(report, 'RemoteNote')).to.deep.include({ rows: 1, committed: false });
+  });
+
+  it('refuses a transaction open on another connection the erasure writes', async () => {
+    await expect((await sqlite('remote')).transaction(() => eraseUser(42))).to.be.rejectedWith(PrivacyConfigError, /outside the transaction open on connection remote$/);
+    expect(await remoteNote()).to.include({ Text: 'remote' });
+    expect(await row('users', 42)).to.include({ Email: 'ann@example.com' });
+  });
+});
+
 describe('erase across two connections through deleted rows', function () {
   this.timeout(30000);
 
