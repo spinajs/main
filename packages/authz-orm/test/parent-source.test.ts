@@ -6,7 +6,7 @@ import { Model, ModelBase, Primary } from '@spinajs/orm';
 
 import { AccessResource, Parent, entryOf, registerParentSource, typesAbove } from '../src/index.js';
 import type { ParentEntry } from '../src/index.js';
-mport { tableParents, unregisterResource } from '../src/registry.js';
+import { tableParents, unregisterResource } from '../src/registry.js';
 
 const expect = chai.expect;
 
