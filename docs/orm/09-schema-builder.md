@@ -41,6 +41,8 @@ sequenceDiagram
 | `schema().tableExists(name, schema?)` | `Promise<boolean>` | dialect-specific existence probe |
 | `schema().createView(name, cb)` | `CreateViewQueryBuilder` | `CREATE VIEW` |
 | `schema().dropView(name, schema?)` | `DropViewQueryBuilder` | `DROP VIEW` |
+| `schema().createPolicy(name, table, cb)` | `CreatePolicyQueryBuilder` | `CREATE POLICY` (PostgreSQL and PGlite only) |
+| `schema().dropPolicy(name, table)` | `DropPolicyQueryBuilder` | `DROP POLICY` (PostgreSQL and PGlite only) |
 | `schema().createDatabase(name, cb?)` | `CreateDatabaseQueryBuilder` | `CREATE DATABASE` |
 | `schema().dropDatabase(name)` | `DropDatabaseQueryBuilder` | `DROP DATABASE` |
 | `schema().createEvent(name, cb)` | `EventQueryBuilder` | `CREATE EVENT` |
@@ -230,6 +232,49 @@ There is no schema builder for a table lock. Inside a transaction, `driver.lockT
 
 `dropView(name, schema?)` returns a `DropViewQueryBuilder` with `ifExists()`.
 
+## Row level security policies
+
+`createPolicy(name, table, cb)` hands the callback a `CreatePolicyQueryBuilder`. It is a where-builder: its conditions are the policy's `USING` clause, built with the same calls as a select's `where()`.
+
+| Method | Effect |
+| --- | --- |
+| `for(command: PolicyCommand)` | `FOR <command>`; one of `'ALL'` (the default), `'SELECT'`, `'INSERT'`, `'UPDATE'`, `'DELETE'`. Any other value throws `InvalidArgument`. |
+| `to(...roles)` | `TO <role>, ...`. Takes role names only and quotes them as identifiers. Without `to()` the policy applies to `PUBLIC`; `CURRENT_USER` and `SESSION_USER` cannot be written. |
+| `where...()` | The `USING` clause. A sub-select correlates with the policy's table through `outer()`. |
+| `withCheck(check: boolean)` | `WITH CHECK (true)` or `WITH CHECK (false)`. |
+
+```ts
+await connection.schema().createPolicy('documents_read', 'documents', (policy) => {
+  policy
+    .for('SELECT')
+    .to('app_user')
+    .whereExist(
+      connection
+        .select()
+        .from('document_grants', 'authz_g')
+        .whereColumn('document_id', '=', outer('id'))
+        .whereIn('role', ['editor', 'viewer']),
+    );
+});
+// CREATE POLICY "documents_read" ON "documents" FOR SELECT TO "app_user"
+//   USING (EXISTS ( SELECT * FROM "document_grants" as "authz_g" WHERE "authz_g"."document_id" = "documents"."id" AND "authz_g"."role" IN ('editor','viewer') ))
+
+await connection.schema().createPolicy('documents_insert', 'documents', (policy) => {
+  policy.for('INSERT').withCheck(true);
+});
+// CREATE POLICY "documents_insert" ON "documents" FOR INSERT WITH CHECK (true)
+
+await connection.schema().dropPolicy('documents_read', 'documents').ifExists();
+// DROP POLICY IF EXISTS "documents_read" ON "documents"
+```
+
+- Values are written as literals, not bound: PostgreSQL stores the policy as text. The dialect's `LiteralQuoter` writes them, as for a view body.
+- A list of more than 1000 values cannot be written yet: PostgreSQL binds such a list as one array, which has no literal form, so the compile throws.
+- A policy whose `USING` would be empty throws `InvalidArgument` unless its command is `INSERT`, because a policy without `USING` shows every row. That covers a policy without any where call and where calls that add no condition (`where(undefined)`, `whereAll(() => {})`, an empty group). An `INSERT` policy has no `USING` and is written with `WITH CHECK` only.
+- The builder does not check which clauses a command takes: PostgreSQL refuses `WITH CHECK` on a `SELECT` or `DELETE` policy and `USING` on an `INSERT` policy when the statement runs.
+- `AS RESTRICTIVE` / `AS PERMISSIVE` and a `WITH CHECK` built from conditions are not available.
+- PostgreSQL and PGlite only: every other driver throws `NotSupported` for both builders. Enabling row level security on the table (`ALTER TABLE ... ENABLE ROW LEVEL SECURITY`) is not part of the builder; run it with `schema().raw()`.
+
 ## Databases
 
 | Builder | Methods | Notes |
@@ -276,6 +321,7 @@ Which statements and clauses work depends on the connection's driver. A compiler
 | View `algorithm()`, `security()` | yes | throws | throws |
 | View `checkOption()` | every form | throws | plain form only |
 | View with a database prefix | yes | yes | throws `MethodNotImplemented` |
+| `createPolicy` / `dropPolicy` | throws `NotSupported` | throws `NotSupported` | throws `NotSupported` |
 
 See the dialect pages for the details: [MySQL](../orm-mysql/06-schema-views-and-events.md), [SQLite](../orm-sqlite/04-schema-and-ddl.md), [MSSQL](../orm-mssql/06-schema-dialect.md), and the [generic SQL compilers](../orm-sql/02-query-compilers.md).
 
