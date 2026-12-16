@@ -47,6 +47,13 @@ module.exports = {
       to: { path: ['^packages/tenancy(-orm)?/', 'node_modules/@spinajs/tenancy(-orm)?/'] },
     },
     {
+      name: 'privacy-scheduler-subpath-only',
+      severity: 'error',
+      comment: 'privacy installs without the scheduler: only the optional @spinajs/privacy/scheduler subpaths may import it.',
+      from: { path: '^packages/privacy/src/', pathNot: '^packages/privacy/src/(tenancy/)?scheduler[.]ts$' },
+      to: { path: ['^packages/scheduler/', 'node_modules/@spinajs/scheduler/'] },
+    },
+    {
       name: 'not-to-unresolvable',
       severity: 'error',
       from: {},

@@ -72,10 +72,15 @@ export interface ScopedModel {
  * of the subject's tenant can name another tenant's rows (under schema isolation keys collide), and whether an outward
  * row is shared is read inside the tenant, which hides the other tenants' references.
  */
-export function tenantScopeCheck(scope: PersonalDataScope, verb: 'erase' | 'export', subject: string, subjectModel: ScopedModel, written: readonly ScopedModel[], touched: readonly ScopedModel[] = []): void {
+/** Refusal 1f: with tenancy-orm present, the scope port must be the one of `@spinajs/privacy/tenancy`. */
+export function assertScopePort(scope: PersonalDataScope): void {
   if (scope instanceof NoPersonalDataScope && scope.tenancyPresent()) {
     throw new PrivacyConfigError('@spinajs/tenancy-orm is installed: import @spinajs/privacy/tenancy so privacy can tell tenant models apart');
   }
+}
+
+export function tenantScopeCheck(scope: PersonalDataScope, verb: 'erase' | 'export', subject: string, subjectModel: ScopedModel, written: readonly ScopedModel[], touched: readonly ScopedModel[] = []): void {
+  assertScopePort(scope);
   if (scope.isTenantModel(subjectModel.model)) {
     if (scope.currentTenant() === undefined || scope.acrossTenants()) {
       throw new PrivacyConfigError(`${subject} is a row of the tenant model ${subjectModel.id}: ${verb} it inside its tenant, runInTenant(id, ...) or --tenant <id>`);

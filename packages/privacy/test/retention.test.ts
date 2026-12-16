@@ -1,0 +1,346 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
+import * as chai from 'chai';
+import chaiAsPromised from 'chai-as-promised';
+import 'mocha';
+import { DI } from '@spinajs/di';
+import type { IContainer } from '@spinajs/di';
+import { CaptureReadScope, DeleteQueryBuilder, Orm, QueryMiddleware, SelectQueryBuilder, UpdateQueryBuilder, WriteObserver } from '@spinajs/orm';
+import type { CaptureInterest, CapturedWrite, ModelBaseClass, OrmDriver, QueryBuilder } from '@spinajs/orm';
+import { getScheduleDeclarations } from '@spinajs/scheduler';
+import { runAcrossTenants } from '@spinajs/tenancy';
+
+import { NoPersonalDataScope, PersonalDataScope, PrivacyConfigError, PrivacyListener, RetentionFailed, applyRetention } from '../src/index.js';
+import type { PrivacyEvent, RetentionResult } from '../src/index.js';
+import { PRIVACY_RETENTION_SCHEDULE, PrivacyRetentionTask } from '../src/scheduler.js';
+import { NewsletterLink, NewsletterTag } from './models/erase.js';
+import { Contact } from './models/retention.js';
+import { boot, shutdown } from './support/db.js';
+import { TestPersonalDataScope } from './support/scope.js';
+
+chai.use(chaiAsPromised);
+const expect = chai.expect;
+
+type Row = Record<string, unknown>;
+
+const NOW = new Date('2026-06-01T00:00:00Z');
+const DAY = 24 * 60 * 60 * 1000;
+/** A stored timestamp `days` before NOW, as the ORM writes a DateTime into sqlite. */
+const ago = (days: number): string => new Date(NOW.getTime() - days * DAY).toISOString();
+const EXPIRED = ago(731);
+const FRESH = ago(729);
+
+async function sqlite(): Promise<OrmDriver> {
+  const driver = (await DI.resolve(Orm)).Connections.get('sqlite');
+  if (!driver) throw new Error('no sqlite connection');
+  return driver;
+}
+
+async function seed(tables: Record<string, Row[]>): Promise<void> {
+  const driver = await sqlite();
+  for (const [table, rows] of Object.entries(tables)) if (rows.length > 0) await driver.insert().into(table).values(rows);
+}
+
+async function row(table: string, id: number): Promise<Row | undefined> {
+  return (await (await sqlite()).select<Row[]>().from(table).where('Id', id))[0];
+}
+
+const contact = (Id: number, CreatedAt: string | null, UpdatedAt: string | null = CreatedAt): Row => ({ Id, Phone: `+48 600 000 00${Id}`, Handle: `h${Id}`, CreatedAt, UpdatedAt });
+
+const retain = (now = NOW): Promise<RetentionResult> => applyRetention({ scope: 'global', now });
+
+async function failure(run: Promise<unknown>): Promise<RetentionFailed> {
+  const err: unknown = await run.then(
+    () => undefined,
+    (e: unknown) => e,
+  );
+  if (!(err instanceof RetentionFailed)) throw new Error(`expected RetentionFailed, got ${String(err)}`);
+  return err;
+}
+
+describe('retention of global personal models', function () {
+  this.timeout(30000);
+
+  let first: RetentionResult;
+
+  before(async () => {
+    // Two rows per statement: the expired contacts span pages.
+    await boot({ extra: [Contact, NewsletterTag], config: { privacy: { retention: { batch: 2 } } } });
+    await seed({
+      // 4 was updated yesterday: an unrelated write does not postpone retention (GV-Q11 B).
+      contacts: [contact(1, EXPIRED), contact(2, FRESH), contact(3, null, ago(1)), contact(4, EXPIRED, ago(1)), contact(5, EXPIRED), contact(6, EXPIRED)],
+      // Newsletter keeps rows for a year from SubscribedAt and is erased by delete.
+      newsletters: [
+        { Id: 20, UserId: 42, Email: 'ann@example.com', SubscribedAt: ago(366) },
+        { Id: 21, UserId: 7, Email: 'bob@example.com', SubscribedAt: ago(364) },
+      ],
+      newsletter_tags: [{ Id: 1, NewsletterId: 20, Label: 'vip' }, { Id: 2, NewsletterId: 21, Label: 'new' }],
+    });
+    first = await retain();
+  });
+  after(shutdown);
+
+  it('blanks Phone of the expired rows only, Handle to its unique erased value', async () => {
+    expect(await row('contacts', 1)).to.include({ Phone: null, Handle: 'erased:contacts:1' });
+    expect(await row('contacts', 2)).to.include({ Phone: '+48 600 000 002', Handle: 'h2' });
+    expect(await row('contacts', 6)).to.include({ Phone: null, Handle: 'erased:contacts:6' });
+  });
+
+  it('counts from CreatedAt: a later UpdatedAt does not postpone retention', async () => {
+    expect(await row('contacts', 4)).to.include({ Phone: null });
+  });
+
+  it('never expires a row whose CreatedAt is NULL', async () => {
+    expect(await row('contacts', 3)).to.include({ Phone: '+48 600 000 003', Handle: 'h3' });
+  });
+
+  it('deletes an expired newsletter after nullifying the tag that references it', async () => {
+    expect(await row('newsletters', 20)).to.eq(undefined);
+    expect(await row('newsletters', 21)).to.include({ Email: 'bob@example.com' });
+    expect(await row('newsletter_tags', 1)).to.include({ NewsletterId: null, Label: 'vip' });
+    expect(await row('newsletter_tags', 2)).to.include({ NewsletterId: 21 });
+  });
+
+  it('reports the counts per model', () => {
+    expect(first).to.deep.eq({ blanked: { Contact: 4 }, deleted: { Newsletter: 1 }, failed: {} });
+  });
+
+  it('writes nothing on a second run', async () => {
+    expect(await retain()).to.deep.eq({ blanked: {}, deleted: {}, failed: {} });
+  });
+});
+
+describe('retention with a blocked inward edge', function () {
+  this.timeout(30000);
+
+  before(async () => {
+    await boot({ extra: [Contact, NewsletterLink] });
+    await seed({
+      contacts: [contact(1, EXPIRED)],
+      newsletters: [{ Id: 20, UserId: 42, Email: 'ann@example.com', SubscribedAt: ago(366) }],
+      newsletter_links: [{ Id: 1, NewsletterId: 20 }],
+    });
+  });
+  after(shutdown);
+
+  it('fails that model, runs the others, and rejects with RetentionFailed', async () => {
+    const err = await failure(retain());
+    expect(err.result.failed).to.have.keys(['Newsletter']);
+    expect(err.result.failed.Newsletter).to.match(/NewsletterLink\.NewsletterId \(references-deleted-rows\)/);
+    expect(err.result.blanked).to.deep.eq({ Contact: 1 });
+    expect(await row('contacts', 1)).to.include({ Phone: null });
+    expect(await row('newsletters', 20)).to.include({ Email: 'ann@example.com' });
+  });
+
+  it('puts the result of a failed run on the scheduled run before it rejects', async () => {
+    const results: unknown[] = [];
+    const err: unknown = await new PrivacyRetentionTask().execute({ result: (data: unknown): void => void results.push(data) }).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(err).to.be.instanceOf(RetentionFailed);
+    expect(results).to.deep.eq([{ blanked: {}, deleted: {}, failed: { Newsletter: err instanceof RetentionFailed ? err.result.failed.Newsletter : '' } }]);
+  });
+});
+
+class History extends WriteObserver {
+  public readonly keepsHistory = true;
+
+  public interest(): CaptureInterest {
+    return { columns: '*', transactional: false, unrecorded: [] };
+  }
+
+  public observe(_write: CapturedWrite): Promise<void> {
+    return Promise.resolve();
+  }
+}
+
+class AuditEraser extends PrivacyListener {
+  public readonly required = true;
+  public readonly erasesAudit = true;
+
+  public on(): Promise<void> {
+    return Promise.resolve();
+  }
+}
+
+describe('retention with a history trail', function () {
+  this.timeout(30000);
+
+  afterEach(shutdown);
+
+  async function bootHistory(listener?: typeof AuditEraser): Promise<void> {
+    await boot({
+      extra: Contact,
+      register: (c: IContainer) => {
+        c.register(History).as(WriteObserver);
+        if (listener) c.register(listener).as(PrivacyListener);
+      },
+    });
+    await seed({ contacts: [contact(1, EXPIRED)] });
+  }
+
+  it('refuses without a required listener that erases the audit, and writes nothing', async () => {
+    await bootHistory();
+    await expect(retain()).to.be.rejectedWith(PrivacyConfigError, /retention would leave personal data in the history trail \(.*Contact.*\); import @spinajs\/privacy\/audit/);
+    expect(await row('contacts', 1)).to.include({ Handle: 'h1' });
+  });
+
+  it('runs with a required listener that erases the audit', async () => {
+    await bootHistory(AuditEraser);
+    expect((await retain()).blanked).to.include({ Contact: 1 });
+  });
+});
+
+const told: PrivacyEvent[] = [];
+
+class RequiredRecorder extends PrivacyListener {
+  public readonly required = true;
+
+  public on(event: PrivacyEvent): Promise<void> {
+    told.push(event);
+    return Promise.reject(new Error('audit store down'));
+  }
+}
+
+describe('retention with a failing required listener', function () {
+  this.timeout(30000);
+
+  before(async () => {
+    await boot({ extra: Contact, register: (c: IContainer) => c.register(RequiredRecorder).as(PrivacyListener) });
+    await seed({ contacts: [contact(2, FRESH), contact(3, EXPIRED)] });
+  });
+  after(shutdown);
+
+  it('fails the run, after telling the listener the keys of the retained rows', async () => {
+    told.length = 0;
+    const err = await failure(retain());
+    expect(err.result.failed.Contact).to.match(/RequiredRecorder \(audit store down\)/);
+    expect(told).to.have.length(1);
+    expect(told[0]).to.include({ type: 'retained', model: 'Contact', table: 'contacts' });
+    expect(told[0]).to.deep.include({ keys: ['3'] });
+  });
+});
+
+/** Contact counts as a tenant model; tenancy-orm does not confine it, so only the scope keeps the global run off it. */
+class ContactIsTenant extends TestPersonalDataScope {
+  public isTenantModel(model: ModelBaseClass): boolean {
+    return model === Contact || super.isTenantModel(model);
+  }
+}
+
+// The default scope, registered last: a test file that imports the tenancy subpath registered TenantPersonalDataScope after it.
+class DefaultScope extends NoPersonalDataScope {}
+
+describe('retention and the tenant scope', function () {
+  this.timeout(30000);
+
+  afterEach(shutdown);
+
+  it('leaves tenant models to the per-tenant run', async () => {
+    await boot({ extra: Contact, scope: false, register: (c: IContainer) => c.register(ContactIsTenant).as(PersonalDataScope) });
+    await seed({ contacts: [contact(1, EXPIRED)] });
+    const out = await retain();
+    expect(out.blanked).to.not.have.property('Contact');
+    expect(await row('contacts', 1)).to.include({ Handle: 'h1' });
+  });
+
+  it('runs tenant models only inside one tenant', async () => {
+    await boot({ extra: Contact });
+    await expect(applyRetention({ scope: 'tenant' })).to.be.rejectedWith(PrivacyConfigError, /inside one tenant/);
+    await expect(runAcrossTenants('test', () => applyRetention({ scope: 'tenant' }))).to.be.rejectedWith(PrivacyConfigError, /inside one tenant/);
+  });
+
+  it('refuses while tenancy-orm is installed and @spinajs/privacy/tenancy is not imported', async () => {
+    await boot({ extra: Contact, scope: false, register: (c: IContainer) => c.register(DefaultScope).as(PersonalDataScope) });
+    await seed({ contacts: [contact(1, EXPIRED)] });
+    await expect(retain()).to.be.rejectedWith(PrivacyConfigError, /import @spinajs\/privacy\/tenancy/);
+    expect(await row('contacts', 1)).to.include({ Handle: 'h1' });
+  });
+});
+
+describe('the retention schedule', function () {
+  this.timeout(30000);
+
+  before(async () => {
+    await boot({ extra: Contact });
+    await seed({ contacts: [contact(1, ago(800))] });
+  });
+  after(shutdown);
+
+  it('is declared daily on the leader', () => {
+    const declared = getScheduleDeclarations().find((d) => d.name === PRIVACY_RETENTION_SCHEDULE);
+    expect(PRIVACY_RETENTION_SCHEDULE).to.eq('privacy.retention');
+    expect(declared?.options).to.deep.eq({ every: '24h', runOn: 'leader', overlap: 'skip', misfire: 'run-once' });
+  });
+
+  it('runs the global models and puts the result on the run', async () => {
+    const results: unknown[] = [];
+    const out = await new PrivacyRetentionTask().execute({ result: (data: unknown): void => void results.push(data) });
+    expect(out.blanked).to.include({ Contact: 1 });
+    expect(results).to.deep.eq([out]);
+  });
+});
+
+const inCapture = new AsyncLocalStorage<true>();
+let hidden: { readonly model: string; readonly id: number } | undefined;
+
+class FlaggingCaptureScope extends CaptureReadScope {
+  public run<T>(fn: () => Promise<T>): Promise<T> {
+    return inCapture.run(true, fn);
+  }
+}
+
+/** Stands in for an authorization filter: hides one row from every statement outside the capture read scope. */
+class HidesARow extends QueryMiddleware {
+  public beforeQueryExecution(query: QueryBuilder): void {
+    if (!hidden || query.Model?.name !== hidden.model || inCapture.getStore()) return;
+    if (query instanceof SelectQueryBuilder) query.where('Id', '!=', hidden.id);
+    if (query instanceof UpdateQueryBuilder) query.where('Id', '!=', hidden.id);
+    if (query instanceof DeleteQueryBuilder) query.where('Id', '!=', hidden.id);
+  }
+}
+
+describe('retention under a filter of the caller', function () {
+  this.timeout(30000);
+
+  beforeEach(async () => {
+    hidden = undefined;
+    await boot({
+      extra: [Contact, NewsletterTag],
+      register: (c: IContainer) => {
+        c.register(FlaggingCaptureScope).as(CaptureReadScope);
+        c.register(HidesARow).as(QueryMiddleware);
+      },
+    });
+    await seed({
+      contacts: [contact(1, EXPIRED), contact(6, EXPIRED)],
+      newsletters: [{ Id: 20, UserId: 42, Email: 'ann@example.com', SubscribedAt: ago(366) }],
+      newsletter_tags: [{ Id: 1, NewsletterId: 20, Label: 'vip' }],
+    });
+  });
+  afterEach(shutdown);
+
+  const cases: readonly (readonly [string, string, number, string])[] = [
+    ['Contact', 'Contact', 1, 'wrote 1 of 2 Contact rows'],
+    ['Newsletter', 'Newsletter', 20, 'deleted 0 of 1 Newsletter rows'],
+    ['NewsletterTag', 'Newsletter', 1, 'wrote 0 of 1 NewsletterTag rows'],
+  ];
+  for (const [model, failing, id, what] of cases) {
+    it(`finds the expired rows past the filter, and fails the model when the filter keeps ${model} ${id} from the write`, async () => {
+      hidden = { model, id };
+      const err = await failure(retain());
+      expect(err.result.failed).to.have.keys([failing]);
+      expect(Object.values(err.result.failed)[0]).to.include(`privacy: retention ${what}; a filter of the caller kept the others`);
+      // The failing model's transaction rolled back; the other model ran.
+      if (failing === 'Contact') {
+        expect(await row('contacts', 6)).to.include({ Handle: 'h6' });
+        expect(await row('newsletters', 20)).to.eq(undefined);
+      } else {
+        expect(await row('contacts', 6)).to.include({ Handle: 'erased:contacts:6' });
+        expect(await row('newsletters', 20)).to.include({ Email: 'ann@example.com' });
+        expect(await row('newsletter_tags', 1)).to.include({ NewsletterId: 20 });
+      }
+    });
+  }
+});

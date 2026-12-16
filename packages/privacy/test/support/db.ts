@@ -14,6 +14,7 @@ import { GRAPH_MODELS, GRAPH_TABLES } from '../models/graph.js';
 import { REFUSED_TABLES } from '../models/refused.js';
 import { TABLES } from '../models/shop.js';
 import { KEY_MODELS, KEY_TABLES } from '../models/keys.js';
+import { RETENTION_MODELS, RETENTION_TABLES } from '../models/retention.js';
 import { TENANT_MODELS, TENANT_TABLES } from '../models/tenancy.js';
 import { TestPersonalDataScope } from './scope.js';
 
@@ -38,7 +39,7 @@ function applyDecorator(decorator: unknown, target: object): void {
 export interface BootOptions {
   /** Create the tables and read their info; default true. Without them the ORM knows only the declared columns. */
   readonly tables?: boolean;
-  /** Models of `models/refused.ts`, `models/graph.ts`, `models/keys.ts`, `models/erase.ts` or `models/tenancy.ts` loaded in this boot only. */
+  /** Models of `models/refused.ts`, `models/graph.ts`, `models/keys.ts`, `models/erase.ts`, `models/tenancy.ts` or `models/retention.ts` loaded in this boot only. */
   readonly extra?: ModelBaseClass | readonly ModelBaseClass[];
   /** Merged into the test configuration. */
   readonly config?: Readonly<Record<string, unknown>>;
@@ -61,7 +62,7 @@ export async function boot(options: BootOptions = {}): Promise<PersonalDataRegis
     },
   });
   // Mounted inside the app: its dispose restores the root registrations, which drops the model again.
-  const tables = new Map([...REFUSED_TABLES, ...GRAPH_MODELS, ...TENANT_MODELS, ...ERASE_MODELS, ...KEY_MODELS]);
+  const tables = new Map([...REFUSED_TABLES, ...GRAPH_MODELS, ...TENANT_MODELS, ...ERASE_MODELS, ...KEY_MODELS, ...RETENTION_MODELS]);
   for (const model of [options.extra ?? []].flat()) {
     applyDecorator(Connection(THIRD_MODELS.has(model) ? 'third' : REMOTE_MODELS.has(model) ? 'remote' : 'sqlite'), model);
     applyDecorator(Model(tables.get(model) ?? ''), model);
@@ -70,7 +71,7 @@ export async function boot(options: BootOptions = {}): Promise<PersonalDataRegis
   if (options.tables !== false) {
     const driver = orm.Connections.get('sqlite');
     if (!driver) throw new Error('boot: no sqlite connection');
-    for (const [table, columns] of Object.entries({ ...TABLES, ...GRAPH_TABLES, ...ERASE_TABLES })) {
+    for (const [table, columns] of Object.entries({ ...TABLES, ...GRAPH_TABLES, ...ERASE_TABLES, ...RETENTION_TABLES })) {
       await driver.schema().createTable(table, (t) => {
         t.int('Id').primaryKey().autoIncrement();
         columns(t);
