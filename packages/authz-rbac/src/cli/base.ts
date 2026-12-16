@@ -2,12 +2,20 @@ import { AuthzService, SYSTEM } from '@spinajs/authz';
 import type { AuthzAdmin } from '@spinajs/authz';
 import { AuthzCliBase } from '@spinajs/authz/cli';
 
-// Registers the RBAC write handlers of AuthzAdmin: the CLI loads only the command modules.
-import '../admin/index.js';
-
-/** Resolves AuthzService only when the command runs it, so a failing authz boot becomes a message; tests set `Authz`. */
+/**
+ * Resolves AuthzService only when the command runs it, so a failing authz boot becomes a message; tests set `Authz`.
+ *
+ * A command file imports no module that declares a model: discovery imports every command file on every spinajs run,
+ * and migrate-up then checks a table for each registered model. `prepare()` imports them before the command boots anything.
+ */
 export abstract class AuthzCliCommand extends AuthzCliBase {
   public Authz?: AuthzService;
+
+  /** Registers the RBAC write handlers of AuthzAdmin and the stores by name, with their records: the CLI loads only the command modules. */
+  protected async prepare(): Promise<void> {
+    await import('../admin/index.js');
+    await import('../stores/index.js');
+  }
 
   protected async authz(): Promise<AuthzService> {
     if (!this.Authz) {
