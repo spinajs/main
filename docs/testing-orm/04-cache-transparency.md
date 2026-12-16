@@ -24,7 +24,8 @@ const report = await cacheTransparency({ subject, dialect: 'pglite', store: 'tie
 
 Models copied from the unit-of-work fixture (`CtClient`, `CtOrder`, `CtOrderItem`, `CtTag`, `CtOrderTag`,
 `CtNode`) on the app's default connection. Writes: instance insert, update and destroy; a `save()` of a client
-with changed, removed and new orders and items; static `update().where()` and `destroy().where()`;
+with changed, removed and new orders and items; linking and unlinking a tag through the undeclared junction;
+static `update().where()` and `destroy().where()`;
 transactions of up to four steps, with savepoints, each of which may roll back. Steps of one transaction run
 one after another. Reads: lists, lookups by key, partition lists, populated graphs (hasMany, belongsTo,
 many-to-many, a self relation), and four reads the cache must refuse (raw SQL, an undeclared table, `.cache()`
@@ -49,7 +50,19 @@ CACHE_TRANSPARENCY_SEED=<seed> CACHE_TRANSPARENCY_PATH=<path> npm run test:trans
 ```
 
 Pull requests run the same 300 sequences for each dialect (sqlite, PGlite) and store (memory, tiered) every
-time; the nightly workflow runs 10 000 of each from a seed that changes every night.
+time, plus one sqlite leg with `cache.orm.bulkWrites: 'capture'`. A nightly run of 10 000 sequences from a seed
+that changes every night arrives with the cache fault suite.
+
+Options of `cacheTransparency()` besides `subject`, `dialect` and `store`:
+
+| Option | Default | Meaning |
+|---|---|---|
+| `runs` | `CACHE_TRANSPARENCY_RUNS`, else 300 | generated sequences; overrides the variable |
+| `seed` | `CACHE_TRANSPARENCY_SEED`, else 20261125 | fast-check's seed; never combined with `CACHE_TRANSPARENCY_PATH` |
+| `maxSteps` | 12 | longest sequence |
+| `shrink` | `true` | shrink a failing sequence before reporting it |
+| `cache` | none | more of `cache.*`, laid over the suite's `ttlJitter` and `caches` |
+| `register` | none | registers more services in the app's container |
 
 ## What it does not cover
 
