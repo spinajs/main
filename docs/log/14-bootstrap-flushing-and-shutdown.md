@@ -13,7 +13,7 @@
    2. once per process, adds `process.on('beforeExit', () => Log.flushAll())`;
    3. installs the ambient context provider: `setLogContextProvider(() => scalarContext(LogContext.active()))`;
    4. installs the perf scope backend with `wirePerfScope()`;
-   5. unless `process.env.TESTING` is set, replaces its own `uncaughtException` and `unhandledRejection` handlers. They log `fatal` on the `process` logger when `Configuration` is resolved, else print to `console.error`, and set `process.exitCode = 1`. Then they flush every logger's targets (`Log.flushAll()`) and exit with 1 once the flush ends, or after 5 s if it does not; with `logger.exitOnUncaught` set to `false` they return instead and the process keeps running.
+   5. unless `process.env.TESTING` is set, replaces its own `uncaughtException` and `unhandledRejection` handlers. They log `fatal` on the `process` logger when `Configuration` is resolved, else print to `console.error`, and set `process.exitCode = 1`. Then they flush every logger's targets (`Log.flushAll()`) and exit with 1 once the flush ends, or after 5 s if it does not; with `logger.exitOnUncaught` set to `false` they return instead and the process keeps running. The handlers belong to the container that ran the bootstrapper. When the last such container is disposed, or restored to a snapshot taken before the boot (as `createTestApp` does), the handlers are removed again. A container whose cache is cleared without `dispose()` keeps them.
 
 ### Logging before configuration
 
@@ -29,7 +29,7 @@
 | `log.flush()` | `forceFlush()` on each target of this logger, `Promise.allSettled`. Does not close anything. A logger without targets resolves at once. |
 | `Log.flushAll()` (static) | `flush()` on every logger in `Log.Loggers`. Never rejects. |
 | `Log.clearLoggers()` (static) | `flushAll()`, then `dispose()` each logger, clear `Log.Loggers`, then `dispose()` each internal logger proxy. |
-| DI container dispose | Disposes target singletons: `FileTarget.dispose()` stops its timer, flushes and stops the archive service; wrappers dispose their inner targets. It leaves `Log.Loggers` as it is: a logger resolved before the dispose keeps its disposed targets, and a `FileTarget` among them drops later entries without an error. A process that goes on logging after a dispose calls `await Log.clearLoggers()`, so the next `DI.resolve(Log, [name])` builds a new logger. |
+| DI container dispose | Disposes target singletons: `FileTarget.dispose()` stops its timer, flushes and stops the archive service; wrappers dispose their inner targets. It leaves `Log.Loggers` as it is: a logger resolved before the dispose keeps its disposed targets, and a `FileTarget` among them drops later entries without an error. A process that goes on logging after a dispose calls `await Log.clearLoggers()`, so the next `DI.resolve(Log, [name])` builds a new logger. The `uncaughtException` / `unhandledRejection` handlers are removed once no booted container is left; the `beforeExit` drain stays. |
 
 ## Configuration
 
