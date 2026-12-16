@@ -102,7 +102,7 @@ export async function refusals(e: Erasure, options: EraseOptions): Promise<void>
 }
 
 /** The keys of the rows of `n.model` that reference rows the plan deletes. */
-async function nullifyKeys(rows: ModelRows, n: NullifyStep, steps: SubjectRows['steps']): Promise<unknown[]> {
+export async function nullifyKeys(rows: ModelRows, n: NullifyStep, steps: SubjectRows['steps']): Promise<unknown[]> {
   const deleted = steps.get(n.edge.to) ?? [];
   const toPk = rows.pk(n.edge.to);
   const values = n.edge.toColumn === toPk ? deleted : (await rows.where(n.edge.to, toPk, deleted, [n.edge.toColumn])).map((r) => valueOf(r, n.edge.toColumn));
