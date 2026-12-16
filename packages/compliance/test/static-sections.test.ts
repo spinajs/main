@@ -12,6 +12,9 @@ import { authzSection, manifestWith, src, twoRoleIR, withPolicy } from './fixtur
 
 const window = { from: new Date('2026-10-01T00:00:00Z'), to: new Date('2026-12-31T23:59:59Z') };
 const section = (bundle: EvidenceBundle, id: string): unknown => bundle.sections.find((s) => s.id === id)?.data;
+const STATIC = new Set(['access-matrix', 'data-map', 'entry-points']);
+// The activity sections are registered too; this file pins the manifest ones.
+const manifestOnly = (bundle: EvidenceBundle): { sections: EvidenceBundle['sections']; notes: string[] } => ({ sections: bundle.sections.filter((s) => STATIC.has(s.id)), notes: bundle.notes.filter((n) => STATIC.has(n.slice(0, n.indexOf(':')))) });
 const model = (id: string, tableName: string): ModelEntry => ({ id, className: id.slice(id.indexOf(':') + 1), tableName, columns: [], relations: [], source: src() });
 
 describe('static evidence sections', () => {
@@ -77,7 +80,7 @@ describe('static evidence sections', () => {
   it('data-map: equals dataMap(manifest), and is omitted with a note when nothing is personal', async () => {
     const manifest = manifestWith({ models: [model('app:User', 'users')], personalData: [{ model: 'app:User', subject: true, source: src() }, { model: 'app:User', column: 'Email', category: 'contact', source: src() }] });
     expect(section(await collectEvidence(manifest, window), 'data-map')).to.deep.equal(dataMap(manifest));
-    const none = await collectEvidence(manifestWith(), window);
+    const none = manifestOnly(await collectEvidence(manifestWith(), window));
     expect(none.sections).to.deep.equal([]);
     expect(none.notes).to.deep.equal([
       'access-matrix: the manifest has no policy IR: run spinajs authz:compile, then spinajs build',
@@ -89,7 +92,8 @@ describe('static evidence sections', () => {
   it('collectEvidence copies the manifest and policy hashes, orders sections by id and refuses a window that ends first', async () => {
     const ir = twoRoleIR();
     const manifest = manifestWith({ hash: 'b'.repeat(64), authz: withPolicy(ir), models: [model('app:User', 'users')], personalData: [{ model: 'app:User', subject: true, source: src() }] });
-    const bundle = await collectEvidence(manifest, window);
+    const full = await collectEvidence(manifest, window);
+    const bundle = { ...full, ...manifestOnly(full) };
     expect(bundle.manifestHash).to.equal('b'.repeat(64));
     expect(bundle.policyHash).to.equal(manifest.authz?.policyHash);
     expect(bundle.window).to.equal(window);

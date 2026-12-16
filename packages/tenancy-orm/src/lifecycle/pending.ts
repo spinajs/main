@@ -4,7 +4,7 @@ import { extractMigrationDescriptor } from '@spinajs/orm';
 import type { Orm } from '@spinajs/orm';
 import { TenantUnavailable } from '@spinajs/tenancy';
 
-import { TenantModel } from '../models/TenantModel.js';
+import { TENANT_MODEL } from '../models/TenantModel.js';
 
 /** What the code uses where the configuration says nothing. */
 export const TENANCY_MIGRATIONS_DEFAULTS = { onPending: 'reject', concurrency: 4 } as const;
@@ -59,7 +59,7 @@ export async function assertPlacementCurrent(orm: Orm, bases: ReadonlySet<string
   if (migrationSettings().onPending === 'serve') return;
   const expected = placementMigrationNames(orm, bases);
   if (expected.length === 0) return;
-  const row = await TenantModel.where('id', tenant).first();
+  const row = await DI.resolve(TENANT_MODEL).where('id', tenant).first();
   const migrated = new Set(row ? (row.lifecycleRecord().migrated ?? []) : []);
   const missing = expected.filter((name) => !migrated.has(name));
   if (missing.length === 0) return;
