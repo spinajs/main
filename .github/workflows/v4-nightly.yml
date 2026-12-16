@@ -105,7 +105,8 @@ jobs:
       - name: build authz-replay and its test dependencies
         run: node node_modules/typescript-7/lib/tsc.js -b packages/authz-replay/tsconfig.build.json packages/authz-testing/tsconfig.build.json packages/orm-postgres/tsconfig.build.json packages/orm-sqlite/tsconfig.build.json packages/orm-pglite/tsconfig.build.json packages/orm-mysql/tsconfig.build.json packages/testing/tsconfig.build.json packages/log/tsconfig.build.json
 
-      # With Postgres the package suite took 58 min on a loaded dev host (2026-12-16), its switch group alone 57-85 min.
+      # With Postgres on a loaded dev host (2026-12-16) the switch group took 57-85 min; the whole package suite 58 min
+      # in one of those runs.
       # --ignore-scripts skips the pretest compile, as scripts/test-all.mjs does: the step above built lib/.
       - name: authz-replay suite on postgres
         working-directory: packages/authz-replay
