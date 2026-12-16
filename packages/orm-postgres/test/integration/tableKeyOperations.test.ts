@@ -81,4 +81,27 @@ describe('postgres integration - dropUnique()', function () {
 
     expect(await uniqueNames('tk_refused')).to.deep.equal(['tk_refused_slug_key']);
   });
+
+  it('matches no expression index, no plain index and no key shorter than the columns', async () => {
+    await suite.raw('CREATE TABLE tk_other (id serial PRIMARY KEY, slug text, code text)');
+    await suite.raw('CREATE UNIQUE INDEX tk_other_slug_lower ON tk_other (slug, lower(code))');
+    await suite.raw('CREATE INDEX tk_other_slug ON tk_other (slug)');
+    await suite.raw('CREATE UNIQUE INDEX tk_other_code ON tk_other (code)');
+    const before = (await suite.driver.tableIndexes('tk_other')).map((i) => i.name).sort();
+
+    await expect(suite.driver.dropUnique('tk_other', ['slug'])).to.be.rejectedWith(OrmException, 'table tk_other has no unique key over (slug)');
+    await expect(suite.driver.dropUnique('tk_other', ['code', 'slug'])).to.be.rejectedWith(OrmException, 'table tk_other has no unique key over (code, slug)');
+
+    expect((await suite.driver.tableIndexes('tk_other')).map((i) => i.name).sort()).to.deep.equal(before);
+  });
+
+  it('drops no key when a later drop fails', async () => {
+    await suite.raw('CREATE TABLE tk_atomic (id serial PRIMARY KEY, slug text CONSTRAINT tk_atomic_slug_key UNIQUE)');
+    await suite.raw('CREATE TABLE tk_atomic_ref (id serial PRIMARY KEY, slug text REFERENCES tk_atomic (slug))');
+    await suite.raw('CREATE UNIQUE INDEX tk_atomic_slug_extra ON tk_atomic (slug)');
+
+    await expect(suite.driver.dropUnique('tk_atomic', ['slug'])).to.be.rejected;
+
+    expect(await uniqueNames('tk_atomic')).to.deep.equal(['tk_atomic_slug_extra', 'tk_atomic_slug_key']);
+  });
 });

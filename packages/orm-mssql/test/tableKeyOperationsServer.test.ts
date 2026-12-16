@@ -48,15 +48,15 @@ class RecordingMsSqlDriver extends MsSqlOrmDriver {
 }
 
 describe('mssql dropUnique() (statements)', () => {
-  it('drops a constraint with ALTER TABLE and an index with DROP INDEX, and leaves the filtered index', async () => {
-    const driver = await DI.child().resolve(RecordingMsSqlDriver, [{ Name: 'mssql-keys', Driver: 'orm-driver-mssql', Database: 'own', Options: { Schema: 'dbo' } }]);
+  it('drops a constraint with ALTER TABLE and an index with DROP INDEX in the connection schema, and leaves the filtered index', async () => {
+    const driver = await DI.child().resolve(RecordingMsSqlDriver, [{ Name: 'mssql-keys', Driver: 'orm-driver-mssql', Database: 'own', Options: { Schema: 'app' } }]);
 
     await driver.dropUnique('t', ['slug']);
 
-    expect(driver.statements.filter(([stmt]) => !stmt.startsWith('SELECT')).map(([stmt]) => stmt)).to.deep.equal(['ALTER TABLE [t] DROP CONSTRAINT [UQ__t__32DD1E4C]', 'DROP INDEX [ix] ON [t]']);
+    expect(driver.statements.filter(([stmt]) => !stmt.startsWith('SELECT')).map(([stmt]) => stmt)).to.deep.equal(['ALTER TABLE [app].[t] DROP CONSTRAINT [UQ__t__32DD1E4C]', 'DROP INDEX [ix] ON [app].[t]']);
     expect(driver.statements.filter(([stmt]) => stmt.includes('sys.key_constraints')).map(([, params]) => params)).to.deep.equal([
-      ['UQ__t__32DD1E4C', 'dbo', 't'],
-      ['ix', 'dbo', 't'],
+      ['UQ__t__32DD1E4C', 'app', 't'],
+      ['ix', 'app', 't'],
     ]);
   });
 });
@@ -122,6 +122,7 @@ describe('mssql dropUnique() (live server)', function () {
       'CREATE TABLE [tk_partial] ([id] INT IDENTITY PRIMARY KEY, [slug] NVARCHAR(64) NULL UNIQUE, [deleted_at] DATETIME2 NULL); CREATE UNIQUE INDEX [tk_partial_live] ON [tk_partial] ([slug]) WHERE [deleted_at] IS NULL',
     );
     await run(DATABASE, 'CREATE TABLE [tk_refused] ([id] INT IDENTITY PRIMARY KEY, [slug] NVARCHAR(64) NULL CONSTRAINT [tk_refused_slug_key] UNIQUE, [code] NVARCHAR(64) NULL)');
+    await run(DATABASE, 'CREATE TABLE [tk_other] ([id] INT IDENTITY PRIMARY KEY, [slug] NVARCHAR(64) NULL, [code] NVARCHAR(64) NULL); CREATE INDEX [tk_other_slug] ON [tk_other] ([slug]); CREATE UNIQUE INDEX [tk_other_code] ON [tk_other] ([code])');
     DI.clearCache();
     DI.register(TableKeysConf).as(Configuration);
     DI.register(MsSqlOrmDriver).as('orm-driver-mssql');
@@ -174,5 +175,15 @@ describe('mssql dropUnique() (live server)', function () {
     await expect(connection().dropUnique('tk_refused', ['code'])).to.be.rejectedWith(OrmException, 'table tk_refused has no unique key over (code)');
 
     expect(await uniqueNames('tk_refused')).to.deep.equal(['tk_refused_slug_key']);
+  });
+
+  it('matches no plain index and no key shorter than the columns', async () => {
+    const indexes = async () => ((await connection().tableIndexes?.('tk_other')) ?? []).map((i) => i.name).sort();
+    const before = await indexes();
+
+    await expect(connection().dropUnique('tk_other', ['slug'])).to.be.rejectedWith(OrmException, 'table tk_other has no unique key over (slug)');
+    await expect(connection().dropUnique('tk_other', ['code', 'slug'])).to.be.rejectedWith(OrmException, 'table tk_other has no unique key over (code, slug)');
+
+    expect(await indexes()).to.deep.equal(before);
   });
 });
