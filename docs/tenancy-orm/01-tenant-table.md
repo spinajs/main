@@ -67,7 +67,7 @@ database driver, such as the application's configuration or a file of its own `s
 lookup boots the `Orm` as an application, so a migration command (`migrate-up`, `tenant:rls`) cannot take `--tenant`
 over this registry: it then fails with `resolveMigrationTool() needs the boot guard disabled`.
 
-`toTenantRecord(row)` is the conversion the registry uses, with the same checks, for code that reads `TenantModel`
+`row.toRecord()` is the conversion the registry uses, with the same checks, for code that reads `TenantModel`
 rows itself.
 
 ## Extending the tenant model
@@ -95,6 +95,16 @@ DI.register(() => AppTenant).asToken(TENANT_MODEL);
 The registry, the lifecycle and the state and settings services query `AppTenant` from then on, and the rows they read
 are `AppTenant` instances. The records they hand out stay `TenantRecord`. The subclass maps the same table, so a new
 column needs a migration of the tenant table.
+
+Override `toRecord()` to change what callers of the registry see. Call `super.toRecord()` first, so the row is checked,
+and keep the result frozen:
+
+```ts
+public override toRecord(): TenantRecord {
+  const record = super.toRecord();
+  return Object.freeze({ ...record, settings: Object.freeze({ ...record.settings, plan: this.billingPlan() }) });
+}
+```
 
 ## Services and extension points
 

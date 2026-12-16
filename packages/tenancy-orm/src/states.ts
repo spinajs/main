@@ -7,7 +7,6 @@ import { DateTime } from 'luxon';
 import { announce } from './lifecycle/announce.js';
 import { TENANT_MODEL } from './models/TenantModel.js';
 import type { TenantModel } from './models/TenantModel.js';
-import { toTenantRecord } from './records.js';
 import { canTransition } from './state-machine.js';
 
 /** Moves a tenant from one state to the next; `nextStates` says which steps exist. */
@@ -27,7 +26,7 @@ export class TenantStateService {
     if (result.RowsAffected !== 1) throw new ConcurrencyConflict(`tenancy-orm: tenant "${id}" left state ${from} while it was moved to ${to}`);
     // DbTenantRegistry is read through the registry caches of @spinajs/tenancy; without this they keep the old state for tenancy.registryCacheMs.
     await announce(row.id);
-    return toTenantRecord(await this.current(id));
+    return (await this.current(id)).toRecord();
   }
 
   protected async current(id: string): Promise<TenantModel> {

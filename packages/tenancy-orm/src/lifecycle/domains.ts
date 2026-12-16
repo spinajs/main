@@ -5,7 +5,6 @@ import { DateTime } from 'luxon';
 
 import { isTenantDomain } from '../db-registry.js';
 import { TENANT_MODEL } from '../models/TenantModel.js';
-import { toTenantRecord } from '../records.js';
 import { announce, refuseTenantScope } from './announce.js';
 import { requireRow } from './record.js';
 
@@ -42,6 +41,6 @@ export class TenantDomainService {
     row.updated_at = DateTime.utc();
     await row.update();
     await announce(id);
-    return toTenantRecord(row);
+    return row.toRecord();
   }
 }

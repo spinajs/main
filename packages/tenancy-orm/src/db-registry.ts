@@ -5,7 +5,6 @@ import { TenantRegistry, isTenantId } from '@spinajs/tenancy';
 import type { TenantRecord, TenantState } from '@spinajs/tenancy';
 
 import { TENANT_MODEL } from './models/TenantModel.js';
-import { toTenantRecord } from './records.js';
 
 // Lower-case host names only: such a value holds neither the delimiter of a @Set() column nor a wildcard.
 const DOMAIN = /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/;
@@ -25,14 +24,14 @@ export class DbTenantRegistry extends TenantRegistry {
   public async get(id: string): Promise<TenantRecord | undefined> {
     if (!isTenantId(id)) return undefined;
     const row = await DI.resolve(TENANT_MODEL).where('id', id).first();
-    return row ? toTenantRecord(row) : undefined;
+    return row ? row.toRecord() : undefined;
   }
 
   /** By slug when one is given, else by domain; both are compared for equality, never as a pattern. */
   public async find(by: { slug?: string; domain?: string }): Promise<TenantRecord | undefined> {
     if (by.slug !== undefined) {
       const row = await DI.resolve(TENANT_MODEL).where('slug', by.slug).first();
-      return row ? toTenantRecord(row) : undefined;
+      return row ? row.toRecord() : undefined;
     }
     return by.domain === undefined ? undefined : this.byDomain(by.domain.trim().toLowerCase());
   }
@@ -46,7 +45,7 @@ export class DbTenantRegistry extends TenantRegistry {
       const page = model.where('id', '>', after).orderBy('id').take(this.pageSize);
       if (states !== undefined) page.whereIn('state', states);
       const rows = await page;
-      for (const row of rows) yield toTenantRecord(row);
+      for (const row of rows) yield row.toRecord();
       const last = rows.at(-1);
       if (last === undefined || rows.length < this.pageSize) return;
       after = last.id;
@@ -58,6 +57,6 @@ export class DbTenantRegistry extends TenantRegistry {
     const [first, second] = await DI.resolve(TENANT_MODEL).query().whereInSet('domains', [domain]).orderBy('id').take(2);
     // The table cannot make a domain unique, so a duplicate is refused here instead of picking a tenant.
     if (second !== undefined) throw new InvalidOperation(`tenancy-orm: domain "${domain}" is listed by tenants "${first.id}" and "${second.id}"; a domain belongs to one tenant`);
-    return first === undefined ? undefined : toTenantRecord(first);
+    return first === undefined ? undefined : first.toRecord();
   }
 }

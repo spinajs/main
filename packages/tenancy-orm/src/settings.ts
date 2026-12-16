@@ -19,7 +19,6 @@ import { DateTime } from 'luxon';
 import { announce } from './lifecycle/announce.js';
 import { TENANT_MODEL } from './models/TenantModel.js';
 import type { TenantModel } from './models/TenantModel.js';
-import { toTenantRecord } from './records.js';
 
 type Settings = Readonly<Record<string, unknown>>;
 
@@ -115,7 +114,7 @@ export class TenantSettingsService {
       await loadTenantSettings(id);
       await loadTenantSettings(id);
     });
-    return toTenantRecord(await this.current(id));
+    return (await this.current(id)).toRecord();
   }
 
   protected async current(id: string): Promise<TenantModel> {

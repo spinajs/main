@@ -1,12 +1,13 @@
 import { DI, token } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { Connection, CreatedAt, Json, Model, ModelBase, Primary, Set, UpdatedAt } from '@spinajs/orm';
-import type { TenantPlacement, TenantState } from '@spinajs/tenancy';
+import type { TenantPlacement, TenantRecord, TenantState } from '@spinajs/tenancy';
 import { DateTime } from 'luxon';
 
 import { TENANCY_CONNECTION, TENANTS_TABLE } from '../connection.js';
 import { readLifecycle, readSuspension } from '../lifecycle/state.js';
 import type { TenantLifecycleState, TenantSuspension } from '../lifecycle/state.js';
+import { recordOf } from '../records.js';
 
 /**
  * A row of the tenant table. It is not a tenant model: it is read in any scope, also with none, to find one, and every
@@ -24,7 +25,7 @@ export class TenantModel extends ModelBase<TenantModel> {
 
   public state: TenantState;
 
-  /** Lower-case host names. An empty list is stored as '' and read back as [''], which toTenantRecord drops. */
+  /** Lower-case host names. An empty list is stored as '' and read back as [''], which toRecord() drops. */
   @Set()
   public domains: string[];
 
@@ -47,6 +48,11 @@ export class TenantModel extends ModelBase<TenantModel> {
 
   @UpdatedAt()
   public updated_at: DateTime;
+
+  /** The tenant as `@spinajs/tenancy` sees it, frozen; a subclass may add to it. Throws `InvalidOperation` for a row it cannot read in full. */
+  public toRecord(): TenantRecord {
+    return recordOf(this);
+  }
 
   /** The lifecycle record, `{}` when there is none. A record it cannot read is refused, never taken as empty. */
   public lifecycleRecord(): TenantLifecycleState {
