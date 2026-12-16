@@ -12,12 +12,19 @@
     "./tenancy": {
       "types": "./lib/tenancy/index.d.ts",
       "import": "./lib/tenancy/index.js"
+    },
+    "./audit": {
+      "types": "./lib/audit/index.d.ts",
+      "import": "./lib/audit/index.js"
     }
   },
   "typesVersions": {
     "*": {
       "tenancy": [
         "lib/tenancy/index.d.ts"
+      ],
+      "audit": [
+        "lib/audit/index.d.ts"
       ]
     }
   },
@@ -65,10 +72,14 @@
     "@spinajs/orm": "3.0.23"
   },
   "peerDependencies": {
+    "@spinajs/audit": "3.0.23",
     "@spinajs/tenancy": "3.0.23",
     "@spinajs/tenancy-orm": "3.0.23"
   },
   "peerDependenciesMeta": {
+    "@spinajs/audit": {
+      "optional": true
+    },
     "@spinajs/tenancy": {
       "optional": true
     },
@@ -77,7 +88,9 @@
     }
   },
   "devDependencies": {
+    "@spinajs/audit": "3.0.23",
     "@spinajs/log": "3.0.23",
+    "@spinajs/orm-history": "3.0.23",
     "@spinajs/orm-sqlite": "3.0.23",
     "@spinajs/tenancy": "3.0.23",
     "@spinajs/tenancy-orm": "3.0.23",
