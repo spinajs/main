@@ -1,8 +1,10 @@
 import { AuditNotSupported, audit, trailNames } from '@spinajs/audit';
 import type { AuditTrail } from '@spinajs/audit';
 import { Config } from '@spinajs/configuration';
-import { Injectable } from '@spinajs/di';
+import { DI, Injectable } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
+import { Orm } from '@spinajs/orm';
+import type { OrmDriver } from '@spinajs/orm';
 
 import { PrivacyListener } from '../listener.js';
 import type { AuditErasureOutcome, ErasureReport, PrivacyEvent, PrivacyListenerResult } from '../listener.js';
@@ -52,6 +54,11 @@ export class PrivacyAuditRecorder extends PrivacyListener {
 
   @Config('privacy.audit.keep', { defaultValue: [] })
   protected keep: readonly string[];
+
+  /** A table trail forgets on every connection that holds its table, which only a statement can tell: so every connection. */
+  public override writesOn(): Iterable<OrmDriver> {
+    return new Set(DI.get(Orm)?.Connections.values() ?? []);
+  }
 
   public async on(event: PrivacyEvent): Promise<PrivacyListenerResult> {
     if (event.type === 'exported') {

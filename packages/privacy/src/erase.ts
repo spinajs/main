@@ -8,7 +8,7 @@ import type { SubjectRows } from './export.js';
 import type { GraphEdge, RelationGraph } from './graph.js';
 import { historyCheck } from './history-check.js';
 import type { PlannedStatement } from './history-check.js';
-import { tellPrivacyListeners } from './listener.js';
+import { listenerConnections, tellPrivacyListeners } from './listener.js';
 import type { ErasureReport, ErasureStepReport, ListenersOutcome } from './listener.js';
 import type { ErasurePlan, NullifyStep } from './plan.js';
 import { subjectErased } from './registry.js';
@@ -239,7 +239,7 @@ export async function erase(e: Erasure, options: EraseOptions = {}, only?: Reado
   // Before the dry-run return: the connection order refuses too.
   const { writes, groups } = await plannedWrites(e, only);
   if (options.dryRun === true) return { subject: e.subject, dryRun: true, scope: e.scope, steps: writes.map((w) => stepReport(e, w, w.keys.length, false)) };
-  refuseCallerTransaction(groups.keys());
+  refuseCallerTransaction([...groups.keys(), ...(await listenerConnections())]);
   const written = new Map<Write, number>();
   let failure: { readonly connection: string; readonly error: unknown } | undefined;
   for (const [driver, group] of groups) {

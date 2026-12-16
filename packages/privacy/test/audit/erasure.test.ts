@@ -10,7 +10,7 @@ import { Orm, QueryMiddleware, UpdateQueryBuilder } from '@spinajs/orm';
 import type { QueryBuilder } from '@spinajs/orm';
 import { runInTenant } from '@spinajs/tenancy';
 
-import { ErasureFailed, privacy } from '../../src/index.js';
+import { ErasureFailed, PrivacyConfigError, privacy } from '../../src/index.js';
 import type { ErasureReport } from '../../src/index.js';
 import { Member } from '../models/tenancy.js';
 import { NewsletterTag, RemoteCustomerNote, RemoteNote } from '../models/erase.js';
@@ -331,5 +331,23 @@ describe('privacy/audit: an erasure that failed before the subject', function ()
     }
     expect(redactedOf(eventsOf('history', 'remote_customer_notes', '1'))).to.not.include(false).and.not.be.empty;
     expect(redactedOf(eventsOf('history', 'customer_notes', '1'))).to.deep.eq([false]);
+  });
+});
+
+describe("privacy/audit: erase inside the caller's transaction on a connection the erasure does not write", function () {
+  this.timeout(30000);
+
+  before(async () => {
+    await boot(auditOptions());
+    await User.insert({ Id: 42, Email: 'ann@example.com', Name: 'Ann' });
+  });
+  after(shutdown);
+
+  it('is refused: a table trail forgets on every connection that holds its table, and would join the transaction', async () => {
+    const remote = (await DI.resolve(Orm)).Connections.get('remote');
+    if (!remote) throw new Error('no remote connection');
+    await expect(remote.transaction(() => eraseUser(42))).to.be.rejectedWith(PrivacyConfigError, /outside the transaction open on connection remote$/);
+    expect(MemoryAuditStore.events('default').filter((e) => e.action === 'privacy.erasure')).to.deep.eq([]);
+    expect(redactedOf(eventsOf('history', 'users', '42'))).to.deep.eq([false]);
   });
 });
