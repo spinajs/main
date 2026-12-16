@@ -8,6 +8,7 @@ import { baseChain } from '../symbols.js';
 import { classSymbolOf, modelIdOf, otherPackageOf } from './access-resources.js';
 import { declaredDecorator, isFunctionOf, originOf, programDeclares } from './decorator-origin.js';
 import { modelDeclarationOf } from './models.js';
+import { unwrapped } from './tenant-models.js';
 
 export const PRIVACY = '@spinajs/privacy';
 
@@ -96,11 +97,16 @@ function classDeclarations(node: ts.ClassDeclaration, symbol: ts.Symbol, out: Lo
 }
 
 function registration(node: ts.CallExpression, out: Local, ctx: ExtractorContext): void {
-  const symbol = node.arguments.length > 0 ? classSymbolOf(node.arguments[0], ctx.checker) : undefined;
-  if (!symbol) return;
-  if (isFunctionOf(node.expression, 'registerDataSubject', PRIVACY, ctx.checker)) {
+  const name = ['registerDataSubject', 'registerPersonalData'].find((fn) => isFunctionOf(node.expression, fn, PRIVACY, ctx.checker));
+  if (name === undefined || node.arguments.length === 0) return;
+  const symbol = classSymbolOf(unwrapped(node.arguments[0]), ctx.checker);
+  if (symbol === undefined || !(symbol.flags & ts.SymbolFlags.Class)) {
+    ctx.warn('PRV001', `${name}() is called with an argument that names no class, so the build cannot tell which model it marks: the manifest does not list that personal data and the data map leaves it out. Call ${name} once per class, with the class`, node.arguments[0]);
+    return;
+  }
+  if (name === 'registerDataSubject') {
     add(out, symbol, 'subject', subjectFacts(node.arguments[1], ctx), node, ctx);
-  } else if (isFunctionOf(node.expression, 'registerPersonalData', PRIVACY, ctx.checker)) {
+  } else {
     const column = literalValue(node.arguments[1], ctx);
     if (typeof column === 'string') add(out, symbol, `column:${column}`, columnFacts(column, node.arguments[2], ctx), node, ctx);
   }

@@ -58,6 +58,10 @@ describe('personal data', () => {
 
   it('records literal registerPersonalData and registerDataSubject calls, also for a model of another package, sorted by source', () => {
     expect(fragment.personalData?.map((r) => [r.model, r.column ?? null, r.source.line])).to.deep.equal([
+      ['privacy-pkg:CastAs', null, 26],
+      ['privacy-pkg:CastParen', null, 27],
+      ['privacy-pkg:CastSatisfies', 'Email', 28],
+      ['privacy-pkg:CastNonNull', 'Email', 29],
       ['privacy-pkg:User', null, 9],
       ['privacy-pkg:User', 'Email', 13],
       ['privacy-pkg:Admin', 'Email', 13],
@@ -78,6 +82,36 @@ describe('personal data', () => {
     ]);
     expect(fragment.personalData?.find((r) => r.model === 'privacy-pkg:Order')).to.include({ category: 'address', erasedValue: 'constant', retentionFrom: 'ShippedAt' });
     expect(fragment.personalData?.find((r) => r.model === '@spinajs/queue:JobModel' && !r.column)).to.include({ subject: true }).and.not.have.property('subjectType');
+  });
+
+  it('reads a class registered through a cast, parentheses, satisfies or a non-null assertion, and warns nothing for it', () => {
+    expect(fragment.personalData?.filter((r) => r.model.startsWith('privacy-pkg:Cast')).map((r) => [r.model, r.subject ?? false, r.column ?? null])).to.deep.equal([
+      ['privacy-pkg:CastAs', true, null],
+      ['privacy-pkg:CastParen', true, null],
+      ['privacy-pkg:CastSatisfies', false, 'Email'],
+      ['privacy-pkg:CastNonNull', false, 'Email'],
+    ]);
+    expect(fragment.diagnostics.filter((d) => d.code === 'PRV001').map((d) => d.source?.file)).to.deep.equal(['src/loop.ts', 'src/loop.ts']);
+  });
+
+  it('warns PRV001 at a registerDataSubject or registerPersonalData call whose argument names no class, and records nothing for it', () => {
+    expect(fragment.personalData?.some((r) => r.model === 'privacy-pkg:Visitor')).to.equal(false);
+    expect(fragment.diagnostics.filter((d) => d.code === 'PRV001')).to.deep.equal([
+      {
+        code: 'PRV001',
+        severity: 'warning',
+        message:
+          'registerDataSubject() is called with an argument that names no class, so the build cannot tell which model it marks: the manifest does not list that personal data and the data map leaves it out. Call registerDataSubject once per class, with the class',
+        source: { file: 'src/loop.ts', line: 10, col: 52, package: 'privacy-pkg' },
+      },
+      {
+        code: 'PRV001',
+        severity: 'warning',
+        message:
+          'registerPersonalData() is called with an argument that names no class, so the build cannot tell which model it marks: the manifest does not list that personal data and the data map leaves it out. Call registerPersonalData once per class, with the class',
+        source: { file: 'src/loop.ts', line: 11, col: 53, package: 'privacy-pkg' },
+      },
+    ]);
   });
 
   it('does not read @PersonalData.Model as the ORM @Model', () => {

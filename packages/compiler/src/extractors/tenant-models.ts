@@ -43,7 +43,7 @@ function decorated(node: ts.Node, ctx: ExtractorContext): [ts.Symbol, Registrati
 }
 
 /** `M as typeof M`, `(M)`, `M satisfies …`, `M!`: the class inside. */
-function unwrapped(expr: ts.Expression): ts.Expression {
+export function unwrapped(expr: ts.Expression): ts.Expression {
   let e = expr;
   while (ts.isAsExpression(e) || ts.isSatisfiesExpression(e) || ts.isNonNullExpression(e) || ts.isParenthesizedExpression(e) || ts.isTypeAssertionExpression(e)) e = e.expression;
   return e;
