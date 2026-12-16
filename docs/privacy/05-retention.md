@@ -65,9 +65,9 @@ Per model, with its retention:
    keys are read again: a row still expired and not erased (a filter of the caller kept it from the write), or a row
    still referencing a deleted row (also one written since the read), fails the model and rolls its transaction back.
 4. `retained` is told to the `PrivacyListener`s, awaited, with the keys of the written rows as text
-   (`{ type: 'retained', model, table, keys }`); the coming `@spinajs/privacy/audit` forgets their history with it. They
-   are told after the commit: a failing listener fails the model, and its rows stay written, so the result can name a
-   model in both `blanked` and `failed`.
+   (`{ type: 'retained', model, table, keys }`); `@spinajs/privacy/audit` forgets their history with it
+   ([Audit trail](08-audit.md#retention)). They are told after the commit: a failing listener fails the model, and its
+   rows stay written, so the result can name a model in both `blanked` and `failed`.
 
 A column retention blanks that column only; a model retention blanks every personal column of the row, or deletes it. A row
 past both a model retention of an `erase: 'delete'` model and a column retention is deleted, not blanked first.
