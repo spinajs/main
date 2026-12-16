@@ -178,12 +178,33 @@ describe('retention of particular rows, and racing another writer', function () 
   it('reports a reference on another connection unlinked from a row refreshed after its keys were read again', async () => {
     concurrent = { model: 'RemoteTag', write: async () => await (await sqlite()).update().in('newsletters').update({ SubscribedAt: NOW.toISOString() }).where('Id', 20) };
     await boot({ extra: RemoteTag, register: (c: IContainer) => c.register(ConcurrentWriter).as(QueryMiddleware) });
-    await seed({ newsletters: [{ Id: 20, UserId: 42, Email: 'ann@example.com', SubscribedAt: ago(366) }] });
+    await seed({
+      newsletters: [
+        { Id: 20, UserId: 42, Email: 'ann@example.com', SubscribedAt: ago(366) },
+        { Id: 21, UserId: 43, Email: 'bob@example.com', SubscribedAt: ago(366) },
+      ],
+    });
     const remote = (await DI.resolve(Orm)).Connections.get('remote');
-    await remote?.insert().into('remote_tags').values([{ Id: 1, NewsletterId: 20, Text: 'x' }]);
+    // Tag 2 lost the deleted newsletter 21, so the message names tag 1 only.
+    await remote?.insert().into('remote_tags').values([
+      { Id: 1, NewsletterId: 20, Text: 'x' },
+      { Id: 2, NewsletterId: 21, Text: 'y' },
+    ]);
     const err = await failure(retain());
     expect(err.result.failed.Newsletter).to.match(/rows 20 were refreshed during the run after RemoteTag\.NewsletterId of rows 1 on another connection was set to NULL/);
+    expect(err.result.deleted).to.deep.eq({ Newsletter: 1 });
     expect(await row('newsletters', 20)).to.include({ Email: 'ann@example.com' });
+  });
+
+  it('does not report a reference on another connection of a row still expired after the model rolls back', async () => {
+    // On sqlite the refresh joins retention's transaction and rolls back with it, so 20 is still expired afterwards.
+    concurrent = { model: 'NewsletterTag', write: async () => await (await sqlite()).update().in('newsletters').update({ SubscribedAt: NOW.toISOString() }).where('Id', 20) };
+    await boot({ extra: [NewsletterTag, RemoteTag], register: (c: IContainer) => c.register(ConcurrentWriter).as(QueryMiddleware) });
+    await seed({ newsletters: [{ Id: 20, UserId: 42, Email: 'ann@example.com', SubscribedAt: ago(366) }], newsletter_tags: [{ Id: 1, NewsletterId: 20, Label: 'vip' }] });
+    await (await DI.resolve(Orm)).Connections.get('remote')?.insert().into('remote_tags').values([{ Id: 1, NewsletterId: 20, Text: 'x' }]);
+    const message = (await failure(retain())).result.failed.Newsletter;
+    expect(message).to.match(/rows 20 were refreshed after their references were read; rolled back/);
+    expect(message).not.to.match(/on another connection/);
   });
 
   it('reports a reference on another connection unlinked from a refreshed row when the model rolls back', async () => {
