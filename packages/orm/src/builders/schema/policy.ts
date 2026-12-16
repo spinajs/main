@@ -1,4 +1,5 @@
 import { Container, NewInstance } from '@spinajs/di';
+import { InvalidArgument } from '@spinajs/exceptions';
 import type { IContainer } from '@spinajs/di';
 import { use } from 'typescript-mix';
 import { QueryMethod } from '../../enums.js';
@@ -96,6 +97,13 @@ export class CreatePolicyQueryBuilder extends QueryBuilder {
   public toDB(): ICompilerOutput {
     assertOneOf(this.Command, POLICY_COMMANDS, 'policy command');
     if (this.Kind !== undefined) assertOneOf(this.Kind, POLICY_KINDS, 'policy kind');
+    // The engine refuses both only when the statement runs, which for a migration is at deploy time.
+    if (this.Check !== undefined && (this.Command === 'SELECT' || this.Command === 'DELETE')) {
+      throw new InvalidArgument(`policy ${this.Name} on ${this.Table}: a FOR ${this.Command} policy has no WITH CHECK clause, since it writes no row; leave out withCheck()`);
+    }
+    if (this.Command === 'INSERT' && this._statements.length > 0) {
+      throw new InvalidArgument(`policy ${this.Name} on ${this.Table}: a FOR INSERT policy has no USING clause, since it reads no row; put its conditions in withCheck()`);
+    }
     // Sub-selects of the conditions are compiled into this statement and never run on their own, like a view body.
     foldEmbedded(this._statements, this);
     if (typeof this.Check === 'object') foldEmbedded(this.Check.Statements, this);
