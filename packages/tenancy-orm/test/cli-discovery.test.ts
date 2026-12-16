@@ -78,12 +78,12 @@ describe('tenancy-orm cli discovery', function () {
     expect(commands).to.deep.eq({ 'rebuild-guard.js': null });
   });
 
-  it('finds tenant:rls as the first export of the built command files', () => {
+  it('finds the tenant:* commands as the first export of the built command files', () => {
     const dir = join(PKG_ROOT, 'lib', 'cli', 'commands');
     expect(existsSync(dir)).to.eq(true);
     const stdout = execFileSync(process.execPath, ['--input-type=module', '-e', FIRST_EXPORTS, dir], { cwd: PKG_ROOT, encoding: 'utf8' });
     const commands = JSON.parse(stdout.trim().split('\n').pop() ?? '{}') as Record<string, string | null>;
-    expect(Object.values(commands).map((n) => n?.split(' ')[0])).to.deep.eq(['tenant:rls']);
+    expect(Object.values(commands).map((n) => n?.split(' ')[0])).to.have.members(['tenant:create', 'tenant:delete', 'tenant:export', 'tenant:list', 'tenant:migrate', 'tenant:resume', 'tenant:rls', 'tenant:suspend']);
   });
 
   /** Runs the command in a process of its own over the PGlite database `data`, and returns the file it wrote to `out`. */

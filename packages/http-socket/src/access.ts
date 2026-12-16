@@ -142,7 +142,9 @@ export class SocketAccessPolicy extends BasePolicy {
       if (decision.allowed && decision.residual.op !== 'true' && settles && decision.resource.id !== undefined) {
         row ??= this.load(domain, decision.resource);
         const subject = await row;
-        decision = subject === null ? Object.freeze({ ...decision, allowed: false, residual: FALSE, reason: { code: 'unknown_resource' } }) : await authz.check({ principal, permission, resource: decision.resource, subject });
+        // The allow's id names its own decision-log record, not this denial.
+        const { id: _allowId, ...allow } = decision;
+        decision = subject === null ? Object.freeze({ ...allow, allowed: false, residual: FALSE, reason: { code: 'unknown_resource' } }) : await authz.check({ principal, permission, resource: decision.resource, subject });
       }
 
       if (decision.allowed) {

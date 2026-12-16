@@ -1,0 +1,24 @@
+{
+  "manifestVersion": 2,
+  "package": { "name": "crm-lib", "version": "1.0.0", "entry": "index.js", "outDir": "." },
+  "services": [],
+  "values": [],
+  "controllers": [],
+  "socketControllers": [],
+  "socketContracts": [],
+  "configModules": [],
+  "configUsages": [],
+  "models": [
+    { "id": "crm-lib:Contact", "className": "Contact", "tableName": "contacts", "columns": [], "relations": [], "source": { "file": "src/index.ts", "line": 4, "col": 1, "package": "crm-lib" } }
+  ],
+  "migrations": [],
+  "schedules": [],
+  "commands": [],
+  "queueMessages": [],
+  "personalData": [
+    { "model": "crm-lib:Contact", "purpose": "marketing", "source": { "file": "src/index.ts", "line": 3, "col": 1, "package": "crm-lib" } },
+    { "model": "crm-lib:Contact", "column": "Email", "category": "contact", "erasedValue": "unique", "source": { "file": "src/index.ts", "line": 6, "col": 3, "package": "crm-lib" } }
+  ],
+  "schemas": {},
+  "diagnostics": []
+}

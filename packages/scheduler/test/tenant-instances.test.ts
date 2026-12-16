@@ -50,7 +50,6 @@ class EntersTenant extends ScheduleRunHook {
     return testTenancy.enter(run.tenant?.id, next);
   }
 }
-DI.register(EntersTenant).as(ScheduleRunHook);
 
 let gate = deferred();
 class Quick extends ScheduledTask {
@@ -66,9 +65,9 @@ class Held extends ScheduledTask {
 
 describe('schedule instances', () => {
   before(() => {
-    DI.register(PassThrough).as(ScheduleRunHook);
+    DI.register(EntersTenant).as(ScheduleRunHook);
   });
-  after(() => DI.unregister(ScheduleRunHook, PassThrough));
+  after(() => DI.unregister(ScheduleRunHook, EntersTenant));
 
   describe('LeaseStore and HealthTracker', () => {
     let r1: LeaseStore;

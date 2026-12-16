@@ -1,0 +1,69 @@
+# `@spinajs/privacy`
+
+Personal data of ORM models, for GDPR access, erasure and retention duties. You mark the columns that hold personal
+data and the model whose rows are people; the package knows from those marks which rows and columns belong to a
+person, and checks at start-up that every mark can be honoured.
+
+## Quick start
+
+```ts
+import { DataSubject, PersonalData } from '@spinajs/privacy';
+import { CreatedAt, Model, ModelBase, Primary } from '@spinajs/orm';
+import { DateTime } from 'luxon';
+
+@DataSubject()
+@Model('users')
+export class User extends ModelBase<User> {
+  @Primary() public Id: number;
+  @PersonalData({ category: 'contact', erasedValue: 'unique' }) public Email: string;
+  @PersonalData({ category: 'identity' }) public Name: string | null;
+}
+
+@Model('orders')
+export class Order extends ModelBase<Order> {
+  @Primary() public Id: number;
+  public UserId: number;
+  @PersonalData({ category: 'address', retention: '7y' }) public DeliveryAddress: string | null;
+  public Amount: number;
+  @CreatedAt() public CreatedAt: DateTime;
+}
+```
+
+```ts
+import { DI } from '@spinajs/di';
+import { PersonalDataRegistry } from '@spinajs/privacy';
+
+const registry = await DI.resolve(PersonalDataRegistry); // refuses a bad mark with PrivacyConfigError
+registry.personal(Order)?.columns; // [{ column: 'DeliveryAddress', category: 'address', erased: { kind: 'value', value: null }, … }]
+```
+
+## What it covers
+
+| Page | Covers |
+| --- | --- |
+| [Marking personal data](01-marking-personal-data.md) | `@PersonalData`, `@PersonalData.Model`, `@DataSubject`, `registerPersonalData`, erased values, retention, the start-up refusals, configuration |
+| [The cascade plan](02-cascade-plan.md) | `graphFromOrm`, `cascadePlan`: which rows belong to a data subject, and in which order they are erased |
+| [Subject export](03-subject-export.md) | `privacy().export()`: what an export holds, the capture read scope, tenant scope, `PrivacyListener`, `SubjectExportContributor` |
+| [Erasure](04-erasure.md) | `privacy().erase()`: blank, delete, nullify, outward and shared rows, the refusals, transactions per connection, the self-check, dry runs, tenant scope and `@spinajs/privacy/tenancy`, `forgetAudit` |
+
+The package grows in steps. Coming next: retention on the scheduler. Integrations come as subpaths with optional
+peer dependencies, so an app installs only what it uses:
+
+| Subpath | Needs | Does |
+| --- | --- | --- |
+| `@spinajs/privacy/scheduler` | `@spinajs/scheduler` | runs retention of personal models that are not tenant models |
+| `@spinajs/privacy/tenancy` | `@spinajs/tenancy`, `@spinajs/tenancy-orm` | tells tenant models apart, so a tenant model's rows are exported and erased inside its tenant |
+| `@spinajs/privacy/tenancy/scheduler` | the two above and `@spinajs/scheduler` | runs retention of tenant models inside each tenant |
+| `@spinajs/privacy/audit` | `@spinajs/audit` | names the data subject of audit events and blanks the subject's audit payloads on erasure |
+| `@spinajs/privacy/audit-orm` | `@spinajs/audit-orm` | records who read personal columns |
+
+## A privileged operation
+
+The export and erasure service (`PrivacyService`; erasure comes in a later release) reads and writes across the authorization
+filters of the ORM: it has to find every row of a person, whoever is asking. Expose it only behind an `@Access`
+check of your own, and run it in the scope its data lives in (inside the tenant of a tenant-model subject).
+
+## Configuration
+
+`privacy.*` holds no tenant keys: a tenant-scoped run gets its rows through the statement confinement of
+`@spinajs/tenancy-orm`. The keys are listed in [Marking personal data](01-marking-personal-data.md#configuration).

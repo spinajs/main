@@ -44,6 +44,7 @@ Roles and their grants are RBAC configuration under `authz.rbac.roles`. Owners g
 - `FsAclRelation` is not `listable`: a relation grant on `fs:*` is checked per file. For listable relations on columns see [Column relations](../authz/12-column-relations.md).
 - Relation grants cover existing paths only. Creating a file needs a grant without a relation, or a row on a parent directory, because a new path has no owner row yet.
 - Rows expire: a row with a past `expires_at` does not count.
+- Decision replay (`@spinajs/authz-replay/fs`) reads the ACL rows as they were when the decision was made: a decision through a relation grant without `on` replays `faithful`, one through a grant with `on` replays `unreplayable`.
 
 ## Best practices
 

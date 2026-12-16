@@ -116,6 +116,7 @@
     "@spinajs/testing": "3.0.23",
     "@spinajs/workflow": "3.0.23",
     "@spinajs/idempotency": "3.0.23"
+    "luxon": "^3.6.1"
   },
   "spinajs": {
     "manifest": "lib/manifest.fragment.json"

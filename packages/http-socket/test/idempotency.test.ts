@@ -1,4 +1,5 @@
 import 'mocha';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { expect } from 'chai';
 import { Socket as ClientSocket } from 'socket.io-client';
 import { DI, Injectable } from '@spinajs/di';
@@ -7,12 +8,13 @@ import { BaseSocketController } from '../src/controller.js';
 import { Unauthenticated } from '@spinajs/authz';
 import type { Principal } from '@spinajs/authz';
 import { BasePolicy, IdempotencyScopePart } from '@spinajs/http';
-import { Command, Payload, Signal, SocketController, SocketPolicy } from '../src/decorators.js';
+import { Command, Payload, Signal, SocketController, SocketPolicy, UseSocketMiddleware } from '../src/decorators.js';
 import type { ISocketPolicyRequest } from '../src/policies.js';
 import { ELSEWHERE_RETRY_AFTER_MS, IdempotencyRecord, IdempotencyStore, MemoryIdempotencyStore, SocketIdempotency } from '../src/idempotency.js';
-import { MemoryIdempotencyStore as LeasedMemoryStore, idempotencyKey } from '@spinajs/idempotency';
-import { SocketPrincipalSource } from '../src/interfaces.js';
-import type { IdempotentReply, ISocketHandshake } from '../src/interfaces.js';
+import { IdempotencyStore as LeasedStore, MemoryIdempotencyStore as LeasedMemoryStore, idempotencyKey } from '@spinajs/idempotency';
+import type { IdempotencyClaim, IdempotencyClaimOptions } from '@spinajs/idempotency';
+import { STAGE_ORDER, SocketMiddleware, SocketPrincipalSource } from '../src/interfaces.js';
+import type { IdempotentReply, ISocketCallStorage, ISocketHandshake, ISocketReplyContext } from '../src/interfaces.js';
 import type { SocketConnection } from '../src/connection.js';
 import { ITestServer, command, delay, errorOf, open, resultOf, startServer, waitFor } from './harness.js';
 
@@ -32,6 +34,18 @@ function run(tag: string): number {
 }
 
 export const idemLogin = { checks: 0 };
+
+export const idemStoreKeys: unknown[] = [];
+export const idemOuterKeys: unknown[] = [];
+
+/** Outside the idempotency stage, so it sees replays too. */
+export class IdemOuterKeyProbe extends SocketMiddleware {
+  public readonly Order = STAGE_ORDER.Lookup + 1;
+
+  public onAfter(ctx: ISocketReplyContext): void {
+    idemOuterKeys.push(ctx.storage.IdempotencyKey);
+  }
+}
 
 /** Sent as its toJSON form, as socket.io encodes it. */
 export class IdemMoney {
@@ -137,6 +151,13 @@ export class IdempotencySocket extends BaseSocketController {
     return { tag: p.tag, run: run(p.tag) };
   }
 
+  @Command('storeKey', { idempotent: true })
+  @UseSocketMiddleware(IdemOuterKeyProbe)
+  public async storeKey(@Payload() p: { tag: string }) {
+    idemStoreKeys.push((DI.resolve(AsyncLocalStorage) as AsyncLocalStorage<ISocketCallStorage>).getStore()?.IdempotencyKey);
+    return { tag: p.tag, run: run(p.tag) };
+  }
+
   @Command('plain')
   public async plain() {
     return 'plain';
@@ -174,6 +195,17 @@ export class IdemCountingStore extends MemoryIdempotencyStore {
   public async claim(key: string): Promise<IdempotencyRecord | null> {
     IdemCountingStore.claims++;
     return super.claim(key);
+  }
+}
+
+/** Records the keys it is asked to claim: the scoped key the store holds. */
+@Injectable(LeasedStore)
+export class IdemKeyRecordingStore extends LeasedMemoryStore {
+  public static keys: string[] = [];
+
+  public async claim(key: string, opts: IdempotencyClaimOptions): Promise<IdempotencyClaim> {
+    IdemKeyRecordingStore.keys.push(key);
+    return super.claim(key, opts);
   }
 }
 
@@ -454,6 +486,39 @@ describe('socket idempotent commands', function () {
         expect(errorOf(await command(s, name, { tag: `rd-${name}`, code: 'unavailable' }, { idempotencyKey: 'k1' })).code).to.equal('unavailable');
       });
     }
+  });
+
+  it('puts the scoped key the store holds on the call store while the command runs, and none on a replay', async () => {
+    await t.close();
+    t = await startServer({ http: { socket: { idempotency: { service: 'IdemKeyRecordingStore' } } } });
+    IdemKeyRecordingStore.keys = [];
+    idemStoreKeys.length = 0;
+    idemOuterKeys.length = 0;
+    const s = await connect('idem-store-key', 'good');
+    const other = await connect('idem-store-key-2', 'good');
+
+    await command(s, 'idem.storeKey', { tag: 'sk' }, { idempotencyKey: 'order-2026-12-15-jan' });
+    await command(s, 'idem.storeKey', { tag: 'sk' }, { idempotencyKey: 'order-2026-12-15-jan' });
+    await command(other, 'idem.storeKey', { tag: 'sk' }, { idempotencyKey: 'order-2026-12-15-jan' });
+    await command(s, 'idem.storeKey', { tag: 'sk' });
+
+    expect(idemRuns.get('sk')).to.equal(3);
+    expect(idemStoreKeys[0]).to.match(/^[0-9a-f]{64}$/);
+    expect(idemStoreKeys).to.deep.equal([IdemKeyRecordingStore.keys[0], IdemKeyRecordingStore.keys.at(-1), undefined]);
+    expect(idemStoreKeys[1]).to.not.equal(idemStoreKeys[0]);
+    expect(idemOuterKeys).to.deep.equal([idemStoreKeys[0], undefined, idemStoreKeys[1], undefined]);
+  });
+
+  it("leaves the call store without a key on a 3.x store, whose key holds the client's text", async () => {
+    await t.close();
+    t = await startServer({ http: { socket: { idempotency: { service: 'IdemCountingStore' } } } });
+    idemStoreKeys.length = 0;
+    const s = await connect('idem-store-key-legacy', 'good');
+
+    await command(s, 'idem.storeKey', { tag: 'skl' }, { idempotencyKey: 'order-2026-12-15-jan' });
+
+    expect(idemRuns.get('skl')).to.equal(1);
+    expect(idemStoreKeys).to.deep.equal([undefined]);
   });
 
   it('uses the store class named in http.socket.idempotency.service', async () => {

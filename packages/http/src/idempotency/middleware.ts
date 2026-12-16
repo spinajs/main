@@ -46,6 +46,7 @@ interface IdempotencyGateService {
     opts: { fingerprint?: string; ttl: string | number; toReply(value: T): StoredReply | undefined; fromReply(reply: StoredReply): T },
   ): Promise<{ replayed: boolean; value: T }>;
   peek(scope: IdempotencyGateScope, key: string): Promise<{ state: 'running' | 'done'; reply?: StoredReply; fingerprint?: string } | undefined>;
+  scopedKey(scope: IdempotencyGateScope, key: string): string;
 }
 
 /** What onRegister takes from @spinajs/idempotency for the route. */
@@ -316,9 +317,11 @@ export class IdempotencyMiddleware extends RouteMiddleware implements IReplaysBe
   /** Claims the key, then runs the route once or replays its reply; a refused claim reaches the error handlers. */
   protected async claimAndRun(gate: IdempotencyGate, key: string, req: Express.Request, res: Express.Response, proceed: () => Promise<IRouteOutcome>): Promise<void> {
     const fingerprint = this.fingerprintOf(req, gate);
+    const scope = this.keyScope(req, gate.namespace, scopeOf(req, gate));
     let continued = false;
     const route = async (): Promise<CapturedJsonReply | null> => {
       continued = true;
+      (req as Request).storage.IdempotencyKey = gate.service.scopedKey(scope, key);
       let outcome: IRouteOutcome;
       try {
         outcome = await proceed();
@@ -337,7 +340,7 @@ export class IdempotencyMiddleware extends RouteMiddleware implements IReplaysBe
 
     let outcome: { replayed: boolean; value: CapturedJsonReply | null };
     try {
-      outcome = await gate.service.run(this.keyScope(req, gate.namespace, scopeOf(req, gate)), key, route, {
+      outcome = await gate.service.run(scope, key, route, {
         fingerprint,
         ttl: gate.ttlMs,
         toReply: (captured) => this.toReply(captured, gate),

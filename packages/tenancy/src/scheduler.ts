@@ -1,7 +1,8 @@
 import { DI, Injectable } from '@spinajs/di';
-import { ScheduleRunHook, ScheduleTenancy } from '@spinajs/scheduler';
+import { ScheduleRunHook, ScheduleTenancy, deleteScheduleTenantRows } from '@spinajs/scheduler';
 import type { ScheduleRunInfo, ScheduleVisibility } from '@spinajs/scheduler';
-import { admitTenant, tenantRegistry, tenantScope, tenantScopeOf } from './index.js'; // the entry registers the registries: a loop process may load nothing else
+import { TenantDataPart, admitTenant, assertDeletingTenant, tenantRegistry, tenantScope, tenantScopeOf } from './index.js'; // the entry registers the registries: a loop process may load nothing else
+import type { TenantDataPartContext } from './index.js';
 import { establishTenantScope } from './scope.js';
 
 /** Below the default order: a hook of another package (authz, audit) runs inside the run's tenant. */
@@ -43,5 +44,24 @@ export class TenantScheduleTenancy extends ScheduleTenancy {
 
   public entersRuns(): boolean {
     return (DI.getRegisteredTypes<ScheduleRunHook>(ScheduleRunHook) ?? []).includes(TenantScheduleRunHook);
+  }
+}
+
+/** The schedule instances and runs of a deleted tenant go with it; none is exported. */
+@Injectable(TenantDataPart)
+export class TenantSchedulerPart extends TenantDataPart {
+  public readonly name = 'scheduler';
+
+  public readonly order = 20;
+
+  public readonly module = '@spinajs/tenancy/scheduler';
+
+  public async purge(context: TenantDataPartContext): Promise<void> {
+    await this.sweep(context);
+  }
+
+  public override sweep(context: TenantDataPartContext): Promise<number> {
+    assertDeletingTenant(context, 'the schedule instances and runs');
+    return deleteScheduleTenantRows(context.tenant.id);
   }
 }

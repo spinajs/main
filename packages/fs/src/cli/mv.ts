@@ -1,13 +1,17 @@
 import { CliCommand, Command, Argument, Option } from '@spinajs/cli';
 import { Logger, Log } from '@spinajs/log-common';
 import { _move } from '../fp.js';
-import { ensureProviders } from './fs.js';
+import { fsService } from '../index.js';
 
 interface MvOptions {
   dstFs?: string;
 }
 
-@Command('fs-mv', 'Moves a file or directory, optionally between filesystems')
+@Command({
+  nameAndArgs: 'fs-mv',
+  description: 'Moves a file or directory, optionally between filesystems',
+  dependencies: [fsService],
+})
 @Argument('fs', true, 'Source filesystem name')
 @Argument('src', true, 'Source path ( relative to source fs )')
 @Argument('dst', true, 'Destination path')
@@ -17,8 +21,6 @@ export class FsMvCommand extends CliCommand {
   protected Log: Log;
 
   public async execute(fsName: string, src: string, dst: string, options: MvOptions): Promise<void> {
-    await ensureProviders();
-
     try {
       await _move(src, dst, fsName, options.dstFs);
       this.Log.success(

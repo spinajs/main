@@ -180,6 +180,15 @@ await getFs('documents').write(path, data);
 await new FsAcl().grant('documents', path, team, 'viewer');
 ```
 
+## Exports and deletion
+
+Importing `@spinajs/tenancy/fs` also registers what the [tenant lifecycle](../tenancy-orm/08-export-and-delete.md) of `@spinajs/tenancy-orm` needs for files:
+
+- `FsTenantExportStore` writes an export (`lifecycle.export(id, { fs, path })`) to a file provider. It refuses with `ResourceDuplicated` a path that holds anything (a finished export, the files of one that stopped, or a file) and takes a folder that does not exist or is empty. It refuses with `InvalidArgument` a path that is not relative or not spelled one way (`..`, `.`, `\`, a leading or trailing `/`, an empty segment), or that names a folder in another case than it is listed (`Docs/final` where `docs` exists). Inside the tenant's scope a tenant provider keeps the export in the tenant's own files.
+- `TenantFilesPart` (part `files`, order 300) works through each tenant provider inside the tenant's scope, so it reaches only the tenant's prefix or its dedicated provider. The export gets every file the tenant has there under `files/<provider>/`; the export's own folder is left out when it lies in the tenant's files, also when the export names a wrapper over the tenant provider (an `fsSizeLimited` on `uploads`, say). A kept export written through such a wrapper is kept the same way. A deletion removes those files from the shared backend and from the tenant's dedicated provider alike. The folders of the tenant's exports kept with `keepExport: true` stay, and the tenant's root folder stays, empty.
+
+A read-only tenant provider of the tenant (a read-only dedicated provider, say) stops the deletion at the part `files` with `InvalidOperation` until it is writable. A symbolic link in the tenant's files that leads out of them (planted outside the fs API) stops the export with `InvalidArgument`, and the deletion too when the link sits at the top of the tenant's files or beside a kept export; a link inside a folder the deletion removes whole is removed without being followed. Files another provider wrote by its own name are not the tenant's and are not touched.
+
 ## Moving existing files
 
 Files already on the backend at their old paths are not moved: a tenant reads only what lies under its prefix. Move them as the operator, outside any tenant scope, through the backend by its own name, before the application serves tenants from the tenant provider:
