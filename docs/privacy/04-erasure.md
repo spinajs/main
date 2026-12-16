@@ -73,7 +73,7 @@ rerun the erasure, and tells no listener:
 - a dry-run report (`dryRun: true`): nothing was written;
 - a report whose subject step (`User`, `blank` or `delete`) did not commit, such as the `ErasureFailed.report` of a
   failed connection: the subject's connection commits as late as it can, so the person's rows are still there, and an audit
-  listener that forgets their history (`@spinajs/privacy/audit`) must not run before they are gone.
+  listener that forgets their history must not run before they are gone.
 
 A subject model without personal columns keeps its row and has no step of its own, nor a connection that commits last;
 its report is replayed when every step committed (a `shared` step never commits and is left out).
