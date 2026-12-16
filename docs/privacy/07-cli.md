@@ -100,6 +100,8 @@ retention outside any tenant scope:
   blank Contact (contacts): 2 row(s)
 ```
 
-There is no `--dry-run`: `applyRetention()` has no dry run, and the listing above is what the run covers. A model that
+There is no `--dry-run`: `applyRetention()` has no dry run, and the listing above is what the run covers; the
+history-trail refusal and per-model failures (see [Refusals and failures](05-retention.md#refusals-and-failures)) show
+only when it runs. A model that
 fails does not stop the others: stdout gets what the others wrote and stderr the `RetentionFailed` message, which names
 each failed model; the exit code is 1. What a rerun does is in [Refusals and failures](05-retention.md#refusals-and-failures).
