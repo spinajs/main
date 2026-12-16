@@ -61,6 +61,14 @@ export class MailPart extends ModelBase<MailPart> {
   @BelongsTo(Stamp, 'StampId', 'Id') public Stamp: SingleRelation<Stamp>;
 }
 
+/** On the second connection; reached only through newsletters deleted on sqlite. */
+export class RemoteTag extends ModelBase<RemoteTag> {
+  @Primary() public Id: number;
+  public NewsletterId: number | null;
+  @PersonalData({ category: 'other' }) public Text: string | null;
+  @BelongsTo(Newsletter, 'NewsletterId', 'Id') public Newsletter: SingleRelation<Newsletter>;
+}
+
 /** On the second connection. */
 export class RemoteNote extends ModelBase<RemoteNote> {
   @Primary() public Id: number;
@@ -75,12 +83,13 @@ export const ERASE_MODELS: ReadonlyMap<ModelBaseClass, string> = new Map<ModelBa
   [RemoteNote, 'remote_notes'],
   [RemoteLetter, 'remote_letters'],
   [LetterPart, 'letter_parts'],
+  [RemoteTag, 'remote_tags'],
   [Stamp, 'stamps'],
   [MailPart, 'mail_parts'],
   [Alias, 'aliases'],
 ]);
 
-export const REMOTE_MODELS: ReadonlySet<ModelBaseClass> = new Set<ModelBaseClass>([RemoteNote, RemoteLetter]);
+export const REMOTE_MODELS: ReadonlySet<ModelBaseClass> = new Set<ModelBaseClass>([RemoteNote, RemoteLetter, RemoteTag]);
 
 /** On the connection `third`, which only a boot that configures it has. */
 export const THIRD_MODELS: ReadonlySet<ModelBaseClass> = new Set<ModelBaseClass>([MailPart]);
@@ -103,6 +112,10 @@ export const ERASE_TABLES: Readonly<Record<string, (t: TableQueryBuilder) => voi
 };
 
 export const REMOTE_TABLES: Readonly<Record<string, (t: TableQueryBuilder) => void>> = {
+  remote_tags: (t) => {
+    t.int('NewsletterId');
+    t.text('Text');
+  },
   remote_notes: (t) => {
     t.int('UserId').notNull();
     t.text('Text');
