@@ -4,7 +4,7 @@ import { Injectable } from '@spinajs/di';
 import { EvidenceSource } from '../bundle.js';
 import type { EvidenceOptions, EvidenceSection, EvidenceWindow } from '../bundle.js';
 import type { EventRef, UnreadableTrail } from './refs.js';
-import { MISSING_AUDIT, Tally, auditModule, eachPage, readFailed, refOf } from './trails.js';
+import { MISSING_AUDIT, Tally, auditModule, byTime, eachPage, readFailed, refOf } from './trails.js';
 
 /** gv-10's record of a data-subject erasure: a custom action of its own, so `forgetDataSubject` never blanks it. */
 const PRIVACY_ERASURE = 'privacy.erasure';
@@ -59,7 +59,7 @@ export class DeletionsSource extends EvidenceSource {
       }
     }).catch(fail);
     const unreadable = new Map([...unreadableDeletes, ...unreadableErasures].map((u) => [u.trail, u]));
-    const data: DeletionsData = { deletes: deletes.sorted(), subjectErasures, dataSubjectErasures, privacyErasures, unreadable: [...unreadable.values()].sort((a, b) => (a.trail < b.trail ? -1 : 1)) };
+    const data: DeletionsData = { deletes: deletes.sorted(), subjectErasures: subjectErasures.sort(byTime), dataSubjectErasures: dataSubjectErasures.sort(byTime), privacyErasures: privacyErasures.sort(byTime), unreadable: [...unreadable.values()].sort((a, b) => (a.trail < b.trail ? -1 : 1)) };
     return { id: this.id, title: 'What was deleted when', data, sources: ['audit-log'] };
   }
 }

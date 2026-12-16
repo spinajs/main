@@ -22,7 +22,7 @@ Outside any tenant scope, `'current'` reads every tenant's records too: the read
 
 Every trail `trailNames()` lists (the built-in `default`, `history` and `security`, then the configured ones), each read with `AuditTrail.sinceEach()` in pages of 1000 until the window ends. A section counts page by page and keeps no more than the events it lists, so a long window does not fill memory. A trail this application cannot read (a `LogAuditStore` trail, a store that is not registered) is listed under `unreadable` with the reason, never counted as empty.
 
-A table trail is read on every connection that holds its table: the trail's own, then each other one, where a transaction wrote events beside the audited rows. An event read on another connection names it in its reference (`connection`), because its `seq` is a position on that connection. A connection whose catalog cannot be read fails the bundle instead of being left out.
+A table trail is read on every connection that holds its table: the trail's own, then each other one, where a transaction wrote events beside the audited rows. An event read on another connection names it in its reference (`connection`), because its `seq` is a position on that connection. A connection whose catalog cannot be read fails the bundle instead of being left out. A shipping trail is read from its archive, and only for the trail's own source until #2605 (`v4-fix-audit-orm-archive-about-every-source`) lands: until then, events it buffered on another connection are in the archive but not in the bundle.
 
 ## `personal-reads`
 
@@ -43,6 +43,8 @@ What was deleted when:
 - `dataSubjectErasures`: the same records for a data subject (`subject.type === 'data_subject'`).
 - `privacyErasures`: the `privacy.erasure` records of `@spinajs/privacy`'s erasure, counted apart: they are the erasure of the business rows, the two above are the erasure of the log.
 
+The three erasure lists are ordered as `first` is: by time, then trail, then connection with the trail's own first, then seq.
+
 ## `denials`
 
 What was refused: `DecisionLogReader.summary` of the window (total, denied, per permission) and its first 100 denied records, without the facts and captured inputs a record may carry; a record keeps its `tenant` when it has one. With no `DecisionLogReader` registered (import `@spinajs/authz-orm/audit` with a database decision log) the section is left out with a note.
@@ -54,6 +56,8 @@ The `security` events of the window (the authentication events `@spinajs/audit-a
 ## `integrity`
 
 Whether the log is whole: `verify()` of every sealed trail, run over the whole chain at the time of the call, not only the window.
+
+`verify()` checks the chain on the trail's own connection. A sealed trail whose table also sits on another connection, where a transaction wrote events beside the audited rows, is not verified there: those events are counted by the activity sections but not covered by this verdict.
 
 | Row | Meaning |
 | --- | --- |

@@ -77,6 +77,11 @@ export const actorType = (actor: string): string => (actor.includes(':') ? actor
 
 export const refOf = (trail: string, connection: string | undefined, e: StoredAuditEvent): EventRef => ({ trail, ...(connection === undefined ? {} : { connection }), seq: e.seq, at: e.at.toISOString(), action: e.action, actor: e.actor, ...(e.subject === undefined ? {} : { subject: e.subject }), outcome: e.outcome });
 
+type Placed = Pick<EventRef, 'at' | 'trail' | 'connection' | 'seq'>;
+const compare = (a: string, b: string): number => (a === b ? 0 : a < b ? -1 : 1);
+// The trail's own connection ('') before the others: a seq orders one connection only.
+export const byTime = (a: Placed, b: Placed): number => compare(a.at, b.at) || compare(a.trail, b.trail) || compare(a.connection ?? '', b.connection ?? '') || a.seq - b.seq;
+
 /** Counts rows under a composite key, sorted by that key. */
 export class Tally<T extends object> {
   private readonly rows = new Map<string, T & { count: number }>();

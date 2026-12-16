@@ -3,7 +3,7 @@ import { Injectable } from '@spinajs/di';
 import { EvidenceSource } from '../bundle.js';
 import type { EvidenceOptions, EvidenceSection, EvidenceWindow } from '../bundle.js';
 import type { EventRef, UnreadableTrail } from './refs.js';
-import { FIRST, MISSING_AUDIT, Tally, actorType, auditModule, eachPage, readFailed, refOf } from './trails.js';
+import { FIRST, MISSING_AUDIT, Tally, actorType, auditModule, byTime, eachPage, readFailed, refOf } from './trails.js';
 
 export interface PersonalReadsData {
   readonly total: number;
@@ -13,10 +13,6 @@ export interface PersonalReadsData {
   readonly first: readonly EventRef[];
   readonly unreadable: readonly UnreadableTrail[];
 }
-
-const compare = (a: string, b: string): number => (a === b ? 0 : a < b ? -1 : 1);
-// The trail's own connection ('') before the others: a seq orders one connection only.
-const byTime = (a: EventRef, b: EventRef): number => compare(a.at, b.at) || compare(a.trail, b.trail) || compare(a.connection ?? '', b.connection ?? '') || a.seq - b.seq;
 
 /** What was accessed: the `read` events (`@AuditReads`) of the window, by subject type and actor type. */
 @Injectable(EvidenceSource)

@@ -110,7 +110,10 @@ describe('activity evidence sections', function () {
       event({ kind: 'data', action: 'delete', subject: { type: 'orders', id: '7' } }),
       event({ ...ERASURE, subject: { type: 'orders', id: '7' }, data: { redacted: 3 } }),
     ]);
-    await seed('default', [event({ kind: 'read', action: 'patient.read', subject: { type: 'patients', id: '1' } })]);
+    await seed('default', [
+      event({ kind: 'read', action: 'patient.read', subject: { type: 'patients', id: '1' } }),
+      event({ ...ERASURE, subject: { type: 'orders', id: '8' }, data: { redacted: 1 }, at: new Date('2026-11-16T10:00:00Z') }),
+    ]);
 
     const reads = (await new PersonalReadsSource().collect(manifest, window, all))!.data;
     expect(reads.total).to.equal(3);
@@ -123,7 +126,11 @@ describe('activity evidence sections', function () {
 
     const deletions = (await new DeletionsSource().collect(manifest, window, all))!.data;
     expect(deletions.deletes).to.deep.equal([{ subjectType: 'orders', count: 1 }]);
-    expect(deletions.subjectErasures.map((e) => [e.trail, e.connection, e.subjectType, e.redacted])).to.deep.equal([['default', ELSEWHERE, 'orders', 3]]);
+    // The own connection is walked first; the list is by time, so the earlier erasure written elsewhere leads.
+    expect(deletions.subjectErasures.map((e) => [e.trail, e.connection, e.subjectType, e.redacted])).to.deep.equal([
+      ['default', ELSEWHERE, 'orders', 3],
+      ['default', undefined, 'orders', 1],
+    ]);
   });
 
   it('optional @spinajs/audit: only a missing @spinajs/audit itself means not installed', () => {
