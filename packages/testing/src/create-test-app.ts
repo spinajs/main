@@ -201,6 +201,7 @@ async function createRootApp(options: TestAppOptions): Promise<TestApp> {
     claim.phase = 'disposing';
     try {
       await container.restore(snapshot).catch(() => undefined);
+      await clearLoggersAfterLastApp(claim).catch(() => undefined);
     } finally {
       release();
     }
@@ -279,6 +280,7 @@ async function createChildApp(options: TestAppOptions): Promise<TestApp> {
   } catch (err) {
     await container.dispose({ plainOwners: true }).catch(() => undefined);
     await dropRootSingletonsSince(rootBefore).catch(() => undefined);
+    await clearLoggersAfterLastApp().catch(() => undefined);
     throw err;
   }
 
