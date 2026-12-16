@@ -123,6 +123,22 @@ describe('sessions bound to a tenant', () => {
     }
   });
 
+  it('TenantMiddleware on an @AllTenants route refuses a tenant-bound credential behind a link principal', async () => {
+    const acme = token('acme');
+    const link: Principal = { type: 'link', id: 'unresolved', authenticated: true, source: 'link', companions: [{ type: acme.type, id: acme.id }], attributes: {} };
+    const ctx = { req: { hostname: 'localhost', headers: {}, params: {} }, res: {}, storage: { Principal: link, AuthnPrincipal: acme } } as unknown as IMiddlewareContext;
+    expect(await outcome((await app.container.resolve(TenantMiddleware, [{ tenancy: 'all', reason: 'operator report' }])).onBefore(ctx))).to.equal('refused 404');
+    expect(ctx.storage).to.not.have.property('Tenant');
+  });
+
+  it('TenantMiddleware where a tenant is required refuses a session of another tenant behind a link principal', async () => {
+    const globex = session('globex');
+    const link: Principal = { type: 'link', id: 'unresolved', authenticated: true, source: 'link', companions: [{ type: globex.type, id: globex.id }], attributes: { tenants: ['acme'] } };
+    const ctx = { req: { hostname: 'localhost', headers: { 'x-tenant': 'acme' }, params: {} }, res: {}, storage: { Principal: link, AuthnPrincipal: globex } } as unknown as IMiddlewareContext;
+    expect(await outcome((await app.container.resolve(TenantMiddleware)).onBefore(ctx))).to.equal('refused 404');
+    expect(ctx.storage).to.not.have.property('Tenant');
+  });
+
   it('a recovered socket is let through only while its tenant is admitted and its session bound to it', async () => {
     const sockets = await app.container.resolve(TenantSocketContext);
     const inAcme = { Tenant: { kind: 'tenant', tenant: { id: 'acme' } } };

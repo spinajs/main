@@ -1,6 +1,6 @@
 # Add open routes and cross-tenant routes for operators
 
-Most routes run inside one tenant, but a few must not: a health check and a tenant picker have no tenant, and an operations dashboard reads every tenant. Declare each route's tenancy with a decorator, and guard the cross-tenant ones with a policy, because the declaration alone lets every caller in.
+Most routes run inside one tenant, but a few must not: a health check and a tenant picker have no tenant, and an operations dashboard reads every tenant. Declare each route's tenancy with a decorator, and guard the cross-tenant ones with a policy, because the declaration alone refuses only a session or token bound to one tenant and lets every other caller in.
 
 ## When to use
 

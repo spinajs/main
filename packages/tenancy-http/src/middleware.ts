@@ -12,6 +12,7 @@ import { TenantRefused } from './refusal.js';
 import { tenantResolvers } from './resolvers.js';
 import { assertCredentialTenant } from './credential.js';
 import { httpSource } from './source.js';
+import { principalsOf } from './principals.js';
 import './storage.js';
 
 /** What a route says about its tenancy; `@TenantRoute()`, `@NoTenant()` and `@AllTenants(reason)` write it. */
@@ -36,9 +37,10 @@ function checkDeclaration(declaration: unknown): void {
 const refusalStatus = (unknownTenant: number): 403 | 404 => (unknownTenant === 403 ? 403 : 404);
 
 // A credential made for one tenant never acts across tenants, even on a route whose policy is too broad.
-function oneTenantCredential(principal: Principal | undefined): TenantUnavailable | undefined {
+function oneTenantCredential(principals: readonly Principal[]): TenantUnavailable | undefined {
+  const principal = principals.find((p) => p.authn?.tenant !== undefined && p.authn.tenant !== '*');
   const facts = principal?.authn;
-  if (principal === undefined || facts?.tenant === undefined || facts.tenant === '*') return undefined;
+  if (principal === undefined || facts?.tenant === undefined) return undefined;
   const credential = facts.sessionHandle !== undefined ? 'session' : `${facts.strategy} credential`;
   return new TenantUnavailable('forbidden', `the ${credential} of ${principal.type}:${principal.id} is bound to tenant "${facts.tenant}"; a cross-tenant route admits only one bound to all tenants or to none`);
 }
@@ -98,7 +100,7 @@ export class TenantMiddleware extends RouteMiddleware {
     const declaration = this.declaration;
     if (declaration.tenancy === 'none') return undefined;
     if (declaration.tenancy === 'all') {
-      const refusal = oneTenantCredential(httpSource(ctx).principal);
+      const refusal = oneTenantCredential(principalsOf(ctx.storage));
       if (refusal) throw new TenantRefused(refusalStatus(this.UnknownTenant), refusal);
       return allTenantsScope(declaration.reason);
     }
@@ -111,7 +113,7 @@ export class TenantMiddleware extends RouteMiddleware {
       const source = httpSource(ctx);
       const tenant = await resolveTenant(this.Resolvers, source, this.Container);
       if (tenant) {
-        assertCredentialTenant(source.principal, tenant.id);
+        for (const principal of principalsOf(ctx.storage)) assertCredentialTenant(principal, tenant.id);
         return tenant;
       }
     } catch (err) {
