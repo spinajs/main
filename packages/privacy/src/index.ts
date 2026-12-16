@@ -13,3 +13,4 @@ export { PrivacyListener, tellPrivacyListeners } from './listener.js';
 export type { AuditErasureOutcome, ErasureReport, ErasureStepReport, ListenerFailure, ListenersOutcome, PrivacyEvent, PrivacyListenerResult } from './listener.js';
 export { DefaultPrivacyService, PrivacyService, privacy } from './service.js';
 export type { BlockedStep, ErasurePlan, NullifyStep, OutwardStep, PersonalModels, PlanStep, StepAction } from './plan.js';
+export type { EraseOptions } from './erase.js';

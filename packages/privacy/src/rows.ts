@@ -3,7 +3,7 @@ import { InvalidArgument } from '@spinajs/exceptions';
 
 import { PrivacyConfigError } from './errors.js';
 import { SelectQueryBuilder, captureKeyText, createQuery, extractModelDescriptor } from '@spinajs/orm';
-import type { IModelDescriptor, ModelBase, Orm } from '@spinajs/orm';
+import type { IModelDescriptor, ModelBase, Orm, OrmDriver } from '@spinajs/orm';
 
 import type { GraphEdge } from './graph.js';
 import type { PlanStep } from './plan.js';
@@ -45,6 +45,21 @@ export class ModelRows {
     return entry;
   }
 
+  public model(id: string): Constructor<ModelBase> {
+    return this.entry(id).model;
+  }
+
+  /** The connection the model's builders run on. */
+  public driver(id: string): OrmDriver {
+    return createQuery(this.entry(id).model, SelectQueryBuilder).query.Driver;
+  }
+
+  public chunks<T>(values: readonly T[]): T[][] {
+    const out: T[][] = [];
+    for (let at = 0; at < values.length; at += this.chunk) out.push(values.slice(at, at + this.chunk));
+    return out;
+  }
+
   /** The loaded models that have a descriptor. */
   public models(): Constructor<ModelBase>[] {
     return [...this.byId.values()].map((e) => e.model);
@@ -59,6 +74,12 @@ export class ModelRows {
     const keys = this.descriptor(id).PrimaryKey;
     if (keys.length !== 1) throw new PrivacyConfigError(`privacy: ${id} has ${keys.length === 0 ? 'no primary key' : `a composite primary key (${keys.join(', ')})`}; export and erasure need a single-column key on every model they read`);
     return keys[0];
+  }
+
+  /** A row key as the model holds it, the text history stores: a `@Uuid()` key by its text, not its bytes. */
+  public keyTextOf(id: string, value: unknown): string {
+    const pk = this.pk(id);
+    return captureKeyText(valueOf(this.readable(id, { [pk]: value }), pk)) ?? keyText(value);
   }
 
   /** A raw row with its bytes readable: a column with a converter (a `@Uuid()` key) as the model holds it, other bytes as base64. */
@@ -77,11 +98,11 @@ export class ModelRows {
   public async where(id: string, column: string, values: readonly unknown[], columns?: readonly string[]): Promise<Row[]> {
     const { model } = this.entry(id);
     const rows: Row[] = [];
-    for (let at = 0; at < values.length; at += this.chunk) {
+    for (const chunk of this.chunks(values)) {
       const { query } = createQuery(model, SelectQueryBuilder);
       query.withDeleted().withArchived();
       if (columns) query.columns([...columns]);
-      query.whereIn(column, values.slice(at, at + this.chunk));
+      query.whereIn(column, chunk);
       rows.push(...(await query.asRaw<Row[]>()));
     }
     return rows;

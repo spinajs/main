@@ -5,23 +5,27 @@ import { InvalidOperation } from '@spinajs/exceptions';
 import { Log } from '@spinajs/log-common';
 import { Orm, captureReadScope } from '@spinajs/orm';
 
+import { erase, refusals } from './erase.js';
+import type { EraseOptions } from './erase.js';
 import { contributions, exportedRows, subjectRows } from './export.js';
 import type { SubjectExport, SubjectRef } from './export.js';
 import { graphFromOrm } from './graph.js';
 import type { RelationGraph } from './graph.js';
 import { tellPrivacyListeners } from './listener.js';
 import { cascadePlan } from './plan.js';
+import type { ErasureReport } from './listener.js';
 import type { ErasurePlan, PersonalModels } from './plan.js';
 import { PersonalDataRegistry, dataSubjectKey } from './registry.js';
 import { ModelRows } from './rows.js';
 
 /**
- * Export (and, in later releases, erasure) of a data subject's rows. A privileged operation: it reads through the
- * capture read scope, past the authorization filters of the ORM, so expose it only behind an access check of your own.
+ * Export and erasure of a data subject's rows. A privileged operation: it reads through the capture read scope, past
+ * the authorization filters of the ORM, so expose it only behind an access check of your own.
  */
 export abstract class PrivacyService {
   public abstract plan(subjectType: string): ErasurePlan;
   public abstract export(subject: SubjectRef): Promise<SubjectExport>;
+  public abstract erase(subject: SubjectRef, options?: EraseOptions): Promise<ErasureReport>;
 }
 
 export function personalModelsOf(registry: PersonalDataRegistry): PersonalModels {
@@ -65,6 +69,15 @@ export class DefaultPrivacyService extends PrivacyService {
     const extra = await contributions(key);
     await tellPrivacyListeners({ type: 'exported', subject: key, rows: Object.values(models).reduce((n, list) => n + list.length, 0) }, this.log);
     return { subject: key, generatedAt: new Date().toISOString(), models, extra };
+  }
+
+  public async erase(subject: SubjectRef, options: EraseOptions = {}): Promise<ErasureReport> {
+    await DI.resolve(PersonalDataRegistry);
+    const { plan, graph, registry, rows } = this.planned(subject.type);
+    const key = dataSubjectKey(registry.subject(subject.type).type, subject.id);
+    const erasure = { rows, registry, graph, plan, subject: key, key: subject.id, log: this.log };
+    await refusals(erasure, options);
+    return erase(erasure);
   }
 }
 
