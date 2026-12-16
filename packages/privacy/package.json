@@ -62,13 +62,18 @@
     "@spinajs/durable": "3.0.23",
     "@spinajs/exceptions": "3.0.23",
     "@spinajs/log-common": "3.0.23",
+    "@spinajs/manifest": "3.0.23",
     "@spinajs/orm": "3.0.23"
   },
   "peerDependencies": {
+    "@spinajs/cli": "3.0.23",
     "@spinajs/tenancy": "3.0.23",
     "@spinajs/tenancy-orm": "3.0.23"
   },
   "peerDependenciesMeta": {
+    "@spinajs/cli": {
+      "optional": true
+    },
     "@spinajs/tenancy": {
       "optional": true
     },
@@ -77,6 +82,7 @@
     }
   },
   "devDependencies": {
+    "@spinajs/cli": "3.0.23",
     "@spinajs/log": "3.0.23",
     "@spinajs/orm-sqlite": "3.0.23",
     "@spinajs/tenancy": "3.0.23",

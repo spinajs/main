@@ -20,6 +20,7 @@ describe('the package index', () => {
       'SubjectExportContributor',
       'cascadePlan',
       'dataSubjectKey',
+      'graphFromManifest',
       'graphFromOrm',
       'privacy',
       'registerDataSubject',

@@ -24,8 +24,12 @@ export const TENANT_SEED: Record<string, Row[]> = {
   ],
 };
 
-export async function bootTenants(): Promise<void> {
+/** `before(bootTenants)` must stay possible: mocha passes `done` to a hook that declares a parameter. */
+export const bootTenants = (): Promise<void> => bootTenantsWith();
+
+export async function bootTenantsWith(config?: Readonly<Record<string, unknown>>): Promise<void> {
   await boot({
+    config,
     extra: [Member, Purchase, Person, Ticket],
     // Inside the app: its dispose drops the tenant declarations again.
     register: () => {
