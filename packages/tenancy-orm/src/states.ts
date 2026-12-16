@@ -1,4 +1,4 @@
-import { Injectable } from '@spinajs/di';
+import { DI, Injectable } from '@spinajs/di';
 import { ConcurrencyConflict, InvalidOperation } from '@spinajs/exceptions';
 import { TenantUnavailable, isTenantId } from '@spinajs/tenancy';
 import type { TenantRecord, TenantState } from '@spinajs/tenancy';
@@ -35,12 +35,12 @@ export class TenantStateService {
     }
     // DbTenantRegistry is read through the registry caches of @spinajs/tenancy; without this they keep the old state for tenancy.registryCacheMs.
     await announce(row.id);
-    return toTenantRecord(await this.current(id));
+    return (await this.current(id)).toRecord();
   }
 
   protected async current(id: string): Promise<TenantModel> {
     // MySQL and MSSQL would find `t1` for `t1 `, and the cache would then be invalidated for the wrong key.
-    const row = isTenantId(id) ? await TenantModel.where('id', id).first() : undefined;
+    const row = isTenantId(id) ? await DI.resolve(TENANT_MODEL).where('id', id).first() : undefined;
     if (!row) throw new TenantUnavailable('unknown', `tenancy-orm: no tenant "${id}"`);
     return row;
   }

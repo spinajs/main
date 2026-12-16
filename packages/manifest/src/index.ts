@@ -4,6 +4,7 @@ export * from './validator.js';
 export * from './read.js';
 export * from './hash.js';
 export * from './merge.js';
+export * from './data-map.js';
 export * from './tenancy.js';
 export * from './diff.js';
 export * from './authz-diff.js';

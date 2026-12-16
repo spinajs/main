@@ -2,7 +2,9 @@ import { BelongsTo, Connection, Migration, Model, ModelBase, OrmMigration, Prima
 import type { Orm, OrmDriver, SingleRelation } from '@spinajs/orm';
 import type { PostgresOrmDriver } from '@spinajs/orm-postgres';
 
+import { SchemaTenantProvisioner } from '../../src/index.js';
 import type { TestTenantModels } from './tenant-models.js';
+import { SUITE_TOKEN } from './tenants.js';
 
 /** A shared table: one for every tenant, in the schema of the base connection. */
 @Connection('td5')
@@ -111,12 +113,13 @@ export function forgetPlaced(): void {
 let provisioned = 0;
 
 /**
- * Creates a tenant's schema with the placed tables in it, as provisioning will. Dropped first: the PGlite instance is
+ * Creates a tenant's schema, marked for `tenant`, with the placed tables in it, as provisioning does. Dropped first: the PGlite instance is
  * shared by every file of one mocha process, and another file may have left a schema of that name.
  */
-export async function provisionSchema(orm: Orm, base: PostgresOrmDriver, schema: string): Promise<void> {
+export async function provisionSchema(orm: Orm, base: PostgresOrmDriver, schema: string, tenant: string): Promise<void> {
   await base.executeOnDb(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`, [], QueryContext.Schema);
-  await base.executeOnDb(`CREATE SCHEMA "${schema}"`, [], QueryContext.Schema);
+  // Marked for the row seedTenant() writes: a tenant connection opens only on its own schema.
+  await new SchemaTenantProvisioner().create(base, schema, tenant, SUITE_TOKEN);
 
   const extra: unknown = base.Options.Options;
   const name = `td5-provision-${++provisioned}`;

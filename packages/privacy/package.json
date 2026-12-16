@@ -1,0 +1,90 @@
+{
+  "name": "@spinajs/privacy",
+  "version": "3.0.23",
+  "description": "Personal data of ORM models: @PersonalData, @DataSubject and the personal-data registry",
+  "main": "./lib/index.js",
+  "types": "./lib/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "import": "./lib/index.js"
+    },
+    "./tenancy": {
+      "types": "./lib/tenancy/index.d.ts",
+      "import": "./lib/tenancy/index.js"
+    }
+  },
+  "typesVersions": {
+    "*": {
+      "tenancy": [
+        "lib/tenancy/index.d.ts"
+      ]
+    }
+  },
+  "type": "module",
+  "private": false,
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "build": "npm run clean && npm run compile",
+    "compile": "tsc -b tsconfig.build.json",
+    "clean": "rimraf lib/ && rimraf tsconfig.build.tsbuildinfo",
+    "pretest": "npm run compile",
+    "test": "ts-mocha -p tsconfig.json \"test/**/*.test.ts\"",
+    "lint": "cd ../.. && npm run lint -- packages/privacy"
+  },
+  "files": [
+    "lib/**/*"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/spinajs/main.git"
+  },
+  "keywords": [
+    "spinajs",
+    "privacy",
+    "gdpr",
+    "personal-data"
+  ],
+  "author": "SpinaJS <spinajs@coderush.pl> (https://github.com/spinajs/main)",
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/spinajs/main/issues"
+  },
+  "homepage": "https://github.com/spinajs/main#readme",
+  "dependencies": {
+    "@spinajs/configuration": "3.0.23",
+    "@spinajs/di": "3.0.23",
+    "@spinajs/durable": "3.0.23",
+    "@spinajs/exceptions": "3.0.23",
+    "@spinajs/log-common": "3.0.23",
+    "@spinajs/orm": "3.0.23"
+  },
+  "peerDependencies": {
+    "@spinajs/tenancy": "3.0.23",
+    "@spinajs/tenancy-orm": "3.0.23"
+  },
+  "peerDependenciesMeta": {
+    "@spinajs/tenancy": {
+      "optional": true
+    },
+    "@spinajs/tenancy-orm": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@spinajs/log": "3.0.23",
+    "@spinajs/orm-sqlite": "3.0.23",
+    "@spinajs/tenancy": "3.0.23",
+    "@spinajs/tenancy-orm": "3.0.23",
+    "@spinajs/testing": "3.0.23",
+    "luxon": "^3.6.1"
+  },
+  "spinajs": {
+    "manifest": "lib/manifest.fragment.json"
+  }
+}

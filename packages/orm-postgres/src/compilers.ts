@@ -1,11 +1,12 @@
 /* eslint-disable security/detect-object-injection */
 import { NewInstance, Inject, Container, IContainer, Autoinject } from '@spinajs/di';
-import { MethodNotImplemented, NotSupported } from '@spinajs/exceptions';
+import { InvalidArgument, MethodNotImplemented, NotSupported } from '@spinajs/exceptions';
 import { Logger, Log } from '@spinajs/log';
-import { ICompilerOutput, SessionSettingsQueryBuilder, SessionSettingsQueryCompiler, RawQuery, OnDuplicateQueryBuilder, InsertQueryBuilder, TableExistsCompiler, TableExistsQueryBuilder, SchemaExistsCompiler, SchemaExistsQueryBuilder, TablesInCompiler, TablesInQueryBuilder, OrmException, LimitQueryCompiler, LimitBuilder, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, IdentifierQuoter, ColumnQueryCompiler, TableAliasCompiler, CreateViewQueryBuilder, TableCloneQueryCompiler, CloneTableQueryBuilder } from '@spinajs/orm';
-import { SqlInsertQueryCompiler, SqlColumnQueryCompiler, SqlAlterColumnQueryCompiler, SqlOnDuplicateQueryCompiler, SqlDefaultValueBuilder, escapeStringLiteral, assertCharsetName, SqlCreateViewQueryCompiler, SqlIndexQueryCompiler } from '@spinajs/orm-sql';
+import { ICompilerOutput, SessionSettingsQueryBuilder, SessionSettingsQueryCompiler, RawQuery, OnDuplicateQueryBuilder, InsertQueryBuilder, TableExistsCompiler, TableExistsQueryBuilder, SchemaExistsCompiler, SchemaExistsQueryBuilder, TablesInCompiler, TablesInQueryBuilder, OrmException, LimitQueryCompiler, LimitBuilder, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, IdentifierQuoter, ColumnQueryCompiler, TableAliasCompiler, CreateViewQueryBuilder, TableCloneQueryCompiler, CloneTableQueryBuilder, CreatePolicyCompiler, CreatePolicyQueryBuilder, DropPolicyCompiler, DropPolicyQueryBuilder, RowSecurityCompiler, RowSecurityQueryBuilder, LiteralQuoter, asExecutionBuild } from '@spinajs/orm';
+import { SqlInsertQueryCompiler, SqlColumnQueryCompiler, SqlAlterColumnQueryCompiler, SqlOnDuplicateQueryCompiler, SqlDefaultValueBuilder, escapeStringLiteral, assertCharsetName, SqlCreateViewQueryCompiler, SqlIndexQueryCompiler, SqlWhereCompiler, inlineBindings } from '@spinajs/orm-sql';
 import _ from 'lodash';
 import { PostgresNowExpression } from './statements.js';
+import { policiesExist } from './catalog.js';
 
 @NewInstance()
 export class PostgresTableExistsCompiler implements TableExistsCompiler {
@@ -498,6 +499,99 @@ export class PostgresCreateViewCompiler extends SqlCreateViewQueryCompiler {
 
   protected _checkOption(): string {
     return this.checkOptionSql();
+  }
+}
+
+@NewInstance()
+@Inject(Container)
+export class PostgresCreatePolicyCompiler extends CreatePolicyCompiler {
+  @Autoinject(IdentifierQuoter)
+  public Quoter: IdentifierQuoter;
+
+  @Autoinject(LiteralQuoter)
+  public Literals: LiteralQuoter;
+
+  constructor(protected container: IContainer, protected builder: CreatePolicyQueryBuilder) {
+    super();
+  }
+
+  public compile(): ICompilerOutput {
+    const b = this.builder;
+    const table = this.container.resolve(TableAliasCompiler).compile(b);
+    const parts = [`CREATE POLICY ${this.Quoter.quote(b.Name)} ON ${table}${b.Kind === undefined ? '' : ` AS ${b.Kind}`} FOR ${b.Command}`];
+
+    if (b.Roles.length > 0) {
+      parts.push(`TO ${b.Roles.map((r) => this.Quoter.quote(r)).join(', ')}`);
+    }
+
+    // Stored in the catalog: no query middleware sees these sub-selects, as for a view body.
+    const using = asExecutionBuild(() => this.container.resolve(SqlWhereCompiler).where(b), false);
+    if (using.expression) {
+      parts.push(`USING (${inlineBindings(using.expression, using.bindings, this.Literals)})`);
+    } else if (b.Command !== 'INSERT') {
+      // The engine skips a policy without an expression: a restrictive one would restrict nothing, a permissive one grant nothing.
+      throw new InvalidArgument(`policy ${b.Name} on ${b.Table}: its conditions compile to nothing, so the FOR ${b.Command} policy would have no USING clause and restrict or grant nothing`);
+    }
+
+    // UPDATE and ALL fall back to USING as their check; INSERT has no USING to fall back to.
+    if (b.Kind === 'RESTRICTIVE' && b.Command === 'INSERT' && b.Check === undefined) {
+      throw new InvalidArgument(`policy ${b.Name} on ${b.Table}: a RESTRICTIVE FOR INSERT policy with no WITH CHECK clause restricts nothing; call withCheck()`);
+    }
+
+    if (typeof b.Check === 'boolean') {
+      parts.push(`WITH CHECK (${b.Check ? 'true' : 'false'})`);
+    } else if (b.Check !== undefined) {
+      const check = b.Check;
+      const out = asExecutionBuild(() => this.container.resolve(SqlWhereCompiler).where(check), false);
+      if (!out.expression) {
+        throw new InvalidArgument(`policy ${b.Name} on ${b.Table}: its WITH CHECK conditions compile to nothing`);
+      }
+      parts.push(`WITH CHECK (${inlineBindings(out.expression, out.bindings, this.Literals)})`);
+    }
+
+    return { expression: parts.join(' '), bindings: [] };
+  }
+}
+
+@NewInstance()
+@Inject(Container)
+export class PostgresDropPolicyCompiler extends DropPolicyCompiler {
+  @Autoinject(IdentifierQuoter)
+  public Quoter: IdentifierQuoter;
+
+  constructor(protected container: IContainer, protected builder: DropPolicyQueryBuilder) {
+    super();
+  }
+
+  public compile(): ICompilerOutput {
+    const b = this.builder;
+    return { expression: `DROP POLICY ${b.Exists ? 'IF EXISTS ' : ''}${this.Quoter.quote(b.Name)} ON ${this.container.resolve(TableAliasCompiler).compile(b)}`, bindings: [] };
+  }
+}
+
+@NewInstance()
+@Inject(Container)
+export class PostgresRowSecurityCompiler extends RowSecurityCompiler {
+  @Autoinject(LiteralQuoter)
+  public Literals: LiteralQuoter;
+
+  constructor(protected container: IContainer, protected builder: RowSecurityQueryBuilder) {
+    super();
+  }
+
+  public compile(): ICompilerOutput {
+    const b = this.builder;
+    const table = this.container.resolve(TableAliasCompiler).compile(b);
+    const switches = [b.Enabled === true ? 'ENABLE' : undefined, b.Forced === undefined ? undefined : b.Forced ? 'FORCE' : 'NO FORCE', b.Enabled === false ? 'DISABLE' : undefined].filter((s) => s !== undefined);
+    const alter = `ALTER TABLE ${table} ${switches.map((s) => `${s} ROW LEVEL SECURITY`).join(', ')}`;
+    if (!b.OnlyWithoutPolicies) return { expression: alter, bindings: [] };
+
+    const policies = policiesExist(table);
+    const body = `BEGIN IF NOT ${inlineBindings(policies.sql, policies.bindings, this.Literals)} THEN ${alter}; END IF; END`;
+    // A quoted table name may hold '$$', which would end a plain dollar quote.
+    let tag = '$$';
+    for (let n = 0; body.includes(tag); n++) tag = `$do${n}$`;
+    return { expression: `DO ${tag} ${body} ${tag}`, bindings: [] };
   }
 }
 

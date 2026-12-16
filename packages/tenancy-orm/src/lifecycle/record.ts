@@ -5,21 +5,26 @@ import type { OrmDriver } from '@spinajs/orm';
 import { TenantUnavailable, isTenantId } from '@spinajs/tenancy';
 
 import { TENANCY_CONNECTION, TENANTS_TABLE } from '../connection.js';
-import { TenantModel } from '../models/TenantModel.js';
+import { TENANT_MODEL } from '../models/TenantModel.js';
+import type { TenantModel } from '../models/TenantModel.js';
 import type { TenantLifecycleState } from './state.js';
 
 export const iso = (ms: number): string => new Date(ms).toISOString();
 
 /** The tenant table's connection, never a tenant's own one. */
 export async function tenancyDriver(): Promise<OrmDriver> {
-  const driver = (await DI.resolve(Orm)).Connections.get(TENANCY_CONNECTION);
+  return tenancyDriverOf(await DI.resolve(Orm));
+}
+
+export function tenancyDriverOf(orm: Orm): OrmDriver {
+  const driver = orm.Connections.get(TENANCY_CONNECTION);
   if (!driver) throw new InvalidOperation(`tenancy-orm: no connection answers to "${TENANCY_CONNECTION}" (db.Aliases.tenancy)`);
   return driver;
 }
 
 /** The row of tenant `id`, read past every cache. */
 export async function requireRow(id: string): Promise<TenantModel> {
-  const row = isTenantId(id) ? await TenantModel.where('id', id).first() : undefined;
+  const row = isTenantId(id) ? await DI.resolve(TENANT_MODEL).where('id', id).first() : undefined;
   if (!row) throw new TenantUnavailable('unknown', `tenancy-orm: no tenant "${id}"`);
   return row;
 }

@@ -1,8 +1,10 @@
 import { AuthzConfigError } from '@spinajs/authz';
 import type { AuthorizationModel, ModelListPlan, PermissionDef, Principal, ResourceType } from '@spinajs/authz';
 import { PlanTermCompiler, RlsPlanSource, RlsSubjectKeys } from '@spinajs/authz-orm/plan';
-import type { RlsSqlContext } from '@spinajs/authz-orm/plan';
+import type { RlsRow } from '@spinajs/authz-orm/plan';
 import { Injectable, Singleton } from '@spinajs/di';
+import { outer } from '@spinajs/orm';
+import type { IWhereBuilder, OuterColumn } from '@spinajs/orm';
 
 import { subjectKey } from '../keys.js';
 import { reachFind, rebacHolders, rebacListSupport } from '../model/filter.js';
@@ -74,7 +76,7 @@ function fields(v: unknown, keys: readonly string[], path: string): Record<strin
 function list(v: unknown, path: string): RebacRlsExpr[] {
   if (!Array.isArray(v)) refuse(path, 'must be an array');
   const items: unknown[] = v;
-  // Array.from visits holes, which map skips and render would join as empty SQL.
+  // Array.from visits holes, which map would skip: a hole fails the parse here instead of reaching apply() as undefined.
   return Array.from(items, (item, i) => parseRebacRlsExpr(item, `${path}[${i}]`));
 }
 
@@ -106,18 +108,38 @@ export function parseRebacRlsExpr(args: unknown, path = ''): RebacRlsExpr {
 }
 
 // RLS has no request env to evaluate a caveat with: conditional tuples (caveat_key set) never hold.
-function render(e: RebacRlsExpr, ns: string, id: string, ctx: RlsSqlContext, next: () => number): string {
+function apply(e: RebacRlsExpr, where: IWhereBuilder<unknown>, ns: string, id: OuterColumn, row: RlsRow, next: () => number): void {
   if ('tuples' in e) {
-    const a = `rt${next()}`;
-    return `EXISTS (SELECT 1 FROM ${AUTHZ_REBAC_TUPLE_TABLE} ${a} WHERE ${a}.namespace = ${ns} AND ${a}.object_id = ${id} AND ${a}.relation = ${ctx.literal(e.tuples)} AND ${a}.subject_key IN (${ctx.subjectKeys}) AND ${a}.caveat_key IS NULL)`;
+    const t = row.from(AUTHZ_REBAC_TUPLE_TABLE, `authz_rt${next()}`);
+    t.where('namespace', ns).whereColumn('object_id', '=', id).where('relation', e.tuples).whereNull('caveat_key');
+    row.subjectKeyIn(t, 'subject_key');
+    where.whereExist(t);
+    return;
   }
   if ('arrow' in e) {
-    const a = `rp${next()}`;
     const { tupleset, type, expr } = e.arrow;
-    return `EXISTS (SELECT 1 FROM ${AUTHZ_REBAC_TUPLE_TABLE} ${a} WHERE ${a}.namespace = ${ns} AND ${a}.object_id = ${id} AND ${a}.relation = ${ctx.literal(tupleset)} AND ${a}.subject_type = ${ctx.literal(type)} AND ${a}.subject_relation = '' AND ${a}.caveat_key IS NULL AND ${render(expr, ctx.literal(type), `${a}.subject_id`, ctx, next)})`;
+    const p = row.from(AUTHZ_REBAC_TUPLE_TABLE, `authz_rp${next()}`);
+    p.where('namespace', ns).whereColumn('object_id', '=', id).where('relation', tupleset).where('subject_type', type).where('subject_relation', '').whereNull('caveat_key');
+    p.where(function () {
+      apply(expr, this, type, outer('subject_id'), row, next);
+    });
+    where.whereExist(p);
+    return;
   }
-  const [parts, glue, empty] = 'any' in e ? [e.any, ' OR ', 'FALSE'] : [e.all, ' AND ', 'TRUE'];
-  return parts.length === 0 ? empty : `(${parts.map((p) => render(p, ns, id, ctx, next)).join(glue)})`;
+  const [parts, any] = 'any' in e ? [e.any, true] : [e.all, false];
+  if (parts.length === 0) {
+    where.where(!any);
+    return;
+  }
+  where.where(function () {
+    for (const part of parts) {
+      const add = function (this: IWhereBuilder<unknown>) {
+        apply(part, this, ns, id, row, next);
+      };
+      if (any) this.orWhere(add);
+      else this.where(add);
+    }
+  });
 }
 
 /** `rebac.rls`: an RLS-only term; `.accessible()` never plans it, so the query-builder form refuses it. */
@@ -130,9 +152,9 @@ export class RebacRlsTerm extends PlanTermCompiler {
     throw new AuthzConfigError(`${REBAC_RLS_PLAN_OP} is a row level security term; list plans use rebac.tuples`);
   }
 
-  renderSql(args: unknown, ctx: RlsSqlContext): string {
+  applyRls(args: unknown, where: IWhereBuilder<unknown>, row: RlsRow): void {
     let n = 0;
-    return render(parseRebacRlsExpr(args), ctx.literal(ctx.type), ctx.id, ctx, () => n++);
+    apply(parseRebacRlsExpr(args), where, row.type, outer(row.id), row, () => n++);
   }
 }
 

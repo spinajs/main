@@ -50,6 +50,9 @@ export class IdempotencyStage extends SocketMiddleware {
 
     const claim = begun.claim;
     ctx.idempotency = claim;
+    if (claim.scopedKey !== undefined) {
+      ctx.storage.IdempotencyKey = claim.scopedKey;
+    }
     // a replay or a join runs nothing here, so only a claim's handler may commit during the drain
     ctx.drainGrace = true;
     ctx.addOutcomeRecorder(claim);

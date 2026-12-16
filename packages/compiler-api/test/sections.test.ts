@@ -8,8 +8,10 @@ describe('the section table', () => {
   it('lists every plugin section in the order a fragment writes them', () => {
     expect(Object.keys(SECTIONS)).to.deep.equal([
       'services', 'values', 'controllers', 'controllerBases', 'classProperties', 'socketControllers', 'socketControllerBases', 'socketContracts',
-      'configModules', 'configUsages', 'models', 'migrations', 'schedules', 'commands', 'queueMessages', 'workflows', 'sqlQueries', 'sqlDialects', 'authz', 'tenancy',
+      'configModules', 'configUsages', 'models', 'migrations', 'schedules', 'commands', 'queueMessages', 'workflows', 'sqlQueries', 'sqlDialects', 'cacheModels', 'personalData',
+      'authz', 'tenancy',
     ]);
+    expect(SECTIONS.personalData).to.equal('list');
     expect(Object.entries(SECTIONS).filter(([, kind]) => kind === 'object').map(([name]) => name)).to.deep.equal(['authz', 'tenancy']);
   });
 

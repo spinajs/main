@@ -252,7 +252,7 @@ describe('MySQL transaction session: autocommit', () => {
 
 /** Counts the pools a reconnect opens; the replacement is the fake pool itself, so no server is needed. */
 class ReconnectingMySqlDriver extends TestableMySqlDriver {
-  public opened = 0;
+  public poolsOpened = 0;
   public states: ConnectionState[] = [];
 
   constructor() {
@@ -260,7 +260,7 @@ class ReconnectingMySqlDriver extends TestableMySqlDriver {
   }
 
   protected openPool(): Promise<Pool> {
-    this.opened++;
+    this.poolsOpened++;
     return Promise.resolve(this.Pool);
   }
 
@@ -282,7 +282,7 @@ describe('MySQL statement retry outside a transaction', () => {
 
     expect(error).to.be.instanceOf(OrmException).and.to.have.nested.property('inner.code', 'ER_LOCK_WAIT_TIMEOUT');
     expect(driver.FakePool.handedOut).to.have.length(1);
-    expect(driver.opened).to.equal(0);
+    expect(driver.poolsOpened).to.equal(0);
     expect(driver.FakePool.ended).to.equal(0);
     expect(driver.states).to.deep.equal([]);
   });
@@ -298,7 +298,7 @@ describe('MySQL statement retry outside a transaction', () => {
       await expect(driver.executeOnDb('UPDATE t SET a = 1 WHERE id = 1', [], QueryContext.Update)).to.be.rejectedWith(OrmException);
 
       expect(driver.FakePool.handedOut).to.have.length(3);
-      expect(driver.opened).to.equal(2);
+      expect(driver.poolsOpened).to.equal(2);
       expect(driver.states).to.include(ConnectionState.Degraded);
     });
   }
