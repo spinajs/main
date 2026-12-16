@@ -338,12 +338,21 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
     }
     // The final pass runs once nothing admitted before the tenant was closed can still write.
     await steps.step('drain', () => this.awaitDrain(id));
+    // A part may forget what it keeps of a row by reading the row (authz's grants at its key): a row written after the
+    // part's step is read by the part before the final pass deletes it.
+    const purgeParts = async (): Promise<void> => {
+      for (const part of parts) await inScope(() => part.purge(context));
+    };
     // A request or job admitted before the suspension may have written a row after its model's step. Delete again in
     // the same order, then count; rows that keep coming stop the deletion.
-    await steps.step('rows:verify', () => this.verifyRows(id, plan, inScope));
+    await steps.step('rows:verify', async () => {
+      await purgeParts();
+      await this.verifyRows(id, plan, inScope);
+    });
     // The same for what the parts keep (the outbox, sessions, idempotency, scheduler rows).
     await steps.step('parts:verify', async () => {
       // rows:verify is done once this step stopped; what kept a part busy may have written rows until the rerun.
+      await purgeParts();
       await this.verifyRows(id, plan, inScope);
       const busy: string[] = [];
       for (const part of parts) {
