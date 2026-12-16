@@ -98,7 +98,8 @@ module.exports = {
   options: {
     // lib/ is not followed rather than excluded: an import by package name resolves there, and authz-not-to-authn needs the target.
     doNotFollow: { path: ['node_modules', '(^|/)lib/'] },
-    exclude: { path: ['/test/fixtures/', '/create-spinajs/templates/'] },
+    // A snapshot is generated client code kept as text: its imports (next/cache) are the app's dependencies, not the package's.
+    exclude: { path: ['/test/fixtures/', '/test/__snapshots__/', '/create-spinajs/templates/'] },
     tsPreCompilationDeps: true,
     tsConfig: { fileName: 'tsconfig.json' },
     enhancedResolveOptions: {
