@@ -2,14 +2,15 @@
 
 A cached read answers what the same read answers without the cache (`@spinajs/testing-orm/cache-transparency`
 checks it on every pull request). When something breaks, a stale answer can appear; this page states how long it
-can live. `packages/cache-orm/test/faults/` checks every row with `@spinajs/simulation`.
+can live. `packages/cache-orm/test/faults/` checks every row with `@spinajs/simulation`, except a writer that dies between a write and its log row (second row), whose
+test arrives with the shared-tier fault suite.
 
 | Fault | `DbTagBus` (the default) | in-process or pub/sub bus |
 |---|---|---|
 | A replica is cut off while a write commits | stale until that replica's next tail (`cache.orm.tagLog.pollMs`) | stale until the entry's TTL: the message is lost |
 | The writer dies after its commit, before it applied its own bumps (or published them) | stale on other replicas until their next tail; the restarted writer re-reads the log of the last lag window. A write outside a transaction appends its log row in a second statement: a writer that dies between the two leaves the other replicas stale until the entry's TTL | stale until the entry's TTL on every replica |
 | A read replica of the database lags | a miss within `cache.orm.replicaGuardMs` after a bump reads the primary, so no entry is older than the replica; a lag longer than that window can store old rows until the TTL | same |
-| The shared tier (`TieredCacheStore`'s lower tier) is down | every read is answered from the database and no write fails. A replica that stayed up and heard the write keeps the bump the tier refused and sends it before it uses the tier again: it never reads an entry from before the write. A replica that was not running for the whole outage (started or restarted during or after it) kept nothing: until a replica that kept the bump has used the tier, it can read such an entry as valid and copy it into its memory tier, at most until the entry's TTL | same |
+| The shared tier (`TieredCacheStore`'s lower tier) is down | no read or write fails: reads are answered from the replica's memory tier or the database, and a replica that heard the write never serves an entry from before it. A replica that stayed up and heard the write keeps the bump the tier refused and sends it before it uses the tier again: it never reads an entry from before the write. A replica that was not running for the whole outage (started or restarted during or after it) kept nothing: until a replica that kept the bump has used the tier, it can read such an entry as valid and copy it into its memory tier, at most until the entry's TTL | same |
 
 Every entry has a TTL, capped by `cache.maxTtl` (one hour by default), and ends at most `cache.maxTtl` after the
 tag versions it holds were read: it is the bound of every fault that the bus, the tag log or a kept bump cannot

@@ -51,7 +51,7 @@ CACHE_TRANSPARENCY_SEED=<seed> CACHE_TRANSPARENCY_PATH=<path> npm run test:trans
 
 Pull requests run the same 300 sequences for each dialect (sqlite, PGlite) and store (memory, tiered) every
 time, plus one sqlite leg with `cache.orm.bulkWrites: 'capture'`. The nightly workflow runs 10 000 sequences for each
-dialect and store, from a seed that changes every night.
+dialect and store and for the capture leg, from a seed that changes every night.
 
 Options of `cacheTransparency()` besides `subject`, `dialect` and `store`:
 
