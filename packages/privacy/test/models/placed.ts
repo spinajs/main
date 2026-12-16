@@ -49,6 +49,14 @@ export class PvVisit extends ModelBase<PvVisit> {
   @BelongsTo(PvUser, 'UserId', 'Id') public User: SingleRelation<PvUser>;
 }
 
+/** R1 into a row-mode tenant model. */
+export class PvVisitNote extends ModelBase<PvVisitNote> {
+  @Primary() public Id: number;
+  public VisitId: number;
+  @PersonalData({ category: 'other' }) public Memo: string | null;
+  @BelongsTo(PvVisit, 'VisitId', 'Id') public Visit: SingleRelation<PvVisit>;
+}
+
 /** R1: a global model reached through a tenant row. */
 export class PvInvoice extends ModelBase<PvInvoice> {
   @Primary() public Id: number;
@@ -107,6 +115,7 @@ export const PV_TABLES: ReadonlyMap<ModelBaseClass, string> = new Map<ModelBaseC
   [PvCampaign, 'pv_campaigns'],
   [PvAddress, 'pv_addresses'],
   [PvShipment, 'pv_shipments'],
+  [PvVisitNote, 'pv_visit_notes'],
 ]);
 
 /** Schema-mode models; the rest of a boot's models are global, but PvVisit, which is row mode. */
@@ -129,5 +138,6 @@ export const PV_DDL: ReadonlyMap<string, string> = new Map(
   pv_campaigns: '"Id" int PRIMARY KEY, "CouponId" int',
   pv_addresses: '"Id" int PRIMARY KEY, "Street" text',
   pv_shipments: '"Id" int PRIMARY KEY, "UserId" int NOT NULL, "AddressId" int, "Label" text',
+  pv_visit_notes: '"Id" int PRIMARY KEY, "VisitId" int NOT NULL, "Memo" text',
   }),
 );

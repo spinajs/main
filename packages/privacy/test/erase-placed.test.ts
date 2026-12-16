@@ -2,14 +2,14 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
 import { DI } from '@spinajs/di';
-import { QueryContext, QueryMiddleware, UpdateQueryBuilder } from '@spinajs/orm';
+import { QueryContext, QueryMiddleware, SelectQueryBuilder, UpdateQueryBuilder } from '@spinajs/orm';
 import type { QueryBuilder } from '@spinajs/orm';
 import { TenancyServices, currentTenant, runAcrossTenants, runInTenant } from '@spinajs/tenancy';
 import type { TenantState } from '@spinajs/tenancy';
 
 import { ErasureFailed, PrivacyConfigError, PrivacyListener, privacy } from '../src/index.js';
 import type { EraseOptions, ErasureReport, PrivacyEvent } from '../src/index.js';
-import { PvAddress, PvCampaign, PvCoupon, PvInvoice, PvOrder, PvOrderWithCoupon, PvPick, PvShipment } from './models/placed.js';
+import { PvAddress, PvCampaign, PvCoupon, PvInvoice, PvNewsletter, PvOrder, PvOrderWithCoupon, PvPick, PvShipment, PvVisitNote } from './models/placed.js';
 import { bootPv } from './support/placed.js';
 import type { PvApp } from './support/placed.js';
 
@@ -24,7 +24,9 @@ interface Told {
 
 const told: Told[] = [];
 let failGlobalOnce = false;
+let failTenantOnce: string | undefined;
 let failUpdateIn: string | undefined;
+let failGlobalRead = false;
 
 class Recording extends PrivacyListener {
   public readonly required = true;
@@ -37,14 +39,19 @@ class Recording extends PrivacyListener {
       failGlobalOnce = false;
       return Promise.reject(new Error('audit store down'));
     }
+    if (tenant !== undefined && tenant === failTenantOnce) {
+      failTenantOnce = undefined;
+      return Promise.reject(new Error('tenant audit store down'));
+    }
     return Promise.resolve();
   }
 }
 
-/** A lost connection inside one tenant: the update of its orders fails. */
+/** A lost connection inside one tenant: the update of its orders fails; or the global read after the tenant parts. */
 class FailsOrdersIn extends QueryMiddleware {
   public beforeQueryExecution(query: QueryBuilder): void {
     if (failUpdateIn !== undefined && query instanceof UpdateQueryBuilder && query.Model === PvOrder && currentTenant()?.id === failUpdateIn) throw new Error('connection lost');
+    if (failGlobalRead && told.length > 0 && query instanceof SelectQueryBuilder && query.Model === PvNewsletter && currentTenant() === undefined) throw new Error('replica down');
   }
 }
 
@@ -64,7 +71,9 @@ describe('erase across tenants under schema isolation', function () {
   beforeEach(async () => {
     told.length = 0;
     failGlobalOnce = false;
+    failTenantOnce = undefined;
     failUpdateIn = undefined;
+    failGlobalRead = false;
     pv = await bootPv({
       register: (c) => {
         c.register(Recording).as(PrivacyListener);
@@ -193,6 +202,21 @@ describe('erase across tenants under schema isolation', function () {
     expect(told.map((t) => t.tenant)[3]).to.eq(undefined);
     expect(told[3].report.tenants).to.eq(undefined);
     await expect(privacy().forgetAudit(report)).to.be.rejectedWith(PrivacyConfigError, /was made across tenants/);
+
+    told.length = 0;
+    const globex = report.tenants!.globex;
+    const uncommitted = { ...report, tenants: { ...report.tenants, globex: { ...globex, steps: globex.steps.map((s) => ({ ...s, committed: false })) } } };
+    await runAcrossTenants('replay', () => privacy().forgetAudit(uncommitted));
+    expect(told.map((t) => t.tenant)).to.have.members(['acme', 'initech', undefined]);
+  });
+
+  it('keeps a tenant listener failure in ErasureFailed.audit and skips the global part', async () => {
+    failTenantOnce = 'acme';
+    const err: unknown = await erase42().catch((e: unknown) => e);
+    expect(err).to.be.instanceOf(ErasureFailed);
+    expect((err as ErasureFailed).audit).to.have.length(1);
+    expect((err as ErasureFailed).report.steps).to.deep.eq([]);
+    expect(await pv.rows('pv_newsletters')).to.have.length(1);
   });
 
   it('refuses a report whose global part committed without the subject step, before any tenant part is told', async () => {
@@ -243,6 +267,17 @@ describe('erase across tenants under schema isolation', function () {
     expect((await pv.rows('pv_users')).map((u) => u.Email)).to.deep.eq(['bob@example.com', 'ann@example.com']);
   });
 
+  it('keeps the committed tenant parts when the global part fails before its first write', async () => {
+    failGlobalRead = true;
+    const err: unknown = await erase42().catch((e: unknown) => e);
+    expect(err).to.be.instanceOf(ErasureFailed);
+    const report = (err as ErasureFailed).report;
+    expect(report.error).to.match(/replica down/);
+    expect(report.steps).to.deep.eq([]);
+    expect(Object.keys(report.tenants ?? {}).sort()).to.deep.eq(VISITED);
+    expect(await addressOf(pv, 'acme')).to.eq(null);
+    expect(await pv.rows('pv_newsletters')).to.have.length(1);
+  });
 });
 
 describe('erase across tenants: model shapes the per-tenant route refuses', function () {
@@ -260,6 +295,11 @@ describe('erase across tenants: model shapes the per-tenant route refuses', func
   it('refuses a global model reached through a tenant row (R1)', async () => {
     pv = await bootPv({ extra: [PvInvoice] });
     await refused(/PvInvoice\.OrderId of the global model PvInvoice names rows of the tenant model PvOrder/);
+  });
+
+  it('refuses a global model reached through a row-mode tenant row (R1)', async () => {
+    pv = await bootPv({ extra: [PvVisitNote] });
+    await refused(/PvVisitNote\.VisitId of the global model PvVisitNote names rows of the tenant model PvVisit/);
   });
 
   it('refuses a key of a global model into a tenant outward model that no path uses (R1)', async () => {
