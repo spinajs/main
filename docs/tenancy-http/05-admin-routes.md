@@ -24,11 +24,11 @@ The routes run with no tenant scope (`@NoTenant()`): they name the tenant they a
 (`tenant:read` to `tenant:delete`) are checked at the global scope, and no role grants them by default: give them to
 a role of the platform's operators and assign that role at the global scope. A role that holds one of them at a
 single tenant passes none of these routes, also not for its own tenant; only `GET /tenants/:tenant` takes `tenant:read`
-at the tenant it reads. So an operator reads any one tenant without being its member. The host names of a tenant are the
-platform's to hand out: `PUT /tenants/:tenant/domains` needs `tenant:settings.manage` at the global scope.
+at the tenant it reads, and since a grant at the global scope holds at every tenant, an operator reads any one tenant
+without being its member. The host names of a tenant are the platform's to hand out: `PUT /tenants/:tenant/domains` needs `tenant:settings.manage` at the global scope.
 
 `GET /tenants/:tenant` returns `settings` only to a caller who holds `tenant:settings.manage` at that tenant or
-`tenant:read` at the global scope; any other member gets the record without them. The routes expect tenancy-orm's
+`tenant:read` at the global scope; any other caller gets the record without them. The routes expect tenancy-orm's
 tenant registry: `GET /tenants/:tenant` reads `tenantRegistry()` and `GET /tenants` reads the tenant table, so with
 another registry the two can disagree.
 
