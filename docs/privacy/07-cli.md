@@ -68,7 +68,9 @@ another scope is refused.
 
 The command reads the last line of the file that starts with `{`, so log lines before the report are skipped. It
 refuses, before anything runs, a file that holds no erasure report, a dry-run report, and a report in which the
-subject's own step did not commit: the subject is not erased, so rerun `privacy:erase` instead.
+subject's own step did not commit, or, for a subject model without personal columns, any step: the subject is not
+erased, so rerun `privacy:erase` instead. The subject's step must hold the key as stored, so erase with the id as
+stored (`42`, not `042`).
 
 ```bash
 spinajs privacy:forget-audit --report erase-users-42.json

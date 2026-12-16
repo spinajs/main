@@ -27,11 +27,16 @@ export class PrivacyForgetAuditCommand extends PrivacyCliCommand {
         this.fail(`${options.report} holds no erasure report: save the JSON privacy:erase prints on stderr`);
         return;
       }
-      // The subject's connection commits last: when its step committed, the subject's rows are erased.
+      // The subject's connection commits last: when its step committed, the subject's rows are erased. A subject model
+      // without personal columns writes no step, so there every written step must have committed.
       const registry = await DI.resolve(PersonalDataRegistry);
       const subject = registry.subjects().find((s) => report.subject.startsWith(`${s.type}:`));
       const id = subject ? report.subject.slice(subject.type.length + 1) : undefined;
-      if (report.dryRun || !subject || !report.steps.some((s) => s.model === subject.id && s.committed && s.keys?.includes(id ?? ''))) {
+      const erased =
+        subject && registry.personal(subject.model) === undefined
+          ? report.steps.some((s) => s.committed) && report.steps.every((s) => s.committed || s.action === 'shared')
+          : report.steps.some((s) => s.model === subject?.id && s.committed && s.keys?.includes(id ?? ''));
+      if (report.dryRun || !subject || !erased) {
         this.fail(`${report.subject} was not erased by this report: rerun privacy:erase instead of replaying it`);
         return;
       }

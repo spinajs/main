@@ -183,6 +183,8 @@ describe('privacy cli', function () {
         { Id: 43, Email: 'dan@example.com', Name: 'Dan' },
       ]);
       await db.insert('orders', [{ Id: 10, UserId: 42, DeliveryAddress: 'Main 1', Amount: 5 }]);
+      await db.insert('customers', [{ Id: 7, AccountManagerId: null }]);
+      await db.insert('customer_notes', [{ Id: 1, CustomerId: 7, Text: 'secret' }]);
     });
     after(async () => {
       await shutdown();
@@ -231,7 +233,7 @@ describe('privacy cli', function () {
       const file = join(dir, 'failed.json');
       // A console logger's warning lands in the same stderr file, before the report. `later` stands for a field a newer erase() adds.
       const saved = `{"later":["kept"],${command.errors[0].slice(1)}`;
-      await writeFile(file, `\u001b[33mWARN privacy: RequiredRecorder failed on a erased event\u001b[39m\n${saved}\n`);
+      await writeFile(file, `{"level":"warn","message":"privacy: RequiredRecorder failed on a erased event"}\n\u001b[33mWARN privacy: RequiredRecorder failed\u001b[39m\n${saved}\n`);
       down = false;
       told.length = 0;
 
@@ -247,6 +249,20 @@ describe('privacy cli', function () {
       expect(told.map((e) => e.type)).to.deep.eq(['erased']);
       expect(told[0]).to.have.nested.property('report.later').that.deep.eq(['kept']);
       expect(replay.lines[0]).to.eq('replayed the erasure report of users:42');
+    });
+
+    it('privacy:forget-audit replays the report of a subject model without personal columns once every step committed', async () => {
+      down = true;
+      const command = new EraseCommand();
+      await command.execute('customers', '7', { allowUnreachable: true, yes: true });
+      expect(command.lines.at(-1)).to.match(/^privacy: customers:7 is erased, but RequiredRecorder failed; .*for privacy:forget-audit --report <file>$/);
+      down = false;
+      told.length = 0;
+
+      const replay = await replayOf(command.errors[0]);
+      expect([replay.errors, process.exitCode]).to.deep.eq([[], undefined]);
+      expect(told).to.have.length(1);
+      expect(told[0]).to.include({ type: 'erased', subject: 'customers:7' });
     });
 
     it('privacy:forget-audit refuses a file that holds no erasure report', async () => {
