@@ -3,12 +3,13 @@ import { expect } from 'chai';
 import { randomUUID } from 'node:crypto';
 import { GLOBAL } from '@spinajs/authz';
 import type { ChangeKind } from '@spinajs/authz';
-import { GLOBAL_OBJECT, GLOBAL_TYPE, HistoricalTupleSource, canonicalize, policyHash, replayDecision } from '@spinajs/authz-ir';
+import { GLOBAL_OBJECT, GLOBAL_TYPE, HistoricalTupleSource, StoreUnreadable, canonicalize, policyHash, replayDecision } from '@spinajs/authz-ir';
 import type { ObjectRef, TupleSubjectRef } from '@spinajs/authz-ir';
 import { DbDecisionLog } from '@spinajs/authz-orm/audit';
 import { recordPolicyVersion } from '@spinajs/authz-orm/changelog';
-import { AssignmentRecord, DbAssignmentStore } from '@spinajs/authz-rbac';
+import { AUTHZ_ASSIGNMENT_TABLE, AssignmentRecord, DbAssignmentStore } from '@spinajs/authz-rbac';
 import type { AssignmentSubject } from '@spinajs/authz-rbac';
+import { modelDriver } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { historyOf } from '@spinajs/orm-history';
 import { useTestApp } from '@spinajs/testing';
@@ -117,6 +118,18 @@ for (const dialect of DIALECTS) {
         expect(await replayDecision(asOf, trailDeps(ir))).to.deep.include({ replay: 'faithful', outcome: { recorded: 'allow', replayed: 'allow' } });
         expect((await replayDecision({ ...denied, allowed: true }, trailDeps(ir))).replay).to.equal('divergent');
       }));
+
+    // PostgreSQL keeps 'infinity' in a timestamp, which the authz-rbac stores read as unreadable, never as a live grant.
+    it('reads an assignment whose expiry the driver cannot read as unreadable in the history, never as no expiry', async () => {
+      for (const expiry of ['infinity', '-infinity']) {
+        const grant = await assign(user('ivy'), 'editor', { type: 'project', id: expiry });
+        await modelDriver(AssignmentRecord).schema().raw(`UPDATE ${AUTHZ_ASSIGNMENT_TABLE} SET expires_at = '${expiry}' WHERE id = '${grant.id}'`, []);
+        const image = (await historyOf(AssignmentRecord).current([String(grant.id)])).get(String(grant.id));
+
+        expect(image?.expires_at, expiry).to.not.equal(null);
+        expect(() => new AssignmentRowContributor().subjectAt(image, new Date('2026-06-01T00:00:00Z')), expiry).to.throw(StoreUnreadable);
+      }
+    });
 
     // A forgotten row's events keep no image: the reader hands them on with image and before null.
     it('reads a grant whose history was forgotten after T as a gap: the decision is unreplayable, never denied', () =>

@@ -23,6 +23,8 @@ export function toHistoryValue(value: unknown): unknown {
   // An invalid date (mysql2's zero DATETIME) is no instant, and null would read as SQL NULL (an expiry of none): the
   // marker decodes as neither.
   if (value instanceof Date) return Number.isNaN(value.getTime()) ? { $invalidDate: true } : value.toISOString();
+  // pg reads a timestamp 'infinity' as a number, which canonical JSON would write as null.
+  if (typeof value === 'number' && !Number.isFinite(value)) return { $nonFinite: String(value) };
   if (typeof value === 'bigint') return value.toString();
   if (value instanceof Uint8Array) return { $bytes: Buffer.from(value).toString('base64') };
   return value;
