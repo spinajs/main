@@ -1,13 +1,15 @@
 import { Autoinject, DI, Injectable, Singleton, type Constructor } from '@spinajs/di';
 import { DbClock } from '@spinajs/durable';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { UniqueViolation } from '@spinajs/orm';
+import { Log, Logger } from '@spinajs/log-common';
+import { UniqueViolation, type OrmDriver } from '@spinajs/orm';
 import { v4 as uuidv4 } from 'uuid';
 import { isTerminal, type SerializedError, type StartOptions, type WorkflowInstanceDetail, type WorkflowInstanceView, type WorkflowStatus } from './contract.js';
 import { WorkflowIdConflict, WorkflowNotFound, WorkflowNotRetryable, WorkflowStartConflict } from './errors.js';
 import { missingVersions } from './health.js';
 import { eventNameProblem, identifierProblem } from './identifier.js';
 import { safeStringify } from './json.js';
+import { instanceSnapshot, tellWorkflowListeners, type WorkflowLifecycleEvent } from './lifecycle.js';
 import { WorkflowEventModel } from './models/WorkflowEventModel.js';
 import { WorkflowInstanceModel } from './models/WorkflowInstanceModel.js';
 import { WorkflowStepModel } from './models/WorkflowStepModel.js';
@@ -110,6 +112,9 @@ export class DefaultWorkflowService extends WorkflowService {
   @Autoinject(DbClock)
   protected Clock: DbClock;
 
+  @Logger('WORKFLOW')
+  protected Log: Log;
+
   protected synced?: Promise<number>;
 
   public async start<TInput>(workflow: string | Constructor<WorkflowDefinition<TInput>>, input: TInput, opts: StartOptions = {}): Promise<{ id: string; created: boolean }> {
@@ -124,6 +129,7 @@ export class DefaultWorkflowService extends WorkflowService {
     // resolves the Orm and checks the alias; the transaction belongs to the caller's scope
     await workflowDriver();
     const driver = scopedWorkflowDriver();
+    const traceParent = currentTraceParent();
     try {
       // A savepoint inside the caller's transaction: on Postgres a failed INSERT would abort all of it.
       await driver.transaction(() =>
@@ -146,11 +152,10 @@ export class DefaultWorkflowService extends WorkflowService {
           CreatedAt: now,
           UpdatedAt: now,
           FinishedAt: null,
-          TraceParent: currentTraceParent(),
+          TraceParent: traceParent,
           Tenant: tenant,
         }),
       );
-      return { id, created: true };
     } catch (err) {
       const existing = await this.existingWorkflow(id);
       if (existing === undefined) throw err instanceof UniqueViolation ? new WorkflowStartConflict(id) : err;
@@ -159,6 +164,8 @@ export class DefaultWorkflowService extends WorkflowService {
       if (existing.workflow !== def.name) throw new WorkflowIdConflict(id, existing.workflow, def.name);
       return { id, created: false };
     }
+    await this.tellAfterCommit(driver, { type: 'instance.started', instance: instanceSnapshot({ Id: id, Workflow: def.name, Version: def.version, Tenant: tenant, TraceParent: traceParent }) });
+    return { id, created: true };
   }
 
   public async get(instanceId: string): Promise<WorkflowInstanceView | undefined> {
@@ -214,6 +221,7 @@ export class DefaultWorkflowService extends WorkflowService {
       const wake = { Status: 'running' as const, WakeAt: null, WaitingFor: null, UpdatedAt: now };
       const r = await WorkflowInstanceModel.update(wake).where({ Id: instanceId, Status: 'waiting', WaitingFor: name });
       if (r.RowsAffected === 0 && (await this.waitPending(instanceId, name))) await WorkflowInstanceModel.update(wake).where({ Id: instanceId, Status: 'waiting', WaitingFor: '*' });
+      await this.tellAfterCommit(driver, { type: 'instance.signalled', instance: instanceSnapshot(row), signal: name });
       return { accepted: true };
     });
   }
@@ -226,9 +234,10 @@ export class DefaultWorkflowService extends WorkflowService {
     const now = await this.now();
     // varchar(64) counts code points; cutting UTF-16 units could leave a lone surrogate, which has no UTF-8 encoding
     const stored = Array.from(reason).slice(0, MAX_REASON).join('');
-    await WorkflowInstanceModel.update({ CancelRequested: true, Reason: stored, WakeAt: now, UpdatedAt: now })
+    const r = await WorkflowInstanceModel.update({ CancelRequested: true, Reason: stored, WakeAt: now, UpdatedAt: now })
       .where('Id', instanceId)
       .whereIn('Status', CANCELLABLE);
+    if (r.RowsAffected === 1) await this.tellAfterCommit(scopedWorkflowDriver(), { type: 'instance.cancel-requested', instance: instanceSnapshot(row) });
   }
 
   public async retry(instanceId: string): Promise<void> {
@@ -257,6 +266,7 @@ export class DefaultWorkflowService extends WorkflowService {
         const { after, call } = step.Meta ?? {};
         await WorkflowStepModel.update({ Status: 'retrying', Attempt: 0, Meta: after === undefined ? null : { after, ...(call === undefined ? {} : { call }) } }).where('Id', step.Id);
       }
+      await this.tellAfterCommit(driver, { type: 'instance.retry-requested', instance: instanceSnapshot(row) });
     });
   }
 
@@ -296,6 +306,11 @@ export class DefaultWorkflowService extends WorkflowService {
     const query = WorkflowInstanceModel.where('Id', id);
     const row = await (query.Driver.CurrentTransaction === undefined ? query.onPrimary() : query.forShare()).first();
     return row ? { workflow: row.Workflow, tenant: row.Tenant ?? null } : undefined;
+  }
+
+  /** In the caller's async context, once the caller's own transaction (if any) commits; a rollback drops the event. */
+  protected tellAfterCommit(driver: OrmDriver, event: WorkflowLifecycleEvent): Promise<void> {
+    return driver.afterCommit(() => tellWorkflowListeners(event, this.Log));
   }
 
   /** Resolved per call: a port registered after this singleton was built (`@spinajs/tenancy/workflow`) still applies. */
