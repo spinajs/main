@@ -41,11 +41,12 @@ const described = (scope: ErasureScope): string => (scope.acrossTenants ? 'acros
 
 /**
  * The subject's connection commits as late as it can, so a report whose subject step did not commit belongs to an
- * erasure that has to be rerun. A subject model without personal columns keeps its row and has no step of its own.
+ * erasure that has to be rerun. A subject model without personal columns keeps its row and has no step of its own, nor
+ * a connection that commits last: there every write has to have committed.
  */
 function subjectErased(registry: PersonalDataRegistry, report: ErasureReport): boolean {
   const spec = registry.subject(report.subject.split(':')[0]);
-  if (registry.personal(spec.model) === undefined) return report.steps.some((s) => s.committed);
+  if (registry.personal(spec.model) === undefined) return report.steps.some((s) => s.committed) && report.steps.every((s) => s.committed || s.action === 'shared');
   return report.steps.some((s) => s.model === spec.id && (s.action === 'blank' || s.action === 'delete') && s.committed);
 }
 

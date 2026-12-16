@@ -309,6 +309,8 @@ describe('replay for a subject whose model keeps its row', function () {
     told.length = 0;
     await privacy().forgetAudit(audited.report);
     expect(told.map((e) => e.type)).to.deep.eq(['erased']);
+    const partial = { ...audited.report, steps: [...audited.report.steps, { ...audited.report.steps[0], model: 'RemoteNote', table: 'remote_notes', committed: false }] };
+    await expect(privacy().forgetAudit(partial)).to.be.rejectedWith(PrivacyConfigError, /rerun the erasure/);
 
     const driver = await sqlite();
     await driver.schema().raw("CREATE TRIGGER notes_locked BEFORE UPDATE ON customer_notes BEGIN SELECT RAISE(ABORT, 'notes locked'); END");

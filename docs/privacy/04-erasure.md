@@ -75,8 +75,8 @@ rerun the erasure, and tells no listener:
   failed connection: the subject's connection commits as late as it can, so the person's rows are still there, and an audit
   listener that forgets their history (`@spinajs/privacy/audit`) must not run before they are gone.
 
-A subject model without personal columns keeps its row and has no step of its own; its report is replayed when any
-step committed.
+A subject model without personal columns keeps its row and has no step of its own, nor a connection that commits last;
+its report is replayed when every step committed (a `shared` step never commits and is left out).
 
 ## Self-check
 
