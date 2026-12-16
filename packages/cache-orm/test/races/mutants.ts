@@ -1,5 +1,5 @@
 import sinon from 'sinon';
-import { Cache, CacheService, CacheStore, MemoryCacheStore, NamedCache, decodeValue, encodeValue } from '@spinajs/cache';
+import { Cache, CacheService, CacheStore, MemoryCacheStore, NamedCache, decodeValue, encodeValue, parseDuration } from '@spinajs/cache';
 import type { CacheLookup, CacheOptions, CacheReadOptions, CacheStoreRead, CacheStoreReadOptions, TagBump } from '@spinajs/cache';
 import { Injectable, NewInstance } from '@spinajs/di';
 import type { Builder } from '@spinajs/orm';
@@ -136,5 +136,42 @@ export class KeyOnlyFlightCache extends ForwardingCache {
     } finally {
       this.running.delete(key);
     }
+  }
+}
+
+/** M2w: a wrap that reads the tag versions, and starts the lifetime, when it stores: on a miss and in its stale refresh (M2's shape for wrap). */
+export class StoreTimeWrapCache extends ForwardingCache {
+  public override async wrap<T>(key: string, options: CacheOptions, compute: () => Promise<T>): Promise<T> {
+    const found = await this.inner.lookup<T>(key, options);
+    if (found.hit && found.stale) {
+      void compute()
+        .then((value) => this.inner.set(key, value, options))
+        .catch(() => undefined);
+    }
+    if (found.hit) return found.value;
+    const value = await compute();
+    await this.inner.set(key, value, options);
+    return value;
+  }
+}
+
+/** M4s: a fill that cuts ttl to what is left of cache.maxTtl since its lookup, but leaves swr whole (K3's swr half). */
+export class UncappedSwrFillCache extends ForwardingCache {
+  constructor(
+    inner: Cache,
+    private readonly maxTtlMs: number,
+  ) {
+    super(inner);
+  }
+
+  public override async lookup<T>(key: string, options: CacheOptions): Promise<CacheLookup<T>> {
+    const at = Date.now();
+    const found = await this.inner.lookup<T>(key, options);
+    if (found.hit) return found;
+    const fill = (value: T): Promise<void> => {
+      const left = this.maxTtlMs - (Date.now() - at);
+      return this.inner.set(key, value, { ...options, ttl: Math.max(1, Math.min(parseDuration(options.ttl), left)) });
+    };
+    return { hit: false, fill };
   }
 }
