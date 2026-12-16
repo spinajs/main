@@ -38,6 +38,13 @@ await runInTenant(tenantOf(event), () => workflows.signal(id, 'paid', event));
 - **Instance ids are shared by all tenants.** `__workflow.Id` is the only key: an id an application chooses itself is taken for every tenant once one tenant used it, and the second tenant's `start` of it throws `TenantMismatch`. Put the tenant into the id (`acme:order-17`).
 - **Schema-mode applications.** The engine and the service open their transactions on the workflow connection of the calling scope (`scopedWorkflowDriver()`). When `db.Aliases.workflow` names the connection of the tenant's models, inside a tenant whose tables are in a schema of their own a transactional step's writes, its journal row and its fence commit in one transaction on the tenant connection, the instance's status writes run there as separate statements, and `start`, `signal` and `retry` work there. Claims, heartbeats and releases stay on the base connection. Each step takes a socket from the tenant's pool: size `tenancy.orm.pool.Max` for the activations one tenant runs at once (up to `workflow.concurrency`). Row-mode applications are not affected.
 
+## When the tenant is deleted
+
+The import also registers `TenantWorkflowPart` (part `workflow`, order 30), so a tenant's deletion removes the tenant's
+instances, running ones included, with their steps and events (`deleteWorkflowTenantRows`). It runs before the data
+parts, so from then on the engine no longer claims and refuses them every lease period. See
+[What a deletion leaves](../tenancy-orm/08-export-and-delete.md#what-a-deletion-leaves).
+
 ## Related
 
 - [Tenant admission and access](04-admission-and-access.md): what `admitTenant` checks.

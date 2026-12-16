@@ -178,7 +178,7 @@ trails that record what happened:
 What acts for the tenant goes, each through the data part of the package that keeps it. These parts delete; they
 write nothing into an export.
 
-- `@spinajs/tenancy/scheduler` (part `scheduler`, order 20): the tenant's schedule instances and runs, with their attempts, steps and log.
+- `@spinajs/tenancy/workflow` (part `workflow`, order 30): the tenant's workflow instances, with their steps and events.
 
 <!-- one line per control-plane part; the branches v4-tl-05a to v4-tl-05e each add theirs -->
 
