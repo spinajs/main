@@ -4,9 +4,11 @@ import chaiAsPromised from 'chai-as-promised';
 
 import { DI } from '@spinajs/di';
 import { NotSupported } from '@spinajs/exceptions';
-import { QueryContext } from '@spinajs/orm';
+import { OrmException, QueryContext } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
+import { MySqlOrmDriver } from '@spinajs/orm-mysql';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
+import { randomUUID } from 'node:crypto';
 import { Teams_2026_10_14_00_00_00, TeamsInvitations_2026_10_14_00_01_00 } from '@spinajs/teams';
 
 import { TeamsTenancy_2026_12_01_00_00_00 } from '../../src/teams/index.js';
@@ -31,6 +33,9 @@ describe('the teams tenancy migration (sqlite)', function () {
     for (const table of TABLES) {
       const column = (await driver.tableInfo(table))?.find((c) => c.Name === 'tenant_id');
       expect(column?.Nullable, table).to.eq(true);
+    }
+    for (const table of ['groups', 'team_invitations', 'team_invitation_uses']) {
+      expect((await driver.tableIndexes?.(table))?.find((i) => i.name === `${table}_tenant`), table).to.have.deep.property('columns', ['tenant_id']);
     }
   });
 
@@ -122,6 +127,17 @@ describe('the teams tenancy migration (sqlite, foreign keys enforced)', function
     expect(await read(fk, 'PRAGMA foreign_keys')).to.deep.eq([{ foreign_keys: 1 }]);
   });
 
+  it('refuses a trigger of another table that names teams, and leaves teams as it was', async () => {
+    const fk = await seeded();
+    await run(fk, 'CREATE TRIGGER groups_touch AFTER UPDATE ON groups BEGIN UPDATE teams SET updated_at = CURRENT_TIMESTAMP WHERE id = NEW.team_id; END');
+    const before = await teams(fk);
+
+    await expect(new TeamsTenancy_2026_12_01_00_00_00().up(fk)).to.be.rejectedWith(NotSupported, 'fails on trigger groups_touch that name it');
+
+    expect(await teams(fk)).to.deep.eq(before);
+    expect(await read(fk, 'PRAGMA foreign_keys')).to.deep.eq([{ foreign_keys: 1 }]);
+  });
+
   it('leaves teams untouched and the keys enforced when a later statement fails', async () => {
     const fk = await seeded();
     // The migration creates this index after it rebuilt teams.
@@ -139,3 +155,46 @@ describe('the teams tenancy migration (sqlite, foreign keys enforced)', function
   });
 });
 
+// The docker fixture of orm-mysql's own tests, in a database of its own; never started or stopped here.
+describe('the teams tenancy migration (mysql)', function () {
+  this.timeout(120_000);
+  const SERVER = { Driver: 'orm-driver-mysql', Host: '127.0.0.1', Port: 13306, User: 'root', Password: 'root' };
+  const DATABASE = `tl02b8_${randomUUID().slice(0, 8)}`;
+  let admin: MySqlOrmDriver | undefined;
+  let driver: MySqlOrmDriver;
+
+  before(async function () {
+    try {
+      admin = await DI.RootContainer.resolve(MySqlOrmDriver, [{ Name: 'teams-mysql-admin', ...SERVER }]);
+      await admin.connect();
+    } catch (err) {
+      if (process.env.TENANCY_ORM_REQUIRE_SERVERS === '1') throw err;
+      console.warn(`      mysql is unreachable (${err instanceof Error ? err.message : String(err)}), skipped`);
+      admin = undefined;
+      this.skip();
+    }
+    await admin.schema().raw(`CREATE DATABASE ${DATABASE}`);
+    driver = await DI.RootContainer.resolve(MySqlOrmDriver, [{ Name: 'teams-mysql', ...SERVER, Database: DATABASE }]);
+    await driver.connect();
+    await new Teams_2026_10_14_00_00_00().up(driver);
+    await new TeamsInvitations_2026_10_14_00_01_00().up(driver);
+  });
+
+  after(async () => {
+    if (!admin) return;
+    await driver?.disconnect();
+    await admin.schema().raw(`DROP DATABASE IF EXISTS ${DATABASE}`);
+    await admin.disconnect();
+  });
+
+  it('changes nothing when teams has no unique key over slug, so a second run fails the same way', async () => {
+    const slugKey = (await driver.tableIndexes('teams')).find((i) => i.unique && !i.primary && i.columns.join() === 'slug');
+    if (!slugKey) throw new Error('the teams migration made no unique key over slug');
+    await driver.index().table('teams').name(slugKey.name).drop();
+
+    for (const attempt of [1, 2]) {
+      await expect(new TeamsTenancy_2026_12_01_00_00_00().up(driver), `run ${attempt}`).to.be.rejectedWith(OrmException, 'table teams has no unique key over (slug)');
+      expect((await driver.tableInfo('teams')).map((c) => c.Name), `run ${attempt}`).to.not.include('tenant_id');
+    }
+  });
+});

@@ -37,8 +37,8 @@ and `group` and stops.
 `TeamsTenancy_2026_12_01_00_00_00` (connection `default`, registered by the entry) adds a nullable `tenant_id` to the
 four tables, indexes it, and replaces the unique `teams.slug` with a unique `(tenant_id, slug)`. It asks the connection's
 driver to drop the unique key over `teams.slug` (`dropUnique('teams', ['slug'])`), whatever the database named it; on
-sqlite the driver rebuilds `teams` for that. It cannot be undone. Teams that existed before belong to no tenant and are seen by none; give them their
-tenant with one statement per tenant, for example:
+sqlite the driver rebuilds `teams` for that. It cannot be undone. Teams that existed before belong to no tenant and are
+seen by none; give them their tenant with one statement per tenant, for example:
 
 ```sql
 UPDATE teams SET tenant_id = 'acme' WHERE tenant_id IS NULL;
@@ -59,12 +59,13 @@ and no statement can change it afterwards.
 
 The migration runs outside the transaction the migration service may wrap it in (`transaction = false`) and makes
 its changes in `connection.schemaChangeTransaction()`, which on sqlite turns enforced foreign keys off around the
-rebuild of `teams` and checks them before the commit. If any statement fails, nothing changes.
+rebuild of `teams` and checks them before the commit. If any statement fails, nothing changes, except on MySQL, which
+commits each schema statement: there the statements before the failing one stay, and you finish or undo them by hand.
 
 On sqlite the rebuild keeps the columns, indexes and triggers your app added to `teams`. A view, or a trigger of
 another table, that names `teams` makes the rebuild fail: the migration then throws `NotSupported` naming them and
-changes nothing. Drop them first and create them again after it. On every engine it fails, changing nothing, when
-`teams` has no unique key over `slug`.
+changes nothing. Drop them first and create them again after it. On every engine it fails first, changing nothing,
+when `teams` has no unique key over `slug`.
 
 ## Joining a team joins its tenant
 
