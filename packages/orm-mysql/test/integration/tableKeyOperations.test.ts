@@ -103,4 +103,14 @@ describe('mysql dropUnique() (integration)', function () {
 
     expect(await uniqueNames('tk_both')).to.deep.equal([]);
   });
+
+  it('matches no prefix index, no plain index and no key shorter than the columns', async () => {
+    await sql('CREATE TABLE tk_other (id INT AUTO_INCREMENT PRIMARY KEY, slug VARCHAR(64), code VARCHAR(64), UNIQUE KEY tk_other_slug_prefix (slug(8)), KEY tk_other_slug (slug), UNIQUE KEY tk_other_code (code))');
+    const before = (await driver.tableIndexes('tk_other')).map((i) => i.name).sort();
+
+    await expect(driver.dropUnique('tk_other', ['slug'])).to.be.rejectedWith(OrmException, 'table tk_other has no unique key over (slug)');
+    await expect(driver.dropUnique('tk_other', ['code', 'slug'])).to.be.rejectedWith(OrmException, 'table tk_other has no unique key over (code, slug)');
+
+    expect((await driver.tableIndexes('tk_other')).map((i) => i.name).sort()).to.deep.equal(before);
+  });
 });
