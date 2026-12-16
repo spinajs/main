@@ -5,7 +5,7 @@ import 'mocha';
 import sinon from 'sinon';
 import { Configuration, InvalidConfiguration } from '@spinajs/configuration';
 import { FrameworkLogger } from '@spinajs/log';
-import { InsertQueryBuilder, OrmException, WriteCaptureRequired,WriteObserver, createQuery, deleteChunked, insertChunked, purgeBatch } from '@spinajs/orm';
+import { InsertQueryBuilder, OrmException, UpdateQueryBuilder, WriteCaptureRequired,WriteObserver, createQuery, deleteChunked, insertChunked, purgeBatch } from '@spinajs/orm';
 import type { CaptureInterest, CapturedWrite, WriteStatement } from '@spinajs/orm';
 import { SqliteOrmDriver } from '../src/index.js';
 import { TEST_MIGRATION_TABLE_NAME, db } from './common.js';
@@ -187,6 +187,15 @@ describe('db.WriteCapture.Required on sqlite', function () {
     // Only the select of purgeBatch reached the driver.
     expect(statements.map((s) => s.expression.split(' ')[0])).to.deep.eq(['SELECT']);
     expect(await names('uow_tag')).to.deep.eq(['red']);
+  });
+
+  it('lets a builder of a listed model pointed at a table the list does not name through', async () => {
+    await UowTag.insert({ Name: 'red' });
+    await requireTables(['uow_client']);
+
+    await createQuery(UowClient, UpdateQueryBuilder).query.in('uow_tag').update({ Name: 'blue' }).where('Id', 1);
+
+    expect(await names('uow_tag')).to.deep.eq(['blue']);
   });
 
   it('matches a qualified, quoted or aliased name of a write past the model by its table part, without case', async () => {

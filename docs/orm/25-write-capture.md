@@ -2,7 +2,7 @@
 
 The write capture hands the rows an insert, update or delete reaches, as they were before and after the statement, to every `WriteObserver` that asks for them. It is the plumbing under row history (`@spinajs/orm-history`) and the authz column changelog. The capture stores nothing and knows no actor: what to do with the rows is the observer's business.
 
-Without a registered observer that is interested in a statement, the capture adds nothing to it: no read, no transaction. The one exception is a table listed in `db.WriteCapture.Required`: a write of it that no observer takes, or that goes past its model, is refused ([Tables that must be observed](#tables-that-must-be-observed)).
+Without a registered observer that is interested in a statement, the capture adds nothing to it: no read, no transaction. A write that goes past its model (a builder without a model, a truncate, or a model builder pointed at another table with `into()`, `in()` or `from()`) is never handed to an observer and never read. The one exception is a table listed in `db.WriteCapture.Required`: a write of it that no observer takes, or that goes past its model, is refused ([Tables that must be observed](#tables-that-must-be-observed)).
 
 ## An observer
 
@@ -178,6 +178,7 @@ write capture: Invoice writes invoice, a table db.WriteCapture.Required lists, a
 Only statements built on a model reach the capture. It does not see:
 
 - builders without a model: `driver.insert()`, `driver.update()`, `driver.del()`, `driver.truncate()`, `insertChunked`, `Model.truncate()` (a write of a table `db.WriteCapture.Required` lists is refused, see above);
+- a model builder pointed at another table with `into()`, `in()` or `from()` (`Invoice.update(...).in('invoice_2024')`): it is sent as compiled; a write of a table `db.WriteCapture.Required` lists is refused, see above;
 - `RawQuery` statements, `driver.execute()` with a compiled expression, `driver.executeOnDb()` and raw SQL;
 - schema builders;
 - rows the database changes by itself: foreign-key `ON DELETE CASCADE` or `SET NULL`, and triggers;
