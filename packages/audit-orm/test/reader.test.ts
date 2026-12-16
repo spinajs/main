@@ -249,6 +249,29 @@ describe('TableAuditReader', function () {
         await db.drop(other, table);
       }
     });
+
+    it(`reads a window on every connection with sinceEach, page by page, sqlite and ${other}`, async function () {
+      if (!db.has(other)) this.skip();
+      const trail = trailOf('sqlite');
+      const table = tableOf('sqlite');
+      const update = (n: number): AuditInput => ({ kind: 'data', action: 'update', subject: patient, data: { n }, at: day(n) });
+      await db.migrate('sqlite', table);
+      await db.migrate(other, table);
+      try {
+        await audit().record([update(1), update(2), { kind: 'read', action: 'patient.read', subject: patient, at: day(2) }], { trail });
+        await audit().record([update(3), update(4), update(5), update(9)], { trail, connection: db.connectionName(other) });
+        const pages: AuditPage[] = [];
+        for await (const page of audit().trail(trail).sinceEach(0, { kinds: ['data'], to: day(5), limit: 2, allScopes: true })) pages.push(page);
+        expect(pages.map((p) => [p.connection, p.events.map((e) => e.data)])).to.deep.eq([
+          [undefined, [{ n: 1 }, { n: 2 }]],
+          [db.connectionName(other), [{ n: 3 }, { n: 4 }]],
+          [db.connectionName(other), [{ n: 5 }]],
+        ]);
+      } finally {
+        await db.drop('sqlite', table);
+        await db.drop(other, table);
+      }
+    });
   }
 
   it('names a connection it cannot look at, and erases nothing', async function () {
