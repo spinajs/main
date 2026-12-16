@@ -131,7 +131,9 @@ export class AccessPolicy extends BasePolicy {
       if (decision.allowed && decision.residual.op !== 'true' && settles && decision.resource.id !== undefined) {
         subject ??= this.load(domain, decision.resource);
         const row = await subject;
-        decision = row === null ? Object.freeze({ ...decision, allowed: false, residual: FALSE, reason: { code: 'unknown_resource' } }) : await authz.check({ principal, permission, resource: decision.resource, subject: row });
+        // The allow's id names its own decision-log record, not this denial.
+        const { id: _allowId, ...allow } = decision;
+        decision = row === null ? Object.freeze({ ...allow, allowed: false, residual: FALSE, reason: { code: 'unknown_resource' } }) : await authz.check({ principal, permission, resource: decision.resource, subject: row });
       }
 
       if (decision.allowed) {

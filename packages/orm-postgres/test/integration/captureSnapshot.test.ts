@@ -7,7 +7,7 @@
  */
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import { Connection, Model, ModelBase, Orm, Primary, QueryContext, WriteObserver } from '@spinajs/orm';
+import { Connection, Model, ModelBase, Orm, Primary, QueryContext, WriteCaptureRequired, WriteObserver } from '@spinajs/orm';
 import type { CaptureInterest, CapturedWrite, WriteStatement } from '@spinajs/orm';
 import '@spinajs/log';
 import { expect } from 'chai';
@@ -142,5 +142,27 @@ describe('write capture after-read on postgres (integration)', function () {
 
     expect(outside, 'outside a transaction').to.deep.eq(['SELECT "Id" FROM "snap_item" WHERE "Id" = ?', 'SELECT * FROM "snap_item" WHERE "Id" IN (?)', 'SELECT * FROM "snap_item" WHERE "Id" IN (?)']);
     expect(inside, 'inside a transaction').to.deep.eq(['SELECT "Id" FROM "snap_item" WHERE "Id" = ? FOR UPDATE', 'SELECT * FROM "snap_item" WHERE "Id" IN (?) FOR UPDATE', 'SELECT * FROM "snap_item" WHERE "Id" IN (?) FOR UPDATE']);
+  });
+
+  it('refuses a model builder pointed at its table name in another case, which PostgreSQL takes for another table', async () => {
+    await sql('CREATE TABLE "SNAP_ITEM" ("Id" INT PRIMARY KEY, "Name" VARCHAR(64))');
+    await sql(`INSERT INTO "SNAP_ITEM" ("Id", "Name") VALUES (7, 'one')`);
+    const config = await DI.resolve(Configuration);
+    config.set('db.WriteCapture.Required', ['snap_item']);
+    sent = [];
+    let refused: unknown;
+    try {
+      refused = await SnapItem.update({ Name: 'mine' }).in('SNAP_ITEM').where('Name', 'one').then(() => undefined, (err: unknown) => err);
+    } finally {
+      config.set('db.WriteCapture.Required', []);
+    }
+    const sentByUpdate = [...sent];
+    const upper = ((await driver().select().from('SNAP_ITEM')) as { Name: string }[]).map((r) => r.Name);
+    await sql('DROP TABLE "SNAP_ITEM"');
+
+    expect(refused).to.be.instanceOf(WriteCaptureRequired);
+    expect(sentByUpdate).to.deep.eq([]);
+    expect(writes).to.deep.eq([]);
+    expect(upper).to.deep.eq(['one']);
   });
 });
