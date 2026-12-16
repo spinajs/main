@@ -22,6 +22,7 @@ export class Contact extends ModelBase<Contact> {
 export class CallLog extends ModelBase<CallLog> {
   @Primary() public Id: number;
   @PersonalData({ category: 'contact', retention: '30d' }) public Phone: string | null;
+  @PersonalData({ category: 'contact' }) public Caller: string | null;
   @CreatedAt() public CreatedAt: DateTime;
 }
 
@@ -37,6 +38,7 @@ export const RETENTION_TABLES: Readonly<Record<string, (t: TableQueryBuilder) =>
   },
   call_logs: (t) => {
     t.text('Phone');
+    t.text('Caller');
     t.dateTime('CreatedAt');
   },
 };

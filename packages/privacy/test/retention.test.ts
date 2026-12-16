@@ -123,10 +123,10 @@ describe('retention of particular rows, and racing another writer', function () 
 
   it('deletes a row past both a model and a column retention, and blanks the younger row', async () => {
     await boot({ extra: CallLog });
-    await seed({ call_logs: [{ Id: 1, Phone: 'p', CreatedAt: ago(400) }, { Id: 2, Phone: 'q', CreatedAt: ago(40) }] });
+    await seed({ call_logs: [{ Id: 1, Phone: 'p', Caller: 'c1', CreatedAt: ago(400) }, { Id: 2, Phone: 'q', Caller: 'c2', CreatedAt: ago(40) }] });
     expect(await retain()).to.deep.eq({ blanked: { CallLog: 1 }, deleted: { CallLog: 1 }, failed: {} });
     expect(await row('call_logs', 1)).to.eq(undefined);
-    expect(await row('call_logs', 2)).to.include({ Phone: null });
+    expect(await row('call_logs', 2)).to.include({ Phone: null, Caller: 'c2' });
   });
 
   it('blanks a row whose other personal column is already erased, and a soft-deleted row', async () => {
