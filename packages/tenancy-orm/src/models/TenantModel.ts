@@ -1,10 +1,10 @@
 import { DI, token } from '@spinajs/di';
-import { InvalidOperation } from '@spinajs/exceptions';
 import { Connection, CreatedAt, Json, Model, ModelBase, Primary, Set, UpdatedAt } from '@spinajs/orm';
 import type { TenantPlacement, TenantRecord, TenantState } from '@spinajs/tenancy';
 import { DateTime } from 'luxon';
 
 import { TENANCY_CONNECTION, TENANTS_TABLE } from '../connection.js';
+import { TenantStateConflict } from '../lifecycle/contracts.js';
 import { readLifecycle, readSuspension } from '../lifecycle/state.js';
 import type { TenantLifecycleState, TenantSuspension } from '../lifecycle/state.js';
 import { recordOf } from '../records.js';
@@ -71,7 +71,7 @@ export class TenantModel extends ModelBase<TenantModel> {
   public assertDeletionNotStarted(): void {
     const running = this.lifecycleRecord().operation;
     if (running?.kind === 'delete') {
-      throw new InvalidOperation(`tenancy-orm: the deletion of tenant "${this.id}" started at ${running.startedAt}; a deletion is finished, not resumed`);
+      throw new TenantStateConflict(`tenancy-orm: the deletion of tenant "${this.id}" started at ${running.startedAt}; a deletion is finished, not resumed`);
     }
   }
 
@@ -79,7 +79,7 @@ export class TenantModel extends ModelBase<TenantModel> {
    * Moves an active tenant to suspended, or a suspended one to active, and writes `suspension` in the same statement, so
    * a state and its reason never part; false when the tenant is in any other state, also when another call moved it
    * first. The source state is a condition of the statement, never the state this row was read in. A move to active
-   * throws `InvalidOperation`, before the state is looked at, once a deletion started or when the lifecycle record
+   * throws `TenantStateConflict` before the state is looked at once a deletion started, `InvalidOperation` when the lifecycle record
    * cannot be read; it is also false when the lifecycle record changed since this row was read.
    */
   public async writeSuspension(to: 'active' | 'suspended', suspension: TenantSuspension | null): Promise<boolean> {
@@ -92,7 +92,7 @@ export class TenantModel extends ModelBase<TenantModel> {
 
   /**
    * Moves a provisioning tenant to active, under the same conditions as a resume: false when it left `provisioning` or
-   * its lifecycle record changed since this row was read; `InvalidOperation` once a deletion took it over.
+   * its lifecycle record changed since this row was read; `TenantStateConflict` once a deletion took it over.
    */
   public async writeActivation(): Promise<boolean> {
     this.assertDeletionNotStarted();

@@ -44,7 +44,10 @@ needs `path`.
 
 A deletion needs a suspended tenant, a `reason`, and `confirm` repeating the tenant id; a body without them is
 refused before the lifecycle is called. Deleting or resuming a tenant that is not suspended answers 409, and a
-tenant the registry does not know answers 404. The deletion takes no `leaveBridges` over HTTP: leave a bridge with
+tenant the registry does not know answers 404. Every route that changes a tenant answers 409 when the lifecycle refuses
+the state of the tenant or another operation of it is running (`TenantStateConflict` of `@spinajs/tenancy-orm`, which
+`@spinajs/tenancy-http/admin` exports too): suspending a suspended tenant, migrating, exporting or changing the domains
+or settings of a deleted one, provisioning an id a deletion holds. The deletion takes no `leaveBridges` over HTTP: leave a bridge with
 `spinajs tenant:delete --leave-bridge` (see [Tenant commands](../tenancy-orm/09-admin-cli.md)).
 
 The member routes act as the caller: the authz admin checks that the caller may change the members of that tenant.

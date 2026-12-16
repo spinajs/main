@@ -4,12 +4,13 @@ import { Access, CurrentPrincipal, fromParam, typedExtractor } from '@spinajs/au
 import { Autoinject, Injectable } from '@spinajs/di';
 import { BadRequestResponse, BaseController, BasePath, Body, Conflict, Created, Del, ForbiddenResponse, Get, NotFound, Ok, Param, Post, Put, Query } from '@spinajs/http';
 import type { Response } from '@spinajs/http';
+import { TenantStateConflict } from '@spinajs/tenancy-orm';
 import { TENANT_ENTER, TENANT_MEMBERS_ADD, TENANT_MEMBERS_REMOVE, TENANT_SETTINGS_MANAGE, TENANT_TYPE } from '@spinajs/tenancy-orm/authz';
 
 import { NoTenant } from '../decorators.js';
 import { AddTenantMemberBody, CreateTenantBody, DeleteTenantBody, ExportTenantBody, SetTenantDomainsBody, SetTenantSettingBody, SuspendTenantBody, textSchema } from './bodies.js';
 import { TENANT_CREATE, TENANT_DELETE, TENANT_EXPORT, TENANT_MIGRATE, TENANT_READ, TENANT_RESUME, TENANT_SUSPEND } from './names.js';
-import { TenantAdminService, TenantStateConflict } from './service.js';
+import { TenantAdminService } from './service.js';
 
 const inTenant = { resource: fromParam('tenant', TENANT_TYPE) };
 
@@ -59,13 +60,13 @@ export class TenantsAdmin extends BaseController {
   @Post('/')
   @Access(TENANT_CREATE, platform)
   public async create(@Body() body: CreateTenantBody) {
-    return new Created(await this.Admin.create(body));
+    return answered(async () => new Created(await this.Admin.create(body)));
   }
 
   @Post(':tenant/suspend')
   @Access(TENANT_SUSPEND, platform)
   public async suspend(@Param() tenant: string, @Body() body: SuspendTenantBody) {
-    return new Ok(await this.Admin.suspend(tenant, body));
+    return answered(async () => new Ok(await this.Admin.suspend(tenant, body)));
   }
 
   @Post(':tenant/resume')
@@ -77,13 +78,13 @@ export class TenantsAdmin extends BaseController {
   @Post(':tenant/migrate')
   @Access(TENANT_MIGRATE, platform)
   public async migrate(@Param() tenant: string) {
-    return new Ok(await this.Admin.migrate(tenant));
+    return answered(async () => new Ok(await this.Admin.migrate(tenant)));
   }
 
   @Post(':tenant/export')
   @Access(TENANT_EXPORT, platform)
   public async export(@Param() tenant: string, @Body() body: ExportTenantBody) {
-    return new Ok(await this.Admin.export(tenant, body));
+    return answered(async () => new Ok(await this.Admin.export(tenant, body)));
   }
 
   @Post(':tenant/delete')
@@ -99,19 +100,19 @@ export class TenantsAdmin extends BaseController {
   @Put(':tenant/domains')
   @Access(TENANT_SETTINGS_MANAGE, platform)
   public async setDomains(@Param() tenant: string, @Body() body: SetTenantDomainsBody) {
-    return new Ok(await this.Admin.setDomains(tenant, body));
+    return answered(async () => new Ok(await this.Admin.setDomains(tenant, body)));
   }
 
   @Put(':tenant/settings')
   @Access(TENANT_SETTINGS_MANAGE, inTenant)
   public async setSetting(@Param() tenant: string, @Body() body: SetTenantSettingBody) {
-    return new Ok(await this.Admin.setSetting(tenant, body));
+    return answered(async () => new Ok(await this.Admin.setSetting(tenant, body)));
   }
 
   @Del(':tenant/settings')
   @Access(TENANT_SETTINGS_MANAGE, inTenant)
   public async unsetSetting(@Param() tenant: string, @Query(textSchema(), { required: true }) path: string) {
-    return new Ok(await this.Admin.unsetSetting(tenant, path));
+    return answered(async () => new Ok(await this.Admin.unsetSetting(tenant, path)));
   }
 
   @Post(':tenant/members')
