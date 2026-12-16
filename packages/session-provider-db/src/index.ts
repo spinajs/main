@@ -2,6 +2,7 @@ import { SessionProvider, UserSession, encodeSessionData, decodeSessionData } fr
 import type { ISession } from '@spinajs/authn-session';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { Injectable } from '@spinajs/di';
+import { InvalidArgument } from '@spinajs/exceptions';
 import { Logger, Log } from '@spinajs/log';
 import { DbSession } from './models/DbSession.js';
 import { InsertBehaviour } from '@spinajs/orm';
@@ -15,10 +16,19 @@ export * from './models/DbSession.js';
 export * from './migrations/UserSessionDBSqlMigration_2022_06_28_01_20_00.js';
 export * from './migrations/UserSessionExpirationIndex_2026_10_21_00_00_00.js';
 export * from './migrations/UserSessionExternalKey_2026_10_21_00_01_00.js';
+export * from './migrations/UserSessionTenant_2026_12_04_00_00_00.js';
 
 const sameRef = (a: IdentityRef | undefined, b: IdentityRef) => !!a && a.type === b.type && a.id === b.id;
 
 const belongsTo = (s: ISession, subject: IdentityRef, includeImpersonations?: boolean) => sameRef(s.Subject, subject) || (includeImpersonations === true && sameRef(s.Impersonator, subject));
+
+/** JSON.parse's SyntaxError and the Map reader's TypeError quote the stored Data; decodeSessionData's InvalidArgument names only a type. */
+function withoutStoredText(err: unknown, message: string): unknown {
+  if (err instanceof SyntaxError) {
+    return new SyntaxError(message);
+  }
+  return err instanceof TypeError ? new TypeError(message) : err;
+}
 
 const rowsAffected = (result: unknown) => (result as IUpdateResult | undefined)?.RowsAffected ?? 0;
 
@@ -30,12 +40,16 @@ function withExpirationSet(query: ISelectQueryBuilder<DbSession[]>): ISelectQuer
 }
 
 /** Only NULL means none; SQLite also keeps a blob in these TEXT columns. */
-function unreadableRevocationColumn(row: DbSession): 'Impersonator' | 'ExternalKey' | undefined {
+function unreadableRevocationColumn(row: DbSession): 'Impersonator' | 'ExternalKey' | 'Tenant' | undefined {
   const external: unknown = row.ExternalKey;
+  const tenant: unknown = row.Tenant;
   if (row.ImpersonatorId != null && !refOf(row.ImpersonatorId)?.id) {
     return 'Impersonator';
   }
-  return external != null && typeof external !== 'string' ? 'ExternalKey' : undefined;
+  if (external != null && typeof external !== 'string') {
+    return 'ExternalKey';
+  }
+  return tenant != null && typeof tenant !== 'string' ? 'Tenant' : undefined;
 }
 
 const passedAt = (now: DateTime): WhereFunction<DbSession> =>
@@ -161,6 +175,7 @@ export class DbSessionStore extends SessionProvider {
     s.State = session.State;
     s.Data = encodeSessionData(session.Data);
     s.ExternalKey = session.ExternalKey ?? null;
+    s.Tenant = session.Tenant ?? null;
 
     await s.insert(InsertBehaviour.InsertOrUpdate);
   }
@@ -255,6 +270,19 @@ export class DbSessionStore extends SessionProvider {
     return count;
   }
 
+  /** As deleteByExternalKey, by the Tenant column. */
+  public override async deleteByTenant(tenant: string): Promise<number> {
+    // where('Tenant', null) would select every row bound to no tenant.
+    if (typeof tenant !== 'string') {
+      throw new InvalidArgument(`DbSessionStore: the tenant of deleteByTenant must be text, got ${String(tenant)}`);
+    }
+    const rows = (await withExpirationSet(DbSession.query().where('Tenant', tenant))).map((r) => this.toSession(r, true)).filter((s): s is ISession => !!s);
+    const live = rows.filter((s) => !this.isExpired(s)).map((s) => s.SessionId);
+    const count = live.length > 0 ? rowsAffected(await DbSession.destroy(live)) : 0;
+    await DbSession.destroy().where('Tenant', tenant);
+    return count;
+  }
+
   public async truncate(): Promise<void> {
     await DbSession.truncate();
   }
@@ -291,7 +319,7 @@ export class DbSessionStore extends SessionProvider {
       data = decodeSessionData(sessionDataFromColumn(row.Data));
     } catch (err) {
       if (!lenient) {
-        throw err;
+        throw withoutStoredText(err, `A session of ${row.Subject} has Data that does not decode`);
       }
       this.Log.warn(`Session row with undecodable Data skipped in a subject lookup`);
       data = new Map();
@@ -306,6 +334,7 @@ export class DbSessionStore extends SessionProvider {
       Expiration: this.expirationOf(row),
       Data: data,
       ExternalKey: row.ExternalKey ?? undefined,
+      Tenant: row.Tenant ?? undefined,
     });
   }
 

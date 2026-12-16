@@ -31,6 +31,8 @@ export class CacheService extends AsyncService implements CacheHost {
 
   private unsubscribe: (() => void) | undefined;
 
+  private stopGaps: (() => void) | undefined;
+
   public async resolve(): Promise<void> {
     this.config = readCacheConfig(this.Configuration);
     this.bus = await resolveNamedService(this.Container, 'cache.bus', TagBus, { default: preferredTagBus });
@@ -38,12 +40,17 @@ export class CacheService extends AsyncService implements CacheHost {
       // A bus that delivers to a snapshot of its subscribers may still call a service disposed during the delivery.
       if (this.unsubscribe !== undefined) void this.apply(bumps);
     });
+    this.stopGaps = this.bus.onGap(() => {
+      void this.clearLocal();
+    });
     await super.resolve();
   }
 
   public async dispose(): Promise<void> {
     this.unsubscribe?.();
     this.unsubscribe = undefined;
+    this.stopGaps?.();
+    this.stopGaps = undefined;
     await super.dispose();
   }
 
@@ -81,6 +88,11 @@ export class CacheService extends AsyncService implements CacheHost {
     // configured has no store to bump.
     const names = new Set([DEFAULT_CACHE, ...Object.keys(this.config.caches)]);
     await Promise.all([...names].map((name) => this.named(name).applyBumps(bumps)));
+  }
+
+  /** Drops what every cache holds in this process's memory: the bus may have lost bumps (TagBus.onGap). */
+  public async clearLocal(): Promise<void> {
+    await Promise.all([...this.caches.values()].map((named) => named.clearLocal()));
   }
 
   private named(name: string): NamedCache {

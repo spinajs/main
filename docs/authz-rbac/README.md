@@ -43,6 +43,8 @@ Start with [Roles and permissions](03-roles-and-permissions.md), then [Assigning
 | [Model extensions](12-model-extensions.md) | `RbacExtension`: hooks into the model's init, compile and gathering phase. |
 | [CLI commands](13-cli-commands.md) | `authz:assign`, `authz:revoke`, `authz:explain`, `authz:check-config`, `authz:membership-verify`, `authz:membership-rebuild`. |
 
+Task-first guides with working code: [Recipes](recipes/README.md).
+
 ## Quick start
 
 1. Declare the permission and a role that grants it:
@@ -153,6 +155,10 @@ The ABAC model is wired the same way; see [`@spinajs/authz-abac`](../authz-abac/
 | `OwnRolesTokenRolePolicy` | `TokenRolePolicy` |
 | `ConfigRoleStore`, `ConfigRuleStore`, `DbAssignmentStore`, `DbMembershipStore`, `DbRuleStore`, `DbLinkStore` | their class names only |
 | The `authz.rbac`, `authz.token` and `authz.admin.guard` config schemas | configuration |
+
+## What it compiles to
+
+For the [policy IR](../authz-ir/README.md), each role is the stored relation `role__<role>` of the types it can be assigned at: its `scopeTypes`, each of them read where it applies, or every type for a role that lists none. Each permission `P` gets `can_P` on every type, the roles granting it there or the parent's `can_P`; a grant with `relation` is the role intersected with that relation. A role relation admits `<type>:*` for each principal type, as the engine honours an assignment to a wildcard subject, so `never(public, P)` sees such a grant. A subject set of a role has its members at exactly the set's scope, as the engine reads it: a `subjectSet` role, and a role that holds one, keep `role__<role>` as the stored relation alone, and their relation-restricted grants read the role from above through `rbac_held_<role>`. `authz.rbac.setsWithin` is stated on every relation that admits sets. `on`, `requiresTag`, `grantedAt`, implied roles, ladder resource types and rules are opaque terms. See [Compiling models](../authz-ir/02-compiling-models.md#what-each-model-compiles-to).
 
 ## Related packages
 

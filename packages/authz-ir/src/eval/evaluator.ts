@@ -1,7 +1,7 @@
 import { compilePermissionGlob, isPermissionGlob } from '@spinajs/authz';
 import type { ConditionFunction, Permission } from '@spinajs/authz';
 
-import { GLOBAL_OBJECT, GLOBAL_TYPE } from '../ir.js';
+import { GLOBAL_OBJECT, GLOBAL_TYPE, boundTypes, relationOn } from '../ir.js';
 import type { ObjectRef, PermissionBinding, PolicyIR, PrincipalFacts, RelationName, TupleSubjectRef, TypeName } from '../ir.js';
 import { CaveatEvaluator } from './caveats.js';
 import type { CaveatContext } from './caveats.js';
@@ -13,8 +13,9 @@ import { and3, explainNode } from './explain.js';
 import type { ExplainNode, Truth } from './explain.js';
 
 /**
- * Where the evaluator reads relationships. `read` serves `tuples` and `ancestor` relations, `column` serves
- * column-derived ones (G3); `reverse` serves both kinds for list queries.
+ * Where the evaluator reads relationships. `read` serves `tuples`, `ancestor` and `resolver` relations, `column` serves
+ * column-derived ones (G3); `reverse` serves them all for list queries. A source that cannot read a `resolver` relation
+ * throws `TupleSourceGap`, so the walk answers `unknown` there.
  */
 export interface TupleSource {
   read(object: ObjectRef, relation: RelationName): AsyncIterable<TupleSubjectRef>;
@@ -24,6 +25,8 @@ export interface TupleSource {
 
 export interface EvalInput {
   principal: PrincipalFacts;
+  /** Who made the request when it is not the principal (`CheckInput.actor`); under `inherit` delegation the agent acts, as in the engine. */
+  actor?: PrincipalFacts;
   permission: Permission;
   /** The id is required except on `$global`, whose one object it names by default. */
   resource: { readonly type: TypeName; readonly id?: string };
@@ -70,11 +73,13 @@ export class IREvaluator {
 
   /** `allowed(p, perm, r) = perm(p, r) ∧ ceiling(p, perm, r) ∧ delegation(p, perm, r)` (G6). */
   async check(input: EvalInput): Promise<CheckResult> {
+    if (this.ir.principal.companions === 'refuse' && carriesCompanions(input.principal)) return { truth: 'deny', tree: explainNode(`${input.principal.type}:${input.principal.id} carries companions`, 'deny', 'principal.companions') };
     const binding = own(this.ir.permissions, input.permission) ? this.ir.permissions[input.permission] : undefined;
     const resource = rootRef(input.resource);
     if (binding === undefined) return { truth: 'deny', tree: explainNode(`${input.permission} is bound to no relation`, 'deny', 'permissions') };
-    if (binding.type !== resource.type) return { truth: 'deny', tree: explainNode(`${input.permission} applies to ${binding.type}, not ${resource.type}`, 'deny', `permissions.${input.permission}`) };
-    return this.asPrincipal(input.principal, [], 0, { ...input, resource }, binding);
+    const relation = relationOn(binding, resource.type);
+    if (relation === undefined) return { truth: 'deny', tree: explainNode(`${input.permission} applies to ${boundTypes(binding).join(', ')}, not ${resource.type}`, 'deny', `permissions.${input.permission}`) };
+    return this.asPrincipal(input.principal, [], 0, { ...input, resource }, { ...binding, type: resource.type, relation });
   }
 
   /** One level of the userset rewrite of `object#relation` (Zanzibar Expand). @throws TypeError for an unknown relation */
@@ -85,7 +90,7 @@ export class IREvaluator {
   /** Objects of `type` the check allows, sorted; see `objectCandidates` for what is enumerable. @throws IRLimitExceeded */
   async *listObjects(input: Omit<EvalInput, 'resource'> & { type: TypeName }): AsyncIterable<ObjectRef> {
     const binding = own(this.ir.permissions, input.permission) ? this.ir.permissions[input.permission] : undefined;
-    if (binding === undefined || binding.type !== input.type) return;
+    if (binding === undefined || relationOn(binding, input.type) === undefined) return;
     for (const resource of await objectCandidates(this.ir, this.tuples, input.principal, input.type, this.maxCalls)) {
       if ((await this.check({ ...input, resource })).truth === 'allow') yield resource;
     }
@@ -107,11 +112,13 @@ export class IREvaluator {
     if (FORBIDDEN_DELEGATES.has(delegate.type)) return { truth: 'deny', tree: explainNode(label, 'deny', 'principal.delegation') };
     if (hops >= this.maxDepth) return { truth: 'unknown', tree: explainNode(`${label}: delegation deeper than ${this.maxDepth}`, 'unknown', 'limit') };
     if (p.delegation === 'inherit') {
-      const r = await this.asPrincipal(delegate, applied, hops + 1, input, binding);
+      // The engine's runActor: the request's actor, else the request principal, however long the inherit chain.
+      const r = await this.asPrincipal(delegate, applied, hops + 1, { ...input, actor: input.actor ?? p }, binding);
       return { truth: r.truth, tree: explainNode(`${label} (inherit)`, r.truth, 'principal.delegation', [r.tree]) };
     }
     const agent = await this.core(p, applied, input, binding);
-    const on = await this.asPrincipal(delegate, [], hops + 1, input, binding);
+    // The engine checks an intersect delegate as a request of its own, which names no actor.
+    const on = await this.asPrincipal(delegate, [], hops + 1, { ...input, actor: undefined }, binding);
     const truth = and3(agent.truth, on.truth);
     return { truth, tree: explainNode(`${label} (intersect)`, truth, 'principal.delegation', [agent.tree, on.tree]) };
   }
@@ -127,7 +134,7 @@ export class IREvaluator {
       if (ceiling.truth === 'deny') return { truth: 'deny', tree: explainNode(label, 'deny', `permissions.${input.permission}`, children) };
       bound = ceiling.truth;
     }
-    const walker = new Walker({ ir: this.ir, tuples: this.tuples, caveats: this.caveats, input: { principal: p, permission: input.permission, resource: input.resource, context: input.context, at }, maxDepth: this.maxDepth, maxCalls: this.maxCalls, blocked: this.blockedRoles(ceilings) });
+    const walker = new Walker({ ir: this.ir, tuples: this.tuples, caveats: this.caveats, input: { principal: p, actor: input.actor, permission: input.permission, resource: input.resource, context: input.context, at }, maxDepth: this.maxDepth, maxCalls: this.maxCalls, blocked: this.blockedRoles(ceilings) });
     try {
       const step = await walker.node(input.resource, binding.relation, 0);
       children.push(step.node);
@@ -198,4 +205,16 @@ function rootRef(r: EvalInput['resource']): ObjectRef {
   if (r.type === GLOBAL_TYPE && (r.id === undefined || r.id === GLOBAL_OBJECT.id)) return GLOBAL_OBJECT;
   if (typeof r.id !== 'string' || r.id === '') throw new TypeError(`IREvaluator checks one object; ${r.type} has no id`);
   return { type: r.type, id: r.id };
+}
+
+// The engine's gate stops at the same depth (principal-gate.ts).
+const MAX_CHAIN = 64;
+
+/** The engine's `authz.principals.companions: 'refuse'` gate: the principal or one of its onBehalfOf chain carries companions. */
+function carriesCompanions(p: PrincipalFacts): boolean {
+  let hops = 0;
+  for (let f: PrincipalFacts | undefined = p; f !== undefined; f = f.onBehalfOf) {
+    if (hops++ > MAX_CHAIN || (f.companions?.length ?? 0) > 0) return true;
+  }
+  return false;
 }

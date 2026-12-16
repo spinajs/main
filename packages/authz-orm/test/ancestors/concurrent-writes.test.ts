@@ -331,6 +331,20 @@ describe('concurrent writes of one subtree', function () {
         expect(verify).to.deep.equal([]);
       });
 
+      // The move must open its MySQL snapshot after its lock waits, or its check that o5 exists reads from before o5 did.
+      it('a move of a row under a parent another transaction is still inserting links it and its children to that parent', async () => {
+        const Org = (await db.define({ name: 'Org', columns: {}, decorate: (c) => AccessResource('org')(c) }, dialect)) as M;
+        await Org.insert([{ id: 'o1' }, { id: 'o2' }]);
+        const r = await interleave(() => Org.insert({ id: 'o5' }), () => Project.update({ org_id: 'o5' }).where('id', 'p1'));
+        const links = LINKS_OF(await ancestorLinks(driver), 'project:p1', 'task:t1');
+        const verify = await drift();
+        report(`${dialect} move under a parent being inserted: waited ${r.waited}, ${r.ms} ms, links ${JSON.stringify(links)}, verify ${JSON.stringify(verify)}`);
+        expectBoth(r);
+        expect(r.waited, 'the move waits for the insert').to.equal(true);
+        expect(links).to.deep.equal(['project:p1>org:o5@1', 'task:t1>org:o5@2', 'task:t1>project:p1@1']);
+        expect(verify).to.deep.equal([]);
+      });
+
       it('D1: two transactions each insert a child under p1, then update p1: both commit', async () => {
         const r = await bothStepped(
           stepped(() => Task.insert({ id: 't5', project_id: 'p1' }), () => Project.update({ title: 'a' }).where('id', 'p1')),
@@ -412,6 +426,19 @@ describe('concurrent writes of one subtree', function () {
           expect(verify).to.deep.equal(['task: missing task:x1>org:o1@2', 'task: missing task:x1>project:p9@1', 'task: 2 missing, 0 extra, 0 wrong depth']);
         });
 
+        // As RR-race, for a move: the snapshot predates the new parent, so the moved row and the rows below it lose every link above it (known limit).
+        it('RR-move: a move under a parent another transaction is inserting leaves the moved rows without links above it', async () => {
+          const Org = (await db.define({ name: 'Org', columns: {}, decorate: (c) => AccessResource('org')(c) }, dialect)) as M;
+          await Org.insert([{ id: 'o1' }, { id: 'o2' }]);
+          const r = await interleave(() => Org.insert({ id: 'o5' }), readFirst(() => Project.update({ org_id: 'o5' }).where('id', 'p1')));
+          const links = LINKS_OF(await ancestorLinks(driver), 'project:p1', 'task:t1');
+          const verify = await drift();
+          report(`${dialect} RR-move: waited ${r.waited}, links ${JSON.stringify(links)}, verify ${JSON.stringify(verify)}`);
+          expectBoth(r);
+          expect(links).to.deep.equal(['task:t1>project:p1@1']);
+          expect(verify).to.deep.equal(['project: missing project:p1>org:o5@1', 'project: 1 missing, 0 extra, 0 wrong depth', 'task: missing task:t1>org:o5@2', 'task: missing task:t2>org:o5@2', 'task: 2 missing, 0 extra, 0 wrong depth']);
+        });
+
         // The transaction's snapshot predates the delete it waited for: a link to the deleted id only, which grants nothing (known limit).
         it('RR-3: insert under a parent another transaction deletes keeps a link to its id only', async () => {
           const r = await interleave(() => Project.destroy('p1'), readFirst(() => Task.insert({ id: 't3', project_id: 'p1' })));
@@ -447,7 +474,7 @@ describe('concurrent writes of one subtree', function () {
           deleteParentWithChildren: await count(() => Project.destroy('p1')),
           writeWithoutParentWork: await count(() => Task.update({ title: 'z' }).where('id', 't3')),
         };
-        expect(counts).to.deep.equal({ insertUnderParent: 15, moveLeaf: 22, moveParentWithChildren: 25, deleteParentWithChildren: 13, writeWithoutParentWork: 1 });
+        expect(counts).to.deep.equal({ insertUnderParent: 15, moveLeaf: 21, moveParentWithChildren: 24, deleteParentWithChildren: 13, writeWithoutParentWork: 1 });
       });
 
       it('a write fails, and changes nothing, when authz_resource_lock is missing', async () => {

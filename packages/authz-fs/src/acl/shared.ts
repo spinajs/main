@@ -12,7 +12,8 @@ import { sha256 } from '@spinajs/util/crypto';
 import { checkFsName } from '../checks.js';
 import { FileAclStore } from './store.js';
 
-// Internal to the ACL stores, the relation and the middleware; the barrel exports the two constants only.
+// Internal to the ACL stores, the relation and the middleware; the barrel also exports the path chain, the path hash and
+// the subject of a key, which decision replay reads rows with.
 
 export const FS_ACL_TABLE = 'fs_acl';
 

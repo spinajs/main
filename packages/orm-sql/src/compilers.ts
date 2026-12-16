@@ -3,13 +3,12 @@
 /* eslint-disable @typescript-eslint/no-empty-interface */
 /* eslint-disable prettier/prettier */
 import { InvalidOperation, InvalidArgument, MethodNotImplemented, NotSupported } from '@spinajs/exceptions';
-import { ColumnMethodStatement, ORM_DB_VALUE_CONVERTERS, SessionSettingsQueryBuilder, SessionSettingsQueryCompiler, LimitBuilder, DropTableQueryBuilder, AlterColumnQueryBuilder, TableCloneQueryCompiler, ColumnStatement, OnDuplicateQueryBuilder, IJoinCompiler, DeleteQueryBuilder, IColumnsBuilder, IColumnsCompiler, ICompilerOutput, ILimitBuilder, LimitQueryCompiler, IGroupByCompiler, InsertQueryBuilder, IOrderByBuilder, IWhereBuilder, IWhereCompiler, OrderByBuilder, QueryBuilder, SelectQueryBuilder, UpdateQueryBuilder, SelectQueryCompiler, TableQueryCompiler, TableQueryBuilder, ColumnQueryBuilder, ColumnQueryCompiler, RawQuery, IQueryBuilder, OrderByQueryCompiler, OnDuplicateQueryCompiler, IJoinBuilder, IndexQueryCompiler, IndexQueryBuilder, IRecursiveCompiler, IWithRecursiveBuilder, ForeignKeyBuilder, ForeignKeyQueryCompiler, IGroupByBuilder, AlterTableQueryBuilder, CloneTableQueryBuilder, AlterTableQueryCompiler, ColumnAlterationType, AlterColumnQueryCompiler, TableAliasCompiler, DropTableCompiler, ValueConverter, DropEventQueryBuilder, EventQueryBuilder, EventQueryCompiler, DropEventQueryCompiler, LiteralQuoter, WhereStatement, IHavingCompiler, LazyQueryStatement, IQueryStatement, IQueryStatementResult, WhereBoolean, RawSchemaQueryCompiler, RawSchemaQueryBuilder, DropViewQueryBuilder, DropViewCompiler, IdentifierQuoter, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, SqlExpressions, extractModelDescriptor, pkColumns, pkGeneration, asExecutionBuild } from '@spinajs/orm';
-import { use } from 'typescript-mix';
+import { ColumnMethodStatement, ORM_DB_VALUE_CONVERTERS, SessionSettingsQueryBuilder, SessionSettingsQueryCompiler, LimitBuilder, DropTableQueryBuilder, AlterColumnQueryBuilder, TableCloneQueryCompiler, ColumnStatement, OnDuplicateQueryBuilder, IJoinCompiler, DeleteQueryBuilder, IColumnsBuilder, IColumnsCompiler, ICompilerOutput, ILimitBuilder, LimitQueryCompiler, IGroupByCompiler, InsertQueryBuilder, IOrderByBuilder, IWhereBuilder, IWhereCompiler, OrderByBuilder, QueryBuilder, SelectQueryBuilder, UpdateQueryBuilder, SelectQueryCompiler, TableQueryCompiler, TableQueryBuilder, ColumnQueryBuilder, ColumnQueryCompiler, RawQuery, IQueryBuilder, OrderByQueryCompiler, OnDuplicateQueryCompiler, IJoinBuilder, IndexQueryCompiler, IndexQueryBuilder, IRecursiveCompiler, IWithRecursiveBuilder, ForeignKeyBuilder, ForeignKeyQueryCompiler, IGroupByBuilder, AlterTableQueryBuilder, CloneTableQueryBuilder, AlterTableQueryCompiler, ColumnAlterationType, AlterColumnQueryCompiler, TableAliasCompiler, DropTableCompiler, ValueConverter, DropEventQueryBuilder, EventQueryBuilder, EventQueryCompiler, DropEventQueryCompiler, LiteralQuoter, WhereStatement, IHavingCompiler, LazyQueryStatement, IQueryStatement, IQueryStatementResult, WhereBoolean, RawSchemaQueryCompiler, RawSchemaQueryBuilder, DropViewQueryBuilder, DropViewCompiler, CreatePolicyCompiler, CreatePolicyQueryBuilder, DropPolicyCompiler, DropPolicyQueryBuilder, RowSecurityCompiler, RowSecurityQueryBuilder, IdentifierQuoter, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, SqlExpressions, extractModelDescriptor, pkColumns, pkGeneration, asExecutionBuild } from '@spinajs/orm';import { use } from 'typescript-mix';
 import { NewInstance, Inject, Container, IContainer, Autoinject } from '@spinajs/di';
 import _ from 'lodash';
 import { inlineBindings } from './literals.js';
 import { JoinStatement, quoterOf } from '@spinajs/orm';
-import type { JoinMiddlewareLists, ModelBase } from '@spinajs/orm';
+import type { IColumnDescriptor, JoinMiddlewareLists, ModelBase } from '@spinajs/orm';
 import type { Constructor } from '@spinajs/di';
 
 /**
@@ -610,7 +609,15 @@ export class SqlUpdateQueryCompiler extends SqlQueryCompiler<UpdateQueryBuilder<
     super(builder, _container);
   }
 
+  /** The where compiler leaves an aggregate condition for HAVING, which an update has not: it would be dropped. */
+  protected refuseAggregateConditions(): void {
+    if (this._builder.Statements.some((s) => 'IsAggregate' in s && s.IsAggregate === true)) {
+      throw new InvalidArgument(`update of ${this._builder.Table} cannot take an aggregate column condition: it has no HAVING`);
+    }
+  }
+
   public compile(): ICompilerOutput {
+    this.refuseAggregateConditions();
     const table = this.table();
     const set = this.set();
     const where = this.where(this._builder);
@@ -684,7 +691,15 @@ export class SqlDeleteQueryCompiler extends SqlQueryCompiler<DeleteQueryBuilder<
     super(builder, _container);
   }
 
+  /** The where compiler leaves an aggregate condition for HAVING, which a delete has not: it would be dropped. */
+  protected refuseAggregateConditions(): void {
+    if (this._builder.Statements.some((s) => 'IsAggregate' in s && s.IsAggregate === true)) {
+      throw new InvalidArgument(`delete of ${this._builder.Table} cannot take an aggregate column condition: it has no HAVING`);
+    }
+  }
+
   public compile() {
+    this.refuseAggregateConditions();
     const _bindings = [];
     const _from = this.from();
     const _limit = this.limit();
@@ -836,8 +851,16 @@ export class SqlIndexQueryCompiler extends IndexQueryCompiler {
 
     return {
       bindings: [],
-      expression: `CREATE ${this._builder.Unique ? 'UNIQUE ' : ''}INDEX ${this.Quoter.quote(this._builder.Name)} ON ${this.Quoter.quote(this._builder.Table)} (${this._builder.Columns.map((c) => this.Quoter.quote(c)).join(',')});`,
+      expression: `CREATE ${this._builder.Unique ? 'UNIQUE ' : ''}INDEX ${this.Quoter.quote(this._builder.Name)} ON ${this.Quoter.quote(this._builder.Table)} (${this._builder.Columns.map((c) => this.Quoter.quote(c)).join(',')})${this._nullsNotDistinct()};`,
     };
+  }
+
+  /** A dialect whose profile declares `nullsNotDistinct` overrides this; elsewhere a plain index would let NULL members duplicate. */
+  protected _nullsNotDistinct(): string {
+    if (this._builder.NullsNotDistinct) {
+      throw new NotSupported(`index ${this._builder.Name}: this dialect cannot create a unique index with NULLS NOT DISTINCT`);
+    }
+    return '';
   }
 
   /** MySQL and MSSQL name the table; dialects with schema-wide index names override. */
@@ -918,9 +941,53 @@ export class SqlInsertQueryCompiler extends SqlQueryCompiler<InsertQueryBuilder>
     return 'NULL';
   }
 
+  /**
+   * Whether this insert is a row of no column of a model whose every column is a key the database generates. Such a
+   * row is all defaults, which the dialect spells without a column list ({@link keyOnlyColumns}, {@link keyOnlyValues}).
+   * A row of no column of any other model lost its values, so it stays refused.
+   */
+  protected isKeyOnlyRow(): boolean {
+    // Not every dialect takes an upsert clause after DEFAULT VALUES (SQLite does not).
+    if (this.keptColumnIndices().length !== 0 || this._builder.Update) {
+      return false;
+    }
+
+    const descriptor = this._builder.Model ? extractModelDescriptor(this._builder.Model) : null;
+    if (!descriptor) {
+      return false;
+    }
+
+    // Every @Primary() defaults to 'auto' generation, so only the table schema tells whether the database fills the column.
+    const filledByDatabase = (c: IColumnDescriptor) => pkGeneration(descriptor, c.Name) === 'auto' && (c.AutoIncrement || (c.DefaultValue !== undefined && c.DefaultValue !== null));
+    const columns = descriptor.Columns.filter((c) => !c.Virtual && !c.Ignore);
+    if (columns.length === 0 || !columns.every((c) => pkColumns(descriptor).includes(c.Name) && filledByDatabase(c))) {
+      return false;
+    }
+
+    // Not every dialect takes several DEFAULT VALUES rows in one statement (PostgreSQL, MSSQL and SQLite do not).
+    if (this._builder.Values.length > 1) {
+      throw new InvalidArgument(`an insert of ${this._builder.Values.length} rows of ${descriptor.TableName}, whose only column is a generated key, needs one statement per row: insert them one by one`);
+    }
+
+    return true;
+  }
+
+  /** The column list of a {@link isKeyOnlyRow} insert: none, as `DEFAULT VALUES` takes no list. */
+  protected keyOnlyColumns(): string {
+    return '';
+  }
+
+  protected keyOnlyValues(): string {
+    return 'DEFAULT VALUES';
+  }
+
   protected values() {
     if (this._builder.Values.length === 0) {
       throw new InvalidArgument('values count invalid');
+    }
+
+    if (this.isKeyOnlyRow()) {
+      return { bindings: [], data: this.keyOnlyValues() };
     }
 
     const kept = this.keptColumnIndices();
@@ -972,6 +1039,10 @@ export class SqlInsertQueryCompiler extends SqlQueryCompiler<InsertQueryBuilder>
   }
 
   protected columns() {
+    if (this.isKeyOnlyRow()) {
+      return this.keyOnlyColumns();
+    }
+
     const columns = this.keptColumnIndices()
       .map((i) => {
         // eslint-disable-next-line security/detect-object-injection
@@ -1643,6 +1714,43 @@ export class UnsupportedSessionSettingsCompiler extends SessionSettingsQueryComp
 
   public compile(): ICompilerOutput {
     throw new NotSupported(`driver ${this.builder.Driver.Options.Driver} has no transaction-local session settings (${Object.keys(this.builder.Settings).join(', ')})`);
+  }
+}
+
+function noPolicies(builder: CreatePolicyQueryBuilder | DropPolicyQueryBuilder): NotSupported {
+  return new NotSupported(`driver ${builder.Driver.Options.Driver} has no row level security policies (${builder.Name} on ${builder.Table})`);
+}
+
+@NewInstance()
+export class UnsupportedCreatePolicyCompiler extends CreatePolicyCompiler {
+  constructor(protected builder: CreatePolicyQueryBuilder) {
+    super();
+  }
+
+  public compile(): ICompilerOutput {
+    throw noPolicies(this.builder);
+  }
+}
+
+@NewInstance()
+export class UnsupportedDropPolicyCompiler extends DropPolicyCompiler {
+  constructor(protected builder: DropPolicyQueryBuilder) {
+    super();
+  }
+
+  public compile(): ICompilerOutput {
+    throw noPolicies(this.builder);
+  }
+}
+
+@NewInstance()
+export class UnsupportedRowSecurityCompiler extends RowSecurityCompiler {
+  constructor(protected builder: RowSecurityQueryBuilder) {
+    super();
+  }
+
+  public compile(): ICompilerOutput {
+    throw new NotSupported(`driver ${this.builder.Driver.Options.Driver} has no row level security (${this.builder.Table})`);
   }
 }
 

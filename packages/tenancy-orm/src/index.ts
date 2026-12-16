@@ -1,12 +1,18 @@
-import './once.js';
-
 export { Tenant, registerTenantModel } from './decorators.js';
-export { tenantModelOf, tenantModelOfTable, tenantModels } from './registry.js';
-export type { TenantIsolation, TenantModelEntry, TenantModelOptions } from './registry.js';
+export { TENANT_MODEL_DECLARED, TenantModels } from './tenant-models.js';
+export type { TenantDeclaration } from './tenant-models.js';
+export type { TenantIsolation, TenantModelEntry, TenantModelOptions } from './tenant-models.js';
 // Registers the schema of tenancy.orm.
 export { TENANCY_ORM_CONFIGURATION_SCHEMA, TENANCY_ORM_DEFAULTS } from './schema.js';
 // Registers TenantScopeMiddleware as a QueryMiddleware.
 export { TenantScopeMiddleware } from './middleware.js';
+// Registers TenantConnectionRouter as the ConnectionRouter of the Orm and TenantPlacementMiddleware as a QueryMiddleware.
+export { TenantConnectionRouter, TenantPlacementMiddleware, placementName, tenantRouter } from './placements.js';
+export type { TenantPlacementConnection } from './placements.js';
+// Reads the columns of schema-mode models once an Orm has resolved.
+export { placedModels, refreshPlacedColumns, warmPlacedColumns } from './placed-columns.js';
+// Registers TenantJoinMiddleware as a QueryMiddleware.
+export { TenantJoinMiddleware } from './joins.js';
 // Registers TenantInsertHook as a ModelHook of @spinajs/orm.
 export { TenantInsertHook } from './insert-hook.js';
 // Registers `.acrossTenants()` on select, update and delete builders.
@@ -20,7 +26,7 @@ export { TenantSessionSettings, sendsTenantSettings } from './session.js';
 // Registers the scope-change guard of T4 with @spinajs/tenancy.
 export { stopTransactionScopeGuard } from './scope-guard.js';
 export { TENANCY_CONNECTION, TENANTS_TABLE } from './connection.js';
-export { TenantModel } from './models/TenantModel.js';
+export { TENANT_MODEL, TenantModel } from './models/TenantModel.js';
 export { Tenants_2026_11_16_00_00_00 } from './migrations/Tenants_2026_11_16_00_00_00.js';
 export { Tenants_2026_12_01_00_00_00 } from './migrations/Tenants_2026_12_01_00_00_00.js';
 export type { LifecycleExport, LifecycleFailure, LifecycleOperation, LifecycleOperationKind, TenantLifecycleState, TenantSuspension } from './lifecycle/state.js';
@@ -30,8 +36,12 @@ export type { ExportReport, ExportedModel, ExportedPart, MigrationReport, Tenant
 // Registers DefaultTenantLifecycle as the TenantLifecycle.
 export { DefaultTenantLifecycle } from './lifecycle/lifecycle.js';
 export type { LifecycleSteps, ProvisionPlan } from './lifecycle/lifecycle.js';
+export { TenantDomainService } from './lifecycle/domains.js';
+export { tenantSchemaOf } from './lifecycle/placement.js';
+// Registers SchemaTenantProvisioner as the TenantProvisioner.
+export { DELETED_SCHEMA_MARK, SchemaTenantProvisioner, TENANT_SCHEMA_MARK, TenantProvisioner } from './lifecycle/provisioner.js';
+export type { TenantSchemaDrop, TenantSchemaMark } from './lifecycle/provisioner.js';
 export { canTransition, isTenantState, nextStates } from './state-machine.js';
-export { toTenantRecord } from './records.js';
 export { TenantStateService } from './states.js';
 export { TenantSettingsService } from './settings.js';
 // Registers DbTenantRegistry as a TenantRegistry.

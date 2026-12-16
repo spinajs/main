@@ -67,7 +67,7 @@ export default defineConfig(
   },
   {
     // The O6 strict packages. typed-sql checks only files with an app.manifest.json between them and their package.json, which a library has not, so this is inert until one is built (A15).
-    files: ['packages/{scheduler,authz-rbac,authn-orm,upload,users,users-http,teams,authn-token,session-provider-db,authz-orm,authz-rebac,authn-webauthn,email-verification-orm,orm-http,orm-threading,audit-orm,tenancy-orm,orm-history,cache-orm}/src/**/*.ts'],
+    files: ['packages/{scheduler,authz-rbac,authn-orm,upload,users,users-http,teams,authn-token,session-provider-db,authz-orm,authz-rebac,authn-webauthn,email-verification-orm,orm-http,orm-threading,audit-orm,tenancy-orm,orm-history,cache-orm,privacy}/src/**/*.ts'],
     plugins: { '@spinajs/orm': orm },
     rules: { '@spinajs/orm/typed-sql': 'error' },
   },
@@ -85,6 +85,13 @@ export default defineConfig(
       complexity: ['error', { max: 15 }],
       'max-depth': ['error', 4],
       'max-nested-callbacks': ['error', 3],
+    },
+  },
+  {
+    // One TypeScript per compile: the engine and every compiler plugin take `ts` from @spinajs/compiler-api.
+    files: ['packages/compiler/src/**/*.ts', 'packages/*/src/compiler/**/*.ts'],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': ['error', { paths: [{ name: 'typescript', message: "Import { ts } from '@spinajs/compiler-api': a second copy of TypeScript numbers its syntax kinds differently.", allowTypeImports: false }] }],
     },
   },
   {

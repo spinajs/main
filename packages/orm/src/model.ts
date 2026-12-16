@@ -23,7 +23,8 @@ import { UnitOfWork } from './unit-of-work.js';
 import { quoterOf } from './quoting.js';
 import { registerModelBase } from './model-registry.js';
 import { columnToDb, hydratedKey, hydratedValue } from './column-values.js';
-import { assertUpdateKey, effectiveForeignKeys, refuseTargetWithoutKey, updateValues, writeBackRelationKeys } from './relation-keys.js';
+import { assertUpdateKey, effectiveForeignKeys, insertValues, missingKeyColumns, updateValues, writeBackRelationKeys } from './relation-keys.js';
+import { columnRestore, guardRelationKeys } from './write-guards.js';
 import { rowHooks, withRowHooks } from './model-hook-runner.js';
 import type { RowHooks } from './model-hook-runner.js';
 import { modelDriver } from './model-driver.js';
@@ -67,6 +68,11 @@ export function updateModelDescriptor(targetOrForward: any, callback: (descripto
   callback(descriptor);
 }
 
+// Orm.resolve() installs the static mixins only on the models registered by then, so a later one keeps these stubs.
+function notRegistered(model: { name: string }, method: string): OrmException {
+  return new OrmException(`${model.name}.${method}(): the Orm has not installed the model methods of ${model.name}; decorate it with @Model(), import it before DI.resolve(Orm) and await that resolve before the call`);
+}
+
 export class ModelBase<M = unknown> implements IModelBase {
   private _container: IContainer;
 
@@ -74,7 +80,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    * Diff baseline: a value copy of every persisted column, taken when the row was last read
    * from or written to the database. `null` means the row has never been in the database, which
    * is what classifies it as an INSERT - not the presence of a primary key, because
-   * `setDefaults()` pre-fills @Uuid keys on construction. Written only by `takeSnapshot()` and
+   * `setDefaults()` pre-fills `uuid`-generated keys (`@Primary({ generated: 'uuid' })`) on construction. Written only by `takeSnapshot()` and
    * `clearSnapshot()`.
    */
   private __snapshot__: IModelSnapshot | null = null;
@@ -265,7 +271,7 @@ export class ModelBase<M = unknown> implements IModelBase {
   /**
    * `true` until the row has been in the database: the diff baseline is `null`. This is what
    * classifies the model as an INSERT - not the presence of a primary key, because
-   * `setDefaults()` pre-fills @Uuid keys on construction.
+   * `setDefaults()` pre-fills `uuid`-generated keys (`@Primary({ generated: 'uuid' })`) on construction.
    */
   public get IsNew(): boolean {
     return this.__snapshot__ === null;
@@ -384,25 +390,25 @@ export class ModelBase<M = unknown> implements IModelBase {
   }
 
   public static getModelDescriptor(): IModelDescriptor {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'getModelDescriptor');
   }
 
   public static getRelationDescriptor(_relation: string): IRelationDescriptor {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'getRelationDescriptor');
   }
 
   /**
    * Clears all data in table
    */
   public static truncate() {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'truncate');
   }
 
   /**
    * Get all data from db
    */
   public static all<T extends typeof ModelBase>(this: T, _page?: number, _perPage?: number): SelectQueryBuilder<Array<InstanceType<T>>> {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'all');
   }
 
   /**
@@ -410,8 +416,8 @@ export class ModelBase<M = unknown> implements IModelBase {
    *
    * @param _data - data to insert
    */
-  public static insert<T extends typeof ModelBase>(this: T, _data: InstanceType<T> | Partial<InstanceType<T>> | PickRelations<T> | Array<InstanceType<T>> | Array<Partial<InstanceType<T>>>, _insertBehaviour: InsertBehaviour = InsertBehaviour.None): InsertQueryBuilder {
-    throw new Error('Not implemented');
+  public static insert<T extends typeof ModelBase>(this: T, _data: InstanceType<T> | Partial<InstanceType<T>> | PickRelations<T> | Array<InstanceType<T>> | Array<Partial<InstanceType<T>>>, _insertBehaviour: InsertBehaviour = InsertBehaviour.None): Promise<IUpdateResult> {
+    throw notRegistered(this, 'insert');
   }
 
   /**
@@ -429,7 +435,7 @@ export class ModelBase<M = unknown> implements IModelBase {
   public static where<T extends typeof ModelBase>(this: T, statement: Wrap): ISelectQueryBuilder<Array<InstanceType<T>>> & T['_queryScopes'];
   public static where<T extends typeof ModelBase>(this: T, column: WhereCatchAllColumn<InstanceType<T>> | boolean | WhereFunction<InstanceType<T>> | RawQuery | PartialArray<InstanceType<T>> | Wrap | (OrmStrict extends true ? never : PickRelations<T>), operator?: WhereOperator<Op | SqlOperator>, value?: any): ISelectQueryBuilder<Array<InstanceType<T>>> & T['_queryScopes'];
   public static where<T extends typeof ModelBase>(this: T, _column: unknown, _operator?: unknown, _value?: unknown): ISelectQueryBuilder<Array<InstanceType<T>>> & T['_queryScopes'] {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'where');
   }
 
   /**
@@ -438,14 +444,14 @@ export class ModelBase<M = unknown> implements IModelBase {
    * @param _data - data to set
    */
   public static update<T extends typeof ModelBase>(this: T, _data: Partial<InstanceType<T>>): UpdateQueryBuilder<InstanceType<T>> & T['_queryScopes'] {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'update');
   }
 
   /**
    * Tries to find all models with given primary keys
    */
   public static find<T extends typeof ModelBase>(this: T, _pks: any[]): Promise<Array<InstanceType<T>>> {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'find');
   }
 
   /**
@@ -455,7 +461,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    */
   public static first<T extends typeof ModelBase>(this: T, callback?: (builder: IWhereBuilder<InstanceType<T>> & T['_queryScopes']) => void): Promise<InstanceType<T>>;
   public static first<T extends typeof ModelBase>(this: T): Promise<InstanceType<T>> {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'first');
   }
 
   /**
@@ -465,7 +471,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    */
   public static last<T extends typeof ModelBase>(this: T, callback?: (builder: IWhereBuilder<InstanceType<T>> & T['_queryScopes']) => void): Promise<InstanceType<T>>;
   public static last<T extends typeof ModelBase>(this: T): Promise<InstanceType<T>> {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'last');
   }
 
   /**
@@ -473,7 +479,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    */
   public static newest<T extends typeof ModelBase>(this: T, callback?: (builder: IWhereBuilder<InstanceType<T>> & T['_queryScopes']) => void): Promise<InstanceType<T>>;
   public static newest<T extends typeof ModelBase>(this: T): Promise<InstanceType<T>> {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'newest');
   }
 
   /**
@@ -481,7 +487,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    */
   public static oldest<T extends typeof ModelBase>(this: T, callback?: (builder: IWhereBuilder<InstanceType<T>> & T['_queryScopes']) => void): Promise<InstanceType<T>>;
   public static oldest<T extends typeof ModelBase>(this: T): Promise<InstanceType<T>> {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'oldest');
   }
 
   /**
@@ -489,14 +495,14 @@ export class ModelBase<M = unknown> implements IModelBase {
    */
   public static count<T extends typeof ModelBase>(this: T, callback?: (builder: IWhereBuilder<InstanceType<T>> & T['_queryScopes']) => void): Promise<number>;
   public static count<T extends typeof ModelBase>(this: T): Promise<number> {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'count');
   }
 
   /**
    * Tries to find all models in db. If not all exists, throws exception
    */
   public static findOrFail<T extends typeof ModelBase>(this: T, _pks: any[]): Promise<Array<InstanceType<T>>> {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'findOrFail');
   }
 
   /**
@@ -504,7 +510,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    *
    */
   public static get<T extends typeof ModelBase>(this: T, _pk: any): Promise<InstanceType<T>> {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'get');
   }
 
   /**
@@ -512,7 +518,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    *
    */
   public static getOrFail<T extends typeof ModelBase>(this: T, _pk: any): Promise<InstanceType<T>> {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'getOrFail');
   }
 
   /**
@@ -521,7 +527,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    * NOTE: it checks for unique fields constraint
    */
   public static getOrNew<T extends typeof ModelBase>(this: T, _data?: Partial<InstanceType<T>>): Promise<InstanceType<T>> {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'getOrNew');
   }
 
   /**
@@ -529,7 +535,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    * that dont need full ORM model to involve, or other non standard operations eg. joins or raw data queries based on this model
    */
   public static query<T extends typeof ModelBase>(this: T): ISelectQueryBuilder<Array<InstanceType<T>>> & T['_queryScopes'] {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'query');
   }
 
   /**
@@ -539,7 +545,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    * @param _owner - owner model
    */
   public static populate<R extends typeof ModelBase>(_relation: string, _owner: ModelBase | number | string): ISelectQueryBuilder<Array<InstanceType<R>>> & R['_queryScopes'] {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'populate');
   }
 
   /**
@@ -547,7 +553,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    *
    */
   public static select<T extends typeof ModelBase>(this: T): ISelectQueryBuilder<Array<InstanceType<T>>> & T['_queryScopes'] {
-    throw new Error('Method not implemented.');
+    throw notRegistered(this, 'select');
   }
 
   /**
@@ -558,7 +564,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    * @param data - model width data to check
    */
   public static getOrCreate<T extends typeof ModelBase>(this: T, _pk: string | number | null, _data?: Partial<InstanceType<T>>): Promise<InstanceType<T>> {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'getOrCreate');
   }
 
   /**
@@ -567,7 +573,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    * @param  data - initial model data
    */
   public static create<T extends typeof ModelBase>(this: T, _data: Partial<InstanceType<T>>): Promise<InstanceType<T>> {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'create');
   }
 
   /**
@@ -577,22 +583,22 @@ export class ModelBase<M = unknown> implements IModelBase {
    * @param pk - primary key or keys
    */
   public static destroy<T extends typeof ModelBase>(this: T, _pk?: any | any[]): DeleteQueryBuilder<InstanceType<T>> & T['_queryScopes'] {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'destroy');
   }
 
   /**
    * Checks if model exists in db
    */
   public static exists(): Promise<boolean> {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'exists');
   }
 
   public static whereExists<R extends typeof ModelBase, T extends typeof ModelBase>(this: T, _qOrR: string | ISelectQueryBuilder<T>, _func?: WhereFunction<InstanceType<R>>): ISelectQueryBuilder<Array<InstanceType<T>>> {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'whereExists');
   }
 
   public static whereNotExists<R extends typeof ModelBase, T extends typeof ModelBase>(this: T, _qOrR: string | ISelectQueryBuilder<T>, _func?: WhereFunction<InstanceType<R>>): ISelectQueryBuilder<Array<InstanceType<T>>> {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'whereNotExists');
   }
 
   /**
@@ -601,7 +607,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    * Resolves with whatever the callback returned.
    */
   public static transaction<T extends typeof ModelBase, R>(this: T, _callback: (trx: OrmDriver) => Promise<R>, _options?: ITransactionOptions): Promise<R> {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'transaction');
   }
 
   constructor(data?: Partial<M>) {
@@ -807,13 +813,12 @@ export class ModelBase<M = unknown> implements IModelBase {
    * deletes enitt from db. If model have SoftDelete decorator, model is marked as deleted
    */
   public async destroy() {
-    // A composite key is a tuple, and a tuple is ALWAYS truthy - so the old `!pk` guard
-    // would happily issue a DELETE for a model whose key columns are still unset.
-    const pk = this.PrimaryKeyValue;
-    const missing = Array.isArray(pk) ? pk.some((v) => v === null || v === undefined) : !pk;
-    if (missing) {
+    const keys = pkColumns(this.ModelDescriptor!);
+    if (keys.length === 0 || missingKeyColumns(this, keys).length !== 0) {
       return;
     }
+
+    const pk = this.PrimaryKeyValue;
 
     const query = (this.constructor as typeof ModelBase).destroy(pk) as unknown as DeleteQueryBuilder<ModelBase> | UpdateQueryBuilder<ModelBase>;
     query.Context.instanceWrite = true;
@@ -865,8 +870,6 @@ export class ModelBase<M = unknown> implements IModelBase {
   }
 
   private async archiveRow(): Promise<IUpdateResult> {
-    refuseTargetWithoutKey(this, 'update');
-
     const archivedAt = this.ModelDescriptor!.Archived.ArchivedAt;
     const previous: unknown = Reflect.get(this, archivedAt);
     Reflect.set(this, archivedAt, DateTime.utc());
@@ -881,7 +884,9 @@ export class ModelBase<M = unknown> implements IModelBase {
     const lock = versionLock(this);
     const { query } = this.createUpdateQuery();
     query.Context.instanceWrite = true;
+    guardRelationKeys(query, [this], 'update');
     query.update(withVersion(lock, values));
+    query.Context.writeHints = modelWriteHints(this, columns);
     wherePk(query, this.ModelDescriptor!, this.PrimaryKeyValue);
     whereVersion(lock, query);
 
@@ -933,8 +938,8 @@ export class ModelBase<M = unknown> implements IModelBase {
     return await withRowHooks(rowHooks('update', 'instance', driver, [this]), driver, () => this.updateRow());
   }
 
-  /** The changed columns but the key and the version column. */
-  private pendingColumns(): string[] {
+  /** The changed columns but the key and the version column: what update() writes. */
+  protected pendingColumns(): string[] {
     const lock = versionLock(this);
     const keyColumns = this.ModelDescriptor!.PrimaryKey ?? [];
     return this.changeSet()
@@ -955,9 +960,8 @@ export class ModelBase<M = unknown> implements IModelBase {
       return result;
     }
 
-    refuseTargetWithoutKey(this, 'update');
-
     const updatedAt = this.ModelDescriptor!.Timestamps.UpdatedAt;
+    const restoreStamp = updatedAt ? columnRestore([this], [updatedAt]) : undefined;
     if (updatedAt) {
       (this as ModelBase & Record<string, unknown>)[updatedAt] = DateTime.utc();
       if (!changed.includes(updatedAt)) {
@@ -965,8 +969,7 @@ export class ModelBase<M = unknown> implements IModelBase {
       }
     }
 
-    // A change toSql() does not write ( an undefined property on sqlite, an undefined foreign key whose
-    // relation holds nothing ) leaves nothing to write either.
+    // A relation-managed key set to undefined is written by neither toSql() nor updateValues(): nothing to write.
     const values = withVersion(lock, updateValues(this, changed));
     if (Object.keys(values).length === 0) {
       return result;
@@ -974,6 +977,7 @@ export class ModelBase<M = unknown> implements IModelBase {
 
     const { query } = this.createUpdateQuery();
     query.Context.instanceWrite = true;
+    guardRelationKeys(query, [this], 'update', restoreStamp);
     query.update(values);
     query.Context.writeHints = modelWriteHints(this, changed);
     wherePk(query, this.ModelDescriptor!, this.PrimaryKeyValue);
@@ -1005,13 +1009,13 @@ export class ModelBase<M = unknown> implements IModelBase {
     // without touching the database.
     generateClientSideKeys(this, this.ModelDescriptor!);
     assertAssignedKeys(this, this.ModelDescriptor!);
-    refuseTargetWithoutKey(this, 'insert');
     const undoVersion = startVersion(this);
 
     const { query, description } = this.createInsertQuery();
     query.Context.instanceWrite = true;
     const sResponseMapper = query.Container.resolve(ServerResponseMapper);
-    const values = this.toSql();
+    const values = insertValues(this);
+    guardRelationKeys(query, [this], 'insert');
 
     switch (insertBehaviour) {
       case InsertBehaviour.InsertOrIgnore:
@@ -1033,7 +1037,7 @@ export class ModelBase<M = unknown> implements IModelBase {
       query.returning(pkColumns(description));
     }
 
-    query.middleware({
+    query.attachMiddleware({
       afterQuery: (data: IInsertResult) => {
         // Do not overwrite a key the caller already supplied ( uuid / assigned strategies ).
         const key = lacksKey(this) ? sResponseMapper.insertedKeys(data, query)?.[0] : undefined;
@@ -1043,8 +1047,6 @@ export class ModelBase<M = unknown> implements IModelBase {
 
         return data;
       },
-      modelCreation: (): any => null,
-      afterHydration: (): any => null,
     });
 
     // Awaited here, not by the caller: the afterQuery middleware above backfills a generated key
@@ -1146,12 +1148,15 @@ export class ModelBase<M = unknown> implements IModelBase {
    * sets default values for model. values are taken from DB default column prop
    */
   protected setDefaults() {
+    const keys = this.ModelDescriptor!.PrimaryKey ?? [];
     this.ModelDescriptor!.Columns?.forEach((c) => {
       if (c.Ignore) {
         return;
       }
 
-      if (c.Uuid) {
+      // A `@Primary() @Uuid()` key is the database's to generate, whichever source the columns came from; an
+      // application-generated key is `@Primary({ generated: 'uuid' })`, filled by generateClientSideKeys() below.
+      if (c.Uuid && !keys.includes(c.Name)) {
         (this as any)[c.Name] = uuidv4();
       } else if (c.DefaultValue instanceof RawQuery) {
         // a server-side expression (postgres `gen_random_uuid()`, `CURRENT_TIMESTAMP`): left unset so the insert takes it
@@ -1208,7 +1213,8 @@ export class ModelBase<M = unknown> implements IModelBase {
 registerModelBase(ModelBase);
 
 
-// A composite key is a tuple, and a tuple is always truthy: check every part. Same trap as destroy().
+// A composite key is an always-truthy tuple: check every part. A scalar 0 or '' counts as missing here, unlike in
+// destroy(): MySQL generates a key for an AUTO_INCREMENT 0, and the mappers report a key only when the database made one.
 function lacksKey(model: ModelBase): boolean {
   const current: unknown = model.PrimaryKeyValue;
   return Array.isArray(current) ? current.some((v) => v === null || v === undefined) : !current;
@@ -1234,8 +1240,8 @@ function storesKeyAsGiven(model: ModelBase): boolean {
 
 /**
  * ON CONFLICT needs one arbiter: the key when the row carries it, else the single unique
- * column the row carries. Naming every unique column at once matches no single constraint on
- * postgres or sqlite. With several unique columns there is nothing to choose, so the old
+ * constraint the row carries. Naming every unique column at once matches no single constraint on
+ * postgres or sqlite. With several unique constraints there is nothing to choose, so the old
  * default stays: MySQL's ON DUPLICATE KEY ignores the target and keeps working there.
  */
 function _upsertTarget(row: any, description: IModelDescriptor): string[] | undefined {
@@ -1245,12 +1251,54 @@ function _upsertTarget(row: any, description: IModelDescriptor): string[] | unde
     return keys;
   }
 
-  const unique = description.Columns.filter((c) => c.Unique && !c.PrimaryKey && has(c.Name)).map((c) => c.Name);
-  if (unique.length > 1) {
+  return _businessKeyTarget((c) => Reflect.get(row, c), description);
+}
+
+/**
+ * The static upsert's arbiter: the single non-key unique constraint the row carries in full, also when it carries its
+ * key (an upsert by a business key), else the key. The untargeted form names the key too on postgres (which flags it
+ * `Unique`), and the key with a unique column matches no constraint on postgres or sqlite. A NULL member is carried
+ * only by a NULLS NOT DISTINCT constraint: any other never conflicts on it.
+ */
+function _businessKeyTarget(valueOf: (column: string) => unknown, description: IModelDescriptor): string[] | undefined {
+  const carries = (constraint: IUniqueConstraint) => constraint.columns.every((c) => valueOf(c) !== undefined && (valueOf(c) !== null || constraint.nullsNotDistinct));
+  // A redundant unique index on the columns of a UNIQUE is the same target.
+  const carried = _.uniqBy(_uniqueConstraints(description).filter(carries), (constraint) => JSON.stringify([...constraint.columns].sort()));
+  if (carried.length > 1) {
     return undefined;
   }
 
-  return unique.length === 1 ? unique : keys;
+  const keys = pkColumns(description);
+  return carried.length === 1 ? carried[0].columns : keys.length > 0 ? keys : undefined;
+}
+
+interface IUniqueConstraint {
+  columns: string[];
+  nullsNotDistinct: boolean;
+}
+
+/**
+ * The model's non-key unique constraints. A column of a composite UNIQUE is flagged `Unique` too, but alone it matches
+ * no constraint: its constraint is the set of the columns that name it in `UniqueConstraints`.
+ */
+function _uniqueConstraints(description: IModelDescriptor): IUniqueConstraint[] {
+  const named = new Map<string, IUniqueConstraint>();
+  const single: IUniqueConstraint[] = [];
+  for (const column of description.Columns) {
+    if (column.UniqueConstraints) {
+      for (const name of column.UniqueConstraints) {
+        const constraint = named.get(name) ?? { columns: [], nullsNotDistinct: column.NullsNotDistinct?.includes(name) === true };
+        constraint.columns.push(column.Name);
+        named.set(name, constraint);
+      }
+    } else if (column.Unique && !column.PrimaryKey) {
+      single.push({ columns: [column.Name], nullsNotDistinct: false });
+    }
+  }
+
+  // A constraint holding the whole key is implied by it: UNIQUE (TenantId, Id) is no business key.
+  const keys = pkColumns(description);
+  return [...single, ...[...named.values()].filter((constraint) => !(keys.length > 0 && keys.every((k) => constraint.columns.includes(k))))];
 }
 
 /**
@@ -1292,9 +1340,10 @@ function _applyInsertBehaviour(query: InsertQueryBuilder, description: IModelDes
     case InsertBehaviour.InsertOrIgnore:
       query.orIgnore();
       break;
-    case InsertBehaviour.InsertOrUpdate:
-      query.onDuplicate().update(_upsertColumns(query, description, values, row instanceof ModelBase ? row : undefined));
+    case InsertBehaviour.InsertOrUpdate: {
+      query.onDuplicate(_businessKeyTarget((c) => Reflect.get(values, c), description)).update(_upsertColumns(query, description, values, row instanceof ModelBase ? row : undefined));
       break;
+    }
     case InsertBehaviour.InsertOrReplace:
       query.orReplace();
       break;
@@ -1359,19 +1408,12 @@ function _prepareOrderBy(description: IModelDescriptor, query: IOrderByBuilder, 
 }
 
 
-/** `data` with every value whose column has a converter in its database form, as an insert converts it. */
-function _toColumnValues(data: Record<string, unknown>, descriptor: IModelDescriptor): Record<string, unknown> {
-  const values: Record<string, unknown> = {};
-
-  for (const [key, value] of Object.entries(data)) {
-    if (descriptor.Columns.find((c) => c.Name === key)?.Ignore) {
-      continue;
-    }
-
-    values[key] = columnToDb(descriptor, key, value);
-  }
-
-  return values;
+/**
+ * The keys of `data` that name neither a column nor a relation, bound as they are since no converter exists for them:
+ * a model whose table was missing when the Orm read it knows only its declared columns, and its static update writes the rest.
+ */
+function _undescribedValues(data: object, descriptor: IModelDescriptor): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(data).filter(([key, value]) => value !== undefined && !descriptor.Relations.has(key) && !descriptor.Columns.some((c) => c.Name === key)));
 }
 
 function _rowsOf(data: unknown): unknown[] {
@@ -1382,6 +1424,23 @@ function _rowsOf(data: unknown): unknown[] {
 function _markInstanceInsert(query: InsertQueryBuilder, instances: readonly ModelBase[], data: unknown): void {
   if (instances.length > 0 && instances.length === _rowsOf(data).length) {
     query.Context.instanceWrite = true;
+  }
+}
+
+/**
+ * Runs the key strategies over every row before any SQL is built, so a missing `assigned` key fails with a clear
+ * message instead of a NOT NULL violation. A refused row puts back the keys and versions the rows before it were given.
+ */
+function _startInsertRows(rows: readonly object[], description: IModelDescriptor, restoreRows: () => void): void {
+  try {
+    rows.forEach((row) => {
+      generateClientSideKeys(row, description);
+      assertAssignedKeys(row, description);
+      startVersionOf(description, row, row instanceof ModelBase);
+    });
+  } catch (err) {
+    restoreRows();
+    throw err;
   }
 }
 
@@ -1572,15 +1631,15 @@ export const MODEL_STATIC_MIXINS = staticMixins({
     return query;
   },
 
+  // No select('*') here: the column list only appends, so a later select('Id') would compile to `*,Id`;
+  // an empty list compiles to `*` anyway.
   select(): SelectQueryBuilder {
     const { query } = createQuery(this, SelectQueryBuilder);
-    query.select('*');
     return query;
   },
 
   where(column: string | boolean | WhereFunction<any> | RawQuery | Wrap | {}, operator?: Op | any, value?: any): SelectQueryBuilder {
     const { query } = createQuery(this, SelectQueryBuilder);
-    query.select('*');
 
     // where() reads the form from the argument count: a two-argument call must arrive as two.
     return arguments.length < 3 ? query.where(column, operator) : query.where(column, operator, value);
@@ -1591,8 +1650,14 @@ export const MODEL_STATIC_MIXINS = staticMixins({
       throw new OrmException(`use model::update() function to update model`);
     }
 
-    const { query, description } = createQuery(this, UpdateQueryBuilder);
-    const values = _toColumnValues(data, description);
+    const { query, description, container } = createQuery(this, UpdateQueryBuilder);
+    const converter = container.resolve(ObjectToSqlConverter);
+    const values = { ..._undescribedValues(data, description), ...(converter.toSql(data, description) as Record<string, unknown>) };
+    // An empty update stays refused by the compiler rather than becoming a write of the stamp alone.
+    const updatedAt = description.Timestamps?.UpdatedAt;
+    if (updatedAt && Object.keys(values).length !== 0 && !Object.prototype.hasOwnProperty.call(values, updatedAt)) {
+      Object.assign(values, converter.toSql({ [updatedAt]: DateTime.utc() }, description));
+    }
     // a bulk update has no old version to match, but it must still invalidate every copy read before it
     const version = bulkVersionColumn(description, values);
     return version ? query.update(values).increment(version) : query.update(values);
@@ -1612,7 +1677,7 @@ export const MODEL_STATIC_MIXINS = staticMixins({
   /**
    * Try to insert new value
    */
-  async insert<T extends typeof ModelBase>(this: T, data: InstanceType<T> | Partial<InstanceType<T>> | Array<InstanceType<T>> | Array<Partial<InstanceType<T>>>, insertBehaviour: InsertBehaviour = InsertBehaviour.None) {
+  async insert<T extends typeof ModelBase>(this: T, data: InstanceType<T> | Partial<InstanceType<T>> | Array<InstanceType<T>> | Array<Partial<InstanceType<T>>>, insertBehaviour: InsertBehaviour = InsertBehaviour.None): Promise<IUpdateResult> {
 
 
     const { query, description, container } = createQuery(this, InsertQueryBuilder);
@@ -1628,51 +1693,37 @@ export const MODEL_STATIC_MIXINS = staticMixins({
 
     const converter = container.resolve(ObjectToSqlConverter);
     const sResponseMapper = query.Container.resolve(ServerResponseMapper);
+    // what generateClientSideKeys() and startVersionOf() change below: a refused insert puts it back
+    const restoreRows = columnRestore(_rowsOf(data).filter((row): row is object => typeof row === 'object' && row !== null), [...pkColumns(description), ...(description.VersionColumn ? [description.VersionColumn] : [])]);
 
     if (Array.isArray(data)) {
-      if(data.length === 0) {
-        return;
+      if (data.length === 0) {
+        return { RowsAffected: 0, LastInsertId: 0 };
       }
       
       if (insertBehaviour !== InsertBehaviour.None) {
         throw new OrmException(`insert behaviour is not supported with arrays`);
       }
 
-      // A pass of its own, so a refused element leaves no element with a generated key or a version.
-      for (const d of data) {
-        if (d instanceof ModelBase) {
-          refuseTargetWithoutKey(d, 'insert');
-        }
-      }
-
-      // Run the key strategies over every element BEFORE any SQL is built, so a missing
-      // `assigned` key fails with a clear message instead of a NOT NULL violation.
-      (data as Array<InstanceType<T>>).forEach((d) => {
-        generateClientSideKeys(d, description);
-        assertAssignedKeys(d, description);
-        startVersionOf(description, d, d instanceof ModelBase);
-      });
+      _startInsertRows(data as Array<InstanceType<T>>, description, restoreRows);
 
       query.values(
         (data as Array<InstanceType<T>>).map((d) => {
           if (d instanceof ModelBase) {
-            return d.toSql();
+            return insertValues(d);
           }
           return converter.toSql(d, description);
         }),
       );
     } else {
-      if (data instanceof ModelBase) {
-        refuseTargetWithoutKey(data, 'insert');
-      }
-      generateClientSideKeys(data, description);
-      assertAssignedKeys(data, description);
-      startVersionOf(description, data, data instanceof ModelBase);
+      _startInsertRows([data], description, restoreRows);
 
-      const values = data instanceof ModelBase ? data.toSql() : (converter.toSql(data, description) as {} | {}[]);
+      const values = data instanceof ModelBase ? insertValues(data) : (converter.toSql(data, description) as {} | {}[]);
       _applyInsertBehaviour(query, description, values, data, insertBehaviour);
       query.values(values);
     }
+
+    guardRelationKeys(query, instances, 'insert', restoreRows);
 
     const autoKey = pkColumns(description).some((c) => pkGeneration(description, c) === 'auto');
     if (autoKey && query.Driver.supportedFeatures().insertReturning) {
@@ -1713,11 +1764,9 @@ export const MODEL_STATIC_MIXINS = staticMixins({
 
         return result;
       },
-      modelCreation: (): any => null,
-      afterHydration: (): any => null,
     };
 
-    query.middleware(iMidleware);
+    query.attachMiddleware(iMidleware);
 
     return _afterStaticInsert(query, hooks);
   },
@@ -1810,9 +1859,19 @@ export const MODEL_STATIC_MIXINS = staticMixins({
       wherePk(query, description, pk);
     }
 
-    // check for all unique columns ( unique constrain )
-    description.Columns.filter((c) => c.Unique).forEach((c) => {
-      query.andWhere(c.Name, (data as any)[c.Name]);
+    // PostgreSQL and MySQL report a primary key column as Unique too. A key column is matched by `pk` when
+    // one is given, and skipped when `data` lacks it (a generated key); a missing non-key Unique value still rejects.
+    description.Columns.filter((c) => c.Unique || c.PrimaryKey).forEach((c) => {
+      if (c.PrimaryKey && pk !== null) {
+        return;
+      }
+
+      const value: unknown = Reflect.get(data ?? {}, c.Name);
+      if (c.PrimaryKey && value === undefined) {
+        return;
+      }
+
+      query.andWhere(c.Name, value);
     });
 
     _prepareOrderBy(description, query);
@@ -1833,7 +1892,7 @@ export const MODEL_STATIC_MIXINS = staticMixins({
 
     // check for all unique columns ( unique constrain )
     // skip columns that don't have a value in the provided data
-    description.Columns.filter((c) => c.Unique || c.PrimaryKey).forEach((c) => {
+    description.Columns.filter((c) => c.Unique || c.PrimaryKey || (c.UniqueConstraints?.length ?? 0) > 0).forEach((c) => {
       const value = (data as any)?.[c.Name];
       if (value !== undefined) {
         query.andWhere(c.Name, value);

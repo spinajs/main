@@ -11,6 +11,9 @@
       "path": "packages/compiler/tsconfig.build.json"
     },
     {
+      "path": "packages/compiler-api/tsconfig.build.json"
+    },
+    {
       "path": "packages/configuration/tsconfig.build.json"
     },
     {
@@ -404,10 +407,22 @@
       "path": "packages/audit-scheduler/tsconfig.build.json"
     },
     {
+      "path": "packages/audit-workflow/tsconfig.build.json"
+    },
+    {
+      "path": "packages/compliance/tsconfig.build.json"
+    },
+    {
+      "path": "packages/privacy/tsconfig.build.json"
+    },
+    {
       "path": "packages/replay/tsconfig.build.json"
     },
     {
       "path": "packages/cache/tsconfig.build.json"
+    },
+    {
+      "path": "packages/cache-redis/tsconfig.build.json"
     },
     {
       "path": "packages/cache-orm/tsconfig.build.json"
@@ -429,6 +444,12 @@
     },
     {
       "path": "packages/create-spinajs/tsconfig.build.json"
+    },
+    {
+      "path": "packages/authn-cache/tsconfig.build.json"
+    },
+    {
+      "path": "packages/authz-cache/tsconfig.build.json"
     }
   ]
 }

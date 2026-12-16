@@ -57,13 +57,12 @@ sequenceDiagram
 | `InStatement` | `SqliteInStatement` (long lists through `json_each`) | yes | [Query dialect](06-query-dialect.md) |
 | `StartsWithStatement` | `SqliteStartsWithStatement` (`GLOB`) | yes | [Query dialect](06-query-dialect.md) |
 | `LimitQueryCompiler` | `SqliteLimitQueryCompiler` | yes | [Query dialect](06-query-dialect.md) |
-| `RecursiveQueryCompiler` | `SqlWithRecursiveCompiler` (`@spinajs/orm-sql`) | | [Query dialect](06-query-dialect.md) |
 | `IdentifierQuoter` | `BacktickIdentifierQuoter` (`@spinajs/orm-sql`) | | [Query dialect](06-query-dialect.md) |
 | `LiteralQuoter` | `SqlLiteralQuoter` (`@spinajs/orm-sql`) | | [Query dialect](06-query-dialect.md) |
 
 Every other token (`SelectQueryCompiler`, `WhereStatement`, `BooleanValueConverter`, ...) keeps the shared class `SqlDriver.resolve()` registered; see [What `SqlDriver.resolve()` registers](../orm-sql/01-sql-driver.md#what-sqldriverresolve-registers). `OrmDriver.resolve()` adds `StandardObjectToSqlConverter`, `JsonValueConverter`, `UuidConverter` and `UniversalValueConverter`.
 
-Not registered at all: `TableCloneQueryCompiler` (no `CREATE TABLE ... LIKE`).
+`TableCloneQueryCompiler` is registered as `SqliteTableCloneQueryCompiler`, which throws `MethodNotImplemented` (no `CREATE TABLE ... LIKE`). A subclass that wants a lossy copy registers its own compiler under that token.
 
 ## Configuration
 

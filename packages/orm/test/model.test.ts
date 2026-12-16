@@ -1,7 +1,7 @@
 /* eslint-disable prettier/prettier */
 import { useTestApp } from '@spinajs/testing';
 import './../src/bootstrap.js';
-import { ModelHydrator, OneToOneRelationHydrator, JunctionModelPropertyHydrator, ModelInputHydrator, OneToOneRelationInputHydrator } from './../src/hydrators.js';
+import { ModelHydrator, OneToOneRelationHydrator, ModelInputHydrator, OneToOneRelationInputHydrator } from './../src/hydrators.js';
 import { ModelNoConnection } from './mocks/models/ModelNoConnection.js';
 import { ModelNoDescription } from './mocks/models/ModelNoDescription.js';
 import { DeleteQueryBuilder, SelectQueryBuilder } from './../src/builders.js';
@@ -30,6 +30,7 @@ import { SqlOperator } from '../src/enums.js';
 import { DateTime } from 'luxon';
 import { UuidConverter } from '../src/converters.js';
 import { _update } from '../src/fp.js';
+import { OrmException } from '../src/exceptions.js';
 
 chai.use(chaiAsPromised);
 chai.use(chaiSubset);
@@ -90,7 +91,41 @@ describe('General model tests', () => {
 
     expect(() => {
       ModelNoDescription.where('1', 1);
-    }).to.throw('Not implemented');
+    }).to.throw(OrmException, 'ModelNoDescription.where(): the Orm has not installed the model methods of ModelNoDescription; decorate it with @Model(), import it before DI.resolve(Orm) and await that resolve before the call');
+  });
+
+  it('names a model registered after the Orm resolved', async () => {
+    await db();
+
+    @Model('late_registered_model')
+    class LateRegisteredModel extends ModelBase {}
+
+    const notRegistered = (method: string) => `LateRegisteredModel.${method}(): the Orm has not installed the model methods of LateRegisteredModel; decorate it with @Model(), import it before DI.resolve(Orm) and await that resolve before the call`;
+    expect(() => LateRegisteredModel.where('Id', 1)).to.throw(OrmException, notRegistered('where'));
+    expect(() => LateRegisteredModel.get(1)).to.throw(OrmException, notRegistered('get'));
+    expect(() => LateRegisteredModel.select()).to.throw(OrmException, notRegistered('select'));
+  });
+
+  it('warns when a model is declared after the Orm resolved', async () => {
+    const orm = await db();
+    const warn = sinon.spy(orm['Log'], 'warn');
+
+    @Model('late_warned_model')
+    class LateWarnedModel extends ModelBase {}
+
+    expect(warn.calledOnceWith(sinon.match({ model: 'LateWarnedModel' }), sinon.match('was registered after the Orm resolved'))).to.be.true;
+    expect(orm.Models.map((m) => m.name)).to.not.include(LateWarnedModel.name);
+  });
+
+  it('does not warn for a model declared before the Orm resolves', async () => {
+    const late = sinon.spy(Orm.prototype, 'lateModel');
+
+    @Model('early_model')
+    class EarlyModel extends ModelBase {}
+
+    const orm = await db();
+    expect(late.called).to.be.false;
+    expect(orm.Models.map((m) => m.name)).to.include(EarlyModel.name);
   });
 
   it('Model should throw if invalid connection', async () => {
@@ -287,7 +322,9 @@ describe('General model tests', () => {
     expect(data.Id).to.eq(1);
     expect(data.Owner).to.be.not.null;
     expect(data.Owner.Id).to.eq(10);
-    expect(dehydrate.calledTwice).to.be.true;
+    expect(data.Owner).to.not.be.instanceOf(ModelBase);
+    // one walk for the whole tree: the nested Owner goes through dehydrateNode(), not through dehydrate()
+    expect(dehydrate.calledOnce).to.be.true;
   });
 
   /**
@@ -1058,7 +1095,7 @@ describe('General model tests', () => {
     expect(model.UpdatedAt).to.be.not.null;
   });
 
-  it('Model should create uuid', async () => {
+  it('Model leaves a @Primary() @Uuid() key to the database, even when table info keeps the Uuid flag', async () => {
     const tableInfoStub = sinon.stub(FakeSqliteDriver.prototype, 'tableInfo');
     tableInfoStub.withArgs('TestTable6', undefined).returns(
       new Promise((res) => {
@@ -1115,9 +1152,7 @@ describe('General model tests', () => {
       Property6: 'test',
     });
 
-    expect(model.Id).to.be.not.null;
-    expect(model.Id).to.be.a('string');
-
+    expect(model.Id).to.equal(null);
   });
 
   it('Model should refresh', async () => {
@@ -1483,7 +1518,6 @@ describe('Model discrimination tests', () => {
       register: (c) => {
         c.register(OneToOneRelationHydrator).as(ModelHydrator);
         c.register(OneToOneRelationInputHydrator).as(ModelInputHydrator);
-        c.register(JunctionModelPropertyHydrator).as(ModelHydrator);
       },
     }),
   );

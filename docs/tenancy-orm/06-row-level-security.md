@@ -131,6 +131,10 @@ The second, run as the application's role: both columns must be false.
 SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user;
 ```
 
+[`tenantIsolation()`](../testing-orm/03-tenant-isolation.md) checks the policies with statements: pass
+`within: (run) => actingAs(appRole, run)` (a wrapper that runs `run` as the application's role) and every operation
+runs as that role, while the kit reads and resets the tables as the connecting user.
+
 ## What it does not cover
 
 - A session that sets `spina.tenant` itself. The settings are ordinary session values, so row level security catches
@@ -162,8 +166,8 @@ SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user;
 - In a transaction the first statement fixes the scope (see [Transactions](04-transactions.md)).
 - Migrating the newest `TenantRls_...` migration down removes the tenant policies of every table it lists, also those an
   older one created. Row level security stays on while another package's policy is on the table.
-- `authz:rls`'s down turns row level security off for its tables, the tenant policies included: run `tenant:rls` and
-  migrate again afterwards.
+- `authz:rls`'s down drops its own policies and switches row level security off only when no policy is left on the
+  table, so the tenant policies stay enforced.
 - `rls: true` on SQLite, MySQL or MSSQL only turns on the transaction rule.
 
 ## Patterns and antipatterns

@@ -147,3 +147,7 @@ logs one line. See [`@spinajs/idempotency-scheduler`](../idempotency-scheduler/R
 trigger it and switch it off.
 
 Without that package, call `IdempotencyService.sweep()` from whatever timer the app already has, until it answers 0.
+
+## Recipes
+
+Step-by-step guides for common tasks, from operations and webhooks run once per key to long leases, claims inside a transaction and stores: [idempotency recipes](recipes/README.md).

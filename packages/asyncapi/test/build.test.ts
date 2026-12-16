@@ -79,6 +79,27 @@ describe('manifestToAsyncApi', () => {
     expect(op['x-authz-permission']).to.deep.equal(['chat:send']);
   });
 
+  it('carries x-authz-permission [] for a command rule whose permissions the build could not read', () => {
+    const copy = structuredClone(manifest);
+    copy.socketControllers[0].commands.find((c) => c.name === 'send')!.access = [];
+    const out = manifestToAsyncApi(copy, options);
+    expect(out.operations['chat.send.send']['x-authz-permission']).to.deep.equal([]);
+    expect(out.operations['chat.history.send']).to.not.have.property('x-authz-permission');
+  });
+
+  it("carries the controller's x-authz-permission on a command without its own rule, [] included", () => {
+    const copy = structuredClone(manifest);
+    const chat = copy.socketControllers.find((c) => c.prefix === 'chat')!;
+    chat.access = ['chat:read'];
+    expect(manifestToAsyncApi(copy, options).operations['chat.history.send']['x-authz-permission']).to.deep.equal(['chat:read']);
+    const history = chat.commands.find((c) => c.name === 'history')!;
+    history.access = ['chat:history'];
+    expect(manifestToAsyncApi(copy, options).operations['chat.history.send']['x-authz-permission']).to.deep.equal(['chat:history']);
+    history.access = undefined;
+    chat.access = [];
+    expect(manifestToAsyncApi(copy, options).operations['chat.history.send']['x-authz-permission']).to.deep.equal([]);
+  });
+
   it('adds an error reply message when errorSchemaId is in the manifest', () => {
     const out = manifestToAsyncApi(manifest, { ...options, errorSchemaId: 'spinajs/app-basic/ValidationProblem' });
     expect(out.components.messages['chat.send.error']).to.exist;
@@ -122,6 +143,25 @@ describe('manifestToAsyncApi', () => {
       additionalProperties: false,
     });
     expect((out.components.schemas.ChatMessage as { required?: unknown }).required).to.deep.equal(['id', 'text']);
+  });
+
+  it("marks the reply of a field-filtered command without a readable permission with x-spina-fields: ''", () => {
+    const m = structuredClone(manifest);
+    const history = m.socketControllers.find((c) => c.prefix === 'chat')!.commands.find((c) => c.name === 'history')!;
+    Object.assign(history, { access: [], fields: 'filter' });
+    expect((manifestToAsyncApi(m, options).components.messages['chat.history.reply'] as { payload: unknown }).payload).to.deep.equal({
+      type: 'object',
+      properties: { id: { type: 'string', 'x-spina-fields': '' }, text: { type: 'string', 'x-spina-fields': '' } },
+      additionalProperties: false,
+    });
+  });
+
+  it("marks the reply of a command without its own @SocketAccess under a controller's unread rule with x-spina-fields: ''", () => {
+    const m = structuredClone(manifest);
+    Object.assign(m.socketControllers.find((c) => c.prefix === 'chat')!, { access: [], fields: 'filter' });
+    expect((manifestToAsyncApi(m, options).components.messages['chat.history.reply'] as { payload: unknown }).payload).to.deep.include({
+      properties: { id: { type: 'string', 'x-spina-fields': '' }, text: { type: 'string', 'x-spina-fields': '' } },
+    });
   });
 
   it("marks the reply of a command without its own @SocketAccess under a controller's fields, with the controller's permission", () => {

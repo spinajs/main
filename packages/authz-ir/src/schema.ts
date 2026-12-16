@@ -52,6 +52,7 @@ export const POLICY_IR_SCHEMA = {
       additionalProperties: false,
       properties: {
         allowed: { type: 'array', items: { $ref: '#/$defs/subjectTypeRef' } },
+        companionsHold: { const: true },
         setsWithin: { type: 'array', uniqueItems: true, items: { $ref: '#/$defs/name' } },
         source: {
           oneOf: [
@@ -59,6 +60,7 @@ export const POLICY_IR_SCHEMA = {
             { type: 'object', required: ['kind', 'model', 'column'], additionalProperties: false, properties: { kind: { const: 'column' }, model: { type: 'string' }, column: { type: 'string' }, typeColumn: { type: 'string' } } },
             { type: 'object', required: ['kind', 'via'], additionalProperties: false, properties: { kind: { const: 'ancestor' }, via: { type: 'string' } } },
             { type: 'object', required: ['kind'], additionalProperties: false, properties: { kind: { const: 'self' } } },
+            { type: 'object', required: ['kind', 'type', 'relation'], additionalProperties: false, properties: { kind: { const: 'resolver' }, type: { $ref: '#/$defs/name' }, relation: { $ref: '#/$defs/name' } } },
           ],
         },
       },
@@ -98,6 +100,7 @@ export const POLICY_IR_SCHEMA = {
       properties: {
         params: { type: 'object', additionalProperties: { enum: ['string', 'int', 'double', 'bool', 'timestamp', 'ipaddress', 'list<string>'] } },
         expr: { type: 'object' },
+        principalTypes: { type: 'array', minItems: 1, items: { $ref: '#/$defs/name' } },
       },
     },
     permissionBinding: {
@@ -107,6 +110,7 @@ export const POLICY_IR_SCHEMA = {
       properties: {
         type: { $ref: '#/$defs/name' },
         relation: { $ref: '#/$defs/name' },
+        also: { type: 'object', minProperties: 1, additionalProperties: { $ref: '#/$defs/name' } },
         fields: { type: 'object', additionalProperties: false, properties: { read: { $ref: '#/$defs/strings' }, write: { $ref: '#/$defs/strings' }, hide: { $ref: '#/$defs/strings' } } },
         list: { type: 'boolean' },
         source: { $ref: '#/$defs/sourceRef' },

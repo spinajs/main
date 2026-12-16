@@ -26,7 +26,7 @@ class Captured extends Build {
 
 /** What `system.dirs` holds decides what reaches the compiler; a real configuration is exercised in build-effective-dirs.test.ts. */
 class WithDirs extends Captured {
-  public received?: { effectiveDirs?: Record<string, string[]>; defaultDirs?: Record<string, string[]>; requireAppDirs?: boolean; policy?: unknown };
+  public received?: { effectiveDirs?: Record<string, string[]>; defaultDirs?: Record<string, string[]>; requireAppDirs?: boolean; policy?: unknown; tenancyOrm?: unknown };
 
   public constructor(dirs: unknown) {
     super();
@@ -38,11 +38,22 @@ class WithDirs extends Captured {
       this.received = options;
       return Promise.resolve({ manifest: this.built(), written: options.out });
     };
-    return Promise.resolve({ buildAppManifest, summarize: () => ({ error: 0, warning: 0, info: 0 }), NoAppDirs: class extends Error {} } as unknown as Awaited<ReturnType<Build['importCompiler']>>);
+    return import('@spinajs/compiler').then((compiler) => ({ ...compiler, buildAppManifest, NoAppDirs: class extends Error {} }) as unknown as Awaited<ReturnType<Build['importCompiler']>>);
   }
 
   protected built(): Manifest {
     return minimalManifest();
+  }
+}
+
+/** A manifest with these findings, built without a configuration, so the working directory adds no CLI001. */
+class WithFindings extends WithDirs {
+  public constructor(private readonly findings: Manifest['diagnostics']) {
+    super(undefined);
+    this.Config = undefined;
+  }
+  protected override built(): Manifest {
+    return { ...minimalManifest(), diagnostics: this.findings };
   }
 }
 
@@ -135,6 +146,41 @@ describe('build', function () {
     expect(existsSync(join(dir, 'm.json'))).to.equal(true);
   });
 
+  describe('the findings of an installed package', () => {
+    const fromPackage = { code: 'CFG010', severity: 'warning' as const, message: 'configuration schema is not a literal with $id and $configurationModule', source: { file: 'src/schemas.ts', line: 13, col: 1, package: '@spinajs/configuration' } };
+    const fromApp = { ...fromPackage, source: { ...fromPackage.source, package: 'demo-app' } };
+    const run = async (findings: Manifest['diagnostics'], failOnWarning?: boolean): Promise<string> => {
+      const cmd = new WithFindings(findings);
+      await cmd.execute({ tsconfig: appBasic, out: join(dir, 'm.json'), failOnWarning });
+      return cmd.output;
+    };
+
+    it('--fail-on-warning does not fail on a warning of an installed package, which it prints, marked', async () => {
+      const output = await run([fromPackage], true);
+      expect(output).to.match(/^warning CFG010 src\/schemas\.ts:13 configuration schema is not a literal with \$id and \$configurationModule \(from package @spinajs\/configuration\)$/m);
+      expect(output).to.match(/^diagnostics 0 error\(s\), 0 warning\(s\), 0 info, 1 package warning\(s\)$/m);
+      expect(process.exitCode).to.equal(undefined);
+    });
+
+    it('--fail-on-warning still fails on a warning of the app', async () => {
+      const output = await run([fromPackage, fromApp], true);
+      expect(output).to.match(/^diagnostics 0 error\(s\), 1 warning\(s\), 0 info, 1 package warning\(s\)$/m);
+      expect(process.exitCode).to.equal(1);
+    });
+
+    it('--fail-on-warning fails on a warning of a package the app lists in spinajs.doctor.ownPackages', async () => {
+      writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'demo-app', spinajs: { doctor: { ownPackages: ['@spinajs/config*'] } } }));
+      const cmd = new WithFindings([fromPackage]);
+      await cmd.execute({ tsconfig: join(dir, 'tsconfig.json'), out: join(dir, 'm.json'), failOnWarning: true });
+      expect(process.exitCode).to.equal(1);
+    });
+
+    it('an error of an installed package still fails the build', async () => {
+      await run([{ ...fromPackage, severity: 'error' }]);
+      expect(process.exitCode).to.equal(1);
+    });
+  });
+
   // The runtime trusts a manifest whose hash matches without checking its schema again, so the build checks it.
   it('refuses and removes a manifest that fails the manifest schema', async () => {
     const out = join(dir, 'm.json');
@@ -208,13 +254,15 @@ describe('build', function () {
     });
   });
 
-  it('hands the global route middlewares of the configuration to the compiler', async () => {
+  it('hands the global route middlewares and tenancy.orm of the configuration to the compiler', async () => {
     const entries = ['RouteTiming', { service: 'Audit', options: [1] }];
+    const tenancyOrm = { isolation: 'schema', rls: true };
     const cmd = new WithDirs(undefined);
-    const values: Record<string, unknown> = { 'http.routes.middlewares': entries };
+    const values: Record<string, unknown> = { 'http.routes.middlewares': entries, 'tenancy.orm': tenancyOrm };
     cmd['Config'] = { get: (path: string | string[], fallback: unknown) => values[[path].flat().join('.')] ?? fallback } as unknown as Configuration;
     await cmd.execute({ tsconfig: appBasic, out: join(dir, 'm.json') });
     expect((cmd.received as { globalRouteMiddlewares?: unknown })?.globalRouteMiddlewares).to.deep.equal(entries);
+    expect(cmd.received?.tenancyOrm).to.deep.equal(tenancyOrm);
   });
 
   describe('--authz-ir', () => {
@@ -256,10 +304,16 @@ describe('build', function () {
         '{"version":2,"types":{},"permissions":{},"caveats":{},"combine":{"default":{"algorithm":"x"}},"principal":{},"opaque":[],"policyHash":"deadbeef"}',
         JSON.stringify({ ...policyIr, policyHash: 'deadbeef' }),
         JSON.stringify({ ...policyIr, principal: { ...policyIr.principal, extra: true } }),
+        JSON.stringify({ ...policyIr, principal: { ...policyIr.principal, companions: 'allow' } }),
       ]) {
         writeFileSync(file(), text);
         expect(await problem(new WithIr(fakeIr())), text).to.equal('not a policy IR');
       }
+    });
+
+    it('accepts a principal section that refuses companions, as the IR schema does', async () => {
+      writeFileSync(file(), JSON.stringify({ ...policyIr, principal: { ...policyIr.principal, companions: 'refuse' } }));
+      expect(await received(new WithIr(fakeIr()))).to.deep.include({ policy: { ir: 'CANON', policyHash: 'HASH' } });
     });
 
     it('names the file it read, relative to the application root', async () => {

@@ -1,10 +1,9 @@
 # `@spinajs/authz`
 
-The authorization core of SpinaJS. It answers one question: may this principal do this action on this resource? It holds the contracts, the decision engine, the condition language, the host that runs one `AuthzService` per domain, and `AuthzAdmin`, the one write path for authorization data. It replaces the 2.x `rbac` authorization code (`accesscontrol`, `@Permission`, `RbacPolicy`).
+The authorization core of SpinaJS. It answers one question: may this principal do this action on this resource? It holds the contracts, the decision engine, the condition language, the host that runs one `AuthzService` per domain, and `AuthzAdmin`, the one write path for authorization data.
 
 It knows no model: RBAC and ABAC are plug-ins, and the app registers them. It does **not** authenticate (the principal comes from `@spinajs/authn` or from your own code; authz does not need authn installed, see [installing authz without authn](14-installing-without-authn.md)), does **not** read HTTP requests, and does **not** rewrite queries; adapters do that.
 
-- Moving a 2.x app: [the migration guide](./migration-guide.md). What is still open in `3.0.0-rc.1` is in [its section 11](./migration-guide.md#11-open-items-in-300-rc1).
 - Authentication (who is calling) is a separate family: [docs/authn](../authn/README.md).
 - A file-by-file map of the tables, stores and check pipeline of the whole family: [storage-and-check-flow.md](./storage-and-check-flow.md).
 - Task-first guides with working code: [Recipes](./recipes/README.md).
@@ -37,6 +36,7 @@ Importing the package registers the host (`AuthzService`, `AuthzDomains`), the d
 | [Installing without authn](14-installing-without-authn.md) | `@spinajs/principal`, what each package re-exports, and running authz-http without `@spinajs/authn`. |
 | [Action hooks](15-action-hooks.md) | `authz.admin.batch`, `authz.admin.command` and the opt-in `authz.check` hook of `@spinajs/hooks`. |
 | [Input field schemas](16-input-field-schemas.md) | The shared field schemas, `bodyOf`, `isValidField`, and where authz checks its input again. |
+| [Policy IR](../authz-ir/README.md) and [verification](../authz-verify/README.md) | The models compiled into one policy IR (`@spinajs/authz-ir`), and assertions proved or refuted over it (`@spinajs/authz-verify`). |
 
 ## Quick start
 

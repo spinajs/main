@@ -45,6 +45,35 @@ describe('the class-level fields option of @SocketAccess', () => {
     const notes = ctx.diagnostics.filter((d) => d.code === 'CMP001' && d.message.startsWith('the fields option of @SocketAccess') && d.source?.file.endsWith('socket-class-fields.ts')).map((d) => [d.message, d.source?.line]);
     expect(notes).to.deep.equal([[`the fields option of @SocketAccess cannot be read ({ fields: MODE }): recorded as filtering, the generated client types the result of each command without its own @SocketAccess as Redacted<T>`, 28]]);
   });
+
+  describe('spread arguments', () => {
+    const spread = () => socket('SpreadSocket');
+    const command = (handler: string) => spread().commands.find((c) => c.handler === handler)!;
+
+    it('records a rule with unread permissions and filtering fields when the spread cannot be read', () => {
+      expect([spread().access, spread().fields]).to.deep.equal([[], 'filter']);
+      expect([command('own').access, command('own').fields]).to.deep.equal([[], 'filter']);
+      expect(command('own').policies).to.deep.equal([[{ type: 'SocketAccessPolicy', options: ['handler'] }]]);
+      expect(row('SpreadSocket')).to.deep.equal(['filter', 'filter', 'filter-rows']);
+    });
+
+    it('reads a const tuple spread as its permission and options', () => {
+      expect([command('rows').access, command('rows').fields]).to.deep.equal([['doc:update'], 'filter-rows']);
+      expect(command('rows').policies).to.deep.equal([[{ type: 'SocketAccessPolicy', options: ['handler'] }, { type: 'OwnerPolicy', options: [] }]]);
+    });
+
+    it('notes each unread spread once, at the spread', () => {
+      const notes = ctx.diagnostics.filter((d) => d.code === 'CMP001' && d.source?.file.endsWith('socket-class-fields.ts') && d.source.line > 55).map((d) => [d.message, d.source?.line]);
+      const note = `the arguments of @SocketAccess cannot be read (...UNREAD_ARGS): recorded with unread permissions and with fields as filtering`;
+      const options = `the options of @SocketAccess cannot be read (...UNREAD_OPTIONS): recorded with fields as filtering`;
+      expect(notes).to.deep.equal([[note, 66], [note, 63], [options, 75]]);
+    });
+
+    it('keeps a literal permission written before an unread spread', () => {
+      const mixed = socket('MixedSpreadSocket').commands.find((c) => c.handler === 'mixed')!;
+      expect([mixed.access, mixed.fields]).to.deep.equal([['doc:read'], 'filter']);
+    });
+  });
 });
 
 describe('class-level socket fields from a dependency fragment', function () {
@@ -118,7 +147,7 @@ describe('a manifest without class-level socket fields', function () {
     const committed = readFileSync('test/__snapshots__/pkg-basic.fragment.json', 'utf8');
     const hashOf = (f: ManifestFragment) => hashManifest(mergeFragments(f, [], { app: { name: 'pkg-basic', version: '1.0.0', root: '.', outDir: 'lib' }, packages: [], generatedAt: '2026-01-01T00:00:00.000Z' }));
     expect(`${JSON.stringify(fragment, null, 2)}\n`).to.equal(committed);
-    // the hash of this fixture without SocketControllerEntry `fields`; an unguarded bootstrap() registration lost its condition since
-    expect(hashOf(fragment)).to.equal('9902094774389d009b0448efe7917c762abfad7033453353176d6b9b09d90d04');
+    // Unchanged by `fields`; it changed since when socket events kept their `handler`, and when an unguarded bootstrap() registration lost its condition.
+    expect(hashOf(fragment)).to.equal('c77ba842a70be684fd2fa79714ec9f1fce1dda11cdb2bc1277d013fa3dece8dc');
   });
 });

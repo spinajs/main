@@ -13,6 +13,7 @@
     { "path": "../di/tsconfig.json" },
     { "path": "../durable/tsconfig.json" },
     { "path": "../exceptions/tsconfig.json" },
+    { "path": "../log-common/tsconfig.json" },
     { "path": "../orm/tsconfig.json" },
     { "path": "../tenancy/tsconfig.json" },
     { "path": "../util/tsconfig.json" },
@@ -22,14 +23,19 @@
     { "path": "../orm-pglite/tsconfig.json" },
     { "path": "../orm-postgres/tsconfig.json" },
     { "path": "../orm-sqlite/tsconfig.json" },
+    { "path": "../queue/tsconfig.json" },
+    { "path": "../workflow/tsconfig.json" },
     { "path": "../orm-pglite/tsconfig.json" },
     { "path": "../orm-postgres/tsconfig.json" },
     { "path": "../testing/tsconfig.json" },
+    { "path": "../testing-orm/tsconfig.json" },
     { "path": "../authz/tsconfig.json" },
     { "path": "../authz-orm/tsconfig.json" },
     { "path": "../authz-rbac/tsconfig.json" },
     { "path": "../authz-testing/tsconfig.json" },
     { "path": "../authz-ir/tsconfig.json" },
-    { "path": "../authz-verify/tsconfig.json" }
+    { "path": "../authz-verify/tsconfig.json" },
+    { "path": "../teams/tsconfig.json" },
+    { "path": "../testing-orm/tsconfig.json" }
   ]
 }

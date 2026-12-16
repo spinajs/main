@@ -155,7 +155,7 @@ Listeners shipped with SpinaJS:
 
 The audit event's own `actor`, `onBehalfOf`, `origin` and `traceId` are stamped from the request, as for every audit producer: the audit event's `actor` is the request's principal, and the authentication event's `actor` is in `data.actor`.
 
-**The default.** With `audit.authn.trail` unset, events go to the built-in `security` trail: one line per event on the logger `audit.security`, with `actor`, `onBehalfOf`, `origin`, `data.identity`, `data.actor`, `data.ip` and `data.session` as keyed hashes made with `audit.hashKey.secret`. The line never carries `data.userAgent` or `data.detail`, and an identity or actor id holding `@` stays hashed even when the trail's hash list is emptied. Since that trail hashes `data.identity`, its events have no subject and carry `data.subjectOmitted: true`: a subject cannot be hashed.
+**The default.** With `audit.authn.trail` unset, events go to the built-in `security` trail: one line per event on the logger `audit.security`, with `actor`, `onBehalfOf`, `origin`, `dataSubject`, `data.identity`, `data.actor`, `data.ip` and `data.session` as keyed hashes made with `audit.hashKey.secret`. The line never carries `data.userAgent` or `data.detail`, and an identity or actor id holding `@` stays hashed even when the trail's hash list is emptied. Since that trail hashes `data.identity`, its events have no subject and carry `data.subjectOmitted: true`: a subject cannot be hashed.
 
 **A login history.** Point the recorder at a table trail:
 
@@ -228,5 +228,5 @@ class LoginCounter extends AuthnEventListener {
 
 - [Authentication flow](01-authentication-flow.md): the events of a login.
 - [`@spinajs/audit-authn`](../../packages/audit-authn/README.md): the recorder and its trail.
-- [Login history](../authn-orm/06-audit-sink.md): what became of the 3.x `authn_audit` table of `@spinajs/authn-orm`.
+- [Login history](../authn-orm/06-audit-sink.md): a login history as a trail table, and an existing `authn_audit` table.
 - [`@spinajs/users`](../users/README.md): the listener that re-emits authn events as user queue events.

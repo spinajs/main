@@ -38,8 +38,8 @@ function domainsOf(value: unknown): string[] {
   return list.filter((domain): domain is string => typeof domain === 'string' && domain !== '');
 }
 
-/** A row of the tenant table as the registry hands it out. A row it cannot read in full is refused, not passed on. */
-export function toTenantRecord(row: TenantModel): TenantRecord {
+/** What `TenantModel.toRecord()` returns. A row it cannot read in full is refused, not passed on. */
+export function recordOf(row: TenantModel): TenantRecord {
   if (!isTenantId(row.id)) throw new InvalidOperation(`tenancy-orm: the tenant row ${JSON.stringify(row.id)} has an id that is not a tenant id`);
   const state: unknown = row.state;
   if (!isTenantState(state)) throw new InvalidOperation(`tenancy-orm: tenant "${row.id}" has the unknown state ${JSON.stringify(state)}`);

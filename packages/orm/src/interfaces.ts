@@ -513,6 +513,22 @@ export interface IDriverOptions {
   DefaultConnection?: boolean;
 }
 
+/** How long a connection added with `Orm.addConnection()` lives. */
+export interface IRuntimeConnectionLifetime {
+  /** Close the pool after this long without a statement or an open transaction; the next statement opens it again. Unset: it stays open. */
+  idleCloseMs?: number;
+
+  /**
+   * When this connection is added, at most this many of the run-time connections added with `maxOpen` stay registered:
+   * the least recently used idle ones are removed first, and with none idle the call throws `RuntimeConnectionLimit`.
+   * Unset: no limit, and this connection is neither counted nor removed for another one's limit.
+   */
+  maxOpen?: number;
+
+  /** Awaited before each open; its result is merged into the options. A rejection fails the statement that needed the connection. */
+  prepare?: (options: IDriverOptions) => Promise<IDriverOptions>;
+}
+
 /**
  * Options a migration may declare alongside its connection.
  */
@@ -525,6 +541,12 @@ export interface IMigrationOptions {
    * filename suffix says the same thing, and the two must agree.
    */
   Env?: string;
+
+  /**
+   * The migration creates tables that exist once per placement of its connection (a schema per tenant): a run on the
+   * connection skips it, and a run that names a placement connection applies it there. See `IMigrationUpOptions.placement`.
+   */
+  PerPlacement?: boolean;
 }
 
 export interface IMigrationDescriptor {
@@ -537,6 +559,9 @@ export interface IMigrationDescriptor {
    * Environment this migration belongs to - see IMigrationOptions.Env
    */
   Env?: string;
+
+  /** Set by `@Migration(connection, { PerPlacement: true })` - see IMigrationOptions.PerPlacement */
+  PerPlacement?: boolean;
 
   /**
    * Absolute path of the file `@Migration()` was applied in, captured off the V8 stack at
@@ -1118,6 +1143,19 @@ export interface IColumnDescriptor {
   Unique: boolean;
 
   /**
+   * The names of the unique indexes (a UNIQUE constraint's included) that hold the column and that an upsert can
+   * target, each as a whole: set, even empty, by a driver that reads them (PostgreSQL, SQL Server), and then it alone
+   * decides the column's conflict targets. Unset: a `Unique` column is a target of its own.
+   */
+  UniqueConstraints?: string[];
+
+  /**
+   * The names among `UniqueConstraints` of the indexes that treat NULLs as equal (PostgreSQL 15+
+   * `UNIQUE NULLS NOT DISTINCT`): a row holding NULL in the column still conflicts there.
+   */
+  NullsNotDistinct?: string[];
+
+  /**
    * Is uuid generated column
    */
   Uuid: boolean | undefined;
@@ -1422,6 +1460,14 @@ export interface IWhereBuilder<T> {
   whereInSet<C extends ColumnRef<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>, val: unknown[]): this;
   whereNotInSet(column: DeclaredColumn<Unbox<T>>, val: unknown[]): this;
   whereNotInSet<C extends ColumnRef<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>, val: unknown[]): this;
+  /** `column` equals, as text, one element of the JSON array of strings in the transaction-local session setting `setting`; wrap a non-text column with `Wrapper.Text()`. */
+  whereInSessionList(column: DeclaredColumn<Unbox<T>> | Wrap, setting: string): this;
+  whereInSessionList<C extends ColumnRef<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>, setting: string): this;
+  /** The columns equal, as text, the fields of one object of the JSON array in `setting`; `where` names field values that object must have. */
+  whereInSessionRecords(fields: Readonly<Record<string, DeclaredColumn<Unbox<T>> | Wrap>>, setting: string, where?: Readonly<Record<string, string>>): this;
+  whereInSessionRecords<const F extends Readonly<Record<string, ColumnRef<Unbox<T>> | Wrap>>>(fields: F & NoInfer<{ readonly [K in keyof F]: F[K] extends Wrap ? F[K] : LiteralColumn<Unbox<T>, F[K]> }>, setting: string, where?: Readonly<Record<string, string>>): this;
+  /** The text of the transaction-local session setting `setting` is `value`. */
+  whereSessionSetting(setting: string, value: string): this;
   /** `left <op> right` over two columns; `right` may be `outer(column)`, a column of an enclosing query, or `concat(...)` of values and columns. */
   whereColumn(left: DeclaredColumn<Unbox<T>> | Wrap, operator: Op, right: DeclaredColumn<Unbox<T>> | Wrap | OuterColumn | ConcatExpression): this;
   whereColumn<C extends ColumnRef<Unbox<T>>, R extends ColumnRef<Unbox<T>>>(left: LiteralColumn<Unbox<T>, C> | Wrap, operator: Op, right: LiteralColumn<Unbox<T>, R> | Wrap | OuterColumn | ConcatExpression): this;
@@ -1430,6 +1476,12 @@ export interface IWhereBuilder<T> {
   /** `column = value` byte for byte on every dialect, trailing spaces included; an index on `column` is still sought. */
   whereExactly(column: DeclaredColumn<Unbox<T>>, value: string): this;
   whereExactly<C extends ColumnRef<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>, value: string): this;
+  /**
+   * `column` holds a datetime the driver reads back as a valid date: not NULL, and not a value the database keeps but the
+   * converter cannot read (an infinity, a zero day, malformed text). `whereNot()` of it finds the NULL and the unreadable values.
+   */
+  whereReadableDatetime(column: DeclaredColumn<Unbox<T>>): this;
+  whereReadableDatetime<C extends ColumnRef<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>): this;
 
   // join-scoped conditions - land in relation JOIN ON clause instead of parent WHERE
   whereOnJoin(callback: WhereFunction<T>): this;
@@ -1772,6 +1824,10 @@ export interface IJoinCompiler {
  *  Definitions of query compiler are needed for DI resolving
  * ==========================================================
  */
+/**
+ * @deprecated Registered and resolved by nothing: a recursive query is compiled by the select compiler's `recursive()`
+ * (extend the dialect's select compiler and register it as `SelectQueryCompiler`). Removed in 5.0.
+ */
 @NewInstance()
 export abstract class RecursiveQueryCompiler implements IQueryCompiler {
   public abstract compile(): ICompilerOutput;
@@ -1862,6 +1918,18 @@ export abstract class TableExistsCompiler implements IQueryCompiler {
   public abstract compile(): ICompilerOutput;
 }
 
+/** Compiles a `SchemaExistsQueryBuilder`: any row means the schema exists. */
+@NewInstance()
+export abstract class SchemaExistsCompiler implements IQueryCompiler {
+  public abstract compile(): ICompilerOutput;
+}
+
+/** Compiles a `TablesInQueryBuilder`: one row per table or view, its name in the column `name`. */
+@NewInstance()
+export abstract class TablesInCompiler implements IQueryCompiler {
+  public abstract compile(): ICompilerOutput;
+}
+
 @NewInstance()
 export abstract class DropTableCompiler implements IQueryCompiler {
   public abstract compile(): ICompilerOutput;
@@ -1874,6 +1942,21 @@ export abstract class DropViewCompiler implements IQueryCompiler {
 
 @NewInstance()
 export abstract class CreateViewCompiler implements IQueryCompiler {
+  public abstract compile(): ICompilerOutput;
+}
+
+@NewInstance()
+export abstract class CreatePolicyCompiler implements IQueryCompiler {
+  public abstract compile(): ICompilerOutput;
+}
+
+@NewInstance()
+export abstract class DropPolicyCompiler implements IQueryCompiler {
+  public abstract compile(): ICompilerOutput;
+}
+
+@NewInstance()
+export abstract class RowSecurityCompiler implements IQueryCompiler {
   public abstract compile(): ICompilerOutput;
 }
 
@@ -1903,6 +1986,10 @@ export abstract class OrderByQueryCompiler implements IQueryCompiler {
   public abstract compile(): ICompilerOutput;
 }
 
+/**
+ * @deprecated Registered and resolved by nothing: `GROUP BY` is compiled by the select compiler's `group()`
+ * (extend the dialect's select compiler and register it as `SelectQueryCompiler`). Removed in 5.0.
+ */
 @NewInstance()
 export abstract class GroupByQueryCompiler implements IQueryCompiler {
   public abstract compile(): ICompilerOutput;
@@ -2080,6 +2167,18 @@ function belongsToKey(model: ModelBase<unknown>, relation: IRelationDescriptor):
   return holder && target === null ? { value: null } : undefined;
 }
 
+/**
+ * The columns of `descriptor`'s own table that its relations write: a belongs-to's key and a recursive relation's parent
+ * key. A has-many or many-to-many names a column of the other table, which may share a name with a column here ( `Id` ).
+ */
+export function relationKeyColumns(descriptor: IModelDescriptor): Set<string> {
+  return new Set([...descriptor.Relations.values()].filter(writesOwnKey).map((r) => r.ForeignKey));
+}
+
+function writesOwnKey(relation: IRelationDescriptor): boolean {
+  return relation.Type === RelationType.One || relation.Recursive;
+}
+
 export abstract class ModelToSqlConverter {
   public abstract toSql(model: ModelBase<unknown>): unknown;
 
@@ -2091,7 +2190,7 @@ export abstract class ModelToSqlConverter {
     const descriptor = model.ModelDescriptor!;
     const keys: Record<string, unknown> = {};
 
-    for (const relation of descriptor.Relations.values()) {
+    for (const relation of [...descriptor.Relations.values()].filter(writesOwnKey)) {
       const decided = relation.Type === RelationType.One ? belongsToKey(model, relation) : undefined;
       if (decided) {
         keys[relation.ForeignKey] = columnToDb(descriptor, relation.ForeignKey, decided.value, model);
@@ -2377,6 +2476,9 @@ export interface ITransactionContext {
 
   /** Set as the outermost COMMIT or ROLLBACK is sent; work that reaches the driver from then on is late. */
   ending?: boolean;
+
+  /** Settles once `ended` is set: late work waits for it before running outside the transaction. Owned by `OrmDriver`. */
+  end?: Promise<void>;
 }
 
 export type RowLockMode = 'update' | 'share';

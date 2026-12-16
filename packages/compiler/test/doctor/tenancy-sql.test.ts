@@ -93,6 +93,11 @@ describe('doctor: TEN002 raw SQL on a tenant table', () => {
     expect(messages(tenancyRawSql.run(manifest(models, {}, { sqlQueries }), ctx({ config: { tenancy: { orm: { column: 'org_id' } } } })))).to.deep.equal([unscoped('invoices', 'org_id')]);
   });
 
+  it('takes the tenant column the build recorded without --config', () => {
+    const sqlQueries = [query('SELECT * FROM invoices WHERE tenant_id = ?', 2)];
+    expect(messages(tenancyRawSql.run(manifest(models, {}, { sqlQueries, tenancyDefaults: { column: 'org_id' } }), ctx()))).to.deep.equal([unscoped('invoices', 'org_id')]);
+  });
+
   it('leaves out a template of a dependency, a dynamic one, one that does not parse, and one under an ignore comment', () => {
     const sqlQueries = [
       query('SELECT * FROM invoices', 2, { source: src('src/lib.ts', 2, '@x/lib') }),
@@ -102,6 +107,13 @@ describe('doctor: TEN002 raw SQL on a tenant table', () => {
     ];
     const ignores = [{ code: 'TEN002', reason: 'the usage export reads every tenant', source: src('src/reports.ts', 9) }];
     expect(tenancyRawSql.run(manifest(models, { ignores }, { sqlQueries }), ctx())).to.deep.equal([]);
+  });
+
+  it('reports a template of a package spinajs.doctor.ownPackages lists', () => {
+    const sqlQueries = [query('SELECT * FROM invoices', 2, { source: src('src/lib.ts', 2, '@x/lib') })];
+    const m = manifest(models, {}, { sqlQueries });
+    expect(tenancyRawSql.run(m, ctx())).to.deep.equal([]);
+    expect(messages(tenancyRawSql.run(m, ctx({ ownPackages: ['@x/*'] })))).to.deep.equal([unscoped('invoices')]);
   });
 
   it('reports nothing for an app without tenant models', () => {

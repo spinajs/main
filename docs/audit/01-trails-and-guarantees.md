@@ -15,7 +15,7 @@
 | `actor`, `onBehalfOf` | context | `principalKey` of the effective principal, and of the person acting through it when impersonating or under `runAs`. |
 | `traceId`, `origin` | context | The request's trace id (32 hex digits) and client address. |
 | `tenant` | context | The `@spinajs/tenancy` scope the event was written in: the tenant id, `*` across all tenants, empty outside a scope ([Reading the trail](02-reading-the-trail.md)). |
-| `decisionId`, `idempotencyKey` | context | Empty unless a registered `AuditContext` returns them. |
+| `decisionId`, `idempotencyKey` | context | The id of the authz decision the request's `@Access` check allowed, and the scoped idempotency key of an `@Idempotent` route or idempotent socket command ([Links to authz and idempotency](#links-to-authz-and-idempotency)). |
 | `dataSubject` | input | The person a record is about, as opposed to the row it is (up to 255 characters). |
 | `data` | input | The kind-specific payload, after omit, mask and hash. It must be writable as JSON. |
 
@@ -34,6 +34,15 @@ Examples of each kind:
 Values the context supplies are cut to their column widths (`AUDIT_WIDTHS`); values the input supplies are refused with `AuditConfigError` when they do not fit, so an event is valid for every store or for none.
 
 The context is the `AuditContext` registered in the container, else the ambient one: authz's `Principal` (with `runAs`), else authn's `AuthnPrincipal`, else the unattended principal; http's `traceId`; the `ClientIp`, else `realIp`, of the request store.
+
+### Links to authz and idempotency
+
+`AmbientAuditContext` reads both links from the request store by name; `@spinajs/audit` depends on neither authz nor idempotency.
+
+- `decisionId` is the id of `AuthzDecision`, the allowing decision `@spinajs/authz-http` (route or controller `@Access`) or `@spinajs/http-socket` (command access) leaves on the store. Authz gives a decision an id only while a `DecisionTap` is registered (the decision log registers one): with no tap at all (no `DecisionLog` registered or `authz.decisionLog.mode: 'off'`, and no tap of the application's own) the field stays empty. The id names a row of the decision log only when the log keeps allows (`'all'`, or `'sampled'` for a sampled allow); under the default mode `'deny'` it names none. Checks the handler makes itself are not linked; `runAs` drops the decision from the store, so events written inside it carry none; queue jobs carry none.
+- `idempotencyKey` is the scoped key `@spinajs/idempotency` stores (64 hex digits, `idempotencyKey(scope, key)`), never the `Idempotency-Key` header the client sent; any other value on the store is ignored.
+
+An application `AuditContext` overrides `decisionId()` or `idempotencyKey()` to name them otherwise.
 
 ## Trails
 
@@ -61,7 +70,7 @@ A trail name is a letter followed by up to 63 letters, digits, `_` or `-`. An un
 | --- | --- | --- |
 | `default` | `TableAuditStore`, table `audit_event` | Needs `@spinajs/audit-orm`. |
 | `history` | `TableAuditStore`, table `orm_history` | Needs `@spinajs/audit-orm`. |
-| `security` | `LogAuditStore` | One log line per event on the logger `audit.security`; the identifiers of `SECURITY_HASH_PATHS` (`actor`, `onBehalfOf`, `origin`, `data.identity`, `data.actor`, `data.ip`, `data.session`) are hashed. Cannot be read back. |
+| `security` | `LogAuditStore` | One log line per event on the logger `audit.security`; the identifiers of `SECURITY_HASH_PATHS` (`actor`, `onBehalfOf`, `origin`, `dataSubject`, `data.identity`, `data.actor`, `data.ip`, `data.session`) are hashed. Cannot be read back. |
 
 Configuring a built-in trail overrides its options one by one. Without `@spinajs/audit-orm` a write to `default` fails with `AuditConfigError` naming the package; set the trail's `store` to `LogAuditStore` to log instead.
 
@@ -87,6 +96,8 @@ export class AuditBilling_2026_11_17_00_00_00 extends AuditTrailTableMigration {
 ```
 
 **One table per trail, on every connection.** A trail table has no trail column, and transactional events sit on the connection of each audited write, so two table trails that name the same table would read, erase and prune each other's events whatever their connections. The later of the two (built-in trails first, then configuration order) is refused with `AuditConfigError` on write, read and retention; the first keeps working. The tables `audit_outbox` and `audit_seal` are reserved: a trail that names one is refused. The check reads the trails of the root container's configuration and the store classes registered there: trails a child container configures on its own, and a store registered through a factory, are not checked.
+
+"Every connection" is every connection of `db.Connections`, each driver once, its aliases and `default` included. A connection added at run time with `Orm.addConnection()` (a tenant's connection in schema mode, a tenant's migration connection) is left out by retention, sealing, shipping, erasure and `audit-verify`: it reaches the trail tables of the connection it was made from, which they already walk, and walking it would open its pool.
 
 ## Write modes
 

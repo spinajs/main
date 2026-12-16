@@ -86,6 +86,11 @@ export class ResponseReads {
     this.fromStore = true;
   }
 
+  /** The action read rows filtered by who is asking, through a select that was not recorded: nothing is kept. */
+  public scopedByPrincipal(): void {
+    this.principalScoped = true;
+  }
+
   public refusal(): ReadRefusal | undefined {
     if (this.failed) return 'failed';
     if (this.fromStore) return 'replayed';

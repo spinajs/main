@@ -3,7 +3,7 @@ import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
 import { createHmac } from 'node:crypto';
 import { AUDIT_WIDTHS, AuditConfigError, audit, canonicalJson, trailConfig } from '@spinajs/audit';
-import type { AuditEvent } from '@spinajs/audit';
+import type { AuditEvent, AuditInput } from '@spinajs/audit';
 import { DI } from '@spinajs/di';
 import { FrameworkLogger } from '@spinajs/log';
 import { QueueService, isPermanentJobFailure } from '@spinajs/queue';
@@ -13,6 +13,7 @@ import { AuditBatchRecorded, QueueAuditSink, archiveAuditBatch, consumeAuditBatc
 import type { WireAuditEvent } from '../src/queue/index.js';
 import { TestDb } from './support/db.js';
 import { config, event, setTrail, tableRows } from './support/events.js';
+import { confinedToAcme, inTenant } from './support/scope.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -261,6 +262,102 @@ describe('audit queue sink', function () {
 
       await arrive(erasure(20, new Date(Date.UTC(2026, 10, 16, 10, 30))));
       expect(await Promise.all([1, 2, 4, 30, 3, 20].map((n) => data(event(n).id)))).to.deep.eq(['', '', '', '{"version":30}', '{"redacted":0}', '{"redacted":0}']);
+    });
+
+    it("forget inside a tenant blanks only that tenant's buffered events of the subject", async () => {
+      const signed = (n: number): AuditInput => ({ kind: 'custom', action: 'contract.signed', subject: c1, data: { n } });
+      await inTenant('acme', () => audit().record(signed(1), { trail: 'remote', mode: 'confirmed' }));
+      await inTenant('globex', () => audit().record(signed(2), { trail: 'remote', mode: 'confirmed' }));
+
+      expect(await inTenant('acme', () => confinedToAcme(() => audit().trail('remote').forget(c1)))).to.eq(1);
+      expect((await tableRows(driver(), 'audit_outbox')).map((r) => [r.tenant, r.action, r.data])).to.deep.eq([
+        ['acme', 'contract.signed', ''],
+        ['globex', 'contract.signed', '{"n":2}'],
+        ['acme', 'erasure', '{"redacted":1}'],
+      ]);
+    });
+
+    it("an erasure recorded inside a tenant blanks only that tenant's events; one across tenants blanks every tenant's", async () => {
+      const of = (n: number, tenant?: string): AuditEvent => event(n, { subject: c1, tenant });
+      const erasure = (n: number, tenant: string, at: Date): AuditEvent => event(n, { action: 'erasure', subject: c1, tenant, at, data: { redacted: 0 } });
+      const payloads = (...n: number[]): Promise<unknown[]> => Promise.all(n.map((i) => data(event(i).id)));
+      await arrive(of(1, 'acme'), of(2, 'globex'), of(3, '*'), of(4));
+
+      await arrive(erasure(10, 'acme', new Date(Date.UTC(2026, 10, 16, 10, 30))));
+      expect(await payloads(1, 2, 3, 4)).to.deep.eq(['', '{"version":2}', '{"version":3}', '{"version":4}']);
+      // Recorded before that erasure, arriving after it.
+      await arrive(of(5, 'acme'), of(6, 'globex'), of(7));
+      expect(await payloads(5, 6, 7)).to.deep.eq(['', '{"version":6}', '{"version":7}']);
+
+      await arrive(erasure(20, '*', new Date(Date.UTC(2026, 10, 16, 10, 40))));
+      await arrive(of(8, 'globex'));
+      expect(await payloads(2, 3, 4, 6, 7, 8)).to.deep.eq(['', '', '', '', '', '']);
+    });
+
+    describe('by data subject', () => {
+      const person = { type: 'data_subject', id: 'users:42' };
+      const of = (n: number, dataSubject: string, extra: Partial<AuditEvent> = {}): AuditEvent => event(n, { dataSubject, ...extra });
+      const forgotten = (n: number, at: Date, extra: Partial<AuditEvent> = {}): AuditEvent => event(n, { action: 'erasure', subject: person, dataSubject: 'users:42', at, data: { redacted: 0 }, ...extra });
+      const payloads = (...n: number[]): Promise<unknown[]> => Promise.all(n.map((i) => data(event(i).id)));
+      const halfPast = new Date(Date.UTC(2026, 10, 16, 10, 30));
+
+      it("an arriving data-subject erasure blanks that person's archived events and their later arrivals, no one else's", async () => {
+        await arrive(of(1, 'users:42'), of(2, 'users:7'), of(3, 'Users:42'), of(30, 'users:42', { at: new Date(Date.UTC(2026, 10, 16, 11)) }));
+        await arrive(forgotten(10, halfPast));
+        expect(await payloads(1, 2, 3, 30, 10)).to.deep.eq(['', '{"version":2}', '{"version":3}', '{"version":30}', '{"redacted":0}']);
+
+        // Recorded before the erasure, arriving after it.
+        await arrive(of(4, 'users:42'), of(5, 'users:42'), of(6, 'users:7'), of(31, 'users:42', { at: new Date(Date.UTC(2026, 10, 16, 11)) }));
+        expect(await payloads(4, 5, 6, 31)).to.deep.eq(['', '', '{"version":6}', '{"version":31}']);
+      });
+
+      it('blanks on arrival a late event that has a data subject and no subject', async () => {
+        await arrive(forgotten(10, halfPast));
+        await arrive(of(1, 'users:42', { subject: undefined }), of(2, 'users:7', { subject: undefined }));
+        expect(await payloads(1, 2)).to.deep.eq(['', '{"version":2}']);
+      });
+
+      it("an arriving data-subject erasure recorded inside a tenant blanks only that tenant's events", async () => {
+        await arrive(of(1, 'users:42', { tenant: 'acme' }), of(2, 'users:42', { tenant: 'globex' }));
+        await arrive(forgotten(10, halfPast, { tenant: 'acme' }));
+        await arrive(of(3, 'users:42', { tenant: 'acme' }), of(4, 'users:42', { tenant: 'globex' }));
+        expect(await payloads(1, 2, 3, 4)).to.deep.eq(['', '{"version":2}', '', '{"version":4}']);
+      });
+
+      it('blanks what arrives of a data subject whose erasure this service has not shipped yet', async () => {
+        expect(await audit().trail('remote').forgetDataSubject('users:42')).to.eq(0);
+        expect(await archived()).to.have.length(0);
+        await arrive(of(7, 'users:42'), of(8, 'users:7'));
+        expect(await payloads(7, 8)).to.deep.eq(['', '{"version":8}']);
+      });
+
+      it('matches the keyed hash on a trail that hashes dataSubject, and stores no raw data subject', async () => {
+        config().set(['audit', 'hashKey'], { secret: 'queue-data-subject-hash-secret-0001' });
+        setTrail('remote', { store: 'OutboxAuditStore', sink: 'QueueAuditSink', reader: 'ArchiveAuditReader', table: ARCHIVE, connection: db.connectionName('sqlite'), archiveConnection: db.connectionName('sqlite'), hash: ['dataSubject'] });
+        try {
+          await audit().record({ kind: 'custom', action: 'contract.signed', subject: c1, dataSubject: 'users:42', data: { n: 1 } }, { trail: 'remote', mode: 'confirmed' });
+          await shipAudit({ trail: 'remote' });
+          const [stored] = await archived();
+          const hashed = String(stored.data_subject);
+          expect(hashed).to.not.eq('users:42');
+
+          // Recorded elsewhere before the erasure, arriving after it.
+          const late = of(9, hashed, { at: new Date(Date.now() - 60000) });
+          expect(await audit().trail('remote').forgetDataSubject('users:42')).to.eq(1);
+          await shipAudit({ trail: 'remote' });
+          await arrive(late);
+
+          const rows = await archived();
+          expect(rows.map((r) => [r.action, r.data_subject, r.action === 'erasure' ? r.data : r.data === ''])).to.deep.eq([
+            ['contract.signed', hashed, true],
+            ['erasure', hashed, '{"redacted":1}'],
+            ['contract.signed', hashed, true],
+          ]);
+          expect(JSON.stringify([...rows, ...(await tableRows(driver(), 'audit_outbox'))])).to.not.include('users:42');
+        } finally {
+          config().set(['audit', 'hashKey'], undefined);
+        }
+      });
     });
   });
 

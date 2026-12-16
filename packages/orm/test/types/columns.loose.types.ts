@@ -29,6 +29,7 @@ export async function whereLoose(): Promise<void> {
   await User.destroy().where('Id', 'not a number');
   await User.update({ Email: 'x' }).where(dynamic, 1);
   await User.query().where('legacy_column', 1);
+  await User.query().whereInSessionList(dynamic, 'app.keys').whereInSessionRecords({ id: dynamic, type: 'Nmae', name: Wrapper.Text('Email') }, 'app.people');
 }
 
 export async function columnsLoose(): Promise<void> {

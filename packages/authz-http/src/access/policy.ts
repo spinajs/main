@@ -92,7 +92,9 @@ export class AccessPolicy extends BasePolicy {
     const domain = await resolveAuthzDomain(req, rule.options.domain ?? 'root');
     req.storage.AuthzHttpRoute = { domain: await resolveAuthzDomain(req, routeDomain(access)), ...(access.unfilteredInput !== undefined ? { unfilteredInput: access.unfilteredInput } : {}) };
     const authz = await (await this.domains()).service(domain);
-    const extracted = rule.options.resource ? await rule.options.resource(req) : undefined;
+    const extractor = rule.options.resource;
+    // In the request's store: a scope a route middleware wrote there (the tenant of tenancy-http) is what the extractor reads.
+    const extracted = extractor ? await this.inStore(req, async () => extractor(req)) : undefined;
     if (rule.options.resource && (extracted === null || extracted === undefined)) {
       throw new InvalidArgument(`the resource extractor of ${controller.constructor.name}.${String(route.Method)} found no resource`, 'resource');
     }
@@ -129,7 +131,9 @@ export class AccessPolicy extends BasePolicy {
       if (decision.allowed && decision.residual.op !== 'true' && settles && decision.resource.id !== undefined) {
         subject ??= this.load(domain, decision.resource);
         const row = await subject;
-        decision = row === null ? Object.freeze({ ...decision, allowed: false, residual: FALSE, reason: { code: 'unknown_resource' } }) : await authz.check({ principal, permission, resource: decision.resource, subject: row });
+        // The allow's id names its own decision-log record, not this denial.
+        const { id: _allowId, ...allow } = decision;
+        decision = row === null ? Object.freeze({ ...allow, allowed: false, residual: FALSE, reason: { code: 'unknown_resource' } }) : await authz.check({ principal, permission, resource: decision.resource, subject: row });
       }
 
       if (decision.allowed) {

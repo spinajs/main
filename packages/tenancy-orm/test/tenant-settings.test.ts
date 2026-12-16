@@ -4,9 +4,10 @@ import chaiAsPromised from 'chai-as-promised';
 import { InvalidConfiguration, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { DI } from '@spinajs/di';
-import { CachedTenantRegistry, TenancyServices, TenantMismatch, TenantSettings, TenantUnavailable, admitTenant, runAcrossTenants, runInTenant } from '@spinajs/tenancy';
+import { CachedTenantRegistry, TenancyServices, TenantChangeBus, TenantMismatch, TenantSettings, TenantUnavailable, admitTenant, runAcrossTenants, runInTenant } from '@spinajs/tenancy';
 import type { TestApp } from '@spinajs/testing';
 import { DbTenantRegistry, TenantModel, TenantSettingsService } from '../src/index.js';
+import { tenancyDriver } from '../src/lifecycle/record.js';
 import { bootApp } from './support/app.js';
 import { clearTenants, seedTenant } from './support/tenants.js';
 
@@ -75,6 +76,41 @@ describe('TenantSettingsService', function () {
 
     expect(record.settings).to.deep.equal({ plan: 'pro', mail: { from: 'billing@acme.test' } });
     expect(await stored()).to.deep.equal({ plan: 'pro', mail: { from: 'billing@acme.test' } });
+  });
+
+  it('publishes the tenant whose settings it wrote on the TenantChangeBus', async () => {
+    const seen: Array<string | undefined> = [];
+    const stop = (await app.resolve(TenantChangeBus)).subscribe((change) => seen.push(change.tenant));
+    try {
+      await service.set('acme', 'mail.from', 'billing@acme.test');
+    } finally {
+      stop();
+    }
+    expect(seen).to.deep.eq(['acme']);
+  });
+
+  it('announces a write made inside a transaction once it commits, then holds its settings; nothing when it rolls back', async () => {
+    const settings = (await app.resolve(TenancyServices)).settings;
+    await settings.load('acme');
+    const driver = await tenancyDriver();
+    const seen: Array<string | undefined> = [];
+    const stop = (await app.resolve(TenantChangeBus)).subscribe((change) => seen.push(change.tenant));
+    try {
+      await driver.transaction(async () => {
+        await service.set('acme', 'mail.from', 'billing@acme.test');
+        expect(seen).to.deep.eq([]);
+      });
+      expect([seen, settings.settingsOf('acme', 0)]).to.deep.eq([['acme'], { plan: 'pro', mail: { from: 'billing@acme.test' } }]);
+
+      const rolledBack = driver.transaction(async () => {
+        await service.set('acme', 'mail.from', 'other@acme.test');
+        throw new Error('rolled back');
+      });
+      await expect(rolledBack).to.be.rejectedWith('rolled back');
+    } finally {
+      stop();
+    }
+    expect([seen, await stored()]).to.deep.eq([['acme'], { plan: 'pro', mail: { from: 'billing@acme.test' } }]);
   });
 
   it('removes a setting, the dotted form included', async () => {
@@ -272,7 +308,7 @@ describe('TenantSettingsService', function () {
 
   it('another process sees the new value once its settings are older than tenancy.registryCacheMs', async () => {
     // Another process: its own registry cache and settings snapshot over the same table.
-    const other = new TenantSettings(new CachedTenantRegistry(new DbTenantRegistry(), () => CACHE_MS), () => CACHE_MS, () => undefined);
+    const other = new TenantSettings(new CachedTenantRegistry(await DI.resolve(DbTenantRegistry), () => CACHE_MS), () => CACHE_MS, () => undefined);
     await other.load('acme');
 
     await service.set('acme', 'mail.from', 'new@acme.test');

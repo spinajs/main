@@ -1,9 +1,9 @@
-import { SqlTableAliasCompiler, SqlSelectQueryCompiler, SqlUpdateQueryCompiler, SqlDeleteQueryCompiler, SqlInsertQueryCompiler, SqlTableQueryCompiler, SqlOrderByQueryCompiler, SqlIndexQueryCompiler, SqlForeignKeyQueryCompiler, SqlGroupByCompiler, SqlDropTableQueryCompiler, SqlRawSchemaQueryCompiler, SqlDropViewQueryCompiler, SqlCreateDatabaseQueryCompiler, SqlDropDatabaseQueryCompiler, UnsupportedSessionSettingsCompiler } from './compilers.js';
+import { SqlTableAliasCompiler, SqlSelectQueryCompiler, SqlUpdateQueryCompiler, SqlDeleteQueryCompiler, SqlInsertQueryCompiler, SqlTableQueryCompiler, SqlOrderByQueryCompiler, SqlIndexQueryCompiler, SqlForeignKeyQueryCompiler, SqlDropTableQueryCompiler, SqlRawSchemaQueryCompiler, SqlDropViewQueryCompiler, SqlCreateDatabaseQueryCompiler, SqlDropDatabaseQueryCompiler, UnsupportedSessionSettingsCompiler, UnsupportedCreatePolicyCompiler, UnsupportedDropPolicyCompiler, UnsupportedRowSecurityCompiler } from './compilers.js';
 /* eslint-disable prettier/prettier */
 import { SqlDatetimeValueConverter, SqlSetConverter, SqlBooleanValueConverter, SqlTimeValueConverter } from './converters.js';
-import { SetValueConverter, ColumnCompareStatement, ColumnConditionStatement, GroupByStatement, DateTimeWrapper, DateWrapper, TextWrapper, OrmDriver, InStatement, InQueryStatement, RawQueryStatement, SqlExpressions, BetweenStatement, WhereStatement, ColumnStatement, ColumnMethodStatement, ExistsQueryStatement, ColumnRawStatement, WhereQueryStatement, SelectQueryCompiler, UpdateQueryCompiler, DeleteQueryCompiler, InsertQueryCompiler, TableQueryCompiler, OrderByQueryCompiler, JoinStatement, IndexQueryCompiler, WithRecursiveStatement, ForeignKeyQueryCompiler, GroupByQueryCompiler, TableAliasCompiler, DatetimeValueConverter, DropTableCompiler, QueryContext, Builder, BooleanValueConverter, LazyQueryStatement, TimeValueConverter, InSetStatement, StartsWithStatement, ExactlyStatement, RawSchemaQueryCompiler, DropViewCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, SessionSettingsQueryCompiler, StreamNotSupported, QueryBuilder, recordStatement, statementRecording, trackRawSql, isExplainable, asExecutionBuild } from '@spinajs/orm';
+import { SetValueConverter, ColumnCompareStatement, ColumnConditionStatement, GroupByStatement, DateTimeWrapper, DateWrapper, TextWrapper, OrmDriver, InStatement, InQueryStatement, RawQueryStatement, SqlExpressions, BetweenStatement, WhereStatement, ColumnStatement, ColumnMethodStatement, ExistsQueryStatement, ColumnRawStatement, WhereQueryStatement, SelectQueryCompiler, UpdateQueryCompiler, DeleteQueryCompiler, InsertQueryCompiler, TableQueryCompiler, OrderByQueryCompiler, JoinStatement, IndexQueryCompiler, WithRecursiveStatement, ForeignKeyQueryCompiler, TableAliasCompiler, DatetimeValueConverter, DropTableCompiler, QueryContext, Builder, BooleanValueConverter, LazyQueryStatement, TimeValueConverter, InSetStatement, StartsWithStatement, ExactlyStatement, RawSchemaQueryCompiler, DropViewCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, SessionSettingsQueryCompiler, SessionSettingStatement, CreatePolicyCompiler, DropPolicyCompiler, RowSecurityCompiler, StreamNotSupported, QueryBuilder, recordStatement, statementRecording, trackRawSql, isExplainable, asExecutionBuild } from '@spinajs/orm';
 import type { ICompilerOutput } from '@spinajs/orm';
-import { SqlInStatement, SqlRawStatement, SqlBetweenStatement, SqlWhereStatement, SqlColumnStatement, SqlColumnMethodStatement, SqlExistsQueryStatement, SqlInQueryStatement, SqlColumnRawStatement, SqlWhereQueryStatement, SqlColumnCompareStatement, SqlColumnConditionStatement, SqlJoinStatement, SqlWithRecursiveStatement, SqlGroupByStatement, SqlDateTimeWrapper, SqlDateWrapper, SqlTextWrapper, SqlLazyQueryStatement, SqlInSetStatement, SqlStartsWithStatement, SqlExactlyStatement } from './statements.js';
+import { SqlInStatement, SqlRawStatement, SqlBetweenStatement, SqlWhereStatement, SqlColumnStatement, SqlColumnMethodStatement, SqlExistsQueryStatement, SqlInQueryStatement, SqlColumnRawStatement, SqlWhereQueryStatement, SqlColumnCompareStatement, SqlColumnConditionStatement, SqlJoinStatement, SqlWithRecursiveStatement, SqlGroupByStatement, SqlDateTimeWrapper, SqlDateWrapper, SqlTextWrapper, SqlLazyQueryStatement, SqlInSetStatement, SqlStartsWithStatement, SqlExactlyStatement, SqlReadableDatetimeStatement, UnsupportedSessionSettingStatement } from './statements.js';
 import { Perf } from '@spinajs/log-common';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { markSpanErrorType } from '@spinajs/tracing';
@@ -144,6 +144,16 @@ export abstract class SqlDriver extends OrmDriver {
       throw new StreamNotSupported(`driver ${this.Options.Driver} cannot hold a cursor here`);
     }
 
+    const done = this.trackUse();
+    try {
+      yield* this.streamRows(builder, options);
+    } finally {
+      done();
+    }
+  }
+
+  private async *streamRows(builder: Builder<any>, options: { batchSize: number }): AsyncGenerator<unknown> {
+
     const compiled = asExecutionBuild(() => builder.toDB()) as ICompilerOutput;
     const expression = compiled.expression ?? '';
     const bindings = compiled.bindings ?? [];
@@ -220,7 +230,6 @@ export abstract class SqlDriver extends OrmDriver {
     this.Container.register(SqlOrderByQueryCompiler).as(OrderByQueryCompiler);
     this.Container.register(SqlIndexQueryCompiler).as(IndexQueryCompiler);
     this.Container.register(SqlForeignKeyQueryCompiler).as(ForeignKeyQueryCompiler);
-    this.Container.register(SqlGroupByCompiler).as(GroupByQueryCompiler);
     this.Container.register(SqlSetConverter).as(SetValueConverter);
     this.Container.register(SqlTableAliasCompiler).as(TableAliasCompiler);
     this.Container.register(SqlDatetimeValueConverter).as(DatetimeValueConverter);
@@ -229,6 +238,7 @@ export abstract class SqlDriver extends OrmDriver {
     this.Container.register(SqlInSetStatement).as(InSetStatement);
     this.Container.register(SqlStartsWithStatement).as(StartsWithStatement);
     this.Container.register(SqlExactlyStatement).as(ExactlyStatement);
+    this.Container.register(SqlReadableDatetimeStatement).as(ReadableDatetimeStatement);
 
 
     this.Container.register(SqlRawSchemaQueryCompiler).as(RawSchemaQueryCompiler);
@@ -238,5 +248,9 @@ export abstract class SqlDriver extends OrmDriver {
     this.Container.register(SqlCreateDatabaseQueryCompiler).as(CreateDatabaseCompiler);
     this.Container.register(SqlDropDatabaseQueryCompiler).as(DropDatabaseCompiler);
     this.Container.register(UnsupportedSessionSettingsCompiler).as(SessionSettingsQueryCompiler);
+    this.Container.register(UnsupportedSessionSettingStatement).as(SessionSettingStatement);
+    this.Container.register(UnsupportedCreatePolicyCompiler).as(CreatePolicyCompiler);
+    this.Container.register(UnsupportedDropPolicyCompiler).as(DropPolicyCompiler);
+    this.Container.register(UnsupportedRowSecurityCompiler).as(RowSecurityCompiler);
   }
 }

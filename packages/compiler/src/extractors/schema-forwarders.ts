@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import type { ExtractorContext } from '../context.js';
 import { resolveAlias, valueSymbolAt } from '../symbols.js';
 import { registerChainOf } from './register-chain.js';

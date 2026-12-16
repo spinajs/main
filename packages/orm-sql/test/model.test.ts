@@ -200,7 +200,7 @@ describe('model generated queries', () => {
 
     await DI.resolve(Orm);
 
-    const result = User.select().leftJoin(UserMetadata, function () {
+    const result = User.select().select('*').leftJoin(UserMetadata, function () {
       this.where('Key', 'user:niceName');
     }, function () {
       this.select('Value', 'user:niceName');
@@ -262,7 +262,7 @@ describe('model generated queries', () => {
       }),
     );
 
-    const result = User.select().leftJoin(UserMetadata, function () {
+    const result = User.select().select('*').leftJoin(UserMetadata, function () {
       this.where('Key', 'user:niceName');
     }, function () {
       this.select('Value', 'user:niceName');
@@ -315,7 +315,7 @@ describe('model generated queries', () => {
       this.where('Value', 'testValue');
     }).toDB() as ICompilerOutput;
 
-    expect(q.expression).to.equal('SELECT `u`.* FROM `users` as `u` WHERE EXISTS ( SELECT * FROM `users_metadata` as `users_metadata_exists` WHERE `users_metadata_exists`.`Key` = ? AND `users_metadata_exists`.`Value` = ? AND `users_metadata_exists`.`user_id` = `u`.`Id` )');
+    expect(q.expression).to.equal('SELECT * FROM `users` as `u` WHERE EXISTS ( SELECT * FROM `users_metadata` as `users_metadata_exists` WHERE `users_metadata_exists`.`Key` = ? AND `users_metadata_exists`.`Value` = ? AND `users_metadata_exists`.`user_id` = `u`.`Id` )');
     expect(q.bindings![0]).to.eq('user:niceName');
     expect(q.bindings![1]).to.eq('testValue');
   });
@@ -328,7 +328,7 @@ describe('model generated queries', () => {
       this.where('Value', 'testValue');
     }).toDB() as ICompilerOutput;
 
-    expect(q.expression).to.equal('SELECT `u`.* FROM `users` as `u` WHERE NOT EXISTS ( SELECT * FROM `users_metadata` as `users_metadata_exists` WHERE `users_metadata_exists`.`Key` = ? AND `users_metadata_exists`.`Value` = ? AND `users_metadata_exists`.`user_id` = `u`.`Id` )');
+    expect(q.expression).to.equal('SELECT * FROM `users` as `u` WHERE NOT EXISTS ( SELECT * FROM `users_metadata` as `users_metadata_exists` WHERE `users_metadata_exists`.`Key` = ? AND `users_metadata_exists`.`Value` = ? AND `users_metadata_exists`.`user_id` = `u`.`Id` )');
     expect(q.bindings![0]).to.eq('user:niceName');
     expect(q.bindings![1]).to.eq('testValue');
   });
@@ -435,7 +435,7 @@ describe('model generated queries', () => {
         })
         .toDB() as ICompilerOutput;
 
-      expect(q.expression).to.equal('SELECT `r`.* FROM `RelationTable` as `r` WHERE `r`.`group_id` IS NOT NULL AND EXISTS ( SELECT * FROM `RelationTable3` as `RelationTable3_exists` WHERE `RelationTable3_exists`.`RelationProperty3` = ? AND `RelationTable3_exists`.`Id` = `r`.`group_id` )');
+      expect(q.expression).to.equal('SELECT * FROM `RelationTable` as `r` WHERE `r`.`group_id` IS NOT NULL AND EXISTS ( SELECT * FROM `RelationTable3` as `RelationTable3_exists` WHERE `RelationTable3_exists`.`RelationProperty3` = ? AND `RelationTable3_exists`.`Id` = `r`.`group_id` )');
     });
 
     it('negates the whole sub-query for whereNotExists', async () => {

@@ -96,7 +96,7 @@ this.Config = _.merge(this.Config, {
 
 ## Principal keys
 
-`Subject` and `ImpersonatorId` hold `principalKey(ref)` from `@spinajs/authn/contracts`: `<type>:<id>`. In the type, `%` is written `%25` and `:` is written `%3A`; the id is stored as is.
+`Subject` and `ImpersonatorId` hold `principalKey(ref)` from `@spinajs/authn/contracts`: `<type>:<id>`. In the type, `%` is written `%25` and `:` is written `%3A`; the id is stored as is. The store reads both columns back with `parsePrincipalKey`: a text `principalKey` never writes, such as a type with a bare `%` (`user%x:admin`), is unreadable. Such a `Subject` reads as absent and such an `ImpersonatorId` as expired, since a revocation's equality could never match it.
 
 | `IdentityRef` | Column value |
 | --- | --- |
@@ -129,7 +129,7 @@ this.Config = _.merge(this.Config, {
 
 ## Important behaviour
 
-- `restore()` throws when one row's `Data` does not decode. `deleteBySubject()` and `listBySubject()` do not: they log a warning and treat that row's `Data` as empty, so one bad row cannot block a revocation.
+- `restore()` throws when one row's `Data` does not decode. A `SyntaxError` or `TypeError` keeps its class but carries a fixed message, `A session of <subject key> has Data that does not decode`: the parser's own would quote the stored `Data`. The decoder's `InvalidArgument`, which names only a type, is thrown unchanged. `deleteBySubject()` and `listBySubject()` do not: they log a warning and treat that row's `Data` as empty, so one bad row cannot block a revocation.
 - A stored `State` other than exactly `active` reads back as `pending` (fail closed). A row without a readable `Subject` (a principal key with a non-empty type and id) reads as absent.
 - `touch()` never extends a row that is expired, deleted, or stored in another `State`, a `NULL` `State` included. A forged `active` view of a `pending` row returns `false` and changes nothing.
 - `touch()` writes `Data` even when it returns `false` because the expiration did not change.
@@ -174,6 +174,8 @@ SELECT Subject, ImpersonatorId FROM user_sessions WHERE LOCATE(':', Impersonator
 SELECT Subject, ImpersonatorId FROM user_sessions WHERE typeof(ExternalKey) = 'blob' OR typeof(ImpersonatorId) = 'blob'
   OR instr(ImpersonatorId, ':') <= 1 OR instr(ImpersonatorId, ':') = length(ImpersonatorId);
 ```
+
+`deleteByTenant` selects by equality on `Tenant` in the same way: a SQLite blob there makes the session count as expired, and only `NULL` means bound to no tenant.
 
 ## Best practices
 

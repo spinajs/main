@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import type * as Verify from '@spinajs/authz-verify';
 import type { FailLevel, Manifest } from '@spinajs/manifest';
 import { ManifestDiff } from '../src/cli/ManifestDiff.js';
-import type { VerifyModule } from '../src/cli/verify-module.js';
+import type { VerifyModule } from '../src/verify-module.js';
 import { invoicesIR } from '../../authz-verify/test/fixtures/invoices.js';
 
 const appBasic = fileURLToPath(new URL('../../compiler/test/fixtures/app-basic/app.manifest.json', import.meta.url));

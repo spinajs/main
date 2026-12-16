@@ -96,7 +96,6 @@ Where the app relied on a package default by leaving a key out, `analyze()` list
 
 ## Related
 
-- [Migration guide, section 3](../authz/migration-guide.md#3-config): the same mapping with the 3.0 behaviour behind each key.
 - [`@spinajs/authz` config](../authz/04-host-boot-and-configuration.md#configuration): the `authz.*` keys.
 - [`@spinajs/authn` config](../authn/13-configuration-and-boot-checks.md): the `authn.*` keys.
 - [`@spinajs/users`](../users/README.md): the `users.*` keys.

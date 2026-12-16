@@ -2,7 +2,7 @@ import { DateTime } from 'luxon';
 import { Injectable, NewInstance } from '@spinajs/di';
 import type { IdentityRef, SessionHandle } from '@spinajs/authn/contracts';
 import { authnAppEnv, isLenientAuthnEnv } from '@spinajs/authn/env';
-import { InvalidOption } from '@spinajs/exceptions';
+import { InvalidArgument, InvalidOption } from '@spinajs/exceptions';
 import { SessionProvider } from './contracts.js';
 import type { ISession } from './contracts.js';
 import { belongsTo, expirationEquals } from './match.js';
@@ -31,6 +31,8 @@ export class UserSession implements ISession {
 
   public ExternalKey?: string;
 
+  public Tenant?: string;
+
   constructor(session?: Partial<ISession>) {
     if (session) {
       Object.assign(this, session);
@@ -40,9 +42,16 @@ export class UserSession implements ISession {
 
 const SWEEP_EVERY = 256;
 
+/** Keeps the session's class and fields; the Data map is new, its values keep their identity. */
+function copyOf(session: ISession): ISession {
+  const prototype = Object.getPrototypeOf(session) as object | null;
+  return Object.assign(Object.create(prototype) as object, session, { Data: new Map(session.Data) });
+}
+
 /**
  * Simple session storage in memory, for testing or a single instance.
- * Keeps live session objects (no serialization).
+ * Keeps copies of the sessions it is given and hands out copies (no serialization), so a caller's change reaches
+ * a row only through save or touch.
  */
 @Injectable(SessionProvider)
 export class MemorySessionStore extends SessionProvider<ISession> {
@@ -61,7 +70,7 @@ export class MemorySessionStore extends SessionProvider<ISession> {
       return null;
     }
 
-    return session;
+    return copyOf(session);
   }
 
   public async save(session: ISession): Promise<void> {
@@ -70,7 +79,7 @@ export class MemorySessionStore extends SessionProvider<ISession> {
       this.applyInitialExpiration(session);
     }
 
-    this.Sessions.set(session.SessionId, session);
+    this.Sessions.set(session.SessionId, copyOf(session));
 
     // An abandoned session is never restored again, so restore alone would never drop it.
     this.saves += 1;
@@ -94,7 +103,7 @@ export class MemorySessionStore extends SessionProvider<ISession> {
       return false;
     }
 
-    stored.Data = session.Data;
+    stored.Data = new Map(session.Data);
     // A pending row keeps the expiration the issuer gave it (A09), whatever the view carries.
     if (stored.State === 'pending') {
       return false;
@@ -126,13 +135,29 @@ export class MemorySessionStore extends SessionProvider<ISession> {
   }
 
   public async listBySubject(subject: IdentityRef, opts?: { includeImpersonations?: boolean }): Promise<ISession[]> {
-    return [...this.Sessions.values()].filter((s) => !this.isExpired(s) && belongsTo(s, subject, opts?.includeImpersonations));
+    return [...this.Sessions.values()].filter((s) => !this.isExpired(s) && belongsTo(s, subject, opts?.includeImpersonations)).map(copyOf);
   }
 
   public async deleteByExternalKey(externalKey: string): Promise<number> {
     let count = 0;
     for (const [key, session] of [...this.Sessions.entries()]) {
       if (session.ExternalKey === externalKey) {
+        this.Sessions.delete(key);
+        if (!this.isExpired(session)) {
+          count++;
+        }
+      }
+    }
+    return count;
+  }
+
+  public override async deleteByTenant(tenant: string): Promise<number> {
+    if (typeof tenant !== 'string') {
+      throw new InvalidArgument(`MemorySessionStore: the tenant of deleteByTenant must be text, got ${String(tenant)}`);
+    }
+    let count = 0;
+    for (const [key, session] of [...this.Sessions.entries()]) {
+      if (session.Tenant === tenant) {
         this.Sessions.delete(key);
         if (!this.isExpired(session)) {
           count++;

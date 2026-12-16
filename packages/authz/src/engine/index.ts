@@ -8,3 +8,4 @@ export * from './authorizer.js';
 export * from './validate.js';
 export { resolveDelegation, stripPrincipalOps } from './delegation.js';
 export type { Delegation } from './delegation.js';
+export { invalidationTags } from './cache-key.js';

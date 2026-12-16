@@ -1,6 +1,7 @@
 import { Container, IContainer, Inject, NewInstance } from '@spinajs/di';
-import { ColumnType, CreateViewQueryBuilder, TableExistsCompiler, TableExistsQueryBuilder, ICompilerOutput, InsertQueryBuilder, TableAliasCompiler } from '@spinajs/orm';
-import { SqlColumnQueryCompiler, SqlCreateViewQueryCompiler, SqlInsertQueryCompiler } from '@spinajs/orm-sql';
+import { NotSupported } from '@spinajs/exceptions';
+import { ColumnType, CreateViewQueryBuilder, TableExistsCompiler, TableExistsQueryBuilder, SchemaExistsCompiler, SchemaExistsQueryBuilder, TablesInCompiler, TablesInQueryBuilder, ICompilerOutput, InsertQueryBuilder, IWithRecursiveBuilder, TableAliasCompiler } from '@spinajs/orm';
+import { SqlColumnQueryCompiler, SqlCreateViewQueryCompiler, SqlInsertQueryCompiler, SqlSelectQueryCompiler } from '@spinajs/orm-sql';
 
 @NewInstance()
 export class MySqlTableExistsCompiler implements TableExistsCompiler {
@@ -27,6 +28,34 @@ export class MySqlTableExistsCompiler implements TableExistsCompiler {
     return {
       bindings: [this.builder.Table],
       expression: `SELECT * FROM information_schema.tables WHERE table_name = ? AND table_schema = DATABASE() LIMIT 1;`,
+    };
+  }
+}
+
+@NewInstance()
+export class MySqlSchemaExistsCompiler implements SchemaExistsCompiler {
+  constructor(protected builder: SchemaExistsQueryBuilder) {}
+
+  public compile(): ICompilerOutput {
+    return {
+      bindings: [this.builder.Schema],
+      expression: `SELECT 1 AS found FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?`,
+    };
+  }
+}
+
+// MariaDB lists its sequences in information_schema.TABLES too
+const MYSQL_TABLE_TYPES = ['BASE TABLE', 'VIEW', 'SYSTEM VIEW'];
+
+@NewInstance()
+export class MySqlTablesInCompiler implements TablesInCompiler {
+  constructor(protected builder: TablesInQueryBuilder) {}
+
+  public compile(): ICompilerOutput {
+    const schema = this.builder.Schema;
+    return {
+      bindings: schema === undefined ? MYSQL_TABLE_TYPES : [...MYSQL_TABLE_TYPES, schema],
+      expression: `SELECT TABLE_NAME AS name FROM information_schema.TABLES WHERE TABLE_TYPE IN (${MYSQL_TABLE_TYPES.map(() => '?').join(', ')}) AND TABLE_SCHEMA = ${schema === undefined ? 'DATABASE()' : '?'}`,
     };
   }
 }
@@ -63,6 +92,17 @@ export class MySqlCreateViewCompiler extends SqlCreateViewQueryCompiler {
   }
 }
 
+@NewInstance()
+export class MySqlSelectQueryCompiler extends SqlSelectQueryCompiler {
+  public recursive(builder: IWithRecursiveBuilder): ICompilerOutput {
+    if (this._builder.IsDistinct) {
+      throw new NotSupported(`distinct() is not supported on a recursive CTE query of ${this._builder.Table} on MySQL, which forbids DISTINCT in the recursive member: remove duplicate rows in code`);
+    }
+
+    return super.recursive(builder);
+  }
+}
+
 /** MySQL spells an insert-or-replace as its own statement, not as a modifier of INSERT. */
 @NewInstance()
 @Inject(Container)
@@ -79,6 +119,15 @@ export class MySqlInsertQueryCompiler extends SqlInsertQueryCompiler {
     }
 
     return `INSERT${this._builder.Ignore ? ' IGNORE' : ''} INTO ${table}`;
+  }
+
+  // MySQL has no DEFAULT VALUES; an empty column list and an empty row ask for the same.
+  protected keyOnlyColumns(): string {
+    return '()';
+  }
+
+  protected keyOnlyValues(): string {
+    return 'VALUES ()';
   }
 }
 

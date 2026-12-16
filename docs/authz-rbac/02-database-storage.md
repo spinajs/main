@@ -95,6 +95,23 @@ Every table lives on `authz`. Datetime columns hold UTC instants and are luxon `
 | `VersionRecord` | `authz_version` | `AuthzRbac_2026_10_01_00_00_00` |
 | `AdminIdempotencyRecord` | `authz_admin_idempotency` | `AuthzAdminIdempotency_2026_10_02_00_01_00` |
 
+On MySQL the id columns (`subject_id`, `subject_key`, `scope_id`, `member_key`, `set_key`, the rule `id` and `rule_id`)
+use a binary collation (migration `AuthzRbacBinaryIds_2026_11_26_00_00_00`): `utf8mb4_0900_bin` where the server has it
+(MySQL 8), `utf8mb4_bin` otherwise (MySQL 5.7 and MariaDB, where trailing blanks keep comparing equal, as under their
+default collations). So `user:alice` and `user:Alice` are two principals, as on PostgreSQL and SQLite. The migration
+runs one `ALTER TABLE … MODIFY` per column, and each copies its table: MySQL holds a shared lock for the whole copy
+(writes wait, reads go on) and an exclusive metadata lock at its start and end, behind which later reads queue while a
+long transaction holds the table; run the upgrade outside peak hours (a 1M-row table: tens of seconds to minutes per
+column, an estimate). No row is lost. On a server without `utf8mb4_0900_bin`, before it changes anything, the migration
+checks the unique keys over these columns (`authz_assignment_uq`, the primary keys of `authz_subject_membership`,
+`authz_rule` and `authz_rule_subject`) and stops with an error that lists every pair of rows that would become one
+(ids that differ only by trailing blanks; rename or delete one of each and migrate again). Each `ALTER` changes one
+column, so a stop half-way (a lost connection) leaves the columns already changed converted, and a rerun converts them
+again. `down` stops the same way once two ids that differ only by case or accents both exist. List such pairs by hand
+with, for `subject_id` of `authz_assignment_uq`:
+`SELECT a.id FROM authz_assignment a JOIN authz_assignment b ON a.subject_type = b.subject_type AND CONVERT(a.subject_id USING utf8mb4) COLLATE utf8mb4_0900_ai_ci = CONVERT(b.subject_id USING utf8mb4) COLLATE utf8mb4_0900_ai_ci AND a.subject_role = b.subject_role AND a.role = b.role AND a.scope_type = b.scope_type AND a.scope_id = b.scope_id AND a.subject_id <> b.subject_id`
+(the collation of `down`: the table's default, with its character set, the part of its name before the first `_`, in place of `utf8mb4`; for `up` on a server without `utf8mb4_0900_bin`, `utf8mb4_bin`).
+
 ### `authz_assignment`
 
 | Column | Type | Meaning |
@@ -208,7 +225,7 @@ HTTP listing serialise such an expiry as `null`
 rows with SQL instead. The change log stores such an expiry as `null` too, so `authz:replay` of a decision taken while
 the row was unreadable reads the assignment as never expiring.
 
-Before upgrading, find the rows in `authz_assignment`, `authz_rule` and `authz_link` (key `id`) and
+Find such rows in `authz_assignment`, `authz_rule` and `authz_link` (key `id`) and
 `authz_subject_membership` (key `member_key, set_key`, no `id`) with the queries below (the same `WHERE` for each
 table) and repair them with a real instant, or with `NULL` where the row must never expire:
 
@@ -237,20 +254,18 @@ fraction, a zone name, a blob, `T24:00`). Leave such a row as it is when that in
 SQL was run read-only as valid T-SQL in review).
 
 Repair an assignment first: `authz:membership-rebuild` then rewrites the membership rows (it does not read the old
-ones). After upgrading, run `authz:membership-verify`: a membership recomputed before this release from such an
-assignment is stored as never expiring; the command refuses, naming the assignment, until it is repaired, and then
-lists the membership as changed when the repaired assignment has an expiry; `authz:membership-rebuild` rewrites it.
+ones). `authz:membership-verify` refuses, naming the assignment, until it is repaired.
 The stores' SQL filter keeps such a value whatever the database's order makes of it (a PostgreSQL `-infinity`, a
 MySQL `0000-00-00` or zero month, SQLite text such as `''`), so the model refuses the row as above instead of a deny
-assignment, a rule or a membership holding it being dropped, on SQLite, PostgreSQL, PGlite and MySQL alike (checks;
-on MySQL a list filtered by the policy plan runs only when the connection's collation matches the tables', until the
-authz id columns are binary: SX-26). Lists
+assignment, a rule or a membership holding it being dropped, on SQLite, PostgreSQL, PGlite and MySQL alike (checks; on
+MySQL a list filtered by the policy plan also needs `AuthzResourceAncestorBinaryIds_2026_11_27_00_00_00` of
+`@spinajs/authz-orm`). Lists
 filtered by the policy plan (`rbac.assignment`) and PostgreSQL row level security read such a row the same way: it
 grants nothing, and a deny role it assigns stays in force. The SQLite values the query above over-lists are read by
 the converter but not by SQL: the stores' filter keeps them for the converter to judge, and those two SQL forms count
 no grant and keep every deny that holds one. The admin user listing's role filter (`users-http`) still compares
 `expires_at` in SQL and lists such a holder until the row is repaired. Row level security policies are SQL that
-`authz:rls --out <dir>` wrote into a migration, so they keep comparing `expires_at` as before until they are replaced.
+`authz:rls --out <dir>` wrote into a migration, so they keep comparing `expires_at` in SQL until they are replaced.
 A regenerated migration creates the policies again and fails on a database that holds them (`policy … already
 exists`): run the `DROP POLICY IF EXISTS …` statements of the old `AuthzRls_*` migration's `DOWN` list, then
 `migrate-up` with the new one, in one deployment step (in between the tables keep `FORCE ROW LEVEL SECURITY` with no
@@ -262,10 +277,11 @@ policy and show no rows).
 | --- | --- | --- |
 | `AuthzRbac_2026_10_01_00_00_00` | `authz` | Creates the six RBAC tables above. |
 | `AuthzAdminIdempotency_2026_10_02_00_01_00` | `authz` | Creates `authz_admin_idempotency`. |
+| `AuthzRbacBinaryIds_2026_11_26_00_00_00` | `authz` | On MySQL, gives the id columns a binary collation; elsewhere nothing. |
 
 Apply them with [`npx spinajs migrate-up`](../orm/10-migrations.md#deploying-migrations); the app and the CLI commands refuse to boot while they are pending.
 
-The migrations create tables only. None reads, copies or alters a 2.x table: 3.0 starts from an empty database, and roles are granted as assignments (`AuthzAdmin.assign`, or `authz:assign` from the [CLI](13-cli-commands.md)). See [the migration guide, section 7](../authz/migration-guide.md#7-data-migration).
+The first two migrations create tables only; none reads, copies or alters another table. Roles are granted as assignments (`AuthzAdmin.assign`, or `authz:assign` from the [CLI](13-cli-commands.md)).
 
 ## Services and extension points
 
@@ -372,30 +388,6 @@ const orm = await DI.resolve(Orm);
 // ... run the authz-rbac migrations on the authz connection ...
 await orm.reloadTableInfo({ strict: true });   // binds the records to the new tables before a store reads
 ```
-
-## Migration
-
-`authz.rbac.connection`, `authz.admin.connection` and `DbAuthzAdminBackendOptions` are gone; the keys are no longer read. `authz.rbac.migration.roleColumn`, `authz.rbac.migration.idColumn`, the `users.Role` migrations (`AuthzRbacUserRoles_2026_10_01_00_01_00`, `AuthzRbacDropUserRole_2026_10_01_00_02_00`) and the `USER_ROLES_*` exports are gone too: grant roles as assignments.
-
-Before:
-
-```ts
-authz: {
-  rbac: { connection: 'authz-db' },
-  admin: { connection: 'authz-db', backend: 'DbAuthzAdminBackend' },
-}
-```
-
-After:
-
-```ts
-db: { Aliases: { authz: 'authz-db' } },
-authz: {
-  admin: { backend: 'DbAuthzAdminBackend' },
-}
-```
-
-Code that built the backend by hand drops its options: `new DbAuthzAdminBackend()`.
 
 ## Related
 

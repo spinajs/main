@@ -6,7 +6,7 @@ argument-hint: <commit-sha> | <base>..<head> | package <name>
 
 # Update docs: $ARGUMENTS
 
-The run is unattended: decide from the code, leave every change uncommitted, and write only inside `docs/<package>/` folders, plus the link fixes of step 3.
+The run is unattended: decide from the code, leave every change uncommitted, and write only inside `docs/<package>/` folders and the package's row in `docs/README.md`, plus the link fixes of step 3.
 
 ## 1. Read the source
 

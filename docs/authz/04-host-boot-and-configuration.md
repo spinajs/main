@@ -128,4 +128,3 @@ export default {
 - [Domains](05-domains.md): child domains and their config.
 - [Declaring permissions](02-permissions.md): the registry boot fills.
 - [`@spinajs/authz-convert`](../authz-convert/README.md): turns a 2.x `rbac.*` config into `authz.*`.
-- [The migration guide](migration-guide.md): every 2.x config key and where it went in 3.0.

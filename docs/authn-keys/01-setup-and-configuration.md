@@ -30,7 +30,7 @@ Importing `@spinajs/authn-keys` registers the key registry, the stores, the JWS 
 | `authn.keys.httpSignature.skewSeconds` | `integer` | `30` | `0`-`300` | How far `created` may lie in the future |
 | `authn.keys.signer` | `{ current, keys } | null` | `null` | `keys` non-empty secret references to private JWKs; `current` one of their `kid`s | Registers a `JwsSigner`; see [Signing keys and rotation](10-signing-keys.md) |
 | `authn.keys.httpSignature.requiredComponents` | `string[]` | `['@method', '@target-uri', 'content-digest']` | component names | Components every signature must cover; `content-digest` only applies to a request with a body |
-| `authn.keys.cache.ttlSeconds` | `integer` | `10` | `>= 0` | Seconds `KeyRegistry.byId` serves a key from memory; `0` turns the cache off. See [Key cache](02-key-registry.md#key-cache) |
+| `authn.keys.cache.ttlSeconds` | `integer` | `10` | `>= 0`; above `300` 300 is used (a warning at first use) | Seconds `KeyRegistry.byId` serves a key from memory; `0` turns the cache off. See [Key cache](02-key-registry.md#key-cache) |
 | `authn.keys.cache.maxEntries` | `integer` | `10000` | `>= 1` | Cached keys held at most |
 | `authn.strategies` | `{ name, service }[]` | `[]` | see below | The strategies that run; owned by `@spinajs/authn` |
 
@@ -142,7 +142,7 @@ export async function keyAudiences(): Promise<{ assertion: string | null; challe
 
 ## Related
 
-- [Authentication in SpinaJS 3.0](../authn/README.md): how a login runs, strategy dispatch, throttling.
+- [`@spinajs/authn`](../authn/README.md): how a login runs, strategy dispatch, throttling.
 - [`@spinajs/authn-http`](../authn-http/README.md): `authn.http.publicOrigin`, the extractors and the key routes.
 - [`@spinajs/authn-orm`](../authn-orm/README.md): `SecretStore`, `AuthnThrottle` and `authn_nonce`.
 - [Command discovery](../cli/05-command-discovery.md): how `system.dirs.cli` finds the key commands.

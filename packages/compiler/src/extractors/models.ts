@@ -1,8 +1,9 @@
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import type { ModelEntry } from '@spinajs/manifest';
 import type { Extractor, ExtractorContext } from '../context.js';
-import { findDecorator, identifierName, literalValue, propertyInitializer } from '../decorators.js';
-import { modelMembers } from '../model-members.js';
+import { decoratorsOf, findDecorator, identifierName, literalValue, propertyInitializer, type DecoratorInfo } from '../decorators.js';
+import { ORM, modelMembers } from '../model-members.js';
+import { decoratorOrigin } from './decorator-origin.js';
 import { columnSqlSpec, modelIndexes, relationKeys } from './model-sql.js';
 import { stringArg } from './string-arg.js';
 import { NULLISH } from '../type-shapes.js';
@@ -79,10 +80,19 @@ function modelExtras(node: ts.ClassDeclaration, options: ts.Expression | undefin
   return extras;
 }
 
+/** `@Model` of `@spinajs/orm`, or one whose origin the build cannot resolve; `@PersonalData.Model` of `@spinajs/privacy` is not one. */
+function modelDecorator(node: ts.ClassDeclaration, ctx: ExtractorContext): DecoratorInfo | undefined {
+  return decoratorsOf(node).find((d) => {
+    if (d.name !== 'Model') return false;
+    const origin = decoratorOrigin(d, ctx);
+    return origin === undefined || origin.package === ORM;
+  });
+}
+
 export const extractModels: Extractor<ModelEntry> = (ctx, file) => {
   const out: ModelEntry[] = [];
   const visit = (node: ts.Node): void => {
-    const model = ts.isClassDeclaration(node) && node.name ? findDecorator(node, 'Model') : undefined;
+    const model = ts.isClassDeclaration(node) && node.name ? modelDecorator(node, ctx) : undefined;
     if (ts.isClassDeclaration(node) && node.name && model) {
       const connection = literalValue(findDecorator(node, 'Connection')?.args[0], ctx) as string | undefined;
       const accessResource = literalValue(findDecorator(node, 'AccessResource')?.args[0], ctx);

@@ -42,7 +42,7 @@ A process that does not run the bootstrappers before authn builds its audit (a t
 import '@spinajs/authz-http/authn';
 ```
 
-`SseSessionEndListener` is exported only from `@spinajs/authz-http/authn`. The root entry no longer exports it.
+`SseSessionEndListener` is exported only from `@spinajs/authz-http/authn`, not from the root entry.
 
 ## How the boundary is checked
 

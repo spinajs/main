@@ -1,4 +1,4 @@
-import { GLOBAL_TYPE, parseSubjectTypeRef } from '../ir.js';
+import { GLOBAL_TYPE, boundTypes, parseSubjectTypeRef } from '../ir.js';
 import type { CaveatDef, ParsedSubjectType, PolicyIR, Rewrite, SubjectTypeRef } from '../ir.js';
 import { validateCaveats } from '../validate.js';
 import { OPENFGA_GLOBAL } from './openfga-write.js';
@@ -35,6 +35,10 @@ export function irToRebacConfig(ir: PolicyIR): RebacConfig {
   for (const [type, def] of Object.entries(ir.types)) {
     const ns: RebacConfig['namespaces'][string] = {};
     for (const [rel, r] of Object.entries(def.relations)) {
+      if (r.companionsHold === true) {
+        problems.push(`${type}#${rel}: ReBAC reads the principal alone, not its companions (companionsHold)`);
+        narrowed.add(`${type}#${rel}`);
+      }
       if (!own(def.permissions, rel)) (ns.relations ??= {})[rel] = allowedOf(`${type}#${rel}`, r.allowed, ir, out, narrowed);
     }
     out.namespaces[name(type)] = ns;
@@ -52,7 +56,10 @@ export function irToRebacConfig(ir: PolicyIR): RebacConfig {
       }
     }
   }
-  for (const [p, b] of Object.entries(ir.permissions)) out.permissions[p] = `${name(b.type)}#${b.relation}`;
+  for (const [p, b] of Object.entries(ir.permissions)) {
+    out.permissions[p] = `${name(b.type)}#${b.relation}`;
+    if (b.also !== undefined) problems.push(`${p}: bound to ${boundTypes(b).join(', ')}; a ReBAC permission names one type, so only ${b.type} is kept`);
+  }
   return out;
 }
 
@@ -80,7 +87,8 @@ function heldCaveats(ir: PolicyIR, problems: string[]): Record<string, CaveatDef
   for (const [name, def] of Object.entries(ir.caveats)) {
     const outside = Object.keys(def.params).filter((p) => !REBAC_CAVEAT_ROOTS.some((r) => p.startsWith(r)));
     const invalid = validateCaveats({ [name]: def });
-    if (outside.length > 0) problems.push(`caveat ${name}: ReBAC caveats read env.* and principal.* only, not ${outside.join(', ')}`);
+    if (def.principalTypes !== undefined) problems.push(`caveat ${name}: ReBAC caveats have no principalTypes`);
+    else if (outside.length > 0) problems.push(`caveat ${name}: ReBAC caveats read env.* and principal.* only, not ${outside.join(', ')}`);
     else if (invalid.length > 0) problems.push(`caveat ${name}: ${invalid.map((d) => d.message).join('; ')}`);
     else out[name] = structuredClone(def);
   }

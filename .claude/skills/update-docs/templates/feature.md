@@ -43,7 +43,7 @@ sequenceDiagram
 
 <When you would replace it, which methods to override, when to register.>
 
-```ts sample
+```ts sample title="src/<file>.ts"
 <complete custom implementation, its DI registration, and its use>
 ```
 

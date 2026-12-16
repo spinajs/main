@@ -2,8 +2,8 @@
 /* eslint-disable prettier/prettier */
 
 import { SqlColumnQueryCompiler, SqlTableQueryCompiler, SqlOnDuplicateQueryCompiler, SqlInsertQueryCompiler, SqlAlterColumnQueryCompiler, SqlCreateViewQueryCompiler, SqlLimitQueryCompiler, escapeStringLiteral, SqlIndexQueryCompiler } from '@spinajs/orm-sql';
-import { ICompilerOutput, OrderByBuilder, OrderByQueryCompiler, RawQuery, OnDuplicateQueryBuilder, ColumnStatement, InsertQueryBuilder, TableExistsCompiler, TableExistsQueryBuilder, OrmException, TableQueryCompiler, TableQueryBuilder, TableAliasCompiler, ColumnAlterationType, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, CreateViewQueryBuilder, IdentifierQuoter } from '@spinajs/orm';
-import { InvalidArgument, NotSupported } from '@spinajs/exceptions';
+import { ICompilerOutput, OrderByBuilder, OrderByQueryCompiler, RawQuery, OnDuplicateQueryBuilder, ColumnStatement, InsertQueryBuilder, TableExistsCompiler, TableExistsQueryBuilder, SchemaExistsCompiler, SchemaExistsQueryBuilder, TablesInCompiler, TablesInQueryBuilder, OrmException, TableQueryCompiler, TableQueryBuilder, TableAliasCompiler, ColumnAlterationType, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, CreateViewQueryBuilder, IdentifierQuoter, TableCloneQueryCompiler, CloneTableQueryBuilder, extractModelDescriptor, pkColumns, pkGeneration } from '@spinajs/orm';
+import { InvalidArgument, NotSupported, MethodNotImplemented } from '@spinajs/exceptions';
 import { NewInstance, Inject, Container, IContainer, Autoinject } from '@spinajs/di';
 import { Logger, Log } from '@spinajs/log';
 import _ from 'lodash';
@@ -103,6 +103,35 @@ export class SqliteTableExistsCompiler implements TableExistsCompiler {
   }
 }
 
+@NewInstance()
+export class SqliteSchemaExistsCompiler implements SchemaExistsCompiler {
+  constructor(protected builder: SchemaExistsQueryBuilder) {}
+
+  public compile(): ICompilerOutput {
+    return {
+      bindings: [this.builder.Schema],
+      // pragma_database_list does not list `temp` before its first table
+      expression: `SELECT 1 AS found FROM (SELECT name FROM pragma_database_list UNION SELECT 'temp') WHERE name = ? COLLATE NOCASE`,
+    };
+  }
+}
+
+const SQLITE_TABLE_TYPES = ['table', 'view', 'virtual'];
+
+@NewInstance()
+export class SqliteTablesInCompiler implements TablesInCompiler {
+  constructor(protected builder: TablesInQueryBuilder) {}
+
+  public compile(): ICompilerOutput {
+    return {
+      bindings: [this.builder.Schema ?? 'main', ...SQLITE_TABLE_TYPES],
+      // pragma_table_list spans every attached database, so a schema that is not attached reads no rows instead of
+      // failing as `<schema>.sqlite_master` would
+      expression: `SELECT name FROM pragma_table_list WHERE schema = ? COLLATE NOCASE AND type IN (${SQLITE_TABLE_TYPES.map(() => '?').join(', ')}) AND name NOT LIKE 'sqlite!_%' ESCAPE '!'`,
+    };
+  }
+}
+
 /**
  * SQLite has no server side databases - a database IS the file the connection was opened on,
  * so CREATE / DROP DATABASE has no meaning here. Registered so the statement fails with a
@@ -128,6 +157,21 @@ export class SqliteDropDatabaseQueryCompiler extends DropDatabaseCompiler {
 
   public compile(): ICompilerOutput {
     throw new NotSupported('sqlite does not support DROP DATABASE, delete the database file instead');
+  }
+}
+
+/**
+ * SQLite has no `CREATE TABLE ... LIKE`. `CREATE TABLE ... AS SELECT` would drop keys,
+ * constraints and defaults, so a clone is refused rather than copied lossily.
+ */
+@NewInstance()
+export class SqliteTableCloneQueryCompiler extends TableCloneQueryCompiler {
+  constructor(protected builder: CloneTableQueryBuilder) {
+    super();
+  }
+
+  public compile(): ICompilerOutput[] {
+    throw new MethodNotImplemented('table clone is not supported on sqlite');
   }
 }
 
@@ -176,6 +220,8 @@ export class SqliteInsertQueryCompiler extends SqlInsertQueryCompiler {
   }
 
   public compile() {
+    this.refuseKeysWithoutGenerator();
+
     const into = this.into();
     const columns = this.columns();
     const values = this.values();
@@ -186,6 +232,35 @@ export class SqliteInsertQueryCompiler extends SqlInsertQueryCompiler {
       bindings: values.bindings.concat(upsort.bindings),
       expression: `${into} ${columns} ${values.data} ${upsort.expression}${returning}`.trim(),
     };
+  }
+
+  /**
+   * A key the model leaves to the database (`generated: 'auto'`) gets a value on sqlite only when it is the single
+   * INTEGER PRIMARY KEY, and sqlite, unlike the other engines, stores NULL in any other key column. So a row without a
+   * value for such a key (left out with no column default, or an explicit null) is refused instead of written with a
+   * NULL key. A composite key is never the rowid, whatever its descriptor's `AutoIncrement` says.
+   */
+  protected refuseKeysWithoutGenerator(): void {
+    const descriptor = this._builder.Model ? extractModelDescriptor(this._builder.Model) : undefined;
+    if (!descriptor) {
+      return;
+    }
+
+    const columns = this._builder.getColumns();
+    const keys = pkColumns(descriptor);
+    for (const key of keys) {
+      const column = descriptor.Columns.find((c) => c.Name === key);
+      if (!column || (keys.length === 1 && column.AutoIncrement) || pkGeneration(descriptor, key) !== 'auto') {
+        continue;
+      }
+
+      const defaulted = !_.isNil(column.DefaultValue);
+      const index = columns.findIndex((c) => c instanceof ColumnStatement && c.Column === key);
+      const missing = index === -1 ? !defaulted : this._builder.Values.some((row) => row[index] === null || (row[index] === undefined && !defaulted));
+      if (missing) {
+        throw new InvalidArgument(`model ${descriptor.Name}, insert into ${this._builder.Table}: primary key ${key} is generated: 'auto', but sqlite generates only an INTEGER PRIMARY KEY, so the row would store NULL; give ${key} a value, or declare @Primary({ generated: 'uuid' }) or @Primary({ generated: 'assigned' })`);
+      }
+    }
   }
 
   /**
@@ -221,6 +296,10 @@ export class SqliteInsertQueryCompiler extends SqlInsertQueryCompiler {
   protected values() {
     if (this._builder.Values.length === 0) {
       throw new InvalidArgument('values count invalid');
+    }
+
+    if (this.isKeyOnlyRow()) {
+      return { bindings: [], data: this.keyOnlyValues() };
     }
 
     const kept = this.keptColumnIndices();

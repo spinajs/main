@@ -38,9 +38,12 @@ export interface RelationDef {
     | { kind: 'tuples'; store: string } // authz_rebac_tuple, assignment table, membership closure
     | { kind: 'column'; model: string; column: string; typeColumn?: string } // G3
     | { kind: 'ancestor'; via: string } // RBAC scope chain from ResourceAdapter
-    | { kind: 'self' };
+    | { kind: 'self' }
+    | { kind: 'resolver'; type: TypeName; relation: RelationName }; // a RelationResolver's answer, served as data by a TupleSource that knows it
   /** A subject set on this relation sits only on objects under every object of these types its own object lies under (`authz.rbac.setsWithin`). */
   setsWithin?: TypeName[];
+  /** A stored subject that is one of the principal's companions holds the relation for the principal too (RBAC: a companion's assignments speak for it). */
+  companionsHold?: true;
 }
 
 export type Rewrite =
@@ -60,6 +63,8 @@ export type CaveatParamType = 'string' | 'int' | 'double' | 'bool' | 'timestamp'
 export interface CaveatDef {
   params: Record<string, CaveatParamType>;
   expr: Condition;
+  /** An ABAC policy's `principalTypes`: the caveat holds only where the principal's type, or a companion's, is listed (ANDed with `expr`). */
+  principalTypes?: string[];
 }
 
 export type FieldRules = FieldSet;
@@ -74,9 +79,23 @@ export interface SourceRef {
 export interface PermissionBinding {
   type: TypeName;
   relation: RelationName;
+  /** The other resource types the permission applies to, each with the relation that grants it there. */
+  also?: Record<TypeName, RelationName>;
   fields?: FieldRules;
   list: boolean;
   source: SourceRef;
+}
+
+/** Every type `binding` applies to: its own type first, then those of `also` by name. */
+export function boundTypes(binding: PermissionBinding): TypeName[] {
+  return [binding.type, ...Object.keys(binding.also ?? {}).sort()];
+}
+
+/** The relation that grants `binding`'s permission on `type`, or undefined where it does not apply. */
+export function relationOn(binding: PermissionBinding, type: TypeName): RelationName | undefined {
+  if (binding.type === type) return binding.relation;
+  const also = binding.also;
+  return also !== undefined && Object.prototype.hasOwnProperty.call(also, type) ? also[type] : undefined;
 }
 
 export type CombineAlgorithmIR = 'deny-overrides' | 'permit-overrides' | 'first-applicable' | { opaque: string };
@@ -129,6 +148,8 @@ export interface PrincipalFacts {
   readonly type: string;
   readonly id: string;
   readonly attributes?: Readonly<Record<string, unknown>>;
+  /** The principals travelling with this one (a share link's signed-in user); a caveat's `principalTypes` match their types too. */
+  readonly companions?: readonly { readonly type: string; readonly id: string }[];
   readonly ceiling?: {
     readonly roles?: readonly string[];
     readonly permissions?: readonly string[];
@@ -165,4 +186,9 @@ export function parseSubjectTypeRef(ref: SubjectTypeRef): ParsedSubjectType {
   const hash = text.indexOf('#');
   if (hash < 0) return { type: text, wildcard: false, ...base };
   return { type: text.slice(0, hash), relation: text.slice(hash + 1), wildcard: false, ...base };
+}
+
+/** Whether the IR marks any relation `companionsHold`: one that marks none may have been compiled before relations carried the mark. */
+export function readsCompanions(ir: PolicyIR): boolean {
+  return Object.values(ir.types).some((t) => Object.values(t.relations).some((r) => r.companionsHold === true));
 }

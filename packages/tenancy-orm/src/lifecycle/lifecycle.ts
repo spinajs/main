@@ -1,13 +1,15 @@
 import { DI, Injectable } from '@spinajs/di';
 import { DbClock } from '@spinajs/durable';
 import { ConcurrencyConflict, InvalidArgument, InvalidOperation, NotSupported, ResourceDuplicated } from '@spinajs/exceptions';
-import { isTenantId, tenantRef } from '@spinajs/tenancy';
+import { checkTenantSettings, isTenantId, tenantRef } from '@spinajs/tenancy';
+import { Orm } from '@spinajs/orm';
 import type { TenantPlacement, TenantRecord } from '@spinajs/tenancy';
 import { DateTime } from 'luxon';
 import { isDeepStrictEqual } from 'node:util';
 
-import { TenantModel } from '../models/TenantModel.js';
-import { toTenantRecord } from '../records.js';
+import { TENANT_MODEL } from '../models/TenantModel.js';
+import type { TenantModel } from '../models/TenantModel.js';
+import { storableSettings } from '../settings.js';
 import { canTransition } from '../state-machine.js';
 import { TenantStateService } from '../states.js';
 import { announce, inTenant, messageOf, reasonOf, refuseTenantScope } from './announce.js';
@@ -16,6 +18,8 @@ import type { ExportReport, MigrationReport, TenantProvisionInput } from './cont
 import { assertDomainsFree, normalizeDomains } from './domains.js';
 import { LIFECYCLE_LEASE_MS, claimLifecycle } from './lease.js';
 import type { LifecycleLease } from './lease.js';
+import { assertSchemaFree, checkTenantSchema, migrateTenantSchema, placedBaseDrivers, releaseTenantConnections, tenantSchemaOf } from './placement.js';
+import { TenantProvisioner, newSchemaToken, schemaMarkText } from './provisioner.js';
 import { requireRow, writeLifecycle } from './record.js';
 import type { LifecycleOperation, LifecycleOperationKind, TenantLifecycleState, TenantSuspension } from './state.js';
 
@@ -60,7 +64,7 @@ function assertMigratable(row: TenantModel): void {
 }
 
 function sameInput(row: TenantModel, plan: ProvisionPlan): boolean {
-  const stored = toTenantRecord(row);
+  const stored = row.toRecord();
   return (
     row.slug === plan.slug &&
     row.name === plan.name &&
@@ -75,15 +79,17 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
   public async provision(input: TenantProvisionInput): Promise<TenantRecord> {
     refuseTenantScope('provision');
     const plan = this.planProvision(input);
+    await checkTenantSettings(plan.settings);
     const seeders = await tenantSeeders();
-    const row = await TenantModel.where('id', plan.id).first();
+    const row = await DI.resolve(TENANT_MODEL).where('id', plan.id).first();
     if (row) this.assertResumable(row, plan);
     else await this.insertProvisioning(plan);
 
     const body = async (steps: LifecycleSteps): Promise<TenantRecord> => {
+      if (plan.placement !== undefined) await this.place(plan.id, plan.placement.schema, steps);
       await this.seed(plan.id, steps, seeders);
       await this.activate(plan.id, steps);
-      return toTenantRecord(await requireRow(plan.id));
+      return (await requireRow(plan.id)).toRecord();
     };
     return this.operate(plan.id, 'provision', undefined, body, (current) => this.assertResumable(current, plan));
   }
@@ -93,6 +99,7 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
     const why = reasonOf(reason, 'suspend');
     await DI.resolve(DbClock).sync();
     await this.moveSuspension(id, 'suspended', { reason: why, at: iso(this.now()) });
+    await releaseTenantConnections(await DI.resolve(Orm), id);
   }
 
   public async resume(id: string): Promise<void> {
@@ -104,7 +111,19 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
     refuseTenantScope('migrate');
     const row = await requireRow(id);
     assertMigratable(row);
-    return { tenant: row.id, status: 'skipped', executed: [] };
+    const placement = row.toRecord().placement;
+    if (placement === undefined) return { tenant: row.id, status: 'skipped', executed: [] };
+
+    return this.leased(id, async (lease) => {
+      // A deletion may have claimed and released the tenant between the read above and the claim.
+      const held = await requireRow(id);
+      assertMigratable(held);
+      await this.assertOwnSchema(id, placement.schema, held.lifecycleRecord(), lease);
+      const { executed, applied } = await migrateTenantSchema(await DI.resolve(Orm), placement.schema);
+      const state = (await requireRow(id)).lifecycleRecord();
+      await writeLifecycle(id, { ...state, migrated: applied }, lease.fence);
+      return { tenant: row.id, status: executed.length > 0 ? 'migrated' : 'current', schema: placement.schema, executed };
+    });
   }
 
   public export(_id: string, _target: { fs: string; path: string }): Promise<ExportReport> {
@@ -124,14 +143,20 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
     return Promise.resolve(DI.resolve(TenantStateService));
   }
 
-  protected planProvision(input: TenantProvisionInput): ProvisionPlan {
+  protected async planProvision(input: TenantProvisionInput): Promise<ProvisionPlan> {
     const id = tenantRef(input.id).id;
     if (!isTenantId(input.slug)) throw new InvalidArgument('tenancy-orm: a slug is 1 to 64 characters of a-z, 0-9, "_" and "-"', 'slug');
     const name = typeof input.name === 'string' ? input.name.trim() : '';
     if (name === '' || name.length > NAME_MAX) throw new InvalidArgument(`tenancy-orm: a tenant name is 1 to ${NAME_MAX} characters`, 'name');
-    if (input.placement !== undefined) throw new NotSupported('tenancy-orm: a tenant with a schema placement is provisioned from v4-tl-02b-provision-schema on');
+    const bases = placedBaseDrivers(await DI.resolve(Orm));
+    const placement: TenantPlacement | undefined = input.placement ?? (bases.length > 0 ? { kind: 'schema', schema: tenantSchemaOf(id) } : undefined);
+    if (placement !== undefined) {
+      if (bases.length === 0) throw new InvalidArgument('tenancy-orm: the application has no schema-mode model, so a tenant schema would hold nothing', 'placement');
+      if (placement.kind !== 'schema') throw new InvalidArgument('tenancy-orm: a placement is { kind: "schema", schema }', 'placement');
+      checkTenantSchema(placement.schema, bases);
+    }
     if (input.settings !== undefined && !isRecord(input.settings)) throw new InvalidArgument('tenancy-orm: the settings of a tenant are an object', 'settings');
-    return { id, slug: input.slug, name, domains: normalizeDomains(input.domains ?? []), settings: { ...(input.settings ?? {}) }, placement: undefined };
+    return { id, slug: input.slug, name, domains: normalizeDomains(input.domains ?? []), settings: storableSettings(id, input.settings ?? {}), placement: undefined };
   }
 
   /** A retry repairs a provisioning that did not finish; it does not edit it. */
@@ -145,19 +170,74 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
   }
 
   protected async insertProvisioning(plan: ProvisionPlan): Promise<void> {
-    if (await TenantModel.where('slug', plan.slug).first()) throw new ResourceDuplicated(`tenancy-orm: the slug "${plan.slug}" belongs to another tenant`);
+    if (await DI.resolve(TENANT_MODEL).where('slug', plan.slug).first()) throw new ResourceDuplicated(`tenancy-orm: the slug "${plan.slug}" belongs to another tenant`);
     await assertDomainsFree(plan.id, plan.domains);
+    if (plan.placement !== undefined) {
+      await assertSchemaFree(plan.id, plan.placement.schema);
+      // A new tenant never takes over a schema that exists, marked for someone or not.
+      const provisioner = await DI.resolve(TenantProvisioner);
+      for (const base of placedBaseDrivers(await DI.resolve(Orm))) {
+        if ((await provisioner.owner(base, plan.placement.schema)) !== undefined) {
+          throw new ResourceDuplicated(`tenancy-orm: the schema "${plan.placement.schema}" exists on connection ${base.Options.Name}; a new tenant gets a schema of its own`);
+        }
+      }
+    }
     const now = DateTime.utc();
     const lifecycle: TenantLifecycleState = { operation: { kind: 'provision', done: ['record'], startedAt: iso(this.now()) } };
-    await new TenantModel({ id: plan.id, slug: plan.slug, name: plan.name, state: 'provisioning', domains: [...plan.domains], placement: plan.placement ?? null, settings: plan.settings, lifecycle, created_at: now, updated_at: now }).insert();
-    // A lookup of the id before this insert left a remembered miss in the registry cache.
+    const Tenants = DI.resolve(TENANT_MODEL);
+    await new Tenants({ id: plan.id, slug: plan.slug, name: plan.name, state: 'provisioning', domains: [...plan.domains], placement: plan.placement ?? null, settings: plan.settings, lifecycle, created_at: now, updated_at: now }).insert();
+    // A lookup of the id before this insert left a remembered miss in the registry cache. Dropped here at once: inside a
+    // caller transaction the announcement waits for the commit, and the seed step reads the tenant before it.
+    (await tenantRegistry()).invalidate(plan.id);
     await announce(plan.id);
+  }
+
+  /** The tenant's schema and its tables, before the seeders and before `activate`. */
+  protected async place(id: string, schema: string, steps: LifecycleSteps): Promise<void> {
+    const orm = await DI.resolve(Orm);
+    const provisioner = await DI.resolve(TenantProvisioner);
+    await steps.step('placement', async () => {
+      // Again, now that this row is written: of two provisionings that chose one schema at once, at least one sees
+      // the other's row here; `create` itself refuses a schema not marked for this row.
+      await assertSchemaFree(id, schema);
+      // The token is on the row before the schema exists, so a crash after the CREATE finds its own mark.
+      let token = (await requireRow(id)).lifecycleRecord().schemaToken;
+      if (token === undefined) {
+        token = newSchemaToken();
+        await steps.record({ schemaToken: token });
+      }
+      for (const base of placedBaseDrivers(orm)) await provisioner.create(base, schema, id, token);
+    });
+    await steps.step('migrate', async () => {
+      const { applied } = await migrateTenantSchema(orm, schema);
+      await steps.record({ migrated: applied });
+    });
+  }
+
+  /**
+   * The schema carries this row's mark on every placed connection. A row without a token (a schema made by hand)
+   * gets one written here, and the call stops with the statement that marks the schema: a human decides it is the tenant's.
+   */
+  protected async assertOwnSchema(id: string, schema: string, state: TenantLifecycleState, lease: LifecycleLease): Promise<void> {
+    const provisioner = await DI.resolve(TenantProvisioner);
+    let token = state.schemaToken;
+    if (token === undefined) {
+      token = newSchemaToken();
+      await writeLifecycle(id, { ...state, schemaToken: token }, lease.fence);
+    }
+    for (const base of placedBaseDrivers(await DI.resolve(Orm))) {
+      const mark = await provisioner.owner(base, schema);
+      if (mark && !mark.deleted && mark.tenant === id && mark.token === token) continue;
+      throw new InvalidOperation(
+        `tenancy-orm: the schema "${schema}" is not marked for this row of tenant "${id}" on connection ${base.Options.Name}${mark === null ? `; if it is this tenant's, mark it: COMMENT ON SCHEMA "${schema}" IS '${schemaMarkText(id, token)}'` : ''}; nothing was migrated`,
+      );
+    }
   }
 
   protected async seed(id: string, steps: LifecycleSteps, seeders: readonly TenantSeeder[]): Promise<void> {
     for (const seeder of seeders) {
       await steps.step(`seed:${seeder.name}`, async () => {
-        const record = toTenantRecord(await requireRow(id));
+        const record = (await requireRow(id)).toRecord();
         try {
           await inTenant(id, () => seeder.seed(record));
         } catch (err) {
@@ -191,8 +271,9 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
   protected async admitSuspension(row: TenantModel, to: 'active' | 'suspended'): Promise<void> {
     if (to === 'suspended') {
       if (row.state === 'suspended') {
-        // A suspension whose process died before it announced the change is announced by the call that repeats it.
-        await announce(row.id);
+        // A suspension whose process died before it announced the change is announced by the call that repeats it. Not
+        // after a commit: nothing is written, and the refusal below would roll a caller transaction back with it.
+        await tenantChanged(row.id);
         throw new InvalidOperation(`tenancy-orm: tenant "${row.id}" is already suspended`);
       }
       if (!canTransition(row.state, to)) throw new InvalidOperation(`tenancy-orm: tenant "${row.id}" cannot go from ${row.state} to suspended`);

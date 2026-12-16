@@ -50,7 +50,7 @@ export class SqliteInSetStatement extends InSetStatement {
   public Quoter: IdentifierQuoter;
 
   public build(): IQueryStatementResult {
-    const column = _columnWrap(this.Quoter, this._column, this._tableAlias);
+    const column = _columnWrap(this.Quoter, this._column, this._tableAlias, this.IsAggregate);
     const bindings: string[] = [];
 
     const expressions = this.values().map((value) => {
@@ -65,7 +65,7 @@ export class SqliteInSetStatement extends InSetStatement {
   }
 
   public clone(): IQueryStatement {
-    const clone = new SqliteInSetStatement(this._column, this._val, this._not, this._tableAlias!);
+    const clone = new SqliteInSetStatement(this._column, this._val, this._not, this._tableAlias!, this._model);
     // a hand-constructed clone never goes through the container, so the injected
     // quoter has to be carried over explicitly
     clone.Quoter = this.Quoter;
@@ -91,12 +91,12 @@ export class SqliteStartsWithStatement extends StartsWithStatement {
   public build(): IQueryStatementResult {
     return {
       Bindings: [`${this.prefix().replace(/[*?[]/g, (c) => `[${c}]`)}*`],
-      Statements: [`${_columnWrap(this.Quoter, this._column, this._tableAlias)} GLOB ?`],
+      Statements: [`${_columnWrap(this.Quoter, this._column, this._tableAlias, this.IsAggregate)} GLOB ?`],
     };
   }
 
   public clone(): IQueryStatement {
-    const clone = new SqliteStartsWithStatement(this._column, this._prefix, this._tableAlias!);
+    const clone = new SqliteStartsWithStatement(this._column, this._prefix, this._tableAlias!, this._model);
     clone.Quoter = this.Quoter;
 
     return clone;

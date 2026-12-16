@@ -11,6 +11,7 @@ import { isCrash, LeaseLostError, NonDeterminismError, serializeError, WorkflowA
 import { nextMacrotask, ReplayGate } from './gate.js';
 import { eventNameProblem, identifierProblem } from './identifier.js';
 import { COMPENSATION_SEQ_BASE, type Journal, type StepRow } from './journal.js';
+import { instanceSnapshot, tellWorkflowListeners, type WorkflowLifecycleEvent } from './lifecycle.js';
 import { Lineage } from './lineage.js';
 import { safeStringify } from './json.js';
 import { WorkflowEventModel } from './models/WorkflowEventModel.js';
@@ -18,6 +19,7 @@ import { normalizeRetry, unitHash } from './policy.js';
 import type { WorkflowInstanceModel } from './models/WorkflowInstanceModel.js';
 import type { RegisteredWorkflow } from './registry.js';
 import { SignalAuthorizer } from './signals.js';
+import { scopedWorkflowDriver } from './sql.js';
 import type { InstanceStore, StepWrite } from './store.js';
 import type { WorkflowConfig } from './workflow-config.js';
 
@@ -93,6 +95,8 @@ interface Save {
   error?: SerializedError | null;
   meta?: StepMeta | null;
   finished?: boolean;
+  /** Written inside the step's own transaction: the listeners are told once it committed, not by `saveStep`. */
+  inStepTransaction?: boolean;
 }
 
 const MAX_NAME = 128;
@@ -569,9 +573,9 @@ export class ActivationContext implements WorkflowContext {
 
   protected async execute<T>(op: Op, fn: StepFn<T>, attempt: number, startedAt: number, opts: WorkflowStepOptions<T>): Promise<T> {
     const call = (): Promise<T> => stepScope.run(op.name, () => Promise.resolve().then(() => fn({ signal: this.signal, attempt })));
-    const journalIt = async (value: T): Promise<T> => {
+    const journalIt = async (value: T, inStepTransaction = false): Promise<T> => {
       const kept = opts.persistResult === false ? undefined : this.checkResult(op, value);
-      await this.saveStep(op, { status: 'succeeded', attempt, startedAt, result: kept === undefined ? undefined : { value: kept }, meta: opts.compensate ? { compensate: true } : null, finished: true }).catch((err: unknown) => {
+      await this.saveStep(op, { status: 'succeeded', attempt, startedAt, result: kept === undefined ? undefined : { value: kept }, meta: opts.compensate ? { compensate: true } : null, finished: true, inStepTransaction }).catch((err: unknown) => {
         throw this.journalWriteFailed(err);
       });
       return opts.persistResult === false ? value : (kept as T);
@@ -581,13 +585,14 @@ export class ActivationContext implements WorkflowContext {
       await this.writes;
       const before = this.init.journal.get(op.key);
       let journaled = false;
+      let kept: T;
       try {
-        return await this.init.store.driver.transaction(async () => {
+        kept = await scopedWorkflowDriver().transaction(async () => {
           const value = await call();
           await this.fault('workflow.after-step-fn', op.key);
-          const kept = await journalIt(value);
+          const journaledValue = await journalIt(value, true);
           journaled = true;
-          return kept;
+          return journaledValue;
         });
       } catch (err) {
         if (!journaled) throw err;
@@ -595,6 +600,8 @@ export class ActivationContext implements WorkflowContext {
         this.init.journal.restore(op.key, before);
         throw this.journalWriteFailed(err);
       }
+      await this.tellFinished(op, { status: 'succeeded', attempt, startedAt });
+      return kept;
     }
     const value = await call();
     await this.fault('workflow.after-step-fn', op.key);
@@ -892,6 +899,27 @@ export class ActivationContext implements WorkflowContext {
       });
     });
     if (row) journal.record(row);
+    if (row && !s.inStepTransaction) await this.tellFinished(op, s);
     return row;
+  }
+
+  /** A journal row committed; a final one is told as `step.finished`, or `step.compensated` for a compensation. Retries and pending rows are not. */
+  protected async tellFinished(op: Op, s: Pick<Save, 'status' | 'attempt' | 'startedAt' | 'error'>): Promise<void> {
+    if (s.status !== 'succeeded' && s.status !== 'failed') return;
+    const instance = instanceSnapshot(this.init.instance);
+    const event: WorkflowLifecycleEvent =
+      op.kind === 'compensate'
+        ? { type: 'step.compensated', instance, step: op.name, status: s.status }
+        : {
+            type: 'step.finished',
+            instance,
+            step: op.name,
+            kind: op.kind,
+            status: s.status,
+            attempt: s.attempt,
+            durationMs: this.init.clock.now() - s.startedAt,
+            error: s.error ? Object.freeze({ ...s.error }) : null,
+          };
+    await tellWorkflowListeners(event, this.init.log);
   }
 }

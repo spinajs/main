@@ -82,7 +82,6 @@ Register when the engine supports the feature; leave out otherwise, so the featu
 | `ColumnQueryCompiler` | `SqlColumnQueryCompiler` | Needed by `createTable` and `alterTable`. Subclass for identity and type names. |
 | `AlterTableQueryCompiler`, `AlterColumnQueryCompiler` | `SqlAlterTableQueryCompiler`, `SqlAlterColumnQueryCompiler` | Override `_add()` / `_modify()` / `_rename()` / `IsStandaloneStatement` on the column compiler and `_rename()` on the table compiler as needed; throw `NotSupported` for what the engine lacks. |
 | `TruncateTableQueryCompiler` | `SqlTruncateTableQueryCompiler` | SQLite uses `DELETE FROM`. |
-| `RecursiveQueryCompiler` | `SqlWithRecursiveCompiler` | |
 | `DefaultValueBuilder` | `SqlDefaultValueBuilder` | `CURRENT_DATE()` is MySQL. |
 | `TableCloneQueryCompiler` | `SqlTableCloneQueryCompiler` | MySQL syntax (`CREATE TABLE ... LIKE`). |
 
@@ -113,8 +112,7 @@ On top of `SqlDriver.resolve()`. "shared" means the `@spinajs/orm-sql` class, cl
 | `DeleteQueryCompiler` | (SqlDriver) | (SqlDriver) | `MsSqlDeleteQueryCompiler` | (SqlDriver) |
 | `TableAliasCompiler` | (SqlDriver) | (SqlDriver) | `MsSqlTableAliasCompiler` | `PostgresTableAliasCompiler` |
 | `TruncateTableQueryCompiler` | `SqliteTruncateTableQueryCompiler` | shared | shared | shared |
-| `RecursiveQueryCompiler` | shared | shared | — | shared |
-| `TableCloneQueryCompiler` | — | shared | — | — |
+| `TableCloneQueryCompiler` | `SqliteTableCloneQueryCompiler` (throws) | shared | `MsSqlTableCloneQueryCompiler` (throws) | `PostgresTableCloneQueryCompiler` (throws) |
 | `EventQueryCompiler`, `DropEventQueryCompiler` | `Unsupported*` | shared | `Unsupported*` | `Unsupported*` |
 | `CreateViewCompiler` | `SqliteCreateViewCompiler` | `MySqlCreateViewCompiler` | `MsSqlCreateViewCompiler` | `PostgresCreateViewCompiler` |
 | `CreateDatabaseCompiler` | `SqliteCreateDatabaseQueryCompiler` (throws) | (SqlDriver) | `MsSqlCreateDatabaseQueryCompiler` | `PostgresCreateDatabaseQueryCompiler` |
@@ -708,6 +706,7 @@ Resolve the driver directly with a connection entry and assert on `toDB()`; no `
 
 ```ts sample
 import { DI } from '@spinajs/di';
+import { MethodNotImplemented } from '@spinajs/exceptions';
 import { IDriverOptions, OrmDriver } from '@spinajs/orm';
 import { PostgresOrmDriver } from '@spinajs/orm-postgres';
 
@@ -720,9 +719,12 @@ export async function dialectChecks(): Promise<string[]> {
     failures.push(`select: ${compiled.expression}`);
   }
 
-  // deliberately unregistered: MySQL's CREATE TABLE ... LIKE is not valid here
-  if (driver.Container.hasRegistered('TableCloneQueryCompiler')) {
-    failures.push('TableCloneQueryCompiler should not be registered');
+  // refused by name: MySQL's CREATE TABLE ... LIKE is not valid here
+  try {
+    driver.schema().cloneTable((clone) => clone.shallowClone('users', 'users_copy')).toDB();
+    failures.push('a table clone should be refused');
+  } catch (err) {
+    if (!(err instanceof MethodNotImplemented)) failures.push(`table clone: ${String(err)}`);
   }
 
   DI.clearCache();

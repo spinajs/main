@@ -1,11 +1,11 @@
-import { ORM_DB_VALUE_CONVERTERS, IQueryStatement, JoinMethod, LazyQueryStatement, QueryBuilder, SelectQueryBuilder, WhereBuilder, ModelBase, SqlOperator, BetweenStatement, JoinStatement, ColumnStatement, ColumnRawStatement, InStatement, InQueryStatement, InSetStatement, StartsWithStatement, ExactlyStatement, IQueryStatementResult, RawQueryStatement, WhereStatement, ExistsQueryStatement, ColumnMethodStatement, WhereQueryStatement, WithRecursiveStatement, GroupByStatement, RawQuery, DateWrapper, DateTimeWrapper, TextWrapper, Wrap, ColumnCompareStatement, ColumnConditionStatement, IWhereBuilder, OuterColumn, outerBuilder, qualifierOf, queryOf, WrapStatement, ValueConverter, extractModelDescriptor, escapeLikeValue, IdentifierQuoter, LIKE_ESCAPE_CHARACTER, SET_DELIMITER, IJoinStatementOptions, OrmDriver, ConcatExpression, SqlExpressions, LikeLiteral, IJoinBuilder } from '@spinajs/orm';
+import { ORM_DB_VALUE_CONVERTERS, IQueryStatement, JoinMethod, LazyQueryStatement, QueryBuilder, SelectQueryBuilder, WhereBuilder, ModelBase, SqlOperator, BetweenStatement, JoinStatement, ColumnStatement, ColumnRawStatement, InStatement, InQueryStatement, InSetStatement, StartsWithStatement, ExactlyStatement, ReadableDatetimeStatement, IQueryStatementResult, RawQueryStatement, WhereStatement, ExistsQueryStatement, ColumnMethodStatement, WhereQueryStatement, WithRecursiveStatement, GroupByStatement, RawQuery, DateWrapper, DateTimeWrapper, TextWrapper, Wrap, ColumnCompareStatement, ColumnConditionStatement, IWhereBuilder, OuterColumn, outerBuilder, qualifierOf, queryOf, WrapStatement, ValueConverter, extractModelDescriptor, escapeLikeValue, IdentifierQuoter, LIKE_ESCAPE_CHARACTER, SET_DELIMITER, IJoinStatementOptions, OrmDriver, ConcatExpression, SqlExpressions, LikeLiteral, IJoinBuilder, confinesEveryLevel, SessionSettingStatement } from '@spinajs/orm';
 /* eslint-disable prettier/prettier */
-import type { JoinMiddlewareLists } from '@spinajs/orm';
+import type { ISelectQueryBuilder, JoinMiddlewareLists } from '@spinajs/orm';
 import { SqlWhereCompiler } from './compilers.js';
 import { Autoinject, Constructor, IContainer, NewInstance } from '@spinajs/di';
 import { isNullOrWhitespace } from '@spinajs/util';
 
-import { InvalidArgument } from '@spinajs/exceptions';
+import { InvalidArgument, NotSupported } from '@spinajs/exceptions';
 
 /**
  * Exported so driver packages can wrap a column exactly the way the shared
@@ -146,7 +146,7 @@ export class SqlLazyQueryStatement extends LazyQueryStatement {
     this.callback?.call(group);
 
     // An update or a delete has no HAVING, and a callback that adds nothing would leave it with fewer conditions than it was written with.
-    if (group.Statements.some((s) => s instanceof WhereStatement && s.IsAggregate)) {
+    if (group.Statements.some((s) => 'IsAggregate' in s && s.IsAggregate === true)) {
       throw new InvalidArgument('a Lazy where callback of an update or a delete cannot add an aggregate column condition');
     }
 
@@ -209,10 +209,11 @@ export class SqlWithRecursiveStatement extends WithRecursiveStatement {
     // `category.parent_id = cte.Id`; the other way round walks towards ancestors, the opposite of
     // what a `@Recursive() @HasMany` relation means.
     const q = (identifier: string) => this.Quoter.quote(identifier);
-    // The caller's where picks the anchor rows and must not stop the walk, so it is cleared; the soft-delete and
-    // archive filters createQuery added say which rows exist at all, so they confine every level of the walk.
+    // The caller's where picks the anchor rows and must not stop the walk, so it is cleared; a row filter a middleware
+    // marked and the soft-delete and archive filters createQuery added say which rows exist at all, so they confine
+    // every level of the walk.
     const recursiveMember = this._query.clone().clearRecursive();
-    const visibility = recursiveMember.Statements.filter((s) => isVisibilityFilter(s, this._query.Model));
+    const visibility = recursiveMember.Statements.filter((s) => confinesEveryLevel(s, this._query.Model));
     recursiveMember.clearWhere().Statements.push(...visibility);
     recursiveMember.setAlias('$recursive$');
     const joinStmt = this.container.resolve(JoinStatement, [
@@ -256,7 +257,7 @@ export class SqlBetweenStatement extends BetweenStatement {
 
     return {
       Bindings: convert ? this._val.map((bound) => (bound instanceof ModelBase ? primaryKeyOf(bound) : convert(bound))) : this._val,
-      Statements: [`${_columnWrap(this.Quoter, this._column, this._tableAlias)} ${exprr} ? AND ?`],
+      Statements: [`${_columnWrap(this.Quoter, this._column, this._tableAlias, this.IsAggregate)} ${exprr} ? AND ?`],
     };
   }
 }
@@ -373,16 +374,6 @@ function primaryKeyOf(model: ModelBase): unknown {
     throw new InvalidArgument(`cannot use model ${model.constructor.name} as a where value: it has a composite primary key (${model.PrimaryKeyName.join(', ')}). Compare the key columns explicitly.`);
   }
   return pk;
-}
-
-/** The filter createQuery adds for a `@SoftDelete` or `@Archived` model, the one `withDeleted()` / `withArchived()` remove. */
-function isVisibilityFilter(statement: IQueryStatement, model: Constructor<ModelBase> | undefined): boolean {
-  if (statement.Scope !== true || !(statement instanceof WhereStatement) || model === undefined) {
-    return false;
-  }
-
-  const descriptor = extractModelDescriptor(model);
-  return [descriptor?.SoftDelete?.DeletedAt, descriptor?.Archived?.ArchivedAt].some((column) => column && statement.Column === column);
 }
 
 /**
@@ -512,15 +503,34 @@ export class SqlJoinStatement extends JoinStatement {
     return selfBracketed ? ` AND ${compiled.expression}` : ` AND ( ${compiled.expression} )`;
   }
 
-  /** What a joined table name is prefixed with; the database here, a dialect may name a schema or nothing. */
-  protected tableQualifier(driver: OrmDriver): string | undefined {
+  /**
+   * What a joined table name is prefixed with; the database here, a dialect may name a schema or nothing. `executing` is
+   * the connection the statement runs on, when it is known.
+   */
+  protected tableQualifier(driver: OrmDriver, _executing?: OrmDriver): string | undefined {
     return driver.Options.Database;
   }
 
-  /** A source or joined table as the statement names it; a dialect whose qualified name has more parts overrides this. */
-  protected qualifiedTable(driver: OrmDriver, table: string): string {
-    const qualifier = this.tableQualifier(driver);
+  /**
+   * A source or joined table as the statement names it; a dialect whose qualified name has more parts overrides this.
+   * `executing` is the connection the statement runs on, when it is known.
+   */
+  protected qualifiedTable(driver: OrmDriver, table: string, executing?: OrmDriver): string {
+    const qualifier = this.tableQualifier(driver, executing);
     return qualifier ? `${this.Quoter.quote(qualifier)}.${this.Quoter.quote(table)}` : this.Quoter.quote(table);
+  }
+
+  /**
+   * `$table$`, unless a join of the query already uses that name: a self join names its side `$Model$`, and SQLite (SQL
+   * Server and MySQL too, on a case-insensitive setup) reads `$folder$` and `$Folder$` as one alias.
+   */
+  protected sourceAlias(builder: ISelectQueryBuilder, separator: string | undefined): string {
+    const taken = new Set(builder.JoinStatements.flatMap((j) => (j instanceof JoinStatement && j.Joined.alias !== undefined ? [j.Joined.alias.toLowerCase()] : [])));
+    let alias = `${separator}${builder.Table}${separator}`;
+    for (let n = 1; taken.has(alias.toLowerCase()); n++) {
+      alias = `${separator}${builder.Table}_${n}${separator}`;
+    }
+    return alias;
   }
 
   public build(into?: IJoinBuilder, lists?: JoinMiddlewareLists): IQueryStatementResult {
@@ -554,11 +564,12 @@ export class SqlJoinStatement extends JoinStatement {
      * Set owner table alias if not set
      * To avoid errors of NON_UNIQUE columns in joins
      */
-    if (!this._options.builder?.TableAlias) {
-      this._options.builder?.setAlias(`${sourceModelDriver.Options.AliasSeparator}${this._options.builder?.Table}${sourceModelDriver.Options.AliasSeparator}`);
+    const builder = this._options.builder;
+    if (builder && !builder.TableAlias) {
+      builder.setAlias(this.sourceAlias(builder, sourceModelDriver.Options.AliasSeparator));
     }
 
-    const sourceTableAlias = this._options.builder?.TableAlias;
+    const sourceTableAlias = builder?.TableAlias;
     const joinTableAlias = this._options.joinTableAlias ? this._options.joinTableAlias : `${joinModelDriver.Options.AliasSeparator}${joinModel?.Name}${joinModelDriver.Options.AliasSeparator}`;
 
     let sourceTable = sourceModel ? sourceModel.TableName : this._options.builder ? this._options.builder.Table : null;
@@ -579,11 +590,11 @@ export class SqlJoinStatement extends JoinStatement {
     const joinedTable = joinTable;
 
     if (sourceTableAlias) {
-      sourceTable = `${this.qualifiedTable(sourceModelDriver, sourceTable)} as ${this.Quoter.quote(sourceTableAlias)}`;
+      sourceTable = `${this.qualifiedTable(sourceModelDriver, sourceTable, this._options.builder?.Driver)} as ${this.Quoter.quote(sourceTableAlias)}`;
     }
 
     if (joinTableAlias) {
-      joinTable = `${this.qualifiedTable(joinModelDriver, joinTable)} as ${this.Quoter.quote(joinTableAlias)}`;
+      joinTable = `${this.qualifiedTable(joinModelDriver, joinTable, this._options.builder?.Driver)} as ${this.Quoter.quote(joinTableAlias)}`;
     }
 
     const primaryKey = `${this.Quoter.quote(sourceTableAlias ?? sourceTable)}.${this.Quoter.quote(this._options.sourceTablePrimaryKey as string)}`;
@@ -655,7 +666,7 @@ export class SqlInStatement extends InStatement {
   }
 
   public build(): IQueryStatementResult {
-    const column = this._column instanceof Wrap ? this._builder.Container.resolve<WrapStatement>(this._column.Wrapper, [this._column.Column, this._builder.TableAlias]).wrap() : _columnWrap(this.Quoter, this._column, this._builder.TableAlias);
+    const column = this._column instanceof Wrap ? this._builder.Container.resolve<WrapStatement>(this._column.Wrapper, [this._column.Column, this._builder.TableAlias]).wrap() : _columnWrap(this.Quoter, this._column, this._builder.TableAlias, this.IsAggregate);
 
     // `IN ()` is a syntax error, so degenerate to a constant predicate with the same meaning:
     // nothing can be in an empty set, and everything is outside of it.
@@ -725,7 +736,7 @@ export class SqlInSetStatement extends InSetStatement {
   public Quoter: IdentifierQuoter;
 
   build(): IQueryStatementResult {
-    const column = _columnWrap(this.Quoter, this._column, this._tableAlias);
+    const column = _columnWrap(this.Quoter, this._column, this._tableAlias, this.IsAggregate);
     const bindings: string[] = [];
 
     const expressions = this.values().map((value) => {
@@ -745,7 +756,7 @@ export class SqlInSetStatement extends InSetStatement {
   }
 
   public clone(): IQueryStatement {
-    return _carryQuoter(new SqlInSetStatement(this._column, this._val, this._not, this._tableAlias!), this);
+    return _carryQuoter(new SqlInSetStatement(this._column, this._val, this._not, this._tableAlias!, this._model), this);
   }
 }
 
@@ -758,7 +769,7 @@ export class SqlStartsWithStatement extends StartsWithStatement {
   public build(): IQueryStatementResult {
     return {
       Bindings: [`${this.pattern()}%`],
-      Statements: [`${_columnWrap(this.Quoter, this._column, this._tableAlias)} LIKE ? ESCAPE '${LIKE_ESCAPE_CHARACTER}'`],
+      Statements: [`${_columnWrap(this.Quoter, this._column, this._tableAlias, this.IsAggregate)} LIKE ? ESCAPE '${LIKE_ESCAPE_CHARACTER}'`],
     };
   }
 
@@ -768,7 +779,7 @@ export class SqlStartsWithStatement extends StartsWithStatement {
   }
 
   public clone(): IQueryStatement {
-    return _carryQuoter(new (this.constructor as new (column: string, prefix: string, tableAlias: string) => SqlStartsWithStatement)(this._column, this._prefix, this._tableAlias!), this);
+    return _carryQuoter(new (this.constructor as new (column: string, prefix: string, tableAlias: string, model?: Constructor<ModelBase>) => SqlStartsWithStatement)(this._column, this._prefix, this._tableAlias!, this._model), this);
   }
 }
 
@@ -783,7 +794,7 @@ export class SqlExactlyStatement extends ExactlyStatement {
 
   public build(): IQueryStatementResult {
     const value = this.value();
-    const column = _columnWrap(this.Quoter, this._column, this._tableAlias);
+    const column = _columnWrap(this.Quoter, this._column, this._tableAlias, this.IsAggregate);
     const exact = this.Expressions.equalsExactly(column, { sql: '?', bindings: [value] });
 
     return {
@@ -793,7 +804,29 @@ export class SqlExactlyStatement extends ExactlyStatement {
   }
 
   public clone(): IQueryStatement {
-    const clone = _carryQuoter(new (this.constructor as new (column: string, value: string, tableAlias: string) => SqlExactlyStatement)(this._column, this._value, this._tableAlias!), this);
+    const clone = _carryQuoter(new (this.constructor as new (column: string, value: string, tableAlias: string, model?: Constructor<ModelBase>) => SqlExactlyStatement)(this._column, this._value, this._tableAlias!, this._model), this);
+    clone.Expressions = this.Expressions;
+    return clone;
+  }
+}
+
+@NewInstance()
+export class SqlReadableDatetimeStatement extends ReadableDatetimeStatement {
+  @Autoinject(IdentifierQuoter)
+  public Quoter: IdentifierQuoter;
+
+  @Autoinject(SqlExpressions)
+  public Expressions: SqlExpressions;
+
+  public build(): IQueryStatementResult {
+    return {
+      Bindings: [],
+      Statements: [this.Expressions.readableDatetime(_columnWrap(this.Quoter, this._column, this._tableAlias, this.IsAggregate))],
+    };
+  }
+
+  public clone(): IQueryStatement {
+    const clone = _carryQuoter(new SqlReadableDatetimeStatement(this._column, this._tableAlias!, this._model), this);
     clone.Expressions = this.Expressions;
     return clone;
   }
@@ -1040,12 +1073,24 @@ export class SqlInQueryStatement extends InQueryStatement {
 
   public build(): IQueryStatementResult {
     const compiled = this._builder.toDB();
-    const column = _columnWrap(this.Quoter, this._column, this._ownerBuilder.TableAlias);
+    const column = _columnWrap(this.Quoter, this._column, this._ownerBuilder.TableAlias, this.IsAggregate);
     const keyword = this._not ? 'NOT IN' : 'IN';
 
     return {
       Bindings: compiled.bindings ?? [],
       Statements: [`${column} ${keyword} ( ${compiled.expression} )`],
     };
+  }
+}
+
+/** The SQL default: a dialect that cannot read session settings in SQL fails rather than drop the condition. */
+@NewInstance()
+export class UnsupportedSessionSettingStatement extends SessionSettingStatement {
+  public build(): IQueryStatementResult {
+    throw new NotSupported(`driver ${queryOf(this._builder).Driver.Options.Driver} cannot read the session setting ${this.Setting} in SQL`);
+  }
+
+  public clone<T extends QueryBuilder | SelectQueryBuilder | WhereBuilder<any>>(parent?: T): IQueryStatement {
+    return new UnsupportedSessionSettingStatement(this.Setting, this.Match, (parent ?? this._builder) as WhereBuilder<any>);
   }
 }

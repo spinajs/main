@@ -5,9 +5,10 @@ import { DateTime } from 'luxon';
 
 import { SessionProvider, UserSession, encodeSessionData, decodeSessionData } from '@spinajs/authn-session';
 import type { ISession } from '@spinajs/authn-session';
-import { principalKey } from '@spinajs/authn/contracts';
+import { parsePrincipalKey, principalKey } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { Injectable } from '@spinajs/di';
+import { InvalidArgument } from '@spinajs/exceptions';
 import { Config } from '@spinajs/configuration';
 import '@spinajs/authn-session/register-schema';
 import { Logger, Log } from '@spinajs/log';
@@ -25,27 +26,33 @@ const sameRef = (a: IdentityRef | undefined, b: IdentityRef) => !!a && a.type ==
 
 const belongsTo = (s: ISession, subject: IdentityRef, includeImpersonations?: boolean) => sameRef(s.Subject, subject) || (includeImpersonations === true && sameRef(s.Impersonator, subject));
 
-/** Inverse of principalKey: the type ends at the first ':' and has ':' and '%' escaped. */
-function refOf(key: unknown): IdentityRef | undefined {
-  if (typeof key !== 'string') {
-    return undefined;
-  }
-  const at = key.indexOf(':');
-  if (at <= 0) {
-    return undefined;
-  }
-  return { type: key.slice(0, at).replace(/%(25|3A)/g, (_, code: string) => (code === '25' ? '%' : ':')), id: key.slice(at + 1) };
-}
+/** Inverse of principalKey; undefined for any text principalKey never writes, which a revocation's equality could not match. */
+const refOf = (key: unknown): IdentityRef | undefined => (typeof key === 'string' ? parsePrincipalKey(key) : undefined);
 
-function unreadableRevocationAttribute(item: AttributeMap): 'ImpersonatorId' | 'ExternalKey' | undefined {
+function unreadableRevocationAttribute(item: AttributeMap): 'ImpersonatorId' | 'ExternalKey' | 'Tenant' | undefined {
   if (item.ImpersonatorId !== undefined && !refOf(item.ImpersonatorId.S)?.id) {
     return 'ImpersonatorId';
   }
-  return item.ExternalKey !== undefined && typeof item.ExternalKey.S !== 'string' ? 'ExternalKey' : undefined;
+  if (item.ExternalKey !== undefined && typeof item.ExternalKey.S !== 'string') {
+    return 'ExternalKey';
+  }
+  return item.Tenant !== undefined && typeof item.Tenant.S !== 'string' ? 'Tenant' : undefined;
 }
+
+/** A function, not `?.S` inline, so toSession stays under the complexity limit. */
+const textOf = (value: AttributeValue | undefined): string | undefined => value?.S;
 
 /** Fractional seconds keep the millisecond precision the session round-trips. */
 const toTtl = (d: DateTime) => `${d.toMillis() / 1000}`;
+
+/**
+ * DynamoDB's TTL ignores a value more than five years in the past, so an item that ended at the epoch would never be
+ * deleted; an Expiration that is not after now (an invalid one included) is written as now, which still reads as passed.
+ */
+const expirationTtl = (d: DateTime) => {
+  const now = DateTime.now();
+  return toTtl(d > now ? d : now);
+};
 
 const isConditionFailure = (err: unknown) => (err as { name?: string } | null)?.name === 'ConditionalCheckFailedException';
 
@@ -55,10 +62,12 @@ const isConditionFailure = (err: unknown) => (err as { name?: string } | null)?.
  *
  * Item attributes: `Subject`, `ImpersonatorId` (principal keys), `State`,
  * `Creation` (ISO), `Expiration` (epoch seconds, the TTL attribute), `Data` (the
- * session codec), `ExternalKey` (only on rows of an IdP session).
+ * session codec), `ExternalKey` (only on rows of an IdP session), `Tenant`
+ * (only on rows bound to a tenant).
  *
- * deleteBySubject / listBySubject / deleteByExternalKey run a strongly
- * consistent Scan filtered on Subject / ImpersonatorId / ExternalKey: a GSI
+ * deleteBySubject / listBySubject / deleteByExternalKey / deleteByTenant run a
+ * strongly consistent Scan filtered on Subject / ImpersonatorId / ExternalKey /
+ * Tenant: a GSI
  * would answer only eventually consistent reads, and the table is keyed by
  * SessionId alone. Liveness is always judged with `isExpired` in Node.
  */
@@ -184,8 +193,12 @@ export class DynamoDbSessionProvider extends SessionProvider {
       item.ExternalKey = { S: session.ExternalKey };
     }
 
+    if (session.Tenant !== undefined) {
+      item.Tenant = { S: session.Tenant };
+    }
+
     if (session.Expiration !== undefined) {
-      item.Expiration = { N: toTtl(session.Expiration) };
+      item.Expiration = { N: expirationTtl(session.Expiration) };
     }
 
     await this.DynamoDb.send(
@@ -225,7 +238,7 @@ export class DynamoDbSessionProvider extends SessionProvider {
       // A pending session keeps the expiration it was issued with (A09).
       update = 'SET #data = :data';
     } else if (renewed.Expiration !== undefined) {
-      values[':exp'] = { N: toTtl(renewed.Expiration) };
+      values[':exp'] = { N: expirationTtl(renewed.Expiration) };
       update = 'SET #exp = :exp, #data = :data';
     }
 
@@ -314,15 +327,28 @@ export class DynamoDbSessionProvider extends SessionProvider {
   }
 
   /** As deleteBySubject, over the items carrying `externalKey`. */
-  public async deleteByExternalKey(externalKey: string): Promise<number> {
+  public deleteByExternalKey(externalKey: string): Promise<number> {
+    return this.deleteMatching('ExternalKey', externalKey, (s) => s.ExternalKey === externalKey);
+  }
+
+  /** As deleteBySubject, over the items carrying `tenant`. */
+  public override deleteByTenant(tenant: string): Promise<number> {
+    if (typeof tenant !== 'string') {
+      return Promise.reject(new InvalidArgument(`DynamoDbSessionProvider: the tenant of deleteByTenant must be text, got ${String(tenant)}`));
+    }
+    return this.deleteMatching('Tenant', tenant, (s) => s.Tenant === tenant);
+  }
+
+  /** As deleteBySubject, over the items whose `attribute` is the text `value`. */
+  protected async deleteMatching(attribute: string, value: string, belongs: (s: ISession) => boolean): Promise<number> {
     const seen = new Set<string>();
     let count = 0;
 
     for (;;) {
-      const items = await this.scan({ FilterExpression: '#ext = :key', ExpressionAttributeNames: { '#ext': 'ExternalKey' }, ExpressionAttributeValues: { ':key': { S: externalKey } } });
+      const items = await this.scan({ FilterExpression: '#attr = :value', ExpressionAttributeNames: { '#attr': attribute }, ExpressionAttributeValues: { ':value': { S: value } } });
       const found = items
         .map((item) => this.toSession(item, true))
-        .filter((s): s is ISession => !!s && s.ExternalKey === externalKey && !seen.has(s.SessionId));
+        .filter((s): s is ISession => !!s && belongs(s) && !seen.has(s.SessionId));
       if (found.length === 0) {
         return count;
       }
@@ -420,12 +446,13 @@ export class DynamoDbSessionProvider extends SessionProvider {
       Creation: DateTime.fromISO(item.Creation?.S ?? ''),
       Expiration: this.expirationOf(item, subject),
       Data: data,
-      ExternalKey: item.ExternalKey?.S,
+      ExternalKey: textOf(item.ExternalKey),
+      Tenant: textOf(item.Tenant),
     });
   }
 
   /**
-   * Revocations find an item by an exact `S` match on ImpersonatorId and ExternalKey:
+   * Revocations find an item by an exact `S` match on ImpersonatorId, ExternalKey and Tenant:
    * one present but unreadable would leave the session live after its revocation,
    * so the item counts as expired. Only an absent attribute means none.
    */

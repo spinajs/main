@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import type { Condition } from '@spinajs/manifest';
 import type { ExtractorContext } from '../context.js';
 import { decoratorsOf } from '../decorators.js';

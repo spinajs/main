@@ -6,7 +6,7 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
 import _ from 'lodash';
-import { Builder, ModelBase, ModelHook, OrmDriver, QueryContext } from '@spinajs/orm';
+import { Builder, ModelBase, ModelHook, Orm, OrmDriver, QueryContext } from '@spinajs/orm';
 import type { ModelRowContext } from '@spinajs/orm';
 import { SqliteOrmDriver } from '../src/index.js';
 import { TEST_MIGRATION_TABLE_NAME } from './common.js';
@@ -159,5 +159,12 @@ describe('ModelBase.save - connections on one server', function () {
     await itemsOn('sqlite-alone', async () => {
       await expect(orderWithItems().save()).to.be.rejectedWith(/connection/);
     });
+  });
+
+  it('sharesServerWith: itself and a connection of its SharedServer, not one that declares none', async () => {
+    const connections = (await DI.resolve(Orm)).Connections;
+    const [own, shared, alone] = ['sqlite', 'sqlite-shared', 'sqlite-alone'].map((name) => connections.get(name)!);
+    expect([own.sharesServerWith(own), own.sharesServerWith(shared), shared.sharesServerWith(own)]).to.deep.equal([true, true, true]);
+    expect([own.sharesServerWith(alone), alone.sharesServerWith(own), alone.sharesServerWith(alone)]).to.deep.equal([false, false, true]);
   });
 });

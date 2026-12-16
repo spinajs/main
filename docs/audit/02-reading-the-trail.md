@@ -107,6 +107,10 @@ registerAuditable(Invoice, false); // Invoice.audit and row.audit are gone; audi
 
 Thrown when the trail cannot answer from this application: its store has no reader (`LogAuditStore`, a shipping trail without `reader`), or, for `verify`, the trail is not sealed or its reader cannot verify.
 
+## Inside a tenant scope
+
+A trail table holds the events of every tenant; each records the tenant it was written in (`tenant`). With `@spinajs/tenancy-orm` installed, every read of a table trail (`of`, `since`, `byActor`, `byTrace`, `Model.audit()`, `row.audit()`, `auditOf()`) inside a tenant scope answers only the events written in that tenant. Events written across all tenants (`tenant` `*`) or with no scope are read only with no scope or inside `runAcrossTenants(reason)`. A read asked with `allScopes: true` throws `NotSupported` inside a tenant scope. `verify` is neither confined nor refused: it returns a report, not events.
+
 ## Limits
 
 - Reads apply no authorization scoping. Whoever may call `audit().trail()`, `Model.audit()`, `row.audit()` or `auditOf()` reads every event of the trail: the application decides who may.

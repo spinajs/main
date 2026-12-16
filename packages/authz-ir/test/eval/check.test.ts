@@ -354,3 +354,62 @@ describe('IREvaluator.check subjects and relation sources', () => {
     expect(outline(walked(tree))).to.deep.equal(['note:n1#x [deny] types.note.permissions.x', '  links->viewer [deny] tupleToUserset']);
   });
 });
+
+describe('IREvaluator.check: companions on relations marked companionsHold', () => {
+  const marked = (...names: Array<[string, string]>): PolicyIR => {
+    const ir = docsIR();
+    for (const [type, relation] of names) ir.types[type].relations[relation].companionsHold = true;
+    return ir;
+  };
+  const accompanied = (id: string, ...companions: Array<{ type: string; id: string }>): PrincipalFacts => ({ type: 'user', id, companions });
+
+  it("a companion's tuple holds a marked relation for the principal", async () => {
+    const ir = marked(['$global', 'admin']);
+    expect(await truth({ principal: accompanied('u4', user('u9')) }, world(ir), ir)).to.equal('allow');
+    expect(await truth({ principal: user('u4') }, world(ir), ir)).to.equal('deny');
+    expect(await truth({ principal: accompanied('u4', user('u9')) })).to.equal('deny');
+  });
+
+  it('reads an unmarked relation for the principal alone, beside a marked one', async () => {
+    const ir = marked(['$global', 'admin']);
+    expect(await truth({ principal: user('u1'), permission: 'doc:update' }, world(ir), ir)).to.equal('allow');
+    expect(await truth({ principal: accompanied('u4', user('u1')), permission: 'doc:update' }, world(ir), ir)).to.equal('deny');
+  });
+
+  it("reaches a marked relation through a companion's subject set and its type's wildcard", async () => {
+    const ir = marked(['group', 'member'], ['folder', 'viewer']);
+    const source = world(ir).add(folder('f2'), 'viewer', { type: 'user', id: '*' });
+    expect(await truth({ principal: accompanied('u4', user('u3')) }, source, ir)).to.equal('allow');
+    expect(await truth({ principal: user('u4') }, source, ir)).to.equal('deny');
+    const service = (companions: Array<{ type: string; id: string }>): PrincipalFacts => ({ type: 'service', id: 's1', companions });
+    expect(await truth({ principal: service([]), resource: doc('d2') }, source, ir)).to.equal('deny');
+    expect(await truth({ principal: service([user('u7')]), resource: doc('d2') }, source, ir)).to.equal('allow');
+  });
+
+  it('a companion holding a marked relation on the deny side takes the access away', async () => {
+    const ir = marked(['doc', 'banned']);
+    const source = world(ir).add(doc('d1'), 'banned', user('u5'));
+    expect(await truth({ principal: user('u1') }, source, ir)).to.equal('allow');
+    expect(await truth({ principal: accompanied('u1', user('u5')) }, source, ir)).to.equal('deny');
+  });
+
+  it("a ceiling's roles narrow what a companion holds, as the principal's own", async () => {
+    const ir = marked(['$global', 'admin']);
+    expect(await truth({ principal: { ...accompanied('u4', user('u9')), ceiling: { roles: [] } } }, world(ir), ir)).to.equal('deny');
+    expect(await truth({ principal: { ...accompanied('u4', user('u9')), ceiling: { roles: ['admin'] } } }, world(ir), ir)).to.equal('allow');
+  });
+
+  it("under principal.companions: 'refuse' a chain that carries companions is denied before the policy", async () => {
+    const ir = marked(['$global', 'admin']);
+    ir.principal.companions = 'refuse';
+    const check = (principal: PrincipalFacts): Promise<CheckResult> => new IREvaluator(ir, world(ir)).check({ principal, permission: 'doc:read', resource: doc('d1') });
+    expect((await check(user('u9'))).truth).to.equal('allow');
+    expect((await check({ ...user('u9'), companions: [] })).truth).to.equal('allow');
+    const refused = await check(accompanied('u9', user('u4')));
+    expect([refused.truth, refused.tree.source]).to.deep.equal(['deny', 'principal.companions']);
+    expect((await check({ ...user('u4'), onBehalfOf: accompanied('u9', user('u5')), delegation: 'inherit' })).truth).to.equal('deny');
+    expect((await check({ ...user('u1'), onBehalfOf: accompanied('u9', user('u5')), delegation: 'intersect' })).truth).to.equal('deny');
+    expect((await check({ ...user('u4'), onBehalfOf: user('u9'), delegation: 'inherit' })).truth).to.equal('allow');
+    expect((await check({ ...user('u1'), onBehalfOf: user('u9'), delegation: 'intersect' })).truth).to.equal('allow');
+  });
+});

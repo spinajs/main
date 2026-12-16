@@ -30,6 +30,11 @@ describe('doctor: TEN003 unique index without the tenant column', () => {
     expect(messages(tenantUniqueIndex.run(manifest([invoice({})]), configured))).to.deep.equal([leaves('Number', 'Code'), leaves('tenant_id, Number', 'Code')]);
   });
 
+  it('takes tenancy.orm.column the build recorded when there is no --config', () => {
+    const recorded = manifest([invoice({})], {}, { tenancyDefaults: { column: 'Code' } });
+    expect(messages(tenantUniqueIndex.run(recorded, ctx()))).to.deep.equal([leaves('Number', 'Code'), leaves('tenant_id, Number', 'Code')]);
+  });
+
   it('skips a schema-mode model, stated or by tenancy.orm.isolation, and a model with no tenant column', () => {
     expect(tenantUniqueIndex.run(manifest([invoice({ isolation: 'schema' })]), ctx())).to.deep.equal([]);
     expect(tenantUniqueIndex.run(manifest([invoice({})]), ctx({ config: { tenancy: { orm: { isolation: 'schema' } } } }))).to.deep.equal([]);
@@ -151,7 +156,15 @@ describe('doctor: TEN006 and TEN007 schema mode', () => {
     ]);
   });
 
-  it('TEN007: .acrossTenants() on a schema-mode model, not on a row-mode one or on a builder of no known model', () => {
+  it('TEN006 without --config: a model in schema mode by the tenancy.orm.isolation the build recorded', () => {
+    const recorded = manifest(models, {}, { ...installed, tenancyDefaults: { isolation: 'schema' } });
+    expect(messages(schemaModeDialect.run(recorded, ctx({ sqlDialects: dialects })))).to.deep.equal([
+      'Vault: schema isolation needs PostgreSQL or PGlite, and connection default uses mysql',
+      'Invoice: schema isolation needs PostgreSQL or PGlite, and connection default uses mysql',
+    ]);
+  });
+
+  it('TEN007:.acrossTenants() on a schema-mode model, not on a row-mode one or on a builder of no known model', () => {
     const at = (line: number) => src('src/escapes.ts', line);
     const escapes = [
       { kind: 'acrossTenants' as const, reason: 'r', model: 'Vault', source: at(3) },
@@ -282,6 +295,12 @@ describe('doctor: TEN013 a schema-mode tenant model that is an access resource',
     const configured = ctx({ config: { tenancy: { orm: { isolation: 'schema' } } } });
     expect(messages(schemaModeAccessResource.run(manifest(models), configured))).to.deep.equal([refusal('Vault', 'vault'), refusal('Invoice', 'invoice'), refusal('Lib', 'lib')]);
   });
+
+  it('takes tenancy.orm.isolation the build recorded when there is no --config; the configuration of --config wins', () => {
+    const recorded = manifest(models, {}, { tenancyDefaults: { isolation: 'schema' } });
+    expect(messages(schemaModeAccessResource.run(recorded, ctx()))).to.deep.equal([refusal('Vault', 'vault'), refusal('Invoice', 'invoice'), refusal('Lib', 'lib')]);
+    expect(messages(schemaModeAccessResource.run(recorded, ctx({ config: { tenancy: { orm: {} } } })))).to.deep.equal([refusal('Vault', 'vault'), refusal('Lib', 'lib')]);
+  });
 });
 
 describe('doctor: TEN014 rls on a connection that is not PostgreSQL', () => {
@@ -333,6 +352,16 @@ describe('doctor: TEN014 rls on a connection that is not PostgreSQL', () => {
       refused('ledgers', 'default', 'mysql'),
     ]);
   });
+
+  it('takes tenancy.orm.rls the build recorded when there is no --config', () => {
+    const recorded = manifest(models, {}, { ...installed, tenancyDefaults: { rls: true } });
+    expect(messages(rlsWithoutPostgres.run(recorded, ctx({ sqlDialects: dialects })))).to.deep.equal([
+      refused('invoices', 'default', 'mysql'),
+      refused('notes', 'local', 'sqlite'),
+      refused('drafts', 'default', 'mysql'),
+      refused('ledgers', 'default', 'mysql'),
+    ]);
+  });
 });
 
 describe('doctor: TEN006, TEN007, TEN013 and TEN014 honour an ignore comment of their code on the line above the finding', () => {
@@ -357,4 +386,48 @@ describe('doctor: TEN006, TEN007, TEN013 and TEN014 honour an ignore comment of 
       expect(rule.run(manifest(models, { escapes, ignores }, installed), at)).to.deep.equal([]);
     });
   }
+});
+
+describe('doctor: TEN rules and spinajs.doctor.ownPackages', () => {
+  const lib = (file: string, line: number) => src(file, line, '@x/lib');
+  const listed = ctx({ ownPackages: ['@x/*'] });
+  const other = ctx({ ownPackages: ['@y/*'] });
+  const libInvoice = (tenant: ModelTenant): ModelEntry => tenantModel('Invoice', tenant, { columns: [column('Id', { primary: true }), column('Number'), column('tenant_id')], indexes: [{ columns: ['Number'], unique: true }] }, '@x/lib');
+
+  it('TEN003 and TEN014 judge a tenant model of a listed package as the app judges its own, at the model', () => {
+    const m = manifest([libInvoice({})]);
+    expect(tenantUniqueIndex.run(m, ctx())).to.deep.equal([]);
+    expect(tenantUniqueIndex.run(m, other)).to.deep.equal([]);
+    expect(tenantUniqueIndex.run(m, listed).map((d) => d.source?.package)).to.deep.equal(['@x/lib']);
+    const installed = { sqlDialects: [{ drivers: ['orm-driver-mysql'], profile: { name: 'mysql', grammar: 'PostgresQL', placeholders: 'dollar', families: {}, count: 'string', sum: {}, avg: {}, predicates: 'boolean' }, source: src('src/dialect.ts', 1, '@spinajs/orm-mysql') } as SqlDialectEntry] };
+    const rls = (over: Partial<Parameters<typeof ctx>[0]>) => ctx({ sqlDialects: { default: 'mysql' }, config: { tenancy: { orm: { rls: true } } }, ...over });
+    const lm = manifest([libInvoice({})], {}, installed);
+    expect(rlsWithoutPostgres.run(lm, rls({}))).to.deep.equal([]);
+    expect(rlsWithoutPostgres.run(lm, rls({ ownPackages: ['@x/*'] })).map((d) => d.source?.package)).to.deep.equal(['@x/lib']);
+  });
+
+  it('TEN004 and TEN005 report the entry points and escapes of a listed package', () => {
+    const route: TenancyEntryPoint = { kind: 'route', id: 'GET /lib', tenancy: 'none', source: lib('src/LibController.ts', 3) };
+    const all: TenancyEntryPoint = { kind: 'route', id: 'POST /all', tenancy: 'all', declared: 'AllTenants', source: lib('src/LibController.ts', 7) };
+    const m = manifest([tenantModel('Invoice', {})], { entryPoints: [route, all], escapes: [{ kind: 'runAcrossTenants', source: lib('src/sync.ts', 9) }] });
+    expect(tenancyUndeclared.run(m, ctx())).to.deep.equal([]);
+    expect(tenancyUndeclared.run(m, other)).to.deep.equal([]);
+    expect(tenancyUndeclared.run(m, listed)).to.have.length(1);
+    expect(tenancyEscapeWithoutReason.run(m, ctx())).to.deep.equal([]);
+    expect(tenancyEscapeWithoutReason.run(m, listed)).to.have.length(2);
+  });
+
+  it('TEN010 and TEN011 report what an entry point of a listed package reaches', () => {
+    const open: TenancyEntryPoint = { kind: 'route', id: 'GET /open', tenancy: 'none', source: lib('lib/c.js', 1) };
+    const scoped: TenancyEntryPoint = { kind: 'route', id: 'GET /scoped', tenancy: 'required', declared: 'TenantRoute', source: lib('lib/c.js', 5) };
+    const reaches: TenancyReach[] = [
+      { kind: 'query', entry: { kind: 'route', id: open.id }, model: 'Invoice', path: 'C.open -> S.s (injected)', source: lib('lib/s.js', 10) },
+      { kind: 'escape', entry: { kind: 'route', id: scoped.id }, path: 'C.scoped -> S.s (injected)', source: lib('lib/s.js', 20) },
+    ];
+    const m = manifest([tenantModel('Invoice', {})], { entryPoints: [open, scoped], reaches });
+    expect(flowUnscopedTenantQuery.run(m, ctx())).to.deep.equal([]);
+    expect(flowTenantEscape.run(m, ctx())).to.deep.equal([]);
+    expect(flowUnscopedTenantQuery.run(m, listed)).to.have.length(1);
+    expect(flowTenantEscape.run(m, listed)).to.have.length(1);
+  });
 });

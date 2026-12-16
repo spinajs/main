@@ -214,9 +214,9 @@ describe('redis session provider', function () {
       }
     });
 
-    /** An impersonated session from IdP session ek-1, with one stored field rewritten (undefined drops it). */
+    /** An impersonated session from IdP session ek-1 in tenant acme, with one stored field rewritten (undefined drops it). */
     async function savedWith(store: RedisSessionStore, id: string, field: string, value: unknown) {
-      await store.save(session({ SessionId: id, Subject: user('u-42'), Impersonator: user('admin'), ExternalKey: 'ek-1' }));
+      await store.save(session({ SessionId: id, Subject: user('u-42'), Impersonator: user('admin'), ExternalKey: 'ek-1', Tenant: 'acme' }));
       const raw = await stored(`session:${id}`);
       raw[field] = value;
       await rawClient().set(`session:${id}`, JSON.stringify(raw));
@@ -227,9 +227,10 @@ describe('redis session provider', function () {
         'Impersonator',
         'user:admin',
         (store) => store.deleteBySubject(user('admin'), { includeImpersonations: true }),
-        [['empty text', ''], ['zero', 0], ['false', false], ['null', null], ['an object', {}], ['an array', []], ['a number', 42], ['text without a type', 'admin'], ['an empty type', ':admin'], ['an empty id', 'user:']],
+        [['empty text', ''], ['zero', 0], ['false', false], ['null', null], ['an object', {}], ['an array', []], ['a number', 42], ['text without a type', 'admin'], ['an empty type', ':admin'], ['an empty id', 'user:'], ['a type with a bare %', 'user%x:admin']],
       ],
       ['ExternalKey', 'ek-1', (store) => store.deleteByExternalKey('ek-1'), [['zero', 0], ['false', false], ['null', null], ['an object', {}], ['an array', []], ['a number', 42]]],
+      ['Tenant', 'acme', (store) => store.deleteByTenant('acme'), [['zero', 0], ['false', false], ['null', null], ['an object', {}], ['an array', []], ['a number', 42]]],
     ];
 
     for (const [field, readable, revoke, unreadable] of REVOCATIONS) {
@@ -257,6 +258,54 @@ describe('redis session provider', function () {
         }
       });
     }
+
+    it('a Subject whose type has a bare % (principalKey never writes one) is no owner; its escaped form still reads', async () => {
+      const store = await makeProvider(SLIDING);
+      await store.truncate();
+      const owner = { type: 'user%x', id: 'admin' };
+      await store.save(session({ SessionId: 'r-sx60-escaped', Subject: owner }));
+      await store.save(session({ SessionId: 'r-sx60-bare', Subject: owner }));
+      const raw = await stored('session:r-sx60-bare');
+      expect(raw.Subject, 'the form principalKey writes').to.equal('user%25x:admin');
+      raw.Subject = 'user%x:admin';
+      await rawClient().set('session:r-sx60-bare', JSON.stringify(raw));
+
+      expect(await store.restore('r-sx60-bare'), 'read as a live session its own revocation cannot match').to.equal(null);
+      expect((await store.restore('r-sx60-escaped'))?.Subject).to.deep.equal(owner);
+      expect(await store.deleteBySubject(owner)).to.equal(1);
+    });
+
+    // Only a write outside the store leaves a member whose row names someone else: save moves memberships in the same MULTI.
+    const FOREIGN: [field: string, value: string, revoke: (store: RedisSessionStore) => Promise<number>][] = [
+      ['Subject', 'user:u-other', (store) => store.deleteBySubject(user('u-42'))],
+      ['Impersonator', 'user:other', (store) => store.deleteBySubject(user('admin'), { includeImpersonations: true })],
+      ['ExternalKey', 'ek-2', (store) => store.deleteByExternalKey('ek-1')],
+    ];
+
+    for (const [field, value, revoke] of FOREIGN) {
+      it(`a revocation that meets a member whose row names another ${field} deletes that row without counting it`, async () => {
+        const store = await makeProvider(SLIDING);
+        await store.truncate();
+        await savedWith(store, 'r-foreign', field, value);
+        await store.save(session({ SessionId: 'r-bystander', Subject: user('u-7') }));
+
+        expect(await revoke(store), 'counted').to.equal(0);
+        expect(await rawClient().exists('session:r-foreign'), 'deleted').to.equal(0);
+        expect(await store.restore('r-foreign')).to.equal(null);
+        expect(await members('session:subject:user:u-42'), 'its own memberships removed').to.deep.equal([]);
+        expect(await store.restore('r-bystander'), 'another session untouched').to.not.equal(null);
+      });
+    }
+
+    it('a listing that meets a member whose row names another Impersonator deletes that row and does not list it', async () => {
+      const store = await makeProvider(SLIDING);
+      await store.truncate();
+      await savedWith(store, 'r-foreign', 'Impersonator', 'user:other');
+
+      expect(await store.listBySubject(user('admin'), { includeImpersonations: true })).to.deep.equal([]);
+      expect(await rawClient().exists('session:r-foreign')).to.equal(0);
+      expect(await members('session:impersonator:user:admin')).to.deep.equal([]);
+    });
 
     it('an unreadable Impersonator or ExternalKey is logged once, naming the subject and the field and never the session id', async () => {
       const store = await makeProvider(SLIDING);
@@ -360,7 +409,8 @@ describe('redis session provider', function () {
       expect(await rawClient().exists('session:k-rotated')).to.equal(0);
     });
 
-    it('a stale set member pointing at another subject is neither listed nor deleted, and is pruned', async () => {
+    // SX-REDIS-FOREIGN-MEMBER-Q1 = delete: the store cannot tell a rewritten row from a membership added outside it.
+    it("a set member pointing at another subject's session is neither listed nor counted, the session is deleted, and the member is pruned", async () => {
       const store = await makeProvider(SLIDING);
       await store.truncate();
 
@@ -368,9 +418,14 @@ describe('redis session provider', function () {
       await rawClient().sadd('session:subject:user:me', 'k-other', 'k-gone');
 
       expect(await store.listBySubject(user('me'))).to.deep.equal([]);
+      expect(await store.restore('k-other'), 'deleted by the listing').to.equal(null);
+
+      await store.save(session({ SessionId: 'k-other', Subject: user('other') }));
+      await rawClient().sadd('session:subject:user:me', 'k-other');
       expect(await store.deleteBySubject(user('me'))).to.equal(0);
-      expect(await store.restore('k-other')).to.not.be.null;
+      expect(await store.restore('k-other'), 'deleted by the revocation').to.equal(null);
       expect(await members('session:subject:user:me')).to.deep.equal([]);
+      expect(await members('session:subject:user:other')).to.deep.equal([]);
     });
 
     it('honours the connection keyPrefix in every command and in the sets', async () => {

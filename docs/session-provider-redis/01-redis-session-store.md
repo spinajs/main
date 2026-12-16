@@ -31,7 +31,7 @@
 1. `GET session:<sessionId>`. No key returns `null`.
 2. `toSession()` parses the JSON. A value that is not a JSON object **throws**.
 3. `Subject`, `Impersonator` and `State` come from their fields. A value without a readable `Subject` returns `null`. `Data` is decoded with `decodeSessionData()`; `Data` that does not decode **throws**.
-4. An expired session (`Expiration <= now`) is deleted with `delete()` and returns `null`. An `Expiration` that is present but [unreadable](#session-key) counts as passed, and the store logs a warning naming the subject (never the session id). So does an [unreadable](#session-key) `Impersonator` or `ExternalKey`: a revocation that looks the session up by that field could not find it, so it must not stay live. The warning then names the subject and the field.
+4. An expired session (`Expiration <= now`) is deleted with `delete()` and returns `null`. An `Expiration` that is present but [unreadable](#session-key) counts as passed, and the store logs a warning naming the subject (never the session id). So does an [unreadable](#session-key) `Impersonator`, `ExternalKey` or `Tenant`: a revocation that looks the session up by that field could not find it, so it must not stay live. The warning then names the subject and the field.
 
 ### Touch, `touch(session)`
 
@@ -70,15 +70,15 @@ sequenceDiagram
 ### Revocation, `deleteBySubject(subject, opts)`
 
 1. `lookup()` reads `SMEMBERS session:subject:<principalKey>`, plus `session:impersonator:<principalKey>` when `includeImpersonations` is `true`. The id `opts.except` and ids already handled are left out.
-2. One `MGET` reads the rows. A row whose `Subject` (or `Impersonator`, for the impersonator set) is the subject matches. Members whose row is gone, unreadable or owned by someone else are **stale**.
-3. One `MULTI` deletes every matched row with its set memberships and removes the stale members.
-4. The count grows for every row that `DEL` removed and that was live when read. Expired rows are deleted but not counted.
+2. One `MGET` reads the rows. A row whose `Subject` (or `Impersonator`, for the impersonator set) is the subject matches. Members whose row is gone, unreadable or names nobody in that field are **stale**. A row that names another principal in that field is **foreign**: only a write outside the store leaves one, or a `save` that changes the owner of an existing id (the session issuer never does; it always saves under a new id).
+3. One `MULTI` deletes every matched and every foreign row with its set memberships and removes the stale members.
+4. The count grows for every matched row that `DEL` removed and that was live when read. Expired and foreign rows are deleted but not counted.
 5. Steps 1 to 4 repeat until a pass finds no new id, so a session saved for the subject during the call (a rotation racing a ban) also ends.
 
 ### Listing, `listBySubject(subject, opts)`
 
 1. `lookup()` reads the sets and rows as in revocation.
-2. Expired rows and stale members are deleted in one `MULTI`.
+2. Expired rows, foreign rows and stale members are deleted in one `MULTI`.
 3. It returns the live rows. `SessionId` is the storage key (the sha256 of the raw id), not the cookie value.
 
 ### Truncate, `truncate()`
@@ -133,9 +133,10 @@ Every key is written under `authn.session.redis.keyPrefix`; ioredis adds the pre
 | `session:<SessionId>` | string | The [session JSON](#session-key) | `PEXPIREAT` at `Expiration`; none when the session never expires |
 | `session:subject:<principalKey>` | set | `SessionId`s whose `Subject` is the principal | None; stale members are removed when met |
 | `session:impersonator:<principalKey>` | set | `SessionId`s whose `Impersonator` is the principal | None; stale members are removed when met |
-| `session:external:<ExternalKey>` | set | `SessionId`s of one IdP session, read by `deleteByExternalKey` (back-channel logout) | None; stale members are removed when met |
+| `session:external:<ExternalKey>` | set | `SessionId`s of one IdP session, read by `deleteByExternalKey` (back-channel logout) | None; stale members are removed when met, and a member whose row carries another key is deleted with its row, not counted |
+| `session:tenant:<Tenant>` | set | `SessionId`s bound to one tenant, read by `deleteByTenant` | None; stale members are removed when met, and a member whose row carries another tenant is deleted with its row, not counted |
 
-`<principalKey>` is `principalKey(ref)` from `@spinajs/authn/contracts`: the type with `%` escaped as `%25` and `:` as `%3A`, a `:`, then the id. `{ type: 'user', id: '42' }` is `user:42`.
+`<principalKey>` is `principalKey(ref)` from `@spinajs/authn/contracts`: the type with `%` escaped as `%25` and `:` as `%3A`, a `:`, then the id. `{ type: 'user', id: '42' }` is `user:42`. The store reads `Subject` and `Impersonator` back with `parsePrincipalKey`: a text `principalKey` never writes, such as a type with a bare `%` (`user%x:admin`), is unreadable. Such a `Subject` reads as absent and such an `Impersonator` as expired, since a revocation's equality could never match it.
 
 ### Session key
 
@@ -148,6 +149,7 @@ Every key is written under `authn.session.redis.keyPrefix`; ioredis adds the pre
 | `Expiration` | ISO 8601 string, optional | Only an absent field means never expires. Any other value that is not an ISO 8601 instant (an empty string, `null`, a number, `false`) counts as already passed |
 | `Data` | `string` | `encodeSessionData(session.Data)`: JSON that keeps `Map`, `Set` and luxon `DateTime` values |
 | `ExternalKey` | `string`, optional | The IdP session the login came from, `sha256(provider + '\0' + sid)`. Only an absent field means none. A value that is not a string (`null`, a number, an object) makes the session count as expired |
+| `Tenant` | `string`, optional | The tenant id the session is bound to. Only an absent field means none. A value that is not a string makes the session count as expired |
 
 ## Services and extension points
 

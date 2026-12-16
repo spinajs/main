@@ -15,6 +15,8 @@ The hash is the hash of the **config IR**: the policy declared in configuration 
 | ABAC `ConfigPolicyStore` policies | compiled | compiled |
 | ABAC `DbPolicyStore` / `MemoryPolicyStore` policies | not compiled; `stored:abac:<store>` (for `DbPolicyStore`, `stored:abac:db`) added to `abac_permit_<P>` and `abac_deny_<P>` of every registered permission | compiled |
 | `authz.rebac.namespaces`, `@Parent`, `@Owner`, `@Self`, `@Relation` | compiled | compiled |
+| `IRFragmentSource` registrations (the scope chain of fs refs of `@spinajs/authz-fs`) | compiled | compiled |
+| `authz.principals.companions: 'refuse'` | `principal.companions: 'refuse'`, as the domain's service booted with it; absent while companions are allowed, so the hash of such a domain is unchanged | the same |
 | models without `toIR`, custom combinators | `opaque` entries | the same |
 
 What it does not cover:
@@ -73,7 +75,8 @@ Every node records, not a leader only. During a rolling deploy two policies run 
 spinajs authz:compile [-o authz.ir.json] [--domain <name>] [--live] [--check] [--record]
 ```
 
-The command boots the domain's `AuthzService` and compiles it as a booting app does. It opens the app's database and runs its startup migrations first, `--check` included, so a CI job needs the database configuration; when the process has a `DecisionLog` registered, that boot also records the policy version (or warns that it cannot) as an app boot does.
+The command boots the domain's `AuthzService` and compiles it as a booting app does. It opens the app's database and runs its startup migrations first, `--check` included, so a CI job needs the database configuration; when the process has a `DecisionLog` registered, that boot also records the policy version (or warns that it cannot) as an app boot does. Without `--record` the command does
+not need `authz_policy_version` itself.
 
 | Option | Meaning |
 | --- | --- |
@@ -99,7 +102,7 @@ $ npx spinajs authz:compile --check
 authz:compile: /app/authz.ir.json is stale (hash 9b0e… differs from the compiled 3f1a…); run spinajs authz:compile
 ```
 
-The reason in parentheses is `missing`, `not readable: <error>`, `not valid JSON`, `invalid IR: <codes>` or `hash <old> differs from the compiled <new>`. A merge conflict prints `conflict <path>: <message>`; a compiled IR that fails validation prints `invalid <code> <path>: <message>` per diagnostic and writes nothing.
+The reason in parentheses is `missing`, `not readable: <error>`, `not valid JSON`, `invalid IR: <codes>` or `hash <old> differs from the compiled <new>`. A merge conflict prints `conflict <path>: <message>`. A conflict at a relation a registered `IRFragmentSource` declares, such as the `parent` of `file`, `dir` or `fs` that `@spinajs/authz-fs` declares, also fails the command and writes nothing: a model that defines it otherwise would make `authz:verify` read another scope chain than the engine walks. At boot the app still starts, since the engine walks the adapter's refs and not the IR, but the domain logs an error, stores no policy version and its decision records carry policyHash `'unknown'`, so replay answers `unreplayable` instead of judging them on that IR. A compiled IR that fails validation prints `invalid <code> <path>: <message>` per diagnostic and writes nothing.
 
 To verify the policy as it runs, stored policies included:
 

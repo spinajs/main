@@ -278,40 +278,6 @@ To run an action without `runHookedAction`, follow the same steps by hand: ask `
 
 `@spinajs/authn/hooks` imports the `@spinajs/hooks` root, which registers `DefaultHooks` as `Hooks` and the `hooks.*` configuration schema.
 
-## Migration
-
-### `SessionStartHook` is removed
-
-Move `onStart` into a before hook on `authn.session.start`. A ceiling the hook sets is stored as the session's `ActiveRole`, as the answer of `onStart` was. To keep "the first ceiling answered wins" with several hooks, set `ceiling` only while it is still `undefined`.
-
-```ts
-// Before
-@Injectable(SessionStartHook)
-export class SupportFirst extends SessionStartHook {
-  async onStart(_kind: 'login' | 'mfa', _session: SessionHandle, principal: Principal): Promise<Ceiling | undefined> {
-    return principal.attributes.team === 'support' ? { roles: ['support'] } : undefined;
-  }
-}
-
-// After
-@Injectable(ActionHook)
-export class SupportFirst extends ActionHook<'authn.session.start'> {
-  readonly actions: readonly ActionPattern[] = ['authn.session.start'];
-
-  before(ctx: BeforeContext<'authn.session.start'>): void {
-    if (ctx.input.ceiling === undefined && ctx.input.principal.attributes.team === 'support') ctx.input.ceiling = { roles: ['support'] };
-  }
-}
-```
-
-A refused or failed session start answers the login failure (401 over HTTP), not a 500.
-
-### The impersonation start check is a before hook
-
-- An app on `@spinajs/users` changes nothing: `ImpersonationGuardStartHook` asks the registered guard.
-- An app with its own `ImpersonationGuard` and without `@spinajs/users` registers a before hook on `authn.impersonation.start` ([example](#authnimpersonationstart-the-start-check)). Without one, every start is refused with `no_guard`.
-- An audit consumer reads a guard refusal as `hook:forbidden`, `hook:protected_role` or `hook:escalation`, and a guard that throws as `hook_error`, where the event carried the bare code and `guard_error`.
-
 ## Related
 
 - [`@spinajs/hooks`](../hooks/README.md): the runner, the hook contract and its configuration.
