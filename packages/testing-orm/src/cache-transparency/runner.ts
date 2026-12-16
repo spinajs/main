@@ -1,0 +1,277 @@
+import { isDeepStrictEqual } from 'node:util';
+import type { ISelectQueryBuilder, OrmDriver } from '@spinajs/orm';
+import { CtClient, CtNode, CtOrder, CtOrderItem, CtOrderTag, CtTag } from './models.js';
+import { readNamed, TRANSPARENCY_READS } from './reads.js';
+import type { Ask, ReadArguments, TransparencyRead } from './reads.js';
+import type { TransparencyScope } from './scope.js';
+import type { ReadStep, SaveGraphStep, TransactionStep, TransparencyStep, WriteStep } from './steps.js';
+import type { CacheTransparencySubject, TransparencyRefusal } from './subject.js';
+
+/** A cached answer that differs from the uncached one, or a read the cache answered instead of refusing. */
+export class TransparencyViolation extends Error {
+  constructor(message: string) {
+    super(`cache transparency: ${message}`);
+    this.name = 'TransparencyViolation';
+  }
+}
+
+class Rollback extends Error {}
+
+interface Keys {
+  readonly clients: readonly number[];
+  readonly orders: readonly number[];
+  readonly items: readonly number[];
+  readonly tags: readonly number[];
+  readonly nodes: readonly number[];
+}
+
+const ENTRY_TTL = '1h';
+const TABLES = ['ct_order_tag', 'ct_order_item', 'ct_order', 'ct_node', 'ct_tag', 'ct_client'];
+
+const leave: Ask = <Q extends ISelectQueryBuilder<unknown>>(query: Q): Q => query;
+
+const at = (keys: readonly number[], row: number): number => (keys.length === 0 ? 0 : (keys.at(row % keys.length) ?? 0));
+
+async function keysOf(driver: OrmDriver, table: string): Promise<number[]> {
+  const rows: unknown = await driver.select().from(table);
+  if (!Array.isArray(rows)) return [];
+  return rows.map((value: unknown) => (typeof value === 'object' && value !== null ? Number(Reflect.get(value, 'Id')) : Number.NaN)).sort((a, b) => a - b);
+}
+
+async function insertOrder(client: number, total: number): Promise<void> {
+  await new CtOrder({ client_id: client, Total: total }).insert();
+}
+
+async function updateOrder(id: number, data: Partial<CtOrder>): Promise<void> {
+  const order: CtOrder | undefined = await CtOrder.where('Id', id).first();
+  if (order !== undefined) await order.update(data);
+}
+
+async function destroyOrder(id: number): Promise<void> {
+  const order: CtOrder | undefined = await CtOrder.where('Id', id).first();
+  if (order !== undefined) await order.destroy();
+}
+
+async function insertItem(order: number, qty: number): Promise<void> {
+  await new CtOrderItem({ order_id: order, Sku: `sku-${qty}`, Qty: qty }).insert();
+}
+
+async function destroyItem(id: number): Promise<void> {
+  const item: CtOrderItem | undefined = await CtOrderItem.where('Id', id).first();
+  if (item !== undefined) await item.destroy();
+}
+
+async function renameClient(id: number, name: string): Promise<void> {
+  const client: CtClient | undefined = await CtClient.where('Id', id).first();
+  if (client !== undefined) await client.update({ Name: name });
+}
+
+async function renameTag(id: number, name: string): Promise<void> {
+  const tag: CtTag | undefined = await CtTag.where('Id', id).first();
+  if (tag !== undefined) await tag.update({ Name: name });
+}
+
+async function moveNode(id: number, parent: number): Promise<void> {
+  const node: CtNode | undefined = await CtNode.where('Id', id).first();
+  if (node !== undefined) await node.update({ parent_id: parent === id ? 0 : parent });
+}
+
+/** One unit-of-work save: a changed order, a removed item (deleted as an orphan) and a new order. */
+async function saveGraph(id: number, step: SaveGraphStep): Promise<void> {
+  const client: CtClient | undefined = await CtClient.where('Id', id)
+    .populate('Orders', function () {
+      this.populate('Items');
+    })
+    .first();
+  if (client === undefined) return;
+  const changed = client.Orders.at(0);
+  if (changed !== undefined) {
+    changed.Total = step.retotal;
+    const item = changed.Items.at(0);
+    if (step.dropItem && item !== undefined) changed.Items.remove(item);
+  }
+  client.Orders.push(new CtOrder({ Total: step.total }));
+  await client.save();
+}
+
+async function bulkUpdate(total: number, below: number): Promise<void> {
+  await CtOrder.update({ Total: total }).where('Total', '<', below);
+}
+
+async function bulkDeleteItems(order: number): Promise<void> {
+  await CtOrderItem.destroy().where('order_id', order);
+}
+
+export class TransparencyRunner {
+  public reads = 0;
+
+  public refusals = 0;
+
+  private caseNumber = 0;
+
+  private keys: Keys | undefined;
+
+  private readonly ask: Ask;
+
+  constructor(
+    private readonly driver: OrmDriver,
+    private readonly subject: CacheTransparencySubject,
+    private readonly scope: TransparencyScope,
+  ) {
+    this.ask = <Q extends ISelectQueryBuilder<unknown>>(query: Q): Q => this.subject.cache(query, ENTRY_TTL);
+  }
+
+  /** One generated sequence on fresh rows, then every read of the catalog once more. */
+  public async runCase(steps: readonly TransparencyStep[]): Promise<void> {
+    this.caseNumber += 1;
+    await this.reset();
+    for (const [index, step] of steps.entries()) {
+      await this.step(step, String(index));
+    }
+    for (const read of TRANSPARENCY_READS) {
+      await this.compare(read, await this.argumentsAt(0, 50), 'end');
+    }
+  }
+
+  private async step(step: TransparencyStep, path: string): Promise<void> {
+    if (step.kind === 'read') return this.read(step, path);
+    if (step.kind === 'transaction') return this.transaction(step, path);
+    await this.write(step);
+  }
+
+  private async transaction(step: TransactionStep, path: string): Promise<void> {
+    await this.atomically(step.rollback, async () => {
+      for (const [index, inner] of step.steps.entries()) {
+        const position = `${path}.${index}`;
+        if (inner.kind !== 'savepoint') {
+          await this.step(inner, position);
+          continue;
+        }
+        await this.atomically(inner.rollback, async () => {
+          for (const [nested, innermost] of inner.steps.entries()) await this.step(innermost, `${position}.${nested}`);
+        });
+      }
+    });
+  }
+
+  /** One transaction, or a savepoint inside the one in scope; its steps run one after another. */
+  private async atomically(rollback: boolean, body: () => Promise<void>): Promise<void> {
+    try {
+      await this.driver.transaction(async () => {
+        await body();
+        if (rollback) throw new Rollback();
+      });
+    } catch (error) {
+      if (!(error instanceof Rollback)) throw error;
+    } finally {
+      this.keys = undefined;
+    }
+  }
+
+  private async read(step: ReadStep, path: string): Promise<void> {
+    await this.compare(readNamed(step.read), await this.argumentsAt(step.row, step.value), path);
+  }
+
+  private async compare(read: TransparencyRead, args: ReadArguments, path: string): Promise<void> {
+    this.reads += 1;
+    const fresh = await this.scope.bypassing(() => read.run(leave, args));
+    if (read.refusal !== undefined) {
+      await this.refused(read, read.refusal, args, path);
+      return;
+    }
+    const served = await read.run(read.auto === true ? leave : this.ask, args);
+    if (!isDeepStrictEqual(served, fresh)) {
+      throw new TransparencyViolation(
+        `case ${this.caseNumber}, step ${path}: ${read.name} ${JSON.stringify(args)} answered ${JSON.stringify(served)} with the cache and ${JSON.stringify(fresh)} without it`,
+      );
+    }
+  }
+
+  private async refused(read: TransparencyRead, refusal: TransparencyRefusal, args: ReadArguments, path: string): Promise<void> {
+    try {
+      await read.run(this.ask, args);
+    } catch (error) {
+      if (this.subject.refusal(error) !== refusal) throw error;
+      this.refusals += 1;
+      return;
+    }
+    throw new TransparencyViolation(`case ${this.caseNumber}, step ${path}: ${read.name} was answered, but the query cache must refuse it (${refusal})`);
+  }
+
+  private async write(step: WriteStep): Promise<void> {
+    const keys = await this.knownKeys();
+    this.keys = undefined;
+    switch (step.kind) {
+      case 'insert-order':
+        return insertOrder(at(keys.clients, step.client), step.total);
+      case 'update-order':
+        return updateOrder(at(keys.orders, step.order), { Total: step.total });
+      case 'move-order':
+        return updateOrder(at(keys.orders, step.order), { client_id: at(keys.clients, step.client) });
+      case 'destroy-order':
+        return destroyOrder(at(keys.orders, step.order));
+      case 'insert-item':
+        return insertItem(at(keys.orders, step.order), step.qty);
+      case 'destroy-item':
+        return destroyItem(at(keys.items, step.item));
+      case 'rename-client':
+        return renameClient(at(keys.clients, step.client), `client ${step.name}`);
+      case 'rename-tag':
+        return renameTag(at(keys.tags, step.tag), `tag ${step.name}`);
+      case 'move-node':
+        return moveNode(at(keys.nodes, step.node), at(keys.nodes, step.parent));
+      case 'save-graph':
+        return saveGraph(at(keys.clients, step.client), step);
+      case 'bulk-update':
+        return bulkUpdate(step.total, step.below);
+      case 'bulk-delete-items':
+        return bulkDeleteItems(at(keys.orders, step.order));
+    }
+  }
+
+  private async argumentsAt(row: number, value: number): Promise<ReadArguments> {
+    const keys = await this.knownKeys();
+    return { client: at(keys.clients, row), order: at(keys.orders, row), node: at(keys.nodes, row), tag: at(keys.tags, row), value };
+  }
+
+  private async knownKeys(): Promise<Keys> {
+    this.keys ??= {
+      clients: await keysOf(this.driver, 'ct_client'),
+      orders: await keysOf(this.driver, 'ct_order'),
+      items: await keysOf(this.driver, 'ct_order_item'),
+      tags: await keysOf(this.driver, 'ct_tag'),
+      nodes: await keysOf(this.driver, 'ct_node'),
+    };
+    return this.keys;
+  }
+
+  private async reset(): Promise<void> {
+    this.keys = undefined;
+    for (const table of TABLES) {
+      await this.driver.truncate(table);
+    }
+    await CtClient.insert([{ Name: 'ann' }, { Name: 'bob' }, { Name: 'cid' }]);
+    await CtTag.insert([{ Name: 'red' }, { Name: 'blue' }]);
+    const [ann, bob] = await keysOf(this.driver, 'ct_client');
+    await CtOrder.insert([
+      { client_id: ann, Total: 10 },
+      { client_id: ann, Total: 60 },
+      { client_id: bob, Total: 30 },
+    ]);
+    const [first, second] = await keysOf(this.driver, 'ct_order');
+    await CtOrderItem.insert([
+      { order_id: first, Sku: 'a', Qty: 1 },
+      { order_id: first, Sku: 'b', Qty: 2 },
+      { order_id: second, Sku: 'c', Qty: 3 },
+    ]);
+    const [red] = await keysOf(this.driver, 'ct_tag');
+    await CtOrderTag.insert({ order_id: first, tag_id: red, Note: 'seed' });
+    await CtNode.insert({ Name: 'root' });
+    const [root] = await keysOf(this.driver, 'ct_node');
+    await CtNode.insert([
+      { Name: 'left', parent_id: root },
+      { Name: 'right', parent_id: root },
+    ]);
+    this.scope.enter(this.caseNumber);
+  }
+}
