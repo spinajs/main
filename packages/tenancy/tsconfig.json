@@ -24,6 +24,7 @@
     { "path": "../cli/tsconfig.json" },
     { "path": "../log/tsconfig.json" },
     { "path": "../util/tsconfig.json" },
+    { "path": "../authn-session/tsconfig.json" }
     { "path": "../idempotency/tsconfig.json" }
   ]
 }

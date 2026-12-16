@@ -29,6 +29,9 @@
       "types": "./lib/workflow.d.ts",
       "import": "./lib/workflow.js"
     },
+    "./sessions": {
+      "types": "./lib/sessions.d.ts",
+      "import": "./lib/sessions.js"
     "./idempotency": {
       "types": "./lib/idempotency.d.ts",
       "import": "./lib/idempotency.js"
@@ -77,6 +80,7 @@
     "@spinajs/util": "3.0.23"
   },
   "peerDependencies": {
+    "@spinajs/authn-session": "3.0.23",
     "@spinajs/cli": "3.0.23",
     "@spinajs/fs": "3.0.23",
     "@spinajs/queue": "3.0.23",
@@ -85,6 +89,9 @@
     "@spinajs/idempotency": "3.0.23"
   },
   "peerDependenciesMeta": {
+    "@spinajs/authn-session": {
+      "optional": true
+    },
     "@spinajs/cli": {
       "optional": true
     },
@@ -105,6 +112,7 @@
     }
   },
   "devDependencies": {
+    "@spinajs/authn-session": "3.0.23",
     "@spinajs/fs": "3.0.23",
     "@spinajs/authz": "3.0.23",
     "@spinajs/cli": "3.0.23",
