@@ -65,6 +65,36 @@ that misses one refuses to export or delete that tenant before anything is remov
 tenancy-orm: tenant "acme" was served with @spinajs/tenancy-orm/teams, which this process did not import, so its delete would leave their data out
 ```
 
+The bridges a deletion needs are those on the tenant's row and every bridge any process of the installation was
+served with: each process writes the bridges it has into the table `tenancy_bridges` when its ORM starts and whenever a
+bridge registers later; a write that failed (the table not migrated yet) is tried again at the next bridge that
+registers, the next tenant the process serves and each export and deletion. An export or a deletion that cannot write
+and read the table refuses and names it. A tenant created in a process that had no bridge has none on its row, and its
+deletion still needs every bridge the installation has recorded.
+
+`Tenants_2026_12_01_00_00_00` and `TenancyBridges_2026_12_03_00_00_00` run with `migrate-up`; start the application
+once after it, so that it records its lifecycle bridges, before an operator deletes a tenant from a CLI.
+
+If the application no longer has a bridge it once had, name it:
+
+```ts
+await lifecycle.delete('acme', { reason: 'contract ended', leaveBridges: ['@spinajs/tenancy-orm/teams'] });
+```
+
+The data of a left bridge stays where it is, and the `attempt` event lists the left modules (`data.left`).
+
+**A limit: leaving a bridge rests on your word.** The deletion accepts a left module only when the tenant or the
+installation was served with it and the running process did not import it; it cannot tell whether the application
+still uses that module, because the process that lacks the bridge is the one asking. Before you leave one, check which
+modules the installation recorded, and that the application's sources no longer import it:
+
+```sql
+SELECT module, first_seen FROM tenancy_bridges ORDER BY module;
+```
+
+What the left bridge's part would have removed of the tenant stays. The table keeps the module, so every later
+deletion needs the same `leaveBridges`.
+
 The `spinajs` CLI loads its command files, not the application's imports: import the bridges in a file of the
 application's own `system.dirs.cli`. A tenant whose deletion failed stays `deleting`, which refuses every request, job
 and command; calling `delete()` again continues with the step that failed.

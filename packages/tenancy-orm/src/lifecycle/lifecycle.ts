@@ -20,9 +20,10 @@ import { LIFECYCLE_LEASE_MS, claimLifecycle } from './lease.js';
 import type { LifecycleLease } from './lease.js';
 import { assertSchemaFree, checkTenantSchema, migrateTenantSchema, placedBaseDrivers, releaseTenantConnections, resolveTenantMigration, tenantSchemaOf } from './placement.js';
 import { TenantProvisioner, newSchemaToken, schemaMarkText } from './provisioner.js';
-import { assertBridges, lifecycleBridges, withBridges } from './bridges.js';
+import { assertBridges, checkLeftBridges, lifecycleBridges, withBridges } from './bridges.js';
 import { TenantDeletionStopped, deleteTenantRows, lifecycleDrainMs, onSharedConnection, scrubDeletedTenant } from './delete.js';
 import { recordLifecycleEvent } from './events.js';
+import { installationBridges } from './known-bridges.js';
 import { exportTargetOf, exportTenantData, pageTenantRows, tenantDataParts } from './export.js';
 import { iso, requireRow, writeLifecycle } from './record.js';
 import type { LifecycleOperation, LifecycleOperationKind, TenantLifecycleState, TenantSuspension } from './state.js';
@@ -150,7 +151,8 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
     const where = exportTargetOf(target);
     const row = await requireRow(id);
     assertExportable(row);
-    assertBridges(id, 'export', row.lifecycleRecord(), await lifecycleBridges());
+    const bridges = await installationBridges(id, 'export');
+    assertBridges(id, 'export', row.lifecycleRecord(), bridges.here, bridges.known);
     const plan = tenantDataPlan(await DI.resolve(Orm));
 
     return this.leased(id, async (lease) => {
@@ -168,27 +170,29 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
     });
   }
 
-  public async delete(id: string, options: { reason: string; keepExport?: boolean }): Promise<void> {
+  public async delete(id: string, options: { reason: string; keepExport?: boolean; leaveBridges?: readonly string[] }): Promise<void> {
     refuseTenantScope('delete');
     const reason = reasonOf(options.reason, 'delete');
     const row = await requireRow(id);
     if (row.state === 'deleted') return;
     assertDeletable(row);
-    const here = await lifecycleBridges();
-    assertBridges(id, 'delete', row.lifecycleRecord(), here);
+    const { here, known } = await installationBridges(id, 'delete');
+    const leave = checkLeftBridges(id, row.lifecycleRecord(), here, known, options.leaveBridges ?? []);
+    assertBridges(id, 'delete', row.lifecycleRecord(), here, known, leave);
     const plan = tenantDataPlan(await DI.resolve(Orm));
     if (plan.cycle.length > 0) throw new InvalidOperation(`tenancy-orm: tenant "${id}" cannot be deleted: the tenant models ${plan.cycle.join(', ')} reference each other in a circle, so no order deletes their rows`);
 
     const record = toTenantRecord(row);
     const keepExport = options.keepExport === true;
-    const data = { keepExport, notes: plan.notes };
+    const data = { keepExport, notes: plan.notes, ...(leave.length > 0 ? { left: leave } : {}) };
     await recordLifecycleEvent({ action: 'tenant.delete', tenant: id, outcome: 'attempt', reason, data });
     try {
       // The state and the bridges again under the lease, before the delete record is written: a resume, or an export
       // that recorded a bridge, between the read above and the claim must not leave a started deletion on the row.
-      const admit = (current: TenantModel): void => {
+      const admit = async (current: TenantModel): Promise<void> => {
         assertDeletable(current);
-        assertBridges(id, 'delete', current.lifecycleRecord(), here);
+        const again = await installationBridges(id, 'delete');
+        assertBridges(id, 'delete', current.lifecycleRecord(), again.here, again.known, leave);
       };
       await this.operate(id, 'delete', reason, (steps) => this.deleteSteps(id, record, plan, keepExport, steps), admit);
     } catch (err) {
@@ -491,11 +495,11 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
    * step that throws is written down as failed, and the record of the operation goes when `body` returns. `admit`
    * checks the row again once the lease is held: what was read before may have changed until then.
    */
-  protected operate<T>(id: string, kind: LifecycleOperationKind, reason: string | undefined, body: (steps: LifecycleSteps) => Promise<T>, admit?: (row: TenantModel) => void): Promise<T> {
+  protected operate<T>(id: string, kind: LifecycleOperationKind, reason: string | undefined, body: (steps: LifecycleSteps) => Promise<T>, admit?: (row: TenantModel) => void | Promise<void>): Promise<T> {
     return this.leased(id, async (lease) => {
       const here = await lifecycleBridges();
       const row = await requireRow(id);
-      admit?.(row);
+      await admit?.(row);
       let state = row.lifecycleRecord();
       const running = state.operation;
       // A deletion may take over a provisioning that failed for good; nothing else takes over.
