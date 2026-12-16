@@ -12,7 +12,7 @@ import type { InMemorySpans } from '@spinajs/tracing/testing';
 import { Workflow, WorkflowDefinition, WorkflowInstanceModel, WorkflowService } from '@spinajs/workflow';
 import type { WorkflowContext } from '@spinajs/workflow';
 
-import { WorkflowAuditRecorder, traceIdOf } from '../src/index.js';
+import { WorkflowAuditRecorder, traceIdOf, workflowAuditEvent } from '../src/index.js';
 import { TRAILS, bootWorkflowWithAudit, engine, recorded, requestStore } from './support/env.js';
 
 // Unique class names: DI shares instances by class name across the test files of one mocha process.
@@ -180,5 +180,15 @@ describe('traceIdOf', () => {
     expect(traceIdOf(`00-${'0'.repeat(32)}-${'1'.repeat(16)}-01`)).to.equal(undefined);
     expect(traceIdOf('not-a-traceparent')).to.equal(undefined);
     expect(traceIdOf(null)).to.equal(undefined);
+  });
+});
+
+describe('workflowAuditEvent', () => {
+  it("records a failed step's error name and step, never its message or stack", () => {
+    const instance = { id: 'i-1', workflow: 'awf-two', version: 1, tenant: null, traceParent: null };
+    const error = { name: 'Error', message: 'mailbox ann@example.com is full', stack: 'Error: mailbox ann@example.com is full', step: 'notify' };
+    const finished = (failure: typeof error | { name: string; message: string }) => workflowAuditEvent({ type: 'step.finished', instance, step: 'charge', kind: 'step', status: 'failed', attempt: 1, durationMs: 0, error: failure }).data?.error;
+    expect(finished(error)).to.deep.equal({ name: 'Error', step: 'notify' });
+    expect(finished({ name: 'TypeError', message: 'ann@example.com' })).to.deep.equal({ name: 'TypeError' });
   });
 });

@@ -65,7 +65,12 @@ Each lifecycle event becomes an `action` event `workflow.<event type>` with the 
 | `action` | `workflow.instance.started`, `workflow.instance.signalled`, `workflow.instance.cancel-requested`, `workflow.instance.retry-requested`, `workflow.step.finished`, `workflow.step.compensated`, `workflow.instance.finished` |
 | `subject` | `{ type: 'workflow', id: <instance id> }` |
 | `outcome` | `failed` for a failed step or compensation, and for an instance that ended `failed` or `compensated`; otherwise `ok` |
-| `data` | `workflow`, `version`, and per event: `signal` (signalled); `step`, `kind`, `status`, `attempt`, `durationMs`, `error: { name, message }` (step finished); `step`, `status` (compensated); `status`, `reason` (instance finished) |
+| `data` | `workflow`, `version`, and per event: `signal` (signalled); `step`, `kind`, `status`, `attempt`, `durationMs`, `error: { name, step? }` (step finished); `step`, `status` (compensated); `status`, `reason` (instance finished) |
+
+A failed step's error is recorded by its name (and the `step` that raised it, when the serialized error names one),
+never its message or stack: a message can quote the data the step worked on, a trail is kept and may be sealed for
+years, and these events carry no data subject that erasure could find them by. The full error stays in the step's
+`__workflow_step` row. `@spinajs/audit-scheduler` records a failed run's error the same way.
 
 A `cancelled` instance is `ok`: it did what was asked of it.
 
