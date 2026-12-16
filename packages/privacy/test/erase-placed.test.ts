@@ -6,6 +6,7 @@ import { QueryContext, QueryMiddleware, UpdateQueryBuilder } from '@spinajs/orm'
 import type { QueryBuilder } from '@spinajs/orm';
 import { TenancyServices, currentTenant, runAcrossTenants, runInTenant } from '@spinajs/tenancy';
 import type { TenantState } from '@spinajs/tenancy';
+import { tenantRouter } from '@spinajs/tenancy-orm';
 
 import { ErasureFailed, PrivacyConfigError, PrivacyListener, privacy } from '../src/index.js';
 import type { EraseOptions, ErasureReport, PrivacyEvent } from '../src/index.js';
@@ -305,5 +306,29 @@ describe('erase across tenants right after boot', function () {
     await pv.base.executeOnDb(`UPDATE tenants SET state = 'suspended' WHERE state = 'active'`, [], QueryContext.Schema);
     await expect(erase42()).to.be.rejectedWith(PrivacyConfigError, /PvPick\.NewsletterId \(unknown-nullability\).*The columns of PvPick were not read/);
     expect(await addressOf(pv, 'acme')).to.eq('acme street 1');
+  });
+
+  it('refuses a NOT NULL placed column before the route when an active tenant has the columns', async () => {
+    pv = await bootPv({ columnsAtBoot: false, without: [PvPick], ddl: { pv_orders: '"Id" int PRIMARY KEY, "UserId" int NOT NULL, "DeliveryAddress" text NOT NULL' } });
+    await expect(erase42()).to.be.rejectedWith(PrivacyConfigError, /PvOrder\.DeliveryAddress: the column is NOT NULL, so erasure needs an erasedValue/);
+    expect(await addressOf(pv, 'acme')).to.eq('acme street 1');
+    expect(await pv.rows('pv_newsletters')).to.have.length(1);
+  });
+
+  it('rejects with the error of a failed read, writes nothing, and reads again on the next call', async () => {
+    pv = await bootPv({ columnsAtBoot: false });
+    const router = tenantRouter()!;
+    const read = router.readColumns.bind(router);
+    let fail = true;
+    router.readColumns = (orm, schema, force) => {
+      if (!fail) return read(orm, schema, force);
+      fail = false;
+      return Promise.reject(new Error('read failed'));
+    };
+    await expect(erase42()).to.be.rejectedWith(/read failed/);
+    expect(await addressOf(pv, 'acme')).to.eq('acme street 1');
+    expect((await pv.rows('pv_users')).map((u) => u.Email)).to.deep.eq(['bob@example.com', 'ann@example.com']);
+    await erase42();
+    expect(await addressOf(pv, 'acme')).to.eq(null);
   });
 });
