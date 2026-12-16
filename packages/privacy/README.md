@@ -30,4 +30,7 @@ export class Newsletter extends ModelBase<Newsletter> {
 
 Subject export, erasure along a cascade plan and retention on the scheduler build on this registry.
 
+With `@spinajs/cli` installed, `spinajs privacy:plan` prints a plan from `app.manifest.json`, and `privacy:export`
+and `privacy:erase` export or erase a subject.
+
 Full documentation: [`docs/privacy`](../../docs/privacy/README.md).
