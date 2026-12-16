@@ -1,6 +1,6 @@
 import { expect } from 'chai';
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import 'mocha';
@@ -35,7 +35,7 @@ for (const f of readdirSync(dir).filter((x) => x.endsWith('.js'))) await import(
 console.log(JSON.stringify((DI.getRegisteredTypes('__models__') ?? []).map((m) => m.name)));
 `;
 
-// Runs the command with a container whose first lookup records the models registered at that moment and then fails.
+// Runs the command with a container whose first lookup records the type asked for and the models registered, then fails.
 const MODELS_AT_ORM_BOOT = `
 import { DI } from '@spinajs/di';
 import { join } from 'node:path';
@@ -65,6 +65,14 @@ describe('authz-replay cli discovery', function () {
     expect(existsSync(COMMANDS)).to.equal(true);
     const stdout = execFileSync(process.execPath, ['--input-type=module', '-e', COMMAND_NAMES, COMMANDS], { cwd: PKG_ROOT, encoding: 'utf8' });
     expect(stdout.split('\n').filter((l) => l.startsWith('commands: '))).to.deep.equal(['commands: authz:replay']);
+  });
+
+  // Under a manifest the Cli lists only the commands of the fragments `spinajs build` took, and it takes none without the field.
+  it('declares its manifest fragment, which lists authz:replay', () => {
+    const pkg: unknown = JSON.parse(readFileSync(join(PKG_ROOT, 'package.json'), 'utf8'));
+    expect(pkg).to.have.nested.property('spinajs.manifest', 'lib/manifest.fragment.json');
+    const fragment: unknown = JSON.parse(readFileSync(join(PKG_ROOT, 'lib', 'manifest.fragment.json'), 'utf8'));
+    expect(fragment).to.have.nested.property('commands[0].name', 'authz:replay');
   });
 
   // Every spinajs run imports these files, and migrate-up then checks a table for each model they register.
