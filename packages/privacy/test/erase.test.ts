@@ -151,7 +151,16 @@ class AuditEraser extends RequiredOnly {
   public readonly erasesAudit = true;
 }
 
-async function bootHistory(listener?: typeof RequiredOnly): Promise<void> {
+/** Erases the audit, but its failure would not fail the erasure. */
+class AuditEraserOnly extends PrivacyListener {
+  public readonly erasesAudit = true;
+
+  public on(): Promise<void> {
+    return Promise.resolve();
+  }
+}
+
+async function bootHistory(listener?: new () => PrivacyListener): Promise<void> {
   await boot({
     register: (c: IContainer) => {
       c.register(History).as(WriteObserver);
@@ -167,7 +176,7 @@ describe('erase with a history trail', function () {
   afterEach(shutdown);
 
   it('refuses unless a required listener erases the audit, and writes nothing', async () => {
-    for (const listener of [undefined, RequiredOnly]) {
+    for (const listener of [undefined, RequiredOnly, AuditEraserOnly]) {
       await bootHistory(listener);
       await expect(eraseUser(42)).to.be.rejectedWith(PrivacyConfigError, /history trail \(.*User.*\); import @spinajs\/privacy\/audit/);
       expect(await row('users', 42)).to.include({ Email: 'ann@example.com' });
