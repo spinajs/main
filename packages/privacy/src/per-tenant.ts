@@ -1,6 +1,4 @@
-import type { OrmDriver } from '@spinajs/orm';
-
-import { erase, plannedWrites, touchedModels } from './erase.js';
+import { erase, plannedWrites, refuseCallerTransaction, touchedModels } from './erase.js';
 import type { EraseOptions, Erasure } from './erase.js';
 import { ErasureFailed, PrivacyConfigError } from './errors.js';
 import type { ErasureReport, ListenerFailure } from './listener.js';
@@ -48,15 +46,6 @@ export function splitByTenancy(e: Pick<Erasure, 'plan' | 'graph' | 'rows' | 'sub
     tenantModels,
     global: { ...plan, steps: plan.steps.filter((s) => global(s.model)), nullify: plan.nullify.filter((n) => global(n.model)), outward: plan.outward.filter((o) => global(o.model)) },
   };
-}
-
-/** Before F5 lands: the caller-transaction check, on the global part's connections. */
-function refuseCallerTransaction(drivers: Iterable<OrmDriver>): void {
-  for (const driver of drivers) {
-    if (driver.CurrentTransaction !== undefined) {
-      throw new PrivacyConfigError(`privacy: erase() commits on each connection and tells its listeners after the commits; call it outside the transaction open on connection ${driver.Options.Name}`);
-    }
-  }
 }
 
 /**

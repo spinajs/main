@@ -177,7 +177,7 @@ function reachedThroughDeletes(plan: ErasurePlan): [string, string][] {
  * Among the rest, the order of their first write, with the subject's connection as late as it can go, so a failure
  * elsewhere leaves the subject row for a rerun.
  */
-export function byConnection(e: Erasure, writes: readonly Write[]): Map<OrmDriver, Write[]> {
+function byConnection(e: Erasure, writes: readonly Write[]): Map<OrmDriver, Write[]> {
   const groups = new Map<OrmDriver, Write[]>();
   for (const w of writes.filter((x) => x.run)) {
     const driver = e.rows.driver(w.model);
