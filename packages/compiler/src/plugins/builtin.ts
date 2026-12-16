@@ -5,6 +5,7 @@ import { accessResources } from '../extractors/access-resources.js';
 import { authzFlowOf, flowPassOf } from '../extractors/authz-flow.js';
 import { authzSectionOf, sourceKey } from '../extractors/authz.js';
 import { cacheModelsOf } from '../extractors/cache-models.js';
+import { checkCacheQueries } from '../extractors/cache-queries.js';
 import { extractCommands } from '../extractors/commands.js';
 import { extractConfigModules, extractConfigUsages } from '../extractors/config.js';
 import { extractControllerBases, extractControllers } from '../extractors/controllers.js';
@@ -140,6 +141,13 @@ const sql: EngineStep = {
   },
 };
 
+const cacheQueries: EngineStep = {
+  name: 'engine:cache-queries',
+  owners: ['@spinajs/cache-orm'],
+  reads: ['models', 'cacheModels'],
+  analyze: (ctx) => checkCacheQueries(ctx, ctx.sourceFiles, ctx.sections.models ?? [], ctx.sections.cacheModels ?? []),
+};
+
 const queue: EngineStep = { name: 'engine:queue', owners: ['@spinajs/queue'], writes: ['queueMessages'], analyze: (ctx) => ({ queueMessages: run(ctx, extractQueueMessages) }) };
 
 const services: EngineStep = {
@@ -178,4 +186,4 @@ const tenancy: EngineStep = {
  * In the order `analyzePackage` ran these statements before it had a pass: the order of diagnostics with one source and
  * code, and which type keeps a schema id two types share, follow it.
  */
-export const ENGINE_STEPS: readonly EngineStep[] = [controllers, classProperties, migrations, schedules, commands, workflows, models, tenantModels, authz, sql, queue, services, values, socketContracts, config, tenancy];
+export const ENGINE_STEPS: readonly EngineStep[] = [controllers, classProperties, migrations, schedules, commands, workflows, models, tenantModels, authz, sql, cacheQueries, queue, services, values, socketContracts, config, tenancy];
