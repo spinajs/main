@@ -153,14 +153,15 @@ describe('deleting a schema-mode tenant', function () {
       (err: unknown) => err,
     );
     expect(stopped).to.be.instanceOf(TenantDeletionStopped).and.deep.include({ tenant: 'acme', step: 'schema', objects: ['lcp'] });
-    expect(stopped).to.have.property('message').that.includes('carries no tenant mark').and.includes('it holds lcp_document');
+    const token = (await requireRow('acme')).lifecycleRecord().schemaToken ?? '';
+    const markIt = placed.base.schemaCommentStatement('t_acme', `spinajs:tenant:acme:${token}`);
+    expect(stopped).to.have.property('message').that.includes('carries no tenant mark').and.includes('it holds lcp_document').and.includes(markIt);
     const failed = RecordedEvents.events.find((e) => e.action === 'tenant.delete' && e.outcome === 'failed');
     expect(failed?.data).to.deep.include({ stopped: { step: 'schema', objects: ['lcp'] } });
     expect((await requireRow('acme')).state).to.eq('deleting');
     expect(await placed.base.executeOnDb('SELECT title FROM t_acme.lcp_document', [], QueryContext.Select)).to.deep.eq([{ title: 'acme contract' }]);
 
-    const token = (await requireRow('acme')).lifecycleRecord().schemaToken ?? '';
-    await placed.base.executeOnDb(`COMMENT ON SCHEMA t_acme IS 'spinajs:tenant:acme:${token}'`, [], QueryContext.Schema);
+    await placed.base.executeOnDb(markIt, [], QueryContext.Schema);
     await lifecycle.delete('acme', { reason: 'contract ended' });
     expect((await requireRow('acme')).state).to.eq('deleted');
   });
