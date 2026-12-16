@@ -69,6 +69,14 @@ export class RemoteTag extends ModelBase<RemoteTag> {
   @BelongsTo(Newsletter, 'NewsletterId', 'Id') public Newsletter: SingleRelation<Newsletter>;
 }
 
+/** On the subject's connection, reached only through a RemoteTag: with it, the two connections cut each other's paths. */
+export class TagNote extends ModelBase<TagNote> {
+  @Primary() public Id: number;
+  public TagId: number | null;
+  @PersonalData({ category: 'other' }) public Text: string | null;
+  @BelongsTo(RemoteTag, 'TagId', 'Id') public Tag: SingleRelation<RemoteTag>;
+}
+
 /** On the second connection. */
 export class RemoteNote extends ModelBase<RemoteNote> {
   @Primary() public Id: number;
@@ -84,6 +92,7 @@ export const ERASE_MODELS: ReadonlyMap<ModelBaseClass, string> = new Map<ModelBa
   [RemoteLetter, 'remote_letters'],
   [LetterPart, 'letter_parts'],
   [RemoteTag, 'remote_tags'],
+  [TagNote, 'tag_notes'],
   [Stamp, 'stamps'],
   [MailPart, 'mail_parts'],
   [Alias, 'aliases'],
@@ -105,6 +114,10 @@ export const ERASE_TABLES: Readonly<Record<string, (t: TableQueryBuilder) => voi
     t.text('Text');
   },
   stamps: (t) => t.text('Code'),
+  tag_notes: (t) => {
+    t.int('TagId');
+    t.text('Text');
+  },
   aliases: (t) => {
     t.int('UserId').notNull();
     t.text('Handle').notNull().unique();
