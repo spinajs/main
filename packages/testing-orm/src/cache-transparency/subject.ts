@@ -21,4 +21,10 @@ export interface CacheTransparencySubject {
   refusal(error: unknown): TransparencyRefusal | undefined;
   /** Cache hits counted so far. */
   hits?(): number;
+  /**
+   * Reads `query` through `cache().wrap()` under its statement's key and tags (with `@spinajs/cache-orm`: `planStatement`,
+   * `statementKey`). After its first call it must reach the cache before it first awaits: the overlap step lets the
+   * held read go right after a second call returned, with no timer between.
+   */
+  readonly wrap?: (query: ISelectQueryBuilder<unknown>, ttl: string) => Promise<unknown>;
 }

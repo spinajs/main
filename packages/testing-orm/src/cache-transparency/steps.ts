@@ -39,7 +39,18 @@ export interface TransactionStep {
   readonly rollback: boolean;
 }
 
-export type TransparencyStep = WriteStep | ReadStep | TransactionStep;
+/** A cached read held at the driver after its rows were read, `write` run meanwhile, then the same read twice. */
+export interface OverlapStep {
+  readonly kind: 'overlap';
+  readonly read: string;
+  readonly row: number;
+  readonly value: number;
+  /** The select held: 0 the read's own, 1 its first populate child; a read with fewer selects is not held. */
+  readonly hold: number;
+  readonly write: WriteStep;
+}
+
+export type TransparencyStep = WriteStep | ReadStep | TransactionStep | OverlapStep;
 
 /** A row by position among the current keys of its table (decision T5). */
 const row = fc.nat(7);
@@ -82,8 +93,17 @@ const transactionStep: fc.Arbitrary<TransactionStep> = fc.record({
   rollback: fc.boolean(),
 });
 
+const overlapStep: fc.Arbitrary<OverlapStep> = fc.record({
+  kind: fc.constant('overlap' as const),
+  read: fc.constantFrom(...TRANSPARENCY_READS.filter((read) => read.refusal === undefined).map((read) => read.name)),
+  row,
+  value: amount,
+  hold: fc.nat({ max: 1 }),
+  write: writeStep,
+});
+
 export function transparencySteps(maxSteps: number): fc.Arbitrary<TransparencyStep[]> {
-  return fc.array(fc.oneof({ arbitrary: writeStep, weight: 4 }, { arbitrary: readStep, weight: 4 }, { arbitrary: transactionStep, weight: 1 }), {
+  return fc.array(fc.oneof({ arbitrary: writeStep, weight: 4 }, { arbitrary: readStep, weight: 4 }, { arbitrary: transactionStep, weight: 1 }, { arbitrary: overlapStep, weight: 2 }), {
     minLength: 1,
     maxLength: maxSteps,
   });

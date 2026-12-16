@@ -1,6 +1,6 @@
 import sinon from 'sinon';
-import { CacheService, CacheStore, MemoryCacheStore, NamedCache } from '@spinajs/cache';
-import type { CacheLookup, CacheOptions, CacheStoreRead, CacheStoreReadOptions, TagBump } from '@spinajs/cache';
+import { Cache, CacheService, CacheStore, MemoryCacheStore, NamedCache, decodeValue, encodeValue } from '@spinajs/cache';
+import type { CacheLookup, CacheOptions, CacheReadOptions, CacheStoreRead, CacheStoreReadOptions, TagBump } from '@spinajs/cache';
 import { Injectable, NewInstance } from '@spinajs/di';
 import type { Builder } from '@spinajs/orm';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
@@ -64,4 +64,77 @@ export function firstPartitionOnly(): void {
     const first = bumps.find((bump) => bump.tag.startsWith('part:'));
     return stub.wrappedMethod.call(this, bumps.filter((bump) => bump === first || !bump.tag.startsWith('part:')));
   });
+}
+
+/** Every cache a CacheService hands out is `mutant(cache)` until sinon.restore(); one mutant per cache. */
+export function mutateCaches(mutant: (cache: Cache) => Cache): void {
+  const mutants = new Map<Cache, Cache>();
+  const stub = sinon.stub(CacheService.prototype, 'cache');
+  stub.callsFake(function (this: CacheService, name?: string): Cache {
+    const named = stub.wrappedMethod.call(this, name);
+    let found = mutants.get(named);
+    if (found === undefined) {
+      found = mutant(named);
+      mutants.set(named, found);
+    }
+    return found;
+  });
+}
+
+abstract class ForwardingCache extends Cache {
+  public readonly name: string;
+
+  constructor(protected readonly inner: Cache) {
+    super();
+    this.name = inner.name;
+  }
+
+  public get<T>(key: string, options?: CacheReadOptions): Promise<T | undefined> {
+    return this.inner.get<T>(key, options);
+  }
+
+  public set<T>(key: string, value: T, options: CacheOptions): Promise<void> {
+    return this.inner.set(key, value, options);
+  }
+
+  public wrap<T>(key: string, options: CacheOptions, compute: () => Promise<T>): Promise<T> {
+    return this.inner.wrap(key, options, compute);
+  }
+
+  public lookup<T>(key: string, options: CacheOptions): Promise<CacheLookup<T>> {
+    return this.inner.lookup<T>(key, options);
+  }
+
+  public delete(key: string, options?: CacheReadOptions): Promise<void> {
+    return this.inner.delete(key, options);
+  }
+
+  public invalidate(tags: readonly string[], options?: CacheReadOptions): Promise<void> {
+    return this.inner.invalidate(tags, options);
+  }
+}
+
+/** M2: a miss whose fill stores through set(), so it reads the versions, and starts the lifetime, when it stores (K2, K3 broken). */
+export class FillAtFillTimeCache extends ForwardingCache {
+  public override async lookup<T>(key: string, options: CacheOptions): Promise<CacheLookup<T>> {
+    const found = await this.inner.lookup<T>(key, options);
+    return found.hit ? found : { hit: false, fill: (value: T) => this.inner.set(key, value, options) };
+  }
+}
+
+/** M3: single flight by key alone: a caller joins whatever computation of the key runs, begun before a bump or not (BET8-A-F1). */
+export class KeyOnlyFlightCache extends ForwardingCache {
+  private readonly running = new Map<string, Promise<Uint8Array>>();
+
+  public override async wrap<T>(key: string, options: CacheOptions, compute: () => Promise<T>): Promise<T> {
+    const joined = this.running.get(key);
+    if (joined !== undefined) return decodeValue<T>(await joined);
+    const done = this.inner.wrap(key, options, compute).then((value) => encodeValue(value));
+    this.running.set(key, done);
+    try {
+      return decodeValue<T>(await done);
+    } finally {
+      this.running.delete(key);
+    }
+  }
 }

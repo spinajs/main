@@ -5,7 +5,7 @@ import sinon from 'sinon';
 import { CacheService } from '@spinajs/cache';
 import { cacheTransparency } from '@spinajs/testing-orm/cache-transparency';
 import type { TransparencyStep } from '@spinajs/testing-orm/cache-transparency';
-import { EarlyAckStore, applyLater, firstPartitionOnly } from '../races/mutants.js';
+import { EarlyAckStore, FillAtFillTimeCache, KeyOnlyFlightCache, applyLater, firstPartitionOnly, mutateCaches } from '../races/mutants.js';
 import { KILLS } from './kills.js';
 import { cacheOrmSubject, TRANSPARENCY_CACHE, TRANSPARENCY_CACHE_CAPTURE, violationMessage } from './subject.js';
 
@@ -27,6 +27,7 @@ describe('cache transparency on sqlite', function () {
       expect(report.reads).to.be.at.least(report.runs);
       expect(report.hits).to.be.above(0);
       expect(report.refusals).to.be.above(0);
+      expect(report.overlaps).to.be.above(0);
     });
   }
 
@@ -52,6 +53,7 @@ describe('cache transparency on sqlite', function () {
 
     expect(report.reads).to.be.at.least(report.runs);
     expect(report.hits).to.be.above(0);
+    expect(report.overlaps).to.be.above(0);
   });
 
   describe('mutants the suite must fail', () => {
@@ -92,6 +94,27 @@ describe('cache transparency on sqlite', function () {
       const outcome = await killed(KILLS.partition, firstPartitionOnly);
 
       expect(violationMessage(outcome), String(outcome)).to.include('with the cache and');
+    });
+
+    // P2. Passes on the mutant while no read is held across a write.
+    it('M2: a fill that reads the tag versions when it stores', async () => {
+      const outcome = await killed(KILLS.fill, () => mutateCaches((cache) => new FillAtFillTimeCache(cache)));
+
+      expect(violationMessage(outcome), String(outcome)).to.include('with the cache and').and.include('orders-of-client');
+    });
+
+    // P2 for a populate child. Passes on the mutant while only a read's first select is ever held.
+    it('M2 in a populate child: a child fill that reads the tag versions when it stores', async () => {
+      const outcome = await killed(KILLS.fillChild, () => mutateCaches((cache) => new FillAtFillTimeCache(cache)));
+
+      expect(violationMessage(outcome), String(outcome)).to.include('with the cache and').and.include('client-with-orders');
+    });
+
+    // P3. Passes on the mutant while no read goes through wrap(), or the second caller starts only after the first ended.
+    it('M3: single flight by key alone', async () => {
+      const outcome = await killed(KILLS.flight, () => mutateCaches((cache) => new KeyOnlyFlightCache(cache)));
+
+      expect(violationMessage(outcome), String(outcome)).to.include('with the cache and').and.include('orders-wrapped');
     });
   });
 });

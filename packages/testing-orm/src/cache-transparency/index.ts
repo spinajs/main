@@ -19,7 +19,7 @@ export * from './models.js';
 export { CacheTransparencyTables_2026_11_25_00_00_00 } from './migration.js';
 export { TransparencyViolation } from './runner.js';
 export type { CacheTransparencySubject, TransparencyDeclaration, TransparencyRefusal } from './subject.js';
-export type { ReadStep, SavepointStep, TransactionStep, TransparencyStep, WriteStep } from './steps.js';
+export type { OverlapStep, ReadStep, SavepointStep, TransactionStep, TransparencyStep, WriteStep } from './steps.js';
 
 export type TransparencyStore = 'memory' | 'tiered' | 'slow';
 
@@ -46,6 +46,8 @@ export interface CacheTransparencyReport {
   readonly runs: number;
   readonly reads: number;
   readonly refusals: number;
+  /** Overlap steps whose first read was held across the write; 0 means no read overlapped one. */
+  readonly overlaps: number;
   readonly hits: number | undefined;
 }
 
@@ -127,16 +129,20 @@ export async function cacheTransparency(options: CacheTransparencyOptions): Prom
     const driver = orm.Connections.get('default');
     if (driver === undefined) throw new InvalidOperation('cacheTransparency: the default connection did not open');
     const runner = new TransparencyRunner(driver, options.subject, await transparencyScope(app.container));
-    await fc.assert(
-      fc.asyncProperty(transparencySteps(options.maxSteps ?? 12), (steps) => runner.runCase(steps)),
-      {
-        numRuns: runs,
-        endOnFailure: options.shrink === false,
-        examples: options.examples?.map((steps): [TransparencyStep[]] => [[...steps]]),
-        ...replay(options.seed),
-      },
-    );
-    return { runs, reads: runner.reads, refusals: runner.refusals, hits: options.subject.hits?.() };
+    try {
+      await fc.assert(
+        fc.asyncProperty(transparencySteps(options.maxSteps ?? 12), (steps) => runner.runCase(steps)),
+        {
+          numRuns: runs,
+          endOnFailure: options.shrink === false,
+          examples: options.examples?.map((steps): [TransparencyStep[]] => [[...steps]]),
+          ...replay(options.seed),
+        },
+      );
+    } finally {
+      runner.dispose();
+    }
+    return { runs, reads: runner.reads, refusals: runner.refusals, overlaps: runner.overlaps, hits: options.subject.hits?.() };
   } finally {
     await app.dispose();
     await database.dispose();
