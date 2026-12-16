@@ -50,8 +50,10 @@ export class TenantsAdmin extends BaseController {
     return new Ok(await this.Admin.list(after ?? '', limit ?? 50));
   }
 
+  // tenant:read is the platform's, held at $global, which every check at a tenant also walks. Held at one tenant it
+  // reads that tenant only, and read() still withholds the settings.
   @Get(':tenant')
-  @Access(TENANT_ENTER, inTenant)
+  @Access([TENANT_ENTER, TENANT_READ], inTenant)
   public async get(@CurrentPrincipal() caller: Principal, @Param() tenant: string) {
     return new Ok(await this.Admin.read(caller, tenant));
   }

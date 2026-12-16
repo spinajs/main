@@ -44,6 +44,26 @@ describe('the tenant admin routes of tenancy-http', function () {
     expect((await as(reader).get('/tenants/acme')).body).to.have.property('settings');
   });
 
+  it('lets who reads every tenant read any one of them, with its settings, without being its member', async () => {
+    const reader = uniq('global-reader');
+    await grantAt(reader, 'test.tenant-reader', GLOBAL);
+    const one = await as(reader).get('/tenants/acme');
+    expect(one.status, JSON.stringify(one.body)).to.eq(200);
+    expect(one.body).to.include({ id: 'acme' }).and.to.have.property('settings');
+    expect((await as(operator).get('/tenants/acme')).status).to.eq(200);
+    expect((await as(uniq('nobody')).get('/tenants/acme')).status).to.eq(403);
+  });
+
+  it('lets who reads one tenant read that tenant only, without its settings', async () => {
+    const auditor = uniq('auditor');
+    await grantAt(auditor, 'test.tenant-auditor', ACME);
+    const one = await as(auditor).get('/tenants/acme');
+    expect(one.status, JSON.stringify(one.body)).to.eq(200);
+    expect(one.body).to.include({ id: 'acme' }).and.to.not.have.property('settings');
+    expect((await as(auditor).get('/tenants/globex')).status).to.eq(403);
+    expect((await as(auditor).get('/tenants')).status).to.eq(403);
+  });
+
   it('refuses a tenant admin every platform route, also for its own tenant', async () => {
     const admin = as(acmeAdmin);
     expect((await admin.get('/tenants')).status).to.eq(403);

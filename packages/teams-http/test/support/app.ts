@@ -116,6 +116,7 @@ class TeamsHttpTestConfiguration extends FrameworkConfiguration {
         grants: ['tenant:read', 'tenant:create', 'tenant:suspend', 'tenant:resume', 'tenant:migrate', 'tenant:export', 'tenant:delete', 'tenant:settings.manage'],
       });
       this.set(['authz', 'rbac', 'roles', 'test.tenant-reader'], { scopeTypes: ['$global'], grants: ['tenant:read'] });
+      this.set(['authz', 'rbac', 'roles', 'test.tenant-auditor'], { scopeTypes: ['tenant'], grants: ['tenant:read'] });
       // First among the global route middlewares: the scope must exist before any other beforePolicy middleware.
       this.set(['http', 'routes', 'middlewares'], ['TenantMiddleware', ...(this.get<unknown[]>(['http', 'routes', 'middlewares']) ?? [])]);
     }
