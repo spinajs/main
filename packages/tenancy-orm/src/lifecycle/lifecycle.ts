@@ -21,12 +21,13 @@ import { LIFECYCLE_LEASE_MS, claimLifecycle } from './lease.js';
 import type { LifecycleLease } from './lease.js';
 import { assertSchemaFree, checkTenantSchema, migrateTenantSchema, placedBaseDrivers, releaseTenantConnections, resolveTenantMigration, tenantSchemaOf } from './placement.js';
 import { TenantProvisioner, newSchemaToken, schemaMarkText } from './provisioner.js';
-import { requireRow, writeLifecycle } from './record.js';
+import { exportTargetOf, exportTenantData } from './export.js';
+import { iso, requireRow, writeLifecycle } from './record.js';
 import type { LifecycleOperation, LifecycleOperationKind, TenantLifecycleState, TenantSuspension } from './state.js';
+import { withSystemScope } from './system.js';
+import { tenantDataPlan } from './walker.js';
 
 const NAME_MAX = 128;
-
-const iso = (ms: number): string => new Date(ms).toISOString();
 
 const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 
@@ -62,6 +63,11 @@ async function tenantSeeders(): Promise<TenantSeeder[]> {
 function assertMigratable(row: TenantModel): void {
   if (row.state === 'active' || row.state === 'suspended') return;
   throw new InvalidOperation(`tenancy-orm: tenant "${row.id}" is ${row.state}; ${row.state === 'provisioning' ? 'provision() migrates it' : 'a tenant on its way out is not migrated'}`);
+}
+
+function assertExportable(row: TenantModel): void {
+  if (row.state === 'active' || row.state === 'suspended') return;
+  throw new InvalidOperation(`tenancy-orm: tenant "${row.id}" is ${row.state}; only an active or suspended tenant is exported`);
 }
 
 function sameInput(row: TenantModel, plan: ProvisionPlan): boolean {
@@ -127,19 +133,25 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
     });
   }
 
-  /** Records the outcome of a FAILED migration in tenant `id`'s schema, as `migrate-resolve` does for a shared one. */
-  public async resolveMigration(id: string, name: string, action: MigrationResolveAction): Promise<void> {
-    refuseTenantScope('resolving a migration');
+  public async export(id: string, target: { fs: string; path: string }): Promise<ExportReport> {
+    refuseTenantScope('export');
+    const where = exportTargetOf(target);
     const row = await requireRow(id);
-    // A provisioning tenant too: a migration that FAILED in its `migrate` step blocks every retry of provision().
-    if (row.state === 'deleting' || row.state === 'deleted') throw new InvalidOperation(`tenancy-orm: tenant "${id}" is ${row.state}; a tenant on its way out is not migrated`);
-    const placement = toTenantRecord(row).placement;
-    if (placement === undefined) throw new InvalidOperation(`tenancy-orm: tenant "${id}" has no schema of its own; resolve its migrations with migrate-resolve`);
-    await this.leased(id, async () => resolveTenantMigration(await DI.resolve(Orm), placement.schema, name, action));
-  }
+    assertExportable(row);
+    const plan = tenantDataPlan(await DI.resolve(Orm));
 
-  public export(_id: string, _target: { fs: string; path: string }): Promise<ExportReport> {
-    return Promise.reject(new NotSupported('tenancy-orm: export() arrives with v4-tl-03-export-delete'));
+    return this.leased(id, async (lease) => {
+      // A deletion may have claimed and released the tenant since the read above.
+      const held = await requireRow(id);
+      assertExportable(held);
+      const record = toTenantRecord(held);
+      const now = () => this.now();
+      const beat = () => lease.renew();
+      const report = await withSystemScope(() => inTenant(id, () => exportTenantData(plan, record, where, now, beat)));
+      const state = (await requireRow(id)).lifecycleRecord();
+      await writeLifecycle(id, { ...state, exports: [...(state.exports ?? []), { fs: where.fs, path: where.path, at: report.at }] }, lease.fence);
+      return report;
+    });
   }
 
   public delete(_id: string, _options: { reason: string; keepExport?: boolean }): Promise<void> {
