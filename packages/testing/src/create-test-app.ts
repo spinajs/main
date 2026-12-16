@@ -1,6 +1,7 @@
 import { DI, Bootstrapper, Service } from '@spinajs/di';
 import type { Class, IContainer, ContainerSnapshot } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
+import { Log } from '@spinajs/log-common';
 import { CONFIGURATION_SCHEMA } from '@spinajs/configuration-common';
 import type { IConfigurationSchema } from '@spinajs/configuration-common';
 import { configurationOf } from './configuration-of.js';
@@ -56,6 +57,18 @@ interface RootClaim {
 }
 let rootClaim: RootClaim | undefined;
 let rootClaims = 0;
+
+const othersLive = (self?: RootClaim): boolean => (rootClaim !== undefined && rootClaim !== self) || open.size > 0;
+
+/**
+ * Loggers are cached by name for the whole process and keep the targets of the app that built them. Only the last
+ * open app drops them, after its container is gone, so a logger its teardown created goes too.
+ */
+async function clearLoggersAfterLastApp(self?: RootClaim): Promise<void> {
+  if (!othersLive(self)) {
+    await Log.clearLoggers();
+  }
+}
 
 interface BootAttempt {
   abandoned: boolean;
@@ -188,6 +201,7 @@ async function createRootApp(options: TestAppOptions): Promise<TestApp> {
     claim.phase = 'disposing';
     try {
       await container.restore(snapshot).catch(() => undefined);
+      await clearLoggersAfterLastApp(claim).catch(() => undefined);
     } finally {
       release();
     }
@@ -207,6 +221,7 @@ async function createRootApp(options: TestAppOptions): Promise<TestApp> {
         disposed = finishContractTesting(async () => {
           try {
             await container.restore(snapshot);
+            await clearLoggersAfterLastApp(claim);
             strictSizeCheck(container, sizeBefore);
           } finally {
             release();
@@ -227,7 +242,6 @@ async function createRootApp(options: TestAppOptions): Promise<TestApp> {
  * them: uncached first, then disposed once each, latest first, with failures warned about, as a root restore does.
  */
 async function dropRootSingletonsSince(before: ReadonlyMap<string, unknown[]>): Promise<void> {
-  const othersLive = () => rootClaim !== undefined || open.size > 0;
   if (othersLive()) {
     return;
   }
@@ -266,6 +280,7 @@ async function createChildApp(options: TestAppOptions): Promise<TestApp> {
   } catch (err) {
     await container.dispose({ plainOwners: true }).catch(() => undefined);
     await dropRootSingletonsSince(rootBefore).catch(() => undefined);
+    await clearLoggersAfterLastApp().catch(() => undefined);
     throw err;
   }
 
@@ -281,6 +296,7 @@ async function createChildApp(options: TestAppOptions): Promise<TestApp> {
         return finishContractTesting(async () => {
           await container.dispose({ plainOwners: true });
           await dropRootSingletonsSince(rootBefore);
+          await clearLoggersAfterLastApp();
         }, contract);
       })()),
   };
