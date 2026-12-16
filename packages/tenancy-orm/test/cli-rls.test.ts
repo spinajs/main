@@ -95,8 +95,9 @@ describe('tenant:rls', function () {
       expect(written().source).to.include("pg_has_role('first', 'MEMBER')");
     }));
 
-  it('refuses a table with rls on a connection that is not PostgreSQL, and writes nothing', async () => {
-    await expect(run()).to.be.rejectedWith(InvalidOperation, 'ledger is on connection default, which is not PostgreSQL');
+  it('refuses a table with rls on a connection whose driver has no row level security, and writes nothing', async () => {
+    const command = Object.assign(new TenantRlsCommand(), { Orm: rls?.orm, Print: (line: string) => void lines.push(line) });
+    await expect(command.execute({ out: join(dir, 'migrations') })).to.be.rejectedWith(InvalidOperation, 'ledger is on connection default, whose driver has no row level security');
     expect(readdirSync(dir)).to.deep.eq([]);
   });
 

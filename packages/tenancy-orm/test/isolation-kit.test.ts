@@ -117,6 +117,7 @@ for (const [name, boot] of RLS_BOOTS) {
       rls = await boot(declareRlsModels);
       if (rls === undefined) return this.skip();
       const policies = generateTenantRls(
+        rls.driver,
         tenantRlsTables().filter((t) => t.connection === 'rls'),
         { bypassRole: rls.appRole },
       );

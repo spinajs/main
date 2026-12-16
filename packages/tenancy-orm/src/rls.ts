@@ -1,6 +1,7 @@
 import { InvalidArgument } from '@spinajs/exceptions';
 import { DI } from '@spinajs/di';
 import { extractModelDescriptor } from '@spinajs/orm';
+import type { ICompilerOutput, IWhereBuilder, OrmDriver } from '@spinajs/orm';
 
 import { TenantModels } from './tenant-models.js';
 
@@ -32,59 +33,81 @@ export interface TenantRlsOutput {
   readonly down: readonly string[];
 }
 
-const ident = (name: string): string => `"${name.replace(/"/g, '""')}"`;
-const literal = (value: string): string => `'${value.replace(/'/g, "''")}'`;
-const setting = (name: string): string => `current_setting(${literal(name)}, true)`;
+type Where = IWhereBuilder<unknown>;
 
-function isolation(t: TenantRlsTable, options: TenantRlsOptions): string {
+function isolate(where: Where, t: TenantRlsTable, options: TenantRlsOptions): void {
   // A transaction-local setting reads '' once a transaction that set it has ended, NULL before: both match no row.
-  const own = `${ident(t.table)}.${ident(t.column)} = NULLIF(${setting(TENANT_RLS_SETTINGS.tenant)}, '')`;
-  if (options.bypassRole === undefined) return own;
-  return `(${own} OR (${setting(TENANT_RLS_SETTINGS.all)} = 'on' AND pg_has_role(${literal(options.bypassRole)}, 'MEMBER')))`;
+  where.whereColumnIsSessionSetting(t.column, TENANT_RLS_SETTINGS.tenant);
+  const role = options.bypassRole;
+  if (role !== undefined) {
+    where.orWhere(function () {
+      this.whereSessionSetting(TENANT_RLS_SETTINGS.all, 'on').whereMemberOfRole(role);
+    });
+  }
 }
 
 /**
  * Under FORCE a row needs a permissive policy too. This one grants while the table has no other permissive policy (an
  * `authz:rls` one, say), in whichever order the two migrations ran.
  */
-function alone(regclass: string): string {
-  return `NOT EXISTS (SELECT 1 FROM pg_catalog.pg_policy p WHERE p.polrelid = ${regclass} AND p.polpermissive AND p.polname <> ${literal(TENANT_OPEN_POLICY)})`;
+function alone(where: Where, table: string): void {
+  where.whereNot(function () {
+    this.wherePolicyExists(table, { permissive: true, except: [TENANT_OPEN_POLICY] });
+  });
 }
 
-/** The row level security of one row-mode tenant table on PostgreSQL or PGlite. */
-export function tenantRlsStatements(t: TenantRlsTable, options: TenantRlsOptions = {}): TenantRlsOutput {
-  // down runs inside a dollar-quoted block, which a '$' in the name could end
-  if (t.table === '' || t.table.includes('$') || t.column === '') {
+/** A statement as the migration runs it: without parameters. */
+function statement(builder: { toDB(): ICompilerOutput }): string {
+  const { expression, bindings } = builder.toDB();
+  const kept = bindings?.length ?? 0;
+  if (kept > 0) throw new Error(`tenant:rls: a statement kept ${kept} bound value(s)`);
+  if (!expression) throw new Error('tenant:rls: a statement compiled to nothing');
+  return expression;
+}
+
+/** The row level security of one row-mode tenant table, written by `driver`; a driver without it throws NotSupported. */
+export function tenantRlsStatements(driver: OrmDriver, t: TenantRlsTable, options: TenantRlsOptions = {}): TenantRlsOutput {
+  if (t.table === '' || t.column === '') {
     throw new InvalidArgument(`tenant:rls: cannot write row level security for table ${JSON.stringify(t.table)}, column ${JSON.stringify(t.column)}`);
   }
-  const table = ident(t.table);
-  const regclass = `${literal(table)}::regclass`;
-  const check = isolation(t, options);
-  const open = alone(regclass);
+  const schema = driver.schema();
+  const dropOpen = (): string => statement(schema.dropPolicy(TENANT_OPEN_POLICY, t.table).ifExists());
+  const dropIsolation = (): string => statement(schema.dropPolicy(TENANT_ISOLATION_POLICY, t.table).ifExists());
   return {
     up: [
-      `ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`,
-      `ALTER TABLE ${table} FORCE ROW LEVEL SECURITY`,
+      statement(schema.rowSecurity(t.table).enable().force()),
       // The grant goes first and comes back last: without it the table shows no row, with it alone every row.
-      `DROP POLICY IF EXISTS ${ident(TENANT_OPEN_POLICY)} ON ${table}`,
-      `DROP POLICY IF EXISTS ${ident(TENANT_ISOLATION_POLICY)} ON ${table}`,
-      `CREATE POLICY ${ident(TENANT_ISOLATION_POLICY)} ON ${table} AS RESTRICTIVE FOR ALL USING (${check}) WITH CHECK (${check})`,
-      `CREATE POLICY ${ident(TENANT_OPEN_POLICY)} ON ${table} AS PERMISSIVE FOR ALL USING (${open}) WITH CHECK (${open})`,
+      dropOpen(),
+      dropIsolation(),
+      statement(
+        schema.createPolicy(TENANT_ISOLATION_POLICY, t.table, (p) => {
+          p.restrictive().for('ALL');
+          isolate(p, t, options);
+          p.withCheck(function () {
+            isolate(this, t, options);
+          });
+        }),
+      ),
+      statement(
+        schema.createPolicy(TENANT_OPEN_POLICY, t.table, (p) => {
+          p.permissive().for('ALL');
+          alone(p, t.table);
+          p.withCheck(function () {
+            alone(this, t.table);
+          });
+        }),
+      ),
     ],
-    down: [
-      `DROP POLICY IF EXISTS ${ident(TENANT_OPEN_POLICY)} ON ${table}`,
-      `DROP POLICY IF EXISTS ${ident(TENANT_ISOLATION_POLICY)} ON ${table}`,
-      // Another package's policies keep the table under row level security.
-      `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_policy WHERE polrelid = ${regclass}) THEN ALTER TABLE ${table} NO FORCE ROW LEVEL SECURITY; ALTER TABLE ${table} DISABLE ROW LEVEL SECURITY; END IF; END $$`,
-    ],
+    // Another package's policies keep the table under row level security.
+    down: [dropOpen(), dropIsolation(), statement(schema.rowSecurity(t.table).noForce().disable().whenNoPolicyLeft())],
   };
 }
 
-export function generateTenantRls(tables: readonly TenantRlsTable[], options: TenantRlsOptions = {}): TenantRlsOutput {
+export function generateTenantRls(driver: OrmDriver, tables: readonly TenantRlsTable[], options: TenantRlsOptions = {}): TenantRlsOutput {
   const up: string[] = [];
   const down: string[] = [];
   for (const t of tables) {
-    const out = tenantRlsStatements(t, options);
+    const out = tenantRlsStatements(driver, t, options);
     up.push(...out.up);
     down.unshift(...out.down);
   }
