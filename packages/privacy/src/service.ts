@@ -44,8 +44,7 @@ const described = (scope: ErasureScope): string => (scope.acrossTenants ? 'acros
  * erasure that has to be rerun. A subject model without personal columns keeps its row and has no step of its own.
  */
 function subjectErased(registry: PersonalDataRegistry, report: ErasureReport): boolean {
-  const spec = registry.subjects().find((s) => report.subject.startsWith(`${s.type}:`));
-  if (spec === undefined) return false;
+  const spec = registry.subject(report.subject.split(':')[0]);
   if (registry.personal(spec.model) === undefined) return report.steps.some((s) => s.committed);
   return report.steps.some((s) => s.model === spec.id && (s.action === 'blank' || s.action === 'delete') && s.committed);
 }
