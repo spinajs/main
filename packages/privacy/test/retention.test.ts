@@ -182,8 +182,26 @@ describe('retention of particular rows, and racing another writer', function () 
     const remote = (await DI.resolve(Orm)).Connections.get('remote');
     await remote?.insert().into('remote_tags').values([{ Id: 1, NewsletterId: 20, Text: 'x' }]);
     const err = await failure(retain());
-    expect(err.result.failed.Newsletter).to.match(/rows 20 were refreshed during the run after their references on another connection were set to NULL/);
+    expect(err.result.failed.Newsletter).to.match(/rows 20 were refreshed during the run after RemoteTag\.NewsletterId of rows 1 on another connection was set to NULL/);
     expect(await row('newsletters', 20)).to.include({ Email: 'ann@example.com' });
+  });
+
+  it('reports a reference on another connection unlinked from a refreshed row when the model rolls back', async () => {
+    const resubscribe = (Id: number) => async () => await (await sqlite()).update().in('newsletters').update({ SubscribedAt: NOW.toISOString() }).where('Id', Id);
+    // ConcurrentWriter clears `concurrent` before the write, so the write arms the next one.
+    concurrent = {
+      model: 'RemoteTag',
+      write: async () => {
+        await resubscribe(20)();
+        concurrent = { model: 'NewsletterTag', write: resubscribe(22) };
+      },
+    };
+    await boot({ extra: [NewsletterTag, RemoteTag], register: (c: IContainer) => c.register(ConcurrentWriter).as(QueryMiddleware) });
+    await seed({ newsletters: [20, 22].map((Id) => ({ Id, UserId: Id, Email: `${Id}@example.com`, SubscribedAt: ago(366) })), newsletter_tags: [{ Id: 1, NewsletterId: 22, Label: 'vip' }] });
+    await (await DI.resolve(Orm)).Connections.get('remote')?.insert().into('remote_tags').values([{ Id: 1, NewsletterId: 20, Text: 'x' }]);
+    const message = (await failure(retain())).result.failed.Newsletter;
+    expect(message).to.match(/rows 22 were refreshed after their references were read; rolled back/);
+    expect(message).to.match(/rows 20 were refreshed during the run after RemoteTag\.NewsletterId of rows 1 on another connection was set to NULL/);
   });
 
   it('leaves a row whose from column moved past the cutoff after the keys were read', async () => {

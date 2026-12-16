@@ -62,13 +62,15 @@ interface Run {
 
 type Write = () => Promise<number>;
 
-/** A write in the model's transaction, with the keys it retained and the kept rows whose references another connection unlinked. */
-type Step = () => Promise<{ readonly blanked?: unknown[]; readonly deleted?: unknown[]; readonly unlinked?: string[] }>;
+/** A write in the model's transaction, with the keys it retained. */
+type Step = () => Promise<{ readonly blanked?: unknown[]; readonly deleted?: unknown[] }>;
 
 interface Planned {
   /** Nullifications on other connections than the model's: committed before its own transaction. */
   readonly elsewhere: { readonly driver: OrmDriver; readonly write: Write }[];
   readonly steps: Step[];
+  /** After the model's transaction, committed or rolled back: the kept rows whose references another connection set to NULL. */
+  readonly unlinked: (() => Promise<string[]>)[];
 }
 
 const cutoffOf = (run: Run, x: Expiry): Date => new Date(run.now - x.ms);
@@ -182,7 +184,7 @@ async function checkInward(run: Run, spec: PersonalModelSpec, n: NullifyStep, ta
 
 /** Reads every key first, inside the capture read scope, so no filter of the caller hides an expired row. */
 async function planModel(run: Run, spec: PersonalModelSpec, driver: OrmDriver): Promise<Planned> {
-  const planned: Planned = { elsewhere: [], steps: [] };
+  const planned: Planned = { elsewhere: [], steps: [], unlinked: [] };
   const text = (key: unknown) => run.rows.keyTextOf(spec.id, key);
   const gone = new Set<string>();
   for (const x of expiriesOf(spec)) {
@@ -192,8 +194,8 @@ async function planModel(run: Run, spec: PersonalModelSpec, driver: OrmDriver): 
       for (const k of keys) gone.add(text(k));
       if (keys.length === 0) continue;
       const inward: { readonly n: NullifyStep; readonly here: boolean; readonly targets: (of: ReadonlySet<string>) => unknown[] }[] = [];
-      // The values each nullify on another connection set to NULL: committed before the delete, so only reported.
-      const remote = new Map<NullifyStep, unknown[]>();
+      // The rows each nullify on another connection set to NULL: committed before the delete, so only reported.
+      const remote = new Map<NullifyStep, Row[]>();
       for (const n of inwardEdges(run, spec)) {
         const pairs = n.edge.toColumn === spec.pk ? undefined : await run.rows.where(spec.id, spec.pk, keys, [spec.pk, n.edge.toColumn]);
         const here = run.rows.driver(n.model) === driver;
@@ -207,7 +209,7 @@ async function planModel(run: Run, spec: PersonalModelSpec, driver: OrmDriver): 
           driver: run.rows.driver(n.model),
           write: async () => {
             const refs = await captureReadScope().run(async () => run.rows.where(n.model, n.edge.column, distinct(targets(await fresh())), [pk, n.edge.column]));
-            remote.set(n, distinct(refs.map((r) => valueOf(r, n.edge.column))));
+            remote.set(n, refs);
             return nullify(run, n, distinct(refs.map((r) => valueOf(r, pk))));
           },
         });
@@ -236,12 +238,27 @@ async function planModel(run: Run, spec: PersonalModelSpec, driver: OrmDriver): 
           throw new InvalidOperation(`privacy: retention of ${spec.id}: rows ${[...relinked].join(', ')} were refreshed after their references were read; rolled back, the next run retries`);
         }
         for (const { n, targets } of inward) await captureReadScope().run(() => checkInward(run, spec, n, targets(done)));
-        const lost = new Set<string>();
-        for (const [n, values] of remote) {
-          const owners = values.length === 0 ? [] : await captureReadScope().run(() => run.rows.where(spec.id, n.edge.toColumn, values, [spec.pk]));
-          for (const k of owners.map((r) => text(valueOf(r, spec.pk)))) if (left.has(k)) lost.add(k);
+        return { deleted: keys.filter((k) => done.has(text(k))) };
+      });
+      const ours = new Set(keys.map(text));
+      planned.unlinked.push(async () => {
+        if (remote.size === 0) return [];
+        const expiredNow = new Set((await stillExpired(run, spec, x, keys, [])).map((r) => text(valueOf(r, spec.pk))));
+        const out: string[] = [];
+        for (const [n, refs] of remote) {
+          const values = distinct(refs.map((r) => valueOf(r, n.edge.column)));
+          const owners = values.length === 0 ? [] : await run.rows.where(spec.id, n.edge.toColumn, values, [spec.pk, n.edge.toColumn]);
+          // A row still expired after a rolled-back delete goes in the next run; only a refreshed one keeps no link.
+          const kept = owners.filter((r) => ours.has(text(valueOf(r, spec.pk))) && !expiredNow.has(text(valueOf(r, spec.pk))));
+          if (kept.length === 0) continue;
+          // Picks the referencing rows to name only; the database matched the owners above.
+          const held = new Set(kept.map((r) => String(valueOf(r, n.edge.toColumn))));
+          const pk = run.rows.pk(n.model);
+          const named = refs.filter((r) => held.has(String(valueOf(r, n.edge.column))));
+          const refKeys = distinct((named.length > 0 ? named : refs).map((r) => run.rows.keyTextOf(n.model, valueOf(r, pk))));
+          out.push(`rows ${distinct(kept.map((r) => text(valueOf(r, spec.pk)))).join(', ')} were refreshed during the run after ${n.model}.${n.edge.column} of rows ${refKeys.join(', ')} on another connection was set to NULL`);
         }
-        return { deleted: keys.filter((k) => done.has(text(k))), unlinked: [...lost] };
+        return out;
       });
       continue;
     }
@@ -269,12 +286,26 @@ async function planModel(run: Run, spec: PersonalModelSpec, driver: OrmDriver): 
 async function retainModel(run: Run, spec: PersonalModelSpec, blanked: Record<string, number>, deleted: Record<string, number>): Promise<void> {
   const driver = run.rows.driver(spec.id);
   const planned = await captureReadScope().run(() => planModel(run, spec, driver));
-  for (const n of planned.elsewhere) await n.driver.transaction(n.write);
-  const done = await driver.transaction(async () => {
-    const out: Awaited<ReturnType<Step>>[] = [];
-    for (const step of planned.steps) out.push(await step());
-    return out;
-  });
+  const unlinked = (): Promise<string[]> =>
+    captureReadScope().run(async () => {
+      const out: string[] = [];
+      for (const check of planned.unlinked) out.push(...(await check()));
+      return out;
+    });
+  let done: Awaited<ReturnType<Step>>[];
+  try {
+    for (const n of planned.elsewhere) await n.driver.transaction(n.write);
+    done = await driver.transaction(async () => {
+      const out: Awaited<ReturnType<Step>>[] = [];
+      for (const step of planned.steps) out.push(await step());
+      return out;
+    });
+  } catch (err) {
+    // A nullify on another connection committed before the failure; its loss is reported with it.
+    const lost = await unlinked();
+    if (lost.length > 0) throw new InvalidOperation(`${messageOf(err)}; ${lost.join('; ')}; restore those references by hand`);
+    throw err;
+  }
   const texts = (keys: readonly unknown[]): string[] => [...new Set(keys.map((k) => run.rows.keyTextOf(spec.id, k)))];
   const gone = texts(done.flatMap((d) => d.deleted ?? []));
   const kept = texts(done.flatMap((d) => d.blanked ?? []));
@@ -286,8 +317,8 @@ async function retainModel(run: Run, spec: PersonalModelSpec, blanked: Record<st
     const told = await tellPrivacyListeners({ type: 'retained', model: spec.id, table: spec.table, keys }, run.log);
     if (told.failures.length > 0) problems.push(`${told.failures.map((f) => `${f.listener} (${f.error})`).join(', ')} failed on the retained event`);
   }
-  const lost = [...new Set(done.flatMap((d) => d.unlinked ?? []))];
-  if (lost.length > 0) problems.push(`rows ${lost.join(', ')} were refreshed during the run after their references on another connection were set to NULL; restore those references by hand`);
+  const lost = await unlinked();
+  if (lost.length > 0) problems.push(`${lost.join('; ')}; restore those references by hand`);
   if (problems.length > 0) throw new InvalidOperation(`privacy: retention of ${spec.id} is written, but ${problems.join('; ')}`);
 }
 
