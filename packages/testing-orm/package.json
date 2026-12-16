@@ -12,6 +12,10 @@
     "./tenancy": {
       "types": "./lib/tenancy/index.d.ts",
       "import": "./lib/tenancy/index.js"
+    },
+    "./cache-transparency": {
+      "types": "./lib/cache-transparency/index.d.ts",
+      "import": "./lib/cache-transparency/index.js"
     }
   },
   "type": "module",
@@ -64,7 +68,16 @@
     "@spinajs/testing": "3.0.23",
     "fast-check": "^4.10.2"
   },
+  "peerDependencies": {
+    "@spinajs/cache": "3.0.23"
+  },
+  "peerDependenciesMeta": {
+    "@spinajs/cache": {
+      "optional": true
+    }
+  },
   "devDependencies": {
+    "@spinajs/cache": "3.0.23",
     "@spinajs/orm-sqlite": "3.0.23",
     "chai": "^4.3.7",
     "chai-as-promised": "^7.1.1",
