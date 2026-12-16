@@ -25,7 +25,7 @@ import { TenantDeletionStopped, deleteTenantRows, lifecycleDrainMs, onSharedConn
 import { recordLifecycleEvent } from './events.js';
 import { installationBridges } from './known-bridges.js';
 import { exportTargetOf, exportTenantData, pageTenantRows, tenantDataParts } from './export.js';
-import { iso, refuseOvertakenResume, requireRow, writeLifecycle } from './record.js';
+import { iso, refuseOvertakenActivation, requireRow, writeLifecycle } from './record.js';
 import type { LifecycleOperation, LifecycleOperationKind, TenantLifecycleState, TenantSuspension } from './state.js';
 import { withSystemScope } from './system.js';
 import { tenantDataPlan } from './walker.js';
@@ -455,7 +455,7 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
     await this.admitSuspension(row, to);
     if (!(await row.writeSuspension(to, suspension))) {
       const current = await requireRow(id);
-      if (to === 'active') await refuseOvertakenResume(current);
+      if (to === 'active') await refuseOvertakenActivation(current, 'suspended');
       await this.admitSuspension(current, to);
       throw new ConcurrencyConflict(`tenancy-orm: tenant "${id}" changed while it was moved to ${to}; try again`);
     }

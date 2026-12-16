@@ -135,20 +135,21 @@ checks neither the state machine nor a started deletion. To suspend a tenant wit
 `TenantLifecycle.suspend(id, reason)` and `resume(id)` ([the tenant lifecycle](07-lifecycle.md#suspending-and-resuming)).
 `transition` refuses a move to `active` once the tenant's lifecycle record names a deletion, with the refusal `resume()`
 gives (a deletion that started is finished, never undone), and a lifecycle record it cannot read is refused the same
-way. A move from `suspended` to `active` also has the lifecycle record as read as a condition of its statement: a
-deletion that records itself after the move read the row makes it fail with `ConcurrencyConflict` ("the deletion of
-tenant ... started while it was resumed"), the tenant stays `suspended` and the deletion goes on. A record written by
-hand in another JSON form is refused as `resume()` refuses it. A move to `active` clears the suspension record.
+way. A move to `active`, from `suspended` or from `provisioning`, also has the lifecycle record as read as a condition
+of its statement: a deletion that records itself after the move read the row (from `provisioning`: one that takes over
+an abandoned provisioning) makes it fail with `ConcurrencyConflict` ("the deletion of tenant ... started while it was
+resumed" or "... activated"), the tenant stays in its state and the deletion goes on. A record written by hand in
+another JSON form is refused with `InvalidOperation` ("is not in the form tenancy-orm writes"). A move to `active` clears the suspension record.
 `suspend()` / `resume()` do not call `transition`, so an override of it does not see them.
 
 `nextStates(from)` lists the states a tenant may move to, `canTransition(from, to)` checks one step, and
 `isTenantState(value)` checks a value.
 
 `transition` throws `TenantUnavailable` for an unknown tenant, `InvalidOperation` for a step the machine does not have,
-or for a move to `active` of a tenant whose deletion started or whose lifecycle record cannot be read or, for a move
-from `suspended`, is written by hand in another JSON form, and `ConcurrencyConflict` when the tenant left its state
-while the call was running (for a move from `suspended` to `active`, also when a lifecycle operation rewrote its record
-meanwhile; a retry then succeeds): the update names the old state in
+or for a move to `active` of a tenant whose deletion started or whose lifecycle record cannot be read or is written
+by hand in another JSON form, and `ConcurrencyConflict` when the tenant left its state while the call was running (for
+a move to `active`, also when a lifecycle operation rewrote its record meanwhile; a retry then succeeds): the update
+names the old state in
 its condition, so of two concurrent moves from one state only one changes the row. A row the registry cannot read is still moved,
 so that a broken tenant can be suspended or deleted; `transition` then throws `InvalidOperation` when it reads the row
 back, after it dropped the tenant from the cache.

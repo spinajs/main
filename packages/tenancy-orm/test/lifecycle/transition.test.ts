@@ -27,6 +27,29 @@ class DeletionStartsMeanwhile extends TenantStateService {
   }
 }
 
+/** A deletion takes over an abandoned provisioning after this call read the row and before its update. */
+class TakenOverMeanwhile extends TenantStateService {
+  protected override async current(id: string): Promise<TenantModel> {
+    const row = await super.current(id);
+    if (row.state === 'provisioning') await seedLifecycle(id, DELETION);
+    return row;
+  }
+}
+
+/** The provisioning writes its record (a step it finished) after this call read the row and before its update. */
+class ProvisionStepMeanwhile extends TenantStateService {
+  public static pending = false;
+
+  protected override async current(id: string): Promise<TenantModel> {
+    const row = await super.current(id);
+    if (ProvisionStepMeanwhile.pending && row.state === 'provisioning') {
+      ProvisionStepMeanwhile.pending = false;
+      await seedLifecycle(id, { operation: { kind: 'provision', done: ['place'], startedAt: '2026-12-01T00:00:00.000Z' } });
+    }
+    return row;
+  }
+}
+
 /** An export writes its record after this call read the row and before its update. */
 class ExportedMeanwhile extends TenantStateService {
   public static pending = false;
@@ -87,6 +110,43 @@ describe('moving a tenant through TenantStateService while its deletion started'
     await seedLifecycle('acme', DELETION);
 
     await expect(states.transition('acme', 'active')).to.be.rejectedWith(InvalidOperation, STARTED);
+    expect((await requireRow('acme')).state).to.eq('provisioning');
+  });
+
+  it('refuses the move of a provisioning to active when a deletion took it over after the move read the row', async () => {
+    await seedTenant({ id: 'acme', state: 'provisioning' });
+
+    await expect(new TakenOverMeanwhile().transition('acme', 'active')).to.be.rejectedWith(ConcurrencyConflict, 'the deletion of tenant "acme" started while it was activated; the deletion goes on and the tenant stays provisioning');
+    const after = await requireRow('acme');
+    expect([after.state, after.lifecycleRecord().operation?.kind]).to.deep.eq(['provisioning', 'delete']);
+
+    await lifecycle.delete('acme', { reason: 'contract ended' });
+    expect((await requireRow('acme')).state).to.eq('deleted');
+  });
+
+  it('refuses the move of a provisioning that a deletion took over through the model', async () => {
+    await seedTenant({ id: 'acme', state: 'provisioning' });
+    await seedLifecycle('acme', DELETION);
+    const row = await requireRow('acme');
+
+    await expect(row.writeActivation()).to.be.rejectedWith(InvalidOperation, STARTED);
+    expect((await requireRow('acme')).state).to.eq('provisioning');
+  });
+
+  it('asks for a retry when the provisioning rewrote its record after the move of a provisioning read the row', async () => {
+    await seedTenant({ id: 'acme', state: 'provisioning' });
+    ProvisionStepMeanwhile.pending = true;
+
+    await expect(new ProvisionStepMeanwhile().transition('acme', 'active')).to.be.rejectedWith(ConcurrencyConflict, 'tenancy-orm: tenant "acme" left state provisioning or had its lifecycle record rewritten while it was moved to active');
+    expect((await requireRow('acme')).state).to.eq('provisioning');
+    expect((await states.transition('acme', 'active')).state).to.eq('active');
+  });
+
+  it('names a lifecycle record of a provisioning written by hand in another JSON form', async () => {
+    await seedTenant({ id: 'acme', state: 'provisioning' });
+    await (await tenancyDriver()).update().in(TENANTS_TABLE).update({ lifecycle: '{"migrated": ["Docs_2026_12_01_00_00_01"]}' }).where('id', 'acme');
+
+    await expect(states.transition('acme', 'active')).to.be.rejectedWith(InvalidOperation, 'is not in the form tenancy-orm writes, so a move to active cannot compare it');
     expect((await requireRow('acme')).state).to.eq('provisioning');
   });
 
