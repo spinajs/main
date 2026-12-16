@@ -31,12 +31,24 @@ export abstract class PrivacyService {
   public abstract erase(subject: SubjectRef, options?: EraseOptions): Promise<ErasureReport>;
   /**
    * Tells the `erased` listeners again with the committed steps of `report` (from ErasureFailed.report): the operator's
-   * retry after an audit failure. Refused outside the tenant scope the report was made in.
+   * retry after an audit failure. Refused outside the tenant scope the report was made in, for a dry run, and when the
+   * subject's own step did not commit: those erasures are rerun, not replayed.
    */
   public abstract forgetAudit(report: ErasureReport): Promise<ErasureReport>;
 }
 
 const described = (scope: ErasureScope): string => (scope.acrossTenants ? 'across tenants' : scope.tenant !== undefined ? `inside tenant ${scope.tenant}` : 'outside any tenant scope');
+
+/**
+ * The subject's connection commits as late as it can, so a report whose subject step did not commit belongs to an
+ * erasure that has to be rerun. A subject model without personal columns keeps its row and has no step of its own.
+ */
+function subjectErased(registry: PersonalDataRegistry, report: ErasureReport): boolean {
+  const spec = registry.subjects().find((s) => report.subject.startsWith(`${s.type}:`));
+  if (spec === undefined) return false;
+  if (registry.personal(spec.model) === undefined) return report.steps.some((s) => s.committed);
+  return report.steps.some((s) => s.model === spec.id && (s.action === 'blank' || s.action === 'delete') && s.committed);
+}
 
 export function personalModelsOf(registry: PersonalDataRegistry): PersonalModels {
   return {
@@ -104,6 +116,10 @@ export class DefaultPrivacyService extends PrivacyService {
     // A report read back from JSON (the CLI's --report file) may lack what the type promises.
     const replayed: Partial<ErasureReport> = report;
     if (replayed.scope === undefined) throw new PrivacyConfigError(`privacy: the report of ${report.subject} has no scope; replay a report erase() returned`);
+    if (report.dryRun) throw new PrivacyConfigError(`privacy: the report of ${report.subject} is a dry run; rerun the erasure without dryRun instead of replaying it`);
+    if (!subjectErased(await DI.resolve(PersonalDataRegistry), report)) {
+      throw new PrivacyConfigError(`privacy: the subject's step in the report of ${report.subject} did not commit, so the subject's rows still exist; rerun the erasure instead of replaying it`);
+    }
     const scope = scopeOf(DI.resolve(PersonalDataScope));
     if (scope.tenant !== report.scope.tenant || scope.acrossTenants !== report.scope.acrossTenants) {
       throw new PrivacyConfigError(`privacy: the report of ${report.subject} was made ${described(report.scope)} and is replayed ${described(scope)}; replay it in the scope it was made in`);

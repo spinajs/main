@@ -67,6 +67,17 @@ try {
 refuses outside that scope: a report made inside `acme` replayed outside any scope would forget `orders:7` of every
 tenant.
 
+`forgetAudit` replays only an erasure that reached the subject. It refuses, with a `PrivacyConfigError` that says to
+rerun the erasure, and tells no listener:
+
+- a dry-run report (`dryRun: true`): nothing was written;
+- a report whose subject step (`User`, `blank` or `delete`) did not commit, such as the `ErasureFailed.report` of a
+  failed connection: the subject's connection commits as late as it can, so the person's rows are still there, and an audit
+  listener that forgets their history (`@spinajs/privacy/audit`) must not run before they are gone.
+
+A subject model without personal columns keeps its row and has no step of its own; its report is replayed when any
+step committed.
+
 ## Self-check
 
 The writes run as the caller, so a filter of the app (an authorization rule, a query middleware) may keep a row from an
