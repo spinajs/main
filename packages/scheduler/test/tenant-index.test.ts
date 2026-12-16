@@ -41,16 +41,26 @@ describe('Scheduler_2026_12_16_00_00_00: indexes led by the tenant', function ()
 
   it("finds one tenant's instances and its next page of runs by those indexes", async () => {
     const instances = await planOf(ScheduleModel.query().where('Tenant', 'acme'));
-    expect(instances.find((step) => step.startsWith('SEARCH __scheduler '))).to.match(
-      /INDEX __scheduler_tenant \(Tenant=\?\)/,
-    );
+    expect(instances.some((step) => /INDEX __scheduler_tenant \(Tenant=\?\)/.test(step))).to.eq(true);
 
     // the page query of deleteScheduleTenantRows: the index also gives the order, no sort of the tenant's runs
     const page = await planOf(RunModel.query().select('Id').where('Tenant', 'acme').orderBy('Id').take(500));
-    expect(page.find((step) => step.startsWith('SEARCH __scheduler_run '))).to.match(
-      /INDEX __scheduler_run_tenant \(Tenant=\?\)/,
-    );
+    expect(page.some((step) => /INDEX __scheduler_run_tenant \(Tenant=\?\)/.test(step))).to.eq(true);
     expect(page.some((step) => step.includes('TEMP B-TREE'))).to.eq(false);
+  });
+
+  it('creates and drops unconditionally on a driver that cannot list indexes', async () => {
+    const blind = new Proxy(driver(), {
+      get: (target, property): unknown => {
+        const value: unknown = Reflect.get(target, property, target);
+        return property === 'tableIndexes' ? undefined : value;
+      },
+    });
+    const migration = new Scheduler_2026_12_16_00_00_00();
+    await migration.down(blind);
+    expect(await columnsOf('__scheduler_run', '__scheduler_run_tenant')).to.eq(undefined);
+    await migration.up(blind);
+    expect(await columnsOf('__scheduler_run', '__scheduler_run_tenant')).to.deep.eq(['Tenant', 'Id']);
   });
 
   it('changes nothing when it runs a second time in either direction', async () => {
