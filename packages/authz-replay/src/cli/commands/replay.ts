@@ -2,11 +2,9 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import { DecisionReplay, ReplayBusy, ReplayInTransaction, resourceKey } from '@spinajs/authz';
 import type { ReplayOptions, ReplayReport, ReplayTreeNode, ReplayVerdict } from '@spinajs/authz';
+import { AuthzCliBase } from '@spinajs/authz/cli';
 import { Argument, Command, Option, SystemTask } from '@spinajs/cli';
-
-import type { ModelBase } from '@spinajs/orm';
-
-import { AuthzOrmCliCommand } from '../base.js';
+import { Orm } from '@spinajs/orm';
 
 interface ReplayCliOptions {
   readonly format?: string;
@@ -32,31 +30,18 @@ function maxChangesOf(raw: string | undefined): Pick<ReplayOptions, 'maxChanges'
   return { maxChanges: n };
 }
 
-@SystemTask('reads the decision log and the authz changelog to replay one logged decision')
+@SystemTask('reads the decision log and the authz-state history trail to replay one logged decision')
 @Command('authz:replay', 'Replays a logged authorization decision at its instant and explains it')
 @Argument('decisionId', true, 'the id of the decision (UUIDv7, the decisionId of its 403)')
 @Option({ flags: '-f, --format <format>', defaultValue: 'text', choices: [...FORMATS] })
-@Option('--max-changes <n>', false, 'changes after the decision to scan (default authz.replay.maxChanges)')
+@Option('--max-changes <n>', false, 'history changes after the decision to scan (default replay.domains.authz.maxChanges, else replay.maxChanges)')
 @Option({ flags: '--fail-on <verdict>', defaultValue: 'divergent', choices: [...FAIL_ON] })
-export class ReplayCommand extends AuthzOrmCliCommand {
-  /** Set by tests; else the registered `DecisionReplay` (`DbDecisionReplay`). */
+export class AuthzReplayCommand extends AuthzCliBase {
+  /** Set by tests; else the registered `DecisionReplay`. */
   public Replay?: DecisionReplay;
 
-  /** How long to wait before asking again while `authz.replay.concurrency` replays run in this process. */
+  /** How long to wait before asking again while the authz replays of this process are at their concurrency. */
   public RetryMs = 1000;
-
-  protected async records(): Promise<ReadonlyArray<typeof ModelBase>> {
-    // registers DbDecisionReplay
-    await import('../../replay/index.js');
-    const [{ AuthzDecisionLogEntry }, { ChangeLogRecord }, { HorizonRecord, LostRecord }, { PolicyVersionRecord }, { ScopeAttributeRecord, ScopeAttributeVersionRecord }] = await Promise.all([
-      import('../../audit/decision-log-model.js'),
-      import('../../changelog/record.js'),
-      import('../../changelog/horizon.js'),
-      import('../../changelog/policy-version.js'),
-      import('../../scope-attributes/records.js'),
-    ]);
-    return [AuthzDecisionLogEntry, ChangeLogRecord, HorizonRecord, LostRecord, PolicyVersionRecord, ScopeAttributeRecord, ScopeAttributeVersionRecord];
-  }
 
   public async execute(decisionId: string, options: ReplayCliOptions = {}): Promise<void> {
     await this.command(
@@ -69,6 +54,16 @@ export class ReplayCommand extends AuthzOrmCliCommand {
         if (SEVERITY[report.replay] >= SEVERITY[failOn]) this.fail(`authz:replay: the decision is ${report.replay} (--fail-on ${failOn})`);
       },
     );
+  }
+
+  /**
+   * Imports the package before the ORM boots, so the ORM knows its models and a pending migration fails the command with
+   * its own message. Not imported by this file: every spinajs run imports each command file to list the commands, and
+   * migrate-up then checks a table for each model registered.
+   */
+  protected override async prepare(): Promise<void> {
+    await import('../../index.js');
+    await this.Container.resolve(Orm);
   }
 
   private async replayOnce(id: string, options: ReplayOptions): Promise<ReplayReport | undefined> {
