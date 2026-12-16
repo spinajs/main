@@ -17,7 +17,7 @@ import { erasePerTenant, perTenantRoute } from './per-tenant.js';
 import { cascadePlan } from './plan.js';
 import type { ErasureReport } from './listener.js';
 import type { ErasurePlan, PersonalModels } from './plan.js';
-import { PersonalDataRegistry, dataSubjectKey } from './registry.js';
+import { PersonalDataRegistry, dataSubjectKey, subjectErased } from './registry.js';
 import { ModelRows } from './rows.js';
 import { PersonalDataScope, scopeOf, tenantScopeCheck } from './scope.js';
 import type { ErasureScope } from './scope.js';
@@ -32,7 +32,8 @@ export abstract class PrivacyService {
   public abstract erase(subject: SubjectRef, options?: EraseOptions): Promise<ErasureReport>;
   /**
    * Tells the `erased` listeners again with the committed steps of `report` (from ErasureFailed.report): the operator's
-   * retry after an audit failure. Refused outside the tenant scope the report was made in.
+   * retry after an audit failure. Refused outside the tenant scope the report was made in, for a dry run, and when the
+   * subject's own step did not commit: those erasures are rerun, not replayed.
    */
   public abstract forgetAudit(report: ErasureReport): Promise<ErasureReport>;
 }
@@ -113,15 +114,16 @@ export class DefaultPrivacyService extends PrivacyService {
     // A report read back from JSON (the CLI's --report file) may lack what the type promises.
     const replayed: Partial<ErasureReport> = report;
     if (replayed.scope === undefined) throw new PrivacyConfigError(`privacy: the report of ${report.subject} has no scope; replay a report erase() returned`);
-    if (report.tenants === undefined) return this.replay(report);
-
     // The per-tenant route: each tenant part inside its tenant, then the global part, told without the tenant parts.
     const { tenants, notVisited, ...global } = report;
-    refuseOtherScope(global);
-    // The global part runs only once every tenant part committed.
-    if (!committed(global)) {
-      throw new PrivacyConfigError(`privacy: the global part of the report of ${report.subject} did not commit, so the subject's rows still exist; rerun the erasure instead of replaying it`);
+    // The subject's step is in the global part: checked here, before any tenant part is replayed.
+    if (global.dryRun) throw new PrivacyConfigError(`privacy: the report of ${report.subject} is a dry run; rerun the erasure without dryRun instead of replaying it`);
+    if (!subjectErased(await DI.resolve(PersonalDataRegistry), global)) {
+      throw new PrivacyConfigError(`privacy: the subject's step in the report of ${report.subject} did not commit, so the subject's rows still exist; rerun the erasure instead of replaying it`);
     }
+    if (tenants === undefined) return this.replay(report);
+
+    refuseOtherScope(global);
     const parts = new Map<string, ErasureReport>();
     const tenantScope = DI.resolve(PersonalDataScope);
     for (const [tenant, part] of Object.entries(tenants)) {

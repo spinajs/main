@@ -46,7 +46,13 @@ export interface TenantNotVisited {
 
 export type PrivacyEvent =
   | { readonly type: 'exported'; readonly subject: string; readonly rows: number }
-  | { readonly type: 'erased'; readonly subject: string; readonly report: ErasureReport }
+  | {
+      readonly type: 'erased';
+      readonly subject: string;
+      readonly report: ErasureReport;
+      /** False for the committed part of a failed erasure that has not reached the subject: the person's rows remain. */
+      readonly subjectErased: boolean;
+    }
   | { readonly type: 'retained'; readonly model: string; readonly table: string; readonly keys: readonly string[] };
 
 export type PrivacyListenerResult = void | { readonly audit?: AuditErasureOutcome };
