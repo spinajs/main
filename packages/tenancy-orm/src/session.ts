@@ -13,11 +13,6 @@ export function grammarOf(driver: OrmDriver): string | undefined {
   return sqlDialectOf(driver.constructor as abstract new (...args: never[]) => unknown)?.grammar;
 }
 
-/** PostgreSQL and PGlite: the dialects with transaction-local settings and row level security. */
-export function speaksPostgres(driver: OrmDriver): boolean {
-  return grammarOf(driver) === 'PostgresQL';
-}
-
 /** A read replica holds its primary's tables and policies, and model selects run on it; the models name the primary. */
 function primaryOf(driver: OrmDriver): OrmDriver {
   const orm = DI.get(Orm);
@@ -30,7 +25,7 @@ function primaryOf(driver: OrmDriver): OrmDriver {
 /** Whether statements on `driver` tell the database the tenant of their scope. */
 export function sendsTenantSettings(driver: OrmDriver): boolean {
   const primary = primaryOf(driver);
-  return carriesTenantSettings(primary) && speaksPostgres(primary);
+  return carriesTenantSettings(primary) && primary.supportedFeatures().sessionSettings === true;
 }
 
 /**
