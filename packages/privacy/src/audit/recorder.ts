@@ -27,7 +27,7 @@ interface Erasable {
 
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
-function failed(trail: string, what: string, err: unknown): InvalidOperation {
+export function failed(trail: string, what: string, err: unknown): InvalidOperation {
   return new InvalidOperation(`privacy: audit trail '${trail}' ${what}: ${messageOf(err)}`, err);
 }
 
