@@ -42,6 +42,17 @@ export async function lifecycleTextIsForeign(id: string): Promise<boolean> {
   }
 }
 
+/** Throws the refusal that names why a move from suspended to active wrote nothing, when one applies; `current` is the row read after it. */
+export async function refuseOvertakenResume(current: TenantModel): Promise<void> {
+  if (current.lifecycleRecord().operation?.kind === 'delete') {
+    throw new ConcurrencyConflict(`tenancy-orm: the deletion of tenant "${current.id}" started while it was resumed; the deletion goes on and the tenant stays suspended`);
+  }
+  // A record written past tenancy-orm in another JSON form never equals the statement's value, so no retry helps.
+  if (await lifecycleTextIsForeign(current.id)) {
+    throw new InvalidOperation(`tenancy-orm: the lifecycle record of tenant "${current.id}" is not in the form tenancy-orm writes, so a resume cannot compare it; write it back as compact JSON (the form JSON.stringify gives) while no lifecycle operation holds the tenant, then resume it`);
+  }
+}
+
 const rowsAffected = (result: unknown): number =>
   result !== null && typeof result === 'object' && 'RowsAffected' in result && typeof result.RowsAffected === 'number' ? result.RowsAffected : 0;
 
