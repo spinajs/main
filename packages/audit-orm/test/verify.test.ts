@@ -254,6 +254,21 @@ describe('audit verification', function () {
         expect(await verify()).to.deep.include({ redacted: 4, tampered: undefined, unexplainedRedactions: [2, 4] });
       });
 
+      it('does not explain a blanked row written across tenants or with no scope by an erasure recorded inside a tenant', async () => {
+        const subject = { type: 'contract', id: 'c1' };
+        await append(event(1, { subject, tenant: 'acme' }), event(2, { subject, tenant: '*' }), event(3, { subject }), event(4, { dataSubject: 'users:42', tenant: 'acme' }), event(5, { dataSubject: 'users:42', tenant: '*' }), event(6, { dataSubject: 'users:42' }));
+        await sealNow();
+        await inTenant('acme', () =>
+          confinedToAcme(async () => {
+            expect(await audit().trail('sealed').forget(subject)).to.eq(1);
+            expect(await audit().trail('sealed').forgetDataSubject('users:42')).to.eq(1);
+          }),
+        );
+        for (const seq of [2, 3, 5, 6]) await edit(seq, { data: '' });
+        await sealNow();
+        expect(await verify()).to.deep.include({ redacted: 6, tampered: undefined, unexplainedRedactions: [2, 3, 5, 6] });
+      });
+
       it('explains the blanked rows of every tenant by an erasure recorded without a tenant or across tenants', async () => {
         const subject = { type: 'contract', id: 'c1' };
         await append(event(1, { subject, tenant: 'acme' }), event(2, { subject, tenant: 'globex' }), event(3, { dataSubject: 'users:42', tenant: 'acme' }), event(4, { dataSubject: 'users:42', tenant: 'globex' }));
