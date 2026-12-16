@@ -107,14 +107,16 @@ describe('the tokens part of a deletion', () => {
     issue('unbound');
     issue('across', '*');
 
+    const before = Date.now();
     await runInTenant('acme', () => new TenantTokensPart().purge(context('acme', 'deleting')));
+    const after = Date.now();
 
     expect(['acme-1', 'acme-2'].filter(live)).to.deep.equal([]);
     expect(['globex', 'unbound', 'across'].filter(live)).to.deep.equal(['globex', 'unbound', 'across']);
     expect(revokeCalls).to.have.length(1);
     expect(revokeCalls[0]).to.deep.include({ tenant: 'acme', actor: { type: 'system', id: 'tenancy' } });
     expect(revokeCalls[0].ctx).to.include({ purpose: 'request' });
-    expect(revokeCalls[0].ctx.now).to.be.instanceOf(Date);
+    expect(revokeCalls[0].ctx.now.getTime()).to.be.within(before, after);
   });
 
   it('the final pass revokes a token issued after the part ran, and then finds none', async () => {
@@ -141,6 +143,12 @@ describe('the tokens part of a deletion', () => {
     }
     expect(live('acme-1')).to.eq(true);
     expect(revokeCalls).to.have.length(0);
+  });
+
+  it('refuses a tenant that is not deleting before it asks the token service', async () => {
+    useTokens(ContractOnlyTokens);
+    const refused = await failureOf(runInTenant('acme', () => new TenantTokensPart().purge(context('acme', 'active'))));
+    expect(refused).to.be.instanceOf(InvalidOperation);
   });
 
   it('stops the deletion at this part when the token service cannot revoke the tokens of a tenant', async () => {
