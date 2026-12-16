@@ -5,6 +5,7 @@ export type { DataSubjectOptions, PersonalDataCategory, PersonalDataOptions, Per
 export { PersonalDataRegistry, dataSubjectKey } from './registry.js';
 export type { DataSubjectSpec, ErasedValue, PersonalColumnSpec, PersonalModelSpec, Retention } from './registry.js';
 export { graphFromOrm } from './graph.js';
+export { graphFromManifest } from './manifest-graph.js';
 export type { GraphEdge, GraphModel, RelationGraph } from './graph.js';
 export { cascadePlan } from './plan.js';
 export { SubjectExportContributor } from './export.js';
@@ -16,3 +17,5 @@ export type { BlockedStep, ErasurePlan, NullifyStep, OutwardStep, PersonalModels
 export type { EraseOptions } from './erase.js';
 export { NoPersonalDataScope, PersonalDataScope } from './scope.js';
 export type { ErasureScope } from './scope.js';
+export { RetentionFailed, applyRetention } from './retention.js';
+export type { RetentionOptions, RetentionResult } from './retention.js';
