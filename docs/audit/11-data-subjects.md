@@ -55,7 +55,7 @@ A data subject must be 1 to 255 characters; `about`, `aboutEach` and `forgetData
 
 ### Reading across connections
 
-`aboutEach(dataSubject, query?)` walks the events about the person on every connection the trail's reader reads, page by page, each page `{ connection, events }` oldest first (`query.order` is ignored). It runs on `AuditReader.listEach`: by default the pages of `list` on one connection, the trail's own or `query.source`; a table trail also walks every other connection that holds the trail's table, as `forget` does. A subject export reads through it.
+`aboutEach(dataSubject, query?)` walks the events about the person on every connection the trail's reader reads, page by page, each page `{ connection, events }` oldest first (`query.order` is ignored). It runs on `AuditReader.listEach`: by default the pages of `list` on one connection, the trail's own or `query.source`; a table trail also walks every other connection that holds the trail's table, as `forget` does. A shipping trail read through `ArchiveAuditReader` walks every source of the archive that holds events of the person: the trail's own first (`connection` undefined), then the others by name, the same sources `forgetDataSubject` without a `source` blanks ([Shipping](06-shipping.md#reading-an-archive)). A subject export reads through it.
 
 ```ts sample
 import { audit } from '@spinajs/audit';

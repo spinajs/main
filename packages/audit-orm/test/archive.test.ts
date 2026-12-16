@@ -127,6 +127,25 @@ function archiveSuite(name: string, dialect: Dialect, db: () => TestDb, archiveC
       expect((await archived()).map((r) => r.data)).to.deep.eq(['', '', '{"version":3}']);
     });
 
+    it("reads a person's events in every source of the archive with aboutEach, the trail's own first", async () => {
+      const person = (n: number, dataSubject = 'users:42') => event(n, { dataSubject });
+      await sink.deliver({ trail: 'shipped', source: 'app-b', events: [person(1)] });
+      await sink.deliver({ trail: 'shipped', source: source().Options.Name, events: [person(2), person(3, 'users:7')] });
+      await sink.deliver({ trail: 'shipped', source: 'app-c', events: [person(4, 'users:7')] });
+      await store.append({ trail: shipped(), events: [person(5)] }); // still buffered
+      const pages = async (query: { source?: string } = {}): Promise<unknown[]> => {
+        const found: unknown[] = [];
+        for await (const page of audit().trail('shipped').aboutEach('users:42', { limit: 10, ...query })) found.push([page.connection, page.events.map((e) => e.id)]);
+        return found;
+      };
+
+      expect(await pages()).to.deep.eq([
+        [undefined, [event(2).id]],
+        ['app-b', [event(1).id]],
+      ]);
+      expect(await pages({ source: 'app-b' })).to.deep.eq([['app-b', [event(1).id]]]);
+    });
+
     it('prunes the archive by date, for every source', async () => {
       await sink.deliver({ trail: 'shipped', source: source().Options.Name, events: [event(1, { at: new Date('2020-01-01T00:00:00Z') }), event(2)] });
       await sink.deliver({ trail: 'shipped', source: 'other-app', events: [event(3, { at: new Date('2020-01-01T00:00:00Z') })] });
@@ -228,6 +247,16 @@ describe('audit archive', function () {
       );
       expect(failed).to.deep.eq(['b']);
       expect(await tableRows(db.driver('sqlite'), 'audit_twin')).to.have.length(0);
+    });
+
+    it('walks the source of an aliased trail connection once in aboutEach', async () => {
+      config().set(['audit', 'trails'], { c: shipping('sqlite', 'audit_twin') });
+      await new TwinArchive().up(db.driver('sqlite'));
+      await DI.resolve(ArchiveAuditSink).deliver({ trail: 'c', source: 'sqlite', events: [event(1, { dataSubject: 'users:42' })] });
+      const pages: unknown[] = [];
+      // c names no connection: its trail connection is `default`, an alias of sqlite.
+      for await (const page of audit().trail('c').aboutEach('users:42')) pages.push([page.connection, page.events.map((e) => e.id)]);
+      expect(pages).to.deep.eq([[undefined, [event(1).id]]]);
     });
   });
 });
