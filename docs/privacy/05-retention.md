@@ -97,6 +97,11 @@ matched against the value the deleted row holds when the transaction reads it ag
 is read again just before that connection's nullify), not the value the run planned with: a reference to an email changed during the run is set to `NULL`, and one to the email it held before is left,
 since that value may belong to another row by then.
 
+Where the connection supports row locks (PostgreSQL, MySQL, SQL Server), the transaction's read of the rows it is about
+to delete locks them (`FOR UPDATE`): a writer that changes such a row waits until the delete commits or rolls back,
+so a value or a `from` column changed after that read cannot slip past the nullify and the delete. A row written after it that references a deleted row is still caught by the check after the delete, which fails the model. On SQLite the transaction's first write locks the
+database, which has the same effect.
+
 ## Refusals and failures
 
 A run refuses before any write, with `PrivacyConfigError`:
