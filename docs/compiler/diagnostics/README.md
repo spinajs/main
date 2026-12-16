@@ -92,6 +92,12 @@ Pages for the other prefixes (`AUTHZ`, `WF`, `SQL`, `CMP`, `CLI`, `TYP`) follow;
 | [TEN014](TEN014.md) | warning | `spinajs doctor` | A tenant model with `rls` on a connection that is neither PostgreSQL nor PGlite. |
 | [TEN016](TEN016.md) | warning | `spinajs build` | A `registerTenantModel()` call whose first argument names no class. |
 
+## PRV: privacy
+
+| Code | Severity | Reported by | What it finds |
+| --- | --- | --- | --- |
+| [PRV001](PRV001.md) | warning | `spinajs build` | A `registerDataSubject()` or `registerPersonalData()` call whose first argument names no class. |
+
 ## AUTHZ: authorization
 
 | Code | Severity | Reported by | What it finds |
