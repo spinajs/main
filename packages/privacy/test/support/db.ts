@@ -8,6 +8,7 @@ import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 
 import { PersonalDataRegistry } from '../../src/index.js';
+import { GRAPH_MODELS, GRAPH_TABLES } from '../models/graph.js';
 import { REFUSED_TABLES } from '../models/refused.js';
 import { TABLES } from '../models/shop.js';
 
@@ -25,8 +26,8 @@ function applyDecorator(decorator: unknown, target: object): void {
 export interface BootOptions {
   /** Create the tables and read their info; default true. Without them the ORM knows only the declared columns. */
   readonly tables?: boolean;
-  /** A model of `models/refused.ts` loaded in this boot only. */
-  readonly extra?: ModelBaseClass;
+  /** Models of `models/refused.ts` or `models/graph.ts` loaded in this boot only. */
+  readonly extra?: ModelBaseClass | readonly ModelBaseClass[];
 }
 
 let app: TestApp | undefined;
@@ -36,21 +37,20 @@ export async function boot(options: BootOptions = {}): Promise<PersonalDataRegis
   await shutdown();
   app = await createTestApp({ config: CONFIG });
   // Mounted inside the app: its dispose restores the root registrations, which drops the model again.
-  if (options.extra) {
-    applyDecorator(Connection('sqlite'), options.extra);
-    applyDecorator(Model(REFUSED_TABLES.get(options.extra) ?? ''), options.extra);
+  const tables = new Map([...REFUSED_TABLES, ...GRAPH_MODELS]);
+  for (const model of [options.extra ?? []].flat()) {
+    applyDecorator(Connection('sqlite'), model);
+    applyDecorator(Model(tables.get(model) ?? ''), model);
   }
   const { orm } = await migrateTestDatabase(app.container);
   if (options.tables !== false) {
     const driver = orm.Connections.get('sqlite');
     if (!driver) throw new Error('boot: no sqlite connection');
-    for (const [table, columns] of Object.entries(TABLES)) {
-      await driver
-        .schema()
-        .createTable(table, (t) => {
-          t.int('Id').primaryKey().autoIncrement();
-          columns(t);
-        });
+    for (const [table, columns] of Object.entries({ ...TABLES, ...GRAPH_TABLES })) {
+      await driver.schema().createTable(table, (t) => {
+        t.int('Id').primaryKey().autoIncrement();
+        columns(t);
+      });
     }
     await orm.reloadTableInfo();
   }

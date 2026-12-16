@@ -1,5 +1,5 @@
-import { Connection, CreatedAt, Model, ModelBase, Primary, Uuid } from '@spinajs/orm';
-import type { TableQueryBuilder } from '@spinajs/orm';
+import { BelongsTo, Connection, CreatedAt, HasMany, Model, ModelBase, Primary, Relation, Uuid } from '@spinajs/orm';
+import type { SingleRelation, TableQueryBuilder } from '@spinajs/orm';
 import { DateTime } from 'luxon';
 
 import { DataSubject, PersonalData, registerPersonalData } from '../../src/index.js';
@@ -11,6 +11,11 @@ export class User extends ModelBase<User> {
   @Primary() public Id: number;
   @PersonalData({ category: 'contact', erasedValue: 'unique' }) public Email: string;
   @PersonalData({ category: 'identity' }) public Name: string | null;
+  public ManagerId: number | null;
+  public TeamId: number | null;
+  // By name: the classes are not defined yet when these decorators run.
+  @BelongsTo('User', 'ManagerId', 'Id') public Manager: SingleRelation<User>;
+  @HasMany('Order', { foreignKey: 'UserId', primaryKey: 'Id' }) public Orders: Relation<Order, User>;
 }
 
 @Connection('sqlite')
@@ -20,6 +25,7 @@ export class Order extends ModelBase<Order> {
   public UserId: number;
   @PersonalData({ category: 'address' }) public DeliveryAddress: string | null;
   public Amount: number;
+  @BelongsTo(User, 'UserId', 'Id') public Owner: SingleRelation<User>;
 }
 
 @Connection('sqlite')
@@ -27,7 +33,10 @@ export class Order extends ModelBase<Order> {
 export class OrderNote extends ModelBase<OrderNote> {
   @Primary() public Id: number;
   public OrderId: number;
+  public ReplyToId: number | null;
   public Text: string | null;
+  @BelongsTo(Order, 'OrderId', 'Id') public Order: SingleRelation<Order>;
+  @BelongsTo('OrderNote', 'ReplyToId', 'Id') public ReplyTo: SingleRelation<OrderNote>;
 }
 
 // As a model of another package is marked: without a decorator on the class.
@@ -41,6 +50,7 @@ export class Newsletter extends ModelBase<Newsletter> {
   public UserId: number;
   @PersonalData({ category: 'contact', erasedValue: '' }) public Email: string;
   public SubscribedAt: DateTime;
+  @BelongsTo(User, 'UserId', 'Id') public Subscriber: SingleRelation<User>;
 }
 
 // @Uuid() declares its column before the table is read: a column the ORM knows whose nullability it does not.
@@ -68,6 +78,8 @@ export const TABLES: Readonly<Record<string, (t: TableQueryBuilder) => void>> = 
   users: (t) => {
     t.text('Email').notNull().unique();
     t.text('Name');
+    t.int('ManagerId');
+    t.int('TeamId');
   },
   orders: (t) => {
     t.int('UserId').notNull();
@@ -76,6 +88,7 @@ export const TABLES: Readonly<Record<string, (t: TableQueryBuilder) => void>> = 
   },
   order_notes: (t) => {
     t.int('OrderId').notNull();
+    t.int('ReplyToId');
     t.text('Text');
   },
   newsletters: (t) => {

@@ -4,3 +4,7 @@ export { DataSubject, PersonalData, registerDataSubject, registerPersonalData } 
 export type { DataSubjectOptions, PersonalDataCategory, PersonalDataOptions, PersonalModelOptions } from './decorators.js';
 export { PersonalDataRegistry, dataSubjectKey } from './registry.js';
 export type { DataSubjectSpec, ErasedValue, PersonalColumnSpec, PersonalModelSpec, Retention } from './registry.js';
+export { graphFromOrm } from './graph.js';
+export type { GraphEdge, GraphModel, RelationGraph } from './graph.js';
+export { cascadePlan } from './plan.js';
+export type { ErasurePlan, PersonalModels, PlanStep, StepAction } from './plan.js';
