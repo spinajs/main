@@ -5,8 +5,8 @@ export interface IQueueMessageTarget {
   /** The message class name, as `message.Name`. */
   readonly name: string;
   readonly type: QueueMessageType;
-  /** `emit`: the hooks run `beforeEmit`; `handle`: they run `aroundHandle`. */
-  readonly phase: 'emit' | 'handle';
+  /** `emit`: the hooks run `beforeEmit`; `handle`: they run `aroundHandle`; `relay`: the outbox relay asks `beforeRelay`. */
+  readonly phase: 'emit' | 'handle' | 'relay';
 }
 
 /** Runs on every emit and around every handler of the messages its registration's `when` accepts (all when unset, see `IQueueMessageTarget`). */
@@ -19,6 +19,14 @@ export abstract class QueueMessageHook {
 
   abstract beforeEmit(message: IQueueMessage): void | Promise<void>; // in QueueService.emit
   abstract aroundHandle<T>(message: IQueueMessage, next: () => Promise<T>): Promise<T>; // in the consumer, around ev.execute
+
+  /**
+   * In the outbox relay, before a stored message is published: false drops its row instead. A rejection counts as a
+   * failed publish, retried after the backoff.
+   */
+  public beforeRelay(_message: IQueueMessage): Promise<boolean> {
+    return Promise.resolve(true);
+  }
 }
 
 // @Job(opts?)

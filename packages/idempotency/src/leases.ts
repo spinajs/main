@@ -20,6 +20,7 @@ export interface IdempotencyLeasesOptions {
 export interface IdempotencyAcquireOptions {
   fingerprint?: string;
   namespace?: string;
+  tenant?: string;
   leaseMs?: number;
 }
 
@@ -62,7 +63,7 @@ export class IdempotencyLeases {
   public async acquire(key: string, opts: IdempotencyAcquireOptions = {}): Promise<IdempotencyAcquisition> {
     const leaseMs = opts.leaseMs ?? this.options.leaseMs;
     const now = this.options.now();
-    const claim = await this.options.store.claim(key, { fingerprint: opts.fingerprint, leaseMs, now, namespace: opts.namespace });
+    const claim = await this.options.store.claim(key, { fingerprint: opts.fingerprint, leaseMs, now, namespace: opts.namespace, tenant: opts.tenant });
 
     // a running claim carries its fingerprint too: a repeat with another request is refused before the call ends, not told to wait
     if (claim.state !== 'claimed' && opts.fingerprint && claim.fingerprint !== undefined && claim.fingerprint !== opts.fingerprint) {

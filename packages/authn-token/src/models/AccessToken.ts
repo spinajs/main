@@ -110,4 +110,10 @@ export class AccessToken extends ModelBase<AccessToken> {
   public RevokedAt?: DateTime<true>;
 
   public LastUsedIp?: string;
+
+  /**
+   * The tenant scope the token was created in: a tenant id, '*' across all tenants; absent for one created outside any.
+   * A tenant-aware entry point refuses the token inside another tenant.
+   */
+  public Tenant?: string;
 }

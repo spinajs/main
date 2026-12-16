@@ -30,3 +30,11 @@ export async function runAroundHandle<T>(message: IQueueMessage, execute: () => 
   const run = chain.reduceRight<() => Promise<T>>((next, hook) => () => hook.aroundHandle(message, next), execute);
   return run();
 }
+
+/** Every hook must let the relay send `message`. */
+export async function runBeforeRelay(message: IQueueMessage): Promise<boolean> {
+  for (const hook of await hooks(message, 'relay')) {
+    if (!(await hook.beforeRelay(message))) return false;
+  }
+  return true;
+}

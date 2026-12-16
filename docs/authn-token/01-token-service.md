@@ -24,7 +24,7 @@ Validation of a presented token (`validate`) is described in [API token authenti
 6. `TokenOwnerResolver.rowIdOf(owner)` finds the owner's row id. An unknown owner throws `InvalidOperation`.
 7. When a `RoleSource` was injected, every requested role must be one the owner holds, or the result is `invalid_scope`. Without a `RoleSource`, the roles are stored as given.
 8. The `AccessTokenGenerationProvider` named by `authn.token.generation.service` mints `{ Plaintext, Hash }`. The plaintext must start with the prefix, carry at least the configured length of base64url and fit in 1024 characters, or `create` throws `UnexpectedServerError` and stores nothing.
-9. A new `AccessToken` row is inserted with the hash, never the plaintext.
+9. A new `AccessToken` row is inserted with the hash, never the plaintext, and with `Tenant` set to the tenant scope of the call (the tenant id, `'*'` in an all-tenants scope; none outside a scope). The binding never changes afterwards; `TokenRecord.tenant` answers it.
 10. A `token.create` event goes through `AuthnAudit.publishIn` to every `AuthnEventListener`. When a blocking listener stops it, the new token is revoked, `token.create` is published again as a failure with `reason: 'listener_failed'`, and `create` rejects with `AuthnListenerFailed`.
 11. The result is `{ ok: true, plaintext, record }`. The plaintext is never stored, logged or returned again.
 
@@ -57,6 +57,8 @@ sequenceDiagram
 1. `rowIdOf(owner)`; an unknown owner gets `[]`.
 2. It answers every row of the owner with `RevokedAt` unset: live and expired tokens, never revoked ones.
 3. Each row becomes a `TokenRecord`: the `Uuid` as `id`, never the row id, the hash or the plaintext.
+
+Inside a tenant scope `list`, `revoke`, `rotate` and `update` act only on the tokens bound to that tenant (inside an all-tenants scope, on those bound to `'*'`); another tenant's token, or one bound to none, answers like an unknown one (`[]` entries, `false`, `not_found`). Outside any scope they act on all the owner's tokens. `revokeAllFor`, `revokeById` and `revokeByPlaintext` are never scoped.
 
 ### Revoke, `revoke(owner, id, ctx, { actor }?)`
 
@@ -122,6 +124,15 @@ The operator variant behind `authn:token-delete`. It is not part of the `TokenSe
 
 Password resets call it when `authn.local.reset.revokeTokens` is on (the default).
 
+### Revoke a tenant's tokens, `revokeTenant(tenant, ctx, { actor }?)`
+
+1. `tenant` must be a tenant id; `'*'` or anything else throws `InvalidArgument`.
+2. It sets `RevokedAt` on every unrevoked row whose `Tenant` is `tenant`, whoever owns it.
+3. When it revoked any, it publishes `{ kind: 'all' }` on the `CredentialChangeBus`: the cache keys tokens by owner and id, and a tenant's tokens span owners.
+4. It publishes one `token.revoke` with `{ tenant, count }` and no `identity`, and answers the count.
+
+The deletion of a tenant calls it, so no live token names a deleted tenant.
+
 ### Validation cache
 
 `validate` keeps each successful result in memory, keyed by the token's SHA-256 digest, for `authn.token.cache.ttlSeconds` (10 s):
@@ -178,7 +189,7 @@ authn: {
 | Audit | `AuthnAudit` (`@spinajs/authn/audit`); `@Autoinject` property `Audit`, delivering to every `AuthnEventListener` | none in this package | `AuthnAuditRecorder` of `@spinajs/audit-authn` | Register a listener with `@Injectable(AuthnEventListener)`. |
 | ORM | `Orm`; `@Autoinject` property `Orm` | `@spinajs/orm` | none | Resolving the service resolves the `Orm`, so a CLI run that builds only this service can query `rbac_access_tokens`. A migration's `data()` can use the service: it runs once the `Orm` has resolved. `up()` cannot. |
 
-`DbTokenService` also has three methods outside the contract that shipped code finds by duck typing: `touch` (used by `TokenStrategy`), `revokeById` (used by `authn:token-delete`) and `deleteExpired` (used by `authn:token-delete-expired`). A replacement that drops them loses the last-use stamp and those two commands.
+`DbTokenService` also has four methods outside the contract that shipped code finds by duck typing: `touch` (used by `TokenStrategy`), `revokeById` (used by `authn:token-delete`), `deleteExpired` (used by `authn:token-delete-expired`) and `revokeTenant` (used by the deletion of a tenant). A replacement that drops them loses the last-use stamp and those two commands, and a deleted tenant's tokens stay live.
 
 ### Token service: custom implementation
 
@@ -217,7 +228,7 @@ The collaborators are `@Autoinject` properties of `DbTokenService`, so the subcl
 - **Refusals vs throws.** A bad kind, scope, role, profile or expiry is a result (`invalid_scope`, `invalid_expiry`). A bad name (`InvalidArgument`), an unknown owner or an invalid `ctx.now` (`InvalidOperation`), a token format outside the limits (`InvalidOption`), a broken generator (`UnexpectedServerError`) or a database error throws. A refusal by an action hook throws `ActionRefused`, a failed hook `ActionHookFailed`.
 - **Events undo only a creation.** `token.create`, `token.revoke`, `token.rotate` and `token.update` are published after the row is written. `AuthnAudit` runs the listeners concurrently, each bounded by `authn.audit.listenerTimeoutMs`; a listener that fails or times out is logged, and the caller still gets the plaintext or `true`. Only a [blocking](../authn/06-audit-events.md#blocking-listeners) listener that fails a success event makes the call reject with `AuthnListenerFailed`, after the row is written; a stopped `token.create` also revokes the token it created, since nobody received its plaintext, and a revocation that fails is logged without replacing the 503. A create, rotate or update refused by its own checks and a failed revoke (`revokeByPlaintext` included) publish nothing. A refusal by an action hook publishes the method's event with outcome `failure` and the reason `hook:<code>` or `hook_error`.
 - **Status within the ttl.** A cached validation does not re-read the owner's status. A ban through `@spinajs/users` revokes the owner's tokens, which evicts them; any other status change counts once the entry is older than `authn.token.cache.ttlSeconds`, or at once when something publishes `{ kind: 'identity' }` on the bus.
-- **Revocation keeps the row.** `revoke` and `revokeAllFor` only set `RevokedAt`; `deleteExpired` removes the row later.
+- **Revocation keeps the row.** `revoke`, `revokeAllFor` and `revokeTenant` only set `RevokedAt`; `deleteExpired` removes the row later.
 - **`service` tokens.** In this package a `service` token behaves like a `pat`; the kind is stored and reported. Both belong to a user owner under the default resolver.
 - **Rotation.** `rotate` swaps the secret in place. For a deployment that cannot change the secret everywhere at once, rotate with a `graceSeconds` long enough to roll it out; both secrets work until then. Rotating keeps the token's id, so audit and the token list stay continuous.
 - **Narrowing only.** `update` can shorten a token's life and its roles, never lengthen or widen them; a leaked token's damage can be cut without minting a new one.

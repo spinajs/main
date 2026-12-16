@@ -128,3 +128,6 @@ revoked; what u7 holds in other tenants stays.
 `purgeTenantTeams()`, run inside the tenant's scope, purges every team of the tenant with its sub-teams, groups,
 invitations and authz scopes. It is for the deletion of the tenant and checks no permission and no tenant state: call it
 only for a tenant that is being deleted.
+
+The entry registers `TenantTeamsPart`, the data part `teams` of a tenant's deletion, which calls it only for a tenant
+that is `deleting`, inside its scope ([Export and deletion](08-export-and-delete.md#the-bridges)).

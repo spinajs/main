@@ -52,6 +52,8 @@ export interface TokenRecord {
   readonly expiresAt: Date;
   readonly lastUsedAt?: Date;
   readonly lastUsedIp?: string;
+  /** The tenant scope the token was created in: a tenant id, '*' across all tenants; absent for one created outside any. */
+  readonly tenant?: string;
 }
 
 export type TokenCreateResult =

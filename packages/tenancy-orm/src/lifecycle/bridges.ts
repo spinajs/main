@@ -28,7 +28,7 @@ export function assertBridges(id: string, operation: 'export' | 'delete', state:
   const missing = [...required].filter((module) => !here.includes(module) && !leave.includes(module)).sort();
   if (missing.length === 0) return;
   throw new InvalidOperation(
-    `tenancy-orm: tenant "${id}" was served with ${missing.join(', ')}, which this process did not import, so its ${operation} would leave their data out; import them in this process (for the spinajs CLI: a file of the application's own system.dirs.cli, and the manifest built again after adding it) and run it again${operation === 'delete' ? '; a bridge the application no longer has is named with leaveBridges' : ''}`,
+    `tenancy-orm: tenant "${id}" was served with ${missing.join(', ')}, which this process did not import, so its ${operation} would leave their data out; import them in this process (for the spinajs CLI: a file of the application's own system.dirs.cli, and the manifest built again after adding it) and run it again${operation === 'delete' ? '; a bridge the application no longer has is named with leaveBridges (tenant:delete --leave-bridge <module>)' : ''}`,
   );
 }
 

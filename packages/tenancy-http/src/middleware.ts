@@ -9,7 +9,7 @@ import type { TenantRecord, TenantResolver, TenantScope } from '@spinajs/tenancy
 import { resolveTenant } from './admission.js';
 import { TenantRefused } from './refusal.js';
 import { tenantResolvers } from './resolvers.js';
-import { assertSessionTenant } from './session.js';
+import { assertCredentialTenant } from './credential.js';
 import { httpSource } from './source.js';
 import './storage.js';
 
@@ -96,7 +96,7 @@ export class TenantMiddleware extends RouteMiddleware {
       const source = httpSource(ctx);
       const tenant = await resolveTenant(this.Resolvers, source, this.Container);
       if (tenant) {
-        assertSessionTenant(source.principal, tenant.id);
+        assertCredentialTenant(source.principal, tenant.id);
         return tenant;
       }
     } catch (err) {

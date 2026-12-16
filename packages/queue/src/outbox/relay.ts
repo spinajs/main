@@ -7,6 +7,7 @@ import { Clock, computeBackoff, DbClock, FaultInjector, parseDuration, type Norm
 import { Log, Logger } from '@spinajs/log';
 import { Orm } from '@spinajs/orm';
 import { isCrash } from '../crash.js';
+import { runBeforeRelay } from '../hook-runner.js';
 import { QueueService } from '../interfaces.js';
 import { withRelayPublishSpan } from '../tracing.js';
 import { outboxConfig, outboxRetry, type IQueueOutboxConfig } from './config.js';
@@ -215,6 +216,10 @@ export class OutboxRelay extends AsyncService implements IInstanceCheck {
     try {
       const queue = await this.queueService();
       const message = hydrateOutboxMessage(row.Message);
+      if (!(await runBeforeRelay(message))) {
+        await this.drop(connection, store, claim);
+        return;
+      }
       await withRelayPublishSpan(message, () => queue.publishDirect(message, { skip: row.PublishedTo, published }));
     } catch (error) {
       if (isCrash(error)) throw error;
@@ -227,6 +232,13 @@ export class OutboxRelay extends AsyncService implements IInstanceCheck {
     if (!(await store.markPublished(claim, published, this.Time.now()))) {
       this.Log.warn({ messageId: row.MessageId, connection }, 'Outbox row ${messageId} on ${connection} lost its claim while publishing; another relay may publish it again');
     }
+  }
+
+  /** A hook refused the row (the tenant it was emitted in is deleted): it is deleted, never sent. */
+  protected async drop(connection: string, store: OutboxStore, claim: OutboxClaim): Promise<void> {
+    const detail = { messageId: claim.row.MessageId, connection };
+    if (await store.drop(claim)) this.Log.info(detail, 'Outbox row ${messageId} on ${connection} was dropped: a message hook refused to relay it');
+    else this.Log.warn(detail, 'Outbox row ${messageId} on ${connection} was claimed by another relay before it was dropped');
   }
 
   /** Records the failure. The row dies when it fails at maxAge or older; until then it is retried after the backoff. */

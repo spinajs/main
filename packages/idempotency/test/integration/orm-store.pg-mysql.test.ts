@@ -107,6 +107,20 @@ for (const target of REAL_DB_TARGETS) {
       });
     });
 
+    it('stores the tenant of a claim and forgets the records of that tenant only', async () => {
+      const store = await emptyStore();
+      await store.claim('a', { leaseMs: 60_000, now: T0, tenant: 'acme' });
+      await store.claim('b', { leaseMs: 60_000, now: T0, tenant: 'globex' });
+      await store.claim('c', { leaseMs: 60_000, now: T0 });
+
+      expect(await store.forgetTenant('acme', 10)).to.equal(1);
+      const rows = await IdempotencyKeyModel.where('Key', '!=', '');
+      expect(rows.map((row) => [row.Key, row.Tenant]).sort()).to.deep.equal([
+        ['b', 'globex'],
+        ['c', null],
+      ]);
+    });
+
     // MySQL counts changed rows unless the client sets CLIENT_FOUND_ROWS: an unchanged lease would read as lost
     it('renews twice in the same millisecond', async () => {
       const store = await emptyStore();
