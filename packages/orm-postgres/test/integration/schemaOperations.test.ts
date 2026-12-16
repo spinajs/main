@@ -70,6 +70,20 @@ describe('postgres schema operations of the driver (integration)', function () {
     expect(await suite.driver.schemaComment(OPS)).to.equal('live mark');
   });
 
+  it('refuses a schema name outside a-z, 0-9 and _, a name over 63 bytes and a system or default schema, and accepts a reserved word', () => {
+    expect(suite.driver.schemaNameRefusal('t_acme')).to.equal(undefined);
+    expect(suite.driver.schemaNameRefusal('_x')).to.equal(undefined);
+    expect(suite.driver.schemaNameRefusal('a'.repeat(63))).to.equal(undefined);
+    // every statement quotes the name, so a keyword is a name like any other
+    expect(suite.driver.schemaNameRefusal('user')).to.equal(undefined);
+    for (const name of ['Acme', 'acme-eu', '1acme', '', 'a'.repeat(64), 'caf\u00e9']) {
+      expect(suite.driver.schemaNameRefusal(name), name).to.include('at most 63 bytes');
+    }
+    expect(suite.driver.schemaNameRefusal('pg_acme')).to.include('reserved for system schemas');
+    expect(suite.driver.schemaNameRefusal('public')).to.include('PostgreSQL makes itself');
+    expect(suite.driver.schemaNameRefusal('information_schema')).to.include('PostgreSQL makes itself');
+  });
+
   it('writes a comment statement that quotes the name and the text', async () => {
     const statement = suite.driver.schemaCommentStatement(OTHER, "it's ours");
     expect(statement).to.equal(`COMMENT ON SCHEMA "${OTHER}" IS 'it''s ours'`);

@@ -99,6 +99,10 @@ class RecordingSchemaOperations extends SchemaOperations {
     return `comment ${schema} ${comment}`;
   }
 
+  public nameRefusal(schema: string): string | undefined {
+    return schema === 'system' ? 'a system schema' : undefined;
+  }
+
   public async drop(schema: string, drop: ISchemaDrop): Promise<SchemaDropResult> {
     RecordingSchemaOperations.calls.push(['drop', this.driver, schema, drop]);
     return { status: 'blocked', dependents: ['view other.v'] };
@@ -172,6 +176,7 @@ describe('OrmDriver schemaExists / tablesIn / schemas / optionsForSchemas', () =
     await expect(driver.schemaComment('app')).to.be.rejectedWith(NotSupported, 'driver CatalogDriver cannot create, comment or drop schemas');
     await expect(driver.createSchema('app', 'c')).to.be.rejectedWith(NotSupported, 'driver CatalogDriver cannot create, comment or drop schemas');
     expect(() => driver.schemaCommentStatement('app', 'c')).to.throw(NotSupported, 'driver CatalogDriver cannot create, comment or drop schemas');
+    expect(() => driver.schemaNameRefusal('app')).to.throw(NotSupported, 'driver CatalogDriver cannot create, comment or drop schemas');
     await expect(driver.dropSchema('app', SOME_DROP)).to.be.rejectedWith(NotSupported, 'driver CatalogDriver cannot create, comment or drop schemas');
     await expect(new CatalogDriver().schemaComment('app')).to.be.rejectedWith(NotSupported, 'CatalogDriver');
   });
@@ -183,6 +188,8 @@ describe('OrmDriver schemaExists / tablesIn / schemas / optionsForSchemas', () =
     expect(await driver.schemaComment('app')).to.equal('the comment');
     await driver.createSchema('app', 'mark');
     expect(driver.schemaCommentStatement('app', 'mark')).to.equal('comment app mark');
+    expect(driver.schemaNameRefusal('system')).to.equal('a system schema');
+    expect(driver.schemaNameRefusal('app')).to.equal(undefined);
     expect(await driver.dropSchema('app', SOME_DROP)).to.deep.equal({ status: 'blocked', dependents: ['view other.v'] });
 
     expect(RecordingSchemaOperations.calls.map((call) => call[0])).to.deep.equal(['comment', 'create', 'drop']);

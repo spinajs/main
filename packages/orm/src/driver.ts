@@ -434,6 +434,11 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
     return this.schemaOperations().commentStatement(schema, comment);
   }
 
+  /** Why the schema cannot be a schema of its own on this database; undefined when it can. */
+  public schemaNameRefusal(schema: string): string | undefined {
+    return this.schemaOperations().nameRefusal(schema);
+  }
+
   /** Drops the schema and leaves an empty one of that name whose relations refuse every statement; see `SchemaOperations.drop()`. */
   public async dropSchema(schema: string, drop: ISchemaDrop): Promise<SchemaDropResult> {
     return await this.schemaOperations().drop(schema, drop);

@@ -36,6 +36,9 @@ export abstract class SchemaOperations {
   /** The statement that gives `schema` the comment `comment`, for an operator to run by hand. */
   public abstract commentStatement(schema: string, comment: string): string;
 
+  /** Why `schema` cannot be a schema of its own on this database (a system schema, or a name it cannot take); undefined when it can. */
+  public abstract nameRefusal(schema: string): string | undefined;
+
   /**
    * In one transaction: locks the relations of `schema`, checks it still carries `drop.comment`, answers `blocked` when
    * an object outside it depends on it, drops it, and leaves an empty schema of that name in which every relation it
