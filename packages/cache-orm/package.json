@@ -35,7 +35,8 @@
     "rimraf": "./node_modules/rimraf/bin.js",
     "clean": "rimraf lib/ && rimraf tsconfig.tsbuildinfo",
     "pretest": "npm run compile",
-    "test": "ts-mocha -p tsconfig.json --exit \"test/**/*.test.ts\"",
+    "test": "ts-mocha -p tsconfig.json --exit \"test/**/*.test.ts\" && ts-mocha -p tsconfig.json --exit --timeout 0 \"test/transparency/*.prop.ts\"",
+    "test:transparency": "ts-mocha -p tsconfig.json --exit --timeout 0 \"test/transparency/*.prop.ts\"",
     "coverage": "c8 npm run test",
     "format": "prettier --write \"src/**/*.ts\"",
     "lint": "cd ../.. && npm run lint -- packages/cache-orm"
