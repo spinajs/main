@@ -138,8 +138,9 @@ names it. With `--tenant` or `--all-tenants`, `--name`, `--connection` and `--fa
 and looks at no tenant.
 
 A migration that FAILED in a tenant's schema blocks that tenant until its outcome is recorded:
-`DefaultTenantLifecycle.resolveMigration(id, name, 'applied' | 'rolled-back')`. It also works for a tenant that is
-still `provisioning`: resolve the migration, then call `provision()` again. For an active or suspended tenant, run
+`DefaultTenantLifecycle.resolveMigration(id, name, 'applied' | 'rolled-back')`, or
+`spinajs tenant:migrate-resolve <id> <name> --applied | --rolled-back`. It also works for a tenant that is
+still `provisioning`: resolve the migration, then call `provision()` (or `tenant:create` with the same arguments) again. For an active or suspended tenant, run
 `tenant:migrate` (or `migrate-up --tenant <id>`) after the resolve: it writes down what the schema holds now, which is
 what the check below reads.
 The error such a tenant reports (in `migrate-up`, `tenant:migrate` and `provision()`) names the migration and the

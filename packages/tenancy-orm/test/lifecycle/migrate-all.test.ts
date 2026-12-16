@@ -7,6 +7,7 @@ import { MIGRATION_TABLE_NAME, MigrationRunner, OrmException, PlacementMigration
 import { runAcrossTenants, runInTenant } from '@spinajs/tenancy';
 import sinon from 'sinon';
 
+import { TenantMigrateResolveCommand } from '../../src/cli/commands/tenant-migrate-resolve.js';
 import { DefaultTenantLifecycle, SchemaTenantProvisioner, TENANTS_TABLE, TenantLifecycle, TenantPlacementMigrations } from '../../src/index.js';
 import { migrateTenantSchema } from '../../src/lifecycle/placement.js';
 import { requireRow } from '../../src/lifecycle/record.js';
