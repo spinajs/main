@@ -2,9 +2,13 @@ import { CliCommand, Command, Argument } from '@spinajs/cli';
 import { Logger, Log } from '@spinajs/log-common';
 import { _fs } from '../fp.js';
 import { IOFail } from '@spinajs/exceptions';
-import { ensureProviders } from './fs.js';
+import { fsService } from '../index.js';
 
-@Command('fs-info', 'Prints extended file information ( metadata, eg. image / video properties )')
+@Command({
+  nameAndArgs: 'fs-info',
+  description: 'Prints extended file information ( metadata, eg. image / video properties )',
+  dependencies: [fsService],
+})
 @Argument('fs', true, 'Name of filesystem to use')
 @Argument('path', true, 'Path to file ( relative to selected fs base dir )')
 export class FsInfoCommand extends CliCommand {
@@ -12,8 +16,6 @@ export class FsInfoCommand extends CliCommand {
   protected Log: Log;
 
   public async execute(fsName: string, path: string): Promise<void> {
-    await ensureProviders();
-
     try {
       const provider = _fs(fsName)();
 
