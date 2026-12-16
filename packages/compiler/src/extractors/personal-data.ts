@@ -5,10 +5,9 @@ import { literalValue, propertyNameText } from '../decorators.js';
 import { fragmentOf } from '../dependency-bases.js';
 import { owningPackage, type OwningPackage } from '../schema/framework-members.js';
 import { baseChain } from '../symbols.js';
-import { classSymbolOf, modelIdOf, otherPackageOf } from './access-resources.js';
+import { classSymbolOf, modelIdOf, otherPackageOf, unwrapped } from './access-resources.js';
 import { declaredDecorator, isFunctionOf, originOf, programDeclares } from './decorator-origin.js';
 import { modelDeclarationOf } from './models.js';
-import { unwrapped } from './tenant-models.js';
 
 export const PRIVACY = '@spinajs/privacy';
 
@@ -101,7 +100,8 @@ function registration(node: ts.CallExpression, out: Local, ctx: ExtractorContext
   if (name === undefined || node.arguments.length === 0) return;
   const symbol = classSymbolOf(unwrapped(node.arguments[0]), ctx.checker);
   if (symbol === undefined || !(symbol.flags & ts.SymbolFlags.Class)) {
-    ctx.warn('PRV001', `${name}() is called with an argument that names no class, so the build cannot tell which model it marks: the manifest does not list that personal data and the data map leaves it out. Call ${name} once per class, with the class`, node.arguments[0]);
+    // The decorators of @spinajs/privacy pass the decorated class through.
+    if (ctx.packageName !== PRIVACY) ctx.warn('PRV001', `${name}() is called with an argument that names no class, so the build cannot tell which model it marks: the manifest does not list that personal data and the data map leaves it out. Call ${name} once per class, with the class`, node.arguments[0]);
     return;
   }
   if (name === 'registerDataSubject') {

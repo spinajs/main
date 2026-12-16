@@ -2,6 +2,9 @@ import 'mocha';
 import { expect } from 'chai';
 import type { ManifestFragment, PersonalDataEntry } from '@spinajs/manifest';
 import { analyzePackage } from '../../src/index.js';
+import { createContext } from '../../src/context.js';
+import { createProgramFromTsconfig } from '../../src/program.js';
+import { personalDataOf, PRIVACY } from '../../src/extractors/personal-data.js';
 
 const analyze = (name: string): Promise<ManifestFragment> => analyzePackage({ tsconfig: `test/fixtures/${name}/tsconfig.json`, packageRoot: `test/fixtures/${name}` });
 
@@ -112,6 +115,13 @@ describe('personal data', () => {
         source: { file: 'src/loop.ts', line: 11, col: 53, package: 'privacy-pkg' },
       },
     ]);
+  });
+
+  it('warns no PRV001 in @spinajs/privacy, whose decorators pass the decorated class through', () => {
+    const loaded = createProgramFromTsconfig('test/fixtures/privacy-pkg/tsconfig.json');
+    const owner = createContext(loaded, PRIVACY, 'test/fixtures/privacy-pkg');
+    personalDataOf(owner, loaded.sourceFiles, []);
+    expect(owner.diagnostics.filter((d) => d.code === 'PRV001')).to.deep.equal([]);
   });
 
   it('does not read @PersonalData.Model as the ORM @Model', () => {
