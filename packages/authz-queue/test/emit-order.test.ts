@@ -5,6 +5,7 @@ import { DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
 import { fixtureDsl, testHost, userPrincipal } from '@spinajs/authz-testing';
 import type { HarnessSession, QueueMessage, SetupContext, World } from '@spinajs/authz-testing';
+import { UNATTENDED } from '@spinajs/authz';
 import type { AuthzService, Principal } from '@spinajs/authz';
 import { QueueHeaders, QueueMessageHook } from '@spinajs/queue';
 import type { IQueueMessage } from '@spinajs/queue';
@@ -12,14 +13,15 @@ import { runInTenant, tenantScope } from '@spinajs/tenancy';
 import type { TenantScope } from '@spinajs/tenancy';
 import { TenantQueueHook } from '@spinajs/tenancy/queue';
 
-import { AuthzQueueHook } from '../src/index.js';
+import { AuthzQueueHook, InitiatorPrincipalFactory } from '../src/index.js';
+import type { Initiator } from '../src/index.js';
 import { queueHarness } from './support/queue-harness.js';
 
 // The import registers the tenant hook for every suite of this run; the chain test registers a traced subclass instead.
 DI.unregister(TenantQueueHook);
 
 const { combine, staticModel } = fixtureDsl;
-const alice = userPrincipal('alice');
+const alice = userPrincipal('alice', { attributes: { tenants: ['acme'] } });
 
 const world: World = {
   permissions: [],
@@ -80,6 +82,13 @@ class TracedAuthzHook extends AuthzQueueHook {
   public override aroundHandle<T>(message: IQueueMessage, next: () => Promise<T>): Promise<T> {
     trace.push('authz.aroundHandle');
     return super.aroundHandle(message, next);
+  }
+}
+
+// The stamp carries no attributes, and TenantInitiatorQueueHook asks whether the initiator may still enter the tenant.
+class ReloadingInitiators extends InitiatorPrincipalFactory {
+  public principalOf(initiator: Initiator): Promise<Principal> {
+    return Promise.resolve(initiator.type === alice.type && initiator.id === alice.id ? alice : UNATTENDED);
   }
 }
 
@@ -144,6 +153,8 @@ describe('AuthzQueueHook in the hook chain', () => {
     // Registered innermost first: only `order` can put them in the chain's order.
     const chain: Class<QueueMessageHook>[] = [AppHook, TracedAuthzHook, TracedTenantHook];
     DI.unregister(AuthzQueueHook);
+    DI.register(ReloadingInitiators).as(InitiatorPrincipalFactory);
+    DI.uncache(InitiatorPrincipalFactory);
     for (const hook of chain) DI.register(hook).as(QueueMessageHook);
     DI.uncache(Array.ofType(QueueMessageHook));
     // The tenant hook admits a message only for a tenant the registry knows as active.
@@ -163,6 +174,9 @@ describe('AuthzQueueHook in the hook chain', () => {
         DI.unregister(hook);
         DI.uncache(hook);
       }
+      DI.unregister(ReloadingInitiators);
+      DI.uncache(ReloadingInitiators);
+      DI.uncache(InitiatorPrincipalFactory);
       DI.register(AuthzQueueHook).as(QueueMessageHook);
       DI.uncache(Array.ofType(QueueMessageHook));
     }
