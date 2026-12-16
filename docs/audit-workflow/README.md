@@ -72,6 +72,11 @@ never its message, stack or details: a message can quote the data the step worke
 years, and these events carry no data subject that erasure could find them by. The full error stays in the step's
 `__workflow_step` row. `@spinajs/audit-scheduler` records a failed run's error the same way.
 
+An instance's `reason` is recorded only when the engine wrote it (`WORKFLOW_ENGINE_REASONS` of `@spinajs/workflow`:
+`fail`, `timeout`, `non-determinism`, `error`, `compensation-failed`, `cancelled`). The text a caller gave
+`WorkflowService.cancel(id, reason)` is recorded as `cancelled`, for the same reason as an error's message; it stays in the
+instance row.
+
 A `cancelled` instance is `ok`: it did what was asked of it.
 
 ## Actor, tenant and trace
