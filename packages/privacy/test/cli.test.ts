@@ -20,10 +20,12 @@ import { PrivacyExportCommand } from '../src/cli/commands/privacy-export.js';
 import { PrivacyForgetAuditCommand } from '../src/cli/commands/privacy-forget-audit.js';
 import { PrivacyMapCommand } from '../src/cli/commands/privacy-map.js';
 import { PrivacyPlanCommand } from '../src/cli/commands/privacy-plan.js';
+import { PrivacyRetentionCommand } from '../src/cli/commands/privacy-retention.js';
 import privacyCli from '../src/config/privacy-cli.js';
-import { PersonalDataRegistry, PrivacyListener } from '../src/index.js';
+import { PersonalDataRegistry, PersonalDataScope, PrivacyListener } from '../src/index.js';
 import type { PrivacyEvent } from '../src/index.js';
 import { GRAPH_MODELS } from './models/graph.js';
+import { Contact } from './models/retention.js';
 import { boot, shutdown } from './support/db.js';
 import { FIXTURE_MANIFEST } from './support/manifest.js';
 import { bootTenants } from './support/tenants.js';
@@ -64,6 +66,16 @@ class EraseCommand extends PrivacyEraseCommand {
   }
 }
 class ForgetAuditCommand extends PrivacyForgetAuditCommand {
+  public readonly lines: string[] = [];
+  public readonly errors: string[] = [];
+  protected override out(line: string): void {
+    this.lines.push(line);
+  }
+  protected override err(line: string): void {
+    this.errors.push(line);
+  }
+}
+class RetentionCommand extends PrivacyRetentionCommand {
   public readonly lines: string[] = [];
   public readonly errors: string[] = [];
   protected override out(line: string): void {
@@ -310,6 +322,122 @@ describe('privacy cli', function () {
     });
   });
 
+  describe('retention', () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const ago = (days: number): string => new Date(Date.now() - days * DAY).toISOString();
+    const contact = (Id: number, days: number): Row => ({ Id, Phone: `+48 600 000 00${Id}`, Handle: `h${Id}`, CreatedAt: ago(days), UpdatedAt: ago(days) });
+    const newsletter = (Id: number, days: number): Row => ({ Id, UserId: 42, Email: `n${Id}@example.com`, SubscribedAt: ago(days) });
+
+    let down = false;
+    const scope: { tenant?: string; across: boolean; tenantModels: unknown[] } = { across: false, tenantModels: [] };
+
+    // Contact stands in for a tenant model: the scope decides, without tenancy-orm filtering a table that has no tenant_id.
+    class StubScope extends PersonalDataScope {
+      public isTenantModel(model: unknown): boolean {
+        return scope.tenantModels.includes(model);
+      }
+      public currentTenant(): string | undefined {
+        return scope.tenant;
+      }
+      public acrossTenants(): boolean {
+        return scope.across;
+      }
+    }
+
+    class RequiredRecorder extends PrivacyListener {
+      public readonly required = true;
+      public on(): Promise<void> {
+        return down ? Promise.reject(new Error('audit store down')) : Promise.resolve();
+      }
+    }
+
+    before(async () => {
+      await boot({
+        extra: Contact,
+        scope: false,
+        register: (c: IContainer) => {
+          c.register(StubScope).as(PersonalDataScope);
+          c.register(RequiredRecorder).as(PrivacyListener);
+        },
+      });
+    });
+    after(shutdown);
+    beforeEach(() => {
+      down = false;
+      Object.assign(scope, { tenant: undefined, across: false, tenantModels: [] });
+    });
+
+    it('privacy:retention without --yes prints what it covers and exits with code 1 without writing', async () => {
+      const db = await sqlite();
+      await db.insert('contacts', [contact(1, 731)]);
+      const command = new RetentionCommand();
+      await command.execute({});
+      expect(command.lines[0]).to.eq('retention outside any tenant scope covers:');
+      expect(command.lines).to.include.members(['  Contact (contacts): blank Phone, Handle 730d after CreatedAt', '  Newsletter (newsletters): delete the rows 365d after SubscribedAt']);
+      expect([command.errors, process.exitCode]).to.deep.eq([['nothing was written: rerun with --yes to apply retention outside any tenant scope'], 1]);
+      expect(await db.row('contacts', 1)).to.include({ Handle: 'h1' });
+    });
+
+    it('privacy:retention -y blanks and deletes the expired rows and prints the counts', async () => {
+      const db = await sqlite();
+      await db.insert('contacts', [contact(2, 731), contact(3, 10)]);
+      await db.insert('newsletters', [newsletter(20, 366), newsletter(21, 10)]);
+      const command = new RetentionCommand();
+      await command.execute({ yes: true });
+      expect([command.lines, command.errors, process.exitCode]).to.deep.eq([['retention outside any tenant scope:', '  delete Newsletter (newsletters): 1 row(s)', '  blank Contact (contacts): 2 row(s)'], [], undefined]);
+      expect(await db.row('contacts', 2)).to.include({ Phone: null, Handle: 'erased:contacts:2' });
+      expect(await db.row('contacts', 3)).to.include({ Handle: 'h3' });
+      expect(await db.row('newsletters', 20)).to.eq(undefined);
+
+      const again = new RetentionCommand();
+      await again.execute({ yes: true });
+      expect(again.lines).to.deep.eq(['retention outside any tenant scope:', '  no rows written']);
+    });
+
+    it('privacy:retention -y prints what was written and the failure, and exits with code 1, when a required listener fails', async () => {
+      down = true;
+      await (await sqlite()).insert('contacts', [contact(4, 731)]);
+      const command = new RetentionCommand();
+      await command.execute({ yes: true });
+      expect(command.lines).to.deep.eq(['retention outside any tenant scope:', '  blank Contact (contacts): 1 row(s)']);
+      expect(command.errors).to.deep.eq(['privacy: retention failed for Contact (privacy: retention of Contact is written, but RequiredRecorder (audit store down) failed on the retained event)']);
+      expect(process.exitCode).to.eq(1);
+    });
+
+    it('privacy:retention inside a tenant covers and writes the tenant models only', async () => {
+      Object.assign(scope, { tenant: 'acme', tenantModels: [Contact] });
+      const db = await sqlite();
+      await db.insert('contacts', [contact(5, 731)]);
+      await db.insert('newsletters', [newsletter(22, 366)]);
+      const preview = new RetentionCommand();
+      await preview.execute({});
+      expect(preview.lines).to.deep.eq(['retention inside tenant acme covers:', '  Contact (contacts): blank Phone, Handle 730d after CreatedAt']);
+
+      process.exitCode = undefined;
+      const command = new RetentionCommand();
+      await command.execute({ yes: true });
+      expect([command.lines, process.exitCode]).to.deep.eq([['retention inside tenant acme:', '  blank Contact (contacts): 1 row(s)'], undefined]);
+      expect(await db.row('newsletters', 22)).to.include({ Email: 'n22@example.com' });
+
+      const global = new RetentionCommand();
+      scope.tenant = undefined;
+      await global.execute({ yes: true });
+      expect(global.lines).to.deep.eq(['retention outside any tenant scope:', '  delete Newsletter (newsletters): 1 row(s)']);
+    });
+
+    it('privacy:retention across tenants is refused, with or without --yes, and writes nothing', async () => {
+      Object.assign(scope, { across: true, tenantModels: [Contact] });
+      await (await sqlite()).insert('contacts', [contact(6, 731)]);
+      for (const yes of [false, true]) {
+        process.exitCode = undefined;
+        const command = new RetentionCommand();
+        await command.execute({ yes });
+        expect([command.lines, command.errors, process.exitCode]).to.deep.eq([[], ['privacy: retention of tenant models runs inside one tenant: runInTenant(id, ...), --tenant <id> or a schedule with tenancy: each'], 1]);
+      }
+      expect(await (await sqlite()).row('contacts', 6)).to.include({ Handle: 'h6' });
+    });
+  });
+
   describe('in a spinajs run, two tenants', () => {
     let dir: string;
 
@@ -366,6 +494,13 @@ describe('privacy cli', function () {
       expect(notes).to.have.members(['acme ticket', 'globex ticket']);
     });
 
+    it('privacy:retention runs with --tenant <id> and is refused with --all-tenants <reason>', async () => {
+      expect(await spinajs('privacy:retention', '--tenant', 'acme', '-y')).to.eq('ran');
+      expect(process.exitCode).to.eq(undefined);
+      expect(await spinajs('privacy:retention', '--all-tenants', 'DSR-1', '-y')).to.eq('ran');
+      expect(process.exitCode).to.eq(1);
+    });
+
     it('privacy:export members 42 without --tenant prints the refusal and exits with code 1', async () => {
       const file = join(dir, 'none.json');
       expect(await spinajs('privacy:export', 'members', '42', '--out', file)).to.eq('ran');
@@ -404,17 +539,17 @@ console.log(JSON.stringify(out));
     for (const d of dirs) expect(d.split(/[\\/]/).slice(-5)).to.deep.equal(['@spinajs', 'privacy', 'lib', 'cli', 'commands']);
   });
 
-  it('finds the five commands: the first export of every built file is a command', () => {
+  it('finds the six commands: the first export of every built file is a command', () => {
     const dir = join(PKG_ROOT, 'lib', 'cli', 'commands');
     expect(existsSync(dir)).to.equal(true);
     const stdout = execFileSync(process.execPath, ['--input-type=module', '-e', FIRST_EXPORTS, dir], { cwd: PKG_ROOT, encoding: 'utf8' });
     const commands: unknown = JSON.parse(stdout.trim().split('\n').pop() ?? '{}');
     if (!isCommandMap(commands)) throw new Error(`unexpected output: ${stdout}`);
-    expect(Object.values(commands).map((n) => String(n).split(' ')[0]).sort()).to.deep.equal(['privacy:erase', 'privacy:export', 'privacy:forget-audit', 'privacy:map', 'privacy:plan']);
+    expect(Object.values(commands).map((n) => String(n).split(' ')[0]).sort()).to.deep.equal(['privacy:erase', 'privacy:export', 'privacy:forget-audit', 'privacy:map', 'privacy:plan', 'privacy:retention']);
   });
 
-  it('has the CLI start the ORM and the registry before the export, erase and forget-audit commands', () => {
-    for (const command of [PrivacyExportCommand, PrivacyEraseCommand, PrivacyForgetAuditCommand]) {
+  it('has the CLI start the ORM and the registry before the export, erase, forget-audit and retention commands', () => {
+    for (const command of [PrivacyExportCommand, PrivacyEraseCommand, PrivacyForgetAuditCommand, PrivacyRetentionCommand]) {
       const meta: unknown = Reflect.getMetadata(META_COMMAND, command);
       expect(meta, command.name).to.have.property('dependencies').that.deep.eq([Orm, PersonalDataRegistry]);
     }

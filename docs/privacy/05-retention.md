@@ -105,6 +105,9 @@ its `result.failed` names each failed model with its reason. The rows of a model
 already written: retention does not write them again, so their history stays until the listener's own store is
 repaired and cleaned (the next run tells it nothing about them).
 
+To run retention by hand, for example after a failed run, use `spinajs privacy:retention` (see
+[CLI commands](07-cli.md#privacyretention)).
+
 ## The schedule
 
 ```ts
