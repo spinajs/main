@@ -69,7 +69,7 @@ describe('the teams tenancy migration (sqlite, foreign keys enforced)', function
     for (const fk of opened) await fk.disconnect();
   });
 
-  it('runs outside the migration transaction, where SQLite honours PRAGMA foreign_keys', () => {
+  it('runs outside the migration transaction', () => {
     expect(new TeamsTenancy_2026_12_01_00_00_00().transaction).to.eq(false);
   });
 
@@ -92,24 +92,34 @@ describe('the teams tenancy migration (sqlite, foreign keys enforced)', function
     expect(await read(fk, 'PRAGMA foreign_keys')).to.deep.eq([{ foreign_keys: 1 }]);
   });
 
-  it('refuses to rebuild a teams table that holds a column, an index or a trigger of the app, and leaves it as it was', async () => {
-    const added = {
-      'column cost_center': 'ALTER TABLE teams ADD COLUMN cost_center TEXT',
-      'index teams_by_name': 'CREATE INDEX teams_by_name ON teams (name)',
-      'trigger teams_touch': 'CREATE TRIGGER teams_touch AFTER UPDATE ON teams BEGIN SELECT 1; END',
-      'view team_names': 'CREATE VIEW team_names AS SELECT id, name FROM teams',
-      'trigger groups_touch': 'CREATE TRIGGER groups_touch AFTER UPDATE ON groups BEGIN UPDATE teams SET updated_at = CURRENT_TIMESTAMP WHERE id = NEW.team_id; END',
-    };
-    for (const [what, sql] of Object.entries(added)) {
-      const fk = await seeded();
-      await run(fk, sql);
-      const before = await teams(fk);
+  it('keeps a column, an index and a trigger the app added to teams', async () => {
+    const fk = await seeded();
+    await run(fk, 'ALTER TABLE teams ADD COLUMN cost_center TEXT');
+    await run(fk, "UPDATE teams SET cost_center = 'cc-1' WHERE id = 't-1'");
+    await run(fk, 'CREATE INDEX teams_by_name ON teams (name)');
+    await run(fk, 'CREATE TRIGGER teams_touch AFTER UPDATE ON teams BEGIN SELECT 1; END');
+    const before = await teams(fk);
 
-      await expect(new TeamsTenancy_2026_12_01_00_00_00().up(fk), what).to.be.rejectedWith(NotSupported, what);
+    await new TeamsTenancy_2026_12_01_00_00_00().up(fk);
 
-      expect(await teams(fk), what).to.deep.eq(before);
-      expect(await read(fk, 'PRAGMA foreign_keys'), what).to.deep.eq([{ foreign_keys: 1 }]);
-    }
+    expect((await teams(fk)).map(({ tenant_id: _tenant, ...row }) => row)).to.deep.eq(before);
+    expect((await fk.tableIndexes('teams')).map((i) => i.name)).to.include('teams_by_name');
+    expect(await read(fk, `SELECT name FROM sqlite_master WHERE type = 'trigger' AND name = 'teams_touch'`)).to.deep.eq([{ name: 'teams_touch' }]);
+    expect(await read(fk, 'PRAGMA foreign_keys')).to.deep.eq([{ foreign_keys: 1 }]);
+  });
+
+  it('refuses a view that names teams, and leaves teams as it was', async () => {
+    const fk = await seeded();
+    await run(fk, 'CREATE VIEW team_names AS SELECT id, name FROM teams');
+    const before = await teams(fk);
+
+    await expect(new TeamsTenancy_2026_12_01_00_00_00().up(fk)).to.be.rejectedWith(
+      NotSupported,
+      'sqlite rebuilds teams by renaming a new table, which fails on view team_names that name it: drop them first and create them again after',
+    );
+
+    expect(await teams(fk)).to.deep.eq(before);
+    expect(await read(fk, 'PRAGMA foreign_keys')).to.deep.eq([{ foreign_keys: 1 }]);
   });
 
   it('leaves teams untouched and the keys enforced when a later statement fails', async () => {
@@ -121,7 +131,9 @@ describe('the teams tenancy migration (sqlite, foreign keys enforced)', function
     await expect(new TeamsTenancy_2026_12_01_00_00_00().up(fk)).to.be.rejected;
 
     expect(await teams(fk)).to.deep.eq(before);
-    expect(await read(fk, `SELECT name FROM sqlite_master WHERE name = 'teams__tenancy'`)).to.deep.eq([]);
+    expect(await read(fk, `SELECT name FROM sqlite_master WHERE name IN ('teams__tenancy', 'teams__rebuild')`)).to.deep.eq([]);
+    expect(((await read(fk, 'PRAGMA index_list(teams)')) as { origin: string }[]).filter((i) => i.origin === 'u')).to.have.length(1);
+    expect((await fk.tableInfo('teams')).map((c) => c.Name)).to.not.include('tenant_id');
     await expect(run(fk, `INSERT INTO teams (id, slug, name, created_at, updated_at) VALUES ('t-3', 'parent', 'Again', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`)).to.be.rejected;
     expect(await read(fk, 'PRAGMA foreign_keys')).to.deep.eq([{ foreign_keys: 1 }]);
   });
