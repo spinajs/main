@@ -102,3 +102,4 @@ export async function approveInvoice(invoiceId: string, approver: string): Promi
 - [Read auditing](03-read-auditing.md): `read` events of ORM models.
 - [Authentication events](05-authn.md): `security` events of `@spinajs/authn`.
 - [Message hooks](../queue/06-message-hooks.md): how `QueueAuditHook` runs around a message.
+- [`@spinajs/audit-workflow`](../audit-workflow/README.md): `action` events of workflow instances and steps.

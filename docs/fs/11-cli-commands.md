@@ -7,7 +7,7 @@ The package ships `spinajs fs-*` commands that run any provider operation from a
 1. The package config adds its compiled `cli` directory to `system.dirs.cli`. `@spinajs/cli` discovers the commands there.
 2. You run `spinajs <command> <fs> ...`; the first argument is a provider name.
 3. The `spinajs` binary runs every `Bootstrapper`, `FsBootstrapper` included, and boots the configuration.
-4. Each command calls `ensureProviders()`: it resolves `fsService` when the `'__file_provider_instance__'` map does not exist yet.
+4. Each command lists `fsService` in its `@Command` `dependencies`, so `@spinajs/cli` resolves it before it creates the command. An application that already resolved `fsService` gets the same instance back.
 5. The command calls the matching helper or provider method, eg. `fs-cp` calls `_copy(src, dst, fs, dstFs)`.
 6. Results go to the `fs` logger. Errors are logged with `Log.error` and **not** rethrown; the command sets `process.exitCode` to `1`.
 
@@ -53,17 +53,20 @@ Provider configuration is the same as for the application: see [Providers and co
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `fs-*` commands | `@Command(...)` classes extending `CliCommand` from `@spinajs/cli` | the 16 commands above | none | Write your own command in a directory listed in `system.dirs.cli`. `ensureProviders()` is not exported: resolve `fsService` yourself. |
+| `fs-*` commands | `@Command(...)` classes extending `CliCommand` from `@spinajs/cli` | the 16 commands above | none | Write your own command in a directory listed in `system.dirs.cli` and list `fsService` in its `dependencies`. |
 
 ### Custom command: disk usage of a directory
 
 ```ts sample
 import { Argument, CliCommand, Command } from '@spinajs/cli';
-import { DI } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
 import { fs, fsService, getFs } from '@spinajs/fs';
 
-@Command('fs-du', 'Prints the total size of a directory in a filesystem')
+@Command({
+  nameAndArgs: 'fs-du',
+  description: 'Prints the total size of a directory in a filesystem',
+  dependencies: [fsService],
+})
 @Argument('fs', true, 'Name of filesystem to use')
 @Argument('path', false, 'Directory to measure ( defaults to fs root )')
 export class FsDuCommand extends CliCommand {
@@ -71,8 +74,6 @@ export class FsDuCommand extends CliCommand {
   protected Log: Log;
 
   public async execute(fsName: string, path?: string): Promise<void> {
-    await DI.resolve(fsService);
-
     try {
       const total = await this.size(getFs(fsName), path ?? '/');
       this.Log.info(`${path ?? '/'} ( fs: ${fsName} ): ${total} bytes`);

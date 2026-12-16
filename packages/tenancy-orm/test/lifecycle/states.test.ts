@@ -2,13 +2,14 @@ import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { DbTimeSource, SqlDbTimeSource } from '@spinajs/durable';
-import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
+import { ConcurrencyConflict, InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import type { TestApp } from '@spinajs/testing';
 import { CachedTenantRegistry, TenantChangeBus, TenantSwitchDenied, TenantUnavailable, admitTenant, runInTenant, tenantRegistry } from '@spinajs/tenancy';
 
-import { TENANTS_TABLE, TenantLifecycle, TenantSeeder } from '../../src/index.js';
+import { DefaultTenantLifecycle, TENANTS_TABLE, TenantLifecycle, TenantSeeder } from '../../src/index.js';
 import { claimLifecycle } from '../../src/lifecycle/lease.js';
 import { requireRow, tenancyDriver, writeLifecycle } from '../../src/lifecycle/record.js';
+import type { TenantModel } from '../../src/models/TenantModel.js';
 import { clearTenants, seedTenant } from '../support/tenants.js';
 import { bootRowApp, seedLifecycle } from './support/app.js';
 import { LcCustomer } from './support/models.js';
@@ -32,6 +33,31 @@ class Held extends TenantSeeder {
 
   public async seed(): Promise<void> {
     await Held.hold?.();
+  }
+}
+
+/** A deletion claims the tenant and writes its record after resume() read the row, before resume's statement runs. */
+class DeletedMeanwhile extends DefaultTenantLifecycle {
+  public static pending = false;
+
+  protected override async admitSuspension(row: TenantModel, to: 'active' | 'suspended'): Promise<void> {
+    await super.admitSuspension(row, to);
+    if (to !== 'active' || !DeletedMeanwhile.pending) return;
+    DeletedMeanwhile.pending = false;
+    const lease = await claimLifecycle(row.id, () => Date.now());
+    await writeLifecycle(row.id, { ...row.lifecycleRecord(), operation: { kind: 'delete', done: [], startedAt: '2026-12-01T00:00:00.000Z', reason: 'contract ended' } }, lease.fence);
+    await lease.release();
+  }
+}
+
+/** An operation writes its record after suspend() read the row, before suspend's statement runs. */
+class ExportedMeanwhile extends DefaultTenantLifecycle {
+  protected override async admitSuspension(row: TenantModel, to: 'active' | 'suspended'): Promise<void> {
+    await super.admitSuspension(row, to);
+    if (to !== 'suspended') return;
+    const lease = await claimLifecycle(row.id, () => Date.now());
+    await writeLifecycle(row.id, { exports: [{ fs: 'exports', path: 'acme-1', at: '2026-12-01T00:00:00.000Z' }] }, lease.fence);
+    await lease.release();
   }
 }
 
@@ -180,6 +206,43 @@ describe('suspending and resuming a tenant', function () {
     release.open();
     expect((await provisioning).state).to.eq('active');
     expect((await requireRow('acme')).suspensionRecord()).to.eq(undefined);
+  });
+
+  for (const earlier of [false, true]) {
+    it(`refuses a resume when a deletion wrote its record after the resume read the row, and the deletion goes on${earlier ? ' (a record of an earlier export on the row)' : ''}`, async () => {
+      await seedTenant({ id: 'acme' });
+      if (earlier) {
+        const lease = await claimLifecycle('acme', () => Date.now());
+        await writeLifecycle('acme', { exports: [{ fs: 'exports', path: 'acme-final', at: '2026-12-01T00:00:00.000Z' }] }, lease.fence);
+        await lease.release();
+      }
+      await lifecycle.suspend('acme', 'unpaid');
+      DeletedMeanwhile.pending = true;
+
+      await expect(new DeletedMeanwhile().resume('acme')).to.be.rejectedWith(ConcurrencyConflict, 'the deletion of tenant "acme" started while it was resumed');
+      const row = await requireRow('acme');
+      expect([row.state, row.lifecycleRecord().operation?.kind, row.suspensionRecord()?.reason]).to.deep.eq(['suspended', 'delete', 'unpaid']);
+      await expect(admitTenant('acme')).to.be.rejectedWith(TenantUnavailable, 'is suspended');
+
+      await lifecycle.delete('acme', { reason: 'contract ended' });
+      expect((await requireRow('acme')).state).to.eq('deleted');
+    });
+  }
+
+  it('suspends while an operation writes its record after the suspension read the row', async () => {
+    await seedTenant({ id: 'acme' });
+    await new ExportedMeanwhile().suspend('acme', 'unpaid');
+    const row = await requireRow('acme');
+    expect([row.state, row.lifecycleRecord().exports?.length, row.suspensionRecord()?.reason]).to.deep.eq(['suspended', 1, 'unpaid']);
+  });
+
+  it('names a lifecycle record written by hand in another JSON form instead of asking for a retry', async () => {
+    await seedTenant({ id: 'acme' });
+    await lifecycle.suspend('acme', 'unpaid');
+    await (await tenancyDriver()).update().in(TENANTS_TABLE).update({ lifecycle: '{"migrated": ["Docs_2026_12_01_00_00_01"]}' }).where('id', 'acme');
+
+    await expect(lifecycle.resume('acme')).to.be.rejectedWith(InvalidOperation, 'is not in the form tenancy-orm writes');
+    expect((await requireRow('acme')).state).to.eq('suspended');
   });
 
   it('never resumes a tenant whose deletion started', async () => {

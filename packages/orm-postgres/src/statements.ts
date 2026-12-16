@@ -1,7 +1,9 @@
 import { Autoinject, Container, IContainer, Inject, NewInstance } from '@spinajs/di';
-import { IdentifierQuoter, NowExpression, OrmDriver, PolicyExistsStatement, RoleMembershipStatement, SessionSettingStatement, Wrap, qualifierOf } from '@spinajs/orm';
+import { InvalidArgument } from '@spinajs/exceptions';
+import { IdentifierQuoter, NowExpression, OrmDriver, SessionSettingStatement, Wrap, qualifierOf, PolicyExistsStatement, RoleMembershipStatement } from '@spinajs/orm';
 import type { IQueryStatement, IQueryStatementResult, QueryBuilder, SelectQueryBuilder, WhereBuilder, WrapStatement } from '@spinajs/orm';
 import { _columnWrap, SqlDateTimeWrapper, SqlInStatement, SqlJoinStatement, SqlLiteralQuoter } from '@spinajs/orm-sql';
+import { DateTime } from 'luxon';
 import pg from 'pg';
 import { policiesExist } from './catalog.js';
 import { hasSearchPathList, searchPathOf } from './search-path.js';
@@ -40,12 +42,51 @@ export class PostgresLiteralQuoter extends SqlLiteralQuoter {
     super(container);
   }
 
+  /**
+   * An array becomes an untyped array literal (`'{"a","b"}'`), not `ARRAY['a', 'b']`: postgres
+   * takes its element type from the column, as for a bound array, where `ARRAY[...]` is text[].
+   */
+  public quote(value: unknown): string {
+    if (Array.isArray(value)) {
+      return this.quoteString(`{${value.map((v) => this.arrayElement(v)).join(',')}}`);
+    }
+
+    return super.quote(value);
+  }
+
   protected quoteString(value: string): string {
     return pg.escapeLiteral(value);
   }
 
   protected quoteBoolean(value: boolean): string {
     return value ? 'TRUE' : 'FALSE';
+  }
+
+  /** Every element double-quoted, so its text goes to the element type's input as it is. */
+  protected arrayElement(value: unknown): string {
+    if (value === null || value === undefined) {
+      return 'NULL';
+    }
+
+    if (typeof value === 'object' && !(value instanceof Date) && !DateTime.isDateTime(value)) {
+      const kind = Array.isArray(value) ? 'a nested array' : `a value of type ${value.constructor?.name ?? 'object'}`;
+      throw new InvalidArgument(`cannot write ${kind} as an element of an SQL array literal`);
+    }
+
+    return `"${this.elementText(value).replace(/["\\]/g, '\\$&')}"`;
+  }
+
+  private elementText(value: unknown): string {
+    if (typeof value === 'string') {
+      return value;
+    }
+
+    if (value instanceof Date || DateTime.isDateTime(value)) {
+      return this.dateText(value);
+    }
+
+    // numbers, bigints and booleans have unquoted scalar literals, which are also their array element text
+    return super.quote(value);
   }
 }
 

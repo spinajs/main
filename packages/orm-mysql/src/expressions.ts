@@ -20,6 +20,11 @@ export class MySqlSqlExpressions extends SqlExpressions {
     return { sql: `CAST(${left} AS BINARY) = CAST(${right.sql} AS BINARY)`, bindings: [...right.bindings] };
   }
 
+  // a zero day or month, which a relaxed sql_mode stores, reads as null
+  public readableDatetime(expression: string): string {
+    return `(${expression} IS NOT NULL AND DAYOFMONTH(${expression}) <> 0 AND MONTH(${expression}) <> 0)`;
+  }
+
   // UTC_TIMESTAMP, not UNIX_TIMESTAMP(NOW()): mapping a session-local time back to epoch is off by an hour inside a repeated DST hour
   public epochMillis(): string {
     return "TIMESTAMPDIFF(MICROSECOND, '1970-01-01 00:00:00', UTC_TIMESTAMP(3)) DIV 1000";

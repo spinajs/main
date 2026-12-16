@@ -1,20 +1,17 @@
 import { createHash } from 'node:crypto';
+import { DI } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation, ResourceDuplicated } from '@spinajs/exceptions';
-import { MIGRATION_TABLE_NAME, MigrationRunner, extractModelDescriptor } from '@spinajs/orm';
-import type { IDriverOptions, Orm, OrmDriver } from '@spinajs/orm';
+import { MIGRATION_TABLE_NAME, MigrationRunner, extractMigrationDescriptor, extractModelDescriptor } from '@spinajs/orm';
+import type { IDriverOptions, MigrationResolveAction, Orm, OrmDriver } from '@spinajs/orm';
 
-import { TenantModel } from '../models/TenantModel.js';
+import { TENANT_MODEL } from '../models/TenantModel.js';
 import { refreshPlacedColumns } from '../placed-columns.js';
+import { askSchemaDriver, askSchemaDriverAsync, isolationSchemasOf } from '../placed-read.js';
 import { placementName, tenantRouter } from '../placements.js';
-import { tenantModelOf } from '../registry.js';
+import { TenantModels } from '../tenant-models.js';
 
 const PLAIN_ID = /^[a-z0-9_]{1,61}$/;
-const RESERVED = new Set(['public', 'information_schema']);
 const PAGE = 500;
-
-export const TENANT_SCHEMA_PATTERN = /^[a-z_][a-z0-9_]{0,62}$/;
-
-const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 /**
  * The schema of tenant `id`: an unquoted PostgreSQL name of at most 63 bytes, the same for the same id. The
@@ -35,19 +32,13 @@ export function placedBaseDrivers(orm: Orm): OrmDriver[] {
   });
 }
 
-function sharedSchemas(driver: OrmDriver): string[] {
-  const extra: unknown = driver.Options.Options;
-  const schema: unknown = isRecord(extra) ? extra.Schema : undefined;
-  if (typeof schema === 'string') return [schema];
-  return Array.isArray(schema) ? schema.filter((s): s is string => typeof s === 'string') : ['public'];
-}
-
+/** The driver of every base judges the name: a base whose driver has no schema operations refuses it (TEN006). */
 export function checkTenantSchema(schema: string, bases: readonly OrmDriver[]): void {
-  if (!TENANT_SCHEMA_PATTERN.test(schema) || schema.startsWith('pg_') || RESERVED.has(schema)) {
-    throw new InvalidArgument(`tenancy-orm: "${schema}" is not a schema name a tenant can have (a-z, 0-9 and "_", at most 63, not pg_*, public or information_schema)`, 'placement');
-  }
+  if (bases.length === 0) throw new InvalidArgument(`tenancy-orm: no schema-mode connection can judge the schema name "${schema}"`, 'placement');
   for (const base of bases) {
-    if (sharedSchemas(base).includes(schema)) throw new InvalidArgument(`tenancy-orm: "${schema}" is the shared schema of connection ${base.Options.Name}`, 'placement');
+    if (isolationSchemasOf(base).includes(schema)) throw new InvalidArgument(`tenancy-orm: "${schema}" is the shared schema of connection ${base.Options.Name}`, 'placement');
+    const refusal = askSchemaDriver(base, () => base.schemaNameRefusal(schema));
+    if (refusal !== undefined) throw new InvalidArgument(`tenancy-orm: "${schema}" is not a schema name a tenant can have on connection ${base.Options.Name} (${refusal})`, 'placement');
   }
 }
 
@@ -56,7 +47,7 @@ export async function assertSchemaFree(id: string, schema: string): Promise<void
   let after = '';
   // spinajs-orm-ignore ORM102: deliberate paging, one query per PAGE tenants
   for (;;) {
-    const rows = await TenantModel.query().whereNotNull('placement').where('id', '>', after).orderBy('id').take(PAGE);
+    const rows = await DI.resolve(TENANT_MODEL).query().whereNotNull('placement').where('id', '>', after).orderBy('id').take(PAGE);
     const holder = rows.find((row) => row.id !== id && row.state !== 'deleted' && row.placement?.schema === schema);
     if (holder !== undefined) throw new ResourceDuplicated(`tenancy-orm: the schema "${schema}" is the placement of tenant "${holder.id}"`);
     const last = rows.at(-1);
@@ -69,8 +60,7 @@ export const migrationConnectionName = (base: string, schema: string): string =>
 
 // The tenant schema alone on the search path: the run creates its tracking table there and cannot see the shared one.
 function migrationOptions(base: OrmDriver, name: string, schema: string): IDriverOptions {
-  const extra: unknown = base.Options.Options;
-  return { ...base.Options, Name: name, Replicas: undefined, DefaultConnection: false, Options: { ...(isRecord(extra) ? extra : {}), Schema: [schema] } };
+  return askSchemaDriver(base, () => base.optionsForSchemas([schema], { ...base.Options, Name: name, Replicas: undefined, DefaultConnection: false }));
 }
 
 export interface SchemaMigration {
@@ -82,18 +72,13 @@ export interface SchemaMigration {
 
 /** The tables of the schema-mode models on `base`: the only tables a tenant schema may share a name with the shared schema. */
 export function placedTablesOf(orm: Orm, base: OrmDriver): string[] {
+  const models = DI.resolve(TenantModels);
   return orm.Models.flatMap((info) => {
     const descriptor = extractModelDescriptor(info.type);
     const driver = descriptor?.Connection ? orm.Connections.get(descriptor.Connection) : undefined;
-    const placed = tenantModelOf(info.type)?.isolation === 'schema';
+    const placed = models.isolationOf(info.type) === 'schema';
     return placed && driver?.Options.Name === base.Options.Name && descriptor?.TableName ? [descriptor.TableName] : [];
   });
-}
-
-// pg_class, not information_schema.tables: the latter lists only relations the current role holds a privilege on.
-export async function tableNames(base: OrmDriver, schema: string): Promise<string[]> {
-  const rows: unknown = await base.schema().raw(`SELECT c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = ? AND c.relkind IN ('r', 'p', 'v', 'm', 'f')`, [schema]);
-  return Array.isArray(rows) ? rows.flatMap((row: unknown) => (isRecord(row) && typeof row.name === 'string' ? [row.name] : [])) : [];
 }
 
 /**
@@ -102,10 +87,11 @@ export async function tableNames(base: OrmDriver, schema: string): Promise<strin
  * shared one. The schema-mode tables and the migration bookkeeping are expected there.
  */
 export async function sharedCopiesIn(orm: Orm, base: OrmDriver, schema: string): Promise<string[]> {
-  const shared = new Set((await Promise.all(sharedSchemas(base).map((s) => tableNames(base, s)))).flat());
+  const tablesIn = (s: string): Promise<ReadonlySet<string>> => askSchemaDriverAsync(base, () => base.tablesIn(s));
+  const shared = new Set((await Promise.all(isolationSchemasOf(base).map(tablesIn))).flatMap((tables) => [...tables]));
   const expected = new Set(placedTablesOf(orm, base));
   const bookkeeping = base.Options.Migration?.Table ?? MIGRATION_TABLE_NAME;
-  return (await tableNames(base, schema)).filter((name) => shared.has(name) && !expected.has(name) && name !== bookkeeping && !name.startsWith(`${bookkeeping}_`)).sort();
+  return [...(await tablesIn(schema))].filter((name) => shared.has(name) && !expected.has(name) && name !== bookkeeping && !name.startsWith(`${bookkeeping}_`)).sort();
 }
 
 /** Runs the `PerPlacement` migrations of every placed connection in `schema`, one connection after the other. */
@@ -149,4 +135,20 @@ export async function releaseTenantConnections(orm: Orm, tenant: string): Promis
     removed.push(name);
   }
   return removed;
+}
+
+/** Records the outcome of the FAILED `PerPlacement` migration `name` in `schema`. */
+export async function resolveTenantMigration(orm: Orm, schema: string, name: string, action: MigrationResolveAction): Promise<void> {
+  const migration = orm.Migrations.find((m) => m.name === name);
+  const descriptor = migration === undefined ? undefined : extractMigrationDescriptor(migration.type);
+  const base = descriptor?.Connection ? orm.Connections.get(descriptor.Connection) : undefined;
+  if (base === undefined || descriptor?.PerPlacement !== true) throw new InvalidArgument(`tenancy-orm: ${name} is not a PerPlacement migration of this application`, 'name');
+
+  const connection = migrationConnectionName(base.Options.Name, schema);
+  orm.addConnection(connection, migrationOptions(base, connection, schema));
+  try {
+    await new MigrationRunner(orm).resolve(name, action, { connection: base.Options.Name, placement: connection });
+  } finally {
+    await orm.removeConnection(connection);
+  }
 }

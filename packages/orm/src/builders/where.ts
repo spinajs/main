@@ -7,7 +7,7 @@ import { WhereBoolean, SqlOperator } from '../enums.js';
 import type { Op } from '../enums.js';
 import { RelationType } from '../interfaces.js';
 import type { IWhereBuilder, ISelectQueryBuilder, IRelationDescriptor, WhereBranch } from '../interfaces.js';
-import { BetweenStatement, ExactlyStatement, ExistsQueryStatement, InQueryStatement, InSetStatement, InStatement, StartsWithStatement, RawQueryStatement, WhereQueryStatement, WhereStatement, Wrap, LazyQueryStatement, ColumnCompareStatement, SessionSettingStatement, RoleMembershipStatement, PolicyExistsStatement } from '../statements.js';
+import { BetweenStatement, ExactlyStatement, ExistsQueryStatement, InQueryStatement, InSetStatement, InStatement, StartsWithStatement, RawQueryStatement, WhereQueryStatement, WhereStatement, Wrap, LazyQueryStatement, ColumnCompareStatement, SessionSettingStatement, ReadableDatetimeStatement, RoleMembershipStatement, PolicyExistsStatement } from '../statements.js';
 import type { ConcatExpression, IQueryStatement, OuterColumn, PolicyFilter } from '../statements.js';
 import type { ModelDataWithRelationDataSearchable, PickRelations, Unbox, WhereFunction } from '../types.js';
 import type { ModelBase } from '../model.js';
@@ -744,6 +744,10 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
 
   public whereExactly(column: string, value: string): this {
     return this.pushStatement(this._container.resolve<ExactlyStatement>(ExactlyStatement, [column, value, this.TableAlias, this._model]));
+  }
+
+  public whereReadableDatetime(column: string): this {
+    return this.pushStatement(this._container.resolve<ReadableDatetimeStatement>(ReadableDatetimeStatement, [column, this.TableAlias, this._model]));
   }
 
   public clearWhere() {

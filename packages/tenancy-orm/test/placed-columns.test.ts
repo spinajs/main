@@ -32,7 +32,7 @@ describe('columns of a schema-mode model', function () {
   before(async () => {
     placed = await bootPlacedApp();
     await seedTenant({ id: 'acme', placement: { kind: 'schema', schema: 't_acme' } });
-    await provisionSchema(placed.orm, placed.base, 't_acme');
+    await provisionSchema(placed.orm, placed.base, 't_acme', 'acme');
   });
 
   after(async () => {
@@ -94,17 +94,31 @@ describe('columns of a schema-mode model', function () {
 
   it('opens a tenant connection while a refresh runs, without waiting for it', async () => {
     await seedTenant({ id: 'globex', placement: { kind: 'schema', schema: 't_globex' } });
-    await provisionSchema(placed.orm, placed.base, 't_globex');
+    await provisionSchema(placed.orm, placed.base, 't_globex', 'globex');
     await refreshPlacedColumns('t_acme');
 
-    let refreshed = false;
-    const refresh = (async () => {
-      await refreshPlacedColumns('t_acme');
-      refreshed = true;
-    })();
-    await inTenant('globex', () => PlacedInvoice.where('Id', '>', 0));
-    expect(refreshed).to.equal(false);
-    await refresh;
+    // The refresh reads no column until the open finished: an open that waited for it would time out here.
+    let release = (): void => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const tableInfo = placed.base.tableInfo.bind(placed.base);
+    placed.base.tableInfo = async (name, schema) => {
+      await gate;
+      return tableInfo(name, schema);
+    };
+    try {
+      let refreshed = false;
+      const refresh = (async () => {
+        await refreshPlacedColumns('t_acme');
+        refreshed = true;
+      })();
+      await inTenant('globex', () => PlacedInvoice.where('Id', '>', 0));
+      expect(refreshed).to.equal(false);
+      release();
+      await refresh;
+    } finally {
+      placed.base.tableInfo = tableInfo;
+      release();
+    }
   });
 });
 
@@ -113,9 +127,9 @@ describe('columns of a schema-mode model, on a base connection with two shared s
   let placed: PlacedApp;
 
   before(async () => {
-    placed = await bootPlacedApp({}, ['td5_shared_b']);
+    placed = await bootPlacedApp({}, {}, {}, ['td5_shared_b']);
     await seedTenant({ id: 'acme', placement: { kind: 'schema', schema: 't_acme' } });
-    await provisionSchema(placed.orm, placed.base, 't_acme');
+    await provisionSchema(placed.orm, placed.base, 't_acme', 'acme');
   });
 
   after(async () => {
@@ -142,7 +156,7 @@ describe('columns of a schema-mode model, when the process starts', function () 
     placed = await bootPlacedApp();
     await seedTenant({ id: 'idle', state: 'suspended', placement: { kind: 'schema', schema: 't_idle' } });
     await seedTenant({ id: 'acme', placement: { kind: 'schema', schema: 't_acme' } });
-    await provisionSchema(placed.orm, placed.base, 't_acme');
+    await provisionSchema(placed.orm, placed.base, 't_acme', 'acme');
   });
 
   after(async () => {

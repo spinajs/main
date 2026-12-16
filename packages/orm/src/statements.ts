@@ -897,6 +897,31 @@ export abstract class ExactlyStatement extends QueryStatement {
 }
 
 /**
+ * `column` holds a datetime the driver reads back as a valid date; NULL does not. Each dialect writes its
+ * `SqlExpressions.readableDatetime()`, which names the stored values its converter cannot read.
+ */
+@NewInstance()
+export abstract class ReadableDatetimeStatement extends QueryStatement {
+  protected _column: string;
+  protected _model?: Constructor<ModelBase>;
+  protected _isAggregate: boolean;
+
+  public get IsAggregate(): boolean {
+    return this._isAggregate;
+  }
+
+  constructor(column: string, tableAlias: string, model?: Constructor<ModelBase>) {
+    super(tableAlias);
+
+    this._column = column || '';
+    this._model = model;
+    this._isAggregate = isAggregateColumn(model, this._column);
+  }
+
+  public abstract build(): IQueryStatementResult;
+}
+
+/**
  * Delimiter a `@Set()` column is stored with. Must agree with the SetValueConverter,
  * which joins on it.
  */
