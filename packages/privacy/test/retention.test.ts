@@ -7,11 +7,12 @@ import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { CaptureReadScope, DeleteQueryBuilder, Orm, QueryMiddleware, SelectQueryBuilder, UpdateQueryBuilder, WriteObserver } from '@spinajs/orm';
 import type { CaptureInterest, CapturedWrite, ModelBaseClass, OrmDriver, QueryBuilder } from '@spinajs/orm';
+import { getScheduleDeclarations } from '@spinajs/scheduler';
 import { runAcrossTenants } from '@spinajs/tenancy';
 
 import { NoPersonalDataScope, PersonalDataScope, PrivacyConfigError, PrivacyListener, RetentionFailed, applyRetention } from '../src/index.js';
 import type { PrivacyEvent, RetentionResult } from '../src/index.js';
-import { PrivacyRetentionTask } from '../src/scheduler.js';
+import { PRIVACY_RETENTION_SCHEDULE, PrivacyRetentionTask } from '../src/scheduler.js';
 import { NewsletterLink, NewsletterTag, RemoteTag } from './models/erase.js';
 import { CallLog, Contact, RemoteSubscriptionNote, SubscriberTag, Subscription, SubscriptionNote } from './models/retention.js';
 import { boot, shutdown } from './support/db.js';
@@ -446,6 +447,29 @@ describe('retention and the tenant scope', function () {
     await seed({ contacts: [contact(1, EXPIRED)] });
     await expect(retain()).to.be.rejectedWith(PrivacyConfigError, /import @spinajs\/privacy\/tenancy/);
     expect(await row('contacts', 1)).to.include({ Handle: 'h1' });
+  });
+});
+
+describe('the retention schedule', function () {
+  this.timeout(30000);
+
+  before(async () => {
+    await boot({ extra: Contact });
+    await seed({ contacts: [contact(1, ago(800))] });
+  });
+  after(shutdown);
+
+  it('is declared daily on the leader', () => {
+    const declared = getScheduleDeclarations().find((d) => d.name === PRIVACY_RETENTION_SCHEDULE);
+    expect(PRIVACY_RETENTION_SCHEDULE).to.eq('privacy.retention');
+    expect(declared?.options).to.deep.eq({ every: '24h', runOn: 'leader', overlap: 'skip', misfire: 'run-once' });
+  });
+
+  it('runs the global models and puts the result on the run', async () => {
+    const results: unknown[] = [];
+    const out = await new PrivacyRetentionTask().execute({ result: (data: unknown): void => void results.push(data) });
+    expect(out.blanked).to.include({ Contact: 1 });
+    expect(results).to.deep.eq([out]);
   });
 });
 

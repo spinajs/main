@@ -9,6 +9,7 @@ import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 
 import { PersonalDataRegistry, PersonalDataScope } from '../../src/index.js';
+import { AUDIT_MODELS, AUDIT_TABLES } from '../models/audit.js';
 import { ERASE_MODELS, ERASE_TABLES, REMOTE_MODELS, REMOTE_TABLES, THIRD_MODELS, THIRD_TABLES } from '../models/erase.js';
 import { GRAPH_MODELS, GRAPH_TABLES } from '../models/graph.js';
 import { REFUSED_TABLES } from '../models/refused.js';
@@ -31,7 +32,7 @@ export const CONFIG = {
 };
 
 /** Applies a decorator of `@spinajs/orm` by hand: its factories return `any`, which no-unsafe-call refuses to call. */
-function applyDecorator(decorator: unknown, target: object): void {
+export function applyDecorator(decorator: unknown, target: object): void {
   if (typeof decorator !== 'function') throw new TypeError('applyDecorator: not a decorator');
   Reflect.apply(decorator, undefined, [target]);
 }
@@ -39,7 +40,7 @@ function applyDecorator(decorator: unknown, target: object): void {
 export interface BootOptions {
   /** Create the tables and read their info; default true. Without them the ORM knows only the declared columns. */
   readonly tables?: boolean;
-  /** Models of `models/refused.ts`, `models/graph.ts`, `models/keys.ts`, `models/erase.ts`, `models/tenancy.ts` or `models/retention.ts` loaded in this boot only. */
+  /** Models of `models/refused.ts`, `models/graph.ts`, `models/keys.ts`, `models/erase.ts`, `models/tenancy.ts`, `models/retention.ts` or `models/audit.ts` loaded in this boot only. */
   readonly extra?: ModelBaseClass | readonly ModelBaseClass[];
   /** Merged into the test configuration. */
   readonly config?: Readonly<Record<string, unknown>>;
@@ -71,7 +72,7 @@ export async function boot(options: BootOptions = {}): Promise<PersonalDataRegis
   if (options.tables !== false) {
     const driver = orm.Connections.get('sqlite');
     if (!driver) throw new Error('boot: no sqlite connection');
-    for (const [table, columns] of Object.entries({ ...TABLES, ...GRAPH_TABLES, ...ERASE_TABLES, ...RETENTION_TABLES })) {
+    for (const [table, columns] of Object.entries({ ...TABLES, ...GRAPH_TABLES, ...ERASE_TABLES, ...RETENTION_TABLES, ...AUDIT_TABLES })) {
       await driver.schema().createTable(table, (t) => {
         t.int('Id').primaryKey().autoIncrement();
         columns(t);
