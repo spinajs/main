@@ -2,8 +2,7 @@ import { AuthzAdminFailure } from '@spinajs/authz';
 import { sortedUnique } from '@spinajs/util';
 
 import { ASSIGNMENT_COLUMN_WIDTHS } from './columns.js';
-
-const SEPARATOR = ',';
+import { TAG_SEPARATOR as SEPARATOR } from './tag-separator.js';
 
 /**
  * Tags as stored: sorted, deduplicated, wrapped in commas (`,a,b,`) so SQL can match one

@@ -1,6 +1,8 @@
 import 'mocha';
 import { expect } from 'chai';
-import type { DecisionRequest, ResourceRef } from '@spinajs/authz';
+import { DecisionLog } from '@spinajs/authz';
+import type { DecisionRecord, DecisionRequest, ResourceRef } from '@spinajs/authz';
+import { DI } from '@spinajs/di';
 import { BaseController, BasePath, Get, Ok, Req } from '@spinajs/http';
 import type { Request } from '@spinajs/http';
 import { FakeAdapter } from '@spinajs/authz-testing';
@@ -165,5 +167,58 @@ describe('AccessPolicy conditional allow (M1)', function () {
     expect(adapter.loads).to.have.length(1);
 
     expect((await get('either/i1', 'alice')).body).to.deep.eq({ allowed: true, residual: 'true' });
+  });
+});
+
+const logged: DecisionRecord[] = [];
+
+class RecordingDecisionLog extends DecisionLog {
+  public write(records: DecisionRecord[]): Promise<void> {
+    logged.push(...records);
+    return Promise.resolve();
+  }
+}
+
+describe('AccessPolicy conditional allow with a decision log', function () {
+  this.timeout(30000);
+
+  const L = 'cond-log';
+  let app: TestApp;
+  let domain: TestDomain;
+  let unregisterSource: () => void;
+
+  @BasePath('cond-log')
+  class LoggedRoutes extends BaseController {
+    @Get('memos/:id')
+    @Access('memo:read', { domain: L, resource: byParam('memo') })
+    public read(@Req() req: Request) {
+      return decision(req);
+    }
+  }
+
+  before(async () => {
+    unregisterSource = registerHeaderSource();
+    DI.register(RecordingDecisionLog).as(DecisionLog);
+    app = await startApp({ controllers: [LoggedRoutes], config: { 'authz.decisionLog': { mode: 'all', allowSampleRate: 0, batch: { size: 1, flushMs: 10 } } } });
+    domain = await createDomain(L, { permissions, model: { votes } });
+  });
+
+  after(async () => {
+    await domain?.dispose();
+    await stopApp();
+    DI.unregister(RecordingDecisionLog);
+    DI.uncache(RecordingDecisionLog);
+    DI.uncache(DecisionLog);
+    unregisterSource();
+  });
+
+  it('answers a row no adapter can load with a 403 that names no decision: the logged id is the conditional allow', async () => {
+    const res = await app.request().get('/cond-log/memos/m1').set('x-user', 'alice');
+
+    expect(res.status).to.eq(403);
+    expect(res.body).to.have.nested.property('reason.code', 'unknown_resource');
+    expect(res.body).to.not.have.property('decisionId');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(logged.map((r) => r.allowed)).to.deep.eq([true]);
   });
 });

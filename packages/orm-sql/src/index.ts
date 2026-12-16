@@ -3,7 +3,7 @@ import { SqlTableAliasCompiler, SqlSelectQueryCompiler, SqlUpdateQueryCompiler, 
 import { SqlDatetimeValueConverter, SqlSetConverter, SqlBooleanValueConverter, SqlTimeValueConverter } from './converters.js';
 import { SetValueConverter, ColumnCompareStatement, ColumnConditionStatement, GroupByStatement, DateTimeWrapper, DateWrapper, TextWrapper, OrmDriver, InStatement, InQueryStatement, RawQueryStatement, SqlExpressions, BetweenStatement, WhereStatement, ColumnStatement, ColumnMethodStatement, ExistsQueryStatement, ColumnRawStatement, WhereQueryStatement, SelectQueryCompiler, UpdateQueryCompiler, DeleteQueryCompiler, InsertQueryCompiler, TableQueryCompiler, OrderByQueryCompiler, JoinStatement, IndexQueryCompiler, WithRecursiveStatement, ForeignKeyQueryCompiler, TableAliasCompiler, DatetimeValueConverter, DropTableCompiler, QueryContext, Builder, BooleanValueConverter, LazyQueryStatement, TimeValueConverter, InSetStatement, StartsWithStatement, ExactlyStatement, RawSchemaQueryCompiler, DropViewCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, SessionSettingsQueryCompiler, SessionSettingStatement, CreatePolicyCompiler, DropPolicyCompiler, RowSecurityCompiler, StreamNotSupported, QueryBuilder, recordStatement, statementRecording, trackRawSql, isExplainable, asExecutionBuild } from '@spinajs/orm';
 import type { ICompilerOutput } from '@spinajs/orm';
-import { SqlInStatement, SqlRawStatement, SqlBetweenStatement, SqlWhereStatement, SqlColumnStatement, SqlColumnMethodStatement, SqlExistsQueryStatement, SqlInQueryStatement, SqlColumnRawStatement, SqlWhereQueryStatement, SqlColumnCompareStatement, SqlColumnConditionStatement, SqlJoinStatement, SqlWithRecursiveStatement, SqlGroupByStatement, SqlDateTimeWrapper, SqlDateWrapper, SqlTextWrapper, SqlLazyQueryStatement, SqlInSetStatement, SqlStartsWithStatement, SqlExactlyStatement, UnsupportedSessionSettingStatement } from './statements.js';
+import { SqlInStatement, SqlRawStatement, SqlBetweenStatement, SqlWhereStatement, SqlColumnStatement, SqlColumnMethodStatement, SqlExistsQueryStatement, SqlInQueryStatement, SqlColumnRawStatement, SqlWhereQueryStatement, SqlColumnCompareStatement, SqlColumnConditionStatement, SqlJoinStatement, SqlWithRecursiveStatement, SqlGroupByStatement, SqlDateTimeWrapper, SqlDateWrapper, SqlTextWrapper, SqlLazyQueryStatement, SqlInSetStatement, SqlStartsWithStatement, SqlExactlyStatement, SqlReadableDatetimeStatement, UnsupportedSessionSettingStatement } from './statements.js';
 import { Perf } from '@spinajs/log-common';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { markSpanErrorType } from '@spinajs/tracing';
@@ -238,6 +238,7 @@ export abstract class SqlDriver extends OrmDriver {
     this.Container.register(SqlInSetStatement).as(InSetStatement);
     this.Container.register(SqlStartsWithStatement).as(StartsWithStatement);
     this.Container.register(SqlExactlyStatement).as(ExactlyStatement);
+    this.Container.register(SqlReadableDatetimeStatement).as(ReadableDatetimeStatement);
 
 
     this.Container.register(SqlRawSchemaQueryCompiler).as(RawSchemaQueryCompiler);

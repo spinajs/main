@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
+import { DI } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation, ResourceDuplicated } from '@spinajs/exceptions';
 import { MIGRATION_TABLE_NAME, MigrationRunner, extractModelDescriptor } from '@spinajs/orm';
 import type { IDriverOptions, Orm, OrmDriver } from '@spinajs/orm';
 
-import { TenantModel } from '../models/TenantModel.js';
+import { TENANT_MODEL } from '../models/TenantModel.js';
 import { refreshPlacedColumns } from '../placed-columns.js';
 import { placementName, tenantRouter } from '../placements.js';
 import { tenantModelOf } from '../registry.js';
@@ -56,7 +57,7 @@ export async function assertSchemaFree(id: string, schema: string): Promise<void
   let after = '';
   // spinajs-orm-ignore ORM102: deliberate paging, one query per PAGE tenants
   for (;;) {
-    const rows = await TenantModel.query().whereNotNull('placement').where('id', '>', after).orderBy('id').take(PAGE);
+    const rows = await DI.resolve(TENANT_MODEL).query().whereNotNull('placement').where('id', '>', after).orderBy('id').take(PAGE);
     const holder = rows.find((row) => row.id !== id && row.state !== 'deleted' && row.placement?.schema === schema);
     if (holder !== undefined) throw new ResourceDuplicated(`tenancy-orm: the schema "${schema}" is the placement of tenant "${holder.id}"`);
     const last = rows.at(-1);

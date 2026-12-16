@@ -92,7 +92,7 @@ function parsed(row: AuthzDecisionLogEntry, column: 'model_versions' | 'inputs' 
   }
 }
 
-function recordOf(row: AuthzDecisionLogEntry): DecisionRecord {
+export function recordOf(row: AuthzDecisionLogEntry): DecisionRecord {
   const record: DecisionRecord = {
     id: row.id,
     at: row.at.toJSDate().toISOString(),

@@ -1,4 +1,4 @@
-import { AsyncService } from '@spinajs/di';
+import { AsyncService, Class, Token } from '@spinajs/di';
 import { AddHelpTextPosition, Command, CommandOptions, HelpConfiguration } from 'commander';
 
 export interface ICommand {
@@ -57,6 +57,12 @@ export interface ICommand {
    * Customize help formatting (commander `configureHelp`).
    */
   configureHelp?: HelpConfiguration;
+
+  /**
+   * Resolved in this order before the command is created and before any `CliCommandHook` runs: a service the command
+   * needs started but never reads, such as `Orm` for a command that only uses models.
+   */
+  dependencies?: Array<Class<unknown> | Token<unknown>>;
 }
 
 export interface IOption {

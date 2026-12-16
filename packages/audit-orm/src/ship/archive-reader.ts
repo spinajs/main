@@ -33,6 +33,14 @@ export class ArchiveAuditReader extends TableAuditReader {
     return super.redact(trail, subject, source === undefined ? undefined : named(source));
   }
 
+  override redactDataSubject(trail: TrailConfig, dataSubject: string, source?: string): Promise<number> {
+    return super.redactDataSubject(trail, dataSubject, source === undefined ? undefined : named(source));
+  }
+
+  override redactSubjects(trail: TrailConfig, type: string, ids: readonly string[], source?: string): Promise<ReadonlyMap<string, number>> {
+    return super.redactSubjects(trail, type, ids, source === undefined ? undefined : named(source));
+  }
+
   override prune(trail: TrailConfig, before: Date, source?: string): Promise<number> {
     return super.prune(trail, before, source === undefined ? undefined : named(source));
   }

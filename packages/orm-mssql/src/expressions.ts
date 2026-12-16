@@ -20,6 +20,11 @@ export class MsSqlSqlExpressions extends SqlExpressions {
     return { sql: `(${left} = ${right.sql} COLLATE Latin1_General_BIN2 AND LEN(${left} + 'x') = LEN(${right.sql} + 'x'))`, bindings: [...right.bindings, ...right.bindings] };
   }
 
+  // datetime2 and datetimeoffset hold no value outside the range the converter reads.
+  public readableDatetime(expression: string): string {
+    return `${expression} IS NOT NULL`;
+  }
+
   public epochMillis(): string {
     return "DATEDIFF_BIG(MILLISECOND, '19700101', SYSUTCDATETIME())";
   }

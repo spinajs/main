@@ -5,21 +5,23 @@ import { DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
 import { fixtureDsl, testHost, userPrincipal } from '@spinajs/authz-testing';
 import type { HarnessSession, QueueMessage, SetupContext, World } from '@spinajs/authz-testing';
+import { UNATTENDED } from '@spinajs/authz';
 import type { AuthzService, Principal } from '@spinajs/authz';
 import { QueueHeaders, QueueMessageHook } from '@spinajs/queue';
 import type { IQueueMessage } from '@spinajs/queue';
 import { runInTenant, tenantScope } from '@spinajs/tenancy';
 import type { TenantScope } from '@spinajs/tenancy';
-import { TenantQueueHook } from '@spinajs/tenancy/queue';
+import { TenantInitiatorQueueHook, TenantQueueHook } from '@spinajs/tenancy/queue';
 
-import { AuthzQueueHook } from '../src/index.js';
+import { AuthzQueueHook, InitiatorPrincipalFactory } from '../src/index.js';
+import type { Initiator } from '../src/index.js';
 import { queueHarness } from './support/queue-harness.js';
 
 // The import registers the tenant hook for every suite of this run; the chain test registers a traced subclass instead.
 DI.unregister(TenantQueueHook);
 
 const { combine, staticModel } = fixtureDsl;
-const alice = userPrincipal('alice');
+const alice = userPrincipal('alice', { attributes: { tenants: ['acme'] } });
 
 const world: World = {
   permissions: [],
@@ -71,6 +73,13 @@ class TracedTenantHook extends TenantQueueHook {
   }
 }
 
+class TracedTenantInitiatorHook extends TenantInitiatorQueueHook {
+  public override aroundHandle<T>(message: IQueueMessage, next: () => Promise<T>): Promise<T> {
+    trace.push('tenantInitiator.aroundHandle');
+    return super.aroundHandle(message, next);
+  }
+}
+
 class TracedAuthzHook extends AuthzQueueHook {
   public override async beforeEmit(message: IQueueMessage): Promise<void> {
     trace.push('authz.beforeEmit');
@@ -80,6 +89,13 @@ class TracedAuthzHook extends AuthzQueueHook {
   public override aroundHandle<T>(message: IQueueMessage, next: () => Promise<T>): Promise<T> {
     trace.push('authz.aroundHandle');
     return super.aroundHandle(message, next);
+  }
+}
+
+// The stamp carries no attributes, and TenantInitiatorQueueHook asks whether the initiator may still enter the tenant.
+class ReloadingInitiators extends InitiatorPrincipalFactory {
+  public principalOf(initiator: Initiator): Promise<Principal> {
+    return Promise.resolve(initiator.type === alice.type && initiator.id === alice.id ? alice : UNATTENDED);
   }
 }
 
@@ -142,28 +158,36 @@ describe('AuthzQueueHook in the hook chain', () => {
     trace.length = 0;
     inApp.length = 0;
     // Registered innermost first: only `order` can put them in the chain's order.
-    const chain: Class<QueueMessageHook>[] = [AppHook, TracedAuthzHook, TracedTenantHook];
-    DI.unregister(AuthzQueueHook);
-    for (const hook of chain) DI.register(hook).as(QueueMessageHook);
-    DI.uncache(Array.ofType(QueueMessageHook));
-    // The tenant hook admits a message only for a tenant the registry knows as active.
-    testHost.config().set(['tenancy', 'tenants'], [{ id: 'acme' }]);
+    const chain: Class<QueueMessageHook>[] = [AppHook, TracedTenantInitiatorHook, TracedAuthzHook, TracedTenantHook];
 
     try {
+      DI.unregister(AuthzQueueHook);
+      DI.unregister(TenantInitiatorQueueHook);
+      DI.register(ReloadingInitiators).as(InitiatorPrincipalFactory);
+      DI.uncache(InitiatorPrincipalFactory);
+      for (const hook of chain) DI.register(hook).as(QueueMessageHook);
+      DI.uncache(Array.ofType(QueueMessageHook));
+      // The tenant hook admits a message only for a tenant the registry knows as active.
+      testHost.config().set(['tenancy', 'tenants'], [{ id: 'acme' }]);
+
       const message = await runInTenant('acme', () => emitAsAlice('orderedAsInitiator'));
       expect(message.Headers).to.deep.include({ [QueueHeaders.Tenant]: 'acme' });
       expect(message.Initiator).to.deep.include({ type: 'user', id: 'alice' });
 
       const run = await session.lane!.queue!.handle(message);
       expect(run.principal.id).to.eq('alice');
-      expect(trace).to.deep.eq(['app.beforeEmit', 'authz.beforeEmit', 'tenant.beforeEmit', 'tenant.aroundHandle', 'authz.aroundHandle', 'app.aroundHandle']);
+      expect(trace).to.deep.eq(['app.beforeEmit', 'authz.beforeEmit', 'tenant.beforeEmit', 'tenant.aroundHandle', 'authz.aroundHandle', 'tenantInitiator.aroundHandle', 'app.aroundHandle']);
       expect(inApp).to.deep.eq([{ tenant: { kind: 'tenant', tenant: { id: 'acme' } }, principal: 'alice' }]);
     } finally {
       for (const hook of chain) {
         DI.unregister(hook);
         DI.uncache(hook);
       }
+      DI.unregister(ReloadingInitiators);
+      DI.uncache(ReloadingInitiators);
+      DI.uncache(InitiatorPrincipalFactory);
       DI.register(AuthzQueueHook).as(QueueMessageHook);
+      DI.register(TenantInitiatorQueueHook).as(QueueMessageHook);
       DI.uncache(Array.ofType(QueueMessageHook));
     }
   });

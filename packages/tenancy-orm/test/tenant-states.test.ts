@@ -7,7 +7,7 @@ import type { TestApp } from '@spinajs/testing';
 import { TENANT_STATES, TenantUnavailable } from '@spinajs/tenancy';
 import type { TenantState } from '@spinajs/tenancy';
 import { DateTime } from 'luxon';
-import { TENANCY_CONNECTION, TENANTS_TABLE, TenantModel, TenantStateService, Tenants_2026_11_16_00_00_00, Tenants_2026_12_01_00_00_00, canTransition, isTenantState, nextStates, toTenantRecord } from '../src/index.js';
+import { TENANCY_CONNECTION, TENANTS_TABLE, TenantModel, TenantStateService, Tenants_2026_11_16_00_00_00, Tenants_2026_12_01_00_00_00, canTransition, isTenantState, nextStates } from '../src/index.js';
 import { bootApp } from './support/app.js';
 import { clearTenants, seedTenant } from './support/tenants.js';
 
@@ -63,8 +63,8 @@ describe('tenant table and state machine', function () {
     await seedTenant({ id: 't2' });
 
     const [first, second] = await TenantModel.query().orderBy('id');
-    expect(toTenantRecord(first)).to.deep.eq({ id: 't1', slug: 'acme', name: 'Acme', state: 'active', domains: ['acme.example', 'www.acme.example'], placement: { kind: 'schema', schema: 't_t1' }, settings: { 'intl.defaultLocale': 'pl' } });
-    expect(toTenantRecord(second)).to.deep.eq({ id: 't2', slug: 't2', name: 't2', state: 'active', domains: [], settings: {} });
+    expect(first.toRecord()).to.deep.eq({ id: 't1', slug: 'acme', name: 'Acme', state: 'active', domains: ['acme.example', 'www.acme.example'], placement: { kind: 'schema', schema: 't_t1' }, settings: { 'intl.defaultLocale': 'pl' } });
+    expect(second.toRecord()).to.deep.eq({ id: 't2', slug: 't2', name: 't2', state: 'active', domains: [], settings: {} });
   });
 
   it('refuses a row whose state it does not know', async () => {
@@ -73,7 +73,7 @@ describe('tenant table and state machine', function () {
     await driver?.update().in(TENANTS_TABLE).update({ state: 'frozen' }).where('id', 't1');
 
     const [row] = await TenantModel.where('id', 't1');
-    expect(() => toTenantRecord(row)).to.throw(InvalidOperation, 'tenancy-orm: tenant "t1" has the unknown state "frozen"');
+    expect(() => row.toRecord()).to.throw(InvalidOperation, 'tenancy-orm: tenant "t1" has the unknown state "frozen"');
     const states = await app.resolve(TenantStateService);
     await expect(states.transition('t1', 'active')).to.be.rejectedWith(InvalidOperation, 'tenancy-orm: tenant "t1" cannot go from frozen to active');
   });
@@ -95,7 +95,7 @@ describe('tenant table and state machine', function () {
 
     const messages = (await TenantModel.query().orderBy('id')).map((row): unknown => {
       try {
-        return toTenantRecord(row);
+        return row.toRecord();
       } catch (err: unknown) {
         return err instanceof InvalidOperation ? err.message : err;
       }

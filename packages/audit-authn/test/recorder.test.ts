@@ -114,7 +114,7 @@ describe('AuthnAuditRecorder on the built-in security trail', function () {
   it('is registered as an AuthnEventListener and finds its trail', async () => {
     assert.ok((DI.getRegisteredTypes(AuthnEventListener) ?? []).includes(AuthnAuditRecorder));
     assert.deepStrictEqual(trailConfig('security').hash, SECURITY_HASH_PATHS);
-    assert.deepStrictEqual(SECURITY_HASH_PATHS, ['actor', 'onBehalfOf', 'origin', 'data.identity', 'data.actor', 'data.ip', 'data.session']);
+    assert.deepStrictEqual(SECURITY_HASH_PATHS, ['actor', 'onBehalfOf', 'origin', 'dataSubject', 'data.identity', 'data.actor', 'data.ip', 'data.session']);
     await recorder.ready();
   });
 
