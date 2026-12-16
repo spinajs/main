@@ -1,7 +1,8 @@
 # Audit trail
 
 `@spinajs/privacy/audit` connects personal data to `@spinajs/audit`: it names the person every audit event is about,
-and it blanks that person's audit and history payloads when they are erased.
+and it blanks that person's audit and history payloads when they are erased, and the history of the rows a retention
+run blanks or deletes.
 `@spinajs/audit` is an optional peer dependency; import the subpath once at start-up.
 
 ```ts
@@ -13,7 +14,7 @@ The import registers two classes:
 | Class | Port | Does |
 | --- | --- | --- |
 | `PersonalDataSubjectResolver` | `DataSubjectResolver` of `@spinajs/audit` | stamps `dataSubject` on events about a person's rows |
-| `PrivacyAuditRecorder` | `PrivacyListener` | blanks audit payloads on `erased`, records `privacy.erasure` and `privacy.export` |
+| `PrivacyAuditRecorder` | `PrivacyListener` | blanks audit payloads on `erased` and `retained`, records `privacy.erasure` and `privacy.export` |
 
 With `@spinajs/orm-history` installed, erasure refuses to run until this subpath is imported: an erasure writes through
 the ORM, so without it the history trail would only gain one more copy of the old values
@@ -122,8 +123,10 @@ find.
 ## Retention
 
 On `retained`, which a retention run tells for the rows it blanked or deleted, the recorder runs
-`forgetSubjects(<table>, keys)` on the same trails, so the history does not keep what retention removed. It writes no
-`privacy.erasure` record. Its failure fails the retention run of that model.
+`forgetSubjects(<table>, keys)` on the same trails. It writes no `privacy.erasure` record. Trails in
+`privacy.audit.keep` and trails that cannot be read back keep those events, and the run's result does not report them.
+Its failure fails the retention run of that model; the rows stay written, and the next run does not tell them again
+([Retention, refusals and failures](05-retention.md#refusals-and-failures)).
 
 ## Tenant scope
 

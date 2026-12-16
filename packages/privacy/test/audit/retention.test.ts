@@ -5,7 +5,7 @@ import { MemoryAuditStore } from '@spinajs/audit/testing';
 import { DateTime } from 'luxon';
 
 import { PrivacyConfigError, applyRetention, tellPrivacyListeners } from '../../src/index.js';
-import { Contact } from '../models/retention.js';
+import { CallLog, Contact } from '../models/retention.js';
 import { Order, User } from '../models/shop.js';
 import { auditOptions, eventsOf } from '../support/audit.js';
 import { boot, shutdown } from '../support/db.js';
@@ -70,11 +70,22 @@ describe('privacy/audit: applyRetention', function () {
     expect(MemoryAuditStore.events('default').filter((e) => e.action === 'privacy.erasure')).to.deep.eq([]);
   });
 
+  it('redacts the history of a row retention deletes, the delete event included', async () => {
+    await boot({ ...auditOptions(), extra: CallLog });
+    await CallLog.insert({ Id: 1, Phone: '+48 600 000 001', Caller: 'c1', CreatedAt: DateTime.now() });
+    expect((await applyRetention({ scope: 'global', now: LATER })).deleted).to.deep.eq({ CallLog: 1 });
+    expect(eventsOf('history', 'call_logs', '1').map((e) => [e.action, e.redacted])).to.deep.eq([
+      ['insert', true],
+      ['delete', true],
+    ]);
+  });
+
   it('lifts the history refusal of retention only once the recorder is registered', async () => {
     const { config } = auditOptions();
     await boot({ config, extra: Contact, register: () => MemoryAuditStore.clear() });
     await seedContacts();
     await expect(applyRetention({ scope: 'global', now: LATER })).to.be.rejectedWith(PrivacyConfigError, /retention would leave personal data in the history trail \(.*Contact.*\); import @spinajs\/privacy\/audit/);
     expect(eventsOf('history', 'contacts', '2').map((e) => e.action)).to.deep.eq(['insert']);
+    expect((await Contact.where('Id', 2).first())?.Phone).to.eq('+48 600 000 002');
   });
 });
