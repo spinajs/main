@@ -1,5 +1,6 @@
-import { Injectable } from '@spinajs/di';
+import { Autoinject, Injectable } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
+import { Orm } from '@spinajs/orm';
 import { TenantRegistry, isTenantId } from '@spinajs/tenancy';
 import type { TenantRecord, TenantState } from '@spinajs/tenancy';
 
@@ -14,6 +15,10 @@ export const isTenantDomain = (value: string): boolean => DOMAIN.test(value);
 /** The tenant table as the tenant registry: `tenancy.registry: 'DbTenantRegistry'`. */
 @Injectable(TenantRegistry)
 export class DbTenantRegistry extends TenantRegistry {
+  // Never read: resolving it installs TenantModel's query methods before the first lookup, which a `--tenant` CLI hook may make.
+  @Autoinject(Orm)
+  protected Orm!: Orm;
+
   protected pageSize = 200;
 
   /** A value that is not a tenant id finds nothing: MySQL and MSSQL would match `t1 ` to `t1`. */
