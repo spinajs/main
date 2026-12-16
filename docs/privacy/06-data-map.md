@@ -13,11 +13,13 @@ data subject type, the same plan erasure walks at run time.
 spinajs privacy:map                       # Markdown: the data subjects, then one section per personal model
 spinajs privacy:map --format json         # the DataMap object, for a compliance report or a GRC tool
 spinajs privacy:map -m build/app.manifest.json
+spinajs privacy:map --format json -o data-map.json
 ```
 
 The map is `dataMap(manifest)` of `@spinajs/manifest` and the Markdown is `dataMapMarkdown(map)`; the
 [manifest reference](../manifest/README.md#data-map) describes both. A category the build could not read as a
-literal shows as `?`.
+literal shows as `?`. Prefer `-o <file>` in scripts: an app that logs to the console writes its log lines to
+stdout too.
 
 ## The plan from the manifest
 

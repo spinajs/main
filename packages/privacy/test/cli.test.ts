@@ -10,7 +10,8 @@ import { Cli, META_COMMAND } from '@spinajs/cli';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { dataMap, dataMapMarkdown, readManifest } from '@spinajs/manifest';
-import { Orm } from '@spinajs/orm';
+import { Orm, QueryMiddleware, UpdateQueryBuilder } from '@spinajs/orm';
+import type { QueryBuilder } from '@spinajs/orm';
 import { runAcrossTenants, runInTenant } from '@spinajs/tenancy';
 import '@spinajs/tenancy/cli';
 
@@ -123,11 +124,23 @@ describe('privacy cli', function () {
       const json = new MapCommand();
       await json.execute({ format: 'json', manifest: FIXTURE_MANIFEST });
       expect(JSON.parse(json.lines.join('\n'))).to.deep.eq(JSON.parse(JSON.stringify(dataMap(manifest))));
+
+      const dir = await mkdtemp(join(tmpdir(), 'privacy-cli-'));
+      try {
+        const file = join(dir, 'map.json');
+        const written = new MapCommand();
+        await written.execute({ format: 'json', manifest: FIXTURE_MANIFEST, out: file });
+        expect(written.lines).to.deep.eq([`data map written to ${file}`]);
+        expect(JSON.parse(await readFile(file, 'utf8'))).to.deep.eq(JSON.parse(JSON.stringify(dataMap(manifest))));
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
     });
   });
 
   describe('erase', () => {
     let down = false;
+    let usersLocked = false;
     const told: PrivacyEvent[] = [];
 
     class RequiredRecorder extends PrivacyListener {
@@ -139,8 +152,31 @@ describe('privacy cli', function () {
       }
     }
 
+    class LocksUsers extends QueryMiddleware {
+      public beforeQueryExecution(query: QueryBuilder): void {
+        if (usersLocked && query instanceof UpdateQueryBuilder && query.Model?.name === 'User') throw new Error('users table locked');
+      }
+    }
+
+    let dir: string;
+    async function replayOf(report: unknown): Promise<ForgetAuditCommand> {
+      const file = join(dir, 'report.json');
+      await writeFile(file, typeof report === 'string' ? report : JSON.stringify(report));
+      process.exitCode = undefined;
+      const command = new ForgetAuditCommand();
+      await command.execute({ report: file });
+      return command;
+    }
+
     before(async () => {
-      await boot({ extra: [...GRAPH_MODELS.keys()], register: (c: IContainer) => c.register(RequiredRecorder).as(PrivacyListener) });
+      dir = await mkdtemp(join(tmpdir(), 'privacy-cli-'));
+      await boot({
+        extra: [...GRAPH_MODELS.keys()],
+        register: (c: IContainer) => {
+          c.register(RequiredRecorder).as(PrivacyListener);
+          c.register(LocksUsers).as(QueryMiddleware);
+        },
+      });
       const db = await sqlite();
       await db.insert('users', [
         { Id: 42, Email: 'ann@example.com', Name: 'Ann' },
@@ -148,9 +184,13 @@ describe('privacy cli', function () {
       ]);
       await db.insert('orders', [{ Id: 10, UserId: 42, DeliveryAddress: 'Main 1', Amount: 5 }]);
     });
-    after(shutdown);
+    after(async () => {
+      await shutdown();
+      await rm(dir, { recursive: true, force: true });
+    });
     beforeEach(() => {
       down = false;
+      usersLocked = false;
       told.length = 0;
     });
 
@@ -188,41 +228,62 @@ describe('privacy cli', function () {
       expect(command.lines.at(-1)).to.match(/^privacy: users:42 is erased, but RequiredRecorder failed; .*the report is on stderr, for privacy:forget-audit --report <file>$/);
       expect(await (await sqlite()).row('orders', 10)).to.include({ DeliveryAddress: null });
 
-      const dir = await mkdtemp(join(tmpdir(), 'privacy-cli-'));
-      try {
-        const file = join(dir, 'report.json');
-        await writeFile(file, command.errors[0]);
-        down = false;
-        told.length = 0;
+      const file = join(dir, 'failed.json');
+      // A console logger's warning lands in the same stderr file, before the report. `later` stands for a field a newer erase() adds.
+      const saved = `{"later":["kept"],${command.errors[0].slice(1)}`;
+      await writeFile(file, `\u001b[33mWARN privacy: RequiredRecorder failed on a erased event\u001b[39m\n${saved}\n`);
+      down = false;
+      told.length = 0;
 
-        const elsewhere = new ForgetAuditCommand();
-        await runInTenant('acme', () => elsewhere.execute({ report: file }));
-        expect(elsewhere.errors[0]).to.match(/was made outside any tenant scope and is replayed inside tenant acme/);
-        expect(told).to.deep.eq([]);
+      const elsewhere = new ForgetAuditCommand();
+      await runInTenant('acme', () => elsewhere.execute({ report: file }));
+      expect(elsewhere.errors[0]).to.match(/was made outside any tenant scope and is replayed inside tenant acme/);
+      expect(told).to.deep.eq([]);
 
-        process.exitCode = undefined;
-        const replay = new ForgetAuditCommand();
-        await replay.execute({ report: file });
-        expect([replay.errors, process.exitCode]).to.deep.eq([[], undefined]);
-        expect(told.map((e) => e.type)).to.deep.eq(['erased']);
-        expect(replay.lines[0]).to.eq('replayed the erasure report of users:42');
-      } finally {
-        await rm(dir, { recursive: true, force: true });
-      }
+      process.exitCode = undefined;
+      const replay = new ForgetAuditCommand();
+      await replay.execute({ report: file });
+      expect([replay.errors, process.exitCode]).to.deep.eq([[], undefined]);
+      expect(told.map((e) => e.type)).to.deep.eq(['erased']);
+      expect(told[0]).to.have.nested.property('report.later').that.deep.eq(['kept']);
+      expect(replay.lines[0]).to.eq('replayed the erasure report of users:42');
     });
 
     it('privacy:forget-audit refuses a file that holds no erasure report', async () => {
-      const dir = await mkdtemp(join(tmpdir(), 'privacy-cli-'));
-      try {
-        const file = join(dir, 'report.json');
-        await writeFile(file, JSON.stringify({ subject: 'users:42', dryRun: false, scope: { acrossTenants: false }, steps: [{ model: 'Order', table: 'orders', action: 'blank', rows: 1, committed: true, keys: [10] }] }));
-        const command = new ForgetAuditCommand();
-        await command.execute({ report: file });
-        expect(command.errors).to.deep.eq([`${file} holds no erasure report: save the JSON privacy:erase prints on stderr`]);
+      const step = { model: 'Order', table: 'orders', action: 'blank', rows: 1, committed: true };
+      for (const report of [
+        { subject: 'users:42', dryRun: false, scope: { acrossTenants: false }, steps: [{ ...step, keys: [10] }] },
+        { subject: 'users:42', dryRun: false, scope: {}, steps: [{ ...step, keys: ['10'] }] },
+        'not json',
+      ]) {
+        const command = await replayOf(report);
+        expect(command.errors).to.deep.eq([`${join(dir, 'report.json')} holds no erasure report: save the JSON privacy:erase prints on stderr`]);
         expect([process.exitCode, told]).to.deep.eq([1, []]);
-      } finally {
-        await rm(dir, { recursive: true, force: true });
       }
+    });
+
+    it('privacy:forget-audit refuses a dry-run report and one in which the subject was not erased', async () => {
+      for (const report of [
+        { subject: 'users:43', dryRun: true, scope: { acrossTenants: false }, steps: [{ model: 'User', table: 'users', action: 'blank', rows: 1, committed: true, keys: ['43'] }] },
+        { subject: 'users:43', dryRun: false, scope: { acrossTenants: false }, steps: [] },
+        { subject: 'users:43', dryRun: false, scope: { acrossTenants: false }, steps: [{ model: 'User', table: 'users', action: 'blank', rows: 1, committed: true, keys: ['42'] }] },
+      ]) {
+        const command = await replayOf(report);
+        expect(command.errors).to.deep.eq(['users:43 was not erased by this report: rerun privacy:erase instead of replaying it']);
+        expect([process.exitCode, told]).to.deep.eq([1, []]);
+      }
+    });
+
+    it('privacy:erase that commits nothing does not point at privacy:forget-audit, and its report is refused', async () => {
+      usersLocked = true;
+      const command = new EraseCommand();
+      await command.execute('users', '43', { allowUnreachable: true, yes: true });
+      expect(command.lines.at(-1)).to.match(/failed on connection sqlite \(users table locked\); 0 steps committed, rerun it; the report is on stderr$/);
+      expect(process.exitCode).to.eq(1);
+
+      const replay = await replayOf(command.errors[0]);
+      expect([replay.errors, process.exitCode, told]).to.deep.eq([['users:43 was not erased by this report: rerun privacy:erase instead of replaying it'], 1, []]);
+      expect(await (await sqlite()).row('users', 43)).to.include({ Email: 'dan@example.com' });
     });
 
     it('privacy:erase users 43 --yes erases and prints the counts and what stayed of the audit', async () => {

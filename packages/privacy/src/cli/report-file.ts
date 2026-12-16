@@ -21,11 +21,15 @@ function stepOf(v: unknown): ErasureStepReport | undefined {
   return { model, table, action, rows, connection, committed, ...(keys === undefined ? {} : { keys }) };
 }
 
-/** An ErasureReport read back from the JSON privacy:erase printed; undefined for anything else. Its `audit` is left out: replaying computes it again. */
+/**
+ * An ErasureReport read back from the JSON privacy:erase printed; undefined for anything else. Fields it does not
+ * check are kept for `forgetAudit` to judge; `audit` is left out, since replaying computes it again.
+ */
 export function reportOf(value: unknown): ErasureReport | undefined {
   if (!isRecord(value) || typeof value.subject !== 'string' || typeof value.dryRun !== 'boolean' || !Array.isArray(value.steps)) return undefined;
   const scope = scopeOf(value.scope);
   const steps = value.steps.map(stepOf);
   if (!scope || steps.some((s) => s === undefined)) return undefined;
-  return { subject: value.subject, dryRun: value.dryRun, scope, steps: steps.filter((s): s is ErasureStepReport => s !== undefined) };
+  const unchecked = Object.fromEntries(Object.entries(value).filter(([k]) => k !== 'audit'));
+  return { ...unchecked, subject: value.subject, dryRun: value.dryRun, scope, steps: steps.filter((s): s is ErasureStepReport => s !== undefined) };
 }

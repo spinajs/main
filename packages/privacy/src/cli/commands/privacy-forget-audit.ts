@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { Command, Option } from '@spinajs/cli';
+import { DI } from '@spinajs/di';
 import { Orm } from '@spinajs/orm';
 
 import { PersonalDataRegistry } from '../../registry.js';
@@ -16,9 +17,22 @@ import { reportOf } from '../report-file.js';
 export class PrivacyForgetAuditCommand extends PrivacyCliCommand {
   public async execute(options: { report: string }): Promise<void> {
     try {
-      const report = reportOf(JSON.parse(await readFile(options.report, 'utf8')));
+      // A console logger writes its warnings to stderr before the report, so the report is the last JSON line.
+      const line = (await readFile(options.report, 'utf8'))
+        .split(/\r?\n/)
+        .reverse()
+        .find((l) => l.startsWith('{'));
+      const report = line === undefined ? undefined : reportOf(JSON.parse(line));
       if (!report) {
         this.fail(`${options.report} holds no erasure report: save the JSON privacy:erase prints on stderr`);
+        return;
+      }
+      // The subject's connection commits last: when its step committed, the subject's rows are erased.
+      const registry = await DI.resolve(PersonalDataRegistry);
+      const subject = registry.subjects().find((s) => report.subject.startsWith(`${s.type}:`));
+      const id = subject ? report.subject.slice(subject.type.length + 1) : undefined;
+      if (report.dryRun || !subject || !report.steps.some((s) => s.model === subject.id && s.committed && s.keys?.includes(id ?? ''))) {
+        this.fail(`${report.subject} was not erased by this report: rerun privacy:erase instead of replaying it`);
         return;
       }
       const replayed = await privacy().forgetAudit(report);

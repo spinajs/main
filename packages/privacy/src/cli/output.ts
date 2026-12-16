@@ -23,7 +23,8 @@ export abstract class PrivacyCliCommand extends CliCommand {
   /** The report is the last line on stderr; a console logger also writes warnings there, before it. */
   protected failed(e: unknown): void {
     if (e instanceof ErasureFailed) {
-      this.out(`${e.message}; the report is on stderr, for privacy:forget-audit --report <file>`);
+      const replayable = e.audit.length > 0 && e.report.steps.every((s) => s.committed || s.action === 'shared');
+      this.out(`${e.message}; the report is on stderr${replayable ? ', for privacy:forget-audit --report <file>' : ''}`);
       this.fail(JSON.stringify(e.report));
       return;
     }

@@ -6,7 +6,7 @@ configuration file lists `lib/cli/commands` in `system.dirs.cli`, so the command
 | Command | Reads | Needs |
 | --- | --- | --- |
 | `privacy:plan <subjectType> [-m <manifest>]` | the manifest | nothing at run time |
-| `privacy:map [--format md\|json] [-m <manifest>]` | the manifest | nothing at run time |
+| `privacy:map [--format md\|json] [-m <manifest>] [-o <file>]` | the manifest | nothing at run time |
 | `privacy:export <subjectType> <id> [-o <file>] [--force]` | the database | the app's configuration and models |
 | `privacy:erase <subjectType> <id> [--dry-run] [--allow-unreachable] [-y]` | the database | as export |
 | `privacy:forget-audit --report <file>` | a saved erasure report | as export |
@@ -66,8 +66,13 @@ spinajs privacy:erase users 42 -y 2> erase-users-42.json
 ## privacy:forget-audit
 
 Replays a saved report through the `erased` listeners (`forgetAudit(report)`), after an erasure failed on a listener
-that erases audit payloads. Run it in the scope the erasure ran in, with the same `--tenant` or `--all-tenants`
-option; another scope is refused. A file that holds no erasure report is refused before anything runs.
+that erases audit payloads. `privacy:erase` names the command in its message only then: when every step committed
+and a listener failed. Run it in the scope the erasure ran in, with the same `--tenant` or `--all-tenants` option;
+another scope is refused.
+
+The command reads the last line of the file that starts with `{`, so log lines before the report are skipped. It
+refuses, before anything runs, a file that holds no erasure report, a dry-run report, and a report in which the
+subject's own step did not commit: the subject is not erased, so rerun `privacy:erase` instead.
 
 ```bash
 spinajs privacy:forget-audit --report erase-users-42.json
