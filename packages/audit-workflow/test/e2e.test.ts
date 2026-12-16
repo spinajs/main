@@ -68,7 +68,7 @@ describe('workflow instances and steps in the audit trail', function () {
     expect(events.map(row)).to.deep.equal([
       ['workflow.instance.started', 'ok', principalKey({ type: 'user', id: '7' }), { workflow: 'awf-saga', version: 1 }],
       ['workflow.step.finished', 'ok', unattended, { workflow: 'awf-saga', version: 1, step: 'reserve', kind: 'step', status: 'succeeded', attempt: 1, durationMs: 0 }],
-      ['workflow.step.finished', 'failed', unattended, { workflow: 'awf-saga', version: 1, step: 'charge', kind: 'step', status: 'failed', attempt: 1, durationMs: 0, error: { name: 'Error', message: 'declined' } }],
+      ['workflow.step.finished', 'failed', unattended, { workflow: 'awf-saga', version: 1, step: 'charge', kind: 'step', status: 'failed', attempt: 1, durationMs: 0, error: { name: 'Error', step: 'charge' } }],
       ['workflow.step.compensated', 'ok', unattended, { workflow: 'awf-saga', version: 1, step: 'reserve', status: 'succeeded' }],
       ['workflow.instance.finished', 'failed', unattended, { workflow: 'awf-saga', version: 1, status: 'compensated', reason: 'error' }],
     ]);
