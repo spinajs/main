@@ -110,6 +110,12 @@ class TeamsHttpTestConfiguration extends FrameworkConfiguration {
       this.set(['tenancy', 'tenants'], [{ id: 'acme' }, { id: 'globex' }]);
       this.set(['tenancy', 'http', 'resolvers'], ['header']);
       this.set(['db', 'Aliases', 'tenancy'], 'default');
+      // The platform operator of tenancy-http's admin routes (docs/tenancy-http/05-admin-routes.md).
+      this.set(['authz', 'rbac', 'roles', 'test.operator'], {
+        scopeTypes: ['$global'],
+        grants: ['tenant:read', 'tenant:create', 'tenant:suspend', 'tenant:resume', 'tenant:migrate', 'tenant:export', 'tenant:delete', 'tenant:settings.manage'],
+      });
+      this.set(['authz', 'rbac', 'roles', 'test.tenant-reader'], { scopeTypes: ['$global'], grants: ['tenant:read'] });
       // First among the global route middlewares: the scope must exist before any other beforePolicy middleware.
       this.set(['http', 'routes', 'middlewares'], ['TenantMiddleware', ...(this.get<unknown[]>(['http', 'routes', 'middlewares']) ?? [])]);
     }

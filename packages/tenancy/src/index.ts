@@ -11,3 +11,4 @@ export * from './services.js';
 export * from './settings.js';
 export * from './config-branch.js';
 export * from './each.js';
+export * from './lifecycle.js';

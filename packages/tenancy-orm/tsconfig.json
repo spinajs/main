@@ -13,6 +13,7 @@
     { "path": "../di/tsconfig.json" },
     { "path": "../durable/tsconfig.json" },
     { "path": "../exceptions/tsconfig.json" },
+    { "path": "../internal-logger/tsconfig.json" },
     { "path": "../log-common/tsconfig.json" },
     { "path": "../orm/tsconfig.json" },
     { "path": "../tenancy/tsconfig.json" },
@@ -36,6 +37,7 @@
     { "path": "../authz-ir/tsconfig.json" },
     { "path": "../authz-verify/tsconfig.json" },
     { "path": "../teams/tsconfig.json" },
-    { "path": "../testing-orm/tsconfig.json" }
+    { "path": "../testing-orm/tsconfig.json" },
+    { "path": "../audit/tsconfig.json" }
   ]
 }

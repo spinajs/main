@@ -3,24 +3,16 @@ import { Logger, Log } from '@spinajs/log-common';
 import { DI } from '@spinajs/di';
 import { fs, fsService, FILE_PROVIDER_INSTANCES } from '../index.js';
 
-/**
- * Ensures fs providers are registered ( resolves fsService once if the app
- * has not bootstrapped it yet ).
- */
-export async function ensureProviders(): Promise<void> {
-  if (!DI.get(FILE_PROVIDER_INSTANCES)) {
-    await DI.resolve(fsService);
-  }
-}
-
-@Command('fs-describe', 'Lists all registered filesystems and their provider type')
+@Command({
+  nameAndArgs: 'fs-describe',
+  description: 'Lists all registered filesystems and their provider type',
+  dependencies: [fsService],
+})
 export class FsDescribeCommand extends CliCommand {
   @Logger('fs')
   protected Log: Log;
 
   public async execute(): Promise<void> {
-    await ensureProviders();
-
     const providers = DI.get<Map<string, fs>>(FILE_PROVIDER_INSTANCES);
 
     if (!providers || providers.size === 0) {

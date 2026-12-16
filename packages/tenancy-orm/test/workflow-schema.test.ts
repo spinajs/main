@@ -11,7 +11,7 @@ import { Workflow, WorkflowDefinition, WorkflowEngine, WorkflowService, type Wor
 import { refreshPlacedColumns } from '../src/index.js';
 import { bootPlacedApp, rowsOn } from './support/pglite.js';
 import type { PlacedApp } from './support/pglite.js';
-import { PlacedInvoice, declarePlaced, forgetPlaced, provisionSchema } from './support/placed-models.js';
+import { PlacedInvoice, forgetPlaced, provisionSchema } from './support/placed-models.js';
 import { inTenant } from './support/scope.js';
 import { seedTenant } from './support/tenants.js';
 
@@ -125,7 +125,6 @@ describe('workflows of a schema-mode tenant', function () {
   };
 
   before(async () => {
-    declarePlaced();
     placed = await bootPlacedApp(
       {},
       {
@@ -136,7 +135,7 @@ describe('workflows of a schema-mode tenant', function () {
       { workflow: 'td5', queue: 'td5' },
     );
     await seedTenant({ id: 'acme', placement: { kind: 'schema', schema: 't_acme' } });
-    await provisionSchema(placed.orm, placed.base, 't_acme');
+    await provisionSchema(placed.orm, placed.base, 't_acme', 'acme');
     await refreshPlacedColumns('t_acme');
     // resolved outside every tenant transaction, as the outbox proof does: PGlite has one session
     queue = await DI.resolve(QueueService);

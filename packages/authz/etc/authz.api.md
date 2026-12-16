@@ -237,7 +237,7 @@ export interface AdminContext {
 
 ```ts
 import type { ResourceType } from "./principal.js";
-/** The kinds of authz state the changelog records (G15). `column`: a relation column of an access resource row. */
+/** The kinds of authz state the changelog records (G15). `column`: a relation column of an access resource row; `acl`: a row of a resource adapter's access list (`fs_acl`). */
 export declare const CHANGE_KINDS: readonly [
     "tuple",
     "assignment",
@@ -245,7 +245,8 @@ export declare const CHANGE_KINDS: readonly [
     "rule",
     "policy",
     "attribute",
-    "column"
+    "column",
+    "acl"
 ];
 export type ChangeKind = (typeof CHANGE_KINDS)[number];
 /** `put` replaces what the key held, `add` and `remove` create and delete it. */
@@ -338,7 +339,8 @@ const CHANGE_KINDS = Object.freeze([
     "rule",
     "policy",
     "attribute",
-    "column"
+    "column",
+    "acl"
 ] as const);
 ```
 
@@ -459,6 +461,46 @@ export interface DecisionRecord {
 export declare abstract class DecisionLog {
     abstract write(records: DecisionRecord[]): Promise<void>;
 }
+/** A page of the records logged from `from` to `to`, both inclusive; the next page starts `afterId` the last one. */
+export interface DecisionLogQuery {
+    readonly from: Date;
+    readonly to: Date;
+    readonly allowed?: boolean;
+    /** principalKey() */
+    readonly principal?: string;
+    readonly permission?: Permission;
+    readonly domain?: string;
+    readonly afterId?: string;
+    /** 1 to 1000. */
+    readonly limit: number;
+    /** Every tenant's records; refused by tenancy-orm inside a narrower scope. */
+    readonly allScopes?: true;
+}
+export interface DecisionLogSummary {
+    readonly total: number;
+    readonly denied: number;
+    readonly byPermission: Readonly<Record<string, {
+        readonly allowed: number;
+        readonly denied: number;
+    }>>;
+}
+/**
+ * Reads the decision log by time. Confined to the tenant scope it runs in: inside a tenant it reads that tenant's
+ * records only (not those logged outside any scope or across tenants). Outside any tenant scope (and inside
+ * `runAcrossTenants`) every read sees every tenant's records; `allScopes` states that intent and is refused inside a
+ * tenant. The confinement is `@spinajs/tenancy-orm`'s; without it every read sees every tenant. Not registered by
+ * `@spinajs/authz`.
+ */
+export declare abstract class DecisionLogReader {
+    /** Ordered by id: UUIDv7, so by the time the decision was made. */
+    abstract list(query: DecisionLogQuery): Promise<readonly DecisionRecord[]>;
+    abstract summary(range: {
+        readonly from: Date;
+        readonly to: Date;
+        readonly domain?: string;
+        readonly allScopes?: true;
+    }): Promise<DecisionLogSummary>;
+}
 /**
  * The hash of the policy a domain decides under. The policy IR (`@spinajs/authz-ir`) and the policy version store
  * register one; until then records carry `'unknown'`.
@@ -548,7 +590,7 @@ export interface Decision {
     readonly validUntil?: Date;
     readonly domain: string;
     readonly trace?: Trace;
-    /** UUIDv7 of a top-level denial, set while a DecisionTap is registered; its DecisionRecord and 403 carry it. */
+    /** UUIDv7 of a top-level decision (allow or deny), set while a DecisionTap is registered; the id of its DecisionRecord when the log keeps it, and of a denial's 403. */
     readonly id?: string;
 }
 /** A permit with nothing left to settle: a residual (a relation or a resource.* condition the subject did not settle) makes it no permit yet. */

@@ -39,6 +39,21 @@ sequenceDiagram
   D->>D: call store = connection context + fixed keys
 ```
 
+### Sockets of a tenant that is no longer active
+
+A socket keeps the tenant its handshake resolved. When that tenant stops being active (suspended, deleting, deleted, or gone from the registry), the socket is ended: the client gets the `sys.disconnect` notice with the reason `tenant unavailable`, the server closes the socket, and connection state recovery does not restore it. This holds for every socket of the tenant, with a session or without one (an anonymous socket of the tenant's domain), and whatever `http.socket.auth.revalidateMs` says: that setting revalidates principals, not tenants.
+
+- When a process hears the tenant's change on the `TenantChangeBus` (`tenantChanged(id)`, which the lifecycle operations of `@spinajs/tenancy-orm` call), it ends the tenant's sockets within 5 seconds: one registry read, then the close. With `@spinajs/tenancy-cache` the bus reaches every process; with the default in-process bus, only the process that made the change.
+- Every 5 seconds a sweep over the process's open sockets catches a change it did not hear: one registry lookup per tenant with open sockets, answered from the registry cache (`tenancy.registryCacheMs`). A change the process did not hear therefore ends its sockets at most `tenancy.registryCacheMs` + 5 seconds (10 seconds by default) later.
+- A registry that fails during the sweep leaves the sockets open until a sweep succeeds, so an outage does not drop every socket at once; a registry that fails right after a change of the tenant ends them.
+- Until the socket is ended, its events still run in the tenant's scope.
+
+```ts
+await (await DI.resolve(TenantLifecycle)).suspend('acme', 'unpaid invoice'); // every socket of acme, in every process the bus reaches, ends within 5 s
+```
+
+The sweep starts with the first socket bound to a tenant, so a process without one runs no timer, and stops when the container is disposed.
+
 ## Configuration
 
 `TenantSocketContext` reads the HTTP keys; there are no socket-only ones.
@@ -91,7 +106,7 @@ DI.unregister(TenantSocketContext);
 
 ## Important behaviour
 
-- **One tenant per connection, checked once.** The tenant is not checked again while the connection lives: a tenant suspended after the handshake keeps its open connections in scope, and only new handshakes are refused. Principal revalidation does not re-resolve the tenant either. Close the connections of a suspended tenant yourself when that matters.
+- **One tenant per connection.** The tenant is resolved once, in the handshake; a connection never moves to another tenant. Once that tenant is no longer active the connection is ended (see [Sockets of a tenant that is no longer active](#sockets-of-a-tenant-that-is-no-longer-active)); principal revalidation does not re-resolve the tenant.
 - **No tenant is not a refusal.** Unlike a route that requires a tenant, a handshake that names none connects with no scope, also when it names one without credentials. Guard handlers with `requireTenant()` or a policy, or refuse such connections as in the sample above.
 - **Only the connection's context counts.** Each call's store is built from the connection's keys; a scope in the server's ambient AsyncLocalStorage context does not reach the calls, and one connection's tenant never reaches another's.
 - **Idempotency keys stay in their tenant.** The connection's tenant is part of the scope of its `idempotencyKey`s (`TenantIdempotencyScope`, registered by this import and by the package root): one principal and `clientId` connected to two tenants run a key once in each, and a connection with no tenant keeps the key it had without tenancy.

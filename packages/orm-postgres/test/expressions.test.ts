@@ -56,6 +56,18 @@ describe('postgres sql expressions', function () {
     expect(out.bindings).to.deep.eq(['wait:', '#', 'wait:', '$']);
   });
 
+  it('reads a datetime as readable when it is finite and inside the range of a JavaScript Date', () => {
+    const out = driver
+      .select()
+      .from('grants', 'g')
+      .whereNot(function () {
+        this.whereReadableDatetime('expires_at');
+      })
+      .toDB();
+    expect(out.expression).to.eq(`SELECT * FROM "grants" as "g" WHERE NOT ( ("g"."expires_at" IS NOT NULL AND isfinite("g"."expires_at") AND "g"."expires_at" <= '275760-09-13T00:00:00Z') )`);
+    expect(out.bindings).to.deep.eq([]);
+  });
+
   it('locks selected rows after the LIMIT', () => {
     expect(driver.select().from('t').where('Id', 1).take(1).forUpdate().toDB().expression).to.match(/LIMIT .+ FOR UPDATE$/);
     expect(driver.select().from('t').where('Id', 1).forShare().toDB().expression).to.match(/ FOR SHARE$/);

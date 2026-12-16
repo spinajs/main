@@ -3,7 +3,7 @@ import { Logger, Log } from '@spinajs/log-common';
 import { readFileSync } from 'fs';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { _write } from '../fp.js';
-import { ensureProviders } from './fs.js';
+import { fsService } from '../index.js';
 
 interface WriteOptions {
   content?: string;
@@ -11,7 +11,11 @@ interface WriteOptions {
   encoding: BufferEncoding;
 }
 
-@Command('fs-write', 'Writes content to a file ( from inline text or a local file )')
+@Command({
+  nameAndArgs: 'fs-write',
+  description: 'Writes content to a file ( from inline text or a local file )',
+  dependencies: [fsService],
+})
 @Argument('fs', true, 'Destination filesystem name')
 @Argument('path', true, 'Path to file ( relative to selected fs base dir )')
 @Option('-c, --content <content>', false, 'Inline text content to write')
@@ -22,8 +26,6 @@ export class FsWriteCommand extends CliCommand {
   protected Log: Log;
 
   public async execute(fsName: string, path: string, options: WriteOptions): Promise<void> {
-    await ensureProviders();
-
     try {
       if (options.fromFile) {
         // binary-safe: read as buffer and write without re-encoding

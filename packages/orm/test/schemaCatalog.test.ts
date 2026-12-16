@@ -7,6 +7,7 @@ import { NotSupported } from '@spinajs/exceptions';
 import { OrmDriver } from '../src/driver.js';
 import { Builder, SchemaExistsQueryBuilder, TablesInQueryBuilder } from '../src/builders.js';
 import { ICompilerOutput, IColumnDescriptor, ISupportedFeature, ITransactionContext, SchemaExistsCompiler, TablesInCompiler } from '../src/interfaces.js';
+import { ISchemaDrop, SchemaDropResult, SchemaOperations } from '../src/schema-operations.js';
 
 const expect = chai.expect;
 chai.use(chaiAsPromised);
@@ -82,6 +83,34 @@ class FakeTablesInCompiler extends TablesInCompiler {
   }
 }
 
+class RecordingSchemaOperations extends SchemaOperations {
+  public static calls: unknown[][] = [];
+
+  public async comment(schema: string): Promise<string | null | undefined> {
+    RecordingSchemaOperations.calls.push(['comment', this.driver, schema]);
+    return 'the comment';
+  }
+
+  public async create(schema: string, comment: string): Promise<void> {
+    RecordingSchemaOperations.calls.push(['create', this.driver, schema, comment]);
+  }
+
+  public commentStatement(schema: string, comment: string): string {
+    return `comment ${schema} ${comment}`;
+  }
+
+  public nameRefusal(schema: string): string | undefined {
+    return schema === 'system' ? 'a system schema' : undefined;
+  }
+
+  public async drop(schema: string, drop: ISchemaDrop): Promise<SchemaDropResult> {
+    RecordingSchemaOperations.calls.push(['drop', this.driver, schema, drop]);
+    return { status: 'blocked', dependents: ['view other.v'] };
+  }
+}
+
+const SOME_DROP: ISchemaDrop = { comment: 'live', tombstone: 'gone', refusal: 'no data', lockTimeoutMs: 100 };
+
 describe('OrmDriver schemaExists / tablesIn / schemas / optionsForSchemas', () => {
   let driver: CatalogDriver;
 
@@ -141,5 +170,31 @@ describe('OrmDriver schemaExists / tablesIn / schemas / optionsForSchemas', () =
       expect((await driver.tablesIn()).size).to.equal(0);
       expect(driver.statements).to.deep.equal([{ expression: 'tables in', bindings: [undefined] }]);
     });
+  });
+
+  it('refuses schemaComment(), createSchema(), schemaCommentStatement() and dropSchema() with NotSupported naming the driver when it registers no SchemaOperations', async () => {
+    await expect(driver.schemaComment('app')).to.be.rejectedWith(NotSupported, 'driver CatalogDriver cannot create, comment or drop schemas');
+    await expect(driver.createSchema('app', 'c')).to.be.rejectedWith(NotSupported, 'driver CatalogDriver cannot create, comment or drop schemas');
+    expect(() => driver.schemaCommentStatement('app', 'c')).to.throw(NotSupported, 'driver CatalogDriver cannot create, comment or drop schemas');
+    expect(() => driver.schemaNameRefusal('app')).to.throw(NotSupported, 'driver CatalogDriver cannot create, comment or drop schemas');
+    await expect(driver.dropSchema('app', SOME_DROP)).to.be.rejectedWith(NotSupported, 'driver CatalogDriver cannot create, comment or drop schemas');
+    await expect(new CatalogDriver().schemaComment('app')).to.be.rejectedWith(NotSupported, 'CatalogDriver');
+  });
+
+  it('hands the schema operations to the SchemaOperations the driver registers, built for that driver', async () => {
+    RecordingSchemaOperations.calls = [];
+    driver.Container.register(RecordingSchemaOperations).as(SchemaOperations);
+
+    expect(await driver.schemaComment('app')).to.equal('the comment');
+    await driver.createSchema('app', 'mark');
+    expect(driver.schemaCommentStatement('app', 'mark')).to.equal('comment app mark');
+    expect(driver.schemaNameRefusal('system')).to.equal('a system schema');
+    expect(driver.schemaNameRefusal('app')).to.equal(undefined);
+    expect(await driver.dropSchema('app', SOME_DROP)).to.deep.equal({ status: 'blocked', dependents: ['view other.v'] });
+
+    expect(RecordingSchemaOperations.calls.map((call) => call[0])).to.deep.equal(['comment', 'create', 'drop']);
+    expect(RecordingSchemaOperations.calls.every((call) => call[1] === driver)).to.equal(true);
+    expect(RecordingSchemaOperations.calls[1].slice(2)).to.deep.equal(['app', 'mark']);
+    expect(RecordingSchemaOperations.calls[2].slice(2)).to.deep.equal(['app', SOME_DROP]);
   });
 });

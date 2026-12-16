@@ -23,7 +23,7 @@ describe('transactions on a tenant connection', function () {
   before(async () => {
     placed = await bootPlacedApp();
     await seedTenant({ id: 'acme', placement: { kind: 'schema', schema: 't_acme' } });
-    await provisionSchema(placed.orm, placed.base, 't_acme');
+    await provisionSchema(placed.orm, placed.base, 't_acme', 'acme');
     await refreshPlacedColumns('t_acme');
   });
 

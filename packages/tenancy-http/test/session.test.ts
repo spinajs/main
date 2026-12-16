@@ -15,6 +15,7 @@ import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import { NoTenant, TenantMiddleware, TenantRefused, assertCredentialTenant } from '../src/index.js';
 import { TenantSocketContext } from '../src/socket.js';
+import { TenantSocketSweep } from '../src/socket-sweep.js';
 import { handshakeOutcome, startSocketApp } from './support/sockets.js';
 import type { SocketApp } from './support/sockets.js';
 import { SILENT_LOGGER, seedTenants, tenancyHttpApp, user } from './support/source.js';
@@ -96,7 +97,9 @@ describe('sessions bound to a tenant', () => {
     const sockets = await app.container.resolve(TenantSocketContext);
     const inAcme = { Tenant: { kind: 'tenant', tenant: { id: 'acme' } } };
 
+    expect(app.container.isResolved(TenantSocketSweep)).to.equal(false);
     expect(await sockets.restorable(inAcme, session('acme'))).to.equal(true);
+    expect(app.container.isResolved(TenantSocketSweep)).to.equal(true);
     expect(await sockets.restorable(inAcme, session('globex'))).to.equal(false);
     expect(await sockets.restorable({ Tenant: { kind: 'tenant', tenant: { id: 'frozen' } } }, session('frozen'))).to.equal(false);
     expect(await sockets.restorable({}, session())).to.equal(true);

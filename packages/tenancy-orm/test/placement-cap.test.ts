@@ -29,7 +29,7 @@ describe('the cap on tenant connections', function () {
     placed = await bootPlacedApp({ orm: { maxOpenPlacements: 2, idleCloseMs: 0 } });
     for (const id of ['t1', 't2', 't3']) {
       await seedTenant({ id, placement: { kind: 'schema', schema: `s_${id}` } });
-      await provisionSchema(placed.orm, placed.base, `s_${id}`);
+      await provisionSchema(placed.orm, placed.base, `s_${id}`, id);
     }
     await refreshPlacedColumns('s_t1');
   });

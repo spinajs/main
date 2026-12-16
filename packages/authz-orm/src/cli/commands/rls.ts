@@ -8,6 +8,7 @@ import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 
 import { ormDomain } from '../../host.js';
+import { driverOf } from '../../ids.js';
 import { planTermCompilers } from '../../lists/terms.js';
 import { generateRls, rlsMigrationSource } from '../../rls/generate.js';
 import type { RlsOutput } from '../../rls/generate.js';
@@ -43,9 +44,16 @@ export class RlsCommand extends AuthzOrmCliCommand {
         for (const r of rlsResources()) byConnection.set(r.connection ?? 'default', [...(byConnection.get(r.connection ?? 'default') ?? []), r]);
         if (byConnection.size === 0) throw new Error('authz:rls: no @AccessResource(type, { rls }) model is registered');
         const at = new Date();
+        // Every connection is generated before any file is written: a later connection's failure leaves no migration behind.
+        const outputs: { connection: string; resources: ReturnType<typeof rlsResources>; output: RlsOutput }[] = [];
         for (const [connection, resources] of byConnection) {
-          const output = await generateRls({ models: service.models(), permissions: { get: permissionOf }, resources: resources.map((r) => r.resource), sources: rlsPlanSources(), compilers: planTermCompilers(), ...(bypassRole ? { bypassRole } : {}) });
+          // The group key falls back to the label 'default', which need not name a connection: the driver comes from the model.
+          const driver = driverOf(resources[0].modelClass);
+          const output = await generateRls({ driver, models: service.models(), permissions: { get: permissionOf }, resources: resources.map((r) => r.resource), sources: rlsPlanSources(), compilers: planTermCompilers(), ...(bypassRole ? { bypassRole } : {}) });
           if (!this.report(output)) throw new Error('authz:rls: AUTHZ020, nothing written; fix the policies or set rls: \'partial\'');
+          outputs.push({ connection, resources, output });
+        }
+        for (const { connection, resources, output } of outputs) {
           const name = `AuthzRls_${stamp(at)}${byConnection.size > 1 ? `_${connection.replace(/[^A-Za-z0-9_]/g, '_')}` : ''}`;
           await mkdir(out, { recursive: true });
           await writeFile(join(out, `${name}.ts`), rlsMigrationSource(output, name, connection));

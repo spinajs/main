@@ -13,6 +13,9 @@ export interface TenantSeed {
   settings?: Record<string, unknown>;
 }
 
+/** The schema token of every row seedTenant() writes with a schema placement. */
+export const SUITE_TOKEN = '0123456789abcdef0123456789abcdef';
+
 export async function seedTenant(seed: TenantSeed): Promise<void> {
   const now = DateTime.utc();
   const row = new TenantModel({
@@ -23,6 +26,7 @@ export async function seedTenant(seed: TenantSeed): Promise<void> {
     domains: seed.domains ?? [],
     placement: seed.placement ?? null,
     settings: seed.settings ?? {},
+    ...(seed.placement ? { lifecycle: { schemaToken: SUITE_TOKEN } } : {}),
     created_at: now,
     updated_at: now,
   });

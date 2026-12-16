@@ -1,6 +1,6 @@
 import { Injectable } from '@spinajs/di';
 
-import { AuditContext } from './context.js';
+import { AuditContext, auditContext } from './context.js';
 import { AuditReader, AuditStore } from './contracts.js';
 import type { AuditAppend, AuditFilter, AuditSubject, StoredAuditEvent, TrailConfig } from './contracts.js';
 import { isErasureRecord } from './erasure.js';
@@ -16,11 +16,21 @@ let seq = 0;
 let failures = 0;
 let joining = false;
 
-const TESTS: readonly ((e: StoredAuditEvent, f: AuditFilter) => boolean)[] = [(e, f) => f.kinds === undefined || f.kinds.includes(e.kind), (e, f) => f.actions === undefined || f.actions.includes(e.action), (e, f) => f.subject === undefined || (e.subject?.type === f.subject.type && e.subject?.id === f.subject.id), (e, f) => f.subjectType === undefined || e.subject?.type === f.subjectType, (e, f) => f.actor === undefined || e.actor === f.actor, (e, f) => f.traceId === undefined || e.traceId === f.traceId, (e, f) => f.afterSeq === undefined || e.seq > f.afterSeq, (e, f) => f.from === undefined || e.at >= f.from, (e, f) => f.to === undefined || e.at <= f.to];
+const TESTS: readonly ((e: StoredAuditEvent, f: AuditFilter) => boolean)[] = [(e, f) => f.kinds === undefined || f.kinds.includes(e.kind), (e, f) => f.actions === undefined || f.actions.includes(e.action), (e, f) => f.subject === undefined || (e.subject?.type === f.subject.type && e.subject?.id === f.subject.id), (e, f) => f.subjectType === undefined || e.subject?.type === f.subjectType, (e, f) => f.actor === undefined || e.actor === f.actor, (e, f) => f.traceId === undefined || e.traceId === f.traceId, (e, f) => f.dataSubject === undefined || e.dataSubject === f.dataSubject, (e, f) => f.afterSeq === undefined || e.seq > f.afterSeq, (e, f) => f.from === undefined || e.at >= f.from, (e, f) => f.to === undefined || e.at <= f.to];
+
+// Stands in for the statement confinement of a table trail, for the data-subject reads and erasures only: inside a
+// tenant scope they see that tenant's events.
+function inScope(): (event: StoredAuditEvent) => boolean {
+  const tenant = auditContext().tenant();
+  return (event) => tenant === undefined || tenant === '*' || event.tenant === tenant;
+}
+
+const erasable = (row: Row, trail: TrailConfig): boolean => row.trail === trail.name && !row.event.redacted && !isErasureRecord(row.event);
 
 export class MemoryAuditReader extends AuditReader {
   list(trail: TrailConfig, filter: AuditFilter): Promise<readonly StoredAuditEvent[]> {
-    const found = rows.filter((r) => r.trail === trail.name && TESTS.every((test) => test(r.event, filter))).map((r) => r.event);
+    const scoped = filter.dataSubject === undefined || filter.allScopes ? () => true : inScope();
+    const found = rows.filter((r) => r.trail === trail.name && TESTS.every((test) => test(r.event, filter)) && scoped(r.event)).map((r) => r.event);
     return Promise.resolve((filter.order === 'desc' ? found.reverse() : found).slice(0, filter.limit));
   }
 
@@ -28,6 +38,26 @@ export class MemoryAuditReader extends AuditReader {
     const hit = rows.filter((r) => r.trail === trail.name && r.event.subject?.type === subject.type && r.event.subject?.id === subject.id && !r.event.redacted && !isErasureRecord(r.event));
     for (const row of hit) row.event = { ...row.event, data: {}, redacted: true };
     return Promise.resolve(hit.length);
+  }
+
+  override redactDataSubject(trail: TrailConfig, dataSubject: string): Promise<number> {
+    const scoped = inScope();
+    const hit = rows.filter((r) => erasable(r, trail) && r.event.dataSubject === dataSubject && scoped(r.event));
+    for (const row of hit) row.event = { ...row.event, data: {}, redacted: true };
+    return Promise.resolve(hit.length);
+  }
+
+  override redactSubjects(trail: TrailConfig, type: string, ids: readonly string[]): Promise<ReadonlyMap<string, number>> {
+    const scoped = inScope();
+    const wanted = new Set(ids);
+    const redacted = new Map<string, number>();
+    for (const row of rows) {
+      const id = row.event.subject?.type === type ? row.event.subject.id : undefined;
+      if (id === undefined || !wanted.has(id) || !erasable(row, trail) || !scoped(row.event)) continue;
+      row.event = { ...row.event, data: {}, redacted: true };
+      redacted.set(id, (redacted.get(id) ?? 0) + 1);
+    }
+    return Promise.resolve(redacted);
   }
 
   prune(trail: TrailConfig, before: Date): Promise<number> {

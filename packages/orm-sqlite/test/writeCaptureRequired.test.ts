@@ -5,7 +5,7 @@ import 'mocha';
 import sinon from 'sinon';
 import { Configuration, InvalidConfiguration } from '@spinajs/configuration';
 import { FrameworkLogger } from '@spinajs/log';
-import { InsertQueryBuilder, OrmException, WriteCaptureRequired,WriteObserver, createQuery, deleteChunked, insertChunked, purgeBatch } from '@spinajs/orm';
+import { InsertQueryBuilder, OrmException, UpdateQueryBuilder, WriteCaptureRequired,WriteObserver, createQuery, deleteChunked, insertChunked, purgeBatch } from '@spinajs/orm';
 import type { CaptureInterest, CapturedWrite, WriteStatement } from '@spinajs/orm';
 import { SqliteOrmDriver } from '../src/index.js';
 import { TEST_MIGRATION_TABLE_NAME, db } from './common.js';
@@ -189,6 +189,15 @@ describe('db.WriteCapture.Required on sqlite', function () {
     expect(await names('uow_tag')).to.deep.eq(['red']);
   });
 
+  it('lets a builder of a listed model pointed at a table the list does not name through', async () => {
+    await UowTag.insert({ Name: 'red' });
+    await requireTables(['uow_client']);
+
+    await createQuery(UowClient, UpdateQueryBuilder).query.in('uow_tag').update({ Name: 'blue' }).where('Id', 1);
+
+    expect(await names('uow_tag')).to.deep.eq(['blue']);
+  });
+
   it('matches a qualified, quoted or aliased name of a write past the model by its table part, without case', async () => {
     await requireTables(['UOW_TAG']);
     const driver = sqlite();
@@ -340,6 +349,26 @@ describe('db.WriteCapture.Required on sqlite', function () {
 
       expect(observed.writes.map((w) => w.kind)).to.deep.eq(['insert']);
       expect(await names('uow_tag')).to.deep.eq(['red']);
+    });
+
+    it("refuses a model builder pointed at any other spelling of its table name, and takes the model's own name", async () => {
+      await requireTables(['uow_tag']);
+      await UowTag.insert({ Name: 'red' });
+      const { statements, restore } = captureStatements();
+      try {
+        await expect(UowTag.update({ Name: 'x' }).in('archive.uow_tag').where('Id', 1)).to.be.rejectedWith(WriteCaptureRequired, unseen('an update', 'archive.uow_tag'));
+        await expect(UowTag.destroy().from('"archive"."UOW_TAG"').where('Id', 1)).to.be.rejectedWith(WriteCaptureRequired, unseen('a delete', '"archive"."UOW_TAG"'));
+        await expect(UowTag.update({ Name: 'x' }).in('"uow_tag"').where('Id', 1)).to.be.rejectedWith(WriteCaptureRequired, unseen('an update', '"uow_tag"'));
+        await expect(UowTag.update({ Name: 'x' }).in('UOW_TAG').where('Id', 1)).to.be.rejectedWith(WriteCaptureRequired, unseen('an update', 'UOW_TAG'));
+      } finally {
+        restore();
+      }
+
+      expect(statements).to.deep.eq([]);
+
+      await UowTag.update({ Name: 'green' }).in('uow_tag').where('Id', 1);
+      expect(observed.writes.map((w) => w.kind)).to.deep.eq(['insert', 'update']);
+      expect(await names('uow_tag')).to.deep.eq(['green']);
     });
 
     it('still refuses a statement the observer leaves alone', async () => {

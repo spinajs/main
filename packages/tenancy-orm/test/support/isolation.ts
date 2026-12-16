@@ -12,7 +12,7 @@ import type { TestApp } from '@spinajs/testing';
 import type { IsolatedModel } from '@spinajs/testing-orm/tenancy';
 
 // registers the configuration schema and the query middleware before the Orm resolves
-import { tenantModels } from '../../src/index.js';
+import { TenantModels } from '../../src/index.js';
 import { bootApp } from './app.js';
 import { Folder, Invoice, InvoiceLine, InvoiceTag, Tag } from './models.js';
 import { POSTGRES, onAdmin, postgresReachable } from './rls-app.js';
@@ -20,9 +20,10 @@ import { POSTGRES, onAdmin, postgresReachable } from './rls-app.js';
 const SILENT = { targets: [{ name: 'Empty', type: 'BlackHoleTarget', layout: '{message}' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] };
 const MIGRATION = { Table: 'orm_migrations', Transaction: { Mode: MigrationTransactionMode.PerMigration } };
 
-/** The tenant models of `order`, as tenantModels() lists them, in that order. A subclass with a table of its own (ArchivedInvoice) is listed under its base too: keep the base's own table. */
+/** The tenant models of `order`, as `TenantModels.all()` lists them, in that order. A subclass with a table of its own (ArchivedInvoice) is listed under its base too: keep the base's own table. */
 export function isolationModels(order: readonly object[]): IsolatedModel[] {
-  return tenantModels()
+  return DI.resolve(TenantModels)
+    .all()
     .filter((entry) => order.includes(entry.model) && extractModelDescriptor(entry.model)?.TableName === entry.table)
     .sort((x, y) => order.indexOf(x.model) - order.indexOf(y.model));
 }

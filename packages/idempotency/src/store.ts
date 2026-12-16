@@ -1,3 +1,4 @@
+import { NotSupported } from '@spinajs/exceptions';
 import type { IdempotencyClaim, IdempotencyClaimOptions, IdempotencyHeld, StoredReply } from './interfaces.js';
 
 /**
@@ -22,4 +23,9 @@ export abstract class IdempotencyStore {
 
   /** Deletes up to `limit` replies past their TTL and claims past their lease; answers how many. */
   public abstract sweep(now: number, limit: number): Promise<number>;
+
+  /** Deletes up to `limit` records claimed in `tenant`, whatever their state; answers how many. */
+  public forgetTenant(_tenant: string, _limit: number): Promise<number> {
+    return Promise.reject(new NotSupported(`${this.constructor.name} cannot remove the records of one tenant`));
+  }
 }

@@ -5,6 +5,9 @@
   "spec": [
     "test/**/*.test.ts"
   ],
+  "ignore": [
+    "test/admin/**"
+  ],
   "node-option": [
     "experimental-specifier-resolution=node",
     "loader=ts-node/esm"

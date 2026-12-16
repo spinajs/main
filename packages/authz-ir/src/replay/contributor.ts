@@ -44,14 +44,27 @@ export interface HistoryContributor {
    * Throws `StoreUnreadable` for a change it cannot decode, which makes every read of the kind a gap.
    */
   edges(change: ReplayChange): readonly HistoryEdge[];
-  /** Projects an image to the subject at T, or undefined when not live at T (expiry). Throws `StoreUnreadable` for an image it cannot decode: the key is a gap. */
-  subjectAt(image: unknown, at: Date): TupleSubjectRef | undefined;
+  /**
+   * Projects an image to the subject at T, or undefined when not live at T (expiry). Throws `StoreUnreadable` for an
+   * image it cannot decode: the key is a gap. `read` is the read the image was found for, absent for a reverse read: a
+   * contributor whose rows move under their key (a file ACL row onto another path) answers undefined for an image that
+   * does not hold on it, and answers its reverse reads as gaps; one that does not place throws `StoreUnreadable` from
+   * `edges` for a change whose images sit on different objects.
+   */
+  subjectAt(image: unknown, at: Date, read?: { readonly object: ObjectRef; readonly relation: RelationName }): TupleSubjectRef | undefined;
   /**
    * Whether a change's `edge` belongs to a read of `object`: a relation that holds on the paths under a row (a file
    * ACL row on a directory) widens it. Default: the edge's object is `object`. `reverse` reads do not consult it: a
    * contributor that defines `covers` answers `currentReverse` as a gap.
    */
   covers?(edge: HistoryEdge, object: ObjectRef): boolean;
+  /**
+   * The subjects of `object#relation` that follow from the object's id alone (a path's parent directory): read with no
+   * history and no coverage, since they cannot change. Undefined: the relation is read from history. Throws
+   * `StoreUnreadable` for an id it cannot read, which makes the read a gap. `reverse` reads do not ask it: a contributor
+   * that defines `derived` answers `currentReverse` of that relation as a gap.
+   */
+  derived?(object: ObjectRef, relation: RelationName, source: RelationDef['source']): readonly TupleSubjectRef[] | undefined;
   /**
    * The change as `stateAt` reads it: payload and before-image in the shape `current` returns (the column kind logs
    * `{ old, new }`), or undefined when it does not touch the item. Default: the change as logged. The op must follow
@@ -137,7 +150,7 @@ export abstract class HistoryContributors implements HistoryContributor {
   abstract current(object: ObjectRef, relation: RelationName, source: RelationDef['source']): Promise<CurrentItem<TupleSubjectRef>[]>;
   abstract currentReverse(subject: TupleSubjectRef, relation: RelationName, objectType: TypeName, source: RelationDef['source']): Promise<CurrentItem<ObjectRef>[]>;
   abstract edges(change: ReplayChange): readonly HistoryEdge[];
-  abstract subjectAt(image: unknown, at: Date): TupleSubjectRef | undefined;
+  abstract subjectAt(image: unknown, at: Date, read?: { readonly object: ObjectRef; readonly relation: RelationName }): TupleSubjectRef | undefined;
 }
 
 /** DI token of the stored-policy splicers. */

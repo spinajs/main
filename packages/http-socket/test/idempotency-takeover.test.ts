@@ -205,6 +205,7 @@ describe('SocketIdempotency on a leased store', () => {
       handler: { descriptor: { Options: { idempotent: true } } },
       connection: { principal: { type: 'user', id: '7' }, clientId: 'c' },
       signal: controller.signal,
+      storage: {},
       abort: (reason: SocketException) => controller.abort(reason),
       addOutcomeRecorder: () => undefined,
     } as unknown as ISocketCommandContext;
