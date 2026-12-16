@@ -45,7 +45,7 @@ export interface RetentionOptions {
 }
 
 /** One expiry of a model: the columns it blanks, or its whole rows when the model is erased by delete. */
-export interface Expiry {
+interface Expiry {
   readonly ms: number;
   readonly from: string;
   readonly columns: readonly PersonalColumnSpec[] | 'delete';

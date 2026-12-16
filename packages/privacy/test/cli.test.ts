@@ -21,9 +21,10 @@ import { PrivacyForgetAuditCommand } from '../src/cli/commands/privacy-forget-au
 import { PrivacyMapCommand } from '../src/cli/commands/privacy-map.js';
 import { PrivacyPlanCommand } from '../src/cli/commands/privacy-plan.js';
 import { PrivacyRetentionCommand } from '../src/cli/commands/privacy-retention.js';
+import { coverageLines } from '../src/cli/output.js';
 import privacyCli from '../src/config/privacy-cli.js';
 import { PersonalDataRegistry, PersonalDataScope, PrivacyListener } from '../src/index.js';
-import type { PrivacyEvent } from '../src/index.js';
+import type { PersonalModelSpec, PrivacyEvent } from '../src/index.js';
 import { GRAPH_MODELS } from './models/graph.js';
 import { Contact } from './models/retention.js';
 import { boot, shutdown } from './support/db.js';
@@ -425,14 +426,33 @@ describe('privacy cli', function () {
       expect(global.lines).to.deep.eq(['retention outside any tenant scope:', '  delete Newsletter (newsletters): 1 row(s)']);
     });
 
+    it('prints a retention in the largest whole unit', () => {
+      const spec = (ms: number): PersonalModelSpec => ({
+        model: Contact,
+        id: 'Contact',
+        table: 'contacts',
+        pk: 'Id',
+        connection: undefined,
+        erase: 'blank',
+        columns: [{ column: 'Phone', category: 'contact', erased: { kind: 'value', value: null }, nullable: true, retention: { ms, from: 'CreatedAt' } }],
+        hidden: [],
+      });
+      expect(coverageLines([spec(36 * 3_600_000)], 'outside any tenant scope')).to.deep.eq(['retention outside any tenant scope covers:', '  Contact (contacts): blank Phone 36h after CreatedAt']);
+      expect(coverageLines([spec(90 * 60_000)], 'outside any tenant scope')[1]).to.eq('  Contact (contacts): blank Phone 90m after CreatedAt');
+      expect(coverageLines([], 'inside tenant acme')).to.deep.eq(['retention inside tenant acme covers:', '  no personal model with a retention']);
+    });
+
     it('privacy:retention across tenants is refused, with or without --yes, and writes nothing', async () => {
-      Object.assign(scope, { across: true, tenantModels: [Contact] });
       await (await sqlite()).insert('contacts', [contact(6, 731)]);
-      for (const yes of [false, true]) {
-        process.exitCode = undefined;
-        const command = new RetentionCommand();
-        await command.execute({ yes });
-        expect([command.lines, command.errors, process.exitCode]).to.deep.eq([[], ['privacy: retention of tenant models runs inside one tenant: runInTenant(id, ...), --tenant <id> or a schedule with tenancy: each'], 1]);
+      // With a tenant set, only the service's acrossTenants() check refuses.
+      for (const tenant of [undefined, 'acme']) {
+        Object.assign(scope, { tenant, across: true, tenantModels: [Contact] });
+        for (const yes of [false, true]) {
+          process.exitCode = undefined;
+          const command = new RetentionCommand();
+          await command.execute({ yes });
+          expect([command.lines, command.errors, process.exitCode]).to.deep.eq([[], ['privacy: retention of tenant models runs inside one tenant: runInTenant(id, ...), --tenant <id> or a schedule with tenancy: each'], 1]);
+        }
       }
       expect(await (await sqlite()).row('contacts', 6)).to.include({ Handle: 'h6' });
     });
