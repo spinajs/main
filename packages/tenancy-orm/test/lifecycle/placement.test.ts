@@ -5,7 +5,8 @@ import { InvalidArgument, InvalidOperation, ResourceDuplicated } from '@spinajs/
 import { QueryContext } from '@spinajs/orm';
 
 import { SchemaTenantProvisioner, tenantRouter, tenantSchemaOf } from '../../src/index.js';
-import { assertSchemaFree, checkTenantSchema, migrateTenantSchema, placedBaseDrivers, sharedCopiesIn } from '../../src/lifecycle/placement.js';
+import { assertSchemaFree, migrateTenantSchema, placedBaseDrivers } from '../../src/lifecycle/placement.js';
+import { checkTenantSchema, sharedCopiesIn } from '../../src/lifecycle/schema-checks.js';
 import { clearTenants, seedTenant } from '../support/tenants.js';
 import { bootSchemaApp, tablesOf } from './support/schema-app.js';
 import type { SchemaApp } from './support/schema-app.js';
