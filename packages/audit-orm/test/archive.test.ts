@@ -4,7 +4,8 @@ import 'mocha';
 import { AuditConfigError, audit, trailConfig } from '@spinajs/audit';
 import type { AuditReader, TrailConfig } from '@spinajs/audit';
 import { DI } from '@spinajs/di';
-import type { OrmDriver } from '@spinajs/orm';
+import { QueryMiddleware } from '@spinajs/orm';
+import type { OrmDriver, QueryBuilder } from '@spinajs/orm';
 import { ArchiveAuditReader, ArchiveAuditSink, AuditArchiveTableMigration, AuditOutboxTableMigration, AuditPruneFailed, OutboxAuditStore, pruneAudit, shipAudit } from '../src/index.js';
 import { TestDb } from './support/db.js';
 import type { Dialect } from './support/db.js';
@@ -146,6 +147,46 @@ function archiveSuite(name: string, dialect: Dialect, db: () => TestDb, archiveC
       expect(await pages({ source: 'app-b' })).to.deep.eq([['app-b', [event(1).id]]]);
     });
 
+    it('pages each source of the archive on its own in aboutEach', async () => {
+      const person = (n: number) => event(n, { dataSubject: 'users:42' });
+      await sink.deliver({ trail: 'shipped', source: 'app-b', events: [person(1)] });
+      await sink.deliver({ trail: 'shipped', source: source().Options.Name, events: [person(2)] });
+      await sink.deliver({ trail: 'shipped', source: 'app-b', events: [person(3)] });
+      await sink.deliver({ trail: 'shipped', source: source().Options.Name, events: [person(4)] });
+      const pages: unknown[] = [];
+      for await (const page of audit().trail('shipped').aboutEach('users:42', { limit: 1 })) pages.push([page.connection, page.events.map((e) => e.id)]);
+      expect(pages).to.deep.eq([
+        [undefined, [event(2).id]],
+        [undefined, [event(4).id]],
+        ['app-b', [event(1).id]],
+        ['app-b', [event(3).id]],
+      ]);
+    });
+
+    it('marks the select of the sources with the scope column, and a walk of every scope as unconfined', async () => {
+      const seen: string[] = [];
+      class MarkRecorder extends QueryMiddleware {
+        afterQueryCreation(): void {}
+        beforeQueryExecution(query: QueryBuilder): void {
+          if (query.Table === ARCHIVE) seen.push(`${query.constructor.name} ${query.Context.scopedBy ?? '-'}/${query.Context.unconfined ?? '-'}`);
+        }
+        afterQueryExecution(): void {}
+      }
+      await sink.deliver({ trail: 'shipped', source: 'app-b', events: [event(1, { dataSubject: 'users:42' })] });
+      DI.register(MarkRecorder).as(QueryMiddleware);
+      DI.uncache(Array.ofType(QueryMiddleware));
+      try {
+        for await (const _ of audit().trail('shipped').aboutEach('users:42')) void _;
+        for await (const _ of audit().trail('shipped').aboutEach('users:42', { allScopes: true })) void _;
+      } finally {
+        DI.unregister(MarkRecorder);
+        DI.uncache(MarkRecorder);
+        DI.uncache(Array.ofType(QueryMiddleware));
+      }
+      // Per walk: the select of the sources, then the page of app-b.
+      expect(seen).to.deep.eq(['SelectQueryBuilder tenant/-', 'SelectQueryBuilder tenant/-', 'SelectQueryBuilder -/audit trail "shipped"', 'SelectQueryBuilder -/audit trail "shipped"']);
+    });
+
     it('prunes the archive by date, for every source', async () => {
       await sink.deliver({ trail: 'shipped', source: source().Options.Name, events: [event(1, { at: new Date('2020-01-01T00:00:00Z') }), event(2)] });
       await sink.deliver({ trail: 'shipped', source: 'other-app', events: [event(3, { at: new Date('2020-01-01T00:00:00Z') })] });
@@ -257,6 +298,21 @@ describe('audit archive', function () {
       // c names no connection: its trail connection is `default`, an alias of sqlite.
       for await (const page of audit().trail('c').aboutEach('users:42')) pages.push([page.connection, page.events.map((e) => e.id)]);
       expect(pages).to.deep.eq([[undefined, [event(1).id]]]);
+    });
+
+    it('reads a source the archive holds under the name of a local alias as that source', async () => {
+      config().set(['audit', 'trails'], { c: shipping('sqlite', 'audit_twin') });
+      await new TwinArchive().up(db.driver('sqlite'));
+      const sink = DI.resolve(ArchiveAuditSink);
+      await sink.deliver({ trail: 'c', source: 'sqlite', events: [event(1, { dataSubject: 'users:42' })] });
+      // Another application whose connection is named `default`; here `default` is an alias of sqlite.
+      await sink.deliver({ trail: 'c', source: 'default', events: [event(2, { dataSubject: 'users:42' })] });
+      const pages: unknown[] = [];
+      for await (const page of audit().trail('c').aboutEach('users:42')) pages.push([page.connection, page.events.map((e) => e.id)]);
+      expect(pages).to.deep.eq([
+        [undefined, [event(1).id]],
+        ['default', [event(2).id]],
+      ]);
     });
   });
 });

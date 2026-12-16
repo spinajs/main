@@ -42,7 +42,19 @@ export class ArchiveAuditReader extends TableAuditReader {
     const sources = await this.sources(trail, filter);
     if (sources.includes(own)) yield* super.listEach(trail, filter);
     for (const source of sources) {
-      if (source !== own) yield* super.listEach(trail, { ...filter, source });
+      if (source !== own) yield* this.storedPages(trail, filter, source);
+    }
+  }
+
+  // `source` is a name the archive holds, so it is not resolved as an alias of a local connection, as `list` resolves a caller's.
+  private async *storedPages(trail: TrailConfig, filter: AuditFilter, source: string): AsyncGenerator<AuditPage> {
+    let afterSeq = filter.afterSeq;
+    for (;;) {
+      const events = await super.list({ ...trail, connection: source }, { ...filter, afterSeq, order: 'asc' });
+      if (events.length === 0) return;
+      yield { connection: source, events };
+      if (events.length < filter.limit) return;
+      afterSeq = events[events.length - 1].seq;
     }
   }
 
