@@ -168,6 +168,8 @@ describe('postgres schema operations of the driver (integration)', function () {
   });
 
   describe('beside a session that holds a relation of the schema', () => {
+    const BUSY = { status: 'busy', hint: 'a session idle in a transaction shows in pg_stat_activity' };
+
     const holderOf = (): PostgresOrmDriver => {
       suite.orm.addConnection('tl02b3_holder', { ...suite.driver.Options, Name: 'tl02b3_holder', DefaultConnection: false, Replicas: undefined });
       const holder = suite.orm.Connections.get('tl02b3_holder');
@@ -183,7 +185,7 @@ describe('postgres schema operations of the driver (integration)', function () {
       const holder = holderOf();
       await holder.transaction(async () => {
         await holder.executeOnDb(`SELECT count(*) FROM ${OPS}.doc`, [], QueryContext.Select);
-        expect(await suite.driver.dropSchema(OPS, drop({ lockTimeoutMs: 300 }))).to.deep.equal({ status: 'busy' });
+        expect(await suite.driver.dropSchema(OPS, drop({ lockTimeoutMs: 300 }))).to.deep.equal(BUSY);
       });
 
       expect(await suite.driver.schemaComment(OPS)).to.equal('live mark');
@@ -197,7 +199,7 @@ describe('postgres schema operations of the driver (integration)', function () {
       const holder = holderOf();
       await holder.transaction(async () => {
         await holder.executeOnDb(`SELECT nextval('${OPS}.counter')`, [], QueryContext.Select);
-        expect(await suite.driver.dropSchema(OPS, drop({ lockTimeoutMs: 300 }))).to.deep.equal({ status: 'busy' });
+        expect(await suite.driver.dropSchema(OPS, drop({ lockTimeoutMs: 300 }))).to.deep.equal(BUSY);
       });
 
       expect(await suite.driver.schemaComment(OPS)).to.equal('live mark');

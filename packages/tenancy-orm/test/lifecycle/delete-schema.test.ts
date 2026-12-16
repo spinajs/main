@@ -3,9 +3,11 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { ResourceDuplicated } from '@spinajs/exceptions';
 import { QueryContext } from '@spinajs/orm';
+import type { OrmDriver } from '@spinajs/orm';
 import { TenantDataPart, runInTenant } from '@spinajs/tenancy';
 
-import { SchemaTenantProvisioner, TenantDeletionStopped, TenantLifecycle, TenantLifecycleEvents, TenantModel } from '../../src/index.js';
+import { SchemaTenantProvisioner, TenantDeletionStopped, TenantLifecycle, TenantLifecycleEvents, TenantModel, TenantProvisioner } from '../../src/index.js';
+import type { TenantSchemaDrop } from '../../src/index.js';
 import { requireRow } from '../../src/lifecycle/record.js';
 import { clearTenants, seedTenant } from '../support/tenants.js';
 import { RecordedEvents } from './support/events.js';
@@ -29,6 +31,15 @@ class Stop extends TenantDataPart {
   }
 }
 
+/** Answers a drop with `next` while it is set, without asking the driver. */
+class AnsweringProvisioner extends SchemaTenantProvisioner {
+  public static next: TenantSchemaDrop | undefined;
+
+  public override drop(driver: OrmDriver, schema: string, tenant: string, token: string): Promise<TenantSchemaDrop> {
+    return AnsweringProvisioner.next === undefined ? super.drop(driver, schema, tenant, token) : Promise.resolve(AnsweringProvisioner.next);
+  }
+}
+
 describe('deleting a schema-mode tenant', function () {
   this.timeout(120_000);
   let placed: SchemaApp;
@@ -38,6 +49,7 @@ describe('deleting a schema-mode tenant', function () {
     placed = await bootSchemaApp({}, (c) => {
       c.register(Stop).as(TenantDataPart);
       c.register(RecordedEvents).as(TenantLifecycleEvents);
+      c.register(AnsweringProvisioner).as(TenantProvisioner);
     });
     lifecycle = await placed.app.resolve(TenantLifecycle);
   });
@@ -49,6 +61,7 @@ describe('deleting a schema-mode tenant', function () {
   beforeEach(async () => {
     await clearTenants();
     Stop.failures = 0;
+    AnsweringProvisioner.next = undefined;
     RecordedEvents.clear();
   });
 
@@ -124,12 +137,18 @@ describe('deleting a schema-mode tenant', function () {
 
     // a row written past provision() (an import) with the same id and placement: its deletion stops at the schema it may not drop
     await seedTenant({ id: 'acme', state: 'suspended', placement: { kind: 'schema', schema: 't_acme' } });
-    const stopped: unknown = await lifecycle.delete('acme', { reason: 'imported row' }).then(
-      () => undefined,
-      (err: unknown) => err,
-    );
+    // PostgreSQL's own statement reads like the one tenancy used to write; a stub shows the stop prints the driver's.
+    placed.base.schemaCommentStatement = (schema: string, comment: string): string => `MARK ${schema} WITH ${comment}`;
+    const stopped: unknown = await lifecycle
+      .delete('acme', { reason: 'imported row' })
+      .then(
+        () => undefined,
+        (err: unknown) => err,
+      )
+      .finally(() => Reflect.deleteProperty(placed.base, 'schemaCommentStatement'));
     expect(stopped).to.be.instanceOf(TenantDeletionStopped).and.include({ step: 'schema' });
     expect(stopped).to.have.property('message').that.includes('carries the mark of lcp: another row of this tenant id');
+    expect(stopped).to.have.property('message').that.includes(`mark it for this row: MARK t_acme WITH spinajs:tenant:acme:${(await requireRow('acme')).lifecycleRecord().schemaToken ?? ''};`);
     expect((await requireRow('acme')).state).to.eq('deleting');
     expect(await new SchemaTenantProvisioner().owner(placed.base, 't_acme')).to.include({ tenant: 'acme', deleted: false });
     expect(await placed.base.executeOnDb('SELECT title FROM t_acme.lcp_document', [], QueryContext.Select)).to.deep.eq([{ title: 'first acme' }]);
@@ -140,6 +159,31 @@ describe('deleting a schema-mode tenant', function () {
     await lifecycle.delete('acme', { reason: 'imported row' });
     expect((await requireRow('acme')).state).to.eq('deleted');
     expect(await new SchemaTenantProvisioner().owner(placed.base, 't_acme')).to.include({ tenant: 'acme', deleted: true });
+  });
+
+  it('stops at a schema whose relations stay held, with the hint of the driver that answered busy', async () => {
+    await lifecycle.provision({ id: 'acme', slug: 'acme', name: 'Acme' });
+    await lifecycle.suspend('acme', 'test');
+    AnsweringProvisioner.next = { status: 'busy', hint: 'where this database shows it' };
+
+    const stopped: unknown = await lifecycle.delete('acme', { reason: 'busy' }).then(
+      () => undefined,
+      (err: unknown) => err,
+    );
+    expect(stopped).to.be.instanceOf(TenantDeletionStopped).and.deep.include({ tenant: 'acme', step: 'schema', objects: ['lcp'] });
+    expect(stopped).to.have.property('message').that.matches(/on lcp, so the drop did not get its lock in time .*; run the deletion again once that work ended \(where this database shows it\)$/);
+    expect((await requireRow('acme')).state).to.eq('deleting');
+
+    AnsweringProvisioner.next = { status: 'busy' };
+    const bare: unknown = await lifecycle.delete('acme', { reason: 'busy' }).then(
+      () => undefined,
+      (err: unknown) => err,
+    );
+    expect(bare).to.have.property('message').that.matches(/run the deletion again once that work ended$/);
+
+    AnsweringProvisioner.next = undefined;
+    await lifecycle.delete('acme', { reason: 'busy' });
+    expect((await requireRow('acme')).state).to.eq('deleted');
   });
 
   it('stops at a schema without a tenant mark, records where it stopped and drops nothing', async () => {
