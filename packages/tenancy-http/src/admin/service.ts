@@ -4,7 +4,7 @@ import { DI, Injectable } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation, ResourceNotFound } from '@spinajs/exceptions';
 import { tenantRegistry } from '@spinajs/tenancy';
 import type { TenantRecord } from '@spinajs/tenancy';
-import { TenantDomainService, TenantLifecycle, TenantModel, TenantSettingsService, toTenantRecord } from '@spinajs/tenancy-orm';
+import { TENANT_MODEL, TenantDomainService, TenantLifecycle, TenantSettingsService } from '@spinajs/tenancy-orm';
 import type { ExportReport, MigrationReport } from '@spinajs/tenancy-orm';
 import { TENANT_SETTINGS_MANAGE, TenantMembership, tenantResource } from '@spinajs/tenancy-orm/authz';
 
@@ -41,8 +41,8 @@ function texts(body: unknown, key: string): string[] {
 export class TenantAdminService {
   public async list(after: string, limit: number): Promise<TenantRecord[]> {
     const take = Number.isInteger(limit) && limit > 0 ? Math.min(limit, LIST_MAX) : LIST_MAX;
-    const rows = await TenantModel.where('id', '>', after).orderBy('id').take(take);
-    return rows.map((row) => toTenantRecord(row));
+    const rows = await DI.resolve(TENANT_MODEL).where('id', '>', after).orderBy('id').take(take);
+    return rows.map((row) => row.toRecord());
   }
 
   public async get(id: string): Promise<TenantRecord> {
