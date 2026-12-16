@@ -2,17 +2,17 @@ import 'mocha';
 import { isDeepStrictEqual } from 'node:util';
 import { expect } from 'chai';
 import sinon from 'sinon';
-import { CacheStore, MemoryCacheStore, TagBus } from '@spinajs/cache';
+import { CacheService, CacheStore, MemoryCacheStore, TagBus } from '@spinajs/cache';
 import type { TagBump } from '@spinajs/cache';
-import { Injectable, NewInstance } from '@spinajs/di';
+import { DI, Injectable, NewInstance } from '@spinajs/di';
 import type { TestApp } from '@spinajs/testing';
 import { applyLater } from '../races/mutants.js';
 import { bootCacheApp, mainDriver } from '../support/app.js';
-import { Invoice } from '../support/models.js';
+import { Customer, Invoice } from '../support/models.js';
 import { applyToAskedCachesOnly } from './mutants.js';
 import { FAULT_TTL_MS, FaultyDbTagBus, FaultyInProcessTagBus, resetFaultData } from './world.js';
 
-/** The shared tier of item 8: a bump lands one macrotask after it was sent, as on a remote store. */
+/** A shared tier whose bump lands a macrotask late; the product awaits it. versions.test.ts P8 is the test of a tier bump left unawaited. */
 @NewInstance()
 @Injectable(CacheStore)
 class LateBumpStore extends MemoryCacheStore {
@@ -110,3 +110,34 @@ for (const transport of ['db', 'pubsub'] as const) {
   });
 }
 
+// Its own app. The boot's migrations write, and that write's publishWriteTags resolves the service; the test drops that
+// instance, so the write under test is the first to need one.
+describe('a process that only writes', function () {
+  this.timeout(30_000);
+
+  let app: TestApp;
+
+  before(async () => {
+    app = await bootCacheApp({ cache: { orm: { tagLog: { pollMs: 3_600_000 } }, caches: { default: { store: 'MemoryCacheStore' }, other: { store: 'MemoryCacheStore' } } } });
+  });
+
+  after(async () => {
+    await app.dispose();
+  });
+
+  afterEach(() => {
+    sinon.restore();
+  });
+
+  // P6, RCQ62-F5. Fails for a write path that finds the service with DI.get, which has nothing until someone resolved it.
+  it('P6: a process that only writes bumps the store of every configured cache on its first write', async () => {
+    await DI.get(CacheService)?.dispose();
+    DI.uncache(CacheService);
+    expect(app.container.isResolved(CacheService), 'something resolved the CacheService before the first write').to.eq(false);
+    const bump = sinon.spy(MemoryCacheStore.prototype, 'bump');
+
+    await Customer.insert({ Id: 1, Name: 'ann' });
+
+    expect(new Set(bump.thisValues).size).to.eq(2);
+  });
+});

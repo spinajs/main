@@ -16,7 +16,8 @@ describe('cache transparency on PGlite', function () {
 
       expect(report.reads).to.be.at.least(report.runs);
       expect(report.hits).to.be.above(0);
-      expect(report.overlaps).to.be.above(0);
+      // The kill examples hold three reads; more means a generated overlap was held too.
+      expect(report.overlaps).to.be.above(3);
     });
   }
 });

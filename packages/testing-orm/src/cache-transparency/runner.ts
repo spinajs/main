@@ -309,6 +309,8 @@ export class TransparencyRunner {
     try {
       await this.driver.transaction(async () => {
         await body();
+        // The read after the commit addresses the rows known here, so it is the first statement after the commit's bumps.
+        await this.knownKeys();
         if (rollback) throw new Rollback();
       });
     } catch (error) {
