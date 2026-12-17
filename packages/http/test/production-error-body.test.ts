@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import { Intl } from '@spinajs/intl';
 import { Log, LogLevel, MemoryTarget } from '@spinajs/log';
-import type { ILogEntry, ISerializedError } from '@spinajs/log';
+import type { ILogEntry } from '@spinajs/log';
 import { Forbidden, UnexpectedServerError } from '@spinajs/exceptions';
 import type { TestApp } from '@spinajs/testing';
 
@@ -63,21 +63,20 @@ async function stop() {
   app = undefined;
 }
 
-// The logger stores the error serialized, as a plain object.
-function loggedError(entry: ILogEntry): Partial<ISerializedError> {
-  const error = entry.Variables.error;
-  return typeof error === 'object' && error !== null ? { ...error } : {};
-}
-
 function errorEntriesWith(text: string): ILogEntry[] {
   const records = DI.get(MemoryTarget)?.getRecords() ?? [];
-  return records.filter((r) => r.Level === LogLevel.Error && loggedError(r).message === text);
+  return records.filter((r) => r.Level === LogLevel.Error && r.Variables.error?.message === text);
 }
 
 function expectLoggedOnceWithStack(text: string) {
   const entries = errorEntriesWith(text);
   expect(entries, 'ERROR entries naming the error').to.have.length(1);
-  expect(loggedError(entries[0]).stack).to.be.a('string').and.include(text);
+  expect(entries[0].Variables.error?.stack).to.be.a('string').and.include(text);
+}
+
+function expectRedactedProblem(body: object) {
+  expect(body).to.include({ status: 500, detail: 'Internal server error' });
+  expect(Object.keys(body)).to.have.members(['type', 'title', 'status', 'detail', 'instance']);
 }
 
 describe('http: a production 500 body', function () {
@@ -91,7 +90,7 @@ describe('http: a production 500 body', function () {
     const res = await req().get('production-error/unmapped').set('Accept', 'application/json');
 
     expect(res.status).to.eq(500);
-    expect(res.body).to.include({ status: 500, detail: 'Internal server error' });
+    expectRedactedProblem(res.body);
     expect(res.text).to.not.include(SECRET);
     expect(res.text).to.not.include(QUERY);
     expectLoggedOnceWithStack(SECRET);
@@ -109,7 +108,7 @@ describe('http: a production 500 body', function () {
     const res = await req().get('production-error/mappedServerError').set('Accept', 'application/json');
 
     expect(res.status).to.eq(500);
-    expect(res.body).to.include({ status: 500, detail: 'Internal server error' });
+    expectRedactedProblem(res.body);
     expect(res.text).to.not.include(SECRET);
     expectLoggedOnceWithStack(SECRET);
   });
