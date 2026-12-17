@@ -17,7 +17,7 @@ Mark an option in code as exposed, and `@spinajs/configuration-http` serves it a
 ## Steps
 
 1. Import the two packages once in your entry file. The package config adds `ConfigurationController` to `system.dirs.controllers`, so the routes come up with the HTTP server.
-2. Declare the options with `expose: true`. `exposeOptions.type` picks the validation, `meta` adds bounds or the allowed values, `group` and `label` feed your admin UI, `watch: true` pushes a change into the running app.
+2. Declare the options with `expose: true`. `exposeOptions.type` picks the validation, `meta` adds bounds or the allowed values, `group` and `label` feed your admin UI, `watch: true` seeds the row's `Watch` column, which pushes a change into the running app.
 3. For a `json` option, register a schema whose `$id` is the option path. `PATCH` then checks the whole object against it.
 
 ```ts sample
@@ -115,7 +115,7 @@ Content-Type: application/json
 
 - At startup `@spinajs/configuration-db-source` writes one row per exposed option into the `configuration` table, with `Type`, `Meta`, `Group`, `Label` and `Watch` from `exposeOptions`.
 - `PATCH /configuration/:slug` loads the row, checks the caller's `configuration:read` and `configuration:update` on it, then calls `validateEntryValue()`: the base schema of the `Type`, the `Meta` bounds on top, and `{ $ref: '<slug>' }` when `DataValidator` has a schema with that `$id`. See [Value validation](../02-value-validation.md) and [Value schemas](../03-value-schemas.md).
-- The write goes to the database only. The db-source watch poll (every 3 minutes by default) reads the rows of options declared with `watch: true` and sets the new value in the live configuration, where `@Config` properties read it. See [Watching options](../../configuration-db-source/03-watching-options.md).
+- The write goes to the database only. The db-source watch poll (every 3 minutes by default) reads the rows whose `Watch` column is set (seeded from `watch: true` when the row is inserted) and sets the new value in the live configuration, where `@Config` properties read it. See [Watching options](../../configuration-db-source/03-watching-options.md).
 
 The full route reference, with status codes and the response fields, is on [Configuration API](../01-configuration-api.md).
 
@@ -129,7 +129,7 @@ The full route reference, with status codes and the response fields, is on [Conf
 
 ## Pitfalls
 
-- **A change without `watch: true` waits for a restart.** The row is updated, the running app does not read it. Setting `Watch` to `true` through `PATCH` does not add the option to the poll either: only options declared with `watch: true` in code are polled.
+- **A change to a row without `Watch` waits for a restart.** The row is updated, the running app does not read it. `watch: true` in code sets `Watch` only when the row is inserted; for a row that already exists, send `{ "Watch": true }` through `PATCH` and the next poll picks the row up.
 - **The response is the stored form.** `Value` of a `number` entry comes back as `"200"`. Parse by `Type` in the client, or read the typed value with `@Config` on the server.
 - **`number` means integer.** Use `type: 'float'` for `0.75`.
 - **Unknown schema keywords break every write.** ajv runs in strict mode: an `x-widget` annotation in a slug schema makes every `PATCH` of that option answer `500`. Keep UI hints out of the schema.
