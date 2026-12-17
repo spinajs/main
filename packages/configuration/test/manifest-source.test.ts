@@ -98,7 +98,10 @@ describe('ManifestConfigurationSource', () => {
   it("loads the app's own config files once", async () => {
     const trace = sinon.spy(InternalLogger, 'trace');
     await start({ SPINAJS_MANIFEST_MODE: 'prefer', APP_ENV: 'test' });
-    const files = trace.getCalls().map((c) => (c.args[0] as { file?: unknown }).file);
+    const files = trace
+      .getCalls()
+      .filter((c) => c.args[1] === 'Trying to load file ${file}')
+      .map((c) => (c.args[0] as { file?: unknown }).file);
     const samples = files.filter((f): f is string => typeof f === 'string' && /[\\/]sample[^\\/]*\.js$/.test(f));
     expect(samples.map((f) => f.replace(/\\/g, '/').split('/').pop()).sort()).to.deep.equal(['sample.js', 'sample.test.js']);
   });
