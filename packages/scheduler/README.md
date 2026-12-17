@@ -17,9 +17,11 @@ schedule can pause itself after repeated failures. Everything is available throu
 npm install @spinajs/scheduler
 ```
 
-The package ships its migrations (`Scheduler_2026_10_15_00_00_00`, and
-`Scheduler_2026_11_16_00_00_00`, which adds one nullable column for tracing; connection
-`default`), its default configuration and its CLI commands. `@spinajs/queue` (events,
+The package ships its migrations (connection `default`): `Scheduler_2026_10_15_00_00_00`
+(the tables), `Scheduler_2026_11_16_00_00_00` (one nullable column for tracing),
+`Scheduler_2026_11_26_00_00_00` (one schedule row per tenant) and
+`Scheduler_2026_12_16_00_00_00` (indexes led by the tenant). It also ships its default
+configuration and its CLI commands. `@spinajs/queue` (events,
 emit mode), `@spinajs/telemetry-common` (metrics) and `@spinajs/tracing` (spans) are
 regular dependencies.
 
