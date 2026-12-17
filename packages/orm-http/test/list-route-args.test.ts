@@ -17,7 +17,7 @@ describe('@Aggregate route argument', function () {
   it('hands the handler the parsed request', async () => {
     const response = await get({ groupBy: ['Status'], measures: [{ name: 'total', fn: 'sum', column: 'Amount' }], order: [{ column: 'Status' }] });
     expect(response).to.have.status(200);
-    expect((response.body as { aggregates: unknown }).aggregates).to.deep.equal([
+    expect(response.body).to.have.deep.property('aggregates', [
       { Status: 'open', total: 200 },
       { Status: 'paid', total: 750 },
     ]);
@@ -26,7 +26,7 @@ describe('@Aggregate route argument', function () {
   it('is undefined when the request sends none', async () => {
     const response = await get();
     expect(response).to.have.status(200);
-    expect((response.body as { aggregates: unknown }).aggregates).to.equal(null);
+    expect(response.body).to.have.property('aggregates', null);
   });
 
   it('answers 400 for a column outside the allow-list', async () => {
@@ -47,7 +47,7 @@ describe('@Aggregate route argument', function () {
     it('counts its rows', async () => {
       const response = await ofCustomers({ measures: [{ name: 'n', fn: 'count' }] });
       expect(response).to.have.status(200);
-      expect((response.body as { aggregates: unknown }).aggregates).to.deep.equal([{ n: 3 }]);
+      expect(response.body).to.have.deep.property('aggregates', [{ n: 3 }]);
     });
 
     it('answers 400 for a group column', async () => {
@@ -71,7 +71,7 @@ describe('SortingDTO route argument', function () {
   it('hands the handler the sorts', async () => {
     const response = await get(JSON.stringify({ by: [{ column: 'Status', order: 'DESC' }] }));
     expect(response).to.have.status(200);
-    expect((response.body as { by: unknown }).by).to.deep.equal([{ column: 'Status', order: 'DESC' }]);
+    expect(response.body).to.have.deep.property('by', [{ column: 'Status', order: 'DESC' }]);
   });
 
   it('answers 400 for a by that is no list', async () => {
