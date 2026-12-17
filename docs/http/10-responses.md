@@ -272,7 +272,7 @@ Members you use when extending `Response`:
 | Member | Meaning |
 | --- | --- |
 | `protected _errorCode: number` | Default status. |
-| `statusCode` (get and set) | The status `execute()` answers with: `options.StatusCode`, else `_errorCode`; setting it sets `options.StatusCode`. A subclass that answers another status overrides the getter and the setter together: a getter alone hides the inherited setter, and an `onAfter` hook that sets the status then throws. `CodedHttpExceptionResponse` returns the status its exception carries. The error handler reads it to choose the log level. |
+| `statusCode` (get and set) | The status `execute()` answers with: `options.StatusCode`, else `_errorCode`; setting it sets `options.StatusCode`. A subclass that answers another status overrides the getter and the setter together: a getter alone hides the inherited setter, and an `onAfter` hook that sets the status then throws. `CodedHttpExceptionResponse` returns `options.StatusCode` when given, else the 4xx or 5xx status its exception carries, else 500 (see [Coded errors](11-error-handling.md#coded-errors)). The error handler reads it to choose the log level. |
 | `protected _template: string` | Template name in `__fs_http_response_templates__` for HTML clients. |
 | `protected responseData`, `protected options` | Constructor arguments. |
 | `data` | Public accessor of `responseData`: a route middleware's `onAfter` reads or replaces the data with it. |
@@ -345,7 +345,7 @@ export class CustomersExportController extends BaseController {
 
 ## Important behaviour
 
-- The status of a negotiated response is `options.StatusCode` when given, else the class's `_errorCode`.
+- The status of a negotiated response is its `statusCode` getter: `options.StatusCode` when given, else the class's `_errorCode`, unless a subclass overrides the getter.
 - A JSON answer with status 400 or above always goes through the error transformer named by `x-error-transform`; an unknown name answers 400 `invalid data transformer`.
 - `Xml` and the XML branch wrap arrays and scalars in `<response>`; an object becomes the document root, so give it a single root key for well-formed XML.
 - `TemplateResponse` needs the `__fs_http_templates__` provider, which the package does not configure.
