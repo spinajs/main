@@ -91,8 +91,10 @@ GET /orders/summary?aggregate={"groupBy":["Status"],"measures":[{"name":"total",
 
 - No relation paths: `Customer.Name` can be neither grouped nor measured.
 - No date buckets (by day, month) and no `HAVING` on a measure.
+- `readList` answers the aggregates of the same filter next to a page of rows; see [Lists and includes](12-lists-and-includes.md).
 
 ## Related
 
 - [Filtering](03-filtering.md): the filter an aggregate is computed over.
+- [Lists and includes](12-lists-and-includes.md): a page of rows, its total and its aggregates in one answer.
 - [Model statics and builder extension](10-model-statics-and-builder-extension.md): `aggregateColumns()`, `aggregateSchema()` and `SelectQueryBuilder.prototype.aggregate`.

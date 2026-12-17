@@ -503,5 +503,6 @@ With `@spinajs/http-swagger`, the route documents `limit`, `after` and `before` 
 ## Related
 
 - [Filtering](03-filtering.md): filter the same listing with `@Filter()`.
+- [Lists and includes](12-lists-and-includes.md): `readList` pages, sorts, counts and aggregates a listing in one call.
 - [Query builder](../orm/05-query-builder.md): `take`, `skip`, `order`, `clone`, `selectCount`.
 - [Route arguments in http](../http/04-route-arguments.md): how `@Query()` reads and validates a DTO.
