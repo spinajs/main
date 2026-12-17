@@ -95,7 +95,7 @@ export async function checkCustomer(customer: { name: string; nip: string; defau
 
 ### Wrap validation: count failures per schema
 
-`validate()` does not call `tryValidate()`, so override both to observe every validation. Keep the overload signatures so callers type-check, and forward the call with the same number of arguments: the one-argument form reads the schema from the data's `@Schema`.
+`validate()` does not call `tryValidate()`, so override both to observe every validation. Keep the overload signatures so callers type-check, and forward the call with the same number of arguments: the one-argument form reads the schema from the data's `@Schema`. Forward `options` too: `@spinajs/configuration-http` passes `{ coerceTypes: false }`, and an override that drops it validates those values with coercion.
 
 ```ts sample
 import { DI } from '@spinajs/di';
@@ -105,9 +105,9 @@ export class MeteredValidator extends DataValidator {
   public readonly Failures = new Map<string, number>();
 
   public tryValidate(data: object): [boolean, IValidationError[] | null];
-  public tryValidate(schema: object | string, data: object): [boolean, IValidationError[] | null];
-  public tryValidate(schemaOrData: object | string, data?: object): [boolean, IValidationError[] | null] {
-    const result = arguments.length > 1 ? super.tryValidate(schemaOrData, data!) : super.tryValidate(schemaOrData as object);
+  public tryValidate(schema: object | string, data: object, options?: { coerceTypes?: false }): [boolean, IValidationError[] | null];
+  public tryValidate(schemaOrData: object | string, data?: object, options?: { coerceTypes?: false }): [boolean, IValidationError[] | null] {
+    const result = arguments.length > 1 ? super.tryValidate(schemaOrData, data!, options) : super.tryValidate(schemaOrData as object);
     if (!result[0]) this.count(schemaOrData);
     return result;
   }
