@@ -105,7 +105,7 @@ export class CacheClearCommand extends CliCommand { /* spinajs cache clear */ }
 
 | Member | Kind | Called by | Default |
 | --- | --- | --- | --- |
-| `execute(...args)` | abstract, async | the commander action | none; required |
+| `execute(...args)` | abstract, async; returns `Promise<unknown>`, so a command may resolve with a result for in-process callers. The bin ignores it | the commander action | none; required |
 | `onCreation(command)` | hook | parent's `preSubcommand`, before parsing | no-op |
 | `onPreAction(thisCommand, actionCommand)` | hook | commander `preAction` | no-op |
 | `onPostAction(thisCommand, actionCommand)` | hook | commander `postAction` | no-op |
