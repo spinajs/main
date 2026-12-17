@@ -70,6 +70,7 @@ See [Watching options](../03-watching-options.md) for the full flow.
 
 ## Variations
 
+- **Act on one changed value.** Listen to `CONFIGURATION_DB_CHANGED_EVENT` (`'configuration.db.changed'`) with `DI.on`; the poll emits it with `(slug, previous, next)` for each shared value it changed, and no subclass is needed. Listeners are not awaited, so an async one catches its own rejection; see [Watching options](../03-watching-options.md#important-behaviour).
 - **Act after each poll.** Subclass `DbConfigSourceBotstrapper`, override `refreshWatched()`, call `super.refreshWatched()` and then rebuild what depends on the values (a mail transport, a client pool); see [Customizing the bootstrapper](../09-customizing-the-bootstrapper.md). Register the subclass `.as(DbConfigSourceBotstrapper)` as well, or `DI.resolve(DbConfigSourceBotstrapper)` in `setCheckoutV2()` builds a separate instance that is not the one the timer runs.
 - **Watch an option registered later.** An option registered after the first sweep (a lazily imported service) gets its row with `Watch` taken from its `watch` flag when it registers, and the running timer polls it from the next tick.
 
