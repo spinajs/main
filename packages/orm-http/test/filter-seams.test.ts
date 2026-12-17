@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import { Bootstrapper, DI } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
-import { BelongsTo, Bool, Connection, DateTime as DateTimeColumn, Model, ModelBase, OrmDriver, Primary, SingleRelation } from '@spinajs/orm';
+import { BelongsTo, Bool, Connection, DateTime as DateTimeColumn, Model, ModelBase, OrmDriver, Primary, SelectQueryBuilder, SingleRelation } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { DateTime } from 'luxon';
 import '@spinajs/log';
@@ -157,6 +157,13 @@ describe('filters across the orm features they meet', function () {
 
   it('filter() without its columns on a builder of no model names what it needs', () => {
     const query = connection.select().from('fseam_event');
+    expect(() => query.filter([{ Column: 'Title', Operator: 'eq', Value: 'e1' }])).to.throw(InvalidOperation, 'filter() needs the filterable columns');
+  });
+
+  it('filter() without its columns on a builder of a model without filter statics names what it needs', () => {
+    // Not in orm.Models, so the bootstrapper's statics never reach it, whichever suite booted the Orm first.
+    class Unlisted extends ModelBase {}
+    const query = DI.resolve(SelectQueryBuilder, [connection, Unlisted]);
     expect(() => query.filter([{ Column: 'Title', Operator: 'eq', Value: 'e1' }])).to.throw(InvalidOperation, 'filter() needs the filterable columns');
   });
 });
