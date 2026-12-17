@@ -1,4 +1,4 @@
-import { IModelDescriptor, IQueryStatement, ISelectQueryBuilder, IWhereBuilder, ModelBase, SelectQueryBuilder, SortOrder } from '@spinajs/orm';
+import { Builder, IModelDescriptor, IQueryStatement, ISelectQueryBuilder, IWhereBuilder, ModelBase, SelectQueryBuilder, SortOrder } from '@spinajs/orm';
 import { InvalidArgument, InvalidOperation, InvalidOption } from '@spinajs/exceptions';
 import { CanceledException } from '@spinajs/util';
 import './builders.js';
@@ -27,9 +27,10 @@ export interface IListOptions extends PageOptions {
   /**
    * Restricts the count, the page and the aggregates; the relations `include` loads are not scoped. What it adds becomes one
    * condition ANDed with the request's filter, e.g. `(q) => q.where('TenantId', tenant)` or, with
-   * `@spinajs/authz-orm`, `(q) => q.accessible('order.read')`.
+   * `@spinajs/authz-orm`, `(q) => q.accessible('order.read')`. It runs synchronously: a scope that returns a
+   * promise is refused with `InvalidOption`.
    */
-  scope?: (query: SelectQueryBuilder<unknown>) => void;
+  scope?: (query: SelectQueryBuilder<unknown>) => unknown;
 
   /**
    * The only columns the rows answer, besides the primary key. A request that filters, sorts, groups or measures
@@ -58,6 +59,9 @@ function checkSignal(signal: AbortSignal | undefined): void {
 
 const isAggregate = (statement: IQueryStatement): boolean => 'IsAggregate' in statement && statement.IsAggregate === true;
 
+const isThenable = (value: unknown): value is PromiseLike<unknown> =>
+  (typeof value === 'object' || typeof value === 'function') && value !== null && 'then' in value && typeof value.then === 'function';
+
 function applyScope(query: Query, scope: IListOptions['scope']): void {
   if (!scope) {
     return;
@@ -68,7 +72,15 @@ function applyScope(query: Query, scope: IListOptions['scope']): void {
 
   const statements = query.Statements;
   const before = statements.length;
-  scope(query);
+  const result = scope(query);
+
+  // What an async scope adds after its first await misses the bracketing below, or the statement altogether.
+  // A builder is thenable too (awaiting it runs it), and `(q) => q.where(...)` returns one.
+  if (!(result instanceof Builder) && isThenable(result)) {
+    // Its rejection would otherwise go unhandled: the refusal below is what the caller gets.
+    Promise.resolve(result).catch(() => undefined);
+    throw new InvalidOption('readList: options.scope must add its conditions synchronously, but it returned a promise');
+  }
 
   // The ORM joins where statements without brackets, so a scope that ORs would swallow the filter after it
   // (`a OR b AND (filter)`). Its where statements move into one group; HAVING statements stay at the top level.

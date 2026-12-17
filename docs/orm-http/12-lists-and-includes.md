@@ -44,7 +44,7 @@ The names are compared exactly. `populate()` alone matches a relation name in an
 
 | Option | Type | Effect |
 | --- | --- | --- |
-| `scope` | `(query: SelectQueryBuilder) => void` | Runs on each statement the list builds (the count, the page, the aggregates), before the request's filter. What it adds becomes one bracketed condition ANDed with the filter, so `total`, `rows` and `aggregates` all describe the scoped rows, and an `or` in the request cannot widen them. |
+| `scope` | `(query: SelectQueryBuilder) => unknown` | Runs on each statement the list builds (the count, the page, the aggregates), before the request's filter. What it adds becomes one bracketed condition ANDed with the filter, so `total`, `rows` and `aggregates` all describe the scoped rows, and an `or` in the request cannot widen them. It runs synchronously: a scope that returns a promise, such as an `async` function, throws `InvalidOption` before any statement runs. Returning the builder, as `(query) => query.where(...)` does, is fine. |
 | `columns` | `readonly string[]` | The only columns `rows` answer, plus the primary key. A request that filters (at any depth), sorts, groups or measures by another column is refused with a `400` naming it, so a hidden column cannot be probed. A `fallbackSort` on another column is a mistake in the route: a request for rows throws `InvalidOption` before any statement runs. The default fallback, the primary key, is always answered. |
 | `signal` | `AbortSignal` | Checked before each statement; an aborted signal rejects with `CanceledException` from `@spinajs/util`, its `cause` the signal's reason. |
 
