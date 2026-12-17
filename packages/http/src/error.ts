@@ -44,7 +44,7 @@ const QUIET_STATUSES: ReadonlySet<number> = new Set<number>([HTTP_STATUS_CODE.UN
 
 type ErrorLog = Pick<Log, 'debug' | 'warn' | 'error'>;
 
-/** Logs an error answer at the level of the status it answers with. */
+// Outside the reply factory, which sits at the complexity limit.
 function logErrorAnswer(log: ErrorLog, fields: { readonly status: number; readonly [key: string]: unknown }): void {
     if (QUIET_STATUSES.has(fields.status)) {
         log.debug(fields, 'Request refused at ${method} ${url}');
