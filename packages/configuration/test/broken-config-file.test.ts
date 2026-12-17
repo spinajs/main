@@ -23,7 +23,6 @@ describe('a config file that cannot be loaded', function () {
 
   beforeEach(() => {
     DI.clearCache();
-    DI.setESMModuleSupport();
   });
 
   // The file sources are singletons that keep the broken directory in their search list.
