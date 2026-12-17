@@ -253,7 +253,7 @@ With depth 2 a client can send "amount at least 60, and either paid or a note wi
 - A model without `@FilterGroupDepth` gets exactly the one-level schema.
 - `not` is allowed on a group at every level.
 - The schema is unrolled to the depth, not recursive. `MAX_FILTER_GROUP_DEPTH` (4) is the ceiling. `@FilterGroupDepth` throws for a depth that is not an integer from 1 to 4, and `filterSchemaFor(columns, model, depth)` throws `InvalidOption` for one.
-- A request nested deeper than the model allows fails `@Filter`'s validation and answers `400` (`validation error`) before the handler runs, so no statement is built.
+- A group nested deeper than the model allows answers `400` before the handler runs.
 - `@Filter([...columns])` stays one level. A handler that needs more builds the schema with `filterSchemaFor(columns, undefined, depth)`.
 - The bound is the schema that `@Filter` validates against. `.filter()` and `readList` walk whatever they are handed.
 - An aggregate column is still refused inside a negated group or ORed with other entries, at any depth. A relation column there becomes an `EXISTS`, as at the first level.
