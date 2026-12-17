@@ -49,7 +49,7 @@ sequenceDiagram
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `configuration.isProduction` | `boolean` | `false` | | `true` leaves `stack` out of error bodies, whatever `http.errors.includeStack` says. |
+| `configuration.isProduction` | `boolean` | `false` | | `true` leaves `stack` out of error bodies, whatever `http.errors.includeStack` says, and answers a 500 from `ServerError` with `detail: 'Internal server error'` and none of the exception's fields. |
 | `http.errors.includeStack` | `boolean` | `false` | | Adds the exception `stack` to error bodies outside production. |
 | `http.errors.includeFields` | `string[]` | `[]` | own enumerable exception property names | Copied into the problem body as extension members. Names the body already defines are ignored. |
 | `http.AcceptHeaders` | `HttpAcceptHeaders` | `1 \| 2` | | Formats the error response may use; HTML enables the fatal template. |
