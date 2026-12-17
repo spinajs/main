@@ -335,8 +335,10 @@ export class DbConfigSourceBotstrapper extends Bootstrapper {
         const previous = cService.get(row.Slug);
         if (!isConfigValueEqual(previous, value)) {
           cService.set(row.Slug, value);
-          // the schemas set() applies may coerce or fill in the value, so listeners get what the application reads
-          this.emitWatchedChanged(row.Slug, previous, cService.get(row.Slug));
+          // the schemas set() applies may coerce or fill in the value, so listeners get what the application reads;
+          // such a row differs from the live value on every poll, though the application reads the same value again
+          const next = cService.get(row.Slug);
+          if (!isConfigValueEqual(previous, next)) this.emitWatchedChanged(row.Slug, previous, next);
         }
       }
       this.refusedRows.delete(key);

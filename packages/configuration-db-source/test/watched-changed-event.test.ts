@@ -12,12 +12,18 @@ import { bootDb, DbHandle } from './support/db.js';
 const HOST = 'watchedChanged.host';
 const PORT = 'watchedChanged.port';
 const LIMIT = 'watchedChanged.limit';
+const SETTINGS = 'watchedChanged.settings';
 
 const SCHEMA = {
   $id: 'test-watched-changed-event',
   $configurationModule: 'watchedChanged',
   type: 'object',
-  properties: { host: { type: 'string' }, port: { type: 'string' }, limit: { type: 'number', maximum: 25 } },
+  properties: {
+    host: { type: 'string' },
+    port: { type: 'string' },
+    limit: { type: 'number', maximum: 25 },
+    settings: { type: 'object', properties: { a: { type: 'number' }, b: { type: 'number', default: 5 } } },
+  },
 };
 
 type Change = [slug: unknown, previous: unknown, next: unknown];
@@ -72,7 +78,7 @@ describe('event after a watched value changed', function () {
   });
 
   beforeEach(async () => {
-    await DbConfig.destroy().whereIn('Slug', [HOST, PORT, LIMIT]);
+    await DbConfig.destroy().whereIn('Slug', [HOST, PORT, LIMIT, SETTINGS]);
     config.set('watchedChanged', { host: 'old-host', port: 'old-port', limit: 20 });
     await db.seed([
       { path: HOST, value: 'new-host' },
@@ -132,6 +138,16 @@ describe('event after a watched value changed', function () {
 
     expect(config.get(LIMIT)).to.equal(20);
     expect(changes.map(([slug]) => slug)).to.have.members([HOST, PORT]);
+  });
+
+  it('is not raised again for a row whose value the schemas complete', async () => {
+    await DbConfig.insert({ Slug: SETTINGS, Value: '{"a":1}', Group: 'test', Type: 'json', Watch: true, Exposed: true });
+    listen(capture);
+
+    await bootstrapper.refreshWatched();
+    await bootstrapper.refreshWatched();
+
+    expect(changes.filter(([slug]) => slug === SETTINGS)).to.deep.equal([[SETTINGS, undefined, { a: 1, b: 5 }]]);
   });
 
   it("is not raised by the application's own Configuration.set()", () => {
