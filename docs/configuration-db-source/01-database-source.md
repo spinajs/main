@@ -16,7 +16,7 @@
 10. `Load()` checks each shared row, in `Id` order, against the configuration schemas of its module, and skips a row they refuse. See [Important behaviour](#important-behaviour).
 11. `Load()` returns an object built with `_.set(result, row.Slug, row.Value)` for each shared row it kept, and `_.set(result, ['$branches', row.Scope, ...path of row.Slug], row.Value)` for a row of a branch. `FrameworkConfiguration` merges it into the config.
 
-Every failure in steps 3 to 8 is logged on the `configuration-db-source` channel and the source returns `{}`. `Load()` throws only in step 2, and in step 10 when a configuration schema of a row's module fails to compile, for example one with a `default` at its root in strict mode. Both fail the `Configuration` resolve; such a schema would fail it later anyway.
+Every failure in steps 3 to 8 is logged on the `configuration-db-source` channel and the source returns `{}`. `Load()` throws only in step 2, in step 9 when the `Value` of a `json` or `manyOf` row is not valid JSON (`JSON.parse()` fails), and in step 10 when a configuration schema of a row's module fails to compile, for example one with a `default` at its root in strict mode. Each fails the `Configuration` resolve; such a schema would fail it later anyway.
 
 ```mermaid
 sequenceDiagram
