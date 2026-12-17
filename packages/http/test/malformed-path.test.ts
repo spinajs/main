@@ -1,0 +1,89 @@
+import 'mocha';
+import { expect } from 'chai';
+import { DI } from '@spinajs/di';
+import { Intl } from '@spinajs/intl';
+import { Log, LogLevel, MemoryTarget } from '@spinajs/log';
+import type { ILogEntry } from '@spinajs/log';
+import '@spinajs/templates-pug';
+import type { TestApp } from '@spinajs/testing';
+
+import { httpApp, req } from './common.js';
+import { BaseController, BasePath, Controllers, Get, Ok, Param, Post, HttpServer } from '../src/index.js';
+
+const MEMORY = 'MalformedPathMemory';
+const upstreamError = () => Object.assign(new Error('upstream'), { status: 404 });
+
+@BasePath('malformed-path')
+class MalformedPathController extends BaseController {
+  @Get('item/:id')
+  public item(@Param() id: string) {
+    return new Ok({ id });
+  }
+
+  @Get()
+  public upstream() {
+    throw upstreamError();
+  }
+
+  @Post()
+  public body() {
+    return new Ok({});
+  }
+}
+
+function entriesAt(level: LogLevel): ILogEntry[] {
+  return (DI.get(MemoryTarget)?.getRecords() ?? []).filter((r) => r.Level === level);
+}
+
+describe('http: a request the server refuses before routing', function () {
+  this.timeout(15000);
+
+  let app: TestApp | undefined;
+
+  before(async () => {
+    app = await httpApp({
+      register: (c) => c.register(MalformedPathController).as(BaseController),
+      resolve: [Intl, Controllers],
+    });
+    await (await app.resolve(HttpServer)).start();
+
+    // Loggers are cached by name for the whole process: attach the memory target to every live one.
+    for (const logger of Log.Loggers.values()) {
+      logger.addTarget({ name: MEMORY, type: 'MemoryTarget' }, { level: 'warn' });
+    }
+  });
+
+  after(async () => {
+    for (const logger of Log.Loggers.values()) {
+      await logger.removeTarget(MEMORY);
+    }
+    await app?.dispose();
+  });
+
+  beforeEach(() => DI.get(MemoryTarget)?.clear());
+
+  it('answers a malformed percent-encoding in the path with 400', async () => {
+    const res = await req().get('malformed-path/item/%ZZ').set('Accept', 'application/json');
+
+    expect(res.status).to.eq(400);
+    expect(res.type).to.eq('application/problem+json');
+    expect(res.body).to.have.property('detail', 'request path is not valid percent-encoding');
+    // RequestId has the same Order and is registered first, so the refusal still carries the id
+    expect(res).to.have.header('x-request-id');
+  });
+
+  it('renders the 400 page for an html client', async () => {
+    const res = await req().get('malformed-path/item/%ZZ').set('Accept', 'text/html');
+
+    expect(res.status).to.eq(400);
+    expect(res).to.be.html;
+    expect(res.text).to.contain('400 - ');
+  });
+
+  it('still answers 500 for an error with a client status thrown in an action', async () => {
+    const res = await req().get('malformed-path/upstream').set('Accept', 'application/json');
+
+    expect(res.status).to.eq(500);
+    expect(entriesAt(LogLevel.Error).filter((e) => e.Variables.error?.message === 'upstream')).to.have.length(1);
+  });
+});
