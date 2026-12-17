@@ -3,6 +3,7 @@ import { RelationName } from '@spinajs/orm';
 import { Aggregate, Include } from '../../src/decorators.js';
 import { FromModel } from '../../src/index.js';
 import { IAggregateRequest } from '../../src/interfaces.js';
+import { SortingDTO } from '../../src/dto.js';
 import { readAggregateRows } from '../../src/aggregate.js';
 import { Customer, Order } from '../list-fixture.js';
 
@@ -21,6 +22,11 @@ export class ListQueries extends BaseController {
   public async customerAggregate(@Aggregate(Customer) aggregate: IAggregateRequest) {
     const rows = await Customer.query().aggregate(aggregate).asRaw<Record<string, unknown>[]>();
     return new Ok({ aggregates: readAggregateRows(rows, aggregate) });
+  }
+
+  @Get('sorted')
+  public sorted(@Query() sorting: SortingDTO) {
+    return new Ok({ by: sorting.by });
   }
 
   @Get('orders')

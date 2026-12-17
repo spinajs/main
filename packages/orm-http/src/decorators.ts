@@ -170,8 +170,12 @@ export function Include<C extends Constructor<ModelBase>>(model: C, relations?: 
   return Route(Parameter('IncludeRouteArg', null, routeOptions));
 }
 
+// orm's two helpers return `any`; these typed views of them return the decorator types instead.
+const propertyDescriptor: (record: (model: IModelDescriptor, target: unknown, propertyKey: string) => void) => PropertyDecorator = extractDecoratorPropertyDescriptor;
+const classDescriptor: (record: (model: IModelDescriptor) => void) => ClassDecorator = extractDecoratorDescriptor;
+
 function propertyDecorator(record: (model: IModelDescriptor, propertyKey: string) => void): PropertyDecorator {
-  return extractDecoratorPropertyDescriptor((model: IModelDescriptor, _target: unknown, propertyKey: string) => record(model, propertyKey)) as PropertyDecorator;
+  return propertyDescriptor((model, _target, propertyKey) => record(model, propertyKey));
 }
 
 /**
@@ -182,9 +186,9 @@ export function FilterGroupDepth(depth: number): ClassDecorator {
   if (!Number.isSafeInteger(depth) || depth < 1 || depth > MAX_FILTER_GROUP_DEPTH) {
     throw new Error(`FilterGroupDepth takes an integer from 1 to ${MAX_FILTER_GROUP_DEPTH}, got ${depth}`);
   }
-  return extractDecoratorDescriptor((model: IModelDescriptor) => {
+  return classDescriptor((model) => {
     model.FilterGroupDepth = depth;
-  }) as ClassDecorator;
+  });
 }
 
 /** Lets an aggregate request group by this column. Grouping lists a column's distinct values, so it is opt-in. */

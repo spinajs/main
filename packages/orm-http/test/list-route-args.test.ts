@@ -59,3 +59,22 @@ describe('@Aggregate route argument', function () {
     });
   });
 });
+
+describe('SortingDTO route argument', function () {
+  this.timeout(30000);
+
+  before(startListServer);
+  after(stopListServer);
+
+  const get = (sorting: string) => req().get('lq/sorted').set('Accept', 'application/json').query({ sorting });
+
+  it('hands the handler the sorts', async () => {
+    const response = await get(JSON.stringify({ by: [{ column: 'Status', order: 'DESC' }] }));
+    expect(response).to.have.status(200);
+    expect((response.body as { by: unknown }).by).to.deep.equal([{ column: 'Status', order: 'DESC' }]);
+  });
+
+  it('answers 400 for a by that is no list', async () => {
+    expect(await get(JSON.stringify({ by: 'Status' }))).to.have.status(400);
+  });
+});
