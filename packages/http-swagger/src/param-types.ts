@@ -48,3 +48,80 @@ registerOpenApiParamType('KeysetQueryRouteArg', () => [
   { in: 'query', name: 'after', required: false, description: 'The `next` cursor of the page before', schema: { type: 'string' } },
   { in: 'query', name: 'before', required: false, description: 'The `previous` cursor of the page after', schema: { type: 'string' } },
 ]);
+
+type ListDescriptor = {
+  GroupableColumns?: Set<string>;
+  AggregatableColumns?: Map<string, string[]>;
+  IncludableRelations?: Set<string>;
+};
+
+// orm-http's list args. Registered here because http-swagger reads orm descriptors by symbol and depends on neither orm nor orm-http.
+function listDescriptorOf(param: IRouteParameter): ListDescriptor {
+  if (typeof param.Options !== 'function') {
+    return {};
+  }
+  const descriptor: ListDescriptor | undefined = Reflect.getMetadata(Symbol.for('MODEL_DESCRIPTOR'), param.Options);
+  return descriptor ?? {};
+}
+
+/** orm-http's `IAggregateColumns`, the other form `@Aggregate()` takes. */
+type AggregateColumns = { groupable: string[]; aggregatable: Record<string, string[]> };
+
+function isAggregateColumns(options: unknown): options is AggregateColumns {
+  return typeof options === 'object' && options !== null && 'groupable' in options && Array.isArray(options.groupable) && 'aggregatable' in options && typeof options.aggregatable === 'object' && options.aggregatable !== null;
+}
+
+function aggregateColumnsOf(param: IRouteParameter): { groupable: string[]; aggregatable: [string, string[]][] } {
+  if (isAggregateColumns(param.Options)) {
+    return { groupable: param.Options.groupable, aggregatable: Object.entries(param.Options.aggregatable) };
+  }
+  const descriptor = listDescriptorOf(param);
+  return { groupable: [...(descriptor.GroupableColumns ?? [])], aggregatable: [...(descriptor.AggregatableColumns ?? [])] };
+}
+
+const MEASURE_NAME = '^[A-Za-z_][A-Za-z0-9_]{0,62}$';
+
+registerOpenApiParamType('AggregateModelRouteArg', (param) => {
+  const { groupable, aggregatable } = aggregateColumnsOf(param);
+
+  const measured = aggregatable.map(([column, functions]) => ({
+    type: 'object',
+    required: ['name', 'fn', 'column'],
+    properties: { name: { type: 'string', pattern: MEASURE_NAME }, fn: { type: 'string', enum: functions }, column: { type: 'string', enum: [column] } },
+  }));
+  const counted = {
+    type: 'object',
+    required: ['name', 'fn'],
+    properties: { name: { type: 'string', pattern: MEASURE_NAME }, fn: { type: 'string', enum: ['count'] }, column: { type: 'string' } },
+  };
+
+  return {
+    in: 'query',
+    required: false,
+    schema: {
+      type: 'object',
+      required: ['measures'],
+      properties: {
+        groupBy: { type: 'array', items: groupable.length > 0 ? { type: 'string', enum: groupable } : { type: 'string' } },
+        measures: { type: 'array', minItems: 1, items: { anyOf: [...measured, counted] } },
+        order: {
+          type: 'array',
+          items: { type: 'object', required: ['column'], properties: { column: { type: 'string' }, order: { type: 'string', enum: ['ASC', 'DESC'] } } },
+        },
+        limit: { type: 'integer', minimum: 1 },
+      },
+    },
+  };
+});
+
+registerOpenApiParamType('IncludeModelRouteArg', (param) => {
+  const includable = [...(listDescriptorOf(param).IncludableRelations ?? [])];
+
+  return {
+    in: 'query',
+    required: false,
+    description: includable.length > 0 ? `Relations to load, comma separated: ${includable.join(', ')}` : 'No relation can be included',
+    // Comma separated text on the wire; the enum documents the names one entry may take.
+    schema: { type: 'array', items: includable.length > 0 ? { type: 'string', enum: includable } : { type: 'string' } },
+  };
+});
