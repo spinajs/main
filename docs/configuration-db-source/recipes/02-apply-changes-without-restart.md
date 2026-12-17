@@ -70,7 +70,7 @@ See [Watching options](../03-watching-options.md) for the full flow.
 
 ## Variations
 
-- **Act after each poll.** Subclass `DbConfigSourceBotstrapper`, override `refreshWatched()`, call `super.refreshWatched()` and then rebuild what depends on the values (a mail transport, a client pool); see [Customizing the bootstrapper](../09-customizing-the-bootstrapper.md).
+- **Act after each poll.** Subclass `DbConfigSourceBotstrapper`, override `refreshWatched()`, call `super.refreshWatched()` and then rebuild what depends on the values (a mail transport, a client pool); see [Customizing the bootstrapper](../09-customizing-the-bootstrapper.md). Register the subclass `.as(DbConfigSourceBotstrapper)` as well, or `DI.resolve(DbConfigSourceBotstrapper)` in `setCheckoutV2()` builds a separate instance that is not the one the timer runs.
 - **Watch an option registered later.** An option registered after the first sweep (a lazily imported service) gets its row with `Watch` taken from its `watch` flag when it registers, and the running timer polls it from the next tick.
 
 ## Pitfalls
