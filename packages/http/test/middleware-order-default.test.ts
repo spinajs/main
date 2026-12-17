@@ -40,7 +40,7 @@ const probes = [UnorderedMiddleware, LateMiddleware, EarlyMiddleware];
 describe('Server middleware without Order', function () {
   this.timeout(15000);
 
-  let app: TestApp;
+  let app: TestApp | undefined;
 
   before(async () => {
     app = await httpApp({
@@ -54,7 +54,7 @@ describe('Server middleware without Order', function () {
   });
 
   after(async () => {
-    await app.dispose();
+    await app?.dispose();
   });
 
   it('defaults Order to 0', () => {
