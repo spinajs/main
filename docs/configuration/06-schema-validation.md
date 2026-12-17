@@ -141,6 +141,25 @@ async function main() {
 void main();
 ```
 
+### Schemas: refuse unknown keys
+
+`additionalProperties: false` does not fail the boot: with `removeAdditional: true` the validator deletes the unknown key and the module passes. To make a typo an error, list the allowed keys with `propertyNames`:
+
+```ts
+export const PUMP_SCHEMA = {
+  $id: 'app/pump.configuration.schema.json',
+  $configurationModule: 'pump',
+  type: 'object',
+  propertyNames: { enum: ['host', 'port'] },
+  properties: {
+    host: { type: 'string' },
+    port: { type: 'integer', default: 502 },
+  },
+};
+```
+
+A config file with `pump: { host: 'pump.local', prot: 503 }` fails the boot with `pump.prot property name is invalid: must be equal to one of the allowed values`. List only the keys you set yourself: the file sources add nothing to a loaded module.
+
 ### Validator: add a keyword
 
 ```ts sample
@@ -190,14 +209,14 @@ The log entry carries the fields `path`, `schema` and, when there is one, `sugge
 - It covers every way a value arrives: config files, other sources such as `@spinajs/configuration-db-source`, `set()`, `merge()`, `mergeSource()`, `load()` and a schema registered after boot.
 - It reports removed keys only. A key under a section no schema declares, or under a schema that does not set `additionalProperties: false` there, is kept and not reported.
 - One warning per schema and key for the life of the configuration: a reload, a repeated `set()` or a polled database row does not repeat it.
-- The `__file__` tag the file sources add to every root section is not reported.
+- A `__file__` key at the root of a section is not reported.
 - A key inside a `oneOf` or `anyOf` of closed objects is removed by every branch that does not declare it, also when another branch does, and is reported like any other removed key. Describe such a value with one object and `propertyNames`, or with `if` / `then`.
 - The path names every object above the key, map keys included: do not use a secret as a map key.
-- To refuse an unknown key instead, list the allowed keys with `propertyNames: { enum: [...] }`, adding `'__file__'` for a root section, as `@spinajs/hooks` does.
+- To refuse an unknown key instead, list the allowed keys with `propertyNames: { enum: [...] }` (see [Schemas: refuse unknown keys](#schemas-refuse-unknown-keys)).
 
 ## Important behaviour
 
-- Validation **changes** the config: defaults are filled, types are coerced (`'7'` becomes `7` for an `integer`), and properties outside the schema are removed where the schema sets `additionalProperties: false`. Each removed key is logged as a warning, once per configuration; the boot does not fail.
+- Validation **changes** the config: defaults are filled, types are coerced (`'7'` becomes `7` for an `integer`), and properties outside the schema are removed where the schema sets `additionalProperties: false`. Each removed key is logged as a warning, once per configuration; the boot does not fail. Use `propertyNames` to refuse them instead (see [Schemas: refuse unknown keys](#schemas-refuse-unknown-keys)).
 - A `ConfigVar` that reads `null` (not ready yet) is never replaced by its coercion: a key typed `string` keeps the var instead of `''`.
 - A failing check leaves the stored value untouched: it is checked on a copy first. Defaults and coercion apply only to a value that passes.
 - `null` counts as configured. `{ mailer: null }` is a violation of an object schema, not an unconfigured module.

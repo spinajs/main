@@ -96,8 +96,11 @@ describe('ManifestConfigurationSource', () => {
   });
 
   it("loads the app's own config files once", async () => {
-    const { config } = await start({ SPINAJS_MANIFEST_MODE: 'prefer', APP_ENV: 'test' });
-    expect(config.get<string[]>('sample.__file__').map((f) => f.replace(/\\/g, '/').split('/').pop())).to.deep.equal(['sample.js', 'sample.test.js']);
+    const trace = sinon.spy(InternalLogger, 'trace');
+    await start({ SPINAJS_MANIFEST_MODE: 'prefer', APP_ENV: 'test' });
+    const files = trace.getCalls().map((c) => (c.args[0] as { file?: unknown }).file);
+    const samples = files.filter((f): f is string => typeof f === 'string' && /[\\/]sample[^\\/]*\.js$/.test(f));
+    expect(samples.map((f) => f.replace(/\\/g, '/').split('/').pop()).sort()).to.deep.equal(['sample.js', 'sample.test.js']);
   });
 
   it('loads the plain defaults when no env sibling exists', async () => {
@@ -387,7 +390,7 @@ describe('ManifestConfigurationSource', () => {
         const walk = loaded((await start({ SPINAJS_MANIFEST_MODE: 'off', APP_ENV: 'test' })).config);
         const listed = loaded((await start({ SPINAJS_MANIFEST_MODE: mode, APP_ENV: 'test' })).config);
         expect(listed).to.deep.equal(walk);
-        expect((listed as { present: unknown }).present).to.deep.equal({ loaded: true, __file__: [join(app, 'node_modules', '@spinajs', 'present', 'lib', 'config', 'present.js')] });
+        expect((listed as { present: unknown }).present).to.deep.equal({ loaded: true });
         expect(listed).to.not.have.property('absent');
       });
     }

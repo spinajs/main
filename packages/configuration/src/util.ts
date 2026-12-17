@@ -2,7 +2,6 @@
 /* eslint-disable @typescript-eslint/unbound-method */
 import * as fs from 'fs';
 import { dirname, join, resolve } from 'path';
-import _ from 'lodash';
 import { DI } from '@spinajs/di';
 import { InternalLogger } from '@spinajs/internal-logger';
 import type { IConfigLike } from '@spinajs/configuration-common';
@@ -70,7 +69,7 @@ export function cannotLoad(file: string, err: unknown): InvalidConfiguration {
   return error;
 }
 
-/** Loads one JS config file: runs its `onConfigLoad` hook and tags every root object with `__file__`. */
+/** Loads one JS config file and runs its `onConfigLoad` hook. */
 export async function loadJsConfigFile(file: string): Promise<IConfigLike> {
   try {
     InternalLogger.trace({ file }, 'Trying to load file ${file}', 'Configuration');
@@ -81,16 +80,8 @@ export async function loadJsConfigFile(file: string): Promise<IConfigLike> {
       cfg = (await cfg.onConfigLoad(cfg))!;
     }
 
-    // Copies: the module object is cached, and FrameworkConfiguration seeds every later load from its own config file.
-    const tagged: IConfigLike = { ...cfg };
-    for (const k in tagged) {
-      const value = tagged[k];
-      if (_.isPlainObject(value)) {
-        tagged[k] = { ...(value as Record<string, unknown>), __file__: [file] };
-      }
-    }
-
-    return tagged;
+    // A copy: the module object is cached, and FrameworkConfiguration seeds every later load from its own config file.
+    return { ...cfg };
   } catch (err) {
     throw cannotLoad(file, err);
   }
