@@ -4,11 +4,13 @@ The package extends `@spinajs/orm` in three ways: statics bound onto every model
 
 ## How it works
 
-1. Importing the package registers `FilterQueryExtension` under `SelectQueryExtension`. `Orm.resolve()` installs its `filter()` on `SelectQueryBuilder`; every select builder of every model has it from then on.
+1. Importing the package registers `FilterQueryExtension` and `AggregateQueryExtension` under `SelectQueryExtension`. `Orm.resolve()` installs their `filter()` and `aggregate()` on `SelectQueryBuilder`; every select builder of every model has them from then on.
 2. `extension.ts` augments `@spinajs/orm` types:
    - `IModelDescriptor.FilterableColumns?: Map<string, IColumnFilter<unknown>>`
+   - `IModelDescriptor.GroupableColumns`, `AggregatableColumns`: the allow-lists of `@Groupable` and `@Aggregatable` (the `@Sortable` list is `IModelDescriptor.Sortable`, from `@spinajs/orm`)
    - `ISelectQueryBuilder.filter(filter?, logicalOperator?, filters?): this`
-   - `ModelBase.filterSchema()`, `ModelBase.filterColumns()`, `ModelBase.filter(filterRequest?)`, `ModelBase.sortableColumns()`
+   - `ISelectQueryBuilder.aggregate(spec, columns?): this`
+   - `ModelBase.filterSchema()`, `ModelBase.filterColumns()`, `ModelBase.filter(filterRequest?)`, `ModelBase.sortableColumns()`, `ModelBase.aggregateColumns()`, `ModelBase.aggregateSchema()`
 3. When the ORM resolves, `OrmHttpBootstrapper` iterates `MODEL_STATIC_MIXINS` with `for...in` and sets `Model[key] = MODEL_STATIC_MIXINS[key].bind(Model)` on every model in `orm.Models`.
 
 | Static | Returns |
@@ -17,13 +19,16 @@ The package extends `@spinajs/orm` in three ways: statics bound onto every model
 | `filterSchema()` | JSON schema of an `IFilterRequest` over those columns; `{}` when none. |
 | `filter(request?)` | `Promise` of the rows: a new select builder with `filter(request.filters, request.op)` applied, awaited. |
 | `sortableColumns()` | The `@Sortable` columns; with none, the filterable columns of the model's own table. See [Pagination and ordering](05-pagination-and-order.md#multi-column-sorting). |
+| `aggregateColumns()` | `{ groupable, aggregatable }`: the `@Groupable` columns and the functions of each `@Aggregatable` column. |
+| `aggregateSchema()` | JSON schema of an `IAggregateRequest` over those columns. See [Aggregates](11-aggregates.md). |
 
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Model statics | `MODEL_STATIC_MIXINS`, exported object, copied onto each model once per ORM resolve | `filter`, `filterColumns`, `filterSchema`, `sortableColumns` | your keys | Add a function under a new key before the ORM resolves; declare its type in `declare module '@spinajs/orm' { namespace ModelBase { ... } }`. Replacing an existing key changes it for every model. |
+| Model statics | `MODEL_STATIC_MIXINS`, exported object, copied onto each model once per ORM resolve | `filter`, `filterColumns`, `filterSchema`, `sortableColumns`, `aggregateColumns`, `aggregateSchema` | your keys | Add a function under a new key before the ORM resolves; declare its type in `declare module '@spinajs/orm' { namespace ModelBase { ... } }`. Replacing an existing key changes it for every model. |
 | `SelectQueryBuilder.filter()` | `FilterQueryExtension` under `SelectQueryExtension`, installed by `Orm.resolve()` | `filterQuery` in `builders.ts` | none | Register a subclass of `FilterQueryExtension` with `@Injectable(SelectQueryExtension)`; it replaces the package's extension. |
+| `SelectQueryBuilder.aggregate()` | `AggregateQueryExtension` under `SelectQueryExtension`, installed by `Orm.resolve()` | `aggregateQuery` in `aggregate.ts` | none | As `filter()`, with a subclass of `AggregateQueryExtension`. |
 | Type augmentation | `declare module '@spinajs/orm'` in `extension.ts` | as listed above | none | Add your own `declare module '@spinajs/orm'` block for statics you add. |
 
 ### MODEL_STATIC_MIXINS: add a `filterPage()` static to every model
