@@ -141,6 +141,31 @@ export interface FromModelOptions<T extends typeof ModelBase> {
   query?: (this: SelectQueryBuilder<T> & T['_queryScopes'], routeParams: any, value: any) => SelectQueryBuilder;
 }
 
+export type AggregateFunction = 'sum' | 'avg' | 'min' | 'max' | 'count';
+
+export interface IAggregateMeasure {
+  /** The key of the value in each result row; also its SQL alias, so an identifier. */
+  name: string;
+  fn: AggregateFunction;
+  /** The measured column; `count` without one counts rows. */
+  column?: string;
+}
+
+export interface IAggregateRequest {
+  /** One result row per distinct combination of these columns; none: one row over every matching row. */
+  groupBy?: string[];
+  measures: IAggregateMeasure[];
+  /** By group columns or measure names. */
+  order?: { column?: string; order?: SortOrder }[];
+  limit?: number;
+}
+
+/** What a model lets a request group and measure. */
+export interface IAggregateColumns {
+  groupable: string[];
+  aggregatable: Record<string, AggregateFunction[]>;
+}
+
 /**
  * `like` matches values containing the filter value, `b-like` values ENDING with it and `e-like` values BEGINNING with
  * it; the value of all three is matched literally. `nlike`, `nb-like` and `ne-like` keep the rows the matching operator

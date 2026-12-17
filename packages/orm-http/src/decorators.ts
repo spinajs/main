@@ -1,5 +1,5 @@
 import { ColumnName, IModelDescriptor, ModelBase, RelationName, SortOrder, WhereFunction, _prepareColumnDesc, extractDecoratorPropertyDescriptor, extractModelDescriptor, extractModelDescriptorInherited } from '@spinajs/orm';
-import { FilterableOperators, IColumnFilter, IFilterableOptions, IncludeRouteArgOptions, SortRouteArgOptions } from './interfaces.js';
+import { AggregateFunction, FilterableOperators, IColumnFilter, IFilterableOptions, IncludeRouteArgOptions, SortRouteArgOptions } from './interfaces.js';
 import { Constructor, isConstructor } from '@spinajs/di';
 import { Parameter, Route } from '@spinajs/http';
 import { InvalidArgument } from '@spinajs/exceptions';
@@ -162,4 +162,25 @@ export function Include<C extends Constructor<ModelBase>>(model: C, relations: r
   };
 
   return Route(Parameter('IncludeRouteArg', null, routeOptions));
+}
+
+function propertyDecorator(record: (model: IModelDescriptor, propertyKey: string) => void): PropertyDecorator {
+  return extractDecoratorPropertyDescriptor((model: IModelDescriptor, _target: unknown, propertyKey: string) => record(model, propertyKey)) as PropertyDecorator;
+}
+
+/** Lets an aggregate request group by this column. Grouping lists a column's distinct values, so it is opt-in. */
+export function Groupable(): PropertyDecorator {
+  return propertyDecorator((model, propertyKey) => {
+    (model.GroupableColumns ??= new Set<string>()).add(propertyKey);
+  });
+}
+
+/** Lets an aggregate request apply these functions to this column. */
+export function Aggregatable(functions: AggregateFunction[]): PropertyDecorator {
+  return propertyDecorator((model, propertyKey) => {
+    if (!functions || functions.length === 0) {
+      throw new Error(`Aggregatable decorator on ${model.Name} model, property ${propertyKey} must name at least one function`);
+    }
+    (model.AggregatableColumns ??= new Map<string, AggregateFunction[]>()).set(propertyKey, [...functions]);
+  });
 }

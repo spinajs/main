@@ -1,4 +1,4 @@
-import { IColumnFilter, IFilterEntry, IFilterRequest, FilterableLogicalOperators } from './interfaces.js';
+import { AggregateFunction, IAggregateColumns, IAggregateRequest, IColumnFilter, IFilterEntry, IFilterRequest, FilterableLogicalOperators } from './interfaces.js';
 
 declare module '@spinajs/orm' {
   export interface IModelDescriptor {
@@ -6,6 +6,10 @@ declare module '@spinajs/orm' {
      * If set column is fitlerable by this operators
      */
     FilterableColumns?: Map<string, IColumnFilter<unknown>>;
+
+    GroupableColumns?: Set<string>;
+
+    AggregatableColumns?: Map<string, AggregateFunction[]>;
   }
 
   export interface ISelectQueryBuilder {
@@ -20,6 +24,12 @@ declare module '@spinajs/orm' {
      * @param logicalOperator
      */
     filter(filter?: IFilterEntry[] | null, logicalOperator?: FilterableLogicalOperators, filters?: IColumnFilter<unknown>[]): this;
+
+    /**
+     * Replaces the selected columns with the group columns and measures of `spec`, groups, orders and
+     * limits. Read the rows with `asRaw()` and pass them through `readAggregateRows`.
+     */
+    aggregate(spec: IAggregateRequest, columns?: IAggregateColumns): this;
   }
   // The class too: a SelectQueryBuilder (driver.select(), a model query) is passed where ISelectQueryBuilder is expected.
   export interface SelectQueryBuilder<T> {
@@ -37,6 +47,11 @@ declare module '@spinajs/orm' {
 
     /** Columns a request may sort a list of this model by. */
     export function sortableColumns(): string[];
+
+    export function aggregateColumns(): IAggregateColumns;
+
+    /** @returns json schema of an aggregate request over this model */
+    export function aggregateSchema(): object;
 
     /**
      *
