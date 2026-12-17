@@ -27,6 +27,7 @@ Importing the package is enough. Its classes register themselves with DI on impo
 | [Not-found response](09-not-found-response.md) | `OrmNotFound` turns `OrmNotFoundException` into `404`; replace it with your own response |
 | [Model statics and builder extension](10-model-statics-and-builder-extension.md) | `MODEL_STATIC_MIXINS`, `SelectQueryBuilder.prototype.filter`, the `@spinajs/orm` type augmentation; add your own statics |
 | [Aggregates](11-aggregates.md) | `@Groupable`, `@Aggregatable`, `@Aggregate`, `SelectQueryBuilder.aggregate()`, `readAggregateRows`: grouped sums, averages, minimums, maximums and counts |
+| [Lists and includes](12-lists-and-includes.md) | `@Includable`, `@Include`, `readInclude` |
 
 ## Quick start
 
