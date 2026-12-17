@@ -105,7 +105,7 @@ A route that returns a file is documented as a binary body, not as JSON. The cla
 
 | Media type | Schema under it |
 | --- | --- |
-| `application/json`, or a subtype ending in `+json` such as `application/problem+json` | the documented schema (`@returns {Type}`, `@response 2xx {Type}` or the return type), as without the tag; `{}` when nothing documents one |
+| `application/json`, or a subtype ending in `+json` such as `application/problem+json` | the documented schema (`@returns {Type}`, `@response 2xx {Type}` or the return type), as without the tag; `{ type: 'object' }` for a `@returns` with text only and no return type annotation, `{}` for a route or `@response 2xx` that no `@returns`, `{Type}` or return type documents |
 | `application/xml`, `text/xml`, or a subtype ending in `+xml` such as `image/svg+xml` | the same documented schema |
 | other `text/...` | `{ type: 'string' }` |
 | anything else | `{ type: 'string', format: 'binary' }` |
@@ -120,7 +120,7 @@ The value is the tag's text up to the next tag, trimmed, and it is used as the c
 
 The error names the controller and method, the HTTP method and the route's path as the document shows it (with `http.swagger.basePath` or the route prefix), and the value. For example: ``ReportController.daily (GET /reports/daily): @produces `csv` is not a media type such as text/csv or application/json``.
 
-Neither the TypeScript build nor the boot reads the value: the document is built on the first request for it (see [the Swagger service](06-swagger-service.md#how-it-works)). That request answers `500` and logs `Cannot build the OpenAPI spec` at `error` with this message under the controller's name; the other routes keep serving, and the next request for the document builds it again. `http:swagger:cache` fills the documentation cache without building the document, so it does not report the value. A document built from the manifest (`system.manifest.mode` `prefer` or `require` with a valid manifest) comes from `@spinajs/openapi`, which does not read `@produces`: there the tag changes nothing.
+Neither the TypeScript build nor the boot checks the value: the document is built on the first request for it (see [the Swagger service](06-swagger-service.md#how-it-works)). That request answers `500` and logs `Cannot build the OpenAPI spec` at `error` with this message under the controller's name; the other routes keep serving, and the next request for the document builds it again. `http:swagger:cache` fills the documentation cache without building the document, so it does not report the value. A document built from the manifest (`system.manifest.mode` `prefer` or `require` with a valid manifest) comes from `@spinajs/openapi`, which does not read `@produces`: there the tag changes nothing.
 
 ```ts sample
 import { BaseController, BasePath, FileResponse, Get, Ok, Param } from '@spinajs/http';
