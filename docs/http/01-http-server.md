@@ -10,7 +10,7 @@
 4. It logs where response templates live (`__fs_http_response_templates__` file provider), or that HTML error pages are off when the provider is missing.
 5. It adds its own first handler, which creates `req.storage = {}`, then the raw Express handlers from `http.middlewares` (helmet by default), in array order.
 6. It mounts each enabled server middleware (`handler()`, or its `onAround` and `onBefore` handlers), lowest `Order` first. The cookie parser (Order 0.5), the per-path body limits (3.4, see [Body size limits](04-route-arguments.md#body-size-limits)) and the body parsers (3.5) are server middlewares too: see [Body and cookie parsers](#body-and-cookie-parsers).
-7. Among them, the `StaticFiles` server middleware (`Order` from `http.static.order`, default 4.5: after `CsrfGuard`, before authentication) serves every `http.Static` entry with `express.static`, each at its own `Route` with its own `Options`, deduplicated by `Route` and `Path`. A missing directory is skipped with a warning when the middleware resolves. See [Static files](#static-files).
+7. Among them, the `StaticFiles` server middleware (`Order` from `http.static.order`, default 4.5: after `CsrfGuard`, before authentication) serves every `http.Static` entry with `express.static`, each at its own `Route` with its own `Options`, deduplicated by `Route` and `Path`. An entry with `Enabled: false` is skipped without a warning, before the dedupe, so it never hides an enabled entry with the same `Route` and `Path`; `Enabled` acts only here, when the middleware resolves (see [Static entries switched by configuration](#static-entries-switched-by-configuration)). A missing directory is skipped with a warning when the middleware resolves. See [Static files](#static-files).
 8. **`Controllers.resolve()`** (see [Controllers and routing](02-controllers-and-routing.md)) mounts one router holding every controller with `HttpServer.use()`.
 9. **`start()`** adds, once per instance, the `NotFoundMiddleware` and `ErrorHandlerMiddleware` tail. Then it listens on `http.port` and emits `http.server.listening`.
 10. **`stop()`** or **`dispose()`** emits `http.server.closing`, stops accepting connections, closes idle keep-alive sockets at once, and waits for in-flight requests. A request that still arrives on a kept-alive connection meanwhile gets a 503 with `Connection: close` from [`MaintenanceMode`](27-maintenance-mode.md). After `http.shutdownTimeout` ms it destroys the remaining sockets. It then emits `http.server.closed`.
@@ -56,7 +56,7 @@ Read the state from `server.State` and the Node server from `server.Server`.
 | `http.middlewares` | `express.RequestHandler[]` | `defaultMiddlewares()`: `helmet(...)` | any Express handlers | Raw handlers added first, before every server middleware. Your list replaces the defaults; spread `defaultMiddlewares()` to keep them. |
 | `http.bodyParsers.{json,urlencoded,text,cookies}` | object | see [Body and cookie parsers](#body-and-cookie-parsers) | `enabled` plus the options of the express or cookie-parser function | The built-in parser server middlewares. |
 | `http.bodyLimits` | `{ path: string; limit: string }[]` | `[]` | `limit` as `16kb`, `1mb` | Per-path body limits, applied by `BodyLimits` (Order 3.4) just before the body parsers; see [Body size limits](04-route-arguments.md#body-size-limits). |
-| `http.Static` | `{ Route?: string; Path: string; Options?: IHttpStaticFileOptions }[]` | `[{ Route: '/_static', Path: <package>/lib/static }]` | `Route` starts with `/` | Static directories, each served at its own `Route` (default `/static`). Packages and the app add entries: the lists concatenate. `Options` are the `express.static` options listed in [Static files](#static-files). |
+| `http.Static` | `{ Route?: string; Path: string; Options?: IHttpStaticFileOptions; Enabled?: boolean }[]` | `[{ Route: '/_static', Path: <package>/lib/static }]` | `Route` starts with `/` | Static directories, each served at its own `Route` (default `/static`). Packages and the app add entries: the lists concatenate. `Options` are the `express.static` options listed in [Static files](#static-files). `Enabled: false` leaves the entry unmounted; `true`, `false` or absent only, read once, when `StaticFiles` resolves; see [Static entries switched by configuration](#static-entries-switched-by-configuration). |
 | `http.static.enabled` | `boolean` | `true` | | `false`: `StaticFiles` serves nothing. |
 | `http.static.order` | `number` | `4.5` | any number, `Infinity` | The `Order` of the `StaticFiles` server middleware; see [Static files](#static-files). |
 | `http.shutdownTimeout` | `number` | `10000` | milliseconds | Grace period for in-flight requests on `stop()`. |
@@ -139,6 +139,45 @@ The access log line, the slow request warning, the perf rollup `route` label and
 Each entry's `Options` are the JSON-configurable `express.static` options, checked by the schema: `maxAge` (ms or an ms string such as `'1d'`), `immutable`, `dotfiles` (`'ignore'`, `'allow'`, `'deny'`), `etag`, `lastModified`, `index` (a file name, a list, or `false`), `extensions`, `fallthrough`, `redirect`, `acceptRanges`, `cacheControl`. `StaticFiles` is registered as `ServerMiddleware` like the others: register a subclass over it to change how a directory is served. The defaults are exported as `DEFAULT_STATIC_ORDER` (4.5) and `DEFAULT_STATIC_ROUTE` (`'/static'`).
 
 Static assets behind authentication need a higher order, for example `static: { order: 10.5 }` to serve them after the principal is known, with your own server middleware refusing unauthenticated requests. `Infinity` places the static handler after every server middleware.
+
+### Static entries switched by configuration
+
+`Enabled` keeps an entry in the list but leaves it unmounted. It is read once, when the `StaticFiles` middleware resolves; changing the value later neither mounts nor unmounts the folder until the application restarts (a `stop()` and `start()` of the server does not read it again).
+
+`Enabled` must be `true`, `false` or absent. Any other value, such as the string `'false'` from an environment variable, `0` or `null`, stops the start with an `InvalidOption` that names the entry's `Route` and the value's type, so a switch meant to keep a folder closed never opens it by accident. Compare an environment variable instead of passing it through: `Enabled: process.env.DEBUG_STATIC === 'true'`.
+
+A plain value is decided where the config file is written:
+
+```ts sample
+// config/http.ts
+const isProduction = process.env.APP_ENV === 'production';
+
+export default {
+  http: {
+    Static: [{ Route: '/debug', Path: '/app/debug-ui', Enabled: !isProduction }],
+  },
+};
+```
+
+To follow a key that another config file may set, give `Enabled` as a `ConfigVar` that returns a boolean. It is read when `StaticFiles` resolves, after every config file is merged. Arrays from all files are concatenated, so the entry stays in the list either way:
+
+```ts sample
+// config/http.ts
+import { ConfigVar, Configuration } from '@spinajs/configuration';
+import { DI } from '@spinajs/di';
+
+export default {
+  http: {
+    Static: [
+      {
+        Route: '/debug',
+        Path: '/app/debug-ui',
+        Enabled: new ConfigVar(() => DI.get<Configuration>(Configuration)?.get<boolean>('app.debugUi', false) === true),
+      },
+    ],
+  },
+};
+```
 
 ### Configuration schema and file providers
 

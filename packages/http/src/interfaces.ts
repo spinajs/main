@@ -146,6 +146,12 @@ export interface IHttpStaticFileConfiguration {
    */
   Path: string;
 
+  /**
+   * `false` leaves the entry unmounted; absent or `true` mounts it; any other value stops the start. Read once, when
+   * the `StaticFiles` middleware resolves (so a `ConfigVar` here sees the merged configuration); a later change
+   * neither mounts nor unmounts the folder until the application restarts.
+   */
+  Enabled?: boolean;
   /** `express.static` (serve-static) options of this directory. */
   Options?: IHttpStaticFileOptions;
 }
