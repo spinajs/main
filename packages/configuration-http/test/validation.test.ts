@@ -40,7 +40,7 @@ describe('formatValidationErrors', () => {
   });
 
   it('names the broken constraint of an error that has no message', () => {
-    const limitErr = { ...err('/Value'), keyword: 'maximum', params: { comparison: '<=', limit: 25 } } as IValidationError;
+    const limitErr: IValidationError = { ...err('/Value'), keyword: 'maximum', params: { comparison: '<=', limit: 25 } };
     expect(formatValidationErrors('Value', [limitErr])).to.equal('Value must be <= 25');
   });
 
