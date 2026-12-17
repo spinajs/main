@@ -196,7 +196,8 @@ export function Aggregatable(functions: AggregateFunction[]): PropertyDecorator 
 /** Lets a request load this relation through `include`. */
 export function Includable(): PropertyDecorator {
   return propertyDecorator((model, propertyKey) => {
-    (model.IncludableRelations ??= new Set<string>()).add(propertyKey);
+    // A copy, as in @Groupable: the inherited Set is the parent's own.
+    model.IncludableRelations = new Set(model.IncludableRelations).add(propertyKey);
   });
 }
 

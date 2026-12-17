@@ -1,6 +1,8 @@
 import 'mocha';
 import { expect } from 'chai';
 import { InvalidArgument } from '@spinajs/exceptions';
+import { ModelBase, extractModelDescriptor } from '@spinajs/orm';
+import { Includable } from '../src/decorators.js';
 import { MAX_INCLUDES, readInclude } from '../src/include.js';
 import { req } from './common.js';
 import { startListServer, stopListServer } from './list-server.js';
@@ -29,6 +31,22 @@ describe('readInclude', () => {
     expect(() => readInclude({ Customer: true }, INCLUDABLE)).to.throw(InvalidArgument);
     expect(() => readInclude([1], INCLUDABLE)).to.throw(InvalidArgument);
     expect(() => readInclude(Array.from({ length: MAX_INCLUDES + 1 }, () => 'Customer'), INCLUDABLE)).to.throw(InvalidArgument);
+  });
+});
+
+describe('@Includable on a subclass', () => {
+  it('leaves the parent allow-list alone', () => {
+    class LeakParent extends ModelBase {
+      @Includable()
+      public A: unknown;
+    }
+    class LeakChild extends LeakParent {
+      @Includable()
+      public B: unknown;
+    }
+
+    expect([...(extractModelDescriptor(LeakParent)?.IncludableRelations ?? [])]).to.deep.equal(['A']);
+    expect([...(extractModelDescriptor(LeakChild)?.IncludableRelations ?? [])]).to.deep.equal(['A', 'B']);
   });
 });
 
