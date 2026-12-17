@@ -8,7 +8,7 @@ The package extends `@spinajs/orm` in three ways: statics bound onto every model
 2. `extension.ts` augments `@spinajs/orm` types:
    - `IModelDescriptor.FilterableColumns?: Map<string, IColumnFilter<unknown>>`
    - `ISelectQueryBuilder.filter(filter?, logicalOperator?, filters?): this`
-   - `ModelBase.filterSchema()`, `ModelBase.filterColumns()`, `ModelBase.filter(filterRequest?)`
+   - `ModelBase.filterSchema()`, `ModelBase.filterColumns()`, `ModelBase.filter(filterRequest?)`, `ModelBase.sortableColumns()`
 3. When the ORM resolves, `OrmHttpBootstrapper` iterates `MODEL_STATIC_MIXINS` with `for...in` and sets `Model[key] = MODEL_STATIC_MIXINS[key].bind(Model)` on every model in `orm.Models`.
 
 | Static | Returns |
@@ -16,12 +16,13 @@ The package extends `@spinajs/orm` in three ways: statics bound onto every model
 | `filterColumns()` | `[{ column, operators, query }]` for every filterable column; `[]` when none. |
 | `filterSchema()` | JSON schema of an `IFilterRequest` over those columns; `{}` when none. |
 | `filter(request?)` | `Promise` of the rows: a new select builder with `filter(request.filters, request.op)` applied, awaited. |
+| `sortableColumns()` | The `@Sortable` columns; with none, the filterable columns of the model's own table. See [Pagination and ordering](05-pagination-and-order.md#multi-column-sorting). |
 
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Model statics | `MODEL_STATIC_MIXINS`, exported object, copied onto each model once per ORM resolve | `filter`, `filterColumns`, `filterSchema` | your keys | Add a function under a new key before the ORM resolves; declare its type in `declare module '@spinajs/orm' { namespace ModelBase { ... } }`. Replacing an existing key changes it for every model. |
+| Model statics | `MODEL_STATIC_MIXINS`, exported object, copied onto each model once per ORM resolve | `filter`, `filterColumns`, `filterSchema`, `sortableColumns` | your keys | Add a function under a new key before the ORM resolves; declare its type in `declare module '@spinajs/orm' { namespace ModelBase { ... } }`. Replacing an existing key changes it for every model. |
 | `SelectQueryBuilder.filter()` | `FilterQueryExtension` under `SelectQueryExtension`, installed by `Orm.resolve()` | `filterQuery` in `builders.ts` | none | Register a subclass of `FilterQueryExtension` with `@Injectable(SelectQueryExtension)`; it replaces the package's extension. |
 | Type augmentation | `declare module '@spinajs/orm'` in `extension.ts` | as listed above | none | Add your own `declare module '@spinajs/orm'` block for statics you add. |
 

@@ -35,6 +35,9 @@ declare module '@spinajs/orm' {
 
     export function filterColumns(): IColumnFilter<unknown>[];
 
+    /** Columns a request may sort a list of this model by. */
+    export function sortableColumns(): string[];
+
     /**
      *
      * NOTE: this is not a part of orm, but a part of orm-http extension

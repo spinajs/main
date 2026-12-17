@@ -2,7 +2,7 @@ import { Ajv } from 'ajv';
 import { Bootstrapper, DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
-import { BelongsTo, Connection, Migration, Model, ModelBase, OrmDriver, OrmMigration, Primary, SingleRelation } from '@spinajs/orm';
+import { BelongsTo, Connection, Migration, Model, ModelBase, OrmDriver, OrmMigration, Primary, SingleRelation, Sortable } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import '@spinajs/log';
 
@@ -55,15 +55,18 @@ export class Customer extends ModelBase {
 @Model('lq_order')
 export class Order extends ModelBase {
   @Primary()
+  @Sortable()
   @Filterable(['eq', 'in'])
   public Id: number;
 
   @Filterable(['eq', 'in'])
   public CustomerId: number;
 
+  @Sortable()
   @Filterable(['eq', 'neq', 'in'])
   public Status: string;
 
+  @Sortable()
   @Filterable(['eq', 'gt', 'gte', 'lt', 'lte'])
   public Amount: number;
 
