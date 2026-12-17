@@ -34,6 +34,10 @@ that is `NoFaults`, a no-op. A rule fires `always`, with a `probability`, or on 
 - `duplicate`: the suite delivers the last message a second time.
 - `fail`: an ordinary error at that point (`InjectedFailure`); the replica lives on. Suites call their own points for it (`SuitePointName`), around the work they simulate, such as a handler that fails after its side effect.
 
+A rule may also name a point that starts with `test.` (a `SuitePointName`). No production code calls such a point:
+a test double does, at a seam of the code under test, as the query cache's fault suite does with
+`test.cache.deliver` and `test.cache.publish` (`docs/cache-orm/04-guarantees.md`).
+
 ## Running
 
     npm run sim -- --suite <name> --seed <n>               # replay one seed

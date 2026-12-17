@@ -38,7 +38,7 @@ export interface Erasure {
 
 type Action = ErasureStepReport['action'];
 
-interface Write {
+export interface Write {
   readonly model: string;
   readonly action: Action;
   readonly keys: readonly unknown[];
@@ -55,9 +55,26 @@ function blankedColumns(e: Erasure, model: string): readonly string[] {
   return e.registry.personal(e.rows.model(model))?.columns.map((c) => c.column) ?? [];
 }
 
+const blankedModels = (plan: ErasurePlan): string[] => [...plan.steps.filter((s) => s.action === 'blank').map((s) => s.model), ...plan.outward.map((o) => o.model)];
+
+/**
+ * The NOT NULL part of refusal 1c, for the blanked models among `models`. A column whose table info was not read yet
+ * passes: a schema-mode model's columns are read at the first statement inside a tenant.
+ */
+function notNullRefusal(e: Erasure, models: ReadonlySet<string>): void {
+  for (const model of new Set(blankedModels(e.plan).filter((m) => models.has(m)))) {
+    const spec = e.registry.personal(e.rows.model(model));
+    for (const c of spec?.columns ?? []) {
+      if (c.nullable !== undefined || c.erased.kind !== 'value' || c.erased.value !== null) continue;
+      const column = e.rows.descriptor(model).Columns.find((x) => x.Name === c.column);
+      if (column?.NativeType && !column.Nullable) throw new PrivacyConfigError(`${model}.${c.column}: the column is NOT NULL, so erasure needs an erasedValue`);
+    }
+  }
+}
+
 /** Refusals 1a-1d and the key refusal, before any read of the person's rows. */
 export async function refusals(e: Erasure, options: EraseOptions): Promise<void> {
-  const { plan, graph, rows, registry } = e;
+  const { plan, graph, rows } = e;
   if (plan.blocked.length > 0) {
     const what = plan.blocked.map((b) => `${b.model}${b.edge ? `.${b.edge.column}` : ''} (${b.reason})`).join(', ');
     throw new PrivacyConfigError(`privacy: erasure of ${e.subject} is blocked by ${what}; make each key nullable, mark its model erase: 'delete', or break the cycle`);
@@ -68,15 +85,8 @@ export async function refusals(e: Erasure, options: EraseOptions): Promise<void>
   const keyless = touchedModels(plan).filter((m) => graph.models.get(m)?.pk === '');
   if (keyless.length > 0) throw new PrivacyConfigError(`privacy: ${keyless.join(', ')} has no single-column primary key; erasure writes rows by one key column`);
 
-  const blanked = [...plan.steps.filter((s) => s.action === 'blank').map((s) => s.model), ...plan.outward.map((o) => o.model)];
-  for (const model of new Set(blanked)) {
-    const spec = registry.personal(rows.model(model));
-    for (const c of spec?.columns ?? []) {
-      if (c.nullable !== undefined || c.erased.kind !== 'value' || c.erased.value !== null) continue;
-      const column = rows.descriptor(model).Columns.find((x) => x.Name === c.column);
-      if (column?.NativeType && !column.Nullable) throw new PrivacyConfigError(`${model}.${c.column}: the column is NOT NULL, so erasure needs an erasedValue`);
-    }
-  }
+  const blanked = blankedModels(plan);
+  notNullRefusal(e, new Set(blanked));
 
   const statements: PlannedStatement[] = [
     ...plan.nullify.map((n) => ({ id: n.model, model: rows.model(n.model), columns: [n.edge.column] })),
@@ -122,24 +132,25 @@ async function remove(e: Erasure, model: string, keys: readonly unknown[]): Prom
   return count;
 }
 
-/** Nullify first, then the steps in plan order, then the outward rows. */
-async function writesOf(e: Erasure, found: SubjectRows): Promise<Write[]> {
+/** Nullify first, then the steps in plan order, then the outward rows; only of the models in `only`, when given. */
+async function writesOf(e: Erasure, found: SubjectRows, only: ReadonlySet<string> | undefined): Promise<Write[]> {
   const { rows, plan } = e;
+  const kept = (model: string): boolean => only === undefined || only.has(model);
   const writes: Write[] = [];
-  for (const n of plan.nullify) {
+  for (const n of plan.nullify.filter((x) => kept(x.model))) {
     const keys = await nullifyKeys(rows, n, found.steps);
     writes.push({ model: n.model, action: 'nullify', keys, run: () => update(e, n.model, keys, () => ({ [n.edge.column]: null }), false), check: () => checkNullified(e, n.model, n.edge.column, keys) });
   }
-  for (const step of plan.steps) {
+  for (const step of plan.steps.filter((x) => kept(x.model))) {
     const keys = found.steps.get(step.model) ?? [];
     if (step.action === 'blank') writes.push({ model: step.model, action: 'blank', keys, run: () => blank(e, step.model, keys), check: () => checkBlanked(e, step.model, keys) });
     if (step.action === 'delete') writes.push({ model: step.model, action: 'delete', keys, run: () => remove(e, step.model, keys), check: () => checkDeleted(e, step.model, keys) });
   }
-  for (const [model, list] of found.outward) {
+  for (const [model, list] of [...found.outward].filter(([m]) => kept(m))) {
     const keys = list.map((r) => valueOf(r, rows.pk(model)));
     if (keys.length > 0) writes.push({ model, action: 'outward', keys, run: () => blank(e, model, keys), check: () => checkBlanked(e, model, keys) });
   }
-  for (const [model, list] of found.shared) {
+  for (const [model, list] of [...found.shared].filter(([m]) => kept(m))) {
     if (list.length > 0) writes.push({ model, action: 'shared', keys: list.map((r) => valueOf(r, rows.pk(model))) });
   }
   return writes;
@@ -212,11 +223,21 @@ function withAudit(report: ErasureReport, audit: ErasureReport['audit']): Erasur
   return audit ? { ...report, audit } : report;
 }
 
+/**
+ * Collects every key inside the capture read scope and orders the writes by connection. `only`: the models whose rows
+ * are written; the keys are collected for the whole plan, and the NOT NULL refusal runs again for them, now that a
+ * statement inside the tenant has read the columns of its schema-mode models.
+ */
+export async function plannedWrites(e: Erasure, only?: ReadonlySet<string>): Promise<{ readonly writes: readonly Write[]; readonly groups: Map<OrmDriver, Write[]> }> {
+  const writes = await captureReadScope().run(async () => writesOf(e, await subjectRows(e.rows, e.graph, e.plan, e.key), only));
+  if (only) notNullRefusal(e, only);
+  return { writes, groups: byConnection(e, writes) };
+}
+
 /** Collects every key inside the capture read scope, then writes as the caller, one transaction per connection. */
-export async function erase(e: Erasure, options: EraseOptions = {}): Promise<ErasureReport> {
-  const writes = await captureReadScope().run(async () => writesOf(e, await subjectRows(e.rows, e.graph, e.plan, e.key)));
+export async function erase(e: Erasure, options: EraseOptions = {}, only?: ReadonlySet<string>): Promise<ErasureReport> {
   // Before the dry-run return: the connection order refuses too.
-  const groups = byConnection(e, writes);
+  const { writes, groups } = await plannedWrites(e, only);
   if (options.dryRun === true) return { subject: e.subject, dryRun: true, scope: e.scope, steps: writes.map((w) => stepReport(e, w, w.keys.length, false)) };
   refuseCallerTransaction(groups.keys());
   const written = new Map<Write, number>();
@@ -241,22 +262,24 @@ export async function erase(e: Erasure, options: EraseOptions = {}): Promise<Era
   const steps = writes.map((w) => stepReport(e, w, w.run ? (written.get(w) ?? 0) : w.keys.length, w.run !== undefined && written.has(w)));
   const report: ErasureReport = { subject: e.subject, dryRun: false, scope: e.scope, steps };
 
+  // A tenant part never writes the global subject: only the global part may tell it erased.
+  const reached = only === undefined;
   if (failure) {
     // The committed part is told first, so the history of rows already deleted is still forgotten; nothing, when nothing committed.
     const committed = steps.filter((s) => s.committed);
-    const told: ListenersOutcome = committed.length > 0 ? await tellPrivacyListeners({ type: 'erased', subject: e.subject, report: { ...report, steps: committed }, subjectErased: subjectErased(e.registry, report) }, e.log) : { failures: [] };
+    const told: ListenersOutcome = committed.length > 0 ? await tellPrivacyListeners({ type: 'erased', subject: e.subject, report: { ...report, steps: committed }, subjectErased: reached && subjectErased(e.registry, report) }, e.log) : { failures: [] };
     const reason = failure.error instanceof Error ? failure.error.message : String(failure.error);
     throw new ErasureFailed(`privacy: erasure of ${e.subject} failed on connection ${failure.connection} (${reason}); ${committed.length} steps committed, rerun it`, withAudit(report, told.audit), told.failures, { cause: failure.error });
   }
-  return tellErased(e, report);
+  return tellErased(e, report, reached);
 }
 
 /**
  * Tells `erased` (awaited) with the committed steps only: a `shared` step holds keys of other people's rows. A required
  * listener's failure becomes ErasureFailed with the whole report.
  */
-export async function tellErased(e: Pick<Erasure, 'subject' | 'log'>, report: ErasureReport): Promise<ErasureReport> {
-  const outcome = await tellPrivacyListeners({ type: 'erased', subject: e.subject, report: { ...report, steps: report.steps.filter((s) => s.committed) }, subjectErased: true }, e.log);
+export async function tellErased(e: Pick<Erasure, 'subject' | 'log'>, report: ErasureReport, reached = true): Promise<ErasureReport> {
+  const outcome = await tellPrivacyListeners({ type: 'erased', subject: e.subject, report: { ...report, steps: report.steps.filter((s) => s.committed) }, subjectErased: reached }, e.log);
   const out = withAudit(report, outcome.audit);
   if (outcome.failures.length > 0) {
     throw new ErasureFailed(`privacy: ${e.subject} is erased, but ${outcome.failures.map((f) => f.listener).join(', ')} failed; replay the report with forgetAudit(err.report)`, out, outcome.failures);
