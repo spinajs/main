@@ -45,7 +45,7 @@ The names are compared exactly. `populate()` alone matches a relation name in an
 | Option | Type | Effect |
 | --- | --- | --- |
 | `scope` | `(query: SelectQueryBuilder) => void` | Runs on each statement the list builds (the count, the page, the aggregates), before the request's filter. What it adds becomes one bracketed condition ANDed with the filter, so `total`, `rows` and `aggregates` all describe the scoped rows, and an `or` in the request cannot widen them. |
-| `columns` | `readonly string[]` | The only columns `rows` answer, plus the primary key. A request that filters (at any depth), sorts, groups or measures by another column is refused with a `400` naming it, so a hidden column cannot be probed. The one exception is the column of `fallbackSort`, which a request may always sort by: give a `fallbackSort` on an answered column. |
+| `columns` | `readonly string[]` | The only columns `rows` answer, plus the primary key. A request that filters (at any depth), groups or measures by another column, or sorts by one other than the `fallbackSort` column, is refused with a `400` naming it. A request may sort by the `fallbackSort` column even when it is not listed, so a hidden column cannot be probed only while `fallbackSort` names an answered column; the default, the primary key, always is. |
 | `signal` | `AbortSignal` | Checked before each statement; an aborted signal rejects with `CanceledException` from `@spinajs/util`, its `cause` the signal's reason. |
 
 ```ts sample
