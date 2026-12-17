@@ -9,7 +9,6 @@ import { refreshPlacedColumns } from '../placed-columns.js';
 import { askSchemaDriver } from '../placed-read.js';
 import { placementName, tenantRouter } from '../placements.js';
 import { sharedCopiesIn } from './schema-checks.js';
-import { TenantModels } from '../tenant-models.js';
 import { messageOf } from './announce.js';
 
 const PLAIN_ID = /^[a-z0-9_]{1,61}$/;
@@ -62,8 +61,16 @@ export interface SchemaMigration {
   readonly applied: string[];
 }
 
-/** Runs the `PerPlacement` migrations of every placed connection in `schema`, one connection after the other. */
-export async function migrateTenantSchema(orm: Orm, schema: string): Promise<SchemaMigration> {
+// The ORM's refusal names migrate-resolve, which resolves the shared connection, not this tenant's schema.
+async function withResolveHint(runner: MigrationRunner, connection: string, placement: string, tenant: string, err: unknown): Promise<unknown> {
+  const entries = await runner.status({ connection, placement, readOnly: true }).catch(() => []);
+  const failed = entries.find((entry) => entry.failed)?.name;
+  if (failed === undefined) return err;
+  return new InvalidOperation(`${messageOf(err)}; for tenant "${tenant}" record what happened with spinajs tenant:migrate-resolve ${tenant} ${failed} --applied | --rolled-back`, err);
+}
+
+/** Runs the `PerPlacement` migrations of every placed connection in `schema` of `tenant`, one connection after the other. */
+export async function migrateTenantSchema(orm: Orm, schema: string, tenant: string): Promise<SchemaMigration> {
   const runner = new MigrationRunner(orm);
   const executed: string[] = [];
   const applied = new Set<string>();
