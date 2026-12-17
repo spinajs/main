@@ -1178,10 +1178,7 @@ export abstract class Response<T = any> {
     }
     return await httpResponse(response, this._template, {
       ...this.options,
-      // Honor an explicit caller-supplied StatusCode; fall back to the
-      // response type's semantic default (_errorCode). Previously _errorCode
-      // always won, silently ignoring options.StatusCode.
-      StatusCode: this.options?.StatusCode ?? this._errorCode,
+      StatusCode: this.statusCode,
     });
   }
 
