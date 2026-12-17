@@ -77,7 +77,7 @@ These options belong to `@spinajs/configuration`. The default argv provider remo
 | --- | --- | --- | --- | --- |
 | `system.cli.imports` | `string[]` | `[]` | file paths, absolute or relative to the working directory, or `file:` URLs | Modules the bin imports after the configuration loads and before it builds the command tree, in list order, followed by the `Bootstrapper`s they register. An app's list replaces a package's (see [Arrays](../configuration/01-configuration-service.md#arrays)). Schema `spinajs/cli.configuration.schema.json`, registered when the bin starts. |
 
-List the modules whose import registers what your commands need: the module that imports your ORM driver, your models, a package whose migrations `migrate-up` must apply. Without them the bin loads your config files and its command directories, nothing else, so `migrate-up` fails with `ORM connection driver ... not registerd` or applies the migrations of only the modules something else happened to import.
+List the modules whose import registers what your commands need: the module that imports your ORM driver, your models, a package whose migrations `migrate-up` must apply. Without them the bin loads your config files and its command directories, nothing else, so `migrate-up` fails with `ORM connection driver ... not registered` or applies the migrations of only the modules something else happened to import.
 
 ```ts
 // src/config/cli.ts, built to lib/config/cli.js
