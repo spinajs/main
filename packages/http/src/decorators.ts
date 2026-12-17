@@ -427,10 +427,11 @@ export function Accepts(accepts: HttpAcceptHeaders) {
 
 /**
  * Mounts the controller only when `condition` returns `true`. `Controllers` calls it once per boot, with the container and
- * the configuration: for a listed controller before it creates the list, for a type passed to `add()` when `add()` runs.
- * A controller that does not mount has no routes, is missing from `Controllers.Controllers` and from an OpenAPI document
- * built from it (a document built from the manifest still lists its routes), and is never created unless something other
- * than `Controllers` registered it as `BaseController`.
+ * the configuration: for each listed controller while it builds the list, before it creates any controller; for a type
+ * passed to `add()` when `add()` runs. A controller that does not mount has no routes, is missing from
+ * `Controllers.Controllers` and from an OpenAPI document built from it (a document built from the manifest still lists
+ * its routes), and is not created by `Controllers`: it exists only when something else registers it as `BaseController`
+ * or resolves the class itself.
  *
  * ```ts
  * \@MountWhen((_, config) => config.get<boolean>('app.reports.enabled', false))

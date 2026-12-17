@@ -58,7 +58,7 @@ export class ReportsController extends BaseController {
 ```
 
 1. `Controllers` asks each condition once per boot and keeps the answer; `listControllers()`, `resolve()` and `add()` share it. The controllers a source lists are asked before any controller is created; `add()` asks a type it meets for the first time. A later configuration change neither mounts nor unmounts a controller until the application restarts.
-2. A controller whose condition returns `false` is left out of `Controllers.Controllers` (and so out of the OpenAPI document `@spinajs/http-swagger` builds from the controllers; a document built from the manifest still lists its routes), registers no route, and is never created, unless something other than `Controllers` registered it as `BaseController` (point 6). `Controllers` logs `Controller <name> is not mounted: its @MountWhen condition returned false` at `info`.
+2. A controller whose condition returns `false` is left out of `Controllers.Controllers` (and so out of the OpenAPI document `@spinajs/http-swagger` builds from the controllers; a document built from the manifest still lists its routes), registers no route, and is not created by `Controllers`: it exists only when something else registers it as `BaseController` (point 6) or resolves the class itself. `Controllers` logs `Controller <name> is not mounted: its @MountWhen condition returned false` at `info`.
 3. `add()` of such a controller returns without registering it.
 4. A condition that returns anything but a boolean fails the boot with `ControllerRegistrationException`; one that throws or rejects fails the boot with its own error. In `add()` either rejects the call.
 5. A subclass inherits the condition; its own `@MountWhen` replaces it.
