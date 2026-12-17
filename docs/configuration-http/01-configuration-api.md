@@ -26,10 +26,10 @@ The api lists, reads and updates the shared rows only (`Scope` `shared`, see [ro
 ### `PATCH /configuration/:slug`
 
 1. `@Access('configuration:update', { fields: 'filter' })` checks the route permission. Body fields outside the update grant's `fields.write` are stripped, or answered with 400 when `authz.fields.write.mode` is `reject`.
-2. The body is validated against the `UpdateConfigDto` schema (`configuration.http.updateConfigDTO`): `Value` is required, `Watch` is a boolean.
+2. The body is validated against the `UpdateConfigDto` schema (`configuration.http.updateConfigDTO`): `Value` is required, `Watch` is a boolean. The route's `@OnError` turns the `ValidationFailed` into a `ConfigurationUpdateRefused` with code `configuration.invalid_body`, which answers `400` with a problem document with `code` and the message as `detail`, like a refused value (`Value is required`, `Watch must be boolean`).
 3. `entryFor()` loads the row as `SYSTEM` and checks **both** `configuration:read` and `configuration:update` on it. A refusal answers `404`.
 4. When the body has `Default` or `Watch`, `authz().assert(caller, 'configuration:manage', { type: 'configuration', id }, entry)` checks the row. A refusal answers `403`, before any value is validated.
-5. `validateEntryValue()` checks `Value`, then `Default` when sent, against the entry `Type`, `Meta` and the schema registered under the slug ([Value validation](02-value-validation.md)). A failure answers `400` with `{ error: { message } }`.
+5. `validateEntryValue()` checks `Value`, then `Default` when sent, against the entry `Type`, `Meta` and the schema registered under the slug ([Value validation](02-value-validation.md)). A failure throws `ConfigurationUpdateRefused` with code `configuration.invalid_value`: `400` with a problem document with `code` and the message as `detail`.
 6. A `SchemaCompileError` is logged and answers `500` with `configuration schema '<slug>' is invalid`.
 7. The controller assigns `Value`, `Default` and `Watch`; `DbConfigValueConverter` turns them into the canonical stored string on update.
 8. `updateEntry()` runs `entry.update()`. When a change was pending and zero rows were affected, it throws `ConfigWriteRefused` (403): the row left the caller's update scope between the check and the write.
@@ -92,8 +92,9 @@ Every column of `DbConfig`, `Value` and `Default` in their canonical stored stri
 
 | Status | Cause | Body |
 | --- | --- | --- |
-| `400` | `Value` / `Default` breaks the type, `Meta` or slug schema | `{ error: { message: "Value is invalid" } }` ([message format](02-value-validation.md#error-messages)) |
-| `400` | Body field outside `fields.write` (reject mode), or DTO schema failure | authz-http / http error body |
+| `400` | `Value` / `Default` breaks the type, `Meta` or slug schema | problem document: `{ type: "about:blank", title: "Configuration Update Refused", status: 400, detail: "Value must be <= 100", instance: "/configuration/:slug", code: "configuration.invalid_value" }` ([message format](02-value-validation.md#error-messages)) |
+| `400` | The body breaks the `UpdateConfigDto` schema | problem document: `{ type: "about:blank", title: "Configuration Update Refused", status: 400, detail: "Value is required", instance: "/configuration/:slug", code: "configuration.invalid_body" }` |
+| `400` | Body field outside `fields.write` (reject mode) | authz-http error body |
 | `401` | No principal | authz-http error body |
 | `403` | No route permission; list refused by the list plan; `ConfigWriteRefused`; `ConfigScopeRefused` (the request reads a configuration branch) | authz-http error body |
 | `403` | Body with `Default` or `Watch` and no `configuration:manage` on the row | problem document: `{ type: "about:blank", title: "Access Denied", status: 403, detail: "Access denied: configuration:manage on configuration:<id>", instance: "/configuration/:slug" }`; `detail` ends with ` (<reason code>)` when the decision carries one, such as `(no_access)` |
