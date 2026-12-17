@@ -54,6 +54,7 @@ sequenceDiagram
 | `@Filterable({ operators, query?, aggregate?, value? })` | Model property | `IFilterableOptions`: the same three, and `value`, the JSON schema of one filter value | As above; `value` replaces the value type read from the column. |
 | `@Filterable(Model)` | Model property | a model class | Copies that model's filterable columns as `<property>.<column>`. |
 | `@Filter(ModelOrColumns)` | Route method parameter | a model class, or `IColumnFilter[]` | Reads, parses and validates an `IFilterRequest`. |
+| `@FilterGroupDepth(depth)` | Model class | `depth`: 1 to `MAX_FILTER_GROUP_DEPTH` (4) | Lets the model's filter schema nest groups `depth` levels deep instead of one. |
 
 ### Operators
 
@@ -156,7 +157,7 @@ The validator coerces types: `"3"` for an integer column reaches the query as `3
 
 ### The generated schema
 
-`Model.filterSchema()` and `filterSchemaFor(columns, model?)` return, for `Title` (`eq`, `like`) and an integer `Views` (`gt`):
+`Model.filterSchema()` and `filterSchemaFor(columns, model?, maxDepth?)` return, for `Title` (`eq`, `like`) and an integer `Views` (`gt`):
 
 ```json
 {
@@ -201,9 +202,62 @@ The validator coerces types: `"3"` for an integer column reaches the query as `3
 ```
 
 - The `anyOf` items admit a known column with one of its operators. The `allOf` rules check `Value`; `Value` appears only under a `then`, which is what keeps coercion to the matching column.
-- Groups nest one level in the schema. `.filter()` itself walks any depth.
+- Groups nest one level in the schema unless the model has `@FilterGroupDepth(n)`; see [Nested groups](#nested-groups). `.filter()` itself walks any depth.
 - A model with no `@Filterable` column returns `{}` from `filterSchema()` and `[]` from `filterColumns()`.
 - `FILTER_OPERATOR_GROUPS` maps every `FilterableOperators` member to its group.
+
+### Nested groups
+
+A group holds conditions. To let it hold groups of its own, put `@FilterGroupDepth(n)` on the model:
+
+```ts sample
+import { Connection, Model, ModelBase, Primary } from '@spinajs/orm';
+import { FilterGroupDepth, Filterable } from '@spinajs/orm-http';
+
+@FilterGroupDepth(2)
+@Connection('default')
+@Model('orders')
+export class Order extends ModelBase<Order> {
+  @Primary()
+  public Id: number;
+
+  @Filterable(['gte'])
+  public Amount: number;
+
+  @Filterable(['eq'])
+  public Status: string;
+
+  @Filterable(['nlike', 'isnull'])
+  public Note: string;
+}
+```
+
+With depth 2 a client can send "amount at least 60, and either paid or a note without `urgent`, a missing note included":
+
+```json
+{ "filters": [
+  { "Column": "Amount", "Operator": "gte", "Value": 60 },
+  { "op": "or", "filters": [
+    { "Column": "Status", "Operator": "eq", "Value": "paid" },
+    { "op": "or", "filters": [
+      { "Column": "Note", "Operator": "nlike", "Value": "urgent" },
+      { "Column": "Note", "Operator": "isnull" } ] } ] } ] }
+```
+
+| Depth | A request may send |
+| --- | --- |
+| 1 (no decorator) | conditions, and groups of conditions |
+| 2 | groups inside those groups |
+| 3, 4 | one more level each |
+
+- A model without `@FilterGroupDepth` gets exactly the one-level schema.
+- `not` is allowed on a group at every level.
+- The schema is unrolled to the depth, not recursive. `MAX_FILTER_GROUP_DEPTH` (4) is the ceiling. `@FilterGroupDepth` throws for a depth that is not an integer from 1 to 4, and `filterSchemaFor(columns, model, depth)` throws `InvalidOption` for one.
+- A group nested deeper than the model allows answers `400` before the handler runs.
+- `@Filter([...columns])` stays one level. A handler that needs more builds the schema with `filterSchemaFor(columns, undefined, depth)`.
+- The bound is the schema that `@Filter` validates against. `.filter()` and `readList` walk whatever they are handed.
+- An aggregate column is still refused inside a negated group or ORed with other entries, at any depth. A relation column there becomes an `EXISTS`, as at the first level.
+- The OpenAPI document describes the conditions of a filter, not its groups, at any depth.
 
 ## Services and extension points
 
