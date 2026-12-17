@@ -79,7 +79,7 @@ See [Watching options](../03-watching-options.md) for the full flow.
 - **The `Watch` column decides what is watched.** `watch: true` in code only seeds the column when the row is inserted. Set `Watch` to `1` or `0` in the database to start or stop polling a row; the next tick follows it.
 - **A copied value never changes.** `private readonly limit = this.MaxItems;` keeps the startup value. Read the property where you use it.
 - **A refused value keeps the old one.** When the schema refuses a polled value, the option keeps its previous value and one error is logged. The row is tried again only after its `Value` or `Type` changes, so fix the row, not the app.
-- **The interval is fixed at startup.** Register `CONFIG_WATCH_INTERVAL` before the `Orm` resolves; a later registration takes effect on the next process start.
+- **The interval is read when the timer starts.** Register `CONFIG_WATCH_INTERVAL` before the `Orm` resolves; a later registration takes effect when the timer starts again (a new `bootstrap()`, or the next process start).
 - **`new DbConfigSourceBotstrapper()` runs no timer.** A fresh instance polls only when you call `refreshWatched()` on it. Resolve the singleton from DI.
 - **Every tick is a query.** Keep the interval in seconds or minutes, not milliseconds.
 
