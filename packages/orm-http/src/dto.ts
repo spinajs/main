@@ -59,3 +59,34 @@ export class KeysetPaginationDTO {
     Object.assign(this, data);
   }
 }
+
+/** `?sorting={"by":[{"column":"dueDate","order":"DESC"}]}`: earlier entries win. An object, so the query parameter is one JSON value. */
+@Schema({
+  type: 'object',
+  $id: 'spinajs.orm-http.SortingDTO',
+  additionalProperties: false,
+  properties: {
+    by: {
+      type: 'array',
+      maxItems: 16,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['column'],
+        properties: {
+          column: { type: 'string', maxLength: 128 },
+          order: { type: 'string', enum: ['ASC', 'DESC', 'asc', 'desc'] },
+        },
+      },
+    },
+  },
+})
+export class SortingDTO {
+  public by: OrderDTO[];
+
+  // The framework builds a DTO also for an absent parameter, so `data` may be undefined. A `by` that is no list is
+  // kept as sent: the class `@Schema` is checked after the DTO is built and answers 400 for it.
+  constructor(data?: Partial<SortingDTO>) {
+    this.by = Array.isArray(data?.by) ? data.by.map((entry) => new OrderDTO(entry)) : (data?.by ?? []);
+  }
+}
