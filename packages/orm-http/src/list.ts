@@ -1,4 +1,4 @@
-import { IModelDescriptor, IOrderByBuilder, IQueryStatement, ISelectQueryBuilder, IWhereBuilder, ModelBase, SelectQueryBuilder, SortOrder } from '@spinajs/orm';
+import { IModelDescriptor, IQueryStatement, ISelectQueryBuilder, IWhereBuilder, ModelBase, SelectQueryBuilder, SortOrder } from '@spinajs/orm';
 import { InvalidArgument, InvalidOperation, InvalidOption } from '@spinajs/exceptions';
 import { CanceledException } from '@spinajs/util';
 import './builders.js';
@@ -129,9 +129,8 @@ function buildPage(model: typeof ModelBase, query: Query, request: IListRequest,
   if (request.include && request.include.length > 0) {
     query.populate(request.include);
   }
-  const ordered: IOrderByBuilder = query;
   for (const sort of readSorting(request.sorting, sortable, fallback, options)) {
-    ordered.order(sort.column, sort.order);
+    query.order(sort.column, sort.order);
   }
   return query.take(limit).skip(offset);
 }
