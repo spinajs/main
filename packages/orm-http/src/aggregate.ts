@@ -18,9 +18,9 @@ const METHODS: Record<AggregateFunction, ColumnMethods> = {
   count: ColumnMethods.COUNT,
 };
 
-const refuse = (field: string, message: string): never => {
+function refuse(field: string, message: string): never {
   throw new InvalidArgument(message, field);
-};
+}
 
 /** What `model` lets a request group and measure; empty for a builder without a model. */
 export function aggregateColumnsOf(model: IModelDescriptor | null | undefined): IAggregateColumns {
@@ -87,10 +87,10 @@ function checkGroupBy(groupBy: unknown, columns: IAggregateColumns, names: Set<s
     if (typeof column !== 'string' || !columns.groupable.includes(column)) {
       refuse('groupBy', `Cannot group by ${JSON.stringify(column)}. Groupable columns are: ${columns.groupable.join(', ')}`);
     }
-    if (names.has(column as string)) {
-      refuse('groupBy', `groupBy names ${column as string} twice`);
+    if (names.has(column)) {
+      refuse('groupBy', `groupBy names ${column} twice`);
     }
-    names.add(column as string);
+    names.add(column);
   }
 }
 
@@ -99,7 +99,7 @@ function checkMeasureName(measure: IAggregateMeasure | undefined, names: Set<str
   if (!measure || typeof measure.name !== 'string' || !NAME.test(measure.name)) {
     refuse('name', `A measure name is a letter or underscore followed by letters, digits or underscores, got ${JSON.stringify(measure?.name)}`);
   }
-  const { name } = measure as IAggregateMeasure;
+  const { name } = measure;
   if (names.has(name)) {
     refuse('name', `The name ${name} is used by two results`);
   }
