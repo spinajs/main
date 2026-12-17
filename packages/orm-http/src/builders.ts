@@ -53,15 +53,17 @@ function notLike(column: string, literal: LikeLiteral): WhereFunction<unknown> {
   };
 }
 
+// `where(column, …, null)`, not `whereNull()`: only `where()` resolves a relation column (`Author.Name`), as an EXISTS
+// per call. OR-ing two EXISTS equals one EXISTS of the OR; `!= ''` already excludes null, so AND-ing them is exact too.
 function isEmpty(column: string): WhereFunction<unknown> {
   return function (this: IWhereBuilder<unknown>) {
-    this.whereNull(column).orWhere(column, SqlOperator.EQ, '');
+    this.where(column, SqlOperator.EQ, null).orWhere(column, SqlOperator.EQ, '');
   };
 }
 
 function isNotEmpty(column: string): WhereFunction<unknown> {
   return function (this: IWhereBuilder<unknown>) {
-    this.whereNotNull(column).andWhere(column, SqlOperator.NOT, '');
+    this.where(column, SqlOperator.NOT, null).andWhere(column, SqlOperator.NOT, '');
   };
 }
 
