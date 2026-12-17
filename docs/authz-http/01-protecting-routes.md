@@ -93,8 +93,8 @@ Each error goes through http's error handler, which answers `{ ...error fields, 
 
 | Status | When | Body fields |
 | --- | --- | --- |
-| 401 | No principal on an `@Access`, `HasPrincipal` or `IsAuthenticated` route (a class `IsAuthenticated` on a route with its own `@AllowAnonymous` excepted). | `error: 'unauthenticated'`, `message: 'this route needs a principal'` |
-| 401 | An unauthenticated principal on an `@Access` route without `@AllowAnonymous`, or on an `IsAuthenticated` route (a class `IsAuthenticated` on a route with its own `@AllowAnonymous` excepted). | `error: 'unauthenticated'`, `message: 'this route needs an authenticated principal'` |
+| 401 | No principal on an `@Access` or `HasPrincipal` route. | `error: 'unauthenticated'`, `message: 'this route needs a principal'` |
+| 401 | An unauthenticated principal on an `@Access` route without `@AllowAnonymous`. No principal or an unauthenticated one on an `IsAuthenticated` route (a class `IsAuthenticated` on a route with its own `@AllowAnonymous` excepted). | `error: 'unauthenticated'`, `message: 'this route needs an authenticated principal'` |
 | 403 | The `AuthzDomainResolver` names a domain no live domain bears. | `error: 'forbidden'`, `reason: { code: 'unknown_domain' }` |
 | 403 | Every permission of the rule is denied, or a conditional allow finds no row or no adapter that can load it. | `error: 'forbidden'`, `permission`, `resource`, `reason` (the deny reason without `priority` and `sortKey`, e.g. `{ code: 'no_access' }`), `trace` only when [explain](09-explain.md#trace-in-a-403) allows it |
 | 400 | An extractor finds no usable id, or a custom extractor returns `null` or `undefined`. | `message`, `fieldName` (`url parameter id`, `body.projectId`, `query parameter team` or `resource`) |
