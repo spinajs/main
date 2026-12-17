@@ -90,7 +90,11 @@ describe('ending the watch timer through dispose', function () {
             }),
         }) as unknown as ReturnType<typeof DbConfig.select>,
     );
-    const set = sinon.spy();
+    // reads back what the poll set: the poll raises the change event only when the value read back changed
+    let current: unknown = 'old';
+    const set = sinon.spy((_slug: string, value: unknown) => {
+      current = value;
+    });
     const changed = sinon.spy();
     DI.on(CONFIGURATION_DB_CHANGED_EVENT, changed);
 
@@ -98,7 +102,7 @@ describe('ending the watch timer through dispose', function () {
       poll,
       set,
       changed,
-      configuration: { get: () => 'old', set },
+      configuration: { get: () => current, set },
       release: () => {
         failures.shift();
         releases.shift()?.([ROW]);
