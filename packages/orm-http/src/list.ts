@@ -17,7 +17,10 @@ export interface IListRequest {
 }
 
 export interface IListOptions extends PageOptions {
-  /** The last sort, which keeps pages from overlapping. Default: the first primary key column ascending. */
+  /**
+   * Added after the requested sorts unless they name its column, so ties keep one order across pages. Default: the
+   * first primary key column ascending; a model without a primary key needs one. A request may also sort by it.
+   */
   fallbackSort?: { column: string; order?: SortOrder };
 
   /**
