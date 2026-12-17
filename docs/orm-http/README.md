@@ -18,7 +18,7 @@ Importing the package is enough. Its classes register themselves with DI on impo
 | --- | --- |
 | [Bootstrapping](01-bootstrapping.md) | `OrmHttpBootstrapper`: what importing the package registers, and what happens to every model when the ORM resolves |
 | [Route arguments](02-route-args.md) | `@FromModel` loads a row by a request value (404 when absent); `@AsModel` and `@Body` build an unsaved model from the body |
-| [Filtering](03-filtering.md) | `@Filterable`, `@Filter`, every operator, nested groups, the generated JSON schema, `SelectQueryBuilder.filter()` |
+| [Filtering](03-filtering.md) | `@Filterable`, `@Filter`, every operator (with the negated `nlike`, `nb-like`, `ne-like`, and `empty` / `nempty`), nested and negated groups, the generated JSON schema, `SelectQueryBuilder.filter()` |
 | [DTO relations](04-dto-relations.md) | `@Relation` on a DTO field: the incoming id is replaced with the resolved model, 404 when absent |
 | [Pagination and ordering](05-pagination-and-order.md) | `@Sortable` (from `@spinajs/orm`), `@Sort`, `@Include`: typed, validated sort column and relations; `PaginationDTO`, `OrderDTO`: schema-validated paging and sorting input; `readPage`, `readSort`, `DEFAULT_PAGE`: default, clamp and whitelist it |
 | [Query middleware on routes](06-repository-middleware.md) | The ORM's `QueryMiddleware` around every query a route makes; `JsonApiIncomingObject` |
