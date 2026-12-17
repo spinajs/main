@@ -1,5 +1,5 @@
 import { Injectable } from '@spinajs/di';
-import { ColumnMethodStatement, ColumnMethods, IModelDescriptor, IQueryStatement, SelectQueryBuilder, SelectQueryExtension, extractModelDescriptor } from '@spinajs/orm';
+import { ColumnMethodStatement, ColumnMethods, IModelDescriptor, SelectQueryBuilder, SelectQueryExtension, extractModelDescriptor } from '@spinajs/orm';
 import type { QueryBuilder } from '@spinajs/orm';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { AggregateFunction, IAggregateColumns, IAggregateMeasure, IAggregateRequest } from './interfaces.js';
@@ -84,7 +84,8 @@ function checkGroupBy(groupBy: unknown, columns: IAggregateColumns, names: Set<s
     refuse('groupBy', `groupBy is a list of at most ${MAX_GROUP_COLUMNS} columns`);
   }
 
-  for (const column of groupBy as unknown[]) {
+  const requested: unknown[] = groupBy;
+  for (const column of requested) {
     if (typeof column !== 'string' || !columns.groupable.includes(column)) {
       const groupable = columns.groupable.length > 0 ? `Groupable columns are: ${columns.groupable.join(', ')}` : 'The model has no @Groupable column';
       refuse('groupBy', `Cannot group by ${JSON.stringify(column)}. ${groupable}`);
@@ -156,12 +157,6 @@ function checkOrderAndLimit(spec: IAggregateRequest, names: Set<string>): void {
   }
 }
 
-/** The protected parts of a builder this extension reads; the builder offers no public way to add several counts. */
-interface BuilderInternals {
-  _columns: IQueryStatement[];
-  _tableAlias: string;
-}
-
 function selectOf(builder: QueryBuilder): SelectQueryBuilder {
   if (!(builder instanceof SelectQueryBuilder)) {
     throw new InvalidOperation(`aggregate() works on a select query; ${builder.constructor.name} is not one`);
@@ -172,7 +167,6 @@ function selectOf(builder: QueryBuilder): SelectQueryBuilder {
 /** `aggregate()` of select builders, installed by {@link AggregateQueryExtension}. */
 export function aggregateQuery(this: QueryBuilder, spec: IAggregateRequest, columns?: IAggregateColumns): QueryBuilder {
   const query = selectOf(this);
-  const internals = this as unknown as BuilderInternals;
   const { model, container } = this.state();
   const allowed = columns ?? aggregateColumnsOf(model ? extractModelDescriptor(model) : null);
   check(spec, allowed);
@@ -186,11 +180,11 @@ export function aggregateQuery(this: QueryBuilder, spec: IAggregateRequest, colu
 
   // Pushed as statements: `count()` on the builder clears the columns selected so far.
   for (const measure of spec.measures) {
-    internals._columns.push(container.resolve(ColumnMethodStatement, [measure.column ?? '*', METHODS[measure.fn], measure.name, internals._tableAlias]));
+    query.getColumns().push(container.resolve(ColumnMethodStatement, [measure.column ?? '*', METHODS[measure.fn], measure.name, query.TableAlias]));
   }
 
-  for (const sort of spec.order ?? []) {
-    query.order(sort.column as string, sort.order);
+  for (const { column, order } of spec.order ?? []) {
+    query.order(column ?? refuse('order', 'An aggregate sort needs a column'), order);
   }
 
   query.take(Math.min(spec.limit ?? MAX_AGGREGATE_ROWS, MAX_AGGREGATE_ROWS));

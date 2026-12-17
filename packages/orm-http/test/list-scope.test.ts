@@ -102,10 +102,10 @@ describe('readList options: scope, columns, signal', function () {
     });
 
     it('refuses an async scope before any statement runs', async () => {
-      const prototype = SelectQueryBuilder.prototype as unknown as { selectCount: (...args: unknown[]) => Promise<number> };
+      const prototype: { selectCount: (this: unknown, ...args: [column?: string, as?: string]) => Promise<number> } = SelectQueryBuilder.prototype;
       const selectCount = prototype.selectCount;
       let counted = false;
-      prototype.selectCount = function (this: unknown, ...args: unknown[]) {
+      prototype.selectCount = function (this: unknown, ...args: [column?: string, as?: string]) {
         counted = true;
         return selectCount.apply(this, args);
       };
@@ -204,10 +204,10 @@ describe('readList options: scope, columns, signal', function () {
     });
 
     it('refuses a fallbackSort on a column outside the list before any statement runs', async () => {
-      const prototype = SelectQueryBuilder.prototype as unknown as { selectCount: (...args: unknown[]) => Promise<number> };
+      const prototype: { selectCount: (this: unknown, ...args: [column?: string, as?: string]) => Promise<number> } = SelectQueryBuilder.prototype;
       const selectCount = prototype.selectCount;
       let counted = false;
-      prototype.selectCount = function (this: unknown, ...args: unknown[]) {
+      prototype.selectCount = function (this: unknown, ...args: [column?: string, as?: string]) {
         counted = true;
         return selectCount.apply(this, args);
       };
@@ -235,11 +235,11 @@ describe('readList options: scope, columns, signal', function () {
 
     it('starts no statement after the signal aborts', async () => {
       const controller = new AbortController();
-      const prototype = SelectQueryBuilder.prototype as unknown as { selectCount: (...args: unknown[]) => Promise<number> };
+      const prototype: { selectCount: (this: unknown, ...args: [column?: string, as?: string]) => Promise<number> } = SelectQueryBuilder.prototype;
       const selectCount = prototype.selectCount;
       // Aborts while the count is in flight: the page is the next statement, and no aggregate is asked,
       // so only the check before the page can reject.
-      prototype.selectCount = async function (this: unknown, ...args: unknown[]) {
+      prototype.selectCount = async function (this: unknown, ...args: [column?: string, as?: string]) {
         const count = await selectCount.apply(this, args);
         controller.abort();
         return count;
