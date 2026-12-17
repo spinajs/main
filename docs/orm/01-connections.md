@@ -16,7 +16,7 @@
 6. `Orm` discovers migrations (see [Migrations](10-migrations.md)) and registers every class decorated with `@Model` into `Orm.Models`.
 7. `Orm` registers the default value converters.
 8. `Orm` resolves `OrmMigrationGuard` from its container. Unless the guard was resolved disabled first (`resolveMigrationTool()`), it runs `check(orm)`: a configuration that still sets `Migration.OnStartup` fails with `OrmException`, and a pending or failed migration on a connection whose check mode is `'fail'` fails with `PendingMigrationsException`; `'warn'` only logs it (see [Boot check](10-migrations.md#boot-check-diresolveorm)). A failure makes `Orm.resolve()` dispose its connections and rethrow. Nothing is applied.
-9. `Orm` reads the table info of every model, once: it binds each model to the driver named by its `@Connection`, reads the table's columns with `driver.tableInfo()` and sets the model's columns to its decorator columns merged with what the table holds. A model whose connection is not in `Orm.Connections` is skipped with a warning. A model whose table is missing (`tableInfo()` answers `null`) keeps only its decorator columns and is recorded as missing. Until a later `reloadTableInfo()` finds its table, a write that builds its columns from the model (static, instance or bulk `insert`, `update()`, `insertOrUpdate()`, `save()`, `archive()`; for a junction model, a many-to-many link with junction data through `save()`, and `update()` / `sync()` of the relation list) throws `OrmException`: `model <Model>: table <table> on connection <connection> was missing when the Orm read it, so the model knows only its declared columns; create or attach the table, then call orm.reloadTableInfo()`. The static `update()` and `destroy()` builders name their own columns and still run. A read still hydrates every column the row returns, and `dehydrate()` and `toJSON()` hand them back unconverted, not only the declared ones, except `@Hidden()` ones. Under `db.Models.Source = 'manifest'` the manifest lists every column, so nothing is refused. On any connection, `db.StrictTableCheck` on makes `Orm.resolve()` dispose its connections and throw one `OrmException` naming every such model; off, each is logged as a warning. With the guard disabled (`resolveMigrationTool()`), the check is skipped and each missing table is logged: a migration tool boots before the tables exist.
+9. `Orm` reads the table info of every model, once: it binds each model to the driver named by its `@Connection`, reads the table's columns with `driver.tableInfo()` and sets the model's columns to its decorator columns merged with what the table holds. A model whose connection is not in `Orm.Connections` is skipped with a warning. A model whose table is missing (`tableInfo()` answers `null`) keeps only its decorator columns and is recorded as missing. Until a later `reloadTableInfo()` finds its table, a write that builds its columns from the model (static, instance or bulk `insert`, `update()`, `insertOrUpdate()`, `save()`, `archive()`; for a junction model, a many-to-many link with junction data through `save()`, and `update()` / `sync()` of the relation list) throws `OrmException`: `model <Model>: table <table> on connection <connection> was missing when the Orm read it, so the model knows only its declared columns; create or attach the table, then call orm.reloadTableInfo()`. The static `update()` and `destroy()` builders name their own columns and still run. A read still hydrates every column the row returns, and `dehydrate()` and `toJSON()` hand them back unconverted, not only the declared ones, except `@Hidden()` ones. Under `db.Models.Source = 'manifest'` the manifest lists every column, so nothing is refused. On any connection, `db.StrictTableCheck` on makes `Orm.resolve()` dispose its connections and throw one `OrmException` naming every such model; off, each is logged as a warning. With the guard disabled (`resolveMigrationTool()`), the check is skipped and one warning lists every missing table (`<n> model tables do not exist yet; the migrations this tool runs may create them: model <Model>: table <table> on connection <name>; ...`): a migration tool boots before the tables exist. An application boot with the check off logs one warning per missing table instead.
 10. `Orm` wires relation targets (an unknown target model throws `OrmException`) and installs the model static methods.
 11. The `Orm` is cached.
 
@@ -297,6 +297,16 @@ await DI.resolve(Orm);
 // Do
 await DI.resolve(Orm);
 const unpaid = await Invoice.where('Status', 'unpaid');
+```
+
+```ts
+// Don't: a model imported after the Orm resolved is never bound, and every static call throws
+await DI.resolve(Orm);
+const { Invoice } = await import('./models/Invoice.js');
+
+// Do: import every module that declares models first
+import { Invoice } from './models/Invoice.js';
+await DI.resolve(Orm);
 ```
 
 ```ts
