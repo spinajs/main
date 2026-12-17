@@ -103,6 +103,20 @@ describe('PATCH /configuration/:slug refuses a value of another JSON type than t
     });
   }
 
+  it('answers the whole problem document the docs show for a refused value', async () => {
+    const res = await req().patch('configuration/tune.count').set(JSON_HEADERS).send({ Value: '1e1' });
+    expect(res).to.have.status(400);
+    expect(res.type).to.equal('application/problem+json');
+    expect(res.body).to.deep.equal({
+      type: 'about:blank',
+      title: 'Configuration Update Refused',
+      status: 400,
+      detail: 'Value must be integer',
+      instance: '/configuration/:slug',
+      code: 'configuration.invalid_value',
+    });
+  });
+
   it('answers 400 to a Default that is not a JSON number', async () => {
     const res = await req().patch('configuration/tune.count').set(JSON_HEADERS).send({ Value: 11, Default: '0x15' });
     expect(res).to.have.status(400);
