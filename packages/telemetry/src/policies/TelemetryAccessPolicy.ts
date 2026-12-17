@@ -3,13 +3,18 @@ import { ACCESS_SLOT, SlotAccessContributor, SlotAccessPolicy } from '@spinajs/a
 import type { SlotSettings } from '@spinajs/authz-http';
 import { Config } from '@spinajs/configuration';
 import { Injectable, NewInstance, Singleton } from '@spinajs/di';
+import type { Principal } from '@spinajs/authz';
 import { AuthenticationFailed, CodedHttpException, Forbidden } from '@spinajs/exceptions';
 import { Policy } from '@spinajs/http';
 import type { IController, IRoute, Request } from '@spinajs/http';
 import { Log, Logger } from '@spinajs/log';
 
+import { TELEMETRY_SERVICE } from '../service-token.js';
+
 /** The slot value that checks `telemetry.auth.permissions.<endpoint>` through authz. */
 export const TELEMETRY_ACCESS_SLOT = ACCESS_SLOT;
+
+const isTelemetryService = (p: Principal | undefined) => p?.type === 'service' && p.id === TELEMETRY_SERVICE && p.source === 'service';
 
 const REFUSAL_STATUSES = new Set([401, 403]);
 
@@ -19,7 +24,8 @@ function isRefusal(err: unknown): boolean {
 
 /**
  * Guards one telemetry endpoint by its slot `telemetry.auth.policies.<endpoint>` ({@link SlotAccessPolicy}). An
- * endpoint whose `telemetry.endpoints.<endpoint>.enabled` is false answers 404 to everyone and needs no slot.
+ * endpoint whose `telemetry.endpoints.<endpoint>.enabled` is false answers 404 to everyone and needs no slot. The
+ * unauthenticated `service:telemetry` of the scrape token reaches the permission check of an `'AccessPolicy'` slot.
  */
 @NewInstance()
 export class TelemetryAccessPolicy extends SlotAccessPolicy {
@@ -45,6 +51,10 @@ export class TelemetryAccessPolicy extends SlotAccessPolicy {
 
   @Config('configuration.isProduction')
   protected IsProduction: unknown;
+
+  protected admitsUnauthenticated(req: Request): boolean {
+    return isTelemetryService(req.storage.Principal);
+  }
 
   /**
    * Whether the slot admits the request, for a route that answers everyone and shows more to some.

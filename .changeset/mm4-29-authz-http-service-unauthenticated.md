@@ -1,0 +1,5 @@
+---
+"@spinajs/authz-http": minor
+---
+
+From the 3.x merge-up (#911): `authz.http.services[].authenticated: false` yields an unauthenticated service principal that keeps its permissions but fails `IsAuthenticated` and `@Access` without `@AllowAnonymous`.

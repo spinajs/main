@@ -158,9 +158,10 @@ gets 401.
   needs a restart.
 - The bridge runs only when the app loads the package barrel (`import '@spinajs/telemetry'`).
   Without it the token grants nothing.
-- The token authenticates `service:telemetry` on every route, not only the telemetry
-  ones. A route that only asks for a signed-in principal (e.g. `GET /user/access`) lets it
-  through.
+- `service:telemetry` is not authenticated. A route of the app that asks for a signed-in
+  principal (`IsAuthenticated`, or `@Access` without `@AllowAnonymous`) answers 401 to the
+  token; only the telemetry slots let it through to their permission check. An explicit
+  entry named `telemetry` needs `authenticated: false` to keep it that way.
 - With the token middleware of `@spinajs/authn-http` loaded, a Bearer scrape also costs an
   access-token lookup and a rejected-token warning. Prefer `x-metrics-token` there.
 
