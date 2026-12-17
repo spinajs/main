@@ -152,9 +152,15 @@ export interface IncludeDecoratorOptions {
 
 /**
  * Reads the relations a request asks to populate: `?include=Metadata`, repeated `?include=A&include=B` or a
- * JSON array `?include=["A","B"]`. A name outside `relations` answers 400; no include is an empty array.
+ * JSON array `?include=["A","B"]`. A name outside `relations` answers 400; no include is an empty array. Without
+ * `relations`, the model's `@Includable()` relations are the list (`options` is not read then).
  */
-export function Include<C extends Constructor<ModelBase>>(model: C, relations: readonly RelationName<InstanceType<C>>[], options: IncludeDecoratorOptions = {}) {
+export function Include<C extends Constructor<ModelBase>>(model: C, relations?: readonly RelationName<InstanceType<C>>[], options: IncludeDecoratorOptions = {}) {
+  if (relations === undefined) {
+    // The model's @Includable() relations are the list; the argument also takes `A,B` text, the body and `_include`.
+    return Route(Parameter('IncludeModelRouteArg', null, model));
+  }
+
   const routeOptions: IncludeRouteArgOptions = {
     model,
     relations: [...relations],
@@ -184,6 +190,14 @@ export function Aggregatable(functions: AggregateFunction[]): PropertyDecorator 
     }
     // A copy, as in @Groupable: the inherited Map is the parent's own.
     model.AggregatableColumns = new Map(model.AggregatableColumns).set(propertyKey, [...functions]);
+  });
+}
+
+/** Lets a request load this relation through `include`. */
+export function Includable(): PropertyDecorator {
+  return propertyDecorator((model, propertyKey) => {
+    // A copy, as in @Groupable: the inherited Set is the parent's own.
+    model.IncludableRelations = new Set(model.IncludableRelations).add(propertyKey);
   });
 }
 
