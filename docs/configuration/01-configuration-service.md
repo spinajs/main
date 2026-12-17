@@ -191,7 +191,7 @@ Some arrays collect entries from several packages and the app, so they concatena
 | `authz.admin.guard.keepHolders` | role holders the admin guard keeps |
 | `authz.fields.neverRead` | fields no response may carry |
 | `validation.strict.idPrefixes` | schema ids validated without type coercion; a list that replaced the shipped one would put `authn.` and `authz.` input back on coercion |
-| `*.__file__` | the files a section came from |
+| `*.__file__` | a key the merge and the strict-keys check tolerate on a section that carries it; the file sources do not write it |
 
 ```js
 // @spinajs/http-socket ships  http: { socket: { transports: ['websocket', 'polling'] } }
@@ -210,7 +210,7 @@ To add to a package's value array instead of replacing it, call `merge()`, for e
 
 - Merge rules for every source, `onLoad()` and `merge()`: objects merge deeply, scalars from the later source win. Arrays follow the rules under [Arrays](#arrays).
 - `JsFileSource` and `JsonFileSource` both have `Order` `1`. Within one [layer](#arrays), the JSON value of a scalar key wins over the JS value. An app JS file wins over a package JSON file.
-- Every top-level object loaded from a file gets a `__file__` array with the paths it came from, for debugging.
+- A module loaded from a file holds only the keys of the file. Its origin is logged at trace level (`Trying to load file ...`), not stored in the tree.
 - After boot, `set()`, `merge()`, `mergeSource()` and `load()` validate the modules they change. A refused change throws `InvalidConfiguration` and is not applied.
 - `merge(path, value)` writes nothing when `path` holds no object yet. Use `set()` for a new key.
 - The `system` section is not wrapped in a proxy: a `ConfigVar` stored directly under `system` is returned as the `ConfigVar` object.
