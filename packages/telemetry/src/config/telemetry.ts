@@ -55,8 +55,8 @@ const config = {
         ready: 'PublicPolicy',
 
         /**
-         * Not a route: who sees the probe detail, the process fields of /telemetry/health. Everyone else
-         * gets the status and the manifest only.
+         * Not a route: who sees the probes' detail, the process fields of /telemetry/health and each
+         * check's `data.error` on /telemetry/ready. Everyone else gets neither.
          */
         probeDetail: 'AccessPolicy',
       },
@@ -118,7 +118,7 @@ const config = {
 
   authz: {
     permissions: {
-      'telemetry:read': { description: 'Read the telemetry endpoints: /metrics, /telemetry/stats, timeline, routes and perf, and the detail of /telemetry/health' },
+      'telemetry:read': { description: 'Read the telemetry endpoints: /metrics, /telemetry/stats, timeline, routes and perf, and the detail of /telemetry/health and /telemetry/ready' },
     },
     // Unread unless the app loads @spinajs/authz-rbac.
     rbac: {

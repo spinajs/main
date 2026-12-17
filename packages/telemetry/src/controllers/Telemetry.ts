@@ -6,7 +6,7 @@ import { BadRequest } from '@spinajs/exceptions';
 
 import { TelemetryStore } from './../store.js';
 import { InMemoryPerfSink } from './../InMemoryPerfSink.js';
-import { HealthCheckRunner } from './../health.js';
+import { HealthCheckRunner, withoutErrorDetail } from './../health.js';
 import { ServiceUnavailable } from './../responses.js';
 
 // Importing the DTO barrel runs the @Schema decorators, which is what makes the
@@ -195,15 +195,17 @@ export class TelemetryController extends BaseController {
 
   /**
    * Readiness. Runs every registered `HealthCheck`, each raced against
-   * `telemetry.health.timeoutMs`.
+   * `telemetry.health.timeoutMs`. A check's `data.error` is shown only to a
+   * caller admitted by `telemetry.auth.policies.probeDetail`.
    *
    * @returns {ReadyResponse} Overall readiness and the per-check results
    * @response 503 At least one check is down ( or degraded, when `telemetry.health.failOnDegraded` is set )
    */
   @Get('ready')
   @TelemetryAccess('ready')
-  public async getReady() {
-    const report = await this.Health.run();
+  public async getReady(@Req() req: Request) {
+    const [full, detail] = await Promise.all([this.Health.run(), this.seesProbeDetail(req, 'getReady')]);
+    const report = detail ? full : withoutErrorDetail(full);
 
     if (this.Health.isFailing(report.status)) {
       return new ServiceUnavailable(report);
