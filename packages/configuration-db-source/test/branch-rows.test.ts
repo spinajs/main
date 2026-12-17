@@ -7,7 +7,7 @@ import { Orm } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 import { testHost } from '@spinajs/authz-testing';
 
-import { ConfiguratioDbSource, DbConfig, DbConfigSourceBotstrapper, DbConfigValueConverter, SHARED_SCOPE } from '../src/index.js';
+import { CONFIGURATION_DB_CHANGED_EVENT, ConfiguratioDbSource, DbConfig, DbConfigSourceBotstrapper, DbConfigValueConverter, SHARED_SCOPE } from '../src/index.js';
 import type { IConfiguratioDbSourceConfig } from '../src/index.js';
 import { asSystem } from '../src/system.js';
 import { bootDb } from './support/db.js';
@@ -165,11 +165,18 @@ describe('configuration rows of a branch', function () {
     await db.seed([{ path: 'branch.motto', value: 'shared' }]);
     await asSystem(() => DbConfig.insert(row('branch.motto', 'eu motto', 'region:eu')));
     const setBranch = sinon.stub(testHost.config(), 'setBranch').returns(true);
+    const changed = sinon.spy();
+    DI.on(CONFIGURATION_DB_CHANGED_EVENT, changed);
 
-    await db.poll();
+    try {
+      await db.poll();
+    } finally {
+      DI.off(CONFIGURATION_DB_CHANGED_EVENT, changed);
+    }
 
     expect(setBranch.calledOnceWith('region:eu', 'branch.motto', 'eu motto')).to.equal(true);
     expect(db.value('branch.motto')).to.equal('shared');
+    expect(changed.getCalls().filter((c) => c.args[2] === 'eu motto'), 'a branch row raises no change event').to.have.lengthOf(0);
   });
 
   it('logs once, and applies nothing, when the configuration keeps no branches', async () => {
