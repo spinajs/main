@@ -3,8 +3,8 @@ import { currentContext, type SimContext } from './context.js';
 import { SimCrash } from './crash.js';
 import type { SimRandom } from './random.js';
 
-/** Points a suite calls itself, around the work it simulates; production code never reaches them. */
-export type SuitePointName = 'idempotency.handler-after-effect';
+/** Points a suite or a test double calls itself, around the work it simulates; production code never reaches them. */
+export type SuitePointName = 'idempotency.handler-after-effect' | `test.${string}`;
 
 /** `fail`: an ordinary error at the point (a handler that fails), unlike `crash`, which kills the replica. */
 export interface FaultRule {

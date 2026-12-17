@@ -129,7 +129,7 @@ Permissions and roles are on the [Access control](04-access-control.md) page.
 ## Best practices
 
 - Send values in their JSON form: `"2021-06-15"` for `date`, `["a", "c"]` for `manyOf`, an object for `json`. The response returns the stored string form.
-- Set `watch: true` in `exposeOptions` for options that operators change at runtime; without it a `PATCH` waits for a restart.
+- Set `watch: true` in `exposeOptions` for options that operators change at runtime; without it a `PATCH` waits for a restart, unless a caller allowed to change `Watch` also sends `"Watch": true`.
 - Filter by `?group=` in an admin UI that shows one settings section at a time.
 
 ## Patterns and antipatterns

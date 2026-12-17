@@ -3069,9 +3069,6 @@
   "packages/configuration-db-source/src/system.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
-    },
-    "promise/catch-or-return": {
-      "count": 1
     }
   },
   "packages/configuration-db-source/test/authz-poll.test.ts": {
@@ -3212,17 +3209,6 @@
   },
   "packages/configuration/src/helpers.ts": {
     "@typescript-eslint/no-unsafe-return": {
-      "count": 1
-    }
-  },
-  "packages/configuration/src/sources.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 5
-    },
-    "prefer-const": {
       "count": 1
     }
   },
