@@ -127,24 +127,27 @@ export class PostgresOnDuplicateQueryCompiler extends SqlOnDuplicateQueryCompile
       .map((c: string) => this.Quoter.quote(c))
       .join(',');
 
-    const columns = this._builder
-      .getColumnsToUpdate()
+    const { guard, columns: updates } = this.guardedColumns();
+    const q = (c: string) => this.Quoter.quote(c);
+    const parent = this._builder.getParent();
+    const table = q(parent.TableAlias ?? parent.Table);
+
+    const columns = updates
       .map((c: string | RawQuery): string => {
-        if (_.isString(c)) {
-          return `${this.Quoter.quote(c)} = EXCLUDED.${this.Quoter.quote(c)}`;
-        } else {
+        if (!_.isString(c)) {
           return c.Query;
         }
+        return guard === undefined ? `${q(c)} = EXCLUDED.${q(c)}` : `${q(c)} = CASE WHEN ${table}.${q(guard)} = EXCLUDED.${q(guard)} THEN EXCLUDED.${q(c)} ELSE ${table}.${q(c)} END`;
       })
       .join(',');
 
-    const bindings = _.flatMap(this._builder.getColumnsToUpdate(), (c: string | RawQuery): any[] => {
+    const bindings = _.flatMap(updates, (c: string | RawQuery): any[] => {
       return _.isString(c) ? [] : c.Bindings ?? [];
     });
 
     const returning = this._builder.getReturning();
     const returningExpression = returning.length === 0 ? '' : ` RETURNING ${returning[0] === '*' ? '*' : returning.map((c: string) => this.Quoter.quote(c)).join(',')}`;
-    const action = this._builder.getColumnsToUpdate().length === 0 ? 'DO NOTHING' : `DO UPDATE SET ${columns}`;
+    const action = updates.length === 0 ? 'DO NOTHING' : `DO UPDATE SET ${columns}`;
 
     return {
       bindings,

@@ -173,6 +173,7 @@ this.Config = _.merge(this.Config, {
 | `insertReturning` | `boolean` | A plain `INSERT` can echo inserted rows with `RETURNING` / `OUTPUT`. |
 | `concurrentTransactions` | `boolean` (optional, default `true`) | Two outermost transactions can be open at once. `false` (SQLite) makes `transaction()` queue outermost calls. |
 | `nativeJson` | `boolean` (optional, default `false`) | The database has a JSON column type of its own. Without it, `json()` columns are stored as text. `true` on MySQL and PostgreSQL. |
+| `upsertGuard` | `boolean` (optional, default `false`) | Its `OnDuplicateQueryCompiler` honours `onDuplicate().whenSame(column)` (see [Guarded upserts](05-query-builder.md#guarded-upserts)). `true` on every SQL driver of this repository (PostgreSQL, PGlite, MySQL, SQLite, SQL Server). |
 
 Insert and update responses are normalized to `DbServerResponse` (`RowsAffected`, `LastInsertId`, `Returning`) by the connection's `ServerResponseMapper`, whose `insertedKeys()` reports the keys of the rows an insert wrote: by default the keys in the `RETURNING` rows; any other rule is the connection package's (see [MySQL](../orm-mysql/04-inserts-and-generated-keys.md), [MSSQL](../orm-mssql/04-inserts-and-upserts.md), [SQLite](../orm-sqlite/05-inserts-and-upserts.md)). See [Architecture](12-architecture.md). To write a new driver, see [Adding a new SQL dialect](../orm-sql/07-adding-a-sql-dialect.md).
 

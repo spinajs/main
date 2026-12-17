@@ -67,6 +67,9 @@ export interface ISupportedFeature {
 
   /** `executeStream` reads from a server-side cursor. Unset reads as false: `stream()` then pages by keyset. */
   streaming?: boolean;
+
+  /** Its `OnDuplicateQueryCompiler` honours `whenSame()`. Unset reads as false. */
+  upsertGuard?: boolean;
 }
 
 export interface IRelation<R extends ModelBase<R>, O extends ModelBase<O>> extends Array<R> {

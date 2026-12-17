@@ -214,6 +214,12 @@ describe('PgliteOrmDriver', function () {
     });
   });
 
+  it('inherits upsertGuard from the PostgreSQL driver', async () => {
+    await withDriver({}, async ({ driver }) => {
+      expect(driver.supportedFeatures().upsertGuard).to.equal(true);
+    });
+  });
+
   it('reports one session in its pool metrics', async () => {
     await withDriver({}, async ({ driver }) => {
       expect(driver.poolMetrics()).to.deep.equal({ Size: 1, InUse: 0, Waiting: 0 });
