@@ -1087,7 +1087,7 @@ export abstract class RouteMiddleware extends HttpMiddleware {
  * Static files and replies an action wrote to `res` itself get `onFinish` only.
  */
 export abstract class ServerMiddleware extends HttpMiddleware {
-  public Order!: number;
+  public Order = 0;
 
   /** Called once, when `HttpServer` mounts the middleware: false mounts nothing. Settings are parsed here or in `resolve()`, never per request. */
   public isEnabled(): boolean {
