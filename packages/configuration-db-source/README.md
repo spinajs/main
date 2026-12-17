@@ -84,6 +84,10 @@ defers everything until then:
   the bundled one included, are applied by `migrate-up`. With the connection's
   `Migration.Check` set to `warn` or `off`, or in a migration tool's `Orm`,
   the table may be missing and nothing is written.
+- `orm.migrated`, when the table exists: `OrmMigrator.migrate()` emits it on the
+  `Orm`'s container once a run finished, so a migration run in the same process
+  (`migrateTestDatabase()`, an app's own start-up migration) sweeps without another
+  boot. A `migrate-up` in another process does not reach a running app: restart it.
 
 The first such event **(1)** inserts every exposed `@Config` option into the
 table (InsertOrIgnore) and **(2)** starts the watch timer. `@Config` properties
