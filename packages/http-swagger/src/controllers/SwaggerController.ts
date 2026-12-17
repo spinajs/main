@@ -1,6 +1,6 @@
 import { Autoinject } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
-import { BaseController, BasePath, Get, Json, NotFound, TemplateResponse } from '@spinajs/http';
+import { BaseController, BasePath, Get, Json, NotFound, Public, TemplateResponse } from '@spinajs/http';
 import { SwaggerService } from '../swagger-service.js';
 import { ISwaggerUiConfig } from '../interfaces.js';
 
@@ -9,6 +9,7 @@ import { ISwaggerUiConfig } from '../interfaces.js';
  * Provides the OpenAPI JSON spec and a Swagger UI interface.
  */
 @BasePath('docs')
+@Public('API documentation is public by design; set http.swagger.enabled: false where it must not be served')
 export class SwaggerController extends BaseController {
   @Autoinject()
   protected Swagger!: SwaggerService;
