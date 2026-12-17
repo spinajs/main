@@ -23,9 +23,10 @@ import { PrivacyPlanCommand } from '../src/cli/commands/privacy-plan.js';
 import { PrivacyRetentionCommand } from '../src/cli/commands/privacy-retention.js';
 import { coverageLines } from '../src/cli/output.js';
 import privacyCli from '../src/config/privacy-cli.js';
-import { PersonalDataRegistry, PrivacyListener } from '../src/index.js';
-import type { PrivacyEvent } from '../src/index.js';
+import { PersonalDataRegistry, PersonalDataScope, PrivacyListener } from '../src/index.js';
+import type { PersonalModelSpec, PrivacyEvent } from '../src/index.js';
 import { Customer, GRAPH_MODELS } from './models/graph.js';
+import { Contact } from './models/retention.js';
 import { boot, shutdown } from './support/db.js';
 import { FIXTURE_MANIFEST } from './support/manifest.js';
 import { bootTenants } from './support/tenants.js';
@@ -66,6 +67,16 @@ class EraseCommand extends PrivacyEraseCommand {
   }
 }
 class ForgetAuditCommand extends PrivacyForgetAuditCommand {
+  public readonly lines: string[] = [];
+  public readonly errors: string[] = [];
+  protected override out(line: string): void {
+    this.lines.push(line);
+  }
+  protected override err(line: string): void {
+    this.errors.push(line);
+  }
+}
+class RetentionCommand extends PrivacyRetentionCommand {
   public readonly lines: string[] = [];
   public readonly errors: string[] = [];
   protected override out(line: string): void {
@@ -570,17 +581,17 @@ console.log(JSON.stringify(out));
     for (const d of dirs) expect(d.split(/[\\/]/).slice(-5)).to.deep.equal(['@spinajs', 'privacy', 'lib', 'cli', 'commands']);
   });
 
-  it('finds the five commands: the first export of every built file is a command', () => {
+  it('finds the six commands: the first export of every built file is a command', () => {
     const dir = join(PKG_ROOT, 'lib', 'cli', 'commands');
     expect(existsSync(dir)).to.equal(true);
     const stdout = execFileSync(process.execPath, ['--input-type=module', '-e', FIRST_EXPORTS, dir], { cwd: PKG_ROOT, encoding: 'utf8' });
     const commands: unknown = JSON.parse(stdout.trim().split('\n').pop() ?? '{}');
     if (!isCommandMap(commands)) throw new Error(`unexpected output: ${stdout}`);
-    expect(Object.values(commands).map((n) => String(n).split(' ')[0]).sort()).to.deep.equal(['privacy:erase', 'privacy:export', 'privacy:forget-audit', 'privacy:map', 'privacy:plan']);
+    expect(Object.values(commands).map((n) => String(n).split(' ')[0]).sort()).to.deep.equal(['privacy:erase', 'privacy:export', 'privacy:forget-audit', 'privacy:map', 'privacy:plan', 'privacy:retention']);
   });
 
-  it('has the CLI start the ORM and the registry before the export, erase and forget-audit commands', () => {
-    for (const command of [PrivacyExportCommand, PrivacyEraseCommand, PrivacyForgetAuditCommand]) {
+  it('has the CLI start the ORM and the registry before the export, erase, forget-audit and retention commands', () => {
+    for (const command of [PrivacyExportCommand, PrivacyEraseCommand, PrivacyForgetAuditCommand, PrivacyRetentionCommand]) {
       const meta: unknown = Reflect.getMetadata(META_COMMAND, command);
       expect(meta, command.name).to.have.property('dependencies').that.deep.eq([Orm, PersonalDataRegistry]);
     }
