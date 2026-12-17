@@ -31,6 +31,17 @@ export interface ErasureReport {
   readonly steps: readonly ErasureStepReport[];
   /** Filled from the listeners that erase audit payloads. */
   readonly audit?: AuditErasureOutcome;
+  /** The per-tenant route: each visited tenant's part, run inside that tenant; `steps` then holds the global part. */
+  readonly tenants?: Readonly<Record<string, ErasureReport>>;
+  /** The per-tenant route: the tenants it did not visit, with their state. */
+  readonly notVisited?: readonly TenantNotVisited[];
+  /** A tenant part that failed with something other than ErasureFailed: the error's text. */
+  readonly error?: string;
+}
+
+export interface TenantNotVisited {
+  readonly tenant: string;
+  readonly state: string;
 }
 
 export type PrivacyEvent =

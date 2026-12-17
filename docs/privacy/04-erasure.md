@@ -61,7 +61,8 @@ await driver.transaction(async () => {
 A failure on one connection stops the run. The connections that committed stay committed: before `ErasureFailed` is
 raised, the `erased` listeners are told about the committed part, with `subjectErased: false` unless the subject was
 erased (the rule `forgetAudit` replays by), so the history of rows already deleted is still forgotten; when nothing
-committed, they are not told. The success path and a replay tell `subjectErased: true`. `ErasureFailed.report` lists every step with its `keys` and
+committed, they are not told. The success path and a replay tell `subjectErased: true`, except the tenant parts of a
+per-tenant erasure, which tell `false` ([The per-tenant route](#the-per-tenant-route)). `ErasureFailed.report` lists every step with its `keys` and
 `committed`. Rerun the erasure: blanking is idempotent and deleted rows are gone.
 
 After the last commit `erased` is told and awaited, and the listeners' audit outcomes are merged into `report.audit`.
@@ -131,11 +132,13 @@ after the keys are read, before any write, and so does the refusal inside the ca
 | a model without a single-column primary key | `privacy: Seat has no single-column primary key; erasure writes rows by one key column` |
 | a column found `NOT NULL` once its table was read, erased to `null` | `Order.Note: the column is NOT NULL, so erasure needs an erasedValue` |
 | a tenant-model subject outside its tenant or across tenants | `members:42 is a row of the tenant model Member: erase it inside its tenant, runInTenant(id, ...) or --tenant <id>` |
-| a global subject with rows in tenant models, inside one tenant | `people:5 has rows in tenant models (Ticket); erase it across tenants: runAcrossTenants(reason) or --all-tenants <reason>` |
+| a global subject with rows in tenant models, inside one tenant or outside any tenant scope | `people:5 has rows in tenant models (Ticket); erase it across tenants: runAcrossTenants(reason) or --all-tenants <reason>` |
+| the per-tenant route: a key of a global model into a tenant model the erasure reads or writes (R1) | `privacy: Invoice.OrderId of the global model Invoice names rows of the tenant model Order; under schema isolation the same key names a different row in each tenant. Make Invoice a tenant model to erase users:42 across tenants` |
+| the per-tenant route: a global outward model that tenant rows reference (R2) | `privacy: Address is a global model that rows of the tenant models Order reference; whether the Address rows of users:42 are shared is held in every tenant. Make Address a tenant model` |
 | a tenant-model subject whose erasure writes rows of a global model (step, nullify or outward), or whose export reads a global step model | `members:42 is a row of the tenant model Member and would write rows of the global models MemberNote, whose keys can name rows of other tenants; make them tenant models` |
 | `@spinajs/tenancy-orm` is installed and `@spinajs/privacy/tenancy` is not imported | `@spinajs/tenancy-orm is installed: import @spinajs/privacy/tenancy so privacy can tell tenant models apart` |
-| two connections each delete or nullify rows the other's rows are reached through | `privacy: erasure of users:42 deletes or nullifies rows on connections sqlite, remote through which each other's rows are reached; no order of their commits lets a rerun find them` |
-| a connection the erasure writes on has a transaction of the caller open (not for a dry run) | `privacy: erase() commits on each connection and tells its listeners after the commits; call it outside the transaction open on connection sqlite` |
+| two connections each delete or nullify this person's rows through which the other connection's rows of this person are reached; refused only when both directions hold for this person | `privacy: erasure of users:42 deletes or nullifies rows on connections sqlite, remote through which each other's rows are reached; no order of their commits lets a rerun find them` |
+| a connection the erasure writes on has a transaction of the caller open (not for a dry run, but on the [per-tenant route](#the-per-tenant-route)) | `privacy: erase() commits on each connection and tells its listeners after the commits; call it outside the transaction open on connection sqlite` |
 | a history-keeping `WriteObserver` takes the writes, and no required listener erases audit | `erasure would leave personal data in the history trail (User, Order); import @spinajs/privacy/audit` |
 
 `otherSubjects` never refuses. `allowUnreachable: true` erases although some personal models are unreachable:
@@ -166,8 +169,8 @@ await runInTenant('acme', () => privacy().erase({ type: 'members', id: 42 }));
 await runAcrossTenants('erasure request 17', () => privacy().erase({ type: 'people', id: 5 }));
 ```
 
-`export` refuses a tenant-model subject outside its tenant and a global subject with tenant rows inside one tenant as
-well: a partial Art. 15 answer is refused, not returned.
+`export` refuses a tenant-model subject outside its tenant and a global subject with tenant rows inside one tenant or
+outside any tenant scope as well: a partial Art. 15 answer is refused, not returned.
 
 Rows of a global model are not confined to the tenant. Under schema isolation member 42 of `acme` and member 42 of
 `globex` share a key, so a global `MemberNote` row of either is reached from both; and whether an outward row is
@@ -175,11 +178,58 @@ shared is read inside the tenant, which hides other tenants' references. A tenan
 when its erasure would write rows of a global model (step, nullify or outward), and when its export would read a global
 step model; make those models tenant models. Until then such a subject cannot be erased.
 
-Under schema isolation a global subject whose rows sit in schema-isolated tenant models cannot be erased across
-tenants: tenancy-orm needs a placed tenant and refuses at key collection, before any write. Erasing such a subject
-tenant by tenant (`forEachTenant`, the subject row last) needs an `erase` option that limits a call to the tenant-model
-steps or to the global ones. Until follow-up `v4-gv-10c-privacy-erase-per-tenant` adds it, GDPR Art. 17 is not served
-for such a subject.
+### The per-tenant route
+
+A global subject whose erasure reaches a tenant model with `isolation: 'schema'` has rows in every tenant's schema,
+and those are read only inside one tenant. Called across tenants, `erase()` visits the tenants itself:
+
+```ts
+const report = await runAcrossTenants('erasure request 17', () => privacy().erase({ type: 'users', id: 42 }));
+// report.tenants    = { acme: { steps: [...], scope: { tenant: 'acme', acrossTenants: false } }, globex: {...} }
+// report.steps      = the global steps (User, Newsletter), run last
+// report.notVisited = [{ tenant: 'hooli', state: 'deleting' }]
+```
+
+- **Order.** The refusals of the whole plan run first. Then the global part's keys are read, its connection order and
+  the caller-transaction refusal run, all before any tenant is written. On this route that refusal also stops a dry
+  run on the tenants' base connections: inside a tenant, tenancy-orm refuses every statement while the caller holds a
+  transaction there. Then each tenant's part runs inside that tenant: the whole plan's keys, but writes of tenant
+  models only (a tenant row that points at a global row the erasure deletes
+  is nullified there). The global part runs last, in the all-tenants scope, with its keys read again.
+- **Listeners.** `erased` is told inside each tenant with that tenant's part, so a listener forgets audit in that
+  tenant's trail, then once with the global part, without `tenants` and `notVisited`. A tenant part tells
+  `subjectErased: false`: the subject row is global, so only the global part, told last, tells `true`, and its
+  listeners forget the person's events in every tenant. A replay by `forgetAudit` tells `true` in every part: it runs
+  only once the subject's step committed.
+- **Tenants visited.** `active` and `suspended` ones: a suspended tenant still holds the person's rows. A `deleting` or
+  `deleted` tenant opens no connection; a `provisioning` one holds no personal rows yet. The `provisioning` and
+  `deleting` ones are listed in `report.notVisited`, since a deletion that stopped halfway can leave a tenant in
+  `deleting`; `deleted` ones lose their schema with the tenant and are not listed. A tenant that leaves `active` or
+  `suspended` while the route runs fails it. The global part still runs when tenants are not visited: their rows that
+  point at a global row it deletes keep that key, and a later erasure no longer reaches them.
+- **Failures.** A tenant that fails does not stop the others. The global part then does not run, so the subject row
+  stays and a rerun finds everything again. `ErasureFailed` names the failed tenants; its report carries every tenant's
+  part (`steps: []` and `error` for a tenant that failed with a refusal or a failed read) and `steps: []` for the
+  global part. `forgetAudit(err.report)` refuses such a report: rerun the erasure. After a failed listener it replays,
+  across tenants, each tenant's committed part inside its tenant, then the global part.
+- **Cost.** Every visited tenant pays the plan's key-collection reads, one tenant at a time, even when the person has
+  no rows there.
+- **Dry run.** Every refusal, the global part's keys and each tenant's keys; the same report shape with counts, no
+  write and no listener.
+
+Two model shapes are refused before any read, because a key in a global row names a different row in each tenant:
+
+- **R1.** A global model with a key into a tenant model the erasure reads or writes, also a key that no path of the
+  plan walks: whether an outward row is shared is read through such keys too.
+- **R2.** A global outward model that rows of a tenant model reference: whether the person's row is shared is held in
+  every tenant.
+
+Make such a model a tenant model. Row-mode tenant models on the route are erased inside each visited tenant, so the
+rows of a tenant that was not visited stay, while the plain run across tenants of an app without schema-mode models
+erases them in every tenant.
+
+A custom `PersonalDataScope` that serves schema-mode tenants implements `placed()`, `eachTenant()` and `inTenant()`;
+the defaults (`false`, rejecting) keep such subjects off the route.
 
 ## A privileged operation
 
@@ -196,5 +246,8 @@ These stay with GV-Q3 A too:
 - the actor, on-behalf-of and origin columns of events the person performed, and the `data_subject` string itself:
   they are sealed fields;
 - the decision log of `@spinajs/authz`, workflow inputs and step results, and stored idempotency replies until their ttl;
-- a global subject with rows in schema-isolated tenant models, and a tenant-model subject whose rows a global model
-  holds: erasure refuses them (see [Tenant scope](#tenant-scope)), so Art. 17 is not served for them yet.
+- a tenant-model subject whose rows a global model holds, and the model shapes R1 and R2 of the
+  [per-tenant route](#the-per-tenant-route): erasure refuses them;
+- on the per-tenant route, tenants not visited (`report.notVisited`, also one created while the route runs that is
+  still `provisioning` when it ends) and tenants created after it ends, row-mode rows of those included. A tenant
+  created and made `active` while the route runs, but not visited, fails it.
