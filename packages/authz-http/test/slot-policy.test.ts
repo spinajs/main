@@ -31,8 +31,11 @@ class DemoAccessPolicy extends SlotAccessPolicy {
   @Config('configuration.isProduction')
   protected IsProduction: unknown;
 
+  @Config('demo.endpoints', { defaultValue: {} })
+  protected Endpoints: Record<string, { enabled?: boolean } | undefined>;
+
   protected slotSettings(): SlotSettings {
-    return { policies: this.Policies, permissions: this.Permissions, domain: this.Domain, skipInDevelopment: this.SkipInDevelopment, isProduction: this.IsProduction };
+    return { policies: this.Policies, permissions: this.Permissions, domain: this.Domain, skipInDevelopment: this.SkipInDevelopment, isProduction: this.IsProduction, endpoints: this.Endpoints };
   }
 }
 
@@ -76,6 +79,18 @@ describe('SlotAccessPolicy', () => {
       expect(() => DI.resolve(DemoAccessPolicy, ['read']), 'an empty configuration').to.throw(RouteRegistrationException, /demo\.auth\.policies\.read must name a policy, but it is not set/);
     } finally {
       cfg.set(['demo', 'auth'], DEMO_AUTH);
+    }
+  });
+
+  it('resolves an endpoint turned off without reading its slot', () => {
+    const cfg = testHost.config();
+    try {
+      cfg.set(['demo', 'endpoints'], { nothing: { enabled: false }, broken: { enabled: false }, bare: { enabled: true } });
+      expect(() => DI.resolve(DemoAccessPolicy, ['nothing']), 'no slot').to.not.throw();
+      expect(() => DI.resolve(DemoAccessPolicy, ['broken']), 'a slot naming an unregistered policy').to.not.throw();
+      expect(() => DI.resolve(DemoAccessPolicy, ['bare']), 'enabled: true still reads the slot').to.throw(RouteRegistrationException, /demo\.auth\.permissions\.bare/);
+    } finally {
+      cfg.unset(['demo', 'endpoints']);
     }
   });
 

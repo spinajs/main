@@ -26,6 +26,8 @@ Two controllers serve the telemetry HTTP API: `MetricsController` at `/metrics` 
 - 403: a principal without the slot's permission. The body names the permission (`{ error: 'forbidden', permission: 'telemetry:read', ... }`).
 - 400: `buckets` is present and not a positive integer; message `buckets must be a positive integer`.
 - 503: the readiness report is failing; the body is still the report.
+- 404: `telemetry.endpoints.<slot>.enabled` is `false`. Every caller gets it, before any credential check, with the answer of a path no route matches (`detail: "Route not found"`).
+- The probe detail: the process fields of `/telemetry/health` and each check's `data.error` on `/telemetry/ready`, shown to a caller the `telemetry.auth.policies.probeDetail` slot admits, by default one holding `telemetry:read`. See [Health and readiness](08-health-and-readiness.md).
 
 `/metrics` stays at the bare path, not under `/telemetry`, because existing `scrape_configs` point there.
 
@@ -94,6 +96,7 @@ export class MaintenanceController extends BaseController {
 - `new Ok(body, { StatusCode: 503 })` answers 200: `Response.execute()` overwrites the status with the class's own code. Use `ServiceUnavailable`.
 - The DTO classes are never instantiated. They exist so `@Schema()` registers each schema under the class name.
 - A slot that cannot be honoured makes the whole controller fail to register, probes included. The app does not start with an open route.
+- A turned-off endpoint needs no slot and stays in the OpenAPI document; only its answer changes. The switch is read when http registers the routes, so a change needs a restart.
 
 ## Best practices
 

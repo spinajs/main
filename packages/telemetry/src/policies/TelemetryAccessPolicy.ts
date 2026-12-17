@@ -17,13 +17,19 @@ function isRefusal(err: unknown): boolean {
   return err instanceof AuthenticationFailed || err instanceof Forbidden || (err instanceof CodedHttpException && REFUSAL_STATUSES.has(err.status));
 }
 
-/** Guards one telemetry endpoint by its slot `telemetry.auth.policies.<endpoint>` ({@link SlotAccessPolicy}). */
+/**
+ * Guards one telemetry endpoint by its slot `telemetry.auth.policies.<endpoint>` ({@link SlotAccessPolicy}). An
+ * endpoint whose `telemetry.endpoints.<endpoint>.enabled` is false answers 404 to everyone and needs no slot.
+ */
 @NewInstance()
 export class TelemetryAccessPolicy extends SlotAccessPolicy {
   protected readonly module = 'telemetry';
 
   @Logger('Security')
   protected Log: Log;
+
+  @Config('telemetry.endpoints', { defaultValue: {} })
+  protected Endpoints: Record<string, { enabled?: boolean } | undefined>;
 
   @Config('telemetry.auth.policies', { defaultValue: {} })
   protected Policies: Record<string, string>;
@@ -59,7 +65,7 @@ export class TelemetryAccessPolicy extends SlotAccessPolicy {
   }
 
   protected slotSettings(): SlotSettings {
-    return { policies: this.Policies, permissions: this.Permissions, domain: this.Domain, skipInDevelopment: this.SkipInDevelopment, isProduction: this.IsProduction };
+    return { policies: this.Policies, permissions: this.Permissions, domain: this.Domain, skipInDevelopment: this.SkipInDevelopment, isProduction: this.IsProduction, endpoints: this.Endpoints };
   }
 }
 
