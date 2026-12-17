@@ -92,6 +92,7 @@ GET /orders/summary?aggregate={"groupBy":["Status"],"measures":[{"name":"total",
 - No relation paths: `Customer.Name` can be neither grouped nor measured.
 - No date buckets (by day, month) and no `HAVING` on a measure.
 - `readList` answers the aggregates of the same filter next to a page of rows; see [Lists and includes](12-lists-and-includes.md).
+- Under `readList`'s `columns` option, only the answered columns can be grouped or measured; see [Lists and includes](12-lists-and-includes.md#scope-projection-and-cancellation).
 
 ## Related
 
