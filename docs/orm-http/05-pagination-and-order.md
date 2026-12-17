@@ -177,6 +177,46 @@ export class InvoiceController extends BaseController {
 
 `fallback.column` must itself be in `sortable`.
 
+`@Sortable()` (from `@spinajs/orm`) on a model property lets a list be sorted by that column. `Model.sortableColumns()` answers the columns a request may sort by:
+
+- the `@Sortable()` columns, when the model marks at least one;
+- otherwise the model's filterable columns that are real columns of its own table: no filter-only virtual column, no relation and no `Relation.Column` path.
+
+```ts sample
+import { BaseController, BasePath, Get, Ok, Query } from '@spinajs/http';
+import { Connection, Model, ModelBase, Primary, Sortable } from '@spinajs/orm';
+import { Filter, Filterable, IFilterRequest, PaginationDTO, SortingDTO, readPage, readSorting } from '@spinajs/orm-http';
+
+@Connection('default')
+@Model('orders')
+export class Order extends ModelBase<Order> {
+  @Primary()
+  @Sortable()
+  public Id: number;
+
+  @Sortable()
+  @Filterable(['eq', 'in'])
+  public Status: string;
+
+  @Sortable()
+  @Filterable(['gt', 'lt'])
+  public Amount: number;
+}
+
+@BasePath('orders')
+export class OrderController extends BaseController {
+  /** GET /orders?sorting={"by":[{"column":"Status"},{"column":"Amount","order":"DESC"}]} */
+  @Get()
+  public async list(@Filter(Order) filter: IFilterRequest, @Query() pagination?: PaginationDTO, @Query() sorting?: SortingDTO) {
+    const sorts = readSorting(sorting, Order.sortableColumns(), { column: 'Id' });
+    const { limit, offset } = readPage(pagination);
+
+    const rows = await Order.query().filter(filter?.filters, filter?.op).order(sorts).take(limit).skip(offset);
+    return new Ok(rows.map((row) => row.dehydrate()));
+  }
+}
+```
+
 ```ts sample
 import { BaseController, BasePath, Get, Ok, Query } from '@spinajs/http';
 import { Connection, Model, ModelBase, Primary, SortOrder } from '@spinajs/orm';
