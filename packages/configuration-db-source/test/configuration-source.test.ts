@@ -214,7 +214,7 @@ describe('Sqlite driver migration, updates, deletions & inserts', function () {
     DI.uncache(OrmMigrationGuard);
     DI.uncache(Orm);
     DI.uncache(Configuration);
-    // a later file in the same process would otherwise read this interval from the root
+    // asValue registrations survive DI.dispose() on v4: a later file in the process would read this interval
     DI.uncache('__config_watch_interval__');
   });
 
