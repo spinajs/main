@@ -45,7 +45,7 @@ The names are compared exactly. `populate()` alone matches a relation name in an
 | Option | Type | Effect |
 | --- | --- | --- |
 | `scope` | `(query: SelectQueryBuilder) => void` | Runs on each statement the list builds (the count, the page, the aggregates), before the request's filter. What it adds becomes one bracketed condition ANDed with the filter, so `total`, `rows` and `aggregates` all describe the scoped rows, and an `or` in the request cannot widen them. |
-| `columns` | `readonly string[]` | The only columns `rows` answer, plus the primary key. A request that filters (at any depth), groups or measures by another column, or sorts by one other than the `fallbackSort` column, is refused with a `400` naming it. A request may sort by the `fallbackSort` column even when it is not listed, so a hidden column cannot be probed only while `fallbackSort` names an answered column; the default, the primary key, always is. |
+| `columns` | `readonly string[]` | The only columns `rows` answer, plus the primary key. A request that filters (at any depth), sorts, groups or measures by another column is refused with a `400` naming it, so a hidden column cannot be probed. A `fallbackSort` on another column is a mistake in the route: a request for rows throws `InvalidOption` before any statement runs. The default fallback, the primary key, is always answered. |
 | `signal` | `AbortSignal` | Checked before each statement; an aborted signal rejects with `CanceledException` from `@spinajs/util`, its `cause` the signal's reason. |
 
 ```ts sample
@@ -87,12 +87,12 @@ await readList(Order, request, { scope: (query) => query.accessible('order.read'
 
 ### Limits
 
-- The ORM cannot cancel a statement or give it a timeout, so after an abort the statement in flight runs to its end and the next one does not start. On PostgreSQL a connection-wide `statement_timeout` can be set through `PGOPTIONS` (for example `-c statement_timeout=5000`), which the driver passes on with its connection options; there is no timeout per query.
+- The ORM cannot cancel a statement or give it a timeout, so after an abort the statement in flight runs to its end and the next one does not start. On PostgreSQL a connection-wide `statement_timeout` can be set through `PGOPTIONS` (for example `-c statement_timeout=5000`), which the driver passes on with its connection options; on MSSQL the connection option `RequestTimeout` (milliseconds) bounds every request. There is no timeout per query.
 - `include` cannot be combined with `columns`: a relation answers columns of another model that the projection does not govern. Run two lists if you need both.
 - `columns` names columns of the model's table. A relation path (`Customer.Name`) or a filter-only column cannot be listed, so a projection refuses filters on them. A name that is no column throws `InvalidOption`.
 - `scope` runs once per statement: three times for a list with aggregates. Keep it free of side effects.
 - `scope` restricts the rows of the listed model only; it is not applied to the relations `include` loads. An included relation answers every related row the listed rows point at, unless something outside `readList` restricts that relation's queries. Mark a relation `@Includable` only when every reader of the listed rows may see all of its related rows; otherwise leave it out and load it with a list of its own, under its own scope.
-- Every statement is built, and every refusal made, before the first one runs.
+- Every statement is built before the first one runs, and every refusal of the request is made then. A mistake in the route's own setup, such as a `fallbackSort` column or a `@Sortable()` property that is no column of the table, can surface only when the page statement compiles, after the count has run.
 - `readList` does not validate the filter against the model's schema; that is `@Filter`'s job, and it is where the group depth is bounded.
 
 ## Typed responses

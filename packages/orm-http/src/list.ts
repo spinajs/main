@@ -19,7 +19,8 @@ export interface IListRequest {
 export interface IListOptions extends PageOptions {
   /**
    * Added after the requested sorts unless they name its column, so ties keep one order across pages. Default: the
-   * first primary key column ascending; a model without a primary key needs one. A request may also sort by it.
+   * first primary key column ascending; a model without a primary key needs one. A request may also sort by it, so
+   * under `columns` it must be an answered column.
    */
   fallbackSort?: { column: string; order?: SortOrder };
 
@@ -28,11 +29,12 @@ export interface IListOptions extends PageOptions {
    * condition ANDed with the request's filter, e.g. `(q) => q.where('TenantId', tenant)` or, with
    * `@spinajs/authz-orm`, `(q) => q.accessible('order.read')`.
    */
-  scope?: (query: SelectQueryBuilder<any>) => void;
+  scope?: (query: SelectQueryBuilder<unknown>) => void;
 
   /**
    * The only columns the rows answer, besides the primary key. A request that filters, sorts, groups or measures
-   * by another column is refused, so a hidden column cannot be probed; `include` is refused too.
+   * by another column is refused, so a hidden column cannot be probed; `include` is refused too, and so is a
+   * `fallbackSort` on another column.
    */
   columns?: readonly string[];
 
@@ -122,6 +124,10 @@ function buildPage(model: typeof ModelBase, query: Query, request: IListRequest,
   const fallback = options.fallbackSort ?? { column: descriptor.PrimaryKey[0], order: SortOrder.ASC };
   if (!fallback.column) {
     throw new InvalidOption(`readList over ${descriptor.Name}: the model has no primary key, give options.fallbackSort`);
+  }
+  // A request may sort by the fallback column, and rows ranked by a hidden column reveal its order.
+  if (answered && !answered.has(fallback.column)) {
+    throw new InvalidOption(`readList over ${descriptor.Name}: options.fallbackSort sorts by ${JSON.stringify(fallback.column)}, which options.columns does not answer`);
   }
   const sortable = [...new Set([...model.sortableColumns().filter((column) => !answered || answered.has(column)), fallback.column])];
   const { limit, offset } = readPage(request.pagination, options);

@@ -22,7 +22,7 @@ async function refusal(request: IListRequest, options: IListOptions): Promise<Re
   throw new Error('readList answered instead of refusing');
 }
 
-const ofCustomer2 = (query: SelectQueryBuilder<any>) => {
+const ofCustomer2 = (query: SelectQueryBuilder<unknown>) => {
   query.where('CustomerId', 2);
 };
 
@@ -89,7 +89,7 @@ describe('readList options: scope, columns, signal', function () {
         { aggregate: { measures: [{ name: 'n', fn: 'count' }] } },
         {
           scope: (query) => {
-            seen.push((query as unknown as { _model: unknown })._model);
+            seen.push(query.Model);
           },
         },
       );
@@ -177,6 +177,24 @@ describe('readList options: scope, columns, signal', function () {
 
     it('refuses a column the table does not have, as a mistake in the handler', async () => {
       expect(await refusal({}, { columns: ['Secret'] })).to.be.instanceOf(InvalidOption);
+    });
+
+    it('refuses a fallbackSort on a column outside the list before any statement runs', async () => {
+      const prototype = SelectQueryBuilder.prototype as unknown as { selectCount: (...args: unknown[]) => Promise<number> };
+      const selectCount = prototype.selectCount;
+      let counted = false;
+      prototype.selectCount = function (this: unknown, ...args: unknown[]) {
+        counted = true;
+        return selectCount.apply(this, args);
+      };
+
+      try {
+        const error = await refusal({ sorting: { by: [{ column: 'Amount' }] } }, { ...projection, fallbackSort: { column: 'Amount' } });
+        expect(error).to.be.instanceOf(InvalidOption).with.property('message').that.contains('fallbackSort');
+        expect(counted).to.equal(false);
+      } finally {
+        prototype.selectCount = selectCount;
+      }
     });
   });
 
