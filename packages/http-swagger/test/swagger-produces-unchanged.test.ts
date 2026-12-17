@@ -18,7 +18,10 @@ const SNAPSHOT = resolve(process.cwd(), 'test', '__snapshots__', 'swagger-withou
 type Document = { paths: Record<string, unknown>; tags?: { name: string }[]; components?: { schemas?: Record<string, unknown> } };
 
 // JSDoc descriptions carry the line endings of the checkout: CRLF on a Windows working tree, LF in the repository.
-const lf = (doc: Document): Document => JSON.parse(JSON.stringify(doc).replace(/\\r\\n/g, '\\n')) as Document;
+const lf = (doc: Document): Document => {
+  const copy: Document = JSON.parse(JSON.stringify(doc).replace(/\\r\\n/g, '\\n'));
+  return copy;
+};
 
 function withoutProduces(doc: Document): Document {
   const paths = Object.fromEntries(Object.entries(doc.paths).filter(([path]) => !path.startsWith('/produces/')));
@@ -43,7 +46,7 @@ describe('Swagger document of routes without @produces', function () {
     await (await DI.resolve<HttpServer>(HttpServer)).start();
 
     const result = await req().get('docs/swagger.json').set('Accept', 'application/json').send();
-    doc = lf(withoutProduces(JSON.parse(result.text) as Document));
+    doc = lf(withoutProduces(JSON.parse(result.text)));
   });
 
   after(async () => {
@@ -55,7 +58,7 @@ describe('Swagger document of routes without @produces', function () {
     if (process.env.UPDATE_SNAPSHOTS) writeFileSync(SNAPSHOT, `${JSON.stringify(doc, null, 2)}\n`);
     expect(existsSync(SNAPSHOT), 'snapshot file is missing; run with UPDATE_SNAPSHOTS=1').to.equal(true);
     expect(doc, 'the document changed for routes without @produces; if that is intended, rewrite the snapshot with UPDATE_SNAPSHOTS=1').to.deep.equal(
-      lf(JSON.parse(readFileSync(SNAPSHOT, 'utf8')) as Document),
+      lf(JSON.parse(readFileSync(SNAPSHOT, 'utf8'))),
     );
   });
 });

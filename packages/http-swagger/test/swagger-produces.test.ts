@@ -32,7 +32,7 @@ describe('Swagger @produces tag', function () {
     await server.start();
 
     const result = await req().get('docs/swagger.json').set('Accept', 'application/json').send();
-    spec = JSON.parse(result.text) as SpecNode;
+    spec = JSON.parse(result.text);
   });
 
   after(async () => {
