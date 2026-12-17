@@ -54,7 +54,7 @@ sequenceDiagram
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `SwaggerService` | class `SwaggerService`, `@Singleton()`; resolved by type through `@Autoinject()` in `SwaggerController`, on first use | `SwaggerService` | none | Subclass and `DI.register(Sub).as(SwaggerService)` before the controllers resolve at boot, so the `@MountWhen` condition of `SwaggerController` reads your `IsEnabled` when it decides whether to mount the controller. Override `buildSpec()`, `getSpec()` or the `IsEnabled` getter |
+| `SwaggerService` | class `SwaggerService`, `@Singleton()`; resolved by type at boot by the `@MountWhen` condition of `SwaggerController`, which then gets the same instance through `@Autoinject()` | `SwaggerService` | none | Subclass and `DI.register(Sub).as(SwaggerService)` before the controllers resolve at boot, so the `@MountWhen` condition of `SwaggerController` reads your `IsEnabled` when it decides whether to mount the controller. Override `buildSpec()`, `getSpec()` or the `IsEnabled` getter |
 | `OpenApiBuilder` | class `OpenApiBuilder`, `@NewInstance()` | `OpenApiBuilder` | none | See [OpenAPI builder](07-openapi-builder.md) |
 | `SwaggerDocCache` | class `SwaggerDocCache`, `@Singleton()` | `SwaggerDocCache` | none | See [Documentation cache](08-documentation-cache.md) |
 
