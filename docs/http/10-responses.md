@@ -272,6 +272,7 @@ Members you use when extending `Response`:
 | Member | Meaning |
 | --- | --- |
 | `protected _errorCode: number` | Default status. |
+| `get statusCode(): number` | The status this response answers with: `options.StatusCode`, else `_errorCode`. Override it in a subclass whose `execute()` picks another status. The error handler reads it to choose the log level. |
 | `protected _template: string` | Template name in `__fs_http_response_templates__` for HTML clients. |
 | `protected responseData`, `protected options` | Constructor arguments. |
 | `data` | Public accessor of `responseData`: a route middleware's `onAfter` reads or replaces the data with it. |
