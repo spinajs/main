@@ -177,7 +177,7 @@ describe('configuration rows of a branch', function () {
     expect(setBranch.calledOnceWith('region:eu', 'branch.motto', 'eu motto')).to.equal(true);
     expect(db.value('branch.motto')).to.equal('shared');
     // only the shared row raises it: an emit from the branch path fails here whatever it passes as the next value
-    expect(changed.getCalls().map((c) => [c.args[0], c.args[2]]), 'a branch row raises no change event').to.deep.equal([['branch.motto', 'shared']]);
+    expect(changed.getCalls().map((c): unknown[] => [c.args[0], c.args[2]]), 'a branch row raises no change event').to.deep.equal([['branch.motto', 'shared']]);
   });
 
   it('logs once, and applies nothing, when the configuration keeps no branches', async () => {
