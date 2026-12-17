@@ -65,10 +65,11 @@ The [`@spinajs/validation`](../validation) options apply to the incoming
 value: with `useDefaults` the schema's defaults are written into object /
 array values before they are stored (so they are fixed at write time),
 and with `removeAdditional` unknown properties are stripped instead of rejected.
-A value is never type converted: it must already have the entry's JSON type
-(a JSON number for `number`), otherwise the update answers 400, whatever
-`coerceTypes` says. A `boolean` entry also takes the strings `"true"`,
-`"false"`, `"1"` and `"0"`, the form a `GET` returns.
+The validator never converts a value: it must already have the entry's JSON
+type (a JSON number for `number`), otherwise the update answers 400, whatever
+`coerceTypes` says. A `boolean` entry also takes the strings `"true"` and
+`"false"` (the form a `GET` returns), `"1"` and `"0"`; the stored form is
+`"true"` or `"false"`.
 
 ## File uploads
 

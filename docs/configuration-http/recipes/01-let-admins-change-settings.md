@@ -121,7 +121,7 @@ The full route reference, with status codes and the response fields, is on [Conf
 
 ## Variations
 
-- **Readable error messages.** The default `validation.messages: false` names the field only. Set `validation: { messages: true }` in your app config to put ajv's text into the `400` message.
+- **Readable error messages.** With the default `validation.messages: false` a type error names the expected type (`Value must be integer`), any other error only the field (`Value/hour is invalid`). Set `validation: { messages: true }` in your app config to put ajv's text into the `400` message.
 - **Change the default and the watch flag too.** The body takes `Default` (validated like `Value`) and `Watch` next to `Value`: `{ "Value": 200, "Default": 100 }`.
 - **A "check before save" button.** Call `validateEntryValue()` from your own route to get the answer `PATCH` would give without writing; the [Value validation](../02-value-validation.md#custom-routes-over-the-validation-helpers) page has a full controller.
 - **Show the rules in a form.** `valueSchema(type, meta)` returns the JSON schema the server applies, ready for a client-side form validator.

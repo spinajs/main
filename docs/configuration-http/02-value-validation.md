@@ -140,7 +140,7 @@ export class ConfigurationCheckController extends BaseController {
 ## Best practices
 
 - Put bounds that never change in `exposeOptions.meta` (`min`, `max`, `oneOf`); put structural rules for `json` values in a slug schema.
-- Turn on `validation.messages` when operators read the 400 message; the default only says which field is invalid.
+- Turn on `validation.messages` when operators read the 400 message; by default a type error names the expected type (`Value must be integer`) and any other error only says which field is invalid.
 - Compare a `manyOf` value with `Meta.manyOf`, not with a hand-written `enum` in a slug schema: the type schema already adds it per item.
 
 ## Patterns and antipatterns
