@@ -15,9 +15,13 @@ Errors reach the handler from two places:
 - **Matched routes.** Every route's handler chain ends with the [route error handlers](#route-error-handlers), then `__handle_response__()`, then `__handle_error__()`, an Express error handler created when the controller builds its router. Policy rejections, argument errors, action errors and `execute()` errors land here.
 - **Everything else.** `HttpServer` ends the Express stack with a fixed tail: `NotFoundMiddleware.reply(req)` answers an unmatched request (by default with `ResourceNotFound`), and the global error answer runs `__handle_error__()` with `ErrorHandlerMiddleware.reply(error, req)` for it and for errors from server middlewares and body parsers. Both replies go through the reply pipeline, so the `onAfter` of the [server middlewares](15-server-middlewares.md) entered for the request see them.
 
+Refusals raised before routing reach the handler as mapped exceptions:
+
+- `MalformedPathMiddleware` refuses a path with malformed percent-encoding (`/files/%ZZ`) with `BadRequest('request path is not valid percent-encoding')`, before the router fails on it with a `URIError` that quotes the path.
+
 `__handle_error__()` reads, once when it is created: the `'__http_error_map__'` map, `configuration.isProduction`, `http.AcceptHeaders` and `http.FatalTemplate`. Per error:
 
-1. **Body-parser failures.** Invalid JSON answers 400 with `request body is not valid JSON`. A `verify` hook failure answers with the response mapped for the thrown class, or 400 `request body was refused` when it is not mapped. Both log at `warn` and never echo the request body.
+1. **Body-parser failures.** Invalid JSON answers 400 with `request body is not valid JSON`. A `verify` hook failure answers with the response mapped for the thrown class, or 400 `request body was refused` when it is not mapped. Both log at `warn` and never echo the request body. A path with malformed percent-encoding (`/files/%ZZ`) is refused by `MalformedPathMiddleware` with `BadRequest('request path is not valid percent-encoding')` before the router fails on it.
 2. **Error body.** A [problem document](#problem-bodies) (`application/problem+json`): `type`, `title`, `status`, `detail` (the message), `instance`, and `code` or `errors` when the exception has them. Other fields of the exception are dropped unless listed in `http.errors.includeFields`. `stack` is added only when `http.errors.includeStack` is true outside production.
 3. It logs the error at `error` with method and URL: the path of the matched route (`/reset/:token`, not the token) and the query with every value replaced by `[redacted]`.
 4. **Lookup.** It walks from the exception's class up its prototype chain and takes the first class **name** found in the map. No match: it logs a warning and uses `ServerError` (500).
