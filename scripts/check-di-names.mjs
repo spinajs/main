@@ -18,7 +18,25 @@ const PACKAGES_DIR = resolve(process.cwd(), 'packages');
 const ONLY = process.argv.slice(2);
 
 // Directory names of packages that cannot be imported outside their runtime, with the reason.
-const SKIP = {};
+const SKIP = {
+  electron: 'imports ipcMain, which only an Electron main process provides',
+};
+
+// An `exports` object whose keys are all conditions ( no "./…" subpaths ) is the entry of "." itself.
+function hasRootEntry(pkg) {
+  const { exports } = pkg;
+  if (exports === undefined) {
+    return typeof pkg.main === 'string';
+  }
+  if (typeof exports === 'string' || Array.isArray(exports)) {
+    return true;
+  }
+  if (exports === null) {
+    return false;
+  }
+  const keys = Object.keys(exports);
+  return keys.includes('.') || (keys.length > 0 && keys.every((key) => !key.startsWith('.')));
+}
 
 const packages = readdirSync(PACKAGES_DIR)
   .filter((name) => ONLY.length === 0 || ONLY.includes(name))
@@ -26,7 +44,7 @@ const packages = readdirSync(PACKAGES_DIR)
   .map((name) => join(PACKAGES_DIR, name, 'package.json'))
   .filter((file) => existsSync(file))
   .map((file) => JSON.parse(readFileSync(file, 'utf8')))
-  .filter((pkg) => pkg.private !== true && pkg.exports?.['.']);
+  .filter((pkg) => pkg.private !== true && hasRootEntry(pkg));
 
 const clashes = new Map();
 let current = '';
