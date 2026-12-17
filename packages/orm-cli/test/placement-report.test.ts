@@ -42,8 +42,8 @@ class RequestedPlacements extends PlacementMigrations {
 }
 
 class PlacementsOnly extends MigrateUpCommand {
-  public async placementsAlone(placements: PlacementMigrations): Promise<void> {
-    await this.migratePlacements(placements);
+  public placementsAlone(placements: PlacementMigrations): Promise<IPlacementMigrationReport | void> {
+    return this.migratePlacements(placements);
   }
 }
 
@@ -69,20 +69,20 @@ describe('migrate-up with placements requested', () => {
   for (const options of [{ fake: true }, { name: 'Docs_2026_12_01_00_00_01' }, { connection: 'default' }]) {
     it(`refuses ${JSON.stringify(options)} before the shared run, migrates no placement and exits 1`, async () => {
       const cmd = await DI.resolve(MigrateUpCommand);
-      await cmd.execute(options);
+      expect(await cmd.execute(options)).to.deep.eq({ applied: [] });
       expect(process.exitCode).to.eq(1);
       expect(RequestedPlacements.ran).to.eq(0);
     });
   }
 
-  it('exits 1 when a placement failed, and leaves the exit code alone when none did', async () => {
+  it('exits 1 when a placement failed, and leaves the exit code alone when none did; resolves with the report', async () => {
     const cmd = await DI.resolve(PlacementsOnly);
     RequestedPlacements.report = { outcomes: [{ placement: 'acme', status: 'current', executed: [] }] };
-    await cmd.placementsAlone(new RequestedPlacements());
+    expect(await cmd.placementsAlone(new RequestedPlacements())).to.eq(RequestedPlacements.report);
     expect(process.exitCode).to.eq(0);
 
     RequestedPlacements.report = { outcomes: [{ placement: 'acme', status: 'failed', executed: [], error: 'boom' }] };
-    await cmd.placementsAlone(new RequestedPlacements());
+    expect(await cmd.placementsAlone(new RequestedPlacements())).to.eq(RequestedPlacements.report);
     expect(process.exitCode).to.eq(1);
   });
 });
