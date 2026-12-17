@@ -49,7 +49,6 @@ function refuseOtherScope(report: ErasureReport): void {
 }
 
 const committed = (report: ErasureReport): boolean => report.steps.some((s) => s.committed);
-const described = (scope: ErasureScope): string => (scope.acrossTenants ? 'across tenants' : scope.tenant !== undefined ? `inside tenant ${scope.tenant}` : 'outside any tenant scope');
 
 export function personalModelsOf(registry: PersonalDataRegistry): PersonalModels {
   return {

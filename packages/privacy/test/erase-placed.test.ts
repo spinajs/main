@@ -25,9 +25,9 @@ interface Told {
 
 const told: Told[] = [];
 let failGlobalOnce = false;
-let failUpdateIn: string | undefined;
 let failTenantOnce: string | undefined;
-et failGlobalRead = false;
+let failUpdateIn: string | undefined;
+let failGlobalRead = false;
 
 class Recording extends PrivacyListener {
   public readonly required = true;
@@ -48,10 +48,11 @@ class Recording extends PrivacyListener {
   }
 }
 
-/** A lost connection inside one tenant: the update of its orders fails. */
+/** A lost connection inside one tenant: the update of its orders fails; or the global read after the tenant parts. */
 class FailsOrdersIn extends QueryMiddleware {
   public beforeQueryExecution(query: QueryBuilder): void {
     if (failUpdateIn !== undefined && query instanceof UpdateQueryBuilder && query.Model === PvOrder && currentTenant()?.id === failUpdateIn) throw new Error('connection lost');
+    if (failGlobalRead && told.length > 0 && query instanceof SelectQueryBuilder && query.Model === PvNewsletter && currentTenant() === undefined) throw new Error('replica down');
   }
 }
 
@@ -71,7 +72,7 @@ describe('erase across tenants under schema isolation', function () {
   beforeEach(async () => {
     told.length = 0;
     failGlobalOnce = false;
-   failTenantOnce = undefined;
+    failTenantOnce = undefined;
     failUpdateIn = undefined;
     failGlobalRead = false;
     pv = await bootPv({
