@@ -1,8 +1,10 @@
 import 'mocha';
 import { expect } from 'chai';
 import '@spinajs/log';
-import { DI } from '@spinajs/di';
-import { PlacementMigrations } from '@spinajs/orm';
+import '@spinajs/orm-sqlite';
+import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import { Class, DI } from '@spinajs/di';
+import { Migration, Orm, OrmDriver, OrmMigration, PlacementMigrations } from '@spinajs/orm';
 import type { IPlacementMigrationReport } from '@spinajs/orm';
 
 import { MigrateUpCommand, describePlacements } from '../src/cli/MigrateUp.js';
@@ -42,8 +44,8 @@ class RequestedPlacements extends PlacementMigrations {
 }
 
 class PlacementsOnly extends MigrateUpCommand {
-  public async placementsAlone(placements: PlacementMigrations): Promise<void> {
-    await this.migratePlacements(placements);
+  public placementsAlone(placements: PlacementMigrations): Promise<IPlacementMigrationReport | void> {
+    return this.migratePlacements(placements);
   }
 }
 
@@ -69,20 +71,102 @@ describe('migrate-up with placements requested', () => {
   for (const options of [{ fake: true }, { name: 'Docs_2026_12_01_00_00_01' }, { connection: 'default' }]) {
     it(`refuses ${JSON.stringify(options)} before the shared run, migrates no placement and exits 1`, async () => {
       const cmd = await DI.resolve(MigrateUpCommand);
-      await cmd.execute(options);
+      expect(await cmd.execute(options)).to.deep.eq({ applied: [] });
       expect(process.exitCode).to.eq(1);
       expect(RequestedPlacements.ran).to.eq(0);
     });
   }
 
-  it('exits 1 when a placement failed, and leaves the exit code alone when none did', async () => {
+  it('exits 1 when a placement failed, and leaves the exit code alone when none did; resolves with the report', async () => {
     const cmd = await DI.resolve(PlacementsOnly);
     RequestedPlacements.report = { outcomes: [{ placement: 'acme', status: 'current', executed: [] }] };
-    await cmd.placementsAlone(new RequestedPlacements());
+    expect(await cmd.placementsAlone(new RequestedPlacements())).to.eq(RequestedPlacements.report);
     expect(process.exitCode).to.eq(0);
 
     RequestedPlacements.report = { outcomes: [{ placement: 'acme', status: 'failed', executed: [], error: 'boom' }] };
-    await cmd.placementsAlone(new RequestedPlacements());
+    expect(await cmd.placementsAlone(new RequestedPlacements())).to.eq(RequestedPlacements.report);
     expect(process.exitCode).to.eq(1);
+  });
+});
+
+const SHARED_CONNECTION = 'orm-cli-placement-result';
+
+class SharedConnectionConf extends FrameworkConfiguration {
+  // The file sources would load every installed @spinajs package's config.
+  protected loadSources(): void {
+    this.Sources = [];
+  }
+
+  public async resolve(): Promise<void> {
+    await super.resolve();
+
+    this.Config.logger = { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] };
+    this.Config.db = {
+      Connections: [{ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: SHARED_CONNECTION, Migration: { Table: 'orm_cli_placement_result_migrations' } }],
+    };
+  }
+}
+
+describe('migrate-up with placements requested, run in-process', function () {
+  this.timeout(20000);
+
+  const originalExitCode = process.exitCode;
+  let sharedMigration: Class<OrmMigration>;
+
+  before(() => {
+    DI.clearCache();
+
+    @Migration(SHARED_CONNECTION)
+    class OrmCliPlacementResult_2021_10_02_00_00_00 extends OrmMigration {
+      public async up(connection: OrmDriver): Promise<void> {
+        await connection.schema().createTable('orm_cli_placement_result', (table) => {
+          table.int('Id').primaryKey();
+        });
+      }
+
+      public async down(connection: OrmDriver): Promise<void> {
+        await connection.schema().dropTable('orm_cli_placement_result');
+      }
+    }
+
+    sharedMigration = OrmCliPlacementResult_2021_10_02_00_00_00;
+    DI.register(SharedConnectionConf).as(Configuration);
+    DI.register(RequestedPlacements).as(PlacementMigrations);
+  });
+
+  after(async () => {
+    try {
+      await DI.get(Orm)?.dispose();
+    } finally {
+      DI.unregister(RequestedPlacements);
+      DI.unregister(SharedConnectionConf);
+      DI.unregister(sharedMigration);
+      DI.clearCache();
+      process.exitCode = originalExitCode;
+    }
+  });
+
+  beforeEach(() => {
+    process.exitCode = 0;
+    RequestedPlacements.ran = 0;
+  });
+
+  // The tests run in order on one database.
+  it('resolves --dry-run with nothing applied and migrates no placement', async () => {
+    const cmd = await DI.resolve(MigrateUpCommand);
+    expect(await cmd.execute({ dryRun: true })).to.deep.eq({ applied: [] });
+    expect(RequestedPlacements.ran).to.eq(0);
+  });
+
+  it("resolves with the shared run in applied and the placements' report next to it", async () => {
+    RequestedPlacements.report = { outcomes: [{ placement: 'acme', status: 'migrated', executed: ['Docs_2026_12_01_00_00_01'] }] };
+
+    const result = await (await DI.resolve(MigrateUpCommand)).execute({});
+
+    expect(result?.applied.map((m) => m.constructor.name)).to.deep.eq(['OrmCliPlacementResult_2021_10_02_00_00_00']);
+    expect(result?.tableCheckError).to.eq(undefined);
+    expect(result?.placements).to.eq(RequestedPlacements.report);
+    expect(RequestedPlacements.ran).to.eq(1);
+    expect(process.exitCode).to.eq(0);
   });
 });
