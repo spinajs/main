@@ -172,14 +172,15 @@ Register the replacement before `Cli.resolve()` dispatches, in your own entry po
 
 ```ts sample
 import { DI } from '@spinajs/di';
-import { MigrateUpCommand, IMigrateUpCommandOptions } from '@spinajs/orm-cli';
+import { MigrateUpCommand, IMigrateUpCommandOptions, IMigrateUpResult } from '@spinajs/orm-cli';
 
 /** Runs the shipped `migrate-up` and appends an audit line. */
 export class AuditedMigrateUpCommand extends MigrateUpCommand {
-  public async execute(options: IMigrateUpCommandOptions): Promise<void> {
+  public async execute(options: IMigrateUpCommandOptions): Promise<IMigrateUpResult | void> {
     const startedAt = new Date().toISOString();
-    await super.execute(options);
+    const result = await super.execute(options);
     console.log(`[audit] migrate-up started ${startedAt} by ${process.env.USER ?? 'unknown'}, fake=${options.fake === true}`);
+    return result;
   }
 }
 
