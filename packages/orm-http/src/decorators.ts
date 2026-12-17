@@ -171,7 +171,8 @@ function propertyDecorator(record: (model: IModelDescriptor, propertyKey: string
 /** Lets an aggregate request group by this column. Grouping lists a column's distinct values, so it is opt-in. */
 export function Groupable(): PropertyDecorator {
   return propertyDecorator((model, propertyKey) => {
-    (model.GroupableColumns ??= new Set<string>()).add(propertyKey);
+    // A copy: a subclass's descriptor holds its parent's Set by reference, and adding to it would widen the parent.
+    model.GroupableColumns = new Set(model.GroupableColumns).add(propertyKey);
   });
 }
 
@@ -181,6 +182,7 @@ export function Aggregatable(functions: AggregateFunction[]): PropertyDecorator 
     if (!functions || functions.length === 0) {
       throw new Error(`Aggregatable decorator on ${model.Name} model, property ${propertyKey} must name at least one function`);
     }
-    (model.AggregatableColumns ??= new Map<string, AggregateFunction[]>()).set(propertyKey, [...functions]);
+    // A copy, as in @Groupable: the inherited Map is the parent's own.
+    model.AggregatableColumns = new Map(model.AggregatableColumns).set(propertyKey, [...functions]);
   });
 }

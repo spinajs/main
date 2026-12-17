@@ -1,10 +1,11 @@
 import 'mocha';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
-import { ICompilerOutput, SortOrder } from '@spinajs/orm';
+import { ICompilerOutput, ModelBase, SortOrder, extractModelDescriptor } from '@spinajs/orm';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { IAggregateRequest, IFilterEntry } from '../src/interfaces.js';
 import { MAX_AGGREGATE_ROWS, readAggregateRows } from '../src/aggregate.js';
+import { Aggregatable, Groupable } from '../src/decorators.js';
 import { bootListFixture, compileSchema, Order } from './list-fixture.js';
 
 async function run(spec: IAggregateRequest, filters?: IFilterEntry[]): Promise<Record<string, unknown>[]> {
@@ -115,5 +116,25 @@ describe('aggregate()', function () {
   it('readAggregateRows turns numeric text into numbers and keeps other values', () => {
     const spec: IAggregateRequest = { groupBy: ['Status'], measures: [{ name: 'total', fn: 'sum', column: 'Amount' }, { name: 'first', fn: 'min', column: 'Note' }] };
     expect(readAggregateRows([{ Status: 'open', total: '200', first: 'call first' }], spec)).to.deep.equal([{ Status: 'open', total: 200, first: 'call first' }]);
+  });
+});
+
+describe('@Groupable and @Aggregatable on a subclass', () => {
+  it('leave the parent allow-list alone', () => {
+    class LeakParent extends ModelBase {
+      @Groupable()
+      @Aggregatable(['sum'])
+      public A: number;
+    }
+    class LeakChild extends LeakParent {
+      @Groupable()
+      @Aggregatable(['max'])
+      public B: number;
+    }
+
+    expect([...(extractModelDescriptor(LeakParent)?.GroupableColumns ?? [])]).to.deep.equal(['A']);
+    expect([...(extractModelDescriptor(LeakParent)?.AggregatableColumns?.keys() ?? [])]).to.deep.equal(['A']);
+    expect([...(extractModelDescriptor(LeakChild)?.GroupableColumns ?? [])]).to.deep.equal(['A', 'B']);
+    expect([...(extractModelDescriptor(LeakChild)?.AggregatableColumns?.keys() ?? [])]).to.deep.equal(['A', 'B']);
   });
 });
