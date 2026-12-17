@@ -11,6 +11,7 @@ import {
   ScheduledTask,
   ScheduleModel,
   ScheduleNotFound,
+  ScheduleTenantRequired,
   TriggeredBy,
   undefineSchedule,
 } from '../src/index.js';
@@ -31,10 +32,23 @@ class MarkHandledOnce extends ScheduledTask {
   public async execute() {}
 }
 
-const NAMES = ['hourly', 'once'];
+const NAMES = ['hourly', 'once', 'per-tenant'];
 const runsOf = async (name: string) =>
   (await RunModel.where('Schedule', name).orderBy('CreatedAt')).map((r) => [r.Trigger, r.Status, r.ScheduledAt]);
 const nextRunAt = async (name: string) => (await ScheduleModel.where('Name', name).first()).NextRunAt;
+const tenantRow = (tenant: string) =>
+  ScheduleModel.create({
+    Name: 'per-tenant',
+    Tenant: tenant,
+    Definition: {},
+    DefinitionHash: 'h',
+    NextRunAt: at('2026-01-05T10:00:00Z'),
+    Paused: false,
+    HardPaused: false,
+    ConsecutiveFailures: 0,
+    Orphaned: false,
+    UpdatedAt: at('2026-01-05T10:00:00Z'),
+  });
 
 describe('Scheduler.markHandled', () => {
   let clock: FakeClock;
@@ -55,6 +69,7 @@ describe('Scheduler.markHandled', () => {
     executions = 0;
     defineSchedule(MarkHandledJob, 'hourly', { every: '1h' });
     defineSchedule(MarkHandledOnce, 'once', { at: '2026-01-05T10:00:00Z' });
+    defineSchedule(MarkHandledJob, 'per-tenant', { every: '1h', tenancy: 'each' });
     ({ clock } = await bootTestEnv({ now: '2026-01-05T09:59:30Z' }));
     s = await DI.resolve(Scheduler, [{ replicaId: 'r1', autoStart: false }]);
   });
@@ -107,6 +122,24 @@ describe('Scheduler.markHandled', () => {
 
   it('refuses an unknown schedule', async () => {
     await expect(s.markHandled('ghost')).to.be.rejectedWith(ScheduleNotFound);
+  });
+
+  it('refuses a per-tenant schedule, also where the sync does not own the rows, and moves no tenant instance', async () => {
+    await tenantRow('acme');
+    await tenantRow('globex');
+    clock.set('2026-01-05T10:00:02Z');
+    // both sync with owner: false, which must not write a global row for a per-tenant schedule
+    await DI.resolve(SchedulerService);
+    const notOwner = await DI.resolve(Scheduler, [{ replicaId: 'cli', autoStart: false, syncOwner: false }]);
+
+    for (const scheduler of [s, notOwner]) {
+      await expect(scheduler.markHandled('per-tenant')).to.be.rejectedWith(ScheduleTenantRequired);
+    }
+    const rows = await ScheduleModel.where('Name', 'per-tenant').orderBy('Tenant');
+    expect(rows.map((r) => [r.Tenant, r.NextRunAt])).to.deep.eq([
+      ['acme', at('2026-01-05T10:00:00Z')],
+      ['globex', at('2026-01-05T10:00:00Z')],
+    ]);
   });
 
   it('keeps a next run that is still ahead, writes no run, and says that nothing was moved', async () => {

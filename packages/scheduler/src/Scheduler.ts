@@ -403,6 +403,7 @@ export class Scheduler extends AsyncService implements IInstanceCheck {
    */
   public async markHandled(name: string): Promise<boolean> {
     const def = this.Registry.get(name);
+    this.Registry.assertGlobalInstance(name);
     const now = await this.Clock.sync();
     const due = (await ScheduleModel.where(scheduleRow(name)).first())?.NextRunAt ?? null;
     if (due === null || due > now) return false;

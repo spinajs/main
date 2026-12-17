@@ -182,8 +182,9 @@ if (items.length) log.warn(`${name} also ran from the schedule: ${items.map((r) 
 ```
 
 It refuses an unknown name
-(`ScheduleNotFound`). The name addresses the schedule's global instance: a `tenancy: 'each'` schedule keeps one
-next run per tenant, which it does not move, and it returns `false`. It moves the next run of a paused schedule the same way. A schedule with no further occurrence
+(`ScheduleNotFound`). The name addresses the schedule's global instance, so it refuses a `tenancy: 'each'` schedule,
+which keeps one next run per tenant, with `ScheduleTenantRequired` and moves none of them. It moves the next run of a
+paused schedule the same way. A schedule with no further occurrence
 (a past `at`) is left with no next run. `runOn: 'all'` schedules store no next run and never catch up, so it is a
 no-op for them and returns `false`.
 
