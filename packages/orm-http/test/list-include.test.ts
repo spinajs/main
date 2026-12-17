@@ -90,6 +90,11 @@ describe('include over HTTP', function () {
     expect(await get('lq/orders/1', 'Secrets')).to.have.status(400);
   });
 
+  // populate() alone matches relation names case-insensitively, so only the @Includable check refuses this one.
+  it('@FromModel refuses a case variant of a marked relation', async () => {
+    expect(await get('lq/orders/1', 'customer')).to.have.status(400);
+  });
+
   it('@FromModel still populates a marked relation', async () => {
     const response = await get('lq/orders/1', 'Customer');
     expect(response).to.have.status(200);
