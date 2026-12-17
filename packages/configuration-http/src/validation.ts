@@ -93,8 +93,10 @@ function typeSchema(type: ConfigurationEntryType, meta?: IConfigurationEntryMeta
 
 // ajv sends no message with `validation.messages: false`; a type error still says which type is expected
 function typeMessage(error: IValidationError): string | undefined {
-  const expected = error.keyword === 'type' ? (error.params as { type?: string | string[] }).type : undefined;
-  return expected === undefined ? undefined : `must be ${[expected].flat().join(' or ')}`;
+  const expected: unknown = error.keyword === 'type' ? error.params.type : undefined;
+  if (typeof expected === 'string') return `must be ${expected}`;
+  if (Array.isArray(expected)) return `must be ${expected.join(' or ')}`;
+  return undefined;
 }
 
 /**
