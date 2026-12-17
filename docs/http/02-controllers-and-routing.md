@@ -8,9 +8,9 @@ A controller is a class that extends `BaseController`; each decorated method is 
 
 **At startup**, `DI.resolve(Controllers)` runs `Controllers.resolve()`:
 
-1. `Controllers.listControllers()` asks every [`ControllerSource`](03-controller-discovery.md) for controllers and merges the lists. For the same class, an entry with a real file wins over a `<di>` entry.
+1. `Controllers.listControllers()` asks every [`ControllerSource`](03-controller-discovery.md) for controllers and merges the lists. For the same class, an entry with a real file wins over a `<di>` entry. It drops the classes whose [`@MountWhen`](03-controller-discovery.md#mounting-on-a-condition-mountwhen) condition returns `false`.
 2. It keeps the first entry per class **name** and registers each class with `DI.register(type).as(BaseController)`.
-3. It resolves `Array.ofType(BaseController)`. A class registered as an override of another controller replaces it here (see [Overriding a controller](#overriding-a-package-controller)).
+3. It resolves `Array.ofType(BaseController)`. A class registered as an override of another controller replaces it here (see [Overriding a controller](#overriding-a-package-controller)). An instance whose `@MountWhen` condition returned `false`, created because something else registered it as `BaseController`, builds its router in step 4 but is left out of steps 5 and 6, so no route of it is mounted.
 4. For each instance, `BaseController.resolve()` builds the router. Per route it:
    - throws `RouteRegistrationException` when no HTTP method decorator ran (`InternalType` is `unknown`);
    - computes the path with `buildRoutePath()`;

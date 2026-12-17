@@ -23,6 +23,7 @@ class FeaturesConfiguration extends TestConfiguration {
 const created: string[] = [];
 let asked: { container: IContainer; config: Configuration } | undefined;
 let conditionCalls = 0;
+let offCalls = 0;
 
 abstract class CountedController extends BaseController {
   constructor() {
@@ -65,6 +66,16 @@ class ThrowingController extends CountedController {}
 
 @BasePath('mount-reports-sub')
 class ReportsSubController extends ReportsController {}
+
+// No decorator of its own: the condition is reached only through the prototype chain, and the routes are the parent's.
+class ReportsBareController extends ReportsController {}
+
+@BasePath('mount-off')
+@MountWhen(() => {
+  offCalls++;
+  return false;
+})
+class OffController extends CountedController {}
 
 @BasePath('mount-reports-on')
 @MountWhen(() => true)
@@ -110,6 +121,7 @@ describe('@MountWhen', function () {
     created.length = 0;
     asked = undefined;
     conditionCalls = 0;
+    offCalls = 0;
   });
 
   afterEach(async () => {
@@ -152,12 +164,15 @@ describe('@MountWhen', function () {
     expect(asked?.config).to.equal(app?.config);
   });
 
-  it('asks the condition once per boot, whatever reads the decision afterwards', async () => {
-    const controllers = await boot([AuditController]);
+  it('asks each condition once per boot: the list, resolve() and add() share the decision', async () => {
+    const controllers = await boot([AuditController, OffController]);
     await controllers.Controllers;
-    await controllers.add(AuditController);
+    // Not registered, so add() gets past its already-mounted check and reads the decision.
+    await controllers.add(OffController);
 
     expect(conditionCalls).to.eq(1);
+    expect(offCalls).to.eq(1);
+    expect(await status('mount-off/ping')).to.eq(404);
   });
 
   it('refuses a condition that returns no boolean, failing the boot', async () => {
@@ -191,6 +206,14 @@ describe('@MountWhen', function () {
     expect(await status('mount-reports/ping')).to.eq(404);
     expect(await status('mount-reports-sub/ping')).to.eq(404);
     expect(await status('mount-reports-on/ping')).to.eq(200);
+  });
+
+  it('applies the parent condition to an undecorated subclass', async () => {
+    const controllers = await boot([PlainController, ReportsBareController]);
+
+    expect(await status('mount-reports/ping')).to.eq(404);
+    expect(created).to.not.include('ReportsBareController');
+    expect((await controllers.Controllers).map((c) => c.name)).to.deep.eq(['PlainController']);
   });
 
   it('creates but does not mount a controller registered as BaseController directly', async () => {
