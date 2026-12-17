@@ -104,7 +104,7 @@ export default {
 - **Without `import '@spinajs/telemetry'` the token grants nothing.** The controllers still mount through the directory scan, but no bootstrapper runs: the scraper gets 401, and the `process_*` and `perf_*` series are missing.
 - **401 and 403 mean different things.** 401: the header is missing or the token does not match. 403: the token matched, but nothing grants `service:telemetry` the permission, usually because `@spinajs/authz-rbac` is not loaded or `authz.rbac.stores.roles` leaves out the config role store.
 - **The token is read once, at bootstrap.** A new value needs a restart.
-- **`service:telemetry` is not authenticated.** A route that asks for a signed-in principal answers 401 to the scraper; only the telemetry slots let it through to their permission check. Give an explicit `authz.http.services` entry named `telemetry` `authenticated: false` to keep it that way, and grant the principal telemetry permissions only.
+- **`service:telemetry` is not authenticated.** A route that asks for a signed-in principal answers 401 to the scraper. Its permissions are checked by the telemetry slots and by an `@Access` route with `@AllowAnonymous`; a `HasPrincipal` route lets it in, as it lets in an anonymous caller. Give an explicit `authz.http.services` entry named `telemetry` `authenticated: false` to keep it that way, and grant the principal telemetry permissions only.
 - **With the token middleware of `@spinajs/authn-http` loaded, a Bearer scrape also costs a token lookup and a warning.** Send `x-metrics-token` when the scraper can set headers.
 - **The numbers are per process.** Scrape every replica; Prometheus sums them.
 

@@ -1,6 +1,6 @@
 # Scrape token
 
-`telemetry.auth.token` lets a Prometheus scraper read the telemetry endpoints with one shared secret, and nothing else. At bootstrap the token becomes a header-token service principal, `service:telemetry`, in `authz.http.services`. The principal is not authenticated, so a route of your app guarded by `IsAuthenticated` refuses it. The package config gives it the RBAC role `telemetry`, which grants `telemetry:read`.
+`telemetry.auth.token` lets a Prometheus scraper read the telemetry endpoints with one shared secret. At bootstrap the token becomes a header-token service principal, `service:telemetry`, in `authz.http.services`. The principal is not authenticated. Outside telemetry, `IsAuthenticated` and an `@Access` without `@AllowAnonymous` answer 401 to it, a `HasPrincipal` route lets it in, and an `@Access` route with `@AllowAnonymous` checks the permissions your model grants `service:telemetry`. The package config gives it the RBAC role `telemetry`, which grants `telemetry:read`.
 
 ## How it works
 

@@ -160,8 +160,9 @@ gets 401.
   Without it the token grants nothing.
 - `service:telemetry` is not authenticated. A route of the app that asks for a signed-in
   principal (`IsAuthenticated`, or `@Access` without `@AllowAnonymous`) answers 401 to the
-  token; only the telemetry slots let it through to their permission check. An explicit
-  entry named `telemetry` needs `authenticated: false` to keep it that way.
+  token. Its permissions are checked by the telemetry slots and by an `@Access` route with
+  `@AllowAnonymous`; a `HasPrincipal` route lets it in, as it lets in an anonymous caller.
+  An explicit entry named `telemetry` needs `authenticated: false` to keep it that way.
 - With the token middleware of `@spinajs/authn-http` loaded, a Bearer scrape also costs an
   access-token lookup and a rejected-token warning. Prefer `x-metrics-token` there.
 
