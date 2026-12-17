@@ -71,9 +71,14 @@ type Refusal = (why: string) => RouteRegistrationException;
 // AccessPolicy reads its rule from the controller's ACCESS_DESCRIPTOR. This rule comes from configuration, so a
 // stand-in for the controller carries it.
 function ruleHolder(controller: IController, rule: string, permissions: readonly Permission[], domain: string): IController {
+  const access = { permissions, options: { domain } };
   const descriptor: IAccessDescriptor = {
-    Access: new Map([[rule, { permissions, options: { domain } }]]),
-    Anonymous: new Map(),
+    Access: new Map([
+      [rule, access],
+      [unauthenticatedRule(rule), access],
+    ]),
+    // Only a principal admitsUnauthenticated() accepts is checked against this rule; an anonymous caller keeps its 401.
+    Anonymous: new Map([[unauthenticatedRule(rule), true]]),
     Unscoped: new Map(),
     UnfilteredInput: new Map(),
   };
@@ -81,6 +86,8 @@ function ruleHolder(controller: IController, rule: string, permissions: readonly
   Reflect.defineMetadata(ACCESS_DESCRIPTOR, descriptor, holder);
   return holder;
 }
+
+const unauthenticatedRule = (rule: string) => `${rule}:unauthenticated`;
 
 /**
  * Guards one endpoint by its slot `<module>.auth.policies.<endpoint>`, read when http registers the route:
@@ -133,8 +140,13 @@ export abstract class SlotAccessPolicy extends SyncService implements BasePolicy
         return guard.policy.execute(req, route, controller);
       case 'access':
         this.holder ??= ruleHolder(controller, this.module, guard.permissions, guard.domain);
-        return guard.policy.execute(req, { ...route, Method: this.module }, this.holder);
+        return guard.policy.execute(req, { ...route, Method: this.admitsUnauthenticated(req) ? unauthenticatedRule(this.module) : this.module }, this.holder);
     }
+  }
+
+  /** Whether the request's principal reaches the permission check of an `'AccessPolicy'` slot without being authenticated. */
+  protected admitsUnauthenticated(_req: Request): boolean {
+    return false;
   }
 
   protected read(): Guard {
