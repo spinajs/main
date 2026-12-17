@@ -214,6 +214,8 @@ describe('Sqlite driver migration, updates, deletions & inserts', function () {
     DI.uncache(OrmMigrationGuard);
     DI.uncache(Orm);
     DI.uncache(Configuration);
+    // a later file in the same process would otherwise read this interval from the root
+    DI.uncache('__config_watch_interval__');
   });
 
   after(async () => {
