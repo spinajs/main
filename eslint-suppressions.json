@@ -1354,9 +1354,6 @@
   "packages/authz-orm/src/adapter.ts": {
     "@typescript-eslint/no-redundant-type-constituents": {
       "count": 1
-    },
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
     }
   },
   "packages/authz-orm/src/ancestors/full.ts": {
@@ -2956,9 +2953,6 @@
   "packages/cli/src/index.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 2
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 1
     },
     "complexity": {
       "count": 1
@@ -5388,12 +5382,6 @@
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 3
-    },
-    "@typescript-eslint/prefer-promise-reject-errors": {
-      "count": 2
-    },
-    "promise/catch-or-return": {
-      "count": 1
     }
   },
   "packages/orm-mysql/test/integration/infra.test.ts": {
@@ -6214,9 +6202,6 @@
     },
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 5
-    },
-    "complexity": {
-      "count": 1
     }
   },
   "packages/orm/src/builders/delete.ts": {
@@ -6590,7 +6575,7 @@
       "count": 3
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 14
+      "count": 13
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 3
@@ -7248,11 +7233,6 @@
       "count": 8
     }
   },
-  "packages/queue-amqp-transport/test/integration/jobs-amqp-connection.test.ts": {
-    "promise/param-names": {
-      "count": 1
-    }
-  },
   "packages/queue-http-progress/src/controllers/JobsControllers.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 2
@@ -7576,7 +7556,7 @@
       "count": 4
     },
     "complexity": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/teams/src/membership.ts": {
@@ -7699,11 +7679,6 @@
   "packages/telemetry/src/health.ts": {
     "promise/param-names": {
       "count": 1
-    }
-  },
-  "packages/telemetry/src/middleware.ts": {
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 5
     }
   },
   "packages/telemetry/src/requestStats.ts": {
