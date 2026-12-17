@@ -1,7 +1,20 @@
 import { DI, Injectable } from '@spinajs/di';
+import { InvalidOperation } from '@spinajs/exceptions';
 import type { ModelBaseClass } from '@spinajs/orm';
 
 import { PrivacyConfigError } from './errors.js';
+import type { TenantNotVisited } from './listener.js';
+
+export interface TenantFailure {
+  readonly tenant: string;
+  readonly error: unknown;
+}
+
+export interface TenantVisit {
+  readonly failed: readonly TenantFailure[];
+  /** Tenants in a state the per-tenant route does not visit (provisioning, deleting). */
+  readonly notVisited: readonly TenantNotVisited[];
+}
 
 /** Tells privacy which models are tenant models and which tenant scope the caller is in. `@spinajs/privacy/tenancy` registers the real one. */
 export abstract class PersonalDataScope {
@@ -10,6 +23,20 @@ export abstract class PersonalDataScope {
   public abstract currentTenant(): string | undefined;
   /** true under runAcrossTenants / --all-tenants */
   public abstract acrossTenants(): boolean;
+
+  /** A tenant model with a table per tenant: its rows are read only inside one tenant. */
+  public placed(_model: ModelBaseClass): boolean {
+    return false;
+  }
+
+  /** Runs `fn` inside every tenant the per-tenant route visits; a rejection becomes a failure, the other tenants still run. */
+  public eachTenant(_fn: (tenant: string) => Promise<void>): Promise<TenantVisit> {
+    return Promise.reject(new InvalidOperation('privacy: this PersonalDataScope serves no tenants'));
+  }
+
+  public inTenant<T>(_tenant: string, _fn: () => Promise<T>): Promise<T> {
+    return Promise.reject(new InvalidOperation('privacy: this PersonalDataScope serves no tenants'));
+  }
 }
 
 /** The scope of an app without tenancy: no tenant models, no tenant scope. */
@@ -73,8 +100,8 @@ export function assertScopePort(scope: PersonalDataScope): void {
 }
 
 /**
- * Refusals 1e and 1f: a tenant-model subject only inside its tenant, a global subject with rows in tenant models not
- * inside one tenant. Under schema isolation `users:42` of two tenants are two people, and a global subject erased inside
+ * Refusals 1e and 1f: a tenant-model subject only inside its tenant, a global subject with rows in tenant models only
+ * across tenants. Under schema isolation `users:42` of two tenants are two people, and a global subject erased inside
  * one tenant keeps its rows in the others.
  *
  * A tenant-model subject is also refused when the call reaches rows of a global model: they are not confined, so a key
@@ -94,7 +121,7 @@ export function tenantScopeCheck(scope: PersonalDataScope, verb: 'erase' | 'expo
     return;
   }
   const tenantModels = [...new Set(written.filter((m) => scope.isTenantModel(m.model)).map((m) => m.id))];
-  if (tenantModels.length > 0 && scope.currentTenant() !== undefined && !scope.acrossTenants()) {
+  if (tenantModels.length > 0 && !scope.acrossTenants()) {
     throw new PrivacyConfigError(`${subject} has rows in tenant models (${tenantModels.join(', ')}); ${verb} it across tenants: runAcrossTenants(reason) or --all-tenants <reason>`);
   }
 }

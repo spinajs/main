@@ -112,6 +112,10 @@ describe('amqp transport - the broker url in logs and errors', function () {
     await DI.resolve(Configuration);
   });
 
+  after(() => {
+    DI.unregister(ConnectionConf);
+  });
+
   afterEach(async () => {
     await Promise.all(brokers.splice(0).map((b) => b.close()));
   });
