@@ -21,6 +21,7 @@ import { globalErrorReplier, refuseRemovedHooks, serverMiddlewareHandlers } from
 import { RouteIndex } from './route-index.js';
 import { NotFoundMiddleware } from './middlewares/NotFound.js';
 import { ErrorHandlerMiddleware } from './middlewares/ErrorHandler.js';
+import { bodyParserErrors } from './body-parser-errors.js';
 import './transformers/index.js';
 import './middlewares/ResponseTime.js';
 import './middlewares/RequestId.js';
@@ -185,6 +186,7 @@ export class HttpServer extends AsyncService {
       this.Log.info({ middleware: m.name || 'anonymous' }, 'Using http.middlewares handler ${middleware}');
       this.use(m);
     });
+    this.use(bodyParserErrors());
     this.warnLostDefaults();
 
     this._mountServerMiddlewares();

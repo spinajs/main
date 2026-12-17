@@ -44,7 +44,7 @@ Every format applies `options.Headers` and `options.Coockies` (see [Cookies](20-
 | `NotAcceptable` | 406 | `not-acceptable.pug` | `ExpectedResponseUnacceptable` | |
 | `Conflict` | 409 | `conflict.pug` | `ResourceDuplicated` | |
 | `EntityTooLarge` | 413 | `entityTooLarge.pug` | `EntityTooLargeException`, `LimitExceeded` (`@spinajs/exceptions`) | Every `LimitExceeded` an action lets through answers 413, on any route. |
-| `UnsupportedMediaType` | 415 | `unsupported-media-type.pug` | `UnsupportedMediaTypeException` | Thrown by `@RequestStream()` when a parser took the body. |
+| `UnsupportedMediaType` | 415 | `unsupported-media-type.pug` | `UnsupportedMediaTypeException` | Thrown by `@RequestStream()` when a parser took the body, and for a body parser's 415 refusal, such as an unsupported charset. |
 | `TooManyRequests` | 429 | `too-many-requests.pug` | | Options also take `retryAfterSeconds`, sent as `Retry-After` (rounded up, see `retryAfterHeader` in [Header and cookie helpers](22-header-and-cookie-helpers.md)) when it is a finite number. |
 | `ServerError` | 500 | `serverError.pug` | `MethodNotImplemented`, `IOFail`, `UnexpectedServerError`, and every unmapped error | |
 | `CodedHttpExceptionResponse` | the exception's `status` | none | `CodedHttpException` (defined in `@spinajs/exceptions`, re-exported by `@spinajs/http`) | Always JSON `{ code, message, details? }`, never a stack. See [Coded errors](11-error-handling.md#coded-errors). |

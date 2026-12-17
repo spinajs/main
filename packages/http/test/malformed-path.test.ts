@@ -80,6 +80,17 @@ describe('http: a request the server refuses before routing', function () {
     expect(res.text).to.contain('400 - ');
   });
 
+  it('answers a body-parser refusal with its own status', async () => {
+    const res = await req()
+      .post('malformed-path/body')
+      .set('Accept', 'application/json')
+      .set('Content-Type', 'application/json; charset=klingon')
+      .send('{}');
+
+    expect(res.status).to.eq(415);
+    expect(res.body).to.have.property('detail', 'unsupported charset "KLINGON"');
+  });
+
   it('still answers 500 for an error with a client status thrown in an action', async () => {
     const res = await req().get('malformed-path/upstream').set('Accept', 'application/json');
 
