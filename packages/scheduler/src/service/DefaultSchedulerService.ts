@@ -35,7 +35,6 @@ import {
   SchedulerNotRunning,
   SchedulerScopeRefused,
   SchedulerService,
-  ScheduleTenantRequired,
   SubscribeOptions,
   SubscribeTarget,
   TriggeredBy,
@@ -188,12 +187,11 @@ export class DefaultSchedulerService extends SchedulerService {
    */
   protected instanceOf(name: string): ScheduleKey {
     const seen = this.visibility();
-    const each = this.Registry.find(name)?.tenancy === 'each';
     if (seen.kind === 'tenant') {
-      if (!each) throw new ScheduleNotFound(name);
+      if (this.Registry.find(name)?.tenancy !== 'each') throw new ScheduleNotFound(name);
       return { name, tenant: seen.id };
     }
-    if (each) throw new ScheduleTenantRequired(name);
+    this.Registry.assertGlobalInstance(name);
     return scheduleKey(name);
   }
 
