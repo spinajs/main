@@ -26,6 +26,10 @@ import { describedScope as described, PersonalDataScope, scopeOf, tenantScopeChe
  * the authorization filters of the ORM, so expose it only behind an access check of your own.
  */
 export abstract class PrivacyService {
+  /**
+   * The plan from the columns known now. It does not await PersonalDataScope.ready(): in a fresh process await that
+   * first, or a schema-mode model's key may be listed as blocked (unknown-nullability) while erase() erases it.
+   */
   public abstract plan(subjectType: string): ErasurePlan;
   public abstract export(subject: SubjectRef): Promise<SubjectExport>;
   public abstract erase(subject: SubjectRef, options?: EraseOptions): Promise<ErasureReport>;
@@ -90,6 +94,7 @@ export class DefaultPrivacyService extends PrivacyService {
 
   public async export(subject: SubjectRef): Promise<SubjectExport> {
     await DI.resolve(PersonalDataRegistry);
+    await DI.resolve(PersonalDataScope).ready();
     const { plan, graph, registry, rows } = this.planned(subject.type);
     const key = dataSubjectKey(registry.subject(subject.type).type, subject.id);
     const scope = this.checkScope('export', key, plan, rows, [...plan.steps.map((s) => s.model), ...plan.outward.map((o) => o.model)]);
@@ -103,6 +108,7 @@ export class DefaultPrivacyService extends PrivacyService {
 
   public async erase(subject: SubjectRef, options: EraseOptions = {}): Promise<ErasureReport> {
     await DI.resolve(PersonalDataRegistry);
+    await DI.resolve(PersonalDataScope).ready();
     const { plan, graph, registry, rows } = this.planned(subject.type);
     const key = dataSubjectKey(registry.subject(subject.type).type, subject.id);
     const scope = this.checkScope('erase', key, plan, rows, touchedModels(plan));
