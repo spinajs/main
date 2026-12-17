@@ -84,8 +84,9 @@ export class KeysetPaginationDTO {
 export class SortingDTO {
   public by: OrderDTO[];
 
-  // The framework builds a DTO also for an absent parameter, so `data` may be undefined.
+  // The framework builds a DTO also for an absent parameter, so `data` may be undefined. A `by` that is no list is
+  // kept as sent: the class `@Schema` is checked after the DTO is built and answers 400 for it.
   constructor(data?: Partial<SortingDTO>) {
-    this.by = Array.isArray(data?.by) ? data.by.map((entry) => new OrderDTO(entry)) : ((data?.by as unknown as OrderDTO[]) ?? []);
+    this.by = Array.isArray(data?.by) ? data.by.map((entry) => new OrderDTO(entry)) : (data?.by ?? []);
   }
 }
