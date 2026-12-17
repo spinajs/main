@@ -62,7 +62,7 @@ describe('http: a request the server refuses before routing', function () {
 
   beforeEach(() => DI.get(MemoryTarget)?.clear());
 
-  it('answers a malformed percent-encoding in the path with 400', async () => {
+  it('answers a malformed percent-encoding in the path with 400, logging no error', async () => {
     const res = await req().get('malformed-path/item/%ZZ').set('Accept', 'application/json');
 
     expect(res.status).to.eq(400);
@@ -70,6 +70,9 @@ describe('http: a request the server refuses before routing', function () {
     expect(res.body).to.have.property('detail', 'request path is not valid percent-encoding');
     // RequestId has the same Order and is registered first, so the refusal still carries the id
     expect(res).to.have.header('x-request-id');
+    expect(entriesAt(LogLevel.Error), 'ERROR entries').to.be.empty;
+    // refused before routing, so v4 logs the path as <unmatched>
+    expect(entriesAt(LogLevel.Warn).map((e) => e.Variables.url)).to.include('<unmatched>');
   });
 
   it('renders the 400 page for an html client', async () => {
@@ -88,7 +91,7 @@ describe('http: a request the server refuses before routing', function () {
     expect(JSON.parse(res.text)).to.have.property('detail', 'request path is not valid percent-encoding');
   });
 
-  it('answers a body-parser refusal with its own status', async () => {
+  it('answers a body-parser refusal with its own status, logging no error', async () => {
     const res = await req()
       .post('malformed-path/body')
       .set('Accept', 'application/json')
@@ -97,6 +100,7 @@ describe('http: a request the server refuses before routing', function () {
 
     expect(res.status).to.eq(415);
     expect(res.body).to.have.property('detail', 'unsupported charset "KLINGON"');
+    expect(entriesAt(LogLevel.Error), 'ERROR entries').to.be.empty;
   });
 
   it('still answers 500 for an error with a client status thrown in an action', async () => {
