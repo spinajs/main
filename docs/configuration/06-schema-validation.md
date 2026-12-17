@@ -11,7 +11,7 @@ At boot, in `FrameworkConfiguration.resolve()`:
 3. For each schema, **`checkModule()`** reads the value at `$configurationModule`:
    - `undefined`: validates `{}`. When that passes, `{}` with the schema defaults is stored at the path, unless no default filled it and another schema over that path refuses an empty section: that schema would judge a section nobody set. When `{}` fails, a warning is logged and the path stays unset.
    - anything else (`null` included): validates a deep copy first. Only when the copy passes is the stored value validated in place, which applies defaults and coercion. Each key the copy lost to `removeAdditional` is logged once as a warning (see [Removed keys](#removed-keys)).
-4. Violations of all schemas are logged and thrown together as `InvalidConfiguration`. The configuration's resolve rejects and DI does not cache it.
+4. Violations of all schemas are logged and thrown together as `InvalidConfiguration`. The configuration's resolve rejects and DI does not cache it. Before it rejects, it calls `InternalLogger.flush()`. At the app's first boot no logger can start without a configuration, so the buffered startup lines, one `Invalid configuration at <path> ( schema <schema> ): <message>` line per violation among them, go to the console right away. This needs the `InternalLogger` bootstrapper to have run (see [Buffer flush and exit dump](../internal-logger/02-buffer-flush-and-exit-dump.md)).
 
 After boot, `registerConfigurationSchema(schema, container)`:
 
