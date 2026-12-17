@@ -46,7 +46,7 @@ These `@spinajs/http` keys change the error answer. The handler reads them once,
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `configuration.isProduction` | `boolean` | `false` when the `Configuration` service is missing | `true`, `false` | `true` leaves `stack` out of the error body. |
+| `configuration.isProduction` | `boolean` | `false` when the `Configuration` service is missing | `true`, `false` | `true` leaves `stack` out of the error body, and answers a 500 from `ServerError` with `detail: 'Internal server error'` and none of the exception's fields. |
 | `http.AcceptHeaders` | `HttpAcceptHeaders` flags | `1 \| 2` (`JSON \| HTML`) | `HttpAcceptHeaders.JSON` (1), `HttpAcceptHeaders.HTML` (2), or both | When it includes `HTML`, an HTML client gets `http.FatalTemplate` in the last-resort case. |
 | `http.FatalTemplate` | `string` | built-in "HTTP 500" page with a ticket number | HTML with an optional `{ticket}` placeholder | Page sent when rendering the mapped response itself fails. |
 
@@ -137,7 +137,7 @@ HandleException(InvalidOperation)(Conflict);
 
 - Lookup is by class **name**. Two classes with the same name share one entry, and a minifier that renames classes breaks the lookup.
 - The most specific mapped class wins: an exact entry for `InvoiceLocked` beats the inherited `Forbidden` entry.
-- Every own enumerable field of the exception goes into the response body, in production too: `inner`, `fieldName`, `errorCode`, and fields such as `OrmException`'s `query` and `bindings`. Only `stack` depends on `configuration.isProduction`.
+- Every own enumerable field of the exception goes into the response body, in production too: `inner`, `fieldName`, `errorCode`, and fields such as `OrmException`'s `query` and `bindings`. The exception is a production 500 from `ServerError`: its body has `detail: 'Internal server error'` and none of the exception's fields. Outside production `stack` is added when `http.errors.includeStack` is true.
 - The map lives in the DI root container cache. `DI.clearCache()` wipes it, and nothing re-runs the import-time registrations, so every error then answers 500.
 - The handler holds the map instance it read at start. Entries added later to that same map still apply.
 - The mapped response gets only the error body; the handler passes no `IResponseOptions`. Set headers by overriding `execute()`.
