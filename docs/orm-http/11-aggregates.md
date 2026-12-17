@@ -92,7 +92,14 @@ GET /orders/summary?aggregate={"groupBy":["Status"],"measures":[{"name":"total",
 - No relation paths: `Customer.Name` can be neither grouped nor measured.
 - No date buckets (by day, month) and no `HAVING` on a measure.
 - `readList` answers the aggregates of the same filter next to a page of rows; see [Lists and includes](12-lists-and-includes.md).
+
+## Semantics
+
+- `count` without a column counts rows. `count` with a column counts the rows where that column is not null; an empty string counts.
+- `groupBy` keeps null and the empty string apart: they are two groups, answered as `null` and `""`.
+- Where a null group sorts is the database's: SQLite puts it first in ascending order, PostgreSQL last.
 - Under `readList`'s `columns` option, only the answered columns can be grouped or measured; see [Lists and includes](12-lists-and-includes.md#scope-projection-and-cancellation).
+- A model with no `@Groupable` and no `@Aggregatable` column answers only a count of rows: a request that groups or counts by a column is refused with `400`.
 
 ## Related
 
