@@ -1109,7 +1109,7 @@ export class FrameworkConfiguration extends Configuration {
     return this.violationsIn(schemas, mergeConfig(base(), _.set({}, target, copyForCheck(value)), 'replace')).filter((v) => !known.has(violationKey(v)));
   }
 
-  // An absent module is checked as `{}`, so that a key the tree gets later (onLoad(), a DI value) is not blamed on a change.
+  // An absent module is checked as `{}`, so that a key the tree gets later (onLoad()) is not blamed on a change.
   private violationsIn(schemas: IConfigurationSchema[], root: Record<string, unknown>): ConfigurationViolation[] {
     return schemas.flatMap((s) => {
       const refusal = this.refusalOf(s, _.get(root, s.$configurationModule) ?? {});

@@ -16,7 +16,7 @@
 10. `Load()` checks each shared row, in `Id` order, against the configuration schemas of its module, and skips a row they refuse. See [Important behaviour](#important-behaviour).
 11. `Load()` returns an object built with `_.set(result, row.Slug, row.Value)` for each shared row it kept, and `_.set(result, ['$branches', row.Scope, ...path of row.Slug], row.Value)` for a row of a branch. `FrameworkConfiguration` merges it into the config.
 
-`Load()` never throws. Every failure in steps 3 to 8 is logged on the `configuration-db-source` channel and the source returns `{}`.
+Every failure in steps 3 to 8 is logged on the `configuration-db-source` channel and the source returns `{}`. `Load()` throws only in step 2, and in step 10 when a configuration schema of a row's module fails to compile, for example one with a `default` at its root in strict mode. Both fail the `Configuration` resolve; such a schema would fail it later anyway.
 
 ```mermaid
 sequenceDiagram
@@ -123,7 +123,7 @@ Upgrading: run the migration with the deploy; with `db.MigrationCheck` `fail` th
 - **Partial options are completed.** Schema defaults are applied only after all sources ran, so `Load()` fills them in itself: `{ table: 'app_settings' }` reads from the `default` connection.
 - **Database wins.** The source loads last, and a later source overrides earlier ones for the same key.
 - **A refused row is skipped, not fatal.** A row whose value the registered configuration schemas refuse does not reach the configuration, so the boot goes on with the value from the config files, or the schema default. The source logs `configuration row <Slug> refused: <violation>`, for example `configuration row heatpump.limit refused: heatpump.limit must be <= 25`, on the `configuration-db-source` channel. Correct the row in the database and restart, or call `Configuration.load()`.
-- **Rows are checked one at a time.** Each row is checked, in `Id` order, against the configuration the earlier sources loaded plus the rows already kept. A row is refused only for a violation it adds: a module that is incomplete until `onLoad()` or a `__configuration__` value fills it does not get its rows refused. Two rows that are valid only together can lose the first one: with `min: 10, max: 20` in a file and a schema that wants `max >= min`, the rows `min = 30` and then `max = 40` load as `min: 10, max: 40`, because `min = 30` is checked while `max` is still `20`. A row no schema covers is merged unchecked.
+- **Rows are checked one at a time.** Each shared row is checked, in `Id` order, against the configuration the earlier sources loaded plus the rows already kept. A row is refused only for a violation it adds: a module that is incomplete until `onLoad()` fills it does not get its rows refused. Two rows that are valid only together can lose the first one: with `min: 10, max: 20` in a file and a schema that wants `max >= min`, the rows `min = 30` and then `max = 40` load as `min: 10, max: 40`, because `min = 30` is checked while `max` is still `20`. A row no schema covers is merged unchecked.
 - **`Group` is not a path segment.** A row with `Slug: 'mailer.from'` and `Group: 'mailer'` is read at `mailer.from`, never at `mailer.mailer.from`.
 - **Hidden rows stay hidden.** A row with `Exposed` = `0` is never loaded, even when its `Slug` matches a `@Config` option.
 - **Reload rereads.** `Configuration.load()` runs every source again, this one included.
