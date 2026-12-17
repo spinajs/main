@@ -227,7 +227,13 @@ export class FromDbModel extends RouteArgs {
       const requested: unknown = callData.Payload.Query.Args.include ?? callData.Payload.Query.Args._include;
       // A model that marks relations with @Includable restricts the request to them; one that marks none keeps accepting any relation.
       const includable = descriptor!.IncludableRelations;
-      query.populate((includable && includable.size > 0 ? readInclude(requested, [...includable]) : requested) as string[]);
+      if (includable && includable.size > 0) {
+        query.populate(readInclude(requested, [...includable]));
+      } else if (typeof requested === 'string') {
+        query.populate(requested);
+      } else if (typeof requested === 'object' && requested !== null) {
+        query.populate(requested);
+      }
     }
 
     return query.firstOrThrow(new OrmNotFoundException('Resource not found'));
