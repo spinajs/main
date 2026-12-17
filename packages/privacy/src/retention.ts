@@ -82,7 +82,7 @@ const keptFrom = (verb: string, count: number, keys: readonly unknown[], model: 
   new InvalidOperation(`privacy: retention ${verb} ${count} of ${keys.length} ${model} rows; a filter of the caller kept the others from the ${what}`);
 
 /** A delete expiry first: the blank expiries leave out the rows it deletes. */
-function expiriesOf(spec: PersonalModelSpec): Expiry[] {
+export function expiriesOf(spec: PersonalModelSpec): Expiry[] {
   const out: Expiry[] = [];
   if (spec.retention) out.push({ ...spec.retention, columns: spec.erase === 'delete' ? 'delete' : spec.columns });
   for (const c of spec.columns) if (c.retention) out.push({ ...c.retention, columns: [c] });
@@ -337,6 +337,15 @@ async function retainModel(run: Run, spec: PersonalModelSpec, blanked: Record<st
 
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
+/** The models a run of `retention` covers, after refusals 1f and a tenant run outside one tenant. */
+export function retainedModels(registry: PersonalDataRegistry, scope: PersonalDataScope, retention: RetentionOptions['scope']): PersonalModelSpec[] {
+  assertScopePort(scope);
+  if (retention === 'tenant' && (scope.currentTenant() === undefined || scope.acrossTenants())) {
+    throw new PrivacyConfigError('privacy: retention of tenant models runs inside one tenant: runInTenant(id, ...), --tenant <id> or a schedule with tenancy: each');
+  }
+  return registry.personalModels().filter((spec) => expiriesOf(spec).length > 0 && scope.isTenantModel(spec.model) === (retention === 'tenant'));
+}
+
 /**
  * For every personal model with a retention in `scope`: blanks the columns (or deletes the rows of an `erase: 'delete'`
  * model) whose `from` column is older than now - retention, privacy.retention.batch rows per statement. Each model runs
@@ -346,10 +355,7 @@ const messageOf = (err: unknown): string => (err instanceof Error ? err.message 
 export async function applyRetention(options: RetentionOptions): Promise<RetentionResult> {
   const registry = await DI.resolve(PersonalDataRegistry);
   const scope = DI.resolve(PersonalDataScope);
-  assertScopePort(scope);
-  if (options.scope === 'tenant' && (scope.currentTenant() === undefined || scope.acrossTenants())) {
-    throw new PrivacyConfigError('privacy: retention of tenant models runs inside one tenant: runInTenant(id, ...) or a schedule with tenancy: each');
-  }
+  const models = retainedModels(registry, scope, options.scope);
   const batch = (await DI.resolve(Configuration)).get<number>('privacy.retention.batch', 500);
   const rows = new ModelRows(await DI.resolve(Orm), batch);
   const run: Run = { rows, graph: graphFromOrm(rows.models()), registry, batch, now: (options.now ?? new Date()).getTime(),
@@ -357,7 +363,6 @@ export async function applyRetention(options: RetentionOptions): Promise<Retenti
     scope: options.scope,
     outOfReach: (model) => scope.isTenantModel(rows.model(model)) !== (options.scope === 'tenant'),
   };
-  const models = registry.personalModels().filter((spec) => expiriesOf(spec).length > 0 && scope.isTenantModel(spec.model) === (options.scope === 'tenant'));
 
   const blanked: Record<string, number> = {};
   const deleted: Record<string, number> = {};

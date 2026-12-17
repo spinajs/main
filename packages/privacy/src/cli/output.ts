@@ -3,6 +3,9 @@ import { CliCommand } from '@spinajs/cli';
 import { ErasureFailed } from '../errors.js';
 import type { ErasureReport, ErasureStepReport } from '../listener.js';
 import type { BlockedStep, ErasurePlan, PlanStep } from '../plan.js';
+import type { PersonalModelSpec } from '../registry.js';
+import { expiriesOf } from '../retention.js';
+import type { RetentionResult } from '../retention.js';
 import { describedScope } from '../scope.js';
 
 /** Writes its result to stdout and a failure to stderr, which also sets exit code 1. */
@@ -23,7 +26,12 @@ export abstract class PrivacyCliCommand extends CliCommand {
   /** The report is the last line on stderr; a console logger also writes warnings there, before it. */
   protected failed(e: unknown): void {
     if (e instanceof ErasureFailed) {
-      this.out(`${e.message}; the report is on stderr as JSON`);
+      const { steps } = e.report;
+      const committed = steps.some((s) => s.committed);
+      const replayable = e.audit.length > 0 && committed && steps.every((s) => s.committed || s.action === 'shared');
+      // e.message names the forgetAudit() replay whenever a listener failed; privacy:forget-audit refuses a report without a committed step.
+      const hint = replayable ? ', for privacy:forget-audit --report <file>' : e.audit.length > 0 && !committed ? '; rerun privacy:erase, the report cannot be replayed' : '';
+      this.out(`${e.message}; the report is on stderr${hint}`);
       this.fail(JSON.stringify(e.report));
       return;
     }
@@ -70,7 +78,7 @@ function countLine(s: ErasureStepReport): string {
 }
 
 /** What stayed of the audit payloads after an erasure. */
-function auditLines(report: ErasureReport): string[] {
+export function auditLines(report: ErasureReport): string[] {
   if (!report.audit) return ['audit: no listener reported on audit payloads'];
   const { erased, partial, notErasable } = report.audit;
   return [
@@ -78,6 +86,28 @@ function auditLines(report: ErasureReport): string[] {
     ...partial.map((p) => `audit: ${p.trail} erased per row only (${p.reason})`),
     ...notErasable.map((n) => `audit: ${n.trail} not erasable, left as it is (${n.reason})`),
   ];
+}
+
+const UNITS: readonly (readonly [string, number])[] = [['d', 86_400_000], ['h', 3_600_000], ['m', 60_000], ['s', 1000], ['ms', 1]];
+
+function durationText(ms: number): string {
+  const [unit, size] = UNITS.find(([, n]) => ms % n === 0) ?? ['ms', 1];
+  return `${ms / size}${unit}`;
+}
+
+/** What a retention run covers, as `privacy:retention` without `--yes` prints it. */
+export function coverageLines(models: readonly PersonalModelSpec[], where: string): string[] {
+  const lines = models.flatMap((spec) =>
+    expiriesOf(spec).map((x) => `  ${spec.id} (${spec.table}): ${x.columns === 'delete' ? 'delete the rows' : `blank ${x.columns.map((c) => c.column).join(', ')}`} ${durationText(x.ms)} after ${x.from}`),
+  );
+  return [`retention ${where} covers:`, ...(lines.length > 0 ? lines : ['  no personal model with a retention'])];
+}
+
+/** The rows a retention run wrote per model; `tables` maps model ids to their tables. */
+export function retentionLines(result: RetentionResult, where: string, tables: ReadonlyMap<string, string>): string[] {
+  const count = (action: string, [model, rows]: [string, number]) => `  ${action} ${model} (${tables.get(model) ?? '?'}): ${rows} row(s)`;
+  const lines = [...Object.entries(result.deleted).map((e) => count('delete', e)), ...Object.entries(result.blanked).map((e) => count('blank', e))];
+  return [`retention ${where}:`, ...(lines.length > 0 ? lines : ['  no rows written'])];
 }
 
 /** The step counts of a report, without its keys, and what stayed of the audit payloads. */
