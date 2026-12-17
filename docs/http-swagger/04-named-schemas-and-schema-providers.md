@@ -118,7 +118,7 @@ The document gets two components: `Payment` (the response shape, used by both `2
   A `$ref` nothing knows, or one that starts with `#`, is left out, and the keywords beside it are kept.
 - `type: ['string', 'null']` becomes a `oneOf`, because OpenAPI 3.0 has no type arrays. An `enum` without `type` takes the type of its first value.
 - Only `items` and `properties` are walked for tags; a tag inside `oneOf`, `anyOf`, `allOf` or `additionalProperties` stays unresolved.
-- Parameters are not walked: a named type on a query or path parameter is not turned into a `$ref`. A `$ref` by `$id` inside a parameter's JSON schema is resolved all the same, since `convertJsonSchema()` resolves it; the schema of a registered parameter type is used as it is described.
+- Parameters are not walked: a named type on a query or path parameter is not turned into a `$ref`. A `$ref` by `$id` inside a parameter's JSON schema is resolved all the same, since `convertJsonSchema()` resolves it; the schema of a registered parameter type is used as `describe()` returns it, so a `$ref` by `$id` in it is not resolved.
 - The builder writes into the schema objects it walks. Return a fresh object from `getSchema()` on every call, or one route's expansion rewrites the schema another route gets.
 - A schema that cannot be serialized to JSON counts as "flavours differ", which costs one extra component and never merges two contracts.
 
