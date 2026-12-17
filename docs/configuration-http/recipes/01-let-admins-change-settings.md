@@ -129,7 +129,7 @@ The full route reference, with status codes and the response fields, is on [Conf
 
 ## Pitfalls
 
-- **A change to a row without `Watch` waits for a restart.** The row is updated, the running app does not read it. `watch: true` in code sets `Watch` only when the row is inserted; for a row that already exists, send `{ "Watch": true }` through `PATCH` and the next poll picks the row up.
+- **A change to a row without `Watch` waits for a restart.** The row is updated, the running app does not read it. `watch: true` in code sets `Watch` only when the row is inserted; for a row that already exists, a caller allowed to change `Watch` sends `{ "Watch": true }` through `PATCH`, and the next poll picks the row up.
 - **The response is the stored form.** `Value` of a `number` entry comes back as `"200"`. Parse by `Type` in the client, or read the typed value with `@Config` on the server.
 - **`number` means integer.** Use `type: 'float'` for `0.75`.
 - **Unknown schema keywords break every write.** ajv runs in strict mode: an `x-widget` annotation in a slug schema makes every `PATCH` of that option answer `500`. Keep UI hints out of the schema.
