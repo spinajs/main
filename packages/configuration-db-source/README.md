@@ -77,8 +77,8 @@ export class MailService {
 ## When it runs — gated on the configuration table
 
 This package writes to the database **only once the `configuration` table is ready**.
-The bootstrapper does no db work when it runs; it hooks DI's resolve events and
-defers everything until then:
+The bootstrapper hooks DI's resolve events and defers everything until then; it
+does db work when it runs only if the `Orm` is already resolved:
 
 - `di.resolved.Orm`, when the table exists: the `Orm` resolves only once its migrations,
   the bundled one included, are applied by `migrate-up`. With the connection's
@@ -88,6 +88,9 @@ defers everything until then:
   `Orm`'s container once a run finished, so a migration run in the same process
   (`migrateTestDatabase()`, an app's own start-up migration) sweeps without another
   boot. A `migrate-up` in another process does not reach a running app: restart it.
+- `bootstrap()` itself, when the `Orm` is already resolved and the table exists: a
+  cached `Orm` signals no more, so an app that resolves the `Orm` before its
+  bootstrappers run, or calls `bootstrap()` again, sweeps at once.
 
 The first such event **(1)** inserts every exposed `@Config` option into the
 table (InsertOrIgnore) and **(2)** starts the watch timer. `@Config` properties

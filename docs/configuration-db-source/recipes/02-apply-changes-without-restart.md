@@ -61,10 +61,10 @@ A change made by someone else (an admin endpoint, a SQL console) reaches `Checko
 
 ## How it works
 
-1. When the `Orm` resolves and the table exists, `DbConfigSourceBotstrapper` starts a timer, whether or not any option declares `watch: true`. It reads `CONFIG_WATCH_INTERVAL` once, at that moment.
+1. When the table exists, `DbConfigSourceBotstrapper` sweeps the exposed options and starts a timer, whether or not any option declares `watch: true`. The sweep starts on `di.resolved.Orm` or `orm.migrated`, or from `bootstrap()` itself when the `Orm` is already resolved. It reads `CONFIG_WATCH_INTERVAL` once, at that moment.
 2. Each tick runs `refreshWatched()`: one `SELECT` of the table, kept in memory to the rows whose `Watch` and `Exposed` flags are set. Each kept row's `Value` is read as its `Type`.
 3. A row whose value differs from the configuration is written with `Configuration.set()`, which checks it against the module's configuration schema. A row of a configuration branch is written with `setBranch()` instead; see [Give a configuration branch its own value](03-branch-values-from-the-database.md).
-4. The next tick is scheduled only after the current one settles, so a slow query never piles up. `di.dispose` stops the timer.
+4. The next tick is scheduled only after the current one settles, so a slow query never piles up. The timer runs in the `DbConfigWatcher` service, so disposing the container stops it, before the `Orm` closes; `await DI.resolve(DbConfigWatcher).dispose()` stops it by hand.
 
 See [Watching options](../03-watching-options.md) for the full flow.
 
@@ -79,7 +79,7 @@ See [Watching options](../03-watching-options.md) for the full flow.
 - **The `Watch` column decides what is watched.** `watch: true` in code only seeds the column when the row is inserted. Set `Watch` to `1` or `0` in the database to start or stop polling a row; the next tick follows it.
 - **A copied value never changes.** `private readonly limit = this.MaxItems;` keeps the startup value. Read the property where you use it.
 - **A refused value keeps the old one.** When the schema refuses a polled value, the option keeps its previous value and one error is logged. The row is tried again only after its `Value` or `Type` changes, so fix the row, not the app.
-- **The interval is fixed at startup.** Register `CONFIG_WATCH_INTERVAL` before the `Orm` resolves; a later registration takes effect on the next process start.
+- **The interval is read when the timer starts.** Register `CONFIG_WATCH_INTERVAL` before the `Orm` resolves; a later registration takes effect when the timer starts again (a new `bootstrap()`, or the next process start).
 - **`new DbConfigSourceBotstrapper()` runs no timer.** A fresh instance polls only when you call `refreshWatched()` on it. Resolve the singleton from DI.
 - **Every tick is a query.** Keep the interval in seconds or minutes, not milliseconds.
 
