@@ -1,6 +1,6 @@
 {
   "name": "@spinajs/fs-ftp",
-  "version": "3.0.30",
+  "version": "3.0.31",
   "description": "file operations implementation for ftp",
   "main": "lib/cjs/index.js",
   "module": "lib/mjs/index.js",
@@ -58,12 +58,12 @@
     "@types/archiver": "^5.3.1"
   },
   "dependencies": {
-    "@spinajs/configuration": "3.0.30",
-    "@spinajs/di": "3.0.30",
-    "@spinajs/exceptions": "3.0.30",
-    "@spinajs/fs": "3.0.30",
-    "@spinajs/log": "3.0.30",
-    "@spinajs/log-common": "3.0.30",
+    "@spinajs/configuration": "3.0.31",
+    "@spinajs/di": "3.0.31",
+    "@spinajs/exceptions": "3.0.31",
+    "@spinajs/fs": "3.0.31",
+    "@spinajs/log": "3.0.31",
+    "@spinajs/log-common": "3.0.31",
     "basic-ftp": "^5.0.5",
     "lodash": "^4.17.21",
     "luxon": "^3.6.1"

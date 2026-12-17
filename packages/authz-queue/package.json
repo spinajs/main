@@ -1,6 +1,6 @@
 {
   "name": "@spinajs/authz-queue",
-  "version": "3.0.30",
+  "version": "3.0.31",
   "description": "Queue integration for SpinaJS authorization",
   "main": "lib/cjs/index.js",
   "module": "lib/mjs/index.js",
@@ -64,16 +64,16 @@
   },
   "homepage": "https://github.com/spinajs/main#readme",
   "dependencies": {
-    "@spinajs/authz": "3.0.30",
-    "@spinajs/configuration": "3.0.30",
-    "@spinajs/di": "3.0.30",
-    "@spinajs/exceptions": "3.0.30",
-    "@spinajs/orm": "3.0.30",
-    "@spinajs/queue": "3.0.30",
-    "@spinajs/util": "3.0.30"
+    "@spinajs/authz": "3.0.31",
+    "@spinajs/configuration": "3.0.31",
+    "@spinajs/di": "3.0.31",
+    "@spinajs/exceptions": "3.0.31",
+    "@spinajs/orm": "3.0.31",
+    "@spinajs/queue": "3.0.31",
+    "@spinajs/util": "3.0.31"
   },
   "peerDependencies": {
-    "@spinajs/authz-orm": "3.0.30"
+    "@spinajs/authz-orm": "3.0.31"
   },
   "peerDependenciesMeta": {
     "@spinajs/authz-orm": {
@@ -81,9 +81,9 @@
     }
   },
   "devDependencies": {
-    "@spinajs/authz-orm": "3.0.30",
-    "@spinajs/authz-rbac": "3.0.30",
-    "@spinajs/authz-testing": "3.0.30",
-    "@spinajs/orm-sqlite": "3.0.30"
+    "@spinajs/authz-orm": "3.0.31",
+    "@spinajs/authz-rbac": "3.0.31",
+    "@spinajs/authz-testing": "3.0.31",
+    "@spinajs/orm-sqlite": "3.0.31"
   }
 }

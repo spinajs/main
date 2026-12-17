@@ -1,6 +1,6 @@
 {
   "name": "@spinajs/electron",
-  "version": "3.0.30",
+  "version": "3.0.31",
   "description": "spinajs extensions for electron",
   "license": "ISC",
   "main": "lib/cjs/index.js",
@@ -59,12 +59,12 @@
     "electron": "^22.0.3"
   },
   "dependencies": {
-    "@spinajs/configuration-common": "3.0.30",
-    "@spinajs/orm": "3.0.30",
-    "@spinajs/orm-sql": "3.0.30",
-    "@spinajs/log-common": "3.0.30",
-    "@spinajs/di": "3.0.30",
-    "@spinajs/authz": "3.0.30"
+    "@spinajs/configuration-common": "3.0.31",
+    "@spinajs/orm": "3.0.31",
+    "@spinajs/orm-sql": "3.0.31",
+    "@spinajs/log-common": "3.0.31",
+    "@spinajs/di": "3.0.31",
+    "@spinajs/authz": "3.0.31"
   },
   "gitHead": "002dc553b0ffffd72193d0121ac425a4083bc9ee"
 }
