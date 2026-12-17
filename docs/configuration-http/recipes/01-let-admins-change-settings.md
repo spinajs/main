@@ -121,7 +121,7 @@ The full route reference, with status codes and the response fields, is on [Conf
 
 ## Variations
 
-- **Error messages.** The `400` names the broken constraint (`Value/hour must be <= 23`, `Value must be integer`) whatever `validation.messages` says. With `validation: { messages: true }` a custom keyword's own ajv message replaces `must pass "<keyword>" keyword validation`.
+- **Error messages.** For the common ajv keywords the `400` names the broken constraint (`Value/hour must be <= 23`, `Value must be integer`) whatever `validation.messages` says ([the list](../02-value-validation.md#error-messages)). With `validation: { messages: true }` any other rule's own ajv message replaces `must pass "<keyword>" keyword validation`.
 - **Change the default and the watch flag too.** The body takes `Default` (validated like `Value`) and `Watch` next to `Value`: `{ "Value": 200, "Default": 100 }`. Either needs `configuration:manage` on the row, which `admin.configuration` grants; without it the request answers `403`.
 - **A "check before save" button.** Call `validateEntryValue()` from your own route to get the answer `PATCH` would give without writing; the [Value validation](../02-value-validation.md#custom-routes-over-the-validation-helpers) page has a full controller.
 - **Show the rules in a form.** `valueSchema(type, meta)` returns the JSON schema the server applies, ready for a client-side form validator.
