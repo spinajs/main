@@ -1,5 +1,5 @@
-import { ColumnName, IModelDescriptor, ModelBase, RelationName, SortOrder, WhereFunction, _prepareColumnDesc, extractDecoratorPropertyDescriptor, extractModelDescriptor, extractModelDescriptorInherited } from '@spinajs/orm';
-import { AggregateFunction, FilterableOperators, IAggregateColumns, IColumnFilter, IFilterableOptions, IncludeRouteArgOptions, SortRouteArgOptions } from './interfaces.js';
+import { ColumnName, IModelDescriptor, ModelBase, RelationName, SortOrder, WhereFunction, _prepareColumnDesc, extractDecoratorDescriptor, extractDecoratorPropertyDescriptor, extractModelDescriptor, extractModelDescriptorInherited } from '@spinajs/orm';
+import { AggregateFunction, FilterableOperators, IAggregateColumns, IColumnFilter, IFilterableOptions, IncludeRouteArgOptions, MAX_FILTER_GROUP_DEPTH, SortRouteArgOptions } from './interfaces.js';
 import { Constructor, isConstructor } from '@spinajs/di';
 import { Parameter, Route } from '@spinajs/http';
 import { InvalidArgument } from '@spinajs/exceptions';
@@ -172,6 +172,19 @@ export function Include<C extends Constructor<ModelBase>>(model: C, relations?: 
 
 function propertyDecorator(record: (model: IModelDescriptor, propertyKey: string) => void): PropertyDecorator {
   return extractDecoratorPropertyDescriptor((model: IModelDescriptor, _target: unknown, propertyKey: string) => record(model, propertyKey)) as PropertyDecorator;
+}
+
+/**
+ * Lets a filter request over this model nest groups `depth` levels deep instead of one. The builder walks any
+ * depth, so the schema is the only bound.
+ */
+export function FilterGroupDepth(depth: number): ClassDecorator {
+  if (!Number.isSafeInteger(depth) || depth < 1 || depth > MAX_FILTER_GROUP_DEPTH) {
+    throw new Error(`FilterGroupDepth takes an integer from 1 to ${MAX_FILTER_GROUP_DEPTH}, got ${depth}`);
+  }
+  return extractDecoratorDescriptor((model: IModelDescriptor) => {
+    model.FilterGroupDepth = depth;
+  }) as ClassDecorator;
 }
 
 /** Lets an aggregate request group by this column. Grouping lists a column's distinct values, so it is opt-in. */
