@@ -80,6 +80,14 @@ describe('http: a request the server refuses before routing', function () {
     expect(res.text).to.contain('400 - ');
   });
 
+  it('labels the JSON body as JSON for a client that accepts only text/plain', async () => {
+    const res = await req().get('malformed-path/item/%ZZ').set('Accept', 'text/plain');
+
+    expect(res.status).to.eq(400);
+    expect(res.type).to.eq('application/json');
+    expect(JSON.parse(res.text)).to.have.property('detail', 'request path is not valid percent-encoding');
+  });
+
   it('answers a body-parser refusal with its own status', async () => {
     const res = await req()
       .post('malformed-path/body')
