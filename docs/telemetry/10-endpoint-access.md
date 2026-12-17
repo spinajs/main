@@ -98,7 +98,7 @@ Naming `'TelemetryTokenPolicy'` in a slot compares the presented token with `tel
 - A broken slot stops the whole controller from registering, probes included. The app never starts with an open route.
 - The slot is read from the container that resolves the policy. A domain or tenant child container with its own `telemetry.auth.*` guards with its own values; the contributor reads the root configuration.
 - Loading this package loads `@spinajs/authz-http`, whose `PrincipalMiddleware` stops the HTTP server when the root authz domain fails to boot.
-- To an anonymous caller `/telemetry/health` answers `{ status: 'up', manifest }`. Uptime, pid, node version and the app version need the `probeDetail` slot, by default `telemetry:read`. Set `probeDetail` to `'PublicPolicy'` to show them to everyone.
+- To an anonymous caller `/telemetry/health` answers `{ status: 'up', manifest }`, and `/telemetry/ready` leaves out each check's `data.error`. Uptime, pid, node version, the app version and `data.error` need the `probeDetail` slot, by default `telemetry:read`. Set `probeDetail` to `'PublicPolicy'` to show them to everyone.
 - A request with a principal from any authenticator passes when the principal holds the permission; the scrape token is one way to hold it.
 
 ## Best practices

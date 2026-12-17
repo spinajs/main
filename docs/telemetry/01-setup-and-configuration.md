@@ -58,7 +58,7 @@ sequenceDiagram
 | `telemetry.health.failOnDegraded` | `boolean` | `false` | `true`, `false` | Answer 503 for a `degraded` overall status |
 | `telemetry.health.version` | `string` | unset | any string | App version reported by `/telemetry/health` to a caller that sees the probe detail; omitted when unset |
 
-The `<endpoint>` keys are `metrics`, `stats`, `timeline`, `routes`, `perf`, `health` and `ready`. The data endpoints default to `'AccessPolicy'` with `telemetry:read`; `health` and `ready` default to `'PublicPolicy'`. One more key, `probeDetail`, guards no route: it decides who sees the detail of the probes (the process fields of `/telemetry/health`), by default `'AccessPolicy'` with `telemetry:read`. See [Health and readiness](08-health-and-readiness.md).
+The `<endpoint>` keys are `metrics`, `stats`, `timeline`, `routes`, `perf`, `health` and `ready`. The data endpoints default to `'AccessPolicy'` with `telemetry:read`; `health` and `ready` default to `'PublicPolicy'`. One more key, `probeDetail`, guards no route: it decides who sees the detail of the probes (the process fields of `/telemetry/health`, each check's `data.error` on `/telemetry/ready`), by default `'AccessPolicy'` with `telemetry:read`. See [Health and readiness](08-health-and-readiness.md).
 
 The package config also sets keys outside `telemetry`:
 

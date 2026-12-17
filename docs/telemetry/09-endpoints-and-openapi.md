@@ -20,7 +20,7 @@ Two controllers serve the telemetry HTTP API: `MetricsController` at `/metrics` 
 | `GET /telemetry/routes` | `routes` | 200 | 401, 403 | `RoutesResponse`: `{ truncated, routes: [{ method, route, stats }] }` |
 | `GET /telemetry/perf` | `perf` | 200 | 401, 403 | `PerfResponse`: `{ truncated, spans, events }` |
 | `GET /telemetry/health` | `health` | 200 | none by default | `HealthResponse`: `{ status: 'up', manifest: { mode, hash } }`; with the probe detail also `startedAt, uptimeMs, pid, node, version?` |
-| `GET /telemetry/ready` | `ready` | 200 | 503 | `ReadyResponse`: `{ status, checks: [{ name, status, durationMs, message?, data? }] }` |
+| `GET /telemetry/ready` | `ready` | 200 | 503 | `ReadyResponse`: `{ status, checks: [{ name, status, durationMs, message?, data? }] }`; `data.error` only with the probe detail |
 
 - 401: no principal; with the defaults, no valid scrape token in `x-metrics-token` or `Authorization: Bearer`.
 - 403: a principal without the slot's permission. The body names the permission (`{ error: 'forbidden', permission: 'telemetry:read', ... }`).

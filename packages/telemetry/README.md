@@ -105,8 +105,10 @@ curl -H "x-metrics-token: $METRICS_TOKEN" http://localhost:8080/metrics
 
 `/telemetry/health` and `/telemetry/ready` are public by default because kubelet
 probes and load balancers cannot send a header. To an anonymous caller
-`/telemetry/health` answers `{ status: 'up', manifest }`. Uptime, pid, the node
-version and the app version need the `probeDetail` slot, by default `telemetry:read`. Give the
+`/telemetry/health` answers `{ status: 'up', manifest }`, and `/telemetry/ready`
+leaves out each check's `data.error` and never carries a thrown error's message (that
+goes to the log). Uptime, pid, the node version, the app version and `data.error`
+need the `probeDetail` slot, by default `telemetry:read`. Give the
 probes an `'AccessPolicy'` slot and a permission to guard them entirely.
 
 ### Access
@@ -212,17 +214,19 @@ export class DatabaseCheck extends HealthCheck {
       await db.raw('select 1');
       return { status: 'up' };
     } catch (err) {
-      return { status: 'down', message: (err as Error).message };
+      return { status: 'down', message: 'the database does not answer', data: { error: (err as Error).message } };
     }
   }
 }
 ```
 
 `status` is `'up' | 'degraded' | 'down'`; a check may also return a `data` bag.
+The `message` and `data` reach anonymous probes, except `data.error`, which only a
+caller holding `telemetry:read` sees.
 Each check is raced against `telemetry.health.timeoutMs` ( default 2000 ), so a
 hung dependency cannot hang the probe — a timed-out check, or one that throws,
-counts as `down`. The overall status is the worst of them, and `/ready` answers
-503 when it is `down` ( or `degraded`, with `telemetry.health.failOnDegraded` ).
+counts as `down`. A thrown error is logged, and its line reads `the check threw`.
+The overall status is the worst of them, and `/ready` answers 503 when it is `down` ( or `degraded`, with `telemetry.health.failOnDegraded` ).
 
 ### Mounting on a bare express app
 
@@ -495,7 +499,8 @@ The `<endpoint>` keys are `metrics`, `stats`, `timeline`, `routes`, `perf`,
 `health` and `ready`. Policy defaults: `'AccessPolicy'` for `metrics`,
 `stats`, `timeline`, `routes` and `perf` (permissions default to `telemetry:read`);
 `PublicPolicy` for `health` and `ready`. `probeDetail` guards no route: it decides who
-sees the probe detail, by default `'AccessPolicy'` with `telemetry:read`.
+sees the probe detail (the process fields of `/telemetry/health`, each check's
+`data.error` on `/telemetry/ready`), by default `'AccessPolicy'` with `telemetry:read`.
 
 `telemetry.perf.enabled` and `telemetry.perf.maxNames` bound the **JSON** view
 only ( `InMemoryPerfSink` ). The `perf_*` Prometheus series come from a separate
