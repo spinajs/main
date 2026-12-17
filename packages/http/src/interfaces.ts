@@ -2,6 +2,7 @@ import * as express from 'express';
 import type { ResolvedIdempotentOptions } from './idempotency/options.js';
 import { Constructor, AsyncService, Class, DI, isPromise } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
+import type { IContainer } from '@spinajs/di';
 import { fs, IFileInfo } from '@spinajs/fs';
 import type formidable from 'formidable';
 import { loadXmlBuilder } from './lazy-modules.js';
@@ -1285,6 +1286,9 @@ export abstract class BasePolicy {
   public abstract execute(req: express.Request, action: IRoute, instance: IController): Promise<void>;
 }
 
+/** Decides whether `Controllers` mounts the controller; see `@MountWhen`. */
+export type MountCondition = (container: IContainer, config: Configuration) => boolean | Promise<boolean>;
+
 /**
  * Descriptor for controller
  */
@@ -1324,6 +1328,11 @@ export interface IControllerDescriptor {
    * Why every route of the controller is public on purpose (`@Public` on the class). Metadata only.
    */
   Public?: string;
+
+  /**
+   * Set by `@MountWhen`; no condition mounts the controller.
+   */
+  MountWhen?: MountCondition;
 
   /**
    * Absolute path of the source file that declared the controller, captured
