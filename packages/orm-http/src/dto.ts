@@ -1,6 +1,7 @@
 import { SortOrder } from '@spinajs/orm';
 import { Schema } from '@spinajs/validation';
 import { DEFAULT_PAGE } from './paging.js';
+import { IAggregateMeasure, IAggregateRequest } from './interfaces.js';
 
 @Schema({
   type: 'object',
@@ -88,5 +89,17 @@ export class SortingDTO {
   // kept as sent: the class `@Schema` is checked after the DTO is built and answers 400 for it.
   constructor(data?: Partial<SortingDTO>) {
     this.by = Array.isArray(data?.by) ? data.by.map((entry) => new OrderDTO(entry)) : (data?.by ?? []);
+  }
+}
+
+/** `?aggregate={"groupBy":["status"],"measures":[{"name":"total","fn":"sum","column":"amount"}]}`. No `@Schema`: the schema depends on the model, the route argument supplies it. */
+export class AggregateDTO implements IAggregateRequest {
+  public groupBy?: string[];
+  public measures: IAggregateMeasure[];
+  public order?: { column?: string; order?: SortOrder }[];
+  public limit?: number;
+
+  constructor(data: Partial<AggregateDTO>) {
+    Object.assign(this, data);
   }
 }
