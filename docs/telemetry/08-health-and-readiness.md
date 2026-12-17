@@ -6,9 +6,10 @@
 
 ### Liveness
 
-1. `TelemetryController.getHealth()` reads `process.uptime()`, `process.pid` and `process.version`, and `bootedManifestOf(container)` for the manifest the app booted from.
-2. It returns `{ status: 'up', startedAt, uptimeMs, pid, node, manifest }`, plus `version` when `telemetry.health.version` is set.
-3. It runs no check, so a slow dependency can never make it slow.
+1. `TelemetryController.getHealth()` asks the `telemetry.auth.policies.probeDetail` slot whether the caller sees the probe detail. By default that is a caller holding `telemetry:read`.
+2. Everyone else gets `{ status: 'up', manifest }`, where `manifest` comes from `bootedManifestOf(container)`, the manifest the app booted from. A refused or wrong credential gets the same 200, never a 401.
+3. A caller that sees the detail also gets the process fields: `{ status: 'up', startedAt, uptimeMs, pid, node, manifest }`, plus `version` when `telemetry.health.version` is set.
+4. It runs no check, so a slow dependency can never make it slow.
 
 ### The manifest the app booted from
 
@@ -23,7 +24,7 @@
 | `mode` | The effective `system.manifest.mode`: `off`, `prefer` or `require`. `off` when nothing decided one |
 | `hash` | The `hash` of the loaded manifest: the value in `app.manifest.json`, `hashManifest(manifest)`, the `hash` row of `spinajs build` and `head` of `spinajs manifest:diff`. `null` when the app booted without a manifest: `off`, or `prefer` with no file or a stale one |
 
-The controller reads it with `bootedManifestOf(container)` from `@spinajs/configuration`, from what the boot registered, so nothing is hashed per request. When `ManifestConfigurationSource` loaded the file it checked that the hash matches the content; a manifest a host or `withManifest` registered is reported as registered, unchecked. The field is public like the rest of the probe: a hash of the manifest reveals none of its content, and every route it describes is served by the app anyway. How to compare it with a pull request: [Check what runs](../manifest/deploying.md#check-what-runs).
+The controller reads it with `bootedManifestOf(container)` from `@spinajs/configuration`, from what the boot registered, so nothing is hashed per request. When `ManifestConfigurationSource` loaded the file it checked that the hash matches the content; a manifest a host or `withManifest` registered is reported as registered, unchecked. The field is public, unlike the process fields: a hash of the manifest reveals none of its content, and every route it describes is served by the app anyway. How to compare it with a pull request: [Check what runs](../manifest/deploying.md#check-what-runs).
 
 ### Readiness
 
@@ -64,8 +65,10 @@ sequenceDiagram
 | --- | --- | --- | --- | --- |
 | `telemetry.health.timeoutMs` | `number` | `2000` | ms | Per-check timeout; a timed-out check is `down` |
 | `telemetry.health.failOnDegraded` | `boolean` | `false` | `true`, `false` | Answer 503 for an overall `degraded` |
-| `telemetry.health.version` | `string` | unset | any string | Added to `/telemetry/health` as `version` |
+| `telemetry.health.version` | `string` | unset | any string | Added to `/telemetry/health` as `version`, for a caller that sees the probe detail |
 | `telemetry.auth.policies.health`, `telemetry.auth.policies.ready` | `string` | `'PublicPolicy'` | see [Endpoint access](10-endpoint-access.md) | Guard of the probes |
+| `telemetry.auth.policies.probeDetail` | `string` | `'AccessPolicy'` | see [Endpoint access](10-endpoint-access.md) | Who sees the process fields of `/health` |
+| `telemetry.auth.permissions.probeDetail` | `string \| string[]` | `'telemetry:read'` | registered permissions | Permission the `'AccessPolicy'` slot checks |
 
 ```ts
 export default {
@@ -150,7 +153,7 @@ DI.register(OptionalAwareRunner).as(HealthCheckRunner);
 - A timed-out check keeps running in the background; only its result is ignored. Give `check()` its own timeout for calls that can hang.
 - `HealthCheckRunner` is a singleton, so the check list is injected once, when the runner is built for `TelemetryController`. Import your check modules before the HTTP server starts.
 - With no check registered, `/ready` answers 200 with `{ status: 'up', checks: [] }`.
-- `/health` and `/ready` are public by default: kubelet probes and load balancers cannot send a token. They expose uptime, pid, node version and, when set, the app version.
+- `/health` and `/ready` are public by default: kubelet probes and load balancers cannot send a token. An anonymous caller gets `{ status: 'up', manifest }` from `/health`. A caller holding `telemetry:read` also gets uptime, pid, node version and the app version.
 - `ServiceUnavailable` exists because `new Ok(body, { StatusCode: 503 })` still answers 200.
 
 ## Best practices
