@@ -189,7 +189,7 @@ export class OrderExportJob {
 }
 ```
 
-The first start inserts `orders.export.batchSize` with `Value` = `'500'`. After an admin sets `'1000'`, the next `Configuration.load()` (or a restart) makes `BatchSize` return `1000`. Add `watch: true` to skip the restart.
+The first start inserts `orders.export.batchSize` with `Value` = `'500'`. After an admin sets `'1000'`, the next `Configuration.load()` (or a restart) makes `BatchSize` return `1000`. Declare `watch: true` before the first start, or set the row's `Watch` to `1`, to skip the restart.
 
 ## Related
 
