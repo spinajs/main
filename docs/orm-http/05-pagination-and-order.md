@@ -156,6 +156,27 @@ export class InvoiceController extends BaseController {
 
 `DEFAULT_PAGE` is the frozen `{ limit: 50, offset: 0 }`.
 
+## Multi-column sorting
+
+`SortingDTO` carries several sort columns in one query-string argument: `?sorting={"by":[{"column":"Status","order":"DESC"},{"column":"Amount"}]}`. Earlier entries win.
+
+`SortingDTO` schema, `$id` `spinajs.orm-http.SortingDTO`, no other members allowed:
+
+| Field | Type | Constraint | Required |
+| --- | --- | --- | --- |
+| `by` | `OrderDTO[]` | at most 16 entries (`MAX_SORT_COLUMNS`) | no |
+| `by[].column` | `string` | at most 128 characters | yes |
+| `by[].order` | `SortOrder` | `ASC`, `DESC`, `asc`, `desc` | no |
+
+`readSorting(input, sortable, fallback, options?)` returns `Sort[]`:
+
+1. Each entry of `input.by` goes through `readSort`, so a column outside `sortable` or an unknown order goes to `invalid`.
+2. A column asked twice is kept once, at its first place.
+3. `fallback` comes last unless it was asked, so rows that tie on every requested column still have one order and no row lands on two pages.
+4. A `by` that is no list, or one longer than 16 entries, goes to `invalid`. An absent input or an empty list answers `[fallback]`.
+
+`fallback.column` must itself be in `sortable`.
+
 ```ts sample
 import { BaseController, BasePath, Get, Ok, Query } from '@spinajs/http';
 import { Connection, Model, ModelBase, Primary, SortOrder } from '@spinajs/orm';
