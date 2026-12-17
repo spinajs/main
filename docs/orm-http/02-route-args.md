@@ -89,6 +89,7 @@ Complete replacement samples are in [Custom route arguments and hydrators](08-cu
 | Url parameter missing | `InvalidArgument` | `400` |
 | Composite key without `queryField` | `BadRequest` | `400` |
 | Parent relation key empty | `InvalidArgument` | `400` |
+| `include` names a relation outside the model's `@Includable` relations | `InvalidArgument` | `400` |
 | `@AsModel` with empty body | `BadRequest` | `400` |
 | `@AsModel` body fails the model schema | `ValidationFailed` | `400` |
 | Body relation value of the wrong shape | `InvalidArgument` | `400` |

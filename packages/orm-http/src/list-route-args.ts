@@ -74,9 +74,8 @@ export class IncludeModelRouteArg extends RouteArgs {
     return 'IncludeModelRouteArg';
   }
 
-  public async extract(callData: IRouteCall, _args: unknown[], param: IRouteParameter<Constructor<ModelBase> | string[]>, req: express.Request) {
-    const options = param.Options;
-    const includable = Array.isArray(options) ? options : [...(extractModelDescriptor(options)?.IncludableRelations ?? [])];
+  public async extract(callData: IRouteCall, _args: unknown[], param: IRouteParameter<Constructor<ModelBase>>, req: express.Request) {
+    const includable = [...(extractModelDescriptor(param.Options)?.IncludableRelations ?? [])];
     // `_include` is the alias @FromModel already reads.
     const raw = requestValue(req, param.Name) ?? req.query[`_${param.Name}`];
 
