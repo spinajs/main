@@ -6,6 +6,7 @@ import _ from 'lodash';
 import { DI } from '@spinajs/di';
 import { InternalLogger } from '@spinajs/internal-logger';
 import type { IConfigLike } from '@spinajs/configuration-common';
+import { InvalidConfiguration } from './exception.js';
 
 // pure helpers live in util-common ( browser-safe ); re-export for compat
 export { merge, mergeArrays, mergeConfig, mergeInto, mapObject, pickString, pickObjects, type ArrayMerge } from './util-common.js';
@@ -62,6 +63,13 @@ export const schemaNameOf = (s: SchemaIds): string => s.$id ?? s.$configurationM
 /** The same object, or a copy with the same `$id`, as the cjs and the mjs build of one package give. */
 export const sameSchema = (a: SchemaIds, b: SchemaIds): boolean => a === b || (a.$id !== undefined && a.$id === b.$id);
 
+/** A config file that cannot be loaded fails the boot: an app that started without it would run on defaults. */
+export function cannotLoad(file: string, err: unknown): InvalidConfiguration {
+  const error = new InvalidConfiguration(`Cannot load configuration file ${file}: ${err instanceof Error ? err.message : String(err)}`);
+  error.cause = err;
+  return error;
+}
+
 /** Loads one JS config file: runs its `onConfigLoad` hook and tags every root object with `__file__`. */
 export async function loadJsConfigFile(file: string): Promise<IConfigLike> {
   try {
@@ -84,7 +92,6 @@ export async function loadJsConfigFile(file: string): Promise<IConfigLike> {
 
     return tagged;
   } catch (err) {
-    InternalLogger.error({ error: err, file }, 'error loading configuration file ${file}', 'configuration');
-    return {};
+    throw cannotLoad(file, err);
   }
 }

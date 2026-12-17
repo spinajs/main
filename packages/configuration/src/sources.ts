@@ -1,6 +1,6 @@
 import { Autoinject, Container, IContainer, Injectable } from '@spinajs/di';
 import { join, normalize, resolve } from 'path';
-import { findBasePath, loadJsConfigFile, mergeConfig, type ArrayMerge } from './util.js';
+import { cannotLoad, findBasePath, loadJsConfigFile, mergeConfig, type ArrayMerge } from './util.js';
 import * as fs from 'fs';
 import _ from 'lodash';
 import * as path from 'path';
@@ -373,8 +373,7 @@ export class JsonFileSource extends BaseFileSource implements LayeredConfigurati
         }
         return Promise.resolve(cfg);
       } catch (err) {
-        InternalLogger.error({ error: err, file }, 'error loading configuration file ${file}', 'configuration');
-        return Promise.resolve({} as IConfigLike);
+        return Promise.reject(cannotLoad(file, err));
       }
     }
   }
