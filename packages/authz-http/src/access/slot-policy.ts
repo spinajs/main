@@ -3,6 +3,7 @@ import type { AuthzContribution, Permission, PermissionRefDecl } from '@spinajs/
 import { CONFIGURATION_CONTAINER_KEY, Configuration, normalizeEnvironment } from '@spinajs/configuration';
 import { Container, DI, SyncService, isFactory } from '@spinajs/di';
 import type { Class, IContainer } from '@spinajs/di';
+import { ResourceNotFound } from '@spinajs/exceptions';
 import { BasePolicy, RouteRegistrationException } from '@spinajs/http';
 import type { IController, IRoute, Request } from '@spinajs/http';
 import type { Log } from '@spinajs/log';
@@ -59,9 +60,11 @@ export interface SlotSettings {
   readonly skipInDevelopment: unknown;
   /** `configuration.isProduction` */
   readonly isProduction: unknown;
+  /** `<module>.endpoints`: an endpoint whose `enabled` is false answers 404 to everyone and needs no slot. */
+  readonly endpoints?: Readonly<Record<string, { readonly enabled?: boolean } | undefined>>;
 }
 
-type Guard = { kind: 'access'; policy: AccessPolicy; permissions: readonly Permission[]; domain: string } | { kind: 'named'; policy: BasePolicy } | { kind: 'skip' };
+type Guard = { kind: 'access'; policy: AccessPolicy; permissions: readonly Permission[]; domain: string } | { kind: 'named'; policy: BasePolicy } | { kind: 'skip' } | { kind: 'off' };
 
 type Refusal = (why: string) => RouteRegistrationException;
 
@@ -123,6 +126,9 @@ export abstract class SlotAccessPolicy extends SyncService implements BasePolicy
     switch (guard.kind) {
       case 'skip':
         return;
+      case 'off':
+        // The answer of a path no route matches (http's NotFoundMiddleware), so a turned-off endpoint does not show it exists.
+        throw new ResourceNotFound('Route not found');
       case 'named':
         return guard.policy.execute(req, route, controller);
       case 'access':
@@ -138,6 +144,7 @@ export abstract class SlotAccessPolicy extends SyncService implements BasePolicy
     const fail: Refusal = (why) => new RouteRegistrationException(`${this.module} endpoint ${String(endpoint)}: ${why}`);
 
     if (typeof endpoint !== 'string' || endpoint.length === 0) throw fail('the endpoint name must be a non-empty string');
+    if (settings.endpoints?.[endpoint]?.enabled === false) return { kind: 'off' };
     const slot = settings.policies[endpoint];
     if (slot === undefined) throw fail(`${slotKey} must name a policy, but it is not set`);
     return slot === ACCESS_SLOT ? this.accessGuard(settings, fail) : { kind: 'named', policy: this.namedPolicy(slot, slotKey, fail) };

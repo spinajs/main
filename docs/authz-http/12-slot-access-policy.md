@@ -15,6 +15,12 @@ The slot is read once, when http registers the route, from the Configuration of 
 - the slot names a class that is not a registered `BasePolicy`, or the slot policy itself;
 - an `'AccessPolicy'` slot has no `<module>.auth.permissions.<endpoint>` entry.
 
+## Turning an endpoint off
+
+`SlotSettings.endpoints` is optional. When a subclass returns it, usually read from `<module>.endpoints` with `@Config()`, an endpoint whose `enabled` is `false` still registers but answers every caller 404 `Route not found`, the answer of a path no route matches, before any credential check. Its slot is not read, so it may be unset or name a policy that is not registered. The switch is read with the slot, when http registers the route, so a change needs a restart. `TelemetryAccessPolicy` passes `telemetry.endpoints`.
+
+## Contributed permissions
+
 `SlotAccessContributor` feeds the permissions of every `'AccessPolicy'` slot to the boot checks of `<module>.auth.domain`, so a permission the domain does not declare fails its boot instead of the first request. Permissions of other domains' slots and of named-policy slots are not contributed.
 
 ## Development skip
