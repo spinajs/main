@@ -84,7 +84,8 @@ function checkGroupBy(groupBy: unknown, columns: IAggregateColumns, names: Set<s
     refuse('groupBy', `groupBy is a list of at most ${MAX_GROUP_COLUMNS} columns`);
   }
 
-  for (const column of groupBy as unknown[]) {
+  const requested: unknown[] = groupBy;
+  for (const column of requested) {
     if (typeof column !== 'string' || !columns.groupable.includes(column)) {
       const groupable = columns.groupable.length > 0 ? `Groupable columns are: ${columns.groupable.join(', ')}` : 'The model has no @Groupable column';
       refuse('groupBy', `Cannot group by ${JSON.stringify(column)}. ${groupable}`);

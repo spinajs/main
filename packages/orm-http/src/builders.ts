@@ -3,7 +3,7 @@ import { SelectQueryBuilder, SqlOperator, extractModelDescriptor, SelectQueryExt
 import type { IWhereBuilder, QueryBuilder, WhereFunction } from '@spinajs/orm';
 import { IFilter, IFilterEntry, isFilterGroup, IColumnFilter, FilterableLogicalOperators, FilterableOperators } from './interfaces.js';
 import { _is_array, _min_length, _max_length, _is_string, _non_undefined, _check_arg, _trim, _non_empty } from '@spinajs/util';
-import { InvalidArgument } from '@spinajs/exceptions';
+import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 
 /**
  * Validation helper functions for different value types using @spinajs/util
@@ -372,9 +372,27 @@ function countFilterEntries(entries: IFilterEntry[]): number {
   return entries.reduce((counted, entry) => counted + 1 + (entry && typeof entry === 'object' && isFilterGroup(entry) && Array.isArray(entry.filters) ? countFilterEntries(entry.filters) : 0), 0);
 }
 
+function hasFilterStatics(model: unknown): model is { filterColumns(): IColumnFilter<unknown>[] } {
+  return typeof model === 'function' && 'filterColumns' in model && typeof model.filterColumns === 'function';
+}
+
+function filterColumnsOf(model: unknown): IColumnFilter<unknown>[] {
+  if (!hasFilterStatics(model)) {
+    throw new InvalidOperation('filter() needs the filterable columns: pass them as its third argument, or let OrmHttpBootstrapper install the model statics');
+  }
+  return model.filterColumns();
+}
+
+function selectOf(builder: QueryBuilder): SelectQueryBuilder {
+  if (!(builder instanceof SelectQueryBuilder)) {
+    throw new InvalidOperation(`filter() works on a select query; ${builder.constructor.name} is not one`);
+  }
+  return builder;
+}
+
 /** `filter()` of select builders, installed by {@link FilterQueryExtension}; exported so a replacing extension can delegate to it. */
 export function filterQuery(this: QueryBuilder, filters?: IFilterEntry[] | null, logicalOperator?: FilterableLogicalOperators, filterColumns?: IColumnFilter<unknown>[]): QueryBuilder {
-  const query = this as SelectQueryBuilder<any>;
+  const query = selectOf(this);
 
   if (!filters || filters.length === 0) {
     return query;
@@ -385,8 +403,7 @@ export function filterQuery(this: QueryBuilder, filters?: IFilterEntry[] | null,
     throw new InvalidArgument(`Too many filters provided: ${entries}, conditions and groups at every depth. Maximum allowed: ${MAX_FILTERS}`);
   }
 
-  const model = query.state().model as unknown as { filterColumns(): IColumnFilter<unknown>[] };
-  const columns: IColumnFilter<unknown>[] = filterColumns ?? model.filterColumns();
+  const columns: IColumnFilter<unknown>[] = filterColumns ?? filterColumnsOf(query.state().model);
 
   query.andWhere(function (this: any) {
     applyFilterEntries(this, filters, logicalOperator, columns, query, true);

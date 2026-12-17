@@ -102,7 +102,7 @@ describe('list semantics a client relies on', function () {
     });
 
     it('readList passes options.maxLimit to readPage', async () => {
-      const prototype = SelectQueryBuilder.prototype as unknown as { take: (count: number) => unknown };
+      const prototype: { take: (this: unknown, count: number) => unknown } = SelectQueryBuilder.prototype;
       const take = prototype.take;
       const limits: number[] = [];
       prototype.take = function (this: unknown, count: number) {
