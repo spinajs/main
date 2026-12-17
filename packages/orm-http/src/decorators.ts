@@ -1,5 +1,5 @@
 import { ColumnName, IModelDescriptor, ModelBase, RelationName, SortOrder, WhereFunction, _prepareColumnDesc, extractDecoratorPropertyDescriptor, extractModelDescriptor, extractModelDescriptorInherited } from '@spinajs/orm';
-import { AggregateFunction, FilterableOperators, IColumnFilter, IFilterableOptions, IncludeRouteArgOptions, SortRouteArgOptions } from './interfaces.js';
+import { AggregateFunction, FilterableOperators, IAggregateColumns, IColumnFilter, IFilterableOptions, IncludeRouteArgOptions, SortRouteArgOptions } from './interfaces.js';
 import { Constructor, isConstructor } from '@spinajs/di';
 import { Parameter, Route } from '@spinajs/http';
 import { InvalidArgument } from '@spinajs/exceptions';
@@ -185,4 +185,9 @@ export function Aggregatable(functions: AggregateFunction[]): PropertyDecorator 
     // A copy, as in @Groupable: the inherited Map is the parent's own.
     model.AggregatableColumns = new Map(model.AggregatableColumns).set(propertyKey, [...functions]);
   });
+}
+
+/** The request's `aggregate` value (query string or body), validated against what the model lets a request group and measure. */
+export function Aggregate(model: Constructor<ModelBase> | IAggregateColumns) {
+  return Route(Parameter('AggregateModelRouteArg', null, model));
 }
