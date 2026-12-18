@@ -224,8 +224,9 @@ The change log's JSON payloads, AuthzAdmin events (`RoleAssigned`, `AssignmentCh
 HTTP listing serialise such an expiry as `null`
 (`Date.prototype.toJSON`), so an admin UI shows the row as "no expiry", and a client that writes the listed
 `expiresAt` back (`PATCH` with `null`) makes such an assignment permanent (the guard treats that as a grant): find the
-rows with SQL instead. The change log stores such an expiry as `null` too, so `authz:replay` of a decision taken while
-the row was unreadable reads the assignment as never expiring.
+rows with SQL instead. The history trail keeps such an expiry as unreadable, so `authz:replay` of a decision that read
+the assignment is `unreplayable`; a history entry recorded before `@spinajs/orm-history` wrote the marker holds `null`
+and still reads as no expiry.
 
 Find such rows in `authz_assignment`, `authz_rule` and `authz_link` (key `id`) and
 `authz_subject_membership` (key `member_key, set_key`, no `id`) with the queries below (the same `WHERE` for each
