@@ -16,7 +16,7 @@ export class TeamsTenancy_2026_12_01_00_00_00 extends OrmMigration {
   public async up(connection: OrmDriver): Promise<void> {
     await connection.schemaChangeTransaction(async () => {
       // First: on an engine whose DDL commits on its own (MySQL), a refusal here leaves nothing to repair by hand.
-      await connection.dropUnique('teams', ['slug']);
+      await connection.schema().alterTable('teams', (table) => table.dropUnique(['slug']));
       await connection.schema().alterTable('teams', (table) => {
         table.string('tenant_id', 64);
       });

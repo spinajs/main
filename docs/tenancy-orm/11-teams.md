@@ -35,9 +35,9 @@ and `group` and stops.
 ## The migration
 
 `TeamsTenancy_2026_12_01_00_00_00` (connection `default`, registered by the entry) adds a nullable `tenant_id` to the
-four tables, indexes it, and replaces the unique `teams.slug` with a unique `(tenant_id, slug)`. It asks the connection's
-driver to drop the unique key over `teams.slug` (`dropUnique('teams', ['slug'])`), whatever the database named it; on
-sqlite the driver rebuilds `teams` for that. It cannot be undone. Teams that existed before belong to no tenant and are
+four tables, indexes it, and replaces the unique `teams.slug` with a unique `(tenant_id, slug)`. It drops the unique
+key over `teams.slug` with the schema builder (`alterTable('teams', (t) => t.dropUnique(['slug']))`), whatever the
+database named it; on sqlite the driver rebuilds `teams` for that. It cannot be undone. Teams that existed before belong to no tenant and are
 seen by none; give them their tenant with one statement per tenant, for example:
 
 ```sql
