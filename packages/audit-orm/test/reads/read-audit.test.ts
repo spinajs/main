@@ -197,6 +197,16 @@ class Appointment extends ModelBase<Appointment> {
   public Attendee: SingleRelation<Patient>;
 }
 
+// Shares no column with Patient, so orm-sql runs a select of Patient's `*` through a join.
+@Connection('sqlite')
+@Model('referral')
+class Referral extends ModelBase<Referral> {
+  @Primary()
+  public Code: string;
+
+  public patient_id: number;
+}
+
 // Its trail lives on its own single connection, where save() opens the transaction its reload runs in.
 @Connection('wedge')
 @Model('chart')
@@ -455,7 +465,8 @@ describe('read auditing', function () {
       });
 
       it('reads a join by the alias it is declared with, whatever model that alias also names', async () => {
-        const join = (joinTableAlias: string, column: string) => ({
+        // A joined `*` would bring Id, which Visit has too: orm-sql refuses that select before it runs (#1710).
+        const join = (joinTableAlias: string, alias?: string) => ({
           joinModel: Patient,
           joinTableAlias,
           sourceTablePrimaryKey: 'patient_id',
@@ -464,11 +475,11 @@ describe('read auditing', function () {
             this.where('Id', '>', 0);
           },
           queryCallback: function (this: { select(column: string, alias?: string): unknown }) {
-            this.select(column, column === '*' ? undefined : 'x');
+            this.select('Ssn', alias);
           },
         });
-        await Visit.query().leftJoin(join('ward', 'Ssn')).asRaw();
-        await Visit.query().leftJoin(join('p', '*')).asRaw();
+        await Visit.query().leftJoin(join('ward', 'x')).asRaw();
+        await Visit.query().leftJoin(join('p')).asRaw();
 
         const keyless = { columns: ['Ssn'], rows: 3, filter: [], keyless: true };
         expect((await recorded('restricted')).map((e) => [e.action, e.data])).to.deep.eq([
@@ -715,6 +726,10 @@ describe('read auditing', function () {
           t.int('clinic_id');
           t.int('patient_id');
         },
+        referral: (t) => {
+          t.string('Code').primaryKey();
+          t.int('patient_id');
+        },
       });
       await createTables(db.driver('wedge'), {
         chart: (t) => {
@@ -725,7 +740,7 @@ describe('read auditing', function () {
       await db.migrate('sqlite', searches('sqlite'));
       await new NamedTrail('audit_wedge').up(db.driver('wedge'));
       await new NamedTrail('audit_held').up(db.driver('wedge'));
-      await (await DI.resolve(Orm)).reloadTableInfo({ models: [Ward, Doctor, DoctorWard, Badge, Chart, Clinic, Appointment, PatientCard] });
+      await (await DI.resolve(Orm)).reloadTableInfo({ models: [Ward, Doctor, DoctorWard, Badge, Chart, Clinic, Appointment, PatientCard, Referral] });
 
       await Ward.insert({ Id: 4, Code: 'W4' });
       await Ward.insert({ Id: 5, Code: 'W5' });
@@ -735,6 +750,7 @@ describe('read auditing', function () {
       await Chart.insert({ Name: 'x' });
       await Clinic.insert({ Title: 'C1' });
       await Appointment.insert({ clinic_id: 1, patient_id: 2 });
+      await Referral.insert({ Code: 'R1', patient_id: 2 });
     });
 
     after(() => {
@@ -753,6 +769,25 @@ describe('read auditing', function () {
       await Doctor.query().populate('Wards');
 
       expect((await of('ward')).map((e) => [e.subject?.id, e.data])).to.deep.eq([['4', { columns: ['Code'] }]]);
+    });
+
+    it('reads a joined * by the alias it is declared with', async () => {
+      await Referral.query()
+        .leftJoin({
+          joinModel: Patient,
+          joinTableAlias: 'p',
+          sourceTablePrimaryKey: 'patient_id',
+          joinTableForeignKey: 'Id',
+          callback: function (this: { where(column: string, operator: string, value: number): unknown }) {
+            this.where('Id', '>', 0);
+          },
+          queryCallback: function (this: { select(column: string): unknown }) {
+            this.select('*');
+          },
+        })
+        .asRaw();
+
+      expect((await of('patient')).map((e) => [e.subject, e.data])).to.deep.eq([[undefined, { columns: ['Ssn'], rows: 1, filter: [], keyless: true }]]);
     });
 
     it('audits relations loaded through their accessors', async () => {
