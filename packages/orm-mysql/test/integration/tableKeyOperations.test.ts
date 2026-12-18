@@ -72,7 +72,7 @@ describe('mysql dropUnique() (integration)', function () {
     });
     expect(await uniqueNames('tk_column')).to.deep.equal(['slug']);
 
-    await driver.dropUnique('tk_column', ['slug']);
+    await driver.schema().alterTable('tk_column', (table) => table.dropUnique(['slug']));
 
     expect(await uniqueNames('tk_column')).to.deep.equal([]);
     await sql("INSERT INTO tk_column (slug) VALUES ('same'), ('same')");
@@ -81,17 +81,17 @@ describe('mysql dropUnique() (integration)', function () {
   it('drops a composite unique index over the columns in order, and refuses them out of order', async () => {
     await sql('CREATE TABLE tk_composite (id INT AUTO_INCREMENT PRIMARY KEY, a INT, b INT, UNIQUE KEY tk_composite_ab (a, b))');
 
-    await expect(driver.dropUnique('tk_composite', ['b', 'a'])).to.be.rejectedWith(OrmException, 'table tk_composite has no unique key over (b, a)');
+    await expect(driver.schema().alterTable('tk_composite', (table) => table.dropUnique(['b', 'a']))).to.be.rejectedWith(OrmException, 'table tk_composite has no unique key over (b, a)');
     expect(await uniqueNames('tk_composite')).to.deep.equal(['tk_composite_ab']);
 
-    await driver.dropUnique('tk_composite', ['a', 'b']);
+    await driver.schema().alterTable('tk_composite', (table) => table.dropUnique(['a', 'b']));
     expect(await uniqueNames('tk_composite')).to.deep.equal([]);
   });
 
   it('never drops the primary key', async () => {
     await sql('CREATE TABLE tk_primary (id INT PRIMARY KEY)');
 
-    await expect(driver.dropUnique('tk_primary', ['id'])).to.be.rejectedWith(OrmException, 'table tk_primary has no unique key over (id)');
+    await expect(driver.schema().alterTable('tk_primary', (table) => table.dropUnique(['id']))).to.be.rejectedWith(OrmException, 'table tk_primary has no unique key over (id)');
     expect((await driver.tableIndexes('tk_primary')).filter((i) => i.primary)).to.have.length(1);
   });
 
@@ -99,7 +99,7 @@ describe('mysql dropUnique() (integration)', function () {
     await sql('CREATE TABLE tk_both (id INT AUTO_INCREMENT PRIMARY KEY, slug VARCHAR(64) UNIQUE, UNIQUE KEY tk_both_slug_extra (slug))');
     expect(await uniqueNames('tk_both')).to.deep.equal(['slug', 'tk_both_slug_extra']);
 
-    await driver.dropUnique('tk_both', ['slug']);
+    await driver.schema().alterTable('tk_both', (table) => table.dropUnique(['slug']));
 
     expect(await uniqueNames('tk_both')).to.deep.equal([]);
   });
@@ -108,8 +108,8 @@ describe('mysql dropUnique() (integration)', function () {
     await sql('CREATE TABLE tk_other (id INT AUTO_INCREMENT PRIMARY KEY, slug VARCHAR(64), code VARCHAR(64), UNIQUE KEY tk_other_slug_prefix (slug(8)), KEY tk_other_slug (slug), UNIQUE KEY tk_other_code (code))');
     const before = (await driver.tableIndexes('tk_other')).map((i) => i.name).sort();
 
-    await expect(driver.dropUnique('tk_other', ['slug'])).to.be.rejectedWith(OrmException, 'table tk_other has no unique key over (slug)');
-    await expect(driver.dropUnique('tk_other', ['code', 'slug'])).to.be.rejectedWith(OrmException, 'table tk_other has no unique key over (code, slug)');
+    await expect(driver.schema().alterTable('tk_other', (table) => table.dropUnique(['slug']))).to.be.rejectedWith(OrmException, 'table tk_other has no unique key over (slug)');
+    await expect(driver.schema().alterTable('tk_other', (table) => table.dropUnique(['code', 'slug']))).to.be.rejectedWith(OrmException, 'table tk_other has no unique key over (code, slug)');
 
     expect((await driver.tableIndexes('tk_other')).map((i) => i.name).sort()).to.deep.equal(before);
   });

@@ -6,9 +6,11 @@ import { DI } from '@spinajs/di';
 import { NotSupported } from '@spinajs/exceptions';
 
 import { OrmDriver } from '../src/driver.js';
-import type { Builder } from '../src/builders.js';
+import type { AlterTableQueryBuilder, Builder } from '../src/builders.js';
 import type { IColumnDescriptor, ISupportedFeature, ITransactionContext } from '../src/interfaces.js';
 import { TableKeyOperations } from '../src/table-key-operations.js';
+import { recordSchemaTouches } from '../src/schema-touches.js';
+import type { SchemaTouches } from '../src/schema-touches.js';
 
 const expect = chai.expect;
 chai.use(chaiAsPromised);
@@ -72,7 +74,7 @@ class RecordingTableKeyOperations extends TableKeyOperations {
   }
 }
 
-describe('OrmDriver dropUnique / schemaChangeTransaction', () => {
+describe('alterTable() dropUnique / OrmDriver.schemaChangeTransaction', () => {
   let driver: KeyDriver;
 
   beforeEach(() => {
@@ -86,17 +88,72 @@ describe('OrmDriver dropUnique / schemaChangeTransaction', () => {
     await driver.Container.dispose();
   });
 
-  it('rejects dropUnique() with NotSupported naming the driver when it registers no TableKeyOperations', async () => {
-    await expect(driver.dropUnique('t', ['a'])).to.be.rejectedWith(NotSupported, 'driver KeyDriver cannot drop a unique key');
-    await expect(new KeyDriver().dropUnique('t', ['a'])).to.be.rejectedWith(NotSupported, 'KeyDriver');
+  it('rejects a unique drop with NotSupported naming the driver when it registers no TableKeyOperations', async () => {
+    const execute = sinon.spy(driver, 'execute');
+
+    await expect(driver.schema().alterTable('t', (table) => table.dropUnique(['a']))).to.be.rejectedWith(NotSupported, 'driver KeyDriver cannot drop a unique key');
+    expect(execute.called).to.equal(false);
   });
 
-  it('hands dropUnique() to the TableKeyOperations the driver registers, built for that driver', async () => {
+  it('hands each unique drop, in call order, to the TableKeyOperations the driver registers, built for that driver', async () => {
     driver.Container.register(RecordingTableKeyOperations).as(TableKeyOperations);
+    const execute = sinon.spy(driver, 'execute');
 
-    await driver.dropUnique('teams', ['tenant_id', 'slug']);
+    await driver.schema().alterTable('teams', (table) => {
+      table.dropUnique(['tenant_id', 'slug']);
+      table.dropUnique(['code']);
+    });
 
-    expect(RecordingTableKeyOperations.calls).to.deep.equal([['dropUnique', driver, 'teams', ['tenant_id', 'slug']]]);
+    expect(RecordingTableKeyOperations.calls).to.deep.equal([
+      ['dropUnique', driver, 'teams', ['tenant_id', 'slug']],
+      ['dropUnique', driver, 'teams', ['code']],
+    ]);
+    expect(execute.called).to.equal(false);
+  });
+
+  for (const [change, alter] of [
+    ['adds a column', (table: AlterTableQueryBuilder) => table.string('tenant_id', 64)],
+    ['drops a column', (table: AlterTableQueryBuilder) => table.dropColumn('code')],
+    ['renames the table', (table: AlterTableQueryBuilder) => table.rename('squads')],
+  ] as const) {
+    it(`refuses, before anything runs, an alterTable() that drops a unique key and ${change}`, async () => {
+      driver.Container.register(RecordingTableKeyOperations).as(TableKeyOperations);
+      const execute = sinon.spy(driver, 'execute');
+
+      await expect(
+        driver.schema().alterTable('teams', (table) => {
+          table.dropUnique(['slug']);
+          alter(table);
+        }),
+      ).to.be.rejectedWith(NotSupported, 'drop a unique key in an alterTable() of its own');
+      expect(RecordingTableKeyOperations.calls).to.deep.equal([]);
+      expect(execute.called).to.equal(false);
+    });
+  }
+
+  it('sends an alterTable() without unique drops to driver.execute()', async () => {
+    const execute = sinon.spy(driver, 'execute');
+
+    await driver.schema().alterTable('teams', (table) => table.dropColumn('code'));
+
+    expect(execute.calledOnce).to.equal(true);
+  });
+
+  it('refuses to compile a unique drop on its own', () => {
+    const builder = driver.schema().alterTable('teams', (table) => table.dropUnique(['slug']));
+
+    expect(() => builder.toDB()).to.throw(NotSupported, 'execute the alterTable() instead');
+  });
+
+  it('records the altered table as a schema touch of the migration run', async () => {
+    driver.Container.register(RecordingTableKeyOperations).as(TableKeyOperations);
+    const touches: SchemaTouches = new Map();
+
+    await recordSchemaTouches(touches, async () => {
+      await driver.schema().alterTable('Teams', (table) => table.dropUnique(['slug']));
+    });
+
+    expect(touches.get('keys')).to.deep.equal(new Set(['teams']));
   });
 
   it('runs schemaChangeTransaction() in a plain transaction when the driver registers no TableKeyOperations', async () => {

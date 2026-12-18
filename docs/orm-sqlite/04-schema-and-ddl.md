@@ -112,7 +112,7 @@ Type, nullability and default come from the builder alone, as with MySQL's `MODI
 
 ### Drop a unique key
 
-`driver.dropUnique(table, columns)` drops every unique key over exactly `columns`, in that order ([schema builder](../orm/09-schema-builder.md#drop-a-unique-key-the-database-named)). It reads `PRAGMA index_list`, in one transaction:
+`alterTable(table, (t) => t.dropUnique(columns))` drops every unique key over exactly `columns`, in that order ([schema builder](../orm/09-schema-builder.md#drop-a-unique-key-the-database-named)); `SqliteTableKeyOperations` reads `PRAGMA index_list`, in one transaction:
 
 - An index of origin `c` (`CREATE UNIQUE INDEX`) is dropped with `DROP INDEX`.
 - An index of origin `u` (a column `UNIQUE` or a table `UNIQUE (...)`) has no index SQLite lets you drop: the table is rebuilt without the clause, as `.modify()` rebuilds it, with the same refusals.
@@ -156,7 +156,7 @@ All registered by `SqliteOrmDriver.resolve()` in the connection's child containe
 | `ADD COLUMN` body | `SqliteAddColumnCompiler` (class token), new instance; resolved by `SqliteAlterColumnQueryCompiler._columnDefinition()` | `SqliteAddColumnCompiler` (exported) | | Register a subclass `.as(SqliteAddColumnCompiler)`. |
 | Column alteration | `AlterColumnQueryCompiler`, new instance | `SqliteAlterColumnQueryCompiler` (exported) | `SqlAlterColumnQueryCompiler` | Subclass; override `_add()`, `_rename()`, `_columnDefinition()`; return `null` to emit nothing. `_modify()` throws `NotSupported` and is reached only by compiling a modify on its own. |
 | Column modify | `SqliteOrmDriver.execute()`, protected `modifyByRebuild(builder)` | table rebuild | | Override `modifyByRebuild()` in a driver subclass. |
-| Unique keys | `TableKeyOperations`, new instance, resolved with `[driver]` by `dropUnique()` and `schemaChangeTransaction()` | `SqliteTableKeyOperations` (exported) | | Subclass; register it `.as(TableKeyOperations)`. |
+| Unique keys | `TableKeyOperations`, new instance, resolved with `[driver]` by `alterTable()` with a `dropUnique()` and by `schemaChangeTransaction()` | `SqliteTableKeyOperations` (exported) | | Subclass; register it `.as(TableKeyOperations)`. |
 | Index | `IndexQueryCompiler`, new instance | `SqliteIndexQueryCompiler` (exported) | `SqlIndexQueryCompiler` (`DROP INDEX ... ON t`) | Subclass; override `compile()` or `_drop()`. |
 | Table alteration | `AlterTableQueryCompiler`, new instance | `SqlAlterTableQueryCompiler` from `@spinajs/orm-sql` | | Subclass `SqlAlterTableQueryCompiler`. |
 | `CREATE TABLE` | `TableQueryCompiler`, new instance | `SqliteTableQueryCompiler` (exported) | `SqlTableQueryCompiler` | Subclass; override `compile()`, `_columns()`, `_foreignKeys()`, `_primaryKeys()`, `_table()`. |
@@ -509,7 +509,7 @@ A subclass that sends the pragma after `super.connect()` keeps working, but leav
 
 ### Change a referenced table with foreign keys enforced
 
-`.modify()` and `dropUnique()` refuse a table another table references while the pragma is on. Run the change in `schemaChangeTransaction()`, outside any transaction:
+`.modify()` and an `alterTable()` with `dropUnique()` refuse a table another table references while the pragma is on. Run the change in `schemaChangeTransaction()`, outside any transaction:
 
 ```ts sample
 import { Migration, OrmDriver, OrmMigration } from '@spinajs/orm';
