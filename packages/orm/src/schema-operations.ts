@@ -16,8 +16,11 @@ export interface ISchemaDrop {
   readonly lockTimeoutMs: number;
 }
 
-/** On `blocked` and `busy` nothing was dropped; `dependents` describe the objects outside the schema that depend on it. */
-export type SchemaDropResult = { readonly status: 'dropped' | 'busy' } | { readonly status: 'blocked'; readonly dependents: readonly string[] };
+/**
+ * On `blocked` and `busy` nothing was dropped; `dependents` describe the objects outside the schema that depend on it,
+ * and `hint` says where this database shows the work that holds the schema.
+ */
+export type SchemaDropResult = { readonly status: 'dropped' } | { readonly status: 'busy'; readonly hint?: string } | { readonly status: 'blocked'; readonly dependents: readonly string[] };
 
 /**
  * Creates, comments and drops whole schemas of one connection. No driver registers one by default; a driver whose

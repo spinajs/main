@@ -23,10 +23,12 @@ export interface TenantSchemaMark {
 
 /**
  * What `drop` did; on `blocked`, `busy` and `unmarked` nothing was dropped, `dependents` are the objects outside the
- * schema, described, and `relations` what an unmarked schema holds.
+ * schema, described, `relations` what an unmarked schema holds, and `hint` the driver's word on where the work that
+ * holds the schema shows.
  */
 export type TenantSchemaDrop =
-  | { readonly status: 'dropped' | 'absent' | 'busy' }
+  | { readonly status: 'dropped' | 'absent' }
+  | { readonly status: 'busy'; readonly hint?: string }
   | { readonly status: 'foreign'; readonly mark: TenantSchemaMark }
   | { readonly status: 'blocked'; readonly dependents: readonly string[] }
   | { readonly status: 'unmarked'; readonly relations: readonly string[] };
