@@ -78,7 +78,7 @@ with a schema that carries this row's mark, and `migrate()` runs only in such a 
 that another tenant's row names, or that another installation on the same database made for a tenant with the same id,
 is never adopted or migrated. A copy of this installation's own tenant table restored together with its schemas
 carries the same tokens, so it is the same tenant. A schema created by hand has no mark: `migrate(id)` writes a token on
-the row and stops with the `COMMENT ON SCHEMA` statement that marks it; a human runs it after checking the schema is
+the row and stops with the statement, written by the driver, that marks it; a human runs it after checking the schema is
 the tenant's.
 
 A `PerPlacement` migration must not create a table that also exists in the shared schema (the outbox's `queue_outbox`,
