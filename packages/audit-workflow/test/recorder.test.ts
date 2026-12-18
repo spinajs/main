@@ -191,4 +191,14 @@ describe('workflowAuditEvent', () => {
     expect(finished(error)).to.deep.equal({ name: 'Error', step: 'charge' });
     expect(finished({ name: 'TypeError', message: 'ann@example.com' })).to.deep.equal({ name: 'TypeError' });
   });
+
+  it("records an engine's reason for the end of an instance, and a caller's cancel text as cancelled", () => {
+    const instance = { id: 'i-1', workflow: 'awf-two', version: 1, tenant: null, traceParent: null };
+    const reasonOf = (status: 'failed' | 'cancelled' | 'compensated', reason: string | null) => workflowAuditEvent({ type: 'instance.finished', instance, status, reason }).data?.reason;
+    expect(reasonOf('cancelled', 'asked by ann@example.com')).to.equal('cancelled');
+    expect(reasonOf('cancelled', 'cancelled')).to.equal('cancelled');
+    for (const reason of ['fail', 'timeout', 'non-determinism', 'error', 'compensation-failed']) expect(reasonOf('failed', reason)).to.equal(reason);
+    expect(reasonOf('compensated', 'error')).to.equal('error');
+    expect(reasonOf('failed', null)).to.equal(undefined);
+  });
 });
