@@ -509,33 +509,5 @@
       "severity": "error",
       "name": "src-not-to-dev-dep"
     }
-  },
-  {
-    "type": "dependency",
-    "from": "packages/queue-sqs-transport/src/connection.ts",
-    "to": "node_modules/luxon/build/es6/luxon.mjs",
-    "unresolvedTo": "luxon",
-    "dependencyTypes": [
-      "npm-dev",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "src-not-to-dev-dep"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "packages/queue-stomp-transport/src/connection.ts",
-    "to": "node_modules/luxon/build/es6/luxon.mjs",
-    "unresolvedTo": "luxon",
-    "dependencyTypes": [
-      "npm-dev",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "src-not-to-dev-dep"
-    }
   }
 ]
