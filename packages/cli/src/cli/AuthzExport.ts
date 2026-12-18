@@ -43,6 +43,7 @@ export interface AuthzIrModule {
   canonicalize(ir: unknown): string;
   policyHash(ir: unknown): string;
   validateIR(ir: unknown): Array<{ code: string }>;
+  parsePolicyIR(text: string): unknown;
 }
 
 const AUTHZ_IR = '@spinajs/authz-ir';

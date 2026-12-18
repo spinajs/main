@@ -63,6 +63,8 @@ Every IR has the root type `$global` with one object, `$global:$global`. A role 
 
 `spinajs authz:compile` refuses to write an IR with a diagnostic.
 
+`parsePolicyIR(text)` reads an IR file back: it returns the parsed JSON when its top level is that of `PolicyIR` (exactly its keys, `version: 1`, a known combine algorithm, a principal section of the schema), and `undefined` otherwise. It throws the `SyntaxError` of `JSON.parse` on text that is not JSON. Below the top level it checks nothing, so call `validateIR` next: on a malformed type or binding `validateIR` throws instead of reporting. `spinajs build`, `authz:compile --check` and the compliance access matrix read IR files this way.
+
 ## Related
 
 - [Compiling models](02-compiling-models.md): where each part of the IR comes from.

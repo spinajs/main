@@ -99,6 +99,15 @@ describe('authz:compile', function () {
     expect(process.exitCode).to.equal(1);
   });
 
+  it('--check refuses the compiled policy with a stray top-level key as not a policy IR', async () => {
+    await run({});
+    writeFileSync(file(), JSON.stringify({ ...(JSON.parse(readFileSync(file(), 'utf8')) as PolicyIR), policyHash: 'deadbeef' }));
+    out.length = 0;
+    await run({ check: true });
+    expect(failed('stale (invalid IR: not a policy IR)')).to.equal(true);
+    expect(process.exitCode).to.equal(1);
+  });
+
   it('--record stores the policy version; --record with --live or --check is refused', async () => {
     await run({ record: true });
     const hash = hashLine();
