@@ -72,6 +72,16 @@ export class StoreAuditTrail implements AuditTrail {
     return listAudit(this.config, 'since', {}, { ...query, afterSeq: Math.max(seq, query?.afterSeq ?? seq) }, this.container);
   }
 
+  async *sinceEach(seq: number, query: AuditQuery = {}): AsyncGenerator<AuditPage> {
+    const afterSeq = Math.max(seq, query.afterSeq ?? seq);
+    if (afterSeq > 0 && query.source === undefined) {
+      throw new AuditConfigError(`audit: afterSeq is a position on one connection, and sinceEach reads trail ${quoted(this.config.name)} on every connection its reader walks; pass query.source to resume one of them`);
+    }
+    const limit = pageLimit(query);
+    const reader = await readerOf(this.config, 'sinceEach', this.container);
+    yield* reader.listEach(this.config, { ...query, afterSeq, order: 'asc', limit });
+  }
+
   async forget(subject: AuditSubject, source?: string): Promise<number> {
     const reader = await readerOf(this.config, 'forget', this.container);
     let total = 0;

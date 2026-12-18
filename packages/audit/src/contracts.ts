@@ -330,6 +330,11 @@ export interface AuditTrail {
   of(subject: AuditSubject, query?: AuditQuery): Promise<readonly StoredAuditEvent[]>;
   byTrace(traceId: string, query?: AuditQuery): Promise<readonly StoredAuditEvent[]>;
   since(seq: number, query?: AuditQuery): Promise<readonly StoredAuditEvent[]>;
+  /**
+   * The events after `seq` on every connection the trail's reader walks (`AuditReader.listEach`), page by page; `query.order`
+   * is ignored (asc). A position (`seq`, `query.afterSeq`) belongs to one connection, so it needs `query.source`.
+   */
+  sinceEach(seq: number, query?: AuditQuery): AsyncGenerator<AuditPage>;
   /** Redacts one subject and records an 'erasure' event beside what it redacted (`AuditReader.redactEach`); returns how many events it blanked. */
   forget(subject: AuditSubject, source?: string): Promise<number>;
   /**
