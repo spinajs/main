@@ -6,6 +6,8 @@ import { ArtifactSource, RecordingSource, Replayer } from '@spinajs/replay';
 import { HistoryChangeReader } from '@spinajs/replay-orm';
 
 import * as api from '../src/index.js';
+// Imported after the package: lane L's replay must still be registered before AuthzDecisionReplay.
+import { DbDecisionReplay } from '@spinajs/authz-orm/replay';
 import authzReplay from '../src/config/authz-replay.js';
 import { TEST_CONFIG } from './support/db.js';
 
@@ -62,8 +64,10 @@ describe('the package index', () => {
     expect([layout.entities(), layout.keyOf('authz_rebac_tuple', 'k1'), layout.rowOf('k1'), layout.coverageOf(undefined)]).to.deep.equal([['authz_rebac_tuple'], 'k1', { entity: 'authz_rebac_tuple', id: 'k1' }, ['authz_rebac_tuple']]);
   });
 
-  it('registers the authz replayer, and not yet its DecisionReplay (R-03d does)', () => {
+  it("registers the authz replayer, and its DecisionReplay after lane L's", () => {
     expect(DI.getRegisteredTypes(Replayer) ?? []).to.include(api.AuthzReplayer);
-    expect(DI.getRegisteredTypes(DecisionReplay) ?? []).to.not.include(api.AuthzDecisionReplay);
+    expect(DI.getRegisteredTypes(DecisionReplay) ?? []).to.include(DbDecisionReplay);
+    expect((DI.getRegisteredTypes(DecisionReplay) ?? []).at(-1)).to.equal(api.AuthzDecisionReplay);
+    expect(DI.resolve(DecisionReplay)).to.be.instanceOf(api.AuthzDecisionReplay);
   });
 });

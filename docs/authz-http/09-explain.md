@@ -39,7 +39,7 @@ The trace is the one `AuthzService.explain()` returns for the denied permission 
 
 ### The decisions route
 
-`GET /authz/decisions/:id/explain?format=report|tree` replays the logged decision `:id` (the `decisionId` of a 403) through the registered `DecisionReplay`, which `@spinajs/authz-orm/replay` provides ([Decision replay](../authz-orm/10-decision-replay.md)).
+`GET /authz/decisions/:id/explain?format=report|tree` replays the logged decision `:id` (the `decisionId` of a 403) through the registered `DecisionReplay`: `AuthzDecisionReplay` of `@spinajs/authz-replay`, which replays from the `authz-state` trail, or `DbDecisionReplay` of `@spinajs/authz-orm/replay` in a process that imports only that subpath ([Decision replay](../authz-orm/10-decision-replay.md)).
 
 1. `DecisionsControllerSource` hands `DecisionsController` to http when `authz.http.decisionsRoute.enabled` is exactly `true`, in production too: it replays only decisions that happened, so it cannot probe arbitrary checks. Enabled with no `DecisionReplay` registered, the boot fails with an `AuthzConfigError` naming `@spinajs/authz-orm/replay`.
 2. `DecisionsPolicy` refuses an unauthenticated caller with 401, and one without an unconditional grant of `authz.http.decisionsRoute.permission` (default `authz:replay`) in the access domain with 403. `authz:explain` does not open it.
