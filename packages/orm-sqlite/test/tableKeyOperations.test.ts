@@ -74,7 +74,7 @@ describe('Sqlite - dropUnique() and schemaChangeTransaction()', function () {
     await sql(d, "INSERT INTO teams (id, slug, name) VALUES (1, 'a', 'A'), (2, 'b', 'B')");
     const columns = await read(d, 'PRAGMA table_info(teams)');
 
-    await d.dropUnique('teams', ['slug']);
+    await d.schema().alterTable('teams', (table) => table.dropUnique(['slug']));
 
     expect(await rows(d, 'teams')).to.deep.equal([
       { id: 1, slug: 'a', name: 'A' },
@@ -92,7 +92,7 @@ describe('Sqlite - dropUnique() and schemaChangeTransaction()', function () {
     await sql(d, 'CREATE UNIQUE INDEX teams_slug ON teams (slug)');
     const rebuild = sinon.spy(d, 'rebuildTable');
 
-    await d.dropUnique('teams', ['slug']);
+    await d.schema().alterTable('teams', (table) => table.dropUnique(['slug']));
 
     expect(rebuild.called).to.eq(false);
     expect(await indexNames(d, 'teams')).to.deep.equal([]);
@@ -104,7 +104,7 @@ describe('Sqlite - dropUnique() and schemaChangeTransaction()', function () {
     await sql(d, "INSERT INTO teams (id, slug) VALUES (1, 'a')");
     await sql(d, 'CREATE VIEW teams_v AS SELECT slug FROM teams');
 
-    const refusal = await d.dropUnique('teams', ['slug']).then(
+    const refusal = await d.schema().alterTable('teams', (table) => table.dropUnique(['slug'])).then(
       () => undefined,
       (err: unknown) => err,
     );
@@ -122,7 +122,7 @@ describe('Sqlite - dropUnique() and schemaChangeTransaction()', function () {
     await sql(d, 'CREATE TABLE other (id INTEGER)');
     await sql(d, "CREATE VIEW labels AS SELECT 'teams' AS label FROM other");
 
-    await d.dropUnique('teams', ['slug']);
+    await d.schema().alterTable('teams', (table) => table.dropUnique(['slug']));
     await d.schema().alterTable('teams', (t) => t.string('name', 20).modify());
 
     expect(await indexNames(d, 'teams')).to.deep.equal([]);
@@ -133,10 +133,10 @@ describe('Sqlite - dropUnique() and schemaChangeTransaction()', function () {
     await sql(d, 'CREATE TABLE teams (id INTEGER PRIMARY KEY, slug TEXT UNIQUE, deleted_at TEXT)');
     await sql(d, 'CREATE UNIQUE INDEX teams_live ON teams (slug) WHERE deleted_at IS NULL');
 
-    await d.dropUnique('teams', ['slug']);
+    await d.schema().alterTable('teams', (table) => table.dropUnique(['slug']));
     expect(await indexNames(d, 'teams')).to.deep.equal(['teams_live']);
 
-    await expect(d.dropUnique('teams', ['slug'])).to.be.rejectedWith(OrmException, 'table teams has no unique key over (slug)');
+    await expect(d.schema().alterTable('teams', (table) => table.dropUnique(['slug']))).to.be.rejectedWith(OrmException, 'table teams has no unique key over (slug)');
     expect(await indexNames(d, 'teams')).to.deep.equal(['teams_live']);
   });
 
@@ -144,7 +144,7 @@ describe('Sqlite - dropUnique() and schemaChangeTransaction()', function () {
     const d = await driver();
     await teamsWithGroups(d);
 
-    await d.schemaChangeTransaction(() => d.dropUnique('teams', ['slug']));
+    await d.schemaChangeTransaction(() => d.schema().alterTable('teams', (table) => table.dropUnique(['slug'])).execute());
 
     expect(await rows(d, 'groups')).to.deep.equal([
       { id: 10, team_id: 1 },
@@ -160,7 +160,7 @@ describe('Sqlite - dropUnique() and schemaChangeTransaction()', function () {
 
     await expect(
       d.schemaChangeTransaction(async () => {
-        await d.dropUnique('teams', ['slug']);
+        await d.schema().alterTable('teams', (table) => table.dropUnique(['slug']));
         throw new Error('later step failed');
       }),
     ).to.be.rejectedWith('later step failed');
@@ -196,7 +196,7 @@ describe('Sqlite - dropUnique() and schemaChangeTransaction()', function () {
     await enforcing.disconnect();
 
     const plain = await driver({});
-    const result = await plain.transaction(() => plain.schemaChangeTransaction(() => plain.dropUnique('teams', ['slug']).then(() => 'done')));
+    const result = await plain.transaction(() => plain.schemaChangeTransaction(() => plain.schema().alterTable('teams', (table) => table.dropUnique(['slug'])).execute().then(() => 'done')));
 
     expect(result).to.eq('done');
     expect(await indexNames(plain, 'teams')).to.deep.equal([]);
@@ -245,7 +245,7 @@ describe('Sqlite - dropUnique() and schemaChangeTransaction()', function () {
     const d = await driver({});
     await teamsWithGroups(d);
 
-    expect(await d.schemaChangeTransaction(() => d.dropUnique('teams', ['slug']).then(() => 'done'))).to.eq('done');
+    expect(await d.schemaChangeTransaction(() => d.schema().alterTable('teams', (table) => table.dropUnique(['slug'])).execute().then(() => 'done'))).to.eq('done');
 
     expect(await d.foreignKeysEnforced()).to.eq(false);
   });
@@ -254,7 +254,7 @@ describe('Sqlite - dropUnique() and schemaChangeTransaction()', function () {
     const d = await driver();
     await teamsWithGroups(d);
 
-    await expect(d.transaction(() => d.dropUnique('teams', ['slug']))).to.be.rejectedWith(NotSupported, 'sqlite cannot rebuild teams while foreign keys are enforced: groups references it');
+    await expect(d.transaction(() => d.schema().alterTable('teams', (table) => table.dropUnique(['slug'])).execute())).to.be.rejectedWith(NotSupported, 'sqlite cannot rebuild teams while foreign keys are enforced: groups references it');
 
     expect(await indexNames(d, 'teams')).to.deep.equal(['sqlite_autoindex_teams_1']);
     expect(await rows(d, 'groups')).to.have.length(2);

@@ -226,7 +226,7 @@ await driver.schemaChangeTransaction(async () => {
 | MSSQL | `ALTER TABLE ... DROP CONSTRAINT` for a constraint, `DROP INDEX ... ON` otherwise, in one transaction |
 | SQLite | `DROP INDEX` for a `CREATE UNIQUE INDEX`; a column or table `UNIQUE` by rebuilding the table without it. `schemaChangeTransaction()` turns `PRAGMA foreign_keys` off around the change and checks the keys before the commit; see [SQLite](../orm-sqlite/04-schema-and-ddl.md#drop-a-unique-key) |
 
-The builder hands each drop to the `TableKeyOperations` subclass the driver registers in its container; without one the execution throws `NotSupported` naming the driver class (`driver SqliteOrmDriver cannot drop a unique key`).
+The builder hands each drop to the `TableKeyOperations` subclass the driver registers in its container; without one the execution throws `NotSupported` naming the driver class (`driver MyOrmDriver cannot drop a unique key`).
 
 ### Drop, truncate, clone, exists
 
