@@ -3,7 +3,7 @@ import { Config } from '@spinajs/configuration';
 import { Log, Logger } from '@spinajs/log-common';
 import { ListFromFiles, SCAN_GLOB } from '@spinajs/reflection';
 import { DataValidator } from '@spinajs/validation';
-import { ScheduleNotFound } from '../contract.js';
+import { ScheduleNotFound, ScheduleTenantRequired } from '../contract.js';
 import { getBuiltinDeclarations, getScheduleDeclarations } from '../decorators.js';
 import { resolveSchedulerConfig, ScheduleDefinition, SchedulerConfig } from '../interfaces.js';
 import { buildDefinitions } from './definitions.js';
@@ -109,5 +109,10 @@ export class ScheduleRegistry extends AsyncService {
     const def = this.definitions.get(name);
     if (!def) throw new ScheduleNotFound(name);
     return def;
+  }
+
+  /** Outside a tenant scope a bare name addresses the global instance, which a per-tenant schedule does not have. */
+  public assertGlobalInstance(name: string): void {
+    if (this.find(name)?.tenancy === 'each') throw new ScheduleTenantRequired(name);
   }
 }

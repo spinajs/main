@@ -6,6 +6,7 @@ import { DI } from '@spinajs/di';
 import { MANIFEST, MANIFEST_SETTINGS, registerManifest } from '@spinajs/configuration';
 import { hashManifest, type Manifest } from '@spinajs/manifest';
 
+import { TEST_TOKEN } from './common.js';
 import { startApp, stopApp } from './support/app.js';
 import type { TestApp } from './support/app.js';
 
@@ -23,8 +24,9 @@ interface HealthBody {
   manifest: unknown;
 }
 
-const health = async () => {
-  const res = await app.request().get('/telemetry/health').set('Accept', 'application/json');
+const health = async (token?: string) => {
+  const req = app.request().get('/telemetry/health').set('Accept', 'application/json');
+  const res = token ? await req.set('x-metrics-token', token) : await req;
   expect(res).to.have.status(200);
   return res.body as HealthBody;
 };
@@ -33,7 +35,7 @@ describe('GET /telemetry/health reports the manifest the app booted from', funct
   this.timeout(15000);
 
   before(async () => {
-    app = await startApp();
+    app = await startApp({ rbac: true });
   });
 
   after(async () => {
@@ -65,8 +67,12 @@ describe('GET /telemetry/health reports the manifest the app booted from', funct
       expect((await health()).manifest).to.deep.equal({ mode: 'prefer', hash: hashManifest(manifest) });
     });
 
-    it('keeps the fields it reported before', async () => {
-      const body = await health();
+    it('reports the manifest to an anonymous caller, without the process fields', async () => {
+      expect(await health()).to.deep.equal({ status: 'up', manifest: { mode: 'prefer', hash: hashManifest(manifest) } });
+    });
+
+    it('keeps the fields it reported before for a caller holding telemetry:read', async () => {
+      const body = await health(TEST_TOKEN);
 
       expect(body.status).to.eq('up');
       expect(body.pid).to.eq(process.pid);
