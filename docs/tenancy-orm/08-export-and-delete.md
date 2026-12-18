@@ -184,6 +184,14 @@ write nothing into an export.
   opened without a session, a session issued outside any tenant and one issued across all tenants are not ended by
   this part. A session store of another package that cannot delete by tenant stops the deletion at this part
   (`NotSupported`) until the store implements `deleteByTenant`.
+- `@spinajs/tenancy/tokens` (part `tokens`, order 15; `@spinajs/authn` and a token service such as
+  `@spinajs/authn-token` installed): with it imported, deleting a tenant revokes every live API token bound to it
+  through `revokeTenant` of the registered `TokenService` (`DbTokenService` has it). The rows stay, revoked; the next
+  request with one is refused, at once in this process and, in another, once its validation cache drops the token
+  (`authn.token.cache.ttlSeconds`, sooner with `@spinajs/authn-cache`). A token created outside any tenant and one
+  bound across all tenants are not revoked by this part. Each pass is audited as `token.revoke` with
+  `{ tenant, count }` and the actor `system:tenancy`. A token service without `revokeTenant` stops the deletion at
+  this part (`NotSupported`).
 - `@spinajs/tenancy/idempotency` (part `idempotency`, order 910): the idempotency records claimed in the tenant, stored replies included. A record claimed before the migration `Idempotency_2026_12_02_00_00_00` names no tenant and stays until its TTL, as does the reply of a socket command.
 - `@spinajs/tenancy/queue` (part `outbox`, order 900): every outbox row of a message emitted inside the tenant; an unsent one is dropped, never sent. A row written later for a deleting or deleted tenant is not sent either: the outbox relay asks `TenantQueueHook` before it publishes a row, and drops it. This holds in every process that runs the outbox relay (`queue.outbox.relay`) and imports `@spinajs/tenancy/queue`; a relay process without it sends the row. A relay process that the tenant change bus does not reach may still send such a row for up to `tenancy.registryCacheMs` after the state changed; its consumer refuses it.
 - `@spinajs/tenancy/workflow` (part `workflow`, order 30): the tenant's workflow instances, with their steps and events.
