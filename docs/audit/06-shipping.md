@@ -71,7 +71,7 @@ export async function shipNow() {
 
 ## Reading an archive
 
-`ArchiveAuditReader` reads the archive table on `archiveConnection`. `source` selects the connection the events were buffered on; without one it is the trail's `connection`, resolved to its driver name. Reads are eventually consistent: an event is visible after it was shipped. Order an archive by time (`ArchiveAuditReader.list(trail, filter, 'at')`) when its events came over a queue: `seq` there is arrival order, which competing consumers, an SQS standard queue or a redelivered message do not keep.
+`ArchiveAuditReader` reads the archive table on `archiveConnection`. `source` selects the connection the events were buffered on; without one it is the trail's `connection`, resolved to its driver name. `aboutEach` (and any walk through `AuditReader.listEach`) without a `source` reads every source instead: one `select distinct source` of the sources holding matching events, then the trail's own first, as page `connection` undefined, and the others by name, as page `connection` the source's name. On an archive that several applications share, it returns their events of the person too, as `forgetDataSubject` without a `source` blanks them. Reads are eventually consistent: an event is visible after it was shipped. Order an archive by time (`ArchiveAuditReader.list(trail, filter, 'at')`) when its events came over a queue: `seq` there is arrival order, which competing consumers, an SQS standard queue or a redelivered message do not keep.
 
 Retention of a trail with an archive prunes the archive once, for every source; `forget` is described in [Erasure](08-erasure.md). Call `forget` on a shipping trail outside a transaction.
 
@@ -125,7 +125,7 @@ export async function startAuditService(): Promise<void> {
 
 **Clocks.** An event whose `at` is more than 5 minutes ahead of the receiving service's clock is refused until that clock catches up: it is delayed, or moved to the dead-letter queue past the queue's maximum receive count. Keep the clocks of every application that shares an archive synchronized; erasure on arrival depends on them too ([Erasure](08-erasure.md#a-trail-shipped-through-a-queue)).
 
-**Sources across applications.** The archive files events under the shipping application's driver name. The receiving service maps `default` and its trail's `connection` to its own driver names, so its reads without a `source` find none of the shipped events: pass `source`, the shipping connection's name, to `of`, `byActor`, `since` and the other reads. Retention and `forget` without a `source` cover every source of the archive, so applications that share an archive use subject keys unique among them.
+**Sources across applications.** The archive files events under the shipping application's driver name. The receiving service maps `default` and its trail's `connection` to its own driver names, so its reads without a `source` find none of the shipped events: pass `source`, the shipping connection's name, to `of`, `byActor`, `since` and the other reads. A `source` you pass is resolved like a connection name, so a shipping application's source named like one of the receiving service's connections or aliases (`default`) is read only by `aboutEach` without a `source`, which takes the names the archive holds as they are. `aboutEach`, retention and `forget` without a `source` cover every source of the archive, so applications that share an archive use subject keys unique among them.
 
 ### Signed batches
 

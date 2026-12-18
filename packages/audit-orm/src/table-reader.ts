@@ -152,6 +152,16 @@ export class TableAuditReader extends AuditReader {
     return this.redactSubjectsOn(this.driver(trail, source), trail, type, ids, source);
   }
 
+  /** The sources a table with a source column holds events of `filter` under, in the caller's scope, by name. */
+  protected async sources(trail: TrailConfig, filter: AuditFilter): Promise<string[]> {
+    if (filter.kinds?.length === 0 || filter.actions?.length === 0) return [];
+    const select: Select = this.driver(trail, undefined).select().from(this.table(trail)).columns(['source']).distinct();
+    markScope(select, trail, filter.allScopes);
+    scope(select, filter);
+    span(select, filter);
+    return rowsOf(await select.orderBy('source')).flatMap((r) => (typeof r.source === 'string' ? [r.source] : []));
+  }
+
   private walksConnections(trail: TrailConfig): boolean {
     return !this.hasSourceColumn() && this.table(trail) === trail.table && this.driver(trail, undefined) === findConnection(trail.connection);
   }
