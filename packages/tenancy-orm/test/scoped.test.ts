@@ -3,7 +3,7 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { InvalidOperation, NotSupported } from '@spinajs/exceptions';
 import { Orm, SelectQueryBuilder } from '@spinajs/orm';
-import type { OrmDriver, QueryBuilder } from '@spinajs/orm';
+import type { BuilderContext, OrmDriver } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 import { bootApp } from './support/app.js';
 import { Invoice } from './support/models.js';
@@ -15,7 +15,7 @@ const expect = chai.expect;
 
 type Row = Record<string, unknown>;
 
-const scoped = <T extends QueryBuilder>(query: T): T => {
+const scoped = <T extends { Context: BuilderContext }>(query: T): T => {
   query.Context.scopedBy = 'tenant_id';
   return query;
 };
