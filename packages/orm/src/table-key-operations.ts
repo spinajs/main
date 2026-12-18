@@ -2,7 +2,7 @@ import { NewInstance } from '@spinajs/di';
 import type { OrmDriver } from './driver.js';
 
 /**
- * Unique keys of one connection's tables. The transaction lives here too: on an engine that drops a key by rebuilding the
+ * Unique keys of one connection's tables: executes the `dropUnique()` of an `alterTable()`. The transaction lives here too: on an engine that drops a key by rebuilding the
  * table, the rebuild needs foreign keys handled around it.
  */
 @NewInstance()

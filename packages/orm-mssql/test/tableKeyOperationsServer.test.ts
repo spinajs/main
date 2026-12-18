@@ -51,7 +51,7 @@ describe('mssql dropUnique() (statements)', () => {
   it('drops a constraint with ALTER TABLE and an index with DROP INDEX in the connection schema, and leaves the filtered index', async () => {
     const driver = await DI.child().resolve(RecordingMsSqlDriver, [{ Name: 'mssql-keys', Driver: 'orm-driver-mssql', Database: 'own', Options: { Schema: 'app' } }]);
 
-    await driver.dropUnique('t', ['slug']);
+    await driver.schema().alterTable('t', (table) => table.dropUnique(['slug']));
 
     expect(driver.statements.filter(([stmt]) => !stmt.startsWith('SELECT')).map(([stmt]) => stmt)).to.deep.equal(['ALTER TABLE [app].[t] DROP CONSTRAINT [UQ__t__32DD1E4C]', 'DROP INDEX [ix] ON [app].[t]']);
     expect(driver.statements.filter(([stmt]) => stmt.includes('sys.key_constraints')).map(([, params]) => params)).to.deep.equal([
@@ -137,42 +137,42 @@ describe('mssql dropUnique() (live server)', function () {
   });
 
   it('drops the constraint of a unique column', async () => {
-    await connection().dropUnique('tk_column', ['slug']);
+    await connection().schema().alterTable('tk_column', (table) => table.dropUnique(['slug']));
 
     expect(await uniqueNames('tk_column')).to.deep.equal([]);
     await run(DATABASE, "INSERT INTO [tk_column] ([slug]) VALUES ('same'), ('same')");
   });
 
   it('drops a composite unique index over the columns in order, and refuses them out of order', async () => {
-    await expect(connection().dropUnique('tk_composite', ['b', 'a'])).to.be.rejectedWith(OrmException, 'table tk_composite has no unique key over (b, a)');
+    await expect(connection().schema().alterTable('tk_composite', (table) => table.dropUnique(['b', 'a']))).to.be.rejectedWith(OrmException, 'table tk_composite has no unique key over (b, a)');
     expect(await uniqueNames('tk_composite')).to.deep.equal(['tk_composite_ab']);
 
-    await connection().dropUnique('tk_composite', ['a', 'b']);
+    await connection().schema().alterTable('tk_composite', (table) => table.dropUnique(['a', 'b']));
     expect(await uniqueNames('tk_composite')).to.deep.equal([]);
   });
 
   it('never drops the primary key', async () => {
-    await expect(connection().dropUnique('tk_primary', ['id'])).to.be.rejectedWith(OrmException, 'table tk_primary has no unique key over (id)');
+    await expect(connection().schema().alterTable('tk_primary', (table) => table.dropUnique(['id']))).to.be.rejectedWith(OrmException, 'table tk_primary has no unique key over (id)');
   });
 
   it('drops both a constraint and an extra unique index over the same column', async () => {
     expect(await uniqueNames('tk_both')).to.have.length(2);
 
-    await connection().dropUnique('tk_both', ['slug']);
+    await connection().schema().alterTable('tk_both', (table) => table.dropUnique(['slug']));
 
     expect(await uniqueNames('tk_both')).to.deep.equal([]);
   });
 
   it('leaves a filtered unique index, and refuses when it is the only key', async () => {
-    await connection().dropUnique('tk_partial', ['slug']);
+    await connection().schema().alterTable('tk_partial', (table) => table.dropUnique(['slug']));
     expect(await uniqueNames('tk_partial')).to.deep.equal(['tk_partial_live']);
 
-    await expect(connection().dropUnique('tk_partial', ['slug'])).to.be.rejectedWith(OrmException, 'table tk_partial has no unique key over (slug)');
+    await expect(connection().schema().alterTable('tk_partial', (table) => table.dropUnique(['slug']))).to.be.rejectedWith(OrmException, 'table tk_partial has no unique key over (slug)');
     expect(await uniqueNames('tk_partial')).to.deep.equal(['tk_partial_live']);
   });
 
   it('changes nothing when it refuses', async () => {
-    await expect(connection().dropUnique('tk_refused', ['code'])).to.be.rejectedWith(OrmException, 'table tk_refused has no unique key over (code)');
+    await expect(connection().schema().alterTable('tk_refused', (table) => table.dropUnique(['code']))).to.be.rejectedWith(OrmException, 'table tk_refused has no unique key over (code)');
 
     expect(await uniqueNames('tk_refused')).to.deep.equal(['tk_refused_slug_key']);
   });
@@ -181,8 +181,8 @@ describe('mssql dropUnique() (live server)', function () {
     const indexes = async () => ((await connection().tableIndexes?.('tk_other')) ?? []).map((i) => i.name).sort();
     const before = await indexes();
 
-    await expect(connection().dropUnique('tk_other', ['slug'])).to.be.rejectedWith(OrmException, 'table tk_other has no unique key over (slug)');
-    await expect(connection().dropUnique('tk_other', ['code', 'slug'])).to.be.rejectedWith(OrmException, 'table tk_other has no unique key over (code, slug)');
+    await expect(connection().schema().alterTable('tk_other', (table) => table.dropUnique(['slug']))).to.be.rejectedWith(OrmException, 'table tk_other has no unique key over (slug)');
+    await expect(connection().schema().alterTable('tk_other', (table) => table.dropUnique(['code', 'slug']))).to.be.rejectedWith(OrmException, 'table tk_other has no unique key over (code, slug)');
 
     expect(await indexes()).to.deep.equal(before);
   });

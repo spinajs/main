@@ -29,7 +29,7 @@ describe('postgres integration - dropUnique()', function () {
     });
     expect(await uniqueNames('tk_column')).to.deep.equal(['tk_column_slug_key']);
 
-    await suite.driver.dropUnique('tk_column', ['slug']);
+    await suite.driver.schema().alterTable('tk_column', (table) => table.dropUnique(['slug']));
 
     expect(await uniqueNames('tk_column')).to.deep.equal([]);
     await suite.raw("INSERT INTO tk_column (slug) VALUES ('same'), ('same')");
@@ -39,17 +39,17 @@ describe('postgres integration - dropUnique()', function () {
     await suite.raw('CREATE TABLE tk_composite (id serial PRIMARY KEY, a int, b int)');
     await suite.raw('CREATE UNIQUE INDEX tk_composite_ab ON tk_composite (a, b)');
 
-    await expect(suite.driver.dropUnique('tk_composite', ['b', 'a'])).to.be.rejectedWith(OrmException, 'table tk_composite has no unique key over (b, a)');
+    await expect(suite.driver.schema().alterTable('tk_composite', (table) => table.dropUnique(['b', 'a']))).to.be.rejectedWith(OrmException, 'table tk_composite has no unique key over (b, a)');
     expect(await uniqueNames('tk_composite')).to.deep.equal(['tk_composite_ab']);
 
-    await suite.driver.dropUnique('tk_composite', ['a', 'b']);
+    await suite.driver.schema().alterTable('tk_composite', (table) => table.dropUnique(['a', 'b']));
     expect(await uniqueNames('tk_composite')).to.deep.equal([]);
   });
 
   it('never drops the primary key', async () => {
     await suite.raw('CREATE TABLE tk_primary (id int PRIMARY KEY)');
 
-    await expect(suite.driver.dropUnique('tk_primary', ['id'])).to.be.rejectedWith(OrmException, 'table tk_primary has no unique key over (id)');
+    await expect(suite.driver.schema().alterTable('tk_primary', (table) => table.dropUnique(['id']))).to.be.rejectedWith(OrmException, 'table tk_primary has no unique key over (id)');
     expect((await suite.driver.tableIndexes('tk_primary')).filter((i) => i.primary)).to.have.length(1);
   });
 
@@ -58,7 +58,7 @@ describe('postgres integration - dropUnique()', function () {
     await suite.raw('CREATE UNIQUE INDEX tk_both_slug_extra ON tk_both (slug)');
     expect(await uniqueNames('tk_both')).to.deep.equal(['tk_both_slug_extra', 'tk_both_slug_key']);
 
-    await suite.driver.dropUnique('tk_both', ['slug']);
+    await suite.driver.schema().alterTable('tk_both', (table) => table.dropUnique(['slug']));
 
     expect(await uniqueNames('tk_both')).to.deep.equal([]);
   });
@@ -67,17 +67,17 @@ describe('postgres integration - dropUnique()', function () {
     await suite.raw('CREATE TABLE tk_partial (id serial PRIMARY KEY, slug text UNIQUE, deleted_at timestamptz)');
     await suite.raw('CREATE UNIQUE INDEX tk_partial_live ON tk_partial (slug) WHERE deleted_at IS NULL');
 
-    await suite.driver.dropUnique('tk_partial', ['slug']);
+    await suite.driver.schema().alterTable('tk_partial', (table) => table.dropUnique(['slug']));
     expect(await uniqueNames('tk_partial')).to.deep.equal(['tk_partial_live']);
 
-    await expect(suite.driver.dropUnique('tk_partial', ['slug'])).to.be.rejectedWith(OrmException, 'table tk_partial has no unique key over (slug)');
+    await expect(suite.driver.schema().alterTable('tk_partial', (table) => table.dropUnique(['slug']))).to.be.rejectedWith(OrmException, 'table tk_partial has no unique key over (slug)');
     expect(await uniqueNames('tk_partial')).to.deep.equal(['tk_partial_live']);
   });
 
   it('changes nothing when it refuses', async () => {
     await suite.raw('CREATE TABLE tk_refused (id serial PRIMARY KEY, slug text UNIQUE, code text)');
 
-    await expect(suite.driver.dropUnique('tk_refused', ['code'])).to.be.rejectedWith(OrmException, 'table tk_refused has no unique key over (code)');
+    await expect(suite.driver.schema().alterTable('tk_refused', (table) => table.dropUnique(['code']))).to.be.rejectedWith(OrmException, 'table tk_refused has no unique key over (code)');
 
     expect(await uniqueNames('tk_refused')).to.deep.equal(['tk_refused_slug_key']);
   });
@@ -89,8 +89,8 @@ describe('postgres integration - dropUnique()', function () {
     await suite.raw('CREATE UNIQUE INDEX tk_other_code ON tk_other (code)');
     const before = (await suite.driver.tableIndexes('tk_other')).map((i) => i.name).sort();
 
-    await expect(suite.driver.dropUnique('tk_other', ['slug'])).to.be.rejectedWith(OrmException, 'table tk_other has no unique key over (slug)');
-    await expect(suite.driver.dropUnique('tk_other', ['code', 'slug'])).to.be.rejectedWith(OrmException, 'table tk_other has no unique key over (code, slug)');
+    await expect(suite.driver.schema().alterTable('tk_other', (table) => table.dropUnique(['slug']))).to.be.rejectedWith(OrmException, 'table tk_other has no unique key over (slug)');
+    await expect(suite.driver.schema().alterTable('tk_other', (table) => table.dropUnique(['code', 'slug']))).to.be.rejectedWith(OrmException, 'table tk_other has no unique key over (code, slug)');
 
     expect((await suite.driver.tableIndexes('tk_other')).map((i) => i.name).sort()).to.deep.equal(before);
   });
@@ -100,7 +100,7 @@ describe('postgres integration - dropUnique()', function () {
     await suite.raw('CREATE TABLE tk_atomic_ref (id serial PRIMARY KEY, slug text REFERENCES tk_atomic (slug))');
     await suite.raw('CREATE UNIQUE INDEX tk_atomic_slug_extra ON tk_atomic (slug)');
 
-    await expect(suite.driver.dropUnique('tk_atomic', ['slug'])).to.be.rejected;
+    await expect(suite.driver.schema().alterTable('tk_atomic', (table) => table.dropUnique(['slug']))).to.be.rejected;
 
     expect(await uniqueNames('tk_atomic')).to.deep.equal(['tk_atomic_slug_extra', 'tk_atomic_slug_key']);
   });

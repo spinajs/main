@@ -453,23 +453,10 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
     return this.Container.resolve(SchemaOperations, [this]);
   }
 
-  /** Drops every unique key over exactly `columns`, in that order, except the primary key and partial indexes; see `TableKeyOperations.dropUnique()`. */
-  public async dropUnique(table: string, columns: readonly string[]): Promise<void> {
-    await this.tableKeyOperations().dropUnique(table, columns);
-  }
-
   /** A transaction in which a schema change may rebuild a table other tables reference; a plain `transaction()` on a driver that registers no `TableKeyOperations`. */
   public schemaChangeTransaction<R>(run: () => Promise<R>): Promise<R> {
     if (!this.Container?.hasRegistered(TableKeyOperations)) return this.transaction(() => run());
-    return this.tableKeyOperations().schemaChangeTransaction(run);
-  }
-
-  protected tableKeyOperations(): TableKeyOperations {
-    if (!this.Container?.hasRegistered(TableKeyOperations)) {
-      throw new NotSupported(`driver ${this.constructor.name} cannot drop a unique key`);
-    }
-
-    return this.Container.resolve(TableKeyOperations, [this]);
+    return this.Container.resolve(TableKeyOperations, [this]).schemaChangeTransaction(run);
   }
 
   /** The table's foreign keys, one entry per column. Absent on a driver that cannot read them. */
