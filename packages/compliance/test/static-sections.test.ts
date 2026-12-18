@@ -6,8 +6,11 @@ import { InvalidArgument } from '@spinajs/exceptions';
 import { dataMap } from '@spinajs/manifest';
 import type { ModelEntry } from '@spinajs/manifest';
 
-import { AccessMatrixSource, EntryPointsSource, EvidenceSource, collectEvidence, manifestPolicy } from '../src/index.js';
+import * as compliance from '../src/index.js';
+import { EvidenceSource, collectEvidence } from '../src/index.js';
 import type { EvidenceBundle } from '../src/index.js';
+import { AccessMatrixSource, manifestPolicy } from '../src/sections/access-matrix.js';
+import { EntryPointsSource } from '../src/sections/entry-points.js';
 import { authzSection, manifestWith, src, twoRoleIR, withPolicy } from './fixtures/manifest.js';
 
 const window = { from: new Date('2026-10-01T00:00:00Z'), to: new Date('2026-12-31T23:59:59Z') };
@@ -148,5 +151,11 @@ describe('static evidence sections', () => {
         (e: unknown) => expect(e).to.be.instanceOf(Error).with.property('message', 'backup report unreadable'),
       );
     }));
+  });
+
+  // The sources register themselves with DI; an application adds its own by extending EvidenceSource, never a built-in one.
+  it('exports EvidenceSource, collectEvidence, the controls and writeEvidence, and none of the built-in sources or their helpers', () => {
+    expect(Object.keys(compliance).sort()).to.deep.equal(['CONTROL_MAP', 'EvidenceSource', 'collectEvidence', 'controlsOf', 'writeEvidence']);
+    expect(DI.resolve(Array.ofType(EvidenceSource))).to.have.length(8);
   });
 });
