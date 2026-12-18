@@ -59,8 +59,9 @@ npx spinajs migrate-up
 The migration is named `TenantRls_<yyyy_MM_dd_HH_mm_ss>` (with `_<connection>` when several connections have such
 tables) and runs on the models' connection. The command boots the Orm without the migration check, so it runs before
 `migrate-up` too: with the migration of a new model's table, or the one its previous run wrote, still pending. It
-refuses a table with `rls` on a connection that is not PostgreSQL or PGlite, and writes nothing then. It never replaces
-a file: a second run in the same second stops with "already exists"; run it again.
+refuses a table with `rls` on a connection whose driver has no row level security (PostgreSQL and PGlite have it), and
+writes nothing then. It never replaces a file: a second run in the same second stops with "already exists"; run it
+again.
 
 Run it again after adding a model: each migration drops and re-creates the two tenant policies of every table it lists.
 
@@ -150,8 +151,8 @@ runs as that role, while the kit reads and resets the tables as the connecting u
 | `TenantSessionSettings` | The `ConnectionSessionSettings` that sends `spina.tenant` and `spina.tenant_all` |
 | `sendsTenantSettings(driver)` | `true` for a PostgreSQL or PGlite connection that holds a tenant model with `rls`, and for its read replicas |
 | `tenantRlsTables()` | The tables, tenant columns and connections `tenant:rls` covers |
-| `generateTenantRls(tables, { bypassRole })` | The `up` and `down` statements of those tables |
-| `tenantRlsStatements(table, { bypassRole })` | The statements of one table |
+| `generateTenantRls(driver, tables, { bypassRole })` | The `up` and `down` statements of those tables, written by the connection's `driver` |
+| `tenantRlsStatements(driver, table, { bypassRole })` | The statements of one table |
 | `tenantRlsMigrationSource(output, className, connection)` | The migration file `tenant:rls` writes |
 | `TENANT_RLS_SETTINGS`, `TENANT_ISOLATION_POLICY`, `TENANT_OPEN_POLICY` | The setting and policy names |
 

@@ -74,6 +74,7 @@ function rlsSuite(title: string, boot: (declare: (models: TestTenantModels) => v
       rls = booted;
       if (booted === undefined) return this.skip();
       const policies = generateTenantRls(
+        booted.driver,
         tenantRlsTables().filter((t) => t.connection === 'rls'),
         { bypassRole: booted.appRole },
       );
@@ -232,7 +233,7 @@ function rlsSuite(title: string, boot: (declare: (models: TestTenantModels) => v
 
     it('fails the migration at CREATE POLICY for a tenant column that is not text', async () => {
       await app().sql(`CREATE TABLE "rls_uuid" ("tenant_id" uuid NOT NULL)`);
-      const statements = generateTenantRls([{ table: 'rls_uuid', column: 'tenant_id', connection: 'rls' }]).up;
+      const statements = generateTenantRls(app().driver, [{ table: 'rls_uuid', column: 'tenant_id', connection: 'rls' }]).up;
       const run = async (): Promise<void> => {
         for (const statement of statements) await app().sql(statement);
       };
@@ -244,7 +245,7 @@ function rlsSuite(title: string, boot: (declare: (models: TestTenantModels) => v
       const names = ['rls_down_plain', 'rls_down_shared'];
       for (const table of names) await app().sql(`CREATE TABLE "${table}" ("tenant_id" varchar(64) NOT NULL)`);
       const tables = names.map((table) => ({ table, column: 'tenant_id', connection: 'rls' }));
-      const source = tenantRlsMigrationSource(generateTenantRls(tables, { bypassRole: appRole }), 'TenantRls_2026_11_26_00_00_00', 'rls');
+      const source = tenantRlsMigrationSource(generateTenantRls(driver, tables, { bypassRole: appRole }), 'TenantRls_2026_11_26_00_00_00', 'rls');
       const apply = async (list: 'UP' | 'DOWN'): Promise<void> => {
         for (const statement of statementsOf(source, list)) await driver.schema().raw(statement);
       };
