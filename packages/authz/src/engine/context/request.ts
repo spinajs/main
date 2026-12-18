@@ -1,8 +1,7 @@
 import { AuthzConfigError } from '../../contracts/errors.js';
 import type { DecisionRequest, TraceStep } from '../../contracts/decision.js';
 import type { PermissionDef } from '../../contracts/permission.js';
-import type { ResourceRef, ResourceType } from '../../contracts/principal.js';
-import type { RelationResolver } from '../../contracts/adapter.js';
+import type { ResourceRef } from '../../contracts/principal.js';
 import { isObject } from '../internal/util.js';
 import type { Engine, Parties, Run } from '../types.js';
 import { CORE } from '../types.js';
@@ -12,6 +11,7 @@ import type { SubjectEnv } from '../evaluate.js';
 import { contextCacheKey, detachingOnThrow } from '../support/misc.js';
 import { hostFor } from './host.js';
 import { requireRef } from './late-type.js';
+import { relation } from './relation.js';
 import { ancestorsOf } from './scope.js';
 
 export function requestOf(engine: Engine, parties: Parties, def: PermissionDef, ref: ResourceRef, subject: unknown, env: unknown, instant: Date, explain: boolean, fresh: boolean, consistency?: DecisionRequest['consistency']): DecisionRequest {
@@ -27,10 +27,6 @@ export function requestOf(engine: Engine, parties: Parties, def: PermissionDef, 
 export function envOf(engine: Engine, env: unknown, instant: Date): Readonly<Record<string, unknown>> {
   if (env !== undefined && (!isObject(env) || Array.isArray(env))) throw new AuthzConfigError(`${engine.where}: env must be an object`);
   return Object.freeze({ ...env, now: new Date(instant.getTime()) });
-}
-
-export function relation(engine: Engine, type: ResourceType, name: string): RelationResolver | undefined {
-  return engine.relationIndex.get(`${type}\u0000${name}`);
 }
 
 /** `cores` gets the env's context. */
