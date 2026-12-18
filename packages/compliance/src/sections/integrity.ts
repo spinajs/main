@@ -1,9 +1,36 @@
-import type { AuditVerifyReport } from '@spinajs/audit';
 import { Injectable } from '@spinajs/di';
 
 import { EvidenceSource } from '../bundle.js';
 import type { EvidenceOptions, EvidenceSection, EvidenceWindow } from '../bundle.js';
 import { MISSING_AUDIT, auditModule } from './trails.js';
+
+interface SeqRange {
+  readonly fromSeq: number;
+  readonly toSeq: number;
+}
+
+/**
+ * `AuditVerifyReport` of `@spinajs/audit`, copied so that these declarations do not import the optional peer. `collect`
+ * assigns `verify()`'s report to it, so a change in audit's report that drops or retypes a field fails the build here.
+ */
+interface VerifyReport {
+  readonly trail: string;
+  readonly connection: string;
+  readonly table: string;
+  readonly seals: number;
+  readonly intact: number;
+  readonly redacted: number;
+  readonly prunedSeals: number;
+  readonly tampered: (SeqRange & { readonly seq: number; readonly reason: 'payload' | 'seal' | 'count' | 'chain' }) | undefined;
+  readonly unverifiable: (SeqRange & { readonly keyId: string }) | undefined;
+  readonly keylessHead: boolean;
+  readonly unsealed: number;
+  readonly staleUnsealed: number;
+  readonly head: { readonly toSeq: number; readonly hash: string } | undefined;
+  readonly uncovered: readonly (SeqRange & { readonly seq: number; readonly reason: 'late' | 'pruned' })[];
+  readonly unexplainedRedactions: readonly number[];
+  readonly earlyPrunes: readonly SeqRange[];
+}
 
 interface Verdict {
   readonly trail: string;
@@ -18,7 +45,7 @@ export type TrailIntegrity =
   | { readonly trail: string; readonly sealed: false }
   | { readonly trail: string; readonly sealed: true; readonly verified: false; readonly reason: string }
   | Verdict
-  | (Verdict & { readonly intact: number; readonly redacted: number; readonly unsealed: number; readonly keylessHead: boolean; readonly staleUnsealed: number; readonly unexplainedRedactions: number; readonly earlyPrunes: number; readonly report: AuditVerifyReport });
+  | (Verdict & { readonly intact: number; readonly redacted: number; readonly unsealed: number; readonly keylessHead: boolean; readonly staleUnsealed: number; readonly unexplainedRedactions: number; readonly earlyPrunes: number; readonly report: VerifyReport });
 
 /**
  * Whether the audit log is whole: `verify()` of every sealed trail, run now over the whole chain, not only the window.
@@ -41,7 +68,7 @@ export class IntegritySource extends EvidenceSource {
         continue;
       }
       try {
-        const report = await trail.verify();
+        const report: VerifyReport = await trail.verify();
         const verdict: Verdict = { trail: name, sealed: true, verified: true, tampered: report.tampered !== undefined, complete: report.tampered === undefined && report.unverifiable === undefined };
         rows.push(
           options.scope === 'current'

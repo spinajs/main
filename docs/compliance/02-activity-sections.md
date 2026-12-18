@@ -58,7 +58,7 @@ Whether the log is whole: `verify()` of every sealed trail, run over the whole c
 | Row | Meaning |
 | --- | --- |
 | `{ sealed: false }` | The trail has `integrity: 'none'`: nothing to verify. |
-| `{ sealed: true, verified: true, tampered, complete, intact, redacted, unsealed, keylessHead, staleUnsealed, unexplainedRedactions, earlyPrunes, report }` | The seals were recomputed. `tampered` is true when one did not match. `complete` is false when verification stopped before the end of the chain: at a mismatch, or at a seal whose key is not configured here (`report.unverifiable`). `unexplainedRedactions` and `earlyPrunes` count the report's lists; `report` is the full `AuditVerifyReport`. |
+| `{ sealed: true, verified: true, tampered, complete, intact, redacted, unsealed, keylessHead, staleUnsealed, unexplainedRedactions, earlyPrunes, report }` | The seals were recomputed. `tampered` is true when one did not match. `complete` is false when verification stopped before the end of the chain: at a mismatch, or at a seal whose key is not configured here (`report.unverifiable`). `unexplainedRedactions` and `earlyPrunes` count the report's lists; `report` is the full `AuditVerifyReport`, typed by a copy in compliance, so its declarations load without `@spinajs/audit`. |
 | `{ sealed: true, verified: true, tampered, complete }` | The same verdict with scope `'current'`. |
 | `{ sealed: true, verified: false, reason }` | The trail is sealed, but it cannot be verified here: its reader cannot verify (`AuditNotSupported`), or its store is not registered (`AuditConfigError`). The bundle is still written. |
 
