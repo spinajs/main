@@ -150,8 +150,9 @@ those in `privacy.audit.keep`, oldest first:
 - A table trail is read on its own connection and on every boot connection that holds its table, because
   transactional events sit on the connection of each audited write. Connections opened later, per tenant, are not read.
 - A trail that cannot be read by data subject is listed in `unavailable` with the reason: one whose `mask` or `omit`
-  lists `dataSubject`, one that hashes it without `audit.hashKey.secret`, and one whose store has no reader. Any other
-  read error fails the export.
+  lists `dataSubject`, one that hashes it without `audit.hashKey.secret`, and one whose store has no reader. The first
+  two are told from the trail's configuration. Any other read error fails the export, among them a trail whose `store`
+  names no registered `AuditStore`.
 - Each event loses `origin`, the client address. Its `actor` and `onBehalfOf` become `'other'` unless they are the
   person's own principal: the staff and other users on the person's events are not handed over (GDPR Art. 15(4)).
   Blanked events are included as they are stored, with `redacted: true`.
