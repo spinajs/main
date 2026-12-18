@@ -79,7 +79,7 @@ export async function checkBilling(loggedHead: { toSeq: number; hash: string }):
 }
 ```
 
-`verify(source?, pinned?)` walks the seal chain of the trail's table on `source` (default the trail's connection; for an archive, the archive connection, where `source` does not narrow the chain) and stops at the first seal or event that does not match. A table trail sealed on several connections is verified one connection per call; `spinajs audit:verify` without `--source` calls it for each. It refuses to run inside an open transaction.
+`verify(source?, pinned?)` walks the seal chain of the trail's table on `source` (default the trail's connection; for an archive, the archive connection, where `source` does not narrow the chain) and stops at the first seal or event that does not match. A table trail sealed on several connections is verified one connection per call; `verifyEach()` verifies every connection that holds the trail's table, the trail's own first, and yields `{ connection, report }` for each (`connection` undefined for the trail's own; it takes no pinned head, which belongs to one chain). `spinajs audit:verify` without `--source` calls `verify` for each. It refuses to run inside an open transaction.
 
 | Report field | Meaning |
 | --- | --- |

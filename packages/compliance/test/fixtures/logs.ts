@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { AuditStore, trailConfig } from '@spinajs/audit';
-import type { AuditEvent, AuditFilter, AuditVerifyReport, StoredAuditEvent, TrailConfig } from '@spinajs/audit';
+import { AuditNotSupported, AuditStore, AuditWriteFailed, trailConfig } from '@spinajs/audit';
+import type { AuditEvent, AuditFilter, AuditVerification, AuditVerifyReport, StoredAuditEvent, TrailConfig } from '@spinajs/audit';
 import { MemoryAuditReader, MemoryAuditStore } from '@spinajs/audit/testing';
 import { DecisionLogReader } from '@spinajs/authz';
 import type { DecisionLogQuery, DecisionLogSummary, DecisionRecord } from '@spinajs/authz';
@@ -31,6 +31,9 @@ function confined<T>(rows: readonly T[], tenantOf: (row: T) => string | undefine
 
 export const REPORT: AuditVerifyReport = { trail: 'sealed', connection: 'default', table: 'audit_sealed', seals: 2, intact: 7, redacted: 1, prunedSeals: 0, tampered: undefined, unverifiable: undefined, keylessHead: false, unsealed: 3, staleUnsealed: 0, head: { toSeq: 8, hash: 'h' }, uncovered: [], unexplainedRedactions: [], earlyPrunes: [] };
 
+/** Trail `spread` on its second connection: a row there was edited. */
+export const SPREAD_ORDERS: AuditVerifyReport = { ...REPORT, trail: 'spread', connection: 'orders', intact: 1, tampered: { seq: 2, reason: 'payload', fromSeq: 1, toSeq: 4 } };
+
 /** Verify reports by trail name; any other sealed trail verifies as `REPORT`. */
 export const REPORTS: Record<string, AuditVerifyReport> = {
   stopped: { ...REPORT, trail: 'stopped', table: 'audit_stopped', unverifiable: { keyId: 'k2', fromSeq: 9, toSeq: 12 }, staleUnsealed: 2, unexplainedRedactions: [5], earlyPrunes: [{ fromSeq: 1, toSeq: 4 }] },
@@ -44,6 +47,15 @@ class ScopedReader extends MemoryAuditReader {
 
   verify(trail: TrailConfig): Promise<AuditVerifyReport> {
     return Promise.resolve(REPORTS[trail.name] ?? REPORT);
+  }
+
+  /** Trail `spread` also holds its table on connection `orders`, where a row was tampered with; `walled` fails before its first verdict, `cut` after it, `hollow` verifies no connection. */
+  override async *verifyEach(trail: TrailConfig): AsyncGenerator<AuditVerification> {
+    if (trail.name === 'hollow') return;
+    if (trail.name === 'walled') throw new AuditWriteFailed('audit: a verification on trail "walled" could not look for table audit_walled on connection "orders", so nothing was verified: catalog refused');
+    yield { connection: undefined, report: await this.verify(trail) };
+    if (trail.name === 'spread') yield { connection: 'orders', report: SPREAD_ORDERS };
+    if (trail.name === 'cut') throw new AuditNotSupported('audit: connection orders cannot be verified');
   }
 }
 
