@@ -35,9 +35,10 @@ and `group` and stops.
 ## The migration
 
 `TeamsTenancy_2026_12_01_00_00_00` (connection `default`, registered by the entry) adds a nullable `tenant_id` to the
-four tables, indexes it, and replaces the unique `teams.slug` with a unique `(tenant_id, slug)`; on sqlite it rebuilds
-`teams`. It cannot be undone. Teams that existed before belong to no tenant and are seen by none; give them their
-tenant with one statement per tenant, for example:
+four tables, indexes it, and replaces the unique `teams.slug` with a unique `(tenant_id, slug)`. It drops the unique
+key over `teams.slug` with the schema builder (`alterTable('teams', (t) => t.dropUnique(['slug']))`), whatever the
+database named it; on sqlite the driver rebuilds `teams` for that. It cannot be undone. Teams that existed before belong to no tenant and are
+seen by none; give them their tenant with one statement per tenant, for example:
 
 ```sql
 UPDATE teams SET tenant_id = 'acme' WHERE tenant_id IS NULL;
@@ -56,16 +57,15 @@ below a team.
 The column is nullable because teams writes rows as model instances; the tenancy middleware sets it on every insert,
 and no statement can change it afterwards.
 
-The migration runs outside the transaction the migration service may wrap it in (`transaction = false`) and opens
-its own: sqlite ignores `PRAGMA foreign_keys` inside a transaction, and the rebuild of `teams` drops a table that
-`groups` references. When the connection enforces foreign keys, the migration turns them off around its transaction
-and back on after it, also when it fails. If any statement fails, nothing changes.
+The migration runs outside the transaction the migration service may wrap it in (`transaction = false`) and makes
+its changes in `connection.schemaChangeTransaction()`, which on sqlite turns enforced foreign keys off around the
+rebuild of `teams` and checks them before the commit. If any statement fails, nothing changes, except on MySQL, which
+commits each schema statement: there the statements before the failing one stay, and you finish or undo them by hand.
 
-On sqlite the rebuild keeps only the columns and indexes `@spinajs/teams` creates. Your app may have added a column, an
-index or a trigger to `teams`, or a view or a trigger elsewhere that names `teams`. Then the migration refuses with
-`NotSupported` and names them, before it changes anything: drop them first and create them again after it, or rebuild
-the table by hand. On PostgreSQL and SQL Server it fails when `teams.slug` has no
-unique constraint where `@spinajs/teams` puts it.
+On sqlite the rebuild keeps the columns, indexes and triggers your app added to `teams`. A view, or a trigger of
+another table, that names `teams` makes the rebuild fail: the migration then throws `NotSupported` naming them and
+changes nothing. Drop them first and create them again after it. On every engine it fails first, changing nothing,
+when `teams` has no unique key over `slug`.
 
 ## Joining a team joins its tenant
 
