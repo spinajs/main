@@ -1,12 +1,14 @@
 import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
+import sinon from 'sinon';
 import { DI } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
-import { executeSql, sql } from '@spinajs/orm';
+import { executeSql, extractModelDescriptor, sql } from '@spinajs/orm';
 import type { SqlFragment } from '@spinajs/orm';
 
-import { TenantSessionSettings, generateTenantRls, tenantRlsMigrationSource, tenantRlsTables } from '../src/index.js';
+import { TenantSessionSettings, generateTenantRls, sendsTenantSettings, tenantRlsMigrationSource, tenantRlsTables } from '../src/index.js';
+import { Ledger } from './support/models.js';
 import { actingAs, bootPostgresRlsApp, bootRlsApp } from './support/rls-app.js';
 import type { RlsApp } from './support/rls-app.js';
 import { RlsInvoice, RlsMemo, RlsPlaced, declareRlsModels, forgetRlsModels } from './support/rls-models.js';
@@ -328,3 +330,49 @@ function pooledClients(app: () => RlsApp): void {
 
 rlsSuite('PGlite', bootRlsApp);
 rlsSuite('PostgreSQL', bootPostgresRlsApp, pooledClients);
+
+describe('sendsTenantSettings', function () {
+  this.timeout(120_000);
+  let rls: RlsApp | undefined;
+  const app = (): RlsApp => {
+    if (rls === undefined) throw new Error('the suite did not boot');
+    return rls;
+  };
+
+  before(async () => {
+    rls = await bootRlsApp(declareRlsModels);
+  });
+
+  afterEach(() => {
+    sinon.restore();
+  });
+
+  after(async () => {
+    await rls?.dispose();
+  });
+
+  it('is true for a driver that declares session settings, whose provider then sends the tenant', async () => {
+    const { driver } = app();
+    expect(sendsTenantSettings(driver)).to.eq(true);
+    expect(await inTenant('t1', () => new TenantSessionSettings().settings(driver))).to.deep.eq({ 'spina.tenant': 't1', 'spina.tenant_all': 'off' });
+  });
+
+  for (const declared of [undefined, false]) {
+    it(`is false for the same driver when it declares sessionSettings ${String(declared)}, and its provider sends nothing`, async () => {
+      const { driver } = app();
+      const real = driver.supportedFeatures();
+      sinon.stub(driver, 'supportedFeatures').returns({ ...real, sessionSettings: declared });
+      expect(sendsTenantSettings(driver)).to.eq(false);
+      expect(await inTenant('t1', () => new TenantSessionSettings().settings(driver))).to.eq(undefined);
+    });
+  }
+
+  it('follows the declared feature, not the dialect, on a connection that holds a model with rls', () => {
+    // Ledger has rls on connection default, the sqlite connection here.
+    const sqlite = extractModelDescriptor(Ledger)?.Driver;
+    if (sqlite === undefined || sqlite === null || sqlite === app().driver) throw new Error('Ledger is not bound to the sqlite connection');
+    const real = sqlite.supportedFeatures();
+    sinon.stub(sqlite, 'supportedFeatures').returns({ ...real, sessionSettings: true });
+    expect(sendsTenantSettings(sqlite)).to.eq(true);
+  });
+});

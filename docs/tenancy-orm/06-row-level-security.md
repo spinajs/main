@@ -149,7 +149,7 @@ runs as that role, while the kit reads and resets the tables as the connecting u
 | Name | What it does |
 | --- | --- |
 | `TenantSessionSettings` | The `ConnectionSessionSettings` that sends `spina.tenant` and `spina.tenant_all` |
-| `sendsTenantSettings(driver)` | `true` for a PostgreSQL or PGlite connection that holds a tenant model with `rls`, and for its read replicas |
+| `sendsTenantSettings(driver)` | `true` for a connection whose driver sends session settings (`supportedFeatures().sessionSettings`: PostgreSQL and PGlite) that holds a tenant model with `rls`, and for its read replicas |
 | `tenantRlsTables()` | The tables, tenant columns and connections `tenant:rls` covers |
 | `generateTenantRls(driver, tables, { bypassRole })` | The `up` and `down` statements of those tables, written by the connection's `driver` |
 | `tenantRlsStatements(driver, table, { bypassRole })` | The statements of one table |
