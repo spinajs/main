@@ -5,8 +5,7 @@ import { Autoinject } from '@spinajs/di';
 import { RoleStore } from '../../contracts.js';
 import type { GrantDef } from '../../contracts.js';
 import { RbacService } from '../../model/service.js';
-// Registers ConfigRoleStore by name: the CLI loads only the command modules.
-import { rbacStoreNames } from '../../stores/index.js';
+import { rbacStoreNames } from '../../stores/defaults.js';
 import { CliUsageError } from '../args.js';
 import { AuthzCliCommand } from '../base.js';
 

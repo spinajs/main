@@ -7,6 +7,12 @@ import { capture, fakeAuthz, withAuthz } from './fixture.js';
 import type { Captured } from './fixture.js';
 
 describe('authz cli commands', () => {
+  before(async function () {
+    this.timeout(30000);
+    // The commands import these in prepare(); loaded here so the first test does not pay for ts-node compiling them.
+    await Promise.all([import('../../src/admin/index.js'), import('../../src/stores/index.js')]);
+  });
+
   let io: Captured;
   beforeEach(() => (io = capture()));
   afterEach(() => io.restore());
