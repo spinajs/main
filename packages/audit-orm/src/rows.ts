@@ -42,6 +42,9 @@ export function exceptErasureRecords(this: IWhereBuilder<unknown>): void {
   this.orWhere('action', '<>', ERASURE.action);
 }
 
+/** The tenant whose events an erasure record covers; none (every tenant's) when `forget` ran with no scope or across tenants (`'*'`, as AmbientAuditContext stamps it). */
+export const erasedTenant = (tenant: unknown): string | undefined => (typeof tenant === 'string' && tenant !== '' && tenant !== '*' ? tenant : undefined);
+
 /** A where clause for the rows of `subject`, its type and id compared byte for byte. */
 export function ofSubject(subject: AuditSubject): (this: IWhereBuilder<unknown>) => void {
   return function (this: IWhereBuilder<unknown>) {
