@@ -90,7 +90,7 @@ export async function importStatement(statementId: string, lines: StatementLine[
 
 ## Variations
 
-- **A side effect outside the database.** Take the `driver` from `LedgerEntry.transaction(async (driver) => ...)` and call `driver.afterCommit()` inside the function you pass to `run()`. The side effect then runs once the rows and the claim are committed, and not for a replay. A crash right after the commit loses it.
+- **A side effect outside the database.** Take the `driver` from `LedgerEntry.transaction(async (driver) => ...)` and call `driver.Transactions.afterCommit()` inside the function you pass to `run()`. The side effect then runs once the rows and the claim are committed, and not for a replay. A crash right after the commit loses it.
 - **Answer HTTP clients the same way.** On a route, answer `IdempotencyClaimConflict` with 409 and `Retry-After`, never a 500: the client's retry is safe. `@Idempotent()` does this itself with `idempotency.claim-conflict`.
 
 ## Pitfalls

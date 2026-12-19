@@ -11,6 +11,7 @@ export * from './descriptor.js';
 export * from './primary-keys.js';
 export * from './resilience.js';
 export * from './metrics.js';
+export * from './connection-lifecycle.js';
 export * from './schema.js';
 export * from './column-kind.js';
 export * from './schema-providers.js';

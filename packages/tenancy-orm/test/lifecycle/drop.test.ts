@@ -1,7 +1,7 @@
 import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
-import { InvalidOperation, ResourceDuplicated } from '@spinajs/exceptions';
+import { ResourceDuplicated } from '@spinajs/exceptions';
 import { QueryContext } from '@spinajs/orm';
 
 import { SchemaTenantProvisioner } from '../../src/index.js';
@@ -37,7 +37,7 @@ describe('dropping a tenant schema', function () {
 
   it('drops a schema marked for this row and leaves a tombstone over every relation it held', async () => {
     await provisioner.create(placed.base, 't_alpha', 'alpha', T1);
-    await migrateTenantSchema(placed.orm, 't_alpha');
+    await migrateTenantSchema(placed.orm, 't_alpha', 'alpha');
     await sql(`INSERT INTO t_alpha.lcp_document ("Id", title) VALUES (1, 'kept data')`, QueryContext.Insert);
     // a relation no model of this process knows: made by hand, or by a model only another process loads
     await sql('CREATE TABLE t_alpha.legacy_notes (id int)');
@@ -59,8 +59,7 @@ describe('dropping a tenant schema', function () {
   it("never drops a schema that is not this row's; one without a mark is named with what it holds", async () => {
     await sql('CREATE SCHEMA reporting');
     await sql('CREATE TABLE reporting.kept (id int)');
-    await expect(provisioner.drop(placed.base, 'reporting', 'gamma', T1)).to.be.rejectedWith(InvalidOperation, `COMMENT ON SCHEMA "reporting" IS 'spinajs:tenant:gamma:${T1}'`);
-    await expect(provisioner.drop(placed.base, 'reporting', 'gamma', T1)).to.be.rejectedWith(InvalidOperation, 'it holds kept');
+    expect(await provisioner.drop(placed.base, 'reporting', 'gamma', T1)).to.deep.eq({ status: 'unmarked', relations: ['kept'] });
     expect(await tablesOf(placed.base, 'reporting')).to.deep.eq(['kept']);
 
     await provisioner.create(placed.base, 't_beta', 'beta', T1);
@@ -76,7 +75,7 @@ describe('dropping a tenant schema', function () {
 
   it('drops nothing while a shared view depends on the schema, and names the view', async () => {
     await provisioner.create(placed.base, 't_kappa', 'kappa', T1);
-    await migrateTenantSchema(placed.orm, 't_kappa');
+    await migrateTenantSchema(placed.orm, 't_kappa', 'kappa');
     await sql(`INSERT INTO t_kappa.lcp_document ("Id", title) VALUES (1, 'kappa data')`, QueryContext.Insert);
     await sql('CREATE VIEW kappa_report AS SELECT title FROM t_kappa.lcp_document');
 

@@ -6,7 +6,7 @@ import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { NotSupported } from '@spinajs/exceptions';
 import '@spinajs/log';
-import { Connection, InsertBehaviour, Model, ModelBase, Orm, Primary } from '@spinajs/orm';
+import { Connection, createQuery, InsertBehaviour, InsertQueryBuilder, Model, ModelBase, Orm, Primary, ServerResponseMapper } from '@spinajs/orm';
 import { expect } from 'chai';
 import _ from 'lodash';
 import mssql from 'mssql';
@@ -16,6 +16,7 @@ import { MsSqlOrmDriver } from '../src/index.js';
 const DATABASE = 'spinajs_sx24';
 const TABLE = 'upsert_rows';
 const WIDE = 'upsert_wide';
+const GUARDED = 'tl02b9_line';
 const CONNECTION = 'mssql-upsert-server';
 const SERVER = { Host: 'localhost', User: 'sa', Password: 'yourStrong(!)Password', Options: { TrustServerCertificate: true, Schema: 'dbo' } };
 const DROP_DATABASE = `IF DB_ID(N'${DATABASE}') IS NOT NULL BEGIN ALTER DATABASE [${DATABASE}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [${DATABASE}]; END`;
@@ -47,6 +48,15 @@ class UpsertRow extends ModelBase<UpsertRow> {
   public Name: string;
 }
 
+@Connection(CONNECTION)
+@Model(GUARDED)
+class GuardedLine extends ModelBase<GuardedLine> {
+  @Primary()
+  public Id: number;
+  public sku: string;
+  public owner: string;
+}
+
 const run = async (database: string, statement: string) => {
   const pool = await new mssql.ConnectionPool({ server: SERVER.Host, user: SERVER.User, password: SERVER.Password, database, options: { trustServerCertificate: true } }).connect();
   try {
@@ -74,6 +84,7 @@ describe('mssql upsert (live server)', function () {
     return driver;
   };
   const rows = async () => (await UpsertRow.query().orderBy('Id')).map((r) => [r.Id, r.Code, r.Name]);
+  const guardedRows = async () => (await GuardedLine.query().orderBy('Id')).map((r) => [r.Id, r.sku, r.owner]);
   const wideRows = async () => (await connection().select().from(WIDE).columns(['Id', 'Name']).orderBy('Id').asRaw<Array<{ Id: number; Name: string }>>()).map((r) => [r.Id, r.Name]);
 
   before(async function () {
@@ -91,6 +102,7 @@ describe('mssql upsert (live server)', function () {
 
     // before the ORM connects: it reads the table's columns once
     await run(DATABASE, `CREATE TABLE [${TABLE}] ([Id] INT PRIMARY KEY, [Code] NVARCHAR(16) NOT NULL UNIQUE, [Name] NVARCHAR(32) NOT NULL)`);
+    await run(DATABASE, `CREATE TABLE [${GUARDED}] ([Id] INT PRIMARY KEY, [sku] NVARCHAR(16) NOT NULL, [owner] NVARCHAR(16) NOT NULL)`);
     await run(DATABASE, `CREATE TABLE [${WIDE}] ([Id] INT PRIMARY KEY, [Name] NVARCHAR(32) NOT NULL, ${WIDE_COLUMNS.map((c) => `[${c}] INT NULL`).join(', ')})`);
     DI.clearCache();
     DI.register(UpsertServerConf).as(Configuration);
@@ -99,7 +111,7 @@ describe('mssql upsert (live server)', function () {
   });
 
   beforeEach(async () => {
-    await run(DATABASE, `DELETE FROM [${TABLE}]; INSERT INTO [${TABLE}] ([Id], [Code], [Name]) VALUES (1, 'a', 'one'); DELETE FROM [${WIDE}]; INSERT INTO [${WIDE}] ([Id], [Name]) VALUES (1, 'one')`);
+    await run(DATABASE, `DELETE FROM [${TABLE}]; INSERT INTO [${TABLE}] ([Id], [Code], [Name]) VALUES (1, 'a', 'one'); DELETE FROM [${WIDE}]; INSERT INTO [${WIDE}] ([Id], [Name]) VALUES (1, 'one'); DELETE FROM [${GUARDED}]; INSERT INTO [${GUARDED}] VALUES (1, 'x', 'a'), (2, 'y', 'b')`);
   });
 
   after(async () => {
@@ -155,6 +167,30 @@ describe('mssql upsert (live server)', function () {
     expect(await rows()).to.deep.eq([
       [1, 'a', 'uno'],
       [2, 'b', 'two'],
+    ]);
+  });
+
+  it('whenSame() leaves a row of another owner as it is and updates a row of the same owner', async () => {
+    await connection().insert().into(GUARDED).values({ Id: 2, sku: 'taken', owner: 'a' }).onDuplicate('Id').update(['sku', 'owner']).whenSame('owner');
+    await connection().insert().into(GUARDED).values({ Id: 1, sku: 'mine', owner: 'a' }).onDuplicate('Id').update(['sku', 'owner']).whenSame('owner');
+
+    expect(await guardedRows()).to.deep.eq([
+      [1, 'mine', 'a'],
+      [2, 'y', 'b'],
+    ]);
+  });
+
+  it('whenSame() still reports the key of a model row of another owner that it left as it is', async () => {
+    const query = createQuery(GuardedLine, InsertQueryBuilder).query.values({ Id: 2, sku: 'taken', owner: 'a' });
+    query.onDuplicate('Id').update(['sku', 'owner']).whenSame('owner');
+
+    const result: unknown = await query;
+
+    expect(result).to.have.property('RowsAffected', 1);
+    expect(query.Container.resolve(ServerResponseMapper).insertedKeys(result, query)).to.deep.eq([{ Id: 2 }]);
+    expect(await guardedRows()).to.deep.eq([
+      [1, 'x', 'a'],
+      [2, 'y', 'b'],
     ]);
   });
 });

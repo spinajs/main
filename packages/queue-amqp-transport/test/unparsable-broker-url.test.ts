@@ -66,6 +66,7 @@ describe('amqp transport - a host that is not a url is refused before any dial',
   });
 
   after(async () => {
+    DI.unregister(ConnectionConf);
     Object.defineProperty(dns, 'lookup', { configurable: true, writable: true, value: systemLookup });
     await Promise.all(servers.map((server) => new Promise((resolve) => server.close(resolve))));
   });

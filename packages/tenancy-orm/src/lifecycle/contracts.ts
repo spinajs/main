@@ -1,4 +1,8 @@
+import { InvalidOperation } from '@spinajs/exceptions';
 import type { TenantPlacement, TenantRecord } from '@spinajs/tenancy';
+
+/** A lifecycle call refused because of the state the tenant is in, or of an operation that holds it; HTTP answers it with 409. */
+export class TenantStateConflict extends InvalidOperation {}
 
 export interface TenantProvisionInput {
   readonly id: string;

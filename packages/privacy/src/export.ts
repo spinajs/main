@@ -1,6 +1,7 @@
 import { DI } from '@spinajs/di';
 
 import type { RelationGraph } from './graph.js';
+import type { TenantNotVisited } from './listener.js';
 import type { ErasurePlan, OutwardStep } from './plan.js';
 import type { PersonalDataRegistry } from './registry.js';
 import { distinct, keyText, valueOf } from './rows.js';
@@ -20,6 +21,10 @@ export interface SubjectExport {
   readonly models: Readonly<Record<string, readonly Readonly<Record<string, unknown>>[]>>;
   /** Added by SubjectExportContributors. */
   readonly extra: Readonly<Record<string, unknown>>;
+  /** The per-tenant route: each visited tenant's rows by model id; `models` then holds the global rows. */
+  readonly tenants?: Readonly<Record<string, Readonly<Record<string, readonly Readonly<Record<string, unknown>>[]>>>>;
+  /** The per-tenant route: the tenants not visited, and so not in the answer, with their state. */
+  readonly notVisited?: readonly TenantNotVisited[];
 }
 
 /** Adds a named part to every export. */
@@ -89,11 +94,12 @@ function omitted(rows: ModelRows, registry: PersonalDataRegistry, id: string): R
 
 const without = (row: Row, columns: ReadonlySet<string>): Row => Object.fromEntries(Object.entries(row).filter(([column]) => !columns.has(column)));
 
-/** Whole rows of every step and the unshared outward rows; run it inside `captureReadScope().run()`. */
-export async function exportedRows(rows: ModelRows, registry: PersonalDataRegistry, plan: ErasurePlan, found: SubjectRows): Promise<Record<string, Row[]>> {
+/** Whole rows of every step and the unshared outward rows, only of the models in `only` when given; run it inside `captureReadScope().run()`. */
+export async function exportedRows(rows: ModelRows, registry: PersonalDataRegistry, plan: ErasurePlan, found: SubjectRows, only?: ReadonlySet<string>): Promise<Record<string, Row[]>> {
+  const kept = (model: string): boolean => only === undefined || only.has(model);
   const models = new Map<string, Row[]>();
-  for (const step of plan.steps) models.set(step.model, await rows.where(step.model, rows.pk(step.model), found.steps.get(step.model) ?? []));
-  for (const [model, outward] of found.outward) models.set(model, [...outward]);
+  for (const step of plan.steps.filter((x) => kept(x.model))) models.set(step.model, await rows.where(step.model, rows.pk(step.model), found.steps.get(step.model) ?? []));
+  for (const [model, outward] of [...found.outward].filter(([m]) => kept(m))) models.set(model, [...outward]);
   return Object.fromEntries([...models].map(([model, list]) => [model, list.map((row) => rows.readable(model, without(row, omitted(rows, registry, model))))]));
 }
 

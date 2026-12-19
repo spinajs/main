@@ -129,6 +129,14 @@ describe('RLS session settings on Postgres', function () {
     expect(rows.map((r) => r.id)).to.deep.equal(['n1', 'n2']);
   });
 
+  it('sends nothing on a connection whose driver has no session settings', async () => {
+    for (const principal of [alice, SYSTEM]) {
+      const rows = await runWithPrincipal(principal, () => db!.raw('SELECT 1 AS v', [], 'sqlite'));
+      expect(rows).to.deep.equal([{ v: 1 }]);
+      await runWithPrincipal(principal, () => db!.driver('sqlite').transaction(() => db!.raw('SELECT 1 AS v', [], 'sqlite')));
+    }
+  });
+
   it('computes the keys once per request', async () => {
     await runWithPrincipal(alice, async () => {
       await setting('spina.subject_keys');
