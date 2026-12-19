@@ -109,7 +109,7 @@ describe('DbAuthzAdminBackend on SQLite', function () {
   describe('the backend', () => {
     it('the migration registers through @Migration and creates the table with its key and index', async () => {
       expect(orm.Migrations.map((m) => m.name)).to.include(AuthzAdminIdempotency_2026_10_02_00_01_00.name);
-      const info = await db.tableInfo(IDEM);
+      const info = await db.schema().tableInfo(IDEM);
       expect(info.map((c) => c.Name).sort()).to.deep.equal(['actor', 'created_at', 'domain', 'expires_at', 'idem_key', 'results', 'rows']);
       expect(info.filter((c) => c.PrimaryKey).map((c) => c.Name)).to.deep.equal(['domain', 'actor', 'idem_key']);
       const indexes = (await db.select().from('sqlite_master').where({ type: 'index', tbl_name: IDEM })) as { name: string; sql: string | null }[];

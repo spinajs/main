@@ -98,16 +98,16 @@ describe('changelog horizon', function () {
       });
 
       it('the migration creates the horizon and the before column; down drops both', async () => {
-        const horizon = await driver.tableInfo(HORIZON_TABLE, driver.Options.Database);
+        const horizon = await driver.schema().tableInfo(HORIZON_TABLE, driver.Options.Database);
         expect(horizon.map((c) => c.Name).sort()).to.deep.equal(['fingerprint', 'kind', 'resource_type', 'since']);
         expect(horizon.filter((c) => c.PrimaryKey).map((c) => c.Name).sort()).to.deep.equal(['kind', 'resource_type']);
-        expect((await driver.tableInfo(LOST_TABLE, driver.Options.Database)).map((c) => c.Name).sort()).to.deep.equal(['at', 'id', 'kind', 'resource_type']);
-        const columns = async () => (await driver.tableInfo(CHANGE_LOG_TABLE, driver.Options.Database)).map((c) => c.Name);
+        expect((await driver.schema().tableInfo(LOST_TABLE, driver.Options.Database)).map((c) => c.Name).sort()).to.deep.equal(['at', 'id', 'kind', 'resource_type']);
+        const columns = async () => (await driver.schema().tableInfo(CHANGE_LOG_TABLE, driver.Options.Database)).map((c) => c.Name);
         expect(await columns()).to.include('before');
         await new AuthzChangeLogHorizon_2026_11_06_00_00_00().down(driver);
         expect(await columns()).to.not.include('before');
-        expect(await driver.tableInfo(HORIZON_TABLE, driver.Options.Database)).to.equal(null);
-        expect(await driver.tableInfo(LOST_TABLE, driver.Options.Database)).to.equal(null);
+        expect(await driver.schema().tableInfo(HORIZON_TABLE, driver.Options.Database)).to.equal(null);
+        expect(await driver.schema().tableInfo(LOST_TABLE, driver.Options.Database)).to.equal(null);
       });
 
       it('coveredSince is the first boot that tracked the kind, and survives a process that tracks nothing', async () => {

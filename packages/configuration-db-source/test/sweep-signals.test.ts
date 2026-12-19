@@ -26,7 +26,7 @@ function wait(ms: number): Promise<void> {
 /** A container holding one exposed option, an Orm whose `configuration` table does not exist, and `watcher`. */
 function containerWithoutTable(watcher: DbConfigWatcher): IContainer {
   const orm = {
-    Connections: new Map([['default', { Options: {}, schema: () => ({ tableExists: async () => false }), tableInfo: async () => null }]]),
+    Connections: new Map([['default', { Options: {}, schema: () => ({ tableExists: async () => false, tableInfo: async () => null }) }]]),
   };
   const vars = [{ path: 'swept', options: { expose: true, exposeOptions: { type: 'string', group: 'g' } } }];
 
@@ -68,8 +68,10 @@ describe('DbConfigSourceBotstrapper signals', function () {
     // postgres: the connection's own Database is its default schema to tableInfo(), but a schema name to tableExists()
     const driver = {
       Options: { Database: 'app' },
-      tableInfo: async (_name: string, schema?: string) => (schema === 'app' ? [{ Name: 'Id' }] : null),
-      schema: () => ({ tableExists: async (_name: string, schema?: string) => schema === undefined }),
+      schema: () => ({
+        tableExists: async (_name: string, schema?: string) => schema === undefined,
+        tableInfo: async (_name: string, schema?: string) => (schema === 'app' ? [{ Name: 'Id' }] : null),
+      }),
     };
 
     DI.emit('di.resolved.Orm', DI.RootContainer, { Connections: new Map([['default', driver]]) });
