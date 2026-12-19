@@ -118,7 +118,7 @@ describe('postgres OrmMigrator table info re-read (integration)', function () {
 
   afterEach(async () => {
     for (const driver of connects.thisValues as PostgresOrmDriver[]) {
-      driver.stopHealthCheck();
+      driver.Lifecycle.stopHealthCheck();
       await driver.disconnect();
     }
 

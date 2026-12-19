@@ -250,7 +250,7 @@ describe('MySQL integration - orm-infra', function () {
 
   it('the telemetry registry receives pool gauges and acquire observations', async () => {
     await MysqlAutoKey.count();
-    driver().publishPoolMetrics();
+    driver().Lifecycle.publishPoolMetrics();
 
     const out = await metrics().render();
 
@@ -289,6 +289,6 @@ describe('MySQL integration - orm-infra', function () {
     await new MysqlAutoKey({ Name: 'after' }).insert();
     expect(await MysqlAutoKey.count()).to.equal(2);
 
-    expect(driver().State).to.equal(ConnectionState.Connected);
+    expect(driver().Lifecycle.State).to.equal(ConnectionState.Connected);
   });
 });

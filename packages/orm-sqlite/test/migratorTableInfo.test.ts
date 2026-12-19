@@ -130,7 +130,7 @@ describe('sqlite OrmMigrator table info re-read', function () {
 
   afterEach(async () => {
     for (const driver of connects.thisValues as SqliteOrmDriver[]) {
-      driver.stopHealthCheck();
+      driver.Lifecycle.stopHealthCheck();
       await driver.disconnect();
     }
 

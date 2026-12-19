@@ -92,7 +92,7 @@ class RoutedItem extends ModelBase {
 /** A test stands in for the health check and for withReconnect giving up. */
 class StatefulSqliteDriver extends SqliteOrmDriver {
   public forceState(state: ConnectionState): void {
-    this.setState(state);
+    this.Lifecycle.setState(state);
   }
 }
 

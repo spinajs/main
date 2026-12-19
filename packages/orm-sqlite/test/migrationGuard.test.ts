@@ -87,7 +87,7 @@ describe('OrmMigrationGuard on a real sqlite tracking table', function () {
 
   afterEach(async () => {
     for (const driver of connects.thisValues as SqliteOrmDriver[]) {
-      driver.stopHealthCheck();
+      driver.Lifecycle.stopHealthCheck();
       await driver.disconnect();
     }
 

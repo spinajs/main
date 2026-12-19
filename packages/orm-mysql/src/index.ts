@@ -165,10 +165,10 @@ export class MySqlOrmDriver extends SqlDriver {
   };
 
   public executeOnDb(stmt: string, params: any[], context: QueryContext): Promise<any> {
-    // Reads and writes are both retried: `withReconnect` only re-runs on transport failures,
+    // Reads and writes are both retried: `Lifecycle.withReconnect` only re-runs on transport failures,
     // where the statement provably never reached the server.
     const bound = this.toDriverParams(params);
-    return this.Transactions.withSessionSettings(() => this.withReconnect(() => this._executeOnDbOnce(stmt, bound, context)));
+    return this.Transactions.withSessionSettings(() => this.Lifecycle.withReconnect(() => this._executeOnDbOnce(stmt, bound, context)));
   }
 
   public async explain(sql: string, bindings: unknown[], rawSql = true): Promise<QueryPlan> {
@@ -340,7 +340,7 @@ export class MySqlOrmDriver extends SqlDriver {
     const acquireStart = process.hrtime.bigint();
     return new Promise((resolve, reject) => {
       this.acquire((err, connection) => {
-        this.observeAcquireSeconds(Number(process.hrtime.bigint() - acquireStart) / 1e9);
+        this.Lifecycle.observeAcquireSeconds(Number(process.hrtime.bigint() - acquireStart) / 1e9);
         if (err || !connection) {
           reject(err ?? new Error(`mysql pool of ${this.Options.Name} returned no connection`));
           return;
@@ -429,7 +429,7 @@ export class MySqlOrmDriver extends SqlDriver {
 
   public async ping(): Promise<boolean> {
     try {
-      // deliberately bypasses `withReconnect` — a health probe that reconnects on its own
+      // deliberately bypasses `Lifecycle.withReconnect` — a health probe that reconnects on its own
       // would turn one dead connection into a reconnect storm on every tick.
       await this._executeOnDbOnce('SELECT 1', [], QueryContext.Select);
       return true;
@@ -444,7 +444,7 @@ export class MySqlOrmDriver extends SqlDriver {
    * writes and reads DATETIME and TIMESTAMP in, taken from `TimeZone`.
    */
   protected poolConfig(): PoolOptions {
-    const pool = this.resolvedPoolOptions();
+    const pool = this.Lifecycle.resolvedPoolOptions();
 
     return {
       ...(this.Options.Options ?? {}),
@@ -674,14 +674,14 @@ export class MySqlOrmDriver extends SqlDriver {
     const pool = await this.openPool(this.poolConfig());
 
     this.replacePool(pool);
-    this.setState(ConnectionState.Connected);
+    this.Lifecycle.setState(ConnectionState.Connected);
 
     return this;
   }
 
   public disconnect(): Promise<OrmDriver> {
-    this.stopHealthCheck();
-    this.setState(ConnectionState.Disconnected);
+    this.Lifecycle.stopHealthCheck();
+    this.Lifecycle.setState(ConnectionState.Disconnected);
 
     return new Promise((resolve, reject) => {
       if (!this.Pool) {
@@ -999,7 +999,7 @@ export class MySqlSSHOrmDriver extends MySqlOrmDriver {
         previousClient.end();
       }
     });
-    this.setState(ConnectionState.Connected);
+    this.Lifecycle.setState(ConnectionState.Connected);
 
     return this;
   }

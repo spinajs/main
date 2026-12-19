@@ -1,6 +1,6 @@
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI, IContainer } from '@spinajs/di';
-import { Connection, extractModelDescriptor, Migration, Model, ModelBase, Orm, OrmDriver, OrmException, OrmMigration, PendingMigrationsException, Primary, resolveMigrationTool } from '@spinajs/orm';
+import { Connection, ConnectionLifecycle, extractModelDescriptor, Migration, Model, ModelBase, Orm, OrmDriver, OrmException, OrmMigration, PendingMigrationsException, Primary, resolveMigrationTool } from '@spinajs/orm';
 import { expect } from 'chai';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -129,7 +129,7 @@ describe('sqlite strict table check (db.StrictTableCheck)', function () {
 
   afterEach(async () => {
     for (const driver of connects.thisValues as SqliteOrmDriver[]) {
-      driver.stopHealthCheck();
+      driver.Lifecycle.stopHealthCheck();
       await driver.disconnect();
     }
 
@@ -169,7 +169,7 @@ describe('sqlite strict table check (db.StrictTableCheck)', function () {
     await migrateUp();
     connects.resetHistory();
     const disconnect = sinon.spy(SqliteOrmDriver.prototype, 'disconnect');
-    const stopHealthCheck = sinon.spy(SqliteOrmDriver.prototype, 'stopHealthCheck');
+    const stopHealthCheck = sinon.spy(ConnectionLifecycle.prototype, 'stopHealthCheck');
 
     expect(await rejection(Promise.resolve(DI.child().resolve(Orm)))).to.be.instanceOf(OrmException);
 
