@@ -62,7 +62,7 @@ sequenceDiagram
 
 ### Schema builder call (`callOnOrmSchema`)
 
-1. The renderer calls `callOnOrmSchema(connection, method, ...args)`; the renderer ORM bridge does it for `driver.schema().schemaExists()` and `tablesIn()`.
+1. The renderer calls `callOnOrmSchema(connection, method, ...args)`; the renderer ORM bridge does it for `driver.schema().schemaExists()`, `tablesIn()` and `tableInfo()`.
 2. `callOnOrmSchema()` runs as `SYSTEM` and finds the connection as `callOnOrmConnection()` does.
 3. It runs `connection.schema()[method](...args)` on that connection and sends the result back. Only a method that returns a promise is called: `schemaExists`, `tablesIn`, `tableExists`, `schemaComment`.
 4. Errors:

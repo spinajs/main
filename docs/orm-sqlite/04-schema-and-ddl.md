@@ -144,7 +144,7 @@ A schema is an attached database here. `driver.schema().schemaExists(schema)` is
 
 ## Schema
 
-The driver creates no tables. It reads SQLite's catalogue: `sqlite_master` for `tableExists()`, and `PRAGMA table_info`, `index_list`, `index_info`, `foreign_key_list` for `tableInfo()` (see [Connection and driver](01-connection.md#table-reflection)).
+The driver creates no tables. It reads SQLite's catalogue: `sqlite_master` for `tableExists()`, and `PRAGMA table_info`, `index_list`, `index_info`, `foreign_key_list` for `schema().tableInfo()`, `tableIndexes()` and `tableForeignKeys()` (see [Connection and driver](01-connection.md#table-reflection)).
 
 ## Services and extension points
 

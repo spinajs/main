@@ -7,7 +7,7 @@ Every T-SQL behaviour of `@spinajs/orm-mssql` is a class registered in the conne
 1. **Subclass.** `class MyDriver extends MsSqlOrmDriver`, decorated `@Injectable('<driver string>')` and `@NewInstance()`. The parent's `@Injectable('orm-driver-mssql')` is not inherited.
 2. **Override `resolve()`.** Call `super.resolve()` first. It runs `OrmDriver.resolve()` (child container, logger, standard converters), `SqlDriver.resolve()` (shared SQL classes) and `MsSqlOrmDriver.resolve()` (the T-SQL classes below), in that order.
 3. **Register.** `this.Container.register(MyClass).as(<token>)`. The container returns the last registration of a token, so yours wins.
-4. **Override methods.** `connect()`, `executeOnDb()`, `isRetryableError()`, `tableInfo()`, `supportedFeatures()` and the transaction primitives are plain methods; call `super` to keep the stock behaviour.
+4. **Override methods.** `connect()`, `executeOnDb()`, `isRetryableError()`, `supportedFeatures()` and the transaction primitives are plain methods; call `super` to keep the stock behaviour. The catalog reads (`schema().tableInfo()`, `tableIndexes()`, `tableForeignKeys()`) are not driver methods: subclass `MsSqlCatalogReader`, call `super` where the stock read still applies, and register it `.as(CatalogReader)` in your `resolve()`.
 5. **Select.** A connection with `Driver: '<driver string>'` resolves your subclass. Or register it under the stock string with `DI.register(MyDriver).as('orm-driver-mssql')` before `Orm` resolves, and every MSSQL connection uses it.
 
 Errors: a `Driver` string with no registration throws `OrmException('ORM connection driver <Driver> not registerd')` at boot. A registration made before `super.resolve()` is overwritten.
@@ -63,7 +63,6 @@ Methods a subclass overrides:
 | `supportedFeatures()` | public | `{ events: false, insertReturning: false, concurrentTransactions: true, nativeJson: false, streaming: true }` | [Inserts and upserts](04-inserts-and-upserts.md) |
 | `lockTableShared(table)` | public | `SELECT COUNT(*) FROM <table> WITH (TABLOCK, HOLDLOCK)` inside the transaction | [Transactions](../orm/08-transactions.md#shared-table-lock) |
 | `MaxBindings`, `MaxInsertRows` | public property | `2000` parameters per statement (the server allows 2100), `1000` rows per `VALUES` list | [SQL helpers](../orm/17-sql-helpers.md#batches) |
-| `tableInfo(name, schema?)` | public | `INFORMATION_SCHEMA` queries | [Connection and configuration](01-configuration.md#important-behaviour) |
 | `resolve()` | public | registers the tokens below | this page |
 
 ### What the driver registers
@@ -73,6 +72,7 @@ Methods a subclass overrides:
 | Token (`@spinajs/orm`) | MSSQL implementation | Replaces | Page |
 | --- | --- | --- | --- |
 | `IdentifierQuoter` | `BracketIdentifierQuoter` | nothing (`SqlDriver` registers none) | [Query dialect](05-query-dialect.md) |
+| `CatalogReader` | `MsSqlCatalogReader`: `schema().tableInfo()` (`INFORMATION_SCHEMA`), `tableIndexes()`, `tableForeignKeys()` | the base class, which refuses every read | [Connection and configuration](01-configuration.md#important-behaviour), [Schema dialect](06-schema-dialect.md) |
 | `LiteralQuoter` | `MsSqlLiteralQuoter` | nothing | [Query dialect](05-query-dialect.md#literal-quoting-custom-implementation) |
 | `TableAliasCompiler` | `MsSqlTableAliasCompiler` | `SqlTableAliasCompiler` | [Query dialect](05-query-dialect.md) |
 | `LimitQueryCompiler` | `MsSqlLimitCompiler` | nothing | [Query dialect](05-query-dialect.md#paging-custom-implementation) |
@@ -115,7 +115,7 @@ Override the transport to compile T-SQL without a server. `executeOnDb()` return
 
 ```ts sample
 import { Injectable, NewInstance } from '@spinajs/di';
-import { IColumnDescriptor, OrmDriver } from '@spinajs/orm';
+import { OrmDriver } from '@spinajs/orm';
 import { MsSqlOrmDriver } from '@spinajs/orm-mssql';
 
 /** The real MSSQL dialect with the database taken out. */
@@ -139,10 +139,6 @@ export class OfflineMsSqlDriver extends MsSqlOrmDriver {
 
   public async disconnect(): Promise<OrmDriver> {
     return this;
-  }
-
-  public async tableInfo(): Promise<IColumnDescriptor[]> {
-    return null as any;
   }
 }
 ```

@@ -16,7 +16,7 @@
 6. `Orm` discovers migrations (see [Migrations](10-migrations.md)) and registers every class decorated with `@Model` into `Orm.Models`.
 7. `Orm` registers the default value converters.
 8. `Orm` resolves `OrmMigrationGuard` from its container. Unless the guard was resolved disabled first (`resolveMigrationTool()`), it runs `check(orm)`: a configuration that still sets `Migration.OnStartup` fails with `OrmException`, and a pending or failed migration on a connection whose check mode is `'fail'` fails with `PendingMigrationsException`; `'warn'` only logs it (see [Boot check](10-migrations.md#boot-check-diresolveorm)). A failure makes `Orm.resolve()` dispose its connections and rethrow. Nothing is applied.
-9. `Orm` reads the table info of every model, once: it binds each model to the driver named by its `@Connection`, reads the table's columns with `driver.tableInfo()` and sets the model's columns to its decorator columns merged with what the table holds. A model whose connection is not in `Orm.Connections` is skipped with a warning. A model whose table is missing (`tableInfo()` answers `null`) keeps only its decorator columns and is recorded as missing. Until a later `reloadTableInfo()` finds its table, a write that builds its columns from the model (static, instance or bulk `insert`, `update()`, `insertOrUpdate()`, `save()`, `archive()`; for a junction model, a many-to-many link with junction data through `save()`, and `update()` / `sync()` of the relation list) throws `OrmException`: `model <Model>: table <table> on connection <connection> was missing when the Orm read it, so the model knows only its declared columns; create or attach the table, then call orm.reloadTableInfo()`. The static `update()` and `destroy()` builders name their own columns and still run. A read still hydrates every column the row returns, and `dehydrate()` and `toJSON()` hand them back unconverted, not only the declared ones, except `@Hidden()` ones. Under `db.Models.Source = 'manifest'` the manifest lists every column, so nothing is refused. On any connection, `db.StrictTableCheck` on makes `Orm.resolve()` dispose its connections and throw one `OrmException` naming every such model; off, each is logged as a warning. With the guard disabled (`resolveMigrationTool()`), the check is skipped and each missing table is logged: a migration tool boots before the tables exist.
+9. `Orm` reads the table info of every model, once: it binds each model to the driver named by its `@Connection`, reads the table's columns with `driver.schema().tableInfo()` and sets the model's columns to its decorator columns merged with what the table holds. A model whose connection is not in `Orm.Connections` is skipped with a warning. A model whose table is missing (`tableInfo()` answers `null`) keeps only its decorator columns and is recorded as missing. Until a later `reloadTableInfo()` finds its table, a write that builds its columns from the model (static, instance or bulk `insert`, `update()`, `insertOrUpdate()`, `save()`, `archive()`; for a junction model, a many-to-many link with junction data through `save()`, and `update()` / `sync()` of the relation list) throws `OrmException`: `model <Model>: table <table> on connection <connection> was missing when the Orm read it, so the model knows only its declared columns; create or attach the table, then call orm.reloadTableInfo()`. The static `update()` and `destroy()` builders name their own columns and still run. A read still hydrates every column the row returns, and `dehydrate()` and `toJSON()` hand them back unconverted, not only the declared ones, except `@Hidden()` ones. Under `db.Models.Source = 'manifest'` the manifest lists every column, so nothing is refused. On any connection, `db.StrictTableCheck` on makes `Orm.resolve()` dispose its connections and throw one `OrmException` naming every such model; off, each is logged as a warning. With the guard disabled (`resolveMigrationTool()`), the check is skipped and each missing table is logged: a migration tool boots before the tables exist.
 10. `Orm` wires relation targets (an unknown target model throws `OrmException`) and installs the model static methods.
 11. The `Orm` is cached.
 
@@ -36,7 +36,7 @@ sequenceDiagram
   end
   Orm->>Configuration: get('db.DefaultConnection'), get('db.Aliases')
   Orm->>G: check(orm): pending or FAILED migrations (read-only)
-  Orm->>Driver: tableInfo(table) per model
+  Orm->>Driver: schema().tableInfo(table) per model
   Orm-->>App: resolved Orm
 ```
 
@@ -59,7 +59,7 @@ sequenceDiagram
 | `db.Connections[].Port` | `number` | | | Database port. |
 | `db.Connections[].User` | `string` | | | Database user. |
 | `db.Connections[].Password` | `string` | | | Database password. Never written to the `Orm` log. |
-| `db.Connections[].Database` | `string` | | | Database name. Also passed as schema to `tableInfo()`. |
+| `db.Connections[].Database` | `string` | | | Database name. Also passed as schema to `schema().tableInfo()`. |
 | `db.Connections[].Filename` | `string` | | | Database file, for SQLite. |
 | `db.Connections[].ForeignKeys` | `boolean` | `false` | | Enforces foreign keys. Read by `orm-driver-sqlite`; see [SQLite connection](../orm-sqlite/01-connection.md#configuration). |
 | `db.Connections[].Encoding` | `string` | | | Connection encoding, eg. `utf8mb4`. |
@@ -145,8 +145,8 @@ this.Config = _.merge(this.Config, {
 | `ping()` | Abstract. Resolves `false` when the database is unreachable. |
 | `connect()` / `disconnect()` | Abstract. Open and close the connection. |
 | `supportedFeatures()` | Abstract. Returns `ISupportedFeature`. |
-| `tableInfo(name, schema?)` | Abstract. Returns the table's `IColumnDescriptor[]`. `findColumn(columns, name)` from `@spinajs/orm` picks one: the exact name, else the only one equal ignoring case, with `Name` spelled as the table spells it. |
 | `schema()` | The schema builder of this connection: schema DDL and the schema questions `schemaExists()`, `tablesIn()`, `schemaComment()`, `createSchema()`, `dropSchema()`, `schemaCommentStatement()` and `schemaNameRefusal()`. See [Schema builder](09-schema-builder.md#schemas). |
+| Catalog reads | `driver.schema().tableInfo(name, schema?)`, `tableIndexes()`, `tableForeignKeys()`, `foreignKeysEnforced()`; the `supportedFeatures()` flags `tableIndexes`, `tableForeignKeys` and `foreignKeyEnforcement` say which of the last three a driver answers. `tableInfo()` returns the table's `IColumnDescriptor[]`, or `null` for a missing table; `findColumn(columns, name)` from `@spinajs/orm` picks one column: the exact name, else the only one equal ignoring case, with `Name` spelled as the table spells it. See [Schema builder](09-schema-builder.md#reading-the-catalog). |
 | `schemas()` | The schemas this connection reads, in lookup order: on PostgreSQL and PGlite the search path of `Options.Schema`, `['public']` when it names none. Other drivers throw `NotSupported` naming the driver class. |
 | `optionsForSchemas(schemas, options = this.Options)` | A copy of `options` changed so that a connection of this driver reads `schemas`, in that order: on PostgreSQL and PGlite `Options.Schema` becomes the list. PGlite throws `NotSupported` when `options` name no `Options.Shared` instance; other drivers throw `NotSupported` naming the driver class. The argument is not changed. |
 | `select<T>()`, `insert()`, `update<T>()`, `del<T>()`, `truncate(table)` | Query builders bound to this connection. See [Query builder](05-query-builder.md). |
@@ -214,7 +214,7 @@ export class ReportsRouter extends ConnectionRouter {
 - `hasOwnTable(model)` (default `true`) tells the boot table read that a model's table is not on its own connection;
   the model then keeps its declared columns, is not reported missing, and is read only by
   `orm.reloadTableInfo({ models: [Model], schema: 'name' })` from the schema that holds the table. A later read that
-  names no schema keeps the columns that read found. `schema` is the name `tableInfo()` takes: a schema on PostgreSQL,
+  names no schema keeps the columns that read found. `schema` is the name `schema().tableInfo()` takes: a schema on PostgreSQL,
   a database on MySQL and SQL Server.
 - A unit of work's `save()` treats a member as on the root's connection when the router answers the root's driver for
   that member's model, so a model whose `@Connection` is an alias of the root connection is saved, not refused.

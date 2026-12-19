@@ -116,7 +116,7 @@ The full key list and the cancel rules are in [Connection and pooling](../01-con
 
 ## Variations
 
-- **Several schemas in lookup order.** `Options: { Schema: ['tenant_acme', 'shared'] }` sets `search_path TO "tenant_acme", "shared"`. Unqualified tables resolve through the path, and `tableInfo()` reads the first schema of the list that has the table. A client whose `SET search_path` fails is ended instead of used.
+- **Several schemas in lookup order.** `Options: { Schema: ['tenant_acme', 'shared'] }` sets `search_path TO "tenant_acme", "shared"`. Unqualified tables resolve through the path, and `schema().tableInfo()` reads the first schema of the list that has the table. A client whose `SET search_path` fails is ended instead of used.
 - **One connection per tenant schema.** Map a tenant list to entries that differ only in `Name` and `Options.Schema`; see the [multi-tenant example](../01-connection-and-pooling.md#run-every-connection-of-a-multi-tenant-service-in-its-own-schema).
 - **TLS with a private CA, or a client certificate.** `pg` reads no CA file from the environment. Subclass `PostgresOrmDriver`, override `poolConfig()` and add `ssl` to `super.poolConfig()`; see [Connect over TLS with a private CA](../06-extending-the-driver.md#connect-over-tls-with-a-private-ca).
 - **Read replicas.** Add `Replicas: [{ Host: process.env.DB_REPLICA_HOST }]` to the entry; each replica is merged over the primary's options and opened as its own driver. See [Read replicas](../../orm/24-read-replicas.md).

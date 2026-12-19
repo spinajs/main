@@ -19,7 +19,7 @@ Importing the package registers `PostgresOrmDriver` under the driver string `orm
 | [Connection and pooling](01-connection-and-pooling.md) | Configuration keys, the `pg` pool, the UTC session, `search_path`, health probe, retries, pool metrics and constraint errors. |
 | [Transactions](02-transactions.md) | One pooled client per transaction, all four isolation levels, savepoints for nesting. |
 | [Queries and inserts](03-queries-and-inserts.md) | The SQL a query compiles to: `LIMIT`/`OFFSET`, long `IN` lists, `driver.now()`, `ON CONFLICT` upserts, `RETURNING` keys, split inserts, datetimes, response types. |
-| [Schema DDL and reflection](04-schema-ddl-and-reflection.md) | Column types, identity columns, `ALTER COLUMN`, databases, views, `tableInfo()`, unsupported DDL. |
+| [Schema DDL and reflection](04-schema-ddl-and-reflection.md) | Column types, identity columns, `ALTER COLUMN`, databases, views, `schema().tableInfo()` and `PostgresCatalogReader`, unsupported DDL. |
 | [Quoting and parameters](05-quoting-and-parameters.md) | Double-quote identifiers, PostgreSQL literals, `?` to `$n` placeholder rewriting. |
 | [Extending the driver](06-extending-the-driver.md) | Subclass `PostgresOrmDriver`, replace it for every connection or one, every DI token it registers. |
 | [Customizing dialect compilers](07-customizing-dialect-compilers.md) | Subclass or replace each exported compiler, fill the tokens the driver leaves unsupported. |

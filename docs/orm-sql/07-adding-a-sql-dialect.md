@@ -18,7 +18,7 @@ A new database gets its own driver package: a class that extends `SqlDriver`, se
 6. **Feature flags.** Implement `supportedFeatures()` and set `SupportedIsolationLevels`. They switch core behaviour; see [Feature flags](#feature-flags).
 7. **Keys of inserted rows.** With `insertReturning: true` the ORM asks for the key columns with `RETURNING`, and the default `ServerResponseMapper.insertedKeys()` reads them from the returned rows. An engine without `RETURNING` must override `insertedKeys()` in its mapper: the default then reports no keys, so models keep an empty key after `insert()`, `save()` throws `OrmException` (`insert of <Model#key> returned no generated key ...`), and write observers get `unknownKeys: true`. See [Keys of inserted rows without RETURNING](#keys-of-inserted-rows-without-returning).
 8. **Transactions.** Implement the seven primitives. `OrmDriver.transaction()` calls them, keeps nesting depth, names savepoints `sp_1`, `sp_2`, ... and runs the callback inside `TransactionStorage`.
-9. **Schema reflection.** Implement `tableInfo(name, schema?)`. `Orm.reloadTableInfo()` calls it for every model at boot to fill columns that have no decorator.
+9. **Schema reflection.** Subclass `CatalogReader` and implement `tableInfo(name, schema?)` in it; register it `.as(CatalogReader)` in `resolve()`. `Orm.reloadTableInfo()` calls it through `driver.schema().tableInfo()` for every model at boot to fill columns that have no decorator. Where the engine can, implement `tableIndexes()`, `tableForeignKeys()` and `foreignKeysEnforced()` in the same reader and set their flags; see [Feature flags](#feature-flags).
 10. **Use.** Import the package once so the decorator registers the class, and point a connection at it: `{ Driver: 'orm-driver-<dialect>', Name: 'main', Host: ..., Database: ... }`. `Orm` resolves the driver with that entry, `resolve()` runs, then `connect()`.
 
 Errors on the way: `Orm` throws `OrmException('ORM connection driver <Driver> not registerd')` when nothing is registered under the string, and wraps a failed resolve or connect in `OrmException`. A token you forgot to register fails when the feature is first used.
@@ -35,7 +35,7 @@ sequenceDiagram
   D->>C: your resolve(): quoters, mapper, dialect compilers
   Orm->>D: connect()
   D->>DB: open pool, test connection
-  Orm->>D: reloadTableInfo(): tableInfo(table)
+  Orm->>D: reloadTableInfo(): schema().tableInfo(table), answered by your CatalogReader
   Note over Orm,DB: queries: execute(builder) -> toDB() -> executeOnDb(sql, bindings, context)
 ```
 
@@ -51,7 +51,7 @@ sequenceDiagram
 | `MaxBindings`, `MaxInsertRows` | The server's parameters per statement and rows per `VALUES` list, read by `InsertQueryBuilder.splitByDriverLimits()`, `insertChunked()` and `deleteChunked()`. | `MaxBindings`: SQLite `32766`, MySQL and PostgreSQL `65535`, MSSQL `2000`. `MaxInsertRows`: MSSQL `1000` |
 | `lockTableShared(table)` | Keep other writers off `table` until the transaction ends. Start with `this.assertInTransaction('lockTableShared')`. | PostgreSQL `LOCK TABLE ... IN SHARE MODE`, MySQL `SELECT COUNT(*) ... FOR UPDATE`, MSSQL `SELECT COUNT(*) ... WITH (TABLOCK, HOLDLOCK)`, SQLite `DELETE FROM ... WHERE 0` |
 | `SupportedIsolationLevels` | Levels the engine honours. | SQLite `['SERIALIZABLE']`, the others all four |
-| `tableInfo(name, schema?)` | `IColumnDescriptor[]`, or `null` for a missing table. | SQLite `PRAGMA table_info`, MySQL / MSSQL / PostgreSQL `information_schema` |
+| `tableInfo(name, schema?)` of a `CatalogReader` | In your `CatalogReader` subclass, registered in `resolve()`: `IColumnDescriptor[]`, or `null` for a missing table. The base class refuses with `NotSupported`. `tableIndexes()`, `tableForeignKeys()` and `foreignKeysEnforced()` are optional and need their flags. | `SqliteCatalogReader` (`PRAGMA table_info`), `MySqlCatalogReader` / `MsSqlCatalogReader` / `PostgresCatalogReader` (`information_schema`) |
 | `_begin`, `_commit`, `_rollback`, `_dispose` | Open, end and release a transaction. | MySQL / PostgreSQL carry a pooled connection on the context |
 | `_savepoint`, `_releaseSavepoint`, `_rollbackToSavepoint` | Savepoints by name. | MSSQL: `SAVE TRANSACTION`, no-op release |
 | `poolMetrics()` | `{ Size, InUse, Waiting }`; must not throw. | `PostgresOrmDriver.poolMetrics()` |
@@ -73,6 +73,7 @@ Mandatory, because `SqlDriver` has no portable implementation:
 | `CreateViewCompiler` | `SqlCreateViewQueryCompiler` refuses every optional clause. | a subclass per driver; see [View compiler hooks](06-view-compiler-hooks.md) |
 | `EventQueryCompiler`, `DropEventQueryCompiler` | Scheduled events. | `SqlEventQueryCompiler` (MySQL) or `UnsupportedEventQueryCompiler` / `UnsupportedDropEventQueryCompiler` |
 | `NowExpression` | `driver.now()` resolves it; `sql()` returns the engine's current-instant expression. | one per driver (`UTC_TIMESTAMP(3)`, `SYSDATETIMEOFFSET()`, ...) |
+| `CatalogReader` | `driver.schema().tableInfo()` and the other catalog reads resolve it with `[driver]`; the base class refuses every read with `NotSupported`, so the boot table read fails without it. | `SqliteCatalogReader`, `MySqlCatalogReader`, `MsSqlCatalogReader`, `PostgresCatalogReader` |
 
 Register when the engine supports the feature; leave out otherwise, so the feature fails instead of sending MySQL syntax:
 
@@ -136,6 +137,8 @@ On top of `SqlDriver.resolve()`. "shared" means the `@spinajs/orm-sql` class, cl
 | `concurrentTransactions` | `false`: `transaction()` queues outermost transactions and runs them one at a time. Optional, defaults to `true`. | `false` | `true` | `true` | `true` |
 | `nativeJson` | Whether the engine has a JSON column type; without it `json()` is stored as text. Migrations branch on it. Optional, defaults to `false`. | `false` | `true` | `false` | `true` |
 | `sessionSettings` | Whether the driver applies `SessionSettings` after `BEGIN` through a `SessionSettingsQueryCompiler` it registers. Set it only together with that registration: features such as tenant row level security send no settings to a driver without it. Optional, defaults to `false`. | `false` | `false` | `false` | `true` |
+| `tableIndexes`, `tableForeignKeys` | Whether the `CatalogReader` answers `schema().tableIndexes()` / `tableForeignKeys()`. Schema diff, the write capture and the migrations read them only where the flag is set. Optional, defaults to `false`. | `true` | `true` | `true` | `true` |
+| `foreignKeyEnforcement` | Whether the `CatalogReader` answers `schema().foreignKeysEnforced()`. Schema diff reads it for `MIG006`. Optional, defaults to `false`. | `true` | `false` | `false` | `false` |
 | `SupportedIsolationLevels` | `transaction(cb, { isolation })` rejects a level not listed. Empty rejects every explicit level. | `['SERIALIZABLE']` | all four | all four | all four |
 
 Declare only what the engine guarantees: a `MaxBindings` above the engine's limit makes large inserts fail instead of splitting.
@@ -147,8 +150,8 @@ Declare only what the engine guarantees: a `MaxBindings` above the engine's limi
 - `executeOnDb()` must read `this.TransactionStorage.getStore()`: inside `driver.transaction()` every statement, including those `OrmDriver` itself sends for nested savepoints, must use the transaction's connection.
 - `withReconnect()` reconnects with `this.connect()` between attempts and backs off per `Resilience` options. Return `false` from `isRetryableError()` inside a transaction: the statement would be replayed outside it.
 - `ITransactionContext.depth` is owned by the base class. A single-handle driver (SQLite) returns `{ depth: 0 }` from `_begin()` and declares `concurrentTransactions: false`, so the core never opens a second transaction on its handle.
-- `tableInfo()` must fill `NativeType`: the orphan-policy resolver treats an empty `NativeType` as unknown and refuses to act on that column.
-- `tableInfo()` must return `null` for a missing table, and never throw for one: `Orm.reloadTableInfo()` and the migration service read a missing table from the `null`, and `db.StrictTableCheck` turns it into the boot error.
+- The reader's `tableInfo()` must fill `NativeType`: the orphan-policy resolver treats an empty `NativeType` as unknown and refuses to act on that column.
+- The reader's `tableInfo()` must return `null` for a missing table, and never throw for one: `Orm.reloadTableInfo()` and the migration service read a missing table from the `null`, and `db.StrictTableCheck` turns it into the boot error.
 - Placeholder translation sees the whole statement text, quoted literals included. `PostgresOrmDriver` and `MsSqlOrmDriver` rewrite only as many `?` as there are bindings; a `?` beyond that count stays as text.
 - A multi-statement result is sent sequentially in compile order.
 
@@ -196,6 +199,7 @@ const connection = tx?.connection ?? (await this.Pool.acquire());
 ```ts sample
 import { Container, Inject, Injectable, NewInstance } from '@spinajs/di';
 import {
+  CatalogReader,
   ColumnQueryBuilder,
   ColumnQueryCompiler,
   ConnectionState,
@@ -443,6 +447,44 @@ export function mapAnsiError(err: unknown, driver: Partial<IDriverOptions>, quer
   return new OrmException('Error executing orm command', driver, query, bindings, err);
 }
 
+/** Answers `driver.schema().tableInfo()` from `information_schema`. */
+@NewInstance()
+export class AnsiCatalogReader extends CatalogReader<AnsiDbOrmDriver> {
+  public async tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
+    const rows = (await this.driver.executeOnDb(
+      'SELECT column_name, data_type, is_nullable, column_default, is_identity FROM information_schema.columns WHERE table_name = ? AND table_schema = ? ORDER BY ordinal_position',
+      [name, schema ?? 'public'],
+      QueryContext.Select,
+    )) as Record<string, string>[];
+
+    if (rows.length === 0) {
+      return null as unknown as IColumnDescriptor[];
+    }
+
+    return rows.map((r) => ({
+      Name: r.column_name,
+      Type: r.data_type,
+      NativeType: r.data_type,
+      MaxLength: -1,
+      Comment: '',
+      DefaultValue: r.column_default,
+      Unsigned: false,
+      Nullable: r.is_nullable === 'YES',
+      PrimaryKey: false,
+      AutoIncrement: r.is_identity === 'YES',
+      Converter: null,
+      Schema: schema ?? 'public',
+      Unique: false,
+      Uuid: false,
+      Ignore: false,
+      Aggregate: false,
+      Virtual: false,
+      IsForeignKey: false,
+      ForeignKeyDescription: null,
+    }) as IColumnDescriptor);
+  }
+}
+
 @Injectable('orm-driver-ansidb')
 @NewInstance()
 export class AnsiDbOrmDriver extends SqlDriver {
@@ -553,40 +595,6 @@ export class AnsiDbOrmDriver extends SqlDriver {
     await this.schema().raw(`LOCK TABLE ${this.Container.resolve(IdentifierQuoter).quoteQualified(table)} IN SHARE MODE`);
   }
 
-  public async tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
-    const rows = (await this.executeOnDb(
-      'SELECT column_name, data_type, is_nullable, column_default, is_identity FROM information_schema.columns WHERE table_name = ? AND table_schema = ? ORDER BY ordinal_position',
-      [name, schema ?? 'public'],
-      QueryContext.Select,
-    )) as Record<string, string>[];
-
-    if (rows.length === 0) {
-      return null as unknown as IColumnDescriptor[];
-    }
-
-    return rows.map((r) => ({
-      Name: r.column_name,
-      Type: r.data_type,
-      NativeType: r.data_type,
-      MaxLength: -1,
-      Comment: '',
-      DefaultValue: r.column_default,
-      Unsigned: false,
-      Nullable: r.is_nullable === 'YES',
-      PrimaryKey: false,
-      AutoIncrement: r.is_identity === 'YES',
-      Converter: null,
-      Schema: schema ?? 'public',
-      Unique: false,
-      Uuid: false,
-      Ignore: false,
-      Aggregate: false,
-      Virtual: false,
-      IsForeignKey: false,
-      ForeignKeyDescription: null,
-    }) as IColumnDescriptor);
-  }
-
   public resolve() {
     super.resolve();
 
@@ -595,6 +603,7 @@ export class AnsiDbOrmDriver extends SqlDriver {
     this.Container.register(AnsiLiteralQuoter).as(LiteralQuoter);
     this.Container.register(AnsiSqlExpressions).as(SqlExpressions);
     this.Container.register(AnsiServerResponseMapper).as(ServerResponseMapper);
+    this.Container.register(AnsiCatalogReader).as(CatalogReader);
     this.Container.register(AnsiTableExistsCompiler).as(TableExistsCompiler);
     this.Container.register(AnsiLimitQueryCompiler).as(LimitQueryCompiler);
     this.Container.register(AnsiCreateViewCompiler).as(CreateViewCompiler);

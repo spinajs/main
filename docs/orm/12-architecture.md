@@ -183,6 +183,8 @@ Point a connection at it with `Driver: 'orm-driver-sqlite-nulls-last'`. Other co
 
 An engine operation that needs catalog reads or several statements has no compiler: its builder overrides `_executeOnDriver()` and resolves the engine's executor from its container with `[driver]`, refusing with `NotSupported` when the engine registers none. `SchemaOperations` runs `schema().createSchema()`, `dropSchema()` and `schemaComment()`; `TableKeyOperations` runs `alterTable(t => t.dropUnique(...))`. A driver's `execute()` has no `instanceof` branch for them.
 
+The catalog reads `schema().tableInfo()`, `tableIndexes()`, `tableForeignKeys()` and `foreignKeysEnforced()` resolve their executor, `CatalogReader`, from the `SchemaQueryBuilder` method itself, without a builder, so they pass no query middleware: `Orm` reads every model's table at boot, before a tenancy, RLS or capture middleware has a context, and the write capture reads indexes from inside an upsert's middleware chain, which a builder would enter again. The reader's statements still go through `executeOnDb()` and join the transaction in scope. The base `CatalogReader` refuses each read with `NotSupported`; each engine registers its subclass in `resolve()`.
+
 ## Important behaviour
 
 - Registrations are per connection. `driver.Container.register(...)` changes only that connection; a registration in the root container is shadowed by any registration in a driver's child container.
