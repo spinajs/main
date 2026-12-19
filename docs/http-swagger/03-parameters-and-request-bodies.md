@@ -38,6 +38,9 @@ The builder turns every route argument into a path, query, header or cookie para
 | `@AsModel()` (`@spinajs/orm-http`) | parameter | none | JSON body, like `@Body()` |
 | `@FromModel()` (`@spinajs/orm-http`) | parameter | `paramType`, `paramField`, `queryField` | The model key: path by default; query or header with `paramType`; no parameter for a body key |
 | `@Filter()` (`@spinajs/orm-http`) | parameter | model class or `IColumnFilter[]` | Query parameter named after the argument, with the `{ op, filters }` envelope as JSON content |
+| `@Aggregate()` (`@spinajs/orm-http`) | parameter | model class or `IAggregateColumns` | Optional query parameter named after the argument, one JSON value under `content['application/json']`: the group columns, the functions of each measured column, and the limits the server validates |
+| `@Include(Model)` (`@spinajs/orm-http`) | parameter | model class | Optional query parameter named after the argument: a list of the model's `@Includable` relation names |
+| `@KeysetQuery()` (`@spinajs/orm-http`) | parameter | none | Optional query parameters `limit`, `after` and `before` |
 | `@Req()`, `@Res()`, `@FromDI()`, `@AcceptType()`, session arguments | parameter | none | Not documented: framework values, not API input |
 | `@Ip()`, `@RequestId()` | parameter | none | Not documented |
 
@@ -108,9 +111,11 @@ A route argument of your own (a `RouteArgs` subclass, see [Custom route argument
    - `in: 'path'`: the path parameter of the placeholder `name` (else the argument name), always required. A name that is no placeholder of the route fails the build, and so does a second argument for one placeholder;
    - `in: 'body'`: the whole `requestBody`, with `content: { [contentType]: { schema } }`, `required` from the description (default `true`), and the argument's `@param` text as its description.
 
+A header, query, path or cookie description may also name a `contentType`. The parameter is then documented with `content: { [contentType]: { schema } }` instead of `schema`, which tells a generated client to send the value as one encoded text, for example `?spec={"a":1}` for `contentType: 'application/json'`. Without it, an object schema in the query would be read as form style, exploded into `?a=1`. Leave it out for a plain value; a registration without it is documented with `schema`, as before. orm-http's `@Aggregate` argument is registered this way.
+
 ```ts
 export type OpenApiParamDescription =
-  | { in: 'header' | 'query' | 'path' | 'cookie'; name?: string; required?: boolean; description?: string; schema: object }
+  | { in: 'header' | 'query' | 'path' | 'cookie'; name?: string; required?: boolean; description?: string; schema: object; contentType?: string }
   | { in: 'body'; contentType: string; required?: boolean; description?: string; schema: object };
 
 export function registerOpenApiParamType(type: string, describe: (param: IRouteParameter) => OpenApiParamDescription | OpenApiParamDescription[]): void;
@@ -125,12 +130,15 @@ export function registerOpenApiParamType(type: string, describe: (param: IRouteP
 | A `@param` description of the argument | wins over the registration's `description` |
 | `describe()` returns a shared `schema` object | it is cloned per build, so editing the built document never changes it |
 
-`@spinajs/http-swagger` registers the two raw-body arguments of `@spinajs/http`:
+`@spinajs/http-swagger` registers the two raw-body arguments of `@spinajs/http` and three list arguments of `@spinajs/orm-http`:
 
 | Type | Documented as |
 | --- | --- |
 | `RequestStreamArg` (`@RequestStream()`) | the request body, `application/octet-stream`, `{ type: 'string', format: 'binary' }`, required |
 | `ContentDigestArg` (`@ContentDigest()`) | header `content-digest`, `{ type: 'string' }`, required when the decorator has `{ required: true }` |
+| `KeysetQueryRouteArg` (`@KeysetQuery()`) | query parameters `limit` (integer), `after` and `before` (text), optional |
+| `AggregateModelRouteArg` (`@Aggregate()`) | an optional query parameter under `content['application/json']`: `groupBy` (at most 8, unique, the groupable columns), `measures` (1 to 16, each column with its functions; `count` over the groupable and measured columns, or over no column), `order` (at most 24), `limit`; no other property |
+| `IncludeModelRouteArg` (`@Include(Model)`) | an optional query parameter, an array of the model's `@Includable` relation names |
 
 The registry is a module-level map, not a DI service: nothing to resolve or replace.
 

@@ -10,7 +10,7 @@ Change how PostgreSQL connections behave without forking the package: subclass `
 4. **Select it.** `Orm.createConnections()` resolves each entry's `Driver` string:
    - a new string (`'orm-driver-postgres-tls'`) applies the subclass only to entries that name it;
    - the stock string (`@Injectable('orm-driver-postgres')` on the subclass, or `DI.register(MyDriver).as('orm-driver-postgres')` before `Orm` resolves) applies it to every PostgreSQL connection.
-5. **Errors.** A `Driver` string with no registration throws `OrmException('ORM connection driver <Driver> not registerd')` at boot. A registration made before `super.resolve()` is overwritten by it and has no effect.
+5. **Errors.** A `Driver` string with no registration throws `OrmException('ORM connection driver <Driver> not registered')` at boot. A registration made before `super.resolve()` is overwritten by it and has no effect.
 
 ```mermaid
 sequenceDiagram
@@ -67,7 +67,7 @@ Overridable members:
 | `isRetryableError(err)` | protected | `false` in a transaction; transport codes; PostgreSQL connection SQLSTATEs | retry more codes |
 | `ping()` | public | `SELECT 1` without retry | probe something else (a replica lag check) |
 | `tableInfo(name, schema?)` | public | reads `information_schema` | fill more descriptor fields |
-| `supportedFeatures()` | public | `{ events: false, insertReturning: true, concurrentTransactions: true, nativeJson: true, streaming }` | declare `events: true` after registering event compilers |
+| `supportedFeatures()` | public | `{ events: false, insertReturning: true, concurrentTransactions: true, nativeJson: true, streaming, sessionSettings: true }` | declare `events: true` after registering event compilers |
 | `lockTableShared(table)` | public | `LOCK TABLE <table> IN SHARE MODE` inside the transaction | take another lock mode |
 | `MaxBindings` | public readonly field | `65535` parameters per statement | lower it for a proxy with a smaller limit |
 | `poolMetrics()` | public | `pg.Pool` counters | report a different pool |

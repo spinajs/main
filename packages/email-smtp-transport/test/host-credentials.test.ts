@@ -171,6 +171,7 @@ describe('smtp transport - a host that is not a host name is refused before any 
   });
 
   after(async () => {
+    DI.unregister(ConnectionConf);
     tripwire.restore();
     await server.close();
   });

@@ -25,7 +25,7 @@ export class OrderOwner extends DataSubjectResolver {
 }
 ```
 
-`@spinajs/privacy/audit` registers a resolver built from the `@DataSubject` and `@PersonalData` marks of the models; write your own only for events no model describes.
+`@spinajs/privacy/audit` registers a resolver built from the `@DataSubject` and `@PersonalData` marks of the models, and forgets the person on every trail when they are erased ([Privacy: audit trail](../privacy/08-audit.md)); write your own only for events no model describes.
 
 What a resolver must know:
 

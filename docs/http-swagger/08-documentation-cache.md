@@ -1,18 +1,18 @@
 # Documentation cache
 
-`SwaggerDocCache` collects what the builder needs to know about one controller beyond its decorators: the JSDoc of the class and its methods, and the policies applied to it. It asks the first [`ControllerMetadataProvider`](../http/21-controller-cache-and-cli.md#metadata-providers) that supports the controller: `ManifestControllerMetadata` for a controller the effective manifest lists, else `CacheControllerMetadata`, whose `DefaultControllerCache` (`@spinajs/http/cache`) parses the JSDoc once per controller file and keeps it on disk. Replace either class, or add a JSDoc tag, to change what the document says.
+`SwaggerDocCache` collects what the builder needs to know about one controller beyond its decorators: the JSDoc of the class and its methods, and the policies applied to it. It asks the first [`ControllerMetadataProvider`](../http/21-controller-cache-and-cli.md#metadata-providers) that supports the controller: `ManifestControllerMetadata` for a controller the effective manifest lists, else `CacheControllerMetadata`, whose `DefaultControllerCache` (`@spinajs/http/cache`) parses the JSDoc once per controller class and keeps it on disk. Replace either class, or add a JSDoc tag, to change what the document says.
 
 ## How it works
 
 `SwaggerDocCache.getCache(controller)`:
 
-1. Calls `documentation(controller)` on the provider. From the manifest: summary (`@summary`, else the first comment line), description, method `@tags`, `@deprecated` and `@response`; no class-level JSDoc, no `@param` descriptions, no `@returns`, `@body` or `@example`. From `CacheControllerMetadata`, `DefaultControllerCache.getDocumentation(controller)`:
+1. Calls `documentation(controller)` on the provider. From the manifest: summary (`@summary`, else the first comment line), description, method `@tags`, `@deprecated` and `@response`; no class-level JSDoc, no `@param` descriptions, no `@returns`, `@body`, `@produces` or `@example`. From `CacheControllerMetadata`, `DefaultControllerCache.getDocumentation(controller)`:
    - a controller whose `file` is a placeholder such as `<dynamic>` gets `{ className, methods: {} }`, so no JSDoc;
    - otherwise the key is `doc_<@spinajs/http version>_<hash>` in the `__fs_controller_cache__` file provider (`<cwd>/__cache__/__controllers__`); the hash covers the content of the `.d.ts` and the class name, so each controller of a file has its own entry. A missing `.d.ts` makes the hasher throw `IOFail`;
    - a missing entry is generated: the `.d.ts` (the controller file with `.js` replaced) is parsed with the TypeScript compiler API, every method's JSDoc goes through `tagExtractors`, and the entry is written.
 2. Reads `controller.instance.Descriptor` for controller-level and route-level policy names; see [Policies and access](05-policies-and-access.md).
 3. When `CacheControllerMetadata` answered, asks `DefaultControllerCache.getPolicyDocumentation()` for the JSDoc of those policies.
-4. Returns an `ISwaggerCacheEntry`, copying for each method only `summary`, `description`, `params`, `returns`, `responses`, `examples`, `tags`, `deprecated` and `security`.
+4. Returns an `ISwaggerCacheEntry`, copying for each method only `summary`, `description`, `params`, `returns`, `body`, `responses`, `produces`, `examples`, `tags`, `deprecated` and `security`.
 
 At startup `DefaultControllerCache` deletes entries written by other `@spinajs/http` versions. Entries of the current version stay until the `.d.ts` content changes.
 
@@ -23,7 +23,7 @@ At startup `DefaultControllerCache` deletes entries written by other `@spinajs/h
 | `className` | `string` | Controller class name |
 | `classDescription` | `string?` | Class JSDoc; the tag description |
 | `classTags` | `string[]?` | Class `@tags`; the first one names the tag |
-| `methods` | `Record<string, IMethodDocumentation>` | Per method: `summary`, `description`, `params`, `returns`, `responses`, `examples`, `tags`, `deprecated`, `security` |
+| `methods` | `Record<string, IMethodDocumentation>` | Per method: `summary`, `description`, `params`, `returns`, `body`, `responses`, `produces`, `examples`, `tags`, `deprecated`, `security` |
 | `controllerPolicies` | `string[]?` | Policies on the class |
 | `routePolicies` | `Record<string, string[]>?` | Policies per method name |
 | `policies` | `Record<string, IPolicyDocumentation>?` | `file` and `description` per policy name |
@@ -71,7 +71,7 @@ DI.register(SummaryFallbackDocCache).as(SwaggerDocCache);
 
 `DefaultControllerCache.tagExtractors` maps JSDoc tag names to handlers. Each handler gets the tag and a context whose `doc` is the method entry being built; the first extractor that lists the tag name wins. Put yours first to override a built-in one.
 
-A handler can only fill fields `SwaggerDocCache` copies: `summary`, `description`, `params`, `returns`, `responses`, `examples`, `tags`, `deprecated`, `security`. Anything else is dropped before the builder sees it.
+A handler can only fill fields `SwaggerDocCache` copies: `summary`, `description`, `params`, `returns`, `body`, `responses`, `produces`, `examples`, `tags`, `deprecated`, `security`. Anything else is dropped before the builder sees it.
 
 ```ts sample
 import { DI } from '@spinajs/di';

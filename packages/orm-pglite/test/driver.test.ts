@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import type { Class } from '@spinajs/di';
 import '@spinajs/log';
-import { Connection, ConnectionState, Model, ModelBase, Orm, Primary, QueryContext, UniqueViolation } from '@spinajs/orm';
+import { Connection, ConnectionState, Model, ModelBase, Orm, Primary, QueryContext, SessionSettingsQueryBuilder, UniqueViolation } from '@spinajs/orm';
 import { createTestApp, type TestApp } from '@spinajs/testing';
 
 import { PgliteOrmDriver, type PglitePool } from '../src/index.js';
@@ -223,6 +223,13 @@ describe('PgliteOrmDriver', function () {
   it('reports one session in its pool metrics', async () => {
     await withDriver({}, async ({ driver }) => {
       expect(driver.poolMetrics()).to.deep.equal({ Size: 1, InUse: 0, Waiting: 0 });
+    });
+  });
+
+  it('inherits sessionSettings from the PostgreSQL driver', async () => {
+    await withDriver({}, async ({ driver }) => {
+      expect(driver.supportedFeatures().sessionSettings).to.equal(true);
+      expect(() => driver.Container.resolve(SessionSettingsQueryBuilder, [driver, { 'app.a': 'b' }]).toDB()).to.not.throw();
     });
   });
 
