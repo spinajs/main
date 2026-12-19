@@ -131,7 +131,7 @@ export async function withRowHooks<R>(hooks: RowHooks | undefined, driver: OrmDr
     return result;
   };
   // Never a savepoint: inside the caller's transaction the hooks share it as it is.
-  return hooks.transactional && driver.CurrentTransaction === undefined ? await driver.transaction(run) : await run();
+  return hooks.transactional && driver.Transactions.Current === undefined ? await driver.transaction(run) : await run();
 }
 
 const BULK_EVENTS: readonly ModelHookEvent[] = ['beforeBulk', 'afterBulk'];
@@ -178,5 +178,5 @@ export async function withBulkHooks<R>(hooks: BulkHooks, driver: OrmDriver, stat
     return result;
   };
   // Never a savepoint: inside the caller's transaction the hooks share it as it is.
-  return hooks.transactional && driver.CurrentTransaction === undefined ? await driver.transaction(run) : await run();
+  return hooks.transactional && driver.Transactions.Current === undefined ? await driver.transaction(run) : await run();
 }

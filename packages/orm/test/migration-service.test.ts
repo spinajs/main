@@ -340,7 +340,7 @@ describe('DefaultMigrationService up', () => {
     // wrapped" - so record whether each up() actually saw an ambient transaction
     const inTransaction: Record<string, boolean> = {};
     const track = (name: string) => async (c: OrmDriver) => {
-      inTransaction[name] = c.CurrentTransaction !== undefined;
+      inTransaction[name] = c.Transactions.Current !== undefined;
     };
     sinon.stub(MigA_2021_01_01_00_00_00.prototype, 'up').callsFake(track('MigA'));
     sinon.stub(MigB_2021_01_02_00_00_00.prototype, 'up').callsFake(track('MigB'));
@@ -367,7 +367,7 @@ describe('DefaultMigrationService up', () => {
       if (b instanceof SelectQueryBuilder && b.Table === MIGRATION_TABLE_NAME) {
         return [];
       }
-      seen.push({ logs: b instanceof UpdateQueryBuilder && !!(b.Value as any)?.Logs, inTransaction: driver.CurrentTransaction !== undefined });
+      seen.push({ logs: b instanceof UpdateQueryBuilder && !!(b.Value as any)?.Logs, inTransaction: driver.Transactions.Current !== undefined });
       return [{ 1: 1 }];
     });
     sinon.stub(MigA_2021_01_01_00_00_00.prototype, 'up').rejects(new Error('ddl exploded'));
@@ -399,7 +399,7 @@ describe('DefaultMigrationService up', () => {
 
     const inTransaction: Record<string, boolean> = {};
     const track = (name: string) => async (c: OrmDriver) => {
-      inTransaction[name] = c.CurrentTransaction !== undefined;
+      inTransaction[name] = c.Transactions.Current !== undefined;
     };
     sinon.stub(MigA_2021_01_01_00_00_00.prototype, 'up').callsFake(track('MigA'));
     sinon.stub(MigB_2021_01_02_00_00_00.prototype, 'up').callsFake(track('MigB'));
@@ -431,7 +431,7 @@ describe('DefaultMigrationService up', () => {
       // writes issued inside the failing transaction vanish with it - that is what a rollback
       // does, and it is exactly how the reset upsertStart() wrote gets lost. Only one row lives
       // in this table, so the where clause needs no modelling.
-      if (b instanceof UpdateQueryBuilder && b.Table === MIGRATION_TABLE_NAME && driver.CurrentTransaction === undefined) {
+      if (b instanceof UpdateQueryBuilder && b.Table === MIGRATION_TABLE_NAME && driver.Transactions.Current === undefined) {
         Object.assign(table[0], b.Value as any);
       }
       return [{ 1: 1 }];
@@ -554,7 +554,7 @@ describe('DefaultMigrationService down/resolve/status', () => {
     // wrapped" - so record whether each down() actually saw an ambient transaction
     const inTransaction: Record<string, boolean> = {};
     const track = (name: string) => async (c: OrmDriver) => {
-      inTransaction[name] = c.CurrentTransaction !== undefined;
+      inTransaction[name] = c.Transactions.Current !== undefined;
     };
     sinon.stub(MigA_2021_01_01_00_00_00.prototype, 'down').callsFake(track('MigA'));
     sinon.stub(MigB_2021_01_02_00_00_00.prototype, 'down').callsFake(track('MigB'));
@@ -586,7 +586,7 @@ describe('DefaultMigrationService down/resolve/status', () => {
 
     const inTransaction: Record<string, boolean> = {};
     const track = (name: string) => async (c: OrmDriver) => {
-      inTransaction[name] = c.CurrentTransaction !== undefined;
+      inTransaction[name] = c.Transactions.Current !== undefined;
     };
     sinon.stub(MigA_2021_01_01_00_00_00.prototype, 'down').callsFake(track('MigA'));
     sinon.stub(MigB_2021_01_02_00_00_00.prototype, 'down').callsFake(track('MigB'));

@@ -871,7 +871,7 @@ export class Orm extends AsyncService {
     for (const [, value] of this.Connections) {
       value.stopHealthCheck();
       await value.disconnect();
-      value.releaseTransactionStorage();
+      value.Transactions.releaseStorage();
     }
 
     // an Orm made without its constructor (test doubles) has no Replicas map
@@ -879,7 +879,7 @@ export class Orm extends AsyncService {
       for (const replica of replicas) {
         replica.stopHealthCheck();
         await replica.disconnect();
-        replica.releaseTransactionStorage();
+        replica.Transactions.releaseStorage();
       }
     }
   }
