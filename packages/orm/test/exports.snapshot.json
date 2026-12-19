@@ -38,6 +38,7 @@
   "ColumnsBuilder",
   "ConcatExpression",
   "Connection",
+  "ConnectionLifecycle",
   "ConnectionMismatch",
   "ConnectionRouter",
   "ConnectionSessionSettings",
