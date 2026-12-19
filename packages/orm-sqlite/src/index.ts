@@ -250,7 +250,7 @@ export class SqliteOrmDriver extends SqlDriver {
     }
   }
 
-  protected isRetryableError(err: unknown): boolean {
+  public isRetryableError(err: unknown): boolean {
     // replaying one statement of a transaction that hit a lock is not safe; the caller rolls back
     if (this.Transactions.Current) {
       return false;

@@ -121,7 +121,7 @@ export class PgliteOrmDriver extends PostgresOrmDriver {
   }
 
   // A reconnect would replace this database with an empty one.
-  protected isRetryableError(_err: unknown): boolean {
+  public isRetryableError(_err: unknown): boolean {
     return false;
   }
 

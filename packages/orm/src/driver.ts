@@ -8,7 +8,7 @@ import { UpdateQueryBuilder, SelectQueryBuilder, IndexQueryBuilder, DeleteQueryB
 import type { Builder } from './builders.js';
 import { Int64ValueConverter, JsonValueConverter, StandardModelToSqlConverter, StandardObjectToSqlConverter, UniversalValueConverter, UuidConverter } from './converters.js';
 import { NotSupported } from '@spinajs/exceptions';
-import { OrmConnectionRemoved, StreamNotSupported } from './exceptions.js';
+import { StreamNotSupported } from './exceptions.js';
 import { SqlExpressions } from './expressions.js';
 import { IdentifierQuoter } from './quoting.js';
 import type { IntervalUnit } from './expressions.js';
@@ -19,7 +19,7 @@ import { TableKeyOperations } from './table-key-operations.js';
 import { Transactions } from './transactions.js';
 import type { ITransactionHooks } from './transactions.js';
 import { ConnectionLifecycle } from './connection-lifecycle.js';
-import { backoffDelay, ConnectionState, delay, isRetryableErrorCode } from './resilience.js';
+import { ConnectionState, isRetryableErrorCode } from './resilience.js';
 import type { IConnectionResilienceOptions } from './resilience.js';
 import { ORM_METRIC_KEY_ACQUIRE_SECONDS, ORM_METRIC_KEY_CONNECTION_STATE, ORM_METRIC_KEY_POOL_IN_USE, ORM_METRIC_KEY_POOL_SIZE, ORM_METRIC_KEY_POOL_WAITING, ormGauge, ormHistogram, ormMetrics } from './metrics.js';
 import type { IPoolMetrics } from './metrics.js';
@@ -182,151 +182,36 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
    */
   public abstract disconnect(): Promise<OrmDriver>;
 
-  private _deferred: { prepare?: (options: IDriverOptions) => Promise<IDriverOptions> } | undefined;
-
-  private _opening: Promise<void> | undefined;
-
-  private _isOpen = false;
-
-  private _closing: Promise<void> | undefined;
-
-  private _retired = false;
-
-  private _inFlight = 0;
-
-  private _lastUse = 0;
-
-  /** Bumped by every close: an open that started before it must not mark the connection open or reset a newer open. */
-  private _generation = 0;
-
-  /**
-   * Makes this a connection that opens on first use: `connect()` runs before its first statement or transaction, after
-   * `prepare`, whose result is merged into `Options`. `Orm.addConnection()` calls it before it hands the driver out.
-   */
   public deferConnect(prepare?: (options: IDriverOptions) => Promise<IDriverOptions>): void {
-    this._deferred = { prepare };
-    this._lastUse = Date.now();
+    this.Lifecycle.deferConnect(prepare);
   }
 
-  /** Added at run time (`deferConnect()` was called): it opens on first use and may be closed or removed. */
   public get Deferred(): boolean {
-    return this._deferred !== undefined;
+    return this.Lifecycle.Deferred;
   }
 
-  /** No statement and no outermost transaction of a deferred connection is running. */
   public get Idle(): boolean {
-    return this._inFlight === 0;
+    return this.Lifecycle.Idle;
   }
 
-  /** When a deferred connection was registered, or last started or finished a statement: epoch milliseconds. */
   public get LastUse(): number {
-    return this._lastUse;
+    return this.Lifecycle.LastUse;
   }
 
-  /** `undefined` for a connection opened at boot; otherwise settles once the pool is open. */
   protected opened(): Promise<void> | undefined {
-    if (this._deferred === undefined) {
-      return undefined;
-    }
-
-    if (this._retired) {
-      return Promise.reject(this._removed());
-    }
-
-    this._lastUse = Date.now();
-    return (this._opening ??= this._open(this._deferred));
+    return this.Lifecycle.opened();
   }
 
-  private _removed(): OrmConnectionRemoved {
-    return new OrmConnectionRemoved(`connection ${this.Options.Name} was removed; look the connection up again`, this.Options.Name);
-  }
-
-  private async _open(deferred: { prepare?: (options: IDriverOptions) => Promise<IDriverOptions> }): Promise<void> {
-    const generation = this._generation;
-    try {
-      await this._closing;
-      if (deferred.prepare) {
-        Object.assign(this.Options, await deferred.prepare(this.Options));
-      }
-      await this.connect();
-      if (generation === this._generation) this._isOpen = true;
-    } catch (err) {
-      if (generation === this._generation) this._opening = undefined;
-      throw err;
-    }
-  }
-
-  private async _tracked<R>(run: () => Promise<R>): Promise<R> {
-    const done = this.trackUse();
-    try {
-      return await run();
-    } finally {
-      done();
-    }
-  }
-
-  /** Counts a long-running read (a cursor) as use of a deferred connection until the returned function is called. */
   protected trackUse(): () => void {
-    if (this._deferred === undefined) return () => undefined;
-    this._inFlight++;
-    return () => {
-      this._inFlight--;
-      this._lastUse = Date.now();
-    };
+    return this.Lifecycle.trackUse();
   }
 
-  /**
-   * Runs `run` once a deferred connection is open and counts it as use. An open connection starts `run` in this turn, as
-   * a boot connection does, so statement order and savepoint turns hold.
-   */
-  private _whenOpen<R>(run: () => Promise<R>): Promise<R> {
-    const opening = this.opened();
-    if (opening === undefined) {
-      return run();
-    }
-
-    // retire() may have run while this waited for the open
-    return this._tracked(() => (this._isOpen ? run() : opening.then(() => (this._retired ? Promise.reject(this._removed()) : run()))));
+  public closeIfIdle(idleMs: number, now?: number): Promise<boolean> {
+    return this.Lifecycle.closeIfIdle(idleMs, now);
   }
 
-  /**
-   * Closes a deferred connection nothing has used for `idleMs`; its next statement opens it again. Resolves with
-   * whether it closed. A connection opened at boot is never closed here.
-   */
-  public async closeIfIdle(idleMs: number, now: number = Date.now()): Promise<boolean> {
-    const opening = this._opening;
-    if (opening === undefined || this._inFlight > 0 || now - this._lastUse < idleMs) {
-      return false;
-    }
-
-    this._opening = undefined;
-    this._isOpen = false;
-    this._generation++;
-    this._closing = opening
-      .then(() => this.disconnect())
-      .then(
-        () => undefined,
-        (err: unknown) => {
-          this.Log?.warn({ error: err, connection: this.Options.Name }, 'closing the idle connection ${connection} failed');
-        },
-      );
-    await this._closing;
-    return true;
-  }
-
-  /** Ends a deferred connection for good: the pool closes and later statements on this driver are refused. */
-  public async retire(): Promise<void> {
-    this._retired = true;
-    this._isOpen = false;
-    this._generation++;
-    const opening = this._opening;
-    this._opening = undefined;
-    await opening?.catch(() => undefined);
-    await this._closing;
-    await this.disconnect();
-    this.Transactions.releaseStorage();
-    // the root container keeps every child until the child is disposed; a driver built outside DI has none
-    await this.Container?.dispose();
+  public retire(): Promise<void> {
+    return this.Lifecycle.retire();
   }
 
   /**
@@ -452,59 +337,15 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
   }
 
   /**
-   * True when the error means the transport died rather than the statement being wrong.
-   * Drivers override to add dialect-specific codes.
+   * True when the error means the transport died rather than the statement being wrong. Engine hook: drivers override
+   * it to add dialect-specific codes; `ConnectionLifecycle.withReconnect()` asks it.
    */
-  protected isRetryableError(err: unknown): boolean {
+  public isRetryableError(err: unknown): boolean {
     return isRetryableErrorCode(err);
   }
 
-  /**
-   * Runs `operation`, and on a retryable transport failure reconnects and retries with bounded
-   * exponential backoff. Query errors propagate on the first attempt untouched.
-   */
-  protected async withReconnect<R>(operation: () => Promise<R>): Promise<R> {
-    const { MaxRetries, RetryDelay, MaxRetryDelay } = this.resolvedResilienceOptions();
-    let lastError: unknown;
-
-    for (let attempt = 0; attempt <= MaxRetries; attempt++) {
-      try {
-        const result = await operation();
-        this.setState(ConnectionState.Connected);
-        return result;
-      } catch (err) {
-        if (!this.isRetryableError(err)) {
-          throw err;
-        }
-
-        // a removed connection stays closed: nothing would ever close a pool opened here
-        if (this._retired) {
-          throw this._removed();
-        }
-
-        lastError = err;
-        this.setState(ConnectionState.Degraded);
-
-        if (attempt === MaxRetries) {
-          break;
-        }
-
-        const wait = backoffDelay(attempt, RetryDelay, MaxRetryDelay);
-        this.Log.warn({ error: err, connection: this.Options.Name, attempt: attempt + 1, maxRetries: MaxRetries, wait }, 'connection ${connection} lost; reconnect attempt ${attempt}/${maxRetries} in ${wait}ms');
-        await delay(wait);
-
-        try {
-          this.setState(ConnectionState.Connecting);
-          await this.connect();
-        } catch (reconnectErr) {
-          this.Log.warn({ error: reconnectErr, attempt: attempt + 1, connection: this.Options.Name }, 'reconnect attempt ${attempt} for ${connection} failed');
-          this.setState(ConnectionState.Degraded);
-        }
-      }
-    }
-
-    this.setState(ConnectionState.Disconnected);
-    throw lastError;
+  protected withReconnect<R>(operation: () => Promise<R>): Promise<R> {
+    return this.Lifecycle.withReconnect(operation);
   }
 
   private _healthCheckTimer: ReturnType<typeof setInterval> | null = null;
@@ -770,7 +611,7 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
       rollbackToSavepoint: (ctx, name) => this._rollbackToSavepoint(ctx, name),
       dispose: (ctx) => this._dispose(ctx),
       reroutesEndedTransaction: () => this.ReroutesEndedTransaction,
-      whenOpen: <R>(run: () => Promise<R>): Promise<R> => this._whenOpen(run),
+      whenOpen: <R>(run: () => Promise<R>): Promise<R> => this.Lifecycle.whenOpen(run),
     };
   }
 
