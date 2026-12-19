@@ -136,7 +136,6 @@ this.Config = _.merge(this.Config, {
 | --- | --- |
 | `Options` | The connection entry merged over the defaults. |
 | `Container` | Child DI container of this connection. Compilers, statements, converters and the `ServerResponseMapper` are resolved from it. |
-| `State` | Current `ConnectionState`. See [Observability and resilience](13-observability-and-resilience.md). |
 | `SupportedIsolationLevels` | Isolation levels `transaction()` accepts. Empty by default. |
 | `ResponseSchemaTypes` | Driver-specific JSON-schema shapes for response schemas. See [JSON schema](11-json-schema.md). |
 | `CurrentTransaction` | The `ITransactionContext` in scope on this async path, or `undefined`. |
