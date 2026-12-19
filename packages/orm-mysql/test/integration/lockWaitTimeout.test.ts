@@ -131,7 +131,7 @@ describe('mysql lock wait timeout outside a transaction (integration)', function
     expect(elapsed).to.be.at.least(900);
     expect(waiter.CurrentPool).to.equal(pool);
     expect(waiter.states).to.deep.equal([]);
-    expect(waiter.State).to.equal(ConnectionState.Connected);
+    expect(waiter.Lifecycle.State).to.equal(ConnectionState.Connected);
     expect(await waiter.executeOnDb('SELECT @@SESSION.innodb_lock_wait_timeout AS Timeout', [], QueryContext.Select)).to.deep.equal([{ Timeout: 1 }]);
   });
 });

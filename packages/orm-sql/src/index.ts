@@ -144,7 +144,7 @@ export abstract class SqlDriver extends OrmDriver {
       throw new StreamNotSupported(`driver ${this.Options.Driver} cannot hold a cursor here`);
     }
 
-    const done = this.trackUse();
+    const done = this.Lifecycle.trackUse();
     try {
       yield* this.streamRows(builder, options);
     } finally {

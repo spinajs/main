@@ -73,7 +73,7 @@ describe('PgliteOrmDriver', function () {
       await new PglItem({ Name: 'first' }).insert();
 
       expect((await PglItem.all()).map((i) => i.Name)).to.deep.equal(['first']);
-      expect(driver.State).to.equal(ConnectionState.Connected);
+      expect(driver.Lifecycle.State).to.equal(ConnectionState.Connected);
     });
   });
 
@@ -238,7 +238,7 @@ describe('PgliteOrmDriver', function () {
     await withDriver({}, async ({ driver }) => {
       await driver.disconnect();
 
-      expect(driver.State).to.equal(ConnectionState.Disconnected);
+      expect(driver.Lifecycle.State).to.equal(ConnectionState.Disconnected);
       await expect(select(driver, 'SELECT 1')).to.be.rejected;
       expect(await driver.ping()).to.equal(false);
     });

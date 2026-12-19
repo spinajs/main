@@ -129,7 +129,7 @@ describe('MySQL integration - OrmMigrator table info re-read', function () {
 
   afterEach(async () => {
     for (const driver of connects.thisValues as MySqlOrmDriver[]) {
-      driver.stopHealthCheck();
+      driver.Lifecycle.stopHealthCheck();
       await driver.disconnect();
     }
 

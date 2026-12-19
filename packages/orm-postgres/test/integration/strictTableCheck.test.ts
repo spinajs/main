@@ -117,7 +117,7 @@ describe('postgres strict table check (integration)', function () {
 
   afterEach(async () => {
     for (const driver of connects.thisValues as PostgresOrmDriver[]) {
-      driver.stopHealthCheck();
+      driver.Lifecycle.stopHealthCheck();
       await driver.disconnect();
     }
 

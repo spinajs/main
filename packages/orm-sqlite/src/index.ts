@@ -226,7 +226,7 @@ export class SqliteOrmDriver extends SqlDriver {
       throw new Error('cannot execute sqlite statement, no db connection avaible');
     }
 
-    return this.withReconnect(() => this._executeOnDbOnce(this.handleFor(queryContext), stmt, params, queryContext));
+    return this.retryWhileBusy(() => this._executeOnDbOnce(this.handleFor(queryContext), stmt, params, queryContext));
   }
 
   /**
@@ -234,8 +234,8 @@ export class SqliteOrmDriver extends SqlDriver {
    * connection to the file. A retry therefore waits and runs again on the same handle instead
    * of reopening the database, which for `:memory:` would throw the database away.
    */
-  protected async withReconnect<R>(operation: () => Promise<R>): Promise<R> {
-    const { MaxRetries, RetryDelay, MaxRetryDelay } = this.resolvedResilienceOptions();
+  private async retryWhileBusy<R>(operation: () => Promise<R>): Promise<R> {
+    const { MaxRetries, RetryDelay, MaxRetryDelay } = this.Lifecycle.resolvedResilienceOptions();
 
     for (let attempt = 0; ; attempt++) {
       try {
@@ -459,7 +459,7 @@ export class SqliteOrmDriver extends SqlDriver {
     this._walJournal = await new Promise<boolean>((resolve) => this.Db.get('PRAGMA journal_mode', (err: unknown, row?: { journal_mode?: string }) => resolve(!err && row?.journal_mode === 'wal')));
     await this.openReadPool(filename);
     this.warnAboutUnseenDatabase();
-    this.setState(ConnectionState.Connected);
+    this.Lifecycle.setState(ConnectionState.Connected);
 
     return this;
   }
@@ -484,7 +484,7 @@ export class SqliteOrmDriver extends SqlDriver {
    * is fully usable on the writer alone.
    */
   protected async openReadPool(filename: string): Promise<void> {
-    const max = this.resolvedPoolOptions().Max;
+    const max = this.Lifecycle.resolvedPoolOptions().Max;
     const normalized = filename.trim();
 
     await this.closeReadPool();
@@ -524,8 +524,8 @@ export class SqliteOrmDriver extends SqlDriver {
   }
 
   public async disconnect(): Promise<OrmDriver> {
-    this.stopHealthCheck();
-    this.setState(ConnectionState.Disconnected);
+    this.Lifecycle.stopHealthCheck();
+    this.Lifecycle.setState(ConnectionState.Disconnected);
 
     await this.closeReadPool();
 

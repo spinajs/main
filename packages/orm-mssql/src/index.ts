@@ -212,6 +212,7 @@ export class MsSqlOrmDriver extends SqlDriver {
 
   protected connectionConfig(): mssql.config {
     const options = this.Options.Options ?? {};
+    const pool = this.Lifecycle.resolvedPoolOptions();
 
     return {
       user: this.Options.User,
@@ -231,10 +232,10 @@ export class MsSqlOrmDriver extends SqlDriver {
         useUTC: true,
       },
       pool: {
-        max: this.resolvedPoolOptions().Max,
-        min: this.resolvedPoolOptions().Min,
-        idleTimeoutMillis: this.resolvedPoolOptions().IdleTimeout,
-        acquireTimeoutMillis: this.resolvedPoolOptions().AcquireTimeout,
+        max: pool.Max,
+        min: pool.Min,
+        idleTimeoutMillis: pool.IdleTimeout,
+        acquireTimeoutMillis: pool.AcquireTimeout,
       },
     };
   }

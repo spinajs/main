@@ -89,13 +89,13 @@ export class PgliteOrmDriver extends PostgresOrmDriver {
       await this.connectOwn(options);
     }
 
-    this.setState(ConnectionState.Connected);
+    this.Lifecycle.setState(ConnectionState.Connected);
     return this;
   }
 
   public async disconnect(): Promise<OrmDriver> {
-    this.stopHealthCheck();
-    this.setState(ConnectionState.Disconnected);
+    this.Lifecycle.stopHealthCheck();
+    this.Lifecycle.setState(ConnectionState.Disconnected);
     await this.closePool();
     return this;
   }
@@ -137,7 +137,7 @@ export class PgliteOrmDriver extends PostgresOrmDriver {
         await db.exec(`${create}SET search_path TO ${searchPathSql(path)}`);
       }
 
-      this.Pool = new PglitePool(db, await pgCompatibleParsers(db), this.resolvedPoolOptions().AcquireTimeout) as unknown as pg.Pool;
+      this.Pool = new PglitePool(db, await pgCompatibleParsers(db), this.Lifecycle.resolvedPoolOptions().AcquireTimeout) as unknown as pg.Pool;
     } catch (err) {
       await db.close();
       throw err;
@@ -145,7 +145,7 @@ export class PgliteOrmDriver extends PostgresOrmDriver {
   }
 
   private async connectShared(name: string, path: readonly string[], create: boolean): Promise<void> {
-    const { pool, release } = await acquireSharedPglite(name, this.resolvedPoolOptions().AcquireTimeout);
+    const { pool, release } = await acquireSharedPglite(name, this.Lifecycle.resolvedPoolOptions().AcquireTimeout);
 
     try {
       if (create) {
