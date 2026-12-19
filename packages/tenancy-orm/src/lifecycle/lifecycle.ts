@@ -450,7 +450,7 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
       const mark = await provisioner.owner(base, schema);
       if (mark && !mark.deleted && mark.tenant === id && mark.token === token) continue;
       throw new InvalidOperation(
-        `tenancy-orm: the schema "${schema}" is not marked for this row of tenant "${id}" on connection ${base.Options.Name}${mark === null ? `; if it is this tenant's, mark it: ${base.schemaCommentStatement(schema, schemaMarkText(id, token))}` : ''}; nothing was migrated`,
+        `tenancy-orm: the schema "${schema}" is not marked for this row of tenant "${id}" on connection ${base.Options.Name}${mark === null ? `; if it is this tenant's, mark it: ${base.schema().schemaCommentStatement(schema, schemaMarkText(id, token))}` : ''}; nothing was migrated`,
       );
     }
   }
