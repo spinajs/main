@@ -37,7 +37,7 @@ for (const kind of DB_KINDS) {
       id: Wrapper.Text('id'),
       relation: (name) => relations[name],
       ancestorTable: ANCESTOR,
-      now: () => db.driver.now(),
+      now: () => db.driver.clock().now(),
       from: (table, alias) => db.driver.select<unknown>().from(table, alias),
     });
 
