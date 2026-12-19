@@ -2,7 +2,8 @@
 import { PostgresSqlExpressions } from './expressions.js';
 import { Injectable, NewInstance } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { SessionSettingsQueryCompiler, QueryContext, OrmDriver, IColumnDescriptor, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, IdentifierQuoter, InStatement, OnDuplicateQueryCompiler, ColumnQueryCompiler, AlterColumnQueryCompiler, AlterTableQueryCompiler, RawQuery, LimitQueryCompiler, TruncateTableQueryCompiler, DefaultValueBuilder, InsertQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, TableAliasCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, DatetimeValueConverter, JsonValueConverter, NowExpression, JoinStatement, DateTimeWrapper, SqlExpressions, IndexQueryCompiler, LiveForeignKey, LiveIndex, groupIndexColumns, SqlDialect, MigrationLock, SchemaOperations, TableKeyOperations, TransactionAborted, TableCloneQueryCompiler, CreatePolicyCompiler, DropPolicyCompiler, RowSecurityCompiler, SessionSettingStatement, RoleMembershipStatement, PolicyExistsStatement } from '@spinajs/orm';
+import { SessionSettingsQueryCompiler, QueryContext, OrmDriver, IColumnDescriptor, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, IdentifierQuoter, InStatement, OnDuplicateQueryCompiler, ColumnQueryCompiler, AlterColumnQueryCompiler, AlterTableQueryCompiler, RawQuery, LimitQueryCompiler, TruncateTableQueryCompiler, DefaultValueBuilder, InsertQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, TableAliasCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, DatetimeValueConverter, JsonValueConverter, NowExpression, JoinStatement, DateTimeWrapper, SqlExpressions, IndexQueryCompiler, LiveForeignKey, LiveIndex, groupIndexColumns, SqlDialect, MigrationLock, SchemaOperations, TableKeyOperations, Transactions, TransactionAborted, TableCloneQueryCompiler, CreatePolicyCompiler, DropPolicyCompiler, RowSecurityCompiler, SessionSettingStatement, RoleMembershipStatement, PolicyExistsStatement } from '@spinajs/orm';
+import { PostgresTransactions } from './transactions.js';
 import { POSTGRES_SQL_DIALECT } from './sql-dialect.js';
 export { POSTGRES_SQL_DIALECT } from './sql-dialect.js';
 import { SqlDriver, SqlTruncateTableQueryCompiler, SqlAlterTableQueryCompiler, SqlDropDatabaseQueryCompiler, UnsupportedEventQueryCompiler, UnsupportedDropEventQueryCompiler } from '@spinajs/orm-sql';
@@ -31,6 +32,7 @@ export * from './explain.js';
 export * from './migration-lock.js';
 export * from './schema-operations.js';
 export * from './table-key-operations.js';
+export * from './transactions.js';
 
 export interface IPostgresTransactionContext extends ITransactionContext {
   connection: pg.PoolClient;
@@ -240,7 +242,7 @@ export class PostgresOrmDriver extends SqlDriver {
     // Reads and writes are both retried: `withReconnect` only re-runs on transport
     // failures, where the statement provably never reached the server.
     const bound = this.toDriverParams(params);
-    return this.withSessionSettings(() => this.withReconnect(() => this._executeOnDbOnce(stmt, bound, context)));
+    return this.Transactions.withSessionSettings(() => this.withReconnect(() => this._executeOnDbOnce(stmt, bound, context)));
   }
 
   public async explain(sql: string, bindings: unknown[], rawSql = true): Promise<QueryPlan> {
@@ -250,7 +252,7 @@ export class PostgresOrmDriver extends SqlDriver {
   protected isRetryableError(err: unknown): boolean {
     // Inside a transaction the connection carried uncommitted state. Reconnecting and
     // replaying one statement would silently apply it OUTSIDE the transaction.
-    if (this.CurrentTransaction) {
+    if (this.Transactions.Current) {
       return false;
     }
 
@@ -303,7 +305,7 @@ export class PostgresOrmDriver extends SqlDriver {
 
     // The context comes from the base driver; only this driver's `_begin` ever populates
     // it, and it always puts a PoolClient in. An ended transaction's context is none.
-    const txContext = this.CurrentTransaction as IPostgresTransactionContext | undefined;
+    const txContext = this.Transactions.Current as IPostgresTransactionContext | undefined;
 
     try {
       let result: pg.QueryResult;
@@ -519,6 +521,7 @@ export class PostgresOrmDriver extends SqlDriver {
     this.Container.register(PostgresMigrationLock).as(MigrationLock);
     this.Container.register(PostgresSchemaOperations).as(SchemaOperations);
     this.Container.register(PostgresTableKeyOperations).as(TableKeyOperations);
+    this.Container.register(PostgresTransactions).as(Transactions);
   }
 
   /** pg.Pool publishes its bookkeeping — no private-field spelunking needed here. */
@@ -648,11 +651,6 @@ export class PostgresOrmDriver extends SqlDriver {
     }
 
     return this;
-  }
-
-  public async lockTableShared(table: string): Promise<void> {
-    this.assertInTransaction('lockTableShared');
-    await this.schema().raw(`LOCK TABLE ${this.Container.resolve(IdentifierQuoter).quoteQualified(table)} IN SHARE MODE`);
   }
 
   public schemas(): string[] {

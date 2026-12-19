@@ -1,6 +1,6 @@
 import { Configuration } from '@spinajs/configuration-common';
 import { DI, NewInstance } from '@spinajs/di';
-import { InvalidOperation } from '@spinajs/exceptions';
+import { InvalidOperation, NotSupported } from '@spinajs/exceptions';
 import { AsyncLocalStorage } from 'async_hooks';
 import { SessionSettingsQueryBuilder } from './builders.js';
 import type { OrmDriver, TransactionCallback } from './driver.js';
@@ -387,6 +387,14 @@ export class Transactions<D extends OrmDriver = OrmDriver> {
     if (!this.Current) {
       throw new InvalidOperation(`${operation} must run inside a transaction`);
     }
+  }
+
+  /**
+   * Inside a transaction, keeps other writers off `table` until it ends; readers go on.
+   * An engine implements it in its subclass; the default throws `NotSupported`.
+   */
+  public async lockTableShared(table: string): Promise<void> {
+    throw new NotSupported(`driver ${this.driver.Options.Driver} cannot lock table ${table}`);
   }
 
   /**

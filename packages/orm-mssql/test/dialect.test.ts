@@ -8,7 +8,7 @@ import { DatetimeValueConverter, ICompilerOutput, IDriverOptions, IdentifierQuot
 import { DateTime } from 'luxon';
 import mssql from 'mssql';
 
-import { MsSqlOrmDriver } from '../src/index.js';
+import { MsSqlOrmDriver, MsSqlTransactions } from '../src/index.js';
 import { MsSqlInSetStatement } from '../src/statements.js';
 
 /**
@@ -37,6 +37,10 @@ describe('mssql dialect', function () {
    * `` `table` `` — invalid T-SQL that no compiler override could fix, because
    * shadowing a compiler does not shadow a function it calls internally.
    */
+  it('registers its Transactions subclass', () => {
+    expect(driver.Transactions).to.be.instanceOf(MsSqlTransactions);
+  });
+
   it('quotes with brackets', () => {
     const quoter = driver.Container.resolve<IdentifierQuoter>(IdentifierQuoter);
 

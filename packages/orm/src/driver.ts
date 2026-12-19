@@ -845,12 +845,8 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
     return this.Transactions.withSessionSettings(run);
   }
 
-  /**
-   * Inside a transaction, keeps other writers off `table` until it ends; readers go on.
-   * Drivers implement it; the default throws `NotSupported`.
-   */
-  public async lockTableShared(table: string): Promise<void> {
-    throw new NotSupported(`driver ${this.Options.Driver} cannot lock table ${table}`);
+  public lockTableShared(table: string): Promise<void> {
+    return this.Transactions.lockTableShared(table);
   }
 
   protected assertInTransaction(operation: string): void {

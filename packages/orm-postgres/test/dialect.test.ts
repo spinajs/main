@@ -5,7 +5,7 @@ import { DI } from '@spinajs/di';
 import { InvalidOperation, MethodNotImplemented } from '@spinajs/exceptions';
 import { IdentifierQuoter, RawQuery, SchemaQueryBuilder } from '@spinajs/orm';
 
-import { parseColumnDefault, PostgresOrmDriver, PostgresServerResponseMapper, toPositionalParameters } from '../src/index.js';
+import { parseColumnDefault, PostgresOrmDriver, PostgresServerResponseMapper, PostgresTransactions, toPositionalParameters } from '../src/index.js';
 
 /**
  * Postgres' side of the dialect contract.
@@ -25,6 +25,10 @@ describe('postgres dialect', function () {
 
   afterEach(() => {
     DI.clearCache();
+  });
+
+  it('registers its Transactions subclass', () => {
+    expect(driver.Transactions).to.be.instanceOf(PostgresTransactions);
   });
 
   it('registers its own dialect classes', () => {

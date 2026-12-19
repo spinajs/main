@@ -5,7 +5,7 @@ import { Orm, QueryContext } from '@spinajs/orm';
 import { expect } from 'chai';
 import 'mocha';
 import '@spinajs/log';
-import { SqliteOrmDriver } from '../src/index.js';
+import { SqliteOrmDriver, SqliteTransactions } from '../src/index.js';
 import { ConnectionConf, db } from './common.js';
 
 function driver(): SqliteOrmDriver {
@@ -31,6 +31,10 @@ describe('sqlite lockTableShared', function () {
 
   afterEach(() => {
     DI.clearCache();
+  });
+
+  it('registers its Transactions subclass', () => {
+    expect(driver().Transactions).to.be.instanceOf(SqliteTransactions);
   });
 
   it('takes the write lock with a write that touches no row', async () => {
