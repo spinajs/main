@@ -33,7 +33,7 @@ export function planRow(query: { readonly Driver: OrmDriver }, entry: ResourceEn
     id: Wrapper.Text(entry.idColumn),
     relation,
     ancestorTable: AUTHZ_RESOURCE_ANCESTOR_TABLE,
-    now: () => driver.now(),
+    now: () => driver.clock().now(),
     from: (table: string, alias: string) => {
       const select = driver.select<unknown>().from(table, alias);
       const database = databaseOfAuthz();

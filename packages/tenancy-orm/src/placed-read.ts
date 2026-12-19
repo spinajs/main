@@ -69,7 +69,7 @@ async function refuseSharedCopies(orm: Orm, models: Array<Class<ModelBase>>): Pr
   for (const [driver, placed] of tablesByConnection(orm, models)) {
     const shared = new Set<string>();
     for (const schema of isolationSchemasOf(driver)) {
-      for (const table of await driver.tablesIn(schema)) shared.add(table);
+      for (const table of await driver.schema().tablesIn(schema)) shared.add(table);
     }
 
     const copy = placed.find(({ table }) => shared.has(table));
@@ -87,7 +87,7 @@ const missingTable = (table: string, model: Class<ModelBase>, schema: string): I
 /** A placed table missing from `schema` would leave its model with the declared columns only, for every tenant of the process. */
 async function requirePlacedTables(orm: Orm, models: Array<Class<ModelBase>>, schema: string): Promise<void> {
   for (const driver of tablesByConnection(orm, models).keys()) {
-    requirePlacedTablesOf(orm, driver.Options.Name, schema, await driver.tablesIn(schema));
+    requirePlacedTablesOf(orm, driver.Options.Name, schema, await driver.schema().tablesIn(schema));
   }
 }
 

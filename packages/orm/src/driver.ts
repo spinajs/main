@@ -1,10 +1,10 @@
 import { Log } from '@spinajs/log-common';
 /* eslint-disable prettier/prettier */
-import { ModelToSqlConverter, NowExpression, ObjectToSqlConverter, SchemaExistsCompiler, TablesInCompiler } from './interfaces.js';
+import { ModelToSqlConverter, ObjectToSqlConverter } from './interfaces.js';
 import type { IColumnDescriptor, IDriverOptions, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions } from './interfaces.js';
 import { SyncService, DI, Container, Autoinject } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { UpdateQueryBuilder, SelectQueryBuilder, IndexQueryBuilder, DeleteQueryBuilder, InsertQueryBuilder, SchemaQueryBuilder, TruncateTableQueryBuilder, RawQuery, SchemaExistsQueryBuilder, TablesInQueryBuilder } from './builders.js';
+import { UpdateQueryBuilder, SelectQueryBuilder, IndexQueryBuilder, DeleteQueryBuilder, InsertQueryBuilder, SchemaQueryBuilder, TruncateTableQueryBuilder, RawQuery, ClockQueryBuilder } from './builders.js';
 import type { Builder } from './builders.js';
 import { Int64ValueConverter, JsonValueConverter, StandardModelToSqlConverter, StandardObjectToSqlConverter, UniversalValueConverter, UuidConverter } from './converters.js';
 import { NotSupported } from '@spinajs/exceptions';
@@ -13,9 +13,6 @@ import { SqlExpressions } from './expressions.js';
 import { IdentifierQuoter } from './quoting.js';
 import type { IntervalUnit } from './expressions.js';
 import { MigrationLock, TableMigrationLock } from './migration-lock.js';
-import { SchemaOperations } from './schema-operations.js';
-import type { ISchemaDrop, SchemaDropResult } from './schema-operations.js';
-import { TableKeyOperations } from './table-key-operations.js';
 import { Transactions } from './transactions.js';
 import type { ITransactionHooks } from './transactions.js';
 import { ConnectionLifecycle } from './connection-lifecycle.js';
@@ -194,26 +191,6 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
   /** The table's indexes, primary key included, sorted by name. Absent on a driver that cannot read them. */
   public tableIndexes?(name: string, schema?: string): Promise<LiveIndex[]>;
 
-  /** Whether the schema exists on this connection; on MySQL a schema is a database, on SQLite an attached database. */
-  public async schemaExists(schema: string): Promise<boolean> {
-    if (!this.Container?.hasRegistered(SchemaExistsCompiler)) {
-      throw new NotSupported(`driver ${this.constructor.name} cannot tell whether a schema exists`);
-    }
-
-    const rows: unknown = await new SchemaExistsQueryBuilder(this.Container, this, schema);
-    return Array.isArray(rows) && rows.length > 0;
-  }
-
-  /** Names of the tables and views in the schema, read in one statement; the connection's default schema when none is given. Empty when the schema does not exist. */
-  public async tablesIn(schema?: string): Promise<ReadonlySet<string>> {
-    if (!this.Container?.hasRegistered(TablesInCompiler)) {
-      throw new NotSupported(`driver ${this.constructor.name} cannot list the tables of a schema`);
-    }
-
-    const rows: unknown = await new TablesInQueryBuilder(this.Container, this, schema);
-    return new Set(Array.isArray(rows) ? rows.flatMap((row: { name?: unknown } | null) => (typeof row?.name === 'string' ? [row.name] : [])) : []);
-  }
-
   /** The schemas this connection reads, in lookup order; on PostgreSQL its search path, `public` when it names none. */
   public schemas(): string[] {
     throw new NotSupported(`driver ${this.constructor.name} cannot list the schemas it reads`);
@@ -222,45 +199,6 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
   /** `options` changed so that a connection of this driver reads `schemas`, in that order; PGlite needs `Options.Shared` in them. */
   public optionsForSchemas(_schemas: readonly string[], _options: IDriverOptions = this.Options): IDriverOptions {
     throw new NotSupported(`driver ${this.constructor.name} cannot set the schemas a connection reads`);
-  }
-
-  /** The comment of the schema; null: it has none; undefined: it does not exist. */
-  public async schemaComment(schema: string): Promise<string | null | undefined> {
-    return await this.schemaOperations().comment(schema);
-  }
-
-  /** Creates the schema with `comment` in one transaction, so no reader sees it without the comment; refused when it exists. */
-  public async createSchema(schema: string, comment: string): Promise<void> {
-    await this.schemaOperations().create(schema, comment);
-  }
-
-  /** The statement that gives the schema `comment`, for an operator to run by hand. */
-  public schemaCommentStatement(schema: string, comment: string): string {
-    return this.schemaOperations().commentStatement(schema, comment);
-  }
-
-  /** Why the schema cannot be a schema of its own on this database; undefined when it can. */
-  public schemaNameRefusal(schema: string): string | undefined {
-    return this.schemaOperations().nameRefusal(schema);
-  }
-
-  /** Drops the schema and leaves an empty one of that name whose relations refuse every statement; see `SchemaOperations.drop()`. */
-  public async dropSchema(schema: string, drop: ISchemaDrop): Promise<SchemaDropResult> {
-    return await this.schemaOperations().drop(schema, drop);
-  }
-
-  protected schemaOperations(): SchemaOperations {
-    if (!this.Container?.hasRegistered(SchemaOperations)) {
-      throw new NotSupported(`driver ${this.constructor.name} cannot create, comment or drop schemas`);
-    }
-
-    return this.Container.resolve(SchemaOperations, [this]);
-  }
-
-  /** A transaction in which a schema change may rebuild a table other tables reference; a plain `transaction()` on a driver that registers no `TableKeyOperations`. */
-  public schemaChangeTransaction<R>(run: () => Promise<R>): Promise<R> {
-    if (!this.Container?.hasRegistered(TableKeyOperations)) return this.transaction(() => run());
-    return this.Container.resolve(TableKeyOperations, [this]).schemaChangeTransaction(run);
   }
 
   /** The table's foreign keys, one entry per column. Absent on a driver that cannot read them. */
@@ -352,26 +290,24 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
     return this.Container.resolve(SchemaQueryBuilder, [this]);
   }
 
-  /**
-   * The database's current instant less `amount` units: `where('CreatedAt', '<', driver.ago(7, 'day'))`. Like `now()`,
-   * computed by the database like `now()` (on PostgreSQL that is the start of the transaction), so an event body
-   * re-evaluates it on every run. Validated by `SqlExpressions.ago()`.
-   */
+  /** The database clock of this connection: `driver.clock().now()`, `.ago(7, 'day')`, `await .epochMillis()`. */
+  public clock(): ClockQueryBuilder {
+    return this.Container.resolve<ClockQueryBuilder>(ClockQueryBuilder, [this]);
+  }
+
+  /** `driver.clock().ago(amount, unit)`. */
   public ago(amount: number, unit: IntervalUnit): RawQuery {
-    return RawQuery.create(this.Container.resolve(SqlExpressions).ago(amount, unit));
+    return this.clock().ago(amount, unit);
   }
 
-  /** The database's current instant: `where('expires_at', '>', driver.now())`, or `driver.now().Query` inside raw SQL. */
+  /** `driver.clock().now()`. */
   public now(): RawQuery {
-    return RawQuery.create(this.Container.resolve<NowExpression>(NowExpression).sql());
+    return this.clock().now();
   }
 
-  /**
-   * The database's current instant in epoch milliseconds, read when the statement runs rather than when its transaction
-   * began. Drivers implement it; the default throws `NotSupported`.
-   */
-  public async epochMillis(): Promise<number> {
-    throw new NotSupported(`driver ${this.Options.Driver} cannot read the database time`);
+  /** `driver.clock().epochMillis()`. */
+  public epochMillis(): Promise<number> {
+    return this.clock().epochMillis();
   }
 
   /**

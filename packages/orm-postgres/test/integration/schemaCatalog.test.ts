@@ -39,26 +39,26 @@ describe('postgres schemaExists() and tablesIn() (integration)', function () {
   });
 
   it('finds an existing schema', async () => {
-    expect(await pgdb!.driver.schemaExists(SCHEMA)).to.equal(true);
-    expect(await pgdb!.driver.schemaExists('public')).to.equal(true);
+    expect(await pgdb!.driver.schema().schemaExists(SCHEMA)).to.equal(true);
+    expect(await pgdb!.driver.schema().schemaExists('public')).to.equal(true);
   });
 
   it('does not find an unknown schema', async () => {
-    expect(await pgdb!.driver.schemaExists('no_such_schema')).to.equal(false);
+    expect(await pgdb!.driver.schema().schemaExists('no_such_schema')).to.equal(false);
   });
 
   it('lists the tables, partitioned tables, foreign tables, views and materialized views of a schema, without its indexes and sequences', async () => {
-    expect([...(await pgdb!.driver.tablesIn(SCHEMA))].sort()).to.deep.equal(['catalog_f', 'catalog_m', 'catalog_p', 'catalog_t', 'catalog_v']);
+    expect([...(await pgdb!.driver.schema().tablesIn(SCHEMA))].sort()).to.deep.equal(['catalog_f', 'catalog_m', 'catalog_p', 'catalog_t', 'catalog_v']);
   });
 
   it('lists the default schema without a schema', async () => {
-    const tables = await pgdb!.driver.tablesIn();
+    const tables = await pgdb!.driver.schema().tablesIn();
     expect(tables.has('catalog_default_t')).to.equal(true);
     expect(tables.has('catalog_t')).to.equal(false);
   });
 
   it('lists nothing for an unknown schema', async () => {
-    expect((await pgdb!.driver.tablesIn('no_such_schema')).size).to.equal(0);
+    expect((await pgdb!.driver.schema().tablesIn('no_such_schema')).size).to.equal(0);
   });
 
   it('reads the tables in one statement', async () => {
@@ -71,7 +71,7 @@ describe('postgres schemaExists() and tablesIn() (integration)', function () {
     };
 
     try {
-      await driver.tablesIn(SCHEMA);
+      await driver.schema().tablesIn(SCHEMA);
     } finally {
       driver.executeOnDb = executeOnDb;
     }
@@ -101,6 +101,6 @@ describe('postgres tablesIn() of a search path whose first schema does not exist
   });
 
   it('lists the tables of current_schema(), the first schema of the path that exists', async () => {
-    expect([...(await pgdb!.driver.tablesIn())]).to.deep.equal(['catalog_path_t']);
+    expect([...(await pgdb!.driver.schema().tablesIn())]).to.deep.equal(['catalog_path_t']);
   });
 });

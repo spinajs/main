@@ -10,7 +10,7 @@ Change how PostgreSQL connections behave without forking the package: subclass `
 4. **Select it.** `Orm.createConnections()` resolves each entry's `Driver` string:
    - a new string (`'orm-driver-postgres-tls'`) applies the subclass only to entries that name it;
    - the stock string (`@Injectable('orm-driver-postgres')` on the subclass, or `DI.register(MyDriver).as('orm-driver-postgres')` before `Orm` resolves) applies it to every PostgreSQL connection.
-5. **Errors.** A `Driver` string with no registration throws `OrmException('ORM connection driver <Driver> not registerd')` at boot. A registration made before `super.resolve()` is overwritten by it and has no effect.
+5. **Errors.** A `Driver` string with no registration throws `OrmException('ORM connection driver <Driver> not registered')` at boot. A registration made before `super.resolve()` is overwritten by it and has no effect.
 
 ```mermaid
 sequenceDiagram
@@ -68,7 +68,7 @@ Overridable members:
 | `ping()` | public | `SELECT 1` without retry | probe something else (a replica lag check) |
 | `tableInfo(name, schema?)` | public | reads `information_schema` | fill more descriptor fields |
 | `supportedFeatures()` | public | `{ events: false, insertReturning: true, concurrentTransactions: true, nativeJson: true, streaming, sessionSettings: true }` | declare `events: true` after registering event compilers |
-| `lockTableShared(table)` | public | `LOCK TABLE <table> IN SHARE MODE` inside the transaction | take another lock mode |
+| `PostgresTransactions.lockTableShared(table)`, on `driver.Transactions` | public | `LOCK TABLE <table> IN SHARE MODE` inside the transaction | take another lock mode: extend `PostgresTransactions` and register it `.as(Transactions)` after `super.resolve()` |
 | `MaxBindings` | public readonly field | `65535` parameters per statement | lower it for a proxy with a smaller limit |
 | `poolMetrics()` | public | `pg.Pool` counters | report a different pool |
 | `_begin`, `_commit`, `_rollback`, `_savepoint`, `_releaseSavepoint`, `_rollbackToSavepoint`, `_dispose` | protected | see [Transactions](02-transactions.md) | add per-transaction settings |
@@ -187,7 +187,7 @@ public isRetryableError(err: unknown) {
 // Do: the base check returns false inside a transaction; keep that guard for your codes too
 public isRetryableError(err: unknown) {
   if (super.isRetryableError(err)) return true;
-  return !this.TransactionStorage.getStore() && (err as any)?.inner?.code === '53300';
+  return !this.Transactions.Current && (err as any)?.inner?.code === '53300';
 }
 ```
 
@@ -237,7 +237,7 @@ export class PatientPostgresOrmDriver extends PostgresOrmDriver {
     }
 
     // the base check already said no inside a transaction; keep that answer
-    if (this.TransactionStorage.getStore()) {
+    if (this.Transactions.Current) {
       return false;
     }
 

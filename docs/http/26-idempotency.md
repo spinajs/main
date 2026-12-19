@@ -66,6 +66,7 @@ operation, which a caller in a [shared scope](#shared-scopes) must. A malformed 
 | 5xx, 1xx or 3xx reply | not stored; the key is released, so a retry runs the route again |
 | 401, 403, 408, 425 or 429 reply | not stored; the key is released: these say "try again later" or "with other credentials", and a stored one would replay for the whole `ttl` |
 | reply that is not JSON (HTML, XML, text, file, stream, redirect) | not stored, a warning is logged, the key is released |
+| reply sent through the `text/plain` fallback (a client that accepts `text/plain` but none of the offered formats) | not stored, though it is labelled `application/json`: only replies sent through `jsonResponse` are captured; a warning is logged, the key is released |
 
 All the errors are problem+json. A replay is answered by the gate itself: the action and the inner route middlewares do
 not run for it. A replay of an authenticated principal is answered before the policy gate, and only the `'beforePolicy'`

@@ -202,7 +202,7 @@ export class TenantConnectionRouter extends ConnectionRouter {
       throw new InvalidOperation(`tenancy-orm: the schema "${schema}" of tenant "${tenant}" is a shared schema of connection ${base}, so it holds no table of its own; give the tenant a schema of its own`);
     }
     // a connection skips a schema of its lookup list that does not exist, and the tenant would run on the shared ones alone
-    if (!(await own.schemaExists(schema))) {
+    if (!(await own.schema().schemaExists(schema))) {
       throw new InvalidOperation(`tenancy-orm: the schema "${schema}" of tenant "${tenant}" does not exist, so the connection of its schema cannot be opened; provision the tenant's schema first`);
     }
 
@@ -212,7 +212,7 @@ export class TenantConnectionRouter extends ConnectionRouter {
       const bases = new Set([base]);
       await assertTenantSchemaOpen(orm, bases, tenant, schema);
       await assertPlacementCurrent(orm, bases, tenant);
-      requirePlacedTablesOf(orm, base, schema, await own.tablesIn(schema));
+      requirePlacedTablesOf(orm, base, schema, await own.schema().tablesIn(schema));
       // known columns serve the tenant; a refresh running meanwhile reads another schema and may fail there
       if (!this.columnsKnown(orm)) await this.readColumns(orm, schema);
     }

@@ -57,7 +57,7 @@ export function dropCases(app: () => DropCaseApp, dependents: readonly Dependent
 
   beforeEach(async () => {
     await provisioner.create(app().base, 't_acme', 'acme', T1);
-    await migrateTenantSchema(app().orm, 't_acme');
+    await migrateTenantSchema(app().orm, 't_acme', 'acme');
     await sql(`INSERT INTO t_acme.lcp_document ("Id", title) VALUES (1, 'acme contract')`, QueryContext.Insert);
   });
 

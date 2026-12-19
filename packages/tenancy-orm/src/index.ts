@@ -32,7 +32,7 @@ export { Tenants_2026_12_01_00_00_00 } from './migrations/Tenants_2026_12_01_00_
 export { TenancyBridges_2026_12_03_00_00_00 } from './migrations/TenancyBridges_2026_12_03_00_00_00.js';
 export type { LifecycleExport, LifecycleFailure, LifecycleOperation, LifecycleOperationKind, TenantLifecycleState, TenantSuspension } from './lifecycle/state.js';
 export { LIFECYCLE_LEASE_MS } from './lifecycle/lease.js';
-export { TenantLifecycle, TenantSeeder } from './lifecycle/contracts.js';
+export { TenantLifecycle, TenantSeeder, TenantStateConflict } from './lifecycle/contracts.js';
 export type { ExportReport, ExportedModel, ExportedPart, MigrationReport, TenantProvisionInput } from './lifecycle/contracts.js';
 // Registers DefaultTenantLifecycle as the TenantLifecycle.
 export { DefaultTenantLifecycle } from './lifecycle/lifecycle.js';

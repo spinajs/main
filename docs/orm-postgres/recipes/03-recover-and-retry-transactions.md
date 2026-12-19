@@ -19,7 +19,7 @@ PostgreSQL treats a transaction differently from MySQL in two ways. After any fa
 
 1. Open the transaction with `{ isolation: 'SERIALIZABLE' }`. The driver sends `SET TRANSACTION ISOLATION LEVEL SERIALIZABLE` right after `BEGIN`, before your callback runs.
 2. Wrap the step that may fail in a nested `transaction()` and catch its rejection outside the nested callback. The nested call is a `SAVEPOINT`; a failure rolls back to it, and the outer transaction stays usable.
-3. Queue side effects with `afterCommit()`. They run once, after the attempt that commits, never after a rolled-back attempt.
+3. Queue side effects with `driver.Transactions.afterCommit()`. They run once, after the attempt that commits, never after a rolled-back attempt.
 4. Catch errors around the whole `transaction()` call and run it again when the SQLSTATE is `40001` or `40P01`. Read the SQLSTATE through `inner`: the driver wraps the `pg` error in an ORM error.
 
 ```ts sample
@@ -84,7 +84,7 @@ export async function placeOrder(customerId: number, total: number, coupon: stri
             .returning(['id'])) as IInsertResult;
           const orderId: number = created.Returning[0].id;
 
-          await shop.afterCommit(() => events.orderPlaced(orderId));
+          await shop.Transactions.afterCommit(() => events.orderPlaced(orderId));
           return orderId;
         },
         { isolation: 'SERIALIZABLE' },
@@ -135,7 +135,7 @@ Details: [Transactions](../02-transactions.md) on this driver, [Transactions](..
 ## Variations
 
 - **Lock the rows instead of retrying.** Under the default `READ COMMITTED`, `shop.select().from('accounts').where('id', id).forUpdate()` compiles `... FOR UPDATE` and makes concurrent writers of that row wait. `forShare()` compiles `FOR SHARE`.
-- **Keep writers off a whole table.** `await shop.lockTableShared('orders')` inside the transaction runs `LOCK TABLE "orders" IN SHARE MODE`; readers go on.
+- **Keep writers off a whole table.** `await shop.Transactions.lockTableShared('orders')` inside the transaction runs `LOCK TABLE "orders" IN SHARE MODE`; readers go on.
 - **`REPEATABLE READ`.** `{ isolation: 'REPEATABLE READ' }` also fails with `40001` when a row you update was changed by a transaction that committed after yours began. Retry it the same way.
 - **Bound every statement and lock wait of a transaction.** Override `_begin()` in a driver subclass and run `SET LOCAL statement_timeout` and `SET LOCAL lock_timeout` there; see [Transaction primitives: custom implementation](../02-transactions.md#transaction-primitives-custom-implementation).
 
@@ -144,7 +144,7 @@ Details: [Transactions](../02-transactions.md) on this driver, [Transactions](..
 - **A `try`/`catch` inside the callback does not heal the transaction.** The next statement fails with `25P02` (`current transaction is aborted`). If the callback catches and returns, `transaction()` rejects with `TransactionAborted` and nothing is written. Wrap the risky statement in a nested `transaction()`.
 - **Catch the nested rejection outside the nested callback.** A `catch` inside it leaves the savepoint aborted, and the nested call rejects with `25P02` anyway.
 - **Never start nested transactions with `Promise.all`.** Savepoints of one transaction share one client and take turns; a savepoint that fails can roll back work you think is kept. Run them one after another with `await`; see [Transactions: important behaviour](../../orm/08-transactions.md#important-behaviour).
-- **The whole callback runs again on a retry.** Keep it free of side effects outside the database (emails, HTTP calls, queue messages), or put them in `afterCommit()`.
+- **The whole callback runs again on a retry.** Keep it free of side effects outside the database (emails, HTTP calls, queue messages), or put them in `Transactions.afterCommit()`.
 - **`instanceof OrmException` misses a refused `COMMIT`.** A `40001` raised by `COMMIT` is the raw `pg` error. Match the SQLSTATE, as `sqlState()` does.
 - **The driver retries nothing inside a transaction**, and `transaction()` itself is not retried. A lost connection rejects the transaction; only your loop runs it again.
 - **A transaction holds a pooled client until it ends.** `Pool.Max` bounds how many run at once; further calls wait up to `Pool.AcquireTimeout`. Keep slow work outside the callback.

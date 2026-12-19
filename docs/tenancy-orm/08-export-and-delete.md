@@ -54,8 +54,8 @@ that names the move; run the deletion again. It runs these steps, each written d
 | `schema` | on every connection with schema-mode models, only for a schema that carries this row's mark and whose drop takes nothing outside it, in one transaction: `DROP SCHEMA "<schema>" CASCADE`, then a tombstone of that name (marked `spinajs:tenant-deleted:...`) whose tables and views refuse every statement, so a connection another process still holds fails instead of reaching a shared table. A schema marked for another row, one whose drop would take an object outside it, and one whose tables a unit of work still holds stop the deletion here (see "A deletion that stops") |
 | `rows:<Model>` | the tenant's rows of each row-mode tenant model, soft-deleted ones included, a model before every model it references |
 | `drain` | nothing: the deletion goes on only once `tenancy.lifecycle.drainMs` (15 minutes) has passed since the suspension, so that the work admitted before it has ended if it runs shorter than that; before that it stops, and a later call goes on (see "A deletion that stops"; what the drain covers is written below the table of stops) |
-| `rows:verify` | the same deletes once more, then a count: rows written meanwhile by something admitted before the suspension go too; rows that keep coming stop the deletion here |
-| `parts:verify` | every part once more, until a pass removes nothing: what a unit of work wrote into a part's store after its part ran goes too; a store that keeps receiving rows stops the deletion here |
+| `rows:verify` | every part once more, while a row written after its part ran is still there to read; then the same deletes once more, then a count: rows written meanwhile by something admitted before the suspension go too; rows that keep coming stop the deletion here |
+| `parts:verify` | every part and the rows' deletes once more, as in `rows:verify`, then every part again until a pass removes nothing: what a unit of work wrote into a part's store after its part ran goes too; a store that keeps receiving rows stops the deletion here |
 | `deleted` | the row's domains and settings; the state moves to `deleted`. The row, its id, slug and name stay, so the id is never reused; so does the tombstone's schema name |
 
 A data part runs only in a process that registered it; its package's page names the import that does. Every
@@ -123,9 +123,9 @@ tenancy-orm: the deletion of tenant "acme" stopped at step schema: objects outsi
 | Step | Why it stops | What to do |
 |---|---|---|
 | `schema` | dropping the tenant's schema would drop or change an object outside it, of any kind (a shared view, a foreign key into it, a shared column or index that uses one of its types, collations, functions, operators or text search configurations, a default, trigger or policy using one of its functions or tables, an extension installed into it, a table of it that is a partition of a shared table); the message lists them (see "Dropping a tenant's schema" in [the lifecycle](07-lifecycle.md)) | remove them, or change them so they no longer use the schema, and run the deletion again |
-| `schema` | a unit of work still holds a table of the schema (a request or job admitted before the suspension, a session idle in a transaction), so the drop did not get its lock within 30 seconds; nothing was dropped | let that work end (`pg_stat_activity` shows the session) and run the deletion again |
-| `schema` | the schema carries the mark of another row: another installation on the same database, another tenant, or this tenant's row rewritten without its token | if the data is this tenant's, run the `COMMENT ON SCHEMA` statement the message prints; if it is someone else's, this row names the wrong schema: `UPDATE tenants SET placement = NULL WHERE id = '<id>'`; then run the deletion again |
-| `schema` | the schema carries no tenant mark (created by hand or before the lifecycle); nothing was dropped | if it is this tenant's, run the `COMMENT ON SCHEMA` statement the message prints, then run the deletion again |
+| `schema` | a unit of work still holds a table of the schema (a request or job admitted before the suspension, a session idle in a transaction), so the drop did not get its lock within 30 seconds; nothing was dropped | let that work end and run the deletion again; the message ends with the driver's hint on where the database shows that work (PostgreSQL: `pg_stat_activity`) |
+| `schema` | the schema carries the mark of another row: another installation on the same database, another tenant, or this tenant's row rewritten without its token | if the data is this tenant's, run the statement the message prints, which the driver writes to mark the schema; if it is someone else's, this row names the wrong schema: `UPDATE tenants SET placement = NULL WHERE id = '<id>'`; then run the deletion again |
+| `schema` | the schema carries no tenant mark (created by hand or before the lifecycle); nothing was dropped; `objects` names the connections, the message the tables each holds | if it is this tenant's, run the statement the message prints, which the driver writes to mark the schema, then run the deletion again |
 | `drain` | the tenant was suspended less than `tenancy.lifecycle.drainMs` ago; its data is removed already. Nothing waits and nothing runs the rest for you: the call ends with the stop, and the tenant stays `deleting`, refused everywhere, until the deletion runs again | run the same deletion again after the time the message names: `delete(id, { reason })`, or `spinajs tenant:delete <id> --reason <reason> --confirm <id>` ([Tenant commands](09-admin-cli.md)); started and left alone, the tenant stays `deleting` for good |
 | `rows:verify`, `parts:verify` | something keeps writing for the tenant | find what still runs for it (a long job, a socket, code that enters the tenant without admitting it) and run the deletion again when it ended |
 
@@ -187,6 +187,7 @@ write nothing into an export.
 - `@spinajs/tenancy/idempotency` (part `idempotency`, order 910): the idempotency records claimed in the tenant, stored replies included. A record claimed before the migration `Idempotency_2026_12_02_00_00_00` names no tenant and stays until its TTL, as does the reply of a socket command.
 - `@spinajs/tenancy/queue` (part `outbox`, order 900): every outbox row of a message emitted inside the tenant; an unsent one is dropped, never sent. A row written later for a deleting or deleted tenant is not sent either: the outbox relay asks `TenantQueueHook` before it publishes a row, and drops it. This holds in every process that runs the outbox relay (`queue.outbox.relay`) and imports `@spinajs/tenancy/queue`; a relay process without it sends the row. A relay process that the tenant change bus does not reach may still send such a row for up to `tenancy.registryCacheMs` after the state changed; its consumer refuses it.
 - `@spinajs/tenancy/workflow` (part `workflow`, order 30): the tenant's workflow instances, with their steps and events.
+- `@spinajs/tenancy/scheduler` (part `scheduler`, order 20): the tenant's schedule instances and runs, with their attempts, steps and log.
 
 <!-- one line per control-plane part; the branches v4-tl-05a to v4-tl-05e each add theirs -->
 
@@ -212,10 +213,18 @@ installed but the bridge not imported, a row-level filter of authz could leave r
 
 The `authz` part runs before the `rows:` steps, while the rows still name their keys: for every row-mode tenant model
 that is an `@AccessResource`, it reads the tenant's rows (soft-deleted ones too) as SYSTEM and sends `scope.forget` for
-each one, in batches of `authz.admin.maxBatch`, then for `tenant:<id>`. A key of a row present when the part runs
-inherits no grant when another tenant's row takes it later. A row written after the part ran (by work admitted before
-the suspension) is removed by `rows:verify`, and authz-orm's delete observer forgets its node: in the delete's own
-transaction with `DbAuthzAdminBackend`, after the commit and best effort with another backend.
+each one, in batches of `authz.admin.maxBatch`, then for `tenant:<id>`.
+A row written after the part ran (by work admitted before the suspension) that is still there at the final pass is
+read the same way: `rows:verify` and `parts:verify` run every part again before they delete the rows, so the key of
+such a row inherits no grant when another tenant's row takes it later. A row written after the part ran and deleted
+by its model's `rows:` step (before the drain), and a row written between the final pass's run of the parts and its
+delete, are left to authz-orm's delete observer: in the delete's own transaction with `DbAuthzAdminBackend`, after
+the commit and best effort with another backend.
+
+So a process that deletes tenants needs `authz.admin.backend: 'DbAuthzAdminBackend'`. With any other backend (the
+default `MemoryAuthzAdminBackend` included) the deletion still runs, and the authz boot logs one warning
+(`tenancy-orm`, `authz.admin.backend is not DbAuthzAdminBackend: …`): a forget after the commit that fails is only
+logged, and another tenant's row that later takes such a row's key inherits its grants.
 
 The commands run as SYSTEM through `AuthzAdmin`, which checks a permission at each node. At `tenant:<id>` the package's
 configuration maps `scope.forget` to `tenant:forget`, a permission no role grants. At a row the command needs

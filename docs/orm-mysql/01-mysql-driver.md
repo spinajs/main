@@ -211,7 +211,7 @@ export class FailoverAwareMySqlDriver extends MySqlOrmDriver {
     }
 
     // super() already said no inside a transaction; keep that answer
-    if (this.CurrentTransaction) {
+    if (this.Transactions.Current) {
       return false;
     }
 
