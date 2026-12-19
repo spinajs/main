@@ -175,7 +175,7 @@ export class StrictMigrationsMySqlDriver extends MySqlOrmDriver {
 - A missing table returns `null`, as on SQLite, PostgreSQL and MSSQL. Whether a model whose table is missing fails `Orm.resolve()` is decided by `db.StrictTableCheck`, the same on every driver. See [Connections](../orm/01-connections.md).
 - `NativeType` is `DATA_TYPE`, so a `BOOLEAN` column reflects as `tinyint` and gets no boolean converter by type. Mark it `@Bool()`.
 - Every column of a multi-column unique index reflects as `Unique: true`, although each column alone is not unique.
-- Reflection issues three queries per table at boot and runs them through `withReconnect()`.
+- Reflection issues three queries per table at boot and runs them through `Lifecycle.withReconnect()`.
 - `ResponseSchemaTypes` is keyed by `IColumnDescriptor.Type`, the lower-case `DATA_TYPE`.
 
 ## Best practices

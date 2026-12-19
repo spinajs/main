@@ -53,6 +53,6 @@ describe('the connections the audit sweeps walk', function () {
     const tenantLike = orm().Connections.get('sqlite@acme');
 
     await pruneAudit({ trail: 'short' });
-    expect(tenantLike?.State).to.equal(ConnectionState.Disconnected);
+    expect(tenantLike?.Lifecycle.State).to.equal(ConnectionState.Disconnected);
   });
 });

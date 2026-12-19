@@ -137,7 +137,7 @@ Overridable members of `SqliteOrmDriver`:
 | `usesWriter(context)` | protected | `true` for non-`Select`, inside transactions and when there are no read handles; side-effect free | route differently; both `handleFor()` and the writer gate in `executeOnDb()` follow it, so they stay in sync. See [Read handle pool](02-read-pool.md#services-and-extension-points) |
 | `handleFor(context)` | protected | the writer when `usesWriter(context)`, else round-robin read handle | pick among read handles differently; to send a query to the writer, override `usesWriter()` instead, or the writer gate does not hold it |
 | `beginStatement(options?)` | protected | `BEGIN TRANSACTION` | `BEGIN IMMEDIATE TRANSACTION`; see [Transactions](03-transactions.md#transaction-primitives-custom-implementation) |
-| `lockTableShared(table)` | public | `DELETE FROM <table> WHERE 0` inside the transaction: takes the `RESERVED` lock | leave as is |
+| `SqliteTransactions.lockTableShared(table)`, on `driver.Transactions` | public | `DELETE FROM <table> WHERE 0` inside the transaction: takes the `RESERVED` lock | leave as is |
 | `openReadPool(filename)`, `closeReadPool()` | protected | open `Max - 1` read-only handles / close them | change how read handles open |
 | `warnAboutUnseenDatabase()` | protected | warns when `Database` is not `main` and read handles are open | override as a no-op when `usesWriter()` already routes those reads to the writer |
 | `supportedFeatures()` | public | `{ events: false, insertReturning: true, nativeJson: false, concurrentTransactions: false, streaming, tableIndexes: true, tableForeignKeys: true, foreignKeyEnforcement: true }` | leave as is; the core picks key read-back and transaction queueing from it |
@@ -206,7 +206,7 @@ export class PatientConfiguration extends FrameworkConfiguration {
 
 ## Best practices
 
-- Import the package for its side effect (`import '@spinajs/orm-sqlite'`) in the module that boots `Orm`. Without the import, `Orm` throws `ORM connection driver orm-driver-sqlite not registerd`.
+- Import the package for its side effect (`import '@spinajs/orm-sqlite'`) in the module that boots `Orm`. Without the import, `Orm` throws `ORM connection driver orm-driver-sqlite not registered`.
 - Create the database directory before `Orm` resolves, eg. with `fs.mkdirSync(dir, { recursive: true })`.
 - Use `Filename: ':memory:'` for tests; each `DI.resolve(Orm)` gets a clean database.
 - Catch `UniqueViolation` (or `ResourceDuplicated` from `@spinajs/exceptions`) for duplicates, and `ConstraintViolation` with its `kind` for other constraint failures. Do not match on `inner.code` or the message.

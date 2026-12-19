@@ -32,7 +32,7 @@ import { Injectable } from '@spinajs/di';
 @Injectable('orm-driver-mydb')
 export class MyDbOrmDriver extends SqlDriver {
   public async executeOnDb(stmt: string, params: unknown[], _context: QueryContext) {
-    return this.withReconnect(() => myClient.query(stmt, params));
+    return this.Lifecycle.withReconnect(() => myClient.query(stmt, params));
   }
 
   public resolve() {

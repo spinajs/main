@@ -126,11 +126,11 @@ describe('postgres datetimes (integration)', function () {
     await PgDtDoc.insert({ id: 2, at: DateTime.fromMillis(Date.now() + 3_600_000) });
 
     await inZone('Asia/Kolkata', async () => {
-      const past = await PgDtDoc.where('at', '<=', pgdb!.driver.now());
+      const past = await PgDtDoc.where('at', '<=', pgdb!.driver.clock().now());
       expect(past.map((d) => d.id)).to.deep.eq([1]);
 
       const before = Date.now();
-      await pgdb!.driver.executeOnDb(`INSERT INTO pg_dt_doc (id, at) VALUES (3, ${pgdb!.driver.now().Query})`, [], QueryContext.Insert);
+      await pgdb!.driver.executeOnDb(`INSERT INTO pg_dt_doc (id, at) VALUES (3, ${pgdb!.driver.clock().now().Query})`, [], QueryContext.Insert);
       const stamped = await PgDtDoc.where('id', 3).first();
       // the server's clock, not this process's: allow for drift of a container clock
       expect(stamped.at.toMillis()).to.be.within(before - 60_000, Date.now() + 60_000);

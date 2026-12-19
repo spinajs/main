@@ -14,7 +14,7 @@ Every SQL fragment MySQL emits comes from a class registered in the driver's own
 4. **Per connection.** Builders on a connection resolve compilers and statements from that driver's container. A replacement affects only connections that use your subclass.
 5. **Selection.** `Driver: '<your string>'` picks the subclass for one connection. `@Injectable('orm-driver-mysql')` on the subclass replaces the stock driver for every connection that names `orm-driver-mysql`, because the root container also returns the last registration.
 
-Errors: a `Driver` string with no registration throws `OrmException('ORM connection driver <Driver> not registerd')` at boot. A registration made before `super.resolve()` is overwritten.
+Errors: a `Driver` string with no registration throws `OrmException('ORM connection driver <Driver> not registered')` at boot. A registration made before `super.resolve()` is overwritten.
 
 ```mermaid
 sequenceDiagram
@@ -51,7 +51,7 @@ On top of [`SqlDriver.resolve()`](../orm-sql/01-sql-driver.md#what-sqldriverreso
 | `EventQueryCompiler`, `DropEventQueryCompiler` | `SqlEventQueryCompiler`, `SqlDropEventQueryCompiler` | | [Schema](06-schema-views-and-events.md) |
 | `DefaultValueBuilder` | `SqlDefaultValueBuilder` | | [Schema](06-schema-views-and-events.md) |
 | `SqlExpressions` | `MySqlSqlExpressions` | yes | [SQL helpers](../orm/17-sql-helpers.md#dialect-expressions) |
-| `NowExpression` | `MySqlNowExpression`: `UTC_TIMESTAMP(3)`, by default and with `TimeZone: 'UTC'`; with `SYSTEM` or an offset, `MySqlSessionNowExpression`: `NOW(3)`. Returned by `driver.now()` | yes | [MySQL driver](01-mysql-driver.md#dates-and-time-zone) |
+| `ClockQueryCompiler` | `MySqlClockQueryCompiler`: `UTC_TIMESTAMP(3)`, by default and with `TimeZone: 'UTC'`; with `SYSTEM` or an offset, `MySqlSessionClockQueryCompiler`: `NOW(3)`. The SQL of `driver.clock()` | yes | [MySQL driver](01-mysql-driver.md#dates-and-time-zone) |
 | `DatetimeValueConverter` | `MySqlDatetimeValueConverter`, a factory registration bound to the connection's `TimeZone` | yes | [MySQL driver](01-mysql-driver.md#dates-and-time-zone) |
 | `TextWrapper` | `MySqlTextWrapper`: extends `SqlTextWrapper` and casts to `CHAR`, because `TEXT` is no `CAST` target in MySQL | yes | [Statements](../orm-sql/03-statements.md) |
 | `LimitQueryCompiler` | `SqlLimitQueryCompiler` | | [Query compilers](../orm-sql/02-query-compilers.md) |
@@ -81,7 +81,8 @@ db: {
 | --- | --- | --- | --- | --- |
 | MySQL driver | `'orm-driver-mysql'`; `@NewInstance()` per connection | `MySqlOrmDriver` | `MySqlSSHOrmDriver` (`'orm-driver-mysql-ssh'`) | Subclass; `@Injectable('orm-driver-mysql')` for all connections, or a new string for some. |
 | Dialect classes | the tokens above, in `driver.Container` | the table above | per-page alternatives | `this.Container.register(X).as(Token)` after `super.resolve()`. |
-| Driver hooks | `connect()`, `poolConfig()`, `pinSessionZone()`, `acquire()`, `isRetryableError()`, `lockTableShared()`, `ping()`, `poolMetrics()`, `supportedFeatures()`, `_begin()` and the other transaction primitives, `ResponseSchemaTypes`, `SupportedIsolationLevels`, `MaxBindings` | `MySqlOrmDriver` | | Override in the subclass. The catalog reads are not driver hooks: subclass `MySqlCatalogReader` and register it in `resolve()`. See [MySQL driver](01-mysql-driver.md), [Transactions](03-transactions.md), [Table reflection](05-table-reflection.md#table-reflection-custom-implementation). |
+| Driver hooks | `connect()`, `poolConfig()`, `pinSessionZone()`, `acquire()`, `isRetryableError()`, `ping()`, `poolMetrics()`, `supportedFeatures()`, `_begin()` and the other transaction primitives, `ResponseSchemaTypes`, `SupportedIsolationLevels`, `MaxBindings` | `MySqlOrmDriver` | | Override in the subclass. The catalog reads are not driver hooks: subclass `MySqlCatalogReader` and register it in `resolve()`. See [MySQL driver](01-mysql-driver.md), [Transactions](03-transactions.md), [Table reflection](05-table-reflection.md#table-reflection-custom-implementation). |
+| Transactions | `Transactions`, one per driver (`driver.Transactions`) | `MySqlTransactions` (`lockTableShared()`) | | Extend `MySqlTransactions` and register it `.as(Transactions)` after `super.resolve()`. See [Transactions](../orm/08-transactions.md#services-and-extension-points). |
 
 ### What other packages read from the driver
 
@@ -91,7 +92,7 @@ No shipped package checks the `Driver` string or the driver class. Packages that
 | --- | --- | --- |
 | `SqlExpressions` | `MySqlSqlExpressions`: `CAST(x AS CHAR[(n)])`, `LOCATE()`, `= CAST(? AS BINARY)` | raw SQL that renders lists, reads datetimes or compares bytes exactly; see [SQL helpers](../orm/17-sql-helpers.md#dialect-expressions) |
 | `supportedFeatures().nativeJson` | `true` | migrations that choose between a JSON column and text |
-| `lockTableShared(table)` | `SELECT COUNT(*) FROM <table> FOR UPDATE` | migrations that check rows before they change a table; see [Transactions](../orm/08-transactions.md#shared-table-lock) |
+| `Transactions.lockTableShared(table)` | `SELECT COUNT(*) FROM <table> FOR UPDATE` | migrations that check rows before they change a table; see [Transactions](../orm/08-transactions.md#shared-table-lock) |
 | `MaxBindings` | `65535` | `insertChunked()`, `deleteChunked()`, `whereInGroups()`; see [SQL helpers](../orm/17-sql-helpers.md#batches) |
 | Error mapping (`mapMySqlError()`) | `errno` `1062` rejects with `UniqueViolation` | stores that treat a duplicate key as a lost race; see [Duplicate keys](../orm/17-sql-helpers.md#duplicate-keys) |
 | `exact()` on a column | `CHARACTER SET 'utf8mb4' COLLATE 'utf8mb4_bin'` | binary key columns; see [Schema builder](../orm/09-schema-builder.md#exact-columns) |
@@ -141,8 +142,8 @@ export class ReportingMySqlDriver extends MySqlOrmDriver {
     this.Container.register(SqlLiteralQuoter).as(LiteralQuoter);
   }
 
-  protected isRetryableError(err: unknown): boolean {
-    return super.isRetryableError(err) || (!this.CurrentTransaction && (err as any)?.inner?.code === 'ER_OPTION_PREVENTS_STATEMENT');
+  public isRetryableError(err: unknown): boolean {
+    return super.isRetryableError(err) || (!this.Transactions.Current && (err as any)?.inner?.code === 'ER_OPTION_PREVENTS_STATEMENT');
   }
 }
 ```

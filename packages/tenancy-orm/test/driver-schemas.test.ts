@@ -8,7 +8,7 @@ import type { TestApp } from '@spinajs/testing';
 import { TenantUnavailable } from '@spinajs/tenancy';
 
 import { SchemaTenantProvisioner, refreshPlacedColumns } from '../src/index.js';
-import { checkTenantSchema } from '../src/lifecycle/placement.js';
+import { checkTenantSchema } from '../src/lifecycle/schema-checks.js';
 import { tenantPool } from '../src/placements.js';
 import { ContractDoc, ContractNote, FakeCatalog, FakeSchemas, bootContractApp } from './support/placement-contract.js';
 import { inTenant } from './support/scope.js';

@@ -46,8 +46,8 @@ The SQL is the log message; bindings go to the structured `bindings` field only,
 | `_begin`, `_commit`, `_rollback`, `_savepoint`, `_releaseSavepoint`, `_rollbackToSavepoint`, `_dispose` | `OrmDriver` | always | Transaction primitives. |
 | `resolve()` | `OrmDriver`, `SqlDriver` | always | Call `super.resolve()`, then register the dialect. |
 | `SupportedIsolationLevels` | `OrmDriver` | when transactions take an isolation level | Empty by default: every explicit level is rejected. |
-| `poolMetrics()`, `isRetryableError()` | `OrmDriver` | optional | Pool gauges; which errors `withReconnect()` retries. |
-| `lockTableShared(table)` | `OrmDriver` | optional | Keeps other writers off a table until the transaction ends. Call `assertInTransaction('lockTableShared')` first. The default throws `NotSupported`. |
+| `poolMetrics()`, `isRetryableError()` | `OrmDriver` | optional | Pool gauges; which errors `Lifecycle.withReconnect()` retries. |
+| `lockTableShared(table)` | a `Transactions` subclass, registered `.as(Transactions)` in `resolve()` | optional | Keeps other writers off a table until the transaction ends. Call `this.assertInTransaction('lockTableShared')` first. The base `Transactions` throws `NotSupported`. |
 | `MaxBindings`, `MaxInsertRows` | `OrmDriver` | when the server has limits | Parameters per statement and rows per `VALUES` list; `InsertQueryBuilder`, `insertChunked()` and `deleteChunked()` stay under them. Default `Infinity`. |
 | `SqlExpressions` registration | `OrmDriver` registers the base | always | Register your subclass `.as(SqlExpressions)` in `resolve()`; the base throws `NotSupported` from every method. See [SQL helpers](../orm/17-sql-helpers.md#dialect-expressions). |
 | `execute(builder)` | `SqlDriver` | no | Compile, log, measure, send. |
@@ -90,7 +90,7 @@ All in the driver's own `this.Container`, after `OrmDriver.resolve()` registered
 
 - `IdentifierQuoter`, `LiteralQuoter`, `ServerResponseMapper`, `TableExistsCompiler`, `CreateViewCompiler`.
 - `LimitQueryCompiler`, `OnDuplicateQueryCompiler`, `ColumnQueryCompiler`, `AlterColumnQueryCompiler`, `AlterTableQueryCompiler`, `TruncateTableQueryCompiler`, `TableCloneQueryCompiler`, `EventQueryCompiler`, `DropEventQueryCompiler`, `DefaultValueBuilder`.
-- `NowExpression`: `driver.now()` resolves it, and each engine reads its clock differently (`UTC_TIMESTAMP(3)` on MySQL, `SYSDATETIMEOFFSET()` on MSSQL).
+- `ClockQueryCompiler`: each engine reads its clock differently (`UTC_TIMESTAMP(3)` on MySQL, `SYSDATETIMEOFFSET()` on MSSQL), so each registers a compiler that returns the SQL of `now()`, `ago()` and the epoch read. `driver.clock()` builds the `SqlClockQueryBuilder` that `SqlDriver` registers; it validates the arguments and runs the compiled epoch read as one statement.
 
 `RecursiveQueryCompiler` and `GroupByQueryCompiler` are registered by nothing: `SqlSelectQueryCompiler` mixes in `SqlWithRecursiveCompiler` and `SqlGroupByCompiler`, and both tokens are deprecated (removed in 5.0).
 
@@ -112,9 +112,9 @@ A driver that leaves one of these out makes that feature fail on first use rathe
 
 - Pass bindings to the database client as parameters; never interpolate them into `stmt`.
 - Run `params` through `this.toDriverParams(params)` before sending, as every shipped driver does, so a `Date` bound in raw SQL compares equal to the stored column.
-- Read the transaction context from `this.TransactionStorage.getStore()` in `executeOnDb()`, so statements inside `driver.transaction()` use the transaction's connection.
-- Wrap retryable reads and writes in `this.withReconnect(...)` and return `false` from `isRetryableError()` inside a transaction, as `MySqlOrmDriver` and `PostgresOrmDriver` do.
-- Call `ping()` without `withReconnect()`: the health check must see the failure, not a retry.
+- Read the transaction context from `this.Transactions.Current` in `executeOnDb()`, so statements inside `driver.transaction()` use the transaction's connection.
+- Wrap retryable reads and writes in `this.Lifecycle.withReconnect(...)` and return `false` from `isRetryableError()` inside a transaction, as `MySqlOrmDriver` and `PostgresOrmDriver` do.
+- Call `ping()` without `Lifecycle.withReconnect()`: the health check must see the failure, not a retry.
 
 ## Patterns and antipatterns
 
@@ -127,19 +127,19 @@ public async execute(builder: Builder<any>) {
 
 // Do: implement executeOnDb() and let SqlDriver.execute() call it
 public async executeOnDb(stmt: string, params: unknown[], context: QueryContext): Promise<unknown> {
-  return this.withReconnect(() => this.send(stmt, params, context));
+  return this.Lifecycle.withReconnect(() => this.send(stmt, params, context));
 }
 ```
 
 ```ts
 // Don't: retrying inside a transaction replays one statement outside it
-protected isRetryableError(err: unknown): boolean {
+public isRetryableError(err: unknown): boolean {
   return super.isRetryableError(err);
 }
 
 // Do
-protected isRetryableError(err: unknown): boolean {
-  if (this.TransactionStorage.getStore()) {
+public isRetryableError(err: unknown): boolean {
+  if (this.Transactions.Current) {
     return false;
   }
   return super.isRetryableError(err);
@@ -181,5 +181,5 @@ export async function addArchiveIndex(driver: OrmDriver): Promise<void> {
 - [Query compilers](02-query-compilers.md): what `toDB()` runs.
 - [Adding a new SQL dialect](07-adding-a-sql-dialect.md): a complete driver on top of `SqlDriver`.
 - [Connections](../orm/01-connections.md): connection options, `ISupportedFeature`, driver tokens.
-- [Transactions](../orm/08-transactions.md): how `OrmDriver.transaction()` calls the primitives.
-- [Observability and resilience](../orm/13-observability-and-resilience.md): `withReconnect()`, health checks, pool metrics.
+- [Transactions](../orm/08-transactions.md): how `driver.Transactions` calls the primitives.
+- [Observability and resilience](../orm/13-observability-and-resilience.md): `Lifecycle.withReconnect()`, health checks, pool metrics.

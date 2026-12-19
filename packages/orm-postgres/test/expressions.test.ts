@@ -22,10 +22,6 @@ describe('postgres sql expressions', function () {
     DI.clearCache();
   });
 
-  it('reads epoch milliseconds from clock_timestamp, not the transaction start', () => {
-    expect(expressions.epochMillis()).to.eq('CAST(ROUND(EXTRACT(EPOCH FROM clock_timestamp()) * 1000) AS BIGINT)');
-  });
-
   it('reads the database time with one select of that expression', async () => {
     const calls: unknown[][] = [];
     driver.executeOnDb = async (...args: unknown[]) => {
@@ -33,7 +29,7 @@ describe('postgres sql expressions', function () {
       return [{ ms: '1767225600123' }];
     };
 
-    expect(await driver.epochMillis()).to.eq(1767225600123);
+    expect(await driver.clock().epochMillis()).to.eq(1767225600123);
     expect(calls).to.deep.eq([['SELECT CAST(ROUND(EXTRACT(EPOCH FROM clock_timestamp()) * 1000) AS BIGINT) AS ms', [], QueryContext.Select]]);
   });
 
@@ -43,10 +39,10 @@ describe('postgres sql expressions', function () {
   });
 
   it('ago() subtracts a make_interval from CURRENT_TIMESTAMP, the clock of now()', () => {
-    expect(expressions.ago(7, 'day')).to.eq('(CURRENT_TIMESTAMP - make_interval(days => 7))');
-    expect(driver.ago(30, 'second').Query).to.eq('(CURRENT_TIMESTAMP - make_interval(secs => 30))');
-    expect(driver.ago(5, 'minute').Query).to.eq('(CURRENT_TIMESTAMP - make_interval(mins => 5))');
-    expect(driver.ago(2, 'hour').Query).to.eq('(CURRENT_TIMESTAMP - make_interval(hours => 2))');
+    expect(driver.clock().ago(7, 'day').Query).to.eq('(CURRENT_TIMESTAMP - make_interval(days => 7))');
+    expect(driver.clock().ago(30, 'second').Query).to.eq('(CURRENT_TIMESTAMP - make_interval(secs => 30))');
+    expect(driver.clock().ago(5, 'minute').Query).to.eq('(CURRENT_TIMESTAMP - make_interval(mins => 5))');
+    expect(driver.clock().ago(2, 'hour').Query).to.eq('(CURRENT_TIMESTAMP - make_interval(hours => 2))');
   });
 
   it('compares a column with a || of literals and an outer column', () => {

@@ -132,10 +132,10 @@ describe('v3 test database', () => {
   it('shutdownV3Db closes the connection', async function () {
     this.timeout(15000);
     const connection = await bootV3Db();
-    expect(connection.State).to.equal(ConnectionState.Connected);
+    expect(connection.Lifecycle.State).to.equal(ConnectionState.Connected);
 
     await shutdownV3Db();
-    expect(connection.State).to.equal(ConnectionState.Disconnected);
+    expect(connection.Lifecycle.State).to.equal(ConnectionState.Disconnected);
   });
 
   // Asserted on the scan dir: a migration class an earlier suite imported stays registered and would mask a bad one.

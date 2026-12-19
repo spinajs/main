@@ -18,6 +18,11 @@ let database = '';
 let strictSetting: boolean | undefined;
 
 class StrictPgConf extends FrameworkConfiguration {
+  // The tests are written against no package config; the file sources would load every installed @spinajs package's.
+  protected loadSources(): void {
+    this.Sources = [];
+  }
+
   public async resolve(): Promise<void> {
     await super.resolve();
 
@@ -117,7 +122,7 @@ describe('postgres strict table check (integration)', function () {
 
   afterEach(async () => {
     for (const driver of connects.thisValues as PostgresOrmDriver[]) {
-      driver.stopHealthCheck();
+      driver.Lifecycle.stopHealthCheck();
       await driver.disconnect();
     }
 

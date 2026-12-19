@@ -80,7 +80,7 @@ export class AppConfiguration extends FrameworkConfiguration {
 | Batch key backfill | Not supported: a multi-row insert reports no keys (see [Inserts and upserts](04-inserts-and-upserts.md)) |
 | Batch limits | `MaxBindings` `2000`, `MaxInsertRows` `1000`: a larger insert is split into several statements |
 | Long `whereIn()` | More than 200 strings or numbers bind as one JSON parameter read with `OPENJSON(?)` |
-| `driver.now()` | `SYSDATETIMEOFFSET()` |
+| `driver.clock().now()` | `SYSDATETIMEOFFSET()` |
 | Datetime columns | `dateTime()` / `timestamp()` create `DATETIMEOFFSET(3)`; values are written as ISO 8601 in UTC |
 | Constraint errors | `UniqueViolation` (2627, 2601), `ConstraintViolation` (515, 547), else `OrmException` |
 | `INSERT IGNORE`, `INSERT OR REPLACE` | Throw `OrmException` |

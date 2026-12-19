@@ -4,7 +4,7 @@ import { ConnectionState, DefaultReplicaRouter, IDriverOptions, markWrite, OrmDr
 import { readRouteOf, withReadRoute } from '../src/read-route.js';
 
 function driver(name: string, options: Partial<IDriverOptions> = {}, state = ConnectionState.Connected): OrmDriver {
-  return { Options: { Name: name, Driver: 'fake', ...options }, State: state, Transactions: { InScope: undefined } } as unknown as OrmDriver;
+  return { Options: { Name: name, Driver: 'fake', ...options }, Lifecycle: { State: state }, Transactions: { InScope: undefined } } as unknown as OrmDriver;
 }
 
 const query = {} as QueryBuilder;

@@ -68,6 +68,8 @@ export interface ISupportedFeature {
   /** `executeStream` reads from a server-side cursor. Unset reads as false: `stream()` then pages by keyset. */
   streaming?: boolean;
 
+  /** Its `OnDuplicateQueryCompiler` honours `whenSame()`. Unset reads as false. */
+  upsertGuard?: boolean;
   /** Sends `SessionSettings` as transaction-local settings when a transaction begins. Unset reads as false. */
   sessionSettings?: boolean;
 
@@ -2127,14 +2129,6 @@ export class ValueConverter implements IValueConverter {
  * Converter for DATETIME field (eg. mysql datetime)
  */
 export class DatetimeValueConverter extends ValueConverter { }
-
-/**
- * The database's current instant as an SQL expression of the dialect, comparable with the datetime
- * columns the ORM creates. Each driver registers its own.
- */
-export abstract class NowExpression {
-  public abstract sql(): string;
-}
 
 /**
  * Converter for TIME field ( eq. mysql datetime into timespan HH:MM:SS )
