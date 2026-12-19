@@ -1,11 +1,11 @@
 import { Log } from '@spinajs/log-common';
 import { Configuration } from '@spinajs/configuration-common';
 /* eslint-disable prettier/prettier */
-import { ModelToSqlConverter, NowExpression, ObjectToSqlConverter, SchemaExistsCompiler, TablesInCompiler } from './interfaces.js';
+import { ModelToSqlConverter, NowExpression, ObjectToSqlConverter } from './interfaces.js';
 import type { IColumnDescriptor, IDriverOptions, IPoolOptions, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionLevel, ITransactionOptions } from './interfaces.js';
 import { SyncService, DI, Container, Autoinject } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { UpdateQueryBuilder, SelectQueryBuilder, IndexQueryBuilder, DeleteQueryBuilder, InsertQueryBuilder, SchemaQueryBuilder, TruncateTableQueryBuilder, RawQuery, SessionSettingsQueryBuilder, SchemaExistsQueryBuilder, TablesInQueryBuilder } from './builders.js';
+import { UpdateQueryBuilder, SelectQueryBuilder, IndexQueryBuilder, DeleteQueryBuilder, InsertQueryBuilder, SchemaQueryBuilder, TruncateTableQueryBuilder, RawQuery, SessionSettingsQueryBuilder } from './builders.js';
 import type { Builder } from './builders.js';
 import { ConnectionSessionSettings } from './session-settings.js';
 import type { SessionSettings } from './session-settings.js';
@@ -16,7 +16,6 @@ import { SqlExpressions } from './expressions.js';
 import { IdentifierQuoter } from './quoting.js';
 import type { IntervalUnit } from './expressions.js';
 import { MigrationLock, TableMigrationLock } from './migration-lock.js';
-import { SchemaOperations } from './schema-operations.js';
 import type { ISchemaDrop, SchemaDropResult } from './schema-operations.js';
 import { TableKeyOperations } from './table-key-operations.js';
 import { AsyncLocalStorage } from 'async_hooks';
@@ -390,24 +389,12 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
   /** The table's indexes, primary key included, sorted by name. Absent on a driver that cannot read them. */
   public tableIndexes?(name: string, schema?: string): Promise<LiveIndex[]>;
 
-  /** Whether the schema exists on this connection; on MySQL a schema is a database, on SQLite an attached database. */
-  public async schemaExists(schema: string): Promise<boolean> {
-    if (!this.Container?.hasRegistered(SchemaExistsCompiler)) {
-      throw new NotSupported(`driver ${this.constructor.name} cannot tell whether a schema exists`);
-    }
-
-    const rows: unknown = await new SchemaExistsQueryBuilder(this.Container, this, schema);
-    return Array.isArray(rows) && rows.length > 0;
+  public schemaExists(schema: string): Promise<boolean> {
+    return this.schema().schemaExists(schema);
   }
 
-  /** Names of the tables and views in the schema, read in one statement; the connection's default schema when none is given. Empty when the schema does not exist. */
-  public async tablesIn(schema?: string): Promise<ReadonlySet<string>> {
-    if (!this.Container?.hasRegistered(TablesInCompiler)) {
-      throw new NotSupported(`driver ${this.constructor.name} cannot list the tables of a schema`);
-    }
-
-    const rows: unknown = await new TablesInQueryBuilder(this.Container, this, schema);
-    return new Set(Array.isArray(rows) ? rows.flatMap((row: { name?: unknown } | null) => (typeof row?.name === 'string' ? [row.name] : [])) : []);
+  public tablesIn(schema?: string): Promise<ReadonlySet<string>> {
+    return this.schema().tablesIn(schema);
   }
 
   /** The schemas this connection reads, in lookup order; on PostgreSQL its search path, `public` when it names none. */
@@ -420,37 +407,26 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
     throw new NotSupported(`driver ${this.constructor.name} cannot set the schemas a connection reads`);
   }
 
-  /** The comment of the schema; null: it has none; undefined: it does not exist. */
-  public async schemaComment(schema: string): Promise<string | null | undefined> {
-    return await this.schemaOperations().comment(schema);
+  public schemaComment(schema: string): Promise<string | null | undefined> {
+    return this.schema().schemaComment(schema);
   }
 
-  /** Creates the schema with `comment` in one transaction, so no reader sees it without the comment; refused when it exists. */
-  public async createSchema(schema: string, comment: string): Promise<void> {
-    await this.schemaOperations().create(schema, comment);
+  public createSchema(schema: string, comment: string): Promise<void> {
+    return this.schema()
+      .createSchema(schema, (s) => s.comment(comment))
+      .execute();
   }
 
-  /** The statement that gives the schema `comment`, for an operator to run by hand. */
   public schemaCommentStatement(schema: string, comment: string): string {
-    return this.schemaOperations().commentStatement(schema, comment);
+    return this.schema().schemaCommentStatement(schema, comment);
   }
 
-  /** Why the schema cannot be a schema of its own on this database; undefined when it can. */
   public schemaNameRefusal(schema: string): string | undefined {
-    return this.schemaOperations().nameRefusal(schema);
+    return this.schema().schemaNameRefusal(schema);
   }
 
-  /** Drops the schema and leaves an empty one of that name whose relations refuse every statement; see `SchemaOperations.drop()`. */
-  public async dropSchema(schema: string, drop: ISchemaDrop): Promise<SchemaDropResult> {
-    return await this.schemaOperations().drop(schema, drop);
-  }
-
-  protected schemaOperations(): SchemaOperations {
-    if (!this.Container?.hasRegistered(SchemaOperations)) {
-      throw new NotSupported(`driver ${this.constructor.name} cannot create, comment or drop schemas`);
-    }
-
-    return this.Container.resolve(SchemaOperations, [this]);
+  public dropSchema(schema: string, drop: ISchemaDrop): Promise<SchemaDropResult> {
+    return this.schema().dropSchema(schema, drop).execute();
   }
 
   /** A transaction in which a schema change may rebuild a table other tables reference; a plain `transaction()` on a driver that registers no `TableKeyOperations`. */

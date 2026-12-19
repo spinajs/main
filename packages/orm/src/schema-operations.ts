@@ -1,7 +1,7 @@
 import { NewInstance } from '@spinajs/di';
 import type { OrmDriver } from './driver.js';
 
-/** What `OrmDriver.dropSchema()` checks and leaves behind; the caller writes the texts. */
+/** What `driver.schema().dropSchema()` checks and leaves behind; the caller writes the texts. */
 export interface ISchemaDrop {
   /** The comment the schema must still carry once its relations are locked; any other refuses the drop. */
   readonly comment: string;
@@ -20,8 +20,10 @@ export interface ISchemaDrop {
 export type SchemaDropResult = { readonly status: 'dropped' | 'busy' } | { readonly status: 'blocked'; readonly dependents: readonly string[] };
 
 /**
- * Creates, comments and drops whole schemas of one connection. No driver registers one by default; a driver whose
- * database has schemas registers its class over this token, and `OrmDriver` refuses the operations without one.
+ * Creates, reads the comment of, and drops whole schemas of one connection: the executor of the schema builders
+ * (`createSchema()`, `dropSchema()`, `schemaComment()`, `schemaCommentStatement()`, `schemaNameRefusal()`), which
+ * resolve it from the driver's container with `[driver]`. No driver registers one by default; a driver whose database
+ * has schemas registers its class over this token, and the builders refuse the operations without one.
  */
 @NewInstance()
 export abstract class SchemaOperations {
@@ -30,8 +32,8 @@ export abstract class SchemaOperations {
   /** The comment of `schema`; null: it has none; undefined: it does not exist. */
   public abstract comment(schema: string): Promise<string | null | undefined>;
 
-  /** Creates `schema` with `comment` in one transaction, so no reader sees it without the comment; refused when it exists. */
-  public abstract create(schema: string, comment: string): Promise<void>;
+  /** Creates `schema`, with `comment` in the same transaction when given, so no reader sees it without the comment; refused when it exists. */
+  public abstract create(schema: string, comment: string | undefined): Promise<void>;
 
   /** The statement that gives `schema` the comment `comment`, for an operator to run by hand. */
   public abstract commentStatement(schema: string, comment: string): string;
