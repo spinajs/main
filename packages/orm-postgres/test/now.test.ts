@@ -2,9 +2,9 @@ import 'mocha';
 import { expect } from 'chai';
 import '@spinajs/log';
 import { DI } from '@spinajs/di';
-import { RawQuery } from '@spinajs/orm';
+import { ClockQueryCompiler, RawQuery } from '@spinajs/orm';
 
-import { PostgresClockQueryBuilder, PostgresOrmDriver } from '../src/index.js';
+import { PostgresClockQueryCompiler, PostgresOrmDriver } from '../src/index.js';
 
 describe('postgres database now', function () {
   this.timeout(15000);
@@ -19,8 +19,8 @@ describe('postgres database now', function () {
     DI.clearCache();
   });
 
-  it('is the PostgreSQL clock', () => {
-    expect(driver.clock()).to.be.instanceOf(PostgresClockQueryBuilder);
+  it('compiles with the PostgreSQL clock compiler', () => {
+    expect(driver.Container.resolve(ClockQueryCompiler)).to.be.instanceOf(PostgresClockQueryCompiler);
   });
 
   it('is CURRENT_TIMESTAMP, usable as a where value', () => {

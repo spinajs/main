@@ -1,20 +1,20 @@
 import { NewInstance } from '@spinajs/di';
-import type { IntervalUnit } from '@spinajs/orm';
-import { SqlClockQueryBuilder } from '@spinajs/orm-sql';
+import { ClockQueryCompiler } from '@spinajs/orm';
+import type { ICompilerOutput, IntervalUnit } from '@spinajs/orm';
 
 export const MSSQL_NOW_SQL = 'SYSDATETIMEOFFSET()';
 
 @NewInstance()
-export class MsSqlClockQueryBuilder extends SqlClockQueryBuilder {
-  protected nowSql(): string {
-    return MSSQL_NOW_SQL;
+export class MsSqlClockQueryCompiler extends ClockQueryCompiler {
+  public now(): ICompilerOutput {
+    return this.output(MSSQL_NOW_SQL);
   }
 
-  protected agoSql(amount: number, unit: IntervalUnit): string {
-    return `(DATEADD(${unit}, -${amount}, ${MSSQL_NOW_SQL}))`;
+  public ago(amount: number, unit: IntervalUnit): ICompilerOutput {
+    return this.output(`(DATEADD(${unit}, -${amount}, ${MSSQL_NOW_SQL}))`);
   }
 
-  protected epochMillisSql(): string {
-    return "DATEDIFF_BIG(MILLISECOND, '19700101', SYSUTCDATETIME())";
+  public epochMillis(): ICompilerOutput {
+    return this.output("SELECT DATEDIFF_BIG(MILLISECOND, '19700101', SYSUTCDATETIME()) AS ms");
   }
 }

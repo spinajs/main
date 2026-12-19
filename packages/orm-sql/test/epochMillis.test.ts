@@ -4,16 +4,16 @@ import '@spinajs/log';
 
 import { DI, NewInstance } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
-import { ClockQueryBuilder, Orm, QueryContext } from '@spinajs/orm';
+import { ClockQueryCompiler, Orm, QueryContext } from '@spinajs/orm';
+import type { ICompilerOutput } from '@spinajs/orm';
 
-import { SqlClockQueryBuilder } from '../src/index.js';
 import type { SqlDriver } from '../src/index.js';
 import { ConnectionConf, FakeSqliteDriver } from './fixture.js';
 
 @NewInstance()
-class FixedEpochClock extends SqlClockQueryBuilder {
-  protected epochMillisSql(): string {
-    return 'EPOCH_MS()';
+class FixedEpochCompiler extends ClockQueryCompiler {
+  public epochMillis(): ICompilerOutput {
+    return this.output('SELECT EPOCH_MS() AS ms');
   }
 }
 
@@ -32,7 +32,7 @@ describe('SqlDriver.epochMillis', () => {
     DI.register(ConnectionConf).as(Configuration);
     DI.register(FakeSqliteDriver).as('sqlite');
     driver = (await DI.resolve(Orm)).Connections.get('sqlite') as FakeSqliteDriver;
-    driver.Container.register(FixedEpochClock).as(ClockQueryBuilder);
+    driver.Container.register(FixedEpochCompiler).as(ClockQueryCompiler);
 
     calls = [];
     (driver as SqlDriver).executeOnDb = async (stmt: string | object, params: unknown[], context: QueryContext) => {

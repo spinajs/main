@@ -24,6 +24,7 @@
   "CaptureReadScope",
   "ClockExpression",
   "ClockQueryBuilder",
+  "ClockQueryCompiler",
   "CloneTableQueryBuilder",
   "Column",
   "ColumnAlterationType",
