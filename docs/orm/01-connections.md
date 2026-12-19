@@ -6,7 +6,7 @@
 
 1. `DI.resolve(Orm)` constructs the `Orm` singleton and calls `Orm.resolve()`.
 2. `Orm.resolve()` reads `db.Connections` from `Configuration`. For each entry, in order:
-   1. It checks that a class is registered in DI under the token in `Driver`. If not, it throws `OrmException` (`ORM connection driver <Driver> not registerd`).
+   1. It checks that a class is registered in DI under the token in `Driver`. If not, it throws `OrmException` (`ORM connection driver <Driver> not registered`).
    2. It resolves the driver with the entry as constructor argument. The `OrmDriver` constructor merges the entry over its defaults, and `OrmDriver.resolve()` creates the driver's own child DI container and logger (`orm-driver-<Name>`). A resolve failure throws `OrmException` with the original error as `inner`.
    3. It calls `driver.connect()`. On failure it calls `driver.disconnect()` to release resources, then throws `OrmException` (`Failed to connect to database for connection <Name> ...`) with the original error as `inner`.
    4. It stores the driver in `Orm.Connections` under `Name` and calls `driver.startHealthCheck()` (see [Observability and resilience](13-observability-and-resilience.md)).
@@ -16,7 +16,7 @@
 6. `Orm` discovers migrations (see [Migrations](10-migrations.md)) and registers every class decorated with `@Model` into `Orm.Models`.
 7. `Orm` registers the default value converters.
 8. `Orm` resolves `OrmMigrationGuard` from its container. Unless the guard was resolved disabled first (`resolveMigrationTool()`), it runs `check(orm)`: a configuration that still sets `Migration.OnStartup` fails with `OrmException`, and a pending or failed migration on a connection whose check mode is `'fail'` fails with `PendingMigrationsException`; `'warn'` only logs it (see [Boot check](10-migrations.md#boot-check-diresolveorm)). A failure makes `Orm.resolve()` dispose its connections and rethrow. Nothing is applied.
-9. `Orm` reads the table info of every model, once: it binds each model to the driver named by its `@Connection`, reads the table's columns with `driver.tableInfo()` and sets the model's columns to its decorator columns merged with what the table holds. A model whose connection is not in `Orm.Connections` is skipped with a warning. A model whose table is missing (`tableInfo()` answers `null`) keeps only its decorator columns and is recorded as missing. Until a later `reloadTableInfo()` finds its table, a write that builds its columns from the model (static, instance or bulk `insert`, `update()`, `insertOrUpdate()`, `save()`, `archive()`; for a junction model, a many-to-many link with junction data through `save()`, and `update()` / `sync()` of the relation list) throws `OrmException`: `model <Model>: table <table> on connection <connection> was missing when the Orm read it, so the model knows only its declared columns; create or attach the table, then call orm.reloadTableInfo()`. The static `update()` and `destroy()` builders name their own columns and still run. A read still hydrates every column the row returns, and `dehydrate()` and `toJSON()` hand them back unconverted, not only the declared ones, except `@Hidden()` ones. Under `db.Models.Source = 'manifest'` the manifest lists every column, so nothing is refused. On any connection, `db.StrictTableCheck` on makes `Orm.resolve()` dispose its connections and throw one `OrmException` naming every such model; off, each is logged as a warning. With the guard disabled (`resolveMigrationTool()`), the check is skipped and each missing table is logged: a migration tool boots before the tables exist.
+9. `Orm` reads the table info of every model, once: it binds each model to the driver named by its `@Connection`, reads the table's columns with `driver.tableInfo()` and sets the model's columns to its decorator columns merged with what the table holds. A model whose connection is not in `Orm.Connections` is skipped with a warning. A model whose table is missing (`tableInfo()` answers `null`) keeps only its decorator columns and is recorded as missing. Until a later `reloadTableInfo()` finds its table, a write that builds its columns from the model (static, instance or bulk `insert`, `update()`, `insertOrUpdate()`, `save()`, `archive()`; for a junction model, a many-to-many link with junction data through `save()`, and `update()` / `sync()` of the relation list) throws `OrmException`: `model <Model>: table <table> on connection <connection> was missing when the Orm read it, so the model knows only its declared columns; create or attach the table, then call orm.reloadTableInfo()`. The static `update()` and `destroy()` builders name their own columns and still run. A read still hydrates every column the row returns, and `dehydrate()` and `toJSON()` hand them back unconverted, not only the declared ones, except `@Hidden()` ones. Under `db.Models.Source = 'manifest'` the manifest lists every column, so nothing is refused. On any connection, `db.StrictTableCheck` on makes `Orm.resolve()` dispose its connections and throw one `OrmException` naming every such model; off, each is logged as a warning. With the guard disabled (`resolveMigrationTool()`), the check is skipped and one warning lists every missing table (`<n> model tables do not exist yet; the migrations this tool runs may create them: model <Model>: table <table> on connection <name>; ...`): a migration tool boots before the tables exist. An application boot with the check off logs one warning per missing table instead.
 10. `Orm` wires relation targets (an unknown target model throws `OrmException`) and installs the model static methods.
 11. The `Orm` is cached.
 
@@ -139,8 +139,7 @@ this.Config = _.merge(this.Config, {
 | `State` | Current `ConnectionState`. See [Observability and resilience](13-observability-and-resilience.md). |
 | `SupportedIsolationLevels` | Isolation levels `transaction()` accepts. Empty by default. |
 | `ResponseSchemaTypes` | Driver-specific JSON-schema shapes for response schemas. See [JSON schema](11-json-schema.md). |
-| `CurrentTransaction` | The `ITransactionContext` in scope on this async path, or `undefined`. |
-| `TransactionInScope` | The transaction a statement issued now runs in or waits for, also while its COMMIT or ROLLBACK is in flight. See [Transactions](08-transactions.md). |
+| `Transactions` | The connection's `Transactions` service: `Current` (the `ITransactionContext` in scope on this async path, or `undefined`), `InScope` (the transaction a statement issued now runs in or waits for, also while its COMMIT or ROLLBACK is in flight), `afterCommit()`, `lockTableShared()`, `schemaChange()`, `writtenTables()`, `sessionSettings()`. See [Transactions](08-transactions.md). |
 | `execute(builder)` | Abstract. Executes a builder on the database. |
 | `ping()` | Abstract. Resolves `false` when the database is unreachable. |
 | `connect()` / `disconnect()` | Abstract. Open and close the connection. |
@@ -153,8 +152,7 @@ this.Config = _.merge(this.Config, {
 | `now()` | A `RawQuery` holding the database's current instant, from the dialect's `NowExpression`: `where('ExpiresAt', '>', driver.now())`. See [Query builder](05-query-builder.md#filtering). |
 | `ago(amount, unit)` | `now()` less `amount` seconds, minutes, hours or days, as a `RawQuery` the database computes: `where('CreatedAt', '<', driver.ago(7, 'day'))`. From the dialect's `SqlExpressions.ago()`. See [Query builder](05-query-builder.md#filtering). |
 | `schema()`, `index()` | Schema and index builders. See [Schema builder](09-schema-builder.md). |
-| `transaction(cb, options?)`, `afterCommit(cb)` | Transactions; `cb` is a `TransactionCallback<R>`: `(driver: OrmDriver) => Promise<R>`. See [Transactions](08-transactions.md). |
-| `lockTableShared(table)` | Keeps other writers off `table` until the transaction in scope ends; readers go on. Throws `InvalidOperation` outside a transaction, `NotSupported` on a driver that does not implement it. See [Transactions](08-transactions.md#shared-table-lock). |
+| `transaction(cb, options?)` | Runs `cb` in a transaction; forwards to `Transactions.run()`; `cb` is a `TransactionCallback<R>`: `(driver: OrmDriver) => Promise<R>`. See [Transactions](08-transactions.md). |
 | `MaxBindings`, `MaxInsertRows` | The server's parameters per statement and rows per `VALUES` list. `Infinity` unless the driver declares them: `MaxBindings` is `32766` on SQLite, `65535` on MySQL and PostgreSQL, `2000` on MSSQL; `MaxInsertRows` is `1000` on MSSQL. `InsertQueryBuilder` splits a multi-row insert to stay within both. See [SQL helpers](17-sql-helpers.md#batches). |
 | `deferConnect(prepare?)`, `Deferred`, `Idle`, `LastUse`, `closeIfIdle(idleMs, now?)`, `retire()` | The life of a connection added at run time: it opens on first use, closes when idle, and refuses statements once retired. `Orm.addConnection()` and `removeConnection()` call them. See [Connections added at run time](#connections-added-at-run-time). |
 | `startHealthCheck()`, `stopHealthCheck()`, `poolMetrics()`, `publishPoolMetrics()`, `observeAcquireSeconds(s)` | Health probe and metrics. See [Observability and resilience](13-observability-and-resilience.md). |
@@ -167,6 +165,7 @@ this.Config = _.merge(this.Config, {
 | `insertReturning` | `boolean` | A plain `INSERT` can echo inserted rows with `RETURNING` / `OUTPUT`. |
 | `concurrentTransactions` | `boolean` (optional, default `true`) | Two outermost transactions can be open at once. `false` (SQLite) makes `transaction()` queue outermost calls. |
 | `nativeJson` | `boolean` (optional, default `false`) | The database has a JSON column type of its own. Without it, `json()` columns are stored as text. `true` on MySQL and PostgreSQL. |
+| `upsertGuard` | `boolean` (optional, default `false`) | Its `OnDuplicateQueryCompiler` honours `onDuplicate().whenSame(column)` (see [Guarded upserts](05-query-builder.md#guarded-upserts)). `true` on every SQL driver of this repository (PostgreSQL, PGlite, MySQL, SQLite, SQL Server). |
 | `sessionSettings` | `boolean` (optional, default `false`) | The driver sends `SessionSettings` (from `ConnectionSessionSettings`) as transaction-local settings when a transaction begins. `true` on PostgreSQL and PGlite. Features that depend on those settings, such as tenant row level security, check this flag. |
 
 Insert and update responses are normalized to `DbServerResponse` (`RowsAffected`, `LastInsertId`, `Returning`) by the connection's `ServerResponseMapper`, whose `insertedKeys()` reports the keys of the rows an insert wrote: by default the keys in the `RETURNING` rows; any other rule is the connection package's (see [MySQL](../orm-mysql/04-inserts-and-generated-keys.md), [MSSQL](../orm-mssql/04-inserts-and-upserts.md), [SQLite](../orm-sqlite/05-inserts-and-upserts.md)). See [Architecture](12-architecture.md). To write a new driver, see [Adding a new SQL dialect](../orm-sql/07-adding-a-sql-dialect.md).
@@ -220,7 +219,7 @@ export class ReportsRouter extends ConnectionRouter {
   that member's model, so a model whose `@Connection` is an alias of the root connection is saved, not refused.
 - A connection the router answers is another session: inside a transaction opened on the base connection, a
   statement routed elsewhere runs outside it and commits on its own. A router that must keep one transaction refuses
-  in `route()` when the base connection has `CurrentTransaction` set.
+  in `route()` when the base connection has `Transactions.Current` set.
 
 ## Connections added at run time
 
@@ -292,6 +291,16 @@ await DI.resolve(Orm);
 // Do
 await DI.resolve(Orm);
 const unpaid = await Invoice.where('Status', 'unpaid');
+```
+
+```ts
+// Don't: a model imported after the Orm resolved is never bound, and every static call throws
+await DI.resolve(Orm);
+const { Invoice } = await import('./models/Invoice.js');
+
+// Do: import every module that declares models first
+import { Invoice } from './models/Invoice.js';
+await DI.resolve(Orm);
 ```
 
 ```ts
@@ -426,7 +435,7 @@ export async function pendingMigrations(): Promise<IMigrationStatusEntry[]> {
 ## Related
 
 - [Models](02-models.md): `@Model` and column decorators on the classes `@Connection` binds.
-- [Transactions](08-transactions.md): `OrmDriver.transaction()` and `afterCommit()`.
+- [Transactions](08-transactions.md): `OrmDriver.transaction()` and the `Transactions` service.
 - [Migrations](10-migrations.md): `OrmMigrator`, the boot check and the `Migration.*` keys.
 - [Architecture](12-architecture.md): what a driver registers in its container.
 - [Observability and resilience](13-observability-and-resilience.md): connection state, health probe, retries and pool metrics.

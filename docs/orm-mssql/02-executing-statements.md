@@ -6,7 +6,7 @@
 
 1. `SqlDriver.execute(builder)` compiles the builder and calls `executeOnDb(expression, bindings, builder.QueryContext)`. See [`SqlDriver`](../orm-sql/01-sql-driver.md).
 2. `executeOnDb()` removes every backtick from the statement text: `stmt.replaceAll('`', '')`.
-3. It takes a new request. Inside `driver.transaction()`, `this.TransactionStorage.getStore()` holds an `IMsSqlTransactionContext` and the request comes from its `transaction.request()`. Otherwise it comes from the pool: `this._connectionPool.request()`.
+3. It takes a new request. Inside `driver.transaction()`, `this.Transactions.Ambient` holds an `IMsSqlTransactionContext` and the request comes from its `transaction.request()`. Otherwise it comes from the pool: `this._connectionPool.request()`.
 4. `toNamedParameters(stmt, params.length)` replaces the first `params.length` `?` placeholders with `@p0`, `@p1`, ... in order, skipping any `?` inside a `'...'` or `"..."` literal or a `[...]` identifier.
 5. `SqlDriver.toDriverParams(params)` converts every `Date` and luxon `DateTime` parameter with the connection's `DatetimeValueConverter` (`IsoDatetimeValueConverter`), so a raw statement binds the same ISO 8601 UTC text a model writes. Other values pass unchanged.
 6. Each value is bound with `req.input('p<i>', value)`. `mssql` infers the SQL type from the JavaScript value.
@@ -102,7 +102,7 @@ export class SlowQueryLoggingMsSqlDriver extends MsSqlOrmDriver {
 
 - Pass values as bindings (`where('Name', name)`, `new RawQuery(sql, [name])`); never write them into the statement text.
 - When you call `executeOnDb()` directly, write `?` placeholders and pass the bindings; the driver renames them.
-- Read `this.TransactionStorage.getStore()` in an `executeOnDb()` override, so statements inside `driver.transaction()` stay on the transaction.
+- Read `this.Transactions.Ambient` in an `executeOnDb()` override, so statements inside `driver.transaction()` stay on the transaction.
 
 ## Patterns and antipatterns
 
@@ -197,7 +197,7 @@ export class ResilientMsSqlDriver extends MsSqlOrmDriver {
   }
 
   protected isRetryableError(err: unknown): boolean {
-    if (this.TransactionStorage.getStore()) {
+    if (this.Transactions.Ambient) {
       return false;
     }
 

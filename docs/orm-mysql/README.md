@@ -84,7 +84,7 @@ export async function bootstrap(): Promise<Orm> {
 | `driver.now()` | `UTC_TIMESTAMP(3)` by default; `NOW(3)` with `TimeZone: 'SYSTEM'` or an offset |
 | Duplicate key | `UniqueViolation`; NOT NULL, FK and CHECK failures `ConstraintViolation` |
 | Bind-parameter limit | `MaxBindings` `65535`; `mysql2` interpolates on the client, so `max_allowed_packet` bounds a statement |
-| `lockTableShared()` | `SELECT COUNT(*) ... FOR UPDATE` |
+| `driver.Transactions.lockTableShared()` | `SELECT COUNT(*) ... FOR UPDATE` |
 
 ## Migration lock
 

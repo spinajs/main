@@ -5,7 +5,7 @@ import { Logger, Log } from '@spinajs/log';
 import { ICompilerOutput, SessionSettingsQueryBuilder, SessionSettingsQueryCompiler, RawQuery, OnDuplicateQueryBuilder, InsertQueryBuilder, TableExistsCompiler, TableExistsQueryBuilder, SchemaExistsCompiler, SchemaExistsQueryBuilder, TablesInCompiler, TablesInQueryBuilder, OrmException, LimitQueryCompiler, LimitBuilder, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, IdentifierQuoter, ColumnQueryCompiler, TableAliasCompiler, CreateViewQueryBuilder, TableCloneQueryCompiler, CloneTableQueryBuilder, CreatePolicyCompiler, CreatePolicyQueryBuilder, DropPolicyCompiler, DropPolicyQueryBuilder, RowSecurityCompiler, RowSecurityQueryBuilder, LiteralQuoter, asExecutionBuild } from '@spinajs/orm';
 import { SqlInsertQueryCompiler, SqlColumnQueryCompiler, SqlAlterColumnQueryCompiler, SqlOnDuplicateQueryCompiler, SqlDefaultValueBuilder, escapeStringLiteral, assertCharsetName, SqlCreateViewQueryCompiler, SqlIndexQueryCompiler, SqlWhereCompiler, inlineBindings } from '@spinajs/orm-sql';
 import _ from 'lodash';
-import { PostgresNowExpression } from './statements.js';
+import { POSTGRES_NOW_SQL } from './clock.js';
 import { policiesExist } from './catalog.js';
 
 @NewInstance()
@@ -127,24 +127,27 @@ export class PostgresOnDuplicateQueryCompiler extends SqlOnDuplicateQueryCompile
       .map((c: string) => this.Quoter.quote(c))
       .join(',');
 
-    const columns = this._builder
-      .getColumnsToUpdate()
+    const { guard, columns: updates } = this.guardedColumns();
+    const q = (c: string) => this.Quoter.quote(c);
+    const parent = this._builder.getParent();
+    const table = q(parent.TableAlias ?? parent.Table);
+
+    const columns = updates
       .map((c: string | RawQuery): string => {
-        if (_.isString(c)) {
-          return `${this.Quoter.quote(c)} = EXCLUDED.${this.Quoter.quote(c)}`;
-        } else {
+        if (!_.isString(c)) {
           return c.Query;
         }
+        return guard === undefined ? `${q(c)} = EXCLUDED.${q(c)}` : `${q(c)} = CASE WHEN ${table}.${q(guard)} = EXCLUDED.${q(guard)} THEN EXCLUDED.${q(c)} ELSE ${table}.${q(c)} END`;
       })
       .join(',');
 
-    const bindings = _.flatMap(this._builder.getColumnsToUpdate(), (c: string | RawQuery): any[] => {
+    const bindings = _.flatMap(updates, (c: string | RawQuery): any[] => {
       return _.isString(c) ? [] : c.Bindings ?? [];
     });
 
     const returning = this._builder.getReturning();
     const returningExpression = returning.length === 0 ? '' : ` RETURNING ${returning[0] === '*' ? '*' : returning.map((c: string) => this.Quoter.quote(c)).join(',')}`;
-    const action = this._builder.getColumnsToUpdate().length === 0 ? 'DO NOTHING' : `DO UPDATE SET ${columns}`;
+    const action = updates.length === 0 ? 'DO NOTHING' : `DO UPDATE SET ${columns}`;
 
     return {
       bindings,
@@ -431,7 +434,7 @@ export class PostgresDefaultValueBuilder<T> extends SqlDefaultValueBuilder<T> {
   }
 
   public dateTime(): T {
-    this.Query = RawQuery.create(new PostgresNowExpression().sql());
+    this.Query = RawQuery.create(POSTGRES_NOW_SQL);
     return this.Owner;
   }
 }

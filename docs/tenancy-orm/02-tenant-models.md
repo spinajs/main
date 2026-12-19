@@ -402,14 +402,16 @@ collation treats as the tenant column is not caught there.
     never changes a row of another tenant") and nothing is written. A row the database matched by its collation but not
     by text (`COLLATE NOCASE`, trailing spaces) is refused the same way, unless the statement writes one tenant and the
     row is of that tenant.
-  - The update half is rewritten to apply only to a row of the written row's tenant, so a row of another tenant written
-    after that select keeps every column; the upsert then changes nothing for that row and reports no error. SQLite and
-    PostgreSQL: `col = CASE WHEN <table>.tenant_id = excluded.tenant_id THEN excluded.col ELSE <table>.col END`;
-    MySQL: `col = IF(tenant_id = VALUES(tenant_id), VALUES(col), col)`. The tenant column itself is never updated.
+  - The update half carries `whenSame(<tenant column>)`: the driver applies it only to a row of the written row's
+    tenant (see [onDuplicate](../orm/05-query-builder.md#guarded-upserts)). A row of another tenant written after that
+    select keeps every column; the upsert then changes nothing for that row and reports no error. The tenant column
+    itself is never updated.
   - On MySQL an `onDuplicate()` without columns conflicts on any unique key, so no select is made and a conflict with
     another tenant's row only leaves it unchanged.
-  - Refused with `NotSupported`: an upsert on SQL Server (its `MERGE` cannot be kept to the tenant here), an update half
-    with raw expressions, and every `orReplace()` / `InsertOrReplace` (a replace deletes the conflicting row).
+  - SQL Server: one row per statement, as orm-mssql's `MERGE` takes.
+  - Refused with `NotSupported`: an upsert on a driver that does not declare `supportedFeatures().upsertGuard` (every
+    SQL driver of this repository declares it), an update half with raw expressions, and every `orReplace()` /
+    `InsertOrReplace` (a replace deletes the conflicting row).
 - Import the package before the Orm resolves: the Orm adds `.acrossTenants()` and registers `TenantModel` and its
   migration only then. The middleware applies to every builder created after the import.
 

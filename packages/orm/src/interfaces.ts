@@ -68,6 +68,8 @@ export interface ISupportedFeature {
   /** `executeStream` reads from a server-side cursor. Unset reads as false: `stream()` then pages by keyset. */
   streaming?: boolean;
 
+  /** Its `OnDuplicateQueryCompiler` honours `whenSame()`. Unset reads as false. */
+  upsertGuard?: boolean;
   /** Sends `SessionSettings` as transaction-local settings when a transaction begins. Unset reads as false. */
   sessionSettings?: boolean;
 

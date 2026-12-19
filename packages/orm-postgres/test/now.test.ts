@@ -2,9 +2,9 @@ import 'mocha';
 import { expect } from 'chai';
 import '@spinajs/log';
 import { DI } from '@spinajs/di';
-import { RawQuery } from '@spinajs/orm';
+import { ClockQueryCompiler, RawQuery } from '@spinajs/orm';
 
-import { PostgresOrmDriver } from '../src/index.js';
+import { PostgresClockQueryCompiler, PostgresOrmDriver } from '../src/index.js';
 
 describe('postgres database now', function () {
   this.timeout(15000);
@@ -19,10 +19,14 @@ describe('postgres database now', function () {
     DI.clearCache();
   });
 
-  it('is CURRENT_TIMESTAMP, usable as a where value', () => {
-    const out = driver.select().from('t').where('At', '<=', driver.now()).toDB();
+  it('compiles with the PostgreSQL clock compiler', () => {
+    expect(driver.Container.resolve(ClockQueryCompiler)).to.be.instanceOf(PostgresClockQueryCompiler);
+  });
 
-    expect(driver.now().Query).to.eq('CURRENT_TIMESTAMP');
+  it('is CURRENT_TIMESTAMP, usable as a where value', () => {
+    const out = driver.select().from('t').where('At', '<=', driver.clock().now()).toDB();
+
+    expect(driver.clock().now().Query).to.eq('CURRENT_TIMESTAMP');
     expect(out.expression).to.contain('"At" <= CURRENT_TIMESTAMP');
     expect(out.bindings).to.deep.eq([]);
   });

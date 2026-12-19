@@ -81,7 +81,7 @@ On the first start the row is inserted with `Value` `'500'`. After `setExportBat
 
 Two parts of the package work on the same table:
 
-- **Writing.** When the `Orm` resolves and the table exists, `DbConfigSourceBotstrapper` inserts one row per exposed option with `InsertOrIgnore`, then rewrites the row's metadata (`Group`, `Label`, `Description`, `Meta`, `Type`, `Watch`, `Required`, `Default`) where the code changed it. `Value` is never rewritten, so an operator's value survives every deploy. Options registered later (a lazily imported service) are written as they register. See [Exposing options](../02-exposing-options.md).
+- **Writing.** When the `Orm` resolves and the table exists, `DbConfigSourceBotstrapper` inserts one row per exposed option with `InsertOrIgnore`, then rewrites the row's metadata (`Group`, `Label`, `Description`, `Meta`, `Type`, `Required`) where the code changed it. `Value`, `Default` and `Watch` are never rewritten, so an operator's change to them survives every deploy. Options registered later (a lazily imported service) are written as they register. See [Exposing options](../02-exposing-options.md).
 - **Reading.** `ConfiguratioDbSource` is a configuration source with `Order` `999`, after the file sources. On every `Configuration.load()` it selects the rows whose `Exposed` flag is set, converts each `Value` by its `Type` and sets it at the path in `Slug`. See [Database configuration source](../01-database-source.md).
 
 ```mermaid
@@ -111,7 +111,7 @@ sequenceDiagram
 
 - **`group` is not part of the path.** `@Config('retries', { exposeOptions: { group: 'mailer', ... } })` reads `retries`. Put the full path in the first argument.
 - **Leave out `exposeOptions.type` and the insert fails.** `Type` is `NOT NULL`: the error is logged and the option keeps its `defaultValue`.
-- **A new `defaultValue` does not change running installations.** It updates the `Default` column only. Write `Value` yourself when existing installations must change.
+- **A new `defaultValue` does not change running installations.** It reaches only rows inserted from then on; an existing row keeps its `Value` and `Default`. Write both yourself, in a migration, when existing installations must change.
 - **Write values in their stored form when you bypass the model.** A static `DbConfig.update({ Value: '1' })` on a boolean row reads back as `false`: booleans are stored as `'true'` and `'false'`. Assigning to a loaded row, as above, converts for you. See [Entry types](../04-entry-types-and-converter.md).
 - **A missing table loads nothing.** When the table does not exist yet, the source logs a warning and the app runs on file values. Run `migrate-up` before the start, not after it.
 - **Clearing `Exposed` hides the row.** The source skips it and the file value applies again.

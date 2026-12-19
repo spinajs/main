@@ -11,16 +11,13 @@ export const EXPRESSION_CASES = [
     name: 'epoch-millis',
     seed: BASE,
     order: 'ordered',
-    run: async ({ driver }) => {
-      const rows = (await driver.select().select(RawQuery.create(`${expressions(driver).epochMillis()} AS ms`)).from('cf_users').where('Name', 'Ann')) as Array<{ ms: number | string }>;
-      return { near: Math.abs(Number(rows[0].ms) - Date.now()) < 5000 };
-    },
+    run: async ({ driver }) => ({ near: Math.abs((await driver.transaction(async () => driver.clock().epochMillis())) - Date.now()) < 5000 }),
   }),
   defineCase({
     name: 'epoch-millis-driver',
     seed: BASE,
     order: 'ordered',
-    run: async ({ driver }) => ({ near: Math.abs((await driver.epochMillis()) - Date.now()) < 5000 }),
+    run: async ({ driver }) => ({ near: Math.abs((await driver.clock().epochMillis()) - Date.now()) < 5000 }),
   }),
   defineCase({
     name: 'concat',
