@@ -244,6 +244,71 @@ export class ConnectionLifecycle {
     throw lastError;
   }
 
+  private _healthCheckTimer: ReturnType<typeof setInterval> | null = null;
+
+  /**
+   * Starts the periodic health probe. Replaces the single startup `ping()` — a connection that
+   * was healthy at boot tells you nothing about a pool holding sockets to a database that has
+   * since restarted. No-op when `Resilience.HealthCheckInterval` is 0. Idempotent.
+   */
+  public startHealthCheck(): void {
+    const { HealthCheckInterval } = this.resolvedResilienceOptions();
+
+    if (HealthCheckInterval <= 0 || this._healthCheckTimer !== null) {
+      return;
+    }
+
+    const timer = setInterval(() => {
+      void this.runHealthCheck();
+    }, HealthCheckInterval);
+    // a browser timer (the electron renderer) is a number without unref()
+    if (typeof timer.unref === 'function') timer.unref();
+    this._healthCheckTimer = timer;
+  }
+
+  /**
+   * Stops the periodic health probe. Idempotent.
+   */
+  public stopHealthCheck(): void {
+    if (this._healthCheckTimer !== null) {
+      clearInterval(this._healthCheckTimer);
+      this._healthCheckTimer = null;
+    }
+  }
+
+  /**
+   * One health probe. A failed probe degrades the driver and attempts a single reconnect; it
+   * never throws, because it runs on a timer with no caller to receive the error.
+   */
+  protected async runHealthCheck(): Promise<void> {
+    this.driver.publishPoolMetrics();
+
+    let alive: boolean;
+
+    try {
+      alive = await this.driver.ping();
+    } catch {
+      alive = false;
+    }
+
+    if (alive) {
+      this.setState(ConnectionState.Connected);
+      return;
+    }
+
+    this.setState(ConnectionState.Degraded);
+
+    try {
+      // The driver stays DEGRADED even when reconnecting succeeds: a fresh handle is not
+      // evidence that queries work. Only the next successful probe promotes it back to
+      // Connected — drivers whose own connect() verifies the link ( mysql takes and releases
+      // a real connection ) set the state themselves.
+      await this.driver.connect();
+    } catch (err) {
+      this.driver.Log.warn({ error: err, connection: this.driver.Options.Name }, 'health check reconnect for ${connection} failed');
+    }
+  }
+
   private removed(): OrmConnectionRemoved {
     return new OrmConnectionRemoved(`connection ${this.driver.Options.Name} was removed; look the connection up again`, this.driver.Options.Name);
   }

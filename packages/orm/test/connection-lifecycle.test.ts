@@ -1,6 +1,7 @@
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
+import * as sinon from 'sinon';
 import { DI } from '@spinajs/di';
 // the index first: importing driver.js on its own hits an import cycle
 import { ConnectionLifecycle, ConnectionState, OrmConnectionRemoved } from '../src/index.js';
@@ -81,5 +82,31 @@ describe('ConnectionLifecycle of a deferred connection', () => {
 
     await expect(driver.Lifecycle.withReconnect(lost)).to.be.rejectedWith(OrmConnectionRemoved);
     expect(driver.events).to.deep.equal(['disconnect']);
+  });
+});
+
+describe('ConnectionLifecycle health check', () => {
+  let clock: sinon.SinonFakeTimers;
+
+  beforeEach(() => {
+    clock = sinon.useFakeTimers();
+  });
+
+  afterEach(() => {
+    clock.restore();
+  });
+
+  it('degrades the connection when a probe fails and stops on request', async () => {
+    const driver = silent(new LazyDriver({ Name: 'probe', Driver: 'sqlite', Resilience: { HealthCheckInterval: 1000 } }));
+    sinon.stub(driver, 'ping').resolves(false);
+    driver.Lifecycle.setState(ConnectionState.Connected);
+
+    driver.Lifecycle.startHealthCheck();
+    await clock.tickAsync(1000);
+    expect(driver.Lifecycle.State).to.equal(ConnectionState.Degraded);
+
+    driver.Lifecycle.stopHealthCheck();
+    driver.Lifecycle.stopHealthCheck();
+    expect(Reflect.get(driver.Lifecycle, '_healthCheckTimer')).to.equal(null);
   });
 });
