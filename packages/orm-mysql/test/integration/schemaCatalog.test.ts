@@ -52,31 +52,31 @@ describe('mysql schemaExists() and tablesIn() (integration)', function () {
   });
 
   it('finds an existing database', async () => {
-    expect(await driver.schemaExists(other)).to.equal(true);
-    expect(await driver.schemaExists(own)).to.equal(true);
+    expect(await driver.schema().schemaExists(other)).to.equal(true);
+    expect(await driver.schema().schemaExists(own)).to.equal(true);
   });
 
   it('does not find an unknown database', async () => {
-    expect(await driver.schemaExists('orm_no_such_database')).to.equal(false);
+    expect(await driver.schema().schemaExists('orm_no_such_database')).to.equal(false);
   });
 
   it('lists the tables and views of a database, without its indexes', async () => {
-    expect([...(await driver.tablesIn(other))].sort()).to.deep.equal(['catalog_t', 'catalog_v']);
+    expect([...(await driver.schema().tablesIn(other))].sort()).to.deep.equal(['catalog_t', 'catalog_v']);
   });
 
   it("lists the connection's database without a schema", async () => {
-    expect([...(await driver.tablesIn())]).to.deep.equal(['catalog_default_t']);
+    expect([...(await driver.schema().tablesIn())]).to.deep.equal(['catalog_default_t']);
   });
 
   it('lists the database a connection without Options.Database selected with USE', async () => {
     const bare = await DI.child().resolve(MySqlOrmDriver, [{ Name: `catalog-bare-${own}`, Driver: 'orm-driver-mysql', ...SERVER }]);
     await bare.connect();
     try {
-      expect((await bare.tablesIn()).size).to.equal(0);
+      expect((await bare.schema().tablesIn()).size).to.equal(0);
       // one transaction keeps the statements on the connection USE ran on
       const tables = await bare.transaction(async () => {
         await bare.executeOnDb(`USE \`${own}\``, [], QueryContext.Schema);
-        return bare.tablesIn();
+        return bare.schema().tablesIn();
       });
       expect([...tables]).to.deep.equal(['catalog_default_t']);
     } finally {
@@ -85,7 +85,7 @@ describe('mysql schemaExists() and tablesIn() (integration)', function () {
   });
 
   it('lists nothing for an unknown database', async () => {
-    expect((await driver.tablesIn('orm_no_such_database')).size).to.equal(0);
+    expect((await driver.schema().tablesIn('orm_no_such_database')).size).to.equal(0);
   });
 
   it('reads the tables in one statement', async () => {
@@ -97,7 +97,7 @@ describe('mysql schemaExists() and tablesIn() (integration)', function () {
     };
 
     try {
-      await driver.tablesIn(other);
+      await driver.schema().tablesIn(other);
     } finally {
       driver.executeOnDb = executeOnDb;
     }

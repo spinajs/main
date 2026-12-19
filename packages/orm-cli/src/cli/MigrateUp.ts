@@ -13,6 +13,24 @@ export interface IMigrateUpCommandOptions {
   dryRun?: boolean;
 }
 
+/** What `execute()` resolves with, for a caller that runs the command in-process instead of through the bin. */
+export interface IMigrateUpResult {
+  /**
+   * The migrations the shared run applied, or recorded as applied with `--fake`; empty for `--dry-run` and for a run
+   * refused because placements were asked for with `--name`, `--connection` or `--fake`.
+   */
+  applied: OrmMigration[];
+
+  /**
+   * Set after a full run when db.StrictTableCheck finds a registered model without its table, so the application
+   * will not boot. Its message names each such model and table.
+   */
+  tableCheckError?: OrmException;
+
+  /** What the placements ( tenant schemas ) did, when the unit of work asked for them. */
+  placements?: IPlacementMigrationReport;
+}
+
 /** The lines `migrate-up` prints for the placements it migrated, and whether the run failed. */
 export function describePlacements(report: IPlacementMigrationReport): { readonly failed: boolean; readonly lines: readonly string[] } {
   if (report.aborted !== undefined) return { failed: true, lines: [`Placements were not migrated: ${report.aborted}`] };
@@ -35,14 +53,19 @@ export class MigrateUpCommand extends CliCommand {
   @Logger('ORM-CLI')
   protected Log: Log;
 
-  public async execute(options: IMigrateUpCommandOptions): Promise<void> {
+  /**
+   * The bin reads `process.exitCode` instead, which a failed table check or placement still sets. `void` in the result
+   * type keeps subclasses that override this with `Promise<void>` compiling; an override must return the inherited
+   * result, otherwise an in-process caller gets nothing back, which does not mean success.
+   */
+  public async execute(options: IMigrateUpCommandOptions): Promise<IMigrateUpResult | void> {
     const placements = await this.requestedPlacements();
 
     // Refused before the shared run: applying it and then refusing the placements would leave a half-run that exits 1.
     if (placements !== undefined && !options.dryRun && (options.name || options.connection || options.fake)) {
       this.Log.error('Placements ( tenant schemas ) are not migrated with --name, --connection or --fake, so nothing was applied: run migrate-up without them, or without the placement scope');
       process.exitCode = 1;
-      return;
+      return { applied: [] };
     }
 
     const migrator = await resolveCliMigrator();
@@ -52,22 +75,31 @@ export class MigrateUpCommand extends CliCommand {
         this.Log.warn('--dry-run plans the shared migrations only; the placements ( tenant schemas ) are not listed');
       }
       await this.printPlan(migrator, options);
-      return;
+      return { applied: [] };
     }
 
     const executed = await migrator.migrate({ name: options.name, fake: options.fake, connection: options.connection, skipSeed: options.skipSeed });
     const orm = await DI.resolve(Orm);
+    const result: IMigrateUpResult = { applied: executed };
 
     await this.reportRun(migrator, executed, options);
 
     // A run narrowed by --name or --connection says nothing about the tables of the migrations it left out.
     if (!options.name && !options.connection) {
-      await this.checkModelTables(orm, options.fake);
+      const tableCheckError = await this.checkModelTables(orm, options.fake);
+      if (tableCheckError) {
+        result.tableCheckError = tableCheckError;
+      }
     }
 
     if (placements !== undefined) {
-      await this.migratePlacements(placements);
+      const report = await this.migratePlacements(placements);
+      if (report) {
+        result.placements = report;
+      }
     }
+
+    return result;
   }
 
   /** The `PlacementMigrations` a registered package serves, when the unit of work asks for placements (`--tenant`, `--all-tenants`). */
@@ -134,9 +166,11 @@ export class MigrateUpCommand extends CliCommand {
 
   /**
    * The application boot this step precedes refuses a model whose table is missing (db.StrictTableCheck), so the
-   * step fails here, after the migrations it applied, rather than at the first start.
+   * step fails here, after the migrations it applied, rather than at the first start. Resolves with the check's
+   * error, which `execute()` returns as `tableCheckError`; an override must return it too, for the same reason as on
+   * `execute()`.
    */
-  protected async checkModelTables(orm: Orm, fake?: boolean): Promise<void> {
+  protected async checkModelTables(orm: Orm, fake?: boolean): Promise<OrmException | void> {
     // The boot already warned about every missing table of a lenient configuration.
     if (!orm.StrictTableCheck) {
       return;
@@ -151,12 +185,17 @@ export class MigrateUpCommand extends CliCommand {
 
       this.Log.error({ reason: err.message }, fake ? 'Migrations are recorded as applied ( --fake ), but the application will not boot: ${reason}' : 'Migrations are applied, but the application will not boot: ${reason}');
       process.exitCode = 1;
+      return err;
     }
   }
 
-  /** The placements the unit of work asks for, after the shared migrations. */
-  protected async migratePlacements(placements: PlacementMigrations): Promise<void> {
-    const { failed, lines } = describePlacements(await placements.run());
+  /**
+   * The placements the unit of work asks for, after the shared migrations. Resolves with their report, which
+   * `execute()` returns as `placements`; an override must return it too, for the same reason as on `execute()`.
+   */
+  protected async migratePlacements(placements: PlacementMigrations): Promise<IPlacementMigrationReport | void> {
+    const report = await placements.run();
+    const { failed, lines } = describePlacements(report);
     for (const line of lines) {
       if (failed) this.Log.error({ line }, '${line}');
       else this.Log.info({ line }, '${line}');
@@ -165,6 +204,8 @@ export class MigrateUpCommand extends CliCommand {
     if (failed) {
       process.exitCode = 1;
     }
+
+    return report;
   }
 
   /**

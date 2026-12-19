@@ -399,7 +399,7 @@ export class SqliteOrmDriver extends SqlDriver {
 
   public supportedFeatures(): ISupportedFeature {
     // a second BEGIN on the one writer handle fails, so the core queues outermost transactions
-    return { events: false, insertReturning: true, nativeJson: false, concurrentTransactions: false, streaming: this.ReadPool.length > 0 && this._walJournal };
+    return { events: false, insertReturning: true, nativeJson: false, concurrentTransactions: false, streaming: this.ReadPool.length > 0 && this._walJournal, upsertGuard: true };
   }
 
   public async explain(sql: string, bindings: unknown[], rawSql = true): Promise<QueryPlan> {
@@ -906,7 +906,7 @@ export class SqliteOrmDriver extends SqlDriver {
    * it: its tables read as missing until `reloadTableInfo()`.
    */
   private async isAttached(schema?: string): Promise<boolean> {
-    return !schema || this.schemaExists(schema);
+    return !schema || this.schema().schemaExists(schema);
   }
 
   /** PRAGMA index_list with each index's columns in key order. */

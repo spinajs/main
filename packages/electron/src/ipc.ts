@@ -1,12 +1,13 @@
 import { DI } from "@spinajs/di";
 import { ipcMain, IpcMainEvent, IpcMainInvokeEvent } from "electron";
 import { Log } from "@spinajs/log-common";
-import { callOnOrmConnection, callService, callServiceSync } from "./ipc-calls.js";
+import { callOnOrmConnection, callOnOrmSchema, callService, callServiceSync } from "./ipc-calls.js";
 
 const log = () => DI.resolve(Log, ["ipc"]);
 
 export default function exposeIpcBridge() {
   ipcMain.handle("__spinajsIpcBridge:callOnOrmConnection", (_event: IpcMainInvokeEvent, connection: string, method: string, ...args) => callOnOrmConnection(connection, method, ...args));
+  ipcMain.handle("__spinajsIpcBridge:callOnOrmSchema", (_event: IpcMainInvokeEvent, connection: string, method: string, ...args: unknown[]) => callOnOrmSchema(connection, method, ...args));
 
   ipcMain.handle("__spinajsIpcBridge:call", (_event: IpcMainInvokeEvent, method: string, service: string, resolveArgs: any[], ...args) => callService(method, service, resolveArgs, ...args));
 

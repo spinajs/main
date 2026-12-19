@@ -1,6 +1,6 @@
 import { Constructor, DI, getInheritedDescriptor, NewInstance } from '@spinajs/di';
 import { HTTP_ERROR_MAP } from './tokens.js';
-import { RouteType, IRouteParameter, ParameterType, IControllerDescriptor, BasePolicy, RouteMiddleware, IRoute, IOnErrorDescriptor, IUploadOptions, UuidVersion, IFormOptions, HttpAcceptHeaders, IMiddlewareContext } from './interfaces.js';
+import { RouteType, IRouteParameter, ParameterType, IControllerDescriptor, MountCondition, BasePolicy, RouteMiddleware, IRoute, IOnErrorDescriptor, IUploadOptions, UuidVersion, IFormOptions, HttpAcceptHeaders, IMiddlewareContext } from './interfaces.js';
 import { ArgHydrator } from './route-args/ArgHydrator.js';
 import { ROUTE_ARG_SCHEMA } from './schemas/RouteArgsSchemas.js';
 import type { Options as CsvParseOptions } from 'csv-parse';
@@ -423,6 +423,27 @@ export class AcceptsMiddleware extends RouteMiddleware {
  */
 export function Accepts(accepts: HttpAcceptHeaders) {
   return Middleware(AcceptsMiddleware, accepts);
+}
+
+/**
+ * Mounts the controller only when `condition` returns `true`. `Controllers` calls it once per boot, with the container and
+ * the configuration: for each listed controller while it builds the list, before it creates any controller; for a type
+ * passed to `add()` when `add()` runs. A controller that does not mount has no routes, is missing from
+ * `Controllers.Controllers` and from an OpenAPI document built from it (a document built from the manifest still lists
+ * its routes), and is not created by `Controllers`: it exists only when something else registers it as `BaseController`
+ * or resolves the class itself.
+ *
+ * ```ts
+ * \@MountWhen((_, config) => config.get<boolean>('app.reports.enabled', false))
+ * export class ReportsController extends BaseController {}
+ * ```
+ *
+ * A subclass inherits the condition; its own `@MountWhen` replaces it.
+ */
+export function MountWhen(condition: MountCondition) {
+  return Controller((metadata: IControllerDescriptor) => {
+    metadata.MountWhen = condition;
+  });
 }
 
 /**
