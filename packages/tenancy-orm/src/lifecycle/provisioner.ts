@@ -69,7 +69,7 @@ export abstract class TenantProvisioner {
   public abstract owner(driver: OrmDriver, schema: string): Promise<TenantSchemaMark | null | undefined>;
 }
 
-/** Through the schema operations of the connection's ORM driver; PostgreSQL and PGlite have them. */
+/** Through the connection's schema builder; PostgreSQL and PGlite answer its schema operations. */
 @Injectable(TenantProvisioner)
 export class SchemaTenantProvisioner extends TenantProvisioner {
   public async create(driver: OrmDriver, schema: string, tenant: string, token: string): Promise<void> {
@@ -78,12 +78,12 @@ export class SchemaTenantProvisioner extends TenantProvisioner {
     if (mark && !mark.deleted && mark.tenant === tenant && mark.token === token) return;
     if (mark === null) {
       throw new ResourceDuplicated(
-        `tenancy-orm: the schema "${schema}" exists without a tenant mark, so it is not adopted. If it is the one this provisioning of tenant "${tenant}" began and holds nothing of anyone else, mark it: ${driver.schemaCommentStatement(schema, expected)}; or drop it; then run provision() again`,
+        `tenancy-orm: the schema "${schema}" exists without a tenant mark, so it is not adopted. If it is the one this provisioning of tenant "${tenant}" began and holds nothing of anyone else, mark it: ${driver.schema().schemaCommentStatement(schema, expected)}; or drop it; then run provision() again`,
       );
     }
     if (mark !== undefined) throw new ResourceDuplicated(`tenancy-orm: the schema "${schema}" exists and is not the schema of tenant "${tenant}" (it carries the mark of ${mark.deleted ? 'a deleted tenant' : 'another tenant row'})`);
     // Of two creators, PostgreSQL refuses the second CREATE.
-    await askSchemaDriverAsync(driver, () => driver.createSchema(schema, expected));
+    await askSchemaDriverAsync(driver, () => driver.schema().createSchema(schema, (s) => s.comment(expected)).execute());
   }
 
   /** The most the drop waits for the lock on the schema's relations. */
@@ -93,17 +93,20 @@ export class SchemaTenantProvisioner extends TenantProvisioner {
     const live = schemaMarkText(tenant, token);
     const mark = await this.owner(driver, schema);
     if (mark === undefined) return { status: 'absent' };
-    if (mark === null) return { status: 'unmarked', relations: [...(await askSchemaDriverAsync(driver, () => driver.tablesIn(schema)))].sort() };
+    if (mark === null) return { status: 'unmarked', relations: [...(await askSchemaDriverAsync(driver, () => driver.schema().tablesIn(schema)))].sort() };
     if (mark.tenant !== tenant || mark.token !== token) return { status: 'foreign', mark };
     if (mark.deleted) return { status: 'dropped' };
     // The driver reads the mark again once the relations are locked, and refuses the drop when it changed.
     return await askSchemaDriverAsync(driver, () =>
-      driver.dropSchema(schema, {
-        comment: live,
-        tombstone: markText(DELETED_SCHEMA_MARK, tenant, token),
-        refusal: `tenancy-orm: tenant ${tenant} was deleted; its schema holds no data`,
-        lockTimeoutMs: this.lockTimeoutMs,
-      }),
+      driver
+        .schema()
+        .dropSchema(schema, {
+          comment: live,
+          tombstone: markText(DELETED_SCHEMA_MARK, tenant, token),
+          refusal: `tenancy-orm: tenant ${tenant} was deleted; its schema holds no data`,
+          lockTimeoutMs: this.lockTimeoutMs,
+        })
+        .execute(),
     );
   }
 
@@ -111,7 +114,7 @@ export class SchemaTenantProvisioner extends TenantProvisioner {
     // Checked here too, so that no CREATE and above all no DROP ... CASCADE names `public`,
     // a system schema or the connection's own shared schema, whatever a tenant row holds.
     checkTenantSchema(schema, [driver]);
-    const comment = await askSchemaDriverAsync(driver, () => driver.schemaComment(schema));
+    const comment = await askSchemaDriverAsync(driver, () => driver.schema().schemaComment(schema));
     return comment === undefined ? undefined : schemaMarkOf(comment);
   }
 }

@@ -198,7 +198,7 @@ describe('deleting a schema-mode tenant', function () {
     );
     expect(stopped).to.be.instanceOf(TenantDeletionStopped).and.deep.include({ tenant: 'acme', step: 'schema', objects: ['lcp'] });
     const token = (await requireRow('acme')).lifecycleRecord().schemaToken ?? '';
-    const markIt = placed.base.schemaCommentStatement('t_acme', `spinajs:tenant:acme:${token}`);
+    const markIt = placed.base.schema().schemaCommentStatement('t_acme', `spinajs:tenant:acme:${token}`);
     expect(stopped).to.have.property('message').that.includes('carries no tenant mark').and.includes('it holds lcp_document').and.includes(markIt);
     const failed = RecordedEvents.events.find((e) => e.action === 'tenant.delete' && e.outcome === 'failed');
     expect(failed?.data).to.deep.include({ stopped: { step: 'schema', objects: ['lcp'] } });

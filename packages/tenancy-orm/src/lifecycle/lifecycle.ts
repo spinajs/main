@@ -438,7 +438,7 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
       }
       if (result.status === 'unmarked') {
         const holds = result.relations.length > 0 ? result.relations.join(', ') : 'no table';
-        unmarked.push({ connection: base.Options.Name, holds, mark: base.schemaCommentStatement(schema, schemaMarkText(id, token)) });
+        unmarked.push({ connection: base.Options.Name, holds, mark: base.schema().schemaCommentStatement(schema, schemaMarkText(id, token)) });
       }
     }
     if (blocked.length > 0) {
@@ -455,7 +455,7 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
         id,
         'schema',
         foreign,
-        `the schema "${schema}" carries the mark of ${foreign.join(', ')}, so it is not dropped. If it is this tenant's (its row was rewritten or restored without its token), mark it for this row: ${firstForeign.schemaCommentStatement(schema, schemaMarkText(id, token))}; if it belongs to another installation or another tenant, this row names the wrong schema: UPDATE tenants SET placement = NULL WHERE id = '${id}'; then run the deletion again`,
+        `the schema "${schema}" carries the mark of ${foreign.join(', ')}, so it is not dropped. If it is this tenant's (its row was rewritten or restored without its token), mark it for this row: ${firstForeign.schema().schemaCommentStatement(schema, schemaMarkText(id, token))}; if it belongs to another installation or another tenant, this row names the wrong schema: UPDATE tenants SET placement = NULL WHERE id = '${id}'; then run the deletion again`,
       );
     }
     if (unmarked.length > 0) {
@@ -483,7 +483,7 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
       const mark = await provisioner.owner(base, schema);
       if (mark && !mark.deleted && mark.tenant === id && mark.token === token) continue;
       throw new InvalidOperation(
-        `tenancy-orm: the schema "${schema}" is not marked for this row of tenant "${id}" on connection ${base.Options.Name}${mark === null ? `; if it is this tenant's, mark it: ${base.schemaCommentStatement(schema, schemaMarkText(id, token))}` : ''}; nothing was migrated`,
+        `tenancy-orm: the schema "${schema}" is not marked for this row of tenant "${id}" on connection ${base.Options.Name}${mark === null ? `; if it is this tenant's, mark it: ${base.schema().schemaCommentStatement(schema, schemaMarkText(id, token))}` : ''}; nothing was migrated`,
       );
     }
   }
