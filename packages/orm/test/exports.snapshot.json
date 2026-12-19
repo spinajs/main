@@ -309,6 +309,7 @@
   "TimeValueConverter",
   "TransactionAborted",
   "TransactionRequired",
+  "Transactions",
   "TruncateTableQueryBuilder",
   "TruncateTableQueryCompiler",
   "UNCOPYABLE",

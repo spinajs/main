@@ -182,7 +182,7 @@ class RefusingAfterEndDriver extends SettingsDriver {
   }
 
   private refuseEnded(): void {
-    const ctx = this.TransactionStorage.getStore();
+    const ctx = this.Transactions.Ambient;
     if (ctx !== undefined && ctx !== this.live) throw new Error('Transaction has not begun');
   }
 }

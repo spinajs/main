@@ -600,7 +600,7 @@ describe('postgres transaction client (unit)', function () {
   });
 
   it('starts a statement that reaches its turn after its transaction ended in the same step', () => {
-    const turns = driver as unknown as { _afterTurn(ctx: object, level: object, run: () => Promise<void>): Promise<void> };
+    const turns = driver.Transactions as unknown as { _afterTurn(ctx: object, level: object, run: () => Promise<void>): Promise<void> };
     let started = false;
     void turns._afterTurn({ ended: true, end: Promise.resolve() }, {}, () => {
       started = true;

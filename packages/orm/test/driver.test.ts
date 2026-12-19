@@ -2,7 +2,6 @@
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
-import { AsyncLocalStorage } from 'async_hooks';
 import { renderTemplate } from '@spinajs/log-common';
 import { NotSupported } from '@spinajs/exceptions';
 
@@ -175,7 +174,7 @@ describe('OrmDriver.epochMillis', () => {
 describe('Orm.dispose and the transaction storage', () => {
   it('disables the storage of each connection, and a later transaction still runs in its context', async () => {
     const driver = new FakeTxDriver();
-    const storage = (driver as unknown as { TransactionStorage: AsyncLocalStorage<unknown> }).TransactionStorage;
+    const storage = driver.Transactions['TransactionStorage'];
     const disable = storage.disable.bind(storage);
     let disabled = 0;
     storage.disable = () => {
