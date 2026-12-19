@@ -58,11 +58,6 @@ class FakeResilientDriver extends OrmDriver {
     });
   }
 
-  protected setState(state: ConnectionState, lost?: boolean): void {
-    super.setState(state, lost);
-    this.states.push(state);
-  }
-
   public expose() {
     return { setState: (s: ConnectionState) => this.setState(s) };
   }
@@ -104,6 +99,11 @@ function driver(options: any = {}) {
     ...options,
   } as any);
   (d as any).Log = { info: () => undefined, warn: () => undefined, error: () => undefined, trace: () => undefined };
+  const setState = d.Lifecycle.setState.bind(d.Lifecycle);
+  d.Lifecycle.setState = (state: ConnectionState): void => {
+    setState(state);
+    d.states.push(state);
+  };
   return d;
 }
 

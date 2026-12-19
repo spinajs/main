@@ -178,7 +178,7 @@ export class MySqlOrmDriver extends SqlDriver {
   /**
    * True when the error means the transport died rather than the statement being wrong.
    */
-  protected isRetryableError(err: unknown): boolean {
+  public isRetryableError(err: unknown): boolean {
     // Inside a transaction the connection carried uncommitted state. Reconnecting and replaying
     // one statement would silently apply it OUTSIDE the transaction, so the error must surface.
     if (this.Transactions.Current) {

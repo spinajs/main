@@ -51,9 +51,13 @@ class ObservedMySqlDriver extends MySqlOrmDriver {
     return this.Pool;
   }
 
-  protected setState(state: ConnectionState): void {
-    super.setState(state);
-    this.states.push(state);
+  public resolve(): void {
+    super.resolve();
+    const setState = this.Lifecycle.setState.bind(this.Lifecycle);
+    this.Lifecycle.setState = (state: ConnectionState): void => {
+      setState(state);
+      this.states.push(state);
+    };
   }
 }
 

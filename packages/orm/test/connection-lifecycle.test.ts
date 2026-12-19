@@ -1,11 +1,14 @@
 import * as chai from 'chai';
+import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
 import { DI } from '@spinajs/di';
 // the index first: importing driver.js on its own hits an import cycle
-import { ConnectionLifecycle, ConnectionState } from '../src/index.js';
+import { ConnectionLifecycle, ConnectionState, OrmConnectionRemoved } from '../src/index.js';
+import { LazyDriver } from './lazyDriver.js';
 import { FakeSqliteDriver } from './misc.js';
 
 const expect = chai.expect;
+chai.use(chaiAsPromised);
 
 class OtherLifecycle extends ConnectionLifecycle {}
 
@@ -44,5 +47,39 @@ describe('ConnectionLifecycle', () => {
 
     expect(Lifecycle.resolvedPoolOptions()).to.deep.equal({ Min: 1, Max: 3, IdleTimeout: 30000, AcquireTimeout: 10000 });
     expect(Lifecycle.resolvedResilienceOptions()).to.deep.equal({ HealthCheckInterval: 30000, MaxRetries: 5, RetryDelay: 200, MaxRetryDelay: 5000 });
+  });
+});
+
+describe('ConnectionLifecycle of a deferred connection', () => {
+  it('opens once, before the runs that wait for it, and is idle after them', async () => {
+    const driver = new LazyDriver({ Name: 'lazy', Driver: 'sqlite' });
+    driver.Lifecycle.deferConnect();
+    const run = (name: string) => driver.Lifecycle.whenOpen(() => Promise.resolve(driver.events.push(name)));
+
+    expect(driver.Lifecycle.Deferred).to.equal(true);
+    await Promise.all([run('a'), run('b')]);
+
+    expect(driver.events).to.deep.equal(['connect', 'a', 'b']);
+    expect(driver.Lifecycle.Idle).to.equal(true);
+  });
+
+  it('starts a run on a boot connection in the same step', () => {
+    const driver = new LazyDriver({ Name: 'boot', Driver: 'sqlite' });
+    let started = false;
+
+    void driver.Lifecycle.whenOpen(() => Promise.resolve((started = true)));
+
+    expect(started).to.equal(true);
+    expect(driver.Lifecycle.opened()).to.equal(undefined);
+  });
+
+  it('refuses a reconnect once retired', async () => {
+    const driver = silent(new LazyDriver({ Name: 'gone', Driver: 'sqlite', Resilience: { MaxRetries: 2, RetryDelay: 1, MaxRetryDelay: 1, HealthCheckInterval: 0 } }));
+    driver.Lifecycle.deferConnect();
+    await driver.Lifecycle.retire();
+    const lost = () => Promise.reject(Object.assign(new Error('transport down'), { code: 'ECONNRESET' }));
+
+    await expect(driver.Lifecycle.withReconnect(lost)).to.be.rejectedWith(OrmConnectionRemoved);
+    expect(driver.events).to.deep.equal(['disconnect']);
   });
 });
