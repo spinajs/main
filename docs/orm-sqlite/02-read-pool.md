@@ -5,7 +5,7 @@ SQLite serializes writers at the file level, so a second writer handle buys noth
 ## How it works
 
 1. **Open.** `connect()` calls `openReadPool(filename)` after the writer opened:
-   1. Reads `Max` from `resolvedPoolOptions()`: `Pool.Max`, else the deprecated `PoolLimit`, else `10`.
+   1. Reads `Max` from `Lifecycle.resolvedPoolOptions()`: `Pool.Max`, else the deprecated `PoolLimit`, else `10`.
    2. Closes any read handles still open.
    3. Stops when `Max <= 1`, or the trimmed filename is `:memory:` or `''`. Each handle on those would open its own private database.
    4. Opens `Max - 1` handles in parallel with `new sqlite3.Database(filename, sqlite3.OPEN_READONLY)`.
