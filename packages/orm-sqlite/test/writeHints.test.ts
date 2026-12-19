@@ -68,18 +68,18 @@ describe('OrmDriver.writtenTables', function () {
   it('is undefined outside a transaction', async () => {
     await UowTag.insert({ Name: 'red' });
 
-    expect(sqlite().writtenTables()).to.eq(undefined);
+    expect(sqlite().Transactions.writtenTables()).to.eq(undefined);
   });
 
   it('lists each table the transaction wrote once, lower-cased, and no select', async () => {
     await sqlite().transaction(async (driver) => {
-      expect(driver.writtenTables()).to.deep.equal([]);
+      expect(driver.Transactions.writtenTables()).to.deep.equal([]);
 
       await UowTag.insert({ Name: 'red' });
       await UowTag.insert({ Name: 'blue' });
       await UowClient.query();
 
-      expect(driver.writtenTables()).to.deep.equal(['uow_tag']);
+      expect(driver.Transactions.writtenTables()).to.deep.equal(['uow_tag']);
     });
   });
 
@@ -94,13 +94,13 @@ describe('OrmDriver.writtenTables', function () {
         })
         .catch(() => undefined);
 
-      expect(driver.writtenTables()).to.deep.equal(['uow_tag', 'uow_client']);
+      expect(driver.Transactions.writtenTables()).to.deep.equal(['uow_tag', 'uow_client']);
 
       await driver.transaction(async () => {
         await UowClient.insert({ Name: 'kept' });
       });
 
-      expect(driver.writtenTables()).to.deep.equal(['uow_tag', 'uow_client']);
+      expect(driver.Transactions.writtenTables()).to.deep.equal(['uow_tag', 'uow_client']);
     });
   });
 
@@ -108,7 +108,7 @@ describe('OrmDriver.writtenTables', function () {
     await sqlite().transaction(async (driver) => {
       await executeSql(sql`UPDATE uow_tag SET Name = 'x'`, { connection: 'sqlite' });
 
-      expect(driver.writtenTables()).to.eq('all');
+      expect(driver.Transactions.writtenTables()).to.eq('all');
     });
   });
 
@@ -125,7 +125,7 @@ describe('OrmDriver.writtenTables', function () {
       }
 
       expect(failed).to.eq(true);
-      expect(driver.writtenTables()).to.deep.equal(['uow_tag']);
+      expect(driver.Transactions.writtenTables()).to.deep.equal(['uow_tag']);
     });
   });
 
@@ -133,7 +133,7 @@ describe('OrmDriver.writtenTables', function () {
     let tables: unknown;
     await sqlite().transaction(async () => {
       await sqlite().update().in('UOW_TAG').update({ Name: 'x' }).where('Id', 1);
-      tables = sqlite().writtenTables();
+      tables = sqlite().Transactions.writtenTables();
     });
 
     expect(tables).to.deep.equal(['uow_tag']);
@@ -145,7 +145,7 @@ describe('OrmDriver.writtenTables', function () {
         table.string('Color');
       });
 
-      expect(driver.writtenTables()).to.deep.equal(['uow_tag']);
+      expect(driver.Transactions.writtenTables()).to.deep.equal(['uow_tag']);
     });
   });
 
@@ -155,7 +155,7 @@ describe('OrmDriver.writtenTables', function () {
         table.rename('uow_label');
       });
 
-      expect(driver.writtenTables()).to.deep.equal(['uow_tag', 'uow_label']);
+      expect(driver.Transactions.writtenTables()).to.deep.equal(['uow_tag', 'uow_label']);
     });
   });
 
@@ -166,7 +166,7 @@ describe('OrmDriver.writtenTables', function () {
     await sqlite().transaction(async (driver) => {
       await driver.index().name('ix_uow_tag_name').drop();
 
-      expect(driver.writtenTables()).to.eq('all');
+      expect(driver.Transactions.writtenTables()).to.eq('all');
     });
   });
 
@@ -174,7 +174,7 @@ describe('OrmDriver.writtenTables', function () {
     await sqlite().transaction(async (driver) => {
       await driver.index().name('ix_uow_tag_name').table('uow_tag').columns(['Name']);
 
-      expect(driver.writtenTables()).to.deep.equal(['uow_tag']);
+      expect(driver.Transactions.writtenTables()).to.deep.equal(['uow_tag']);
     });
   });
 });

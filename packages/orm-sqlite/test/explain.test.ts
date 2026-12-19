@@ -106,7 +106,7 @@ describe('orm-sqlite explain', () => {
       const original = d.executeOnDb.bind(d);
       sinon.stub(d, 'executeOnDb').callsFake((stmt: string, params: unknown[], ctx: QueryContext) => {
         if (stmt.startsWith('EXPLAIN')) {
-          inTransaction.push(d.CurrentTransaction !== undefined);
+          inTransaction.push(d.Transactions.Current !== undefined);
         }
         return original(stmt, params, ctx);
       });

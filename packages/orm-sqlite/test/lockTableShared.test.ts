@@ -42,7 +42,7 @@ describe('sqlite lockTableShared', function () {
     const executeOnDb = driver().executeOnDb.bind(driver());
     driver().executeOnDb = (stmt: string, params: unknown[], context: QueryContext) => (sent.push(stmt), executeOnDb(stmt, params, context));
 
-    await driver().transaction(() => driver().lockTableShared('lock_t'));
+    await driver().transaction(() => driver().Transactions.lockTableShared('lock_t'));
 
     expect(sent).to.include('DELETE FROM `lock_t` WHERE 0');
   });
@@ -51,7 +51,7 @@ describe('sqlite lockTableShared', function () {
     await driver().insert().into('lock_t').values({ Id: 1 });
 
     await driver().transaction(async () => {
-      await driver().lockTableShared('lock_t');
+      await driver().Transactions.lockTableShared('lock_t');
       await driver().insert().into('lock_t').values({ Id: 2 });
     });
 
@@ -60,7 +60,7 @@ describe('sqlite lockTableShared', function () {
 
   it('refuses to run outside a transaction', async () => {
     const err = await driver()
-      .lockTableShared('lock_t')
+      .Transactions.lockTableShared('lock_t')
       .then(
         () => undefined,
         (e: unknown) => e,

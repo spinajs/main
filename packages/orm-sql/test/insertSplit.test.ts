@@ -22,7 +22,7 @@ function limitTo(limits: { MaxBindings?: number; MaxInsertRows?: number }) {
 
   const executed: { stmt: string; params: unknown[]; transaction: ITransactionContext | undefined }[] = [];
   sinon.stub(driver, 'executeOnDb').callsFake(async (stmt: any, params: unknown[] = []) => {
-    executed.push({ stmt, params, transaction: driver.CurrentTransaction });
+    executed.push({ stmt, params, transaction: driver.Transactions.Current });
     return { RowsAffected: params.length / 3, LastInsertId: executed.length, Returning: [] };
   });
 
@@ -78,7 +78,7 @@ describe('insert split by driver limits', () => {
 
     const caller = await driver.transaction(async () => {
       await driver.insert().into('t').values(rows(7));
-      return driver.CurrentTransaction;
+      return driver.Transactions.Current;
     });
 
     expect(executed).to.have.length(3);
