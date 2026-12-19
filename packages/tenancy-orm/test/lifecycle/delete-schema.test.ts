@@ -138,14 +138,15 @@ describe('deleting a schema-mode tenant', function () {
     // a row written past provision() (an import) with the same id and placement: its deletion stops at the schema it may not drop
     await seedTenant({ id: 'acme', state: 'suspended', placement: { kind: 'schema', schema: 't_acme' } });
     // PostgreSQL's own statement reads like the one tenancy used to write; a stub shows the stop prints the driver's.
-    placed.base.schemaCommentStatement = (schema: string, comment: string): string => `MARK ${schema} WITH ${comment}`;
+    const schemaOf = placed.base.schema.bind(placed.base);
+    placed.base.schema = () => Object.assign(schemaOf(), { schemaCommentStatement: (schema: string, comment: string): string => `MARK ${schema} WITH ${comment}` });
     const stopped: unknown = await lifecycle
       .delete('acme', { reason: 'imported row' })
       .then(
         () => undefined,
         (err: unknown) => err,
       )
-      .finally(() => Reflect.deleteProperty(placed.base, 'schemaCommentStatement'));
+      .finally(() => Reflect.deleteProperty(placed.base, 'schema'));
     expect(stopped).to.be.instanceOf(TenantDeletionStopped).and.include({ step: 'schema' });
     expect(stopped).to.have.property('message').that.includes('carries the mark of lcp: another row of this tenant id');
     expect(stopped).to.have.property('message').that.includes(`mark it for this row: MARK t_acme WITH spinajs:tenant:acme:${(await requireRow('acme')).lifecycleRecord().schemaToken ?? ''};`);
