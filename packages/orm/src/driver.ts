@@ -1,7 +1,7 @@
 import { Log } from '@spinajs/log-common';
 /* eslint-disable prettier/prettier */
-import { ModelToSqlConverter, NowExpression, ObjectToSqlConverter } from './interfaces.js';
-import type { IColumnDescriptor, IDriverOptions, IPoolOptions, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionLevel, ITransactionOptions } from './interfaces.js';
+import { ModelToSqlConverter, NowExpression, ObjectToSqlConverter, SchemaExistsCompiler, TablesInCompiler } from './interfaces.js';
+import type { IColumnDescriptor, IDriverOptions, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions } from './interfaces.js';
 import { SyncService, DI, Container, Autoinject } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { UpdateQueryBuilder, SelectQueryBuilder, IndexQueryBuilder, DeleteQueryBuilder, InsertQueryBuilder, SchemaQueryBuilder, TruncateTableQueryBuilder, RawQuery, SessionSettingsQueryBuilder } from './builders.js';
@@ -17,8 +17,7 @@ import type { ISchemaDrop, SchemaDropResult } from './schema-operations.js';
 import { Transactions } from './transactions.js';
 import type { ITransactionHooks } from './transactions.js';
 import { ConnectionLifecycle } from './connection-lifecycle.js';
-import { ConnectionState, isRetryableErrorCode } from './resilience.js';
-import type { IConnectionResilienceOptions } from './resilience.js';
+import { isRetryableErrorCode } from './resilience.js';
 import type { IPoolMetrics } from './metrics.js';
 import type { LiveForeignKey, LiveIndex } from './introspection.js';
 import type { QueryPlan } from './explain/types.js';
@@ -179,38 +178,6 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
    */
   public abstract disconnect(): Promise<OrmDriver>;
 
-  public deferConnect(prepare?: (options: IDriverOptions) => Promise<IDriverOptions>): void {
-    this.Lifecycle.deferConnect(prepare);
-  }
-
-  public get Deferred(): boolean {
-    return this.Lifecycle.Deferred;
-  }
-
-  public get Idle(): boolean {
-    return this.Lifecycle.Idle;
-  }
-
-  public get LastUse(): number {
-    return this.Lifecycle.LastUse;
-  }
-
-  protected opened(): Promise<void> | undefined {
-    return this.Lifecycle.opened();
-  }
-
-  protected trackUse(): () => void {
-    return this.Lifecycle.trackUse();
-  }
-
-  public closeIfIdle(idleMs: number, now?: number): Promise<boolean> {
-    return this.Lifecycle.closeIfIdle(idleMs, now);
-  }
-
-  public retire(): Promise<void> {
-    return this.Lifecycle.retire();
-  }
-
   /**
    * Get list of supported features for this connection
    */
@@ -288,43 +255,12 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
     this.Container.register(TableMigrationLock).as(MigrationLock);
   }
 
-  protected resolvedPoolOptions(): Required<IPoolOptions> {
-    return this.Lifecycle.resolvedPoolOptions();
-  }
-
-  public get State(): ConnectionState {
-    return this.Lifecycle.State;
-  }
-
-  /**
-   * @param lost - the connection went away rather than being closed by `disconnect()`; see `ConnectionLifecycle.setState`
-   */
-  protected setState(state: ConnectionState, lost = false): void {
-    this.Lifecycle.setState(state, lost);
-  }
-
-  protected resolvedResilienceOptions(): Required<IConnectionResilienceOptions> {
-    return this.Lifecycle.resolvedResilienceOptions();
-  }
-
   /**
    * True when the error means the transport died rather than the statement being wrong. Engine hook: drivers override
    * it to add dialect-specific codes; `ConnectionLifecycle.withReconnect()` asks it.
    */
   public isRetryableError(err: unknown): boolean {
     return isRetryableErrorCode(err);
-  }
-
-  protected withReconnect<R>(operation: () => Promise<R>): Promise<R> {
-    return this.Lifecycle.withReconnect(operation);
-  }
-
-  public startHealthCheck(): void {
-    this.Lifecycle.startHealthCheck();
-  }
-
-  public stopHealthCheck(): void {
-    this.Lifecycle.stopHealthCheck();
   }
 
   /**
@@ -334,14 +270,6 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
    */
   public poolMetrics(): IPoolMetrics {
     return { Size: 0, InUse: 0, Waiting: 0 };
-  }
-
-  public publishPoolMetrics(): void {
-    this.Lifecycle.publishPoolMetrics();
-  }
-
-  public observeAcquireSeconds(seconds: number): void {
-    this.Lifecycle.observeAcquireSeconds(seconds);
   }
 
   /**
