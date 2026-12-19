@@ -49,7 +49,7 @@ export class DefaultReplicaRouter extends ReplicaRouter {
 
   /** A healthy replica, round robin, unless the read must see the primary. */
   public pick(primary: OrmDriver, _query: QueryBuilder): OrmDriver {
-    const healthy = this.replicasOf(primary).filter((r) => r.State === ConnectionState.Connected);
+    const healthy = this.replicasOf(primary).filter((r) => r.Lifecycle.State === ConnectionState.Connected);
     if (healthy.length === 0 || this.needsPrimary(primary)) {
       return primary;
     }

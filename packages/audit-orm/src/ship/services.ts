@@ -16,5 +16,5 @@ export async function namedService<T>(type: Class<T>, name: string, option: stri
  * at run time, which reach the tables of a boot connection (a tenant's connection reads its base's trail tables).
  */
 export function distinctConnections(): OrmDriver[] {
-  return [...new Set(DI.get(Orm)?.Connections.values() ?? [])].filter((driver) => !driver.Deferred);
+  return [...new Set(DI.get(Orm)?.Connections.values() ?? [])].filter((driver) => !driver.Lifecycle.Deferred);
 }

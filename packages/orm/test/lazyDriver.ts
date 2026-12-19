@@ -37,6 +37,6 @@ export class LazyDriver extends FakeSqliteDriver {
   }
 
   public reconnecting<R>(run: () => Promise<R>): Promise<R> {
-    return this.withReconnect(run);
+    return this.Lifecycle.withReconnect(run);
   }
 }

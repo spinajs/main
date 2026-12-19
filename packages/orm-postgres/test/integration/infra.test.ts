@@ -53,7 +53,7 @@ describe('postgres integration - infrastructure', function () {
 
   it('publishes pool gauges and acquire observations to the telemetry registry', async () => {
     await PgAutoKey.all();
-    suite.driver.publishPoolMetrics();
+    suite.driver.Lifecycle.publishPoolMetrics();
 
     const out = await (DI.get(Metrics) ?? DI.resolve(Metrics)).render();
 
@@ -86,6 +86,6 @@ describe('postgres integration - infrastructure', function () {
     expect((await PgAutoKey.all()).map((r) => r.Name)).to.deep.equal(['before']);
     await new PgAutoKey({ Name: 'after' }).insert();
     expect((await PgAutoKey.all()).length).to.equal(2);
-    expect(suite.driver.State).to.equal(ConnectionState.Connected);
+    expect(suite.driver.Lifecycle.State).to.equal(ConnectionState.Connected);
   });
 });

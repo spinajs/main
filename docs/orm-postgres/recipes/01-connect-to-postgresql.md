@@ -82,7 +82,7 @@ export async function shopDatabaseStatus() {
   const pool = shop.poolMetrics();
 
   return {
-    connected: shop.State === ConnectionState.Connected,
+    connected: shop.Lifecycle.State === ConnectionState.Connected,
     reachable: await shop.ping(),
     searchPath: shop.schemas(),
     openConnections: pool.Size,

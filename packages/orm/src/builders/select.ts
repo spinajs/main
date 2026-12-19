@@ -308,7 +308,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
       return read;
     }
 
-    const routed = this._driver.Transactions.InScope === undefined && !wroteInScope(this._driver) && read.State === ConnectionState.Connected;
+    const routed = this._driver.Transactions.InScope === undefined && !wroteInScope(this._driver) && read.Lifecycle.State === ConnectionState.Connected;
     return routed ? read : undefined;
   }
 
@@ -393,7 +393,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
    * health check's verdict, not this statement's). A stream page stays on the connection it pinned.
    */
   private _failoverFrom(failed: OrmDriver): OrmDriver | undefined {
-    if (failed === this._driver || this._pinnedDriver !== undefined || failed.State !== ConnectionState.Disconnected) {
+    if (failed === this._driver || this._pinnedDriver !== undefined || failed.Lifecycle.State !== ConnectionState.Disconnected) {
       return undefined;
     }
 
