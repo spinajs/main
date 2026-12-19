@@ -47,13 +47,13 @@ describe('postgres dialect', function () {
     const sent: string[] = [];
     driver.executeOnDb = (stmt: string) => (sent.push(stmt), Promise.resolve([]));
     // a transaction context in scope is all assertInTransaction() checks
-    await driver.Transactions['TransactionStorage'].run({ depth: 0 }, () => driver.lockTableShared('users'));
+    await driver.Transactions['TransactionStorage'].run({ depth: 0 }, () => driver.Transactions.lockTableShared('users'));
 
     expect(sent).to.deep.eq(['LOCK TABLE "users" IN SHARE MODE']);
   });
 
   it('refuses lockTableShared outside a transaction', async () => {
-    const err = await driver.lockTableShared('users').then(
+    const err = await driver.Transactions.lockTableShared('users').then(
       () => undefined,
       (e: unknown) => e,
     );

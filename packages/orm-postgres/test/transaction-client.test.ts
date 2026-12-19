@@ -95,7 +95,7 @@ describe('postgres transaction client (unit)', function () {
 
       const err = await driver
         .transaction(async () => {
-          await driver.afterCommit(committed);
+          await driver.Transactions.afterCommit(committed);
           await failNested().catch(() => undefined);
           return 'the outer work';
         })
@@ -362,7 +362,7 @@ describe('postgres transaction client (unit)', function () {
     await driver.transaction(async () => {
       late = (async () => {
         await gate;
-        seen = driver.CurrentTransaction;
+        seen = driver.Transactions.Current;
       })();
     });
     release();
@@ -528,7 +528,7 @@ describe('postgres transaction client (unit)', function () {
       late = (async () => {
         await rollback.rollbackSent;
         await driver.executeOnDb('UPDATE t SET revoked = true', [], QueryContext.Update);
-        await driver.afterCommit(() => {
+        await driver.Transactions.afterCommit(() => {
           ran.push('published');
         });
       })();
@@ -560,7 +560,7 @@ describe('postgres transaction client (unit)', function () {
       late = (async () => {
         await rollback.rollbackSent;
         await driver.transaction(() => driver.executeOnDb('UPDATE t SET revoked = true', [], QueryContext.Update));
-        await driver.afterCommit(() => {
+        await driver.Transactions.afterCommit(() => {
           ran.push('published');
         });
       })();
@@ -588,7 +588,7 @@ describe('postgres transaction client (unit)', function () {
       // a callback registered after an await the transaction callback did not wait for
       late = (async () => {
         await gate;
-        await driver.afterCommit(() => {
+        await driver.Transactions.afterCommit(() => {
           ran.push('late');
         });
       })();

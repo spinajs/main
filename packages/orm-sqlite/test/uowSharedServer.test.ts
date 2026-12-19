@@ -135,7 +135,7 @@ describe('ModelBase.save - connections on one server', function () {
       }
 
       public beforeInsert(ctx: ModelRowContext): void {
-        seen.push(`${ctx.event}:${String(ctx.driver === root)}:${String(ctx.driver.CurrentTransaction !== undefined)}`);
+        seen.push(`${ctx.event}:${String(ctx.driver === root)}:${String(ctx.driver.Transactions.Current !== undefined)}`);
       }
 
       public beforeUpdate(ctx: ModelRowContext): void {
