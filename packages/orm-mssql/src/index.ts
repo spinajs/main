@@ -129,7 +129,7 @@ export class MsSqlOrmDriver extends SqlDriver {
     // Check if we're inside a transaction context and use that request.
     // The context comes from the base driver; only this driver's `_begin` populates it, so
     // it must be narrowed from ITransactionContext to read `request`.
-    const txContext = this.TransactionStorage.getStore() as IMsSqlTransactionContext | undefined;
+    const txContext = this.Transactions.Ambient as IMsSqlTransactionContext | undefined;
     const req = txContext ? txContext.transaction.request() : this._connectionPool.request();
 
     finalQuery = toNamedParameters(finalQuery, params?.length ?? 0);
