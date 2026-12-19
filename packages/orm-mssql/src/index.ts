@@ -201,6 +201,8 @@ export class MsSqlOrmDriver extends SqlDriver {
       nativeJson: false,
       streaming: true,
       upsertGuard: true,
+      tableIndexes: true,
+      tableForeignKeys: true,
     };
   }
 

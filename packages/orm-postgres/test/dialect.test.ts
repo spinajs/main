@@ -92,7 +92,7 @@ describe('postgres dialect', function () {
   });
 
   it('reports RETURNING support and no events', () => {
-    expect(driver.supportedFeatures()).to.deep.eq({ events: false, insertReturning: true, concurrentTransactions: true, nativeJson: true, streaming: false, upsertGuard: true, sessionSettings: true });
+    expect(driver.supportedFeatures()).to.deep.eq({ events: false, insertReturning: true, concurrentTransactions: true, nativeJson: true, streaming: false, upsertGuard: true, sessionSettings: true, tableIndexes: true, tableForeignKeys: true });
   });
 
   describe('positional parameters', () => {

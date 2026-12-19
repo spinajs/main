@@ -464,6 +464,8 @@ export class PostgresOrmDriver extends SqlDriver {
       streaming: this.Pool instanceof pg.Pool,
       upsertGuard: true,
       sessionSettings: true,
+      tableIndexes: true,
+      tableForeignKeys: true,
     };
   }
 

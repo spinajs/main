@@ -270,7 +270,7 @@ export class Orm extends AsyncService {
           continue;
         }
 
-        const columns = await connection.tableInfo(descriptor.TableName, schema ?? connection.Options.Database);
+        const columns = await connection.schema().tableInfo(descriptor.TableName, schema ?? connection.Options.Database);
         if (columns) {
           updateModelDescriptor(m.type, (d) => {
             // Rebuilt from the declarations on every read: merging into the previous read would keep the columns a
