@@ -20,3 +20,4 @@ For a task inside one package, see the recipes of that package, for example [htt
 | [Test the app: unit, database, permission and HTTP tests](10-test-the-app.md) | You set up the test suite: fakes, a migrated test database, permission rules and contract-checked HTTP tests |
 | [Ship to production: build, manifest, configuration and deploy](11-ship-to-production.md) | You deploy: per-environment config, a validated schema, the manifest, CI gates and the container image |
 | [Keep an audit trail and row history for compliance](12-keep-an-audit-trail.md) | You must show who changed what and when, what a row looked like on a day, and erase personal data on request |
+| [Customize a package without forking it](13-customize-a-package-without-forking.md) | One route, service or model of a package must behave differently, and package updates must keep flowing in |
