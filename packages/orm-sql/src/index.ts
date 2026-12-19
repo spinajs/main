@@ -1,7 +1,7 @@
 import { SqlTableAliasCompiler, SqlSelectQueryCompiler, SqlUpdateQueryCompiler, SqlDeleteQueryCompiler, SqlInsertQueryCompiler, SqlTableQueryCompiler, SqlOrderByQueryCompiler, SqlIndexQueryCompiler, SqlForeignKeyQueryCompiler, SqlDropTableQueryCompiler, SqlRawSchemaQueryCompiler, SqlDropViewQueryCompiler, SqlCreateDatabaseQueryCompiler, SqlDropDatabaseQueryCompiler, UnsupportedSessionSettingsCompiler, UnsupportedCreatePolicyCompiler, UnsupportedDropPolicyCompiler, UnsupportedRowSecurityCompiler } from './compilers.js';
 /* eslint-disable prettier/prettier */
 import { SqlDatetimeValueConverter, SqlSetConverter, SqlBooleanValueConverter, SqlTimeValueConverter } from './converters.js';
-import { SetValueConverter, ColumnCompareStatement, ColumnConditionStatement, GroupByStatement, DateTimeWrapper, DateWrapper, TextWrapper, OrmDriver, InStatement, InQueryStatement, RawQueryStatement, SqlExpressions, BetweenStatement, WhereStatement, ColumnStatement, ColumnMethodStatement, ExistsQueryStatement, ColumnRawStatement, WhereQueryStatement, SelectQueryCompiler, UpdateQueryCompiler, DeleteQueryCompiler, InsertQueryCompiler, TableQueryCompiler, OrderByQueryCompiler, JoinStatement, IndexQueryCompiler, WithRecursiveStatement, ForeignKeyQueryCompiler, TableAliasCompiler, DatetimeValueConverter, DropTableCompiler, QueryContext, Builder, BooleanValueConverter, LazyQueryStatement, TimeValueConverter, InSetStatement, StartsWithStatement, ExactlyStatement, ReadableDatetimeStatement, RawSchemaQueryCompiler, DropViewCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, SessionSettingsQueryCompiler, SessionSettingStatement, RoleMembershipStatement, PolicyExistsStatement, CreatePolicyCompiler, DropPolicyCompiler, RowSecurityCompiler, StreamNotSupported, QueryBuilder, recordStatement, statementRecording, trackRawSql, isExplainable, asExecutionBuild } from '@spinajs/orm';
+import { SetValueConverter, ColumnCompareStatement, ColumnConditionStatement, GroupByStatement, DateTimeWrapper, DateWrapper, TextWrapper, OrmDriver, InStatement, InQueryStatement, RawQueryStatement, BetweenStatement, WhereStatement, ColumnStatement, ColumnMethodStatement, ExistsQueryStatement, ColumnRawStatement, WhereQueryStatement, SelectQueryCompiler, UpdateQueryCompiler, DeleteQueryCompiler, InsertQueryCompiler, TableQueryCompiler, OrderByQueryCompiler, JoinStatement, IndexQueryCompiler, WithRecursiveStatement, ForeignKeyQueryCompiler, TableAliasCompiler, DatetimeValueConverter, DropTableCompiler, QueryContext, Builder, BooleanValueConverter, LazyQueryStatement, TimeValueConverter, InSetStatement, StartsWithStatement, ExactlyStatement, ReadableDatetimeStatement, RawSchemaQueryCompiler, DropViewCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, SessionSettingsQueryCompiler, SessionSettingStatement, RoleMembershipStatement, PolicyExistsStatement, CreatePolicyCompiler, DropPolicyCompiler, RowSecurityCompiler, StreamNotSupported, QueryBuilder, recordStatement, statementRecording, trackRawSql, isExplainable, asExecutionBuild, ClockQueryBuilder } from '@spinajs/orm';
 import type { ICompilerOutput } from '@spinajs/orm';
 import { SqlInStatement, SqlRawStatement, SqlBetweenStatement, SqlWhereStatement, SqlColumnStatement, SqlColumnMethodStatement, SqlExistsQueryStatement, SqlInQueryStatement, SqlColumnRawStatement, SqlWhereQueryStatement, SqlColumnCompareStatement, SqlColumnConditionStatement, SqlJoinStatement, SqlWithRecursiveStatement, SqlGroupByStatement, SqlDateTimeWrapper, SqlDateWrapper, SqlTextWrapper, SqlLazyQueryStatement, SqlInSetStatement, SqlStartsWithStatement, SqlExactlyStatement, SqlReadableDatetimeStatement, UnsupportedSessionSettingStatement, UnsupportedRoleMembershipStatement, UnsupportedPolicyExistsStatement } from './statements.js';
 import { Perf } from '@spinajs/log-common';
@@ -10,6 +10,7 @@ import { markSpanErrorType } from '@spinajs/tracing';
 import { closeStreamCursor, endStatementSpan, failStatementSpan, spanIds, startStatementSpan } from './tracing.js';
 import type { StatementTarget } from './tracing.js';
 import { DateTime } from 'luxon';
+import { SqlClockQueryBuilder } from './clock.js';
 
 export * from './compilers.js';
 export * from './builders.js';
@@ -18,6 +19,7 @@ export * from './literals.js';
 export * from './views.js';
 export * from './converters.js';
 export * from './row-queue.js';
+export * from './clock.js';
 
 export abstract class SqlDriver extends OrmDriver {
   public abstract executeOnDb(stmt: string | object, params: any[], context: QueryContext): Promise<any[] | any>;
@@ -54,15 +56,6 @@ export abstract class SqlDriver extends OrmDriver {
 
     const converter = this.Container.resolve<DatetimeValueConverter>(DatetimeValueConverter);
     return params.map((p): unknown => (isDate(p) ? converter.toDB(p, null as any, null as any) : p));
-  }
-
-  /** The select builder always emits a FROM, so this statement goes straight to `executeOnDb`, which joins the transaction in scope. */
-  public async epochMillis(): Promise<number> {
-    const stmt = `SELECT ${this.Container.resolve(SqlExpressions).epochMillis()} AS ms`;
-    this.Log?.trace({ sql: stmt, bindings: [], context: String(QueryContext.Select) }, '%s', stmt);
-    const [row] = (await this.executeOnDb(stmt, [], QueryContext.Select)) as Array<{ ms: number | string }>;
-    // Postgres and MSSQL return a BIGINT as text.
-    return Number(row.ms);
   }
 
   public execute(builder: Builder<any>) {
@@ -201,6 +194,7 @@ export abstract class SqlDriver extends OrmDriver {
   public resolve() {
     super.resolve();
 
+    this.Container.register(SqlClockQueryBuilder).as(ClockQueryBuilder);
     this.Container.register(SqlInStatement).as(InStatement);
     this.Container.register(SqlRawStatement).as(RawQueryStatement);
     this.Container.register(SqlBetweenStatement).as(BetweenStatement);

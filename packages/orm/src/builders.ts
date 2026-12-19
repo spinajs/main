@@ -1,4 +1,5 @@
 export * from './builders/raw.js';
+export * from './builders/clock.js';
 export * from './builders/base.js';
 export * from './builders/limit.js';
 export * from './builders/order-by.js';

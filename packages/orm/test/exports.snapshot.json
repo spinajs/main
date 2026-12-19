@@ -22,6 +22,8 @@
   "BooleanValueConverter",
   "Builder",
   "CaptureReadScope",
+  "ClockExpression",
+  "ClockQueryBuilder",
   "CloneTableQueryBuilder",
   "Column",
   "ColumnAlterationType",
