@@ -12,7 +12,8 @@ It does **not** run query builders: `RendererOrmDriverBridge.execute(builder)` r
 4. `connect()`, `disconnect()` and `ping()` resolve at once without IPC.
 5. `executeOnDb(stmt, params, context)` calls `callOnOrmConnection(Options.Name, 'executeOnDb', stmt, params, context)`.
 6. `tableInfo(name, schema)` calls `callOnOrmConnection(Options.Name, 'tableInfo', name, schema)`.
-7. In main, `callOnOrmConnection()` runs the method on `Orm.Connections.get(name)` as `SYSTEM`, see [Main process IPC bridge](01-main-process-bridge.md#orm-connection-call-callonormconnection).
+7. The bridge registers `RendererSchemaQueryBuilder` in its container, so `driver.schema()` returns it: `schemaExists(name)` and `tablesIn(name?)` call `callOnOrmSchema(Options.Name, 'schemaExists' | 'tablesIn', ...)`, and main answers with `connection.schema()`, see [Main process IPC bridge](01-main-process-bridge.md#schema-builder-call-callonormschema). Every other schema builder call runs nothing in the renderer, as before.
+8. In main, `callOnOrmConnection()` runs the method on `Orm.Connections.get(name)` as `SYSTEM`, see [Main process IPC bridge](01-main-process-bridge.md#orm-connection-call-callonormconnection).
 
 ```mermaid
 sequenceDiagram
@@ -52,7 +53,7 @@ The bridge uses the main ORM configuration, read over IPC. See [`@spinajs/orm` c
 | `execute(builder)` | Resolves with the driver. Runs no query. |
 | `executeOnDb(stmt, params, context)` | Forwards to the main connection. |
 | `tableInfo(name, schema?)` | Forwards to the main connection. |
-| `schemaExists(schema)`, `tablesIn(schema?)` | Forward to the main connection. |
+| `schema()` | Returns a `RendererSchemaQueryBuilder`: `schemaExists(name)` and `tablesIn(name?)` forward to the main connection's schema builder over `callOnOrmSchema`. |
 | `ping()` | Resolves `true` without IPC. |
 | `connect()`, `disconnect()` | Resolve with the driver without IPC. |
 | Transactions (`_begin`, `_commit`, `_rollback`, savepoints, `_dispose`) | No-ops. `transaction(fn)` still runs `fn`, with no transaction in the database. |
