@@ -21,7 +21,7 @@ export class MsSqlTableKeyOperations extends TableKeyOperations {
 
     await this.driver.transaction(async (tx) => {
       const filtered = new Set(namesOf(await tx.schema().raw(FILTERED_INDEXES, [schema, table])));
-      const keys = (await this.driver.tableIndexes(table)).filter((i) => i.unique && !i.primary && i.inexact !== true && i.columns.length === columns.length && i.columns.every((c, n) => c === columns[n]) && !filtered.has(i.name));
+      const keys = (await this.driver.schema().tableIndexes(table)).filter((i) => i.unique && !i.primary && i.inexact !== true && i.columns.length === columns.length && i.columns.every((c, n) => c === columns[n]) && !filtered.has(i.name));
       if (keys.length === 0) {
         throw new OrmException(`table ${table} has no unique key over (${columns.join(', ')})`);
       }

@@ -5307,14 +5307,8 @@
     }
   },
   "packages/orm-mssql/src/index.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 10
-    },
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
     }
   },
   "packages/orm-mssql/src/types.ts": {
@@ -5381,7 +5375,7 @@
       "count": 10
     },
     "@typescript-eslint/no-unsafe-return": {
-      "count": 3
+      "count": 1
     }
   },
   "packages/orm-mysql/test/integration/infra.test.ts": {

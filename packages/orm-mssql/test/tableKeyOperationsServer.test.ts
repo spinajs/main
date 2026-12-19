@@ -95,8 +95,7 @@ describe('mssql dropUnique() (live server)', function () {
     return driver;
   };
   const uniqueNames = async (table: string) => {
-    const indexes = await connection().tableIndexes?.(table);
-    if (indexes === undefined) throw new Error('the driver reads no indexes');
+    const indexes = await connection().schema().tableIndexes(table);
     return indexes.filter((i) => i.unique && !i.primary).map((i) => i.name).sort();
   };
 
@@ -178,7 +177,7 @@ describe('mssql dropUnique() (live server)', function () {
   });
 
   it('matches no plain index and no key shorter than the columns', async () => {
-    const indexes = async () => ((await connection().tableIndexes?.('tk_other')) ?? []).map((i) => i.name).sort();
+    const indexes = async () => (await connection().schema().tableIndexes('tk_other')).map((i) => i.name).sort();
     const before = await indexes();
 
     await expect(connection().schema().alterTable('tk_other', (table) => table.dropUnique(['slug']))).to.be.rejectedWith(OrmException, 'table tk_other has no unique key over (slug)');

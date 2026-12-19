@@ -206,7 +206,7 @@ describe('MySQL integration - orm-infra', function () {
   });
 
   it('composite key: DDL creates a two-column PRIMARY KEY', async () => {
-    const info = await driver().tableInfo('mysql_composite_key', DATABASE);
+    const info = await driver().schema().tableInfo('mysql_composite_key', DATABASE);
 
     expect(info.filter((c) => c.PrimaryKey).map((c) => c.Name)).to.deep.equal(['TenantId', 'Code']);
   });
