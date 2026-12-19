@@ -353,7 +353,7 @@ describe('sqlite dialect', function () {
     it('marks every single-column unique index, by exact column name, and quotes the table name', async () => {
       await connection.executeOnDb(`CREATE TABLE "user list" (Id INTEGER PRIMARY KEY, UserId INTEGER UNIQUE, Email TEXT UNIQUE)`, [], QueryContext.Schema);
 
-      const columns = await connection.tableInfo('user list');
+      const columns = await connection.schema().tableInfo('user list');
 
       expect(columns.filter((c) => c.Unique).map((c) => c.Name)).to.deep.eq(['UserId', 'Email']);
     });

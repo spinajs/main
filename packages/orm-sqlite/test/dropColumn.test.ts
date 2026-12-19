@@ -39,6 +39,6 @@ describe('sqlite dropColumn', function () {
       .schema()
       .alterTable('dc_t', (table) => table.dropColumn('Order'));
 
-    expect((await driver().tableInfo('dc_t')).map((c) => c.Name)).to.deep.eq(['Id', 'Role']);
+    expect((await driver().schema().tableInfo('dc_t')).map((c) => c.Name)).to.deep.eq(['Id', 'Role']);
   });
 });

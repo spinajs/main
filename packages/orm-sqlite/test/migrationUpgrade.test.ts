@@ -303,7 +303,7 @@ describe('Sqlite migration tracking table upgrade', function () {
   });
 
   it('adds every new tracking column on migrate-up and keeps the legacy ones', async () => {
-    const cols = await connection().tableInfo(MIGRATION_TABLE_NAME, connection().Options.Database);
+    const cols = await connection().schema().tableInfo(MIGRATION_TABLE_NAME, connection().Options.Database);
 
     expect(cols, 'tracking table is gone after migrate-up').to.be.not.null;
 

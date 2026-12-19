@@ -8,6 +8,7 @@ import { InvalidArgument, InvalidOperation, NotSupported } from '@spinajs/except
 import { Connection, DeleteQueryBuilder, InsertBehaviour, InsertQueryBuilder, Model, ModelBase, Primary, QueryContext, QueryMiddleware, SelectQueryBuilder, SoftDelete, SqlExpressions, UpdateQueryBuilder, Uuid, ValueConverter, WriteCaptureLimitExceeded, WriteObserver, createQuery, extractModelDescriptor, findColumn, insertedKeys } from '@spinajs/orm';
 import type { CaptureInterest, CapturedWrite, QueryBuilder, WriteStatement } from '@spinajs/orm';
 import { Configuration } from '@spinajs/configuration';
+import { SqliteCatalogReader } from '../src/index.js';
 import { db } from './common.js';
 import { bootUow, captureStatements, registerUowConnection, rows, UowClient, UowOrder, UowOrderItem, UowOrderTag, UowTag } from './uowFixture.js';
 
@@ -758,8 +759,7 @@ describe('write capture on sqlite', function () {
     });
 
     it('reads the index list of a table once until the ORM reloads it', async () => {
-      const driver = db().Connections.get('sqlite')!;
-      const spy = sinon.spy(driver, 'tableIndexes');
+      const spy = sinon.spy(SqliteCatalogReader.prototype, 'tableIndexes');
       try {
         await CapMember.insert({ Email: 'p', Name: 'p' }, InsertBehaviour.InsertOrIgnore);
         await CapMember.insert({ Email: 'q', Name: 'q' }, InsertBehaviour.InsertOrIgnore);
