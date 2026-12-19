@@ -17,7 +17,10 @@ export function schemaOperationsOf(container: IContainer, driver: OrmDriver): Sc
   return container.resolve(SchemaOperations, [driver]);
 }
 
-/** The comment of a schema: null when it has none, undefined when the schema does not exist. */
+/**
+ * The comment of a schema: null when it has none, undefined when the schema does not exist. No `QueryContext`, like the
+ * raw catalog read it wraps: a middleware that counts selects (cache-http's `UnseenReadGuard`) never counted that read.
+ */
 @NewInstance()
 export class SchemaCommentQueryBuilder extends QueryBuilder<string | null | undefined> {
   protected get queryMethod(): QueryMethod {
@@ -26,8 +29,6 @@ export class SchemaCommentQueryBuilder extends QueryBuilder<string | null | unde
 
   constructor(container: IContainer, driver: OrmDriver, public readonly Schema: string) {
     super(container, driver, undefined);
-
-    this.QueryContext = QueryContext.Select;
   }
 
   protected _executeOnDriver(): Promise<string | null | undefined> {
