@@ -2,6 +2,7 @@ import { NewInstance } from '@spinajs/di';
 import type { OrmDriver } from './driver.js';
 import { OrmConnectionRemoved } from './exceptions.js';
 import type { IDriverOptions, IPoolOptions } from './interfaces.js';
+import { ORM_METRIC_KEY_ACQUIRE_SECONDS, ORM_METRIC_KEY_CONNECTION_STATE, ORM_METRIC_KEY_POOL_IN_USE, ORM_METRIC_KEY_POOL_SIZE, ORM_METRIC_KEY_POOL_WAITING, ormGauge, ormHistogram, ormMetrics } from './metrics.js';
 import { backoffDelay, ConnectionState, delay } from './resilience.js';
 import type { IConnectionResilienceOptions } from './resilience.js';
 
@@ -9,7 +10,7 @@ const STATE_CHANGE_TEMPLATE = 'connection ${connection} is ${state} (was ${previ
 
 /**
  * The life of one driver's connection: its state and settings, opening on first use, closing when idle, retiring, and
- * reconnecting after a transport failure. One instance per driver, reached as `driver.Lifecycle` and resolved from the
+ * reconnecting after a transport failure; the periodic health probe and the pool metrics. One instance per driver, reached as `driver.Lifecycle` and resolved from the
  * driver's container, so an application can register its own subclass there. The engine facts it needs stay on the
  * driver: `connect()`, `disconnect()`, `ping()`, `poolMetrics()` and `isRetryableError()`.
  */
@@ -286,7 +287,7 @@ export class ConnectionLifecycle {
    * never throws, because it runs on a timer with no caller to receive the error.
    */
   protected async runHealthCheck(): Promise<void> {
-    this.driver.publishPoolMetrics();
+    this.publishPoolMetrics();
 
     let alive: boolean;
 
@@ -311,6 +312,54 @@ export class ConnectionLifecycle {
       await this.driver.connect();
     } catch (err) {
       this.driver.Log.warn({ error: err, connection: this.driver.Options.Name }, 'health check reconnect for ${connection} failed');
+    }
+  }
+
+  /**
+   * Pushes the current pool state and connection state to the shared `Metrics` registry from
+   * `@spinajs/telemetry-common`. Nothing has to be wired for this to work — `Metrics` owns a
+   * private registry and `@spinajs/telemetry`'s `/metrics` endpoint renders that same singleton.
+   */
+  public publishPoolMetrics(): void {
+    try {
+      const metrics = ormMetrics();
+
+      if (!metrics) {
+        return;
+      }
+
+      const labels = { connection: this.driver.Options.Name };
+      const pool = this.driver.poolMetrics();
+
+      ormGauge(metrics, ORM_METRIC_KEY_POOL_SIZE).set(labels, pool.Size);
+      ormGauge(metrics, ORM_METRIC_KEY_POOL_IN_USE).set(labels, pool.InUse);
+      ormGauge(metrics, ORM_METRIC_KEY_POOL_WAITING).set(labels, pool.Waiting);
+      ormGauge(metrics, ORM_METRIC_KEY_CONNECTION_STATE).set(labels, this.State === ConnectionState.Connected ? 1 : 0);
+    } catch (err) {
+      // Telemetry must never break a connection. This runs first on every health tick, so a
+      // registry that throws — or a driver built outside DI, as tooling and tests do — would
+      // otherwise stop the probe that follows it from ever running.
+      this.driver.Log?.trace({ error: err, connection: this.driver.Options.Name }, 'publishing pool metrics for ${connection} failed');
+    }
+  }
+
+  /**
+   * Records one pool-acquire wait, in SECONDS ( prometheus convention ). Drivers that own a real
+   * pool call this from the acquire callback; keeping the prom-client objects behind this method
+   * is what stops every driver from needing to know about `@spinajs/telemetry-common`. Never
+   * throws, for the same reason `publishPoolMetrics` never throws.
+   */
+  public observeAcquireSeconds(seconds: number): void {
+    try {
+      const metrics = ormMetrics();
+
+      if (!metrics) {
+        return;
+      }
+
+      ormHistogram(metrics, ORM_METRIC_KEY_ACQUIRE_SECONDS).observe({ connection: this.driver.Options.Name }, seconds);
+    } catch (err) {
+      this.driver.Log?.trace({ error: err, connection: this.driver.Options.Name }, 'observing pool acquire time for ${connection} failed');
     }
   }
 

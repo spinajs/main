@@ -19,7 +19,6 @@ import type { ITransactionHooks } from './transactions.js';
 import { ConnectionLifecycle } from './connection-lifecycle.js';
 import { ConnectionState, isRetryableErrorCode } from './resilience.js';
 import type { IConnectionResilienceOptions } from './resilience.js';
-import { ORM_METRIC_KEY_ACQUIRE_SECONDS, ORM_METRIC_KEY_CONNECTION_STATE, ORM_METRIC_KEY_POOL_IN_USE, ORM_METRIC_KEY_POOL_SIZE, ORM_METRIC_KEY_POOL_WAITING, ormGauge, ormHistogram, ormMetrics } from './metrics.js';
 import type { IPoolMetrics } from './metrics.js';
 import type { LiveForeignKey, LiveIndex } from './introspection.js';
 import type { QueryPlan } from './explain/types.js';
@@ -330,58 +329,19 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
 
   /**
    * Point-in-time pool state. The base implementation reports an empty pool; drivers that own a
-   * real pool override it. Must never throw — it runs on the health-check timer.
+   * real pool override it. Must never throw — it runs on the health-check timer. Engine hook: `ConnectionLifecycle`
+   * publishes what it returns.
    */
   public poolMetrics(): IPoolMetrics {
     return { Size: 0, InUse: 0, Waiting: 0 };
   }
 
-  /**
-   * Pushes the current pool state and connection state to the shared `Metrics` registry from
-   * `@spinajs/telemetry-common`. Nothing has to be wired for this to work — `Metrics` owns a
-   * private registry and `@spinajs/telemetry`'s `/metrics` endpoint renders that same singleton.
-   */
   public publishPoolMetrics(): void {
-    try {
-      const metrics = ormMetrics();
-
-      if (!metrics) {
-        return;
-      }
-
-      const labels = { connection: this.Options.Name };
-      const pool = this.poolMetrics();
-
-      ormGauge(metrics, ORM_METRIC_KEY_POOL_SIZE).set(labels, pool.Size);
-      ormGauge(metrics, ORM_METRIC_KEY_POOL_IN_USE).set(labels, pool.InUse);
-      ormGauge(metrics, ORM_METRIC_KEY_POOL_WAITING).set(labels, pool.Waiting);
-      ormGauge(metrics, ORM_METRIC_KEY_CONNECTION_STATE).set(labels, this.State === ConnectionState.Connected ? 1 : 0);
-    } catch (err) {
-      // Telemetry must never break a connection. This runs first on every health tick, so a
-      // registry that throws — or a driver built outside DI, as tooling and tests do — would
-      // otherwise stop the probe that follows it from ever running.
-      this.Log?.trace({ error: err, connection: this.Options.Name }, 'publishing pool metrics for ${connection} failed');
-    }
+    this.Lifecycle.publishPoolMetrics();
   }
 
-  /**
-   * Records one pool-acquire wait, in SECONDS ( prometheus convention ). Drivers that own a real
-   * pool call this from the acquire callback; keeping the prom-client objects behind this method
-   * is what stops every driver from needing to know about `@spinajs/telemetry-common`. Never
-   * throws, for the same reason `publishPoolMetrics` never throws.
-   */
   public observeAcquireSeconds(seconds: number): void {
-    try {
-      const metrics = ormMetrics();
-
-      if (!metrics) {
-        return;
-      }
-
-      ormHistogram(metrics, ORM_METRIC_KEY_ACQUIRE_SECONDS).observe({ connection: this.Options.Name }, seconds);
-    } catch (err) {
-      this.Log?.trace({ error: err, connection: this.Options.Name }, 'observing pool acquire time for ${connection} failed');
-    }
+    this.Lifecycle.observeAcquireSeconds(seconds);
   }
 
   /**
