@@ -906,7 +906,7 @@ export class SqliteOrmDriver extends SqlDriver {
    * it: its tables read as missing until `reloadTableInfo()`.
    */
   private async isAttached(schema?: string): Promise<boolean> {
-    return !schema || this.schemaExists(schema);
+    return !schema || this.schema().schemaExists(schema);
   }
 
   /** PRAGMA index_list with each index's columns in key order. */
