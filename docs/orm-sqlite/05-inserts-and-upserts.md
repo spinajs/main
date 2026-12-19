@@ -73,7 +73,7 @@ The only difference from `StandardModelToSqlConverter` in `@spinajs/orm` is step
 
 ## Configuration
 
-No keys. `supportedFeatures()` is fixed: `{ events: false, insertReturning: true, nativeJson: false, concurrentTransactions: false, streaming }` (`streaming` is `true` with a read pool on a WAL file), and `MaxBindings` is `32766`. `MaxBindings` sets where a multi-row insert is split. `concurrentTransactions: false` makes the core queue outermost transactions (see [Transactions](03-transactions.md)).
+No keys. `supportedFeatures()` is fixed: `{ events: false, insertReturning: true, nativeJson: false, concurrentTransactions: false, streaming, tableIndexes: true, tableForeignKeys: true, foreignKeyEnforcement: true }` (`streaming` is `true` with a read pool on a WAL file), and `MaxBindings` is `32766`. `MaxBindings` sets where a multi-row insert is split. `concurrentTransactions: false` makes the core queue outermost transactions (see [Transactions](03-transactions.md)).
 
 ## Services and extension points
 

@@ -18,7 +18,7 @@ npm install @spinajs/orm @spinajs/orm-mysql
 | [SSH tunnel](02-ssh-tunnel.md) | `MySqlSSHOrmDriver`: the pool over a forwarded SSH channel, one forwarded channel per pooled connection. |
 | [Transactions](03-transactions.md) | One pooled connection per transaction, savepoints, all four isolation levels, no retries inside. |
 | [Inserts and generated keys](04-inserts-and-generated-keys.md) | `LAST_INSERT_ID()`, which keys `INSERT`, `INSERT IGNORE`, `REPLACE` and `ON DUPLICATE KEY UPDATE` report, batch keys and the `auto_increment_increment` step, the response mapper. |
-| [Table reflection](05-table-reflection.md) | `tableInfo()`, `parseColumnDefault()`, `ResponseSchemaTypes`, the table-exists probe. |
+| [Table reflection](05-table-reflection.md) | `schema().tableInfo()` and `MySqlCatalogReader`, `parseColumnDefault()`, `ResponseSchemaTypes`, the table-exists probe. |
 | [Schema, views and events](06-schema-views-and-events.md) | Column types (`DATETIME(3)`, `TIMESTAMP(3)`), `ALTER TABLE`, table locks, views, scheduled events, non-transactional DDL. |
 | [Set membership and literal quoting](07-set-membership-and-literals.md) | `FIND_IN_SET`, backslash-escaped literals, backtick identifiers, and `sql_mode` variants. |
 | [Customizing the dialect](08-customizing-the-dialect.md) | Every class the driver registers, how to replace one per connection or everywhere, and what other packages read from the driver. |

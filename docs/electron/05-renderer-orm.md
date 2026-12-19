@@ -11,9 +11,8 @@ It does **not** run query builders: `RendererOrmDriverBridge.execute(builder)` r
 3. For each connection it resolves `connection.Driver` (eg. `orm-driver-sqlite`) and gets a `RendererOrmDriverBridge` built with that connection's options.
 4. `connect()`, `disconnect()` and `ping()` resolve at once without IPC.
 5. `executeOnDb(stmt, params, context)` calls `callOnOrmConnection(Options.Name, 'executeOnDb', stmt, params, context)`.
-6. `tableInfo(name, schema)` answers as `driver.schema().tableInfo(name, schema)` does, see the next step.
-7. The bridge registers `RendererSchemaQueryBuilder` in its container, so `driver.schema()` returns it: `schemaExists(name)`, `tablesIn(name?)` and `tableInfo(name, schema?)` call `callOnOrmSchema(Options.Name, 'schemaExists' | 'tablesIn' | 'tableInfo', ...)`, and main answers with `connection.schema()`, see [Main process IPC bridge](01-main-process-bridge.md#schema-builder-call-callonormschema). Every other schema builder call runs nothing in the renderer, as before.
-8. In main, `callOnOrmConnection()` runs the method on `Orm.Connections.get(name)` as `SYSTEM`, see [Main process IPC bridge](01-main-process-bridge.md#orm-connection-call-callonormconnection).
+6. The bridge registers `RendererSchemaQueryBuilder` in its container, so `driver.schema()` returns it: `schemaExists(name)`, `tablesIn(name?)` and `tableInfo(name, schema?)` call `callOnOrmSchema(Options.Name, 'schemaExists' | 'tablesIn' | 'tableInfo', ...)`, and main answers with `connection.schema()`, see [Main process IPC bridge](01-main-process-bridge.md#schema-builder-call-callonormschema). Every other schema builder call runs nothing in the renderer, as before.
+7. In main, `callOnOrmConnection()` runs the method on `Orm.Connections.get(name)` as `SYSTEM`, see [Main process IPC bridge](01-main-process-bridge.md#orm-connection-call-callonormconnection).
 
 ```mermaid
 sequenceDiagram
@@ -52,7 +51,6 @@ The bridge uses the main ORM configuration, read over IPC. See [`@spinajs/orm` c
 | `supportedFeatures()` | `{ events: false, insertReturning: false }`. |
 | `execute(builder)` | Resolves with the driver. Runs no query. |
 | `executeOnDb(stmt, params, context)` | Forwards to the main connection. |
-| `tableInfo(name, schema?)` | Same as `schema().tableInfo()`. |
 | `schema()` | Returns a `RendererSchemaQueryBuilder`: `schemaExists(name)`, `tablesIn(name?)` and `tableInfo(name, schema?)` forward to the main connection's schema builder over `callOnOrmSchema`. |
 | `ping()` | Resolves `true` without IPC. |
 | `connect()`, `disconnect()` | Resolve with the driver without IPC. |

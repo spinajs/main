@@ -41,8 +41,8 @@ The SQL is the log message; bindings go to the structured `bindings` field only,
 | `executeOnDb(stmt, params, context)` | `SqlDriver` | always | Send one statement with `?` placeholders; shape the result by `QueryContext`. Reject a unique or primary-key violation with `UniqueViolation`, another constraint failure with `ConstraintViolation`, anything else with `OrmException`. |
 | `connect()`, `disconnect()` | `OrmDriver` | always | Open and close the handle or pool. |
 | `ping()` | `OrmDriver` | always | Liveness probe for the health check. |
-| `supportedFeatures()` | `OrmDriver` | always | `{ events, insertReturning, concurrentTransactions?, nativeJson?, streaming?, sessionSettings? }`. |
-| `tableInfo(name, schema?)` | `OrmDriver` | always | Reflect a table into `IColumnDescriptor[]`, or `null` when it does not exist. |
+| `supportedFeatures()` | `OrmDriver` | always | `{ events, insertReturning, concurrentTransactions?, nativeJson?, streaming?, sessionSettings?, tableIndexes?, tableForeignKeys?, foreignKeyEnforcement? }`. |
+| `tableInfo(name, schema?)` of a `CatalogReader` | `CatalogReader` (`@spinajs/orm`) | always, in a subclass registered `.as(CatalogReader)` in `resolve()` | Reflect a table into `IColumnDescriptor[]`, or `null` when it does not exist; callers read it with `driver.schema().tableInfo()`. |
 | `_begin`, `_commit`, `_rollback`, `_savepoint`, `_releaseSavepoint`, `_rollbackToSavepoint`, `_dispose` | `OrmDriver` | always | Transaction primitives. |
 | `resolve()` | `OrmDriver`, `SqlDriver` | always | Call `super.resolve()`, then register the dialect. |
 | `SupportedIsolationLevels` | `OrmDriver` | when transactions take an isolation level | Empty by default: every explicit level is rejected. |

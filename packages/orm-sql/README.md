@@ -26,7 +26,7 @@ overrides only what genuinely differs.
 
 ```ts
 import { SqlDriver } from '@spinajs/orm-sql';
-import { QueryContext, ServerResponseMapper } from '@spinajs/orm';
+import { CatalogReader, QueryContext, ServerResponseMapper } from '@spinajs/orm';
 import { Injectable } from '@spinajs/di';
 
 @Injectable('orm-driver-mydb')
@@ -37,12 +37,13 @@ export class MyDbOrmDriver extends SqlDriver {
 
   public resolve() {
     super.resolve();
-    // Mandatory: no generic implementation exists for either of these.
+    // Mandatory: no generic implementation exists for any of these.
     this.Container.register(MyServerResponseMapper).as(ServerResponseMapper);
     this.Container.register(MyTableExistsCompiler).as(TableExistsCompiler);
+    this.Container.register(MyCatalogReader).as(CatalogReader); // answers driver.schema().tableInfo()
   }
 
-  // ... connect / disconnect / ping / supportedFeatures / tableInfo
+  // ... connect / disconnect / ping / supportedFeatures
   // ... plus the six transaction primitives
 }
 ```

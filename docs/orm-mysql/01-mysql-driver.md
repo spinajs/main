@@ -96,7 +96,7 @@ Connection keys are listed in [Connections](../orm/01-connections.md#configurati
 | `db.Connections[].Host` | `string` | `mysql2`: `localhost` | | `host` of the pool. |
 | `db.Connections[].Port` | `number` | `mysql2`: `3306` | | `port` of the pool. |
 | `db.Connections[].User`, `.Password` | `string` | | | Credentials. `Password` is not put on `OrmException` or the `Orm` log. |
-| `db.Connections[].Database` | `string` | | | `database` of the pool; default schema of `tableInfo()`. |
+| `db.Connections[].Database` | `string` | | | `database` of the pool; default schema of `schema().tableInfo()`. |
 | `db.Connections[].Pool.Max` | `number` | `10` (then `PoolLimit`) | `>= 1` | `connectionLimit`. |
 | `db.Connections[].Pool.Min` | `number` | `0` | `>= 0` | `maxIdle` when above `0`; with `0`, `maxIdle` is `Pool.Max`. Connections are not pre-opened. |
 | `db.Connections[].Pool.IdleTimeout` | `number` | `30000` | ms | `idleTimeout`. |

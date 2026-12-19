@@ -51,7 +51,7 @@ sequenceDiagram
 | `db.Connections[].User` | `string` | `pg` default | | Role name, passed as `user`. |
 | `db.Connections[].Password` | `string` | `pg` default | | Password, passed as `password`. |
 | `db.Connections[].Database` | `string` | `pg` default | | Database the pool connects to. Not used to qualify table names; see [Table references](03-queries-and-inserts.md#table-references). |
-| `db.Connections[].Options.Schema` | `string \| string[]` | unset | a schema name, or several in lookup order | Sets `search_path` on every pooled client. One name is also the schema `tableInfo()` reads and the qualifier of a joined table. With a list, `tableInfo()`, `tableIndexes()` and `tableForeignKeys()` read the first schema of the list that has the table, and no table is qualified: the path resolves it. Unset: `search_path` is the server default and `tableInfo()` reads `public`. |
+| `db.Connections[].Options.Schema` | `string \| string[]` | unset | a schema name, or several in lookup order | Sets `search_path` on every pooled client. One name is also the schema `schema().tableInfo()` reads and the qualifier of a joined table. With a list, `tableInfo()`, `tableIndexes()` and `tableForeignKeys()` read the first schema of the list that has the table, and no table is qualified: the path resolves it. Unset: `search_path` is the server default and `tableInfo()` reads `public`. |
 | `db.Connections[].Options.CancelAbandonedStatements` | `boolean` | `true` | `true`, `false` | `false`: a statement outside a transaction that got no answer from the server (`pg`'s `query_timeout`) is not cancelled on the server; see [Important behaviour](#important-behaviour). |
 | `db.Connections[].Pool.Max` | `number` | `10` | `>= 1` | Passed as `max`. |
 | `db.Connections[].Pool.Min` | `number` | `0` | `>= 0` | Passed as `min`. |
@@ -180,7 +180,7 @@ WHERE l.locktype = 'advisory' AND l.objsubid = 2;
 ## Best practices
 
 - Size `Pool.Max` against the server's `max_connections`; every process opens its own pool per connection entry.
-- Set `Options.Schema` when the tables live outside `public`. Unqualified table names, `tableExists()` and `tableInfo()` then all look in the same schema.
+- Set `Options.Schema` when the tables live outside `public`. Unqualified table names, `schema().tableExists()` and `schema().tableInfo()` then all look in the same schema.
 - Configure TLS and session options through `PGSSLMODE` and `PGOPTIONS`, which `pg` reads when it opens a connection, or through a [driver subclass](06-extending-the-driver.md#connect-over-tls-with-a-private-ca) when you need certificates.
 - Route query logs by the logger `orm-driver-<Name>`; see [`SqlDriver`](../orm-sql/01-sql-driver.md#configuration).
 

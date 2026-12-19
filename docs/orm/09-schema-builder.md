@@ -441,6 +441,7 @@ See the dialect pages for the details: [MySQL](../orm-mysql/06-schema-views-and-
 | `DefaultValueBuilder<T>` | Builds the `DEFAULT` clause of a column; `ColumnQueryBuilder.default()` resolves it with the column as its owner. | `SqlDefaultValueBuilder` from `@spinajs/orm-sql` | Register a subclass against `DefaultValueBuilder` in the driver's container. |
 | Schema compilers (`TableQueryCompiler`, `AlterTableQueryCompiler`, `ColumnQueryCompiler`, `IndexQueryCompiler`, `CreateViewCompiler`, `EventQueryCompiler`, ...) | Turn a builder into SQL. | The `Sql*` compilers of `@spinajs/orm-sql`, overridden per dialect | See [Architecture](12-architecture.md) and [overriding a compiler](../orm-sql/02-query-compilers.md#services-and-extension-points). |
 | `TableKeyOperations` | `@NewInstance()`, resolved with `[driver]` by `alterTable()` with a `dropUnique()`. | One per driver: `PostgresTableKeyOperations`, `MySqlTableKeyOperations`, `MsSqlTableKeyOperations`, `SqliteTableKeyOperations` | Subclass and register it `.as(TableKeyOperations)` in the driver's `resolve()`. |
+| `CatalogReader` | The executor of the catalog reads `tableInfo()`, `tableIndexes()`, `tableForeignKeys()` and `foreignKeysEnforced()`, resolved from the driver's container with `[driver]`. The base class refuses each read with `NotSupported`. | `SqliteCatalogReader`, `PostgresCatalogReader` (PostgreSQL and PGlite), `MySqlCatalogReader`, `MsSqlCatalogReader` | Subclass the engine's reader and register it `.as(CatalogReader)` in the driver's `resolve()`, after `super.resolve()`. |
 | `SchemaOperations` | The executor `createSchema()`, `dropSchema()`, `schemaComment()`, `schemaCommentStatement()` and `schemaNameRefusal()` resolve from the driver's container with `[driver]`. | `PostgresSchemaOperations` (PostgreSQL and PGlite); none elsewhere | Subclass and register it `.as(SchemaOperations)` in the driver's `resolve()`. |
 | `ISupportedFeature` | `driver.supportedFeatures()`; `events` gates the event API, `nativeJson` tells whether `json()` is a JSON type or text. | Declared by each driver | Implement `supportedFeatures()` in a custom driver; see [Adding a new SQL dialect](../orm-sql/07-adding-a-sql-dialect.md#feature-flags). |
 
@@ -665,23 +666,41 @@ export class ArchiveOrders_2026_10_05_09_00_00 extends OrmMigration {
 }
 ```
 
-## Reading indexes and foreign keys
+## Reading the catalog
 
-Drivers that can read their catalog implement two optional methods next to `tableInfo()`:
+The schema builder reads the live catalog of its connection:
 
 ```ts
-const indexes = await driver.tableIndexes?.('posts');      // LiveIndex[]
-const keys = await driver.tableForeignKeys?.('posts');     // LiveForeignKey[]
+const columns = await driver.schema().tableInfo('posts');   // IColumnDescriptor[], or null for a missing table
+
+// the optional reads: check the driver's flag first
+if (driver.supportedFeatures().tableIndexes === true) {
+  const indexes = await driver.schema().tableIndexes('posts');        // LiveIndex[]
+}
+if (driver.supportedFeatures().tableForeignKeys === true) {
+  const keys = await driver.schema().tableForeignKeys('posts');       // LiveForeignKey[]
+}
+if (driver.supportedFeatures().foreignKeyEnforcement === true) {
+  const enforced = await driver.schema().foreignKeysEnforced();       // boolean
+}
 ```
+
+Each read takes an optional schema after the table name, as `tableInfo()` does: a schema on PostgreSQL, a database on
+MySQL and SQL Server, an attached database on SQLite.
 
 - `LiveIndex { name, columns, unique, primary, inexact? }`: every index of the table, sorted by name, columns in key order. `inexact: true` marks an index with an expression part (left out of `columns`) or a column prefix part (MySQL), whose `columns` do not say exactly what it compares.
   The primary key is one of them, with `primary: true`.
 - `LiveForeignKey { name, column, table, references, onDelete?, onUpdate? }`: one entry per column of a foreign
   key, in key order; actions are spelled `NO ACTION`, `RESTRICT`, `CASCADE`, `SET NULL` or `SET DEFAULT`.
 
-sqlite, PostgreSQL (and PGlite), MySQL and SQL Server implement both. A driver without them leaves the methods
-undefined, so check before calling. Index names that the server generates (a primary key's, a unique column's) differ
-per dialect.
+sqlite, PostgreSQL (and PGlite), MySQL and SQL Server read indexes and foreign keys; only sqlite tells whether foreign
+keys are enforced (`PRAGMA foreign_keys` on the connection that runs migrations). A read the driver does not answer
+throws `NotSupported` naming the driver class (`driver MyOrmDriver cannot read the indexes of a table`), so check the
+flag before calling. Index names that the server generates (a primary key's, a unique column's) differ per dialect.
+
+The reads run on the `CatalogReader` the driver registers in its container (`@NewInstance()`, resolved with `[driver]`):
+`SqliteCatalogReader`, `PostgresCatalogReader` (also PGlite), `MySqlCatalogReader`, `MsSqlCatalogReader`. They pass no
+query middleware, and their statements join the transaction in scope.
 
 ## Related
 
