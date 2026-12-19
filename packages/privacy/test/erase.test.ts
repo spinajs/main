@@ -4,13 +4,13 @@ import 'mocha';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Orm, QueryMiddleware, UpdateQueryBuilder, WriteObserver } from '@spinajs/orm';
-import type { CaptureInterest, CapturedWrite, OrmDriver, QueryBuilder } from '@spinajs/orm';
+import type { CaptureInterest, CapturedWrite, OrmDriver, QueryBuilder, WriteStatement } from '@spinajs/orm';
 import { runAcrossTenants, runInTenant } from '@spinajs/tenancy';
 
 import { ErasureFailed, PrivacyConfigError, PrivacyListener, privacy } from '../src/index.js';
 import type { ErasureReport, PrivacyEvent } from '../src/index.js';
-import { Alias, LetterPart, MailPart, NewsletterLink, NewsletterTag, RemoteLetter, RemoteNote, RemoteTag, Stamp } from './models/erase.js';
-import { Address, GRAPH_MODELS, Team, TeamMember } from './models/graph.js';
+import { Alias, LabelNote, LetterPart, MailPart, NewsletterLink, NewsletterTag, RemoteLabel, RemoteLetter, RemoteNote, RemoteTag, Stamp, TagNote } from './models/erase.js';
+import { Address, Customer, CustomerNote, GRAPH_MODELS, Team, TeamMember } from './models/graph.js';
 import { Holder, Spot } from './models/keys.js';
 import { Seat } from './models/refused.js';
 import { CONFIG, boot, shutdown } from './support/db.js';
@@ -139,6 +139,30 @@ class History extends WriteObserver {
   }
 }
 
+class DeleteHistory extends WriteObserver {
+  public readonly keepsHistory = true;
+
+  public interest(statement: WriteStatement): CaptureInterest | undefined {
+    return statement.kind === 'delete' ? { columns: '*', transactional: false, unrecorded: [] } : undefined;
+  }
+
+  public observe(): Promise<void> {
+    return Promise.resolve();
+  }
+}
+
+class AddressHistory extends WriteObserver {
+  public readonly keepsHistory = true;
+
+  public interest(statement: WriteStatement): CaptureInterest | undefined {
+    return statement.kind === 'update' && 'DeliveryAddress' in statement.query.Value ? { columns: '*', transactional: false, unrecorded: [] } : undefined;
+  }
+
+  public observe(): Promise<void> {
+    return Promise.resolve();
+  }
+}
+
 class RequiredOnly extends PrivacyListener {
   public readonly required = true;
 
@@ -179,6 +203,16 @@ describe('erase with a history trail', function () {
     seen.length = 0;
     await eraseUser(42);
     expect(seen.sort()).to.deep.eq(['update Order', 'update User']);
+  });
+
+  it('asks the observers with the statement kind erasure writes: a history of deletes refuses only the deleted model', async () => {
+    await boot({ register: (c: IContainer) => c.register(DeleteHistory).as(WriteObserver) });
+    await expect(eraseUser(42)).to.be.rejectedWith(PrivacyConfigError, /history trail \(Newsletter\);/);
+  });
+
+  it('asks the observers with the columns erasure blanks: a history of address changes refuses only Order', async () => {
+    await boot({ register: (c: IContainer) => c.register(AddressHistory).as(WriteObserver) });
+    await expect(eraseUser(42)).to.be.rejectedWith(PrivacyConfigError, /history trail \(Order\);/);
   });
 });
 
@@ -242,6 +276,87 @@ describe('erase with a failing required listener', function () {
     await expect(privacy().forgetAudit(unscoped)).to.be.rejectedWith(PrivacyConfigError, /has no scope/);
     await expect(privacy().forgetAudit({ ...err.report, scope: { acrossTenants: true } })).to.be.rejectedWith(PrivacyConfigError, /made across tenants and is replayed outside any tenant scope/);
   });
+
+  it('refuses to replay a report in which the subject was not erased, and tells no one', async () => {
+    down = false;
+    told.length = 0;
+    const driver = await sqlite();
+    await driver.schema().raw("CREATE TRIGGER users_locked BEFORE UPDATE ON users BEGIN SELECT RAISE(ABORT, 'users locked'); END");
+    try {
+      const err: unknown = await eraseUser(42).then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      if (!(err instanceof ErasureFailed)) throw new Error('expected ErasureFailed');
+      expect(err.report.steps.some((s) => s.committed)).to.eq(false);
+      await expect(privacy().forgetAudit(err.report)).to.be.rejectedWith(PrivacyConfigError, /the subject's rows still exist; rerun the erasure/);
+      expect(told).to.deep.eq([]);
+    } finally {
+      await driver.schema().raw('DROP TRIGGER users_locked');
+    }
+  });
+
+  it('refuses to replay a dry-run report, also one edited to read committed, and tells no one', async () => {
+    down = false;
+    told.length = 0;
+    const report = await privacy().erase({ type: 'users', id: 42 }, { allowUnreachable: true, dryRun: true });
+    for (const replayed of [report, { ...report, steps: report.steps.map((s) => ({ ...s, committed: true })) }]) {
+      await expect(privacy().forgetAudit(replayed)).to.be.rejectedWith(PrivacyConfigError, /is a dry run; rerun the erasure/);
+    }
+    expect(told).to.deep.eq([]);
+  });
+
+  it('refuses a report without a subject step, and one of an unknown subject type, and tells no one', async () => {
+    down = false;
+    told.length = 0;
+    await expect(privacy().forgetAudit({ subject: 'users:42', dryRun: false, scope: { acrossTenants: false }, steps: [] })).to.be.rejectedWith(PrivacyConfigError, /rerun the erasure/);
+    await expect(privacy().forgetAudit({ subject: 'ghosts:1', dryRun: false, scope: { acrossTenants: false }, steps: [] })).to.be.rejectedWith(PrivacyConfigError, /no @DataSubject model has the type ghosts/);
+    expect(told).to.deep.eq([]);
+  });
+});
+
+describe('replay for a subject whose model keeps its row', function () {
+  this.timeout(30000);
+
+  before(async () => {
+    await boot({ extra: [Customer, CustomerNote], register: (c: IContainer) => c.register(RequiredRecorder).as(PrivacyListener) });
+    await seed({ customers: [{ Id: 1, AccountManagerId: null }], customer_notes: [{ Id: 1, CustomerId: 1, Text: 'call back' }] });
+  });
+  after(shutdown);
+
+  const eraseCustomer = async (): Promise<ErasureFailed> => {
+    const err: unknown = await privacy()
+      .erase({ type: 'customers', id: 1 }, { allowUnreachable: true })
+      .then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+    if (!(err instanceof ErasureFailed)) throw new Error('expected ErasureFailed');
+    return err;
+  };
+
+  it('replays a report whose steps committed, and refuses one in which nothing committed', async () => {
+    down = true;
+    const audited = await eraseCustomer();
+    expect(audited.report.steps.map((s) => [s.model, s.committed])).to.deep.eq([['CustomerNote', true]]);
+    down = false;
+    told.length = 0;
+    await privacy().forgetAudit(audited.report);
+    expect(told.map((e) => e.type)).to.deep.eq(['erased']);
+    const partial = { ...audited.report, steps: [...audited.report.steps, { ...audited.report.steps[0], model: 'RemoteNote', table: 'remote_notes', committed: false }] };
+    await expect(privacy().forgetAudit(partial)).to.be.rejectedWith(PrivacyConfigError, /rerun the erasure/);
+
+    const driver = await sqlite();
+    await driver.schema().raw("CREATE TRIGGER notes_locked BEFORE UPDATE ON customer_notes BEGIN SELECT RAISE(ABORT, 'notes locked'); END");
+    try {
+      const failed = await eraseCustomer();
+      told.length = 0;
+      await expect(privacy().forgetAudit(failed.report)).to.be.rejectedWith(PrivacyConfigError, /rerun the erasure/);
+      expect(told).to.deep.eq([]);
+    } finally {
+      await driver.schema().raw('DROP TRIGGER notes_locked');
+    }
+  });
 });
 
 let failUsers = false;
@@ -298,6 +413,9 @@ describe('erase across two connections', function () {
     const event = told.find((e) => e.type === 'erased');
     expect(event?.type === 'erased' ? event.report.steps.map((s) => s.model) : []).to.deep.eq(['RemoteNote']);
     expect(await row('orders', 10)).to.include({ DeliveryAddress: 'Main 1' });
+    told.length = 0;
+    await expect(privacy().forgetAudit(err.report)).to.be.rejectedWith(PrivacyConfigError, /the subject's rows still exist/);
+    expect(told).to.deep.eq([]);
   });
 
   it('tells nothing when nothing committed', async () => {
@@ -306,6 +424,39 @@ describe('erase across two connections', function () {
     await expect(eraseUser(42)).to.be.rejectedWith(ErasureFailed, /remote down/);
     failRemote = false;
     expect(told).to.deep.eq([]);
+  });
+});
+
+describe("erase inside the caller's transaction", function () {
+  this.timeout(30000);
+
+  before(async () => {
+    await boot({ extra: [RemoteNote] });
+    await seed({ users: [{ Id: 42, Email: 'ann@example.com', Name: 'Ann' }], orders: [{ Id: 10, UserId: 42, DeliveryAddress: 'Main 1', Amount: 5 }] });
+    await (await sqlite('remote')).insert().into('remote_notes').values([{ Id: 1, UserId: 42, Text: 'remote' }]);
+  });
+  after(shutdown);
+
+  const remoteNote = async (): Promise<Row | undefined> => (await (await sqlite('remote')).select<Row[]>().from('remote_notes').where('Id', 1))[0];
+
+  it('refuses before any write, naming the connection', async () => {
+    await expect((await sqlite()).transaction(() => eraseUser(42))).to.be.rejectedWith(PrivacyConfigError, /^privacy: erase\(\) commits on each connection and tells its listeners after the commits; call it outside the transaction open on connection sqlite$/);
+    expect(await row('users', 42)).to.include({ Email: 'ann@example.com', Name: 'Ann' });
+    expect(await row('orders', 10)).to.include({ DeliveryAddress: 'Main 1' });
+    expect(await remoteNote()).to.include({ Text: 'remote' });
+  });
+
+  it('allows a dry run, which reports the counts', async () => {
+    const report = await (await sqlite()).transaction(() => privacy().erase({ type: 'users', id: 42 }, { allowUnreachable: true, dryRun: true }));
+    expect(report.dryRun).to.eq(true);
+    expect(step(report, 'User')).to.deep.include({ rows: 1, committed: false });
+    expect(step(report, 'RemoteNote')).to.deep.include({ rows: 1, committed: false });
+  });
+
+  it('refuses a transaction open on another connection the erasure writes', async () => {
+    await expect((await sqlite('remote')).transaction(() => eraseUser(42))).to.be.rejectedWith(PrivacyConfigError, /outside the transaction open on connection remote$/);
+    expect(await remoteNote()).to.include({ Text: 'remote' });
+    expect(await row('users', 42)).to.include({ Email: 'ann@example.com' });
   });
 });
 
@@ -344,6 +495,69 @@ describe('erase across two connections that each delete rows the other reaches t
   });
 });
 
+describe('erase across two connections whose cycle runs through rows a subject may not have', function () {
+  this.timeout(30000);
+
+  // The plan cycles: tag notes (sqlite) are reached through tags (remote), which are reached through deleted newsletters (sqlite).
+  before(async () => {
+    await boot({ extra: [RemoteTag, TagNote] });
+    await seed({
+      users: [{ Id: 42, Email: 'ann@example.com', Name: 'Ann' }, { Id: 7, Email: 'bob@example.com', Name: 'Bob' }, { Id: 43, Email: 'dan@example.com', Name: 'Dan' }],
+      newsletters: [{ Id: 20, UserId: 42, Email: 'ann@example.com', SubscribedAt: '2026-01-01 00:00:00' }, { Id: 22, UserId: 43, Email: 'dan@example.com', SubscribedAt: '2026-01-01 00:00:00' }],
+      tag_notes: [{ Id: 1, TagId: 1, Text: 'note' }],
+    });
+    await (await sqlite('remote')).insert().into('remote_tags').values([{ Id: 1, NewsletterId: 20, Text: 'tag' }, { Id: 2, NewsletterId: 22, Text: 'tag' }]);
+  });
+  after(shutdown);
+
+  const remoteTag = async (id: number): Promise<Row | undefined> => (await (await sqlite('remote')).select<Row[]>().from('remote_tags').where('Id', id))[0];
+  const dryRun = (id: number): Promise<ErasureReport> => privacy().erase({ type: 'users', id }, { allowUnreachable: true, dryRun: true });
+
+  it('refuses a user with rows on both sides of the cycle, in a dry run too, and writes nothing', async () => {
+    await expect(eraseUser(42)).to.be.rejectedWith(PrivacyConfigError, /no order of their commits/);
+    await expect(dryRun(42)).to.be.rejectedWith(PrivacyConfigError, /no order of their commits/);
+    expect(await row('users', 42)).to.include({ Email: 'ann@example.com' });
+    expect(await row('newsletters', 20)).to.include({ UserId: 42 });
+    expect(await row('tag_notes', 1)).to.include({ Text: 'note' });
+    expect(await remoteTag(1)).to.include({ NewsletterId: 20, Text: 'tag' });
+  });
+
+  it('erases a user with no newsletter: no row of theirs lies in the cycle', async () => {
+    expect(step(await dryRun(7), 'User')?.rows).to.eq(1);
+    const report = await eraseUser(7);
+    expect(step(report, 'User')?.committed).to.eq(true);
+    expect(await row('users', 7)).to.not.include({ Email: 'bob@example.com' });
+  });
+
+  it('erases a user whose newsletter has a tag but no tag note: only the tags order the connections', async () => {
+    expect(step(await dryRun(43), 'RemoteTag', 'nullify')?.rows).to.eq(1);
+    await eraseUser(43);
+    expect(await row('newsletters', 22)).to.eq(undefined);
+    expect(await remoteTag(2)).to.include({ NewsletterId: null, Text: null });
+    expect(await remoteTag(1)).to.include({ NewsletterId: 20, Text: 'tag' });
+  });
+});
+
+describe('erase across two connections whose cycle is cut by a model that is not personal', function () {
+  this.timeout(30000);
+
+  before(async () => {
+    await boot({ extra: [RemoteLabel, LabelNote] });
+    await seed({
+      users: [{ Id: 42, Email: 'ann@example.com', Name: 'Ann' }],
+      newsletters: [{ Id: 20, UserId: 42, Email: 'ann@example.com', SubscribedAt: '2026-01-01 00:00:00' }],
+      label_notes: [{ Id: 1, LabelId: 1, Text: 'note' }],
+    });
+    await (await sqlite('remote')).insert().into('remote_labels').values([{ Id: 1, NewsletterId: 20 }]);
+  });
+  after(shutdown);
+
+  it('refuses: the label is keyed by its nullify write alone', async () => {
+    await expect(eraseUser(42)).to.be.rejectedWith(PrivacyConfigError, /no order of their commits/);
+    expect(await row('label_notes', 1)).to.include({ Text: 'note' });
+  });
+});
+
 describe('erase across three connections through deleted rows', function () {
   this.timeout(30000);
 
@@ -372,7 +586,16 @@ describe('erase refusals', function () {
 
   it('refuses a blocked plan', async () => {
     await boot({ extra: [NewsletterTag, NewsletterLink] });
-    await expect(eraseUser(42)).to.be.rejectedWith(PrivacyConfigError, /blocked by NewsletterLink\.NewsletterId \(references-deleted-rows\)/);
+    const err: unknown = await eraseUser(42).catch((e: unknown) => e);
+    expect(err).to.be.instanceOf(PrivacyConfigError);
+    expect((err as Error).message).to.match(/blocked by NewsletterLink\.NewsletterId \(references-deleted-rows\)/).and.not.match(/were not read/);
+  });
+
+  it('does not blame a late column read for the unknown nullability of a model that is not placed', async () => {
+    await boot({ tables: false, extra: [NewsletterTag, NewsletterLink] });
+    const err: unknown = await eraseUser(42).catch((e: unknown) => e);
+    expect(err).to.be.instanceOf(PrivacyConfigError);
+    expect((err as Error).message).to.match(/\(unknown-nullability\)/).and.not.match(/were not read/);
   });
 
   it('refuses an unreachable personal model unless allowed; another subject type does not refuse', async () => {

@@ -161,7 +161,7 @@ describe('alterTable() dropUnique / OrmDriver.schemaChangeTransaction', () => {
     let inside: boolean | undefined;
 
     const result = await driver.schemaChangeTransaction(async () => {
-      inside = driver.CurrentTransaction !== undefined;
+      inside = driver.Transactions.Current !== undefined;
       return 42;
     });
 

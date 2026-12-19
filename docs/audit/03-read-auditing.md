@@ -46,6 +46,8 @@ registerAuditReads(Ward, { mode: 'query' });
 
 A subclass is audited by the rule of its nearest ancestor that has one, so every model of a discrimination map, which share a table, is covered by one rule on the base.
 
+With `@spinajs/privacy`, marking a column personal can be enough: `import '@spinajs/privacy/audit-orm'` and `privacy.audit.reads: true` give every personal model without a rule of its own a query-mode rule over its personal columns ([Privacy: audit trail](../privacy/08-audit.md#reads-of-personal-columns)).
+
 ## Which selects are seen
 
 `ReadAuditMiddleware` is a query middleware of order 200: it runs after the authorization hooks (90 to 100), so it records the rows the caller was allowed to read, and before `@spinajs/intl-orm` (1000). It sees every SELECT builder that carries a model:

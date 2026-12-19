@@ -8,13 +8,14 @@ import type { IContainer } from '@spinajs/di';
 import { CaptureReadScope, Orm, QueryMiddleware, SelectQueryBuilder } from '@spinajs/orm';
 import type { QueryBuilder } from '@spinajs/orm';
 
-import { PrivacyConfigError, PrivacyListener, privacy, tellPrivacyListeners } from '../src/index.js';
+import { PersonalDataScope, PrivacyConfigError, PrivacyListener, privacy, tellPrivacyListeners } from '../src/index.js';
 import type { PrivacyEvent } from '../src/index.js';
 import { GRAPH_MODELS, Login } from './models/graph.js';
 import { Holder, Spot } from './models/keys.js';
 import { Seat } from './models/refused.js';
 import { Order } from './models/shop.js';
 import { boot, shutdown } from './support/db.js';
+import { TestPersonalDataScope } from './support/scope.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -240,5 +241,22 @@ describe('subject export of a subject with a uuid key', function () {
     const found = await privacy().export({ type: 'holders', id: UUID });
     expect(found.models.Holder).to.deep.eq([{ Id: UUID, SpotId: 1, Name: 'Ann', Handle: null }]);
     expect(ids(found.models.Spot)).to.deep.eq([1]);
+  });
+});
+
+class ColumnsReadLate extends TestPersonalDataScope {
+  public ready(): Promise<void> {
+    return Promise.reject(new Error('columns not read'));
+  }
+}
+
+describe('subject export with a scope that reads its columns late', function () {
+  this.timeout(30000);
+
+  before(() => boot({ scope: false, register: (c: IContainer) => c.register(ColumnsReadLate).as(PersonalDataScope) }));
+  after(shutdown);
+
+  it('awaits PersonalDataScope.ready() before it reads the plan', async () => {
+    await expect(privacy().export({ type: 'users', id: 42 })).to.be.rejectedWith(/columns not read/);
   });
 });

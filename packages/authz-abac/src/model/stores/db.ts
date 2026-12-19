@@ -38,7 +38,7 @@ export class DbPolicyStore extends PolicyStore {
   }
 
   inTransaction(): boolean {
-    return modelDriver(PolicyRecord).CurrentTransaction !== undefined;
+    return modelDriver(PolicyRecord).Transactions.Current !== undefined;
   }
 
   async version(): Promise<string> {

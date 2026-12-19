@@ -6,7 +6,7 @@ A package that ships HTTP endpoints, such as `@spinajs/telemetry` or `@spinajs/s
 
 | Slot value | What guards the route |
 | --- | --- |
-| `'AccessPolicy'` (`ACCESS_SLOT`) | [`AccessPolicy`](01-protecting-routes.md): any of `<module>.auth.permissions.<endpoint>` on the permission's type-level resource, checked in `<module>.auth.domain` (default `'root'`). 401 without an authenticated principal, 403 when every permission is denied. |
+| `'AccessPolicy'` (`ACCESS_SLOT`) | [`AccessPolicy`](01-protecting-routes.md): any of `<module>.auth.permissions.<endpoint>` on the permission's type-level resource, checked in `<module>.auth.domain` (default `'root'`). 401 without an authenticated principal, unless the subclass admits that unauthenticated principal (see below); 403 when every permission is denied. |
 | The class name of a registered `BasePolicy` | That policy decides, `isEnabled` included. |
 
 The slot is read once, when http registers the route, from the Configuration of the container that resolves the policy. It fails closed: the route never registers, with a `RouteRegistrationException` naming the key, when
@@ -14,6 +14,16 @@ The slot is read once, when http registers the route, from the Configuration of 
 - the slot is not set, which includes a module with no `<module>.auth` configuration at all or an empty `policies` object;
 - the slot names a class that is not a registered `BasePolicy`, or the slot policy itself;
 - an `'AccessPolicy'` slot has no `<module>.auth.permissions.<endpoint>` entry.
+
+## Turning an endpoint off
+
+`SlotSettings.endpoints` is optional. When a subclass returns it, usually read from `<module>.endpoints` with `@Config()`, an endpoint whose `enabled` is `false` still registers but answers every caller 404 `Route not found`, the answer of a path no route matches, before any credential check. Its slot is not read, so it may be unset or name a policy that is not registered. The switch is read with the slot, when http registers the route, so a change needs a restart. `TelemetryAccessPolicy` passes `telemetry.endpoints`.
+
+## Letting one unauthenticated principal through
+
+`admitsUnauthenticated(req)` is a protected hook, `false` by default. When a subclass returns `true` for a request, an `'AccessPolicy'` slot does not answer 401 to its unauthenticated principal: the permission check still runs, so the principal gets 403 unless the model grants it a permission of `<module>.auth.permissions.<endpoint>`. A request with no principal at all still gets 401. The hook is asked for every request on an `'AccessPolicy'` slot, so return `true` only for the principal you mean: an anonymous caller for whom it returns `false` keeps its 401. A slot that names a policy, a development skip and a turned-off endpoint never ask it. `TelemetryAccessPolicy` returns `true` for the scrape token's `service:telemetry` from the service source only, which is an unauthenticated service principal (`authz.http.services[].authenticated: false`, see [Principal sources](04-principal-sources.md)).
+
+## Contributed permissions
 
 `SlotAccessContributor` feeds the permissions of every `'AccessPolicy'` slot to the boot checks of `<module>.auth.domain`, so a permission the domain does not declare fails its boot instead of the first request. Permissions of other domains' slots and of named-policy slots are not contributed.
 

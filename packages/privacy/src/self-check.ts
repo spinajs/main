@@ -14,7 +14,7 @@ function unchanged(e: Erasure, model: string, left: readonly Row[], what: string
 }
 
 /** Drivers return booleans as 0/1 and may return numbers as text. */
-function holds(stored: unknown, erased: string | number | boolean | null): boolean {
+export function holds(stored: unknown, erased: string | number | boolean | null): boolean {
   // undefined: the column did not come back, which proves nothing.
   if (erased === null) return stored === null;
   if (typeof erased === 'boolean') return stored === erased || stored === Number(erased);

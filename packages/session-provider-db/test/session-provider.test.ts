@@ -824,7 +824,7 @@ describe('db session provider', function () {
       const execute = db.executeOnDb.bind(db);
       const outside: string[] = [];
       sinon.stub(db, 'executeOnDb').callsFake(async (stmt: string, params: unknown[], context: QueryContext) => {
-        if (stmt.includes('user_sessions') && db.CurrentTransaction === undefined) {
+        if (stmt.includes('user_sessions') && db.Transactions.Current === undefined) {
           outside.push(stmt);
         }
         return execute(stmt, params, context);

@@ -33,6 +33,7 @@ export * from './middlewares.js';
 export * from './migration-lock.js';
 export * from './schema-operations.js';
 export * from './table-key-operations.js';
+export * from './transactions.js';
 export * from './migration-service.js';
 export * from './migration-runner.js';
 export * from './placement-migrations.js';

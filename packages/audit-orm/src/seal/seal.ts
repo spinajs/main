@@ -91,7 +91,7 @@ async function conflictOr(driver: OrmDriver, table: string, from: number | undef
  * roll back. sqlite and PGlite hold it until a caller's open transaction ends.
  */
 async function sealTable(driver: OrmDriver, table: string, options: SealTableOptions): Promise<SealedHead> {
-  if (driver.CurrentTransaction !== undefined) throw new InvalidOperation(`audit: sealing ${quoted(table)} on connection ${quoted(driver.Options.Name)} needs a transaction of its own; run it outside an open transaction`);
+  if (driver.Transactions.Current !== undefined) throw new InvalidOperation(`audit: sealing ${quoted(table)} on connection ${quoted(driver.Options.Name)} needs a transaction of its own; run it outside an open transaction`);
   let sealed = 0;
   // spinajs-orm-ignore ORM102: deliberate batching, one transaction per seal
   for (let seals = 1; ; seals += 1) {

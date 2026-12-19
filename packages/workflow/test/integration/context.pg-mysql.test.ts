@@ -43,10 +43,10 @@ for (const target of REAL_DB_TARGETS) {
     it("a takeover during a transactional step rolls back the body's write and the journal row", async () => {
       const h = await activation('c1');
       // The takeover commits on another connection while the step's transaction is open.
-      const driver = (await workflowDriver()) as unknown as { TransactionStorage: { exit<R>(f: () => R): R } };
+      const driver = await workflowDriver();
       const book = async () => {
         await seedEvent('side', 'booked');
-        await driver.TransactionStorage.exit(() => takeOver('c1'));
+        await driver.Transactions.outsideTransaction(() => takeOver('c1'));
         return 'ok';
       };
       expect(((await rejects(h.ctx.step('book', book, { transactional: true }))) as WorkflowAborted).reason).to.equal('lease-lost');

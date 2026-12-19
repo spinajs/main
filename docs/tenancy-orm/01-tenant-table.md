@@ -145,9 +145,9 @@ another JSON form is refused with `InvalidOperation` ("is not in the form tenanc
 `nextStates(from)` lists the states a tenant may move to, `canTransition(from, to)` checks one step, and
 `isTenantState(value)` checks a value.
 
-`transition` throws `TenantUnavailable` for an unknown tenant, `InvalidOperation` for a step the machine does not have,
-or for a move to `active` of a tenant whose deletion started or whose lifecycle record cannot be read or is written
-by hand in another JSON form, and `ConcurrencyConflict` when the tenant left its state while the call was running (for
+`transition` throws `TenantUnavailable` for an unknown tenant, `TenantStateConflict` (an `InvalidOperation`) for a
+step the machine does not have or for a move to `active` of a tenant whose deletion started, `InvalidOperation` for a
+move to `active` of a tenant whose lifecycle record cannot be read or is written by hand in another JSON form, and `ConcurrencyConflict` when the tenant left its state while the call was running (for
 a move to `active`, also when a lifecycle operation rewrote its record meanwhile; a retry then succeeds): the update
 names the old state in
 its condition, so of two concurrent moves from one state only one changes the row. A row the registry cannot read is still moved,
@@ -201,7 +201,7 @@ passes it.
   warning. List only paths a schema declares.
 - Inside a tenant scope only that tenant's settings are written; another id throws `TenantMismatch`. With no scope and
   across all tenants (`runAcrossTenants`) the call writes the tenant it names: that is the platform's form.
-- An unknown tenant throws `TenantUnavailable`. A tenant that is `deleting` or `deleted` throws `InvalidOperation`:
+- An unknown tenant throws `TenantUnavailable`. A tenant that is `deleting` or `deleted` throws `TenantStateConflict`:
   its settings are not changed any more. A `provisioning`, `active` or `suspended` tenant is written, so an operator
   can fix the configuration of a suspended tenant before resuming it.
 
