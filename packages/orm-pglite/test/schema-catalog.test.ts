@@ -45,25 +45,25 @@ describe('PGlite schemaExists() and tablesIn(), inherited from the postgres driv
   });
 
   it('finds an existing schema', async () => {
-    expect(await driver.schemaExists(SCHEMA)).to.equal(true);
-    expect(await driver.schemaExists('public')).to.equal(true);
+    expect(await driver.schema().schemaExists(SCHEMA)).to.equal(true);
+    expect(await driver.schema().schemaExists('public')).to.equal(true);
   });
 
   it('does not find an unknown schema', async () => {
-    expect(await driver.schemaExists('no_such_schema')).to.equal(false);
+    expect(await driver.schema().schemaExists('no_such_schema')).to.equal(false);
   });
 
   it('lists the tables and views of a schema, without its indexes and sequences', async () => {
-    expect([...(await driver.tablesIn(SCHEMA))].sort()).to.deep.equal(['catalog_t', 'catalog_v']);
+    expect([...(await driver.schema().tablesIn(SCHEMA))].sort()).to.deep.equal(['catalog_t', 'catalog_v']);
   });
 
   it('lists the default schema without a schema', async () => {
-    const tables = await driver.tablesIn();
+    const tables = await driver.schema().tablesIn();
     expect(tables.has('catalog_default_t')).to.equal(true);
     expect(tables.has('catalog_t')).to.equal(false);
   });
 
   it('lists nothing for an unknown schema', async () => {
-    expect((await driver.tablesIn('no_such_schema')).size).to.equal(0);
+    expect((await driver.schema().tablesIn('no_such_schema')).size).to.equal(0);
   });
 });
