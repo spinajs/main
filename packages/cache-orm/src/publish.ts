@@ -19,11 +19,11 @@ export async function publishWriteTags(driver: OrmDriver, tags: readonly string[
       await bus.publishIn(driver, bumps);
       // A bus hands a delivery to its subscribers without waiting for them. Applied here once more and awaited, in the
       // same commit queue, so the bumps are in this process's stores before the write, or its transaction(), returns.
-      await driver.afterCommit(() => service.apply(bumps));
+      await driver.Transactions.afterCommit(() => service.apply(bumps));
       return;
     }
     // Dropped by a rollback and by the rollback of a savepoint it was queued in; at once outside a transaction.
-    await driver.afterCommit(() => service.invalidate(tags));
+    await driver.Transactions.afterCommit(() => service.invalidate(tags));
   } catch (error) {
     if (error instanceof CacheTagLogWriteFailed) throw error;
     cacheFailed(undefined, 'publish', error);

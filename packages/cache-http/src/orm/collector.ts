@@ -63,7 +63,7 @@ export class UnseenReadGuard extends QueryMiddleware {
     reads.selectStarted();
     // Its rows may be the transaction's own uncommitted writes or, under snapshot isolation, older than versions read
     // before it. TransactionInScope is the test the ORM skips its result cache by.
-    if (query.Driver.TransactionInScope !== undefined) await reads.record(UNCOMMITTED);
+    if (query.Driver.Transactions.InScope !== undefined) await reads.record(UNCOMMITTED);
   }
 
   // After the hooks, so the scopes of a principal filter and of an embedded select are set, also on a select that
