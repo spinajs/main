@@ -141,7 +141,7 @@ export class ReportingMySqlDriver extends MySqlOrmDriver {
     this.Container.register(SqlLiteralQuoter).as(LiteralQuoter);
   }
 
-  protected isRetryableError(err: unknown): boolean {
+  public isRetryableError(err: unknown): boolean {
     return super.isRetryableError(err) || (!this.CurrentTransaction && (err as any)?.inner?.code === 'ER_OPTION_PREVENTS_STATEMENT');
   }
 }

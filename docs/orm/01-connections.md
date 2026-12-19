@@ -9,7 +9,7 @@
    1. It checks that a class is registered in DI under the token in `Driver`. If not, it throws `OrmException` (`ORM connection driver <Driver> not registerd`).
    2. It resolves the driver with the entry as constructor argument. The `OrmDriver` constructor merges the entry over its defaults, and `OrmDriver.resolve()` creates the driver's own child DI container and logger (`orm-driver-<Name>`). A resolve failure throws `OrmException` with the original error as `inner`.
    3. It calls `driver.connect()`. On failure it calls `driver.disconnect()` to release resources, then throws `OrmException` (`Failed to connect to database for connection <Name> ...`) with the original error as `inner`.
-   4. It stores the driver in `Orm.Connections` under `Name` and calls `driver.startHealthCheck()` (see [Observability and resilience](13-observability-and-resilience.md)).
+   4. It stores the driver in `Orm.Connections` under `Name` and calls `driver.Lifecycle.startHealthCheck()` (see [Observability and resilience](13-observability-and-resilience.md)).
 3. If `db.DefaultConnection` is set, the named driver is also stored under `default`. An unknown name throws `InvalidOperation`.
 4. Every entry of `db.Aliases` stores an existing driver under an extra name. An alias whose target is not in `Orm.Connections` is skipped with a warning; its models then behave as models on an unknown connection (step 9), and its migrations are skipped.
 5. `Orm` registers the `OrmConnection` factory in DI under the `ORM_CONNECTION` token: `DI.resolve(ORM_CONNECTION, [name, model?])` returns the driver the connection router picks for `name`, or `null`.
@@ -32,7 +32,7 @@ sequenceDiagram
   loop each connection entry
     Orm->>Driver: Container.resolve(entry.Driver, [entry])
     Orm->>Driver: connect()
-    Orm->>Driver: startHealthCheck()
+    Orm->>Driver: Lifecycle.startHealthCheck()
   end
   Orm->>Configuration: get('db.DefaultConnection'), get('db.Aliases')
   Orm->>G: check(orm): pending or FAILED migrations (read-only)
@@ -162,8 +162,9 @@ this.Config = _.merge(this.Config, {
 | `transaction(cb, options?)`, `afterCommit(cb)` | Transactions; `cb` is a `TransactionCallback<R>`: `(driver: OrmDriver) => Promise<R>`. See [Transactions](08-transactions.md). |
 | `lockTableShared(table)` | Keeps other writers off `table` until the transaction in scope ends; readers go on. Throws `InvalidOperation` outside a transaction, `NotSupported` on a driver that does not implement it. See [Transactions](08-transactions.md#shared-table-lock). |
 | `MaxBindings`, `MaxInsertRows` | The server's parameters per statement and rows per `VALUES` list. `Infinity` unless the driver declares them: `MaxBindings` is `32766` on SQLite, `65535` on MySQL and PostgreSQL, `2000` on MSSQL; `MaxInsertRows` is `1000` on MSSQL. `InsertQueryBuilder` splits a multi-row insert to stay within both. See [SQL helpers](17-sql-helpers.md#batches). |
-| `deferConnect(prepare?)`, `Deferred`, `Idle`, `LastUse`, `closeIfIdle(idleMs, now?)`, `retire()` | The life of a connection added at run time: it opens on first use, closes when idle, and refuses statements once retired. `Orm.addConnection()` and `removeConnection()` call them. See [Connections added at run time](#connections-added-at-run-time). |
-| `startHealthCheck()`, `stopHealthCheck()`, `poolMetrics()`, `publishPoolMetrics()`, `observeAcquireSeconds(s)` | Health probe and metrics. See [Observability and resilience](13-observability-and-resilience.md). |
+| `Lifecycle` | The connection's `ConnectionLifecycle`, one per driver: `State`, `setState(state)`, the effective pool and resilience settings (`resolvedPoolOptions()`, `resolvedResilienceOptions()`), the life of a connection added at run time (`deferConnect(prepare?)`, `Deferred`, `Idle`, `LastUse`, `closeIfIdle(idleMs, now?)`, `retire()`: it opens on first use, closes when idle, and refuses statements once retired; `Orm.addConnection()` and `removeConnection()` call them), `withReconnect(operation)`, the health probe (`startHealthCheck()`, `stopHealthCheck()`) and the metrics (`publishPoolMetrics()`, `observeAcquireSeconds(s)`). See [Connections added at run time](#connections-added-at-run-time) and [Observability and resilience](13-observability-and-resilience.md). |
+| `poolMetrics()` | Engine hook: the driver's pool now (`Size`, `InUse`, `Waiting`). The base reports an empty pool; drivers with a real pool override it. `Lifecycle.publishPoolMetrics()` publishes it. |
+| `isRetryableError(err)` | Engine hook: whether an error means the transport died, so `Lifecycle.withReconnect()` may retry. Drivers override it to add their own codes. |
 
 `ISupportedFeature` tells the ORM what the dialect can do:
 
@@ -256,7 +257,7 @@ await orm.removeConnection('reports');
   way: look the connection up again.
 - The Orm closes every run-time connection when it is disposed.
 - Boot connections cannot be removed.
-- `driver.Deferred` is true for a connection added at run time. The audit sweeps of `@spinajs/audit-orm` and the
+- `driver.Lifecycle.Deferred` is true for a connection added at run time. The audit sweeps of `@spinajs/audit-orm` and the
   coverage move of `@spinajs/orm-history` leave such connections out; code of your own that walks `orm.Connections` as
   one database per entry should do the same.
 

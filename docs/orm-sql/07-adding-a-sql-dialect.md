@@ -6,14 +6,14 @@ A new database gets its own driver package: a class that extends `SqlDriver`, se
 
 1. **Package.** Create `packages/orm-<dialect>/` depending on `@spinajs/orm`, `@spinajs/orm-sql`, `@spinajs/di`, `@spinajs/exceptions` and the database client. `src/index.ts` exports the driver and, as `orm-sqlite` and `orm-postgres` do, its compilers and statements (`export * from './compilers.js'`), so users can extend them.
 2. **Empty class.** Declare `@Injectable('orm-driver-<dialect>') @NewInstance() export class <Dialect>OrmDriver extends SqlDriver`. The string is what `db.Connections[].Driver` names; `@NewInstance()` gives each connection its own driver.
-3. **Connection.** Implement `connect()` (open the pool or handle, test it, `setState(ConnectionState.Connected)`), `disconnect()` (`stopHealthCheck()`, `setState(ConnectionState.Disconnected)`, close) and `ping()`. Read connection keys from `this.Options` and pool sizes from `this.resolvedPoolOptions()`.
+3. **Connection.** Implement `connect()` (open the pool or handle, test it, `Lifecycle.setState(ConnectionState.Connected)`), `disconnect()` (`Lifecycle.stopHealthCheck()`, `Lifecycle.setState(ConnectionState.Disconnected)`, close) and `ping()`. Read connection keys from `this.Options` and pool sizes from `this.Lifecycle.resolvedPoolOptions()`.
 4. **Sending.** Implement `executeOnDb(stmt, params, context)`:
    1. Convert datetimes among the bindings with `this.toDriverParams(params)`.
    2. Translate the `?` placeholders if the client needs another form (`$1` for `pg`, `@p0` for `mssql`).
-   3. Use the transaction's connection when `this.TransactionStorage.getStore()` holds one, otherwise acquire from the pool and report the wait with `observeAcquireSeconds()`.
+   3. Use the transaction's connection when `this.TransactionStorage.getStore()` holds one, otherwise acquire from the pool and report the wait with `Lifecycle.observeAcquireSeconds()`.
    4. Shape the result by `QueryContext` (see [`SqlDriver`](01-sql-driver.md#what-executeondb-returns)).
    5. Map errors: a primary or unique key failure to `UniqueViolation(message, { table, constraint, columns }, err)`, another constraint failure to `ConstraintViolation(message, kind, info, this.Options, stmt, params, err)`, anything else to `OrmException(message, this.Options, stmt, params, err)`. All three come from `@spinajs/orm`.
-   6. Run the whole send through `this.withReconnect(...)` so transport failures retry.
+   6. Run the whole send through `this.Lifecycle.withReconnect(...)` so transport failures retry.
 5. **Dialect registrations.** In `resolve()`, call `super.resolve()`, then register every token `SqlDriver` leaves out and every shared class the engine cannot run. See [What to register](#what-to-register).
 6. **Feature flags.** Implement `supportedFeatures()` and set `SupportedIsolationLevels`. They switch core behaviour; see [Feature flags](#feature-flags).
 7. **Keys of inserted rows.** With `insertReturning: true` the ORM asks for the key columns with `RETURNING`, and the default `ServerResponseMapper.insertedKeys()` reads them from the returned rows. An engine without `RETURNING` must override `insertedKeys()` in its mapper: the default then reports no keys, so models keep an empty key after `insert()`, `save()` throws `OrmException` (`insert of <Model#key> returned no generated key ...`), and write observers get `unknownKeys: true`. See [Keys of inserted rows without RETURNING](#keys-of-inserted-rows-without-returning).
@@ -45,7 +45,7 @@ sequenceDiagram
 | --- | --- | --- |
 | `executeOnDb(stmt, params, context)` | Send one statement; return by `QueryContext`. | `PostgresOrmDriver._executeOnDbOnce()`: placeholders, pool or transaction connection, `mapPostgresError()` |
 | `connect()`, `disconnect()` | Open, test, set state; stop health check, close. Run the session in UTC: SQL-side `now()` and datetime text follow the session zone. | `PostgresOrmDriver.poolConfig()` (`TimeZone=UTC`), `MySqlOrmDriver.pinSessionZone()` (`SET time_zone` from the `TimeZone` option) |
-| `ping()` | `true` when a trivial query succeeds. Bypass `withReconnect()`. | `MySqlOrmDriver.ping()`: `SELECT 1` through `_executeOnDbOnce()` |
+| `ping()` | `true` when a trivial query succeeds. Bypass `Lifecycle.withReconnect()`. | `MySqlOrmDriver.ping()`: `SELECT 1` through `_executeOnDbOnce()` |
 | `supportedFeatures()` | `{ events, insertReturning, concurrentTransactions?, nativeJson?, streaming?, sessionSettings? }`; see [Feature flags](#feature-flags) | all four drivers |
 | Error mapping | `executeOnDb()` rejects with `UniqueViolation` (extends `ResourceDuplicated`) for a unique or primary-key violation only, `ConstraintViolation` with its `kind` (`not_null`, `check`, `foreign_key`, `other`) for another constraint, `OrmException` for the rest. Fill `table`, `constraint` and `columns` where the client reports them. | `mapPostgresError()` (`code` `23505`, the rest of class `23`), `mapMySqlError()` (`errno` `1062`), `mapMsSqlError()` (`number` `2627` / `2601`), `mapSqliteError()` (`UNIQUE constraint failed`) |
 | `MaxBindings`, `MaxInsertRows` | The server's parameters per statement and rows per `VALUES` list, read by `InsertQueryBuilder.splitByDriverLimits()`, `insertChunked()` and `deleteChunked()`. | `MaxBindings`: SQLite `32766`, MySQL and PostgreSQL `65535`, MSSQL `2000`. `MaxInsertRows`: MSSQL `1000` |
@@ -55,7 +55,7 @@ sequenceDiagram
 | `_begin`, `_commit`, `_rollback`, `_dispose` | Open, end and release a transaction. | MySQL / PostgreSQL carry a pooled connection on the context |
 | `_savepoint`, `_releaseSavepoint`, `_rollbackToSavepoint` | Savepoints by name. | MSSQL: `SAVE TRANSACTION`, no-op release |
 | `poolMetrics()` | `{ Size, InUse, Waiting }`; must not throw. | `PostgresOrmDriver.poolMetrics()` |
-| `isRetryableError(err)` | Which errors `withReconnect()` retries; `false` inside a transaction. | `MySqlOrmDriver`, `PostgresOrmDriver` |
+| `isRetryableError(err)` | Which errors `Lifecycle.withReconnect()` retries; `false` inside a transaction. | `MySqlOrmDriver`, `PostgresOrmDriver` |
 | `resolve()` | `super.resolve()`, then the dialect registrations. | all four |
 
 ## What to register
@@ -145,7 +145,7 @@ Declare only what the engine guarantees: a `MaxBindings` above the engine's limi
 - Register after `super.resolve()`: the container returns the last registration of a token.
 - Registrations live in `this.Container`, the driver's child container; other connections are unaffected.
 - `executeOnDb()` must read `this.TransactionStorage.getStore()`: inside `driver.transaction()` every statement, including those `OrmDriver` itself sends for nested savepoints, must use the transaction's connection.
-- `withReconnect()` reconnects with `this.connect()` between attempts and backs off per `Resilience` options. Return `false` from `isRetryableError()` inside a transaction: the statement would be replayed outside it.
+- `Lifecycle.withReconnect()` reconnects with `this.connect()` between attempts and backs off per `Resilience` options. Return `false` from `isRetryableError()` inside a transaction: the statement would be replayed outside it.
 - `ITransactionContext.depth` is owned by the base class. A single-handle driver (SQLite) returns `{ depth: 0 }` from `_begin()` and declares `concurrentTransactions: false`, so the core never opens a second transaction on its handle.
 - `tableInfo()` must fill `NativeType`: the orphan-policy resolver treats an empty `NativeType` as unknown and refuses to act on that column.
 - `tableInfo()` must return `null` for a missing table, and never throw for one: `Orm.reloadTableInfo()` and the migration service read a missing table from the `null`, and `db.StrictTableCheck` turns it into the boot error.
@@ -154,7 +154,7 @@ Declare only what the engine guarantees: a `MaxBindings` above the engine's limi
 
 ## Best practices
 
-- Copy the shape of `PostgresOrmDriver`: it uses `toDriverParams()`, `withReconnect()`, `isRetryableError()`, `poolMetrics()`, `observeAcquireSeconds()`, `setState()` and maps every error with `mapPostgresError()`.
+- Copy the shape of `PostgresOrmDriver`: it uses `toDriverParams()`, `Lifecycle.withReconnect()`, `isRetryableError()`, `poolMetrics()`, `Lifecycle.observeAcquireSeconds()`, `Lifecycle.setState()` and maps every error with `mapPostgresError()`.
 - Export your error mapper (`mapPostgresError`, `mapMySqlError`, `mapMsSqlError`, `mapSqliteError` are exported) so tools that run raw client calls can map the same way.
 - Claim a shared class explicitly (`register(SqlTruncateTableQueryCompiler).as(TruncateTableQueryCompiler)`) when its SQL is valid for your engine, and say so in a comment. Nothing is inherited by accident.
 - Export your compilers and statements from the package entry so users can extend them; `@spinajs/orm-mssql` does not, and its classes cannot be subclassed from outside.
@@ -454,7 +454,7 @@ export class AnsiDbOrmDriver extends SqlDriver {
 
   public executeOnDb(stmt: string, params: unknown[], context: QueryContext): Promise<unknown> {
     const bound = this.toDriverParams(params);
-    return this.withReconnect(() => this.send(stmt, bound, context));
+    return this.Lifecycle.withReconnect(() => this.send(stmt, bound, context));
   }
 
   protected async send(stmt: string, params: unknown[], context: QueryContext): Promise<unknown> {
@@ -466,7 +466,7 @@ export class AnsiDbOrmDriver extends SqlDriver {
       if (!connection) {
         const started = process.hrtime.bigint();
         connection = await this.Pool!.acquire();
-        this.observeAcquireSeconds(Number(process.hrtime.bigint() - started) / 1e9);
+        this.Lifecycle.observeAcquireSeconds(Number(process.hrtime.bigint() - started) / 1e9);
         release = true;
       }
 
@@ -492,12 +492,12 @@ export class AnsiDbOrmDriver extends SqlDriver {
     }
   }
 
-  protected isRetryableError(err: unknown): boolean {
+  public isRetryableError(err: unknown): boolean {
     return this.TransactionStorage.getStore() ? false : super.isRetryableError(err);
   }
 
   public async connect(): Promise<OrmDriver> {
-    const pool = this.resolvedPoolOptions();
+    const pool = this.Lifecycle.resolvedPoolOptions();
     this.Pool = createPool({
       host: this.Options.Host,
       port: this.Options.Port,
@@ -518,13 +518,13 @@ export class AnsiDbOrmDriver extends SqlDriver {
       throw err;
     }
 
-    this.setState(ConnectionState.Connected);
+    this.Lifecycle.setState(ConnectionState.Connected);
     return this;
   }
 
   public async disconnect(): Promise<OrmDriver> {
-    this.stopHealthCheck();
-    this.setState(ConnectionState.Disconnected);
+    this.Lifecycle.stopHealthCheck();
+    this.Lifecycle.setState(ConnectionState.Disconnected);
     await this.Pool?.end();
     this.Pool = null;
     return this;
@@ -743,5 +743,5 @@ For tests that run whole model queries, subclass your driver, override `executeO
 - [View compiler hooks](06-view-compiler-hooks.md): the view compiler every driver supplies.
 - [Connections](../orm/01-connections.md): connection options, `ISupportedFeature`.
 - [Transactions](../orm/08-transactions.md): how the primitives are orchestrated.
-- [Observability and resilience](../orm/13-observability-and-resilience.md): `withReconnect()`, health check, pool metrics.
+- [Observability and resilience](../orm/13-observability-and-resilience.md): `Lifecycle.withReconnect()`, health check, pool metrics.
 - [`@spinajs/orm-sqlite`](../orm-sqlite/README.md), [`@spinajs/orm-mysql`](../orm-mysql/README.md), [`@spinajs/orm-mssql`](../orm-mssql/README.md), [`@spinajs/orm-postgres`](../orm-postgres/README.md): the reference drivers.

@@ -1,45 +1,48 @@
 # Observability and resilience
 
-Every `OrmDriver` tracks a `ConnectionState`, probes its database on a timer, and publishes pool gauges and an acquire-time histogram to the shared Prometheus registry. Drivers that opt in also retry a statement after a transport failure, reconnecting with bounded exponential backoff. Use this to expose database health and pool saturation, and to survive a database restart without failing requests.
+Every `OrmDriver` has a `ConnectionLifecycle`, reached as `driver.Lifecycle`. It tracks a `ConnectionState`, probes the database on a timer, and publishes pool gauges and an acquire-time histogram to the shared Prometheus registry. Drivers that opt in also retry a statement after a transport failure, reconnecting with bounded exponential backoff. Use this to expose database health and pool saturation, and to survive a database restart without failing requests.
 
 ## How it works
 
 ### Health probe
 
-1. `Orm.resolve()` calls `driver.startHealthCheck()` after each connection opens (see [Connections](01-connections.md)). With `Resilience.HealthCheckInterval` at `0` nothing is scheduled. A second call is a no-op.
-2. Every `HealthCheckInterval` ms the driver runs one probe. It first calls `publishPoolMetrics()`, which reads `poolMetrics()` and `State` and sets the gauges.
-3. It calls `ping()`. On `true` the state becomes `Connected`.
-4. On `false` or a thrown error the state becomes `Degraded` and the driver calls `connect()` once. The base class keeps `Degraded` even when that succeeds, until the next successful probe; the MySQL, Postgres and SQLite drivers set `Connected` inside their own `connect()`. A failed reconnect is logged, never thrown.
-5. `Orm.dispose()` calls `stopHealthCheck()` on every connection. The timer is `unref()`-ed, so it never keeps the process alive.
+1. `Orm.resolve()` calls `driver.Lifecycle.startHealthCheck()` after each connection opens (see [Connections](01-connections.md)). With `Resilience.HealthCheckInterval` at `0` nothing is scheduled. A second call is a no-op.
+2. Every `HealthCheckInterval` ms the lifecycle runs one probe. It first calls `publishPoolMetrics()`, which reads the driver's `poolMetrics()` and its own `State` and sets the gauges.
+3. It calls the driver's `ping()`. On `true` the state becomes `Connected`.
+4. On `false` or a thrown error the state becomes `Degraded` and the lifecycle calls the driver's `connect()` once. The base class keeps `Degraded` even when that succeeds, until the next successful probe; the MySQL, Postgres and SQLite drivers set `Connected` inside their own `connect()`. A failed reconnect is logged, never thrown.
+5. `Orm.dispose()` calls `Lifecycle.stopHealthCheck()` on every connection. The timer is `unref()`-ed, so it never keeps the process alive.
 
 ### Retry on transport failure
 
-1. A driver that opts in runs each statement through the protected `withReconnect()` loop. `MySqlOrmDriver` and `PostgresOrmDriver` do. `SqliteOrmDriver` overrides it with a loop that retries `SQLITE_BUSY` on the same handle and never reconnects (see [Important behaviour](#important-behaviour)). `MsSqlOrmDriver` has none.
+1. A driver that opts in runs each statement through `this.Lifecycle.withReconnect()`. `MySqlOrmDriver` and `PostgresOrmDriver` do. `SqliteOrmDriver` retries `SQLITE_BUSY` in a private loop on the same handle and never calls `withReconnect()` or reconnects (see [Important behaviour](#important-behaviour)). `MsSqlOrmDriver` has none.
 2. On success the state becomes `Connected` and the result is returned.
-3. On an error, `isRetryableError(err)` decides. A non-retryable error (a syntax error, a constraint violation) is rethrown at once, untouched.
-4. On a retryable error the state becomes `Degraded`. The driver waits `backoffDelay(attempt, RetryDelay, MaxRetryDelay)` ms, sets `Connecting`, calls `connect()`, and runs the statement again. A failed `connect()` sets `Degraded` and the loop continues.
+3. On an error, the driver's `isRetryableError(err)` decides. A non-retryable error (a syntax error, a constraint violation) is rethrown at once, untouched.
+4. On a retryable error the state becomes `Degraded`. The lifecycle waits `backoffDelay(attempt, RetryDelay, MaxRetryDelay)` ms, sets `Connecting`, calls `connect()`, and runs the statement again. A failed `connect()` sets `Degraded` and the loop continues.
 5. After `MaxRetries` retries (`MaxRetries + 1` attempts in total) the state becomes `Disconnected` and the last error is thrown.
 
 ```mermaid
 sequenceDiagram
   participant Timer
+  participant Lifecycle as ConnectionLifecycle
   participant Driver as OrmDriver
   participant Metrics as Metrics (telemetry-common)
   participant DB as Database
-  Timer->>Driver: tick (HealthCheckInterval)
-  Driver->>Metrics: orm_pool_size / in_use / waiting / connection_state
-  Driver->>DB: ping()
+  Timer->>Lifecycle: tick (HealthCheckInterval)
+  Lifecycle->>Driver: poolMetrics()
+  Lifecycle->>Metrics: orm_pool_size / in_use / waiting / connection_state
+  Lifecycle->>Driver: ping()
+  Driver->>DB: SELECT 1
   alt alive
-    Driver->>Driver: setState(Connected)
+    Lifecycle->>Lifecycle: setState(Connected)
   else unreachable
-    Driver->>Driver: setState(Degraded)
-    Driver->>DB: connect()
+    Lifecycle->>Lifecycle: setState(Degraded)
+    Lifecycle->>Driver: connect()
   end
 ```
 
 ### Connection states
 
-`ConnectionState` values, read from `driver.State`:
+`ConnectionState` values, read from `driver.Lifecycle.State`:
 
 | Value | Meaning |
 | --- | --- |
@@ -235,10 +238,11 @@ db: {
 
 | Service | Role | Default implementation | How to override |
 | --- | --- | --- | --- |
-| `OrmDriver.poolMetrics()` | Point-in-time `IPoolMetrics` (`Size`, `InUse`, `Waiting`). Must never throw. | Base returns `{ Size: 0, InUse: 0, Waiting: 0 }` | Override in a driver that owns a pool. |
-| `OrmDriver.observeAcquireSeconds(seconds)` | Records one pool-acquire wait in the histogram. Never throws. | Base implementation | Call it from the driver's acquire callback. |
-| `OrmDriver.publishPoolMetrics()` | Sets the four gauges. Never throws. | Base implementation, run on every probe tick | Call it yourself when the probe is disabled. |
-| `OrmDriver.isRetryableError(err)` (protected) | Decides whether the retry loop retries. | `isRetryableErrorCode(err)` | Override in a driver subclass to add dialect codes. MySQL and Postgres return `false` inside a transaction. |
+| `ConnectionLifecycle` | The connection's state, retry loop, health probe and metric publishing; one per driver, `driver.Lifecycle`. | `@NewInstance()` class of `@spinajs/orm`, resolved from the driver's container with `[driver]` on first use | Register a subclass in the driver's `resolve()`, after `super.resolve()`: `this.Container.register(MyLifecycle).as(ConnectionLifecycle)`. |
+| `OrmDriver.poolMetrics()` | Engine hook: point-in-time `IPoolMetrics` (`Size`, `InUse`, `Waiting`). Must never throw. | Base returns `{ Size: 0, InUse: 0, Waiting: 0 }` | Override in a driver that owns a pool. |
+| `driver.Lifecycle.observeAcquireSeconds(seconds)` | Records one pool-acquire wait in the histogram. Never throws. | `ConnectionLifecycle` | Call it from the driver's acquire callback: `this.Lifecycle.observeAcquireSeconds(s)`. |
+| `driver.Lifecycle.publishPoolMetrics()` | Sets the four gauges. Never throws. | `ConnectionLifecycle`, run on every probe tick | Call it yourself when the probe is disabled. |
+| `OrmDriver.isRetryableError(err)` | Engine hook (public): decides whether `Lifecycle.withReconnect()` retries. | `isRetryableErrorCode(err)` | Override in a driver subclass to add dialect codes. MySQL and Postgres return `false` inside a transaction. |
 | `isRetryableErrorCode(err)` | Walks `err` and its `inner` / `cause` chain (5 levels) for a `code` or `errno` in `RETRYABLE_ERROR_CODES`. | | Not overridden. |
 | `RETRYABLE_ERROR_CODES` | `ECONNRESET`, `ECONNREFUSED`, `EPIPE`, `ETIMEDOUT`, `EHOSTUNREACH`, `ENETUNREACH`, `ENOTFOUND`, `PROTOCOL_CONNECTION_LOST`, `PROTOCOL_SEQUENCE_TIMEOUT`, `PROTOCOL_ENQUEUE_AFTER_FATAL_ERROR`, `PROTOCOL_ENQUEUE_AFTER_QUIT`, `ER_CON_COUNT_ERROR`, `SQLITE_BUSY` | | Read-only set. |
 | `backoffDelay(attempt, base, max)` | `min(base * 2^attempt, max)`. | | Not overridden. |
@@ -249,7 +253,7 @@ import { DI } from '@spinajs/di';
 import { MySqlOrmDriver } from '@spinajs/orm-mysql';
 
 class ShopMySqlDriver extends MySqlOrmDriver {
-  protected isRetryableError(err: unknown): boolean {
+  public isRetryableError(err: unknown): boolean {
     // keep the base rule: a statement inside a transaction is never replayed
     if (this.CurrentTransaction) {
       return false;
@@ -269,10 +273,10 @@ DI.register(ShopMySqlDriver).as('orm-driver-mysql');
 - The retry loop re-runs writes too. It retries only on transport-level errors, where the driver treats the statement as not having reached the server.
 - A lock wait timeout (MySQL `ER_LOCK_WAIT_TIMEOUT`, 1205) and a deadlock (`ER_LOCK_DEADLOCK`, 1213) are not retried: the server answered the statement. The caller gets the error on the first attempt; the state, the pool and its session settings stay as they were. Retry lock contention in your own code if you need to, and retry the whole transaction after a deadlock.
 - `SQLITE_BUSY` is in `RETRYABLE_ERROR_CODES`. `SqliteOrmDriver` retries it outside a transaction on the same handle, without reopening the database, up to `Resilience.MaxRetries` times with the same back-off; it never calls `connect()` and does not change the connection state. Each attempt first waits `sqlite3`'s own busy timeout (1000 ms), so with the defaults a statement whose lock is never released fails with `SQLITE_BUSY` after about 12 s (6 waits of 1 s plus 0.2 + 0.4 + 0.8 + 1.6 + 3.2 s of back-off). Inside a transaction it fails after one busy timeout. The driver's own `BEGIN`, `COMMIT` and `ROLLBACK` run outside the transaction's context and are retried the same way; a `COMMIT` that fails with `SQLITE_BUSY` leaves the transaction open, so running it again is safe. See [SQLite connection](../orm-sqlite/01-connection.md#errors).
-- Pool gauges are published only on the probe tick. With `HealthCheckInterval: 0` they are never set unless code calls `publishPoolMetrics()`.
+- Pool gauges are published only on the probe tick. With `HealthCheckInterval: 0` they are never set unless code calls `Lifecycle.publishPoolMetrics()`.
 - Gauge values are up to `HealthCheckInterval` ms old.
 - `default` and alias entries share their driver, so a connection is labelled once, by its `Name`.
-- `MsSqlOrmDriver` does not set its state in `connect()`; its `State` reads `Disconnected` until the first successful probe.
+- `MsSqlOrmDriver` does not set its state in `connect()`; its `Lifecycle.State` reads `Disconnected` until the first successful probe.
 - Publishing a metric never throws and never fails a query or a probe, including for a driver built outside DI.
 
 ## Best practices
@@ -322,8 +326,8 @@ export async function unhealthyConnections(): Promise<string[]> {
   const unhealthy: string[] = [];
 
   for (const [name, driver] of orm.Connections) {
-    if (driver.State !== ConnectionState.Connected) {
-      unhealthy.push(`${name}: ${driver.State}`);
+    if (driver.Lifecycle.State !== ConnectionState.Connected) {
+      unhealthy.push(`${name}: ${driver.Lifecycle.State}`);
     }
   }
 
