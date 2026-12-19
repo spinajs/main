@@ -6374,15 +6374,6 @@
     "@typescript-eslint/no-redundant-type-constituents": {
       "count": 1
     },
-    "@typescript-eslint/no-unsafe-call": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 2
-    },
-    "no-useless-assignment": {
-      "count": 1
-    },
     "prettier/prettier": {
       "count": 1
     }
@@ -7143,7 +7134,7 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 6
+      "count": 2
     },
     "prettier/prettier": {
       "count": 1

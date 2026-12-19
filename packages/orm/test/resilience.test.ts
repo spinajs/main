@@ -216,7 +216,7 @@ describe('periodic health check', () => {
     const d = driver({ Resilience: { HealthCheckInterval: 0 } });
     d.startHealthCheck();
 
-    expect((d as any)._healthCheckTimer).to.equal(null);
+    expect(Reflect.get(d.Lifecycle, '_healthCheckTimer')).to.equal(null);
     d.stopHealthCheck();
   });
 
@@ -239,10 +239,10 @@ describe('periodic health check', () => {
   it('starting twice does not create a second timer', () => {
     const d = driver({ Resilience: { HealthCheckInterval: 1000 } });
     d.startHealthCheck();
-    const first = (d as any)._healthCheckTimer;
+    const first = Reflect.get(d.Lifecycle, '_healthCheckTimer');
     d.startHealthCheck();
 
-    expect((d as any)._healthCheckTimer).to.equal(first);
+    expect(Reflect.get(d.Lifecycle, '_healthCheckTimer')).to.equal(first);
     d.stopHealthCheck();
   });
 
@@ -252,6 +252,6 @@ describe('periodic health check', () => {
     d.stopHealthCheck();
     d.stopHealthCheck();
 
-    expect((d as any)._healthCheckTimer).to.equal(null);
+    expect(Reflect.get(d.Lifecycle, '_healthCheckTimer')).to.equal(null);
   });
 });
