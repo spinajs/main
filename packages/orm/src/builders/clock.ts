@@ -2,9 +2,8 @@ import { Container, Inject, NewInstance } from '@spinajs/di';
 import { InvalidArgument, NotSupported } from '@spinajs/exceptions';
 
 import type { OrmDriver } from '../driver.js';
-import { INTERVAL_UNITS, SqlExpressions } from '../expressions.js';
+import { INTERVAL_UNITS } from '../expressions.js';
 import type { IntervalUnit } from '../expressions.js';
-import { NowExpression } from '../interfaces.js';
 import type { ICompilerOutput } from '../interfaces.js';
 import { RawQuery } from './raw.js';
 
@@ -13,30 +12,32 @@ export class ClockExpression extends RawQuery {}
 
 /**
  * The SQL of the database clock in one dialect. Each engine registers its subclass `.as(ClockQueryCompiler)` in
- * `resolve()`. `ClockQueryBuilder` validates the arguments before they reach a compiler.
+ * `resolve()`; what an engine does not implement throws `NotSupported`. `ClockQueryBuilder` validates the arguments
+ * before they reach a compiler.
  */
 @NewInstance()
-@Inject(Container)
 export class ClockQueryCompiler {
-  constructor(protected container: Container) {}
-
   /** The current instant, comparable with the datetime columns the ORM creates. */
   public now(): ICompilerOutput {
-    return this.output(this.container.resolve<NowExpression>(NowExpression).sql());
+    throw this.unsupported('now');
   }
 
   /** `now()` less `amount` units, in parentheses so it splices into larger expressions; `amount` is written into the SQL. */
-  public ago(amount: number, unit: IntervalUnit): ICompilerOutput {
-    return this.output(this.container.resolve(SqlExpressions).ago(amount, unit));
+  public ago(_amount: number, _unit: IntervalUnit): ICompilerOutput {
+    throw this.unsupported('ago');
   }
 
   /** A statement that reads the current instant in epoch milliseconds into the column `ms`, when it runs rather than when its transaction began. */
   public epochMillis(): ICompilerOutput {
-    return this.output(`SELECT ${this.container.resolve(SqlExpressions).epochMillis()} AS ms`);
+    throw this.unsupported('epochMillis');
   }
 
   protected output(expression: string): ICompilerOutput {
     return { expression, bindings: [] };
+  }
+
+  protected unsupported(name: string): NotSupported {
+    return new NotSupported(`ClockQueryCompiler.${name} is not supported by this connection's driver`);
   }
 }
 

@@ -180,7 +180,6 @@
   "NoRowsAffected",
   "NonDbPropertyHydrator",
   "NotAnOrmDriver",
-  "NowExpression",
   "ORM_ACQUIRE_BUCKETS_SECONDS",
   "ORM_CONFIGURATION_SCHEMA",
   "ORM_CONNECTION",

@@ -4,14 +4,13 @@ import { ModelToSqlConverter, ObjectToSqlConverter } from './interfaces.js';
 import type { IColumnDescriptor, IDriverOptions, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions } from './interfaces.js';
 import { SyncService, DI, Container, Autoinject } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { UpdateQueryBuilder, SelectQueryBuilder, IndexQueryBuilder, DeleteQueryBuilder, InsertQueryBuilder, SchemaQueryBuilder, TruncateTableQueryBuilder, RawQuery, ClockQueryBuilder } from './builders.js';
+import { UpdateQueryBuilder, SelectQueryBuilder, IndexQueryBuilder, DeleteQueryBuilder, InsertQueryBuilder, SchemaQueryBuilder, TruncateTableQueryBuilder, ClockQueryBuilder, SchemaExistsQueryBuilder, TablesInQueryBuilder } from './builders.js';
 import type { Builder } from './builders.js';
 import { Int64ValueConverter, JsonValueConverter, StandardModelToSqlConverter, StandardObjectToSqlConverter, UniversalValueConverter, UuidConverter } from './converters.js';
 import { NotSupported } from '@spinajs/exceptions';
 import { StreamNotSupported } from './exceptions.js';
 import { SqlExpressions } from './expressions.js';
 import { IdentifierQuoter } from './quoting.js';
-import type { IntervalUnit } from './expressions.js';
 import { MigrationLock, TableMigrationLock } from './migration-lock.js';
 import { Transactions } from './transactions.js';
 import type { ITransactionHooks } from './transactions.js';
@@ -293,21 +292,6 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
   /** The database clock of this connection: `driver.clock().now()`, `.ago(7, 'day')`, `await .epochMillis()`. */
   public clock(): ClockQueryBuilder {
     return this.Container.resolve<ClockQueryBuilder>(ClockQueryBuilder, [this]);
-  }
-
-  /** `driver.clock().ago(amount, unit)`. */
-  public ago(amount: number, unit: IntervalUnit): RawQuery {
-    return this.clock().ago(amount, unit);
-  }
-
-  /** `driver.clock().now()`. */
-  public now(): RawQuery {
-    return this.clock().now();
-  }
-
-  /** `driver.clock().epochMillis()`. */
-  public epochMillis(): Promise<number> {
-    return this.clock().epochMillis();
   }
 
   /**

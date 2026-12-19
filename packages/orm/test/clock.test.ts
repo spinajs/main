@@ -6,9 +6,8 @@ import { InvalidArgument, NotSupported } from '@spinajs/exceptions';
 
 import { OrmDriver } from '../src/driver.js';
 import { Builder, ClockExpression, ClockQueryBuilder, ClockQueryCompiler, RawQuery } from '../src/builders.js';
-import { SqlExpressions } from '../src/expressions.js';
 import type { IntervalUnit } from '../src/expressions.js';
-import { IColumnDescriptor, ICompilerOutput, ISupportedFeature, ITransactionContext, NowExpression } from '../src/interfaces.js';
+import { IColumnDescriptor, ICompilerOutput, ISupportedFeature, ITransactionContext } from '../src/interfaces.js';
 
 const expect = chai.expect;
 chai.use(chaiAsPromised);
@@ -108,23 +107,11 @@ describe('ClockQueryBuilder', () => {
     await expect(driver.clock().epochMillis()).to.be.rejectedWith(NotSupported, 'driver clock-fake cannot read the database time');
   });
 
-  it('the base compiler reads the driver NowExpression and SqlExpressions', () => {
-    class Now extends NowExpression {
-      public sql(): string {
-        return 'SEAM_NOW()';
-      }
-    }
-    class Expressions extends SqlExpressions {
-      public ago(amount: number, unit: IntervalUnit): string {
-        return `(SEAM_AGO ${amount} ${unit})`;
-      }
-    }
-    driver.Container.register(Now).as(NowExpression);
-    driver.Container.register(Expressions).as(SqlExpressions);
+  it('the base compiler refuses now(), ago() and epochMillis() with NotSupported', () => {
+    const compiler = new ClockQueryCompiler();
 
-    expect(driver.clock().now().Query).to.equal('SEAM_NOW()');
-    expect(driver.clock().ago(2, 'hour').Query).to.equal('(SEAM_AGO 2 hour)');
-    expect(driver.now().Query).to.equal('SEAM_NOW()');
-    expect(driver.ago(2, 'hour').Query).to.equal('(SEAM_AGO 2 hour)');
+    expect(() => driver.clock().now()).to.throw(NotSupported, 'ClockQueryCompiler.now is not supported');
+    expect(() => driver.clock().ago(1, 'day')).to.throw(NotSupported, 'ClockQueryCompiler.ago is not supported');
+    expect(() => compiler.epochMillis()).to.throw(NotSupported, 'ClockQueryCompiler.epochMillis is not supported');
   });
 });

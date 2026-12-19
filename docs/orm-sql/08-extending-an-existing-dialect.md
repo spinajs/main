@@ -48,8 +48,8 @@ What each driver package exports for subclassing:
 
 | Package | Driver class | Driver string | Also exported |
 | --- | --- | --- | --- |
-| `@spinajs/orm-sqlite` | `SqliteOrmDriver` | `orm-driver-sqlite` | `SqliteServerResponseMapper`, `mapSqliteError`, every compiler (`SqliteInsertQueryCompiler`, `SqliteColumnCompiler`, `SqliteOrderByCompiler`, `SqliteCreateViewCompiler`, ...) and statement (`SqlLiteJoinStatement`, `SqliteInStatement`, `SqliteNowExpression`, ...), `SqlLiteDefaultValueBuilder`, `SqliteModelToSqlConverter` |
-| `@spinajs/orm-mysql` | `MySqlOrmDriver`, `MySqlSSHOrmDriver` | `orm-driver-mysql`, `orm-driver-mysql-ssh` | `MysqlServerResponseMapper`, `mapMySqlError`, `parseColumnDefault`, `IMySqlTransactionContext`, every compiler and statement (`MySqlInsertQueryCompiler`, `MySqlInSetStatement`, `MySqlNowExpression`, ...) |
+| `@spinajs/orm-sqlite` | `SqliteOrmDriver` | `orm-driver-sqlite` | `SqliteServerResponseMapper`, `mapSqliteError`, every compiler (`SqliteInsertQueryCompiler`, `SqliteColumnCompiler`, `SqliteOrderByCompiler`, `SqliteCreateViewCompiler`, ...) and statement (`SqlLiteJoinStatement`, `SqliteInStatement`, ...), `SqliteClockQueryCompiler`, `SqlLiteDefaultValueBuilder`, `SqliteModelToSqlConverter` |
+| `@spinajs/orm-mysql` | `MySqlOrmDriver`, `MySqlSSHOrmDriver` | `orm-driver-mysql`, `orm-driver-mysql-ssh` | `MysqlServerResponseMapper`, `mapMySqlError`, `parseColumnDefault`, `IMySqlTransactionContext`, every compiler and statement (`MySqlInsertQueryCompiler`, `MySqlInSetStatement`, ...), `MySqlClockQueryCompiler`, `MySqlSessionClockQueryCompiler` |
 | `@spinajs/orm-mssql` | `MsSqlOrmDriver` | `orm-driver-mssql` | `mapMsSqlError`, `toNamedParameters`, `IMsSqlTransactionContext`. Compilers and statements are not exported. |
 | `@spinajs/orm-postgres` | `PostgresOrmDriver` | `orm-driver-postgres` | every compiler and statement, `PostgresServerResponseMapper`, `mapPostgresError`, `parseUtcTimestamp`, `pgEscapeIdentifier`, `toPositionalParameters`, `toDriverStatement` |
 

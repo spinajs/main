@@ -67,7 +67,7 @@ The `mysql2` error is `inner` on every one of them. `UniqueViolation` and `Const
 
 The connection's `TimeZone` option sets one zone for every layer that reads or writes a datetime. `mySqlSessionZone()` reads it into `driver.SessionZone`:
 
-| `TimeZone` | Session (`SET time_zone`) | `mysql2` `timezone` | `DATETIME` text written and read as | `driver.now()` |
+| `TimeZone` | Session (`SET time_zone`) | `mysql2` `timezone` | `DATETIME` text written and read as | `driver.clock().now()` |
 | --- | --- | --- | --- | --- |
 | `UTC` (default, also when unset), `Z`, `+00:00` | `+00:00` | `Z` | the UTC wall clock | `UTC_TIMESTAMP(3)` |
 | `SYSTEM` | not sent: the server's own zone | `local` | the wall clock of the node process | `NOW(3)` |
@@ -79,7 +79,7 @@ The connection's `TimeZone` option sets one zone for every layer that reads or w
 - A named zone such as `Europe/Warsaw` is refused with `OrmException` when the driver resolves: `mysql2` reads datetimes only in the process zone, in UTC or at a fixed offset. A fixed offset does not follow daylight saving time.
 - `pinSessionZone()` runs the `SET time_zone` on every new pooled connection and `openDedicatedConnection()` on each dedicated one. `acquire()` hands out a pooled connection only after that `SET` succeeded.
 - `MySqlDatetimeValueConverter` extends `SqlDatetimeValueConverter` (from `@spinajs/orm-sql`): it writes an instant as the session wall clock with milliseconds, `yyyy-MM-dd HH:mm:ss.SSS`, which `DATETIME(3)` and `TIMESTAMP(3)` columns keep exactly, and reads text without an offset in the same zone. A `Date` from `mysql2` keeps its instant. For a numeric column (`int`, `bigint`, `decimal`, ...) it writes Unix seconds, or milliseconds under `@DateTime({ unit: 'milliseconds' })`. Text that is not a datetime, such as the `DECIMAL` value `mysql2` returns as a string, is read as a number in the same unit. See [Value converters and defaults](../orm-sql/05-value-converters-and-defaults.md).
-- `driver.now()` returns the session clock, the clock datetimes are written in, so a `where('At', '<=', driver.now())` compares like with like in every mode. `driver.ago(amount, unit)` counts back from the same clock: `(UTC_TIMESTAMP(3) - INTERVAL …)` in UTC (the default), or `(NOW(3) - INTERVAL …)` with `SYSTEM` or an offset (`MySqlSqlExpressions` / `MySqlSessionSqlExpressions`). `driver.epochMillis()` reads `UTC_TIMESTAMP` in every mode: an epoch is an instant, not a wall clock.
+- `driver.clock().now()` returns the session clock, the clock datetimes are written in, so a `where('At', '<=', driver.clock().now())` compares like with like in every mode. `driver.clock().ago(amount, unit)` counts back from the same clock: `(UTC_TIMESTAMP(3) - INTERVAL …)` in UTC (the default), or `(NOW(3) - INTERVAL …)` with `SYSTEM` or an offset (`MySqlClockQueryCompiler` / `MySqlSessionClockQueryCompiler`). `driver.clock().epochMillis()` reads `UTC_TIMESTAMP` in every mode: an epoch is an instant, not a wall clock.
 
 ### Query plans
 
@@ -104,7 +104,7 @@ Connection keys are listed in [Connections](../orm/01-connections.md#configurati
 | `db.Connections[].PoolLimit` | `number` | | | Deprecated. `Pool.Max` when `Pool.Max` is absent. |
 | `db.Connections[].Resilience.*` | `IConnectionResilienceOptions` | `30000`, `5`, `200`, `5000` | | Health probe interval and retry policy. |
 | `db.Connections[].Encoding` | `string` | unset: on a utf8mb4 database every new connection takes the database's default collation (`collation_database`, eg. `utf8mb4_0900_ai_ci` on a default MySQL 8); on any other database the session stays `mysql2`'s `utf8mb4_unicode_ci` | a `mysql2` charset or collation name, eg. `utf8mb4`, `UTF8MB4_GENERAL_CI` | `charset` of the pool; with it (or a `charset` in `Options`) the session collation is left as the charset sets it. An unknown name (eg. `utf-8`) makes `connect()` reject with `Unknown charset`. A session collation other than the columns' makes a compare of `CAST(… AS CHAR)` or `Wrapper.Text()` with a column fail with `Illegal mix of collations`. The session follows the database named in `Database`, not a later `USE`, and columns with their own `COLLATE` can still clash. |
-| `db.Connections[].TimeZone` | `string` | `UTC` | `UTC` (`Z`, `+00:00`), `SYSTEM`, an offset `±HH:MM` | Session zone, `mysql2` `timezone`, datetime text and `driver.now()`. See [Dates and time zone](#dates-and-time-zone). Anything else fails the resolve with `OrmException`. |
+| `db.Connections[].TimeZone` | `string` | `UTC` | `UTC` (`Z`, `+00:00`), `SYSTEM`, an offset `±HH:MM` | Session zone, `mysql2` `timezone`, datetime text and `driver.clock().now()`. See [Dates and time zone](#dates-and-time-zone). Anything else fails the resolve with `OrmException`. |
 | `db.Connections[].Options` | `object` | | `mysql2` pool options | Passed to `mysql2` as is: `ssl`, `connectTimeout`, `decimalNumbers` and so on. The keys above that have their own setting win over the same key here, and `timezone` always comes from `TimeZone`. `mysql2` logs `Ignoring invalid configuration option` for a key it does not know. |
 | `db.Connections[].AliasSeparator` | `string` | `$` | | Wraps generated table aliases. |
 | `db.Connections[].Migration.*` | | | | See [Migrations](../orm/10-migrations.md) and [DDL is not transactional](06-schema-views-and-events.md#ddl-is-not-transactional). |
@@ -340,7 +340,7 @@ export async function purgeExpiredSessions(): Promise<void> {
   const shop = DI.resolve<OrmDriver>('OrmConnection', ['shop'])!;
 
   // DELETE FROM `sessions` WHERE `ExpiresAt` < UTC_TIMESTAMP(3)
-  await shop.del().from('sessions').where('ExpiresAt', '<', shop.now());
+  await shop.del().from('sessions').where('ExpiresAt', '<', shop.clock().now());
 }
 ```
 
