@@ -324,7 +324,7 @@ describe('doctor: TEN014 rls on a connection that is not PostgreSQL', () => {
     tenantModel('Lib', {}, {}, '@x/lib'),
   ];
   const refused = (table: string, connection: string, dialect: string): string =>
-    `${table} is on connection ${connection}, which is not PostgreSQL; row level security needs PostgreSQL or PGlite, set rls: false on its model (tenant:rls refuses it; on ${dialect} the flag only keeps a transaction in the scope of its first statement)`;
+    `${table} is on connection ${connection}, whose driver has no row level security; set rls: false on its model (tenant:rls refuses it; on ${dialect} the flag only keeps a transaction in the scope of its first statement)`;
 
   it('reports a row-mode model with rls on another dialect; not on PostgreSQL, not without rls, not in schema mode, without a column or on an unknown connection', () => {
     expect(rlsWithoutPostgres.run(manifest(models, {}, installed), ctx({ sqlDialects: dialects })).map((d) => [d.severity, d.message])).to.deep.equal([

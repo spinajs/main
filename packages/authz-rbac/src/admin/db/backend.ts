@@ -84,7 +84,7 @@ async function readTable<T>(driver: OrmDriver, table: string, migration: string,
  * commits.
  */
 function refuseNested(driver: OrmDriver): void {
-  if (driver.CurrentTransaction !== undefined) {
+  if (driver.Transactions.Current !== undefined) {
     throw new AuthzConfigError(`DbAuthzAdminBackend runs its own transaction; call AuthzAdmin outside db.transaction() on connection ${JSON.stringify(driver.Options.Name)}`);
   }
 }

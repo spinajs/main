@@ -53,7 +53,7 @@ describe('postgres commit command tag (unit)', function () {
 
     await expect(
       driver.transaction(async () => {
-        await driver.afterCommit(committed);
+        await driver.Transactions.afterCommit(committed);
         return 'the-value';
       }),
     ).to.be.rejectedWith(TransactionAborted, 'aborted by an earlier failed statement');
@@ -71,15 +71,15 @@ describe('postgres commit command tag (unit)', function () {
 
     await driver
       .transaction(async () => {
-        await driver.afterCommit(() => {
+        await driver.Transactions.afterCommit(() => {
           ran.push('refused');
         });
       })
       .catch(() => undefined);
 
-    expect(driver.CurrentTransaction).to.equal(undefined);
+    expect(driver.Transactions.Current).to.equal(undefined);
     const result = await driver.transaction(async () => {
-      await driver.afterCommit(() => {
+      await driver.Transactions.afterCommit(() => {
         ran.push('next');
       });
       return 'next-value';
@@ -99,7 +99,7 @@ describe('postgres commit command tag (unit)', function () {
       const committed = sinon.spy();
 
       const result = await driver.transaction(async () => {
-        await driver.afterCommit(committed);
+        await driver.Transactions.afterCommit(committed);
         return 'the-value';
       });
 

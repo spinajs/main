@@ -34,7 +34,7 @@ describe('SqlDriver.epochMillis', () => {
 
     calls = [];
     (driver as SqlDriver).executeOnDb = async (stmt: string | object, params: unknown[], context: QueryContext) => {
-      calls.push({ stmt: stmt as string, params, context, inTransaction: driver.CurrentTransaction !== undefined });
+      calls.push({ stmt: stmt as string, params, context, inTransaction: driver.Transactions.Current !== undefined });
       // Postgres returns a BIGINT as text.
       return [{ ms: '1767225600123' }];
     };

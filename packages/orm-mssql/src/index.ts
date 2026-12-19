@@ -1,5 +1,6 @@
 import { MsSqlSqlExpressions } from './expressions.js';
-import { DatetimeValueConverter, DefaultValueBuilder, NowExpression, DeleteQueryCompiler, SelectQueryCompiler, TableAliasCompiler, OnDuplicateQueryCompiler, OrderByQueryCompiler, TableQueryCompiler, ColumnQueryCompiler, InsertQueryCompiler, QueryContext, OrmDriver, IColumnDescriptor, TableExistsCompiler, LimitQueryCompiler, IDriverOptions, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, InSetStatement, InStatement, StartsWithStatement, IdentifierQuoter, TruncateTableQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, TextWrapper, ServerResponseMapper, DbServerResponse, AlterTableQueryCompiler, AlterColumnQueryCompiler, SqlExpressions, LiveForeignKey, LiveIndex, groupIndexColumns, referentialRule, SqlDialect, MigrationLock, TableKeyOperations, DefaultMigrationService, WhereStatement, JoinStatement, TableCloneQueryCompiler, SchemaExistsCompiler, TablesInCompiler } from '@spinajs/orm';
+import { DatetimeValueConverter, DefaultValueBuilder, NowExpression, DeleteQueryCompiler, SelectQueryCompiler, TableAliasCompiler, OnDuplicateQueryCompiler, OrderByQueryCompiler, TableQueryCompiler, ColumnQueryCompiler, InsertQueryCompiler, QueryContext, OrmDriver, IColumnDescriptor, TableExistsCompiler, LimitQueryCompiler, IDriverOptions, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, InSetStatement, InStatement, StartsWithStatement, IdentifierQuoter, TruncateTableQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, TextWrapper, ServerResponseMapper, DbServerResponse, AlterTableQueryCompiler, AlterColumnQueryCompiler, SqlExpressions, LiveForeignKey, LiveIndex, groupIndexColumns, referentialRule, SqlDialect, MigrationLock, TableKeyOperations, Transactions, DefaultMigrationService, WhereStatement, JoinStatement, TableCloneQueryCompiler, SchemaExistsCompiler, TablesInCompiler } from '@spinajs/orm';
+import { MsSqlTransactions } from './transactions.js';
 import type { InsertQueryBuilder } from '@spinajs/orm';
 import { MSSQL_SQL_DIALECT } from './sql-dialect.js';
 export { MSSQL_SQL_DIALECT } from './sql-dialect.js';
@@ -26,6 +27,7 @@ export * from './expressions.js';
 export * from './migration-lock.js';
 export * from './migration-service.js';
 export * from './table-key-operations.js';
+export * from './transactions.js';
 
 export interface IMsSqlTransactionContext extends ITransactionContext {
   transaction: mssql.Transaction;
@@ -103,7 +105,7 @@ export class MsSqlServerResponseMapper extends ServerResponseMapper {
 export class MsSqlOrmDriver extends SqlDriver {
   protected _connectionPool: mssql.ConnectionPool = null as any;
   // `_executionId` went with the per-driver query timing master centralised, and
-  // `TransactionStorage` moved up to OrmDriver so ambient-connection propagation is part of
+  // `TransactionStorage` moved to the `Transactions` service so ambient-connection propagation is part of
   // the contract rather than each driver's own business.
 
   public readonly SupportedIsolationLevels: IsolationLevel[] = ['READ UNCOMMITTED', 'READ COMMITTED', 'REPEATABLE READ', 'SERIALIZABLE'];
@@ -120,7 +122,7 @@ export class MsSqlOrmDriver extends SqlDriver {
   }
 
   public executeOnDb(stmt: string, params: any[], context: QueryContext): Promise<any> {
-    return this.withSessionSettings(() => this.runQuery(stmt, params, context));
+    return this.Transactions.withSessionSettings(() => this.runQuery(stmt, params, context));
   }
 
   private async runQuery(stmt: string, params: any[], context: QueryContext): Promise<any> {
@@ -129,7 +131,7 @@ export class MsSqlOrmDriver extends SqlDriver {
     // Check if we're inside a transaction context and use that request.
     // The context comes from the base driver; only this driver's `_begin` populates it, so
     // it must be narrowed from ITransactionContext to read `request`.
-    const txContext = this.TransactionStorage.getStore() as IMsSqlTransactionContext | undefined;
+    const txContext = this.Transactions.Ambient as IMsSqlTransactionContext | undefined;
     const req = txContext ? txContext.transaction.request() : this._connectionPool.request();
 
     finalQuery = toNamedParameters(finalQuery, params?.length ?? 0);
@@ -196,6 +198,7 @@ export class MsSqlOrmDriver extends SqlDriver {
       concurrentTransactions: true,
       nativeJson: false,
       streaming: true,
+      upsertGuard: true,
     };
   }
 
@@ -302,6 +305,7 @@ export class MsSqlOrmDriver extends SqlDriver {
     this.Container.register(IsoDatetimeValueConverter).as(DatetimeValueConverter);
     this.Container.register(MsSqlOnDuplicateQueryCompiler).as(OnDuplicateQueryCompiler);
     this.Container.register(MsSqlTableKeyOperations).as(TableKeyOperations);
+    this.Container.register(MsSqlTransactions).as(Transactions);
     this.Container.register(MsSqlInSetStatement).as(InSetStatement);
     this.Container.register(MsSqlInStatement).as(InStatement);
     this.Container.register(MsSqlTextWrapper).as(TextWrapper);
@@ -341,11 +345,6 @@ export class MsSqlOrmDriver extends SqlDriver {
       this._connectionPool = null as any;
     }
     return this;
-  }
-
-  public async lockTableShared(table: string): Promise<void> {
-    this.assertInTransaction('lockTableShared');
-    await this.schema().raw(`SELECT COUNT(*) FROM ${this.Container.resolve(IdentifierQuoter).quoteQualified(table)} WITH (TABLOCK, HOLDLOCK)`);
   }
 
   /**

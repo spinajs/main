@@ -128,7 +128,7 @@ A view built from a select builder has its bindings inlined as PostgreSQL litera
 3. One catalog query reads everything `DROP SCHEMA ... CASCADE` would drop or change outside the schema, from the `pg_depend` closure of the namespace. It also reports an extension that owns an object of the schema, and a table of the schema that is a partition or inheritance child of one outside it. Any such object answers `blocked`.
 4. `DROP SCHEMA ... CASCADE`, then the tombstone: the schema again, its comment, `GRANT USAGE ... TO PUBLIC` (a search path skips a schema its role cannot use), a function `spinajs_schema_dropped()` that raises `drop.refusal`, and a view of that name over the function for every table, view, materialized view, foreign table and sequence the schema held.
 
-SQLSTATE `55P03` from the `LOCK` or from the `DROP` (a held sequence is not taken by `LOCK TABLE`) rolls the transaction back and answers `busy`. PGlite inherits `PostgresSchemaOperations`; with one session it never answers `busy`.
+SQLSTATE `55P03` from the `LOCK` or from the `DROP` (a held sequence is not taken by `LOCK TABLE`) rolls the transaction back and answers `busy` with the hint `a session idle in a transaction shows in pg_stat_activity`. PGlite inherits `PostgresSchemaOperations`; with one session it never answers `busy`.
 
 ## Services and extension points
 

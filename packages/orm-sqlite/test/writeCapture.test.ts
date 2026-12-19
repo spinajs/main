@@ -232,7 +232,7 @@ class FixtureObserver extends WriteObserver {
 
   async observe(write: CapturedWrite): Promise<void> {
     fixture.writes.push(write);
-    fixture.inTransaction.push(write.driver.CurrentTransaction !== undefined);
+    fixture.inTransaction.push(write.driver.Transactions.Current !== undefined);
   }
 }
 

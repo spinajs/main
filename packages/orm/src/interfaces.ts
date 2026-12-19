@@ -68,6 +68,8 @@ export interface ISupportedFeature {
   /** `executeStream` reads from a server-side cursor. Unset reads as false: `stream()` then pages by keyset. */
   streaming?: boolean;
 
+  /** Its `OnDuplicateQueryCompiler` honours `whenSame()`. Unset reads as false. */
+  upsertGuard?: boolean;
   /** Sends `SessionSettings` as transaction-local settings when a transaction begins. Unset reads as false. */
   sessionSettings?: boolean;
 }
@@ -2427,7 +2429,7 @@ export interface IIdentityMap {
 }
 
 /**
- * One level of a transaction: the outermost transaction or one savepoint. Owned by `OrmDriver`: one savepoint at a
+ * One level of a transaction: the outermost transaction or one savepoint. Owned by `Transactions`: one savepoint at a
  * time is open on a level, and while it is open the level's other statements and savepoints wait, in arrival order.
  */
 export interface ITransactionLevel {
@@ -2451,7 +2453,7 @@ export interface ITransactionLevel {
   /** Set in the step that sends this savepoint's end statement; a statement its async path issues later belongs to the nearest enclosing open level. */
   ended?: boolean;
 
-  /** The warning timer of the current hold, armed while work waits; owned by `OrmDriver`. */
+  /** The warning timer of the current hold, armed while work waits; owned by `Transactions`. */
   watch?: NodeJS.Timeout;
 }
 
@@ -2472,13 +2474,13 @@ export interface ITransactionContext {
    */
   IdentityMap?: IIdentityMap;
 
-  /** Callbacks queued by `OrmDriver.afterCommit`, run after the outermost commit. Owned by `OrmDriver`. */
+  /** Callbacks queued by `Transactions.afterCommit`, run after the outermost commit. Owned by `Transactions`. */
   afterCommit?: (() => void | Promise<void>)[];
 
-  /** Tables written in this transaction, lower-cased, `'*'` for a write that named none. Owned by `OrmDriver`: `recordWrite()` appends, `writtenTables()` reads. */
+  /** Tables written in this transaction, lower-cased, `'*'` for a write that named none. Owned by `Transactions`: `recordWrite()` appends, `writtenTables()` reads. */
   WrittenTables?: string[];
 
-  /** The outermost level of this transaction, created by `OrmDriver` on first use. */
+  /** The outermost level of this transaction, created by `Transactions` on first use. */
   level?: ITransactionLevel;
 
   /** Set when the outermost transaction ended. Promises started inside it keep this context; it no longer names a transaction. */
@@ -2487,7 +2489,7 @@ export interface ITransactionContext {
   /** Set as the outermost COMMIT or ROLLBACK is sent; work that reaches the driver from then on is late. */
   ending?: boolean;
 
-  /** Settles once `ended` is set: late work waits for it before running outside the transaction. Owned by `OrmDriver`. */
+  /** Settles once `ended` is set: late work waits for it before running outside the transaction. Owned by `Transactions`. */
   end?: Promise<void>;
 }
 

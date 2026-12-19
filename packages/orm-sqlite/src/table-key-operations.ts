@@ -66,7 +66,7 @@ export class SqliteTableKeyOperations extends TableKeyOperations {
 
   public async schemaChangeTransaction<R>(run: () => Promise<R>): Promise<R> {
     const enforced = await this.driver.foreignKeysEnforced();
-    if (this.driver.CurrentTransaction !== undefined) {
+    if (this.driver.Transactions.Current !== undefined) {
       if (enforced) {
         throw new NotSupported('sqlite turns foreign keys off only outside a transaction: run the schema change outside one (a migration with transaction = false)');
       }

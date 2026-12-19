@@ -7,7 +7,7 @@
 1. `DataValidator` is decorated `@Singleton()` and extends `AsyncService`. It is not registered under another token: consumers resolve the class itself (`@Autoinject() Validator: DataValidator`, `DI.resolve(DataValidator)`).
 2. `DI.register(MyValidator).as(DataValidator)` adds a registration under the `DataValidator` key. A resolve of `DataValidator` builds the last class registered there, once, and caches it.
 3. The container sets the `@Config('validation')`, `@Autoinject(SchemaSource)`, `@Logger('validation')` and `@Autoinject()` properties, then awaits `resolve()`.
-4. `super.resolve()` builds the protected `Validator` with `createAjv()` and loads the [schema sources](05-schema-sources.md) into it. `StrictValidator`, with `coerceTypes: false` for [strict schema ids](02-validator-options.md#strict-schema-ids), is built with `createAjv()` on first access and gets every schema added before.
+4. `super.resolve()` builds the protected `Validator` with `createAjv()` and loads the [schema sources](05-schema-sources.md) into it. `StrictValidator`, with `coerceTypes: false` for [strict schema ids](02-validator-options.md#strict-schema-ids) and `{ coerceTypes: false }` calls, is built with `createAjv()` on first access and gets every schema added before.
 5. Add formats and keywords by overriding `createAjv()`: both instances get them, before any schema is added.
 
 ## Services and extension points
@@ -22,7 +22,7 @@
 | --- | --- | --- |
 | `resolve()` | public | Startup. Call `super.resolve()` first when you override it. |
 | `Validator` | protected, `any` | The Ajv 8 instance: `addFormat()`, `addKeyword()`, `addVocabulary()`, `addMetaSchema()`. |
-| `StrictValidator` | protected | The second Ajv 8 instance, with `coerceTypes: false`, for [strict schema ids](02-validator-options.md#strict-schema-ids). A getter that builds it on first access. Add every format and keyword to it too, preferably in `createAjv()`, so an app that never validates a strict id never builds it. |
+| `StrictValidator` | protected | The second Ajv 8 instance, with `coerceTypes: false`, for [strict schema ids](02-validator-options.md#strict-schema-ids) and `tryValidate(schema, data, { coerceTypes: false })` calls. A getter that builds it on first access, so an app that never validates a strict id and never passes that option never builds it; `@spinajs/configuration-http` passes it on every `PATCH`. Add every format and keyword to it too, preferably in `createAjv()`. |
 | `createAjv(options)` | protected | Builds one Ajv instance with the three plugins, the finite-number `type` check and the throw-safe `const`, `enum`, `uniqueItems` and `uniqueItemProperties`, each at Ajv's own rule position; `resolve()` calls it for `Validator`, the first access of `StrictValidator` for that one. It throws when the installed Ajv no longer has the rule shape these replacements rely on. Override it to add a format or keyword to both at once, and start from `super.createAjv(options)`: an instance built without it accepts a coerced `'-Infinity'` and throws on `{ "valueOf": 1 }`. The walk that refuses any other non-finite number runs in `tryValidate()` / `validate()`, after a successful validation; raw `Validator.errors` carry a `params.nonFinite` marker until `DataValidator` strips it. |
 | `isStrict(schemaOrId)` | public | Whether a schema object or registered id is validated on `StrictValidator`. |
 | `Options` | public, read-only | The `validation` config object. `@Config` defines it as a getter: assigning to it throws `TypeError`. Change Ajv options in the config. |
@@ -95,7 +95,7 @@ export async function checkCustomer(customer: { name: string; nip: string; defau
 
 ### Wrap validation: count failures per schema
 
-`validate()` does not call `tryValidate()`, so override both to observe every validation. Keep the overload signatures so callers type-check, and forward the call with the same number of arguments: the one-argument form reads the schema from the data's `@Schema`.
+`validate()` does not call `tryValidate()`, so override both to observe every validation. Keep the overload signatures so callers type-check, and forward the call with the same number of arguments: the one-argument form reads the schema from the data's `@Schema`. Forward `options` too: `@spinajs/configuration-http` passes `{ coerceTypes: false }`, and an override that drops it validates those values with coercion.
 
 ```ts sample
 import { DI } from '@spinajs/di';
@@ -105,9 +105,9 @@ export class MeteredValidator extends DataValidator {
   public readonly Failures = new Map<string, number>();
 
   public tryValidate(data: object): [boolean, IValidationError[] | null];
-  public tryValidate(schema: object | string, data: object): [boolean, IValidationError[] | null];
-  public tryValidate(schemaOrData: object | string, data?: object): [boolean, IValidationError[] | null] {
-    const result = arguments.length > 1 ? super.tryValidate(schemaOrData, data!) : super.tryValidate(schemaOrData as object);
+  public tryValidate(schema: object | string, data: object, options?: { coerceTypes?: false }): [boolean, IValidationError[] | null];
+  public tryValidate(schemaOrData: object | string, data?: object, options?: { coerceTypes?: false }): [boolean, IValidationError[] | null] {
+    const result = arguments.length > 1 ? super.tryValidate(schemaOrData, data!, options) : super.tryValidate(schemaOrData as object);
     if (!result[0]) this.count(schemaOrData);
     return result;
   }

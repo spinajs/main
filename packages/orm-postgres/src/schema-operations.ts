@@ -153,7 +153,7 @@ export class PostgresSchemaOperations extends SchemaOperations {
         return { status: 'dropped' };
       });
     } catch (err) {
-      if (err instanceof RelationsHeld) return { status: 'busy' };
+      if (err instanceof RelationsHeld) return { status: 'busy', hint: 'a session idle in a transaction shows in pg_stat_activity' };
       throw err;
     }
   }

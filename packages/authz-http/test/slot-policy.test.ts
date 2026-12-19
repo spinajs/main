@@ -2,12 +2,17 @@ import 'mocha';
 import { expect } from 'chai';
 import { Config } from '@spinajs/configuration';
 import { DI, NewInstance } from '@spinajs/di';
-import { RouteRegistrationException } from '@spinajs/http';
+import { BaseController, BasePath, Get, Ok, Policy, RouteRegistrationException } from '@spinajs/http';
+import type { Request } from '@spinajs/http';
 import { Log, Logger } from '@spinajs/log';
 import { testHost } from '@spinajs/authz-testing';
 
 import { SlotAccessContributor, SlotAccessPolicy, skipsAuthInDevelopment } from '../src/index.js';
 import type { SlotSettings } from '../src/index.js';
+import { createDomain } from './support/domain.js';
+import type { TestDomain } from './support/domain.js';
+import { startApp, stopApp } from './support/app.js';
+import type { TestApp } from './support/app.js';
 
 @NewInstance()
 class DemoAccessPolicy extends SlotAccessPolicy {
@@ -31,8 +36,33 @@ class DemoAccessPolicy extends SlotAccessPolicy {
   @Config('configuration.isProduction')
   protected IsProduction: unknown;
 
+  @Config('demo.endpoints', { defaultValue: {} })
+  protected Endpoints: Record<string, { enabled?: boolean } | undefined>;
+
   protected slotSettings(): SlotSettings {
-    return { policies: this.Policies, permissions: this.Permissions, domain: this.Domain, skipInDevelopment: this.SkipInDevelopment, isProduction: this.IsProduction };
+    return { policies: this.Policies, permissions: this.Permissions, domain: this.Domain, skipInDevelopment: this.SkipInDevelopment, isProduction: this.IsProduction, endpoints: this.Endpoints };
+  }
+}
+
+@NewInstance()
+class ServiceAdmittingPolicy extends DemoAccessPolicy {
+  protected admitsUnauthenticated(req: Request): boolean {
+    return req.storage.Principal?.type === 'service';
+  }
+}
+
+@BasePath('slot-demo')
+class SlotRoutes extends BaseController {
+  @Get('plain')
+  @Policy(DemoAccessPolicy, 'read')
+  public plain() {
+    return new Ok({ ok: true });
+  }
+
+  @Get('admitting')
+  @Policy(ServiceAdmittingPolicy, 'read')
+  public admitting() {
+    return new Ok({ ok: true });
   }
 }
 
@@ -79,6 +109,18 @@ describe('SlotAccessPolicy', () => {
     }
   });
 
+  it('resolves an endpoint turned off without reading its slot', () => {
+    const cfg = testHost.config();
+    try {
+      cfg.set(['demo', 'endpoints'], { nothing: { enabled: false }, broken: { enabled: false }, bare: { enabled: true } });
+      expect(() => DI.resolve(DemoAccessPolicy, ['nothing']), 'no slot').to.not.throw();
+      expect(() => DI.resolve(DemoAccessPolicy, ['broken']), 'a slot naming an unregistered policy').to.not.throw();
+      expect(() => DI.resolve(DemoAccessPolicy, ['bare']), 'enabled: true still reads the slot').to.throw(RouteRegistrationException, /demo\.auth\.permissions\.bare/);
+    } finally {
+      cfg.unset(['demo', 'endpoints']);
+    }
+  });
+
   it('resolves an AccessPolicy slot', () => {
     expect(() => DI.resolve(DemoAccessPolicy, ['read'])).to.not.throw();
   });
@@ -97,5 +139,56 @@ describe('SlotAccessPolicy', () => {
     expect(skipsAuthInDevelopment({ skipInDevelopment: 'true', isProduction: false }, { APP_ENV: 'development' })).to.eq(false);
     expect(skipsAuthInDevelopment({ skipInDevelopment: true, isProduction: true }, { APP_ENV: 'development' })).to.eq(false);
     expect(skipsAuthInDevelopment({ skipInDevelopment: true, isProduction: false }, {})).to.eq(false);
+  });
+});
+
+describe('SlotAccessPolicy.admitsUnauthenticated', function () {
+  this.timeout(30000);
+
+  const D = 'slot-demo';
+  let app: TestApp;
+  let domain: TestDomain;
+
+  const get = (path: string) => app.request().get(path).set('Accept', 'application/json');
+  const asScraper = (path: string) => get(path).set('x-scrape', 's3cret');
+
+  before(async () => {
+    app = await startApp({
+      controllers: [SlotRoutes],
+      config: {
+        'demo.auth': { policies: { read: 'AccessPolicy' }, permissions: { read: 'demo:read' }, domain: D },
+        'authz.http.services': [{ name: 'scraper', header: 'X-Scrape', token: 's3cret', authenticated: false }],
+        'authz.principals.anonymous.enabled': true,
+      },
+    });
+    // The model permits nothing, so a request that reaches the permission check gets 403.
+    domain = await createDomain(D, { permissions: { 'demo:read': {} } });
+  });
+
+  after(async () => {
+    await domain?.dispose();
+    await stopApp();
+  });
+
+  it('answers 401 to an unauthenticated principal by default', async () => {
+    const res = await asScraper('/slot-demo/plain');
+
+    expect(res).to.have.status(401);
+    expect(res.body).to.deep.include({ error: 'unauthenticated', detail: 'this route needs an authenticated principal' });
+  });
+
+  it('lets an unauthenticated principal the subclass admits reach the permission check', async () => {
+    const res = await asScraper('/slot-demo/admitting');
+
+    expect(res).to.have.status(403);
+    expect(res.body).to.deep.include({ error: 'forbidden', permission: 'demo:read' });
+  });
+
+  it('keeps the 401 of an anonymous caller the subclass does not admit', async () => {
+    const res = await get('/slot-demo/admitting');
+
+    expect(res).to.have.status(401);
+    // "an authenticated principal", not "a principal": the request carries the anonymous principal.
+    expect(res.body).to.deep.include({ error: 'unauthenticated', detail: 'this route needs an authenticated principal' });
   });
 });

@@ -25,7 +25,7 @@ class GrantStore extends ScopeForgetter {
   readonly inOrmTransaction: boolean[] = [];
 
   forget(scope: ResourceRef, _ctx: AdminContext, tx: AuthzTx): Promise<{ affected: number; tags: readonly string[]; events: readonly AuthzEvent[] }> {
-    this.inOrmTransaction.push(tx.driver instanceof OrmDriver && tx.driver.CurrentTransaction !== undefined);
+    this.inOrmTransaction.push(tx.driver instanceof OrmDriver && tx.driver.Transactions.Current !== undefined);
     const key = resourceKey(scope);
     const affected = this.grants.get(key)?.length ?? 0;
     this.grants.delete(key);

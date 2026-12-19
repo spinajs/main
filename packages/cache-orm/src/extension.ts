@@ -46,7 +46,7 @@ const methods: QueryExtension['methods'] = {
   async cacheKey(this: QueryBuilder): Promise<string> {
     const query = selectOf(this, 'cacheKey');
     const compiled = query.toDB();
-    return statementKey(String(query.Driver.Options.Name), compiled, await query.Driver.sessionSettingsInScope());
+    return statementKey(String(query.Driver.Options.Name), compiled, await query.Driver.Transactions.sessionSettings());
   },
 };
 
