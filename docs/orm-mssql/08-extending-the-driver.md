@@ -100,7 +100,7 @@ Methods a subclass overrides:
 | `DatetimeValueConverter` | `IsoDatetimeValueConverter` (`@spinajs/orm-sql`) | `SqlDatetimeValueConverter` | [Value conversion](07-value-conversion.md) |
 | `ServerResponseMapper` | `MsSqlServerResponseMapper` | nothing | [Inserts and upserts](04-inserts-and-upserts.md#insert-response-mapper-custom-implementation) |
 | `DefaultValueBuilder` | `MsSqlDefaultValueBuilder` | nothing | [Schema dialect](06-schema-dialect.md#column-defaults-custom-implementation) |
-| `ClockQueryBuilder` | `MsSqlClockQueryBuilder` (`now()`: `SYSDATETIMEOFFSET()`) | the base `ClockQueryBuilder`, which refuses `now()` and `ago()`; `SqlClockQueryBuilder` refuses `epochMillis()` | [Query dialect](05-query-dialect.md) |
+| `ClockQueryCompiler` | `MsSqlClockQueryCompiler` (`now()`: `SYSDATETIMEOFFSET()`) | the base `ClockQueryCompiler`, which refuses `now()`, `ago()` and `epochMillis()` | [Query dialect](05-query-dialect.md) |
 | `DefaultMigrationService` | `MsSqlMigrationService` (exported; refuses a migration table outside `Options.Schema`). A connection's own `Migration.Service` is not replaced; extend `MsSqlMigrationService` instead of `DefaultMigrationService` to keep the refusal | `DefaultMigrationService` | [Connection and configuration](01-configuration.md) |
 
 Tokens the driver leaves **unregistered**, each a place to add your own:

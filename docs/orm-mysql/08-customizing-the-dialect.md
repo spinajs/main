@@ -51,7 +51,7 @@ On top of [`SqlDriver.resolve()`](../orm-sql/01-sql-driver.md#what-sqldriverreso
 | `EventQueryCompiler`, `DropEventQueryCompiler` | `SqlEventQueryCompiler`, `SqlDropEventQueryCompiler` | | [Schema](06-schema-views-and-events.md) |
 | `DefaultValueBuilder` | `SqlDefaultValueBuilder` | | [Schema](06-schema-views-and-events.md) |
 | `SqlExpressions` | `MySqlSqlExpressions` | yes | [SQL helpers](../orm/17-sql-helpers.md#dialect-expressions) |
-| `ClockQueryBuilder` | `MySqlClockQueryBuilder`: `UTC_TIMESTAMP(3)`, by default and with `TimeZone: 'UTC'`; with `SYSTEM` or an offset, `MySqlSessionClockQueryBuilder`: `NOW(3)`. Returned by `driver.clock()` | yes | [MySQL driver](01-mysql-driver.md#dates-and-time-zone) |
+| `ClockQueryCompiler` | `MySqlClockQueryCompiler`: `UTC_TIMESTAMP(3)`, by default and with `TimeZone: 'UTC'`; with `SYSTEM` or an offset, `MySqlSessionClockQueryCompiler`: `NOW(3)`. The SQL of `driver.clock()` | yes | [MySQL driver](01-mysql-driver.md#dates-and-time-zone) |
 | `DatetimeValueConverter` | `MySqlDatetimeValueConverter`, a factory registration bound to the connection's `TimeZone` | yes | [MySQL driver](01-mysql-driver.md#dates-and-time-zone) |
 | `TextWrapper` | `MySqlTextWrapper`: extends `SqlTextWrapper` and casts to `CHAR`, because `TEXT` is no `CAST` target in MySQL | yes | [Statements](../orm-sql/03-statements.md) |
 | `LimitQueryCompiler` | `SqlLimitQueryCompiler` | | [Query compilers](../orm-sql/02-query-compilers.md) |

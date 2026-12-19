@@ -97,7 +97,7 @@ Overridable members:
 | `JoinStatement` | `PostgresJoinStatement` (schema or no prefix) | this package | [Queries and inserts](03-queries-and-inserts.md#services-and-extension-points) |
 | `DateTimeWrapper` | `PostgresDateTimeWrapper` (`CAST(col AS TIMESTAMP)`) | this package | [Queries and inserts](03-queries-and-inserts.md#compare-with-a-time-zone-aware-datetime-wrapper) |
 | `InStatement` | `PostgresInStatement` | this package | [Queries and inserts](03-queries-and-inserts.md#select) |
-| `ClockQueryBuilder` | `PostgresClockQueryBuilder` (PGlite inherits it) | this package | [Queries and inserts](03-queries-and-inserts.md#select) |
+| `ClockQueryCompiler` | `PostgresClockQueryCompiler` (PGlite inherits it) | this package | [Queries and inserts](03-queries-and-inserts.md#select) |
 | `DatetimeValueConverter` | `PostgresDatetimeValueConverter` | this package | [Queries and inserts](03-queries-and-inserts.md#datetime-values) |
 | `JsonValueConverter` | `PostgresJsonValueConverter` | this package | [Queries and inserts](03-queries-and-inserts.md#datetime-values) |
 | `DropDatabaseCompiler` | `SqlDropDatabaseQueryCompiler` | shared, claimed | |

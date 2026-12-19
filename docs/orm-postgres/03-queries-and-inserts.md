@@ -22,7 +22,7 @@ The SQL a select, insert or upsert compiles to on a PostgreSQL connection, and h
 | `whereIn('id', ids)`, up to 1000 values | `"id" IN (?,?,...)`, one binding per value |
 | `whereIn('id', ids)`, more than 1000 strings or numbers | `"id" = ANY(?)`, the list bound as one array (`PostgresInStatement`) |
 | `whereNotIn('id', ids)`, more than 1000 strings or numbers | `"id" <> ALL(?)` |
-| `where('expires_at', '<=', driver.clock().now())` | `"expires_at" <= CURRENT_TIMESTAMP`, no binding (`PostgresClockQueryBuilder`) |
+| `where('expires_at', '<=', driver.clock().now())` | `"expires_at" <= CURRENT_TIMESTAMP`, no binding (`PostgresClockQueryCompiler`) |
 | `where(Wrapper.Text('Id'), '=', '2')` | `CAST("Id" AS TEXT) = ?` (shared `SqlTextWrapper`) |
 
 `whereColumn()`, `outer()`, `whereNot()`, `selectCondition()`, `where(true)` / `where(false)` and the other shared statements compile as described in [Statements](../orm-sql/03-statements.md); with this driver's quoter their identifiers are double-quoted.
@@ -111,7 +111,7 @@ On the request side these stay numbers; only response schemas change. `selectCou
 | Date wrappers | `DateWrapper` (registered by `SqlDriver`), `DateTimeWrapper` | `SqlDateWrapper` (`DATE(col)`), `PostgresDateTimeWrapper` (`CAST(col AS TIMESTAMP)`) | `SqlDateTimeWrapper` (`DATETIME(col)`) | Subclass, implement `wrap()`, register in a driver subclass. See the [example](#compare-with-a-time-zone-aware-datetime-wrapper). |
 | Text wrapper | `TextWrapper` (registered by `SqlDriver`) | `SqlTextWrapper` (`CAST(col AS TEXT)`) | | Subclass and override `textType()`. |
 | `IN` list statement | `InStatement`, `@NewInstance()`, resolved per `whereIn()` | `PostgresInStatement` | `SqlInStatement` (always `IN (?,...)`) | Subclass; override `listExpression(column)`, `listBinding(values)` or the `listThreshold` field (`1000`). |
-| Database clock | `ClockQueryBuilder`, built by `driver.clock()` | `PostgresClockQueryBuilder` (`now()`: `CURRENT_TIMESTAMP`) | | Subclass and override `nowSql()`, e.g. `clock_timestamp()` for the wall clock instead of the transaction start; register it `.as(ClockQueryBuilder)` in `resolve()`. Column defaults (`default().dateTime()`) do not use the clock and keep `CURRENT_TIMESTAMP`. |
+| Database clock | `ClockQueryCompiler`, the SQL of `driver.clock()` | `PostgresClockQueryCompiler` (`now()`: `CURRENT_TIMESTAMP`) | | Subclass and override `now()` and `ago()`, e.g. `clock_timestamp()` for the wall clock instead of the transaction start; register it `.as(ClockQueryCompiler)` in `resolve()`. Column defaults (`default().dateTime()`) do not use the clock and keep `CURRENT_TIMESTAMP`. |
 | Datetime converter | `DatetimeValueConverter`, resolved per value | `PostgresDatetimeValueConverter` (extends `IsoDatetimeValueConverter` from `@spinajs/orm-sql`) | `SqlDatetimeValueConverter` (`yyyy-MM-dd HH:mm:ss.SSS`) | See [Value converters and default values](../orm-sql/05-value-converters-and-defaults.md). |
 
 ### `PostgresServerResponseMapper`: custom implementation

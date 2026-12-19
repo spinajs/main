@@ -72,7 +72,7 @@ Mandatory, because `SqlDriver` has no portable implementation:
 | `LimitQueryCompiler` | The select and delete compilers resolve it. | `SqlLimitQueryCompiler` or your own |
 | `CreateViewCompiler` | `SqlCreateViewQueryCompiler` refuses every optional clause. | a subclass per driver; see [View compiler hooks](06-view-compiler-hooks.md) |
 | `EventQueryCompiler`, `DropEventQueryCompiler` | Scheduled events. | `SqlEventQueryCompiler` (MySQL) or `UnsupportedEventQueryCompiler` / `UnsupportedDropEventQueryCompiler` |
-| `ClockQueryBuilder` | `driver.clock()` builds it. Subclass `SqlClockQueryBuilder` and return the engine's SQL from `nowSql()`, `agoSql(amount, unit)` and `epochMillisSql()`; the base refuses with `NotSupported`. | one per driver (`UTC_TIMESTAMP(3)`, `SYSDATETIMEOFFSET()`, ...) |
+| `ClockQueryCompiler` | The SQL of `driver.clock()`. Subclass it and return the engine's SQL from `now()`, `ago(amount, unit)` and `epochMillis()` (a statement that reads the column `ms`); the base refuses with `NotSupported`. | one per driver (`UTC_TIMESTAMP(3)`, `SYSDATETIMEOFFSET()`, ...) |
 
 Register when the engine supports the feature; leave out otherwise, so the feature fails instead of sending MySQL syntax:
 
@@ -119,7 +119,7 @@ On top of `SqlDriver.resolve()`. "shared" means the `@spinajs/orm-sql` class, cl
 | `DropDatabaseCompiler` | `SqliteDropDatabaseQueryCompiler` (throws) | (SqlDriver) | `MsSqlDropDatabaseQueryCompiler` | shared |
 | `DefaultValueBuilder` | `SqlLiteDefaultValueBuilder` | `SqlDefaultValueBuilder` | `MsSqlDefaultValueBuilder` | `PostgresDefaultValueBuilder` |
 | `DatetimeValueConverter` | `IsoDatetimeValueConverter` | (SqlDriver) | `IsoDatetimeValueConverter` | `IsoDatetimeValueConverter` |
-| `ClockQueryBuilder` | `SqliteClockQueryBuilder` | `MySqlClockQueryBuilder` | `MsSqlClockQueryBuilder` | `PostgresClockQueryBuilder` |
+| `ClockQueryCompiler` | `SqliteClockQueryCompiler` | `MySqlClockQueryCompiler` | `MsSqlClockQueryCompiler` | `PostgresClockQueryCompiler` |
 | `InSetStatement` | `SqliteInSetStatement` | `MySqlInSetStatement` | `MsSqlInSetStatement` | (SqlDriver, portable `LIKE`) |
 | `InStatement` | `SqliteInStatement` (`json_each(?)`) | (SqlDriver, expanded `IN`) | `MsSqlInStatement` (`OPENJSON(?)`, over 200 values) | `PostgresInStatement` (`= ANY(?)`) |
 | `StartsWithStatement` | `SqliteStartsWithStatement` (`GLOB`, case-sensitive) | (SqlDriver) | `MsSqlStartsWithStatement` | (SqlDriver) |
@@ -200,7 +200,7 @@ import {
   ColumnQueryCompiler,
   ConnectionState,
   ConstraintViolation,
-  ClockQueryBuilder,
+  ClockQueryCompiler,
   CreateViewCompiler,
   DbServerResponse,
   DropEventQueryCompiler,
@@ -232,7 +232,6 @@ import {
 } from '@spinajs/orm';
 import type { IntervalUnit, SqlFragment } from '@spinajs/orm';
 import {
-  SqlClockQueryBuilder,
   SqlColumnQueryCompiler,
   SqlCreateViewQueryCompiler,
   SqlDriver,
@@ -391,17 +390,17 @@ export class AnsiInsertQueryCompiler extends SqlInsertQueryCompiler {
 
 /** CURRENT_TIMESTAMP is the UTC instant only in a UTC session; a real driver sets the session zone when a connection opens. */
 @NewInstance()
-export class AnsiClockQueryBuilder extends SqlClockQueryBuilder {
-  protected nowSql(): string {
-    return 'CURRENT_TIMESTAMP';
+export class AnsiClockQueryCompiler extends ClockQueryCompiler {
+  public now(): ICompilerOutput {
+    return this.output('CURRENT_TIMESTAMP');
   }
 
-  protected agoSql(amount: number, unit: IntervalUnit): string {
-    return `(CURRENT_TIMESTAMP - INTERVAL '${amount} ${unit}')`;
+  public ago(amount: number, unit: IntervalUnit): ICompilerOutput {
+    return this.output(`(CURRENT_TIMESTAMP - INTERVAL '${amount} ${unit}')`);
   }
 
-  protected epochMillisSql(): string {
-    return 'CAST(EXTRACT(EPOCH FROM CURRENT_TIMESTAMP) * 1000 AS BIGINT)';
+  public epochMillis(): ICompilerOutput {
+    return this.output('SELECT CAST(EXTRACT(EPOCH FROM CURRENT_TIMESTAMP) * 1000 AS BIGINT) AS ms');
   }
 }
 
@@ -608,7 +607,7 @@ export class AnsiDbOrmDriver extends SqlDriver {
     this.Container.register(AnsiTableExistsCompiler).as(TableExistsCompiler);
     this.Container.register(AnsiLimitQueryCompiler).as(LimitQueryCompiler);
     this.Container.register(AnsiCreateViewCompiler).as(CreateViewCompiler);
-    this.Container.register(AnsiClockQueryBuilder).as(ClockQueryBuilder);
+    this.Container.register(AnsiClockQueryCompiler).as(ClockQueryCompiler);
 
     // dialect spelling
     this.Container.register(AnsiInsertQueryCompiler).as(InsertQueryCompiler);
