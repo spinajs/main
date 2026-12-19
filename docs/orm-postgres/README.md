@@ -18,7 +18,7 @@ Importing the package registers `PostgresOrmDriver` under the driver string `orm
 | --- | --- |
 | [Connection and pooling](01-connection-and-pooling.md) | Configuration keys, the `pg` pool, the UTC session, `search_path`, health probe, retries, pool metrics and constraint errors. |
 | [Transactions](02-transactions.md) | One pooled client per transaction, all four isolation levels, savepoints for nesting. |
-| [Queries and inserts](03-queries-and-inserts.md) | The SQL a query compiles to: `LIMIT`/`OFFSET`, long `IN` lists, `driver.now()`, `ON CONFLICT` upserts, `RETURNING` keys, split inserts, datetimes, response types. |
+| [Queries and inserts](03-queries-and-inserts.md) | The SQL a query compiles to: `LIMIT`/`OFFSET`, long `IN` lists, `driver.clock().now()`, `ON CONFLICT` upserts, `RETURNING` keys, split inserts, datetimes, response types. |
 | [Schema DDL and reflection](04-schema-ddl-and-reflection.md) | Column types, identity columns, `ALTER COLUMN`, databases, views, `tableInfo()`, unsupported DDL. |
 | [Quoting and parameters](05-quoting-and-parameters.md) | Double-quote identifiers, PostgreSQL literals, `?` to `$n` placeholder rewriting. |
 | [Extending the driver](06-extending-the-driver.md) | Subclass `PostgresOrmDriver`, replace it for every connection or one, every DI token it registers. |
@@ -90,7 +90,7 @@ export async function countOpenOrders(): Promise<number> {
 | `CREATE EVENT`, `CREATE TABLE ... LIKE` | MySQL syntax | not available |
 | `DECIMAL` / `NUMERIC` / `BIGINT` read back | driver-dependent | strings |
 | `whereIn()` over 1000 values | `IN (?,...)` | `= ANY(?)`, one array binding |
-| `driver.now()` | dialect-specific | `CURRENT_TIMESTAMP` (transaction start) |
+| `driver.clock().now()` | dialect-specific | `CURRENT_TIMESTAMP` (transaction start) |
 | Datetime written | `yyyy-MM-dd HH:mm:ss.SSS` in UTC | ISO 8601 in UTC with `Z` (`PostgresDatetimeValueConverter`); a `date` column takes the calendar day |
 | Session time zone | server default | `TimeZone=UTC` on every pooled client |
 | Bound parameters per statement | each driver's `MaxBindings` | `65535`; larger inserts are split |

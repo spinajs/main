@@ -19,7 +19,7 @@ npm install @spinajs/orm @spinajs/orm-sqlite
 | [Transactions](03-transactions.md) | `BEGIN` / `COMMIT` / savepoints on the writer handle, queued outermost transactions, the writer gate, `lockTableShared()`, `SERIALIZABLE` only |
 | [Schema and DDL](04-schema-and-ddl.md) | Type mapping, ISO-8601 UTC datetimes and other value conversion, column defaults, composite keys, `ALTER TABLE` limits, column modify by table rebuild, truncate, views, refused `CREATE DATABASE` |
 | [Inserts, upserts and `RETURNING`](05-inserts-and-upserts.md) | `INSERT OR IGNORE` / `OR REPLACE`, `ON CONFLICT ... DO UPDATE`, generated keys through `RETURNING`, splitting at 32766 bound values, the response mapper and model serialization |
-| [Query dialect](06-query-dialect.md) | `ORDER BY`, joins, set membership with `instr`, `GLOB` prefixes, long `IN` lists, `driver.now()`, `Wrapper.Text`, `LIMIT` / `OFFSET`, quoting |
+| [Query dialect](06-query-dialect.md) | `ORDER BY`, joins, set membership with `instr`, `GLOB` prefixes, long `IN` lists, `driver.clock().now()`, `Wrapper.Text`, `LIMIT` / `OFFSET`, quoting |
 | [Extending the driver](07-extending-the-driver.md) | Every DI token the driver registers, how to replace one per connection or for all SQLite connections |
 
 ## Recipes

@@ -1,5 +1,6 @@
 import { NewInstance } from '@spinajs/di';
-import { ClockQueryBuilder, QueryContext, SqlExpressions } from '@spinajs/orm';
+import { NotSupported } from '@spinajs/exceptions';
+import { ClockQueryBuilder, QueryContext } from '@spinajs/orm';
 
 import type { SqlDriver } from './index.js';
 
@@ -15,6 +16,6 @@ export class SqlClockQueryBuilder<D extends SqlDriver = SqlDriver> extends Clock
   }
 
   protected epochMillisSql(): string {
-    return this.container.resolve(SqlExpressions).epochMillis();
+    throw new NotSupported(`driver ${this.driver.Options.Driver} cannot read the database time`);
   }
 }

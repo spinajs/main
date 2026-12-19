@@ -2,9 +2,8 @@ import { Container, Inject, NewInstance } from '@spinajs/di';
 import { InvalidArgument, NotSupported } from '@spinajs/exceptions';
 
 import type { OrmDriver } from '../driver.js';
-import { INTERVAL_UNITS, SqlExpressions } from '../expressions.js';
+import { INTERVAL_UNITS } from '../expressions.js';
 import type { IntervalUnit } from '../expressions.js';
-import { NowExpression } from '../interfaces.js';
 import { RawQuery } from './raw.js';
 
 /** The database time as SQL of one connection's dialect; a `RawQuery`, so it goes wherever one does. */
@@ -39,11 +38,15 @@ export class ClockQueryBuilder<D extends OrmDriver = OrmDriver> {
   }
 
   protected nowSql(): string {
-    return this.container.resolve<NowExpression>(NowExpression).sql();
+    throw this.unsupported('now');
   }
 
-  protected agoSql(amount: number, unit: IntervalUnit): string {
-    return this.container.resolve(SqlExpressions).ago(amount, unit);
+  protected agoSql(_amount: number, _unit: IntervalUnit): string {
+    throw this.unsupported('ago');
+  }
+
+  protected unsupported(name: string): NotSupported {
+    return new NotSupported(`ClockQueryBuilder.${name} is not supported by driver ${this.driver.Options.Driver}`);
   }
 }
 

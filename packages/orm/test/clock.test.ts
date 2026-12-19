@@ -6,9 +6,8 @@ import { InvalidArgument, NotSupported } from '@spinajs/exceptions';
 
 import { OrmDriver } from '../src/driver.js';
 import { Builder, ClockExpression, ClockQueryBuilder, RawQuery } from '../src/builders.js';
-import { SqlExpressions } from '../src/expressions.js';
 import type { IntervalUnit } from '../src/expressions.js';
-import { IColumnDescriptor, ISupportedFeature, ITransactionContext, NowExpression } from '../src/interfaces.js';
+import { IColumnDescriptor, ISupportedFeature, ITransactionContext } from '../src/interfaces.js';
 
 const expect = chai.expect;
 chai.use(chaiAsPromised);
@@ -105,23 +104,8 @@ describe('ClockQueryBuilder', () => {
     await expect(driver.clock().epochMillis()).to.be.rejectedWith(NotSupported, 'driver clock-fake cannot read the database time');
   });
 
-  it('the base now() and ago() read the driver NowExpression and SqlExpressions', () => {
-    class Now extends NowExpression {
-      public sql(): string {
-        return 'SEAM_NOW()';
-      }
-    }
-    class Expressions extends SqlExpressions {
-      public ago(amount: number, unit: IntervalUnit): string {
-        return `(SEAM_AGO ${amount} ${unit})`;
-      }
-    }
-    driver.Container.register(Now).as(NowExpression);
-    driver.Container.register(Expressions).as(SqlExpressions);
-
-    expect(driver.clock().now().Query).to.equal('SEAM_NOW()');
-    expect(driver.clock().ago(2, 'hour').Query).to.equal('(SEAM_AGO 2 hour)');
-    expect(driver.now().Query).to.equal('SEAM_NOW()');
-    expect(driver.ago(2, 'hour').Query).to.equal('(SEAM_AGO 2 hour)');
+  it('the base now() and ago() refuse with NotSupported naming the driver', () => {
+    expect(() => driver.clock().now()).to.throw(NotSupported, 'ClockQueryBuilder.now is not supported by driver clock-fake');
+    expect(() => driver.clock().ago(1, 'day')).to.throw(NotSupported, 'ClockQueryBuilder.ago is not supported by driver clock-fake');
   });
 });

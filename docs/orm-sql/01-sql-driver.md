@@ -90,7 +90,7 @@ All in the driver's own `this.Container`, after `OrmDriver.resolve()` registered
 
 - `IdentifierQuoter`, `LiteralQuoter`, `ServerResponseMapper`, `TableExistsCompiler`, `CreateViewCompiler`.
 - `LimitQueryCompiler`, `OnDuplicateQueryCompiler`, `ColumnQueryCompiler`, `AlterColumnQueryCompiler`, `AlterTableQueryCompiler`, `TruncateTableQueryCompiler`, `TableCloneQueryCompiler`, `EventQueryCompiler`, `DropEventQueryCompiler`, `DefaultValueBuilder`.
-- `NowExpression`: `driver.now()` resolves it, and each engine reads its clock differently (`UTC_TIMESTAMP(3)` on MySQL, `SYSDATETIMEOFFSET()` on MSSQL).
+- `ClockQueryBuilder`: `driver.clock()` builds it, and each engine reads its clock differently (`UTC_TIMESTAMP(3)` on MySQL, `SYSDATETIMEOFFSET()` on MSSQL). `SqlDriver` registers `SqlClockQueryBuilder`, which runs `epochMillis()` as one bare `SELECT`; an engine subclass gives the SQL (`nowSql()`, `agoSql()`, `epochMillisSql()`).
 
 `RecursiveQueryCompiler` and `GroupByQueryCompiler` are registered by nothing: `SqlSelectQueryCompiler` mixes in `SqlWithRecursiveCompiler` and `SqlGroupByCompiler`, and both tokens are deprecated (removed in 5.0).
 

@@ -1,6 +1,6 @@
 # Query dialect
 
-How `SELECT`s and `WHERE` clauses come out on SQLite: `ORDER BY`, joins, set membership with `instr`, prefixes with `GLOB`, long `IN` lists through `json_each`, the database clock for `driver.now()`, backtick identifiers, `LIMIT ? OFFSET ?`. Everything not listed here is the shared `@spinajs/orm-sql` spelling; see [Query compilers](../orm-sql/02-query-compilers.md) and [Statements](../orm-sql/03-statements.md).
+How `SELECT`s and `WHERE` clauses come out on SQLite: `ORDER BY`, joins, set membership with `instr`, prefixes with `GLOB`, long `IN` lists through `json_each`, the database clock for `driver.clock().now()`, backtick identifiers, `LIMIT ? OFFSET ?`. Everything not listed here is the shared `@spinajs/orm-sql` spelling; see [Query compilers](../orm-sql/02-query-compilers.md) and [Statements](../orm-sql/03-statements.md).
 
 ## How it works
 
@@ -10,7 +10,7 @@ How `SELECT`s and `WHERE` clauses come out on SQLite: `ORDER BY`, joins, set mem
 4. **Set membership**: `whereInSet(col, values)` / `whereNotInSet(...)` resolve `InSetStatement`: `SqliteInSetStatement`. Each value becomes `(instr(',' || IFNULL(col, '') || ',', ?) > 0)` with the binding `,value,`; several values are joined with `OR`; `whereNotInSet` negates each and joins with `AND`. An empty value list gives `(1 = 0)`, or `(1 = 1)` when negated. A value containing `,` throws `InvalidArgument`.
 5. **Prefix**: `whereStartsWith(col, prefix)` resolves `StartsWithStatement`: `SqliteStartsWithStatement`, `` `col` GLOB ? `` bound with each `*`, `?` and `[` of the prefix wrapped in brackets and `*` appended. `GLOB` is used because SQLite's `LIKE` ignores ASCII case whatever the column's collation; `GLOB` never does.
 6. **Value lists**: `whereIn(col, values)` / `whereNotIn(...)` resolve `InStatement`: `SqliteInStatement`. Up to 1000 values render `` `col` IN (?,?,...) ``. More than 1000 values, all strings or finite numbers after conversion, render `` `col` IN (SELECT value FROM json_each(?)) `` with the list bound as one JSON array. An empty list gives `1 = 0`, or `1 = 1` for `whereNotIn`.
-7. **Database clock**: `driver.now()` resolves `NowExpression`: `SqliteNowExpression`, `strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`. It returns the text the datetime converter writes, so `where('ExpiresAt', '>', driver.now())` compares stored instants as text correctly.
+7. **Database clock**: `driver.clock()` is `SqliteClockQueryBuilder`; its `now()` is `strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`. It returns the text the datetime converter writes, so `where('ExpiresAt', '>', driver.clock().now())` compares stored instants as text correctly.
 8. **Text cast**: `Wrapper.Text(col)` resolves `TextWrapper`, the shared `SqlTextWrapper`: `` CAST(`col` AS TEXT) ``, qualified by the query alias when there is one. It works in `where()`, `whereIn()` and `whereNotIn()`; a sub-query in place of the value list throws `InvalidArgument`.
 9. **Limit**: `LimitQueryCompiler` is `SqliteLimitQueryCompiler`: ` LIMIT ?` for `take(n)`, ` OFFSET ?` for `skip(n)`, and ` LIMIT -1` (SQLite's "no limit") for `skip()` without `take()`.
 10. **Recursive CTEs**: the select compiler's `recursive(builder)`, mixed in from the shared `SqlWithRecursiveCompiler` (`WITH RECURSIVE recursive_cte(...) AS ( ... )`).
@@ -40,7 +40,7 @@ All registered by `SqliteOrmDriver.resolve()` in the connection's child containe
 | Set membership | `InSetStatement`, constructor `(column, values, not, tableAlias?)` | `SqliteInSetStatement` (exported) | `SqlInSetStatement` (portable `LIKE`) | Subclass `SqliteInSetStatement`, or extend `InSetStatement` from `@spinajs/orm`; implement `build()` and `clone()`. |
 | Value list | `InStatement`, constructor `(column, values, not, builder)` | `SqliteInStatement` (exported) | `SqlInStatement` (always `IN (?,...)`) | Subclass `SqliteInStatement` or `SqlInStatement`; override `listExpression(column)`, `listBinding(values)` or the `listThreshold` field. |
 | Prefix match | `StartsWithStatement`, constructor `(column, prefix, tableAlias?)` | `SqliteStartsWithStatement` (exported) | `SqlStartsWithStatement` (`LIKE ? ESCAPE '~'`, case-insensitive for ASCII on SQLite) | Subclass `SqliteStartsWithStatement`, or extend `StartsWithStatement` from `@spinajs/orm`; implement `build()` and `clone()`. |
-| Database clock | `NowExpression` | `SqliteNowExpression` (exported) | | Subclass it, or extend `NowExpression` from `@spinajs/orm`; implement `sql()`. Keep it in the converter's text format. |
+| Database clock | `ClockQueryBuilder` | `SqliteClockQueryBuilder` (exported) | | Subclass it and override `nowSql()`, `agoSql()` or `epochMillisSql()`; register it `.as(ClockQueryBuilder)` in `resolve()`. Keep `now()` in the converter's text format. |
 | Text cast | `TextWrapper` | `SqlTextWrapper` (shared) | | Subclass `SqlTextWrapper`; override `textType()`. |
 | Limit / offset | `LimitQueryCompiler` | `SqliteLimitQueryCompiler` (exported) | `SqlLimitQueryCompiler` (MySQL's `LIMIT 18446744073709551615`) | Subclass `SqliteLimitQueryCompiler`; override `compile()`. |
 | Recursive CTE | no token of its own: the select compiler's `recursive(builder)` | `SqlWithRecursiveCompiler.recursive()`, mixed into `SqlSelectQueryCompiler` | | Extend `SqlSelectQueryCompiler`, override `recursive(builder)`, register it `.as(SelectQueryCompiler)`. The `RecursiveQueryCompiler` token is deprecated and resolved by nothing. |
@@ -128,7 +128,7 @@ export class NoCaseSetsSqliteDriver extends SqliteOrmDriver {
 - `like` comparisons follow SQLite: case-insensitive for ASCII letters only.
 - `whereIn()` / `whereNotIn()` with more than 1000 strings or numbers binds the list as one JSON parameter, `` `col` IN (SELECT value FROM json_each(?)) ``, so a key list is not capped by the 32766-parameter limit. Values are converted first (a `Date` becomes ISO text, or Unix seconds for a numeric column; a `boolean` `1` / `0`); a list still holding anything else, eg. `null` or a `Buffer`, keeps one `?` per value.
 - `whereStartsWith()` is case-sensitive (`GLOB`), unlike a `like` comparison.
-- `driver.now()` is evaluated by SQLite in UTC; the process time zone does not matter.
+- `driver.clock().now()` is evaluated by SQLite in UTC; the process time zone does not matter.
 
 ## Best practices
 
@@ -181,7 +181,7 @@ export async function purgeExpiredSessions() {
   const driver = DI.resolve<OrmDriver>('OrmConnection', ['main'])!;
 
   // DELETE FROM `sessions` WHERE `ExpiresAt` <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-  return await driver.del().from('sessions').where('ExpiresAt', '<=', driver.now());
+  return await driver.del().from('sessions').where('ExpiresAt', '<=', driver.clock().now());
 }
 ```
 
