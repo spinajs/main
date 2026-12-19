@@ -48,6 +48,11 @@ const DATABASE = process.env.ORM_TEST_MYSQL_DATABASE ?? 'test';
 const CONTAINER = process.env.ORM_TEST_MYSQL_CONTAINER ?? 'spinajs-orm-test-mysql';
 
 class InfraConf extends FrameworkConfiguration {
+  // The tests are written against no package config; the file sources would load every installed @spinajs package's.
+  protected loadSources(): void {
+    this.Sources = [];
+  }
+
   public async resolve(): Promise<void> {
     await super.resolve();
 
@@ -245,7 +250,7 @@ describe('MySQL integration - orm-infra', function () {
 
   it('the telemetry registry receives pool gauges and acquire observations', async () => {
     await MysqlAutoKey.count();
-    driver().publishPoolMetrics();
+    driver().Lifecycle.publishPoolMetrics();
 
     const out = await metrics().render();
 
@@ -284,6 +289,6 @@ describe('MySQL integration - orm-infra', function () {
     await new MysqlAutoKey({ Name: 'after' }).insert();
     expect(await MysqlAutoKey.count()).to.equal(2);
 
-    expect(driver().State).to.equal(ConnectionState.Connected);
+    expect(driver().Lifecycle.State).to.equal(ConnectionState.Connected);
   });
 });

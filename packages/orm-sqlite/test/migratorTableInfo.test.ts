@@ -13,6 +13,11 @@ import { mergeArrays } from './util.js';
 const CONNECTION = 'sqlite-mti';
 
 class MigratorTableInfoConf extends FrameworkConfiguration {
+  // The tests are written against no package config; the file sources would load every installed @spinajs package's.
+  protected loadSources(): void {
+    this.Sources = [];
+  }
+
   public async resolve(): Promise<void> {
     await super.resolve();
 
@@ -125,7 +130,7 @@ describe('sqlite OrmMigrator table info re-read', function () {
 
   afterEach(async () => {
     for (const driver of connects.thisValues as SqliteOrmDriver[]) {
-      driver.stopHealthCheck();
+      driver.Lifecycle.stopHealthCheck();
       await driver.disconnect();
     }
 

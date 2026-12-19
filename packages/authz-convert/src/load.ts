@@ -94,7 +94,7 @@ class LayerSource extends BaseFileSource {
   }
 }
 
-// JsFileSource logs a broken file and goes on with {}; a converter that did so would drop keys silently.
+// Not loadJsConfigFile: a broken file is reported as a ConversionError, like every other conversion failure.
 async function loadStrict(file: string): Promise<IConfigLike> {
   try {
     if (file.endsWith('.json')) return JSON.parse(fs.readFileSync(file, 'utf-8')) as IConfigLike;

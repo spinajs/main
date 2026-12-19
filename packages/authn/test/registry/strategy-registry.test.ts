@@ -114,19 +114,26 @@ class NotAStrategy {
 
 const ALL: Class<unknown>[] = [LocalPassword, PrefixBearer, JwtBearer, PlainBearer, ThrowingBearer, RefusedConfigBearer, TruthyBearer, KeysMulti, KeysJws, NoKinds, BadKinds, NonBooleanInteractive];
 
-class RegistryTestConfiguration extends FrameworkConfiguration {
+class NoSourcesConfiguration extends FrameworkConfiguration {
+  // The tests are written against no package config; the file sources would load every installed @spinajs package's.
+  protected loadSources(): void {
+    this.Sources = [];
+  }
+}
+
+class RegistryTestConfiguration extends NoSourcesConfiguration {
   protected onLoad(): unknown {
     return { authn: { strategies: [] } };
   }
 }
 
-class ChildTestConfiguration extends FrameworkConfiguration {
+class ChildTestConfiguration extends NoSourcesConfiguration {
   protected onLoad(): unknown {
     return { authn: { strategies: [{ name: 'child', service: 'ChildOnly' }] } };
   }
 }
 
-class ChildMixedConfiguration extends FrameworkConfiguration {
+class ChildMixedConfiguration extends NoSourcesConfiguration {
   protected onLoad(): unknown {
     return {
       authn: {
@@ -219,7 +226,7 @@ describe('StrategyRegistry', function () {
     it('fails on an unknown service name with ServiceNotFound, naming the entry', async () => {
       const error = await boot([LOCAL, entry('ghost', 'NoSuchStrategy')]).catch((e: unknown) => e);
       expect(error).to.be.instanceOf(ServiceNotFound);
-      expect((error as Error).message).to.equal('authn.strategies entry "ghost": no AuthenticationStrategy is registered as service "NoSuchStrategy"');
+      expect((error as Error).message).to.match(/^authn\.strategies entry "ghost": no AuthenticationStrategy is registered as service "NoSuchStrategy" \(registered: .*"LocalPassword".*\)$/);
       expect(DI.has(StrategyRegistry)).to.equal(false);
     });
 

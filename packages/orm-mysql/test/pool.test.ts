@@ -17,7 +17,7 @@ chai.use(chaiAsPromised);
 
 class ProbeDriver extends MySqlOrmDriver {
   public probe() {
-    return this.resolvedPoolOptions();
+    return this.Lifecycle.resolvedPoolOptions();
   }
 }
 
@@ -131,7 +131,7 @@ async function fakeMySqlServer() {
 }
 
 const silenced = <T>(driver: T): T => {
-  (driver as any).Log = { info: () => undefined, warn: () => undefined, trace: () => undefined };
+  (driver as any).Log = { info: () => undefined, warn: () => undefined, debug: () => undefined, trace: () => undefined };
   return driver;
 };
 
@@ -160,7 +160,7 @@ describe('connect', function () {
 
     expect(server.clients[0].clientHelloReply.charsetNumber).to.equal(8);
     expect(server.clients[0].clientHelloReply.connectAttributes.app).to.equal('shop');
-    expect(driver.State).to.equal(ConnectionState.Connected);
+    expect(driver.Lifecycle.State).to.equal(ConnectionState.Connected);
   });
 
   it('ends the replaced pool once its borrowed connection is back', async () => {
@@ -219,7 +219,7 @@ describe('connect', function () {
       b.release();
 
       expect(server.clients.length).to.equal(2);
-      expect(driver.State).to.equal(ConnectionState.Connected);
+      expect(driver.Lifecycle.State).to.equal(ConnectionState.Connected);
 
       const dedicated = await driver.openDedicatedConnection();
       await dedicated.query('SELECT 1');

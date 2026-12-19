@@ -14,7 +14,7 @@ npm install @spinajs/orm @spinajs/orm-mysql
 
 | Feature | What it does |
 | --- | --- |
-| [MySQL driver](01-mysql-driver.md) | Connection pool, session time zone (`TimeZone`), statement execution, error mapping to `UniqueViolation` / `ConstraintViolation`, `driver.now()`, retries, health probe, pool metrics; how to override `connect()` and the retry policy. |
+| [MySQL driver](01-mysql-driver.md) | Connection pool, session time zone (`TimeZone`), statement execution, error mapping to `UniqueViolation` / `ConstraintViolation`, `driver.clock().now()`, retries, health probe, pool metrics; how to override `connect()` and the retry policy. |
 | [SSH tunnel](02-ssh-tunnel.md) | `MySqlSSHOrmDriver`: the pool over a forwarded SSH channel, one forwarded channel per pooled connection. |
 | [Transactions](03-transactions.md) | One pooled connection per transaction, savepoints, all four isolation levels, no retries inside. |
 | [Inserts and generated keys](04-inserts-and-generated-keys.md) | `LAST_INSERT_ID()`, which keys `INSERT`, `INSERT IGNORE`, `REPLACE` and `ON DUPLICATE KEY UPDATE` report, batch keys and the `auto_increment_increment` step, the response mapper. |
@@ -81,10 +81,10 @@ export async function bootstrap(): Promise<Orm> {
 | `DECIMAL` values | strings |
 | Session time zone | `TimeZone`: `UTC` by default; `UTC` or an offset is set on every connection, and a connection that cannot be pinned fails the acquire; `SYSTEM` keeps the server's zone (no `SET`) |
 | `dateTime()` / `timestamp()` columns | `DATETIME(3)` / `TIMESTAMP(3)`; a `timestamp()` without `notNull()` is written `NULL`, so it stays nullable on MySQL 5.7 |
-| `driver.now()` | `UTC_TIMESTAMP(3)` by default; `NOW(3)` with `TimeZone: 'SYSTEM'` or an offset |
+| `driver.clock().now()` | `UTC_TIMESTAMP(3)` by default; `NOW(3)` with `TimeZone: 'SYSTEM'` or an offset |
 | Duplicate key | `UniqueViolation`; NOT NULL, FK and CHECK failures `ConstraintViolation` |
 | Bind-parameter limit | `MaxBindings` `65535`; `mysql2` interpolates on the client, so `max_allowed_packet` bounds a statement |
-| `lockTableShared()` | `SELECT COUNT(*) ... FOR UPDATE` |
+| `driver.Transactions.lockTableShared()` | `SELECT COUNT(*) ... FOR UPDATE` |
 
 ## Migration lock
 

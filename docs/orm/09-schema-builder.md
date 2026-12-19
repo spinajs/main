@@ -242,7 +242,7 @@ The builder hands each drop to the `TableKeyOperations` subclass the driver regi
 
 ### Locking a table
 
-There is no schema builder for a table lock. Inside a transaction, `driver.lockTableShared(table)` keeps other writers off the table until the transaction ends; see [Shared table lock](08-transactions.md#shared-table-lock).
+There is no schema builder for a table lock. Inside a transaction, `driver.Transactions.lockTableShared(table)` keeps other writers off the table until the transaction ends; see [Shared table lock](08-transactions.md#shared-table-lock).
 
 ## Schemas
 
@@ -254,7 +254,7 @@ The schema questions and the schema DDL of a connection are methods of `driver.s
 | `tablesIn(name?)` | `Promise<ReadonlySet<string>>` | The names of the tables and views of the schema, read in one statement; the connection's default schema without a name, empty for a schema that does not exist. Runs a `TablesInQueryBuilder` with the driver's `TablesInCompiler`; throws `NotSupported` when it registers none. |
 | `schemaComment(name)` | `Promise<string \| null \| undefined>` | The comment of the schema; `null` when it has none, `undefined` when the schema does not exist. |
 | `createSchema(name, cb?)` | `CreateSchemaQueryBuilder` | Creates the schema when awaited; rejects when it exists. `cb` gets the builder: `s.comment(text)` writes the comment in the same transaction, so no session sees the schema without it. Without a comment only the schema is created. |
-| `dropSchema(name, drop)` | `DropSchemaQueryBuilder` | When awaited, in one transaction: locks the relations of the schema, waiting at most `drop.lockTimeoutMs`, checks the schema still carries `drop.comment` (`InvalidOperation` otherwise), answers `{ status: 'blocked', dependents }` when an object outside the schema depends on it, drops it, and leaves an empty schema of that name, commented `drop.tombstone`, in which every relation it held fails with `drop.refusal`. `{ status: 'busy' }` when a lock is not granted in time. Nothing is dropped on `blocked` and `busy`. Run it outside a transaction. |
+| `dropSchema(name, drop)` | `DropSchemaQueryBuilder` | When awaited, in one transaction: locks the relations of the schema, waiting at most `drop.lockTimeoutMs`, checks the schema still carries `drop.comment` (`InvalidOperation` otherwise), answers `{ status: 'blocked', dependents }` when an object outside the schema depends on it, drops it, and leaves an empty schema of that name, commented `drop.tombstone`, in which every relation it held fails with `drop.refusal`. `{ status: 'busy', hint? }` when a lock is not granted in time; `hint`, when the driver gives one, says where the database shows the work that holds the schema. Nothing is dropped on `blocked` and `busy`. Run it outside a transaction. |
 | `schemaCommentStatement(name, comment)` | `string` | The statement that gives the schema `comment`, with both quoted, for an operator to run by hand. |
 | `schemaNameRefusal(name)` | `string \| undefined` | Why the name cannot be a schema of its own on this database (a system schema, or a name the database cannot take as written), `undefined` when it can. PostgreSQL accepts only `a-z`, `0-9` and `_`, not starting with a digit, of at most 63 bytes, and refuses `pg_*`, `public` and `information_schema`. A reserved word such as `user` passes: every statement quotes the schema name. |
 
@@ -348,7 +348,7 @@ await connection.schema().dropPolicy('documents_read', 'documents').ifExists();
 ```
 
 - Values are written as literals, not bound: PostgreSQL stores the policy as text. The dialect's `LiteralQuoter` writes them, as for a view body.
-- A list of more than 1000 values cannot be written yet: PostgreSQL binds such a list as one array, which has no literal form, so the compile throws.
+- A list of more than 1000 strings or numbers, which PostgreSQL binds as one array, is written as one untyped array literal: `"role" = ANY('{"editor","viewer",...}')`. PostgreSQL takes its element type from the column, so it works against `uuid` and enum columns as the bound array does.
 - A policy whose `USING` would be empty throws `InvalidArgument` unless its command is `INSERT`, because PostgreSQL skips a policy without an expression: a restrictive policy without `USING` restricts nothing, a permissive one grants nothing. That covers a policy without any where call and where calls that add no condition (`where(undefined)`, `whereAll(() => {})`, an empty group). An `INSERT` policy has no `USING` and is written with `WITH CHECK` only.
 - A restrictive `INSERT` policy without `withCheck()` throws `InvalidArgument`: it has no `USING` to fall back to, so it would not narrow the rows the permissive policies let in. Restrictive `UPDATE` and `ALL` policies may leave out `WITH CHECK`, because PostgreSQL then checks written rows against their `USING`.
 - The builder does not check which clauses a command takes: PostgreSQL refuses `WITH CHECK` on a `SELECT` or `DELETE` policy and `USING` on an `INSERT` policy when the statement runs.

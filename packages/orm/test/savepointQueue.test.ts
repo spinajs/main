@@ -513,7 +513,7 @@ describe('OrmDriver savepoints take turns', () => {
 
   it('routes a select issued while the COMMIT is in flight to the primary, as one inside the transaction', async () => {
     const d = new LevelTxDriver();
-    const replica = { Options: { Name: 'replica', Driver: 'fake' }, State: ConnectionState.Connected, Transactions: { InScope: undefined } } as unknown as OrmDriver;
+    const replica = { Options: { Name: 'replica', Driver: 'fake' }, Lifecycle: { State: ConnectionState.Connected }, Transactions: { InScope: undefined } } as unknown as OrmDriver;
     const router = new DefaultReplicaRouter();
     router.register(d, [replica]);
     let release: () => void = () => undefined;

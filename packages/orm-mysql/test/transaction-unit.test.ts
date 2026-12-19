@@ -257,16 +257,16 @@ class ReconnectingMySqlDriver extends TestableMySqlDriver {
 
   constructor() {
     super({ Resilience: { MaxRetries: 2, RetryDelay: 1, MaxRetryDelay: 1, HealthCheckInterval: 0 } });
+    const setState = this.Lifecycle.setState.bind(this.Lifecycle);
+    this.Lifecycle.setState = (state: ConnectionState): void => {
+      setState(state);
+      this.states.push(state);
+    };
   }
 
   protected openPool(): Promise<Pool> {
     this.poolsOpened++;
     return Promise.resolve(this.Pool);
-  }
-
-  protected setState(state: ConnectionState): void {
-    super.setState(state);
-    this.states.push(state);
   }
 }
 
