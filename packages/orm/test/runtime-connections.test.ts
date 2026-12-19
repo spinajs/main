@@ -54,7 +54,7 @@ describe('connections added at run time', () => {
 
     expect(() => orm().addConnection('late', LATE)).to.throw(OrmException, 'ORM connection late already exists');
     expect(() => orm().addConnection('sqlite', LATE)).to.throw(OrmException, 'ORM connection sqlite already exists');
-    expect(() => orm().addConnection('other', { ...LATE, Driver: 'no-such-driver' })).to.throw(OrmException, 'no-such-driver');
+    expect(() => orm().addConnection('other', { ...LATE, Driver: 'no-such-driver' })).to.throw(OrmException, 'ORM connection driver no-such-driver not registered');
     // the sqlite fake of the test app is one shared object
     expect(() => orm().addConnection('other', { ...LATE, Driver: 'sqlite' })).to.throw(OrmException, 'hands out one shared instance');
     expect(() => orm().addConnection('other', { ...LATE, Replicas: [{ Filename: 'r' }] })).to.throw(OrmException, 'has no read replicas');

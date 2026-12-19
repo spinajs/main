@@ -44,7 +44,7 @@ describe('hooks configuration schema', function () {
     expect(typedPathChecks).to.be.a('function');
   });
 
-  it('accepts the __file__ marker the file sources add to a loaded root object', async () => {
+  it('accepts a __file__ marker on the root object, as a tree built by hand may carry', async () => {
     await boot({ hooks: { timeoutMs: 100, __file__: ['config/hooks.js'] } });
   });
 

@@ -119,7 +119,7 @@ describe('RLS conformance: ReBAC (postgres)', function () {
     const ctx = fakeEvaluationContext({ permissions: PERMISSION_INPUTS, conditions: new DefaultConditionCompiler() });
     const plan = await m.listPlan({ principal, permission: { name: 'doc:read' } as PermissionDef, type: 'doc', env: { ip: 'a' } }, ctx);
     if (plan.kind !== 'terms') return [];
-    const filter = planFilter({ kind: 'filter', permit: plan.permit, deny: plan.deny }, { type: 'doc', id: Wrapper.Text('id'), relation: () => undefined, ancestorTable: 'authz_resource_ancestor', now: () => db.driver.now(), from: (table, alias) => db.driver.select<unknown>().from(table, alias) }, compilers);
+    const filter = planFilter({ kind: 'filter', permit: plan.permit, deny: plan.deny }, { type: 'doc', id: Wrapper.Text('id'), relation: () => undefined, ancestorTable: 'authz_resource_ancestor', now: () => db.driver.clock().now(), from: (table, alias) => db.driver.select<unknown>().from(table, alias) }, compilers);
     if (filter.kind !== 'where') return filter.kind === 'all' ? [...DOC_IDS] : [];
     const rows = await db.driver
       .select()

@@ -16,7 +16,7 @@
    3. `SELECT *` from the model's table, aliased `$<table>`, `WHERE <queryField or primary key> = <value>`.
    4. **Parent scoping**: for every `belongsTo` relation whose name matches a key of `Payload.Param.Args` (case-insensitive, optionally `_`-prefixed), it adds `WHERE <foreign key> = <that value>`. A matching key with an empty value throws `InvalidArgument`.
    5. `populate(options.include)` when set.
-   6. Unless `noInclude`, `populate()` of `Payload.Query.Args.include` or `_include`.
+   6. Unless `noInclude`, `populate()` of `Payload.Query.Args.include` or `_include`. A model that marks relations `@Includable` accepts only those and answers `400` for any other; see [Lists and includes](12-lists-and-includes.md).
    7. `firstOrThrow(new OrmNotFoundException('Resource not found'))`.
 6. The row becomes the argument. `FromDbModel` does not validate it against a schema and does not run `ArgInputFilter`s.
 
@@ -89,6 +89,7 @@ Complete replacement samples are in [Custom route arguments and hydrators](08-cu
 | Url parameter missing | `InvalidArgument` | `400` |
 | Composite key without `queryField` | `BadRequest` | `400` |
 | Parent relation key empty | `InvalidArgument` | `400` |
+| `include` names a relation outside the model's `@Includable` relations | `InvalidArgument` | `400` |
 | `@AsModel` with empty body | `BadRequest` | `400` |
 | `@AsModel` body fails the model schema | `ValidationFailed` | `400` |
 | Body relation value of the wrong shape | `InvalidArgument` | `400` |

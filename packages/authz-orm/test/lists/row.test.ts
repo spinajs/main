@@ -57,6 +57,6 @@ describe('the plan term contract and planRow()', function () {
     expect(rows.map((r) => Number(r.id))).to.deep.equal([2]);
     expect((row.from('authz_assignment', 'authz_s').toDB() as ICompilerOutput).expression).to.equal('SELECT * FROM `authz_assignment` as `authz_s`');
     expect(row.now()).to.be.instanceOf(RawQuery);
-    expect(row.now().Query).to.equal(db.driver().now().Query);
+    expect(row.now().Query).to.equal(db.driver().clock().now().Query);
   });
 });

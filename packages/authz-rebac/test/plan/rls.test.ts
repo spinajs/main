@@ -99,7 +99,7 @@ describe('authz-rebac: rebac.rls, the ReBAC list plan for any principal', functi
     const plan = await world.model.listPlan({ principal: userPrincipal(who), permission: def('doc:read'), type: 'doc' }, world.context());
     if (plan.kind === 'abstain') return [];
     if (plan.kind !== 'terms') throw new Error(`unexpected ${plan.kind}`);
-    const row: PlanRow = { type: 'doc', id: Wrapper.Text('id'), relation: () => undefined, ancestorTable: 'authz_resource_ancestor', now: () => db.driver.now(), from: (table, alias) => db.driver.select<unknown>().from(table, alias) };
+    const row: PlanRow = { type: 'doc', id: Wrapper.Text('id'), relation: () => undefined, ancestorTable: 'authz_resource_ancestor', now: () => db.driver.clock().now(), from: (table, alias) => db.driver.select<unknown>().from(table, alias) };
     const rows = await db.driver
       .select()
       .select('id')

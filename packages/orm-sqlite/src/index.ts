@@ -23,6 +23,7 @@ export * from './explain.js';
 export * from './table-key-operations.js';
 export * from './catalog-reader.js';
 export * from './transactions.js';
+export { SqliteClockQueryCompiler } from './clock.js';
 
 // Union of all three sides: AlterColumnQueryCompiler is master's, and is registered below;
 // IsolationLevel / ITransactionContext / ITransactionOptions are the transaction contract from
@@ -36,7 +37,8 @@ export { SQLITE_SQL_DIALECT } from './sql-dialect.js';
 import sqlite3 from 'sqlite3';
 import { BacktickIdentifierQuoter, SqlAlterTableQueryCompiler, escapeIdentifier, SqlDriver, SqlLiteralQuoter, UnsupportedEventQueryCompiler, UnsupportedDropEventQueryCompiler } from '@spinajs/orm-sql';
 import { Injectable, NewInstance } from '@spinajs/di';
-import { SqlLiteJoinStatement, SqliteInSetStatement, SqliteInStatement, SqliteNowExpression, SqliteStartsWithStatement } from './statements.js';
+import { SqlLiteJoinStatement, SqliteInSetStatement, SqliteInStatement, SqliteStartsWithStatement } from './statements.js';
+import { SqliteClockQueryCompiler } from './clock.js';
 import { mapSqliteError } from './errors.js';
 import { format } from '@spinajs/configuration';
 import { SqlLiteDefaultValueBuilder } from './builders.js';
@@ -207,7 +209,7 @@ export class SqliteOrmDriver extends SqlDriver {
       throw new Error('cannot execute sqlite statement, no db connection avaible');
     }
 
-    return this.withReconnect(() => this._executeOnDbOnce(this.handleFor(queryContext), stmt, params, queryContext));
+    return this.retryWhileBusy(() => this._executeOnDbOnce(this.handleFor(queryContext), stmt, params, queryContext));
   }
 
   /**
@@ -215,8 +217,8 @@ export class SqliteOrmDriver extends SqlDriver {
    * connection to the file. A retry therefore waits and runs again on the same handle instead
    * of reopening the database, which for `:memory:` would throw the database away.
    */
-  protected async withReconnect<R>(operation: () => Promise<R>): Promise<R> {
-    const { MaxRetries, RetryDelay, MaxRetryDelay } = this.resolvedResilienceOptions();
+  private async retryWhileBusy<R>(operation: () => Promise<R>): Promise<R> {
+    const { MaxRetries, RetryDelay, MaxRetryDelay } = this.Lifecycle.resolvedResilienceOptions();
 
     for (let attempt = 0; ; attempt++) {
       try {
@@ -231,7 +233,7 @@ export class SqliteOrmDriver extends SqlDriver {
     }
   }
 
-  protected isRetryableError(err: unknown): boolean {
+  public isRetryableError(err: unknown): boolean {
     // replaying one statement of a transaction that hit a lock is not safe; the caller rolls back
     if (this.Transactions.Current) {
       return false;
@@ -380,7 +382,7 @@ export class SqliteOrmDriver extends SqlDriver {
 
   public supportedFeatures(): ISupportedFeature {
     // a second BEGIN on the one writer handle fails, so the core queues outermost transactions
-    return { events: false, insertReturning: true, nativeJson: false, concurrentTransactions: false, streaming: this.ReadPool.length > 0 && this._walJournal, tableIndexes: true, tableForeignKeys: true, foreignKeyEnforcement: true };
+    return { events: false, insertReturning: true, nativeJson: false, concurrentTransactions: false, streaming: this.ReadPool.length > 0 && this._walJournal, upsertGuard: true, tableIndexes: true, tableForeignKeys: true, foreignKeyEnforcement: true };
   }
 
   public async explain(sql: string, bindings: unknown[], rawSql = true): Promise<QueryPlan> {
@@ -440,7 +442,7 @@ export class SqliteOrmDriver extends SqlDriver {
     this._walJournal = await new Promise<boolean>((resolve) => this.Db.get('PRAGMA journal_mode', (err: unknown, row?: { journal_mode?: string }) => resolve(!err && row?.journal_mode === 'wal')));
     await this.openReadPool(filename);
     this.warnAboutUnseenDatabase();
-    this.setState(ConnectionState.Connected);
+    this.Lifecycle.setState(ConnectionState.Connected);
 
     return this;
   }
@@ -465,7 +467,7 @@ export class SqliteOrmDriver extends SqlDriver {
    * is fully usable on the writer alone.
    */
   protected async openReadPool(filename: string): Promise<void> {
-    const max = this.resolvedPoolOptions().Max;
+    const max = this.Lifecycle.resolvedPoolOptions().Max;
     const normalized = filename.trim();
 
     await this.closeReadPool();
@@ -505,8 +507,8 @@ export class SqliteOrmDriver extends SqlDriver {
   }
 
   public async disconnect(): Promise<OrmDriver> {
-    this.stopHealthCheck();
-    this.setState(ConnectionState.Disconnected);
+    this.Lifecycle.stopHealthCheck();
+    this.Lifecycle.setState(ConnectionState.Disconnected);
 
     await this.closeReadPool();
 
@@ -542,7 +544,7 @@ export class SqliteOrmDriver extends SqlDriver {
     this.Container.register(SqliteTablesInCompiler).as(TablesInCompiler);
     this.Container.register(SqlLiteDefaultValueBuilder).as(DefaultValueBuilder);
     this.Container.register(SqliteDatetimeValueConverter).as(DatetimeValueConverter);
-    this.Container.register(SqliteNowExpression).as(NowExpression);
+    this.Container.register(SqliteClockQueryCompiler).as(ClockQueryCompiler);
     this.Container.register(SqliteTruncateTableQueryCompiler).as(TruncateTableQueryCompiler);
     this.Container.register(SqliteTableKeyOperations).as(TableKeyOperations);
     this.Container.register(SqliteCatalogReader).as(CatalogReader);

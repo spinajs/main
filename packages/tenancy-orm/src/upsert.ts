@@ -1,43 +1,16 @@
 import { NotSupported } from '@spinajs/exceptions';
-import { IdentifierQuoter, RawQuery, sqlDialectOf } from '@spinajs/orm';
-import type { InsertQueryBuilder, SelectQueryBuilder, SqlDialectProfile } from '@spinajs/orm';
+import type { InsertQueryBuilder, RawQuery, SelectQueryBuilder } from '@spinajs/orm';
 import { TenantMismatch } from '@spinajs/tenancy';
 
 import type { TenantModelEntry } from './tenant-models.js';
 
 const insertInto = (entry: TenantModelEntry): string => `tenancy-orm: insert into ${entry.table}`;
 
-const isClass = (value: unknown): value is abstract new (...args: never[]) => unknown => typeof value === 'function';
-
-function grammarOf(query: InsertQueryBuilder): SqlDialectProfile['grammar'] | undefined {
-  const driver: unknown = query.Driver.constructor;
-  return isClass(driver) ? sqlDialectOf(driver)?.grammar : undefined;
-}
-
-/**
- * The update half of an upsert as it applies only to a conflicting row of the written row's tenant: a row of another
- * tenant keeps every column. Undefined where the dialect gives no per-column access to the written row.
- */
-function guardedUpdate(query: InsertQueryBuilder, columns: readonly string[], entry: TenantModelEntry): RawQuery[] | undefined {
-  const q = (name: string): string => query.Container.resolve(IdentifierQuoter).quote(name);
-  const table = q(query.TableAlias ?? query.Table);
-  const tenant = q(entry.column);
-  const grammar = grammarOf(query);
-  if (grammar === 'Sqlite' || grammar === 'PostgresQL') {
-    return columns.map((c) => RawQuery.create(`${q(c)} = CASE WHEN ${table}.${tenant} = excluded.${tenant} THEN excluded.${q(c)} ELSE ${table}.${q(c)} END`));
-  }
-  if (grammar === 'MySQL') {
-    // MySQL assigns left to right, so the tenant column itself is never assigned: each IF reads the stored tenant.
-    return columns.map((c) => RawQuery.create(`${q(c)} = IF(${tenant} = VALUES(${tenant}), VALUES(${q(c)}), ${q(c)})`));
-  }
-  return undefined;
-}
-
 /**
  * Across tenants an upsert must not move or overwrite a row of another tenant: a conflicting row that belongs to another
- * tenant than the written row is refused before the write, and the update half is rewritten to leave such a row as it
- * is (a row of another tenant written between the read and the statement). A replace deletes the conflicting row and
- * cannot be confined.
+ * tenant than the written row is refused before the write, and the update half is guarded by the tenant column, so a row
+ * of another tenant written between the read and the statement keeps every column. A replace deletes the conflicting row
+ * and cannot be confined.
  */
 export function keepUpsertInItsTenant(query: InsertQueryBuilder, entry: TenantModelEntry): Promise<void> | undefined {
   const what = insertInto(entry);
@@ -51,12 +24,10 @@ export function keepUpsertInItsTenant(query: InsertQueryBuilder, entry: TenantMo
   if (columns.length !== updates.length) {
     throw new NotSupported(`${what} with onDuplicate() across tenants updates a raw expression, which cannot be kept to the written row's tenant; name the columns`);
   }
-  const guarded = guardedUpdate(query, columns.filter((c) => c !== entry.column), entry);
-  if (guarded === undefined) {
-    throw new NotSupported(`${what} with onDuplicate() across tenants could change a row of another tenant, and this database's upsert cannot be kept to the written row's tenant; update the row inside its tenant`);
+  if (query.Driver.supportedFeatures().upsertGuard !== true) {
+    throw new NotSupported(`${what} with onDuplicate() across tenants could change a row of another tenant, and this driver's upsert cannot be kept to the written row's tenant; update the row inside its tenant`);
   }
-  // Raw from here on: a second pass of this builder through the middleware would be refused as a raw expression (no path does that today).
-  duplicate.update(guarded);
+  duplicate.update(columns.filter((c) => c !== entry.column)).whenSame(entry.column);
   return refuseOtherTenantsConflict(query, duplicate.getColumn(), entry);
 }
 
