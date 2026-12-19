@@ -246,7 +246,7 @@ export class ConnectionLifecycle {
       }
     }
 
-    this.setState(ConnectionState.Disconnected);
+    this.setState(ConnectionState.Disconnected, true);
     throw lastError;
   }
 

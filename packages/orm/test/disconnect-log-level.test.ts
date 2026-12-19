@@ -3,7 +3,7 @@ import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
 import * as sinon from 'sinon';
 // the index first: importing driver.js on its own hits an import cycle
-import { Builder, ConnectionState, IColumnDescriptor, ISupportedFeature, ITransactionContext, OrmDriver } from '../src/index.js';
+import { Builder, ConnectionState, ISupportedFeature, ITransactionContext, OrmDriver } from '../src/index.js';
 
 const expect = chai.expect;
 chai.use(chaiAsPromised);
@@ -19,13 +19,13 @@ class StateDriver extends OrmDriver {
   }
 
   public async connect(): Promise<OrmDriver> {
-    this.setState(ConnectionState.Connected);
+    this.Lifecycle.setState(ConnectionState.Connected);
     return this;
   }
 
   public async disconnect(): Promise<OrmDriver> {
-    this.stopHealthCheck();
-    this.setState(ConnectionState.Disconnected);
+    this.Lifecycle.stopHealthCheck();
+    this.Lifecycle.setState(ConnectionState.Disconnected);
     return this;
   }
 
@@ -33,12 +33,8 @@ class StateDriver extends OrmDriver {
     return { events: false, insertReturning: false };
   }
 
-  public tableInfo(_name: string): Promise<IColumnDescriptor[]> {
-    return Promise.resolve([]);
-  }
-
   public runOnDeadTransport() {
-    return this.withReconnect(async () => {
+    return this.Lifecycle.withReconnect(async () => {
       const err = new Error('transport down') as Error & { code: string };
       err.code = 'ECONNRESET';
       throw err;
