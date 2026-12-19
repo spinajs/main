@@ -4,7 +4,7 @@ import { ModelToSqlConverter, ObjectToSqlConverter } from './interfaces.js';
 import type { IDriverOptions, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions } from './interfaces.js';
 import { SyncService, DI, Container, Autoinject } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { UpdateQueryBuilder, SelectQueryBuilder, IndexQueryBuilder, DeleteQueryBuilder, InsertQueryBuilder, SchemaQueryBuilder, TruncateTableQueryBuilder, ClockQueryBuilder, SchemaExistsQueryBuilder, TablesInQueryBuilder } from './builders.js';
+import { UpdateQueryBuilder, SelectQueryBuilder, IndexQueryBuilder, DeleteQueryBuilder, InsertQueryBuilder, SchemaQueryBuilder, TruncateTableQueryBuilder, ClockQueryBuilder } from './builders.js';
 import type { Builder } from './builders.js';
 import { Int64ValueConverter, JsonValueConverter, StandardModelToSqlConverter, StandardObjectToSqlConverter, UniversalValueConverter, UuidConverter } from './converters.js';
 import { NotSupported } from '@spinajs/exceptions';
