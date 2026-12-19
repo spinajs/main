@@ -14,6 +14,7 @@ chai.use(chaiAsPromised);
 
 const OPS = `tl02b3_${process.pid}_ops`;
 const OTHER = `tl02b3_${process.pid}_other`;
+const BARE = `tl02b3_${process.pid}_bare`;
 
 /** Throws after the tombstone was written, inside the drop's transaction. */
 class FailsAfterTombstone extends PostgresSchemaOperations {
@@ -51,7 +52,7 @@ describe('postgres schema operations of the driver (integration)', function () {
   });
 
   beforeEach(async () => {
-    await suite.driver.createSchema(OPS, 'live mark');
+    await suite.driver.schema().createSchema(OPS, (s) => s.comment('live mark'));
     await sql(`CREATE TABLE ${OPS}.doc (id int PRIMARY KEY, title text)`);
     await sql(`INSERT INTO ${OPS}.doc VALUES (1, 'kept')`, QueryContext.Insert);
     await sql(`CREATE SCHEMA ${OTHER}`);
@@ -60,45 +61,53 @@ describe('postgres schema operations of the driver (integration)', function () {
   afterEach(async () => {
     await sql(`DROP SCHEMA IF EXISTS ${OTHER} CASCADE`);
     await sql(`DROP SCHEMA IF EXISTS ${OPS} CASCADE`);
+    await sql(`DROP SCHEMA IF EXISTS ${BARE} CASCADE`);
   });
 
   it('creates a schema with its comment, reads the comment, and refuses to create it twice', async () => {
-    expect(await suite.driver.schemaComment(OPS)).to.equal('live mark');
-    expect(await suite.driver.schemaComment(OTHER)).to.equal(null);
-    expect(await suite.driver.schemaComment(`tl02b3_${process.pid}_missing`)).to.equal(undefined);
-    await expect(suite.driver.createSchema(OPS, 'second')).to.be.rejected;
-    expect(await suite.driver.schemaComment(OPS)).to.equal('live mark');
+    expect(await suite.driver.schema().schemaComment(OPS)).to.equal('live mark');
+    expect(await suite.driver.schema().schemaComment(OTHER)).to.equal(null);
+    expect(await suite.driver.schema().schemaComment(`tl02b3_${process.pid}_missing`)).to.equal(undefined);
+    await expect(suite.driver.schema().createSchema(OPS, (s) => s.comment('second')).execute()).to.be.rejected;
+    expect(await suite.driver.schema().schemaComment(OPS)).to.equal('live mark');
+  });
+
+  it('creates a schema without a comment', async () => {
+    await suite.driver.schema().createSchema(BARE);
+    expect(await suite.driver.schema().schemaExists(BARE)).to.equal(true);
+    expect(await suite.driver.schema().schemaComment(BARE)).to.equal(null);
+    await expect(suite.driver.schema().createSchema(BARE).execute()).to.be.rejected;
   });
 
   it('refuses a schema name outside a-z, 0-9 and _, a name over 63 bytes and a system or default schema, and accepts a reserved word', () => {
-    expect(suite.driver.schemaNameRefusal('t_acme')).to.equal(undefined);
-    expect(suite.driver.schemaNameRefusal('_x')).to.equal(undefined);
-    expect(suite.driver.schemaNameRefusal('a'.repeat(63))).to.equal(undefined);
+    expect(suite.driver.schema().schemaNameRefusal('t_acme')).to.equal(undefined);
+    expect(suite.driver.schema().schemaNameRefusal('_x')).to.equal(undefined);
+    expect(suite.driver.schema().schemaNameRefusal('a'.repeat(63))).to.equal(undefined);
     // every statement quotes the name, so a keyword is a name like any other
-    expect(suite.driver.schemaNameRefusal('user')).to.equal(undefined);
+    expect(suite.driver.schema().schemaNameRefusal('user')).to.equal(undefined);
     for (const name of ['Acme', 'acme-eu', '1acme', '', 'a'.repeat(64), 'caf\u00e9']) {
-      expect(suite.driver.schemaNameRefusal(name), name).to.include('at most 63 bytes');
+      expect(suite.driver.schema().schemaNameRefusal(name), name).to.include('at most 63 bytes');
     }
-    expect(suite.driver.schemaNameRefusal('pg_acme')).to.include('reserved for system schemas');
-    expect(suite.driver.schemaNameRefusal('public')).to.include('PostgreSQL makes itself');
-    expect(suite.driver.schemaNameRefusal('information_schema')).to.include('PostgreSQL makes itself');
+    expect(suite.driver.schema().schemaNameRefusal('pg_acme')).to.include('reserved for system schemas');
+    expect(suite.driver.schema().schemaNameRefusal('public')).to.include('PostgreSQL makes itself');
+    expect(suite.driver.schema().schemaNameRefusal('information_schema')).to.include('PostgreSQL makes itself');
   });
 
   it('writes a comment statement that quotes the name and the text', async () => {
-    const statement = suite.driver.schemaCommentStatement(OTHER, "it's ours");
+    const statement = suite.driver.schema().schemaCommentStatement(OTHER, "it's ours");
     expect(statement).to.equal(`COMMENT ON SCHEMA "${OTHER}" IS 'it''s ours'`);
     await sql(statement);
-    expect(await suite.driver.schemaComment(OTHER)).to.equal("it's ours");
+    expect(await suite.driver.schema().schemaComment(OTHER)).to.equal("it's ours");
   });
 
   it('drops the schema and leaves a tombstone over every relation it held', async () => {
     await sql(`CREATE VIEW ${OPS}.doc_titles AS SELECT title FROM ${OPS}.doc`);
     await sql(`CREATE SEQUENCE ${OPS}.counter`);
 
-    expect(await suite.driver.dropSchema(OPS, drop())).to.deep.equal({ status: 'dropped' });
+    expect(await suite.driver.schema().dropSchema(OPS, drop())).to.deep.equal({ status: 'dropped' });
 
-    expect(await suite.driver.schemaComment(OPS)).to.equal('dropped mark');
-    expect([...(await suite.driver.tablesIn(OPS))].sort()).to.deep.equal(['counter', 'doc', 'doc_titles']);
+    expect(await suite.driver.schema().schemaComment(OPS)).to.equal('dropped mark');
+    expect([...(await suite.driver.schema().tablesIn(OPS))].sort()).to.deep.equal(['counter', 'doc', 'doc_titles']);
     for (const relation of ['doc', 'doc_titles']) {
       await expect(sql(`SELECT * FROM ${OPS}.${relation}`, QueryContext.Select)).to.be.rejectedWith(Error, `it's gone: 100% of ${OPS}`);
     }
@@ -113,7 +122,7 @@ describe('postgres schema operations of the driver (integration)', function () {
     await sql(`CREATE TABLE ${OTHER}.doc (id int)`);
     await sql(`GRANT USAGE ON SCHEMA ${OTHER} TO ${role}`);
     await sql(`GRANT SELECT ON ${OTHER}.doc TO ${role}`);
-    expect(await suite.driver.dropSchema(OPS, drop())).to.deep.equal({ status: 'dropped' });
+    expect(await suite.driver.schema().dropSchema(OPS, drop())).to.deep.equal({ status: 'dropped' });
     try {
       await expect(
         suite.driver.transaction(async (tx) => {
@@ -131,30 +140,30 @@ describe('postgres schema operations of the driver (integration)', function () {
   it('drops nothing while an object outside the schema depends on it, and names the object', async () => {
     await sql(`CREATE VIEW ${OTHER}.doc_report AS SELECT title FROM ${OPS}.doc`);
 
-    const result = await suite.driver.dropSchema(OPS, drop());
+    const result = await suite.driver.schema().dropSchema(OPS, drop());
 
     expect(result.status).to.equal('blocked');
     expect(result.status === 'blocked' ? result.dependents.join('\n') : '').to.include('doc_report');
     expect(await sql(`SELECT title FROM ${OTHER}.doc_report`, QueryContext.Select)).to.deep.equal([{ title: 'kept' }]);
-    expect(await suite.driver.schemaComment(OPS)).to.equal('live mark');
+    expect(await suite.driver.schema().schemaComment(OPS)).to.equal('live mark');
   });
 
   it('refuses the drop when the schema carries another comment once its relations are locked', async () => {
-    await expect(suite.driver.dropSchema(OPS, drop({ comment: 'another mark' }))).to.be.rejectedWith(InvalidOperation, `the comment of schema ${OPS} changed before it was dropped`);
+    await expect(suite.driver.schema().dropSchema(OPS, drop({ comment: 'another mark' })).execute()).to.be.rejectedWith(InvalidOperation, `the comment of schema ${OPS} changed before it was dropped`);
     expect(await sql(`SELECT title FROM ${OPS}.doc`, QueryContext.Select)).to.deep.equal([{ title: 'kept' }]);
   });
 
   it('refuses a lock timeout that is not a whole number of milliseconds above 0', async () => {
     for (const lockTimeoutMs of [0, -1, 1.5, Number.NaN]) {
-      await expect(suite.driver.dropSchema(OPS, drop({ lockTimeoutMs }))).to.be.rejectedWith(InvalidArgument, 'the lock timeout of a schema drop');
+      await expect(suite.driver.schema().dropSchema(OPS, drop({ lockTimeoutMs })).execute()).to.be.rejectedWith(InvalidArgument, 'the lock timeout of a schema drop');
     }
-    expect(await suite.driver.schemaComment(OPS)).to.equal('live mark');
+    expect(await suite.driver.schema().schemaComment(OPS)).to.equal('live mark');
   });
 
   it('drops, writes the tombstone and checks the comment in one transaction: a failure at the end keeps the schema, its data and its comment', async () => {
     await expect(new FailsAfterTombstone(suite.driver).drop(OPS, drop())).to.be.rejectedWith(Error, 'failed after the tombstone');
 
-    expect(await suite.driver.schemaComment(OPS)).to.equal('live mark');
+    expect(await suite.driver.schema().schemaComment(OPS)).to.equal('live mark');
     expect(await sql(`SELECT title FROM ${OPS}.doc`, QueryContext.Select)).to.deep.equal([{ title: 'kept' }]);
   });
 
@@ -183,12 +192,12 @@ describe('postgres schema operations of the driver (integration)', function () {
       const holder = holderOf();
       await holder.transaction(async () => {
         await holder.executeOnDb(`SELECT count(*) FROM ${OPS}.doc`, [], QueryContext.Select);
-        expect(await suite.driver.dropSchema(OPS, drop({ lockTimeoutMs: 300 }))).to.deep.equal({ status: 'busy' });
+        expect(await suite.driver.schema().dropSchema(OPS, drop({ lockTimeoutMs: 300 }))).to.deep.equal({ status: 'busy' });
       });
 
-      expect(await suite.driver.schemaComment(OPS)).to.equal('live mark');
+      expect(await suite.driver.schema().schemaComment(OPS)).to.equal('live mark');
       expect(await sql(`SELECT title FROM ${OPS}.doc`, QueryContext.Select)).to.deep.equal([{ title: 'kept' }]);
-      expect(await suite.driver.dropSchema(OPS, drop({ lockTimeoutMs: 300 }))).to.deep.equal({ status: 'dropped' });
+      expect(await suite.driver.schema().dropSchema(OPS, drop({ lockTimeoutMs: 300 }))).to.deep.equal({ status: 'dropped' });
     });
 
     // LOCK TABLE cannot take a sequence, so this holder passes the LOCK and makes the DROP itself wait.
@@ -197,10 +206,10 @@ describe('postgres schema operations of the driver (integration)', function () {
       const holder = holderOf();
       await holder.transaction(async () => {
         await holder.executeOnDb(`SELECT nextval('${OPS}.counter')`, [], QueryContext.Select);
-        expect(await suite.driver.dropSchema(OPS, drop({ lockTimeoutMs: 300 }))).to.deep.equal({ status: 'busy' });
+        expect(await suite.driver.schema().dropSchema(OPS, drop({ lockTimeoutMs: 300 }))).to.deep.equal({ status: 'busy' });
       });
 
-      expect(await suite.driver.schemaComment(OPS)).to.equal('live mark');
+      expect(await suite.driver.schema().schemaComment(OPS)).to.equal('live mark');
     });
   });
 });
