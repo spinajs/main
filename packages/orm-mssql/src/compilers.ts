@@ -4,7 +4,8 @@ import { TableExistsCompiler, TableExistsQueryBuilder, ICompilerOutput, ColumnQu
 import type { IColumnDescriptor } from '@spinajs/orm';
 import { SqlColumnQueryCompiler, SqlDeleteQueryCompiler, SqlSelectQueryCompiler, SqlInsertQueryCompiler, SqlLimitQueryCompiler, SqlOrderByQueryCompiler, SqlTableQueryCompiler, SqlOnDuplicateQueryCompiler, assertCharsetName, SqlCreateViewQueryCompiler, SqlDefaultValueBuilder, SqlAlterTableQueryCompiler, SqlAlterColumnQueryCompiler } from '@spinajs/orm-sql';
 import _ from 'lodash';
-import { connectionSchema, MsSqlNowExpression, msSqlTableName, otherCatalog, schemaPredicate } from './statements.js';
+import { MSSQL_NOW_SQL } from './clock.js';
+import { connectionSchema, msSqlTableName, otherCatalog, schemaPredicate } from './statements.js';
 import { outputKeys } from './inserted-keys.js';
 import { toNamedParameters } from './named-parameters.js';
 
@@ -427,7 +428,7 @@ export class MsSqlDefaultValueBuilder<T> extends SqlDefaultValueBuilder<T> {
   }
 
   public dateTime(): T {
-    this.Query = RawQuery.create(new MsSqlNowExpression().sql());
+    this.Query = RawQuery.create(MSSQL_NOW_SQL);
     return this.Owner;
   }
 }
