@@ -144,7 +144,7 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
    * under session settings: they are transaction-local, and a cursor runs outside one.
    */
   public async canStreamNatively(): Promise<boolean> {
-    const opening = this.opened();
+    const opening = this.Lifecycle.opened();
     if (opening !== undefined) {
       await opening;
     }

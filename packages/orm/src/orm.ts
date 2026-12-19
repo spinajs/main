@@ -653,7 +653,7 @@ export class Orm extends AsyncService {
 
       // a connection that was healthy at boot says nothing about one whose server has since
       // restarted, so the probe keeps running for the lifetime of the connection
-      driver.startHealthCheck();
+      driver.Lifecycle.startHealthCheck();
       await this.createReplicas(c, driver);
       this.Log.success({ connection: c.Name, parameters }, 'Created ORM connection ${connection} with parameters ${parameters}');
     }
@@ -736,7 +736,7 @@ export class Orm extends AsyncService {
       });
     }
 
-    driver.deferConnect(lifetime.prepare);
+    driver.Lifecycle.deferConnect(lifetime.prepare);
     this.Connections.set(name, driver);
     this.Runtime.set(name, { driver, idleCloseMs: lifetime.idleCloseMs, capped: lifetime.maxOpen !== undefined });
     this.armIdleSweep(lifetime.idleCloseMs);
@@ -755,7 +755,7 @@ export class Orm extends AsyncService {
 
     this.Runtime.delete(name);
     this.Connections.delete(name);
-    return entry.driver.retire();
+    return entry.driver.Lifecycle.retire();
   }
 
   /** Closes the run-time connections idle for their `idleCloseMs` and resolves with their names. Runs on a timer of the Orm. */
@@ -763,7 +763,7 @@ export class Orm extends AsyncService {
     const closed: string[] = [];
 
     for (const [name, entry] of [...this.Runtime]) {
-      if (entry.idleCloseMs !== undefined && entry.idleCloseMs > 0 && (await entry.driver.closeIfIdle(entry.idleCloseMs, now))) {
+      if (entry.idleCloseMs !== undefined && entry.idleCloseMs > 0 && (await entry.driver.Lifecycle.closeIfIdle(entry.idleCloseMs, now))) {
         closed.push(name);
       }
     }
@@ -782,7 +782,7 @@ export class Orm extends AsyncService {
     }
 
     const excess = capped.length - maxOpen + 1;
-    const idle = capped.filter(([, entry]) => entry.driver.Idle).sort(([, a], [, b]) => a.driver.LastUse - b.driver.LastUse);
+    const idle = capped.filter(([, entry]) => entry.driver.Lifecycle.Idle).sort(([, a], [, b]) => a.driver.Lifecycle.LastUse - b.driver.Lifecycle.LastUse);
 
     if (idle.length < excess) {
       throw new RuntimeConnectionLimit(`ORM connection ${name} would be one more than the at most ${maxOpen} connections added at run time, and none of them is idle`);
@@ -820,7 +820,7 @@ export class Orm extends AsyncService {
         this.Log.warn({ error: err, connection: options.Name }, 'Read replica ${connection} is unreachable at boot; its selects go to the primary until it answers');
       }
 
-      driver.startHealthCheck();
+      driver.Lifecycle.startHealthCheck();
       replicas.push(driver);
     }
 
@@ -861,7 +861,7 @@ export class Orm extends AsyncService {
     }
 
     for (const [, value] of this.Connections) {
-      value.stopHealthCheck();
+      value.Lifecycle.stopHealthCheck();
       await value.disconnect();
       value.Transactions.releaseStorage();
     }
@@ -869,7 +869,7 @@ export class Orm extends AsyncService {
     // an Orm made without its constructor (test doubles) has no Replicas map
     for (const replicas of this.Replicas?.values() ?? []) {
       for (const replica of replicas) {
-        replica.stopHealthCheck();
+        replica.Lifecycle.stopHealthCheck();
         await replica.disconnect();
         replica.Transactions.releaseStorage();
       }
