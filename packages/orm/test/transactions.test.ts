@@ -128,8 +128,15 @@ describe('Transactions', () => {
   it('runs schemaChange() as a plain transaction of the driver', async () => {
     const d = new RecordingDriver();
     const transaction = sinon.spy(d, 'transaction');
+    let inside: boolean | undefined;
 
-    expect(await d.Transactions.schemaChange(async () => 'changed')).to.equal('changed');
+    const result = await d.Transactions.schemaChange(async () => {
+      inside = d.Transactions.Current !== undefined;
+      return 'changed';
+    });
+
+    expect(result).to.equal('changed');
+    expect(inside).to.equal(true);
     expect(transaction.calledOnce).to.equal(true);
     expect(d.calls).to.deep.equal(['begin', 'commit', 'dispose']);
   });
