@@ -26,7 +26,7 @@ function parseSqliteDefault(sql: unknown): unknown {
 }
 
 @NewInstance()
-export class SqliteCatalogReader extends CatalogReader<SqliteOrmDriver> {
+export class SqliteCatalogReader<D extends SqliteOrmDriver = SqliteOrmDriver> extends CatalogReader<D> {
   public async tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
     // The map is cached by `Orm.registerDefaultConverters()`; a driver used without a booted Orm ( a bare
     // MigrationRunner's `ensureStorage()` probe, a driver resolved on its own ) has none. An empty map degrades as an
