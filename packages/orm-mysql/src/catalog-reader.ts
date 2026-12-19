@@ -46,7 +46,7 @@ export function parseColumnDefault(raw: string | null | undefined, dataType: str
 }
 
 @NewInstance()
-export class MySqlCatalogReader extends CatalogReader<MySqlOrmDriver> {
+export class MySqlCatalogReader<D extends MySqlOrmDriver = MySqlOrmDriver> extends CatalogReader<D> {
   public async tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
     const dbSchema = schema ?? this.driver.Options.Database;
 
