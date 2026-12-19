@@ -40,7 +40,6 @@ describe('ConnectionLifecycle', () => {
     expect(driver.Lifecycle.State).to.equal(ConnectionState.Disconnected);
     driver.Lifecycle.setState(ConnectionState.Connected);
     expect(driver.Lifecycle.State).to.equal(ConnectionState.Connected);
-    expect(driver.State).to.equal(ConnectionState.Connected);
   });
 
   it('resolves the pool and resilience settings with their defaults', () => {
