@@ -1,6 +1,8 @@
 import { NotSupported } from '@spinajs/exceptions';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { SqliteSqlExpressions } from './expressions.js';
 import { createTableParts, definedColumn, modifiedDefinition } from './rebuild.js';
+import { SqliteTableKeyOperations } from './table-key-operations.js';
 import { SqliteTableExistsCompiler, SqliteSchemaExistsCompiler, SqliteTablesInCompiler, SqliteColumnCompiler, SqliteTableQueryCompiler, SqliteOrderByCompiler, SqliteOnDuplicateQueryCompiler, SqliteInsertQueryCompiler, SqliteTruncateTableQueryCompiler, SqliteAlterColumnQueryCompiler, SqliteCreateDatabaseQueryCompiler, SqliteDropDatabaseQueryCompiler, SqliteCreateViewCompiler, SqliteLimitQueryCompiler, SqliteIndexQueryCompiler, SqliteTableCloneQueryCompiler } from './compilers.js';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /* eslint-disable @typescript-eslint/no-unsafe-argument */
@@ -17,13 +19,14 @@ export * from './builders.js';
 export * from './converters.js';
 export * from './expressions.js';
 export * from './explain.js';
+export * from './table-key-operations.js';
 
 // Union of all three sides: AlterColumnQueryCompiler is master's, and is registered below;
 // IsolationLevel / ITransactionContext / ITransactionOptions are the transaction contract from
 // orm-foundation; ConnectionState / IPoolMetrics are the connection-resilience additions from
 // orm-infra. QueryBuilder / TransactionCallback / ITransaction went with the old
 // `{ commit, rollback }` shape.
-import { ORM_DB_VALUE_CONVERTERS, DatetimeValueConverter, IColumnDescriptor, QueryContext, ColumnQueryCompiler, AlterColumnQueryCompiler, TableQueryCompiler, OrmDriver, OrderByQueryCompiler, JoinStatement, OnDuplicateQueryCompiler, InsertQueryCompiler, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, DefaultValueBuilder, TruncateTableQueryCompiler, ModelToSqlConverter, OrmException, ValueConverter, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, InSetStatement, InStatement, StartsWithStatement, backoffDelay, IdentifierQuoter, LimitQueryCompiler, AlterTableQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, NowExpression, SqlExpressions, IndexQueryCompiler, Builder, AlterTableQueryBuilder, AlterColumnQueryBuilder, TableExistsQueryBuilder, ColumnAlterationType, LiveForeignKey, LiveIndex, compareByName, referentialRule, SqlDialect, RawQuery, StreamNotSupported, TableCloneQueryCompiler } from '@spinajs/orm';
+import { ORM_DB_VALUE_CONVERTERS, DatetimeValueConverter, IColumnDescriptor, QueryContext, ColumnQueryCompiler, AlterColumnQueryCompiler, TableQueryCompiler, OrmDriver, OrderByQueryCompiler, JoinStatement, OnDuplicateQueryCompiler, InsertQueryCompiler, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, DefaultValueBuilder, TruncateTableQueryCompiler, ModelToSqlConverter, OrmException, ValueConverter, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, InSetStatement, InStatement, StartsWithStatement, backoffDelay, IdentifierQuoter, LimitQueryCompiler, AlterTableQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, NowExpression, SqlExpressions, IndexQueryCompiler, Builder, AlterTableQueryBuilder, AlterColumnQueryBuilder, TableExistsQueryBuilder, ColumnAlterationType, LiveForeignKey, LiveIndex, compareByName, referentialRule, SqlDialect, RawQuery, StreamNotSupported, TableCloneQueryCompiler, TableKeyOperations } from '@spinajs/orm';
 import { SQLITE_SQL_DIALECT } from './sql-dialect.js';
 export { SQLITE_SQL_DIALECT } from './sql-dialect.js';
 import sqlite3 from 'sqlite3';
@@ -558,6 +561,7 @@ export class SqliteOrmDriver extends SqlDriver {
     this.Container.register(SqliteDatetimeValueConverter).as(DatetimeValueConverter);
     this.Container.register(SqliteNowExpression).as(NowExpression);
     this.Container.register(SqliteTruncateTableQueryCompiler).as(TruncateTableQueryCompiler);
+    this.Container.register(SqliteTableKeyOperations).as(TableKeyOperations);
     this.Container.register(SqliteModelToSqlConverter).as(ModelToSqlConverter);
     this.Container.register(SqliteServerResponseMapper).as(ServerResponseMapper);
     this.Container.register(SqliteInSetStatement).as(InSetStatement);
@@ -600,7 +604,19 @@ export class SqliteOrmDriver extends SqlDriver {
       // sqlite3 runs the statements of one handle in parallel, so an outside statement submitted
       // before the gate closed could still run after BEGIN and join the transaction
       await Promise.all(this._outsideStatements);
-      await this.runStatement(this.beginStatement(options), [], QueryContext.Transaction);
+      const suspend = this.foreignKeysSuspension.getStore();
+      if (suspend !== undefined && !suspend.begun) {
+        suspend.begun = true;
+        await this.runStatement('PRAGMA foreign_keys = OFF', [], QueryContext.Schema);
+        suspend.off = !(await this.foreignKeysEnforced());
+        if (!suspend.off) throw new NotSupported('sqlite could not turn foreign keys off: another transaction is open on the connection');
+      }
+      try {
+        await this.runStatement(this.beginStatement(options), [], QueryContext.Transaction);
+      } catch (err) {
+        await this.restoreForeignKeys();
+        throw err;
+      }
     } catch (err) {
       this.openWriterGate();
       throw err;
@@ -636,7 +652,25 @@ export class SqliteOrmDriver extends SqlDriver {
   }
 
   protected async _dispose(_ctx: ITransactionContext): Promise<void> {
-    this.openWriterGate();
+    try {
+      await this.restoreForeignKeys();
+    } finally {
+      this.openWriterGate();
+    }
+  }
+
+  private readonly foreignKeysSuspension = new AsyncLocalStorage<{ begun: boolean; off: boolean }>();
+
+  /** An outermost transaction with foreign keys off; OFF and ON run inside its turn, before BEGIN and before the writer gate opens. */
+  public transactionWithoutForeignKeys<R>(run: () => Promise<R>): Promise<R> {
+    return this.foreignKeysSuspension.run({ begun: false, off: false }, () => this.transaction(() => run()));
+  }
+
+  private async restoreForeignKeys(): Promise<void> {
+    const suspend = this.foreignKeysSuspension.getStore();
+    if (suspend?.off !== true) return;
+    suspend.off = false;
+    await this.runStatement('PRAGMA foreign_keys = ON', [], QueryContext.Schema);
   }
 
   private openWriterGate(): void {
@@ -679,43 +713,80 @@ export class SqliteOrmDriver extends SqlDriver {
       throw new NotSupported(`sqlite modifies columns of ${builder.Table} by rebuilding it: alter them in an alterTable() of their own`);
     }
 
-    const q = this.Container.resolve(IdentifierQuoter);
-    const table = q.quote(builder.Table);
-    const raw = (sql: string, bindings: unknown[] = []) => this.executeOnDb(sql, bindings, QueryContext.Select) as Promise<any[]>;
-
-    await this.transaction(async () => {
-      const [definition] = await raw(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?`, [builder.Table]);
-      if (!definition) throw new OrmException(`sqlite cannot modify columns of ${builder.Table}: no such table`);
-
-      // With foreign keys enforced, dropping a referenced table deletes or rejects the rows that reference it.
-      const [{ foreign_keys }] = await raw('PRAGMA foreign_keys');
-      if (foreign_keys) {
-        const tables = (await raw(`SELECT name FROM sqlite_master WHERE type = 'table' AND name <> ?`, [builder.Table])) as { name: string }[];
-        for (const { name } of tables) {
-          const keys = (await raw(`PRAGMA foreign_key_list(${q.quote(name)})`)) as { table: string }[];
-          if (keys.some((k) => k.table.toLowerCase() === builder.Table.toLowerCase())) {
-            throw new NotSupported(`sqlite cannot rebuild ${builder.Table} while foreign keys are enforced: ${name} references it`);
-          }
-        }
-      }
-
-      const { body, tail } = createTableParts(definition.sql);
+    await this.rebuildTable(builder.Table, (body) => {
       for (const column of columns) {
         const at = body.findIndex((d) => definedColumn(d)?.toLowerCase() === column.Name.toLowerCase());
         if (at < 0) throw new OrmException(`sqlite cannot modify column ${column.Name}: table ${builder.Table} has none`);
         const compiled = this.Container.resolve<ColumnQueryCompiler>(ColumnQueryCompiler, [column]).compile().expression as string;
         body[at] = modifiedDefinition(body[at], column, compiled);
       }
+      return body;
+    });
+  }
 
-      const dependents = (await raw(`SELECT sql FROM sqlite_master WHERE tbl_name = ? AND type IN ('index', 'trigger') AND sql IS NOT NULL`, [builder.Table])) as { sql: string }[];
-      const names = ((await raw(`PRAGMA table_info(${table})`)) as { name: string }[]).map((c) => q.quote(c.name)).join(', ');
-      const next = q.quote(`${builder.Table}__rebuild`);
+  /**
+   * Replaces `table` by a copy whose CREATE TABLE body is `transform(body)`, keeping its rows, indexes and triggers: the
+   * way SQLite changes what ALTER TABLE cannot.
+   */
+  public async rebuildTable(name: string, transform: (body: string[]) => string[]): Promise<void> {
+    const q = this.Container.resolve(IdentifierQuoter);
+    const table = q.quote(name);
+    const raw = (sql: string, bindings: unknown[] = []) => this.executeOnDb(sql, bindings, QueryContext.Select) as Promise<any[]>;
+    let renameFailure: unknown;
 
-      await raw(`CREATE TABLE ${next} (${body.join(', ')}) ${tail}`);
-      await raw(`INSERT INTO ${next} (${names}) SELECT ${names} FROM ${table}`);
-      await raw(`DROP TABLE ${table}`);
-      await raw(`ALTER TABLE ${next} RENAME TO ${table}`);
-      for (const { sql } of dependents) await raw(sql);
+    try {
+      await this.transaction(async () => {
+        const [definition] = await raw(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?`, [name]);
+        if (!definition) throw new OrmException(`sqlite cannot rebuild ${name}: no such table`);
+
+        // With foreign keys enforced, dropping a referenced table deletes or rejects the rows that reference it.
+        const [{ foreign_keys }] = await raw('PRAGMA foreign_keys');
+        if (foreign_keys) {
+          const tables = (await raw(`SELECT name FROM sqlite_master WHERE type = 'table' AND name <> ?`, [name])) as { name: string }[];
+          for (const other of tables) {
+            const keys = (await raw(`PRAGMA foreign_key_list(${q.quote(other.name)})`)) as { table: string }[];
+            if (keys.some((k) => k.table.toLowerCase() === name.toLowerCase())) {
+              throw new NotSupported(`sqlite cannot rebuild ${name} while foreign keys are enforced: ${other.name} references it`);
+            }
+          }
+        }
+
+        const parts = createTableParts(definition.sql);
+        const body = transform(parts.body);
+
+        const dependents = (await raw(`SELECT sql FROM sqlite_master WHERE tbl_name = ? AND type IN ('index', 'trigger') AND sql IS NOT NULL`, [name])) as { sql: string }[];
+        const names = ((await raw(`PRAGMA table_info(${table})`)) as { name: string }[]).map((c) => q.quote(c.name)).join(', ');
+        const next = q.quote(`${name}__rebuild`);
+
+        await raw(`CREATE TABLE ${next} (${body.join(', ')}) ${parts.tail}`);
+        await raw(`INSERT INTO ${next} (${names}) SELECT ${names} FROM ${table}`);
+        await raw(`DROP TABLE ${table}`);
+        try {
+          await raw(`ALTER TABLE ${next} RENAME TO ${table}`);
+        } catch (err) {
+          renameFailure = err;
+          throw err;
+        }
+        for (const { sql } of dependents) await raw(sql);
+      });
+    } catch (err) {
+      if (renameFailure === undefined) throw err;
+      // Read after the rollback, and only to name them: a view or trigger is never refused up front, because a name
+      // matched inside a string literal would block a rebuild that works.
+      const blockers = await this.objectsNaming(name);
+      if (blockers.length === 0) throw err;
+      throw new NotSupported(`sqlite rebuilds ${name} by renaming a new table, which fails on ${blockers.join(', ')} that name it: drop them first and create them again after`, err);
+    }
+  }
+
+  /** The views, and the triggers of other tables, whose SQL names `table`. */
+  protected async objectsNaming(table: string): Promise<string[]> {
+    const pattern = new RegExp(`\\b${table.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
+    const rows: unknown = await this.executeOnDb(`SELECT type, name, sql FROM sqlite_master WHERE (type = 'view' OR (type = 'trigger' AND tbl_name <> ?)) AND sql IS NOT NULL ORDER BY type DESC, name`, [table], QueryContext.Select);
+    if (!Array.isArray(rows)) return [];
+    return rows.flatMap((row: unknown) => {
+      if (typeof row !== 'object' || row === null || !('sql' in row) || typeof row.sql !== 'string' || !pattern.test(row.sql)) return [];
+      return 'type' in row && 'name' in row ? [`${String(row.type)} ${String(row.name)}`] : [];
     });
   }
 
