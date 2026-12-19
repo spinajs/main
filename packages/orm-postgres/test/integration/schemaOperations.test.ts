@@ -194,7 +194,7 @@ describe('postgres schema operations of the driver (integration)', function () {
       const holder = holderOf();
       await holder.transaction(async () => {
         await holder.executeOnDb(`SELECT count(*) FROM ${OPS}.doc`, [], QueryContext.Select);
-        expect(await suite.driver.schema().dropSchema(OPS, drop({ lockTimeoutMs: 300 }))).to.deep.equal({ status: 'busy' });
+        expect(await suite.driver.schema().dropSchema(OPS, drop({ lockTimeoutMs: 300 }))).to.deep.equal(BUSY);
       });
 
       expect(await suite.driver.schema().schemaComment(OPS)).to.equal('live mark');
@@ -208,7 +208,7 @@ describe('postgres schema operations of the driver (integration)', function () {
       const holder = holderOf();
       await holder.transaction(async () => {
         await holder.executeOnDb(`SELECT nextval('${OPS}.counter')`, [], QueryContext.Select);
-        expect(await suite.driver.schema().dropSchema(OPS, drop({ lockTimeoutMs: 300 }))).to.deep.equal({ status: 'busy' });
+        expect(await suite.driver.schema().dropSchema(OPS, drop({ lockTimeoutMs: 300 }))).to.deep.equal(BUSY);
       });
 
       expect(await suite.driver.schema().schemaComment(OPS)).to.equal('live mark');

@@ -93,7 +93,7 @@ export class FaultyDbTagBus extends DbTagBus {
 
   /** Outside a transaction the write and its log row are two statements: a crash here leaves no row to tail (BET8-C-R1). */
   public override async publishIn(driver: OrmDriver, bumps: readonly TagBump[]): Promise<void> {
-    if (driver.CurrentTransaction === undefined) await this.faults?.point('test.cache.append');
+    if (driver.Transactions.Current === undefined) await this.faults?.point('test.cache.append');
     await super.publishIn(driver, bumps);
   }
 }

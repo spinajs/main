@@ -38,7 +38,7 @@ export function cacheOrmSubject(): CacheTransparencySubject {
       const plan = planStatement(marked);
       if (plan === undefined) throw new InvalidArgument('cacheOrmSubject: a wrapped read must ask for the cache');
       // As plan C's port: inside a transaction the read may see the transaction's own writes, whose bumps wait for the commit.
-      if (marked.Driver.TransactionInScope !== undefined) {
+      if (marked.Driver.Transactions.InScope !== undefined) {
         const rows: unknown = await marked.Driver.execute(marked);
         return rows;
       }
