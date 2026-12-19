@@ -23,6 +23,6 @@ describe('postgres dropColumn (integration)', function () {
   it('drops a mixed-case column', async () => {
     await pgdb!.driver.schema().alterTable('pg_dc_t', (table) => table.dropColumn('Role'));
 
-    expect((await pgdb!.driver.tableInfo('pg_dc_t')).map((c) => c.Name)).to.deep.eq(['Id']);
+    expect((await pgdb!.driver.schema().tableInfo('pg_dc_t')).map((c) => c.Name)).to.deep.eq(['Id']);
   });
 });

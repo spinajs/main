@@ -39,7 +39,7 @@ describe('postgres integration - connection', function () {
   });
 
   it('reads a table descriptor from the suite schema', async () => {
-    const info = await suite.driver.tableInfo('pg_auto_key');
+    const info = await suite.driver.schema().tableInfo('pg_auto_key');
     expect(info.map((c) => c.Name)).to.deep.equal(['Id', 'Name']);
     expect(info[0].PrimaryKey).to.equal(true);
     expect(info[0].AutoIncrement).to.equal(true);

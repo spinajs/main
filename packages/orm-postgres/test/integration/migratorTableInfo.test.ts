@@ -8,7 +8,7 @@ import { randomBytes } from 'node:crypto';
 import * as sinon from 'sinon';
 import '@spinajs/log';
 
-import { PostgresOrmDriver } from '../../src/index.js';
+import { PostgresCatalogReader, PostgresOrmDriver } from '../../src/index.js';
 import { adminQuery, PG_SERVER, requirePostgres } from './support.js';
 
 const CONNECTION = 'pg-mti';
@@ -127,7 +127,7 @@ describe('postgres OrmMigrator table info re-read (integration)', function () {
     await migrator.migrate({ name: schema!.create.name });
     expect(names(schema!.Post)).to.have.members(['Id', 'Title']);
 
-    const tableInfo = sinon.spy(PostgresOrmDriver.prototype, 'tableInfo');
+    const tableInfo = sinon.spy(PostgresCatalogReader.prototype, 'tableInfo');
     await migrator.migrate();
 
     const reads = tableInfo.getCalls().map((c) => c.args[0]);
