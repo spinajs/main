@@ -65,11 +65,15 @@ export class SqliteOnDuplicateQueryCompiler extends SqlOnDuplicateQueryCompiler 
       throw new OrmException(`no unique or primary key columns defined in table ${this._builder.getParent().Table}`);
     }
 
-    const updates: Array<string | RawQuery> = this._builder.getColumnsToUpdate() ?? [];
+    const { guard, columns: updates } = this.guardedColumns();
+    const q = (c: string) => this.Quoter.quote(c);
+    const parent = this._builder.getParent();
+    const table = q(parent.TableAlias ?? parent.Table);
 
     // `excluded.col` is the row being inserted, so each conflicting row of a multi row upsert
     // gets its own values
-    const columns = updates.map((c: string | RawQuery): string => (_.isString(c) ? `${this.Quoter.quote(c)} = excluded.${this.Quoter.quote(c)}` : c.Query));
+    const assign = (c: string): string => (guard === undefined ? `${q(c)} = excluded.${q(c)}` : `${q(c)} = CASE WHEN ${table}.${q(guard)} = excluded.${q(guard)} THEN excluded.${q(c)} ELSE ${table}.${q(c)} END`);
+    const columns = updates.map((c: string | RawQuery): string => (_.isString(c) ? assign(c) : c.Query));
     const bindings = _.flatMap(updates, (c: string | RawQuery): unknown[] => (_.isString(c) ? [] : c.Bindings ?? []));
     const action = columns.length === 0 ? 'DO NOTHING' : `DO UPDATE SET ${columns.join(',')}`;
 

@@ -32,9 +32,9 @@ import {
   ScheduleInfo,
   ScheduleNotFound,
   SchedulePaused,
+  SchedulerNotRunning,
   SchedulerScopeRefused,
   SchedulerService,
-  ScheduleTenantRequired,
   SubscribeOptions,
   SubscribeTarget,
   TriggeredBy,
@@ -187,12 +187,11 @@ export class DefaultSchedulerService extends SchedulerService {
    */
   protected instanceOf(name: string): ScheduleKey {
     const seen = this.visibility();
-    const each = this.Registry.find(name)?.tenancy === 'each';
     if (seen.kind === 'tenant') {
-      if (!each) throw new ScheduleNotFound(name);
+      if (this.Registry.find(name)?.tenancy !== 'each') throw new ScheduleNotFound(name);
       return { name, tenant: seen.id };
     }
-    if (each) throw new ScheduleTenantRequired(name);
+    this.Registry.assertGlobalInstance(name);
     return scheduleKey(name);
   }
 
@@ -337,6 +336,9 @@ export class DefaultSchedulerService extends SchedulerService {
 
       const busy = await this.busyRunId(def, key, now);
       if (busy && !o.force) throw new RunConflict(`schedule '${name}' already has run ${busy} in progress`, busy);
+
+      // loops of other replicas are invisible from here, so without a local one only a bounded wait can end
+      if (o.wait === true && !activeSchedulers().some((s) => s.isStarted())) throw new SchedulerNotRunning(name);
 
       const forced = def.runOn === 'all' || (!!busy && def.overlap === 'skip');
       const run = await this.createQueuedRun(def, {

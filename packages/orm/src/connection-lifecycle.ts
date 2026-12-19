@@ -27,8 +27,11 @@ export class ConnectionLifecycle {
   /**
    * Records a state transition and logs it. Repeat transitions to the same state are ignored. Engines call it from
    * `connect()` and `disconnect()`.
+   *
+   * @param lost - the connection went away rather than being closed by `disconnect()`; a lost one is logged at warn,
+   * a closed one at debug. Ignored for every state other than `Disconnected`
    */
-  public setState(state: ConnectionState): void {
+  public setState(state: ConnectionState, lost = false): void {
     if (this._state === state) {
       return;
     }
@@ -39,8 +42,10 @@ export class ConnectionLifecycle {
     const fields = { connection: this.driver.Options.Name, state, previousState: previous };
     if (state === ConnectionState.Connected) {
       this.driver.Log.info(fields, STATE_CHANGE_TEMPLATE);
-    } else if (state === ConnectionState.Degraded || state === ConnectionState.Disconnected) {
+    } else if (state === ConnectionState.Degraded || (state === ConnectionState.Disconnected && lost)) {
       this.driver.Log.warn(fields, STATE_CHANGE_TEMPLATE);
+    } else if (state === ConnectionState.Disconnected) {
+      this.driver.Log.debug(fields, STATE_CHANGE_TEMPLATE);
     } else {
       this.driver.Log.trace(fields, STATE_CHANGE_TEMPLATE);
     }

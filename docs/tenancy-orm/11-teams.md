@@ -58,7 +58,7 @@ The column is nullable because teams writes rows as model instances; the tenancy
 and no statement can change it afterwards.
 
 The migration runs outside the transaction the migration service may wrap it in (`transaction = false`) and makes
-its changes in `connection.schemaChangeTransaction()`, which on sqlite turns enforced foreign keys off around the
+its changes in `connection.Transactions.schemaChange()`, which on sqlite turns enforced foreign keys off around the
 rebuild of `teams` and checks them before the commit. If any statement fails, nothing changes, except on MySQL, which
 commits each schema statement: there the statements before the failing one stay, and you finish or undo them by hand.
 

@@ -742,29 +742,28 @@ export class SqlOnDuplicateQueryCompiler implements OnDuplicateQueryCompiler {
 
   public compile() {
     const reportKey = this.reportKey();
+    const { guard, columns } = this.guardedColumns();
 
-    if (this._builder.getColumnsToUpdate().length === 0) {
+    if (columns.length === 0) {
       return { bindings: [], expression: reportKey === undefined ? this.doNothing() : `ON DUPLICATE KEY UPDATE ${reportKey}` };
     }
 
-    const assignments = this._builder
-      .getColumnsToUpdate()
-      .map((c: string | RawQuery): string => {
-        if (_.isString(c)) {
-          // Reference the row being inserted via VALUES(col) instead of
-          // re-binding one specific row's value. Binding `parent.Values[0]`
-          // applied the FIRST row's values to every conflicting row in a
-          // multi row upsert.
-          return `${this.Quoter.quote(c)} = VALUES(${this.Quoter.quote(c)})`;
-        } else {
-          return c.Query;
-        }
-      });
+    const q = (c: string) => this.Quoter.quote(c);
+    const assignments = columns.map((c: string | RawQuery): string => {
+      if (!_.isString(c)) {
+        return c.Query;
+      }
+      // Reference the row being inserted via VALUES(col) instead of
+      // re-binding one specific row's value. Binding `parent.Values[0]`
+      // applied the FIRST row's values to every conflicting row in a
+      // multi row upsert.
+      return guard === undefined ? `${q(c)} = VALUES(${q(c)})` : `${q(c)} = IF(${q(guard)} = VALUES(${q(guard)}), VALUES(${q(c)}), ${q(c)})`;
+    });
 
     // Only RawQuery update columns contribute bindings - VALUES(col) needs
     // none. flatMap keeps raw bindings flat; returning the array itself
     // nested them and shifted every following placeholder.
-    const bindings = _.flatMap(this._builder.getColumnsToUpdate(), (c: string | RawQuery): any[] => {
+    const bindings = _.flatMap(columns, (c: string | RawQuery): any[] => {
       return _.isString(c) ? [] : c.Bindings ?? [];
     });
 
@@ -772,6 +771,29 @@ export class SqlOnDuplicateQueryCompiler implements OnDuplicateQueryCompiler {
       bindings,
       expression: `ON DUPLICATE KEY UPDATE ${(reportKey === undefined ? assignments : [reportKey, ...assignments]).join(',')}`,
     };
+  }
+
+  /**
+   * The columns to update, and the guard of `whenSame()`. The guard column is left out: MySQL assigns left to right, so
+   * each IF() reads the stored guard only while it is unassigned.
+   */
+  protected guardedColumns(): { guard: string | undefined; columns: Array<string | RawQuery> } {
+    const guard = this._builder.getGuard();
+    const columns = this._builder.getColumnsToUpdate();
+    if (guard === undefined) {
+      return { guard, columns };
+    }
+
+    const parent = this._builder.getParent();
+    if (columns.some((c) => !_.isString(c))) {
+      throw new NotSupported(`upsert into ${parent.Table} with whenSame(${guard}) cannot keep a raw expression to the guard: name the columns to update`);
+    }
+    const written = parent instanceof InsertQueryBuilder && parent.getColumns().filter((c): c is ColumnStatement => c instanceof ColumnStatement).some((c) => c.Column === guard);
+    if (!written) {
+      throw new InvalidArgument(`upsert into ${parent.Table} with whenSame(${guard}) does not write column ${guard}, so no conflicting row could hold its value`);
+    }
+
+    return { guard, columns: columns.filter((c) => c !== guard) };
   }
 
   /**
@@ -894,6 +916,10 @@ export class SqlInsertQueryCompiler extends SqlQueryCompiler<InsertQueryBuilder>
   }
 
   protected upsort() {
+    const guard = this._builder.DuplicateQueryBuilder?.getGuard();
+    if (this._builder.Replace && guard !== undefined) {
+      throw new NotSupported(`insert into ${this._builder.Table} with orReplace() replaces a conflicting row whatever its ${guard}: whenSame() needs onDuplicate().update() without orReplace()`);
+    }
     if (this._builder.Update && !this._builder.Replace) {
       return this._container.resolve(OnDuplicateQueryCompiler, [this._builder.DuplicateQueryBuilder]).compile();
     }

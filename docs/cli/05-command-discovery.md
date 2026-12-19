@@ -6,7 +6,7 @@
 
 1. **Config merge.** `@spinajs/configuration` loads every config file and concatenates the `system.dirs.*` arrays, so `system.dirs.cli` collects the entries of this package, of every other `@spinajs/*` package and of your app.
 2. **Listing.** The protected `Cli.Listed` is a property decorated `@ListFromFiles('/**/!(*.d).{ts,js}', 'system.dirs.cli')` from `@spinajs/reflection`. Reading it the first time:
-   - drops duplicate directories and skips a missing one with the warning `Directory ... not exists`;
+   - drops duplicate directories and skips a missing one with `Directory ... not exists`, at `debug` for a package's directory under `node_modules` and at `warn` for one of your app's (see [Loading classes from directories](../reflection/01-loading-classes-from-directories.md#how-it-works));
    - globs every `.ts` and `.js` file below each directory, recursively, except `.d.ts`;
    - imports each file (`import()`; a registered `'__module_loader__'` takes precedence);
    - returns one `ClassInfo { file, name, type }` per exported class or plain function of each file, **without** instantiating it. Constants, arrow functions and async functions are not listed. A class a barrel re-exports is listed once per file that exports it.
