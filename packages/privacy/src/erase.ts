@@ -214,7 +214,7 @@ function byConnection(e: Erasure, writes: readonly Write[]): Map<OrmDriver, Writ
 /** A nested `transaction()` is a savepoint: the report and the listeners would claim writes the caller may still roll back. */
 export function refuseCallerTransaction(drivers: Iterable<OrmDriver>): void {
   for (const driver of drivers) {
-    if (driver.CurrentTransaction !== undefined) {
+    if (driver.Transactions.Current !== undefined) {
       throw new PrivacyConfigError(`privacy: erase() commits on each connection and tells its listeners after the commits; call it outside the transaction open on connection ${driver.Options.Name}`);
     }
   }
