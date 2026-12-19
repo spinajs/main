@@ -8,7 +8,7 @@ import { NotSupported } from '@spinajs/exceptions';
 
 import { OrmDriver } from '../src/driver.js';
 import { Builder, SessionSettingsQueryBuilder } from '../src/builders.js';
-import { ICompilerOutput, IColumnDescriptor, ISupportedFeature, ITransactionContext, SessionSettingsQueryCompiler } from '../src/interfaces.js';
+import { ICompilerOutput, ISupportedFeature, ITransactionContext, SessionSettingsQueryCompiler } from '../src/interfaces.js';
 import { ConnectionSessionSettings } from '../src/session-settings.js';
 
 const expect = chai.expect;
@@ -76,10 +76,6 @@ class SettingsDriver extends OrmDriver {
 
   public supportedFeatures(): ISupportedFeature {
     return { events: false, insertReturning: false };
-  }
-
-  public async tableInfo(): Promise<IColumnDescriptor[]> {
-    return [];
   }
 
   protected async _begin(): Promise<ITransactionContext> {

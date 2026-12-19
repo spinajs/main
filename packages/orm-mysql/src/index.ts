@@ -6,7 +6,7 @@ import { Injectable, NewInstance } from '@spinajs/di';
 // emit the same query twice. QueryBuilder / TransactionCallback / ITransaction are gone with
 // the old `{ commit, rollback }` transaction shape this branch replaced. ConnectionState /
 // IPoolMetrics are orm-infra's connection-resilience + pool-telemetry work.
-import { QueryContext, OrmDriver, IColumnDescriptor, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, OrmException, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, InSetStatement, IdentifierQuoter, OnDuplicateQueryCompiler, ColumnQueryCompiler, SelectQueryCompiler, AlterColumnQueryCompiler, AlterTableQueryCompiler, TableCloneQueryCompiler, LimitQueryCompiler, TruncateTableQueryCompiler, DefaultValueBuilder, DropEventQueryCompiler, EventQueryCompiler, CreateViewCompiler, LiteralQuoter, InsertQueryCompiler, NowExpression, TextWrapper, SqlExpressions, LiveForeignKey, LiveIndex, SqlDialect, MigrationLock, TableKeyOperations, Transactions, DatetimeValueConverter, TransactionAborted, CatalogReader } from '@spinajs/orm';
+import { QueryContext, OrmDriver, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, OrmException, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, InSetStatement, IdentifierQuoter, OnDuplicateQueryCompiler, ColumnQueryCompiler, SelectQueryCompiler, AlterColumnQueryCompiler, AlterTableQueryCompiler, TableCloneQueryCompiler, LimitQueryCompiler, TruncateTableQueryCompiler, DefaultValueBuilder, DropEventQueryCompiler, EventQueryCompiler, CreateViewCompiler, LiteralQuoter, InsertQueryCompiler, NowExpression, TextWrapper, SqlExpressions, SqlDialect, MigrationLock, TableKeyOperations, Transactions, DatetimeValueConverter, TransactionAborted, CatalogReader } from '@spinajs/orm';
 import { MySqlTransactions } from './transactions.js';
 import { MYSQL_SQL_DIALECT } from './sql-dialect.js';
 import { BacktickIdentifierQuoter, SqlAlterColumnQueryCompiler, SqlAlterTableQueryCompiler, SqlDefaultValueBuilder, SqlDropEventQueryCompiler, SqlEventQueryCompiler, SqlLimitQueryCompiler, SqlOnDuplicateQueryCompiler, SqlTableCloneQueryCompiler, SqlTruncateTableQueryCompiler, escapeIdentifier, SqlDriver, RowQueue } from '@spinajs/orm-sql';
@@ -659,18 +659,6 @@ export class MySqlOrmDriver extends SqlDriver {
         }
       });
     });
-  }
-
-  public tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
-    return this.schema().tableInfo(name, schema);
-  }
-
-  public tableIndexes(name: string, schema?: string): Promise<LiveIndex[]> {
-    return this.schema().tableIndexes(name, schema);
-  }
-
-  public tableForeignKeys(name: string, schema?: string): Promise<LiveForeignKey[]> {
-    return this.schema().tableForeignKeys(name, schema);
   }
 
   /**

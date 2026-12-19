@@ -3,7 +3,6 @@ import { DI } from '@spinajs/di';
 import { CatalogReader, Orm } from '@spinajs/orm';
 import { expect } from 'chai';
 import 'mocha';
-import * as sinon from 'sinon';
 import '@spinajs/log';
 
 import { SqliteCatalogReader, SqliteOrmDriver } from '../src/index.js';
@@ -30,7 +29,6 @@ describe('sqlite catalog reader', function () {
   });
 
   afterEach(() => {
-    sinon.restore();
     DI.clearCache();
   });
 
@@ -43,10 +41,8 @@ describe('sqlite catalog reader', function () {
     expect(await driver().schema().foreignKeysEnforced()).to.equal(await driver().foreignKeysEnforced());
   });
 
-  it('reads the columns without the driver member', async () => {
-    const forward = sinon.spy(driver(), 'tableInfo');
-
+  it('reads the columns without a driver member', async () => {
+    expect(Reflect.has(driver(), 'tableInfo')).to.equal(false);
     expect(await driver().schema().tableInfo('cr_users')).to.not.equal(null);
-    expect(forward.called).to.equal(false);
   });
 });

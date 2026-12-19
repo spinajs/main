@@ -38,7 +38,7 @@ export class FakeMySql extends MySqlOrmDriver implements Recording {
     return this;
   }
 
-  public tableInfo(): Promise<IColumnDescriptor[]> {
+  public tableInfo(_name?: string, _schema?: string): Promise<IColumnDescriptor[]> {
     return Promise.resolve([]);
   }
 
@@ -51,6 +51,8 @@ export class FakeMySql extends MySqlOrmDriver implements Recording {
 /** Answers schema().tableInfo() from the fake's own tableInfo(). */
 @NewInstance()
 export class FakeMySqlCatalog extends MySqlCatalogReader {
+  protected declare driver: FakeMySql;
+
   public tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
     return this.driver.tableInfo(name, schema);
   }
@@ -77,7 +79,7 @@ export class FakeMsSql extends MsSqlOrmDriver implements Recording {
     return this;
   }
 
-  public tableInfo(): Promise<IColumnDescriptor[]> {
+  public tableInfo(_name?: string, _schema?: string): Promise<IColumnDescriptor[]> {
     return Promise.resolve([]);
   }
 
@@ -90,6 +92,8 @@ export class FakeMsSql extends MsSqlOrmDriver implements Recording {
 /** Answers schema().tableInfo() from the fake's own tableInfo(). */
 @NewInstance()
 export class FakeMsSqlCatalog extends MsSqlCatalogReader {
+  protected declare driver: FakeMsSql;
+
   public tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
     return this.driver.tableInfo(name, schema);
   }

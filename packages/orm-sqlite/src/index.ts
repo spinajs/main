@@ -29,7 +29,7 @@ export * from './transactions.js';
 // orm-foundation; ConnectionState / IPoolMetrics are the connection-resilience additions from
 // orm-infra. QueryBuilder / TransactionCallback / ITransaction went with the old
 // `{ commit, rollback }` shape.
-import { DatetimeValueConverter, IColumnDescriptor, QueryContext, ColumnQueryCompiler, AlterColumnQueryCompiler, TableQueryCompiler, OrmDriver, OrderByQueryCompiler, JoinStatement, OnDuplicateQueryCompiler, InsertQueryCompiler, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, DefaultValueBuilder, TruncateTableQueryCompiler, ModelToSqlConverter, OrmException, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, InSetStatement, InStatement, StartsWithStatement, backoffDelay, IdentifierQuoter, LimitQueryCompiler, AlterTableQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, NowExpression, SqlExpressions, IndexQueryCompiler, Builder, AlterTableQueryBuilder, AlterColumnQueryBuilder, TableExistsQueryBuilder, ColumnAlterationType, LiveForeignKey, LiveIndex, SqlDialect, StreamNotSupported, TableCloneQueryCompiler, TableKeyOperations, Transactions, CatalogReader } from '@spinajs/orm';
+import { DatetimeValueConverter, QueryContext, ColumnQueryCompiler, AlterColumnQueryCompiler, TableQueryCompiler, OrmDriver, OrderByQueryCompiler, JoinStatement, OnDuplicateQueryCompiler, InsertQueryCompiler, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, DefaultValueBuilder, TruncateTableQueryCompiler, ModelToSqlConverter, OrmException, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, InSetStatement, InStatement, StartsWithStatement, backoffDelay, IdentifierQuoter, LimitQueryCompiler, AlterTableQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, NowExpression, SqlExpressions, IndexQueryCompiler, Builder, AlterTableQueryBuilder, AlterColumnQueryBuilder, TableExistsQueryBuilder, ColumnAlterationType, SqlDialect, StreamNotSupported, TableCloneQueryCompiler, TableKeyOperations, Transactions, CatalogReader } from '@spinajs/orm';
 import { SqliteTransactions } from './transactions.js';
 import { SQLITE_SQL_DIALECT } from './sql-dialect.js';
 export { SQLITE_SQL_DIALECT } from './sql-dialect.js';
@@ -775,14 +775,6 @@ export class SqliteOrmDriver extends SqlDriver {
     });
   }
 
-  public tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
-    return this.schema().tableInfo(name, schema);
-  }
-
-  public tableIndexes(name: string, schema?: string): Promise<LiveIndex[]> {
-    return this.schema().tableIndexes(name, schema);
-  }
-
   /** Reads `PRAGMA foreign_keys` on the writer handle, without the writer gate: `_begin()` reads it while the gate is closed, and a pragma is per connection. */
   public foreignKeysEnforced(): Promise<boolean> {
     if (!this.Db) {
@@ -792,10 +784,6 @@ export class SqliteOrmDriver extends SqlDriver {
     return new Promise((resolve, reject) => {
       this.Db.get('PRAGMA foreign_keys', (err: Error | null, row?: { foreign_keys: number }) => (err ? reject(err) : resolve(row?.foreign_keys === 1)));
     });
-  }
-
-  public tableForeignKeys(name: string, schema?: string): Promise<LiveForeignKey[]> {
-    return this.schema().tableForeignKeys(name, schema);
   }
 
   /**

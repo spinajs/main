@@ -158,7 +158,7 @@ class RecordingMsSqlDriver extends MsSqlOrmDriver {
     return this;
   }
 
-  public async tableInfo(): Promise<IColumnDescriptor[]> {
+  public async tableInfo(_name?: string, _schema?: string): Promise<IColumnDescriptor[]> {
     return [
       _prepareColumnDesc({ Name: 'Id', Type: 'int', NativeType: 'int', PrimaryKey: true }),
       _prepareColumnDesc({ Name: 'parent_id', Type: 'int', NativeType: 'int', Nullable: true }),
@@ -175,6 +175,8 @@ class RecordingMsSqlDriver extends MsSqlOrmDriver {
 /** Answers schema().tableInfo() from the fake's own tableInfo(). */
 @NewInstance()
 class RecordingMsSqlCatalog extends MsSqlCatalogReader {
+  protected declare driver: RecordingMsSqlDriver;
+
   public tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
     return this.driver.tableInfo(name, schema);
   }

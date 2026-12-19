@@ -32,7 +32,7 @@ class FakeMsSqlDriver extends MsSqlOrmDriver {
     return this;
   }
 
-  public async tableInfo(): Promise<IColumnDescriptor[]> {
+  public async tableInfo(_name?: string, _schema?: string): Promise<IColumnDescriptor[]> {
     return [_prepareColumnDesc({ Name: 'Id', Type: 'int', NativeType: 'int', PrimaryKey: true, AutoIncrement: true }), _prepareColumnDesc({ Name: 'At', Type: 'datetime2', NativeType: 'datetime2', Nullable: true })];
   }
 
@@ -45,6 +45,8 @@ class FakeMsSqlDriver extends MsSqlOrmDriver {
 /** Answers schema().tableInfo() from the fake's own tableInfo(). */
 @NewInstance()
 class FakeMsSqlCatalog extends MsSqlCatalogReader {
+  protected declare driver: FakeMsSqlDriver;
+
   public tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
     return this.driver.tableInfo(name, schema);
   }

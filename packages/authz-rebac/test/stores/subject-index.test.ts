@@ -26,7 +26,7 @@ describe('authz-rebac: AuthzRebacSubjectIndex migration', () => {
       const migration = new AuthzRebacSubjectIndex_2026_11_26_00_00_00();
       const tuples = [tuple(d1, 'viewer', set('group', 'eng', 'member')), tuple(d2, 'parent', { type: 'folder', id: 'f1' }), tuple(d2, 'viewer', user('alice'))];
 
-      const indexes = async (): Promise<LiveIndex[]> => (await db.driver.tableIndexes!(AUTHZ_REBAC_TUPLE_TABLE)).filter((i) => !i.primary);
+      const indexes = async (): Promise<LiveIndex[]> => (await db.driver.schema().tableIndexes(AUTHZ_REBAC_TUPLE_TABLE)).filter((i) => !i.primary);
       const subjectIndex = async () => (await indexes()).filter((i) => i.name === INDEX);
       const rowCount = async () => Number(((await rawQuery(db.driver, `SELECT COUNT(*) AS n FROM ${AUTHZ_REBAC_TUPLE_TABLE}`)) as { n: number | string }[])[0].n);
 

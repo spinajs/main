@@ -4,7 +4,7 @@ import { expect } from 'chai';
 import * as sinon from 'sinon';
 import { DI } from '@spinajs/di';
 import { OrmDriver, Transactions } from '../src/index.js';
-import type { Builder, IColumnDescriptor, ISupportedFeature, ITransactionContext } from '../src/index.js';
+import type { Builder, ISupportedFeature, ITransactionContext } from '../src/index.js';
 
 class RecordingDriver extends OrmDriver {
   public readonly calls: string[] = [];
@@ -31,10 +31,6 @@ class RecordingDriver extends OrmDriver {
 
   public supportedFeatures(): ISupportedFeature {
     return { events: false, insertReturning: false };
-  }
-
-  public async tableInfo(): Promise<IColumnDescriptor[]> {
-    return [];
   }
 
   protected async _begin(): Promise<ITransactionContext> {

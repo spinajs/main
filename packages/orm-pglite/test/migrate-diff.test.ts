@@ -246,7 +246,7 @@ for (const connection of ['pglite', 'sqlite'] as const) {
       expect(kinds(removed)).to.deep.equal(['!dropIndex rt8_logs']);
       await apply(driver, removed.changes, 'IndexDrop', true);
       expect(kinds(await diff(driver, v2, { base: v1 }))).to.deep.equal([]);
-      expect((await driver.tableIndexes!('rt8_logs')).filter((i) => !i.primary)).to.deep.equal([]);
+      expect((await driver.schema().tableIndexes('rt8_logs')).filter((i) => !i.primary)).to.deep.equal([]);
     });
 
     it('drops a table no model maps since --base only as DESTRUCTIVE', async () => {

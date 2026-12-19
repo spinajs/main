@@ -202,7 +202,7 @@ describe('Sqlite migration tracking table upgrade', function () {
   }
 
   /**
-   * PRAGMA rather than driver.tableInfo(): tableInfo() reads the value-converter map that only an
+   * PRAGMA rather than driver.schema().tableInfo(): it reads the value-converter map that only an
    * Orm boot registers, and these snapshots are taken outside any Orm.
    */
   async function snapshot(): Promise<{ columns: string[]; lockTableExists: boolean }> {

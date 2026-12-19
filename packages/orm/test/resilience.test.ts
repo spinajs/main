@@ -5,7 +5,7 @@ import 'mocha';
 import * as sinon from 'sinon';
 import { backoffDelay, ConnectionState, isRetryableErrorCode } from '../src/resilience.js';
 import { OrmDriver } from '../src/driver.js';
-import { IColumnDescriptor, ISupportedFeature, ITransactionContext, ITransactionOptions } from '../src/interfaces.js';
+import { ISupportedFeature, ITransactionContext, ITransactionOptions } from '../src/interfaces.js';
 import { Builder } from '../src/builders.js';
 
 const expect = chai.expect;
@@ -40,10 +40,6 @@ class FakeResilientDriver extends OrmDriver {
 
   public supportedFeatures(): ISupportedFeature {
     return { events: false, insertReturning: false };
-  }
-
-  public tableInfo(_name: string): Promise<IColumnDescriptor[]> {
-    return Promise.resolve([]);
   }
 
   public run() {

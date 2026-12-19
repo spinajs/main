@@ -14,28 +14,22 @@ export class CatalogReader<D extends OrmDriver = OrmDriver> {
   constructor(protected driver: D) {}
 
   /** The table's columns; `null` for a missing table, which the declared type does not say. */
-  public async tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
-    return await this.driver.tableInfo(name, schema);
+  public tableInfo(_name: string, _schema?: string): Promise<IColumnDescriptor[]> {
+    return Promise.reject(new NotSupported(`driver ${this.driver.constructor.name} cannot read the columns of a table`));
   }
 
   /** The table's indexes, primary key included, sorted by name. */
-  public async tableIndexes(name: string, schema?: string): Promise<LiveIndex[]> {
-    const indexes = await this.driver.tableIndexes?.(name, schema);
-    if (indexes === undefined) throw new NotSupported(`driver ${this.driver.constructor.name} cannot read the indexes of a table`);
-    return indexes;
+  public tableIndexes(_name: string, _schema?: string): Promise<LiveIndex[]> {
+    return Promise.reject(new NotSupported(`driver ${this.driver.constructor.name} cannot read the indexes of a table`));
   }
 
   /** The table's foreign keys, one entry per column. */
-  public async tableForeignKeys(name: string, schema?: string): Promise<LiveForeignKey[]> {
-    const keys = await this.driver.tableForeignKeys?.(name, schema);
-    if (keys === undefined) throw new NotSupported(`driver ${this.driver.constructor.name} cannot read the foreign keys of a table`);
-    return keys;
+  public tableForeignKeys(_name: string, _schema?: string): Promise<LiveForeignKey[]> {
+    return Promise.reject(new NotSupported(`driver ${this.driver.constructor.name} cannot read the foreign keys of a table`));
   }
 
   /** Whether the connection that runs migrations enforces foreign keys. */
-  public async foreignKeysEnforced(): Promise<boolean> {
-    const enforced = await this.driver.foreignKeysEnforced?.();
-    if (enforced === undefined) throw new NotSupported(`driver ${this.driver.constructor.name} cannot tell whether foreign keys are enforced`);
-    return enforced;
+  public foreignKeysEnforced(): Promise<boolean> {
+    return Promise.reject(new NotSupported(`driver ${this.driver.constructor.name} cannot tell whether foreign keys are enforced`));
   }
 }
