@@ -2,8 +2,9 @@ import 'mocha';
 import { expect } from 'chai';
 import '@spinajs/log';
 import { DI } from '@spinajs/di';
+import { ClockQueryCompiler } from '@spinajs/orm';
 
-import { MsSqlClockQueryBuilder, MsSqlOrmDriver } from '../src/index.js';
+import { MsSqlClockQueryCompiler, MsSqlOrmDriver } from '../src/index.js';
 
 describe('mssql database now', function () {
   this.timeout(15000);
@@ -18,8 +19,8 @@ describe('mssql database now', function () {
     DI.clearCache();
   });
 
-  it('is the MSSQL clock', () => {
-    expect(driver.clock()).to.be.instanceOf(MsSqlClockQueryBuilder);
+  it('compiles with the MSSQL clock compiler', () => {
+    expect(driver.Container.resolve(ClockQueryCompiler)).to.be.instanceOf(MsSqlClockQueryCompiler);
   });
 
   it('is SYSDATETIMEOFFSET(), usable as a where value', () => {
