@@ -126,6 +126,7 @@ Server settings this page depends on: `event_scheduler = ON` for events; MySQL 8
 | Default values | `DefaultValueBuilder` | `SqlDefaultValueBuilder` | | Extend and override `date()` / `dateTime()`; register `.as(DefaultValueBuilder)`. |
 | Clone, truncate | `TableCloneQueryCompiler`, `TruncateTableQueryCompiler` | `SqlTableCloneQueryCompiler`, `SqlTruncateTableQueryCompiler` | | Extend the `Sql*` class, register under its token. |
 | Event compilers | `EventQueryCompiler`, `DropEventQueryCompiler` | `SqlEventQueryCompiler`, `SqlDropEventQueryCompiler` | `Unsupported*` classes on the other drivers | Extend, register under its token. |
+| Unique keys | `TableKeyOperations`; `@NewInstance()`, resolved with `[driver]` by `alterTable()` with a `dropUnique()` | `MySqlTableKeyOperations` (exported): `DROP INDEX ... ON` for each unique index over the columns, outside a transaction because MySQL DDL commits on its own | | Extend, register `.as(TableKeyOperations)` after `super.resolve()`. See [Drop a unique key the database named](../orm/09-schema-builder.md#drop-a-unique-key-the-database-named). |
 
 ### View compiler: custom implementation
 
