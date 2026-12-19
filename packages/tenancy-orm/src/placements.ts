@@ -92,7 +92,7 @@ export class TenantConnectionRouter extends ConnectionRouter {
 
     const name = placementName(own.Options.Name, scope.tenant.id);
     // BET7-I-R2: a transaction the caller opened on the base connection does not cover a statement that runs on the tenant's
-    if (own.CurrentTransaction !== undefined) {
+    if (own.Transactions.Current !== undefined) {
       throw new InvalidOperation(
         `tenancy-orm: a transaction is open on connection ${own.Options.Name}, and inside tenant "${scope.tenant.id}" its statements run on ${name}: they would commit apart. Open the transaction inside the tenant scope (Model.transaction(), ormConnection(name).transaction())`,
       );

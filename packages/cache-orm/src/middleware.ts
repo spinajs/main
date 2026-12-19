@@ -27,7 +27,7 @@ async function handedToCapture(query: QueryBuilder, result: unknown): Promise<bo
   const taken = query.Context.cacheCapture;
   if (taken === undefined) return false;
   query.Context.cacheCapture = { ...taken, handed: true, affected: rowsAffected(result) };
-  await query.Driver.afterCommit(() => publishUnobserved(query));
+  await query.Driver.Transactions.afterCommit(() => publishUnobserved(query));
   return true;
 }
 
