@@ -84,7 +84,7 @@ export class HistoryChangeReader implements ChangeReader {
     const driver = extractModelDescriptor(model)?.Driver;
     if (!driver) throw new InvalidOperation(`replay-orm: ${model.name} has no ORM connection yet (is the ORM booted?)`);
     // Lane L's rule: under REPEATABLE READ this connection's history would come from the transaction's snapshot.
-    if (driver.CurrentTransaction !== undefined) throw new ReplayReadInTransaction(entity, driver.Options.Name);
+    if (driver.Transactions.Current !== undefined) throw new ReplayReadInTransaction(entity, driver.Options.Name);
     return { history: historyOf(model), trail, connection: driver.Options.Name };
   }
 }

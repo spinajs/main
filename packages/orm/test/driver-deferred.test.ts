@@ -1,9 +1,9 @@
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
+import * as sinon from 'sinon';
 import { OrmConnectionRemoved } from '../src/exceptions.js';
 import type { IDriverOptions } from '../src/interfaces.js';
-import type { SessionSettings } from '../src/session-settings.js';
 import { LazyDriver } from './lazyDriver.js';
 
 const expect = chai.expect;
@@ -11,16 +11,6 @@ chai.use(chaiAsPromised);
 
 const nothing = (): Promise<void> => Promise.resolve();
 const nextTurn = (): Promise<void> => new Promise<void>((resolve) => setImmediate(resolve));
-
-/** Counts the session-settings reads an outermost transaction makes before its first await. */
-class SettingsCounter extends LazyDriver {
-  public asked = 0;
-
-  protected sessionSettings(): Promise<SessionSettings | undefined> {
-    this.asked++;
-    return super.sessionSettings();
-  }
-}
 
 function lazy(prepare?: (options: IDriverOptions) => Promise<IDriverOptions>): LazyDriver {
   const driver = new LazyDriver({ Name: 'lazy', Driver: 'sqlite' });
@@ -172,14 +162,16 @@ describe('a deferred connection', () => {
   });
 
   it('starts an outermost transaction in the same turn once open, as a boot connection does', async () => {
-    const boot = new SettingsCounter({ Name: 'boot', Driver: 'sqlite' });
-    const opened = new SettingsCounter({ Name: 'lazy', Driver: 'sqlite' });
+    const boot = new LazyDriver({ Name: 'boot', Driver: 'sqlite' });
+    const opened = new LazyDriver({ Name: 'lazy', Driver: 'sqlite' });
     opened.deferConnect();
     await opened.statement(nothing);
 
     for (const driver of [boot, opened]) {
+      // the session-settings reads an outermost transaction makes before its first await
+      const asked = sinon.spy(driver.Transactions, 'sessionSettings');
       const running = driver.transaction(nothing);
-      expect(driver.asked, driver.Options.Name).to.equal(1);
+      expect(asked.callCount, driver.Options.Name).to.equal(1);
       await running;
     }
   });

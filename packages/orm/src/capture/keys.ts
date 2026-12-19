@@ -136,7 +136,7 @@ export function supportsRowLocks(driver: OrmDriver): boolean {
 }
 
 /** Inside a transaction, the capture's reads of an update or delete lock what they read. */
-export const lockedReads = (driver: OrmDriver): boolean => driver.CurrentTransaction !== undefined && supportsRowLocks(driver);
+export const lockedReads = (driver: OrmDriver): boolean => driver.Transactions.Current !== undefined && supportsRowLocks(driver);
 
 /**
  * The keys an update or delete reaches: a select with its where statements, soft-deleted and archived rows included.

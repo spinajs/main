@@ -90,7 +90,7 @@ describe('MySQL transaction the server rolled back (unit)', () => {
 
     const outcome = await settle(
       driver.transaction(async () => {
-        await driver.afterCommit(() => {
+        await driver.Transactions.afterCommit(() => {
           ran.push('afterCommit');
         });
         // the application catches the deadlock and goes on
@@ -137,7 +137,7 @@ describe('MySQL transaction the server rolled back (unit)', () => {
 
       const outcome = await settle(
         driver.transaction(async () => {
-          await driver.afterCommit(() => {
+          await driver.Transactions.afterCommit(() => {
             ran.push('afterCommit');
           });
           await settle(run(driver, INSERT));

@@ -167,7 +167,7 @@ describe('WorkflowLifecycleListener', () => {
     const driver = await workflowDriver();
     const transaction = driver.transaction.bind(driver);
     sinon.stub(driver, 'transaction').callsFake(((fn: (...args: unknown[]) => Promise<unknown>, ...rest: unknown[]) => {
-      const outermost = driver.CurrentTransaction === undefined;
+      const outermost = driver.Transactions.Current === undefined;
       return transaction(async (...args: unknown[]) => {
         const value = await fn(...args);
         if (outermost && failCommit) {
@@ -189,7 +189,7 @@ describe('WorkflowLifecycleListener', () => {
     const inTransaction: boolean[] = [];
     const on = RecordingListener.prototype.on.bind(RecordingListener.prototype);
     sinon.stub(RecordingListener.prototype, 'on').callsFake((event: WorkflowLifecycleEvent) => {
-      inTransaction.push(driver.CurrentTransaction !== undefined);
+      inTransaction.push(driver.Transactions.Current !== undefined);
       return on(event);
     });
     const { id } = await service.start('lc-tx-ok', null);

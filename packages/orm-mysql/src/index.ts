@@ -6,7 +6,8 @@ import { Injectable, NewInstance } from '@spinajs/di';
 // emit the same query twice. QueryBuilder / TransactionCallback / ITransaction are gone with
 // the old `{ commit, rollback }` transaction shape this branch replaced. ConnectionState /
 // IPoolMetrics are orm-infra's connection-resilience + pool-telemetry work.
-import { QueryContext, OrmDriver, IColumnDescriptor, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, OrmException, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, InSetStatement, IdentifierQuoter, OnDuplicateQueryCompiler, ColumnQueryCompiler, SelectQueryCompiler, AlterColumnQueryCompiler, AlterTableQueryCompiler, TableCloneQueryCompiler, LimitQueryCompiler, TruncateTableQueryCompiler, DefaultValueBuilder, DropEventQueryCompiler, EventQueryCompiler, CreateViewCompiler, LiteralQuoter, InsertQueryCompiler, NowExpression, TextWrapper, SqlExpressions, LiveForeignKey, LiveIndex, groupIndexColumns, referentialRule, SqlDialect, MigrationLock, TableKeyOperations, DatetimeValueConverter, TransactionAborted } from '@spinajs/orm';
+import { QueryContext, OrmDriver, IColumnDescriptor, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, OrmException, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, InSetStatement, IdentifierQuoter, OnDuplicateQueryCompiler, ColumnQueryCompiler, SelectQueryCompiler, AlterColumnQueryCompiler, AlterTableQueryCompiler, TableCloneQueryCompiler, LimitQueryCompiler, TruncateTableQueryCompiler, DefaultValueBuilder, DropEventQueryCompiler, EventQueryCompiler, CreateViewCompiler, LiteralQuoter, InsertQueryCompiler, NowExpression, TextWrapper, SqlExpressions, LiveForeignKey, LiveIndex, groupIndexColumns, referentialRule, SqlDialect, MigrationLock, TableKeyOperations, Transactions, DatetimeValueConverter, TransactionAborted } from '@spinajs/orm';
+import { MySqlTransactions } from './transactions.js';
 import { MYSQL_SQL_DIALECT } from './sql-dialect.js';
 import { BacktickIdentifierQuoter, SqlAlterColumnQueryCompiler, SqlAlterTableQueryCompiler, SqlDefaultValueBuilder, SqlDropEventQueryCompiler, SqlEventQueryCompiler, SqlLimitQueryCompiler, SqlOnDuplicateQueryCompiler, SqlTableCloneQueryCompiler, SqlTruncateTableQueryCompiler, escapeIdentifier, SqlDriver, RowQueue } from '@spinajs/orm-sql';
 import * as mysql from 'mysql2';
@@ -38,6 +39,7 @@ export * from './expressions.js';
 export * from './explain.js';
 export * from './migration-lock.js';
 export * from './table-key-operations.js';
+export * from './transactions.js';
 
 export interface IMySqlTransactionContext extends ITransactionContext {
   connection: PoolConnection;
@@ -133,7 +135,7 @@ export class MySqlOrmDriver extends SqlDriver {
 
   private _sessionZone?: IMySqlSessionZone;
   // `_executionId` went with the per-driver query timing master centralised.
-  // `TransactionStorage` is no longer declared here either — it moved up to OrmDriver so
+  // `TransactionStorage` is no longer declared here either — it moved to the `Transactions` service so
   // ambient-connection propagation is part of the contract rather than a MySQL detail.
 
   /**
@@ -166,7 +168,7 @@ export class MySqlOrmDriver extends SqlDriver {
     // Reads and writes are both retried: `withReconnect` only re-runs on transport failures,
     // where the statement provably never reached the server.
     const bound = this.toDriverParams(params);
-    return this.withSessionSettings(() => this.withReconnect(() => this._executeOnDbOnce(stmt, bound, context)));
+    return this.Transactions.withSessionSettings(() => this.withReconnect(() => this._executeOnDbOnce(stmt, bound, context)));
   }
 
   public async explain(sql: string, bindings: unknown[], rawSql = true): Promise<QueryPlan> {
@@ -179,7 +181,7 @@ export class MySqlOrmDriver extends SqlDriver {
   protected isRetryableError(err: unknown): boolean {
     // Inside a transaction the connection carried uncommitted state. Reconnecting and replaying
     // one statement would silently apply it OUTSIDE the transaction, so the error must surface.
-    if (this.CurrentTransaction) {
+    if (this.Transactions.Current) {
       return false;
     }
 
@@ -209,7 +211,7 @@ export class MySqlOrmDriver extends SqlDriver {
     // The context comes from the base driver, so `connection` is typed loosely there; only
     // this driver's `_begin` ever populates it, and it always puts a PoolConnection in.
     // An ended transaction's context is none: its connection is back in the pool.
-    const txContext = this.CurrentTransaction as IMySqlTransactionContext | undefined;
+    const txContext = this.Transactions.Current as IMySqlTransactionContext | undefined;
 
     return new Promise((resolve, reject) => {
       const fail = (err: unknown) =>
@@ -387,6 +389,7 @@ export class MySqlOrmDriver extends SqlDriver {
     this.Container.register(zone.Wall === 'utc' ? MySqlSqlExpressions : MySqlSessionSqlExpressions).as(SqlExpressions);
     this.Container.register(SqlOnDuplicateQueryCompiler).as(OnDuplicateQueryCompiler);
     this.Container.register(MySqlTableKeyOperations).as(TableKeyOperations);
+    this.Container.register(MySqlTransactions).as(Transactions);
     this.Container.register(MySqlColumnQueryCompiler).as(ColumnQueryCompiler);
     this.Container.register(SqlAlterColumnQueryCompiler).as(AlterColumnQueryCompiler);
     this.Container.register(SqlAlterTableQueryCompiler).as(AlterTableQueryCompiler);
@@ -695,18 +698,6 @@ export class MySqlOrmDriver extends SqlDriver {
         }
       });
     });
-  }
-
-  /**
-   * `LOCK TABLES` would commit the open transaction, so this is a locking read of every row: its next-key
-   * locks keep writers out until commit under REPEATABLE READ (the InnoDB default). Exclusive, because
-   * InnoDB may count through a secondary index and puts shared locks on that index only, where an update
-   * of an unindexed column never looks; exclusive locks also reach the clustered records. Plain reads are
-   * not locking reads and go on.
-   */
-  public async lockTableShared(table: string): Promise<void> {
-    this.assertInTransaction('lockTableShared');
-    await this.schema().raw(`SELECT COUNT(*) FROM ${this.Container.resolve(IdentifierQuoter).quoteQualified(table)} FOR UPDATE`);
   }
 
   public async tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {

@@ -9,6 +9,7 @@ import { OrmDriver } from '../src/driver.js';
 import type { AlterTableQueryBuilder, Builder } from '../src/builders.js';
 import type { IColumnDescriptor, ISupportedFeature, ITransactionContext } from '../src/interfaces.js';
 import { TableKeyOperations } from '../src/table-key-operations.js';
+import { Transactions } from '../src/transactions.js';
 import { recordSchemaTouches } from '../src/schema-touches.js';
 import type { SchemaTouches } from '../src/schema-touches.js';
 
@@ -67,20 +68,25 @@ class RecordingTableKeyOperations extends TableKeyOperations {
   public async dropUnique(table: string, columns: readonly string[]): Promise<void> {
     RecordingTableKeyOperations.calls.push(['dropUnique', this.driver, table, columns]);
   }
+}
 
-  public async schemaChangeTransaction<R>(run: () => Promise<R>): Promise<R> {
-    RecordingTableKeyOperations.calls.push(['schemaChangeTransaction', this.driver]);
+class RecordingTransactions extends Transactions {
+  public static calls: unknown[][] = [];
+
+  public async schemaChange<R>(run: () => Promise<R>): Promise<R> {
+    RecordingTransactions.calls.push(['schemaChange', this.driver]);
     return await run();
   }
 }
 
-describe('alterTable() dropUnique / OrmDriver.schemaChangeTransaction', () => {
+describe('alterTable() dropUnique / Transactions.schemaChange', () => {
   let driver: KeyDriver;
 
   beforeEach(() => {
     driver = new KeyDriver();
     driver.Container = DI.child();
     RecordingTableKeyOperations.calls = [];
+    RecordingTransactions.calls = [];
   });
 
   afterEach(async () => {
@@ -156,24 +162,10 @@ describe('alterTable() dropUnique / OrmDriver.schemaChangeTransaction', () => {
     expect(touches.get('keys')).to.deep.equal(new Set(['teams']));
   });
 
-  it('runs schemaChangeTransaction() in a plain transaction when the driver registers no TableKeyOperations', async () => {
-    const transaction = sinon.spy(driver, 'transaction');
-    let inside: boolean | undefined;
+  it('hands driver.Transactions.schemaChange() to the Transactions subclass the driver registers', async () => {
+    driver.Container.register(RecordingTransactions).as(Transactions);
 
-    const result = await driver.schemaChangeTransaction(async () => {
-      inside = driver.CurrentTransaction !== undefined;
-      return 42;
-    });
-
-    expect(result).to.equal(42);
-    expect(inside).to.equal(true);
-    expect(transaction.calledOnce).to.equal(true);
-  });
-
-  it('hands schemaChangeTransaction() to the registered TableKeyOperations', async () => {
-    driver.Container.register(RecordingTableKeyOperations).as(TableKeyOperations);
-
-    expect(await driver.schemaChangeTransaction(() => Promise.resolve('done'))).to.equal('done');
-    expect(RecordingTableKeyOperations.calls).to.deep.equal([['schemaChangeTransaction', driver]]);
+    expect(await driver.Transactions.schemaChange(() => Promise.resolve('done'))).to.equal('done');
+    expect(RecordingTransactions.calls).to.deep.equal([['schemaChange', driver]]);
   });
 });

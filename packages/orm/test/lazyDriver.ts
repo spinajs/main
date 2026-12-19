@@ -29,11 +29,11 @@ export class LazyDriver extends FakeSqliteDriver {
   }
 
   public execute(builder: Builder<unknown>): Promise<unknown> {
-    return this.withSessionSettings(() => super.execute(builder));
+    return this.Transactions.withSessionSettings(() => super.execute(builder));
   }
 
   public statement<R>(run: () => Promise<R>): Promise<R> {
-    return this.withSessionSettings(run);
+    return this.Transactions.withSessionSettings(run);
   }
 
   public reconnecting<R>(run: () => Promise<R>): Promise<R> {

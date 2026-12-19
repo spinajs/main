@@ -126,7 +126,7 @@ describe('DbAuthzAdminBackend on SQLite', function () {
     it('runs fn in an ORM transaction on the configured connection and commits both DB stores', async () => {
       const out = await backend.transaction('d1', async (tx) => {
         expect(tx.driver).to.equal(db);
-        expect(db.CurrentTransaction).to.not.equal(undefined);
+        expect(db.Transactions.Current).to.not.equal(undefined);
         await attributes.write(P1, { set: { 'a.b': 1 }, remove: [] }, ALICE, tx);
         await policies.put({ id: 'pol', effect: 'permit', permissions: ['file:read'] }, ALICE, tx);
         return 'done';

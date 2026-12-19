@@ -6,7 +6,7 @@ import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { IDriverOptions, IdentifierQuoter, InSetStatement, SchemaQueryBuilder, WhereBoolean } from '@spinajs/orm';
 import '@spinajs/log';
 
-import { MySqlOrmDriver } from '../src/index.js';
+import { MySqlOrmDriver, MySqlTransactions } from '../src/index.js';
 import { MySqlInSetStatement } from '../src/statements.js';
 
 /**
@@ -48,6 +48,10 @@ describe('mysql dialect', function () {
    * `SqlDriver`, which meant every other driver inherited MySQL's SQL under neutral
    * class names — `FIND_IN_SET` reaching SQLite is how that was found.
    */
+  it('registers its Transactions subclass', () => {
+    expect(driver.Transactions).to.be.instanceOf(MySqlTransactions);
+  });
+
   it('registers its own dialect classes', () => {
     for (const abstraction of ['OnDuplicateQueryCompiler', 'ColumnQueryCompiler', 'AlterColumnQueryCompiler', 'EventQueryCompiler', 'LimitQueryCompiler', 'TableCloneQueryCompiler']) {
       expect(driver.Container.hasRegistered(abstraction), `${abstraction} must be registered by the mysql driver itself`).to.eq(true);
@@ -70,13 +74,13 @@ describe('mysql dialect', function () {
     const sent: string[] = [];
     driver.executeOnDb = (stmt: string) => (sent.push(stmt), Promise.resolve([]));
     // a transaction context in scope is all assertInTransaction() checks
-    await driver['TransactionStorage'].run({ depth: 0 }, () => driver.lockTableShared('users'));
+    await driver.Transactions['TransactionStorage'].run({ depth: 0 }, () => driver.Transactions.lockTableShared('users'));
 
     expect(sent).to.deep.eq(['SELECT COUNT(*) FROM `users` FOR UPDATE']);
   });
 
   it('refuses lockTableShared outside a transaction', async () => {
-    const err = await driver.lockTableShared('users').then(
+    const err = await driver.Transactions.lockTableShared('users').then(
       () => undefined,
       (e: unknown) => e,
     );

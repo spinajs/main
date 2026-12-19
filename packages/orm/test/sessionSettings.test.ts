@@ -56,8 +56,8 @@ class SettingsDriver extends OrmDriver {
 
   /** Stands in for a driver's executeOnDb. */
   public statement(): Promise<string> {
-    return this.withSessionSettings(async () => {
-      log.push(this.CurrentTransaction === undefined ? 'statement' : 'statement in transaction');
+    return this.Transactions.withSessionSettings(async () => {
+      log.push(this.Transactions.Current === undefined ? 'statement' : 'statement in transaction');
       return 'done';
     });
   }
@@ -161,7 +161,7 @@ class RefusingAfterEndDriver extends SettingsDriver {
   private live: ITransactionContext | undefined;
 
   public override statement(): Promise<string> {
-    return this.withSessionSettings(async () => {
+    return this.Transactions.withSessionSettings(async () => {
       this.refuseEnded();
       return 'done';
     });
@@ -182,7 +182,7 @@ class RefusingAfterEndDriver extends SettingsDriver {
   }
 
   private refuseEnded(): void {
-    const ctx = this.TransactionStorage.getStore();
+    const ctx = this.Transactions.Ambient;
     if (ctx !== undefined && ctx !== this.live) throw new Error('Transaction has not begun');
   }
 }

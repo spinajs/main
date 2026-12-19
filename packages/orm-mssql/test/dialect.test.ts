@@ -8,7 +8,7 @@ import { DatetimeValueConverter, ICompilerOutput, IDriverOptions, IdentifierQuot
 import { DateTime } from 'luxon';
 import mssql from 'mssql';
 
-import { MsSqlOrmDriver } from '../src/index.js';
+import { MsSqlOrmDriver, MsSqlTransactions } from '../src/index.js';
 import { MsSqlInSetStatement } from '../src/statements.js';
 
 /**
@@ -37,6 +37,10 @@ describe('mssql dialect', function () {
    * `` `table` `` — invalid T-SQL that no compiler override could fix, because
    * shadowing a compiler does not shadow a function it calls internally.
    */
+  it('registers its Transactions subclass', () => {
+    expect(driver.Transactions).to.be.instanceOf(MsSqlTransactions);
+  });
+
   it('quotes with brackets', () => {
     const quoter = driver.Container.resolve<IdentifierQuoter>(IdentifierQuoter);
 
@@ -61,13 +65,13 @@ describe('mssql dialect', function () {
     const sent: string[] = [];
     driver.executeOnDb = (stmt: string) => (sent.push(stmt), Promise.resolve([]));
     // a transaction context in scope is all assertInTransaction() checks
-    await driver['TransactionStorage'].run({ depth: 0 }, () => driver.lockTableShared('users'));
+    await driver.Transactions['TransactionStorage'].run({ depth: 0 }, () => driver.Transactions.lockTableShared('users'));
 
     expect(sent).to.deep.eq(['SELECT COUNT(*) FROM [users] WITH (TABLOCK, HOLDLOCK)']);
   });
 
   it('refuses lockTableShared outside a transaction', async () => {
-    const err = await driver.lockTableShared('users').then(
+    const err = await driver.Transactions.lockTableShared('users').then(
       () => undefined,
       (e: unknown) => e,
     );

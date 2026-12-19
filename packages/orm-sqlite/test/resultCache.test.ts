@@ -304,7 +304,7 @@ describe('QueryResultCache: the port in the select path', function () {
 
     await sqlite().transaction(async () => {
       await UowClient.insert({ Name: 'zed' });
-      await sqlite().afterCommit(async () => {
+      await sqlite().Transactions.afterCommit(async () => {
         const clients: UowClient[] = await UowClient.where('Name', 'zed');
         found = clients.length;
       });
@@ -387,11 +387,11 @@ describe('QueryResultCache: the port in the select path', function () {
   });
 
   it('reads the session settings a statement would run with', async () => {
-    expect(await sqlite().sessionSettingsInScope()).to.eq(undefined);
+    expect(await sqlite().Transactions.sessionSettings()).to.eq(undefined);
 
     tenantSetting = { 'app.tenant': 't1' };
     try {
-      expect(await sqlite().sessionSettingsInScope()).to.deep.equal({ 'app.tenant': 't1' });
+      expect(await sqlite().Transactions.sessionSettings()).to.deep.equal({ 'app.tenant': 't1' });
     } finally {
       tenantSetting = undefined;
     }
