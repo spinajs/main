@@ -20,13 +20,15 @@ export * from './converters.js';
 export * from './expressions.js';
 export * from './explain.js';
 export * from './table-key-operations.js';
+export * from './transactions.js';
 
 // Union of all three sides: AlterColumnQueryCompiler is master's, and is registered below;
 // IsolationLevel / ITransactionContext / ITransactionOptions are the transaction contract from
 // orm-foundation; ConnectionState / IPoolMetrics are the connection-resilience additions from
 // orm-infra. QueryBuilder / TransactionCallback / ITransaction went with the old
 // `{ commit, rollback }` shape.
-import { ORM_DB_VALUE_CONVERTERS, DatetimeValueConverter, IColumnDescriptor, QueryContext, ColumnQueryCompiler, AlterColumnQueryCompiler, TableQueryCompiler, OrmDriver, OrderByQueryCompiler, JoinStatement, OnDuplicateQueryCompiler, InsertQueryCompiler, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, DefaultValueBuilder, TruncateTableQueryCompiler, ModelToSqlConverter, OrmException, ValueConverter, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, InSetStatement, InStatement, StartsWithStatement, backoffDelay, IdentifierQuoter, LimitQueryCompiler, AlterTableQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, NowExpression, SqlExpressions, IndexQueryCompiler, Builder, AlterTableQueryBuilder, AlterColumnQueryBuilder, TableExistsQueryBuilder, ColumnAlterationType, LiveForeignKey, LiveIndex, compareByName, referentialRule, SqlDialect, RawQuery, StreamNotSupported, TableCloneQueryCompiler, TableKeyOperations } from '@spinajs/orm';
+import { ORM_DB_VALUE_CONVERTERS, DatetimeValueConverter, IColumnDescriptor, QueryContext, ColumnQueryCompiler, AlterColumnQueryCompiler, TableQueryCompiler, OrmDriver, OrderByQueryCompiler, JoinStatement, OnDuplicateQueryCompiler, InsertQueryCompiler, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, DefaultValueBuilder, TruncateTableQueryCompiler, ModelToSqlConverter, OrmException, ValueConverter, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, InSetStatement, InStatement, StartsWithStatement, backoffDelay, IdentifierQuoter, LimitQueryCompiler, AlterTableQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, NowExpression, SqlExpressions, IndexQueryCompiler, Builder, AlterTableQueryBuilder, AlterColumnQueryBuilder, TableExistsQueryBuilder, ColumnAlterationType, LiveForeignKey, LiveIndex, compareByName, referentialRule, SqlDialect, RawQuery, StreamNotSupported, TableCloneQueryCompiler, TableKeyOperations, Transactions } from '@spinajs/orm';
+import { SqliteTransactions } from './transactions.js';
 import { SQLITE_SQL_DIALECT } from './sql-dialect.js';
 export { SQLITE_SQL_DIALECT } from './sql-dialect.js';
 import sqlite3 from 'sqlite3';
@@ -163,7 +165,7 @@ export class SqliteOrmDriver extends SqlDriver {
    * override this rather than `handleFor` to change the routing.
    */
   protected usesWriter(queryContext: QueryContext): boolean {
-    return this.ReadPool.length === 0 || queryContext !== QueryContext.Select || this.CurrentTransaction !== undefined;
+    return this.ReadPool.length === 0 || queryContext !== QueryContext.Select || this.Transactions.Current !== undefined;
   }
 
   /** Picks the handle for a query: the writer when `usesWriter` says so, otherwise the next read handle. */
@@ -190,7 +192,7 @@ export class SqliteOrmDriver extends SqlDriver {
   }
 
   public executeOnDb(stmt: string, params: unknown[], queryContext: QueryContext): Promise<unknown> {
-    return this.withSessionSettings(() => this.gatedStatement(stmt, params, queryContext));
+    return this.Transactions.withSessionSettings(() => this.gatedStatement(stmt, params, queryContext));
   }
 
   /**
@@ -200,7 +202,7 @@ export class SqliteOrmDriver extends SqlDriver {
    * for them.
    */
   private gatedStatement(stmt: string, params: unknown[], queryContext: QueryContext): Promise<unknown> {
-    if (this.CurrentTransaction !== undefined || !this.usesWriter(queryContext)) {
+    if (this.Transactions.Current !== undefined || !this.usesWriter(queryContext)) {
       return this.runStatement(stmt, params, queryContext);
     }
 
@@ -250,7 +252,7 @@ export class SqliteOrmDriver extends SqlDriver {
 
   protected isRetryableError(err: unknown): boolean {
     // replaying one statement of a transaction that hit a lock is not safe; the caller rolls back
-    if (this.CurrentTransaction) {
+    if (this.Transactions.Current) {
       return false;
     }
 
@@ -562,6 +564,7 @@ export class SqliteOrmDriver extends SqlDriver {
     this.Container.register(SqliteNowExpression).as(NowExpression);
     this.Container.register(SqliteTruncateTableQueryCompiler).as(TruncateTableQueryCompiler);
     this.Container.register(SqliteTableKeyOperations).as(TableKeyOperations);
+    this.Container.register(SqliteTransactions).as(Transactions);
     this.Container.register(SqliteModelToSqlConverter).as(ModelToSqlConverter);
     this.Container.register(SqliteServerResponseMapper).as(ServerResponseMapper);
     this.Container.register(SqliteInSetStatement).as(InSetStatement);
@@ -788,12 +791,6 @@ export class SqliteOrmDriver extends SqlDriver {
       if (typeof row !== 'object' || row === null || !('sql' in row) || typeof row.sql !== 'string' || !pattern.test(row.sql)) return [];
       return 'type' in row && 'name' in row ? [`${String(row.type)} ${String(row.name)}`] : [];
     });
-  }
-
-  // A write statement takes the database's RESERVED lock, which keeps every other writer out until the transaction ends.
-  public async lockTableShared(table: string): Promise<void> {
-    this.assertInTransaction('lockTableShared');
-    await this.schema().raw(`DELETE FROM ${this.Container.resolve(IdentifierQuoter).quoteQualified(table)} WHERE 0`);
   }
 
   public async tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {

@@ -136,7 +136,7 @@ export abstract class SqlDriver extends OrmDriver {
       return Promise.reject(new InvalidArgument('only a single SELECT or WITH statement can be explained'));
     }
 
-    return this.outsideTransaction(() => this.executeOnDb(`${prefix} ${sql}`, bindings, QueryContext.Select));
+    return this.Transactions.outsideTransaction(() => this.executeOnDb(`${prefix} ${sql}`, bindings, QueryContext.Select));
   }
 
   public async *executeStream(builder: Builder<any>, options: { batchSize: number }): AsyncGenerator<unknown> {
