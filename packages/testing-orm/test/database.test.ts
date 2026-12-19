@@ -100,7 +100,7 @@ describe('createTestDatabase', function () {
     await withApp(
       db,
       async (driver) => {
-        expect(await driver.tableInfo('tdb_items')).to.equal(null);
+        expect(await driver.schema().tableInfo('tdb_items')).to.equal(null);
       },
       false,
     );
@@ -116,7 +116,7 @@ describe('createTestDatabase', function () {
 
     await withApp(a, async (driver) => {
       // migrate() found nothing pending: a second CREATE TABLE would have failed it.
-      expect(await driver.tableInfo('tdb_items')).to.not.equal(null);
+      expect(await driver.schema().tableInfo('tdb_items')).to.not.equal(null);
       await driver.executeOnDb('INSERT INTO tdb_items ("Name") VALUES (?)', ['only here'], QueryContext.Insert);
     });
     await withApp(a, async (driver) => {
@@ -149,7 +149,7 @@ describe('createTestDatabase', function () {
 
     const app = await createTestApp({ config: { logger: SILENT, db: { DefaultConnection: 'default', StrictTableCheck: false, Connections: [db.config] } } });
     try {
-      expect(await (await db.migrate(app.container)).Connections.get('default')!.tableInfo('tdb_items')).to.not.equal(null);
+      expect(await (await db.migrate(app.container)).Connections.get('default')!.schema().tableInfo('tdb_items')).to.not.equal(null);
     } finally {
       await app.dispose();
     }

@@ -123,7 +123,7 @@ export class DbConfigSourceBotstrapper extends Bootstrapper {
     }
 
     // where DbConfig's queries go and the Orm reflects it; tableExists(name, Database) would read a schema on postgres
-    return (await driver.tableInfo(descriptor.TableName, database)) !== null;
+    return (await driver.schema().tableInfo(descriptor.TableName, database)) !== null;
   }
 
   /** Persists every exposed option registered so far and starts the watch timer; once per process. */

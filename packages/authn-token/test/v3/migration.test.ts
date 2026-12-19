@@ -32,7 +32,7 @@ describe('RbacHttpTokenInitial migration', function () {
   });
 
   async function columns(): Promise<string[]> {
-    return (await connection.tableInfo('rbac_access_tokens')).map((c) => c.Name);
+    return (await connection.schema().tableInfo('rbac_access_tokens')).map((c) => c.Name);
   }
 
   it('creates rbac_access_tokens with the 3.0 columns', async () => {

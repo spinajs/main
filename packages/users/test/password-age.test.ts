@@ -17,7 +17,7 @@ async function setPasswordSetAt(uuid: string, at: Date | null): Promise<void> {
 }
 
 async function columns(): Promise<string[]> {
-  return (await User.query().Driver.tableInfo('users')).map((c) => c.Name);
+  return (await User.query().Driver.schema().tableInfo('users')).map((c) => c.Name);
 }
 
 describe('password age (PasswordSetAt, UserPasswordAgeSource)', function () {

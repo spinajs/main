@@ -35,7 +35,7 @@ function columnsCovered(type: ResourceType): boolean {
 async function tableMissing(record: typeof LostRecord, table: string): Promise<boolean> {
   try {
     const driver = recordDriver(record);
-    return (await driver.tableInfo(table, driver.Options.Database)) === null;
+    return (await driver.schema().tableInfo(table, driver.Options.Database)) === null;
   } catch {
     return false;
   }

@@ -116,7 +116,7 @@ describe('DbScopeAttributeStore', function () {
       });
 
       it('the migrations create the table with the key id and seed one version row', async () => {
-        const info = await driver.tableInfo(TABLE, driver.Options.Database);
+        const info = await driver.schema().tableInfo(TABLE, driver.Options.Database);
         expect(info.map((c) => c.Name).sort()).to.deep.equal(['id', 'path', 'scope_id', 'scope_type', 'updated_at', 'updated_by', 'value_json', 'value_num', 'value_text']);
         expect(info.filter((c) => c.PrimaryKey).map((c) => c.Name)).to.deep.equal(['id']);
         expect(((await driver.select().from(VERSION_TABLE)) as unknown[]).length).to.equal(1);

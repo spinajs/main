@@ -31,11 +31,11 @@ describe('the teams tenancy migration (sqlite)', function () {
 
   it('gives the four team tables a nullable tenant column', async () => {
     for (const table of TABLES) {
-      const column = (await driver.tableInfo(table))?.find((c) => c.Name === 'tenant_id');
+      const column = (await driver.schema().tableInfo(table))?.find((c) => c.Name === 'tenant_id');
       expect(column?.Nullable, table).to.eq(true);
     }
     for (const table of ['groups', 'team_invitations', 'team_invitation_uses']) {
-      expect((await driver.tableIndexes?.(table))?.find((i) => i.name === `${table}_tenant`), table).to.have.deep.property('columns', ['tenant_id']);
+      expect((await driver.schema().tableIndexes(table))?.find((i) => i.name === `${table}_tenant`), table).to.have.deep.property('columns', ['tenant_id']);
     }
   });
 
@@ -87,11 +87,11 @@ describe('the teams tenancy migration (sqlite, foreign keys enforced)', function
     const after = await teams(fk);
     expect(after.map((row) => row.tenant_id)).to.deep.eq([null, null]);
     expect(after.map(({ tenant_id: _tenant, ...row }) => row)).to.deep.eq(before);
-    const indexes = await fk.tableIndexes('teams');
+    const indexes = await fk.schema().tableIndexes('teams');
     expect(indexes.find((i) => i.name === 'teams_parent')).to.include({ unique: false }).and.to.have.deep.property('columns', ['parent_id']);
     expect(indexes.find((i) => i.name === 'teams_tenant_slug')).to.include({ unique: true }).and.to.have.deep.property('columns', ['tenant_id', 'slug']);
     expect(indexes.filter((i) => i.unique && !i.primary).map((i) => i.columns)).to.deep.eq([['tenant_id', 'slug']]);
-    expect((await fk.tableForeignKeys('teams')).map(({ column, table, references }) => ({ column, table, references }))).to.deep.eq([{ column: 'parent_id', table: 'teams', references: 'id' }]);
+    expect((await fk.schema().tableForeignKeys('teams')).map(({ column, table, references }) => ({ column, table, references }))).to.deep.eq([{ column: 'parent_id', table: 'teams', references: 'id' }]);
     expect(await read(fk, 'PRAGMA foreign_key_check')).to.deep.eq([]);
     expect(await read(fk, 'SELECT g.id FROM groups g JOIN teams t ON t.id = g.team_id')).to.deep.eq([{ id: 'g-1' }]);
     expect(await read(fk, 'PRAGMA foreign_keys')).to.deep.eq([{ foreign_keys: 1 }]);
@@ -108,7 +108,7 @@ describe('the teams tenancy migration (sqlite, foreign keys enforced)', function
     await new TeamsTenancy_2026_12_01_00_00_00().up(fk);
 
     expect((await teams(fk)).map(({ tenant_id: _tenant, ...row }) => row)).to.deep.eq(before);
-    expect((await fk.tableIndexes('teams')).map((i) => i.name)).to.include('teams_by_name');
+    expect((await fk.schema().tableIndexes('teams')).map((i) => i.name)).to.include('teams_by_name');
     expect(await read(fk, `SELECT name FROM sqlite_master WHERE type = 'trigger' AND name = 'teams_touch'`)).to.deep.eq([{ name: 'teams_touch' }]);
     expect(await read(fk, 'PRAGMA foreign_keys')).to.deep.eq([{ foreign_keys: 1 }]);
   });
@@ -149,7 +149,7 @@ describe('the teams tenancy migration (sqlite, foreign keys enforced)', function
     expect(await teams(fk)).to.deep.eq(before);
     expect(await read(fk, `SELECT name FROM sqlite_master WHERE name IN ('teams__tenancy', 'teams__rebuild')`)).to.deep.eq([]);
     expect(((await read(fk, 'PRAGMA index_list(teams)')) as { origin: string }[]).filter((i) => i.origin === 'u')).to.have.length(1);
-    expect((await fk.tableInfo('teams')).map((c) => c.Name)).to.not.include('tenant_id');
+    expect((await fk.schema().tableInfo('teams')).map((c) => c.Name)).to.not.include('tenant_id');
     await expect(run(fk, `INSERT INTO teams (id, slug, name, created_at, updated_at) VALUES ('t-3', 'parent', 'Again', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`)).to.be.rejected;
     expect(await read(fk, 'PRAGMA foreign_keys')).to.deep.eq([{ foreign_keys: 1 }]);
   });
@@ -188,13 +188,13 @@ describe('the teams tenancy migration (mysql)', function () {
   });
 
   it('changes nothing when teams has no unique key over slug, so a second run fails the same way', async () => {
-    const slugKey = (await driver.tableIndexes('teams')).find((i) => i.unique && !i.primary && i.columns.join() === 'slug');
+    const slugKey = (await driver.schema().tableIndexes('teams')).find((i) => i.unique && !i.primary && i.columns.join() === 'slug');
     if (!slugKey) throw new Error('the teams migration made no unique key over slug');
     await driver.index().table('teams').name(slugKey.name).drop();
 
     for (const attempt of [1, 2]) {
       await expect(new TeamsTenancy_2026_12_01_00_00_00().up(driver), `run ${attempt}`).to.be.rejectedWith(OrmException, 'table teams has no unique key over (slug)');
-      expect((await driver.tableInfo('teams')).map((c) => c.Name), `run ${attempt}`).to.not.include('tenant_id');
+      expect((await driver.schema().tableInfo('teams')).map((c) => c.Name), `run ${attempt}`).to.not.include('tenant_id');
     }
   });
 });

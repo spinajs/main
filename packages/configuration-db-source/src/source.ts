@@ -162,7 +162,7 @@ export class ConfiguratioDbSource extends ConfigurationSource {
     }
 
     // not tableExists(table, database): on postgres its second argument is a schema
-    return (await this.Connection.tableInfo(this.Options.table, database)) !== null;
+    return (await this.Connection.schema().tableInfo(this.Options.table, database)) !== null;
   }
 
   protected async Connect() {

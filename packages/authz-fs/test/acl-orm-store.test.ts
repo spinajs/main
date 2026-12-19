@@ -171,7 +171,7 @@ function ormSuite(kind: DbKind): void {
 
     it('the migration registers through @Migration and creates fs_acl (design §3.1)', async () => {
       expect(orm!.Migrations.map((m) => m.name)).to.include(AuthzFsAcl_2026_10_17_00_00_00.name);
-      const info = await db.tableInfo('fs_acl');
+      const info = await db.schema().tableInfo('fs_acl');
       expect(info.map((c) => c.Name).sort()).to.deep.equal(['created_at', 'expires_at', 'fs', 'granted_by', 'id', 'path', 'path_hash', 'relation', 'subject_key']);
       expect(info.filter((c) => c.PrimaryKey).map((c) => c.Name)).to.deep.equal(['id']);
     });

@@ -64,7 +64,7 @@ async function sourcesOf(trail: TrailConfig, run: Run): Promise<string[]> {
   const sources: string[] = [];
   for (const driver of distinctConnections()) {
     try {
-      const held = await trailTableOn(driver, trail.table);
+      const held = await trailTableOn(driver.schema(), trail.table);
       if (held === 'trail') sources.push(driver.Options.Name);
       else if (held === 'other') log().warn({ trail: trail.name, table: trail.table, connection: driver.Options.Name }, 'audit: retention of trail ${trail} skips table ${table} on ${connection}: it has no trail columns seq, at and data_hash');
     } catch (error) {
