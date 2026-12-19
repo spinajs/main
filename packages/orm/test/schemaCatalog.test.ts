@@ -5,7 +5,7 @@ import { Container, DI, Inject, NewInstance } from '@spinajs/di';
 import { NotSupported } from '@spinajs/exceptions';
 
 import { OrmDriver } from '../src/driver.js';
-import { Builder, CreateSchemaQueryBuilder, SchemaExistsQueryBuilder, SchemaQueryBuilder, TablesInQueryBuilder } from '../src/builders.js';
+import { Builder, CreateSchemaQueryBuilder, SchemaCommentQueryBuilder, SchemaExistsQueryBuilder, SchemaQueryBuilder, TablesInQueryBuilder } from '../src/builders.js';
 import { QueryMethod } from '../src/enums.js';
 import { ICompilerOutput, IColumnDescriptor, ISupportedFeature, ITransactionContext, SchemaExistsCompiler, TablesInCompiler } from '../src/interfaces.js';
 import { ISchemaDrop, SchemaDropResult, SchemaOperations } from '../src/schema-operations.js';
@@ -211,6 +211,13 @@ describe('schema questions of a connection', () => {
     await driver.schema().dropSchema('app', SOME_DROP);
 
     expect(driver.statements).to.be.empty;
+  });
+
+  it('reads a schema comment in no query context, so a middleware that counts selects skips it as it skipped the raw read', () => {
+    const read = new SchemaCommentQueryBuilder(driver.Container, driver, 'app');
+
+    expect(read.QueryContext).to.equal(undefined);
+    expect(read.QueryTarget.method).to.equal(QueryMethod.SCHEMA);
   });
 
   it('answers driver.schema() with the SchemaQueryBuilder subclass registered in the driver container', async () => {
