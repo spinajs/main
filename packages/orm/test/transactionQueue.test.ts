@@ -177,7 +177,7 @@ describe('OrmDriver outermost transaction queue', () => {
     let ranAfter = false;
 
     await d.transaction(async (tx) => {
-      await tx.afterCommit(async () => {
+      await tx.Transactions.afterCommit(async () => {
         await d.transaction(async () => {
           ranAfter = true;
         });

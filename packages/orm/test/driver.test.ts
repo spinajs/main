@@ -154,14 +154,14 @@ describe('OrmDriver transaction contract ( F2, B24 )', () => {
   it('exposes the ambient transaction context to code running inside the callback', async () => {
     const d = new FakeTxDriver();
 
-    expect(d.CurrentTransaction).to.be.undefined;
+    expect(d.Transactions.Current).to.be.undefined;
 
     await d.transaction(async () => {
-      expect(d.CurrentTransaction).to.not.be.undefined;
-      expect(d.CurrentTransaction!.depth).to.equal(0);
+      expect(d.Transactions.Current).to.not.be.undefined;
+      expect(d.Transactions.Current!.depth).to.equal(0);
     });
 
-    expect(d.CurrentTransaction).to.be.undefined;
+    expect(d.Transactions.Current).to.be.undefined;
   });
 });
 
@@ -188,7 +188,7 @@ describe('Orm.dispose and the transaction storage', () => {
 
     let inTransaction = false;
     await driver.transaction(async () => {
-      inTransaction = driver.CurrentTransaction !== undefined;
+      inTransaction = driver.Transactions.Current !== undefined;
     });
     expect(inTransaction).to.eq(true);
   });
@@ -206,7 +206,7 @@ describe('OrmDriver.afterCommit ( decision 18 )', () => {
   it('runs the callback at once when no transaction is open', async () => {
     const { d } = driver();
 
-    await d.afterCommit(() => {
+    await d.Transactions.afterCommit(() => {
       d.calls.push('cb');
     });
 
@@ -218,11 +218,11 @@ describe('OrmDriver.afterCommit ( decision 18 )', () => {
     const seen: unknown[] = [];
 
     const result = await d.transaction(async () => {
-      await d.afterCommit(() => {
+      await d.Transactions.afterCommit(() => {
         d.calls.push('first');
-        seen.push(d.CurrentTransaction);
+        seen.push(d.Transactions.Current);
       });
-      await d.afterCommit(async () => {
+      await d.Transactions.afterCommit(async () => {
         d.calls.push('second');
       });
       d.calls.push('body');
@@ -239,7 +239,7 @@ describe('OrmDriver.afterCommit ( decision 18 )', () => {
 
     await d.transaction(async () => {
       await d.transaction(async () => {
-        await d.afterCommit(() => {
+        await d.Transactions.afterCommit(() => {
           d.calls.push('inner');
         });
       });
@@ -254,7 +254,7 @@ describe('OrmDriver.afterCommit ( decision 18 )', () => {
 
     await expect(
       d.transaction(async () => {
-        await d.afterCommit(() => {
+        await d.Transactions.afterCommit(() => {
           d.calls.push('cb');
         });
         throw new Error('boom');
@@ -269,7 +269,7 @@ describe('OrmDriver.afterCommit ( decision 18 )', () => {
 
     await expect(
       d.transaction(async () => {
-        await d.afterCommit(() => {
+        await d.Transactions.afterCommit(() => {
           d.calls.push('cb');
         });
       }),
@@ -282,23 +282,23 @@ describe('OrmDriver.afterCommit ( decision 18 )', () => {
     const { d } = driver();
 
     await d.transaction(async () => {
-      await d.afterCommit(() => {
+      await d.Transactions.afterCommit(() => {
         d.calls.push('before');
       });
       await d
         .transaction(async () => {
-          await d.afterCommit(() => {
+          await d.Transactions.afterCommit(() => {
             d.calls.push('inside');
           });
           await d.transaction(async () => {
-            await d.afterCommit(() => {
+            await d.Transactions.afterCommit(() => {
               d.calls.push('nested released');
             });
           });
           throw new Error('savepoint fails');
         })
         .catch(() => undefined);
-      await d.afterCommit(() => {
+      await d.Transactions.afterCommit(() => {
         d.calls.push('after');
       });
     });
@@ -310,15 +310,15 @@ describe('OrmDriver.afterCommit ( decision 18 )', () => {
     const { d, errors } = driver();
 
     const result = await d.transaction(async () => {
-      await d.afterCommit(() => {
+      await d.Transactions.afterCommit(() => {
         throw new Error('publish failed');
       });
-      await d.afterCommit(() => {
+      await d.Transactions.afterCommit(() => {
         d.calls.push('next');
       });
       return 1;
     });
-    await d.afterCommit(async () => {
+    await d.Transactions.afterCommit(async () => {
       throw new Error('immediate failed');
     });
 
