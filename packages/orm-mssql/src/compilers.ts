@@ -49,12 +49,15 @@ export class MsSqlOnDuplicateQueryCompiler extends SqlOnDuplicateQueryCompiler {
     const sqlOf = (value: unknown): string => (value instanceof RawQuery ? value.Query : '?');
     const bound = (value: unknown): unknown[] => (value instanceof RawQuery ? value.Bindings : [value]);
 
-    const columns = this._builder
-      .getColumnsToUpdate()
-      .map((c: string | RawQuery): string => (_.isString(c) ? `${this.Quoter.quote(c)} = ${sqlOf(valueOf(c))}` : c.Query))
-      .join(',');
-    const bindings = _.flatMap(this._builder.getColumnsToUpdate(), (c: string | RawQuery): unknown[] => (_.isString(c) ? bound(valueOf(c)) : (c.Bindings ?? [])));
-    const wBindings = unique.flatMap((c) => bound(valueOf(c)));
+    const { guard, columns: updates } = this.guardedColumns();
+    const q = (c: string) => this.Quoter.quote(c);
+    // A guard compares the stored row with the source, so a row of another owner is "updated" to its own values and
+    // still comes back through OUTPUT; WHEN MATCHED AND would skip it and report no key.
+    const assign = (c: string): string => (guard === undefined ? `${q(c)} = ${sqlOf(valueOf(c))}` : `${q(c)} = CASE WHEN target.${q(guard)} = source.${q(guard)} THEN ${sqlOf(valueOf(c))} ELSE target.${q(c)} END`);
+    const columns = updates.map((c: string | RawQuery): string => (_.isString(c) ? assign(c) : c.Query)).join(',');
+    const bindings = _.flatMap(updates, (c: string | RawQuery): unknown[] => (_.isString(c) ? bound(valueOf(c)) : (c.Bindings ?? [])));
+    const source = guard === undefined || updates.length === 0 || unique.includes(guard) ? unique : [...unique, guard];
+    const wBindings = source.flatMap((c) => bound(valueOf(c)));
 
     // The source is built from the inserted values: selected from the target table it is
     // empty for a new row, and WHEN NOT MATCHED would never fire.
@@ -62,9 +65,9 @@ export class MsSqlOnDuplicateQueryCompiler extends SqlOnDuplicateQueryCompiler {
       bindings: wBindings.concat(bindings),
       expression:
         `MERGE INTO ${table} WITH (HOLDLOCK) AS target ` +
-        `USING (SELECT ${unique.map((c) => `${sqlOf(valueOf(c))} AS ${this.Quoter.quote(c)}`).join(', ')}) AS source ` +
-        `ON (${unique.map((c) => `target.${this.Quoter.quote(c)} = source.${this.Quoter.quote(c)}`).join(' AND ')}) ` +
-        (this._builder.getColumnsToUpdate().length === 0 ? '' : `WHEN MATCHED THEN UPDATE SET ${columns} `) +
+        `USING (SELECT ${source.map((c) => `${sqlOf(valueOf(c))} AS ${q(c)}`).join(', ')}) AS source ` +
+        `ON (${unique.map((c) => `target.${q(c)} = source.${q(c)}`).join(' AND ')}) ` +
+        (updates.length === 0 ? '' : `WHEN MATCHED THEN UPDATE SET ${columns} `) +
         `WHEN NOT MATCHED THEN `,
     };
   }

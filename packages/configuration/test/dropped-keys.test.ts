@@ -130,7 +130,7 @@ const DIRECTORY = {
   },
 };
 
-// Closed at the root, as emailVerification is; the file sources tag every root section with __file__.
+// Closed at the root, as emailVerification is; a tree built by hand may still tag a root section with __file__.
 const CLOSED_ROOT = {
   $id: 'test-dropped-keys-closed-root',
   $configurationModule: 'closedRoot',

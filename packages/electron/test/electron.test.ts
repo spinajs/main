@@ -5,11 +5,11 @@ import { Orm } from "@spinajs/orm";
 import { Log } from "@spinajs/log-common";
 import { AuthzService, AuthzDomains, DefaultAuthzDomains, SYSTEM } from "@spinajs/authz";
 import type { Principal } from "@spinajs/authz";
-import { callOnOrmConnection, callService, callServiceSync } from "../src/ipc-calls.js";
+import { callOnOrmConnection, callOnOrmSchema, callService, callServiceSync } from "../src/ipc-calls.js";
 // Brings the window.ipc global declaration into the type-checked program.
 import type { IpcRenderer } from "../src/renderer.js";
 import { ElectronRendererLogger } from "../src/electronRendererLogger.js";
-import { RendererOrmDriverBridge } from "../src/electronRendererOrm.js";
+import { RendererOrmDriverBridge, RendererSchemaQueryBuilder } from "../src/electronRendererOrm.js";
 
 const runs: Array<{ principal: Principal; reason: string }> = [];
 
@@ -23,15 +23,33 @@ class FakeAuthz extends (AuthzService as any) {
   }
 }
 
+class FakeSchemaBuilder {
+  public known = "tenant_a";
+
+  public async schemaExists(schema: string) {
+    return schema === this.known;
+  }
+
+  // a builder is a thenable: awaiting it would run its statement
+  public dropTable() {
+    return { then: () => Promise.reject(new Error("executed")) };
+  }
+}
+
 @Singleton()
 class FakeOrm {
-  public Connections = new Map<string, unknown>([["ok", { query: async (x: number) => x * 2 }], ["bad", { query: async () => Promise.reject(new Error("boom")) }]]);
+  public Connections = new Map<string, unknown>([
+    ["ok", { query: async (x: number) => x * 2 }],
+    ["bad", { query: async () => Promise.reject(new Error("boom")) }],
+    ["schemas", { schema: () => new FakeSchemaBuilder() }],
+  ]);
 }
 
 class FakeLog extends (Log as any) {
   public trace() {}
   public error() {}
   public info() {}
+  public addVariable() {}
 }
 
 class Greeter {
@@ -119,6 +137,17 @@ describe("electron IPC calls", () => {
       expect(await callOnOrmConnection("ok", "query", 2)).to.eq(4);
       expect(runs.length).to.eq(0);
     });
+
+    it("callOnOrmSchema calls an asynchronous method of the connection's schema builder", async () => {
+      expect(await callOnOrmSchema("schemas", "schemaExists", "tenant_a")).to.eq(true);
+      expect(await callOnOrmSchema("schemas", "schemaExists", "other")).to.eq(false);
+    });
+
+    it("callOnOrmSchema refuses a member that returns no promise, without awaiting it", async () => {
+      const refused = (method: string) => callOnOrmSchema("schemas", method, "users").then(() => undefined, (err: unknown) => err);
+      expect(await refused("dropTable")).to.be.instanceOf(Error).and.have.property("message").that.matches(/method: dropTable, .*not an asynchronous method/);
+      expect(await refused("missing")).to.be.instanceOf(Error).and.have.property("message").that.matches(/method: missing/);
+    });
   });
 
   describe("error paths", () => {
@@ -197,39 +226,48 @@ describe("electron renderer ORM bridge", () => {
       callSync: () => {
         throw new Error("unexpected callSync");
       },
-      callOnOrmConnection: (connection: string, method: string, ...args: unknown[]) => {
+      callOnOrmConnection: () => Promise.reject(new Error("unexpected callOnOrmConnection")),
+      callOnOrmSchema: <T>(connection: string, method: string, ...args: unknown[]): Promise<T> => {
         calls.push({ connection, method, args });
-        return Promise.resolve(answers.get(method));
+        return Promise.resolve(answers.get(method) as T);
       },
     },
   };
-  const bridge = new RendererOrmDriverBridge({ Name: "renderer-db", Driver: "orm-driver-renderer" });
+  let bridge: RendererOrmDriverBridge;
 
-  // node has no window; the bridge reads window.ipc on each call
-  before(() => {
+  // node has no window; the renderer builder reads window.ipc on each call
+  before(async () => {
     Object.defineProperty(globalThis, "window", { value: { ipc }, configurable: true });
+    DI.register(FakeLog).as(Log);
+    bridge = await DI.resolve(RendererOrmDriverBridge, [{ Name: "renderer-db", Driver: "orm-driver-renderer" }]);
   });
 
   after(() => {
     Reflect.deleteProperty(globalThis, "window");
+    DI.unregister(FakeLog);
+    DI.uncache(Log);
   });
 
   beforeEach(() => {
     calls.length = 0;
   });
 
-  it("forwards schemaExists to its connection with the schema and returns the answer", async () => {
-    expect(await bridge.schemaExists("tenant_a")).to.eq(true);
+  it("answers driver.schema() with RendererSchemaQueryBuilder", () => {
+    expect(bridge.schema()).to.be.instanceOf(RendererSchemaQueryBuilder);
+  });
+
+  it("forwards schemaExists to its connection's schema builder and returns the answer", async () => {
+    expect(await bridge.schema().schemaExists("tenant_a")).to.eq(true);
     expect(calls).to.deep.equal([{ connection: "renderer-db", method: "schemaExists", args: ["tenant_a"] }]);
   });
 
-  it("forwards tablesIn to its connection with the schema and returns the answer", async () => {
-    expect([...(await bridge.tablesIn("tenant_a"))]).to.deep.equal(["users", "orders"]);
+  it("forwards tablesIn to its connection's schema builder and returns the answer", async () => {
+    expect([...(await bridge.schema().tablesIn("tenant_a"))]).to.deep.equal(["users", "orders"]);
     expect(calls).to.deep.equal([{ connection: "renderer-db", method: "tablesIn", args: ["tenant_a"] }]);
   });
 
   it("forwards tablesIn without a schema", async () => {
-    await bridge.tablesIn();
+    await bridge.schema().tablesIn();
     expect(calls).to.deep.equal([{ connection: "renderer-db", method: "tablesIn", args: [undefined] }]);
   });
 });

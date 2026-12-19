@@ -4,6 +4,9 @@
 "@spinajs/orm-mysql": major
 "@spinajs/orm-mssql": major
 "@spinajs/orm-sqlite": major
+"@spinajs/orm-sql": major
+"@spinajs/orm-pglite": major
+"@spinajs/electron": major
 ---
 
 `OrmDriver` no longer has `CurrentTransaction`, `TransactionInScope`, `afterCommit()`, `recordWrite()`, `writtenTables()`, `sessionSettingsInScope()`, `lockTableShared()`, `releaseTransactionStorage()` or the protected `sessionSettings()`, `withSessionSettings()`, `outsideTransaction()` and `assertInTransaction()`. Use `driver.Transactions`: `Current`, `InScope`, `afterCommit()`, `recordWrite()`, `writtenTables()`, `sessionSettings()`, `lockTableShared()`, `releaseStorage()`, `withSessionSettings()`, `outsideTransaction()`, `assertInTransaction()`. `driver.transaction()` stays and forwards to `driver.Transactions.run()`.

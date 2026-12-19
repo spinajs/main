@@ -397,6 +397,11 @@ export class Transactions<D extends OrmDriver = OrmDriver> {
     throw new NotSupported(`driver ${this.driver.Options.Driver} cannot lock table ${table}`);
   }
 
+  /** A transaction in which a schema change may rebuild a table other tables reference; a plain transaction unless an engine's subclass says otherwise. */
+  public schemaChange<R>(run: () => Promise<R>): Promise<R> {
+    return this.driver.transaction(() => run());
+  }
+
   /**
    * Runs `cb` after the outermost transaction in scope commits, or at once when none is open.
    * Queued callbacks run in registration order once the connection is released, before
