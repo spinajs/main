@@ -2,9 +2,7 @@
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
-import { AsyncLocalStorage } from 'async_hooks';
 import { renderTemplate } from '@spinajs/log-common';
-import { NotSupported } from '@spinajs/exceptions';
 
 import { OrmDriver } from '../src/driver.js';
 import { Orm } from '../src/orm.js';
@@ -155,27 +153,21 @@ describe('OrmDriver transaction contract ( F2, B24 )', () => {
   it('exposes the ambient transaction context to code running inside the callback', async () => {
     const d = new FakeTxDriver();
 
-    expect(d.CurrentTransaction).to.be.undefined;
+    expect(d.Transactions.Current).to.be.undefined;
 
     await d.transaction(async () => {
-      expect(d.CurrentTransaction).to.not.be.undefined;
-      expect(d.CurrentTransaction!.depth).to.equal(0);
+      expect(d.Transactions.Current).to.not.be.undefined;
+      expect(d.Transactions.Current!.depth).to.equal(0);
     });
 
-    expect(d.CurrentTransaction).to.be.undefined;
-  });
-});
-
-describe('OrmDriver.epochMillis', () => {
-  it('throws NotSupported on a driver that does not implement it', async () => {
-    await expect(new FakeTxDriver().epochMillis()).to.be.rejectedWith(NotSupported, 'cannot read the database time');
+    expect(d.Transactions.Current).to.be.undefined;
   });
 });
 
 describe('Orm.dispose and the transaction storage', () => {
   it('disables the storage of each connection, and a later transaction still runs in its context', async () => {
     const driver = new FakeTxDriver();
-    const storage = (driver as unknown as { TransactionStorage: AsyncLocalStorage<unknown> }).TransactionStorage;
+    const storage = driver.Transactions['TransactionStorage'];
     const disable = storage.disable.bind(storage);
     let disabled = 0;
     storage.disable = () => {
@@ -189,13 +181,13 @@ describe('Orm.dispose and the transaction storage', () => {
 
     let inTransaction = false;
     await driver.transaction(async () => {
-      inTransaction = driver.CurrentTransaction !== undefined;
+      inTransaction = driver.Transactions.Current !== undefined;
     });
     expect(inTransaction).to.eq(true);
   });
 });
 
-describe('OrmDriver.afterCommit ( decision 18 )', () => {
+describe('Transactions.afterCommit ( decision 18 )', () => {
   /** A FakeTxDriver whose log records error calls ( `resolve()`, which sets the real one, never runs here ). */
   const driver = (opts?: IFakeTxDriverOptions): { d: FakeTxDriver; errors: { text: string; error: unknown }[] } => {
     const d = new FakeTxDriver(opts);
@@ -207,7 +199,7 @@ describe('OrmDriver.afterCommit ( decision 18 )', () => {
   it('runs the callback at once when no transaction is open', async () => {
     const { d } = driver();
 
-    await d.afterCommit(() => {
+    await d.Transactions.afterCommit(() => {
       d.calls.push('cb');
     });
 
@@ -219,11 +211,11 @@ describe('OrmDriver.afterCommit ( decision 18 )', () => {
     const seen: unknown[] = [];
 
     const result = await d.transaction(async () => {
-      await d.afterCommit(() => {
+      await d.Transactions.afterCommit(() => {
         d.calls.push('first');
-        seen.push(d.CurrentTransaction);
+        seen.push(d.Transactions.Current);
       });
-      await d.afterCommit(async () => {
+      await d.Transactions.afterCommit(async () => {
         d.calls.push('second');
       });
       d.calls.push('body');
@@ -240,7 +232,7 @@ describe('OrmDriver.afterCommit ( decision 18 )', () => {
 
     await d.transaction(async () => {
       await d.transaction(async () => {
-        await d.afterCommit(() => {
+        await d.Transactions.afterCommit(() => {
           d.calls.push('inner');
         });
       });
@@ -255,7 +247,7 @@ describe('OrmDriver.afterCommit ( decision 18 )', () => {
 
     await expect(
       d.transaction(async () => {
-        await d.afterCommit(() => {
+        await d.Transactions.afterCommit(() => {
           d.calls.push('cb');
         });
         throw new Error('boom');
@@ -270,7 +262,7 @@ describe('OrmDriver.afterCommit ( decision 18 )', () => {
 
     await expect(
       d.transaction(async () => {
-        await d.afterCommit(() => {
+        await d.Transactions.afterCommit(() => {
           d.calls.push('cb');
         });
       }),
@@ -283,23 +275,23 @@ describe('OrmDriver.afterCommit ( decision 18 )', () => {
     const { d } = driver();
 
     await d.transaction(async () => {
-      await d.afterCommit(() => {
+      await d.Transactions.afterCommit(() => {
         d.calls.push('before');
       });
       await d
         .transaction(async () => {
-          await d.afterCommit(() => {
+          await d.Transactions.afterCommit(() => {
             d.calls.push('inside');
           });
           await d.transaction(async () => {
-            await d.afterCommit(() => {
+            await d.Transactions.afterCommit(() => {
               d.calls.push('nested released');
             });
           });
           throw new Error('savepoint fails');
         })
         .catch(() => undefined);
-      await d.afterCommit(() => {
+      await d.Transactions.afterCommit(() => {
         d.calls.push('after');
       });
     });
@@ -311,15 +303,15 @@ describe('OrmDriver.afterCommit ( decision 18 )', () => {
     const { d, errors } = driver();
 
     const result = await d.transaction(async () => {
-      await d.afterCommit(() => {
+      await d.Transactions.afterCommit(() => {
         throw new Error('publish failed');
       });
-      await d.afterCommit(() => {
+      await d.Transactions.afterCommit(() => {
         d.calls.push('next');
       });
       return 1;
     });
-    await d.afterCommit(async () => {
+    await d.Transactions.afterCommit(async () => {
       throw new Error('immediate failed');
     });
 

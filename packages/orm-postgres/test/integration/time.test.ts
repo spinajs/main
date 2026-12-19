@@ -51,9 +51,9 @@ describe('postgres integration - time (process zone Europe/Warsaw)', function ()
 
   it('reads epochMillis() when the statement runs, not when the transaction began', async () => {
     await suite.driver.transaction(async (driver) => {
-      const a = await driver.epochMillis();
+      const a = await driver.clock().epochMillis();
       await sleep(50);
-      const b = await driver.epochMillis();
+      const b = await driver.clock().epochMillis();
 
       expect(Math.abs(a - Date.now())).to.be.lessThan(5000);
       expect(b - a).to.be.at.least(40);

@@ -41,7 +41,7 @@ class LevelTxDriver extends OrmDriver {
   }
 
   public statement(label: string, ticks = 1): Promise<void> {
-    return this.withSessionSettings(async () => {
+    return this.Transactions.withSessionSettings(async () => {
       this.calls.push(`${label}:start`);
       for (let i = 0; i < ticks; i++) await tick();
       this.calls.push(`${label}:end`);
@@ -122,7 +122,7 @@ class EndThroughSessionDriver extends LevelTxDriver {
 
   private _end(label: string): Promise<void> {
     let started = false;
-    const sent = this.withSessionSettings(async () => {
+    const sent = this.Transactions.withSessionSettings(async () => {
       started = true;
       this.calls.push(label);
     });
@@ -360,7 +360,7 @@ describe('OrmDriver savepoints take turns', () => {
 
     await d.transaction(async () => {
       await d.statement('first');
-      const level = d.CurrentTransaction?.level;
+      const level = d.Transactions.Current?.level;
       if (level === undefined) throw new Error('no level after a statement');
       const push = level.waiting.push.bind(level.waiting);
       level.waiting.push = (...entries) => {
@@ -440,7 +440,7 @@ describe('OrmDriver savepoints take turns', () => {
       await Promise.all([
         d
           .transaction(async () => {
-            await d.afterCommit(() => {
+            await d.Transactions.afterCommit(() => {
               ran.push('inner');
             });
             await tick();
@@ -450,7 +450,7 @@ describe('OrmDriver savepoints take turns', () => {
           .catch(() => undefined),
         (async () => {
           await tick();
-          await d.afterCommit(() => {
+          await d.Transactions.afterCommit(() => {
             ran.push('outer');
           });
         })(),
@@ -466,12 +466,12 @@ describe('OrmDriver savepoints take turns', () => {
     let failure: unknown;
 
     await d.transaction(async () => {
-      await d.afterCommit(() => {
+      await d.Transactions.afterCommit(() => {
         ran.push('beside');
       });
       failure = await d
         .transaction(async () => {
-          await d.afterCommit(() => {
+          await d.Transactions.afterCommit(() => {
             ran.push('inside');
           });
           throw new Error('inside fails');
@@ -495,9 +495,9 @@ describe('OrmDriver savepoints take turns', () => {
       let inScope: () => ITransactionContext | undefined = () => undefined;
       let inside: ITransactionContext | undefined;
       const outer = d.transaction(async () => {
-        inside = d.CurrentTransaction;
-        current = AsyncResource.bind(() => d.CurrentTransaction);
-        inScope = AsyncResource.bind(() => d.TransactionInScope);
+        inside = d.Transactions.Current;
+        current = AsyncResource.bind(() => d.Transactions.Current);
+        inScope = AsyncResource.bind(() => d.Transactions.InScope);
       });
       while (!d.calls.includes('commit')) await tick();
       const inWindow = current();
@@ -513,7 +513,7 @@ describe('OrmDriver savepoints take turns', () => {
 
   it('routes a select issued while the COMMIT is in flight to the primary, as one inside the transaction', async () => {
     const d = new LevelTxDriver();
-    const replica = { Options: { Name: 'replica', Driver: 'fake' }, State: ConnectionState.Connected, TransactionInScope: undefined } as unknown as OrmDriver;
+    const replica = { Options: { Name: 'replica', Driver: 'fake' }, Lifecycle: { State: ConnectionState.Connected }, Transactions: { InScope: undefined } } as unknown as OrmDriver;
     const router = new DefaultReplicaRouter();
     router.register(d, [replica]);
     let release: () => void = () => undefined;
@@ -521,7 +521,7 @@ describe('OrmDriver savepoints take turns', () => {
     let inScope: () => ITransactionContext | undefined = () => undefined;
     let pick: () => OrmDriver = () => replica;
     const outer = d.transaction(async () => {
-      inScope = AsyncResource.bind(() => d.TransactionInScope);
+      inScope = AsyncResource.bind(() => d.Transactions.InScope);
       pick = AsyncResource.bind(() => router.pick(d, {} as QueryBuilder));
     });
     while (!d.calls.includes('commit')) await tick();
@@ -575,14 +575,14 @@ describe('OrmDriver savepoints take turns', () => {
       await d
         .transaction(async () => {
           await d.transaction(async () => {
-            await d.afterCommit(() => {
+            await d.Transactions.afterCommit(() => {
               ran.push('child');
             });
           });
           throw new Error('parent fails');
         })
         .catch(() => undefined);
-      await d.afterCommit(() => {
+      await d.Transactions.afterCommit(() => {
         ran.push('outer');
       });
     });
@@ -601,7 +601,7 @@ describe('OrmDriver savepoints take turns', () => {
             void (async () => {
               await tick();
               await tick();
-              await d.afterCommit(() => {
+              await d.Transactions.afterCommit(() => {
                 ran.push('late child');
               });
             })();
@@ -623,12 +623,12 @@ describe('OrmDriver savepoints take turns', () => {
     };
 
     await d.transaction(async () => {
-      await d.afterCommit(publish);
+      await d.Transactions.afterCommit(publish);
       await d
         .transaction(async () => {
           await d
             .transaction(async () => {
-              await d.afterCommit(publish);
+              await d.Transactions.afterCommit(publish);
               throw new Error('child fails');
             })
             .catch(() => undefined);

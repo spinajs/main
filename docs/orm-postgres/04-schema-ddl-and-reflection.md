@@ -79,7 +79,7 @@ The DDL the schema builder compiles to on PostgreSQL, the DDL this driver refuse
 | `tableExists('users')` | `SELECT table_name FROM information_schema.tables WHERE table_name = ? AND table_schema = current_schema() LIMIT 1` | `PostgresTableExistsCompiler` |
 | `tableExists('users', 'sales')` | same, with `table_schema = ?` bound to `'sales'` | `PostgresTableExistsCompiler` |
 | `driver.truncate('users')` | `TRUNCATE TABLE "users"` | shared `SqlTruncateTableQueryCompiler` |
-| `driver.lockTableShared('users')` inside a transaction | `LOCK TABLE "users" IN SHARE MODE` | `PostgresOrmDriver.lockTableShared()` |
+| `driver.Transactions.lockTableShared('users')` inside a transaction | `LOCK TABLE "users" IN SHARE MODE` | `PostgresTransactions.lockTableShared()` |
 | `createView('v', (v) => v.orReplace().temporary().columns(['id']).security('INVOKER').checkOption('LOCAL').as(raw))` | `CREATE OR REPLACE TEMPORARY VIEW "v" ("id") WITH (security_invoker = true) AS ... WITH LOCAL CHECK OPTION` | `PostgresCreateViewCompiler` |
 | `createView(...).security('DEFINER')` | `WITH (security_invoker = false)` | `PostgresCreateViewCompiler` |
 | `createView(...).ifNotExists()` | throws `MethodNotImplemented('postgres does not support IF NOT EXISTS')` | `PostgresCreateViewCompiler` |
@@ -128,7 +128,7 @@ A view built from a select builder has its bindings inlined as PostgreSQL litera
 3. One catalog query reads everything `DROP SCHEMA ... CASCADE` would drop or change outside the schema, from the `pg_depend` closure of the namespace. It also reports an extension that owns an object of the schema, and a table of the schema that is a partition or inheritance child of one outside it. Any such object answers `blocked`.
 4. `DROP SCHEMA ... CASCADE`, then the tombstone: the schema again, its comment, `GRANT USAGE ... TO PUBLIC` (a search path skips a schema its role cannot use), a function `spinajs_schema_dropped()` that raises `drop.refusal`, and a view of that name over the function for every table, view, materialized view, foreign table and sequence the schema held.
 
-SQLSTATE `55P03` from the `LOCK` or from the `DROP` (a held sequence is not taken by `LOCK TABLE`) rolls the transaction back and answers `busy`. PGlite inherits `PostgresSchemaOperations`; with one session it never answers `busy`.
+SQLSTATE `55P03` from the `LOCK` or from the `DROP` (a held sequence is not taken by `LOCK TABLE`) rolls the transaction back and answers `busy` with the hint `a session idle in a transaction shows in pg_stat_activity`. PGlite inherits `PostgresSchemaOperations`; with one session it never answers `busy`.
 
 ## Services and extension points
 
@@ -148,7 +148,7 @@ SQLSTATE `55P03` from the `LOCK` or from the `DROP` (a held sequence is not take
 | Event compilers | `EventQueryCompiler`, `DropEventQueryCompiler` | `UnsupportedEventQueryCompiler`, `UnsupportedDropEventQueryCompiler` (throw) | | Register a working compiler, e.g. on `pg_cron`. See the [example](07-customizing-dialect-compilers.md#schedule-jobs-with-pg_cron). |
 | Clone compiler | `TableCloneQueryCompiler` | `PostgresTableCloneQueryCompiler` (throws `MethodNotImplemented`) | `SqlTableCloneQueryCompiler` emits MySQL syntax | Register a PostgreSQL implementation (`CREATE TABLE t (LIKE src INCLUDING ALL)`) in a driver subclass. |
 | Schema operations | `SchemaOperations`, `@NewInstance()`, resolved with `[driver]` by `schemaComment()` / `createSchema()` / `schemaCommentStatement()` / `schemaNameRefusal()` / `dropSchema()` | `PostgresSchemaOperations` (exported; PGlite inherits it) | | Subclass; override `nameRefusal()`, `writeTombstone()`, `dependentsOutside()`, `commentOn()` or `relationsOf()`; register it `.as(SchemaOperations)` in a driver subclass's `resolve()`. |
-| Unique keys | `TableKeyOperations`, `@NewInstance()`, resolved with `[driver]` by `alterTable()` with a `dropUnique()` and by `schemaChangeTransaction()` | `PostgresTableKeyOperations` (exported; PGlite inherits it): drops a unique constraint with `ALTER TABLE ... DROP CONSTRAINT` and any other unique index with `DROP INDEX`, leaves partial indexes | | Subclass; register it `.as(TableKeyOperations)` in a driver subclass's `resolve()`. See [Drop a unique key the database named](../orm/09-schema-builder.md#drop-a-unique-key-the-database-named). |
+| Unique keys | `TableKeyOperations`, `@NewInstance()`, resolved with `[driver]` by `alterTable()` with a `dropUnique()` | `PostgresTableKeyOperations` (exported; PGlite inherits it): drops a unique constraint with `ALTER TABLE ... DROP CONSTRAINT` and any other unique index with `DROP INDEX`, leaves partial indexes | | Subclass; register it `.as(TableKeyOperations)` in a driver subclass's `resolve()`. See [Drop a unique key the database named](../orm/09-schema-builder.md#drop-a-unique-key-the-database-named). |
 | Reflection | `tableInfo(name, schema?)`, method of the driver | `PostgresOrmDriver.tableInfo()` | | Override in a [driver subclass](06-extending-the-driver.md), e.g. to fill `MaxLength`. |
 
 ## Important behaviour

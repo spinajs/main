@@ -62,7 +62,7 @@ export class DbDecisionReplay extends DecisionReplay {
     const config = replayConfig();
     // Under REPEATABLE READ (MySQL's default) the changelog would be read from the transaction's snapshot while the
     // stores' current rows, on other connections, stay fresh: the stale pairing the primary-only rule forbids.
-    if (recordDriver(ChangeLogRecord).CurrentTransaction !== undefined) throw new ReplayInTransaction();
+    if (recordDriver(ChangeLogRecord).Transactions.Current !== undefined) throw new ReplayInTransaction();
     if (this.running >= config.concurrency) throw new ReplayBusy(config.concurrency);
     this.running++;
     try {

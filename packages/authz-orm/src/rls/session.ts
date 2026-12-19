@@ -5,6 +5,7 @@ import type { Principal } from '@spinajs/authz';
 import { Configuration } from '@spinajs/configuration';
 import { DI, Injectable } from '@spinajs/di';
 import { ConnectionSessionSettings } from '@spinajs/orm';
+import type { OrmDriver } from '@spinajs/orm';
 
 import { ormDomain } from '../host.js';
 import { RlsSubjectKeys } from '../plan/index.js';
@@ -25,14 +26,15 @@ function subjectKeySources(): ReadonlyMap<string, RlsSubjectKeys> {
 /**
  * The settings the generated row level security reads, per transaction: the principal's subject keys over
  * the domain's models, the principal and its companions, and `spina.bypass = 'on'` under SYSTEM (which only
- * the bypass role's policy honours). Computed once per request; the queries that compute them run without.
+ * the bypass role's policy honours). Computed once per request; the queries that compute them run without. A connection
+ * whose driver does not report `sessionSettings` gets none.
  */
 @Injectable(ConnectionSessionSettings)
 export class AuthzRlsSessionSettings extends ConnectionSessionSettings {
   private readonly computing = new AsyncLocalStorage<true>();
 
-  async settings(): Promise<Readonly<Record<string, string>> | undefined> {
-    if (this.computing.getStore() === true || !rlsSessionEnabled()) return undefined;
+  async settings(driver: OrmDriver): Promise<Readonly<Record<string, string>> | undefined> {
+    if (this.computing.getStore() === true || !rlsSessionEnabled() || driver.supportedFeatures().sessionSettings !== true) return undefined;
     const principal = currentPrincipal();
     if (isSystem(principal)) return { [RLS_SETTINGS.subjectKeys]: '[]', [RLS_SETTINGS.principal]: '[]', [RLS_SETTINGS.bypass]: 'on' };
     const cache = requestScope().cache ?? new Map<string, unknown>();

@@ -15,7 +15,7 @@ Settings often hold secrets: API keys, SMTP passwords, payment credentials. `@sp
 
 ## Steps
 
-1. Know what the package ships. Its config declares `configuration:read` (`fields`, `list`) and `configuration:update` (`fields`), the non-assignable role `admin.configuration` holding both, and adds that role to `admin` through `extends`. No other role gets access.
+1. Know what the package ships. Its config declares `configuration:read` (`fields`, `list`), `configuration:update` (`fields`) and `configuration:manage` (needed to change `Default` or `Watch`), the non-assignable role `admin.configuration` holding all three, and adds that role to `admin` through `extends`. No other role gets access.
 2. Add your roles in the app config. A role that extends `admin.configuration` gets full access. A grant with a `fields` set limits what the role reads (`fields.read`) or writes (`fields.write`).
 3. Add an ABAC deny policy for a group that must not change. It is decided on the loaded row, so `resource.Group` is available.
 
@@ -34,9 +34,9 @@ export default {
           ],
         },
 
-        // may write Value and Watch, not Default
+        // may write Value and Watch, not Default; Watch needs configuration:manage
         'release.manager': {
-          grants: ['configuration:read', { permission: 'configuration:update', fields: { write: ['Value', 'Watch'] } }],
+          grants: ['configuration:read', { permission: 'configuration:update', fields: { write: ['Value', 'Watch'] } }, 'configuration:manage'],
         },
       },
     },
@@ -69,7 +69,7 @@ export default {
 ## How it works
 
 - **Route check.** Each route carries `@Access('configuration:read' | 'configuration:update', { fields: 'filter' })`: `401` without a principal, `403` without the permission.
-- **Row check.** The list runs `.accessible('configuration:read')`. A single entry is loaded as `SYSTEM`, then checked with `authz().can(caller, permission, { type: 'configuration', id }, entry)`. `PATCH` checks both `configuration:read` and `configuration:update`, because the response carries the entry. A refused row answers `404`, the same as a missing one, so slugs cannot be probed.
+- **Row check.** The list runs `.accessible('configuration:read')`. A single entry is loaded as `SYSTEM`, then checked with `authz().can(caller, permission, { type: 'configuration', id }, entry)`. `PATCH` checks both `configuration:read` and `configuration:update`, because the response carries the entry. A refused row answers `404`, the same as a missing one, so slugs cannot be probed. A body that still has `Default` or `Watch` after the field filter also needs `configuration:manage` on the row, and answers `403` without it.
 - **Fields.** `fields: 'filter'` keeps only the decision's `fields.read` in the response, and strips body fields outside `fields.write`, or answers `400` when `authz.fields.write.mode` is `reject`.
 - **Resource registration.** `ConfigurationHttpBootstrapper` registers `DbConfig` as the `configuration` access resource at boot, which is what makes `.accessible()` and the row checks work.
 
@@ -102,6 +102,7 @@ export async function readSettingFor(caller: Principal, slug: string): Promise<D
 ## Pitfalls
 
 - **Update without read is a `404`.** A role granted only `configuration:update` cannot `PATCH`: the route needs `configuration:read` on the row too.
+- **`Default` and `Watch` need `configuration:manage`.** A role with `configuration:update` but without `configuration:manage` gets `403` for a body that sends either, and nothing is written; `Value` alone still works.
 - **A row condition on the read grant can break the list.** When the authorization model cannot turn the condition into a list plan, `GET /configuration` answers `403`. Keep row-level rules on `configuration:update`, or test the list with that role.
 - **Your own upload route has no check of its own.** `ConfigFileUploads.commit` writes whatever entry it is given. Guard the route with `@Access('configuration:update')` and check the row, as in [Let admins upload a file as a setting](03-upload-a-file-setting.md).
 - **Do not remove `ConfigurationHttpBootstrapper`.** Without it `DbConfig` is not an access resource and the db-source watch poll does not run as `SYSTEM`.

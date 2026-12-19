@@ -404,6 +404,13 @@ describe('Body and cookie parsers: a 3.x http.middlewares list that still holds 
     expect(echo(res).cookies).to.deep.include({ plain: '1' });
   });
 
+  it('answers a refusal of the app parsers with its own status', async () => {
+    const res = await req().post('parsers/echo').set('Accept', 'application/json').set('Content-Type', 'application/json; charset=klingon').send('{}');
+
+    expect(res.status).to.eq(415);
+    expect(res.body).to.have.property('detail', 'unsupported charset "KLINGON"');
+  });
+
   it('applies http.bodyLimits before the app parsers, as in 3.x', async () => {
     const ok = await req().post('parsers/limited').set('Accept', 'application/json').send({ a: 1 });
     // only the limit parser keeps the raw bytes: the app's express.json() has no verify

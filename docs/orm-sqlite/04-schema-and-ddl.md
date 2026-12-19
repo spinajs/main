@@ -118,7 +118,7 @@ Type, nullability and default come from the builder alone, as with MySQL's `MODI
 - An index of origin `u` (a column `UNIQUE` or a table `UNIQUE (...)`) has no index SQLite lets you drop: the table is rebuilt without the clause, as `.modify()` rebuilds it, with the same refusals.
 - A partial index (`partial = 1`) and the primary key never match. With no match it throws `OrmException` and changes nothing.
 
-On a table another table references, with `PRAGMA foreign_keys` on, run it inside `schemaChangeTransaction()`; see [Change a referenced table](#change-a-referenced-table-with-foreign-keys-enforced).
+On a table another table references, with `PRAGMA foreign_keys` on, run it inside `driver.Transactions.schemaChange()`; see [Change a referenced table](#change-a-referenced-table-with-foreign-keys-enforced).
 
 ### Other DDL
 
@@ -126,7 +126,7 @@ On a table another table references, with `PRAGMA foreign_keys` on, run it insid
 | --- | --- | --- | --- |
 | `driver.truncate(t)`, `Model.truncate()` | `TruncateTableQueryCompiler` | `SqliteTruncateTableQueryCompiler` | `DELETE FROM t`; the `AUTOINCREMENT` counter is **not** reset |
 | `schema().tableExists(t, schema?)` | `TableExistsCompiler` | `SqliteTableExistsCompiler` | `SELECT name FROM sqlite_master WHERE type='table' AND name=? LIMIT 1`; with `schema`, `` FROM `<schema>`.sqlite_master ``, and a `schema` that is not attached answers `false` |
-| `driver.lockTableShared(t)` | none, a driver method | `SqliteOrmDriver.lockTableShared()` | `DELETE FROM t WHERE 0` inside the transaction: takes the database's `RESERVED` lock; see [Shared table lock](../orm/08-transactions.md#shared-table-lock) |
+| `driver.Transactions.lockTableShared(t)` | none, a `Transactions` method | `SqliteTransactions.lockTableShared()` | `DELETE FROM t WHERE 0` inside the transaction: takes the database's `RESERVED` lock; see [Shared table lock](../orm/08-transactions.md#shared-table-lock) |
 | `schema().createView(v, cb)` | `CreateViewCompiler` | `SqliteCreateViewCompiler` | `CREATE [TEMP] VIEW [IF NOT EXISTS] ...`; `orReplace()`, `algorithm()`, `security()`, `checkOption()` throw `MethodNotImplemented` |
 | `schema().createDatabase(d)` | `CreateDatabaseCompiler` | `SqliteCreateDatabaseQueryCompiler` | throws `NotSupported('sqlite does not support CREATE DATABASE, ...')` |
 | `schema().dropDatabase(d)` | `DropDatabaseCompiler` | `SqliteDropDatabaseQueryCompiler` | throws `NotSupported('sqlite does not support DROP DATABASE, delete the database file instead')` |
@@ -156,7 +156,7 @@ All registered by `SqliteOrmDriver.resolve()` in the connection's child containe
 | `ADD COLUMN` body | `SqliteAddColumnCompiler` (class token), new instance; resolved by `SqliteAlterColumnQueryCompiler._columnDefinition()` | `SqliteAddColumnCompiler` (exported) | | Register a subclass `.as(SqliteAddColumnCompiler)`. |
 | Column alteration | `AlterColumnQueryCompiler`, new instance | `SqliteAlterColumnQueryCompiler` (exported) | `SqlAlterColumnQueryCompiler` | Subclass; override `_add()`, `_rename()`, `_columnDefinition()`; return `null` to emit nothing. `_modify()` throws `NotSupported` and is reached only by compiling a modify on its own. |
 | Column modify | `SqliteOrmDriver.execute()`, protected `modifyByRebuild(builder)` | table rebuild | | Override `modifyByRebuild()` in a driver subclass. |
-| Unique keys | `TableKeyOperations`, new instance, resolved with `[driver]` by `alterTable()` with a `dropUnique()` and by `schemaChangeTransaction()` | `SqliteTableKeyOperations` (exported) | | Subclass; register it `.as(TableKeyOperations)`. |
+| Unique keys | `TableKeyOperations`, new instance, resolved with `[driver]` by `alterTable()` with a `dropUnique()` | `SqliteTableKeyOperations` (exported) | | Subclass; register it `.as(TableKeyOperations)`. |
 | Index | `IndexQueryCompiler`, new instance | `SqliteIndexQueryCompiler` (exported) | `SqlIndexQueryCompiler` (`DROP INDEX ... ON t`) | Subclass; override `compile()` or `_drop()`. |
 | Table alteration | `AlterTableQueryCompiler`, new instance | `SqlAlterTableQueryCompiler` from `@spinajs/orm-sql` | | Subclass `SqlAlterTableQueryCompiler`. |
 | `CREATE TABLE` | `TableQueryCompiler`, new instance | `SqliteTableQueryCompiler` (exported) | `SqlTableQueryCompiler` | Subclass; override `compile()`, `_columns()`, `_foreignKeys()`, `_primaryKeys()`, `_table()`. |
@@ -509,7 +509,7 @@ A subclass that sends the pragma after `super.connect()` keeps working, but leav
 
 ### Change a referenced table with foreign keys enforced
 
-`.modify()` and an `alterTable()` with `dropUnique()` refuse a table another table references while the pragma is on. Run the change in `schemaChangeTransaction()`, outside any transaction:
+`.modify()` and an `alterTable()` with `dropUnique()` refuse a table another table references while the pragma is on. Run the change in `connection.Transactions.schemaChange()`, outside any transaction:
 
 ```ts sample
 import { Migration, OrmDriver, OrmMigration } from '@spinajs/orm';
@@ -520,7 +520,7 @@ export class CustomersWidenName_2026_11_14_10_00_00 extends OrmMigration {
   public transaction = false;
 
   public async up(connection: OrmDriver): Promise<void> {
-    await connection.schemaChangeTransaction(async () => {
+    await connection.Transactions.schemaChange(async () => {
       await connection.schema().alterTable('customers', (table) => {
         table.string('Name', 200).notNull().modify();
       });
@@ -531,7 +531,7 @@ export class CustomersWidenName_2026_11_14_10_00_00 extends OrmMigration {
 }
 ```
 
-`schemaChangeTransaction(run)` on SQLite:
+`Transactions.schemaChange(run)` on SQLite (`SqliteTransactions`):
 
 - Outside a transaction, with the pragma on, it runs `run` through `SqliteOrmDriver.transactionWithoutForeignKeys()`. The pragma goes off right before `BEGIN` and back on before the connection takes its next statement, both within the transaction's own turn: no other transaction or statement on the connection runs with foreign keys off. If the pragma still reads on after the OFF (the connection's one handle is inside a transaction another caller opened), it throws `NotSupported` and `run` never starts.
 - It checks `PRAGMA foreign_key_check` before the commit. A row left without its parent throws `OrmException` naming the first rows, and the transaction rolls back. The pragma is back on afterwards, whatever `run` did.

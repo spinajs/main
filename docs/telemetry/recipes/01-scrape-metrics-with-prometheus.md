@@ -79,15 +79,15 @@ histogram_quantile(0.95, sum by (le, route) (rate(http_request_duration_ms_bucke
 
 ## Variations
 
-- **Rotate the token without downtime.** Define the `telemetry` service yourself with a list of tokens; the bridge then leaves `telemetry.auth.token` alone and logs one line.
+- **Rotate the token without downtime.** Define the `telemetry` service yourself with a list of tokens; the bridge then leaves `telemetry.auth.token` alone and logs one line. Set `authenticated: false` as the bridge does, or the token passes every `IsAuthenticated` route of the app.
 
 ```ts sample
 export default {
   authz: {
     http: {
       services: [
-        { name: 'telemetry', header: 'x-metrics-token', token: [process.env.METRICS_TOKEN_NEW ?? '', process.env.METRICS_TOKEN_OLD ?? ''] },
-        { name: 'telemetry', header: 'authorization', token: [`Bearer ${process.env.METRICS_TOKEN_NEW ?? ''}`, `Bearer ${process.env.METRICS_TOKEN_OLD ?? ''}`] },
+        { name: 'telemetry', header: 'x-metrics-token', token: [process.env.METRICS_TOKEN_NEW ?? '', process.env.METRICS_TOKEN_OLD ?? ''], authenticated: false },
+        { name: 'telemetry', header: 'authorization', token: [`Bearer ${process.env.METRICS_TOKEN_NEW ?? ''}`, `Bearer ${process.env.METRICS_TOKEN_OLD ?? ''}`], authenticated: false },
       ],
     },
   },
@@ -104,7 +104,7 @@ export default {
 - **Without `import '@spinajs/telemetry'` the token grants nothing.** The controllers still mount through the directory scan, but no bootstrapper runs: the scraper gets 401, and the `process_*` and `perf_*` series are missing.
 - **401 and 403 mean different things.** 401: the header is missing or the token does not match. 403: the token matched, but nothing grants `service:telemetry` the permission, usually because `@spinajs/authz-rbac` is not loaded or `authz.rbac.stores.roles` leaves out the config role store.
 - **The token is read once, at bootstrap.** A new value needs a restart.
-- **`service:telemetry` is authenticated on every route.** A route that only asks for a signed-in principal lets the scraper in. Grant the principal telemetry permissions only.
+- **`service:telemetry` is not authenticated.** A route that asks for a signed-in principal answers 401 to the scraper. Its permissions are checked by the telemetry slots and by an `@Access` route with `@AllowAnonymous`; a `HasPrincipal` route lets it in, as it lets in an anonymous caller. Give an explicit `authz.http.services` entry named `telemetry` `authenticated: false` to keep it that way, and grant the principal telemetry permissions only.
 - **With the token middleware of `@spinajs/authn-http` loaded, a Bearer scrape also costs a token lookup and a warning.** Send `x-metrics-token` when the scraper can set headers.
 - **The numbers are per process.** Scrape every replica; Prometheus sums them.
 

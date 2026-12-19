@@ -147,7 +147,7 @@ export class UploadStore {
         await this.insertSession(row);
         return true;
       });
-    const nested = this.Driver.CurrentTransaction !== undefined;
+    const nested = this.Driver.Transactions.Current !== undefined;
     try {
       return await attempt();
     } catch (err) {

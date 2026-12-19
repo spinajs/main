@@ -70,7 +70,7 @@ export class SimDatabase {
 
   /** True inside a transaction of the shared driver, where a pause would hold the only writer. */
   public inTransaction(): boolean {
-    return this.attached?.CurrentTransaction !== undefined;
+    return this.attached?.Transactions.Current !== undefined;
   }
 
   public prepare(template?: string, aliases: readonly string[] = []): void {
@@ -163,12 +163,12 @@ export class SimDatabase {
 
   protected guardTransactions(d: SqlDriver): void {
     const transaction = d.transaction.bind(d) as Transaction;
-    const afterCommit = d.afterCommit.bind(d);
+    const afterCommit = d.Transactions.afterCommit.bind(d.Transactions);
     (d as unknown as { transaction: Transaction }).transaction = async (...args) => {
       const ctx = currentContext();
       // a dead incarnation must not BEGIN: its transaction would hold the only writer
       if (ctx && this.replicas.isDead(ctx)) throw new SimCrash('transaction', ctx.replica);
-      const outermost = d.CurrentTransaction === undefined;
+      const outermost = d.Transactions.Current === undefined;
       try {
         const result = await this.track(() => transaction(...args));
         if (ctx && this.rolledBack.delete(ctx)) throw new SimCrash('commit', ctx.replica);
@@ -181,7 +181,7 @@ export class SimDatabase {
         }
       }
     };
-    d.afterCommit = (cb) => {
+    d.Transactions.afterCommit = (cb) => {
       const ctx = currentContext();
       return afterCommit(ctx ? () => (this.replicas.isDead(ctx) ? undefined : cb()) : cb);
     };

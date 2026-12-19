@@ -1,6 +1,6 @@
 import { Autoinject, Container, IContainer, Inject, NewInstance } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { IdentifierQuoter, IDriverOptions, InSetStatement, IQueryStatement, IQueryStatementResult, NowExpression, LIKE_ESCAPE_CHARACTER, OrmDriver, SET_DELIMITER } from '@spinajs/orm';
+import { IdentifierQuoter, IDriverOptions, InSetStatement, IQueryStatement, IQueryStatementResult, LIKE_ESCAPE_CHARACTER, OrmDriver, SET_DELIMITER } from '@spinajs/orm';
 import { _columnWrap, SqlInStatement, SqlJoinStatement, SqlLiteralQuoter, SqlStartsWithStatement, SqlTextWrapper, SqlWhereStatement } from '@spinajs/orm-sql';
 
 /**
@@ -154,12 +154,6 @@ export class MsSqlStartsWithStatement extends SqlStartsWithStatement {
 export class MsSqlWhereStatement extends SqlWhereStatement {
   protected escapeLike(text: string): string {
     return super.escapeLike(text).replace(/\[/g, `${LIKE_ESCAPE_CHARACTER}[`);
-  }
-}
-
-export class MsSqlNowExpression extends NowExpression {
-  public sql(): string {
-    return 'SYSDATETIMEOFFSET()';
   }
 }
 

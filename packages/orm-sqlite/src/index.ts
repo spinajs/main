@@ -20,19 +20,23 @@ export * from './converters.js';
 export * from './expressions.js';
 export * from './explain.js';
 export * from './table-key-operations.js';
+export * from './transactions.js';
+export { SqliteClockQueryCompiler } from './clock.js';
 
 // Union of all three sides: AlterColumnQueryCompiler is master's, and is registered below;
 // IsolationLevel / ITransactionContext / ITransactionOptions are the transaction contract from
 // orm-foundation; ConnectionState / IPoolMetrics are the connection-resilience additions from
 // orm-infra. QueryBuilder / TransactionCallback / ITransaction went with the old
 // `{ commit, rollback }` shape.
-import { ORM_DB_VALUE_CONVERTERS, DatetimeValueConverter, IColumnDescriptor, QueryContext, ColumnQueryCompiler, AlterColumnQueryCompiler, TableQueryCompiler, OrmDriver, OrderByQueryCompiler, JoinStatement, OnDuplicateQueryCompiler, InsertQueryCompiler, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, DefaultValueBuilder, TruncateTableQueryCompiler, ModelToSqlConverter, OrmException, ValueConverter, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, InSetStatement, InStatement, StartsWithStatement, backoffDelay, IdentifierQuoter, LimitQueryCompiler, AlterTableQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, NowExpression, SqlExpressions, IndexQueryCompiler, Builder, AlterTableQueryBuilder, AlterColumnQueryBuilder, TableExistsQueryBuilder, ColumnAlterationType, LiveForeignKey, LiveIndex, compareByName, referentialRule, SqlDialect, RawQuery, StreamNotSupported, TableCloneQueryCompiler, TableKeyOperations } from '@spinajs/orm';
+import { ORM_DB_VALUE_CONVERTERS, DatetimeValueConverter, IColumnDescriptor, QueryContext, ColumnQueryCompiler, AlterColumnQueryCompiler, TableQueryCompiler, OrmDriver, OrderByQueryCompiler, JoinStatement, OnDuplicateQueryCompiler, InsertQueryCompiler, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, DefaultValueBuilder, TruncateTableQueryCompiler, ModelToSqlConverter, OrmException, ValueConverter, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, InSetStatement, InStatement, StartsWithStatement, backoffDelay, IdentifierQuoter, LimitQueryCompiler, AlterTableQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, ClockQueryCompiler, SqlExpressions, IndexQueryCompiler, Builder, AlterTableQueryBuilder, AlterColumnQueryBuilder, TableExistsQueryBuilder, ColumnAlterationType, LiveForeignKey, LiveIndex, compareByName, referentialRule, SqlDialect, RawQuery, StreamNotSupported, TableCloneQueryCompiler, TableKeyOperations, Transactions } from '@spinajs/orm';
+import { SqliteTransactions } from './transactions.js';
 import { SQLITE_SQL_DIALECT } from './sql-dialect.js';
 export { SQLITE_SQL_DIALECT } from './sql-dialect.js';
 import sqlite3 from 'sqlite3';
 import { BacktickIdentifierQuoter, SqlAlterTableQueryCompiler, escapeIdentifier, SqlDriver, SqlLiteralQuoter, UnsupportedEventQueryCompiler, UnsupportedDropEventQueryCompiler } from '@spinajs/orm-sql';
 import { Class, Injectable, NewInstance } from '@spinajs/di';
-import { SqlLiteJoinStatement, SqliteInSetStatement, SqliteInStatement, SqliteNowExpression, SqliteStartsWithStatement } from './statements.js';
+import { SqlLiteJoinStatement, SqliteInSetStatement, SqliteInStatement, SqliteStartsWithStatement } from './statements.js';
+import { SqliteClockQueryCompiler } from './clock.js';
 import { mapSqliteError } from './errors.js';
 import { IForeignKeyList, IIndexInfo, IIndexInfoList, ITableInfo } from './types.js';
 import { format } from '@spinajs/configuration';
@@ -163,7 +167,7 @@ export class SqliteOrmDriver extends SqlDriver {
    * override this rather than `handleFor` to change the routing.
    */
   protected usesWriter(queryContext: QueryContext): boolean {
-    return this.ReadPool.length === 0 || queryContext !== QueryContext.Select || this.CurrentTransaction !== undefined;
+    return this.ReadPool.length === 0 || queryContext !== QueryContext.Select || this.Transactions.Current !== undefined;
   }
 
   /** Picks the handle for a query: the writer when `usesWriter` says so, otherwise the next read handle. */
@@ -190,7 +194,7 @@ export class SqliteOrmDriver extends SqlDriver {
   }
 
   public executeOnDb(stmt: string, params: unknown[], queryContext: QueryContext): Promise<unknown> {
-    return this.withSessionSettings(() => this.gatedStatement(stmt, params, queryContext));
+    return this.Transactions.withSessionSettings(() => this.gatedStatement(stmt, params, queryContext));
   }
 
   /**
@@ -200,7 +204,7 @@ export class SqliteOrmDriver extends SqlDriver {
    * for them.
    */
   private gatedStatement(stmt: string, params: unknown[], queryContext: QueryContext): Promise<unknown> {
-    if (this.CurrentTransaction !== undefined || !this.usesWriter(queryContext)) {
+    if (this.Transactions.Current !== undefined || !this.usesWriter(queryContext)) {
       return this.runStatement(stmt, params, queryContext);
     }
 
@@ -224,7 +228,7 @@ export class SqliteOrmDriver extends SqlDriver {
       throw new Error('cannot execute sqlite statement, no db connection avaible');
     }
 
-    return this.withReconnect(() => this._executeOnDbOnce(this.handleFor(queryContext), stmt, params, queryContext));
+    return this.retryWhileBusy(() => this._executeOnDbOnce(this.handleFor(queryContext), stmt, params, queryContext));
   }
 
   /**
@@ -232,8 +236,8 @@ export class SqliteOrmDriver extends SqlDriver {
    * connection to the file. A retry therefore waits and runs again on the same handle instead
    * of reopening the database, which for `:memory:` would throw the database away.
    */
-  protected async withReconnect<R>(operation: () => Promise<R>): Promise<R> {
-    const { MaxRetries, RetryDelay, MaxRetryDelay } = this.resolvedResilienceOptions();
+  private async retryWhileBusy<R>(operation: () => Promise<R>): Promise<R> {
+    const { MaxRetries, RetryDelay, MaxRetryDelay } = this.Lifecycle.resolvedResilienceOptions();
 
     for (let attempt = 0; ; attempt++) {
       try {
@@ -248,9 +252,9 @@ export class SqliteOrmDriver extends SqlDriver {
     }
   }
 
-  protected isRetryableError(err: unknown): boolean {
+  public isRetryableError(err: unknown): boolean {
     // replaying one statement of a transaction that hit a lock is not safe; the caller rolls back
-    if (this.CurrentTransaction) {
+    if (this.Transactions.Current) {
       return false;
     }
 
@@ -397,7 +401,7 @@ export class SqliteOrmDriver extends SqlDriver {
 
   public supportedFeatures(): ISupportedFeature {
     // a second BEGIN on the one writer handle fails, so the core queues outermost transactions
-    return { events: false, insertReturning: true, nativeJson: false, concurrentTransactions: false, streaming: this.ReadPool.length > 0 && this._walJournal };
+    return { events: false, insertReturning: true, nativeJson: false, concurrentTransactions: false, streaming: this.ReadPool.length > 0 && this._walJournal, upsertGuard: true };
   }
 
   public async explain(sql: string, bindings: unknown[], rawSql = true): Promise<QueryPlan> {
@@ -457,7 +461,7 @@ export class SqliteOrmDriver extends SqlDriver {
     this._walJournal = await new Promise<boolean>((resolve) => this.Db.get('PRAGMA journal_mode', (err: unknown, row?: { journal_mode?: string }) => resolve(!err && row?.journal_mode === 'wal')));
     await this.openReadPool(filename);
     this.warnAboutUnseenDatabase();
-    this.setState(ConnectionState.Connected);
+    this.Lifecycle.setState(ConnectionState.Connected);
 
     return this;
   }
@@ -482,7 +486,7 @@ export class SqliteOrmDriver extends SqlDriver {
    * is fully usable on the writer alone.
    */
   protected async openReadPool(filename: string): Promise<void> {
-    const max = this.resolvedPoolOptions().Max;
+    const max = this.Lifecycle.resolvedPoolOptions().Max;
     const normalized = filename.trim();
 
     await this.closeReadPool();
@@ -522,8 +526,8 @@ export class SqliteOrmDriver extends SqlDriver {
   }
 
   public async disconnect(): Promise<OrmDriver> {
-    this.stopHealthCheck();
-    this.setState(ConnectionState.Disconnected);
+    this.Lifecycle.stopHealthCheck();
+    this.Lifecycle.setState(ConnectionState.Disconnected);
 
     await this.closeReadPool();
 
@@ -559,9 +563,10 @@ export class SqliteOrmDriver extends SqlDriver {
     this.Container.register(SqliteTablesInCompiler).as(TablesInCompiler);
     this.Container.register(SqlLiteDefaultValueBuilder).as(DefaultValueBuilder);
     this.Container.register(SqliteDatetimeValueConverter).as(DatetimeValueConverter);
-    this.Container.register(SqliteNowExpression).as(NowExpression);
+    this.Container.register(SqliteClockQueryCompiler).as(ClockQueryCompiler);
     this.Container.register(SqliteTruncateTableQueryCompiler).as(TruncateTableQueryCompiler);
     this.Container.register(SqliteTableKeyOperations).as(TableKeyOperations);
+    this.Container.register(SqliteTransactions).as(Transactions);
     this.Container.register(SqliteModelToSqlConverter).as(ModelToSqlConverter);
     this.Container.register(SqliteServerResponseMapper).as(ServerResponseMapper);
     this.Container.register(SqliteInSetStatement).as(InSetStatement);
@@ -788,12 +793,6 @@ export class SqliteOrmDriver extends SqlDriver {
       if (typeof row !== 'object' || row === null || !('sql' in row) || typeof row.sql !== 'string' || !pattern.test(row.sql)) return [];
       return 'type' in row && 'name' in row ? [`${String(row.type)} ${String(row.name)}`] : [];
     });
-  }
-
-  // A write statement takes the database's RESERVED lock, which keeps every other writer out until the transaction ends.
-  public async lockTableShared(table: string): Promise<void> {
-    this.assertInTransaction('lockTableShared');
-    await this.schema().raw(`DELETE FROM ${this.Container.resolve(IdentifierQuoter).quoteQualified(table)} WHERE 0`);
   }
 
   public async tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {

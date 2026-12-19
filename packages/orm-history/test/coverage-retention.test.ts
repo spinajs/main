@@ -247,7 +247,7 @@ describe('history coverage under retention', function () {
       orm.addConnection('late', { Driver: 'orm-driver-sqlite', Name: 'late', Filename: ':memory:' });
 
       await new CoverageRetentionListener().beforePrune('history', undefined, ago(30));
-      expect(orm.Connections.get('late')?.State).to.not.eq(ConnectionState.Connected);
+      expect(orm.Connections.get('late')?.Lifecycle.State).to.not.eq(ConnectionState.Connected);
     });
   });
 });

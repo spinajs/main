@@ -143,7 +143,7 @@ describe('sqlite transaction serialisation', function () {
   it('lets an afterCommit callback open a transaction of its own', async () => {
     await driver().transaction(async (tx) => {
       await tx.insert().into('gap_tx').values({ Name: 'main' });
-      await tx.afterCommit(async () => {
+      await tx.Transactions.afterCommit(async () => {
         await driver().transaction(async () => {
           await driver().insert().into('gap_tx').values({ Name: 'after' });
         });
@@ -174,7 +174,7 @@ describe('sqlite transaction serialisation', function () {
   it('lets an afterCommit callback write outside a transaction', async () => {
     await driver().transaction(async (tx) => {
       await tx.insert().into('gap_tx').values({ Name: 'main' });
-      await tx.afterCommit(async () => {
+      await tx.Transactions.afterCommit(async () => {
         await driver().insert().into('gap_tx').values({ Name: 'after' });
       });
     });
@@ -274,7 +274,7 @@ describe('sqlite transaction serialisation', function () {
     const gate = new Promise<void>((resolve) => (release = resolve));
     let retryable: Promise<boolean> = Promise.resolve(false);
     await driver().transaction(async () => {
-      retryable = gate.then(() => Reflect.apply(Reflect.get(driver(), 'isRetryableError') as (err: unknown) => boolean, driver(), [busy]));
+      retryable = gate.then(() => driver().isRetryableError(busy));
     });
     release();
 
