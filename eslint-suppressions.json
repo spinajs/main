@@ -5487,9 +5487,6 @@
   "packages/orm-postgres/src/index.ts": {
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 9
-    },
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
     }
   },
   "packages/orm-postgres/test/compile.test.ts": {

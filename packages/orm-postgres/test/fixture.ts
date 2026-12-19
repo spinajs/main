@@ -2,10 +2,11 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
 
 import { FrameworkConfiguration } from '@spinajs/configuration';
-import { OrmDriver, IColumnDescriptor } from '@spinajs/orm';
+import { NewInstance } from '@spinajs/di';
+import { CatalogReader, OrmDriver, IColumnDescriptor } from '@spinajs/orm';
 import _ from 'lodash';
 
-import { PostgresOrmDriver } from '../src/index.js';
+import { PostgresCatalogReader, PostgresOrmDriver } from '../src/index.js';
 
 export function mergeArrays(target: any, source: any) {
   if (_.isArray(target)) {
@@ -40,6 +41,19 @@ export class FakePostgresDriver extends PostgresOrmDriver {
 
   public tableInfo(_table: string, _schema?: string): Promise<IColumnDescriptor[]> {
     return null as any;
+  }
+
+  public resolve(): void {
+    super.resolve();
+    this.Container.register(FakePostgresCatalog).as(CatalogReader);
+  }
+}
+
+/** Answers schema().tableInfo() from the fake's own tableInfo(), which the tests replace. */
+@NewInstance()
+export class FakePostgresCatalog extends PostgresCatalogReader {
+  public tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
+    return this.driver.tableInfo(name, schema);
   }
 }
 

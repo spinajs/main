@@ -12,7 +12,7 @@ describe('postgres integration - dropUnique()', function () {
   this.timeout(60000);
 
   let suite: IPgSuite;
-  const uniqueNames = async (table: string) => (await suite.driver.tableIndexes(table)).filter((i) => i.unique && !i.primary).map((i) => i.name).sort();
+  const uniqueNames = async (table: string) => (await suite.driver.schema().tableIndexes(table)).filter((i) => i.unique && !i.primary).map((i) => i.name).sort();
 
   before(async function () {
     suite = await openSuite(this, { name: 'tl02b6' });
@@ -50,7 +50,7 @@ describe('postgres integration - dropUnique()', function () {
     await suite.raw('CREATE TABLE tk_primary (id int PRIMARY KEY)');
 
     await expect(suite.driver.schema().alterTable('tk_primary', (table) => table.dropUnique(['id']))).to.be.rejectedWith(OrmException, 'table tk_primary has no unique key over (id)');
-    expect((await suite.driver.tableIndexes('tk_primary')).filter((i) => i.primary)).to.have.length(1);
+    expect((await suite.driver.schema().tableIndexes('tk_primary')).filter((i) => i.primary)).to.have.length(1);
   });
 
   it('drops both a constraint and an extra unique index over the same column', async () => {
@@ -87,12 +87,12 @@ describe('postgres integration - dropUnique()', function () {
     await suite.raw('CREATE UNIQUE INDEX tk_other_slug_lower ON tk_other (slug, lower(code))');
     await suite.raw('CREATE INDEX tk_other_slug ON tk_other (slug)');
     await suite.raw('CREATE UNIQUE INDEX tk_other_code ON tk_other (code)');
-    const before = (await suite.driver.tableIndexes('tk_other')).map((i) => i.name).sort();
+    const before = (await suite.driver.schema().tableIndexes('tk_other')).map((i) => i.name).sort();
 
     await expect(suite.driver.schema().alterTable('tk_other', (table) => table.dropUnique(['slug']))).to.be.rejectedWith(OrmException, 'table tk_other has no unique key over (slug)');
     await expect(suite.driver.schema().alterTable('tk_other', (table) => table.dropUnique(['code', 'slug']))).to.be.rejectedWith(OrmException, 'table tk_other has no unique key over (code, slug)');
 
-    expect((await suite.driver.tableIndexes('tk_other')).map((i) => i.name).sort()).to.deep.equal(before);
+    expect((await suite.driver.schema().tableIndexes('tk_other')).map((i) => i.name).sort()).to.deep.equal(before);
   });
 
   it('drops no key when a later drop fails', async () => {
