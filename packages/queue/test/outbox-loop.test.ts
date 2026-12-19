@@ -296,7 +296,7 @@ describe('queue outbox: relay loop and after-commit nudge', function () {
   it('runs the loop outside the transaction in which the queue service was first resolved', async () => {
     const db = await bootOutboxDb({ outbox: { relay: true, tick: 20 }, realTimers: true });
     const inTransaction: boolean[] = [];
-    broker.onEmit = () => inTransaction.push(db.orders.CurrentTransaction !== undefined);
+    broker.onEmit = () => inTransaction.push(db.orders.Transactions.Current !== undefined);
     // the first use of the queue in this process: QueueService and its relay resolve inside the transaction
     await db.orders.transaction(() => ev(new OrderPlaced({ OrderId: '1' })));
     await eventually(async () => (await outboxRows(db.orders)).some((row) => row.Status === 'published'));
@@ -316,7 +316,7 @@ describe('queue outbox: relay loop and after-commit nudge', function () {
     const readInTransaction: boolean[] = [];
     const read = env.clock.dbSource.read.bind(env.clock.dbSource);
     env.clock.dbSource.read = () => {
-      readInTransaction.push(env.orders.CurrentTransaction !== undefined);
+      readInTransaction.push(env.orders.Transactions.Current !== undefined);
       return read();
     };
     env.clock.dbSkewMs = 5_000;

@@ -71,7 +71,7 @@ describe('SimDatabase and SimEnv.boot', () => {
     const tx = runInContext(ctx, () =>
       env.database.driver.transaction(async () => {
         await insert('lost');
-        await env.database.driver.afterCommit(() => void (afterCommitRan = true));
+        await env.database.driver.Transactions.afterCommit(() => void (afterCommitRan = true));
         env.replicas.crash(ctx);
       }),
     );
