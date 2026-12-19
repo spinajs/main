@@ -174,9 +174,7 @@ class RecordingMsSqlDriver extends MsSqlOrmDriver {
 
 /** Answers schema().tableInfo() from the fake's own tableInfo(). */
 @NewInstance()
-class RecordingMsSqlCatalog extends MsSqlCatalogReader {
-  protected declare driver: RecordingMsSqlDriver;
-
+class RecordingMsSqlCatalog extends MsSqlCatalogReader<RecordingMsSqlDriver> {
   public tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
     return this.driver.tableInfo(name, schema);
   }
