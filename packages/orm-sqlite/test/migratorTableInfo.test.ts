@@ -7,7 +7,7 @@ import 'mocha';
 import * as sinon from 'sinon';
 import '@spinajs/log';
 
-import { SqliteOrmDriver } from '../src/index.js';
+import { SqliteCatalogReader, SqliteOrmDriver } from '../src/index.js';
 import { mergeArrays } from './util.js';
 
 const CONNECTION = 'sqlite-mti';
@@ -197,7 +197,7 @@ describe('sqlite OrmMigrator table info re-read', function () {
 
     const migrator = await resolveMigrationTool();
     await migrator.migrate({ name: schema.create.name });
-    const tableInfo = sinon.spy(SqliteOrmDriver.prototype, 'tableInfo');
+    const tableInfo = sinon.spy(SqliteCatalogReader.prototype, 'tableInfo');
 
     await migrator.migrate();
 

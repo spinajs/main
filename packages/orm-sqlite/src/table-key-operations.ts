@@ -33,7 +33,7 @@ export class SqliteTableKeyOperations extends TableKeyOperations {
       const partial = new Set(listed.filter((i) => i.partial === 1).map((i) => i.name));
       const origin = new Map(listed.map((i) => [i.name, i.origin]));
 
-      const keys = (await this.driver.tableIndexes(table)).filter((i) => i.unique && !i.primary && i.inexact !== true && i.columns.length === columns.length && i.columns.every((c, n) => c === columns[n]) && !partial.has(i.name));
+      const keys = (await this.driver.schema().tableIndexes(table)).filter((i) => i.unique && !i.primary && i.inexact !== true && i.columns.length === columns.length && i.columns.every((c, n) => c === columns[n]) && !partial.has(i.name));
       if (keys.length === 0) {
         throw new OrmException(`table ${table} has no unique key over (${columns.join(', ')})`);
       }

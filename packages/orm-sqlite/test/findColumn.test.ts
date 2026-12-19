@@ -34,7 +34,7 @@ describe('sqlite findColumn', function () {
   });
 
   it('finds a column of tableInfo() by a name in another case, spelled as the table spells it', async () => {
-    const role = findColumn(await driver().tableInfo('fc_users'), 'role');
+    const role = findColumn(await driver().schema().tableInfo('fc_users'), 'role');
 
     expect(role?.Name).to.eq('Role');
     await driver().insert().into('fc_users').values({ Id: 1, [role!.Name]: 'admin' });

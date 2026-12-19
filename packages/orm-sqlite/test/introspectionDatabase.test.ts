@@ -10,7 +10,7 @@ import _ from 'lodash';
 import 'mocha';
 import sinon from 'sinon';
 import '@spinajs/log';
-import { SqliteOrmDriver } from '../src/index.js';
+import { SqliteCatalogReader, SqliteOrmDriver } from '../src/index.js';
 import { ConnectionConf, db } from './common.js';
 
 class AttachedConf extends ConnectionConf {
@@ -136,7 +136,7 @@ describe('sqlite introspection of a table in an attached database', function () 
     afterEach(() => shutdown(ConnectionConf));
 
     it('tableInfo reads the columns, keys and Unique flags of that schema', async () => {
-      const columns = await sqlite().tableInfo('p_up', 's');
+      const columns = await sqlite().schema().tableInfo('p_up', 's');
 
       expect(columns.map((c) => [c.Name, c.PrimaryKey, c.Unique])).to.deep.equal([
         ['Id', true, false],
@@ -147,24 +147,24 @@ describe('sqlite introspection of a table in an attached database', function () 
     });
 
     it('tableInfo reads the foreign keys of that schema', async () => {
-      const columns = await sqlite().tableInfo('p_child', 's');
+      const columns = await sqlite().schema().tableInfo('p_child', 's');
 
       expect(columns.find((c) => c.Name === 'ParentId')?.ForeignKeyDescription).to.deep.equal({ From: 'ParentId', Table: 'p_up', To: 'Id' });
     });
 
     it('tableIndexes reads the indexes of that schema', async () => {
-      expect(await sqlite().tableIndexes('p_up', 's')).to.deep.equal([
+      expect(await sqlite().schema().tableIndexes('p_up', 's')).to.deep.equal([
         { name: 'PRIMARY', columns: ['Id'], unique: true, primary: true },
         { name: 'sqlite_autoindex_p_up_1', columns: ['Code'], unique: true, primary: false },
       ]);
     });
 
     it('tableForeignKeys reads the foreign keys of that schema', async () => {
-      expect(await sqlite().tableForeignKeys('p_child', 's')).to.deep.equal([{ name: 'fk_p_child_0', column: 'ParentId', table: 'p_up', references: 'Id', onDelete: 'CASCADE', onUpdate: 'NO ACTION' }]);
+      expect(await sqlite().schema().tableForeignKeys('p_child', 's')).to.deep.equal([{ name: 'fk_p_child_0', column: 'ParentId', table: 'p_up', references: 'Id', onDelete: 'CASCADE', onUpdate: 'NO ACTION' }]);
     });
 
     it('reads through the pragmas of that schema', async () => {
-      expect(await statementsDuring(() => sqlite().tableInfo('p_up', 's'))).to.deep.equal([
+      expect(await statementsDuring(() => sqlite().schema().tableInfo('p_up', 's'))).to.deep.equal([
         "SELECT 1 AS found FROM (SELECT name FROM pragma_database_list UNION SELECT 'temp') WHERE name = ? COLLATE NOCASE",
         'PRAGMA "s".table_info("p_up");',
         'PRAGMA "s".index_list("p_up")',
@@ -178,45 +178,45 @@ describe('sqlite introspection of a table in an attached database', function () 
       await run('DROP TABLE main.p_up');
       await run('CREATE TABLE main.p_up (Id INTEGER PRIMARY KEY, Code TEXT, Name TEXT UNIQUE)');
 
-      expect((await sqlite().tableIndexes('p_up', 's')).filter((i) => !i.primary).map((i) => [i.name, i.columns])).to.deep.equal([['sqlite_autoindex_p_up_1', ['Code']]]);
-      expect((await sqlite().tableInfo('p_up', 's')).filter((c) => c.Unique).map((c) => c.Name)).to.deep.equal(['Code']);
+      expect((await sqlite().schema().tableIndexes('p_up', 's')).filter((i) => !i.primary).map((i) => [i.name, i.columns])).to.deep.equal([['sqlite_autoindex_p_up_1', ['Code']]]);
+      expect((await sqlite().schema().tableInfo('p_up', 's')).filter((c) => c.Unique).map((c) => c.Name)).to.deep.equal(['Code']);
     });
 
     it('reads an attached schema named in another case', async () => {
-      expect((await sqlite().tableInfo('p_up', 'S')).map((c) => [c.Name, c.Unique])).to.deep.equal([
+      expect((await sqlite().schema().tableInfo('p_up', 'S')).map((c) => [c.Name, c.Unique])).to.deep.equal([
         ['Id', false],
         ['Code', true],
         ['Name', false],
       ]);
-      expect((await sqlite().tableIndexes('p_up', 'S')).map((i) => i.columns)).to.deep.equal([['Id'], ['Code']]);
-      expect((await sqlite().tableForeignKeys('p_child', 'S')).map((k) => k.column)).to.deep.equal(['ParentId']);
+      expect((await sqlite().schema().tableIndexes('p_up', 'S')).map((i) => i.columns)).to.deep.equal([['Id'], ['Code']]);
+      expect((await sqlite().schema().tableForeignKeys('p_child', 'S')).map((k) => k.column)).to.deep.equal(['ParentId']);
     });
 
     it('reads a schema that is not attached as holding no table', async () => {
-      expect(await sqlite().tableInfo('p_up', 'nope')).to.equal(null);
-      expect(await sqlite().tableIndexes('p_up', 'nope')).to.deep.equal([]);
-      expect(await sqlite().tableForeignKeys('p_child', 'nope')).to.deep.equal([]);
+      expect(await sqlite().schema().tableInfo('p_up', 'nope')).to.equal(null);
+      expect(await sqlite().schema().tableIndexes('p_up', 'nope')).to.deep.equal([]);
+      expect(await sqlite().schema().tableForeignKeys('p_child', 'nope')).to.deep.equal([]);
     });
 
     it('reads main when main is named', async () => {
-      expect((await sqlite().tableInfo('p_up', 'main')).map((c) => [c.Name, c.Unique])).to.deep.equal([
+      expect((await sqlite().schema().tableInfo('p_up', 'main')).map((c) => [c.Name, c.Unique])).to.deep.equal([
         ['Id', false],
         ['Code', false],
         ['Name', false],
         ['Extra', false],
       ]);
-      expect(await sqlite().tableIndexes('p_up', 'main')).to.deep.equal([{ name: 'PRIMARY', columns: ['Id'], unique: true, primary: true }]);
-      expect(await sqlite().tableForeignKeys('p_child', 'main')).to.deep.equal([]);
+      expect(await sqlite().schema().tableIndexes('p_up', 'main')).to.deep.equal([{ name: 'PRIMARY', columns: ['Id'], unique: true, primary: true }]);
+      expect(await sqlite().schema().tableForeignKeys('p_child', 'main')).to.deep.equal([]);
     });
 
     it('reads temp when temp is named', async () => {
       await run('CREATE TEMP TABLE p_tmp (Id INTEGER PRIMARY KEY, Code TEXT UNIQUE)');
 
-      expect((await sqlite().tableInfo('p_tmp', 'temp')).map((c) => [c.Name, c.Unique])).to.deep.equal([
+      expect((await sqlite().schema().tableInfo('p_tmp', 'temp')).map((c) => [c.Name, c.Unique])).to.deep.equal([
         ['Id', false],
         ['Code', true],
       ]);
-      expect((await sqlite().tableIndexes('p_tmp', 'temp')).map((i) => i.columns)).to.deep.equal([['Id'], ['Code']]);
+      expect((await sqlite().schema().tableIndexes('p_tmp', 'temp')).map((i) => i.columns)).to.deep.equal([['Id'], ['Code']]);
     });
 
     it('quotes a schema and a table name that hold a quote, a space and a semicolon', async () => {
@@ -228,13 +228,13 @@ describe('sqlite introspection of a table in an attached database', function () 
       try {
         await run(`CREATE TABLE ${quote(schema)}.${quote(table)} (Id INTEGER PRIMARY KEY, Code TEXT UNIQUE, ParentId INTEGER REFERENCES ${quote(table)} (Id))`);
 
-        expect((await sqlite().tableInfo(table, schema)).map((c) => [c.Name, c.Unique])).to.deep.equal([
+        expect((await sqlite().schema().tableInfo(table, schema)).map((c) => [c.Name, c.Unique])).to.deep.equal([
           ['Id', false],
           ['Code', true],
           ['ParentId', false],
         ]);
-        expect((await sqlite().tableIndexes(table, schema)).map((i) => i.columns)).to.deep.equal([['Id'], ['Code']]);
-        expect((await sqlite().tableForeignKeys(table, schema)).map((k) => [k.column, k.table])).to.deep.equal([['ParentId', table]]);
+        expect((await sqlite().schema().tableIndexes(table, schema)).map((i) => i.columns)).to.deep.equal([['Id'], ['Code']]);
+        expect((await sqlite().schema().tableForeignKeys(table, schema)).map((k) => [k.column, k.table])).to.deep.equal([['ParentId', table]]);
         expect(await rowsOf("SELECT name FROM main.sqlite_master WHERE name = 'p_up'")).to.have.length(1);
         expect(await rowsOf("SELECT name FROM s.sqlite_master WHERE name = 'p_up'")).to.have.length(1);
       } finally {
@@ -252,8 +252,8 @@ describe('sqlite introspection of a table in an attached database', function () 
 
     // An unqualified probe reads where an unqualified CREATE TABLE lands, as the migration table's probe expects.
     it('tableInfo reads the unqualified table with the same pragmas, Database or not', async () => {
-      let columns: Awaited<ReturnType<SqliteOrmDriver['tableInfo']>> = [];
-      const statements = await statementsDuring(async () => (columns = await sqlite().tableInfo('p_pin')));
+      let columns: Awaited<ReturnType<SqliteCatalogReader['tableInfo']>> = [];
+      const statements = await statementsDuring(async () => (columns = await sqlite().schema().tableInfo('p_pin')));
 
       expect(statements).to.deep.equal(['PRAGMA table_info("p_pin");', 'PRAGMA index_list("p_pin")', 'PRAGMA index_info("sqlite_autoindex_p_pin_1")', 'PRAGMA foreign_key_list("p_pin")']);
       expect(columns.map((c) => [c.Name, c.Unique])).to.deep.equal([
@@ -265,23 +265,23 @@ describe('sqlite introspection of a table in an attached database', function () 
     });
 
     it('tableIndexes reads the unqualified table with the same pragmas', async () => {
-      let indexes: Awaited<ReturnType<SqliteOrmDriver['tableIndexes']>> = [];
-      const statements = await statementsDuring(async () => (indexes = await sqlite().tableIndexes('p_pin')));
+      let indexes: Awaited<ReturnType<SqliteCatalogReader['tableIndexes']>> = [];
+      const statements = await statementsDuring(async () => (indexes = await sqlite().schema().tableIndexes('p_pin')));
 
       expect(statements).to.deep.equal(['PRAGMA index_list("p_pin")', 'PRAGMA index_info("sqlite_autoindex_p_pin_1")', 'PRAGMA table_info("p_pin")']);
       expect(indexes.map((i) => i.columns)).to.deep.equal([['Id'], ['Code']]);
     });
 
     it('tableForeignKeys reads the unqualified table with the same pragma', async () => {
-      let keys: Awaited<ReturnType<SqliteOrmDriver['tableForeignKeys']>> = [];
-      const statements = await statementsDuring(async () => (keys = await sqlite().tableForeignKeys('p_pin')));
+      let keys: Awaited<ReturnType<SqliteCatalogReader['tableForeignKeys']>> = [];
+      const statements = await statementsDuring(async () => (keys = await sqlite().schema().tableForeignKeys('p_pin')));
 
       expect(statements).to.deep.equal(['PRAGMA foreign_key_list("p_pin")']);
       expect(keys.map((k) => [k.column, k.table])).to.deep.equal([['ParentId', 'p_pin']]);
     });
 
     it('reads p_up of main, not of s', async () => {
-      expect((await sqlite().tableInfo('p_up')).map((c) => c.Name)).to.deep.equal(['Id', 'Code', 'Name', 'Extra']);
+      expect((await sqlite().schema().tableInfo('p_up')).map((c) => c.Name)).to.deep.equal(['Id', 'Code', 'Name', 'Extra']);
     });
 
     it('keeps reading the migration table where its unqualified CREATE TABLE put it', async () => {
