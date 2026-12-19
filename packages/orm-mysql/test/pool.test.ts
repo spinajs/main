@@ -7,8 +7,9 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import * as mysql from 'mysql2';
 import ssh2 from 'ssh2';
-import { ConnectionState } from '@spinajs/orm';
-import { MySqlOrmDriver, MySqlSSHOrmDriver } from '../src/index.js';
+import { DI } from '@spinajs/di';
+import { CatalogReader, ConnectionState } from '@spinajs/orm';
+import { MySqlCatalogReader, MySqlOrmDriver, MySqlSSHOrmDriver } from '../src/index.js';
 
 const expect = chai.expect;
 const { Server: SSHServer, utils: sshUtils } = ssh2;
@@ -270,6 +271,9 @@ describe('tableInfo', () => {
     constructor(private canned: (stmt: string) => any[]) {
       super({ Driver: 'orm-driver-mysql', Name: 'x', Database: 'shop' } as any);
       silenced(this);
+      // built with new, not resolved: the schema builder needs a container holding the catalog reader
+      this.Container = DI.child();
+      this.Container.register(MySqlCatalogReader).as(CatalogReader);
     }
 
     public executeOnDb(stmt: string): Promise<any> {
@@ -281,7 +285,7 @@ describe('tableInfo', () => {
   it('returns null for a table that does not exist', async () => {
     const d = new CannedDriver(() => []);
 
-    expect(await d.tableInfo('missing')).to.equal(null);
+    expect(await d.schema().tableInfo('missing')).to.equal(null);
   });
 
   it('reads the indexes of the table in the requested schema', async () => {
@@ -292,7 +296,7 @@ describe('tableInfo', () => {
       return [{ Key_name: 'PRIMARY', Column_name: 'Id', Non_unique: 0 }];
     });
 
-    const [id] = await d.tableInfo('orders', 'archive');
+    const [id] = await d.schema().tableInfo('orders', 'archive');
 
     expect(d.statements[2]).to.equal('SHOW INDEXES FROM `orders` FROM `archive`');
     expect(id.PrimaryKey).to.equal(true);

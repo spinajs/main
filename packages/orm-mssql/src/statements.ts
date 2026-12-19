@@ -170,3 +170,9 @@ export class MsSqlTextWrapper extends SqlTextWrapper {
     return 'NVARCHAR(4000)';
   }
 }
+
+/** A column of the first row of a result set. */
+export const firstRowValue = (set: unknown, column: string): unknown => {
+  const row: unknown = Array.isArray(set) ? set[0] : undefined;
+  return typeof row === 'object' && row !== null ? Reflect.get(row, column) : undefined;
+};

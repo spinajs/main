@@ -43,7 +43,7 @@ describe('mysql dropUnique() (integration)', function () {
   let admin: MySqlOrmDriver | undefined;
   let driver: MySqlOrmDriver;
   const sql = (statement: string) => driver.executeOnDb(statement, [], QueryContext.Schema);
-  const uniqueNames = async (table: string) => (await driver.tableIndexes(table)).filter((i) => i.unique && !i.primary).map((i) => i.name).sort();
+  const uniqueNames = async (table: string) => (await driver.schema().tableIndexes(table)).filter((i) => i.unique && !i.primary).map((i) => i.name).sort();
 
   before(async function () {
     if (!(await reachable())) {
@@ -92,7 +92,7 @@ describe('mysql dropUnique() (integration)', function () {
     await sql('CREATE TABLE tk_primary (id INT PRIMARY KEY)');
 
     await expect(driver.schema().alterTable('tk_primary', (table) => table.dropUnique(['id']))).to.be.rejectedWith(OrmException, 'table tk_primary has no unique key over (id)');
-    expect((await driver.tableIndexes('tk_primary')).filter((i) => i.primary)).to.have.length(1);
+    expect((await driver.schema().tableIndexes('tk_primary')).filter((i) => i.primary)).to.have.length(1);
   });
 
   it('drops every unique index over the same column', async () => {
@@ -106,11 +106,11 @@ describe('mysql dropUnique() (integration)', function () {
 
   it('matches no prefix index, no plain index and no key shorter than the columns', async () => {
     await sql('CREATE TABLE tk_other (id INT AUTO_INCREMENT PRIMARY KEY, slug VARCHAR(64), code VARCHAR(64), UNIQUE KEY tk_other_slug_prefix (slug(8)), KEY tk_other_slug (slug), UNIQUE KEY tk_other_code (code))');
-    const before = (await driver.tableIndexes('tk_other')).map((i) => i.name).sort();
+    const before = (await driver.schema().tableIndexes('tk_other')).map((i) => i.name).sort();
 
     await expect(driver.schema().alterTable('tk_other', (table) => table.dropUnique(['slug']))).to.be.rejectedWith(OrmException, 'table tk_other has no unique key over (slug)');
     await expect(driver.schema().alterTable('tk_other', (table) => table.dropUnique(['code', 'slug']))).to.be.rejectedWith(OrmException, 'table tk_other has no unique key over (code, slug)');
 
-    expect((await driver.tableIndexes('tk_other')).map((i) => i.name).sort()).to.deep.equal(before);
+    expect((await driver.schema().tableIndexes('tk_other')).map((i) => i.name).sort()).to.deep.equal(before);
   });
 });

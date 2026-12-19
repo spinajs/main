@@ -229,7 +229,7 @@ describe('mssql statements', function () {
     driver.executeOnDb = (stmt: string) =>
       Promise.resolve(stmt.includes('INFORMATION_SCHEMA.COLUMNS') ? [{ COLUMN_NAME: 'Name', DATA_TYPE: 'nvarchar', IS_NULLABLE: 'NO', CHARACTER_MAXIMUM_LENGTH: 50, IS_IDENTITY: 0 }, { COLUMN_NAME: 'Id', DATA_TYPE: 'int', IS_NULLABLE: 'NO', CHARACTER_MAXIMUM_LENGTH: null, IS_IDENTITY: 1 }] : []);
 
-    const [name, id] = await driver.tableInfo('users');
+    const [name, id] = await driver.schema().tableInfo('users');
 
     expect(name).to.include({ Nullable: false, AutoIncrement: false, MaxLength: 50 });
     expect(id).to.include({ AutoIncrement: true });
@@ -260,7 +260,7 @@ describe('mssql statements', function () {
       );
     };
 
-    const columns = await driver.tableInfo('users');
+    const columns = await driver.schema().tableInfo('users');
 
     expect(Object.fromEntries(columns.map((c) => [c.Name, c.UniqueConstraints]))).to.deep.eq({
       Id: undefined,
@@ -542,8 +542,8 @@ describe('mssql catalog reads of the default schema', function () {
     const sent: unknown[][] = [];
     driver.executeOnDb = (_stmt: string, params: unknown[]) => (sent.push(params), Promise.resolve([]));
 
-    await driver.tableIndexes('t');
-    await driver.tableForeignKeys('t');
+    await driver.schema().tableIndexes('t');
+    await driver.schema().tableForeignKeys('t');
 
     expect(sent).to.deep.eq([
       ['t', 'dbo'],

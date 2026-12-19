@@ -6,7 +6,7 @@ export class MySqlTableKeyOperations extends TableKeyOperations {
   protected declare driver: MySqlOrmDriver;
 
   public async dropUnique(table: string, columns: readonly string[]): Promise<void> {
-    const keys = (await this.driver.tableIndexes(table)).filter((i) => i.unique && !i.primary && i.inexact !== true && i.columns.length === columns.length && i.columns.every((c, n) => c === columns[n]));
+    const keys = (await this.driver.schema().tableIndexes(table)).filter((i) => i.unique && !i.primary && i.inexact !== true && i.columns.length === columns.length && i.columns.every((c, n) => c === columns[n]));
     if (keys.length === 0) {
       throw new OrmException(`table ${table} has no unique key over (${columns.join(', ')})`);
     }
