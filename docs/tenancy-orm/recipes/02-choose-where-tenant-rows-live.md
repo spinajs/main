@@ -150,7 +150,7 @@ export async function countEntries(): Promise<TenantRunReport> {
 
 - **Row modes.** `TenantScopeMiddleware` adds the tenant condition to each statement ([Tenant models](../02-tenant-models.md)). With `rls`, `TenantSessionSettings` also sets `spina.tenant` in the statement's transaction, which the generated policy reads ([Row level security](../06-row-level-security.md)).
 - **Schema mode.** `TenantConnectionRouter` is the Orm's connection router. Inside a tenant, a lookup of a connection that holds a schema-mode model answers `<connection>@<tenant>`, registered on first use with the tenant's schema first in its search path and the shared schemas after it. So `LedgerEntry` finds the tenant's table, and `User` the shared one.
-- The router asks the base connection's ORM driver for the database part: `schemas()`, `optionsForSchemas()`, `schemaExists()` and `tablesIn()`. A driver that cannot answer refuses schema mode with `NotSupported` (`TEN006`).
+- The router asks the base connection's ORM driver for the database part: `schemas()`, `optionsForSchemas()`, and its schema builder's `schemaExists()` and `tablesIn()`. A driver that cannot answer refuses schema mode with `NotSupported` (`TEN006`).
 - The tenant connection checks that the schema exists and holds every schema-mode table before it opens. An idle one closes its pool after `tenancy.orm.idleCloseMs`, and at most `tenancy.orm.maxOpenPlacements` stay registered.
 
 Full detail: [Schema mode](../05-schema-mode.md).

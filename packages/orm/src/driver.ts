@@ -16,7 +16,6 @@ import { SqlExpressions } from './expressions.js';
 import { IdentifierQuoter } from './quoting.js';
 import type { IntervalUnit } from './expressions.js';
 import { MigrationLock, TableMigrationLock } from './migration-lock.js';
-import type { ISchemaDrop, SchemaDropResult } from './schema-operations.js';
 import { TableKeyOperations } from './table-key-operations.js';
 import { AsyncLocalStorage } from 'async_hooks';
 import { backoffDelay, ConnectionState, delay, isRetryableErrorCode } from './resilience.js';
@@ -389,14 +388,6 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
   /** The table's indexes, primary key included, sorted by name. Absent on a driver that cannot read them. */
   public tableIndexes?(name: string, schema?: string): Promise<LiveIndex[]>;
 
-  public schemaExists(schema: string): Promise<boolean> {
-    return this.schema().schemaExists(schema);
-  }
-
-  public tablesIn(schema?: string): Promise<ReadonlySet<string>> {
-    return this.schema().tablesIn(schema);
-  }
-
   /** The schemas this connection reads, in lookup order; on PostgreSQL its search path, `public` when it names none. */
   public schemas(): string[] {
     throw new NotSupported(`driver ${this.constructor.name} cannot list the schemas it reads`);
@@ -405,28 +396,6 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
   /** `options` changed so that a connection of this driver reads `schemas`, in that order; PGlite needs `Options.Shared` in them. */
   public optionsForSchemas(_schemas: readonly string[], _options: IDriverOptions = this.Options): IDriverOptions {
     throw new NotSupported(`driver ${this.constructor.name} cannot set the schemas a connection reads`);
-  }
-
-  public schemaComment(schema: string): Promise<string | null | undefined> {
-    return this.schema().schemaComment(schema);
-  }
-
-  public createSchema(schema: string, comment: string): Promise<void> {
-    return this.schema()
-      .createSchema(schema, (s) => s.comment(comment))
-      .execute();
-  }
-
-  public schemaCommentStatement(schema: string, comment: string): string {
-    return this.schema().schemaCommentStatement(schema, comment);
-  }
-
-  public schemaNameRefusal(schema: string): string | undefined {
-    return this.schema().schemaNameRefusal(schema);
-  }
-
-  public dropSchema(schema: string, drop: ISchemaDrop): Promise<SchemaDropResult> {
-    return this.schema().dropSchema(schema, drop).execute();
   }
 
   /** A transaction in which a schema change may rebuild a table other tables reference; a plain `transaction()` on a driver that registers no `TableKeyOperations`. */
