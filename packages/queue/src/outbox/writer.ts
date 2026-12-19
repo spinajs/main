@@ -83,10 +83,10 @@ export class OutboxWriter {
   }
 
   protected targetOf({ targets, uncovered }: OutboxConnections): OutboxTarget | undefined {
-    const open = targets.filter((t) => t.driver.CurrentTransaction !== undefined);
+    const open = targets.filter((t) => t.driver.Transactions.Current !== undefined);
     if (open.length > 1) throw new OutboxAmbiguousTransaction(open.map((t) => t.connection));
     if (open.length === 0) {
-      const outside = uncovered.filter((driver) => driver.CurrentTransaction !== undefined);
+      const outside = uncovered.filter((driver) => driver.Transactions.Current !== undefined);
       if (outside.length > 0) throw new OutboxConnectionNotCovered(outside.map((driver) => driver.Options.Name));
     }
     return open[0] ?? (this.Config.mode === 'always' ? targets[0] : undefined);
