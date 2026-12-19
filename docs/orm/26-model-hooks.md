@@ -37,7 +37,7 @@ A static method or a non-finite `order` throws `InvalidArgument` at declaration;
 | --- | --- | --- | --- | --- |
 | `ModelHook` | `ModelHook` (list), the class's lifetime (a singleton unless it says otherwise) | none | your subclasses | `@Injectable(ModelHook)` on a subclass; `@Injectable(ModelHook, { when })` or `appliesTo(model)` to target models ([Hooks for some models](#hooks-for-some-models)), `order` to place it, `transactional(operation, model)` to ask for a transaction |
 
-`ModelRowContext` holds `event`, `operation`, `source`, `model` (the concrete class), `instance`, `driver` (the connection of the statement; `ctx.driver.afterCommit(fn)` runs `fn` after the commit) and `behaviour` (the `InsertBehaviour` of an insert).
+`ModelRowContext` holds `event`, `operation`, `source`, `model` (the concrete class), `instance`, `driver` (the connection of the statement; `ctx.driver.Transactions.afterCommit(fn)` runs `fn` after the commit) and `behaviour` (the `InsertBehaviour` of an insert).
 
 ## Important behaviour
 
@@ -56,7 +56,7 @@ A static method or a non-finite `order` throws `InvalidArgument` at declaration;
 - A hasMany child loaded by `populate()` gets its `afterLoad` before its parent does.
 - In `save()`, the foreign keys to rows inserted earlier in the same save are set on a child after its `beforeInsert`.
 - In `save()`, rows of one model that point at each other (`a.Parent` is `b`, `b.Parent` is `a`) are inserted without that key and updated with it afterwards: each fires the insert pair, then the update pair, and `afterInsert` sees the row without that key.
-- `save()` runs one row's before hooks, statement and after hooks before the next row's: a parent's `afterInsert` runs before its children are inserted. When a later row fails, the after hooks of the rows before it have run and the whole save rolls back: do work outside the database in `ctx.driver.afterCommit(fn)`, which runs only when the save's transaction commits.
+- `save()` runs one row's before hooks, statement and after hooks before the next row's: a parent's `afterInsert` runs before its children are inserted. When a later row fails, the after hooks of the rows before it have run and the whole save rolls back: do work outside the database in `ctx.driver.Transactions.afterCommit(fn)`, which runs only when the save's transaction commits.
 - In `save()` of a graph over two connections of one server (`SharedServer`), `ctx.driver` of a row of the other connection is the connection the save writes through, which holds the transaction. A write the hook makes through that row's model (`Model.insert()`, `instance.update()`) runs on the model's own connection, outside the save's transaction: write through `ctx.driver`.
 - An `assigned` key that is missing is reported after the before-insert hooks ran, so a hook can supply it.
 - An after-insert hook reads the key the database generated on the instance, in the form a select gives it. On a connection that cannot report the keys of a statement (for example a multi-row `Model.insert()` on MSSQL) the instances have no key in `afterInsert`; `save()` throws there instead of going on without a key.
@@ -66,7 +66,7 @@ A static method or a non-finite `order` throws `InvalidArgument` at declaration;
 - A write the ORM refuses runs no hook: `update()` and `archive()` of a model without its key, and `insert()`, `update()`, `archive()`, `Model.insert()` and `save()` of a model whose table was missing when the Orm read it, throw before the before hooks. (`destroy()` deletes by key and is not refused for a missing table.)
 - A column written as a `RawQuery` reads `undefined` in the after hooks: the value the database computed is known only after `refresh()`.
 - `relation.update()` and `relation.sync()` write their members as upserts (`insert(InsertBehaviour.InsertOrUpdate)`): a member fires `beforeInsert` / `afterInsert` with `ctx.behaviour` set, also when its row exists and the upsert updates it. Put a rule that must hold for those members in the insert hooks too, or test `ctx.behaviour`.
-- An `afterCommit()` callback a hook queues inside a savepoint that rolls back is dropped with it.
+- A `Transactions.afterCommit()` callback a hook queues inside a savepoint that rolls back is dropped with it.
 
 ## Hooks for some models
 
@@ -120,7 +120,7 @@ A write without a model instance is a statement of its own, and no row hook runs
 | `operation` | `insert`, `update`, `delete`, or `soft-delete`: an update of a `@SoftDelete` model that gives its deleted-at column a value. An upsert is an `insert` |
 | `model` | the model class of the statement |
 | `query` | the statement, complete. `writeStatementOf(ctx.query)` narrows it to `{ kind, query }` with its builder: an `insert` has `forceColumn()` and `getColumnValues()`, an `update` has `Value` and `update(values)`, an update or a delete takes further `where` conditions |
-| `driver` | the statement's connection; `ctx.driver.afterCommit(fn)` runs `fn` after the commit |
+| `driver` | the statement's connection; `ctx.driver.Transactions.afterCommit(fn)` runs `fn` after the commit |
 | `relation` | `{ relation, owner }` for the update and delete a relation list's `sync()` builds itself ([`query.Context.relationSync`](05-query-builder.md#statements-of-a-relation-lists-sync-and-update)); `undefined` otherwise, the link inserts included |
 
 - The hooks of a statement are the registered `ModelHook`s whose `when` is unset or accepts its model and whose `appliesTo(model)` accepts it and the classes attached to the model with `@ModelHooks()`, by `order`. There is no method decorator for the bulk pair: a method hook is called on an instance.
@@ -210,4 +210,4 @@ export class CreatedByHook extends ModelHook {
 - [Query builder](05-query-builder.md): `QueryMiddleware`, which sees every statement, model or not.
 - [Write capture](25-write-capture.md): `WriteObserver`, the rows a statement reached, before and after it.
 - [Unit of work](07-unit-of-work.md): what `save()` writes and in which order.
-- [Transactions](08-transactions.md): `afterCommit` and nesting.
+- [Transactions](08-transactions.md): `Transactions.afterCommit()` and nesting.

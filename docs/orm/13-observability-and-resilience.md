@@ -251,7 +251,7 @@ import { MySqlOrmDriver } from '@spinajs/orm-mysql';
 class ShopMySqlDriver extends MySqlOrmDriver {
   protected isRetryableError(err: unknown): boolean {
     // keep the base rule: a statement inside a transaction is never replayed
-    if (this.CurrentTransaction) {
+    if (this.Transactions.Current) {
       return false;
     }
 

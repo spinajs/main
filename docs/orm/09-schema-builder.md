@@ -240,7 +240,7 @@ The builder hands each drop to the `TableKeyOperations` subclass the driver regi
 
 ### Locking a table
 
-There is no schema builder for a table lock. Inside a transaction, `driver.lockTableShared(table)` keeps other writers off the table until the transaction ends; see [Shared table lock](08-transactions.md#shared-table-lock).
+There is no schema builder for a table lock. Inside a transaction, `driver.Transactions.lockTableShared(table)` keeps other writers off the table until the transaction ends; see [Shared table lock](08-transactions.md#shared-table-lock).
 
 ## Views
 

@@ -52,7 +52,7 @@ What each `TableQueryBuilder` method writes, and whether SQL Server accepts it:
 | Builder call | Class | T-SQL |
 | --- | --- | --- |
 | `schema().tableExists(name, database?)` | `MsSqlTableExistsCompiler` | Without `database`, or with the connection's own `Database`: `SELECT TOP(1) * FROM INFORMATION_SCHEMA.COLUMNS where TABLE_NAME=? [AND TABLE_CATALOG=?] [AND TABLE_SCHEMA=?] ORDER BY TABLE_NAME` (the schema filter only with `Options.Schema`, in every form). With another database of the server: `IF DB_ID(?) IS NOT NULL SELECT TOP(1) * FROM [<database>].INFORMATION_SCHEMA.COLUMNS where TABLE_NAME=? ORDER BY TABLE_NAME ELSE SELECT TOP(0) NULL AS TABLE_NAME`, one statement; a database that does not exist answers `false`, one the login cannot open raises the server's error, and a name with a backtick is refused with `InvalidArgument`. `true` when a row comes back |
-| `driver.lockTableShared(name)`, inside a transaction | `MsSqlOrmDriver` | `SELECT COUNT(*) FROM [name] WITH (TABLOCK, HOLDLOCK)` |
+| `driver.Transactions.lockTableShared(name)`, inside a transaction | `MsSqlTransactions` | `SELECT COUNT(*) FROM [name] WITH (TABLOCK, HOLDLOCK)` |
 | `driver.index()...` | shared `SqlIndexQueryCompiler` | `CREATE [UNIQUE] INDEX [name] ON [table] ([cols]);` |
 | `driver.index().name(n).table(t).drop()` | shared `SqlIndexQueryCompiler` | `DROP INDEX [n] ON [t]` |
 | `schema().dropTable(name).ifExists()` | shared `SqlDropTableQueryCompiler` | `DROP TABLE IF EXISTS <table>` |

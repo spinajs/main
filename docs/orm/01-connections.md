@@ -139,8 +139,7 @@ this.Config = _.merge(this.Config, {
 | `State` | Current `ConnectionState`. See [Observability and resilience](13-observability-and-resilience.md). |
 | `SupportedIsolationLevels` | Isolation levels `transaction()` accepts. Empty by default. |
 | `ResponseSchemaTypes` | Driver-specific JSON-schema shapes for response schemas. See [JSON schema](11-json-schema.md). |
-| `CurrentTransaction` | The `ITransactionContext` in scope on this async path, or `undefined`. |
-| `TransactionInScope` | The transaction a statement issued now runs in or waits for, also while its COMMIT or ROLLBACK is in flight. See [Transactions](08-transactions.md). |
+| `Transactions` | The connection's `Transactions` service: `Current` (the `ITransactionContext` in scope on this async path, or `undefined`), `InScope` (the transaction a statement issued now runs in or waits for, also while its COMMIT or ROLLBACK is in flight), `afterCommit()`, `lockTableShared()`, `schemaChange()`, `writtenTables()`, `sessionSettings()`. See [Transactions](08-transactions.md). |
 | `execute(builder)` | Abstract. Executes a builder on the database. |
 | `ping()` | Abstract. Resolves `false` when the database is unreachable. |
 | `connect()` / `disconnect()` | Abstract. Open and close the connection. |
@@ -159,8 +158,7 @@ this.Config = _.merge(this.Config, {
 | `now()` | A `RawQuery` holding the database's current instant, from the dialect's `NowExpression`: `where('ExpiresAt', '>', driver.now())`. See [Query builder](05-query-builder.md#filtering). |
 | `ago(amount, unit)` | `now()` less `amount` seconds, minutes, hours or days, as a `RawQuery` the database computes: `where('CreatedAt', '<', driver.ago(7, 'day'))`. From the dialect's `SqlExpressions.ago()`. See [Query builder](05-query-builder.md#filtering). |
 | `schema()`, `index()` | Schema and index builders. See [Schema builder](09-schema-builder.md). |
-| `transaction(cb, options?)`, `afterCommit(cb)` | Transactions; `cb` is a `TransactionCallback<R>`: `(driver: OrmDriver) => Promise<R>`. See [Transactions](08-transactions.md). |
-| `lockTableShared(table)` | Keeps other writers off `table` until the transaction in scope ends; readers go on. Throws `InvalidOperation` outside a transaction, `NotSupported` on a driver that does not implement it. See [Transactions](08-transactions.md#shared-table-lock). |
+| `transaction(cb, options?)` | Runs `cb` in a transaction; forwards to `Transactions.run()`; `cb` is a `TransactionCallback<R>`: `(driver: OrmDriver) => Promise<R>`. See [Transactions](08-transactions.md). |
 | `MaxBindings`, `MaxInsertRows` | The server's parameters per statement and rows per `VALUES` list. `Infinity` unless the driver declares them: `MaxBindings` is `32766` on SQLite, `65535` on MySQL and PostgreSQL, `2000` on MSSQL; `MaxInsertRows` is `1000` on MSSQL. `InsertQueryBuilder` splits a multi-row insert to stay within both. See [SQL helpers](17-sql-helpers.md#batches). |
 | `deferConnect(prepare?)`, `Deferred`, `Idle`, `LastUse`, `closeIfIdle(idleMs, now?)`, `retire()` | The life of a connection added at run time: it opens on first use, closes when idle, and refuses statements once retired. `Orm.addConnection()` and `removeConnection()` call them. See [Connections added at run time](#connections-added-at-run-time). |
 | `startHealthCheck()`, `stopHealthCheck()`, `poolMetrics()`, `publishPoolMetrics()`, `observeAcquireSeconds(s)` | Health probe and metrics. See [Observability and resilience](13-observability-and-resilience.md). |
@@ -227,7 +225,7 @@ export class ReportsRouter extends ConnectionRouter {
   that member's model, so a model whose `@Connection` is an alias of the root connection is saved, not refused.
 - A connection the router answers is another session: inside a transaction opened on the base connection, a
   statement routed elsewhere runs outside it and commits on its own. A router that must keep one transaction refuses
-  in `route()` when the base connection has `CurrentTransaction` set.
+  in `route()` when the base connection has `Transactions.Current` set.
 
 ## Connections added at run time
 
@@ -443,7 +441,7 @@ export async function pendingMigrations(): Promise<IMigrationStatusEntry[]> {
 ## Related
 
 - [Models](02-models.md): `@Model` and column decorators on the classes `@Connection` binds.
-- [Transactions](08-transactions.md): `OrmDriver.transaction()` and `afterCommit()`.
+- [Transactions](08-transactions.md): `OrmDriver.transaction()` and the `Transactions` service.
 - [Migrations](10-migrations.md): `OrmMigrator`, the boot check and the `Migration.*` keys.
 - [Architecture](12-architecture.md): what a driver registers in its container.
 - [Observability and resilience](13-observability-and-resilience.md): connection state, health probe, retries and pool metrics.
