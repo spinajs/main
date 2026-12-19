@@ -15,7 +15,6 @@ import type { IntervalUnit } from './expressions.js';
 import { MigrationLock, TableMigrationLock } from './migration-lock.js';
 import { SchemaOperations } from './schema-operations.js';
 import type { ISchemaDrop, SchemaDropResult } from './schema-operations.js';
-import { TableKeyOperations } from './table-key-operations.js';
 import { Transactions } from './transactions.js';
 import type { ITransactionHooks } from './transactions.js';
 import { backoffDelay, ConnectionState, delay, isRetryableErrorCode } from './resilience.js';
@@ -397,12 +396,6 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
     }
 
     return this.Container.resolve(SchemaOperations, [this]);
-  }
-
-  /** A transaction in which a schema change may rebuild a table other tables reference; a plain `transaction()` on a driver that registers no `TableKeyOperations`. */
-  public schemaChangeTransaction<R>(run: () => Promise<R>): Promise<R> {
-    if (!this.Container?.hasRegistered(TableKeyOperations)) return this.transaction(() => run());
-    return this.Container.resolve(TableKeyOperations, [this]).schemaChangeTransaction(run);
   }
 
   /** The table's foreign keys, one entry per column. Absent on a driver that cannot read them. */

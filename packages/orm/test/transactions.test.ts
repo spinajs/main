@@ -124,4 +124,13 @@ describe('Transactions', () => {
     });
     expect(inside).to.equal(true);
   });
+
+  it('runs schemaChange() as a plain transaction of the driver', async () => {
+    const d = new RecordingDriver();
+    const transaction = sinon.spy(d, 'transaction');
+
+    expect(await d.Transactions.schemaChange(async () => 'changed')).to.equal('changed');
+    expect(transaction.calledOnce).to.equal(true);
+    expect(d.calls).to.deep.equal(['begin', 'commit', 'dispose']);
+  });
 });
