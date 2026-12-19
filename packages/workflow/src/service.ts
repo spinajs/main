@@ -304,13 +304,13 @@ export class DefaultWorkflowService extends WorkflowService {
    */
   protected async existingWorkflow(id: string): Promise<{ workflow: string; tenant: string | null } | undefined> {
     const query = WorkflowInstanceModel.where('Id', id);
-    const row = await (query.Driver.CurrentTransaction === undefined ? query.onPrimary() : query.forShare()).first();
+    const row = await (query.Driver.Transactions.Current === undefined ? query.onPrimary() : query.forShare()).first();
     return row ? { workflow: row.Workflow, tenant: row.Tenant ?? null } : undefined;
   }
 
   /** In the caller's async context, once the caller's own transaction (if any) commits; a rollback drops the event. */
   protected tellAfterCommit(driver: OrmDriver, event: WorkflowLifecycleEvent): Promise<void> {
-    return driver.afterCommit(() => tellWorkflowListeners(event, this.Log));
+    return driver.Transactions.afterCommit(() => tellWorkflowListeners(event, this.Log));
   }
 
   /** Resolved per call: a port registered after this singleton was built (`@spinajs/tenancy/workflow`) still applies. */

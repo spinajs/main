@@ -1,5 +1,6 @@
-import { Bootstrapper, DI } from '@spinajs/di';
+import { DI } from '@spinajs/di';
 import { Cli } from './index.js';
+import { runPendingBootstrappers } from './bootstrappers.js';
 import { Configuration } from '@spinajs/configuration-common';
 import { reportFatal, resolveCliLog } from './cliLog.js';
 import { importCliModules } from './imports.js';
@@ -7,19 +8,15 @@ import './args.js';
 
 async function cli() {
   try {
+    const ran = new Set<object>();
+
     // Bootstrappers register the configuration schemas; the Configuration applies them when it boots.
-    const bootstrappers = DI.resolve(Array.ofType(Bootstrapper));
-    for (const b of bootstrappers) {
-      await b.bootstrap();
-    }
+    await runPendingBootstrappers(ran);
 
     await importCliModules(await DI.resolve(Configuration));
 
-    // The listed modules load after the first round, so the Bootstrappers they register would otherwise never run.
-    const ran = new Set<Bootstrapper>(bootstrappers);
-    for (const b of DI.resolve(Array.ofType(Bootstrapper))) {
-      if (!ran.has(b)) await b.bootstrap();
-    }
+    // Config files and the system.cli.imports modules load after the first pass and register bootstrappers too.
+    await runPendingBootstrappers(ran);
 
     const log = resolveCliLog();
 

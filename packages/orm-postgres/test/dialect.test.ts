@@ -5,7 +5,7 @@ import { DI } from '@spinajs/di';
 import { InvalidOperation, MethodNotImplemented } from '@spinajs/exceptions';
 import { IdentifierQuoter, RawQuery, SchemaQueryBuilder } from '@spinajs/orm';
 
-import { parseColumnDefault, PostgresOrmDriver, PostgresServerResponseMapper, toPositionalParameters } from '../src/index.js';
+import { parseColumnDefault, PostgresOrmDriver, PostgresServerResponseMapper, PostgresTransactions, toPositionalParameters } from '../src/index.js';
 
 /**
  * Postgres' side of the dialect contract.
@@ -27,6 +27,10 @@ describe('postgres dialect', function () {
     DI.clearCache();
   });
 
+  it('registers its Transactions subclass', () => {
+    expect(driver.Transactions).to.be.instanceOf(PostgresTransactions);
+  });
+
   it('registers its own dialect classes', () => {
     for (const abstraction of ['IdentifierQuoter', 'OnDuplicateQueryCompiler', 'InsertQueryCompiler', 'ColumnQueryCompiler', 'AlterColumnQueryCompiler', 'LimitQueryCompiler', 'CreateDatabaseCompiler', 'DropDatabaseCompiler', 'TableExistsCompiler', 'ServerResponseMapper', 'DefaultValueBuilder', 'JoinStatement']) {
       expect(driver.Container.hasRegistered(abstraction), `${abstraction} must be registered by the postgres driver itself`).to.eq(true);
@@ -43,13 +47,13 @@ describe('postgres dialect', function () {
     const sent: string[] = [];
     driver.executeOnDb = (stmt: string) => (sent.push(stmt), Promise.resolve([]));
     // a transaction context in scope is all assertInTransaction() checks
-    await driver['TransactionStorage'].run({ depth: 0 }, () => driver.lockTableShared('users'));
+    await driver.Transactions['TransactionStorage'].run({ depth: 0 }, () => driver.Transactions.lockTableShared('users'));
 
     expect(sent).to.deep.eq(['LOCK TABLE "users" IN SHARE MODE']);
   });
 
   it('refuses lockTableShared outside a transaction', async () => {
-    const err = await driver.lockTableShared('users').then(
+    const err = await driver.Transactions.lockTableShared('users').then(
       () => undefined,
       (e: unknown) => e,
     );
@@ -88,7 +92,7 @@ describe('postgres dialect', function () {
   });
 
   it('reports RETURNING support and no events', () => {
-    expect(driver.supportedFeatures()).to.deep.eq({ events: false, insertReturning: true, concurrentTransactions: true, nativeJson: true, streaming: false, sessionSettings: true });
+    expect(driver.supportedFeatures()).to.deep.eq({ events: false, insertReturning: true, concurrentTransactions: true, nativeJson: true, streaming: false, upsertGuard: true, sessionSettings: true });
   });
 
   describe('positional parameters', () => {

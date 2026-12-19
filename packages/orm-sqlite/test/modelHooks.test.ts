@@ -219,7 +219,7 @@ class Late extends ModelHook {
   }
 
   public beforeInsert(ctx: ModelRowContext): void {
-    TRANSACTIONS.push(ctx.driver.CurrentTransaction);
+    TRANSACTIONS.push(ctx.driver.Transactions.Current);
     record('late:beforeInsert');
   }
 
@@ -453,7 +453,7 @@ describe('model hooks on instance writes (sqlite)', function () {
 
     await expect(
       HookItem.transaction(async (trx) => {
-        callers = trx.CurrentTransaction;
+        callers = trx.Transactions.Current;
         await new HookItem({ Sku: 'a' }).insert();
         throw new Error('caller failed');
       }),

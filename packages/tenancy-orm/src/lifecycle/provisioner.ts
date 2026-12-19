@@ -1,11 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import { Injectable } from '@spinajs/di';
-import { InvalidArgument, InvalidOperation, ResourceDuplicated } from '@spinajs/exceptions';
+import { InvalidArgument, ResourceDuplicated } from '@spinajs/exceptions';
 import type { OrmDriver } from '@spinajs/orm';
 import { isTenantId } from '@spinajs/tenancy';
 
 import { askSchemaDriverAsync } from '../placed-read.js';
-import { checkTenantSchema } from './placement.js';
+import { checkTenantSchema } from './schema-checks.js';
 import { isSchemaToken } from './state.js';
 
 /** The comment of a tenant's schema: this, the tenant id, ':' and the token of the tenant's row. Nothing else writes it. */
@@ -21,11 +21,17 @@ export interface TenantSchemaMark {
   readonly deleted: boolean;
 }
 
-/** What `drop` did; on `blocked` and `busy` nothing was dropped, and `dependents` are the objects outside the schema, described. */
+/**
+ * What `drop` did; on `blocked`, `busy` and `unmarked` nothing was dropped, `dependents` are the objects outside the
+ * schema, described, `relations` what an unmarked schema holds, and `hint` the driver's word on where the work that
+ * holds the schema shows.
+ */
 export type TenantSchemaDrop =
-  | { readonly status: 'dropped' | 'absent' | 'busy' }
+  | { readonly status: 'dropped' | 'absent' }
+  | { readonly status: 'busy'; readonly hint?: string }
   | { readonly status: 'foreign'; readonly mark: TenantSchemaMark }
-  | { readonly status: 'blocked'; readonly dependents: readonly string[] };
+  | { readonly status: 'blocked'; readonly dependents: readonly string[] }
+  | { readonly status: 'unmarked'; readonly relations: readonly string[] };
 
 const MARK = /^spinajs:tenant(-deleted)?:([a-z0-9_-]{1,64}):([0-9a-f]{32})$/;
 
@@ -53,7 +59,7 @@ export abstract class TenantProvisioner {
   /**
    * Drops `schema` when it carries this row's mark and nothing outside it depends on it, and leaves a tombstone of
    * that name over every relation it held; `foreign` for another row's schema, `blocked` with the dependents, `busy`
-   * when its relations stay held past the lock timeout (nothing is dropped then); refuses one without a mark. One
+   * when its relations stay held past the lock timeout, `unmarked` for one without a mark (nothing is dropped then). One
    * transaction. Call it outside a transaction: inside one it runs as a savepoint, and its `SET LOCAL lock_timeout`
    * stays for the rest of the caller's transaction.
    */
@@ -87,12 +93,7 @@ export class SchemaTenantProvisioner extends TenantProvisioner {
     const live = schemaMarkText(tenant, token);
     const mark = await this.owner(driver, schema);
     if (mark === undefined) return { status: 'absent' };
-    if (mark === null) {
-      const relations = [...(await askSchemaDriverAsync(driver, () => driver.tablesIn(schema)))].sort();
-      throw new InvalidOperation(
-        `tenancy-orm: the schema "${schema}" carries no tenant mark, so it is not dropped; it holds ${relations.length > 0 ? relations.join(', ') : 'no table'}, which a drop removes. If it is tenant "${tenant}"'s (created by hand or before the lifecycle), mark it: ${driver.schemaCommentStatement(schema, live)}; then run the deletion again`,
-      );
-    }
+    if (mark === null) return { status: 'unmarked', relations: [...(await askSchemaDriverAsync(driver, () => driver.tablesIn(schema)))].sort() };
     if (mark.tenant !== tenant || mark.token !== token) return { status: 'foreign', mark };
     if (mark.deleted) return { status: 'dropped' };
     // The driver reads the mark again once the relations are locked, and refuses the drop when it changed.

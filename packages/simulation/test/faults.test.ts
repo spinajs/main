@@ -108,4 +108,12 @@ describe('SimFaults', () => {
     expect(() => call(faults, r2)).to.throw(SimCrash);
     expect(faults.hits.map((h) => h.effect)).to.deep.equal(['duplicate', 'crash']);
   });
+
+  it('fires a rule on a point that only a test double names', () => {
+    const { faults, replicas, r1 } = world([{ point: 'test.cache.deliver', when: { nth: 2 }, effect: 'crash' }]);
+    expect(() => runInContext(r1, () => faults.point('test.cache.deliver'))).not.to.throw();
+    expect(() => runInContext(r1, () => faults.point('test.cache.deliver'))).to.throw(SimCrash);
+    expect(faults.hits.map((hit) => hit.point)).to.deep.equal(['test.cache.deliver']);
+    expect(replicas.isDead(r1)).to.equal(true);
+  });
 });

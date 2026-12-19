@@ -1,6 +1,6 @@
 import { Autoinject, Container, IContainer, Injectable } from '@spinajs/di';
 import { join, normalize, resolve } from 'path';
-import { findBasePath, loadJsConfigFile, mergeConfig, type ArrayMerge } from './util.js';
+import { cannotLoad, findBasePath, loadJsConfigFile, mergeConfig, type ArrayMerge } from './util.js';
 import * as fs from 'fs';
 import _ from 'lodash';
 import * as path from 'path';
@@ -362,19 +362,10 @@ export class JsonFileSource extends BaseFileSource implements LayeredConfigurati
       try {
         InternalLogger.trace({ file }, 'Trying to load file ${file}', 'Configuration');
 
-        const cfg = JSON.parse(fs.readFileSync(file, 'utf-8')) as any;
-
-        // all root props gets file info saved
-        // for debugging purposes
-        for (let k in cfg) {
-          if (typeof cfg[k] === 'object' && !Array.isArray(cfg[k]) && cfg[k] !== null) {
-            (cfg[k] as any).__file__ = [file];
-          }
-        }
+        const cfg = JSON.parse(fs.readFileSync(file, 'utf-8')) as IConfigLike;
         return Promise.resolve(cfg);
       } catch (err) {
-        InternalLogger.error({ error: err, file }, 'error loading configuration file ${file}', 'configuration');
-        return Promise.resolve({} as IConfigLike);
+        return Promise.reject(cannotLoad(file, err));
       }
     }
   }
