@@ -144,7 +144,7 @@ Declare only what the engine guarantees: a `MaxBindings` above the engine's limi
 
 - Register after `super.resolve()`: the container returns the last registration of a token.
 - Registrations live in `this.Container`, the driver's child container; other connections are unaffected.
-- `executeOnDb()` must read `this.Transactions.Current`: inside `driver.transaction()` every statement, including those `OrmDriver` itself sends for nested savepoints, must use the transaction's connection.
+- `executeOnDb()` must read `this.Transactions.Current`: inside `driver.transaction()` every statement, including those `driver.Transactions` sends for nested savepoints, must use the transaction's connection.
 - `withReconnect()` reconnects with `this.connect()` between attempts and backs off per `Resilience` options. Return `false` from `isRetryableError()` inside a transaction: the statement would be replayed outside it.
 - `ITransactionContext.depth` is owned by the base class. A single-handle driver (SQLite) returns `{ depth: 0 }` from `_begin()` and declares `concurrentTransactions: false`, so the core never opens a second transaction on its handle.
 - `tableInfo()` must fill `NativeType`: the orphan-policy resolver treats an empty `NativeType` as unknown and refuses to act on that column.

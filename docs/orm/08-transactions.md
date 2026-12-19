@@ -17,22 +17,25 @@
 ```mermaid
 sequenceDiagram
   participant App
-  participant Driver as driver.Transactions
+  participant Driver as OrmDriver
+  participant Tx as Transactions
   participant ALS as AsyncLocalStorage
   participant DB as Database
   App->>Driver: transaction(cb, { isolation })
-  Driver->>Driver: validate isolation
-  Driver->>DB: _begin(options)
-  Driver->>ALS: run(ctx, cb)
+  Driver->>Tx: run(cb, { isolation })
+  Tx->>Tx: validate isolation
+  Tx->>DB: _begin(options)
+  Tx->>ALS: run(ctx, cb)
   ALS->>App: cb(driver)
   App->>Driver: queries, save(), nested transaction()
-  Driver->>ALS: Current
-  Driver->>DB: statements on ctx connection / savepoints
-  App-->>Driver: cb resolves
-  Driver->>DB: _commit(ctx)
-  Driver->>DB: _dispose(ctx)
-  Driver->>App: afterCommit callbacks
-  Driver-->>App: callback result
+  Driver->>ALS: Transactions.Current
+  Driver->>DB: statements on ctx connection
+  Tx->>DB: savepoints
+  App-->>Tx: cb resolves
+  Tx->>DB: _commit(ctx)
+  Tx->>DB: _dispose(ctx)
+  Tx->>App: afterCommit callbacks
+  Tx-->>App: callback result
 ```
 
 ### Who opens a transaction for you

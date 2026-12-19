@@ -181,5 +181,5 @@ export async function addArchiveIndex(driver: OrmDriver): Promise<void> {
 - [Query compilers](02-query-compilers.md): what `toDB()` runs.
 - [Adding a new SQL dialect](07-adding-a-sql-dialect.md): a complete driver on top of `SqlDriver`.
 - [Connections](../orm/01-connections.md): connection options, `ISupportedFeature`, driver tokens.
-- [Transactions](../orm/08-transactions.md): how `OrmDriver.transaction()` calls the primitives.
+- [Transactions](../orm/08-transactions.md): how `driver.Transactions` calls the primitives.
 - [Observability and resilience](../orm/13-observability-and-resilience.md): `withReconnect()`, health checks, pool metrics.
