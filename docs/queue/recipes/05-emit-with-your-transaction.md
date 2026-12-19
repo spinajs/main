@@ -113,7 +113,7 @@ Full rules, the error table and the operator queries: [Transactional outbox](../
 
 - **Emit-only replicas.** Set `queue.outbox.relay: false` on processes that should not publish; the workers that keep `relay: true` publish for them.
 - **Always through the table.** `mode: 'always'` writes a row even outside a transaction, in autocommit on the first outbox connection, so a broker outage never fails an `emit()`.
-- **Without the outbox.** For a side effect that may be lost but must not be sent for a rolled-back change, emit from `driver.afterCommit(() => ...)`; see [Transactions](../../orm/08-transactions.md).
+- **Without the outbox.** For a side effect that may be lost but must not be sent for a rolled-back change, emit from `driver.Transactions.afterCommit(() => ...)`; see [Transactions](../../orm/08-transactions.md).
 - **Re-drive a dead row.** Set it back to `pending` with a new `CreatedAt`; see [Failures, dead rows and retention](../10-outbox.md#failures-dead-rows-and-retention).
 
 ## Pitfalls

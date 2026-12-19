@@ -6,7 +6,7 @@
 
 1. `OrmDriver.transaction(cb, options)` checks `options.isolation` against `SupportedIsolationLevels`; an unlisted level throws `OrmException`. All four levels are listed here.
 2. **Outermost call.** `_begin(options)` creates `this._connectionPool.transaction()` and calls `begin()` with the mapped `mssql.ISOLATION_LEVEL`, or with none (the server default, `READ COMMITTED`). It returns an `IMsSqlTransactionContext`: `{ transaction, request: transaction.request(), depth: 0 }`.
-3. `OrmDriver` runs `cb` inside `TransactionStorage.run(ctx, ...)`. `executeOnDb()` finds the context there and sends each statement through a new `ctx.transaction.request()`; see [Executing statements](02-executing-statements.md). `ctx.request` runs only the savepoint statements. Once the transaction ended, a statement still issued from that async path (a promise the callback did not await) is refused: `mssql` answers "Transaction has not begun" (an error whose `code`, or whose `inner`'s `code`, is `ENOTBEGUN`), and the statement never runs in another request's transaction. A nested `transaction()` started from that path is refused the same way; it does not open a transaction of its own (`ReroutesEndedTransaction` is `false` on this driver). On the other drivers such a statement runs outside any transaction, committed on its own. Await everything inside the callback.
+3. The driver's `Transactions` service runs `cb` with `ctx` in its `AsyncLocalStorage`. `executeOnDb()` finds the context there and sends each statement through a new `ctx.transaction.request()`; see [Executing statements](02-executing-statements.md). `ctx.request` runs only the savepoint statements. Once the transaction ended, a statement still issued from that async path (a promise the callback did not await) is refused: `mssql` answers "Transaction has not begun" (an error whose `code`, or whose `inner`'s `code`, is `ENOTBEGUN`), and the statement never runs in another request's transaction. A nested `transaction()` started from that path is refused the same way; it does not open a transaction of its own (`ReroutesEndedTransaction` is `false` on this driver). On the other drivers such a statement runs outside any transaction, committed on its own. Await everything inside the callback.
 4. **Nested call.** With a transaction already in scope, `OrmDriver` names a savepoint `sp_<depth>` and calls `_savepoint()`: `SAVE TRANSACTION [sp_1]`. On success `_releaseSavepoint()` runs, which does nothing: T-SQL has no `RELEASE SAVEPOINT`. On error `_rollbackToSavepoint()` runs `ROLLBACK TRANSACTION [sp_1]` and the error is re-thrown.
 5. **End.** A resolved callback calls `_commit()` (`transaction.commit()`). A rejected one calls `_rollback()` (`transaction.rollback()`) and re-throws. `_dispose()` does nothing: `mssql` returns the connection to the pool itself. `afterCommit` callbacks run after commit.
 
@@ -22,7 +22,7 @@
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Transaction primitives | `_begin`, `_commit`, `_rollback`, `_savepoint`, `_releaseSavepoint`, `_rollbackToSavepoint`, `_dispose` (protected, on the driver) | `mssql.Transaction` with `SAVE TRANSACTION` / `ROLLBACK TRANSACTION` | | Override in a driver subclass. `_begin()` must return an `IMsSqlTransactionContext`, because `executeOnDb()` reads its `transaction` and the savepoint primitives its `request`. |
-| Transaction context | `IMsSqlTransactionContext`, exported interface; the value of `driver.CurrentTransaction` inside a transaction | `{ transaction: mssql.Transaction, request: mssql.Request, depth, afterCommit? }` | | Read it in an `executeOnDb()` override; `transaction.request()` gives a new request on the transaction's connection. |
+| Transaction context | `IMsSqlTransactionContext`, exported interface; the value of `driver.Transactions.Current` inside a transaction | `{ transaction: mssql.Transaction, request: mssql.Request, depth, afterCommit? }` | | Read it in an `executeOnDb()` override; `transaction.request()` gives a new request on the transaction's connection. |
 | Isolation levels | `SupportedIsolationLevels` (public, read-only array) | all four | | Override the property in a subclass to forbid a level on a connection. |
 
 ### Transaction context: custom implementation
@@ -39,7 +39,7 @@ import { IMsSqlTransactionContext, MsSqlOrmDriver } from '@spinajs/orm-mssql';
 @NewInstance()
 export class TaggedTransactionMsSqlDriver extends MsSqlOrmDriver {
   public async executeOnDb(stmt: string, params: any[], context: QueryContext): Promise<any> {
-    const tx = this.TransactionStorage.getStore() as IMsSqlTransactionContext | undefined;
+    const tx = this.Transactions.Ambient as IMsSqlTransactionContext | undefined;
 
     return super.executeOnDb(tx ? `/* tx depth ${tx.depth} */ ${stmt}` : stmt, params, context);
   }
@@ -60,7 +60,7 @@ Register it with `Driver: 'orm-driver-mssql-tx-tagged'` on the connection, or wi
 
 - Run every statement of a unit of work inside one `driver.transaction()` call; statements outside it run on separate pooled connections.
 - Ask for `SERIALIZABLE` only where a range must stay stable, such as a balance check followed by a debit.
-- Use `driver.afterCommit()` for side effects such as e-mails; they run only after `COMMIT` succeeds.
+- Use `driver.Transactions.afterCommit()` for side effects such as e-mails; they run only after `COMMIT` succeeds.
 
 ## Patterns and antipatterns
 
@@ -124,6 +124,6 @@ export async function placeOrder(orderId: number, coupon?: string): Promise<void
 
 ## Related
 
-- [Transactions](../orm/08-transactions.md): `transaction()`, `afterCommit()`, isolation levels, and who opens transactions for you.
+- [Transactions](../orm/08-transactions.md): `transaction()`, `Transactions.afterCommit()`, isolation levels, and who opens transactions for you.
 - [Executing statements](02-executing-statements.md): how a statement gets a request of the transaction.
 - [Migrations](../orm/10-migrations.md): `Migration.Transaction.Mode`.
