@@ -13,6 +13,10 @@ export class RendererSchemaQueryBuilder extends SchemaQueryBuilder {
   public tablesIn(name?: string): Promise<ReadonlySet<string>> {
     return window.ipc.__spinaJsIpcBridge.callOnOrmSchema<ReadonlySet<string>>(this.driver.Options.Name, 'tablesIn', name);
   }
+
+  public tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
+    return window.ipc.__spinaJsIpcBridge.callOnOrmSchema<IColumnDescriptor[]>(this.driver.Options.Name, 'tableInfo', name, schema);
+  }
 }
 
 export class RendererOrmDriverBridge extends OrmDriver {
@@ -39,7 +43,7 @@ export class RendererOrmDriverBridge extends OrmDriver {
     return Promise.resolve(this as OrmDriver);
   }
   tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
-    return window.ipc.__spinaJsIpcBridge.callOnOrmConnection(this.Options.Name, 'tableInfo', name, schema);
+    return this.schema().tableInfo(name, schema);
   }
 
   public resolve(): void {
