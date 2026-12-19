@@ -44,9 +44,7 @@ class FakeMsSqlDriver extends MsSqlOrmDriver {
 
 /** Answers schema().tableInfo() from the fake's own tableInfo(). */
 @NewInstance()
-class FakeMsSqlCatalog extends MsSqlCatalogReader {
-  protected declare driver: FakeMsSqlDriver;
-
+class FakeMsSqlCatalog extends MsSqlCatalogReader<FakeMsSqlDriver> {
   public tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
     return this.driver.tableInfo(name, schema);
   }

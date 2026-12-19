@@ -51,9 +51,7 @@ export class FakePostgresDriver extends PostgresOrmDriver {
 
 /** Answers schema().tableInfo() from the fake's own tableInfo(), which test subclasses override. */
 @NewInstance()
-export class FakePostgresCatalog extends PostgresCatalogReader {
-  protected declare driver: FakePostgresDriver;
-
+export class FakePostgresCatalog extends PostgresCatalogReader<FakePostgresDriver> {
   public tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
     return this.driver.tableInfo(name, schema);
   }
