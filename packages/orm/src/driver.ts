@@ -18,6 +18,7 @@ import type { ISchemaDrop, SchemaDropResult } from './schema-operations.js';
 import { TableKeyOperations } from './table-key-operations.js';
 import { Transactions } from './transactions.js';
 import type { ITransactionHooks } from './transactions.js';
+import { ConnectionLifecycle } from './connection-lifecycle.js';
 import { backoffDelay, ConnectionState, delay, isRetryableErrorCode } from './resilience.js';
 import type { IConnectionResilienceOptions } from './resilience.js';
 import { ORM_METRIC_KEY_ACQUIRE_SECONDS, ORM_METRIC_KEY_CONNECTION_STATE, ORM_METRIC_KEY_POOL_IN_USE, ORM_METRIC_KEY_POOL_SIZE, ORM_METRIC_KEY_POOL_WAITING, ormGauge, ormHistogram, ormMetrics } from './metrics.js';
@@ -35,8 +36,6 @@ export type { LiveForeignKey, LiveIndex } from './introspection.js';
  */
 export type TransactionCallback<R = any> = (driver: OrmDriver) => Promise<R>;
 
-const STATE_CHANGE_TEMPLATE = 'connection ${connection} is ${state} (was ${previousState})';
-
 export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> extends SyncService {
   /**
    * Connection options
@@ -49,6 +48,14 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
   } as T;
 
   public Container: IContainer;
+
+  private _lifecycle: ConnectionLifecycle | undefined;
+
+  /** The life of this connection: state, deferred open, idle close, reconnect, health probe, pool metrics. */
+  public get Lifecycle(): ConnectionLifecycle {
+    // a driver built outside DI (a test double) has no container
+    return (this._lifecycle ??= this.Container !== undefined ? this.Container.resolve(ConnectionLifecycle, [this]) : new ConnectionLifecycle(this));
+  }
 
   @Autoinject()
   protected RootContainer: Container;
@@ -428,63 +435,20 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
     this.Container.register(TableMigrationLock).as(MigrationLock);
   }
 
-  /**
-   * Effective pool settings: `Pool.*` when given, then the deprecated `PoolLimit` for `Max`,
-   * then the defaults. Resolved in one place so every driver agrees on what "unset" means.
-   */
   protected resolvedPoolOptions(): Required<IPoolOptions> {
-    const pool = this.Options.Pool ?? {};
-
-    return {
-      Min: pool.Min ?? 0,
-      Max: pool.Max ?? this.Options.PoolLimit ?? 10,
-      IdleTimeout: pool.IdleTimeout ?? 30000,
-      AcquireTimeout: pool.AcquireTimeout ?? 10000,
-    };
+    return this.Lifecycle.resolvedPoolOptions();
   }
 
-  private _state: ConnectionState = ConnectionState.Disconnected;
-
-  /**
-   * Current connection lifecycle state.
-   */
   public get State(): ConnectionState {
-    return this._state;
+    return this.Lifecycle.State;
   }
 
-  /**
-   * Records a state transition and logs it. Repeat transitions to the same state are ignored.
-   */
   protected setState(state: ConnectionState): void {
-    if (this._state === state) {
-      return;
-    }
-
-    const previous = this._state;
-    this._state = state;
-
-    const fields = { connection: this.Options.Name, state, previousState: previous };
-    if (state === ConnectionState.Connected) {
-      this.Log.info(fields, STATE_CHANGE_TEMPLATE);
-    } else if (state === ConnectionState.Degraded || state === ConnectionState.Disconnected) {
-      this.Log.warn(fields, STATE_CHANGE_TEMPLATE);
-    } else {
-      this.Log.trace(fields, STATE_CHANGE_TEMPLATE);
-    }
+    this.Lifecycle.setState(state);
   }
 
-  /**
-   * Effective resilience settings with defaults applied.
-   */
   protected resolvedResilienceOptions(): Required<IConnectionResilienceOptions> {
-    const r = this.Options.Resilience ?? {};
-
-    return {
-      HealthCheckInterval: r.HealthCheckInterval ?? 30000,
-      MaxRetries: r.MaxRetries ?? 5,
-      RetryDelay: r.RetryDelay ?? 200,
-      MaxRetryDelay: r.MaxRetryDelay ?? 5000,
-    };
+    return this.Lifecycle.resolvedResilienceOptions();
   }
 
   /**
