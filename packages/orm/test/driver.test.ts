@@ -194,7 +194,7 @@ describe('Orm.dispose and the transaction storage', () => {
   });
 });
 
-describe('OrmDriver.afterCommit ( decision 18 )', () => {
+describe('Transactions.afterCommit ( decision 18 )', () => {
   /** A FakeTxDriver whose log records error calls ( `resolve()`, which sets the real one, never runs here ). */
   const driver = (opts?: IFakeTxDriverOptions): { d: FakeTxDriver; errors: { text: string; error: unknown }[] } => {
     const d = new FakeTxDriver(opts);
