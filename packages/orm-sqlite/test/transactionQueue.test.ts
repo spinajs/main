@@ -274,7 +274,7 @@ describe('sqlite transaction serialisation', function () {
     const gate = new Promise<void>((resolve) => (release = resolve));
     let retryable: Promise<boolean> = Promise.resolve(false);
     await driver().transaction(async () => {
-      retryable = gate.then(() => Reflect.apply(Reflect.get(driver(), 'isRetryableError') as (err: unknown) => boolean, driver(), [busy]));
+      retryable = gate.then(() => driver().isRetryableError(busy));
     });
     release();
 
