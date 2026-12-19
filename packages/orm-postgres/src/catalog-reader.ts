@@ -55,7 +55,7 @@ const PG_REFERENTIAL_ACTIONS: ReadonlyMap<string, string> = new Map([
 ]);
 
 @NewInstance()
-export class PostgresCatalogReader extends CatalogReader<PostgresOrmDriver> {
+export class PostgresCatalogReader<D extends PostgresOrmDriver = PostgresOrmDriver> extends CatalogReader<D> {
   public async tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
     const dbSchema = await this.tableSchema(name, schema);
 

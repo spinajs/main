@@ -7,7 +7,7 @@ import { firstRowValue, otherCatalog, schemaPredicate } from './statements.js';
 import type { IIndexInfo, ITableColumnInfo } from './types.js';
 
 @NewInstance()
-export class MsSqlCatalogReader extends CatalogReader<MsSqlOrmDriver> {
+export class MsSqlCatalogReader<D extends MsSqlOrmDriver = MsSqlOrmDriver> extends CatalogReader<D> {
   /**
    * The prefix of the catalog views of `catalog`: none for the connection's own database, `[catalog].` for another
    * database of the server, null for a database that does not exist.
