@@ -1,13 +1,13 @@
 /* eslint-disable promise/no-promise-in-callback */
 import { MySqlSqlExpressions } from './expressions.js';
-import { MySqlClockQueryBuilder, MySqlSessionClockQueryBuilder } from './clock.js';
+import { MySqlClockQueryCompiler, MySqlSessionClockQueryCompiler } from './clock.js';
 import { Injectable, NewInstance } from '@spinajs/di';
 // No LogLevel import: master moved per-query timing out of every driver and into a single
 // `Perf.measure('orm.query', ...)` around SqlDriver.execute, so duplicating it here would
 // emit the same query twice. QueryBuilder / TransactionCallback / ITransaction are gone with
 // the old `{ commit, rollback }` transaction shape this branch replaced. ConnectionState /
 // IPoolMetrics are orm-infra's connection-resilience + pool-telemetry work.
-import { QueryContext, OrmDriver, IColumnDescriptor, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, OrmException, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, InSetStatement, IdentifierQuoter, OnDuplicateQueryCompiler, ColumnQueryCompiler, SelectQueryCompiler, AlterColumnQueryCompiler, AlterTableQueryCompiler, TableCloneQueryCompiler, LimitQueryCompiler, TruncateTableQueryCompiler, DefaultValueBuilder, DropEventQueryCompiler, EventQueryCompiler, CreateViewCompiler, LiteralQuoter, InsertQueryCompiler, ClockQueryBuilder, TextWrapper, SqlExpressions, LiveForeignKey, LiveIndex, groupIndexColumns, referentialRule, SqlDialect, MigrationLock, TableKeyOperations, Transactions, DatetimeValueConverter, TransactionAborted } from '@spinajs/orm';
+import { QueryContext, OrmDriver, IColumnDescriptor, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, OrmException, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, InSetStatement, IdentifierQuoter, OnDuplicateQueryCompiler, ColumnQueryCompiler, SelectQueryCompiler, AlterColumnQueryCompiler, AlterTableQueryCompiler, TableCloneQueryCompiler, LimitQueryCompiler, TruncateTableQueryCompiler, DefaultValueBuilder, DropEventQueryCompiler, EventQueryCompiler, CreateViewCompiler, LiteralQuoter, InsertQueryCompiler, ClockQueryCompiler, TextWrapper, SqlExpressions, LiveForeignKey, LiveIndex, groupIndexColumns, referentialRule, SqlDialect, MigrationLock, TableKeyOperations, Transactions, DatetimeValueConverter, TransactionAborted } from '@spinajs/orm';
 import { MySqlTransactions } from './transactions.js';
 import { MYSQL_SQL_DIALECT } from './sql-dialect.js';
 import { BacktickIdentifierQuoter, SqlAlterColumnQueryCompiler, SqlAlterTableQueryCompiler, SqlDefaultValueBuilder, SqlDropEventQueryCompiler, SqlEventQueryCompiler, SqlLimitQueryCompiler, SqlOnDuplicateQueryCompiler, SqlTableCloneQueryCompiler, SqlTruncateTableQueryCompiler, escapeIdentifier, SqlDriver, RowQueue } from '@spinajs/orm-sql';
@@ -41,7 +41,7 @@ export * from './explain.js';
 export * from './migration-lock.js';
 export * from './table-key-operations.js';
 export * from './transactions.js';
-export { MySqlClockQueryBuilder, MySqlSessionClockQueryBuilder } from './clock.js';
+export { MySqlClockQueryCompiler, MySqlSessionClockQueryCompiler } from './clock.js';
 
 export interface IMySqlTransactionContext extends ITransactionContext {
   connection: PoolConnection;
@@ -399,7 +399,7 @@ export class MySqlOrmDriver extends SqlDriver {
     this.Container.register(SqlLimitQueryCompiler).as(LimitQueryCompiler);
     this.Container.register(SqlTruncateTableQueryCompiler).as(TruncateTableQueryCompiler);
     this.Container.register(SqlDefaultValueBuilder).as(DefaultValueBuilder);
-    this.Container.register(zone.Wall === 'utc' ? MySqlClockQueryBuilder : MySqlSessionClockQueryBuilder).as(ClockQueryBuilder);
+    this.Container.register(zone.Wall === 'utc' ? MySqlClockQueryCompiler : MySqlSessionClockQueryCompiler).as(ClockQueryCompiler);
     this.Container.register(SqlDropEventQueryCompiler).as(DropEventQueryCompiler);
     this.Container.register(SqlEventQueryCompiler).as(EventQueryCompiler);
 

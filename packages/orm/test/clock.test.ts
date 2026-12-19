@@ -5,10 +5,10 @@ import { DI, NewInstance } from '@spinajs/di';
 import { InvalidArgument, NotSupported } from '@spinajs/exceptions';
 
 import { OrmDriver } from '../src/driver.js';
-import { Builder, ClockExpression, ClockQueryBuilder, RawQuery } from '../src/builders.js';
+import { Builder, ClockExpression, ClockQueryBuilder, ClockQueryCompiler, RawQuery } from '../src/builders.js';
 import { SqlExpressions } from '../src/expressions.js';
 import type { IntervalUnit } from '../src/expressions.js';
-import { IColumnDescriptor, ISupportedFeature, ITransactionContext, NowExpression } from '../src/interfaces.js';
+import { IColumnDescriptor, ICompilerOutput, ISupportedFeature, ITransactionContext, NowExpression } from '../src/interfaces.js';
 
 const expect = chai.expect;
 chai.use(chaiAsPromised);
@@ -47,14 +47,17 @@ class ClockDriver extends OrmDriver {
 }
 
 @NewInstance()
-class FixedClock extends ClockQueryBuilder {
-  protected nowSql(): string {
-    return 'NOW_SQL()';
+class FixedClockCompiler extends ClockQueryCompiler {
+  public now(): ICompilerOutput {
+    return this.output('NOW_SQL()');
   }
-  protected agoSql(amount: number, unit: IntervalUnit): string {
-    return `(NOW_SQL() - ${amount} ${unit})`;
+  public ago(amount: number, unit: IntervalUnit): ICompilerOutput {
+    return this.output(`(NOW_SQL() - ${amount} ${unit})`);
   }
 }
+
+@NewInstance()
+class OtherClock extends ClockQueryBuilder {}
 
 describe('ClockQueryBuilder', () => {
   let driver: ClockDriver;
@@ -69,18 +72,18 @@ describe('ClockQueryBuilder', () => {
   });
 
   it('driver.clock() builds a new clock per call from the driver container, with the driver', () => {
-    driver.Container.register(FixedClock).as(ClockQueryBuilder);
+    driver.Container.register(OtherClock).as(ClockQueryBuilder);
     const a = driver.clock();
     const b = driver.clock();
 
-    expect(a).to.be.instanceOf(FixedClock);
+    expect(a).to.be.instanceOf(OtherClock);
     expect(a).to.not.equal(b);
     expect(Reflect.get(a, 'driver')).to.equal(driver);
     expect(Reflect.get(a, 'container')).to.equal(driver.Container);
   });
 
-  it('now() and ago() return a new ClockExpression per call, a RawQuery without bindings', () => {
-    driver.Container.register(FixedClock).as(ClockQueryBuilder);
+  it('now() and ago() return a new ClockExpression per call with the SQL of the registered compiler, without bindings', () => {
+    driver.Container.register(FixedClockCompiler).as(ClockQueryCompiler);
     const clock = driver.clock();
     const now = clock.now();
     const ago = clock.ago(7, 'day');
@@ -94,7 +97,7 @@ describe('ClockQueryBuilder', () => {
   });
 
   it('ago() refuses an amount that is not a non-negative integer and an unknown unit', () => {
-    driver.Container.register(FixedClock).as(ClockQueryBuilder);
+    driver.Container.register(FixedClockCompiler).as(ClockQueryCompiler);
     for (const amount of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 1e21]) {
       expect(() => driver.clock().ago(amount, 'day')).to.throw(InvalidArgument, 'ago(): amount must be a non-negative integer');
     }
@@ -105,7 +108,7 @@ describe('ClockQueryBuilder', () => {
     await expect(driver.clock().epochMillis()).to.be.rejectedWith(NotSupported, 'driver clock-fake cannot read the database time');
   });
 
-  it('the base now() and ago() read the driver NowExpression and SqlExpressions', () => {
+  it('the base compiler reads the driver NowExpression and SqlExpressions', () => {
     class Now extends NowExpression {
       public sql(): string {
         return 'SEAM_NOW()';
