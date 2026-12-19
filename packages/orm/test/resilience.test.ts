@@ -47,7 +47,7 @@ class FakeResilientDriver extends OrmDriver {
   }
 
   public run() {
-    return this.withReconnect(async () => {
+    return this.Lifecycle.withReconnect(async () => {
       this.attempts++;
       if (this.attempts <= this.failTimes) {
         const err: any = new Error('transport down');
@@ -59,7 +59,7 @@ class FakeResilientDriver extends OrmDriver {
   }
 
   public expose() {
-    return { setState: (s: ConnectionState) => this.setState(s) };
+    return { setState: (s: ConnectionState) => this.Lifecycle.setState(s) };
   }
 
   protected async _begin(_options?: ITransactionOptions): Promise<ITransactionContext> {
@@ -116,7 +116,7 @@ describe('connection resilience', () => {
   });
 
   it('a driver starts disconnected', () => {
-    expect(driver().State).to.equal(ConnectionState.Disconnected);
+    expect(driver().Lifecycle.State).to.equal(ConnectionState.Disconnected);
   });
 
   it('passes a successful operation straight through without reconnecting', async () => {
@@ -161,7 +161,7 @@ describe('connection resilience', () => {
     await d.run();
 
     expect(d.states).to.include(ConnectionState.Degraded);
-    expect(d.State).to.equal(ConnectionState.Connected);
+    expect(d.Lifecycle.State).to.equal(ConnectionState.Connected);
   });
 
   it('treats a lock wait timeout as a statement error, and a lost or reset connection as a transport failure', () => {
@@ -183,21 +183,21 @@ describe('connection resilience', () => {
     expect(d.attempts).to.equal(1);
     expect(d.connectCalls).to.equal(0);
     expect(d.states).to.deep.equal([]);
-    expect(d.State).to.equal(ConnectionState.Connected);
+    expect(d.Lifecycle.State).to.equal(ConnectionState.Connected);
   });
 
   it('is Disconnected once its retries ran out, and keeps its state after a query error', async () => {
     const lost = driver();
     lost.failTimes = 99;
     await expect(lost.run()).to.be.rejectedWith('transport down');
-    expect(lost.State).to.equal(ConnectionState.Disconnected);
+    expect(lost.Lifecycle.State).to.equal(ConnectionState.Disconnected);
 
     const refused = driver();
     await refused.run();
     refused.failTimes = 99;
     refused.failCode = 'ER_PARSE_ERROR';
     await expect(refused.run()).to.be.rejectedWith('transport down');
-    expect(refused.State).to.equal(ConnectionState.Connected);
+    expect(refused.Lifecycle.State).to.equal(ConnectionState.Connected);
   });
 });
 
@@ -214,43 +214,43 @@ describe('periodic health check', () => {
 
   it('does not schedule anything when the interval is 0', () => {
     const d = driver({ Resilience: { HealthCheckInterval: 0 } });
-    d.startHealthCheck();
+    d.Lifecycle.startHealthCheck();
 
     expect(Reflect.get(d.Lifecycle, '_healthCheckTimer')).to.equal(null);
-    d.stopHealthCheck();
+    d.Lifecycle.stopHealthCheck();
   });
 
   it('flips to degraded when a probe fails and back to connected when it recovers', async () => {
     const d = driver({ Resilience: { HealthCheckInterval: 1000, MaxRetries: 0, RetryDelay: 1, MaxRetryDelay: 1 } });
     d.expose().setState(ConnectionState.Connected);
-    d.startHealthCheck();
+    d.Lifecycle.startHealthCheck();
 
     d.pingResult = false;
     await clock.tickAsync(1000);
-    expect(d.State).to.equal(ConnectionState.Degraded);
+    expect(d.Lifecycle.State).to.equal(ConnectionState.Degraded);
 
     d.pingResult = true;
     await clock.tickAsync(1000);
-    expect(d.State).to.equal(ConnectionState.Connected);
+    expect(d.Lifecycle.State).to.equal(ConnectionState.Connected);
 
-    d.stopHealthCheck();
+    d.Lifecycle.stopHealthCheck();
   });
 
   it('starting twice does not create a second timer', () => {
     const d = driver({ Resilience: { HealthCheckInterval: 1000 } });
-    d.startHealthCheck();
+    d.Lifecycle.startHealthCheck();
     const first = Reflect.get(d.Lifecycle, '_healthCheckTimer');
-    d.startHealthCheck();
+    d.Lifecycle.startHealthCheck();
 
     expect(Reflect.get(d.Lifecycle, '_healthCheckTimer')).to.equal(first);
-    d.stopHealthCheck();
+    d.Lifecycle.stopHealthCheck();
   });
 
   it('stopHealthCheck clears the timer and is safe to call twice', () => {
     const d = driver({ Resilience: { HealthCheckInterval: 1000 } });
-    d.startHealthCheck();
-    d.stopHealthCheck();
-    d.stopHealthCheck();
+    d.Lifecycle.startHealthCheck();
+    d.Lifecycle.stopHealthCheck();
+    d.Lifecycle.stopHealthCheck();
 
     expect(Reflect.get(d.Lifecycle, '_healthCheckTimer')).to.equal(null);
   });
