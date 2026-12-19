@@ -351,7 +351,7 @@ export class MySqlOrmDriver extends SqlDriver {
   }
 
   public supportedFeatures(): ISupportedFeature {
-    return { events: true, insertReturning: false, nativeJson: true, concurrentTransactions: true, streaming: true };
+    return { events: true, insertReturning: false, nativeJson: true, concurrentTransactions: true, streaming: true, tableIndexes: true, tableForeignKeys: true };
   }
 
   /** The zone of this connection's datetimes, from its `TimeZone` option. */

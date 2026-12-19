@@ -198,6 +198,8 @@ export class MsSqlOrmDriver extends SqlDriver {
       concurrentTransactions: true,
       nativeJson: false,
       streaming: true,
+      tableIndexes: true,
+      tableForeignKeys: true,
     };
   }
 

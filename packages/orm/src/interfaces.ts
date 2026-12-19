@@ -70,6 +70,15 @@ export interface ISupportedFeature {
 
   /** Sends `SessionSettings` as transaction-local settings when a transaction begins. Unset reads as false. */
   sessionSettings?: boolean;
+
+  /** `schema().tableIndexes()` reads the indexes of a table. Unset reads as false. */
+  tableIndexes?: boolean;
+
+  /** `schema().tableForeignKeys()` reads the foreign keys of a table. Unset reads as false. */
+  tableForeignKeys?: boolean;
+
+  /** `schema().foreignKeysEnforced()` tells whether the connection that runs migrations enforces foreign keys. Unset reads as false. */
+  foreignKeyEnforcement?: boolean;
 }
 
 export interface IRelation<R extends ModelBase<R>, O extends ModelBase<O>> extends Array<R> {

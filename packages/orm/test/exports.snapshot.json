@@ -22,6 +22,7 @@
   "BooleanValueConverter",
   "Builder",
   "CaptureReadScope",
+  "CatalogReader",
   "CloneTableQueryBuilder",
   "Column",
   "ColumnAlterationType",

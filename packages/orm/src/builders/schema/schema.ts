@@ -2,7 +2,9 @@ import { Container, Inject, NewInstance } from '@spinajs/di';
 import { NotSupported } from '@spinajs/exceptions';
 import { QueryMethod } from '../../enums.js';
 import { RawSchemaQueryCompiler, SchemaExistsCompiler, TablesInCompiler } from '../../interfaces.js';
-import type { ICompilerOutput } from '../../interfaces.js';
+import type { ICompilerOutput, IColumnDescriptor } from '../../interfaces.js';
+import type { LiveForeignKey, LiveIndex } from '../../introspection.js';
+import { CatalogReader } from '../../catalog-reader.js';
 import type { OrmDriver } from '../../driver.js';
 import type { SchemaTouch } from '../../schema-touches.js';
 import type { ISchemaDrop } from '../../schema-operations.js';
@@ -109,6 +111,26 @@ export class SchemaQueryBuilder {
     return exists !== null && exists.length === 1;
   }
 
+  /** The table's columns, or null when it does not exist (the declared type stays non-null). */
+  public async tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
+    return await this.catalog().tableInfo(name, schema);
+  }
+
+  /** The table's indexes, primary key included, sorted by name. Refused where `supportedFeatures().tableIndexes` is not true. */
+  public async tableIndexes(name: string, schema?: string): Promise<LiveIndex[]> {
+    return await this.catalog().tableIndexes(name, schema);
+  }
+
+  /** The table's foreign keys, one entry per column. Refused where `supportedFeatures().tableForeignKeys` is not true. */
+  public async tableForeignKeys(name: string, schema?: string): Promise<LiveForeignKey[]> {
+    return await this.catalog().tableForeignKeys(name, schema);
+  }
+
+  /** Whether the connection that runs migrations enforces foreign keys. Refused where `supportedFeatures().foreignKeyEnforcement` is not true. */
+  public async foreignKeysEnforced(): Promise<boolean> {
+    return await this.catalog().foreignKeysEnforced();
+  }
+
   /** Whether the schema exists on this connection; on MySQL a schema is a database, on SQLite an attached database. */
   public async schemaExists(name: string): Promise<boolean> {
     if (!this.container.hasRegistered(SchemaExistsCompiler)) {
@@ -179,6 +201,12 @@ export class SchemaQueryBuilder {
       return new RawSchemaQueryBuilder(this.container, this.driver, query.Query, query.Bindings);
     }
     return new RawSchemaQueryBuilder(this.container, this.driver, query, bindings);
+  }
+
+  // No query builder per read: catalog reads bypass the query middlewares, as the driver's readers did (Orm boot reads
+  // every model's table; write capture reads indexes from inside an upsert's middleware chain).
+  private catalog(): CatalogReader {
+    return this.container.resolve<CatalogReader>(CatalogReader, [this.driver]);
   }
 }
 

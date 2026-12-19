@@ -219,7 +219,7 @@ export class DefaultMigrationService extends OrmMigrationService {
 
     if (!wasAbsent) {
       // Same unqualified-probe rule as createTableIfAbsent: the connection's own scope, no db arg.
-      const cols = (await this.driver.tableInfo(this.table)) ?? [];
+      const cols = (await this.driver.schema().tableInfo(this.table)) ?? [];
       const has = (n: string) => cols.some((c) => c.Name === n);
 
       if (!has('StartedAt') || !has('FinishedAt') || !has('RolledBackAt') || !has('Logs') || !has('Checksum') || !has('Batch')) {
