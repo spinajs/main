@@ -42,10 +42,6 @@ class ReaderDriver extends OrmDriver {
     return this.features;
   }
 
-  public async tableInfo(name: string): Promise<IColumnDescriptor[]> {
-    return [{ Name: `${name}_id` } as IColumnDescriptor];
-  }
-
   protected async _begin(): Promise<ITransactionContext> {
     return { depth: 0 };
   }
@@ -102,8 +98,8 @@ describe('catalog reads of a connection', () => {
     await driver.Container.dispose();
   });
 
-  it('answers schema().tableInfo() from the driver while it registers no CatalogReader', async () => {
-    expect(await driver.schema().tableInfo('users')).to.deep.equal([{ Name: 'users_id' }]);
+  it('refuses schema().tableInfo() with NotSupported naming the driver while it registers no CatalogReader', async () => {
+    await expect(driver.schema().tableInfo('users')).to.be.rejectedWith(NotSupported, 'driver ReaderDriver cannot read the columns of a table');
   });
 
   it('answers the four reads from the CatalogReader its container registers, built with that driver', async () => {

@@ -1,7 +1,7 @@
 import { Log } from '@spinajs/log-common';
 /* eslint-disable prettier/prettier */
 import { ModelToSqlConverter, ObjectToSqlConverter } from './interfaces.js';
-import type { IColumnDescriptor, IDriverOptions, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions } from './interfaces.js';
+import type { IDriverOptions, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions } from './interfaces.js';
 import { SyncService, DI, Container, Autoinject } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { UpdateQueryBuilder, SelectQueryBuilder, IndexQueryBuilder, DeleteQueryBuilder, InsertQueryBuilder, SchemaQueryBuilder, TruncateTableQueryBuilder, ClockQueryBuilder, SchemaExistsQueryBuilder, TablesInQueryBuilder } from './builders.js';
@@ -17,7 +17,6 @@ import type { ITransactionHooks } from './transactions.js';
 import { ConnectionLifecycle } from './connection-lifecycle.js';
 import { isRetryableErrorCode } from './resilience.js';
 import type { IPoolMetrics } from './metrics.js';
-import type { LiveForeignKey, LiveIndex } from './introspection.js';
 import type { QueryPlan } from './explain/types.js';
 import './hydrators.js';
 import './dehydrators.js';
@@ -181,15 +180,6 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
    */
   public abstract supportedFeatures(): ISupportedFeature;
 
-  /**
-   * The table's columns, or `null` when the table does not exist. The declared type stays non-null so that callers
-   * probing a table they created compile unchanged; `Orm.reloadTableInfo()` reads a missing table from the `null`.
-   */
-  public abstract tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]>;
-
-  /** The table's indexes, primary key included, sorted by name. Absent on a driver that cannot read them. */
-  public tableIndexes?(name: string, schema?: string): Promise<LiveIndex[]>;
-
   /** The schemas this connection reads, in lookup order; on PostgreSQL its search path, `public` when it names none. */
   public schemas(): string[] {
     throw new NotSupported(`driver ${this.constructor.name} cannot list the schemas it reads`);
@@ -199,12 +189,6 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
   public optionsForSchemas(_schemas: readonly string[], _options: IDriverOptions = this.Options): IDriverOptions {
     throw new NotSupported(`driver ${this.constructor.name} cannot set the schemas a connection reads`);
   }
-
-  /** The table's foreign keys, one entry per column. Absent on a driver that cannot read them. */
-  public tableForeignKeys?(name: string, schema?: string): Promise<LiveForeignKey[]>;
-
-  /** Whether the connection that runs migrations enforces foreign keys. Absent where that never stops a schema change. */
-  public foreignKeysEnforced?(): Promise<boolean>;
 
   public resolve() {
     this.Log = DI.resolve(Log, [`orm-driver-${this.Options.Name}`]);

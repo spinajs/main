@@ -7,7 +7,7 @@ import { NotSupported } from '@spinajs/exceptions';
 
 import { OrmDriver } from '../src/driver.js';
 import type { AlterTableQueryBuilder, Builder } from '../src/builders.js';
-import type { IColumnDescriptor, ISupportedFeature, ITransactionContext } from '../src/interfaces.js';
+import type { ISupportedFeature, ITransactionContext } from '../src/interfaces.js';
 import { TableKeyOperations } from '../src/table-key-operations.js';
 import { Transactions } from '../src/transactions.js';
 import { recordSchemaTouches } from '../src/schema-touches.js';
@@ -39,10 +39,6 @@ class KeyDriver extends OrmDriver {
 
   public supportedFeatures(): ISupportedFeature {
     return { events: false, insertReturning: false };
-  }
-
-  public async tableInfo(): Promise<IColumnDescriptor[]> {
-    return [];
   }
 
   protected async _begin(): Promise<ITransactionContext> {

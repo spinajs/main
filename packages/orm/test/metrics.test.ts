@@ -7,7 +7,7 @@ import { Metrics } from '@spinajs/telemetry-common';
 import { ORM_METRIC_POOL_SIZE, ORM_METRIC_POOL_IN_USE, ORM_METRIC_POOL_WAITING, ORM_METRIC_CONNECTION_STATE, ORM_METRIC_ACQUIRE_SECONDS } from '../src/metrics.js';
 import { ConnectionState } from '../src/resilience.js';
 import { OrmDriver } from '../src/driver.js';
-import { IColumnDescriptor, ISupportedFeature, ITransactionContext, ITransactionOptions } from '../src/interfaces.js';
+import { ISupportedFeature, ITransactionContext, ITransactionOptions } from '../src/interfaces.js';
 import { Builder } from '../src/builders.js';
 
 /**
@@ -20,7 +20,6 @@ class BareDriver extends OrmDriver {
   public async connect(): Promise<OrmDriver> { return this; }
   public async disconnect(): Promise<OrmDriver> { return this; }
   public supportedFeatures(): ISupportedFeature { return { events: false, insertReturning: false }; }
-  public tableInfo(_n: string): Promise<IColumnDescriptor[]> { return Promise.resolve([]); }
 
   protected async _begin(_o?: ITransactionOptions): Promise<ITransactionContext> { return { depth: 0 }; }
   protected async _commit(_c: ITransactionContext): Promise<void> { /* no-op */ }

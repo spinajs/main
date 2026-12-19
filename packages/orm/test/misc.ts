@@ -1,11 +1,11 @@
 /* eslint-disable prettier/prettier */
 import { ITransactionContext, ITransactionOptions, ValueConverter, DatetimeValueConverter, QueryMiddleware, ServerResponseMapper, DbServerResponse } from './../src/interfaces.js';
 import { join, normalize, resolve } from 'path';
-import { IColumnDescriptor, ColumnQueryCompiler, DropTableCompiler, TableExistsCompiler, SelectQueryCompiler, ICompilerOutput, DeleteQueryCompiler, InsertQueryCompiler, UpdateQueryCompiler, TableQueryCompiler, QueryBuilder, Builder, SelectQueryBuilder, DefaultValueBuilder, RawQuery, IMigrationRecord, MIGRATION_TABLE_NAME, SlowQueryMiddleware, InsertQueryBuilder, extractModelDescriptor, pkColumns } from '../src/index.js';
+import { CatalogReader, IColumnDescriptor, ColumnQueryCompiler, DropTableCompiler, TableExistsCompiler, SelectQueryCompiler, ICompilerOutput, DeleteQueryCompiler, InsertQueryCompiler, UpdateQueryCompiler, TableQueryCompiler, QueryBuilder, Builder, SelectQueryBuilder, DefaultValueBuilder, RawQuery, IMigrationRecord, MIGRATION_TABLE_NAME, SlowQueryMiddleware, InsertQueryBuilder, extractModelDescriptor, pkColumns } from '../src/index.js';
 import { OrmDriver } from './../src/driver.js';
 import { DbPropertyHydrator, NonDbPropertyHydrator, ModelHydrator, OneToOneRelationHydrator, OneToManyRelationHydrator, ModelInputHydrator, ColumnInputHydrator, RelationValueInputHydrator, OneToManyRelationInputHydrator, OneToOneRelationInputHydrator } from './../src/hydrators.js';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
-import { Bootstrapper, DI } from '@spinajs/di';
+import { Bootstrapper, DI, NewInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import type { TestAppOptions } from '@spinajs/testing';
 import '@spinajs/log';
@@ -1091,6 +1091,14 @@ export class ConnectionConf extends FrameworkConfiguration {
   }
 }
 
+/** Answers `schema().tableInfo()` from the fake driver's own `tableInfo()`, which the tests stub on the prototype. */
+@NewInstance()
+export class FakeCatalogReader extends CatalogReader<OrmDriver & { tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> }> {
+  public tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
+    return this.driver.tableInfo(name, schema);
+  }
+}
+
 export class FakeSqliteDriver extends OrmDriver {
   public supportedFeatures() {
     return {
@@ -1136,8 +1144,13 @@ export class FakeSqliteDriver extends OrmDriver {
     return this;
   }
 
-  public async tableInfo(table: string, _schema: string): Promise<IColumnDescriptor[]> {
+  public async tableInfo(table: string, _schema?: string): Promise<IColumnDescriptor[]> {
     return TEST_TABLE_INFO[table] || [];
+  }
+
+  public resolve(): void {
+    super.resolve();
+    this.Container.register(FakeCatalogReader).as(CatalogReader);
   }
 
   protected async _begin(_options?: ITransactionOptions): Promise<ITransactionContext> {
@@ -1199,8 +1212,13 @@ export class FakeMysqlDriver extends OrmDriver {
     return this;
   }
 
-  public async tableInfo(_table: string, _schema: string): Promise<IColumnDescriptor[]> {
+  public async tableInfo(_table: string, _schema?: string): Promise<IColumnDescriptor[]> {
     return [];
+  }
+
+  public resolve(): void {
+    super.resolve();
+    this.Container.register(FakeCatalogReader).as(CatalogReader);
   }
 
   protected async _begin(_options?: ITransactionOptions): Promise<ITransactionContext> {

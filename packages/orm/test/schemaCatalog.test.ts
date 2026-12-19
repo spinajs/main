@@ -7,7 +7,7 @@ import { NotSupported } from '@spinajs/exceptions';
 import { OrmDriver } from '../src/driver.js';
 import { Builder, CreateSchemaQueryBuilder, SchemaCommentQueryBuilder, SchemaExistsQueryBuilder, SchemaQueryBuilder, TablesInQueryBuilder } from '../src/builders.js';
 import { QueryMethod } from '../src/enums.js';
-import { ICompilerOutput, IColumnDescriptor, ISupportedFeature, ITransactionContext, SchemaExistsCompiler, TablesInCompiler } from '../src/interfaces.js';
+import { ICompilerOutput, ISupportedFeature, ITransactionContext, SchemaExistsCompiler, TablesInCompiler } from '../src/interfaces.js';
 import { ISchemaDrop, SchemaDropResult, SchemaOperations } from '../src/schema-operations.js';
 
 const expect = chai.expect;
@@ -41,10 +41,6 @@ class CatalogDriver extends OrmDriver {
 
   public supportedFeatures(): ISupportedFeature {
     return { events: false, insertReturning: false };
-  }
-
-  public async tableInfo(): Promise<IColumnDescriptor[]> {
-    return [];
   }
 
   protected async _begin(): Promise<ITransactionContext> {

@@ -42,9 +42,6 @@ export class RendererOrmDriverBridge extends OrmDriver {
   disconnect(): Promise<OrmDriver> {
     return Promise.resolve(this as OrmDriver);
   }
-  tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
-    return this.schema().tableInfo(name, schema);
-  }
 
   public resolve(): void {
     super.resolve();

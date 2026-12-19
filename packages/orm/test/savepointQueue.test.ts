@@ -7,7 +7,7 @@ import { AsyncResource } from 'async_hooks';
 
 import { OrmDriver } from '../src/driver.js';
 import { Builder } from '../src/builders.js';
-import { IColumnDescriptor, ISupportedFeature, ITransactionContext } from '../src/interfaces.js';
+import { ISupportedFeature, ITransactionContext } from '../src/interfaces.js';
 import { ConnectionState, DefaultReplicaRouter, QueryBuilder } from '../src/index.js';
 
 const expect = chai.expect;
@@ -66,10 +66,6 @@ class LevelTxDriver extends OrmDriver {
 
   public supportedFeatures(): ISupportedFeature {
     return { events: false, insertReturning: false };
-  }
-
-  public async tableInfo(_name: string, _schema?: string): Promise<IColumnDescriptor[]> {
-    return [];
   }
 
   protected async _begin(): Promise<ITransactionContext> {
