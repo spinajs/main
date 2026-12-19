@@ -106,6 +106,7 @@ contextBridge.exposeInMainWorld('ipc', {
     },
 
     callOnOrmConnection: () => Promise.reject(new Error('Database access is not allowed from this window')),
+    callOnOrmSchema: () => Promise.reject(new Error('Database access is not allowed from this window')),
   },
 });
 ```
@@ -171,7 +172,7 @@ sequenceDiagram
 
 1. The main handler of `__spinajsIpcBridge:call` resolves the service by its registered name, `SettingsService`, with `DI.resolve('SettingsService', [])` in the root container and calls the method with the renderer's arguments. Its result, or a new `Error` with the cause in the message, goes back to the renderer. See [Async service call](../01-main-process-bridge.md#async-service-call-call).
 2. `callSync` uses `DI.get()`: it reads an instance that already exists and never creates one. That is why `bootServices()` resolves the service before the window opens. See [Sync service call](../01-main-process-bridge.md#sync-service-call-callsync).
-3. The main handlers have no allowlist of their own. The preload is the gate: page scripts see only the three functions it exposes, and with `contextIsolation` they cannot reach `ipcRenderer` around it. See [Preload bridge: custom implementation](../02-preload-script.md#preload-bridge-custom-implementation).
+3. The main handlers have no allowlist of their own. The preload is the gate: page scripts see only the four functions it exposes, and with `contextIsolation` they cannot reach `ipcRenderer` around it. See [Preload bridge: custom implementation](../02-preload-script.md#preload-bridge-custom-implementation).
 4. `call` and `callOnOrmConnection` run as `SYSTEM` through `authz().runAs()` when the app boots [`@spinajs/authz`](../../authz/README.md). Authz checks inside the facade pass, so the facade must apply its own rules.
 
 ## Variations

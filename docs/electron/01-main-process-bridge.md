@@ -64,7 +64,7 @@ sequenceDiagram
 
 1. The renderer calls `callOnOrmSchema(connection, method, ...args)`; the renderer ORM bridge does it for `driver.schema().schemaExists()`, `tablesIn()` and `tableInfo()`.
 2. `callOnOrmSchema()` runs as `SYSTEM` and finds the connection as `callOnOrmConnection()` does.
-3. It runs `connection.schema()[method](...args)` on that connection and sends the result back. Only a method that returns a promise is called: `schemaExists`, `tablesIn`, `tableExists`, `schemaComment`.
+3. It runs `connection.schema()[method](...args)` on that connection and sends the result back. Only a method that returns a promise is called: `schemaExists`, `tablesIn`, `tableExists`, `tableInfo`, `schemaComment`.
 4. Errors:
    - `Orm` not resolved yet, or no connection under that name: the call rejects, with the same errors as `callOnOrmConnection()`.
    - A member that does not exist or returns no promise (a method that returns a builder, such as `dropTable`): the call rejects with `callOnOrmSchema() failed, method: <method>, connection: <connection>: <method> is not an asynchronous method of the schema builder`. The builder is not awaited, so its statement never runs.
