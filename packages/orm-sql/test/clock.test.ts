@@ -2,15 +2,16 @@ import { expect } from 'chai';
 import 'mocha';
 import '@spinajs/log';
 
-import { DI } from '@spinajs/di';
+import { DI, NewInstance } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
-import { Orm, QueryContext, SqlExpressions } from '@spinajs/orm';
+import { ClockQueryBuilder, Orm, QueryContext } from '@spinajs/orm';
 
 import { SqlClockQueryBuilder } from '../src/index.js';
 import { ConnectionConf, FakeSqliteDriver } from './fixture.js';
 
-class FixedEpochExpressions extends SqlExpressions {
-  public epochMillis(): string {
+@NewInstance()
+class FixedEpochClock extends SqlClockQueryBuilder {
+  protected epochMillisSql(): string {
     return 'EPOCH_MS()';
   }
 }
@@ -25,7 +26,7 @@ describe('SqlClockQueryBuilder', () => {
     const connection = (await DI.resolve(Orm)).Connections.get('sqlite');
     if (!(connection instanceof FakeSqliteDriver)) throw new Error('the fixture connection is not a FakeSqliteDriver');
     driver = connection;
-    driver.Container.register(FixedEpochExpressions).as(SqlExpressions);
+    driver.Container.register(FixedEpochClock).as(ClockQueryBuilder);
     calls = [];
     driver.executeOnDb = async (...args: unknown[]) => {
       calls.push(args);

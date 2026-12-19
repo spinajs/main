@@ -25,7 +25,7 @@ describe('authz-rebac: rebac.tuples on the query builders (sqlite)', function ()
     id: Wrapper.Text('id'),
     relation: () => undefined,
     ancestorTable: 'authz_resource_ancestor',
-    now: () => db.driver.now(),
+    now: () => db.driver.clock().now(),
     from: (table, alias) => db.driver.select<unknown>().from(table, alias),
   });
 
