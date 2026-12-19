@@ -101,7 +101,7 @@ describe('a soft delete and a restore of a resource', function () {
       },
     })) as M;
     service = await (await testHost.domains()).service('root');
-    bus.subscribe((change) => published.push({ change, inTx: driver.CurrentTransaction !== undefined }));
+    bus.subscribe((change) => published.push({ change, inTx: driver.Transactions.Current !== undefined }));
     await Note.insert([{ id: 'n1', title: 'a' }, { id: 'n2', title: 'b' }]);
     await Task.insert([{ id: 't1', note_id: 'n1' }]);
     await Memo.insert([{ id: 'm1' }]);

@@ -292,7 +292,7 @@ function runOf(connection: string, table: string, options: VerifyTableOptions): 
  * transaction of its own and refuses a caller's: there it would count rows that can still roll back.
  */
 export async function verifyTable(driver: OrmDriver, table: string, options: VerifyTableOptions = {}): Promise<Omit<AuditVerifyReport, 'trail'>> {
-  if (driver.CurrentTransaction !== undefined) throw new InvalidOperation(`audit: verifying ${JSON.stringify(table)} on connection ${JSON.stringify(driver.Options.Name)} needs a transaction of its own; run it outside an open transaction`);
+  if (driver.Transactions.Current !== undefined) throw new InvalidOperation(`audit: verifying ${JSON.stringify(table)} on connection ${JSON.stringify(driver.Options.Name)} needs a transaction of its own; run it outside an open transaction`);
   const walk: Walk = { seals: 0, intact: 0, redacted: 0, prunedSeals: 0, uncovered: [], earlyPrunes: [], redactions: [] };
   const run = runOf(driver.Options.Name, table, options);
   const { good, tampered, unverifiable } = await walkChain(driver, table, run, walk);

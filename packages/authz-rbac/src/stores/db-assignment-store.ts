@@ -74,7 +74,7 @@ export class DbAssignmentStore extends withDbRbacStore(AdminAssignmentStore) {
   }
 
   inTransaction(): boolean {
-    return recordDriver(AssignmentRecord).CurrentTransaction !== undefined;
+    return recordDriver(AssignmentRecord).Transactions.Current !== undefined;
   }
 
   async forSubjectKeys(keys: readonly string[], at: Date): Promise<readonly Assignment[]> {
