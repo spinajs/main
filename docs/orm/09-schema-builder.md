@@ -49,6 +49,8 @@ sequenceDiagram
 | `schema().createEvent(name, cb)` | `EventQueryBuilder` | `CREATE EVENT` |
 | `schema().dropEvent(name)` | `DropEventQueryBuilder` | `DROP EVENT` |
 | `schema().raw(query, bindings?)` | `RawSchemaQueryBuilder` | the given SQL, passed through |
+| `schema().createSchema(name, cb?)`, `schema().dropSchema(name, drop)` | `CreateSchemaQueryBuilder`, `DropSchemaQueryBuilder` | the engine's schema statements, see [Schemas](#schemas) |
+| `schema().schemaExists(name)`, `tablesIn(name?)`, `schemaComment(name)` | `Promise` | catalog reads, see [Schemas](#schemas) |
 | `driver.index()` | `IndexQueryBuilder` | `CREATE [UNIQUE] INDEX`, or `DROP INDEX` after `drop()` |
 | `driver.truncate(table)` | `TruncateTableQueryBuilder` | `TRUNCATE TABLE` |
 
@@ -236,11 +238,46 @@ The builder hands each drop to the `TableKeyOperations` subclass the driver regi
 | `TruncateTableQueryBuilder` | none | SQLite emits `DELETE FROM` and keeps its auto-increment counter. |
 | `CloneTableQueryBuilder` | `shallowClone(src, target)`, `deepClone(src, target, filter?)` | A shallow clone copies the structure. A deep clone also copies the rows, filtered by the `SelectQueryBuilder` callback when given. Both return the builder synchronously and run nothing: the clone runs when the builder (or the `cloneTable()` result) is awaited. |
 | `TableExistsQueryBuilder` | none | Used by `tableExists()`; each dialect registers its own `TableExistsCompiler`. |
-| `SchemaExistsQueryBuilder`, `TablesInQueryBuilder` | none | Used by `OrmDriver.schemaExists()` and `tablesIn()`; each dialect registers its own `SchemaExistsCompiler` (any row means the schema exists) and `TablesInCompiler` (one row per table or view, its name in column `name`). |
+| `SchemaExistsQueryBuilder`, `TablesInQueryBuilder` | none | Used by `schema().schemaExists()` and `tablesIn()`; each dialect registers its own `SchemaExistsCompiler` (any row means the schema exists) and `TablesInCompiler` (one row per table or view, its name in column `name`). |
 
 ### Locking a table
 
 There is no schema builder for a table lock. Inside a transaction, `driver.Transactions.lockTableShared(table)` keeps other writers off the table until the transaction ends; see [Shared table lock](08-transactions.md#shared-table-lock).
+
+## Schemas
+
+The schema questions and the schema DDL of a connection are methods of `driver.schema()`. A schema is a schema on PostgreSQL and MSSQL, a database on MySQL and an attached database on SQLite.
+
+| Method | Returns | Behaviour |
+| --- | --- | --- |
+| `schemaExists(name)` | `Promise<boolean>` | Whether the schema exists on this connection. Runs a `SchemaExistsQueryBuilder` with the `SchemaExistsCompiler` the driver registers; throws `NotSupported` naming the driver class when it registers none. |
+| `tablesIn(name?)` | `Promise<ReadonlySet<string>>` | The names of the tables and views of the schema, read in one statement; the connection's default schema without a name, empty for a schema that does not exist. Runs a `TablesInQueryBuilder` with the driver's `TablesInCompiler`; throws `NotSupported` when it registers none. |
+| `schemaComment(name)` | `Promise<string \| null \| undefined>` | The comment of the schema; `null` when it has none, `undefined` when the schema does not exist. |
+| `createSchema(name, cb?)` | `CreateSchemaQueryBuilder` | Creates the schema when awaited; rejects when it exists. `cb` gets the builder: `s.comment(text)` writes the comment in the same transaction, so no session sees the schema without it. Without a comment only the schema is created. |
+| `dropSchema(name, drop)` | `DropSchemaQueryBuilder` | When awaited, in one transaction: locks the relations of the schema, waiting at most `drop.lockTimeoutMs`, checks the schema still carries `drop.comment` (`InvalidOperation` otherwise), answers `{ status: 'blocked', dependents }` when an object outside the schema depends on it, drops it, and leaves an empty schema of that name, commented `drop.tombstone`, in which every relation it held fails with `drop.refusal`. `{ status: 'busy', hint? }` when a lock is not granted in time; `hint`, when the driver gives one, says where the database shows the work that holds the schema. Nothing is dropped on `blocked` and `busy`. Run it outside a transaction. |
+| `schemaCommentStatement(name, comment)` | `string` | The statement that gives the schema `comment`, with both quoted, for an operator to run by hand. |
+| `schemaNameRefusal(name)` | `string \| undefined` | Why the name cannot be a schema of its own on this database (a system schema, or a name the database cannot take as written), `undefined` when it can. PostgreSQL accepts only `a-z`, `0-9` and `_`, not starting with a digit, of at most 63 bytes, and refuses `pg_*`, `public` and `information_schema`. A reserved word such as `user` passes: every statement quotes the schema name. |
+
+`schemaComment()`, `createSchema()`, `dropSchema()`, `schemaCommentStatement()` and `schemaNameRefusal()` run on the `SchemaOperations` the driver registers in its container (`@NewInstance()`, resolved with `[driver]`). PostgreSQL and PGlite register one; other drivers throw `NotSupported` naming the driver class (`driver MyOrmDriver cannot create, comment or drop schemas`). `createSchema()` and `dropSchema()` return builders: nothing runs until they are awaited or `execute()`d, and they pass the query middlewares like any other schema builder.
+
+```ts
+const schema = driver.schema();
+
+if (!(await schema.schemaExists('t_acme'))) {
+  await schema.createSchema('t_acme', (s) => s.comment('tenant acme'));
+}
+const tables = await schema.tablesIn('t_acme'); // ReadonlySet<string>
+const mark = await schema.schemaComment('t_acme'); // 'tenant acme'
+const refusal = schema.schemaNameRefusal('pg_acme'); // 'pg_* names are reserved for system schemas'
+const fix = schema.schemaCommentStatement('t_acme', 'tenant acme'); // COMMENT ON SCHEMA "t_acme" IS 'tenant acme'
+
+const result = await schema.dropSchema('t_acme', {
+  comment: 'tenant acme',
+  tombstone: 'tenant acme was deleted',
+  refusal: 'tenant acme was deleted; its schema holds no data',
+  lockTimeoutMs: 5_000,
+});
+```
 
 ## Views
 
@@ -404,6 +441,7 @@ See the dialect pages for the details: [MySQL](../orm-mysql/06-schema-views-and-
 | `DefaultValueBuilder<T>` | Builds the `DEFAULT` clause of a column; `ColumnQueryBuilder.default()` resolves it with the column as its owner. | `SqlDefaultValueBuilder` from `@spinajs/orm-sql` | Register a subclass against `DefaultValueBuilder` in the driver's container. |
 | Schema compilers (`TableQueryCompiler`, `AlterTableQueryCompiler`, `ColumnQueryCompiler`, `IndexQueryCompiler`, `CreateViewCompiler`, `EventQueryCompiler`, ...) | Turn a builder into SQL. | The `Sql*` compilers of `@spinajs/orm-sql`, overridden per dialect | See [Architecture](12-architecture.md) and [overriding a compiler](../orm-sql/02-query-compilers.md#services-and-extension-points). |
 | `TableKeyOperations` | `@NewInstance()`, resolved with `[driver]` by `alterTable()` with a `dropUnique()`. | One per driver: `PostgresTableKeyOperations`, `MySqlTableKeyOperations`, `MsSqlTableKeyOperations`, `SqliteTableKeyOperations` | Subclass and register it `.as(TableKeyOperations)` in the driver's `resolve()`. |
+| `SchemaOperations` | The executor `createSchema()`, `dropSchema()`, `schemaComment()`, `schemaCommentStatement()` and `schemaNameRefusal()` resolve from the driver's container with `[driver]`. | `PostgresSchemaOperations` (PostgreSQL and PGlite); none elsewhere | Subclass and register it `.as(SchemaOperations)` in the driver's `resolve()`. |
 | `ISupportedFeature` | `driver.supportedFeatures()`; `events` gates the event API, `nativeJson` tells whether `json()` is a JSON type or text. | Declared by each driver | Implement `supportedFeatures()` in a custom driver; see [Adding a new SQL dialect](../orm-sql/07-adding-a-sql-dialect.md#feature-flags). |
 
 ## Important behaviour

@@ -182,6 +182,8 @@ export class NullsLastSqliteDriver extends SqliteOrmDriver {
 
 Point a connection at it with `Driver: 'orm-driver-sqlite-nulls-last'`. Other connections keep their own compilers.
 
+An engine operation that needs catalog reads or several statements has no compiler: its builder overrides `_executeOnDriver()` and resolves the engine's executor from its container with `[driver]`, refusing with `NotSupported` when the engine registers none. `SchemaOperations` runs `schema().createSchema()`, `dropSchema()` and `schemaComment()`; `TableKeyOperations` runs `alterTable(t => t.dropUnique(...))`. A driver's `execute()` has no `instanceof` branch for them.
+
 ## Important behaviour
 
 - Registrations are per connection. `driver.Container.register(...)` changes only that connection; a registration in the root container is shadowed by any registration in a driver's child container.

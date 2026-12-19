@@ -1,10 +1,10 @@
 import { Log } from '@spinajs/log-common';
 /* eslint-disable prettier/prettier */
-import { ModelToSqlConverter, ObjectToSqlConverter, SchemaExistsCompiler, TablesInCompiler } from './interfaces.js';
-import type { IColumnDescriptor, IDriverOptions, IPoolOptions, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions } from './interfaces.js';
+import { ModelToSqlConverter, ObjectToSqlConverter } from './interfaces.js';
+import type { IColumnDescriptor, IDriverOptions, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions } from './interfaces.js';
 import { SyncService, DI, Container, Autoinject } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { UpdateQueryBuilder, SelectQueryBuilder, IndexQueryBuilder, DeleteQueryBuilder, InsertQueryBuilder, SchemaQueryBuilder, TruncateTableQueryBuilder, RawQuery, ClockQueryBuilder, SchemaExistsQueryBuilder, TablesInQueryBuilder } from './builders.js';
+import { UpdateQueryBuilder, SelectQueryBuilder, IndexQueryBuilder, DeleteQueryBuilder, InsertQueryBuilder, SchemaQueryBuilder, TruncateTableQueryBuilder, RawQuery, ClockQueryBuilder } from './builders.js';
 import type { Builder } from './builders.js';
 import { Int64ValueConverter, JsonValueConverter, StandardModelToSqlConverter, StandardObjectToSqlConverter, UniversalValueConverter, UuidConverter } from './converters.js';
 import { NotSupported } from '@spinajs/exceptions';
@@ -13,7 +13,6 @@ import { SqlExpressions } from './expressions.js';
 import { IdentifierQuoter } from './quoting.js';
 import type { IntervalUnit } from './expressions.js';
 import { MigrationLock, TableMigrationLock } from './migration-lock.js';
-import type { ISchemaDrop, SchemaDropResult } from './schema-operations.js';
 import { Transactions } from './transactions.js';
 import type { ITransactionHooks } from './transactions.js';
 import { ConnectionLifecycle } from './connection-lifecycle.js';
@@ -192,14 +191,6 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
   /** The table's indexes, primary key included, sorted by name. Absent on a driver that cannot read them. */
   public tableIndexes?(name: string, schema?: string): Promise<LiveIndex[]>;
 
-  public schemaExists(schema: string): Promise<boolean> {
-    return this.schema().schemaExists(schema);
-  }
-
-  public tablesIn(schema?: string): Promise<ReadonlySet<string>> {
-    return this.schema().tablesIn(schema);
-  }
-
   /** The schemas this connection reads, in lookup order; on PostgreSQL its search path, `public` when it names none. */
   public schemas(): string[] {
     throw new NotSupported(`driver ${this.constructor.name} cannot list the schemas it reads`);
@@ -208,28 +199,6 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
   /** `options` changed so that a connection of this driver reads `schemas`, in that order; PGlite needs `Options.Shared` in them. */
   public optionsForSchemas(_schemas: readonly string[], _options: IDriverOptions = this.Options): IDriverOptions {
     throw new NotSupported(`driver ${this.constructor.name} cannot set the schemas a connection reads`);
-  }
-
-  public schemaComment(schema: string): Promise<string | null | undefined> {
-    return this.schema().schemaComment(schema);
-  }
-
-  public createSchema(schema: string, comment: string): Promise<void> {
-    return this.schema()
-      .createSchema(schema, (s) => s.comment(comment))
-      .execute();
-  }
-
-  public schemaCommentStatement(schema: string, comment: string): string {
-    return this.schema().schemaCommentStatement(schema, comment);
-  }
-
-  public schemaNameRefusal(schema: string): string | undefined {
-    return this.schema().schemaNameRefusal(schema);
-  }
-
-  public dropSchema(schema: string, drop: ISchemaDrop): Promise<SchemaDropResult> {
-    return this.schema().dropSchema(schema, drop).execute();
   }
 
   /** The table's foreign keys, one entry per column. Absent on a driver that cannot read them. */
