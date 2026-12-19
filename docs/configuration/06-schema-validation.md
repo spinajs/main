@@ -10,8 +10,8 @@ At boot, in `FrameworkConfiguration.resolve()`:
 2. **`validate()`** collects the `__configurationSchema__` values of the configuration's container and of every ancestor, nearest first. Schemas that are the same object, or share an `$id`, count once.
 3. For each schema, **`checkModule()`** reads the value at `$configurationModule`:
    - `undefined`: validates `{}`. When that passes, `{}` with the schema defaults is stored at the path, unless no default filled it and another schema over that path refuses an empty section: that schema would judge a section nobody set. When `{}` fails, a warning is logged and the path stays unset.
-   - anything else (`null` included): validates a deep copy first. Only when the copy passes is the stored value validated in place, which applies defaults and coercion. Each key the copy lost to `removeAdditional` is logged once as a warning (see [Removed keys](#removed-keys)).
-4. Violations of all schemas are logged and thrown together as `InvalidConfiguration`. The configuration's resolve rejects and DI does not cache it.
+   - anything else (`null` included): validates a deep copy first, then walks the copy for a non-finite number. Only when the copy passes both is the stored value validated in place, which applies defaults and coercion. Each key the copy lost to `removeAdditional` is logged once as a warning (see [Removed keys](#removed-keys)).
+4. Violations of all schemas are logged and thrown together as `InvalidConfiguration`. The configuration's resolve rejects and DI does not cache it. Before it rejects, it calls `InternalLogger.flush()`. At the app's first boot no logger can start without a configuration, so the buffered startup lines, one `Invalid configuration at <path> ( schema <schema> ): <message>` line per violation among them, go to the console right away. This needs the `InternalLogger` bootstrapper to have run (see [Buffer flush and exit dump](../internal-logger/02-buffer-flush-and-exit-dump.md)).
 
 After boot, `registerConfigurationSchema(schema, container)`:
 
@@ -141,6 +141,25 @@ async function main() {
 void main();
 ```
 
+### Schemas: refuse unknown keys
+
+`additionalProperties: false` does not fail the boot: with `removeAdditional: true` the validator deletes the unknown key and the module passes. To make a typo an error, list the allowed keys with `propertyNames`:
+
+```ts
+export const PUMP_SCHEMA = {
+  $id: 'app/pump.configuration.schema.json',
+  $configurationModule: 'pump',
+  type: 'object',
+  propertyNames: { enum: ['host', 'port'] },
+  properties: {
+    host: { type: 'string' },
+    port: { type: 'integer', default: 502 },
+  },
+};
+```
+
+A config file with `pump: { host: 'pump.local', prot: 503 }` fails the boot with `pump.prot property name is invalid: must be equal to one of the allowed values`. List only the keys you set yourself: the file sources add nothing to a loaded module.
+
 ### Validator: add a keyword
 
 ```ts sample
@@ -190,18 +209,23 @@ The log entry carries the fields `path`, `schema` and, when there is one, `sugge
 - It covers every way a value arrives: config files, other sources such as `@spinajs/configuration-db-source`, `set()`, `merge()`, `mergeSource()`, `load()` and a schema registered after boot.
 - It reports removed keys only. A key under a section no schema declares, or under a schema that does not set `additionalProperties: false` there, is kept and not reported.
 - One warning per schema and key for the life of the configuration: a reload, a repeated `set()` or a polled database row does not repeat it.
-- The `__file__` tag the file sources add to every root section is not reported.
+- A `__file__` key at the root of a section is not reported.
 - A key inside a `oneOf` or `anyOf` of closed objects is removed by every branch that does not declare it, also when another branch does, and is reported like any other removed key. Describe such a value with one object and `propertyNames`, or with `if` / `then`.
 - The path names every object above the key, map keys included: do not use a secret as a map key.
-- To refuse an unknown key instead, list the allowed keys with `propertyNames: { enum: [...] }`, adding `'__file__'` for a root section, as `@spinajs/hooks` does.
+- To refuse an unknown key instead, list the allowed keys with `propertyNames: { enum: [...] }` (see [Schemas: refuse unknown keys](#schemas-refuse-unknown-keys)).
 
 ## Important behaviour
 
-- Validation **changes** the config: defaults are filled, types are coerced (`'7'` becomes `7` for an `integer`), and properties outside the schema are removed where the schema sets `additionalProperties: false`. Each removed key is logged as a warning, once per configuration; the boot does not fail.
+- Validation **changes** the config: defaults are filled, types are coerced (`'7'` becomes `7` for an `integer`), and properties outside the schema are removed where the schema sets `additionalProperties: false`. Each removed key is logged as a warning, once per configuration; the boot does not fail. Use `propertyNames` to refuse them instead (see [Schemas: refuse unknown keys](#schemas-refuse-unknown-keys)).
+- **A validated module never holds a non-finite number.** A string that coerces to one (`'Infinity'`, `'-Infinity'`, `'1e999'`, often an environment variable) is a violation at its path with the message `must be a finite number`; Ajv alone would accept it and skip `minimum`, `maximum` and every other number rule. The check walks the whole validated module, so a literal `Infinity` or `NaN` a JS config file puts under a key the schema does not type is refused too. `ConfigVar`s the schema does not read are not loaded for it. The walk is `findNonFinite()`, the same one `@spinajs/validation` runs on request data.
 - A `ConfigVar` that reads `null` (not ready yet) is never replaced by its coercion: a key typed `string` keeps the var instead of `''`.
 - A failing check leaves the stored value untouched: it is checked on a copy first. Defaults and coercion apply only to a value that passes.
+- A refused first boot prints its violations to the console before the resolve rejects (when the root `Configuration` and a `__log__` logger are already up, as for a later child configuration, they go to that logger instead), so they appear even when the entry point calls `process.exit()` in its `catch`. Without the `InternalLogger` bootstrapper run first, nothing is printed and only the thrown `InvalidConfiguration` carries them.
 - `null` counts as configured. `{ mailer: null }` is a violation of an object schema, not an unconfigured module.
 - An unconfigured module gets its defaults only when `{}` passes the schema. With a `required` key and no default, the module stays `undefined` and only a warning is logged; the boot does not fail.
+- Defaults inside a nested object are filled only when that object exists. An absent nested object is not validated, so its properties get no defaults and `get()` returns `undefined` for them. Give every nested object whose properties have defaults `default: {}`: the `{}` is set first and then filled. Every level needs it; `default: {}` on `smtp` alone leaves `smtp.tls` absent. See [Patterns and antipatterns](#patterns-and-antipatterns).
+- A nested object with `default: {}` and a `required` key makes that key mandatory: a module without the object is a violation, and an unconfigured module stays `undefined` because `{}` no longer passes.
+- `default` at the schema root fails the boot with a plain `Error` (`strict mode: default is ignored in the schema root`). It is not needed: an unconfigured module is validated as `{}`.
 - `set()`, `merge()`, `mergeSource()` and `load()` validate the modules they change (see [Runtime changes](#runtime-changes)). A refused change throws `InvalidConfiguration` and is not applied.
 - A schema registered in an ancestor container applies to a child's configuration. A schema registered in a child does not apply to the parent's.
 - Two different schemas with the same `$id` count as one: the first one found (nearest container first, or first registered) is used and the other is ignored.
@@ -229,6 +253,14 @@ protected RetryCount: number;
 // { $configurationModule: 'mailer', properties: { retryCount: { type: 'integer', default: 3 } } }
 @Config('mailer.retryCount')
 protected RetryCount: number;
+```
+
+```ts
+// Don't: with no `mailer.smtp` in the config, get('mailer.smtp.port') is undefined
+const smtp = { type: 'object', properties: { port: { type: 'integer', default: 587 } } };
+
+// Do: `default: {}` creates the object, then its defaults fill it: { smtp: { port: 587 } }
+const smtp = { type: 'object', default: {}, properties: { port: { type: 'integer', default: 587 } } };
 ```
 
 ```ts

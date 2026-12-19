@@ -21,7 +21,7 @@ const codes = (rows: readonly Invoice[]): string[] => rows.map((row) => row.code
 /** Runs `armed` once, after the tenancy middleware (80) and before the next upsert is sent: a concurrent writer. */
 class BetweenReadAndUpsert extends QueryMiddleware {
   public order = 85;
-  public armed: (() => Promise<void>) | undefined;
+  public armed: ((query: InsertQueryBuilder) => Promise<void>) | undefined;
 
   afterQueryCreation(): void {}
 
@@ -29,12 +29,19 @@ class BetweenReadAndUpsert extends QueryMiddleware {
     const armed = this.armed;
     if (!(query instanceof InsertQueryBuilder) || !query.Update || armed === undefined) return undefined;
     this.armed = undefined;
-    return armed();
+    return armed(query);
   }
 }
 
 // At load, before the ORM boots.
 DI.register(BetweenReadAndUpsert).as(QueryMiddleware);
+
+function armedMiddleware(): BetweenReadAndUpsert {
+  const middlewares: QueryMiddleware[] = DI.resolve(Array.ofType(QueryMiddleware));
+  const race = middlewares.find((m): m is BetweenReadAndUpsert => m instanceof BetweenReadAndUpsert);
+  if (race === undefined) throw new Error('BetweenReadAndUpsert is not among the query middlewares');
+  return race;
+}
 
 describe('.acrossTenants()', function () {
   this.timeout(30_000);
@@ -498,13 +505,37 @@ describe('.acrossTenants()', function () {
     });
 
     it("leaves a row of another tenant written between the read and the upsert", async () => {
-      const race = DI.resolve(Array.ofType(QueryMiddleware)).find((m): m is BetweenReadAndUpsert => m instanceof BetweenReadAndUpsert);
-      if (race === undefined) throw new Error('BetweenReadAndUpsert is not among the query middlewares');
+      const race = armedMiddleware();
       race.armed = async () => {
         await driver.execute(driver.insert().into('invoice_line').values({ Id: 777, invoice_id: b1.Id, sku: 'raced', tenant_id: 't2' }));
       };
       await everywhere(() => driver.insert().into('invoice_line').values({ Id: 777, invoice_id: a1.Id, sku: 'taken', tenant_id: 't1' }).onDuplicate('Id').update(['sku', 'invoice_id', 'tenant_id']));
       expect(await lines()).to.deep.eq([...before, `777:raced:t2:${b1.Id}`].sort());
+    });
+
+    it('guards the update half with whenSame() on the tenant column, which it does not update', async () => {
+      const race = armedMiddleware();
+      let sent: { guard: string | undefined; columns: unknown[] } | undefined;
+      race.armed = (query) => {
+        sent = { guard: query.DuplicateQueryBuilder.getGuard(), columns: query.DuplicateQueryBuilder.getColumnsToUpdate() };
+        return Promise.resolve();
+      };
+      await everywhere(() => driver.insert().into('invoice_line').values({ Id: own, invoice_id: a1.Id, sku: 'renamed', tenant_id: 't1' }).onDuplicate('Id').update(['sku', 'invoice_id', 'tenant_id']));
+      expect(sent).to.deep.eq({ guard: 'tenant_id', columns: ['sku', 'invoice_id'] });
+    });
+
+    it("refuses an upsert across tenants on a driver whose upsert does not declare the guard, and writes nothing", async () => {
+      const real = driver.supportedFeatures();
+      const features = sinon.stub(driver, 'supportedFeatures').returns({ ...real, upsertGuard: undefined });
+      try {
+        await expect(everywhere(() => driver.insert().into('invoice_line').values({ Id: own, invoice_id: a1.Id, sku: 'renamed', tenant_id: 't1' }).onDuplicate('Id').update(['sku']))).to.be.rejectedWith(
+          NotSupported,
+          "this driver's upsert cannot be kept to the written row's tenant",
+        );
+      } finally {
+        features.restore();
+      }
+      expect(await lines()).to.deep.eq(before);
     });
   });
 

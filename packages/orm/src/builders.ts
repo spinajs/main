@@ -18,6 +18,7 @@ export * from './builders/schema/foreign-key.js';
 export * from './builders/schema/column.js';
 export * from './builders/schema/table.js';
 export * from './builders/schema/catalog.js';
+export { SchemaCommentQueryBuilder, CreateSchemaQueryBuilder, DropSchemaQueryBuilder } from './builders/schema/schema-builders.js';
 export * from './builders/schema/view.js';
 export * from './builders/schema/policy.js';
 export * from './builders/schema/row-security.js';

@@ -51,6 +51,8 @@ export interface IMethodDoc {
   examples?: IExampleDoc[];
   tags?: string[];
   deprecated?: boolean;
+  /** `@produces <media-type>`, once per tag, as written; validated where the document is built. */
+  produces?: string[];
   /**
    * Per-operation security override.
    * Empty array means public (no auth required).

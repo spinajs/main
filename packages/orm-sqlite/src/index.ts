@@ -228,7 +228,7 @@ export class SqliteOrmDriver extends SqlDriver {
       throw new Error('cannot execute sqlite statement, no db connection avaible');
     }
 
-    return this.withReconnect(() => this._executeOnDbOnce(this.handleFor(queryContext), stmt, params, queryContext));
+    return this.retryWhileBusy(() => this._executeOnDbOnce(this.handleFor(queryContext), stmt, params, queryContext));
   }
 
   /**
@@ -236,8 +236,8 @@ export class SqliteOrmDriver extends SqlDriver {
    * connection to the file. A retry therefore waits and runs again on the same handle instead
    * of reopening the database, which for `:memory:` would throw the database away.
    */
-  protected async withReconnect<R>(operation: () => Promise<R>): Promise<R> {
-    const { MaxRetries, RetryDelay, MaxRetryDelay } = this.resolvedResilienceOptions();
+  private async retryWhileBusy<R>(operation: () => Promise<R>): Promise<R> {
+    const { MaxRetries, RetryDelay, MaxRetryDelay } = this.Lifecycle.resolvedResilienceOptions();
 
     for (let attempt = 0; ; attempt++) {
       try {
@@ -252,7 +252,7 @@ export class SqliteOrmDriver extends SqlDriver {
     }
   }
 
-  protected isRetryableError(err: unknown): boolean {
+  public isRetryableError(err: unknown): boolean {
     // replaying one statement of a transaction that hit a lock is not safe; the caller rolls back
     if (this.Transactions.Current) {
       return false;
@@ -401,7 +401,7 @@ export class SqliteOrmDriver extends SqlDriver {
 
   public supportedFeatures(): ISupportedFeature {
     // a second BEGIN on the one writer handle fails, so the core queues outermost transactions
-    return { events: false, insertReturning: true, nativeJson: false, concurrentTransactions: false, streaming: this.ReadPool.length > 0 && this._walJournal };
+    return { events: false, insertReturning: true, nativeJson: false, concurrentTransactions: false, streaming: this.ReadPool.length > 0 && this._walJournal, upsertGuard: true };
   }
 
   public async explain(sql: string, bindings: unknown[], rawSql = true): Promise<QueryPlan> {
@@ -461,7 +461,7 @@ export class SqliteOrmDriver extends SqlDriver {
     this._walJournal = await new Promise<boolean>((resolve) => this.Db.get('PRAGMA journal_mode', (err: unknown, row?: { journal_mode?: string }) => resolve(!err && row?.journal_mode === 'wal')));
     await this.openReadPool(filename);
     this.warnAboutUnseenDatabase();
-    this.setState(ConnectionState.Connected);
+    this.Lifecycle.setState(ConnectionState.Connected);
 
     return this;
   }
@@ -486,7 +486,7 @@ export class SqliteOrmDriver extends SqlDriver {
    * is fully usable on the writer alone.
    */
   protected async openReadPool(filename: string): Promise<void> {
-    const max = this.resolvedPoolOptions().Max;
+    const max = this.Lifecycle.resolvedPoolOptions().Max;
     const normalized = filename.trim();
 
     await this.closeReadPool();
@@ -526,8 +526,8 @@ export class SqliteOrmDriver extends SqlDriver {
   }
 
   public async disconnect(): Promise<OrmDriver> {
-    this.stopHealthCheck();
-    this.setState(ConnectionState.Disconnected);
+    this.Lifecycle.stopHealthCheck();
+    this.Lifecycle.setState(ConnectionState.Disconnected);
 
     await this.closeReadPool();
 
@@ -908,7 +908,7 @@ export class SqliteOrmDriver extends SqlDriver {
    * it: its tables read as missing until `reloadTableInfo()`.
    */
   private async isAttached(schema?: string): Promise<boolean> {
-    return !schema || this.schemaExists(schema);
+    return !schema || this.schema().schemaExists(schema);
   }
 
   /** PRAGMA index_list with each index's columns in key order. */

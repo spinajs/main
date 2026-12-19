@@ -32,7 +32,7 @@
 
 `tableIndexes()` reads `INFORMATION_SCHEMA.STATISTICS` (the primary key is the index named `PRIMARY`; functional parts are left out and, like prefix parts (`SUB_PART`), mark the index `inexact`) and `tableForeignKeys()` reads `KEY_COLUMN_USAGE` with `REFERENTIAL_CONSTRAINTS`. MySQL creates an index for every foreign key column, so it reports indexes the other dialects do not.
 
-A schema is a database here. `schemaExists(schema)` reads `INFORMATION_SCHEMA.SCHEMATA` (`MySqlSchemaExistsCompiler`); `tablesIn(schema?)` reads the tables and views of `INFORMATION_SCHEMA.TABLES` (`MySqlTablesInCompiler`), in `DATABASE()` when no schema is given: the connection's database, or the one a `USE` selected; empty when none is selected.
+A schema is a database here. `driver.schema().schemaExists(schema)` reads `INFORMATION_SCHEMA.SCHEMATA` (`MySqlSchemaExistsCompiler`); `tablesIn(schema?)` reads the tables and views of `INFORMATION_SCHEMA.TABLES` (`MySqlTablesInCompiler`), in `DATABASE()` when no schema is given: the connection's database, or the one a `USE` selected; empty when none is selected.
 
 ### `parseColumnDefault(raw, dataType)`
 
@@ -167,7 +167,7 @@ export class StrictMigrationsMySqlDriver extends MySqlOrmDriver {
 - A missing table returns `null`, as on SQLite, PostgreSQL and MSSQL. Whether a model whose table is missing fails `Orm.resolve()` is decided by `db.StrictTableCheck`, the same on every driver. See [Connections](../orm/01-connections.md).
 - `NativeType` is `DATA_TYPE`, so a `BOOLEAN` column reflects as `tinyint` and gets no boolean converter by type. Mark it `@Bool()`.
 - Every column of a multi-column unique index reflects as `Unique: true`, although each column alone is not unique.
-- Reflection issues three queries per table at boot and runs them through `withReconnect()`.
+- Reflection issues three queries per table at boot and runs them through `Lifecycle.withReconnect()`.
 - `ResponseSchemaTypes` is keyed by `IColumnDescriptor.Type`, the lower-case `DATA_TYPE`.
 
 ## Best practices

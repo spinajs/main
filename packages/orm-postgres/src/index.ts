@@ -241,17 +241,17 @@ export class PostgresOrmDriver extends SqlDriver {
   };
 
   public executeOnDb(stmt: string, params: any[], context: QueryContext): Promise<any> {
-    // Reads and writes are both retried: `withReconnect` only re-runs on transport
+    // Reads and writes are both retried: `Lifecycle.withReconnect` only re-runs on transport
     // failures, where the statement provably never reached the server.
     const bound = this.toDriverParams(params);
-    return this.Transactions.withSessionSettings(() => this.withReconnect(() => this._executeOnDbOnce(stmt, bound, context)));
+    return this.Transactions.withSessionSettings(() => this.Lifecycle.withReconnect(() => this._executeOnDbOnce(stmt, bound, context)));
   }
 
   public async explain(sql: string, bindings: unknown[], rawSql = true): Promise<QueryPlan> {
     return normalizePostgresPlan(await this.runExplain('EXPLAIN (FORMAT JSON)', sql, bindings, rawSql));
   }
 
-  protected isRetryableError(err: unknown): boolean {
+  public isRetryableError(err: unknown): boolean {
     // Inside a transaction the connection carried uncommitted state. Reconnecting and
     // replaying one statement would silently apply it OUTSIDE the transaction.
     if (this.Transactions.Current) {
@@ -360,7 +360,7 @@ export class PostgresOrmDriver extends SqlDriver {
     const mapError = (err: unknown) => mapPostgresError(err, { Host: this.Options.Host, User: this.Options.User, Name: this.Options.Name }, stmt, params);
     // pg hands its own parsers to a cursor that has none, but only through an internal; the pool's parsers read timestamp as UTC
     const cursor = new Cursor<unknown>(toDriverStatement(stmt, bound), bound, { types: UTC_TYPES });
-    const client = await this.withReconnect(async () => {
+    const client = await this.Lifecycle.withReconnect(async () => {
       try {
         return await this.acquireClient();
       } catch (err) {
@@ -430,7 +430,7 @@ export class PostgresOrmDriver extends SqlDriver {
       return undefined;
     }
 
-    return sendCancelRequest(client.host, client.port, key, this.resolvedPoolOptions().AcquireTimeout).then((err) => {
+    return sendCancelRequest(client.host, client.port, key, this.Lifecycle.resolvedPoolOptions().AcquireTimeout).then((err) => {
       if (err) {
         this.Log?.debug({ error: err, connection: this.Options.Name }, 'could not cancel an abandoned statement on ${connection}');
       }
@@ -441,13 +441,13 @@ export class PostgresOrmDriver extends SqlDriver {
   /** Taking the client explicitly, instead of letting `Pool.query` do it out of sight, is what makes `orm_pool_acquire_seconds` a real number. */
   private async acquireClient(): Promise<pg.PoolClient> {
     if (!this.Pool) {
-      // A failed reconnect leaves no pool; 08003 ( connection does not exist ) lets withReconnect retry.
+      // A failed reconnect leaves no pool; 08003 ( connection does not exist ) lets Lifecycle.withReconnect retry.
       throw Object.assign(new Error('postgres pool is not connected'), { code: '08003' });
     }
 
     const acquireStart = process.hrtime.bigint();
     const client = await this.Pool.connect();
-    this.observeAcquireSeconds(Number(process.hrtime.bigint() - acquireStart) / 1e9);
+    this.Lifecycle.observeAcquireSeconds(Number(process.hrtime.bigint() - acquireStart) / 1e9);
     return client;
   }
 
@@ -462,6 +462,7 @@ export class PostgresOrmDriver extends SqlDriver {
       nativeJson: true,
       // pg-cursor submits to a real pg client; PGlite's pool adapter is not one, and PgliteOrmDriver brings its own cursor
       streaming: this.Pool instanceof pg.Pool,
+      upsertGuard: true,
       sessionSettings: true,
     };
   }
@@ -537,7 +538,7 @@ export class PostgresOrmDriver extends SqlDriver {
 
   public async ping(): Promise<boolean> {
     try {
-      // deliberately bypasses `withReconnect` — a health probe that reconnects on its own
+      // deliberately bypasses `Lifecycle.withReconnect` — a health probe that reconnects on its own
       // would turn one dead connection into a reconnect storm on every tick.
       await this._executeOnDbOnce('SELECT 1', [], QueryContext.Select);
       return true;
@@ -547,7 +548,7 @@ export class PostgresOrmDriver extends SqlDriver {
   }
 
   protected poolConfig(): pg.PoolConfig {
-    const pool = this.resolvedPoolOptions();
+    const pool = this.Lifecycle.resolvedPoolOptions();
 
     return {
       host: this.Options.Host,
@@ -607,7 +608,7 @@ export class PostgresOrmDriver extends SqlDriver {
       const client = await this.Pool.connect();
       client.release();
 
-      this.setState(ConnectionState.Connected);
+      this.Lifecycle.setState(ConnectionState.Connected);
       return this;
     } catch (err) {
       await this.Pool.end().catch(() => undefined);
@@ -644,8 +645,8 @@ export class PostgresOrmDriver extends SqlDriver {
   }
 
   public async disconnect(): Promise<OrmDriver> {
-    this.stopHealthCheck();
-    this.setState(ConnectionState.Disconnected);
+    this.Lifecycle.stopHealthCheck();
+    this.Lifecycle.setState(ConnectionState.Disconnected);
 
     if (this.Pool) {
       await this.Pool.end();

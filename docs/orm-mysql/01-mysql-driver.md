@@ -8,15 +8,15 @@
 2. **Resolve.** `Orm.createConnections()` reads `db.Connections`, checks `Container.hasRegistered(c.Driver)`, and resolves `orm-driver-mysql` with the connection entry. `OrmDriver`'s constructor merges the entry into `Options`.
 3. **Dialect.** The container calls `MySqlOrmDriver.resolve()`: `OrmDriver.resolve()` creates the `orm-driver-<Name>` logger and the child container `this.Container`, `SqlDriver.resolve()` registers the shared SQL classes, and `MySqlOrmDriver.resolve()` registers the MySQL dialect. See [Customizing the dialect](08-customizing-the-dialect.md#what-mysqlormdriverresolve-registers).
 4. **Connect.** `Orm` calls `connect()`. `openPool()` builds a `mysql2` pool from `poolConfig()` (`Options`, then `Host`, `User`, `Password`, `Port`, `Database`, `Encoding`, the resolved `Pool.*` values and the `timezone` of the connection's `TimeZone`), pins the session zone of every new connection with `pinSessionZone()` when `TimeZone` is not `SYSTEM` (eg. `SET time_zone = '+00:00'`), and proves the link by taking one connection with `acquire()` and releasing it. `connect()` then makes the pool `this.Pool` and sets `State` to `Connected`. A pool it replaces (a reconnect) is ended once every connection it lent out is back. A failed test connection, including a failed `SET time_zone`, ends the new pool, keeps the previous one and rejects; on the first connect `Orm` then calls `disconnect()` and throws `OrmException('Failed to connect to database for connection <Name> ...')`.
-5. **Health probe.** `Orm` calls `startHealthCheck()`. Every `Resilience.HealthCheckInterval` ms, `ping()` runs `SELECT 1` once, outside the retry loop. A failed probe sets `Degraded` and calls `connect()` again.
+5. **Health probe.** `Orm` calls `Lifecycle.startHealthCheck()`. Every `Resilience.HealthCheckInterval` ms, `ping()` runs `SELECT 1` once, outside the retry loop. A failed probe sets `Degraded` and calls `connect()` again.
 6. **Execute.** An awaited builder calls `SqlDriver.execute()`, which compiles and calls `MySqlOrmDriver.executeOnDb(stmt, params, context)`:
    1. `toDriverParams()` writes every `Date` or luxon `DateTime` parameter through the connection's `DatetimeValueConverter`, so raw SQL binds datetimes as model writes do.
-   2. `withReconnect()` wraps the attempt.
+   2. `Lifecycle.withReconnect()` wraps the attempt.
    3. Inside a transaction, the statement runs on the transaction's own connection. See [Transactions](03-transactions.md).
-   4. Otherwise `acquire()` takes a connection with `Pool.getConnection()` and waits until its `SET time_zone` has answered, if one was sent. A connection whose `SET` failed is destroyed and the statement fails with `could not set the session time zone of connection <Name> to <zone>: ...`. The wait is recorded in the `orm_pool_acquire_seconds` histogram through `observeAcquireSeconds()`.
+   4. Otherwise `acquire()` takes a connection with `Pool.getConnection()` and waits until its `SET time_zone` has answered, if one was sent. A connection whose `SET` failed is destroyed and the statement fails with `could not set the session time zone of connection <Name> to <zone>: ...`. The wait is recorded in the `orm_pool_acquire_seconds` histogram through `Lifecycle.observeAcquireSeconds()`.
    5. `connection.query(stmt, params)` runs with `?` placeholders; the connection is released exactly once, also when `query()` throws synchronously.
    6. The result is shaped by `QueryContext` (table below).
-7. **Errors.** `mapMySqlError()` turns every `mysql2` error into an ORM error (see [Errors](#errors)). `withReconnect()` retries it only when `isRetryableError()` says the transport died. See [Retries](#retries).
+7. **Errors.** `mapMySqlError()` turns every `mysql2` error into an ORM error (see [Errors](#errors)). `Lifecycle.withReconnect()` retries it only when `isRetryableError()` says the transport died. See [Retries](#retries).
 
 | `QueryContext` | `executeOnDb()` resolves with |
 | --- | --- |
@@ -31,7 +31,7 @@ sequenceDiagram
   participant P as mysql2 Pool
   B->>D: execute(builder)
   D->>D: toDB(), logQuery()
-  D->>D: withReconnect(_executeOnDbOnce)
+  D->>D: Lifecycle.withReconnect(_executeOnDbOnce)
   D->>P: acquire(): getConnection()
   P-->>D: connection, once its SET time_zone answered (wait observed as orm_pool_acquire_seconds)
   D->>P: connection.query(stmt, params)
@@ -47,7 +47,7 @@ sequenceDiagram
 - Outside a transaction it returns `true` for the shared codes of `isRetryableErrorCode()` from `@spinajs/orm`: `ECONNRESET`, `ECONNREFUSED`, `EPIPE`, `ETIMEDOUT`, `EHOSTUNREACH`, `ENETUNREACH`, `ENOTFOUND`, `PROTOCOL_CONNECTION_LOST`, `PROTOCOL_SEQUENCE_TIMEOUT`, `PROTOCOL_ENQUEUE_AFTER_FATAL_ERROR`, `PROTOCOL_ENQUEUE_AFTER_QUIT`, `ER_CON_COUNT_ERROR`.
 - It also returns `true` for any error whose `fatal` flag is `true`. `mysql2` marks connection-level failures fatal. The `inner` / `cause` chain is walked up to 5 levels.
 - A lock wait timeout (`ER_LOCK_WAIT_TIMEOUT`, 1205) and a deadlock (`ER_LOCK_DEADLOCK`, 1213) are server answers, not transport failures. `executeOnDb()` rejects on the first attempt: a lock wait after one `innodb_lock_wait_timeout`, a deadlock as soon as InnoDB detects it. It does not reconnect, and the pool keeps its connections and their session settings.
-- Between attempts `withReconnect()` waits `RetryDelay * 2^attempt` ms (capped at `MaxRetryDelay`) and calls `connect()`. See [Observability and resilience](../orm/13-observability-and-resilience.md).
+- Between attempts `Lifecycle.withReconnect()` waits `RetryDelay * 2^attempt` ms (capped at `MaxRetryDelay`) and calls `connect()`. See [Observability and resilience](../orm/13-observability-and-resilience.md).
 
 ### Errors
 
@@ -149,12 +149,12 @@ export class ShopConfiguration extends FrameworkConfiguration {
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | MySQL driver | `'orm-driver-mysql'` and `MySqlOrmDriver`; `@NewInstance()`, one instance per connection entry, resolved by `Orm` at boot from `Driver` | `MySqlOrmDriver` | `MySqlSSHOrmDriver` (`'orm-driver-mysql-ssh'`, see [SSH tunnel](02-ssh-tunnel.md)) | Subclass with `@Injectable('<string>') @NewInstance()`. Use a new string for chosen connections, or `'orm-driver-mysql'` to replace it everywhere. Register before `Orm` resolves. |
-| Connection setup | `poolConfig()` (protected), `connect()` (public) | `poolConfig()` maps the keys above; `connect()` opens and proves the pool | | Override `poolConfig()` to compute `mysql2` options that configuration cannot hold, eg. a CA read from a file; spread `super.poolConfig()` to keep the `timezone` of `TimeZone`. Both connect paths use it, `MySqlSSHOrmDriver` included. Override `connect()` only to change how the pool is opened; call `setState(ConnectionState.Connected)` when the link is proven. |
+| Connection setup | `poolConfig()` (protected), `connect()` (public) | `poolConfig()` maps the keys above; `connect()` opens and proves the pool | | Override `poolConfig()` to compute `mysql2` options that configuration cannot hold, eg. a CA read from a file; spread `super.poolConfig()` to keep the `timezone` of `TimeZone`. Both connect paths use it, `MySqlSSHOrmDriver` included. Override `connect()` only to change how the pool is opened; call `Lifecycle.setState(ConnectionState.Connected)` when the link is proven. |
 | Session collation | `pinSessionCollation(pool, config)` (protected) | `SET collation_connection = IF(@@character_set_database = 'utf8mb4', @@collation_database, @@collation_connection)` per new connection when `config` has no `charset`; a failure is logged as a warning and the connection keeps `mysql2`'s collation | | `openPool()` calls it with the config it opens; `openDedicatedConnection()` sends the same statement when `dedicatedConnectionOptions()` has no `charset`. |
 | Session zone | `pinSessionZone(pool)`, `acquire(done, pool?)` (protected) | `SET time_zone` per new connection unless `TimeZone` is `SYSTEM`; `acquire()` waits for it and destroys a connection on which it failed | | `openPool()` calls both. A pool built without `pinSessionZone()` hands out connections in the server's zone, whatever `TimeZone` says. |
 | Auto-increment step | `trackAutoIncrementStep(pool)` (protected) | one `SET` per new connection that turns on the session tracker for `auto_increment_increment`; a failure leaves the step unknown and the connection usable | | `openPool()` calls it. A pool built without it reports no keys for multi-row inserts. See [The step of a connection](04-inserts-and-generated-keys.md#the-step-of-a-connection). |
 | Error mapping | `mapMySqlError(err, driver, query, bindings)` (exported function) | the table in [Errors](#errors) | | Not a DI service. Catch the ORM errors instead; override `executeOnDb()` only to map more `errno` values. |
-| Retry policy | `isRetryableError(err)` (protected) | shared codes, `fatal` errors, never inside a transaction | | Override, call `super.isRetryableError(err)` first so the transaction guard stays. |
+| Retry policy | `isRetryableError(err)` (public engine hook) | shared codes, `fatal` errors, never inside a transaction | | Override, call `super.isRetryableError(err)` first so the transaction guard stays. |
 | Pool gauges | `poolMetrics()` (public) | reads `mysql2`'s internal `_allConnections`, `_freeConnections`, `_connectionQueue`; zeros when they are absent | | Override when you swap the pool implementation. Must never throw. |
 | Health probe | `ping()` (public) | `SELECT 1` once, no retry | | Override to probe something stronger, eg. a replica's lag. Must return `false`, not throw. |
 | Response schema types | `ResponseSchemaTypes` (public, readonly) | `decimal`, `newdecimal`, `numeric` as `{ type: 'string' }` | | Redeclare in a subclass. See [Table reflection](05-table-reflection.md). |
@@ -205,13 +205,13 @@ const FAILOVER_CODES = new Set(['ER_OPTION_PREVENTS_STATEMENT', 'ER_SERVER_SHUTD
 @Injectable('orm-driver-mysql')
 @NewInstance()
 export class FailoverAwareMySqlDriver extends MySqlOrmDriver {
-  protected isRetryableError(err: unknown): boolean {
+  public isRetryableError(err: unknown): boolean {
     if (super.isRetryableError(err)) {
       return true;
     }
 
     // super() already said no inside a transaction; keep that answer
-    if (this.CurrentTransaction) {
+    if (this.Transactions.Current) {
       return false;
     }
 
@@ -236,10 +236,10 @@ Registered under `'orm-driver-mysql'`, it replaces the stock driver for every co
 - `Pool.AcquireTimeout` is not applied: `mysql2` has no acquire timeout, and the pool queues without limit. Without `Options.ssl` there is no TLS.
 - By default (no `TimeZone`, or `UTC`) every new connection is pinned to UTC; with an offset it is pinned to that offset. A connection on which that `SET` fails is destroyed and the statement or transaction that took it fails. With `TimeZone: 'SYSTEM'` the driver sends no `SET time_zone` and reads and writes datetimes in the node process zone, so the process and the server must run in the same zone.
 - `decimalNumbers` stays off unless `Options` turns it on: `DECIMAL` and `NUMERIC` values come back as strings, so precision above 2^53 survives. `ResponseSchemaTypes` documents them as `string` for the generated response schema; a connection with `Options.decimalNumbers: true` needs a driver that redeclares it ([example](05-table-reflection.md#response-schema-types-custom-implementation)).
-- A reconnect by `withReconnect()` or the health probe ends the replaced pool once every connection it lent out is back (checked every second), so a transaction still running on it keeps its connection.
-- A failed `connect()` ends only the pool it just created; `this.Pool` stays the previous pool, so the next retry attempt fails with that pool's transport error and `withReconnect()` keeps retrying.
+- A reconnect by `Lifecycle.withReconnect()` or the health probe ends the replaced pool once every connection it lent out is back (checked every second), so a transaction still running on it keeps its connection.
+- A failed `connect()` ends only the pool it just created; `this.Pool` stays the previous pool, so the next retry attempt fails with that pool's transport error and `Lifecycle.withReconnect()` keeps retrying.
 - `connect()` sets `Connected` itself, because it proves the link with a real connection.
-- `ping()` bypasses `withReconnect()`, so a dead server does not turn every probe into a reconnect loop.
+- `ping()` bypasses `Lifecycle.withReconnect()`, so a dead server does not turn every probe into a reconnect loop.
 - `OrmException` from a failed statement carries the bindings (`params`). Log it with care when bindings hold personal data.
 - Size `Pool.Max` against the server's `max_connections`: each process and each connection entry opens its own pool.
 - `UniqueViolation` extends `ResourceDuplicated` from `@spinajs/exceptions`, not `OrmException`: a `catch` that tests `instanceof OrmException` does not see duplicates. See [Errors](#errors).
@@ -300,7 +300,7 @@ export async function shopPoolReport() {
   const pool = shop.poolMetrics();
 
   return {
-    healthy: shop.State === ConnectionState.Connected,
+    healthy: shop.Lifecycle.State === ConnectionState.Connected,
     open: pool.Size,
     busy: pool.InUse,
     queued: pool.Waiting,

@@ -1,9 +1,11 @@
 import { Container, Inject, NewInstance } from '@spinajs/di';
+import { NotSupported } from '@spinajs/exceptions';
 import { QueryMethod } from '../../enums.js';
-import { RawSchemaQueryCompiler } from '../../interfaces.js';
+import { RawSchemaQueryCompiler, SchemaExistsCompiler, TablesInCompiler } from '../../interfaces.js';
 import type { ICompilerOutput } from '../../interfaces.js';
 import type { OrmDriver } from '../../driver.js';
 import type { SchemaTouch } from '../../schema-touches.js';
+import type { ISchemaDrop } from '../../schema-operations.js';
 import { RawQuery } from '../raw.js';
 import { QueryBuilder } from '../base.js';
 import { TableQueryBuilder, CloneTableQueryBuilder, AlterTableQueryBuilder, DropTableQueryBuilder, TableExistsQueryBuilder } from './table.js';
@@ -12,6 +14,8 @@ import { CreatePolicyQueryBuilder, DropPolicyQueryBuilder } from './policy.js';
 import { RowSecurityQueryBuilder } from './row-security.js';
 import { CreateDatabaseQueryBuilder, DropDatabaseQueryBuilder } from './database.js';
 import { EventQueryBuilder, DropEventQueryBuilder } from './event.js';
+import { SchemaExistsQueryBuilder, TablesInQueryBuilder } from './catalog.js';
+import { CreateSchemaQueryBuilder, DropSchemaQueryBuilder, SchemaCommentQueryBuilder, schemaOperationsOf } from './schema-builders.js';
 
 @NewInstance()
 @Inject(Container)
@@ -103,6 +107,53 @@ export class SchemaQueryBuilder {
 
     const exists = await query;
     return exists !== null && exists.length === 1;
+  }
+
+  /** Whether the schema exists on this connection; on MySQL a schema is a database, on SQLite an attached database. */
+  public async schemaExists(name: string): Promise<boolean> {
+    if (!this.container.hasRegistered(SchemaExistsCompiler)) {
+      throw new NotSupported(`driver ${this.driver.constructor.name} cannot tell whether a schema exists`);
+    }
+
+    const rows: unknown = await new SchemaExistsQueryBuilder(this.container, this.driver, name);
+    return Array.isArray(rows) && rows.length > 0;
+  }
+
+  /** Names of the tables and views in the schema, read in one statement; the connection's default schema when none is given. Empty when the schema does not exist. */
+  public async tablesIn(name?: string): Promise<ReadonlySet<string>> {
+    if (!this.container.hasRegistered(TablesInCompiler)) {
+      throw new NotSupported(`driver ${this.driver.constructor.name} cannot list the tables of a schema`);
+    }
+
+    const rows: unknown = await new TablesInQueryBuilder(this.container, this.driver, name);
+    return new Set(Array.isArray(rows) ? rows.flatMap((row: { name?: unknown } | null) => (typeof row?.name === 'string' ? [row.name] : [])) : []);
+  }
+
+  /** The comment of the schema; null: it has none; undefined: it does not exist. */
+  public async schemaComment(name: string): Promise<string | null | undefined> {
+    return await new SchemaCommentQueryBuilder(this.container, this.driver, name);
+  }
+
+  // `unknown`, not `void`: `(s) => s.comment(text)` returns the builder, a thenable, which a void callback must not return.
+  public createSchema(name: string, callback?: (schema: CreateSchemaQueryBuilder) => unknown): CreateSchemaQueryBuilder {
+    const builder = new CreateSchemaQueryBuilder(this.container, this.driver, name);
+    callback?.call(this, builder);
+
+    return builder;
+  }
+
+  public dropSchema(name: string, drop: ISchemaDrop): DropSchemaQueryBuilder {
+    return new DropSchemaQueryBuilder(this.container, this.driver, name, drop);
+  }
+
+  /** The statement that gives the schema `comment`, for an operator to run by hand. */
+  public schemaCommentStatement(name: string, comment: string): string {
+    return schemaOperationsOf(this.container, this.driver).commentStatement(name, comment);
+  }
+
+  /** Why the name cannot be a schema of its own on this database (a system schema, or a name it cannot take); undefined when it can. */
+  public schemaNameRefusal(name: string): string | undefined {
+    return schemaOperationsOf(this.container, this.driver).nameRefusal(name);
   }
 
   public createEvent(name: string, callback: (event: EventQueryBuilder) => void) {

@@ -10,11 +10,11 @@ const OTHER_TABLES = ['groups', 'team_invitations', 'team_invitation_uses'];
  */
 @Migration('default')
 export class TeamsTenancy_2026_12_01_00_00_00 extends OrmMigration {
-  // schemaChangeTransaction() may have to switch foreign keys off, which some engines allow only outside a transaction.
+  // Transactions.schemaChange() may have to switch foreign keys off, which some engines allow only outside a transaction.
   public transaction = false;
 
   public async up(connection: OrmDriver): Promise<void> {
-    await connection.schemaChangeTransaction(async () => {
+    await connection.Transactions.schemaChange(async () => {
       // First: on an engine whose DDL commits on its own (MySQL), a refusal here leaves nothing to repair by hand.
       await connection.schema().alterTable('teams', (table) => table.dropUnique(['slug']));
       await connection.schema().alterTable('teams', (table) => {
