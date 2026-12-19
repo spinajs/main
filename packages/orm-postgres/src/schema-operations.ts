@@ -90,7 +90,12 @@ export class PostgresSchemaOperations extends SchemaOperations {
     return await this.commentOn(this.driver, schema);
   }
 
-  public async create(schema: string, comment: string): Promise<void> {
+  public async create(schema: string, comment: string | undefined): Promise<void> {
+    if (comment === undefined) {
+      await this.driver.schema().raw(`CREATE SCHEMA ${pgEscapeIdentifier(schema)}`);
+      return;
+    }
+
     // One transaction: no session sees the schema without its comment. Of two creators, PostgreSQL refuses the second CREATE.
     await this.driver.transaction(async (tx) => {
       await tx.schema().raw(`CREATE SCHEMA ${pgEscapeIdentifier(schema)}`);
@@ -148,7 +153,7 @@ export class PostgresSchemaOperations extends SchemaOperations {
         return { status: 'dropped' };
       });
     } catch (err) {
-      if (err instanceof RelationsHeld) return { status: 'busy' };
+      if (err instanceof RelationsHeld) return { status: 'busy', hint: 'a session idle in a transaction shows in pg_stat_activity' };
       throw err;
     }
   }

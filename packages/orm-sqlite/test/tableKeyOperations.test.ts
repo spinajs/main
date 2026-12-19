@@ -26,7 +26,7 @@ function removeDbFiles() {
   });
 }
 
-describe('Sqlite - dropUnique() and schemaChangeTransaction()', function () {
+describe('Sqlite - dropUnique() and Transactions.schemaChange()', function () {
   this.timeout(20000);
 
   const opened: SqliteOrmDriver[] = [];
@@ -140,11 +140,11 @@ describe('Sqlite - dropUnique() and schemaChangeTransaction()', function () {
     expect(await indexNames(d, 'teams')).to.deep.equal(['teams_live']);
   });
 
-  it('keeps the rows of a referencing table when the rebuild runs in schemaChangeTransaction()', async () => {
+  it('keeps the rows of a referencing table when the rebuild runs in Transactions.schemaChange()', async () => {
     const d = await driver();
     await teamsWithGroups(d);
 
-    await d.schemaChangeTransaction(() => d.schema().alterTable('teams', (table) => table.dropUnique(['slug'])).execute());
+    await d.Transactions.schemaChange(() => d.schema().alterTable('teams', (table) => table.dropUnique(['slug'])).execute());
 
     expect(await rows(d, 'groups')).to.deep.equal([
       { id: 10, team_id: 1 },
@@ -159,7 +159,7 @@ describe('Sqlite - dropUnique() and schemaChangeTransaction()', function () {
     await teamsWithGroups(d);
 
     await expect(
-      d.schemaChangeTransaction(async () => {
+      d.Transactions.schemaChange(async () => {
         await d.schema().alterTable('teams', (table) => table.dropUnique(['slug']));
         throw new Error('later step failed');
       }),
@@ -174,7 +174,7 @@ describe('Sqlite - dropUnique() and schemaChangeTransaction()', function () {
     const d = await driver();
     await teamsWithGroups(d);
 
-    await expect(d.schemaChangeTransaction(() => sql(d, 'INSERT INTO groups (id, team_id) VALUES (30, 999)'))).to.be.rejectedWith(OrmException, 'groups');
+    await expect(d.Transactions.schemaChange(() => sql(d, 'INSERT INTO groups (id, team_id) VALUES (30, 999)'))).to.be.rejectedWith(OrmException, 'groups');
 
     expect(await rows(d, 'groups')).to.have.length(2);
     expect(await d.foreignKeysEnforced()).to.eq(true);
@@ -187,7 +187,7 @@ describe('Sqlite - dropUnique() and schemaChangeTransaction()', function () {
 
     await expect(
       enforcing.transaction(() =>
-        enforcing.schemaChangeTransaction(async () => {
+        enforcing.Transactions.schemaChange(async () => {
           ran = true;
         }),
       ),
@@ -196,7 +196,7 @@ describe('Sqlite - dropUnique() and schemaChangeTransaction()', function () {
     await enforcing.disconnect();
 
     const plain = await driver({});
-    const result = await plain.transaction(() => plain.schemaChangeTransaction(() => plain.schema().alterTable('teams', (table) => table.dropUnique(['slug'])).execute().then(() => 'done')));
+    const result = await plain.transaction(() => plain.Transactions.schemaChange(() => plain.schema().alterTable('teams', (table) => table.dropUnique(['slug'])).execute().then(() => 'done')));
 
     expect(result).to.eq('done');
     expect(await indexNames(plain, 'teams')).to.deep.equal([]);
@@ -209,7 +209,7 @@ describe('Sqlite - dropUnique() and schemaChangeTransaction()', function () {
     let ran = false;
 
     await expect(
-      d.schemaChangeTransaction(async () => {
+      d.Transactions.schemaChange(async () => {
         ran = true;
       }),
     ).to.be.rejectedWith(NotSupported, 'sqlite could not turn foreign keys off: another transaction is open on the connection');
@@ -219,7 +219,7 @@ describe('Sqlite - dropUnique() and schemaChangeTransaction()', function () {
   it('keeps foreign keys on for a transaction queued behind the change', async () => {
     const d = await driver();
     await teamsWithGroups(d);
-    const change = d.schemaChangeTransaction(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    const change = d.Transactions.schemaChange(() => new Promise((resolve) => setTimeout(resolve, 50)));
     await new Promise((resolve) => setTimeout(resolve, 10));
     const queued = d.transaction(() => sql(d, 'INSERT INTO groups (id, team_id) VALUES (30, 999)'));
 
@@ -232,7 +232,7 @@ describe('Sqlite - dropUnique() and schemaChangeTransaction()', function () {
   it('keeps foreign keys on for a statement issued while the change runs', async () => {
     const d = await driver();
     await teamsWithGroups(d);
-    const change = d.schemaChangeTransaction(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    const change = d.Transactions.schemaChange(() => new Promise((resolve) => setTimeout(resolve, 50)));
     await new Promise((resolve) => setTimeout(resolve, 10));
     const plain = sql(d, 'INSERT INTO groups (id, team_id) VALUES (31, 999)');
 
@@ -245,7 +245,7 @@ describe('Sqlite - dropUnique() and schemaChangeTransaction()', function () {
     const d = await driver({});
     await teamsWithGroups(d);
 
-    expect(await d.schemaChangeTransaction(() => d.schema().alterTable('teams', (table) => table.dropUnique(['slug'])).execute().then(() => 'done'))).to.eq('done');
+    expect(await d.Transactions.schemaChange(() => d.schema().alterTable('teams', (table) => table.dropUnique(['slug'])).execute().then(() => 'done'))).to.eq('done');
 
     expect(await d.foreignKeysEnforced()).to.eq(false);
   });

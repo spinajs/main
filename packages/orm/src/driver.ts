@@ -8,19 +8,16 @@ import { UpdateQueryBuilder, SelectQueryBuilder, IndexQueryBuilder, DeleteQueryB
 import type { Builder } from './builders.js';
 import { Int64ValueConverter, JsonValueConverter, StandardModelToSqlConverter, StandardObjectToSqlConverter, UniversalValueConverter, UuidConverter } from './converters.js';
 import { NotSupported } from '@spinajs/exceptions';
-import { OrmConnectionRemoved, StreamNotSupported } from './exceptions.js';
+import { StreamNotSupported } from './exceptions.js';
 import { SqlExpressions } from './expressions.js';
 import { IdentifierQuoter } from './quoting.js';
 import type { IntervalUnit } from './expressions.js';
 import { MigrationLock, TableMigrationLock } from './migration-lock.js';
-import { SchemaOperations } from './schema-operations.js';
 import type { ISchemaDrop, SchemaDropResult } from './schema-operations.js';
-import { TableKeyOperations } from './table-key-operations.js';
 import { Transactions } from './transactions.js';
 import type { ITransactionHooks } from './transactions.js';
-import { backoffDelay, ConnectionState, delay, isRetryableErrorCode } from './resilience.js';
-import type { IConnectionResilienceOptions } from './resilience.js';
-import { ORM_METRIC_KEY_ACQUIRE_SECONDS, ORM_METRIC_KEY_CONNECTION_STATE, ORM_METRIC_KEY_POOL_IN_USE, ORM_METRIC_KEY_POOL_SIZE, ORM_METRIC_KEY_POOL_WAITING, ormGauge, ormHistogram, ormMetrics } from './metrics.js';
+import { ConnectionLifecycle } from './connection-lifecycle.js';
+import { isRetryableErrorCode } from './resilience.js';
 import type { IPoolMetrics } from './metrics.js';
 import type { LiveForeignKey, LiveIndex } from './introspection.js';
 import type { QueryPlan } from './explain/types.js';
@@ -35,8 +32,6 @@ export type { LiveForeignKey, LiveIndex } from './introspection.js';
  */
 export type TransactionCallback<R = any> = (driver: OrmDriver) => Promise<R>;
 
-const STATE_CHANGE_TEMPLATE = 'connection ${connection} is ${state} (was ${previousState})';
-
 export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> extends SyncService {
   /**
    * Connection options
@@ -49,6 +44,14 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
   } as T;
 
   public Container: IContainer;
+
+  private _lifecycle: ConnectionLifecycle | undefined;
+
+  /** The life of this connection: state, deferred open, idle close, reconnect, health probe, pool metrics. */
+  public get Lifecycle(): ConnectionLifecycle {
+    // a driver built outside DI (a test double) has no container
+    return (this._lifecycle ??= this.Container !== undefined ? this.Container.resolve(ConnectionLifecycle, [this]) : new ConnectionLifecycle(this));
+  }
 
   @Autoinject()
   protected RootContainer: Container;
@@ -138,7 +141,7 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
    * under session settings: they are transaction-local, and a cursor runs outside one.
    */
   public async canStreamNatively(): Promise<boolean> {
-    const opening = this.opened();
+    const opening = this.Lifecycle.opened();
     if (opening !== undefined) {
       await opening;
     }
@@ -175,153 +178,6 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
    */
   public abstract disconnect(): Promise<OrmDriver>;
 
-  private _deferred: { prepare?: (options: IDriverOptions) => Promise<IDriverOptions> } | undefined;
-
-  private _opening: Promise<void> | undefined;
-
-  private _isOpen = false;
-
-  private _closing: Promise<void> | undefined;
-
-  private _retired = false;
-
-  private _inFlight = 0;
-
-  private _lastUse = 0;
-
-  /** Bumped by every close: an open that started before it must not mark the connection open or reset a newer open. */
-  private _generation = 0;
-
-  /**
-   * Makes this a connection that opens on first use: `connect()` runs before its first statement or transaction, after
-   * `prepare`, whose result is merged into `Options`. `Orm.addConnection()` calls it before it hands the driver out.
-   */
-  public deferConnect(prepare?: (options: IDriverOptions) => Promise<IDriverOptions>): void {
-    this._deferred = { prepare };
-    this._lastUse = Date.now();
-  }
-
-  /** Added at run time (`deferConnect()` was called): it opens on first use and may be closed or removed. */
-  public get Deferred(): boolean {
-    return this._deferred !== undefined;
-  }
-
-  /** No statement and no outermost transaction of a deferred connection is running. */
-  public get Idle(): boolean {
-    return this._inFlight === 0;
-  }
-
-  /** When a deferred connection was registered, or last started or finished a statement: epoch milliseconds. */
-  public get LastUse(): number {
-    return this._lastUse;
-  }
-
-  /** `undefined` for a connection opened at boot; otherwise settles once the pool is open. */
-  protected opened(): Promise<void> | undefined {
-    if (this._deferred === undefined) {
-      return undefined;
-    }
-
-    if (this._retired) {
-      return Promise.reject(this._removed());
-    }
-
-    this._lastUse = Date.now();
-    return (this._opening ??= this._open(this._deferred));
-  }
-
-  private _removed(): OrmConnectionRemoved {
-    return new OrmConnectionRemoved(`connection ${this.Options.Name} was removed; look the connection up again`, this.Options.Name);
-  }
-
-  private async _open(deferred: { prepare?: (options: IDriverOptions) => Promise<IDriverOptions> }): Promise<void> {
-    const generation = this._generation;
-    try {
-      await this._closing;
-      if (deferred.prepare) {
-        Object.assign(this.Options, await deferred.prepare(this.Options));
-      }
-      await this.connect();
-      if (generation === this._generation) this._isOpen = true;
-    } catch (err) {
-      if (generation === this._generation) this._opening = undefined;
-      throw err;
-    }
-  }
-
-  private async _tracked<R>(run: () => Promise<R>): Promise<R> {
-    const done = this.trackUse();
-    try {
-      return await run();
-    } finally {
-      done();
-    }
-  }
-
-  /** Counts a long-running read (a cursor) as use of a deferred connection until the returned function is called. */
-  protected trackUse(): () => void {
-    if (this._deferred === undefined) return () => undefined;
-    this._inFlight++;
-    return () => {
-      this._inFlight--;
-      this._lastUse = Date.now();
-    };
-  }
-
-  /**
-   * Runs `run` once a deferred connection is open and counts it as use. An open connection starts `run` in this turn, as
-   * a boot connection does, so statement order and savepoint turns hold.
-   */
-  private _whenOpen<R>(run: () => Promise<R>): Promise<R> {
-    const opening = this.opened();
-    if (opening === undefined) {
-      return run();
-    }
-
-    // retire() may have run while this waited for the open
-    return this._tracked(() => (this._isOpen ? run() : opening.then(() => (this._retired ? Promise.reject(this._removed()) : run()))));
-  }
-
-  /**
-   * Closes a deferred connection nothing has used for `idleMs`; its next statement opens it again. Resolves with
-   * whether it closed. A connection opened at boot is never closed here.
-   */
-  public async closeIfIdle(idleMs: number, now: number = Date.now()): Promise<boolean> {
-    const opening = this._opening;
-    if (opening === undefined || this._inFlight > 0 || now - this._lastUse < idleMs) {
-      return false;
-    }
-
-    this._opening = undefined;
-    this._isOpen = false;
-    this._generation++;
-    this._closing = opening
-      .then(() => this.disconnect())
-      .then(
-        () => undefined,
-        (err: unknown) => {
-          this.Log?.warn({ error: err, connection: this.Options.Name }, 'closing the idle connection ${connection} failed');
-        },
-      );
-    await this._closing;
-    return true;
-  }
-
-  /** Ends a deferred connection for good: the pool closes and later statements on this driver are refused. */
-  public async retire(): Promise<void> {
-    this._retired = true;
-    this._isOpen = false;
-    this._generation++;
-    const opening = this._opening;
-    this._opening = undefined;
-    await opening?.catch(() => undefined);
-    await this._closing;
-    await this.disconnect();
-    this.Transactions.releaseStorage();
-    // the root container keeps every child until the child is disposed; a driver built outside DI has none
-    await this.Container?.dispose();
-  }
-
   /**
    * Get list of supported features for this connection
    */
@@ -336,24 +192,12 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
   /** The table's indexes, primary key included, sorted by name. Absent on a driver that cannot read them. */
   public tableIndexes?(name: string, schema?: string): Promise<LiveIndex[]>;
 
-  /** Whether the schema exists on this connection; on MySQL a schema is a database, on SQLite an attached database. */
-  public async schemaExists(schema: string): Promise<boolean> {
-    if (!this.Container?.hasRegistered(SchemaExistsCompiler)) {
-      throw new NotSupported(`driver ${this.constructor.name} cannot tell whether a schema exists`);
-    }
-
-    const rows: unknown = await new SchemaExistsQueryBuilder(this.Container, this, schema);
-    return Array.isArray(rows) && rows.length > 0;
+  public schemaExists(schema: string): Promise<boolean> {
+    return this.schema().schemaExists(schema);
   }
 
-  /** Names of the tables and views in the schema, read in one statement; the connection's default schema when none is given. Empty when the schema does not exist. */
-  public async tablesIn(schema?: string): Promise<ReadonlySet<string>> {
-    if (!this.Container?.hasRegistered(TablesInCompiler)) {
-      throw new NotSupported(`driver ${this.constructor.name} cannot list the tables of a schema`);
-    }
-
-    const rows: unknown = await new TablesInQueryBuilder(this.Container, this, schema);
-    return new Set(Array.isArray(rows) ? rows.flatMap((row: { name?: unknown } | null) => (typeof row?.name === 'string' ? [row.name] : [])) : []);
+  public tablesIn(schema?: string): Promise<ReadonlySet<string>> {
+    return this.schema().tablesIn(schema);
   }
 
   /** The schemas this connection reads, in lookup order; on PostgreSQL its search path, `public` when it names none. */
@@ -366,43 +210,26 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
     throw new NotSupported(`driver ${this.constructor.name} cannot set the schemas a connection reads`);
   }
 
-  /** The comment of the schema; null: it has none; undefined: it does not exist. */
-  public async schemaComment(schema: string): Promise<string | null | undefined> {
-    return await this.schemaOperations().comment(schema);
+  public schemaComment(schema: string): Promise<string | null | undefined> {
+    return this.schema().schemaComment(schema);
   }
 
-  /** Creates the schema with `comment` in one transaction, so no reader sees it without the comment; refused when it exists. */
-  public async createSchema(schema: string, comment: string): Promise<void> {
-    await this.schemaOperations().create(schema, comment);
+  public createSchema(schema: string, comment: string): Promise<void> {
+    return this.schema()
+      .createSchema(schema, (s) => s.comment(comment))
+      .execute();
   }
 
-  /** The statement that gives the schema `comment`, for an operator to run by hand. */
   public schemaCommentStatement(schema: string, comment: string): string {
-    return this.schemaOperations().commentStatement(schema, comment);
+    return this.schema().schemaCommentStatement(schema, comment);
   }
 
-  /** Why the schema cannot be a schema of its own on this database; undefined when it can. */
   public schemaNameRefusal(schema: string): string | undefined {
-    return this.schemaOperations().nameRefusal(schema);
+    return this.schema().schemaNameRefusal(schema);
   }
 
-  /** Drops the schema and leaves an empty one of that name whose relations refuse every statement; see `SchemaOperations.drop()`. */
-  public async dropSchema(schema: string, drop: ISchemaDrop): Promise<SchemaDropResult> {
-    return await this.schemaOperations().drop(schema, drop);
-  }
-
-  protected schemaOperations(): SchemaOperations {
-    if (!this.Container?.hasRegistered(SchemaOperations)) {
-      throw new NotSupported(`driver ${this.constructor.name} cannot create, comment or drop schemas`);
-    }
-
-    return this.Container.resolve(SchemaOperations, [this]);
-  }
-
-  /** A transaction in which a schema change may rebuild a table other tables reference; a plain `transaction()` on a driver that registers no `TableKeyOperations`. */
-  public schemaChangeTransaction<R>(run: () => Promise<R>): Promise<R> {
-    if (!this.Container?.hasRegistered(TableKeyOperations)) return this.transaction(() => run());
-    return this.Container.resolve(TableKeyOperations, [this]).schemaChangeTransaction(run);
+  public dropSchema(schema: string, drop: ISchemaDrop): Promise<SchemaDropResult> {
+    return this.schema().dropSchema(schema, drop).execute();
   }
 
   /** The table's foreign keys, one entry per column. Absent on a driver that cannot read them. */
@@ -429,241 +256,20 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
   }
 
   /**
-   * Effective pool settings: `Pool.*` when given, then the deprecated `PoolLimit` for `Max`,
-   * then the defaults. Resolved in one place so every driver agrees on what "unset" means.
+   * True when the error means the transport died rather than the statement being wrong. Engine hook: drivers override
+   * it to add dialect-specific codes; `ConnectionLifecycle.withReconnect()` asks it.
    */
-  protected resolvedPoolOptions(): Required<IPoolOptions> {
-    const pool = this.Options.Pool ?? {};
-
-    return {
-      Min: pool.Min ?? 0,
-      Max: pool.Max ?? this.Options.PoolLimit ?? 10,
-      IdleTimeout: pool.IdleTimeout ?? 30000,
-      AcquireTimeout: pool.AcquireTimeout ?? 10000,
-    };
-  }
-
-  private _state: ConnectionState = ConnectionState.Disconnected;
-
-  /**
-   * Current connection lifecycle state.
-   */
-  public get State(): ConnectionState {
-    return this._state;
-  }
-
-  /**
-   * Records a state transition and logs it. Repeat transitions to the same state are ignored.
-   */
-  protected setState(state: ConnectionState): void {
-    if (this._state === state) {
-      return;
-    }
-
-    const previous = this._state;
-    this._state = state;
-
-    const fields = { connection: this.Options.Name, state, previousState: previous };
-    if (state === ConnectionState.Connected) {
-      this.Log.info(fields, STATE_CHANGE_TEMPLATE);
-    } else if (state === ConnectionState.Degraded || state === ConnectionState.Disconnected) {
-      this.Log.warn(fields, STATE_CHANGE_TEMPLATE);
-    } else {
-      this.Log.trace(fields, STATE_CHANGE_TEMPLATE);
-    }
-  }
-
-  /**
-   * Effective resilience settings with defaults applied.
-   */
-  protected resolvedResilienceOptions(): Required<IConnectionResilienceOptions> {
-    const r = this.Options.Resilience ?? {};
-
-    return {
-      HealthCheckInterval: r.HealthCheckInterval ?? 30000,
-      MaxRetries: r.MaxRetries ?? 5,
-      RetryDelay: r.RetryDelay ?? 200,
-      MaxRetryDelay: r.MaxRetryDelay ?? 5000,
-    };
-  }
-
-  /**
-   * True when the error means the transport died rather than the statement being wrong.
-   * Drivers override to add dialect-specific codes.
-   */
-  protected isRetryableError(err: unknown): boolean {
+  public isRetryableError(err: unknown): boolean {
     return isRetryableErrorCode(err);
   }
 
   /**
-   * Runs `operation`, and on a retryable transport failure reconnects and retries with bounded
-   * exponential backoff. Query errors propagate on the first attempt untouched.
-   */
-  protected async withReconnect<R>(operation: () => Promise<R>): Promise<R> {
-    const { MaxRetries, RetryDelay, MaxRetryDelay } = this.resolvedResilienceOptions();
-    let lastError: unknown;
-
-    for (let attempt = 0; attempt <= MaxRetries; attempt++) {
-      try {
-        const result = await operation();
-        this.setState(ConnectionState.Connected);
-        return result;
-      } catch (err) {
-        if (!this.isRetryableError(err)) {
-          throw err;
-        }
-
-        // a removed connection stays closed: nothing would ever close a pool opened here
-        if (this._retired) {
-          throw this._removed();
-        }
-
-        lastError = err;
-        this.setState(ConnectionState.Degraded);
-
-        if (attempt === MaxRetries) {
-          break;
-        }
-
-        const wait = backoffDelay(attempt, RetryDelay, MaxRetryDelay);
-        this.Log.warn({ error: err, connection: this.Options.Name, attempt: attempt + 1, maxRetries: MaxRetries, wait }, 'connection ${connection} lost; reconnect attempt ${attempt}/${maxRetries} in ${wait}ms');
-        await delay(wait);
-
-        try {
-          this.setState(ConnectionState.Connecting);
-          await this.connect();
-        } catch (reconnectErr) {
-          this.Log.warn({ error: reconnectErr, attempt: attempt + 1, connection: this.Options.Name }, 'reconnect attempt ${attempt} for ${connection} failed');
-          this.setState(ConnectionState.Degraded);
-        }
-      }
-    }
-
-    this.setState(ConnectionState.Disconnected);
-    throw lastError;
-  }
-
-  private _healthCheckTimer: ReturnType<typeof setInterval> | null = null;
-
-  /**
-   * Starts the periodic health probe. Replaces the single startup `ping()` — a connection that
-   * was healthy at boot tells you nothing about a pool holding sockets to a database that has
-   * since restarted. No-op when `Resilience.HealthCheckInterval` is 0. Idempotent.
-   */
-  public startHealthCheck(): void {
-    const { HealthCheckInterval } = this.resolvedResilienceOptions();
-
-    if (HealthCheckInterval <= 0 || this._healthCheckTimer !== null) {
-      return;
-    }
-
-    this._healthCheckTimer = setInterval(() => {
-      void this.runHealthCheck();
-    }, HealthCheckInterval);
-
-    // Never hold the process open just to probe a database.
-    if (typeof (this._healthCheckTimer as any).unref === 'function') {
-      (this._healthCheckTimer as any).unref();
-    }
-  }
-
-  /**
-   * Stops the periodic health probe. Idempotent.
-   */
-  public stopHealthCheck(): void {
-    if (this._healthCheckTimer !== null) {
-      clearInterval(this._healthCheckTimer);
-      this._healthCheckTimer = null;
-    }
-  }
-
-  /**
-   * One health probe. A failed probe degrades the driver and attempts a single reconnect; it
-   * never throws, because it runs on a timer with no caller to receive the error.
-   */
-  protected async runHealthCheck(): Promise<void> {
-    this.publishPoolMetrics();
-
-    let alive = false;
-
-    try {
-      alive = await this.ping();
-    } catch {
-      alive = false;
-    }
-
-    if (alive) {
-      this.setState(ConnectionState.Connected);
-      return;
-    }
-
-    this.setState(ConnectionState.Degraded);
-
-    try {
-      // The driver stays DEGRADED even when reconnecting succeeds: a fresh handle is not
-      // evidence that queries work. Only the next successful probe promotes it back to
-      // Connected — drivers whose own connect() verifies the link ( mysql takes and releases
-      // a real connection ) set the state themselves.
-      await this.connect();
-    } catch (err) {
-      this.Log.warn({ error: err, connection: this.Options.Name }, 'health check reconnect for ${connection} failed');
-    }
-  }
-
-  /**
    * Point-in-time pool state. The base implementation reports an empty pool; drivers that own a
-   * real pool override it. Must never throw — it runs on the health-check timer.
+   * real pool override it. Must never throw — it runs on the health-check timer. Engine hook: `ConnectionLifecycle`
+   * publishes what it returns.
    */
   public poolMetrics(): IPoolMetrics {
     return { Size: 0, InUse: 0, Waiting: 0 };
-  }
-
-  /**
-   * Pushes the current pool state and connection state to the shared `Metrics` registry from
-   * `@spinajs/telemetry-common`. Nothing has to be wired for this to work — `Metrics` owns a
-   * private registry and `@spinajs/telemetry`'s `/metrics` endpoint renders that same singleton.
-   */
-  public publishPoolMetrics(): void {
-    try {
-      const metrics = ormMetrics();
-
-      if (!metrics) {
-        return;
-      }
-
-      const labels = { connection: this.Options.Name };
-      const pool = this.poolMetrics();
-
-      ormGauge(metrics, ORM_METRIC_KEY_POOL_SIZE).set(labels, pool.Size);
-      ormGauge(metrics, ORM_METRIC_KEY_POOL_IN_USE).set(labels, pool.InUse);
-      ormGauge(metrics, ORM_METRIC_KEY_POOL_WAITING).set(labels, pool.Waiting);
-      ormGauge(metrics, ORM_METRIC_KEY_CONNECTION_STATE).set(labels, this.State === ConnectionState.Connected ? 1 : 0);
-    } catch (err) {
-      // Telemetry must never break a connection. This runs first on every health tick, so a
-      // registry that throws — or a driver built outside DI, as tooling and tests do — would
-      // otherwise stop the probe that follows it from ever running.
-      this.Log?.trace({ error: err, connection: this.Options.Name }, 'publishing pool metrics for ${connection} failed');
-    }
-  }
-
-  /**
-   * Records one pool-acquire wait, in SECONDS ( prometheus convention ). Drivers that own a real
-   * pool call this from the acquire callback; keeping the prom-client objects behind this method
-   * is what stops every driver from needing to know about `@spinajs/telemetry-common`. Never
-   * throws, for the same reason `publishPoolMetrics` never throws.
-   */
-  public observeAcquireSeconds(seconds: number): void {
-    try {
-      const metrics = ormMetrics();
-
-      if (!metrics) {
-        return;
-      }
-
-      ormHistogram(metrics, ORM_METRIC_KEY_ACQUIRE_SECONDS).observe({ connection: this.Options.Name }, seconds);
-    } catch (err) {
-      this.Log?.trace({ error: err, connection: this.Options.Name }, 'observing pool acquire time for ${connection} failed');
-    }
   }
 
   /**
@@ -804,7 +410,7 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
       rollbackToSavepoint: (ctx, name) => this._rollbackToSavepoint(ctx, name),
       dispose: (ctx) => this._dispose(ctx),
       reroutesEndedTransaction: () => this.ReroutesEndedTransaction,
-      whenOpen: <R>(run: () => Promise<R>): Promise<R> => this._whenOpen(run),
+      whenOpen: <R>(run: () => Promise<R>): Promise<R> => this.Lifecycle.whenOpen(run),
     };
   }
 

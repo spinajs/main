@@ -1,6 +1,7 @@
 import '@spinajs/log';
 import '@spinajs/orm-sqlite';
-import { Connection, MigrationTransactionMode, Model, ModelBase, Primary } from '@spinajs/orm';
+import { Container, Inject, NewInstance } from '@spinajs/di';
+import { Connection, MigrationTransactionMode, Model, ModelBase, Primary, SchemaQueryBuilder } from '@spinajs/orm';
 import type { IDriverOptions, OrmDriver } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { createTestApp } from '@spinajs/testing';
@@ -60,13 +61,33 @@ export class FakeCatalog {
 
   public marked = true;
 
+  // A builder is made per schema() call, so the answers live in a subclass registered in the driver's container.
   public install(driver: OrmDriver): void {
-    const comment = driver.schemaComment.bind(driver);
-    const nameRefusal = driver.schemaNameRefusal.bind(driver);
-    driver.schemaExists = (schema) => Promise.resolve(this.schemas.has(schema));
-    driver.tablesIn = (schema) => Promise.resolve(schema !== undefined && this.schemas.has(schema) ? this.tables : new Set<string>());
-    driver.schemaComment = (schema) => (this.marked && this.schemas.has(schema) ? Promise.resolve(`${TENANT_SCHEMA_MARK}${schema.replace(/^t_/, '')}:${SUITE_TOKEN}`) : comment(schema));
-    driver.schemaNameRefusal = (schema) => (this.marked ? undefined : nameRefusal(schema));
+    const has = (schema: string | undefined) => schema !== undefined && this.schemas.has(schema);
+    const tables = () => this.tables;
+    const marked = () => this.marked;
+
+    @NewInstance()
+    @Inject(Container)
+    class FakeCatalogSchema extends SchemaQueryBuilder {
+      public schemaExists(schema: string): Promise<boolean> {
+        return Promise.resolve(has(schema));
+      }
+
+      public tablesIn(schema?: string): Promise<ReadonlySet<string>> {
+        return Promise.resolve(has(schema) ? tables() : new Set<string>());
+      }
+
+      public schemaComment(schema: string): Promise<string | null | undefined> {
+        return marked() && has(schema) ? Promise.resolve(`${TENANT_SCHEMA_MARK}${schema.replace(/^t_/, '')}:${SUITE_TOKEN}`) : super.schemaComment(schema);
+      }
+
+      public schemaNameRefusal(schema: string): string | undefined {
+        return marked() ? undefined : super.schemaNameRefusal(schema);
+      }
+    }
+
+    driver.Container.register(FakeCatalogSchema).as(SchemaQueryBuilder);
   }
 }
 

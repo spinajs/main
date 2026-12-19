@@ -6,6 +6,7 @@ import type { IColumnDescriptor, IModelDescriptor, ModelBaseClass } from '@spina
 import { declaredColumns, declaredModel, declaredSubject } from './decorators.js';
 import type { PersonalDataCategory, PersonalDataOptions, PersonalModelOptions } from './decorators.js';
 import { PrivacyConfigError } from './errors.js';
+import type { ErasureReport } from './listener.js';
 
 export type ErasedValue = { readonly kind: 'value'; readonly value: string | number | boolean | null } | { readonly kind: 'unique' };
 
@@ -50,6 +51,17 @@ export interface DataSubjectSpec {
 /** Formats `<type>:<id>`, the dataSubject string audit events carry. */
 export function dataSubjectKey(type: string, id: string | number): string {
   return `${type}:${id}`;
+}
+
+/**
+ * The subject's connection commits as late as it can, so a report whose subject step did not commit belongs to an
+ * erasure that has to be rerun. A subject model without personal columns keeps its row and has no step of its own, nor
+ * a connection that commits last: there every write has to have committed.
+ */
+export function subjectErased(registry: PersonalDataRegistry, report: ErasureReport): boolean {
+  const spec = registry.subject(report.subject.split(':')[0]);
+  if (registry.personal(spec.model) === undefined) return report.steps.some((s) => s.committed) && report.steps.every((s) => s.committed || s.action === 'shared');
+  return report.steps.some((s) => s.model === spec.id && (s.action === 'blank' || s.action === 'delete') && s.committed);
 }
 
 const YEARS = /^\s*(\d+)\s*y\s*$/i;

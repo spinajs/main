@@ -146,7 +146,7 @@ describe('MySQL statement after its transaction ended', () => {
     await driver.transaction(async () => {
       late = (async () => {
         await new Promise((resolve) => setImmediate(resolve));
-        retryable = Reflect.apply(Reflect.get(driver, 'isRetryableError') as (err: unknown) => boolean, driver, [lost]);
+        retryable = driver.isRetryableError(lost);
       })();
     });
     await late;
