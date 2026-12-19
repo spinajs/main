@@ -10,7 +10,7 @@ class ProbeDriver extends FakeSqliteDriver {
 
 const driver = () => new ProbeDriver({ Name: 'probe', Driver: 'sqlite' });
 
-describe('OrmDriver.outsideTransaction', () => {
+describe('Transactions.outsideTransaction', () => {
   it('hides the ambient transaction from synchronous and deferred work', async () => {
     const d = driver();
 
