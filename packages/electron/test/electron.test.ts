@@ -219,6 +219,7 @@ describe("electron renderer ORM bridge", () => {
   const answers = new Map<string, unknown>([
     ["schemaExists", true],
     ["tablesIn", new Set(["users", "orders"])],
+    ["tableInfo", [{ Name: "Id" }]],
   ]);
   const ipc: IpcRenderer = {
     __spinaJsIpcBridge: {
@@ -250,6 +251,11 @@ describe("electron renderer ORM bridge", () => {
 
   beforeEach(() => {
     calls.length = 0;
+  });
+
+  it("forwards schema().tableInfo() to its connection's schema builder", async () => {
+    expect(await bridge.schema().tableInfo("users", "main")).to.deep.equal([{ Name: "Id" }]);
+    expect(calls).to.deep.equal([{ connection: "renderer-db", method: "tableInfo", args: ["users", "main"] }]);
   });
 
   it("answers driver.schema() with RendererSchemaQueryBuilder", () => {
