@@ -54,7 +54,7 @@ function sqlite(): SqliteOrmDriver {
   return driver;
 }
 
-describe('OrmDriver.writtenTables', function () {
+describe('Transactions.writtenTables', function () {
   this.timeout(10000);
 
   before(() => registerUowConnection());

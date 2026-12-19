@@ -105,7 +105,7 @@ export class MsSqlServerResponseMapper extends ServerResponseMapper {
 export class MsSqlOrmDriver extends SqlDriver {
   protected _connectionPool: mssql.ConnectionPool = null as any;
   // `_executionId` went with the per-driver query timing master centralised, and
-  // `TransactionStorage` moved up to OrmDriver so ambient-connection propagation is part of
+  // `TransactionStorage` moved to the `Transactions` service so ambient-connection propagation is part of
   // the contract rather than each driver's own business.
 
   public readonly SupportedIsolationLevels: IsolationLevel[] = ['READ UNCOMMITTED', 'READ COMMITTED', 'REPEATABLE READ', 'SERIALIZABLE'];

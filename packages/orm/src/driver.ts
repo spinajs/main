@@ -6,7 +6,6 @@ import { SyncService, DI, Container, Autoinject } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { UpdateQueryBuilder, SelectQueryBuilder, IndexQueryBuilder, DeleteQueryBuilder, InsertQueryBuilder, SchemaQueryBuilder, TruncateTableQueryBuilder, RawQuery, SchemaExistsQueryBuilder, TablesInQueryBuilder } from './builders.js';
 import type { Builder } from './builders.js';
-import type { SessionSettings } from './session-settings.js';
 import { Int64ValueConverter, JsonValueConverter, StandardModelToSqlConverter, StandardObjectToSqlConverter, UniversalValueConverter, UuidConverter } from './converters.js';
 import { NotSupported } from '@spinajs/exceptions';
 import { OrmConnectionRemoved, StreamNotSupported } from './exceptions.js';
@@ -814,54 +813,5 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
   /** Runs `cb` in a transaction of this connection; see `Transactions.run()`. */
   public transaction<R>(cb: TransactionCallback<R>, options?: ITransactionOptions): Promise<R> {
     return this.Transactions.run(cb, options);
-  }
-
-  // Delegates kept until the callers use `Transactions`; not async, so no microtask is added.
-  public get CurrentTransaction(): ITransactionContext | undefined {
-    return this.Transactions.Current;
-  }
-
-  public get TransactionInScope(): ITransactionContext | undefined {
-    return this.Transactions.InScope;
-  }
-
-  protected outsideTransaction<R>(fn: () => R): R {
-    return this.Transactions.outsideTransaction(fn);
-  }
-
-  public releaseTransactionStorage(): void {
-    this.Transactions.releaseStorage();
-  }
-
-  protected sessionSettings(): Promise<SessionSettings | undefined> {
-    return this.Transactions.sessionSettings();
-  }
-
-  public sessionSettingsInScope(): Promise<SessionSettings | undefined> {
-    return this.Transactions.sessionSettings();
-  }
-
-  protected withSessionSettings<R>(run: () => Promise<R>): Promise<R> {
-    return this.Transactions.withSessionSettings(run);
-  }
-
-  public lockTableShared(table: string): Promise<void> {
-    return this.Transactions.lockTableShared(table);
-  }
-
-  protected assertInTransaction(operation: string): void {
-    this.Transactions.assertInTransaction(operation);
-  }
-
-  public afterCommit(cb: () => void | Promise<void>): Promise<void> {
-    return this.Transactions.afterCommit(cb);
-  }
-
-  public recordWrite(tables: readonly string[] | 'all'): void {
-    this.Transactions.recordWrite(tables);
-  }
-
-  public writtenTables(): string[] | 'all' | undefined {
-    return this.Transactions.writtenTables();
   }
 }
