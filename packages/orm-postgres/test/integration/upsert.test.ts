@@ -98,4 +98,41 @@ describe('postgres integration - upserts', function () {
 
     expect(await accounts()).to.deep.equal([{ Email: 'i@x.io', Name: 'I' }]);
   });
+
+  describe('whenSame', () => {
+    const lines = () => suite.raw<{ Id: number; sku: string; owner: string }[]>('SELECT "Id", "sku", "owner" FROM "tl02b9_line" ORDER BY "Id"');
+    const upsert = (values: Array<{ Id: number; sku: string; owner: string }>) => suite.driver.insert().into('tl02b9_line').values(values).onDuplicate('Id').update(['sku', 'owner']).whenSame('owner');
+
+    before(async () => {
+      await suite.raw('CREATE TABLE "tl02b9_line" ("Id" INT PRIMARY KEY, "sku" TEXT NOT NULL, "owner" TEXT NOT NULL)');
+    });
+
+    beforeEach(async () => {
+      await suite.raw(`DELETE FROM "tl02b9_line"`);
+      await suite.raw(`INSERT INTO "tl02b9_line" VALUES (1, 'x', 'a'), (2, 'y', 'b')`);
+    });
+
+    it('leaves a row of another owner as it is, still returns it, and updates a row of the same owner', async () => {
+      const other: IInsertResult = await upsert([{ Id: 2, sku: 'taken', owner: 'a' }]);
+      await upsert([{ Id: 1, sku: 'mine', owner: 'a' }]);
+
+      expect(other.Returning).to.deep.equal([{ Id: 2, sku: 'y', owner: 'b' }]);
+      expect(await lines()).to.deep.equal([
+        { Id: 1, sku: 'mine', owner: 'a' },
+        { Id: 2, sku: 'y', owner: 'b' },
+      ]);
+    });
+
+    it('judges each row of one statement on its own', async () => {
+      await upsert([
+        { Id: 1, sku: 'one', owner: 'b' },
+        { Id: 2, sku: 'two', owner: 'b' },
+      ]);
+
+      expect(await lines()).to.deep.equal([
+        { Id: 1, sku: 'x', owner: 'a' },
+        { Id: 2, sku: 'two', owner: 'b' },
+      ]);
+    });
+  });
 });
