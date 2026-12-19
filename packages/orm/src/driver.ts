@@ -1,10 +1,10 @@
 import { Log } from '@spinajs/log-common';
 /* eslint-disable prettier/prettier */
-import { ModelToSqlConverter, NowExpression, ObjectToSqlConverter, SchemaExistsCompiler, TablesInCompiler } from './interfaces.js';
-import type { IColumnDescriptor, IDriverOptions, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions } from './interfaces.js';
+import { ModelToSqlConverter, ObjectToSqlConverter, SchemaExistsCompiler, TablesInCompiler } from './interfaces.js';
+import type { IColumnDescriptor, IDriverOptions, IPoolOptions, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions } from './interfaces.js';
 import { SyncService, DI, Container, Autoinject } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { UpdateQueryBuilder, SelectQueryBuilder, IndexQueryBuilder, DeleteQueryBuilder, InsertQueryBuilder, SchemaQueryBuilder, TruncateTableQueryBuilder, RawQuery, SessionSettingsQueryBuilder } from './builders.js';
+import { UpdateQueryBuilder, SelectQueryBuilder, IndexQueryBuilder, DeleteQueryBuilder, InsertQueryBuilder, SchemaQueryBuilder, TruncateTableQueryBuilder, RawQuery, ClockQueryBuilder, SchemaExistsQueryBuilder, TablesInQueryBuilder } from './builders.js';
 import type { Builder } from './builders.js';
 import { Int64ValueConverter, JsonValueConverter, StandardModelToSqlConverter, StandardObjectToSqlConverter, UniversalValueConverter, UuidConverter } from './converters.js';
 import { NotSupported } from '@spinajs/exceptions';
@@ -321,26 +321,24 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
     return this.Container.resolve(SchemaQueryBuilder, [this]);
   }
 
-  /**
-   * The database's current instant less `amount` units: `where('CreatedAt', '<', driver.ago(7, 'day'))`. Like `now()`,
-   * computed by the database like `now()` (on PostgreSQL that is the start of the transaction), so an event body
-   * re-evaluates it on every run. Validated by `SqlExpressions.ago()`.
-   */
+  /** The database clock of this connection: `driver.clock().now()`, `.ago(7, 'day')`, `await .epochMillis()`. */
+  public clock(): ClockQueryBuilder {
+    return this.Container.resolve<ClockQueryBuilder>(ClockQueryBuilder, [this]);
+  }
+
+  /** `driver.clock().ago(amount, unit)`. */
   public ago(amount: number, unit: IntervalUnit): RawQuery {
-    return RawQuery.create(this.Container.resolve(SqlExpressions).ago(amount, unit));
+    return this.clock().ago(amount, unit);
   }
 
-  /** The database's current instant: `where('expires_at', '>', driver.now())`, or `driver.now().Query` inside raw SQL. */
+  /** `driver.clock().now()`. */
   public now(): RawQuery {
-    return RawQuery.create(this.Container.resolve<NowExpression>(NowExpression).sql());
+    return this.clock().now();
   }
 
-  /**
-   * The database's current instant in epoch milliseconds, read when the statement runs rather than when its transaction
-   * began. Drivers implement it; the default throws `NotSupported`.
-   */
-  public async epochMillis(): Promise<number> {
-    throw new NotSupported(`driver ${this.Options.Driver} cannot read the database time`);
+  /** `driver.clock().epochMillis()`. */
+  public epochMillis(): Promise<number> {
+    return this.clock().epochMillis();
   }
 
   /**
