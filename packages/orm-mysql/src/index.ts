@@ -135,7 +135,7 @@ export class MySqlOrmDriver extends SqlDriver {
 
   private _sessionZone?: IMySqlSessionZone;
   // `_executionId` went with the per-driver query timing master centralised.
-  // `TransactionStorage` is no longer declared here either — it moved up to OrmDriver so
+  // `TransactionStorage` is no longer declared here either — it moved to the `Transactions` service so
   // ambient-connection propagation is part of the contract rather than a MySQL detail.
 
   /**
