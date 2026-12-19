@@ -96,8 +96,8 @@ function driver(options: any = {}) {
   } as any);
   (d as any).Log = { info: () => undefined, warn: () => undefined, error: () => undefined, trace: () => undefined };
   const setState = d.Lifecycle.setState.bind(d.Lifecycle);
-  d.Lifecycle.setState = (state: ConnectionState): void => {
-    setState(state);
+  d.Lifecycle.setState = (state: ConnectionState, lost?: boolean): void => {
+    setState(state, lost);
     d.states.push(state);
   };
   return d;
