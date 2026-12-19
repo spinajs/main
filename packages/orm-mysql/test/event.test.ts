@@ -36,7 +36,7 @@ describe('mysql events', function () {
   it('compiles a delete whose cutoff the database computes on every run', () => {
     const result = schema()
       .createEvent('__task_delete_old_entries', (event) => {
-        event.every(1, 'DAY').do(driver.del().from('__task_history').where('CreatedAt', '<', driver.ago(7, 'day')));
+        event.every(1, 'DAY').do(driver.del().from('__task_history').where('CreatedAt', '<', driver.clock().ago(7, 'day')));
       })
       .toDB();
 

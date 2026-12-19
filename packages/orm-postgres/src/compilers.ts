@@ -5,7 +5,7 @@ import { Logger, Log } from '@spinajs/log';
 import { ICompilerOutput, SessionSettingsQueryBuilder, SessionSettingsQueryCompiler, RawQuery, OnDuplicateQueryBuilder, InsertQueryBuilder, TableExistsCompiler, TableExistsQueryBuilder, SchemaExistsCompiler, SchemaExistsQueryBuilder, TablesInCompiler, TablesInQueryBuilder, OrmException, LimitQueryCompiler, LimitBuilder, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, IdentifierQuoter, ColumnQueryCompiler, TableAliasCompiler, CreateViewQueryBuilder, TableCloneQueryCompiler, CloneTableQueryBuilder, CreatePolicyCompiler, CreatePolicyQueryBuilder, DropPolicyCompiler, DropPolicyQueryBuilder, RowSecurityCompiler, RowSecurityQueryBuilder, LiteralQuoter, asExecutionBuild } from '@spinajs/orm';
 import { SqlInsertQueryCompiler, SqlColumnQueryCompiler, SqlAlterColumnQueryCompiler, SqlOnDuplicateQueryCompiler, SqlDefaultValueBuilder, escapeStringLiteral, assertCharsetName, SqlCreateViewQueryCompiler, SqlIndexQueryCompiler, SqlWhereCompiler, inlineBindings } from '@spinajs/orm-sql';
 import _ from 'lodash';
-import { PostgresNowExpression } from './statements.js';
+import { POSTGRES_NOW_SQL } from './clock.js';
 import { policiesExist } from './catalog.js';
 
 @NewInstance()
@@ -434,7 +434,7 @@ export class PostgresDefaultValueBuilder<T> extends SqlDefaultValueBuilder<T> {
   }
 
   public dateTime(): T {
-    this.Query = RawQuery.create(new PostgresNowExpression().sql());
+    this.Query = RawQuery.create(POSTGRES_NOW_SQL);
     return this.Owner;
   }
 }
