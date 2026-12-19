@@ -98,6 +98,20 @@ describe('pool metrics', () => {
     expect(() => d.observeAcquireSeconds(1)).to.not.throw();
   });
 
+  it('the lifecycle publishes the pool of its driver and its own state', async () => {
+    const m = metrics();
+    const d = stub(new MetricDriver({ Driver: 'fake', Name: 'conn-e' } as any));
+
+    d.Lifecycle.setState(ConnectionState.Connected);
+    d.Lifecycle.publishPoolMetrics();
+    d.Lifecycle.observeAcquireSeconds(0.5);
+
+    const out = await m.render();
+    expect(out).to.contain(`${ORM_METRIC_POOL_SIZE}{connection="conn-e"} 4`);
+    expect(out).to.contain(`${ORM_METRIC_CONNECTION_STATE}{connection="conn-e"} 1`);
+    expect(out).to.contain(`${ORM_METRIC_ACQUIRE_SECONDS}_count{connection="conn-e"} 1`);
+  });
+
   it('the base driver reports an empty pool by default', () => {
     const d = new BareDriver({ Driver: 'fake', Name: 'c' } as any);
 
