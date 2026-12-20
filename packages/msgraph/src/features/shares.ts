@@ -86,9 +86,18 @@ export class GraphShares {
       if (hit) return found(siteId, hit);
       const next = page['@odata.nextLink'];
       if (!next) throw new GraphNotFound();
-      path = this.c.nextLink(next, lists);
+      path = this.nextLists(next, lists);
     }
     throw new GraphError(500, 'listSearchIncomplete');
+  }
+
+  /** The link comes from Graph here, so one that nextLink() refuses is not a mistake of the caller. */
+  protected nextLists(next: string, lists: string): string {
+    try {
+      return this.c.nextLink(next, lists);
+    } catch (err) {
+      throw new GraphError(500, 'listSearchLinkRefused', err);
+    }
   }
 
   protected async listOrNull(path: string): Promise<GraphList | null> {
