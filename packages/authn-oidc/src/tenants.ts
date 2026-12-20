@@ -3,6 +3,8 @@ import { Config } from '@spinajs/configuration';
 import { asciiLower } from '@spinajs/util';
 import { OidcIssuerTenants } from '@spinajs/authn/contracts';
 
+// ConfigOidcIssuerTenants reads authn.oidc, so this module loads the schema that owns it even when nothing else did.
+import './options/schema.js';
 import type { OidcExternalSubject, OidcProviderConfig, OidcProviderSource } from './contracts.js';
 import type { OidcProviderOptions } from './options/options.js';
 import { tidOf } from './claims.js';
