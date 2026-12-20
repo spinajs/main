@@ -17,7 +17,9 @@ Reset and invite mails leave `LocalPasswordService` as an `AuthnMailRequest`: wh
 4. The dispatcher gets `{ identity, purpose, ttlSeconds, requestedAt, lang? }`. `requestedAt` is the real clock, not `ctx.now`.
 5. `deliver(request)`:
    - answers `false` and issues nothing when `requestedAt + ttlSeconds` has passed (a job that sat in the queue too long), when no `PasswordMailer` is registered, or when `IdentityStore.display()` gives no `email`;
-   - otherwise issues the secret with `SecretStore.issue()`, which voids the older secret of the same purpose, and calls `PasswordMailer.send()` at once.
+   - otherwise issues the secret with `SecretStore.issue()`, which voids the older secret of the same purpose;
+   - reads the address again: when it changed meanwhile, it redeems the new secret, logs a warning and answers `false`, so no link goes to an address the identity left;
+   - calls `PasswordMailer.send()` at once.
 
 ### Queue delivery
 
