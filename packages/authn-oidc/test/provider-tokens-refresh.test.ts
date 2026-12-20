@@ -1,5 +1,6 @@
 import { expect } from 'chai';
 import 'mocha';
+import { randomBytes } from 'node:crypto';
 import { inspect } from 'node:util';
 import { MemoryNonceStore } from '@spinajs/authn';
 import { UnexpectedServerError } from '@spinajs/exceptions';
@@ -94,8 +95,10 @@ describe('authn-oidc: refresh grant', () => {
 
   it('neither the refresh token nor the client secret reaches a thrown error, whatever the provider echoes', async () => {
     const token = `rt-do-not-print-${'0123456789abcdef'.repeat(6)}`;
-    const echo = `refresh_token=${token}&client_secret=${FAKE_CLIENT_SECRET}`;
-    const echoedError = [FAKE_CLIENT_SECRET, `bad ${FAKE_CLIENT_SECRET}`, token.slice(0, 64), token.slice(16, 40)];
+    // Entra's shape: 40 characters of [A-Za-z0-9~._-].
+    const secret = 'Zq18Q~f3Vb.Kp_Wt-9xYhN2mLcRs7DgUeJa4oTiB';
+    const echo = `refresh_token=${token}&client_secret=${secret}`;
+    const echoedError = [secret, `bad ${secret}`, `bad ${secret.slice(0, 30)}`, token.slice(0, 64), token.slice(16, 40), `rt=${token.slice(0, 60)}`];
     const answers = [
       { status: 400, json: { error: 'invalid_grant', error_description: echo, error_codes: [70008], error_uri: echo } },
       { status: 401, json: { error: 'invalid_client', error_description: echo } },
@@ -108,15 +111,28 @@ describe('authn-oidc: refresh grant', () => {
       for (const auth of ['client_secret_basic', 'client_secret_post'] as const) {
         const idp = new FakeIdp();
         idp.on(idp.tokenUrl, () => answer);
-        const err = await thrown(refreshTokens(idp, { ...grant(idp, token), auth }));
+        const err = await thrown(refreshTokens(idp, { ...grant(idp, token), clientSecret: secret, auth }));
         for (const text of [err.message, String(err), err.stack ?? '', JSON.stringify(err), inspect(err, { depth: 5 })]) {
           expect(text).not.to.contain(token.slice(16, 40));
-          expect(text).not.to.contain(FAKE_CLIENT_SECRET);
+          expect(text).not.to.contain(secret.slice(8, 24));
         }
         if (echoedError.includes(String(answer.json.error))) {
           expect(err).not.to.be.instanceOf(OidcGrantRefused);
           expect(err).to.be.instanceOf(UnexpectedServerError);
         }
+      }
+    }
+  });
+
+  it('the registered error codes stay refusals with random credentials', async () => {
+    for (const error of ['invalid_grant', 'interaction_required', 'consent_required', 'invalid_client']) {
+      for (let i = 0; i < 25; i++) {
+        const idp = new FakeIdp();
+        idp.on(idp.tokenUrl, () => ({ status: 400, json: { error } }));
+        const g = { ...grant(idp, randomBytes(48).toString('base64url')), clientSecret: randomBytes(30).toString('base64url') };
+        const err = await thrown(refreshTokens(idp, g));
+        expect(err).to.be.instanceOf(OidcGrantRefused);
+        expect((err as OidcGrantRefused).error).to.eq(error);
       }
     }
   });

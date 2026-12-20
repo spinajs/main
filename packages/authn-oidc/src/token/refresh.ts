@@ -34,9 +34,19 @@ export function grantRefusalOf(status: number, json: unknown): OidcGrantRefused 
   return new OidcGrantRefused(json.error, codes);
 }
 
-/** `error` holds a credential of the grant, or a part of one. */
+// No registered OAuth error code shares this many consecutive characters with a random token or secret.
+const ECHO_RUN = 8;
+
+/** `error` shares ECHO_RUN consecutive characters with a credential of the grant; below that length, contains or is contained in one. */
 function echoesCredential(error: string, g: RefreshGrant): boolean {
-  return [g.refreshToken, g.clientSecret].some((c) => c.length > 0 && (error.includes(c) || c.includes(error)));
+  return [g.refreshToken, g.clientSecret].some((c) => {
+    if (c.length === 0) return false;
+    if (c.length < ECHO_RUN || error.length < ECHO_RUN) return error.includes(c) || c.includes(error);
+    for (let i = 0; i + ECHO_RUN <= error.length; i++) {
+      if (c.includes(error.slice(i, i + ECHO_RUN))) return true;
+    }
+    return false;
+  });
 }
 
 /** RFC 6749 §6. Entra rotates the refresh token on every use; the caller stores the new one. */
