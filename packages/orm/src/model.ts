@@ -25,7 +25,7 @@ import { registerModelBase } from './model-registry.js';
 import { columnToDb, hydratedKey, hydratedValue } from './column-values.js';
 import { assertUpdateKey, effectiveForeignKeys, insertValues, missingKeyColumns, updateValues, writeBackRelationKeys } from './relation-keys.js';
 import { columnRestore, guardRelationKeys } from './write-guards.js';
-import { rowHooks, withRowHooks } from './model-hook-runner.js';
+import { rowHooks, settleUpdate, withRowHooks } from './model-hook-runner.js';
 import type { RowHooks } from './model-hook-runner.js';
 import { modelDriver } from './model-driver.js';
 
@@ -866,10 +866,11 @@ export class ModelBase<M = unknown> implements IModelBase {
     assertUpdateKey(this.ModelDescriptor!, this);
 
     const driver = modelDriver(this.constructor as typeof ModelBase);
-    return await withRowHooks(rowHooks('archive', 'instance', driver, [this]), driver, () => this.archiveRow());
+    const hooks = rowHooks('archive', 'instance', driver, [this]);
+    return await withRowHooks(hooks, driver, () => this.archiveRow(hooks));
   }
 
-  private async archiveRow(): Promise<IUpdateResult> {
+  private async archiveRow(hooks: RowHooks | undefined): Promise<IUpdateResult> {
     const archivedAt = this.ModelDescriptor!.Archived.ArchivedAt;
     const previous: unknown = Reflect.get(this, archivedAt);
     Reflect.set(this, archivedAt, DateTime.utc());
@@ -878,7 +879,8 @@ export class ModelBase<M = unknown> implements IModelBase {
     // Never the soft-delete column: instance destroy() leaves the property unset, and without a snapshot
     // every column is pending.
     const deletedAt = this.ModelDescriptor!.SoftDelete?.DeletedAt;
-    const columns = [...new Set([...this.pendingColumns(), archivedAt])].filter((column) => column !== deletedAt);
+    const held = hooks?.heldColumns(this);
+    const columns = [...new Set([...this.pendingColumns(), archivedAt])].filter((column) => column !== deletedAt && (column === archivedAt || !held?.has(column)));
     const values = updateValues(this, columns);
 
     const lock = versionLock(this);
@@ -902,6 +904,7 @@ export class ModelBase<M = unknown> implements IModelBase {
     // The written columns are in the database now - that is the baseline for the next update().
     this.writeBackRelationKeys();
     this.takeSnapshot();
+    hooks?.confirmHeld(this, result);
 
     return result;
   }
@@ -935,7 +938,8 @@ export class ModelBase<M = unknown> implements IModelBase {
     assertUpdateKey(this.ModelDescriptor!, this);
 
     const driver = modelDriver(this.constructor as typeof ModelBase);
-    return await withRowHooks(rowHooks('update', 'instance', driver, [this]), driver, () => this.updateRow());
+    const hooks = rowHooks('update', 'instance', driver, [this]);
+    return await withRowHooks(hooks, driver, () => this.updateRow(hooks));
   }
 
   /** The changed columns but the key and the version column: what update() writes. */
@@ -947,7 +951,7 @@ export class ModelBase<M = unknown> implements IModelBase {
       .filter((c) => !keyColumns.includes(c) && c !== lock?.column);
   }
 
-  private async updateRow() {
+  private async updateRow(hooks: RowHooks | undefined) {
     const result = {
       RowsAffected: 0,
       LastInsertId: 0,
@@ -955,10 +959,15 @@ export class ModelBase<M = unknown> implements IModelBase {
 
     const lock = versionLock(this);
     // Read again after the before-update hooks: a column they changed is written too.
-    const changed = this.pendingColumns();
-    if (changed.length === 0) {
+    const pending = this.pendingColumns();
+    // Asked before the return: without a statement the hooks that hold a column must not run after the write.
+    const held = hooks?.heldColumns(this);
+    if (pending.length === 0) {
       return result;
     }
+
+    const changed = held === undefined ? pending : pending.filter((c) => !held.has(c));
+    const [heldChange] = held ?? [];
 
     const updatedAt = this.ModelDescriptor!.Timestamps.UpdatedAt;
     const restoreStamp = updatedAt ? columnRestore([this], [updatedAt]) : undefined;
@@ -970,16 +979,22 @@ export class ModelBase<M = unknown> implements IModelBase {
     }
 
     // A relation-managed key set to undefined is written by neither toSql() nor updateValues(): nothing to write.
-    const values = withVersion(lock, updateValues(this, changed));
-    if (Object.keys(values).length === 0) {
+    const values = withVersion(lock, changed.length === 0 ? {} : updateValues(this, changed));
+    const empty = Object.keys(values).length === 0;
+    if (empty && heldChange === undefined) {
       return result;
     }
 
     const { query } = this.createUpdateQuery();
+    // A statement that changes nothing still asks the query middlewares whether the caller may write this row.
+    const kept = empty ? heldChange : undefined;
+    if (kept !== undefined) {
+      Reflect.set(values, kept, RawQuery.create(quoterOf(query).quote(kept)));
+    }
     query.Context.instanceWrite = true;
     guardRelationKeys(query, [this], 'update', restoreStamp);
     query.update(values);
-    query.Context.writeHints = modelWriteHints(this, changed);
+    query.Context.writeHints = modelWriteHints(this, kept === undefined ? changed : []);
     wherePk(query, this.ModelDescriptor!, this.PrimaryKeyValue);
     whereVersion(lock, query);
 
@@ -987,7 +1002,7 @@ export class ModelBase<M = unknown> implements IModelBase {
     settleVersion(lock, updateResult, this);
 
     this.writeBackRelationKeys();
-    this.takeSnapshot();
+    settleUpdate(hooks, this, updateResult, kept !== undefined && changed.length !== 0);
 
     return updateResult;
   }
