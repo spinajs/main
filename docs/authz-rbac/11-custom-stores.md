@@ -69,7 +69,7 @@ A store that already has its own `inTransaction` member of another type must ren
 
 ### `AssignmentStore.rolesAt()`
 
-`rolesAt(subject, scope, at)` lists the roles a principal holds at exactly `scope` on assignments of its own, live at `at`, each role once. Roles held through a subject set, at an ancestor scope or at another scope are not counted. An empty scope id counts as none, so a `$global` row read back as `{ type: '$global', id: '' }` matches `GLOBAL`.
+`rolesAt(subject, scope, at)` lists the roles a principal holds at exactly `scope` on assignments of its own, live at `at`, each role once. Roles held through a subject set, at an ancestor scope or at another scope are not counted. Scopes are compared as `holders` and the check compare them: by `resourceKey`.
 
 It is a concrete method over `forSubjects`: a custom store gets it without writing it.
 

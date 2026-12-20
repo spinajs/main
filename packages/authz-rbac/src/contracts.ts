@@ -1,3 +1,4 @@
+import { resourceKey } from '@spinajs/authz';
 import type { AuthzTx, Condition, DenyReason, FieldSet, Principal, PrincipalRef, PrincipalType, ResourceRef, ResourceType } from '@spinajs/authz';
 
 // The RBAC admin commands; importing them adds them to AuthzCommand and AuthzAdminQuery.
@@ -123,8 +124,9 @@ export abstract class AssignmentStore {
   abstract byId(id: string): Promise<Assignment | null>;
   /** The roles `subject` itself holds at exactly `scope`, each once; neither subject sets nor other scopes count. */
   async rolesAt(subject: PrincipalRef, scope: ResourceRef, at: Date): Promise<readonly string[]> {
+    const key = resourceKey(scope);
     const rows = await this.forSubjects([{ type: subject.type, id: subject.id }], at);
-    return [...new Set(rows.filter((a) => a.scope.type === scope.type && (a.scope.id ?? '') === (scope.id ?? '')).map((a) => a.role))];
+    return [...new Set(rows.filter((a) => resourceKey(a.scope) === key).map((a) => a.role))];
   }
   /**
    * True when a read made now would run inside an ORM transaction on this store's connection; absent = unknown.

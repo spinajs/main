@@ -408,18 +408,24 @@ describe('AssignmentStore.rolesAt', () => {
     expect(await store.rolesAt(me, { type: 'team', id: 't9' }, new Date())).to.deep.eq([]);
   });
 
-  it('counts only live rows of the subject itself, and reads an empty scope id as none', async () => {
+  it('counts only live rows of the subject itself', async () => {
     const t1: ResourceRef = { type: 'team', id: 't1' };
     const other = new MemoryAssignmentStore([
-      row('owner', { type: '$global', id: '' }, 1),
+      row('owner', GLOBAL, 1),
       row('expired', GLOBAL, 2, { expiresAt: new Date(Date.now() - 60_000) }),
       row('through-set', t1, 3, { subject: { set: { role: 'member', scope: t1 } } }),
       row('someone-else', t1, 4, { subject: { type: 'user', id: 'u2' } }),
-      row('type-level', { type: 'team' }, 5),
     ]);
     expect(await other.rolesAt(me, GLOBAL, new Date())).to.deep.eq(['owner']);
     expect(await other.rolesAt(me, t1, new Date())).to.deep.eq([]);
-    expect(await other.rolesAt(me, { type: 'team', id: '' }, new Date())).to.deep.eq(['type-level']);
+  });
+
+  it('matches the scope by resource key, as the engine and holders() do: an empty id is not an absent one', async () => {
+    const other = new MemoryAssignmentStore([row('empty-global', { type: '$global', id: '' }, 1), row('type-level', { type: 'team' }, 2), row('empty-team', { type: 'team', id: '' }, 3)]);
+    expect(await other.rolesAt(me, GLOBAL, new Date())).to.deep.eq([]);
+    expect(await other.holders('empty-global', GLOBAL, new Date())).to.deep.eq([]);
+    expect(await other.rolesAt(me, { type: 'team' }, new Date())).to.deep.eq(['type-level']);
+    expect(await other.rolesAt(me, { type: 'team', id: '' }, new Date())).to.deep.eq(['empty-team']);
   });
 });
 
