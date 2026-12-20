@@ -7,11 +7,13 @@
 | `access-matrix` | CC6.1, CC6.3 | Art. 25, Art. 32 | A.5.15, A.5.18, A.8.3 |
 | `entry-points` | CC6.1 | | A.8.3 |
 | `data-map` | | Art. 30 | A.5.12, A.5.34 |
-| `personal-reads` | CC7.2 | Art. 30, Art. 32 | A.8.15 |
+| `personal-reads` | CC7.2 | Art. 5(2), Art. 32 | A.8.15 |
 | `deletions` | CC6.5 | Art. 17 | A.8.10 |
 | `denials` | CC6.1, CC7.2 | | A.8.15, A.8.16 |
 | `security` | CC6.2, CC7.2 | | A.5.17, A.8.5, A.8.15 |
 | `integrity` | CC7.2 | | A.8.15 |
+
+A log of who read which personal data is evidence of accountability (Art. 5(2)) and of security (Art. 32). It is not the record of processing activities of Art. 30 (purposes, categories, recipients): that is the data map.
 
 `controlsOf(sectionId)` returns the list, empty for a section the map does not name (a custom `EvidenceSource`).
 
