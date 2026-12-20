@@ -17,7 +17,7 @@ Every `fsFTP` instance owns one `basic-ftp` `Client` and one control connection.
 
 | Method | Steps on the server | Result |
 | --- | --- | --- |
-| `download(path)` | Root, `cd` to parent, `RETR` into `fs-temp` via `TempFs.writeStream(TempFs.tmppath(extname(path)))` | Absolute local temp path with the remote file's extension. You delete it |
+| `download(path)` | Root, `cd` to parent, `RETR` into `fs-temp` via `TempFs.writeStream(TempFs.tmppath(extname(path)))` | Absolute local temp path with the remote file's extension. You delete it. A failed download removes it |
 | `read(path, encoding)` | `download()`, `TempFs.read()`, `TempFs.rm()` | File content as `string` (with `encoding`) or `Buffer`. The temp copy is deleted also when the read fails |
 | `readStream(path, encoding?)` | Root, `cd` to parent, starts `RETR` into a `PassThrough` without waiting | The `PassThrough`. A transfer error destroys it with that error |
 | `write(path, data, encoding?)` | Root, `ensureDir` parent, `STOR` base name | Creates missing directories, overwrites an existing file |
