@@ -367,16 +367,21 @@ describe('TableAuditReader', function () {
     }
   });
 
-  it('redacts many subjects in chunks of 500 keys, blanking at most 500 ids per statement', async () => {
+  it('redacts many subjects in chunks of 500 keys, blanking at most 500 rows per statement', async () => {
     const trail = trailOf('sqlite');
     const table = tableOf('sqlite');
     const counted = { select: 0, update: 0 };
+    // Bindings of each UPDATE: the blank value, the keys, the blank value again.
+    const keysPerUpdate: number[] = [];
     class StatementCounter extends QueryMiddleware {
       afterQueryCreation(): void {}
       beforeQueryExecution(query: QueryBuilder): void {
         if (query.Table !== table) return;
         if (query instanceof SelectQueryBuilder) counted.select += 1;
-        if (query instanceof UpdateQueryBuilder) counted.update += 1;
+        if (query instanceof UpdateQueryBuilder) {
+          counted.update += 1;
+          keysPerUpdate.push(...[query.toDB()].flat().map((c) => (c.bindings ?? []).length - 2));
+        }
       }
       afterQueryExecution(): void {}
     }
@@ -391,9 +396,42 @@ describe('TableAuditReader', function () {
       expect([...redacted.keys()].sort()).to.deep.eq(ids.slice(0, 600).sort());
       expect([...redacted.values()].every((count) => count === 5)).to.eq(true);
       expect(counted).to.deep.eq({ select: 3, update: 6 });
+      expect(keysPerUpdate).to.deep.eq([500, 500, 500, 500, 500, 500]);
     } finally {
       DI.unregister(StatementCounter);
       DI.uncache(StatementCounter);
+      DI.uncache(Array.ofType(QueryMiddleware));
+      await db.drop('sqlite', table);
+    }
+  });
+
+  it('blanks the rows it selected by seq, the primary key, never by the unindexed id', async () => {
+    const trail = trailOf('sqlite');
+    const table = tableOf('sqlite');
+    const updates: string[] = [];
+    class UpdateRecorder extends QueryMiddleware {
+      afterQueryCreation(): void {}
+      beforeQueryExecution(query: QueryBuilder): void {
+        if (query.Table === table && query instanceof UpdateQueryBuilder) updates.push(...[query.toDB()].flat().flatMap((c) => (c.expression === null ? [] : [c.expression])));
+      }
+      afterQueryExecution(): void {}
+    }
+    await db.migrate('sqlite', table);
+    await audit().record([order('1', 'users:42'), order('2', 'users:7'), order('1', 'users:7')], { trail });
+    DI.register(UpdateRecorder).as(QueryMiddleware);
+    DI.uncache(Array.ofType(QueryMiddleware));
+    try {
+      expect(await audit().trail(trail).forgetSubjects('orders', ['1'])).to.eq(2);
+      expect(updates).to.deep.eq([`UPDATE \`${table}\` SET \`data\` = ? WHERE \`seq\` IN (?,?) AND \`data\` <> ?`]);
+      expect((await db.rows('sqlite', table)).map((r) => [r.action, r.subject_id, r.data === '' ? 'blank' : 'kept'])).to.deep.eq([
+        ['update', '1', 'blank'],
+        ['update', '2', 'kept'],
+        ['update', '1', 'blank'],
+        ['erasure', '1', 'kept'],
+      ]);
+    } finally {
+      DI.unregister(UpdateRecorder);
+      DI.uncache(UpdateRecorder);
       DI.uncache(Array.ofType(QueryMiddleware));
       await db.drop('sqlite', table);
     }
