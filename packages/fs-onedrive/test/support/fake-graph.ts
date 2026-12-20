@@ -15,8 +15,13 @@ export interface RecordedRequest {
 export interface FakeItem {
   id: string;
   folder: boolean;
+  /** An item that is neither a file nor a folder, such as a OneNote notebook. */
+  package?: boolean;
   content: Buffer<ArrayBuffer>;
+  /** Changes with the content: the cTag. */
   version: number;
+  /** Changes with the content, the name and the parent: the eTag. */
+  revision: number;
   created: string;
   modified: string;
 }
@@ -31,6 +36,9 @@ interface UploadSession {
 // /v1.0/drives/{drive}[/root[:/{encoded path}:][/{action}]]
 const ITEM_ROUTE = /^\/v1\.0\/drives\/([^/]+)(?:\/(root)(?::\/([^:]*):)?(?:\/([A-Za-z]+))?)?$/;
 
+// /v1.0/drives/{drive}/items/{id}
+const ID_ROUTE = /^\/v1\.0\/drives\/([^/]+)\/items\/([^/]+)$/;
+
 /**
  * An in-memory drive behind a stub of the global fetch. Graph requests are routed by path on any host that is not one
  * of the fake download, upload or monitor hosts, so a test can point fs.onedrive.graph_endpoint anywhere.
@@ -42,8 +50,16 @@ export class FakeGraph {
   public pageSize = 200;
   protected readonly sessions = new Map<string, UploadSession>();
   public readonly cancelledSessions: string[] = [];
+  protected readonly operations = new Map<string, { status: string; code?: string }[]>();
+  /** When set, a completed monitor answers 303 to the new item instead of a status body. */
+  public monitorRedirects = false;
+  /** When set, a copy Graph accepted ends as failed with this error code. */
+  public copyError?: string;
   protected readonly failures: { match: (r: RecordedRequest) => boolean; status: number; code: string }[] = [];
   protected readonly lostAnswers: ((r: RecordedRequest) => boolean)[] = [];
+  protected readonly interrupts: { match: (r: RecordedRequest) => boolean; action: () => Promise<unknown> }[] = [];
+  /** What a PATCH onto a taken name does; Microsoft does not document it. */
+  public onTakenName: 'refuse' | 'replace' | 'rename' = 'refuse';
   protected lastId = 0;
 
   constructor() {
@@ -67,6 +83,11 @@ export class FakeGraph {
     this.items.set(path, this.newItem(true));
   }
 
+  public addPackage(path: string): void {
+    this.ensureParents(path);
+    this.items.set(path, { ...this.newItem(false), package: true });
+  }
+
   public content(path: string): string | undefined {
     return this.items.get(path)?.content.toString();
   }
@@ -81,10 +102,15 @@ export class FakeGraph {
     this.lostAnswers.push(match);
   }
 
+  /** The next request `match` accepts arrives at Graph only after `action` is done. */
+  public interruptNext(match: (r: RecordedRequest) => boolean, action: () => Promise<unknown>): void {
+    this.interrupts.push({ match, action });
+  }
+
   /** The eTag Graph reports for the item. */
   public eTag(path: string): string {
     const item = this.items.get(path);
-    return item ? `"{${item.id}},${item.version}"` : '';
+    return item ? `"{${item.id}},${item.revision}"` : '';
   }
 
   public sessionUploads(): RecordedRequest[] {
@@ -103,6 +129,12 @@ export class FakeGraph {
       body: Buffer.from(await request.arrayBuffer()),
     };
     this.requests.push(recorded);
+
+    const interrupt = this.interrupts.findIndex((i) => i.match(recorded));
+    if (interrupt !== -1) {
+      const [i] = this.interrupts.splice(interrupt, 1);
+      await i.action();
+    }
 
     const failure = this.failures.findIndex((f) => f.match(recorded));
     if (failure !== -1) {
@@ -127,12 +159,19 @@ export class FakeGraph {
         return this.download(r);
       case UPLOAD_HOST:
         return this.uploadFragment(r);
+      case MONITOR_HOST:
+        return this.monitor(r);
       default:
         return this.graph(r);
     }
   }
 
   protected graph(r: RecordedRequest): Response {
+    const byId = ID_ROUTE.exec(r.url.pathname);
+    if (byId && byId[1] === DRIVE_ID) {
+      const path = this.pathOfId(byId[2]);
+      return path === undefined ? this.error(404, 'itemNotFound') : this.itemRoute(r, `${r.method} item`, path);
+    }
     const match = ITEM_ROUTE.exec(r.url.pathname);
     if (!match || match[1] !== DRIVE_ID) {
       return this.error(400, 'invalidRequest');
@@ -159,6 +198,12 @@ export class FakeGraph {
         return this.createSession(r, path);
       case 'POST children':
         return this.createChild(r, path);
+      case 'DELETE item':
+        return this.deleteItem(r, path);
+      case 'PATCH item':
+        return this.moveItem(r, path);
+      case 'POST copy':
+        return this.copyItem(r, path);
       default:
         return this.error(405, `${r.method} is not routed`);
     }
@@ -200,7 +245,7 @@ export class FakeGraph {
     const existing = this.items.get(path);
     this.ensureParents(path);
     const item = existing ?? this.newItem(false);
-    this.items.set(path, { ...item, content: body, version: item.version + (existing ? 1 : 0), modified: new Date().toISOString() });
+    this.items.set(path, { ...item, content: body, version: item.version + (existing ? 1 : 0), revision: item.revision + (existing ? 1 : 0), modified: new Date().toISOString() });
     return this.json(existing ? 200 : 201, this.toJson(path, this.items.get(path)!));
   }
 
@@ -258,6 +303,87 @@ export class FakeGraph {
     return this.json(201, this.toJson(path, this.items.get(path)!));
   }
 
+  protected subtree(path: string): string[] {
+    return [...this.items.keys()].filter((k) => k === path || k.startsWith(`${path}/`));
+  }
+
+  protected pathOfId(id: string | undefined): string | undefined {
+    return [...this.items].find(([, item]) => item.id === id)?.[0];
+  }
+
+  protected deleteItem(r: RecordedRequest, path: string): Response {
+    if (!this.items.has(path)) return this.error(404, 'itemNotFound');
+    const ifMatch = r.headers.get('If-Match');
+    if (ifMatch && ifMatch !== this.eTag(path)) return this.error(412, 'resourceModified');
+    this.removeTree(path);
+    return new Response(null, { status: 204 });
+  }
+
+  protected removeTree(path: string): void {
+    for (const key of this.subtree(path)) this.items.delete(key);
+  }
+
+  protected moveItem(r: RecordedRequest, path: string): Response {
+    const body = JSON.parse(r.body.toString()) as { name: string; parentReference?: { id: string } };
+    const parent = body.parentReference ? this.pathOfId(body.parentReference.id) : this.parentOf(path);
+    if (!this.items.has(path) || parent === undefined) return this.error(404, 'itemNotFound');
+    const ifMatch = r.headers.get('If-Match');
+    if (ifMatch && ifMatch !== this.eTag(path)) return this.error(412, 'resourceModified');
+
+    let target = parent ? `${parent}/${body.name}` : body.name;
+    const taken = this.find(target);
+    // The item itself under another case is no conflict.
+    if (this.items.has(taken) && taken !== path) {
+      if (this.onTakenName === 'refuse') return this.error(409, 'nameAlreadyExists');
+      if (this.onTakenName === 'replace') this.removeTree(taken);
+      else target = `${target} 1`;
+    }
+    this.relocate(path, target);
+    return this.json(200, this.toJson(target, this.items.get(target)!));
+  }
+
+  /** Gives the item another path, as a PATCH of any app does. */
+  public relocate(path: string, target: string): void {
+    for (const key of this.subtree(path)) {
+      const item = this.items.get(key)!;
+      this.items.delete(key);
+      this.items.set(target + key.slice(path.length), key === path ? { ...item, revision: item.revision + 1 } : item);
+    }
+  }
+
+  protected copyItem(r: RecordedRequest, path: string): Response {
+    const body = JSON.parse(r.body.toString()) as { name: string; parentReference: { driveId: string; id: string } };
+    const parent = this.pathOfId(body.parentReference.id);
+    if (!this.items.has(path) || parent === undefined) return this.error(404, 'itemNotFound');
+    const target = parent ? `${parent}/${body.name}` : body.name;
+    const replace = r.url.searchParams.get('@microsoft.graph.conflictBehavior') === 'replace';
+    const id = `op-${++this.lastId}`;
+
+    const existing = this.items.get(target);
+    if (this.copyError) {
+      this.operations.set(id, [{ status: 'inProgress' }, { status: 'failed', code: this.copyError }]);
+    } else if (existing && (!replace || existing.folder)) {
+      this.operations.set(id, [{ status: 'inProgress' }, { status: 'failed', code: 'nameAlreadyExists' }]);
+    } else {
+      if (existing) this.removeTree(target);
+      for (const key of this.subtree(path)) {
+        this.items.set(target + key.slice(path.length), { ...this.items.get(key)!, id: `item-${++this.lastId}` });
+      }
+      this.operations.set(id, [{ status: 'inProgress' }, { status: 'completed' }]);
+    }
+    return new Response(null, { status: 202, headers: { Location: `https://${MONITOR_HOST}/${id}` } });
+  }
+
+  protected monitor(r: RecordedRequest): Response {
+    const steps = this.operations.get(r.url.pathname.slice(1));
+    if (!steps?.length) return this.error(404, 'itemNotFound');
+    const step = steps.length > 1 ? steps.shift()! : steps[0];
+    if (step.status === 'completed' && this.monitorRedirects) {
+      return new Response(null, { status: 303, headers: { Location: 'https://graph.microsoft.com/v1.0/drives/drive-1/items/x' } });
+    }
+    return this.json(200, { status: step.status, ...(step.code ? { error: { code: step.code, message: step.code } } : {}) });
+  }
+
   /** OneDrive keeps the case of a name but ignores it in lookups. */
   protected find(path: string): string {
     return [...this.items.keys()].find((k) => k.toLowerCase() === path.toLowerCase()) ?? path;
@@ -279,9 +405,14 @@ export class FakeGraph {
       createdDateTime: item.created,
       lastModifiedDateTime: item.modified,
       parentReference: path === '' ? { driveId: DRIVE_ID } : { driveId: DRIVE_ID, id: this.items.get(parent)?.id },
-      ...(item.folder ? { folder: { childCount: this.children(path).length } } : { file: { mimeType: 'application/octet-stream' } }),
+      ...this.facet(path, item),
       ...(path === '' ? { root: {} } : {}),
     };
+  }
+
+  protected facet(path: string, item: FakeItem): object {
+    if (item.package) return { package: { type: 'oneNote' } };
+    return item.folder ? { folder: { childCount: this.children(path).length } } : { file: { mimeType: 'application/octet-stream' } };
   }
 
   protected children(path: string): string[] {
@@ -305,7 +436,7 @@ export class FakeGraph {
 
   protected newItem(folder: boolean): FakeItem {
     const now = new Date().toISOString();
-    return { id: `item-${++this.lastId}`, folder, content: Buffer.alloc(0), version: 1, created: now, modified: now };
+    return { id: `item-${++this.lastId}`, folder, content: Buffer.alloc(0), version: 1, revision: 1, created: now, modified: now };
   }
 
   protected json(status: number, body: object, headers: Record<string, string> = {}): Response {

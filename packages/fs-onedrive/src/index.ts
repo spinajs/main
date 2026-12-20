@@ -1,5 +1,5 @@
 import { open } from 'node:fs/promises';
-import { extname } from 'node:path';
+import { basename, extname, posix } from 'node:path';
 import { PassThrough, Readable } from 'node:stream';
 import { finished, pipeline } from 'node:stream/promises';
 import type { ReadableStream } from 'node:stream/web';
@@ -10,10 +10,10 @@ import { Client, ClientOptions, GraphError, ResponseType } from '@microsoft/micr
 
 import { Autoinject, DI, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
-import { fs, FileHasher, FileInfoService, FileSystem, IFileInfo, IFsUploadOptions, IStat, IWriteStreamOptions, IZipResult } from '@spinajs/fs';
+import { fs, FileHasher, FileInfoService, FileSystem, fsWrapper, IFileInfo, IFsUploadOptions, IStat, IWriteStreamOptions, IZipResult } from '@spinajs/fs';
 import { Config } from '@spinajs/configuration';
 import { InvalidArgument, IOFail, MethodNotImplemented, ResourceDuplicated } from '@spinajs/exceptions';
-import { IDriveItem, IDriveItemPage, isGraphStatus, STAT_FIELDS } from './graph.js';
+import { IDriveItem, IDriveItemPage, isDriveItem, isGraphStatus, STAT_FIELDS } from './graph.js';
 import { bufferSource, checkUploadSizes, DEFAULT_FRAGMENT_SIZE, DEFAULT_SIMPLE_UPLOAD_LIMIT, fileSource, IUploadSource } from './upload-session.js';
 
 export * from './graph.js';
@@ -45,8 +45,8 @@ export interface IOnedriveEndpoints {
 /**
  * OneDrive filesystem provider.
  *
- * NOTE: this provider is a work in progress. It reads and writes files; `copy`, `move`, `rename` and `rm`
- * throw `MethodNotImplemented` until finished, so callers get a clear error instead of silent `undefined` results.
+ * Items are addressed by path on the drive of the provider entry. A drive has no local paths and no signed URLs, so
+ * `tmppath()`, `resolvePath()` and `signedUrl()` throw `MethodNotImplemented`.
  */
 @Injectable('fs')
 @PerInstanceCheck()
@@ -71,6 +71,12 @@ export class fsOneDrive extends fs {
 
   /** Milliseconds before the first repeat of a request, doubled for each further one. */
   protected readonly RetryDelay: number = 1000;
+
+  /** Graph drive id, read once; the copy body needs it next to the parent folder id. */
+  protected DriveId?: string;
+
+  protected readonly CopyPollInterval: number = 500;
+  protected readonly CopyTimeout: number = 10 * 60 * 1000;
 
   /**
    * Graph scope used when requesting access tokens. Typed `string` so a subclass can redeclare it for a national cloud.
@@ -141,26 +147,31 @@ export class fsOneDrive extends fs {
     return path ? `${root}:/${path.split('/').map(encodeURIComponent).join('/')}:` : root;
   }
 
+  /** Graph path of an item by id: it stays valid when the item is renamed or moved. */
+  protected itemPathById(id: string): string {
+    return `${this.driveRoot()}/items/${encodeURIComponent(id)}`;
+  }
+
   /** The item at `path`, or undefined when Graph answers 404. */
   protected async getItem(path: string, select: string): Promise<IDriveItem | undefined> {
+    return this.readItem(this.itemPath(path), select, `Cannot read ${path}`);
+  }
+
+  protected async readItem(itemPath: string, select: string, failure: string): Promise<IDriveItem | undefined> {
     try {
-      const item: IDriveItem = await this.Client.api(this.itemPath(path)).select(select).get();
+      const item: IDriveItem = await this.Client.api(itemPath).select(select).get();
       return item;
     } catch (err) {
       if (isGraphStatus(err, 404)) {
         return undefined;
       }
-      throw this.ioError(err, `Cannot read ${path}`);
+      throw this.ioError(err, failure);
     }
   }
 
   /** A provider without a drive is a configuration mistake, so its InvalidArgument is not turned into an IOFail. */
   protected ioError(err: unknown, message: string): Error {
     return err instanceof InvalidArgument ? err : new IOFail(`${message} in onedrive ${this.Name}`, err);
-  }
-
-  private notImplemented(method: string): never {
-    throw new MethodNotImplemented(`fs onedrive provider does not implement '${method}' yet`);
   }
 
   protected async doExists(path: string): Promise<boolean> {
@@ -555,20 +566,250 @@ export class fsOneDrive extends fs {
     }
   }
 
-  protected async doCopy(_path: string, _dest: string, _dstFs?: fs): Promise<void> {
-    return this.notImplemented('copy');
+  protected async doRm(path: string): Promise<void> {
+    if (path === '') {
+      throw new InvalidArgument(`fs onedrive ${this.Name} does not remove the drive root`, 'path');
+    }
+    await this.deleteItem(this.itemPath(path), `Cannot remove ${path}`);
   }
 
-  protected async doMove(_oldPath: string, _newPath: string, _dstFs?: fs): Promise<void> {
-    return this.notImplemented('move');
+  /** Deletes the item Graph finds at `itemPath`; a missing one is fine, one that no longer has the eTag `ifMatch` is not. */
+  protected async deleteItem(itemPath: string, failure: string, ifMatch?: string): Promise<void> {
+    const request = this.Client.api(itemPath);
+    if (ifMatch) {
+      request.header('If-Match', ifMatch);
+    }
+    try {
+      await request.delete();
+    } catch (err) {
+      if (isGraphStatus(err, 412)) {
+        throw new IOFail(`${failure}, it changed meanwhile in onedrive ${this.Name}`, err);
+      }
+      if (!isGraphStatus(err, 404)) {
+        throw this.ioError(err, failure);
+      }
+    }
   }
 
-  protected async doRename(_oldPath: string, _newPath: string): Promise<void> {
-    return this.notImplemented('rename');
+  protected async doCopy(path: string, dest: string, dstFs?: fs): Promise<void> {
+    if (dstFs && dstFs !== this) {
+      await this.transfer(path, dest, dstFs);
+      return;
+    }
+
+    const { source, existing } = await this.destinationState(path, dest);
+    if (existing?.id === source.id) {
+      throw new IOFail(`Cannot copy ${path} to ${dest}, they are the same item in onedrive ${this.Name}`);
+    }
+    const parent = await this.destinationParent(dest);
+    let response: Response;
+    try {
+      response = await this.Client.api(`${this.itemPath(path)}/copy`)
+        .query({ '@microsoft.graph.conflictBehavior': 'replace' })
+        .responseType(ResponseType.RAW)
+        .post({ parentReference: parent, name: basename(dest) });
+    } catch (err) {
+      throw this.ioError(err, `Cannot copy ${path} to ${dest}`);
+    }
+
+    const monitor = response.headers.get('Location');
+    if (response.status !== 202 || !monitor) {
+      throw new IOFail(`Cannot copy ${path} to ${dest} in onedrive ${this.Name}, Graph answered ${response.status}`);
+    }
+    await this.waitForOperation(monitor, `Cannot copy ${path} to ${dest}`);
   }
 
-  protected async doRm(_path: string): Promise<void> {
-    return this.notImplemented('rm');
+  protected async doMove(oldPath: string, newPath: string, dstFs?: fs): Promise<void> {
+    if (dstFs && dstFs !== this) {
+      const { eTag } = await this.transfer(oldPath, newPath, dstFs);
+      await this.deleteItem(this.itemPath(oldPath), `Cannot remove ${oldPath} after it was stored in ${dstFs.Name}`, eTag);
+      return;
+    }
+
+    const { source, existing } = await this.destinationState(oldPath, newPath);
+    const replaced = existing?.id === source.id ? undefined : existing;
+    const parent = await this.destinationParent(newPath);
+    const name = basename(newPath);
+    const failure = `Cannot move ${oldPath} to ${newPath}`;
+
+    // PATCH has no documented conflict behaviour, so the file in the way is renamed first and deleted only once the
+    // move is done: a failed move gives it its name back.
+    const aside = this.tmpname(extname(newPath));
+    try {
+      if (replaced) {
+        await this.patchItem(replaced.id, { name: aside }, failure, replaced.eTag);
+      }
+      await this.patchItem(source.id, { parentReference: { id: parent.id }, name }, failure, source.eTag);
+    } catch (err) {
+      if (!(await this.recoverMove(source.id, parent.id, newPath, aside, replaced?.id))) {
+        throw err;
+      }
+    }
+    if (replaced) {
+      // By path, not by id: another process may have moved the old file to a place of its own.
+      await this.deleteItem(this.itemPath(posix.join(posix.dirname(newPath), aside)), `Cannot remove the replaced file ${aside}`).catch((err: unknown) =>
+        this.Logger.warn({ error: err, aside, newPath }, 'Cannot remove ${aside}, the file that ${newPath} replaced'),
+      );
+    }
+  }
+
+  /**
+   * After a failed move: true when the source is at `newPath` anyway and only the answers got lost. Otherwise gives the
+   * file renamed to `aside` its name back, unless it was moved on or the name is taken.
+   */
+  protected async recoverMove(sourceId: string, parentId: string, newPath: string, aside: string, replacedId?: string): Promise<boolean> {
+    const name = basename(newPath);
+    const failure = `Cannot restore ${newPath}`;
+    try {
+      const source = await this.readItem(this.itemPathById(sourceId), 'id,name,parentReference', failure);
+      if (source?.name === name && source.parentReference?.id === parentId) {
+        return true;
+      }
+      const old = replacedId === undefined ? undefined : await this.readItem(this.itemPathById(replacedId), 'id,name,eTag', failure);
+      if (old?.name === aside) {
+        if (await this.getItem(newPath, 'id')) {
+          throw new IOFail(`${failure}, another item took the name in onedrive ${this.Name}`);
+        }
+        await this.patchItem(old.id, { name }, failure, old.eTag);
+      }
+    } catch (err) {
+      this.Logger.error({ error: err, aside, newPath }, 'Cannot clean up after the failed move to ${newPath}, a file it was to replace may be called ${aside} in the same folder');
+    }
+    return false;
+  }
+
+  /**
+   * Addresses the item by id, so a request whose answer was lost can be sent again. With `ifMatch` the repeated request
+   * is refused when the lost one was carried out, so the name and the parent tell whether the change is done.
+   */
+  protected async patchItem(id: string, change: { name: string; parentReference?: { id: string } }, failure: string, ifMatch?: string): Promise<void> {
+    for (let attempt = 0; ; attempt++) {
+      const request = this.Client.api(this.itemPathById(id));
+      if (ifMatch) {
+        request.header('If-Match', ifMatch);
+      }
+      try {
+        await request.patch(change);
+        return;
+      } catch (err) {
+        if (ifMatch && isGraphStatus(err, 412)) {
+          const item = await this.readItem(this.itemPathById(id), 'id,name,parentReference', failure);
+          if (item?.name === change.name && (!change.parentReference || item.parentReference?.id === change.parentReference.id)) {
+            return;
+          }
+          throw new IOFail(`${failure}, the ${change.parentReference ? 'source' : 'destination'} changed meanwhile in onedrive ${this.Name}`, err);
+        }
+        // The Graph client repeats 429, 503 and 504 itself; -1 is its status for a request without an answer.
+        if (attempt === MAX_RETRIES || ![-1, 500, 502].some((status) => isGraphStatus(err, status))) {
+          throw this.ioError(err, failure);
+        }
+      }
+      await delay(this.RetryDelay * 2 ** attempt);
+    }
+  }
+
+  /**
+   * The items at both ends of a copy or a move. Both have the same id when `dest` is the source itself: OneDrive ignores
+   * the case of names, so a rename from a.txt to A.txt finds a.txt there.
+   */
+  protected async destinationState(path: string, dest: string): Promise<{ source: IDriveItem; existing?: IDriveItem }> {
+    const source = await this.getItem(path, 'id,eTag');
+    if (!source) {
+      throw new IOFail(`Cannot copy or move ${path}, it does not exist in onedrive ${this.Name}`);
+    }
+    const existing = await this.getItem(dest, 'id,eTag,file');
+    if (existing && existing.id !== source.id && !existing.file) {
+      throw new IOFail(`Cannot replace ${dest}, it is not a file in onedrive ${this.Name}`);
+    }
+    return { source, existing };
+  }
+
+  protected async doRename(oldPath: string, newPath: string): Promise<void> {
+    await this.doMove(oldPath, newPath);
+  }
+
+  /** Stores the file at `dest` of another provider. Returns the source item as it was before the download. */
+  protected async transfer(path: string, dest: string, dstFs: fs): Promise<IDriveItem> {
+    const source = await this.getItem(path, STAT_FIELDS);
+    if (!source) {
+      throw new IOFail(`Cannot copy or move ${path}, it does not exist in onedrive ${this.Name}`);
+    }
+    if (await this.isSameItem(source, dest, dstFs)) {
+      throw new IOFail(`Cannot copy or move ${path} to ${dest} in ${dstFs.Name}, they are the same item in onedrive ${this.Name}`);
+    }
+
+    const local = await this.doDownload(path);
+    try {
+      await dstFs.upload(local, dest);
+    } finally {
+      await this.TempFs.rm(local);
+    }
+    return source;
+  }
+
+  /** Another provider entry, or a wrapper around this one, can lead to the item that is copied. */
+  protected async isSameItem(source: IDriveItem, dest: string, dstFs: fs): Promise<boolean> {
+    let backend: fs | undefined = dstFs;
+    while (backend instanceof fsWrapper) {
+      backend = backend.Backend;
+    }
+    // dstFs is asked, not its backend: a wrapper may map paths.
+    if (!(backend instanceof fsOneDrive) || !(await dstFs.exists(dest))) {
+      return false;
+    }
+    const { AdditionalData: existing } = await dstFs.stat(dest);
+    return isDriveItem(existing) && existing.id === source.id && existing.parentReference?.driveId === source.parentReference?.driveId;
+  }
+
+  /** Creates the parent folders of `dest` and returns the parent as the itemReference copy and move expect. */
+  protected async destinationParent(dest: string): Promise<{ driveId: string; id: string }> {
+    const parentPath = posix.dirname(dest) === '.' ? '' : posix.dirname(dest);
+    let parent = await this.getItem(parentPath, 'id,folder');
+    if (!parent) {
+      await this.doMkdir(parentPath);
+      parent = await this.getItem(parentPath, 'id,folder');
+    }
+    if (!parent?.folder) {
+      throw new IOFail(`Cannot reach the folder ${parentPath} in onedrive ${this.Name}`);
+    }
+    return { driveId: await this.driveId(), id: parent.id };
+  }
+
+  protected async driveId(): Promise<string> {
+    if (!this.DriveId) {
+      try {
+        const drive: { id: string } = await this.Client.api(this.driveRoot()).select('id').get();
+        this.DriveId = drive.id;
+      } catch (err) {
+        throw this.ioError(err, 'Cannot read the drive');
+      }
+    }
+    return this.DriveId;
+  }
+
+  /** Polls a long-running action until it completes. */
+  protected async waitForOperation(monitorUrl: string, failure: string): Promise<void> {
+    const deadline = Date.now() + this.CopyTimeout;
+    while (Date.now() < deadline) {
+      const { response } = await this.fetchPreauthenticated(monitorUrl, { redirect: 'manual' });
+      // A finished action may answer 303 to the new item instead of a status body.
+      if (response.status === 303) {
+        return;
+      }
+      if (!response.ok) {
+        throw new IOFail(`${failure} in onedrive ${this.Name}, the monitor answered ${response.status}`);
+      }
+
+      const operation: { status: string; error?: { code?: string; message?: string } } = await response.json();
+      if (operation.status === 'completed') {
+        return;
+      }
+      if (operation.status === 'failed') {
+        throw new IOFail(`${failure} in onedrive ${this.Name}: ${operation.error?.code ?? operation.error?.message ?? 'failed'}`);
+      }
+      await delay(this.CopyPollInterval);
+    }
+    throw new IOFail(`${failure} in onedrive ${this.Name}, the copy did not finish in ${this.CopyTimeout / 1000} s`);
   }
 
   public tmppath(): string {

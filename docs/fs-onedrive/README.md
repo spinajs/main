@@ -2,7 +2,7 @@
 
 A Microsoft OneDrive / SharePoint file provider for `@spinajs/fs`. `fsOneDrive` authenticates against Microsoft Entra ID with a client secret and builds a Microsoft Graph client at boot.
 
-It reads and writes files on the configured drive: every read operation, `write`, `upload`, `writeStream`, `append` and `mkdir` work. `copy`, `move`, `rename` and `rm` still throw `MethodNotImplemented`; implement the ones you need in a subclass (see [Extending the provider](02-extending-the-provider.md)).
+It implements the file operations of `@spinajs/fs` on one drive: reading, writing, uploads of any size, listing, copying, moving and removing. Three things are not supported, because a drive has no local paths and its links cannot be limited as asked: `tmppath()`, `resolvePath()` (so `unzip()` onto a OneDrive provider fails too) and `signedUrl()`. They throw `MethodNotImplemented`.
 
 ## Install
 
@@ -14,7 +14,7 @@ npm install @spinajs/fs-onedrive
 
 | Feature | What it does |
 | --- | --- |
-| [OneDrive provider](01-onedrive-provider.md) | `fsOneDrive`: provider configuration, the boot flow that creates the Graph client, the file operations, upload sessions, and what is not implemented yet |
+| [OneDrive provider](01-onedrive-provider.md) | `fsOneDrive`: provider configuration, the boot flow that creates the Graph client, what every file operation does on OneDrive, upload sessions, and what is not supported |
 | [Extending the provider](02-extending-the-provider.md) | Subclass `fsOneDrive` to change how an operation works, change the Graph endpoint or token, and select the subclass from config |
 
 Task-first guides: [Recipes](recipes/README.md).
@@ -49,18 +49,18 @@ export const config = {
   },
 };
 
-export async function archiveContract(name: string, content: Buffer): Promise<string[]> {
+export async function archiveContract(name: string, content: Buffer): Promise<Buffer> {
   await DI.resolve(fsService);
 
   const drive = getFs('onedrive');
   await drive.write(`contracts/${name}`, content);
-  return drive.list('contracts');
+  return (await drive.read(`contracts/${name}`)) as Buffer;
 }
 ```
 
 ## Related packages
 
 - [`@spinajs/fs`](../fs/README.md): the `fs` base class, `fsService` that creates providers from `fs.providers`, `getFs()`, `@FileSystem()` and `FsMiddleware`.
-- [`@spinajs/fs-s3`](../fs-s3/README.md): a complete remote provider; read it as a reference when implementing operations in a subclass.
-- `@spinajs/exceptions`: `IOFail`, thrown when a Graph call fails, `ResourceDuplicated`, thrown when an exclusive write finds the file, and `MethodNotImplemented`, thrown by the operations that are not implemented.
+- [`@spinajs/fs-s3`](../fs-s3/README.md): the Amazon S3 provider behind the same `fs` API.
+- `@spinajs/exceptions`: `IOFail`, thrown when a Graph call fails, `ResourceDuplicated`, thrown when an exclusive write finds the file, and `MethodNotImplemented`, thrown by the operations OneDrive cannot offer.
 - `@spinajs/configuration`: loads the provider entries from `fs.providers`.

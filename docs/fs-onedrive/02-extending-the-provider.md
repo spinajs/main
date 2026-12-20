@@ -2,7 +2,7 @@
 
 `fsOneDrive` handles configuration, credentials, the Graph client and the file operations. Subclass it to address another drive root, to change how an operation works, or to point the client at another Graph cloud, and select the subclass with the `service` key of the provider entry.
 
-Use this when the inherited behaviour does not fit. The hooks of `copy`, `move`, `rename` and `rm` throw `MethodNotImplemented` until you implement them; the others are inherited.
+Use this when the inherited behaviour does not fit. Every `doX` hook is implemented; override the ones you want to change.
 
 ## How it works
 
@@ -36,11 +36,21 @@ What a subclass can override:
 
 | Member | Override to |
 | --- | --- |
-| `doWrite`, `doWriteStream`, `doAppend`, `doUpload`, `doMkdir`, `doRead`, `doReadStream`, `doDownload`, `doExists`, `doDirExists`, `doIsDir`, `doHasEntries`, `doStat`, `doList`, `doHash`, `doMetadata`, `doZip`, `doUnzip` | Implemented; override one to change its behaviour |
-| `doRm`, `doRename`, `doCopy`, `doMove` | Manage items. Not implemented in the base class |
+| `doRead`, `doReadStream`, `doDownload`, `doExists`, `doDirExists`, `doIsDir`, `doHasEntries`, `doStat`, `doList`, `doHash`, `doMetadata` | Change how files are read and looked up |
+| `doWrite`, `doWriteStream`, `doAppend`, `doUpload`, `doMkdir`, `doCopy`, `doMove`, `doRename`, `doRm` | Change how the drive is changed |
+| `doZip`, `doUnzip` | Change how archives are made and extracted |
 | `doSignedUrl` | Optional; return a sharing link. Without it `signedUrl()` throws `MethodNotImplemented` |
 | `driveRoot` | Address another drive root, such as `/users/{id}/drive`; `itemPath()` builds on it |
 | `resolve` | Change how the Graph client or credential is built |
+
+Helpers the hooks are built from, for your own hooks:
+
+| Helper | What it does |
+| --- | --- |
+| `driveRoot()`, `itemPath(path)` | Graph path of the drive and of an item, with every segment encoded |
+| `getItem(path, select)` | The drive item, or `undefined` when Graph answers 404 |
+| `store(path, source, exclusive, ifMatch?)` | Stores content with one `PUT` or an upload session |
+| `waitForOperation(monitorUrl, failure)` | Waits for a Graph action that runs in the background, such as a copy |
 
 ### Change how an operation works
 
@@ -243,4 +253,4 @@ export class InvoiceArchiver {
 
 - [OneDrive provider](01-onedrive-provider.md): configuration keys and the boot flow the subclass inherits.
 - [`@spinajs/fs`](../fs/README.md): the full `fs` contract, `fsService`, [`FsMiddleware`](../fs/07-middlewares.md) and the temp provider.
-- [`@spinajs/fs-s3`](../fs-s3/README.md): a complete remote provider to model the remaining operations on.
+- [`@spinajs/fs-s3`](../fs-s3/README.md): another remote provider on the same hooks.

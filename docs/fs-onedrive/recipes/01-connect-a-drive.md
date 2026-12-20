@@ -97,16 +97,16 @@ const config = {
 export default config;
 ```
 
-4. Import the subclass module before `fsService` resolves, then ask for a drive by name. Reading and writing are inherited from `fsOneDrive`; `copy()`, `move()`, `rename()` and `rm()` still reject with `MethodNotImplemented`. For files too large for memory see recipe [02](02-large-files.md).
+4. Import the subclass module before `fsService` resolves, then ask for a drive by name. The file operations are inherited from `fsOneDrive`. For files too large for memory see recipe [02](02-large-files.md).
 
 ```ts sample
 import { DI } from '@spinajs/di';
-import { fs, fsService, getFs } from '@spinajs/fs';
+import { fsService, getFs } from '@spinajs/fs';
 
-export async function openContracts(): Promise<fs> {
+export async function listContracts(): Promise<string[]> {
   // Rejects when a drive entry has a wrong secret, a missing permission or an unknown drive.
   await DI.resolve(fsService);
-  return getFs('contracts');
+  return getFs('contracts').list('/');
 }
 ```
 

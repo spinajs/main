@@ -2,7 +2,7 @@
 
 `fsOneDrive` is an `fs` provider that connects to Microsoft Graph with a client-secret credential. Configure it as an entry in `fs.providers` and resolve it by name like any other provider.
 
-It is a work in progress: it reads and writes files, but `copy()`, `move()`, `rename()` and `rm()` throw `MethodNotImplemented`.
+It implements the whole `fs` contract except `tmppath()`, `resolvePath()` and `signedUrl()`: see [Operations](#operations).
 
 ## How it works
 
@@ -15,7 +15,7 @@ It is a work in progress: it reads and writes files, but `copy()`, `move()`, `re
    `TempFs` is not set in `resolve()`: it is looked up lazily from `fs-temp` when first used.
 4. `fsService` publishes the instance itself under its `name`. Nothing wraps it.
 5. Callers get it through `getFs('<name>')`, `@FileSystem('<name>')` or `DI.resolve('__file_provider__', ['<name>'])`.
-6. Any file operation on the instance first runs the registered [middlewares](../fs/07-middlewares.md), then reaches a `doX` hook. The hook calls Graph on the item's path, `/drives/{drive}/root:/{path}:`; the hooks of `copy`, `move`, `rename` and `rm` throw `MethodNotImplemented` with the message `fs onedrive provider does not implement '<method>' yet`. The probes that middlewares run (`ctx.exists()`, `ctx.isDir()`, `ctx.hasEntries()`) are read operations and work.
+6. Any file operation on the instance first runs the registered [middlewares](../fs/07-middlewares.md), then reaches a `doX` hook. The hook calls Graph on the item's path, `/drives/{drive}/root:/{path}:`. The probes that middlewares run (`ctx.exists()`, `ctx.isDir()`, `ctx.hasEntries()`) are answered by Graph too.
 
 Boot fails when:
 
@@ -58,7 +58,7 @@ Each OneDrive provider is one entry in `fs.providers`. `IOnedriveConfig` types t
 | `fs.onedrive.aad_endpoint` | `string` | `'https://login.microsoftonline.com/'` | URL | Authority host of the credential |
 | `fs.onedrive.graph_endpoint` | `string` | `'https://graph.microsoft.com/'` | URL | Graph host; requests go to this URL plus `v1.0`, and the token is sent to its host, only over `https`: requests to an `http` URL carry no token. The token scope stays `GRAPH_SCOPE` |
 
-`download()`, `metadata()`, `zip()`, `unzip()`, `writeStream()` and `append()` stage files in a temp provider named exactly `fs-temp`. The name is hard-coded, but it is resolved on first use, so config order does not matter.
+`download()`, `metadata()`, `zip()`, `unzip()`, `writeStream()`, `append()`, and a `copy()` or `move()` to another provider, stage files in a temp provider named exactly `fs-temp`. The name is hard-coded, but it is resolved on first use, so config order does not matter.
 
 ```ts
 export default {
@@ -86,7 +86,7 @@ The provider requests the `https://graph.microsoft.com/.default` scope unless a 
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `fsOneDrive` | Registered under the `fs` key (`@Injectable('fs')`) at import; `@PerInstanceCheck()`: one instance per `name` | `fsOneDrive` (reads and writes; no `copy`, `move`, `rename`, `rm`) | Other `fs` providers: `fsNative`, `fsTemp` (`@spinajs/fs`), `fsS3`, `fsFTP` | Subclass it, decorate the subclass with `@Injectable('fs')` and `@PerInstanceCheck()`, set `service` to the subclass name. See [Extending the provider](02-extending-the-provider.md) |
+| `fsOneDrive` | Registered under the `fs` key (`@Injectable('fs')`) at import; `@PerInstanceCheck()`: one instance per `name` | `fsOneDrive` | Other `fs` providers: `fsNative`, `fsTemp` (`@spinajs/fs`), `fsS3`, `fsFTP` | Subclass it, decorate the subclass with `@Injectable('fs')` and `@PerInstanceCheck()`, set `service` to the subclass name. See [Extending the provider](02-extending-the-provider.md) |
 | Graph client and credential | Protected fields `Client` and `OneDriveCredentials`, built in `fsOneDrive.resolve()`; not in DI | `Client.initWithMiddleware()` with a `ClientSecretCredential` | none shipped | Override `resolve()`, call `super.resolve()`, then replace `this.Client`. See [Change the Graph cloud or token](02-extending-the-provider.md#change-the-graph-cloud-or-token) |
 | `FsMiddleware` | `Array.ofType(FsMiddleware)`, resolved on every top-level action | none | `AuthzFsMiddleware` and any registered middleware | Defined in [`@spinajs/fs`](../fs/07-middlewares.md); applies to `fsOneDrive` like to any provider |
 
@@ -105,7 +105,9 @@ Members a subclass can use:
 | `itemPath(path)` | `string` | Graph path of an item, `/drives/{drive}/root:/{path}:`; encodes each segment, so `#` and `?` stay in the name |
 | `fsOneDrive.GRAPH_SCOPE` | `string` | `'https://graph.microsoft.com/.default'`; a subclass redeclares it to request another scope |
 
-## Read operations
+## Operations
+
+### Reading
 
 | Method | Behaviour |
 | --- | --- |
@@ -121,7 +123,7 @@ Members a subclass can use:
 | `zip` | Downloads the sources to `fs-temp` and archives them there. The archive lands on `dstFs`, by default `fs-temp` |
 | `unzip` | Downloads the archive to `fs-temp` and extracts it onto `dstFs`, by default `fs-temp` |
 
-## Write operations
+### Writing
 
 | Method | Behaviour |
 | --- | --- |
@@ -130,6 +132,26 @@ Members a subclass can use:
 | `writeStream` | Returns a stream that is staged in `fs-temp`. On end the staged file is uploaded as by `upload()` and removed. `exclusive` is honoured; `contentType` and `metadata` are ignored |
 | `append` | Downloads the file, appends to the local copy and uploads it. A change made by someone else before the upload starts rejects with `IOFail` instead of being overwritten. A missing file is created; when two appends create it at the same time, the second one adds to the file of the first |
 | `mkdir` | Creates every missing folder of the path. An existing folder is fine; a file in the way rejects with `IOFail` |
+
+### Copying, moving and removing
+
+| Method | Behaviour |
+| --- | --- |
+| `copy` | Asks Graph to copy the item and waits until the copy is done, up to 10 minutes. Creates the parent folders and replaces an existing file. A missing source, an item in the way that is not a file (a folder, a OneNote notebook), or the source itself as destination rejects with `IOFail` |
+| `move`, `rename` | Changes the parent and the name of the item. Creates the parent folders and replaces an existing file, never a folder or another kind of item. A missing source or such an item in the way rejects with `IOFail` and leaves the destination as it was. A rename that changes only the case of a name works |
+| `copy`, `move` to another provider | Downloads the file to `fs-temp`, uploads it to the other provider and removes the copy; `move` then removes the source, unless it changed meanwhile: then `move` rejects with `IOFail` and both files stay. When the other provider leads to the same item, also through a wrapper or under another case of the name, both reject with `IOFail` before they upload |
+| `rm` | Deletes a file, or a folder with everything in it. A missing item is fine. The drive root (`''`) is refused with `InvalidArgument` |
+
+### Not supported
+
+| Method | Behaviour |
+| --- | --- |
+| `tmppath` | Throws `MethodNotImplemented`: the drive has no local temp paths. Use the `fs-temp` provider |
+| `resolvePath` | Throws `MethodNotImplemented`: the drive has no local paths. A `fs-path://` config value for this provider stays `null` |
+| `signedUrl`, `getSignedUrl` | Reject with `MethodNotImplemented` |
+| `unzip` onto a OneDrive provider | Rejects with `MethodNotImplemented`, because it needs a local destination path |
+
+`zip()` onto a OneDrive provider works, but the `asFilePath()`, `asStream()` and `asBase64()` of its result expect a local file. Read the archive with `zip.fs.readStream()`.
 
 ### How upload works
 
@@ -161,9 +183,12 @@ sequenceDiagram
 
 - `writeStream()` emits `'close'` once the file is stored and `'error'` when the write failed, also after `'finish'`. Wait for `'close'` or `'error'`. A stream you end with `destroy()` without an error stores nothing and emits neither of them.
 - `append()` is guarded only until its upload session is created. A change made while the bytes are sent is overwritten, so of several appends that run at the same time some can be lost although all of them resolve. Let one process append at a time when every line counts.
-- The hooks behind `rm`, `copy`, `move` and `rename` throw `MethodNotImplemented`; the promise of the public method rejects with it.
-- `tmppath()` and `resolvePath()` are not supported: the drive has no local paths, so both throw `MethodNotImplemented`. Use the `fs-temp` provider.
-- `signedUrl()` and `getSignedUrl()` are not supported and reject with `MethodNotImplemented`.
+- `move()` onto an existing file is not atomic. The file in the way is renamed aside first, then the source is moved, then the old file is deleted; for a moment the destination does not exist. A request whose answer was lost is sent again up to 3 times.
+- When the file in the way is changed, renamed or moved before it is renamed aside, `move()` rejects with `IOFail` and changes nothing. When another app moves it away later, for example into an archive folder, it stays there and is not deleted.
+- When the source is changed, renamed or moved by someone else before Graph carries out the `move()`, it rejects with `IOFail`. So of two `move()` calls that take one source to different places at the same time, only one resolves. With the same target path both can resolve, so give each worker its own folder when a move claims a job.
+- When a `move()` fails, the provider reads both files again. If the source is already at its new place, the move counts as done. Otherwise the old file gets its name back, unless another file took that name.
+- After a longer outage of Graph in the middle of a `move()`, two results are possible that the provider cannot repair. The old file may stay in the same folder under a `<uuid><ext>` name; an error with that name is logged. And a move that Graph carried out may be reported as failed, so check the destination before you repeat it. A process killed in the middle also leaves the old file under the `<uuid><ext>` name, without a log entry.
+- Two `move()` calls that run at the same time to one free name rely on Graph to refuse the second, because the name is taken. Microsoft's pages do not document what Graph does there. To create a lock file, use an `exclusive` upload.
 - `list()` returns the names of the children, not full paths, like `fsNative`.
 - A missing item makes `exists()`, `dirExists()`, `isDir()` and `hasEntries()` return `false`. Every other failed Graph call rejects with `IOFail`.
 - The temp provider name `fs-temp` is hard-coded and resolved lazily on first `TempFs` access; a missing provider throws `ResolveException` then, not at boot.
@@ -175,7 +200,6 @@ sequenceDiagram
 - Keep `clientSecret` out of config files: read it from `process.env` in the config entry.
 - Declare an `fs-temp` provider with room for the largest file: `writeStream()`, `append()`, `download()`, `metadata()`, `zip()` and `unzip()` use it.
 - Give each drive its own entry and `name`; `@PerInstanceCheck()` keeps one Graph client per name.
-- Check for `MethodNotImplemented` in code that accepts any `fs` provider, until the operations you call are implemented.
 
 
 ## Examples
