@@ -228,12 +228,6 @@ export class AccountStanding {
 export abstract class AccountGuard {
   /** `kept`: the target's GLOBAL roles that a role replacement leaves in place. */
   abstract assertCanDemote(actor: Principal, target: User, kept: readonly string[]): Promise<void>;
-
-  /**
-   * @deprecated Removed in 3.x (D17): AccountDisableHook judges deactivate, ban and delete. Declared so that an
-   * override fails to compile instead of never being called.
-   */
-  declare readonly assertCanDisable?: never;
 }
 
 /** Forbidden with the reason of {@link AccountStanding.demoteRefusal}. */
