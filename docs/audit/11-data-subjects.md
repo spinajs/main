@@ -97,7 +97,7 @@ The trail's own `omit`, `mask` and `hash` lists decide what `data_subject` holds
 
 An `omit`, `mask` or `hash` given on one `record()` call is not known to the trail: events written that way are not found.
 
-`aboutUnavailable(trailConfig(name))` tells at boot whether `about` would refuse a trail, and why ([Can this trail be read by data subject?](02-reading-the-trail.md#can-this-trail-be-read-by-data-subject)).
+`aboutUnavailable(trailConfig(name))` tells why `about` would refuse a trail for one of these reasons, without reading it; a boot check follows it with one small read ([Can this trail be read by data subject?](02-reading-the-trail.md#can-this-trail-be-read-by-data-subject)).
 
 ### Table trails
 

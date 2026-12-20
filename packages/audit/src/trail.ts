@@ -65,7 +65,10 @@ export async function listAudit(config: TrailConfig, operation: string, by: Pick
   return belowSeq(config, reader, query.beforeSeq, await reader.list(config, { ...query, ...by, order: query.order === 'desc' ? 'desc' : 'asc', limit }));
 }
 
-/** Why `about` would refuse trail `config` before it reads anything; undefined when it can read it by data subject. */
+/**
+ * Why `about` would refuse trail `config` before it asks the trail's reader; undefined when it would ask it. What the
+ * reader itself refuses, such as an unknown `connection` or `archiveConnection`, shows only on the first read.
+ */
 export async function aboutUnavailable(config: TrailConfig, container: IContainer = DI.RootContainer): Promise<string | undefined> {
   try {
     dataSubjectLookup(config, 'probe:0', container);

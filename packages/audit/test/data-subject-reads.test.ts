@@ -449,13 +449,20 @@ describe('audit().trail data subjects', function () {
       await expect(aboutUnavailable(trailConfig('broken'))).to.be.rejectedWith('the reader cannot be built');
     });
 
-    it('looks the store up in the container it is given', async () => {
-      await boot();
-      class MissingStore extends MemoryAuditStore {}
-      const child = DI.child();
-      child.register(MissingStore).as(AuditStore);
-      expect(await aboutUnavailable(trailConfig('nostore', child), child)).to.eq(undefined);
-      expect(await aboutUnavailable(trailConfig('nostore'))).to.match(/names the store "MissingStore"/);
+    it('looks the hash secret and the store up in the container it is given', async () => {
+      class OwnStore extends MemoryAuditStore {}
+      app = await createTestApp({
+        scope: 'child',
+        bootstrap: false,
+        config: { logger: SILENT, audit: { hashKey: { secret: SECRET }, trails: { own: { store: 'OwnStore', hash: ['dataSubject'] } } } },
+        register: (container) => {
+          container.register(OwnStore).as(AuditStore);
+        },
+      });
+      const config = trailConfig('own', app.container);
+      expect(await aboutUnavailable(config, app.container)).to.eq(undefined);
+      expect(await aboutUnavailable(config)).to.match(/audit\.hashKey\.secret/);
+      expect(await aboutUnavailable({ ...config, hash: [] })).to.match(/names the store "OwnStore"/);
     });
   });
 });
