@@ -1,5 +1,6 @@
 import type { GraphClient, GraphPage } from '../client.js';
 import { graphId, graphSiteId } from '../ids.js';
+import { pageSize } from '../paging.js';
 import { GRAPH_SCOPES } from '../scopes.js';
 
 /** The members of a Graph listItem this package reads; Graph answers more. */
@@ -21,7 +22,7 @@ export class GraphLists {
     const res = await this.c.json<{ value: ListItem[]; '@odata.nextLink'?: string }>({
       method: 'GET',
       scopes: GRAPH_SCOPES.sitesRead,
-      ...(page.next ? { path: this.c.nextLink(page.next, collection) } : { path: collection, query: { $expand: 'fields', ...(page.top ? { $top: String(Math.min(Math.max(Math.trunc(page.top), 1), 999)) } : {}) } }),
+      ...(page.next ? { path: this.c.nextLink(page.next, collection) } : { path: collection, query: { $expand: 'fields', ...(page.top ? { $top: pageSize(page.top) } : {}) } }),
     });
     return { items: res.value, next: res['@odata.nextLink'] ?? null };
   }

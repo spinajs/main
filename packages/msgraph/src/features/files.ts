@@ -4,6 +4,7 @@ import type { GraphClient, GraphPage, GraphRequest } from '../client.js';
 import { errorCode } from '../error-code.js';
 import type { GraphErrorBody } from '../error-code.js';
 import { GraphError, GraphNotFound, GraphTooLarge } from '../errors.js';
+import { pageSize } from '../paging.js';
 import { drivePath, parentAndName, parentReferencePath } from '../paths.js';
 import type { DriveRef } from '../paths.js';
 import { GRAPH_SCOPES } from '../scopes.js';
@@ -44,7 +45,7 @@ export class GraphFiles {
     const res = await this.c.json<{ value: DriveItem[]; '@odata.nextLink'?: string }>({
       method: 'GET',
       scopes: this.read(drive),
-      ...(page.next ? { path: this.c.nextLink(page.next, collection) } : { path: collection, ...(page.top ? { query: { $top: top(page.top) } } : {}) }),
+      ...(page.next ? { path: this.c.nextLink(page.next, collection) } : { path: collection, ...(page.top ? { query: { $top: pageSize(page.top) } } : {}) }),
     });
     return { items: res.value, next: res['@odata.nextLink'] ?? null };
   }
@@ -158,10 +159,6 @@ function nextStart(state: SessionAnswer | undefined, size: number): number | und
   const start = Number(range[1]);
   const last = range[2] === undefined ? size - 1 : Number(range[2]);
   return start <= last && last < size ? start : undefined;
-}
-
-function top(n: number): string {
-  return String(Math.min(Math.max(Math.trunc(n), 1), 999));
 }
 
 /** `drivePath` of a file or folder; refuses the drive root. */
