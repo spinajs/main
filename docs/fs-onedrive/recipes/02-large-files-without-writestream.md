@@ -39,15 +39,9 @@ const SINGLE_PUT_LIMIT = 4 * 1024 * 1024;
 @Injectable('fs')
 @PerInstanceCheck()
 export class fsOneDriveTransfer extends fsOneDrive {
-  protected item(path: string): string {
-    const clean = path.replace(/^\/+|\/+$/g, '');
-    const root = `/drives/${this.Options.drive}/root`;
-    return clean ? `${root}:/${clean.split('/').map(encodeURIComponent).join('/')}:` : root;
-  }
-
   protected async doExists(path: string): Promise<boolean> {
     try {
-      await this.Client.api(this.item(path)).select('id').get();
+      await this.Client.api(this.itemPath(path)).select('id').get();
       return true;
     } catch (err) {
       if (err instanceof GraphError && err.statusCode === 404) {
@@ -64,11 +58,11 @@ export class fsOneDriveTransfer extends fsOneDrive {
 
     const { size } = await stat(srcPath);
     if (size <= SINGLE_PUT_LIMIT) {
-      await this.Client.api(`${this.item(destPath)}/content`).put(await readFile(srcPath));
+      await this.Client.api(`${this.itemPath(destPath)}/content`).put(await readFile(srcPath));
       return;
     }
 
-    const session = await LargeFileUploadTask.createUploadSession(this.Client, `${this.item(destPath)}/createUploadSession`, {
+    const session = await LargeFileUploadTask.createUploadSession(this.Client, `${this.itemPath(destPath)}/createUploadSession`, {
       item: { '@microsoft.graph.conflictBehavior': options?.exclusive ? 'fail' : 'replace' },
     });
     const file = new StreamUpload(createReadStream(srcPath), basename(destPath), size);
@@ -77,7 +71,7 @@ export class fsOneDriveTransfer extends fsOneDrive {
 
   protected async doReadStream(path: string, encoding?: BufferEncoding): Promise<NodeJS.ReadableStream> {
     // The Graph client calls the global fetch, so the body is a web stream, not a Node stream.
-    const body: ReadableStream<Uint8Array> = await this.Client.api(`${this.item(path)}/content`).responseType(ResponseType.STREAM).get();
+    const body: ReadableStream<Uint8Array> = await this.Client.api(`${this.itemPath(path)}/content`).responseType(ResponseType.STREAM).get();
     const stream = Readable.fromWeb(body);
     return encoding ? stream.setEncoding(encoding) : stream;
   }
@@ -176,7 +170,7 @@ const task = new LargeFileUploadTask(this.Client, file, session, {
 
 - **Small content from memory.** For JSON or CSV built in code, implement `doWrite()` with a single `PUT`, as in [Extending the provider](../02-extending-the-provider.md#onedrive-provider-implement-file-operations), and call `write()` instead of staging a file.
 - **Cap and hash the body while staging.** Put `ByteLimitStream` and `DigestStream` from `@spinajs/fs` between the body and the temp write stream: see [Store an upload with a size cap, a checksum and a type check](../../fs/recipes/02-store-an-upload.md).
-- **A per-user OneDrive.** Build `item()` on `/users/{user}/drive/root` instead of `/drives/{drive}/root`, as `driveRoot()` does in [recipe 01](01-connect-a-drive.md).
+- **A per-user OneDrive.** Override `driveRoot()` to return `/users/{user}/drive`, as in [recipe 01](01-connect-a-drive.md); `itemPath()` builds on it.
 
 ## Pitfalls
 
@@ -184,7 +178,7 @@ const task = new LargeFileUploadTask(this.Client, file, session, {
 - **`exclusive` on small files is a check, then a write.** Two uploads of the same key at the same moment can both pass the check, and the second `PUT` overwrites the first. Use keys that cannot collide (ids, `tmpname()`) when that matters.
 - **Treating the stream as a Node stream without converting it.** `ResponseType.STREAM` returns the fetch body. `Readable.fromWeb()` makes it a Node stream for `pipeline()` and `setEncoding()`.
 - **Leaving downloads behind.** `download()` copies the whole file into `fs-temp`. Remove it when done, and turn on the temp provider's cleanup for the files a crash leaves.
-- **Building item paths with `encodeURI()`.** It leaves `#` and `?` as they are, so the request for `Invoice #12.pdf` loses everything from `#` on. Encode each segment with `encodeURIComponent()`, as `item()` does, and pass plain paths to `upload()`.
+- **Building item paths with `encodeURI()`.** It leaves `#` and `?` as they are, so the request for `Invoice #12.pdf` loses everything from `#` on. Use the inherited `itemPath()`, which encodes each segment, and pass plain paths to `upload()`.
 
 ## See also
 

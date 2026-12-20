@@ -57,7 +57,7 @@ export class fsGraphDrive extends fsOneDrive {
   }
 
   protected driveRoot(): string {
-    return this.Options.user ? `/users/${encodeURIComponent(this.Options.user)}/drive` : `/drives/${this.Options.drive}`;
+    return this.Options.user ? `/users/${encodeURIComponent(this.Options.user)}/drive` : super.driveRoot();
   }
 }
 ```
@@ -123,14 +123,14 @@ The configuration keys, the boot flow and the members a subclass can use are in 
 ## Variations
 
 - **Do not block the boot on Graph.** Catch the error in `resolve()` and log it with `this.Logger.error(...)`. The app starts while Graph is down, and the first file call fails instead.
-- **A national cloud.** The config section `fs.onedrive` (`aad_endpoint`, `graph_endpoint`) moves the sign-in host and the Graph host of every OneDrive provider in the app, but the token scope stays `https://graph.microsoft.com/.default`. `GRAPH_SCOPE` is typed as that literal, so a TypeScript subclass cannot redeclare it. Override `resolve()` and replace `this.Client` with one that asks for the cloud's scope: see [Change the Graph cloud or token](../02-extending-the-provider.md#change-the-graph-cloud-or-token). That also lets providers of one app use different clouds.
+- **A national cloud.** The config section `fs.onedrive` (`aad_endpoint`, `graph_endpoint`) moves the sign-in host and the Graph host of every OneDrive provider in the app, but the token scope stays `https://graph.microsoft.com/.default` until your subclass redeclares `GRAPH_SCOPE`: see [Change the Graph cloud or token](../02-extending-the-provider.md#change-the-graph-cloud-or-token), which also shows how providers of one app use different clouds.
 - **Secrets from a vault.** Instead of environment variables, resolve `clientSecret` through a configuration protocol: see [Keep secrets out of config files](../../configuration/recipes/03-keep-secrets-out-of-files.md).
 - **Log Graph traffic.** `debug: true` on an entry turns on `debugLogging` of the Graph client for that provider.
 
 ## Pitfalls
 
 - **Delegated permissions do not work.** The provider signs in as the app, with no user. Permissions of type "Delegated" and paths under `/me` fail; use application permissions and `/users/{user}/drive`.
-- **`drive` alone does nothing in `fsOneDrive`.** The base class stores it but never reads it. Your subclass builds paths from it, as `driveRoot()` does.
+- **Building item paths from `drive` by hand.** `driveRoot()` and `itemPath()` are inherited. Override `driveRoot()`, as `fsGraphDrive` does, to use `/users/{user}/drive`; `itemPath()` follows it.
 - **Forgetting the decorators on the subclass.** Without `@Injectable('fs')` boot fails with `ResolveException: Type fsGraphDrive not registered`. Without `@PerInstanceCheck()` the two entries above share one instance and one set of options.
 - **Secrets in committed files.** Never write a tenant id, client id or secret into a config file in the repository; the entries above only read the environment.
 - **`fs-temp` is looked up on first use.** A subclass that stages files in `TempFs` without an `fs-temp` provider fails with `ResolveException` at that call, not at boot.

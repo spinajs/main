@@ -22,7 +22,7 @@ The subclass reads the same keys as `fsOneDrive` ([OneDrive provider: Configurat
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `fs.providers[].service` | `string` | none | class name of your subclass | Selects the subclass for this entry |
-| `fs.providers[].drive` | `string` | none | Graph drive id | Not used by `fsOneDrive`; the subclass builds `/drives/{drive}/...` paths from it |
+| `fs.providers[].drive` | `string` | none | Graph drive id | `driveRoot()` and `itemPath()` build `/drives/{drive}/...` paths from it |
 | `fs.providers[].<your key>` | any | none | any | Extra keys land in `Options`; extend `IOnedriveConfig` to type them |
 
 ## Services and extension points
@@ -30,7 +30,7 @@ The subclass reads the same keys as `fsOneDrive` ([OneDrive provider: Configurat
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | `fsOneDrive` subclass | `fs` key, registered by `@Injectable('fs')` at import; `@PerInstanceCheck()` keyed on `name` | `fsOneDrive` | Any `fs` provider | Override the protected `doX` hooks you need; select with `service: '<ClassName>'` |
-| Graph connection in `resolve()` | Protected fields `Client`, `OneDriveCredentials`, `TempFs` | `ClientSecretCredential` + `Client.initWithMiddleware()` against `https://graph.microsoft.com/` | none shipped | Override `resolve()`, call `super.resolve()`, reassign `this.Client` |
+| Graph connection in `resolve()` | Protected fields `Client`, `OneDriveCredentials`, `TempFs` | `ClientSecretCredential` + `Client.initWithMiddleware()` against `fs.onedrive.graph_endpoint` | none shipped | Override `resolve()`, call `super.resolve()`, reassign `this.Client` |
 
 What a subclass can override:
 
@@ -42,6 +42,7 @@ What a subclass can override:
 | `doDownload`, `doUpload` | Move files between the local disk and the drive; `TempFs` is the staging area for `doDownload`. `doUpload` receives `options.exclusive` |
 | `resolvePath`, `tmppath`, `doZip`, `doUnzip` | Required by `hash()`, `metadata()` and the zip helpers of `@spinajs/fs` |
 | `doSignedUrl` | Optional; return a sharing link. Without it `signedUrl()` throws `MethodNotImplemented` |
+| `driveRoot` | Address another drive root, such as `/users/{id}/drive`; `itemPath()` builds on it |
 | `resolve` | Change how the Graph client or credential is built |
 
 ### OneDrive provider: implement file operations
@@ -57,14 +58,8 @@ import { GraphError, ResponseType } from '@microsoft/microsoft-graph-client';
 @Injectable('fs')
 @PerInstanceCheck()
 export class fsOneDriveFiles extends fsOneDrive {
-  protected item(path: string): string {
-    const clean = path.replace(/^\/+|\/+$/g, '');
-    const root = `/drives/${this.Options.drive}/root`;
-    return clean ? `${root}:/${encodeURI(clean)}:` : root;
-  }
-
   protected async doRead(path: string, encoding?: BufferEncoding): Promise<string | Buffer> {
-    const body: ArrayBuffer = await this.Client.api(`${this.item(path)}/content`).responseType(ResponseType.ARRAYBUFFER).get();
+    const body: ArrayBuffer = await this.Client.api(`${this.itemPath(path)}/content`).responseType(ResponseType.ARRAYBUFFER).get();
     const data = Buffer.from(body);
     return encoding ? data.toString(encoding) : data;
   }
@@ -72,12 +67,12 @@ export class fsOneDriveFiles extends fsOneDrive {
   // Graph accepts a single PUT up to 4 MB; larger files need an upload session.
   protected async doWrite(path: string, data: string | Uint8Array, encoding?: BufferEncoding): Promise<void> {
     const body = typeof data === 'string' ? Buffer.from(data, encoding) : Buffer.from(data);
-    await this.Client.api(`${this.item(path)}/content`).put(body);
+    await this.Client.api(`${this.itemPath(path)}/content`).put(body);
   }
 
   protected async doExists(path: string): Promise<boolean> {
     try {
-      await this.Client.api(this.item(path)).select('id').get();
+      await this.Client.api(this.itemPath(path)).select('id').get();
       return true;
     } catch (err) {
       if (err instanceof GraphError && err.statusCode === 404) {
@@ -88,13 +83,13 @@ export class fsOneDriveFiles extends fsOneDrive {
   }
 
   protected async doList(path: string): Promise<string[]> {
-    const page: { value: { name: string }[] } = await this.Client.api(`${this.item(path)}/children`).select('name').get();
+    const page: { value: { name: string }[] } = await this.Client.api(`${this.itemPath(path)}/children`).select('name').get();
     return page.value.map((x) => x.name);
   }
 
   protected async doMkdir(path: string): Promise<void> {
     const parent = path.replace(/\/+$/, '').split('/').slice(0, -1).join('/');
-    await this.Client.api(`${this.item(parent)}/children`).post({
+    await this.Client.api(`${this.itemPath(parent)}/children`).post({
       name: basename(path),
       folder: {},
       '@microsoft.graph.conflictBehavior': 'replace',
@@ -102,7 +97,7 @@ export class fsOneDriveFiles extends fsOneDrive {
   }
 
   protected async doRm(path: string): Promise<void> {
-    await this.Client.api(this.item(path)).delete();
+    await this.Client.api(this.itemPath(path)).delete();
   }
 
   protected async doDownload(path: string): Promise<string> {
@@ -129,7 +124,21 @@ Select it in the provider entry:
 
 ### Change the Graph cloud or token
 
-`fsOneDrive.resolve()` always targets `https://graph.microsoft.com/` and the global Entra ID authority. The scope is read from `fsOneDrive.GRAPH_SCOPE` inside the auth provider, so redefining the static in a subclass has no effect. Override `resolve()` and replace `this.Client` instead.
+For a national cloud, set the sign-in host and the Graph host in `fs.onedrive.aad_endpoint` and `fs.onedrive.graph_endpoint`, and redeclare the token scope in a subclass:
+
+```ts sample
+import { Injectable, PerInstanceCheck } from '@spinajs/di';
+import { fsOneDrive } from '@spinajs/fs-onedrive';
+
+// config: fs.onedrive = { aad_endpoint: 'https://login.microsoftonline.us/', graph_endpoint: 'https://graph.microsoft.us/' }
+@Injectable('fs')
+@PerInstanceCheck()
+export class fsOneDriveUsGov extends fsOneDrive {
+  protected static readonly GRAPH_SCOPE: string = 'https://graph.microsoft.us/.default';
+}
+```
+
+The `fs.onedrive` section applies to every OneDrive provider of the app. For different clouds per provider, override `resolve()` and replace `this.Client`.
 
 `super.resolve()` still constructs a `ClientSecretCredential`, so `tenantId`, `clientId` and `clientSecret` must stay set. For a credential without a client secret (managed identity, certificate), extend `fs` from `@spinajs/fs` directly.
 
@@ -172,7 +181,7 @@ export class fsOneDriveGov extends fsOneDrive {
 }
 ```
 
-The entry sets `service: 'fsOneDriveGov'` and `graphUrl: 'https://graph.microsoft.us/'`. Combine both techniques in one subclass to get a working provider in a national cloud.
+The entry sets `service: 'fsOneDriveGov'` and `graphUrl: 'https://graph.microsoft.us/'`. Add the file operations of the section above to the same subclass to read and write files in that cloud.
 
 ## Important behaviour
 
@@ -186,7 +195,7 @@ The entry sets `service: 'fsOneDriveGov'` and `graphUrl: 'https://graph.microsof
 ## Best practices
 
 - Implement the hooks your callers use and leave the rest to the base class: a call to a missing hook fails loudly with `MethodNotImplemented`.
-- Build Graph paths from `Options.drive` (`/drives/{drive}/root:/{path}:`) so one class serves several drives, one provider entry per drive.
+- Build Graph paths with `itemPath()` (`/drives/{drive}/root:/{path}:`, every segment encoded) so one class serves several drives, one provider entry per drive.
 - Map Graph `404` (`GraphError.statusCode`) to `false` in `doExists()`, `doDirExists()` and `doIsDir()`, and rethrow every other error.
 - Stage downloads in `TempFs`, so the temp cleanup strategy of `@spinajs/fs` removes them.
 
@@ -231,13 +240,9 @@ import { fsOneDrive } from '@spinajs/fs-onedrive';
 @Injectable('fs')
 @PerInstanceCheck()
 export class fsOneDriveArchive extends fsOneDrive {
-  protected item(path: string): string {
-    return `/drives/${this.Options.drive}/root:/${encodeURI(path.replace(/^\/+/, ''))}:`;
-  }
-
   protected async doWrite(path: string, data: string | Uint8Array, encoding?: BufferEncoding): Promise<void> {
     const body = typeof data === 'string' ? Buffer.from(data, encoding) : Buffer.from(data);
-    await this.Client.api(`${this.item(path)}/content`).put(body);
+    await this.Client.api(`${this.itemPath(path)}/content`).put(body);
   }
 }
 
