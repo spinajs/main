@@ -43,6 +43,7 @@ class TestConfiguration extends FrameworkConfiguration {
           { service: 'fsTemp', name: 'fs-temp', provider: 'fs-sandbox' },
           // Low limits, so small test files exercise upload sessions.
           { service: 'fsOneDrive', name: 'onedrive', provider: 'fs-temp', drive: DRIVE_ID, simpleUploadLimit: 1024, uploadFragmentSize: 327680, ...credentials },
+          { ...PROBE_ENTRY, service: 'fsOneDriveFastProbe', name: 'fast', simpleUploadLimit: 1024, uploadFragmentSize: 327680 },
           PROBE_ENTRY,
           { ...PROBE_ENTRY, service: 'fsOneDriveUsGovProbe', name: 'probe-usgov' },
         ],

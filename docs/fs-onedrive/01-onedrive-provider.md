@@ -56,7 +56,7 @@ Each OneDrive provider is one entry in `fs.providers`. `IOnedriveConfig` types t
 | `fs.providers[].debug` | `boolean` | `undefined` (off) | `true`, `false` | Passed as `debugLogging` to the Graph client |
 | `fs.providers[].provider` | `string` | none | `'fs-temp'` | Not read by `fsOneDrive`; `fsService` creates the named provider first. Optional: `TempFs` is resolved lazily |
 | `fs.onedrive.aad_endpoint` | `string` | `'https://login.microsoftonline.com/'` | URL | Authority host of the credential |
-| `fs.onedrive.graph_endpoint` | `string` | `'https://graph.microsoft.com/'` | URL | Graph host; requests go to this URL plus `v1.0`, and the token is sent to its host. The token scope stays `GRAPH_SCOPE` |
+| `fs.onedrive.graph_endpoint` | `string` | `'https://graph.microsoft.com/'` | URL | Graph host; requests go to this URL plus `v1.0`, and the token is sent to its host, only over `https`: requests to an `http` URL carry no token. The token scope stays `GRAPH_SCOPE` |
 
 `download()`, `metadata()`, `zip()`, `unzip()`, `writeStream()` and `append()` stage files in a temp provider named exactly `fs-temp`. The name is hard-coded, but it is resolved on first use, so config order does not matter.
 
@@ -126,9 +126,9 @@ Members a subclass can use:
 | Method | Behaviour |
 | --- | --- |
 | `write` | Stores the data, replacing an existing file. Graph creates missing parent folders |
-| `upload` | Stores a local file, reading it one fragment at a time. With `exclusive: true` an existing file rejects with `ResourceDuplicated` |
+| `upload` | Stores a local file, reading it one fragment at a time. A directory rejects with `IOFail`. With `exclusive: true` an existing file rejects with `ResourceDuplicated` |
 | `writeStream` | Returns a stream that is staged in `fs-temp`. On end the staged file is uploaded as by `upload()` and removed. `exclusive` is honoured; `contentType` and `metadata` are ignored |
-| `append` | Downloads the file, appends to the local copy and uploads it. A change made by someone else before the upload starts rejects with `IOFail` instead of being overwritten. A missing file is created |
+| `append` | Downloads the file, appends to the local copy and uploads it. A change made by someone else before the upload starts rejects with `IOFail` instead of being overwritten. A missing file is created; when two appends create it at the same time, the second one adds to the file of the first |
 | `mkdir` | Creates every missing folder of the path. An existing folder is fine; a file in the way rejects with `IOFail` |
 
 ### How upload works
@@ -136,7 +136,10 @@ Members a subclass can use:
 - A file up to `simpleUploadLimit` goes in one `PUT` of the content.
 - A larger file goes through an upload session: one request creates the session, then the file is sent in fragments of `uploadFragmentSize` to the URL Graph returns. That URL is pre-authenticated, so the fragments carry no token.
 - `exclusive: true` always uses a session with the conflict behaviour `fail`, also for a small file, because only there does Graph refuse an existing file atomically. An empty file cannot go through a session: with `exclusive` it is a check followed by a `PUT`.
+- When the last answer of an `exclusive` upload gets lost, the upload is accepted if the stored item holds the same bytes, also when someone else stored them at that moment. A file used as a lock therefore needs a unique value in it, such as a UUID.
 - A fragment answered with 429, 500, 502, 503 or 504, or cut by a dropped connection, is sent again up to 3 times, after the `Retry-After` of the answer or after 1, 2 and 4 seconds. Any other failure cancels the session and rejects.
+- When only the answer to a fragment got lost, the upload asks Graph which bytes it has and goes on from there. When that fragment was the last one, it compares the stored item with the bytes it sent before it reports success or failure.
+- The single `PUT` of a small file is not repeated: a 429, a 503 or a dropped connection rejects with `IOFail`, and the caller decides whether to write again.
 
 ```mermaid
 sequenceDiagram
@@ -156,8 +159,8 @@ sequenceDiagram
 
 ## Important behaviour
 
-- `writeStream()` emits `'close'` once the file is stored and `'error'` when the write failed, also after `'finish'`. Wait for `'close'` or `'error'`.
-- `append()` is guarded until its upload session is created. A change made while the bytes are sent is overwritten.
+- `writeStream()` emits `'close'` once the file is stored and `'error'` when the write failed, also after `'finish'`. Wait for `'close'` or `'error'`. A stream you end with `destroy()` without an error stores nothing and emits neither of them.
+- `append()` is guarded only until its upload session is created. A change made while the bytes are sent is overwritten, so of several appends that run at the same time some can be lost although all of them resolve. Let one process append at a time when every line counts.
 - The hooks behind `rm`, `copy`, `move` and `rename` throw `MethodNotImplemented`; the promise of the public method rejects with it.
 - `tmppath()` and `resolvePath()` are not supported: the drive has no local paths, so both throw `MethodNotImplemented`. Use the `fs-temp` provider.
 - `signedUrl()` and `getSignedUrl()` are not supported and reject with `MethodNotImplemented`.

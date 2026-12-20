@@ -43,6 +43,7 @@ export class FakeGraph {
   protected readonly sessions = new Map<string, UploadSession>();
   public readonly cancelledSessions: string[] = [];
   protected readonly failures: { match: (r: RecordedRequest) => boolean; status: number; code: string }[] = [];
+  protected readonly lostAnswers: ((r: RecordedRequest) => boolean)[] = [];
   protected lastId = 0;
 
   constructor() {
@@ -75,6 +76,17 @@ export class FakeGraph {
     this.failures.push({ match, status, code });
   }
 
+  /** The next request `match` accepts is carried out, but the connection drops before its answer arrives. */
+  public loseNextAnswer(match: (r: RecordedRequest) => boolean): void {
+    this.lostAnswers.push(match);
+  }
+
+  /** The eTag Graph reports for the item. */
+  public eTag(path: string): string {
+    const item = this.items.get(path);
+    return item ? `"{${item.id}},${item.version}"` : '';
+  }
+
   public sessionUploads(): RecordedRequest[] {
     return this.requests.filter((r) => r.url.host === UPLOAD_HOST && r.method === 'PUT');
   }
@@ -99,6 +111,11 @@ export class FakeGraph {
     }
 
     const response = this.route(recorded);
+    const lost = this.lostAnswers.findIndex((match) => match(recorded));
+    if (lost !== -1) {
+      this.lostAnswers.splice(lost, 1);
+      throw new TypeError('fetch failed');
+    }
     // A constructed Response has no url; the client compares it with the redirect target to drop the token.
     Object.defineProperty(response, 'url', { value: recorded.url.href });
     return response;
@@ -209,6 +226,9 @@ export class FakeGraph {
       this.cancelledSessions.push(id);
       return new Response(null, { status: 204 });
     }
+    if (r.method === 'GET') {
+      return this.json(200, { nextExpectedRanges: [`${session.next}-`] });
+    }
     // Real Graph answers 401 when the bearer token is sent to the pre-authenticated upload URL.
     if (r.headers.get('Authorization')) return this.error(401, 'unauthenticated');
 
@@ -255,7 +275,7 @@ export class FakeGraph {
       name: path === '' ? 'root' : path.slice(path.lastIndexOf('/') + 1),
       size: item.folder ? 0 : item.content.length,
       cTag: `"c:{${item.id}},${item.version}"`,
-      eTag: `"{${item.id}},${item.version}"`,
+      eTag: this.eTag(path),
       createdDateTime: item.created,
       lastModifiedDateTime: item.modified,
       parentReference: path === '' ? { driveId: DRIVE_ID } : { driveId: DRIVE_ID, id: this.items.get(parent)?.id },

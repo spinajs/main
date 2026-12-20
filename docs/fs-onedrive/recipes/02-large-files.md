@@ -130,9 +130,10 @@ The rules for one request, an upload session and retries are in [How upload work
 ## Pitfalls
 
 - **Waiting for `'finish'` or for `pipeline()` alone.** Both come when the body is staged, before it is uploaded. Wait for `'close'`.
+- **Aborting with `destroy()`.** `writeStream()` then stores nothing, but a stream destroyed without an error emits neither `'close'` nor `'error'`. Pass an error, `out.destroy(new Error('aborted'))`, when someone waits for the result.
 - **No room in `fs-temp`.** `writeStream()` needs local disk space for the whole body, `append()` for the whole file.
 - **Passing `contentType` or `metadata`.** OneDrive decides the type of a file itself, so `writeStream()` ignores both.
-- **Appending from several processes.** `append()` fails with `IOFail` when the file changed before its upload started; retry it. A change made while the bytes are sent is not noticed.
+- **Appending from several processes.** `append()` fails with `IOFail` when the file changed before its upload started; retry it. A change made while the bytes are sent is not noticed, so appends that run at the same time can lose lines without an error. Let one process append, or write one file per process.
 - **Leaving downloads behind.** `download()` copies the whole file into `fs-temp`. Remove it when done, and turn on the temp provider's cleanup for the files a crash leaves.
 
 ## See also

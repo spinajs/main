@@ -69,6 +69,9 @@ export class fsOneDrive extends fs {
   protected OneDriveCredentials: ClientSecretCredential;
   protected Client: Client;
 
+  /** Milliseconds before the first repeat of a request, doubled for each further one. */
+  protected readonly RetryDelay: number = 1000;
+
   /**
    * Graph scope used when requesting access tokens. Typed `string` so a subclass can redeclare it for a national cloud.
    */
@@ -309,8 +312,11 @@ export class fsOneDrive extends fs {
     }
 
     try {
-      const { size } = await handle.stat();
-      await this.store(destPath, fileSource(handle, size), exclusive, ifMatch);
+      const info = await handle.stat();
+      if (!info.isFile()) {
+        throw new IOFail(`Cannot upload ${srcPath}, it is not a file`);
+      }
+      await this.store(destPath, fileSource(handle, info.size), exclusive, ifMatch);
     } finally {
       await handle.close();
     }
@@ -361,16 +367,26 @@ export class fsOneDrive extends fs {
     }
 
     try {
-      for (let offset = 0; offset < source.size; offset += this.FragmentSize) {
+      let offset = 0;
+      while (offset < source.size) {
         const chunk = await source.read(offset, Math.min(this.FragmentSize, source.size - offset));
-        const response = await this.fetchPreauthenticated(uploadUrl, {
+        const end = offset + chunk.length;
+        const { response, resent } = await this.fetchPreauthenticated(uploadUrl, {
           method: 'PUT',
-          headers: { 'Content-Range': `bytes ${offset}-${offset + chunk.length - 1}/${source.size}` },
+          headers: { 'Content-Range': `bytes ${offset}-${end - 1}/${source.size}` },
           body: chunk,
         });
-        if (!response.ok) {
+
+        // 202 after the last byte means that Graph still waits for a range.
+        if (end < source.size ? response.ok : [200, 201].includes(response.status)) {
+          offset = end;
+          continue;
+        }
+        const resumeAt = resent ? await this.resumeOffset(response.status, uploadUrl, path, source) : undefined;
+        if (resumeAt === undefined || resumeAt <= offset) {
           throw this.writeError(response.status, path, exclusive, await response.text());
         }
+        offset = resumeAt;
       }
     } catch (err) {
       await fetch(uploadUrl, { method: 'DELETE' }).catch(() => undefined);
@@ -379,17 +395,51 @@ export class fsOneDrive extends fs {
   }
 
   /**
-   * Upload and monitor URLs are pre-authenticated and may answer 401 when a bearer token comes along, so the Graph
-   * client is not used. Graph ignores the bytes of a failed range, so the same request can be sent again.
+   * Where to go on when Graph refuses a fragment that was sent again: the first try may have arrived and only its answer
+   * was lost. Graph then answers 416, or 404 when that fragment completed the file. Undefined: the upload has failed.
    */
-  protected async fetchPreauthenticated(url: string, init?: RequestInit): Promise<Response> {
+  protected async resumeOffset(status: number, uploadUrl: string, path: string, source: IUploadSource): Promise<number | undefined> {
+    let refusal = status;
+    if (refusal === 416) {
+      const { response } = await this.fetchPreauthenticated(uploadUrl);
+      if (response.ok) {
+        const session: { nextExpectedRanges?: string[] } = await response.json();
+        const next = Number.parseInt(session.nextExpectedRanges?.[0] ?? '', 10);
+        return next < source.size ? next : undefined;
+      }
+      refusal = response.status;
+    }
+    return refusal === 404 && (await this.holds(path, source)) ? source.size : undefined;
+  }
+
+  /** Whether the item at `path` has exactly the content of `source`. */
+  protected async holds(path: string, source: IUploadSource): Promise<boolean> {
+    if ((await this.getItem(path, 'id,size'))?.size !== source.size) {
+      return false;
+    }
+    let offset = 0;
+    for await (const chunk of await this.doReadStream(path)) {
+      const stored = Buffer.from(chunk);
+      if (offset + stored.length > source.size || !stored.equals(await source.read(offset, stored.length))) {
+        return false;
+      }
+      offset += stored.length;
+    }
+    return offset === source.size;
+  }
+
+  /**
+   * Upload and monitor URLs are pre-authenticated and may answer 401 when a bearer token comes along, so the Graph
+   * client is not used. `resent`: an earlier try may have been carried out without its answer arriving.
+   */
+  protected async fetchPreauthenticated(url: string, init?: RequestInit): Promise<{ response: Response; resent: boolean }> {
     for (let attempt = 0; ; attempt++) {
       const last = attempt === MAX_RETRIES;
       let retryAfter = 0;
       try {
         const response = await fetch(url, init);
         if (last || !RETRY_STATUSES.includes(response.status)) {
-          return response;
+          return { response, resent: attempt > 0 };
         }
         retryAfter = Number(response.headers.get('Retry-After'));
         await response.body?.cancel();
@@ -398,7 +448,7 @@ export class fsOneDrive extends fs {
           throw err;
         }
       }
-      await delay(retryAfter > 0 ? Math.min(retryAfter, MAX_RETRY_AFTER) * 1000 : 1000 * 2 ** attempt);
+      await delay(retryAfter > 0 ? Math.min(retryAfter, MAX_RETRY_AFTER) * 1000 : this.RetryDelay * 2 ** attempt);
     }
   }
 
@@ -459,18 +509,30 @@ export class fsOneDrive extends fs {
   }
 
   protected async doAppend(path: string, data: string | Uint8Array, encoding?: BufferEncoding): Promise<void> {
-    const item = await this.getItem(path, 'id,eTag,file');
+    const body = typeof data === 'string' ? Buffer.from(data, encoding ?? 'utf8') : Buffer.from(data);
+    let item = await this.getItem(path, 'id,eTag,file');
     if (!item) {
-      await this.doWrite(path, data, encoding);
-      return;
+      try {
+        await this.store(path, bufferSource(body), true);
+        return;
+      } catch (err) {
+        if (!(err instanceof ResourceDuplicated)) {
+          throw err;
+        }
+        // Another append created the file meanwhile.
+        item = await this.getItem(path, 'id,eTag,file');
+      }
     }
-    if (!item.file) {
-      throw new IOFail(`Cannot append to ${path}, it is a folder in onedrive ${this.Name}`);
+    if (!item?.file) {
+      throw new IOFail(`Cannot append to ${path}, it is not a file in onedrive ${this.Name}`);
+    }
+    if (body.length === 0) {
+      return;
     }
 
     const local = await this.doDownload(path);
     try {
-      await this.TempFs.append(local, data, encoding);
+      await this.TempFs.append(local, body);
       // Graph compares the eTag when the session is created, so a write that landed since the read above fails the append.
       await this.uploadFile(this.TempFs.resolvePath(local), path, false, item.eTag);
     } finally {

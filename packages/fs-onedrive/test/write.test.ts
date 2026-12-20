@@ -1,23 +1,33 @@
 import 'mocha';
 import chai, { expect } from 'chai';
 import chaiAsPromised from 'chai-as-promised';
-import { readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { DI } from '@spinajs/di';
-import { fs } from '@spinajs/fs';
+import { fs, getFs } from '@spinajs/fs';
 import { InvalidArgument, IOFail, ResourceDuplicated } from '@spinajs/exceptions';
 import { fileSource } from '../src/upload-session.js';
 import { PROBE_ENTRY, SANDBOX, useFakeGraph } from './support/boot.js';
+import { RecordedRequest, UPLOAD_HOST } from './support/fake-graph.js';
 import { fsOneDriveProbe } from './support/probe.js';
 
 chai.use(chaiAsPromised);
 
 const od = () => DI.resolve<fs>('__file_provider__', ['onedrive']);
+/** As `onedrive`, without the waits between retries. */
+const fast = () => DI.resolve<fs>('__file_provider__', ['fast']);
 const FRAGMENT = 327680;
+
+/** Accepts the upload session request that starts at `offset`. */
+const fragmentAt = (offset: number) => (r: RecordedRequest) =>
+  r.url.host === UPLOAD_HOST && r.method === 'PUT' && (r.headers.get('Content-Range') ?? '').startsWith(`bytes ${offset}-`);
+
+/** Two full fragments and 10 bytes, each part with its own content. */
+const threeParts = () => Buffer.concat([Buffer.alloc(FRAGMENT, 1), Buffer.alloc(FRAGMENT, 2), Buffer.alloc(10, 3)]);
 
 function localFile(name: string, size: number): string {
   const path = join(SANDBOX, name);
@@ -94,6 +104,55 @@ describe('fsOneDrive write operations', function () {
     expect(graph().cancelledSessions).to.have.length(0);
   });
 
+  it('upload of a directory rejects with IOFail and stores nothing', async () => {
+    const dir = join(SANDBOX, 'upload-me');
+    mkdirSync(dir);
+    try {
+      await expect((await od()).upload(dir, 'upload-me')).to.be.rejectedWith(IOFail);
+      expect(graph().items.has('upload-me')).to.be.false;
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('a local directory moved to OneDrive stays on the disk when the upload is refused', async () => {
+    const dir = join(SANDBOX, 'move-me');
+    mkdirSync(dir);
+    writeFileSync(join(dir, 'a.txt'), 'x');
+    try {
+      await expect(getFs('fs-sandbox').move('move-me', 'move-me', await od())).to.be.rejectedWith(IOFail);
+      expect(existsSync(join(dir, 'a.txt'))).to.be.true;
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('goes on after the fragment whose answer was lost', async () => {
+    graph().loseNextAnswer(fragmentAt(0));
+    await (await fast()).write('big.bin', threeParts());
+    expect(graph().items.get('big.bin')?.content.equals(threeParts())).to.be.true;
+    expect(graph().cancelledSessions).to.have.length(0);
+  });
+
+  it('accepts a file whose last answer was lost, because the item holds what was sent', async () => {
+    graph().loseNextAnswer(fragmentAt(FRAGMENT * 2));
+    await (await fast()).write('big.bin', threeParts());
+    expect(graph().items.get('big.bin')?.content.equals(threeParts())).to.be.true;
+  });
+
+  it('rejects when the session is gone and the item holds other bytes of the same size', async () => {
+    graph().addFile('big.bin', Buffer.alloc(FRAGMENT * 2 + 10, 9));
+    graph().failNext(fragmentAt(FRAGMENT * 2), 503, 'serviceNotAvailable');
+    graph().failNext(fragmentAt(FRAGMENT * 2), 404, 'itemNotFound');
+    await expect((await fast()).write('big.bin', threeParts())).to.be.rejectedWith(IOFail);
+  });
+
+  it('a 202 for the last fragment does not count as stored', async () => {
+    graph().failNext(fragmentAt(FRAGMENT * 2), 202, 'accepted');
+    await expect((await od()).write('big.bin', threeParts())).to.be.rejectedWith(IOFail);
+    expect(graph().items.has('big.bin')).to.be.false;
+  });
+
   it('a large write onto a folder rejects with IOFail', async () => {
     graph().addFolder('big.bin');
     await expect((await od()).write('big.bin', Buffer.alloc(FRAGMENT + 1, 1))).to.be.rejectedWith(IOFail);
@@ -158,8 +217,34 @@ describe('fsOneDrive write operations', function () {
 
   it('append adds to an existing file', async () => {
     graph().addFile('log.txt', 'a');
+    const eTag = graph().eTag('log.txt');
     await (await od()).append('log.txt', 'b');
     expect(graph().content('log.txt')).to.equal('ab');
+    const session = graph().requests.find((r) => r.url.pathname.endsWith('/createUploadSession'));
+    expect(session?.headers.get('If-Match')).to.equal(eTag);
+  });
+
+  it('append writes once when the last answer was lost', async () => {
+    graph().addFile('log.txt', 'a');
+    graph().loseNextAnswer(fragmentAt(0));
+    await (await fast()).append('log.txt', 'b');
+    expect(graph().content('log.txt')).to.equal('ab');
+  });
+
+  it('two appends that create the same file keep both lines', async () => {
+    const drive = await od();
+    await Promise.all([drive.append('log.txt', 'one;'), drive.append('log.txt', 'two;')]);
+    expect(graph().content('log.txt')?.split(';').sort()).to.deep.equal(['', 'one', 'two']);
+  });
+
+  it('append of nothing leaves an existing file alone and creates a missing one', async () => {
+    graph().addFile('empty.txt', '');
+    const eTag = graph().eTag('empty.txt');
+    const drive = await od();
+    await drive.append('empty.txt', '');
+    expect(graph().eTag('empty.txt')).to.equal(eTag);
+    await drive.append('new.txt', '');
+    expect(graph().content('new.txt')).to.equal('');
   });
 
   it('append creates a missing file', async () => {
