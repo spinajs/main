@@ -76,7 +76,7 @@ This mirrors `src/config/cli.ts` of this package and `src/config/orm-cli.ts` of 
 > Under the `spinajs` bin, a registered dir does not load: the bin imports no module of the app before its first bootstrapper pass. This has two consequences:
 >
 > - The package's config files are not read, so its commands get none of its config values: no defaults, no permissions. Listing the package's command dir in the app's own `system.dirs.cli`, as in [Application commands next to package commands](#application-commands-next-to-package-commands), makes the commands visible and nothing more.
-> - When the package, or a module that imports it, is listed in `system.cli.imports` or imported by a config file, its registration comes after the configuration loaded and throws `InvalidOperation`. The bin exits with `-1`, and nothing inside the bin avoids it.
+> - When the package, or a module that imports it, is listed in `system.cli.imports` or imported by a config file, the registration is refused and the bin exits with `-1`. A bootstrapper fails with `InvalidOperation`; a registration at module import fails with `Cannot import <entry> ( system.cli.imports ): ...` or, for a config-file import, with `InvalidConfiguration` `Cannot load configuration file <file>: ...`, both carrying the `InvalidOperation` message. Nothing inside the bin avoids it.
 
 ## Important behaviour
 
