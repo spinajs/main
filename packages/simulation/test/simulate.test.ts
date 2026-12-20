@@ -158,6 +158,46 @@ describe('simulate', () => {
     expect(process.listenerCount('unhandledRejection')).to.equal(before);
   });
 
+  it('traps the crash of parked timer work that surfaces while the system disposes', async () => {
+    const before = process.listeners('unhandledRejection');
+    const escaped: unknown[] = [];
+    // the trap is the only listener simulate() adds; a rejection reported without it reached the process
+    const watch = (reason: unknown) => {
+      if (!process.listeners('unhandledRejection').some((l) => l !== watch && !before.includes(l))) escaped.push(reason);
+    };
+    process.on('unhandledRejection', watch);
+    try {
+      let stop = (): void => undefined;
+      const stopped = new Promise<void>((resolve) => (stop = resolve));
+      const report = await simulate(
+        (env) =>
+          single(() => Promise.resolve(), [invariant('fails', async () => ensure(false, 'on purpose'))])(env).then((system): SimSystem => ({
+            ...system,
+            workload: async (_random, step) => {
+              if (step !== 0) return;
+              // a worker loop that re-raises its crash only once dispose has stopped it
+              const worker = async () => {
+                try {
+                  await env.park(1_000_000);
+                } catch (crash) {
+                  await stopped;
+                  throw crash;
+                }
+              };
+              runInContext(env.replicas.context('a'), () => env.clock.setTimeout(() => void worker(), 10));
+            },
+            dispose: async () => stop(),
+          })),
+        { seed: 1, steps: 20, faults: [] },
+      );
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(report.failure?.invariant).to.equal('fails');
+      expect(escaped).to.deep.equal([]);
+    } finally {
+      process.off('unhandledRejection', watch);
+    }
+  });
+
   it('reports a dispose that throws as a failure', async () => {
     const report = await simulate(
       (env) => single(() => Promise.resolve())(env).then((system) => ({ ...system, dispose: () => Promise.reject(new Error('dispose broke')) })),
