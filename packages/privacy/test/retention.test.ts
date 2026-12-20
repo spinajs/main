@@ -121,6 +121,15 @@ class ConcurrentWriter extends QueryMiddleware {
   }
 }
 
+const locks: (string | undefined)[] = [];
+
+/** Records the row lock of each read of Subscription inside a transaction. */
+class RowLocks extends QueryMiddleware {
+  public async beforeQueryExecution(query: QueryBuilder): Promise<void> {
+    if (query instanceof SelectQueryBuilder && query.Model?.name === 'Subscription' && (await sqlite()).CurrentTransaction !== undefined) locks.push(query.RowLock ?? 'none');
+  }
+}
+
 describe('retention of particular rows, and racing another writer', function () {
   this.timeout(30000);
 
@@ -344,6 +353,15 @@ describe('retention of particular rows, and racing another writer', function () 
     expect(err).to.be.instanceOf(RetentionFailed);
     expect((err as RetentionFailed).result.failed.Subscription).to.match(/RemoteSubscriptionNote rows 2 still referencing deleted Subscription rows/);
     expect(await row('subscriptions', 1)).to.include({ Email: 'new@example.com' });
+  });
+
+  it("locks the rows it reads inside the delete's transaction, so a change of their values waits for the delete", async () => {
+    locks.length = 0;
+    await boot({ extra: [Subscription, SubscriptionNote], register: (c: IContainer) => c.register(RowLocks).as(QueryMiddleware) });
+    await seed({ subscriptions: [{ Id: 1, Email: 'old@example.com', CreatedAt: ago(366) }], subscription_notes: [{ Id: 1, SubscriptionEmail: 'old@example.com' }] });
+    expect(await retain()).to.deep.eq({ blanked: {}, deleted: { Subscription: 1 }, failed: {} });
+    // The first read is the one the nullify and the delete act on; the later ones only check the outcome.
+    expect(locks[0]).to.eq('update');
   });
 
   it('fails the model when a row referencing a deleted row was written after the keys were read', async () => {
