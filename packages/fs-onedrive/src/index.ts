@@ -248,10 +248,13 @@ export class fsOneDrive extends fs {
   }
 
   protected async doDownload(path: string): Promise<string> {
+    const body = await this.doReadStream(path);
     const local = this.TempFs.tmppath(extname(path));
     try {
-      await pipeline(await this.doReadStream(path), await this.TempFs.writeStream(local));
+      await pipeline(body, await this.TempFs.writeStream(local));
     } catch (err) {
+      // writeStream() itself may have failed, before the pipeline owned the body
+      if (body instanceof Readable) body.destroy();
       await this.TempFs.rm(local).catch(() => undefined);
       throw err instanceof IOFail ? err : this.ioError(err, `Cannot download ${path}`);
     }
