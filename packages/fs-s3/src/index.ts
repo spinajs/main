@@ -24,7 +24,7 @@ import { InvalidArgument, InvalidOperation, IOFail, MethodNotImplemented, Resour
 import { createReadStream, existsSync } from 'fs';
 import crypto from 'crypto';
 import { DateTime } from 'luxon';
-import { PassThrough, Readable, Writable } from 'stream';
+import { PassThrough, pipeline as pipelineWithCallback, Readable, Writable } from 'stream';
 import { pipeline } from 'stream/promises';
 import iconv from 'iconv-lite';
 import { S3UrlSigner, IS3Config } from './interfaces.js';
@@ -272,8 +272,8 @@ export class fsS3 extends fs {
     const result = await this.S3.send(command);
     const rStream = result.Body as Readable;
     if (encoding) {
-      const encodedStream = rStream.pipe(iconv.decodeStream(encoding));
-      return encodedStream;
+      // the callback form returns the decoder, destroys it when the body fails, and the body when the reader stops
+      return pipelineWithCallback(rStream, iconv.decodeStream(encoding), () => undefined);
     }
 
     return rStream;

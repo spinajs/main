@@ -1,4 +1,5 @@
 import 'mocha';
+import { once } from 'events';
 import { createReadStream, mkdtempSync, readdirSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -82,6 +83,35 @@ describe('fs s3 stream errors (no server)', function () {
       body.write('x');
 
       await expect(provider(answers(body), join(sandbox, 'missing')).download('a.txt')).to.be.rejectedWith(IOFail);
+      expect(body.destroyed).to.be.true;
+    });
+  });
+
+  describe('readStream with an encoding', () => {
+    it('decodes the body', async () => {
+      const stream = await provider(answers(Readable.from([Buffer.from('zażółć', 'utf16le')], { objectMode: false }))).readStream('a.txt', 'utf16le');
+
+      let text = '';
+      for await (const chunk of stream) text += chunk.toString();
+      expect(text).to.equal('zażółć');
+    });
+
+    it('fails the returned stream when the body breaks off', async () => {
+      const stream = await provider(answers(droppedBody())).readStream('a.txt', 'utf-8');
+      stream.resume();
+
+      const [err] = await once(stream, 'error');
+      expect(err).to.equal(RESET);
+    });
+
+    it('destroys the body when the reader stops early', async () => {
+      const body = new PassThrough();
+      const stream = (await provider(answers(body)).readStream('a.txt', 'utf-8')) as Readable;
+      stream.on('error', () => undefined);
+
+      const closed = new Promise<void>((resolve) => body.once('close', () => resolve()));
+      stream.destroy();
+      await closed;
       expect(body.destroyed).to.be.true;
     });
   });
