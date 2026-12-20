@@ -941,7 +941,8 @@ export async function deleteUser(identifier: number | string | User, actor: Prin
  * @param actor - who runs it, as the action's hooks see it; SYSTEM by default
  */
 export async function restoreUser(identifier: number | string | User, actor: Principal = SYSTEM): Promise<User> {
-  const u = identifier instanceof User ? identifier : await userModel().query().withDeleted().whereAnything(identifier).populate('Metadata').firstOrFail();
+  const id = _check_arg(_trim(), _non_nil())(identifier, 'identifier');
+  const u = id instanceof User ? id : await userModel().query().withDeleted().whereAnything(id).populate('Metadata').firstOrFail();
 
   if (!u.DeletedAt) {
     throw new InvalidArgument(`User ${u.Uuid} is not deleted`);

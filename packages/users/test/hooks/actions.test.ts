@@ -562,8 +562,9 @@ describe('users actions on action hooks (HOOK-4)', function () {
   });
 
   describe('restoreUser (users.restore)', () => {
-    const deleted = async (login: string): Promise<User> => {
+    const deleted = async (login: string, active = false): Promise<User> => {
       const { User: user } = await create({ Email: `${login}@spinajs.pl`, Login: login, Password: PASSWORD });
+      if (active) await activate(await storedUser(user.Uuid));
       await deleteUser(await storedUser(user.Uuid));
       return User.query().withDeleted().where('Uuid', user.Uuid).firstOrFail();
     };
@@ -578,9 +579,22 @@ describe('users actions on action hooks (HOOK-4)', function () {
       expect(queued().filter((e) => e instanceof UserRestored)).to.have.lengthOf(1);
     });
 
+    it('keeps an account active that was active when deleted', async () => {
+      const u = await deleted('restored-active', true);
+      await restoreUser(u);
+
+      expect(Boolean((await User.query().where('Uuid', u.Uuid).firstOrFail()).IsActive)).to.eq(true);
+    });
+
     it('finds a deleted user by uuid', async () => {
       const u = await deleted('by-uuid');
       expect((await restoreUser(u.Uuid)).Uuid).to.eq(u.Uuid);
+    });
+
+    it('trims the identifier and refuses a blank one', async () => {
+      const u = await deleted('trimmed');
+      expect((await restoreUser(` ${u.Uuid} `)).Uuid).to.eq(u.Uuid);
+      expect(await rejection(restoreUser('  '))).to.be.instanceOf(InvalidArgument);
     });
 
     it('refuses a user that is not deleted', async () => {

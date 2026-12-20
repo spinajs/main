@@ -15,6 +15,8 @@ import { MemorySecretStore, ScriptedActionHook } from '@spinajs/authn-testing';
 import { Forbidden, InvalidArgument } from '@spinajs/exceptions';
 import { PaginationDTO, IFilterRequest, FilterableLogicalOperators } from '@spinajs/orm-http';
 import type { Sort } from '@spinajs/orm-http';
+import { SYSTEM } from '@spinajs/authz';
+import type { Principal } from '@spinajs/authz';
 
 import { NO_PASSWORD, User, UserCreated, USER_COMMON_METADATA } from '@spinajs/users';
 import type { UserDraft } from '@spinajs/users';
@@ -765,6 +767,16 @@ describe('Admin user controllers', function () {
 
     it('reports a not found for a uuid that does not exist', async () => {
       await expect(usersController.restoreUser(await admin(), '11111111-2222-4222-8222-333333333333')).to.be.rejectedWith(/not found/);
+    });
+
+    it('refuses to restore for a caller that is not a signed-in user', async () => {
+      await usersController.removeUser(await admin(), INACTIVE_UUID, NO_REQUEST);
+      const service: Principal = { type: 'service', id: 'svc', authenticated: true, source: 'service', attributes: {} };
+
+      for (const caller of [SYSTEM, service]) {
+        await expect(usersController.restoreUser(caller, INACTIVE_UUID), caller.type).to.be.rejectedWith(Forbidden, /signed-in user/);
+      }
+      expect((await User.query().withDeleted().where('Uuid', INACTIVE_UUID).firstOrFail()).DeletedAt).to.be.ok;
     });
 
     it('refuses to delete the caller s own account', async () => {
