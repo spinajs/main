@@ -178,7 +178,7 @@ for (const kind of DB_KINDS) {
 
     for (const [table, columns] of Object.entries(SCHEMA)) {
       it(`${table} has the §9.1 columns, types, nullability and primary key`, async () => {
-        const info = await db.driver.tableInfo(table);
+        const info = await db.driver.schema().tableInfo(table);
         expect(info.map((c) => c.Name)).to.deep.eq(columns.map((c) => c[0]));
 
         const lengths = db.kind === 'postgres' ? await varcharLengths(db, table) : undefined;

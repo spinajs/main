@@ -7,7 +7,7 @@ import { DI } from '@spinajs/di';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import { AuditConfigError, AuditNotSupported, AuditStore, audit, isErasureRecord } from '../src/index.js';
-import type { AuditPinnedHead, AuditReader, AuditRedaction, AuditSubject, AuditVerifyReport, TrailConfig } from '../src/index.js';
+import type { AuditPage, AuditPinnedHead, AuditReader, AuditRedaction, AuditSubject, AuditVerifyReport, TrailConfig } from '../src/index.js';
 import { MemoryAuditReader, MemoryAuditStore } from '../src/testing.js';
 
 chai.use(chaiAsPromised);
@@ -101,6 +101,22 @@ describe('audit().trail', function () {
     await expect(trail.byTrace('nope')).to.be.rejectedWith(AuditConfigError, 'audit: "nope" is not a trace id');
   });
 
+  it('sinceEach walks every page of every connection the reader reads, oldest first, and needs a source to resume', async () => {
+    const trail = audit().trail();
+    const pages: AuditPage[] = [];
+    for await (const page of trail.sinceEach(0, { limit: 2, order: 'desc' })) pages.push(page);
+    expect(pages.map((p) => [p.connection, p.events.map((e) => e.seq)])).to.deep.eq([
+      [undefined, [1, 2]],
+      [undefined, [3]],
+    ]);
+    const narrowed: AuditPage[] = [];
+    for await (const page of trail.sinceEach(1, { kinds: ['data'], source: 'orders' })) narrowed.push(page);
+    expect(narrowed.map((p) => [p.connection, p.events.map((e) => e.seq)])).to.deep.eq([['orders', [3]]]);
+    await expect(trail.sinceEach(1).next()).to.be.rejectedWith(AuditConfigError, 'audit: afterSeq is a position on one connection, and sinceEach reads trail "default" on every connection its reader walks; pass query.source to resume one of them');
+    await expect(trail.sinceEach(0, { afterSeq: 2 }).next()).to.be.rejectedWith(AuditConfigError, 'audit: afterSeq is a position on one connection');
+    await expect(trail.sinceEach(0, { limit: 0 }).next()).to.be.rejectedWith(AuditConfigError, 'audit: limit must be an integer from 1 to 1000');
+  });
+
   it('reads newest first on request and narrows any read to one subject type', async () => {
     const trail = audit().trail();
     expect((await trail.of(patient, { order: 'desc' })).map((e) => e.actor)).to.deep.eq(['user:u2', 'user:u1']);
@@ -116,6 +132,18 @@ describe('audit().trail', function () {
     await expect(audit().trail().verify()).to.be.rejectedWith(AuditNotSupported, 'audit: trail "default" is not sealed, so it has nothing to verify (audit.trails.default.integrity)');
     await expect(audit().trail('unverifiable').verify()).to.be.rejectedWith(AuditNotSupported, 'audit: the reader MemoryAuditReader of trail "unverifiable" cannot verify seals');
     await expect(audit().trail('logged').verify()).to.be.rejectedWith(AuditNotSupported, 'audit: trail "logged" (store LogAuditStore) cannot be read from this application (verify)');
+  });
+
+  it("verifyEach: by default one verification, on the trail's own connection, refused as verify is", async () => {
+    const each = async (trail?: string): Promise<unknown[]> => {
+      const out: unknown[] = [];
+      for await (const { connection, report } of audit().trail(trail).verifyEach()) out.push([connection, report.trail]);
+      return out;
+    };
+    expect(await each('sealed')).to.deep.eq([[undefined, 'sealed']]);
+    await expect(each()).to.be.rejectedWith(AuditNotSupported, 'audit: trail "default" is not sealed, so it has nothing to verify');
+    await expect(each('unverifiable')).to.be.rejectedWith(AuditNotSupported, 'audit: the reader MemoryAuditReader of trail "unverifiable" cannot verify seals');
+    await expect(each('logged')).to.be.rejectedWith(AuditNotSupported, 'cannot be read from this application (verifyEach)');
   });
 
   it('forgets a subject and records the erasure, on the source it was asked to redact', async () => {

@@ -1,0 +1,1391 @@
+{
+  "manifestVersion": 2,
+  "app": {
+    "name": "privacy-manifest-app",
+    "version": "1.0.0",
+    "root": ".",
+    "outDir": "lib"
+  },
+  "packages": [],
+  "services": [],
+  "values": [],
+  "controllers": [],
+  "socketControllers": [],
+  "socketContracts": [],
+  "configModules": [],
+  "configUsages": [],
+  "models": [
+    {
+      "id": "privacy-manifest-app:User",
+      "className": "User",
+      "tableName": "users",
+      "connection": "sqlite",
+      "columns": [
+        {
+          "name": "Id",
+          "type": {
+            "text": "number"
+          },
+          "primary": true,
+          "nullable": false,
+          "sql": {
+            "family": "integer",
+            "autoIncrement": true,
+            "inferred": true
+          }
+        },
+        {
+          "name": "Email",
+          "type": {
+            "text": "string"
+          },
+          "primary": false,
+          "nullable": false,
+          "sql": {
+            "family": "text",
+            "inferred": true
+          }
+        },
+        {
+          "name": "Name",
+          "type": {
+            "text": "string"
+          },
+          "primary": false,
+          "nullable": true,
+          "sql": {
+            "family": "text",
+            "inferred": true
+          }
+        },
+        {
+          "name": "ManagerId",
+          "type": {
+            "text": "number"
+          },
+          "primary": false,
+          "nullable": true,
+          "sql": {
+            "family": "integer",
+            "inferred": true
+          }
+        },
+        {
+          "name": "TeamId",
+          "type": {
+            "text": "number"
+          },
+          "primary": false,
+          "nullable": true,
+          "sql": {
+            "family": "integer",
+            "inferred": true
+          }
+        }
+      ],
+      "relations": [
+        {
+          "name": "Manager",
+          "kind": "belongsTo",
+          "target": "User",
+          "foreignKey": "ManagerId",
+          "primaryKey": "Id"
+        },
+        {
+          "name": "Orders",
+          "kind": "hasMany",
+          "target": "Order",
+          "foreignKey": "UserId",
+          "primaryKey": "Id"
+        }
+      ],
+      "source": {
+        "file": "src/models.ts",
+        "line": 8,
+        "col": 1,
+        "package": "privacy-manifest-app"
+      }
+    },
+    {
+      "id": "privacy-manifest-app:Order",
+      "className": "Order",
+      "tableName": "orders",
+      "connection": "sqlite",
+      "columns": [
+        {
+          "name": "Id",
+          "type": {
+            "text": "number"
+          },
+          "primary": true,
+          "nullable": false,
+          "sql": {
+            "family": "integer",
+            "autoIncrement": true,
+            "inferred": true
+          }
+        },
+        {
+          "name": "UserId",
+          "type": {
+            "text": "number"
+          },
+          "primary": false,
+          "nullable": false,
+          "sql": {
+            "family": "integer",
+            "inferred": true
+          }
+        },
+        {
+          "name": "DeliveryAddress",
+          "type": {
+            "text": "string"
+          },
+          "primary": false,
+          "nullable": true,
+          "sql": {
+            "family": "text",
+            "inferred": true
+          }
+        },
+        {
+          "name": "Amount",
+          "type": {
+            "text": "number"
+          },
+          "primary": false,
+          "nullable": false,
+          "sql": {
+            "family": "integer",
+            "inferred": true
+          }
+        }
+      ],
+      "relations": [
+        {
+          "name": "Owner",
+          "kind": "belongsTo",
+          "target": "User",
+          "foreignKey": "UserId",
+          "primaryKey": "Id"
+        }
+      ],
+      "source": {
+        "file": "src/models.ts",
+        "line": 21,
+        "col": 1,
+        "package": "privacy-manifest-app"
+      }
+    },
+    {
+      "id": "privacy-manifest-app:OrderNote",
+      "className": "OrderNote",
+      "tableName": "order_notes",
+      "connection": "sqlite",
+      "columns": [
+        {
+          "name": "Id",
+          "type": {
+            "text": "number"
+          },
+          "primary": true,
+          "nullable": false,
+          "sql": {
+            "family": "integer",
+            "autoIncrement": true,
+            "inferred": true
+          }
+        },
+        {
+          "name": "OrderId",
+          "type": {
+            "text": "number"
+          },
+          "primary": false,
+          "nullable": false,
+          "sql": {
+            "family": "integer",
+            "inferred": true
+          }
+        },
+        {
+          "name": "ReplyToId",
+          "type": {
+            "text": "number"
+          },
+          "primary": false,
+          "nullable": true,
+          "sql": {
+            "family": "integer",
+            "inferred": true
+          }
+        },
+        {
+          "name": "Text",
+          "type": {
+            "text": "string"
+          },
+          "primary": false,
+          "nullable": true,
+          "sql": {
+            "family": "text",
+            "inferred": true
+          }
+        }
+      ],
+      "relations": [
+        {
+          "name": "Order",
+          "kind": "belongsTo",
+          "target": "Order",
+          "foreignKey": "OrderId",
+          "primaryKey": "Id"
+        },
+        {
+          "name": "ReplyTo",
+          "kind": "belongsTo",
+          "target": "OrderNote",
+          "foreignKey": "ReplyToId",
+          "primaryKey": "Id"
+        }
+      ],
+      "source": {
+        "file": "src/models.ts",
+        "line": 31,
+        "col": 1,
+        "package": "privacy-manifest-app"
+      }
+    },
+    {
+      "id": "privacy-manifest-app:Newsletter",
+      "className": "Newsletter",
+      "tableName": "newsletters",
+      "connection": "sqlite",
+      "columns": [
+        {
+          "name": "Id",
+          "type": {
+            "text": "number"
+          },
+          "primary": true,
+          "nullable": false,
+          "sql": {
+            "family": "integer",
+            "autoIncrement": true,
+            "inferred": true
+          }
+        },
+        {
+          "name": "UserId",
+          "type": {
+            "text": "number"
+          },
+          "primary": false,
+          "nullable": false,
+          "sql": {
+            "family": "integer",
+            "inferred": true
+          }
+        },
+        {
+          "name": "Email",
+          "type": {
+            "text": "string"
+          },
+          "primary": false,
+          "nullable": false,
+          "sql": {
+            "family": "text",
+            "inferred": true
+          }
+        },
+        {
+          "name": "SubscribedAt",
+          "type": {
+            "text": "DateTime<boolean>"
+          },
+          "primary": false,
+          "nullable": false,
+          "sql": {
+            "family": "datetime",
+            "inferred": true
+          }
+        }
+      ],
+      "relations": [
+        {
+          "name": "Subscriber",
+          "kind": "belongsTo",
+          "target": "User",
+          "foreignKey": "UserId",
+          "primaryKey": "Id"
+        }
+      ],
+      "source": {
+        "file": "src/models.ts",
+        "line": 44,
+        "col": 1,
+        "package": "privacy-manifest-app"
+      }
+    },
+    {
+      "id": "privacy-manifest-app:Device",
+      "className": "Device",
+      "tableName": "devices",
+      "connection": "sqlite",
+      "columns": [
+        {
+          "name": "Id",
+          "type": {
+            "text": "number"
+          },
+          "primary": true,
+          "nullable": false,
+          "sql": {
+            "family": "integer",
+            "autoIncrement": true,
+            "inferred": true
+          }
+        },
+        {
+          "name": "UserId",
+          "type": {
+            "text": "number"
+          },
+          "primary": false,
+          "nullable": false,
+          "sql": {
+            "family": "integer",
+            "inferred": true
+          }
+        },
+        {
+          "name": "Token",
+          "type": {
+            "text": "string"
+          },
+          "primary": false,
+          "nullable": true,
+          "sql": {
+            "family": "uuid",
+            "inferred": true
+          }
+        }
+      ],
+      "relations": [],
+      "source": {
+        "file": "src/models.ts",
+        "line": 55,
+        "col": 1,
+        "package": "privacy-manifest-app"
+      }
+    },
+    {
+      "id": "privacy-manifest-app:Phonebook",
+      "className": "Phonebook",
+      "tableName": "phonebook",
+      "connection": "sqlite",
+      "columns": [
+        {
+          "name": "Id",
+          "type": {
+            "text": "number"
+          },
+          "primary": true,
+          "nullable": false,
+          "sql": {
+            "family": "integer",
+            "autoIncrement": true,
+            "inferred": true
+          }
+        },
+        {
+          "name": "CreatedAt",
+          "type": {
+            "text": "DateTime<boolean>"
+          },
+          "primary": false,
+          "nullable": false,
+          "sql": {
+            "family": "datetime",
+            "inferred": true
+          }
+        },
+        {
+          "name": "Phone",
+          "type": {
+            "text": "string"
+          },
+          "primary": false,
+          "nullable": true,
+          "sql": {
+            "family": "text",
+            "inferred": true
+          }
+        }
+      ],
+      "relations": [],
+      "source": {
+        "file": "src/models.ts",
+        "line": 67,
+        "col": 1,
+        "package": "privacy-manifest-app"
+      }
+    },
+    {
+      "id": "privacy-manifest-app:TeamMember",
+      "className": "TeamMember",
+      "tableName": "team_members",
+      "connection": "sqlite",
+      "columns": [
+        {
+          "name": "Id",
+          "type": {
+            "text": "number"
+          },
+          "primary": true,
+          "nullable": false,
+          "sql": {
+            "family": "integer",
+            "autoIncrement": true,
+            "inferred": true
+          }
+        },
+        {
+          "name": "TeamId",
+          "type": {
+            "text": "number"
+          },
+          "primary": false,
+          "nullable": false,
+          "sql": {
+            "family": "integer",
+            "inferred": true
+          }
+        },
+        {
+          "name": "UserId",
+          "type": {
+            "text": "number"
+          },
+          "primary": false,
+          "nullable": false,
+          "sql": {
+            "family": "integer",
+            "inferred": true
+          }
+        },
+        {
+          "name": "Nickname",
+          "type": {
+            "text": "string"
+          },
+          "primary": false,
+          "nullable": true,
+          "sql": {
+            "family": "text",
+            "inferred": true
+          }
+        }
+      ],
+      "relations": [
+        {
+          "name": "Team",
+          "kind": "belongsTo",
+          "target": "Team",
+          "foreignKey": "TeamId",
+          "primaryKey": "Id"
+        }
+      ],
+      "source": {
+        "file": "src/models.ts",
+        "line": 74,
+        "col": 1,
+        "package": "privacy-manifest-app"
+      }
+    },
+    {
+      "id": "privacy-manifest-app:Team",
+      "className": "Team",
+      "tableName": "teams",
+      "connection": "sqlite",
+      "columns": [
+        {
+          "name": "Id",
+          "type": {
+            "text": "number"
+          },
+          "primary": true,
+          "nullable": false,
+          "sql": {
+            "family": "integer",
+            "autoIncrement": true,
+            "inferred": true
+          }
+        },
+        {
+          "name": "OwnerId",
+          "type": {
+            "text": "number"
+          },
+          "primary": false,
+          "nullable": false,
+          "sql": {
+            "family": "integer",
+            "inferred": true
+          }
+        }
+      ],
+      "relations": [
+        {
+          "name": "Owner",
+          "kind": "belongsTo",
+          "target": "User",
+          "foreignKey": "OwnerId",
+          "primaryKey": "Id"
+        },
+        {
+          "name": "Users",
+          "kind": "hasMany",
+          "target": "User",
+          "foreignKey": "TeamId",
+          "primaryKey": "Id"
+        },
+        {
+          "name": "Members",
+          "kind": "hasManyToMany",
+          "target": "User",
+          "foreignKey": "Id",
+          "primaryKey": "Id",
+          "junction": {
+            "model": "TeamMember",
+            "sourceKey": "TeamId",
+            "targetKey": "UserId"
+          }
+        }
+      ],
+      "source": {
+        "file": "src/models.ts",
+        "line": 84,
+        "col": 1,
+        "package": "privacy-manifest-app"
+      }
+    },
+    {
+      "id": "privacy-manifest-app:TeamSettings",
+      "className": "TeamSettings",
+      "tableName": "team_settings",
+      "connection": "sqlite",
+      "columns": [
+        {
+          "name": "Id",
+          "type": {
+            "text": "number"
+          },
+          "primary": true,
+          "nullable": false,
+          "sql": {
+            "family": "integer",
+            "autoIncrement": true,
+            "inferred": true
+          }
+        },
+        {
+          "name": "TeamId",
+          "type": {
+            "text": "number"
+          },
+          "primary": false,
+          "nullable": false,
+          "sql": {
+            "family": "integer",
+            "inferred": true
+          }
+        },
+        {
+          "name": "Motto",
+          "type": {
+            "text": "string"
+          },
+          "primary": false,
+          "nullable": true,
+          "sql": {
+            "family": "text",
+            "inferred": true
+          }
+        }
+      ],
+      "relations": [
+        {
+          "name": "Team",
+          "kind": "belongsTo",
+          "target": "Team",
+          "foreignKey": "TeamId",
+          "primaryKey": "Id"
+        }
+      ],
+      "source": {
+        "file": "src/models.ts",
+        "line": 95,
+        "col": 1,
+        "package": "privacy-manifest-app"
+      }
+    },
+    {
+      "id": "privacy-manifest-app:Message",
+      "className": "Message",
+      "tableName": "messages",
+      "connection": "sqlite",
+      "columns": [
+        {
+          "name": "Id",
+          "type": {
+            "text": "number"
+          },
+          "primary": true,
+          "nullable": false,
+          "sql": {
+            "family": "integer",
+            "autoIncrement": true,
+            "inferred": true
+          }
+        },
+        {
+          "name": "SenderId",
+          "type": {
+            "text": "number"
+          },
+          "primary": false,
+          "nullable": false,
+          "sql": {
+            "family": "integer",
+            "inferred": true
+          }
+        },
+        {
+          "name": "RecipientId",
+          "type": {
+            "text": "number"
+          },
+          "primary": false,
+          "nullable": false,
+          "sql": {
+            "family": "integer",
+            "inferred": true
+          }
+        },
+        {
+          "name": "Body",
+          "type": {
+            "text": "string"
+          },
+          "primary": false,
+          "nullable": true,
+          "sql": {
+            "family": "text",
+            "inferred": true
+          }
+        }
+      ],
+      "relations": [
+        {
+          "name": "Sender",
+          "kind": "belongsTo",
+          "target": "User",
+          "foreignKey": "SenderId",
+          "primaryKey": "Id"
+        },
+        {
+          "name": "Recipient",
+          "kind": "belongsTo",
+          "target": "User",
+          "foreignKey": "RecipientId",
+          "primaryKey": "Id"
+        }
+      ],
+      "source": {
+        "file": "src/models.ts",
+        "line": 104,
+        "col": 1,
+        "package": "privacy-manifest-app"
+      }
+    },
+    {
+      "id": "privacy-manifest-app:Customer",
+      "className": "Customer",
+      "tableName": "customers",
+      "connection": "sqlite",
+      "columns": [
+        {
+          "name": "Id",
+          "type": {
+            "text": "number"
+          },
+          "primary": true,
+          "nullable": false,
+          "sql": {
+            "family": "integer",
+            "autoIncrement": true,
+            "inferred": true
+          }
+        },
+        {
+          "name": "AccountManagerId",
+          "type": {
+            "text": "number"
+          },
+          "primary": false,
+          "nullable": true,
+          "sql": {
+            "family": "integer",
+            "inferred": true
+          }
+        }
+      ],
+      "relations": [
+        {
+          "name": "AccountManager",
+          "kind": "belongsTo",
+          "target": "User",
+          "foreignKey": "AccountManagerId",
+          "primaryKey": "Id"
+        }
+      ],
+      "source": {
+        "file": "src/models.ts",
+        "line": 115,
+        "col": 1,
+        "package": "privacy-manifest-app"
+      }
+    },
+    {
+      "id": "privacy-manifest-app:CustomerNote",
+      "className": "CustomerNote",
+      "tableName": "customer_notes",
+      "connection": "sqlite",
+      "columns": [
+        {
+          "name": "Id",
+          "type": {
+            "text": "number"
+          },
+          "primary": true,
+          "nullable": false,
+          "sql": {
+            "family": "integer",
+            "autoIncrement": true,
+            "inferred": true
+          }
+        },
+        {
+          "name": "CustomerId",
+          "type": {
+            "text": "number"
+          },
+          "primary": false,
+          "nullable": false,
+          "sql": {
+            "family": "integer",
+            "inferred": true
+          }
+        },
+        {
+          "name": "Text",
+          "type": {
+            "text": "string"
+          },
+          "primary": false,
+          "nullable": true,
+          "sql": {
+            "family": "text",
+            "inferred": true
+          }
+        }
+      ],
+      "relations": [
+        {
+          "name": "Customer",
+          "kind": "belongsTo",
+          "target": "Customer",
+          "foreignKey": "CustomerId",
+          "primaryKey": "Id"
+        }
+      ],
+      "source": {
+        "file": "src/models.ts",
+        "line": 124,
+        "col": 1,
+        "package": "privacy-manifest-app"
+      }
+    },
+    {
+      "id": "privacy-manifest-app:OrderItem",
+      "className": "OrderItem",
+      "tableName": "order_items",
+      "connection": "sqlite",
+      "columns": [
+        {
+          "name": "Id",
+          "type": {
+            "text": "number"
+          },
+          "primary": true,
+          "nullable": false,
+          "sql": {
+            "family": "integer",
+            "autoIncrement": true,
+            "inferred": true
+          }
+        },
+        {
+          "name": "OrderId",
+          "type": {
+            "text": "number"
+          },
+          "primary": false,
+          "nullable": false,
+          "sql": {
+            "family": "integer",
+            "inferred": true
+          }
+        },
+        {
+          "name": "ReviewerId",
+          "type": {
+            "text": "number"
+          },
+          "primary": false,
+          "nullable": true,
+          "sql": {
+            "family": "integer",
+            "inferred": true
+          }
+        },
+        {
+          "name": "Comment",
+          "type": {
+            "text": "string"
+          },
+          "primary": false,
+          "nullable": true,
+          "sql": {
+            "family": "text",
+            "inferred": true
+          }
+        }
+      ],
+      "relations": [
+        {
+          "name": "Order",
+          "kind": "belongsTo",
+          "target": "Order",
+          "foreignKey": "OrderId",
+          "primaryKey": "Id"
+        },
+        {
+          "name": "Reviewer",
+          "kind": "belongsTo",
+          "target": "User",
+          "foreignKey": "ReviewerId",
+          "primaryKey": "Id"
+        }
+      ],
+      "source": {
+        "file": "src/models.ts",
+        "line": 133,
+        "col": 1,
+        "package": "privacy-manifest-app"
+      }
+    },
+    {
+      "id": "privacy-manifest-app:Address",
+      "className": "Address",
+      "tableName": "addresses",
+      "connection": "sqlite",
+      "columns": [
+        {
+          "name": "Id",
+          "type": {
+            "text": "number"
+          },
+          "primary": true,
+          "nullable": false,
+          "sql": {
+            "family": "integer",
+            "autoIncrement": true,
+            "inferred": true
+          }
+        },
+        {
+          "name": "Street",
+          "type": {
+            "text": "string"
+          },
+          "primary": false,
+          "nullable": true,
+          "sql": {
+            "family": "text",
+            "inferred": true
+          }
+        },
+        {
+          "name": "DoorCode",
+          "type": {
+            "text": "string"
+          },
+          "primary": false,
+          "nullable": true,
+          "sql": {
+            "family": "text",
+            "inferred": true
+          }
+        },
+        {
+          "name": "Internal",
+          "type": {
+            "text": "string"
+          },
+          "primary": false,
+          "nullable": true,
+          "sql": {
+            "family": "text",
+            "inferred": true
+          }
+        }
+      ],
+      "relations": [
+        {
+          "name": "Residents",
+          "kind": "hasMany",
+          "target": "User",
+          "foreignKey": "AddressId",
+          "primaryKey": "Id"
+        }
+      ],
+      "source": {
+        "file": "src/models.ts",
+        "line": 144,
+        "col": 1,
+        "package": "privacy-manifest-app"
+      }
+    },
+    {
+      "id": "privacy-manifest-app:Depot",
+      "className": "Depot",
+      "tableName": "depots",
+      "connection": "sqlite",
+      "columns": [
+        {
+          "name": "Id",
+          "type": {
+            "text": "number"
+          },
+          "primary": true,
+          "nullable": false,
+          "sql": {
+            "family": "integer",
+            "autoIncrement": true,
+            "inferred": true
+          }
+        },
+        {
+          "name": "AddressId",
+          "type": {
+            "text": "number"
+          },
+          "primary": false,
+          "nullable": true,
+          "sql": {
+            "family": "integer",
+            "inferred": true
+          }
+        }
+      ],
+      "relations": [
+        {
+          "name": "Site",
+          "kind": "belongsTo",
+          "target": "Address",
+          "foreignKey": "AddressId",
+          "primaryKey": "Id"
+        }
+      ],
+      "source": {
+        "file": "src/models.ts",
+        "line": 154,
+        "col": 1,
+        "package": "privacy-manifest-app"
+      }
+    },
+    {
+      "id": "privacy-manifest-app:Login",
+      "className": "Login",
+      "tableName": "logins",
+      "connection": "sqlite",
+      "columns": [
+        {
+          "name": "Id",
+          "type": {
+            "text": "number"
+          },
+          "primary": true,
+          "nullable": false,
+          "sql": {
+            "family": "integer",
+            "autoIncrement": true,
+            "inferred": true
+          }
+        },
+        {
+          "name": "UserId",
+          "type": {
+            "text": "number"
+          },
+          "primary": false,
+          "nullable": false,
+          "sql": {
+            "family": "integer",
+            "inferred": true
+          }
+        },
+        {
+          "name": "Ip",
+          "type": {
+            "text": "string"
+          },
+          "primary": false,
+          "nullable": true,
+          "sql": {
+            "family": "text",
+            "inferred": true
+          }
+        },
+        {
+          "name": "DeletedAt",
+          "type": {
+            "text": "DateTime<boolean>"
+          },
+          "primary": false,
+          "nullable": true,
+          "sql": {
+            "family": "datetime",
+            "inferred": true
+          }
+        }
+      ],
+      "relations": [
+        {
+          "name": "Owner",
+          "kind": "belongsTo",
+          "target": "User",
+          "foreignKey": "UserId",
+          "primaryKey": "Id"
+        }
+      ],
+      "source": {
+        "file": "src/models.ts",
+        "line": 162,
+        "col": 1,
+        "package": "privacy-manifest-app"
+      }
+    },
+    {
+      "id": "privacy-manifest-app:Draft",
+      "className": "Draft",
+      "tableName": "drafts",
+      "connection": "sqlite",
+      "columns": [
+        {
+          "name": "Id",
+          "type": {
+            "text": "number"
+          },
+          "primary": true,
+          "nullable": false,
+          "sql": {
+            "family": "integer",
+            "autoIncrement": true,
+            "inferred": true
+          }
+        },
+        {
+          "name": "UserId",
+          "type": {
+            "text": "number"
+          },
+          "primary": false,
+          "nullable": false,
+          "sql": {
+            "family": "integer",
+            "inferred": true
+          }
+        },
+        {
+          "name": "Body",
+          "type": {
+            "text": "string"
+          },
+          "primary": false,
+          "nullable": true,
+          "sql": {
+            "family": "text",
+            "inferred": true
+          }
+        },
+        {
+          "name": "ArchivedAt",
+          "type": {
+            "text": "DateTime<boolean>"
+          },
+          "primary": false,
+          "nullable": true,
+          "sql": {
+            "family": "datetime",
+            "inferred": true
+          }
+        }
+      ],
+      "relations": [
+        {
+          "name": "Author",
+          "kind": "belongsTo",
+          "target": "User",
+          "foreignKey": "UserId",
+          "primaryKey": "Id"
+        }
+      ],
+      "source": {
+        "file": "src/models.ts",
+        "line": 172,
+        "col": 1,
+        "package": "privacy-manifest-app"
+      }
+    }
+  ],
+  "migrations": [],
+  "schedules": [],
+  "commands": [],
+  "queueMessages": [],
+  "personalData": [
+    {
+      "model": "privacy-manifest-app:User",
+      "subject": true,
+      "source": {
+        "file": "src/models.ts",
+        "line": 8,
+        "col": 1,
+        "package": "privacy-manifest-app"
+      }
+    },
+    {
+      "model": "privacy-manifest-app:User",
+      "column": "Email",
+      "category": "contact",
+      "erasedValue": "unique",
+      "source": {
+        "file": "src/models.ts",
+        "line": 13,
+        "col": 3,
+        "package": "privacy-manifest-app"
+      }
+    },
+    {
+      "model": "privacy-manifest-app:User",
+      "column": "Name",
+      "category": "identity",
+      "source": {
+        "file": "src/models.ts",
+        "line": 14,
+        "col": 3,
+        "package": "privacy-manifest-app"
+      }
+    },
+    {
+      "model": "privacy-manifest-app:Order",
+      "column": "DeliveryAddress",
+      "category": "address",
+      "source": {
+        "file": "src/models.ts",
+        "line": 26,
+        "col": 3,
+        "package": "privacy-manifest-app"
+      }
+    },
+    {
+      "model": "privacy-manifest-app:OrderNote",
+      "column": "Text",
+      "category": "other",
+      "purpose": "delivery instructions",
+      "source": {
+        "file": "src/models.ts",
+        "line": 42,
+        "col": 1,
+        "package": "privacy-manifest-app"
+      }
+    },
+    {
+      "model": "privacy-manifest-app:Newsletter",
+      "erase": "delete",
+      "retention": "1y",
+      "retentionFrom": "SubscribedAt",
+      "source": {
+        "file": "src/models.ts",
+        "line": 44,
+        "col": 1,
+        "package": "privacy-manifest-app"
+      }
+    },
+    {
+      "model": "privacy-manifest-app:Newsletter",
+      "column": "Email",
+      "category": "contact",
+      "erasedValue": "constant",
+      "source": {
+        "file": "src/models.ts",
+        "line": 50,
+        "col": 3,
+        "package": "privacy-manifest-app"
+      }
+    },
+    {
+      "model": "privacy-manifest-app:Device",
+      "column": "Token",
+      "category": "identity",
+      "source": {
+        "file": "src/models.ts",
+        "line": 60,
+        "col": 3,
+        "package": "privacy-manifest-app"
+      }
+    },
+    {
+      "model": "privacy-manifest-app:Phonebook",
+      "column": "Phone",
+      "category": "contact",
+      "retention": "2y",
+      "source": {
+        "file": "src/models.ts",
+        "line": 64,
+        "col": 3,
+        "package": "privacy-manifest-app"
+      }
+    },
+    {
+      "model": "privacy-manifest-app:TeamMember",
+      "column": "Nickname",
+      "category": "identity",
+      "source": {
+        "file": "src/models.ts",
+        "line": 80,
+        "col": 3,
+        "package": "privacy-manifest-app"
+      }
+    },
+    {
+      "model": "privacy-manifest-app:TeamSettings",
+      "column": "Motto",
+      "category": "other",
+      "source": {
+        "file": "src/models.ts",
+        "line": 100,
+        "col": 3,
+        "package": "privacy-manifest-app"
+      }
+    },
+    {
+      "model": "privacy-manifest-app:Message",
+      "column": "Body",
+      "category": "other",
+      "source": {
+        "file": "src/models.ts",
+        "line": 110,
+        "col": 3,
+        "package": "privacy-manifest-app"
+      }
+    },
+    {
+      "model": "privacy-manifest-app:Customer",
+      "subject": true,
+      "source": {
+        "file": "src/models.ts",
+        "line": 115,
+        "col": 1,
+        "package": "privacy-manifest-app"
+      }
+    },
+    {
+      "model": "privacy-manifest-app:CustomerNote",
+      "column": "Text",
+      "category": "other",
+      "source": {
+        "file": "src/models.ts",
+        "line": 129,
+        "col": 3,
+        "package": "privacy-manifest-app"
+      }
+    },
+    {
+      "model": "privacy-manifest-app:OrderItem",
+      "column": "Comment",
+      "category": "other",
+      "source": {
+        "file": "src/models.ts",
+        "line": 139,
+        "col": 3,
+        "package": "privacy-manifest-app"
+      }
+    },
+    {
+      "model": "privacy-manifest-app:Address",
+      "column": "Street",
+      "category": "address",
+      "source": {
+        "file": "src/models.ts",
+        "line": 148,
+        "col": 3,
+        "package": "privacy-manifest-app"
+      }
+    },
+    {
+      "model": "privacy-manifest-app:Address",
+      "column": "DoorCode",
+      "category": "credential",
+      "source": {
+        "file": "src/models.ts",
+        "line": 149,
+        "col": 3,
+        "package": "privacy-manifest-app"
+      }
+    },
+    {
+      "model": "privacy-manifest-app:Login",
+      "column": "Ip",
+      "category": "other",
+      "source": {
+        "file": "src/models.ts",
+        "line": 167,
+        "col": 3,
+        "package": "privacy-manifest-app"
+      }
+    },
+    {
+      "model": "privacy-manifest-app:Draft",
+      "column": "Body",
+      "category": "other",
+      "source": {
+        "file": "src/models.ts",
+        "line": 177,
+        "col": 3,
+        "package": "privacy-manifest-app"
+      }
+    }
+  ],
+  "schemas": {},
+  "diagnostics": [],
+  "buildEnv": "development",
+  "schemaDerivation": false,
+  "compilerVersion": "3.0.23",
+  "generatedAt": "2026-12-16T12:18:32.726Z",
+  "hash": "4264ba2c01fae1eeac41e69d3d3ff3fd794480b917fc6b129263458af0a78571"
+}

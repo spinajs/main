@@ -13,7 +13,10 @@ class ConfineToAcme extends QueryMiddleware {
   afterQueryCreation(): void {}
   beforeQueryExecution(query: QueryBuilder): void {
     const column = query.Context.scopedBy;
-    if (column !== undefined && (query instanceof SelectQueryBuilder || query instanceof UpdateQueryBuilder)) query.where(column, 'acme');
+    if (column === undefined) return;
+    // Each builder on its own: the union of the two has no where() overload that takes a column and a value.
+    if (query instanceof SelectQueryBuilder) query.where(column, 'acme');
+    else if (query instanceof UpdateQueryBuilder) query.where(column, 'acme');
   }
   afterQueryExecution(): void {}
 }

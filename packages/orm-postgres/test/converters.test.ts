@@ -78,6 +78,26 @@ describe('utcTypeParser', () => {
     expect((utcTypeParser(1114)('2026-07-01 10:00:00.123') as Date).toISOString()).to.equal('2026-07-01T10:00:00.123Z');
   });
 
+  describe('in a zone east of UTC', () => {
+    // pg-types reads a timestamp without zone in the process zone; a machine on UTC would hide that.
+    const zone = process.env.TZ;
+    before(() => {
+      process.env.TZ = 'Asia/Tokyo';
+    });
+    after(() => {
+      if (zone === undefined) delete process.env.TZ;
+      else process.env.TZ = zone;
+    });
+
+    it('reads each element of a timestamp[] and a date[] as the scalar type reads it', () => {
+      expect(utcTypeParser(1114)('2026-07-01 10:00:00.123')).to.deep.equal(new Date('2026-07-01T10:00:00.123Z'));
+      expect(utcTypeParser(1115)('{"2026-07-01 10:00:00.123",NULL,infinity,-infinity}')).to.deep.equal([new Date('2026-07-01T10:00:00.123Z'), null, Infinity, -Infinity]);
+      expect(utcTypeParser(1115)('{{"2026-07-01 10:00:00"},{"0044-03-15 12:00:00 BC"}}')).to.deep.equal([[new Date('2026-07-01T10:00:00.000Z')], [utcTypeParser(1114)('0044-03-15 12:00:00 BC')]]);
+      expect(utcTypeParser(1182)('{2026-10-15,NULL}')).to.deep.equal([new Date('2026-10-15T00:00:00.000Z'), null]);
+      expect(utcTypeParser(1185)('{"2026-07-01 12:00:00.123+02"}')).to.deep.equal([new Date('2026-07-01T10:00:00.123Z')]);
+    });
+  });
+
   it('leaves timestamptz and other types to pg-types', () => {
     expect((utcTypeParser(1184)('2026-07-01 12:00:00.123+02') as Date).toISOString()).to.equal('2026-07-01T10:00:00.123Z');
     expect(utcTypeParser(23)('42')).to.equal(42);

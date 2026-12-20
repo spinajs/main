@@ -2,21 +2,20 @@ import 'mocha';
 import { expect } from 'chai';
 import { readFileSync } from 'node:fs';
 
+import { parsePolicyIR } from '@spinajs/authz-ir';
 import type { PolicyIR } from '@spinajs/authz-ir';
 import { bounded, defineAssertions, principalTypes, releaseSolver, universes, verifyAssertions } from '../../src/index.js';
 import type { AssertionResult, SatSolver } from '../../src/index.js';
 import { z3Solver } from '../../src/smt/z3.js';
 import { abacIR } from '../fixtures/abac.js';
 
-const isPolicyIR = (v: unknown): v is PolicyIR => typeof v === 'object' && v !== null && 'version' in v && 'types' in v && 'permissions' in v && 'principal' in v;
-
 /**
  * The compiler's golden (authz-rbac's test/ir.test.ts keeps the file equal to `rbacToIR` merged with its scopes):
  * it names `user` in `allowed` lists only and declares no `user` type.
  */
 function compiledRbac(): PolicyIR {
-  const parsed: unknown = JSON.parse(readFileSync(new URL('../../../authz-rbac/test/fixtures/invoice.ir.json', import.meta.url), 'utf8'));
-  if (!isPolicyIR(parsed)) throw new TypeError('authz-rbac/test/fixtures/invoice.ir.json is not a policy IR');
+  const parsed = parsePolicyIR(readFileSync(new URL('../../../authz-rbac/test/fixtures/invoice.ir.json', import.meta.url), 'utf8'));
+  if (parsed === undefined) throw new TypeError('authz-rbac/test/fixtures/invoice.ir.json is not a policy IR');
   return parsed;
 }
 

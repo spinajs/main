@@ -1,11 +1,12 @@
 import { DI, Injectable } from '@spinajs/di';
-import { InvalidArgument, InvalidOperation, ResourceDuplicated } from '@spinajs/exceptions';
+import { InvalidArgument, ResourceDuplicated } from '@spinajs/exceptions';
 import type { TenantRecord } from '@spinajs/tenancy';
 import { DateTime } from 'luxon';
 
 import { isTenantDomain } from '../db-registry.js';
 import { TENANT_MODEL } from '../models/TenantModel.js';
 import { announce, refuseTenantScope } from './announce.js';
+import { TenantStateConflict } from './contracts.js';
 import { requireRow } from './record.js';
 
 /** Lower-cased, without duplicates; anything that is not a host name is refused. */
@@ -35,7 +36,7 @@ export class TenantDomainService {
     refuseTenantScope('setting domains');
     const list = normalizeDomains(domains);
     const row = await requireRow(id);
-    if (row.state === 'deleting' || row.state === 'deleted') throw new InvalidOperation(`tenancy-orm: tenant "${id}" is ${row.state}; its domains are not changed any more`);
+    if (row.state === 'deleting' || row.state === 'deleted') throw new TenantStateConflict(`tenancy-orm: tenant "${id}" is ${row.state}; its domains are not changed any more`);
     await assertDomainsFree(id, list);
     row.domains = list;
     row.updated_at = DateTime.utc();

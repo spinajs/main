@@ -33,7 +33,7 @@ import { Configuration } from '@spinajs/configuration';
         Database: 'app',
         Options: {
           // optional: pins search_path for every pooled connection; also the schema
-          // tableInfo() reads from. Defaults to `public`.
+          // schema().tableInfo() reads from. Defaults to `public`.
           Schema: 'public',
         },
       },

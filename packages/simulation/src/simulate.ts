@@ -112,6 +112,8 @@ export async function simulate(build: (env: SimEnv) => Promise<SimSystem>, optio
     try {
       await profiler.time('shutdownMs', () => harness.shutdown(system));
     } finally {
+      // node reports a rejection only once the current microtask queue drains, and the end of shutdown runs in that drain
+      await new Promise((resolve) => setImmediate(resolve));
       release();
     }
   }

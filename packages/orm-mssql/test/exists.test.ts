@@ -5,11 +5,11 @@ import _ from 'lodash';
 
 import '@spinajs/log';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
-import { DI } from '@spinajs/di';
+import { DI, NewInstance } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { ICompilerOutput, IColumnDescriptor, LikeLiteral, Orm, OrmDriver, SelectQueryBuilder, extractModelDescriptor } from '@spinajs/orm';
+import { ICompilerOutput, CatalogReader, IColumnDescriptor, LikeLiteral, Orm, OrmDriver, SelectQueryBuilder, extractModelDescriptor } from '@spinajs/orm';
 
-import { MsSqlOrmDriver } from '../src/index.js';
+import { MsSqlCatalogReader, MsSqlOrmDriver } from '../src/index.js';
 import { mergeArrays } from './util.js';
 import { ExistsItem } from './models/exists.js';
 
@@ -36,12 +36,30 @@ class FakeMsSqlDriver extends MsSqlOrmDriver {
     return this;
   }
 
-  public async tableInfo(): Promise<IColumnDescriptor[]> {
+  public async tableInfo(_name?: string, _schema?: string): Promise<IColumnDescriptor[]> {
     return null as any;
+  }
+
+  public resolve(): void {
+    super.resolve();
+    this.Container.register(FakeMsSqlCatalog).as(CatalogReader);
+  }
+}
+
+/** Answers schema().tableInfo() from the fake's own tableInfo(). */
+@NewInstance()
+class FakeMsSqlCatalog extends MsSqlCatalogReader<FakeMsSqlDriver> {
+  public tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
+    return this.driver.tableInfo(name, schema);
   }
 }
 
 class ExistsConnectionConf extends FrameworkConfiguration {
+  // The tests are written against no package config; the file sources would load every installed @spinajs package's.
+  protected loadSources(): void {
+    this.Sources = [];
+  }
+
   public async resolve(): Promise<void> {
     await super.resolve();
 

@@ -3,12 +3,12 @@ import { expect } from 'chai';
 import _ from 'lodash';
 
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
-import { DI } from '@spinajs/di';
+import { DI, NewInstance } from '@spinajs/di';
 import { NotSupported } from '@spinajs/exceptions';
-import { Connection, HasMany, IColumnDescriptor, Model, ModelBase, Orm, OrmDriver, Primary, Recursive, Relation, SchemaQueryBuilder, SelectQueryBuilder, _prepareColumnDesc } from '@spinajs/orm';
+import { Connection, HasMany, CatalogReader, IColumnDescriptor, Model, ModelBase, Orm, OrmDriver, Primary, Recursive, Relation, SchemaQueryBuilder, SelectQueryBuilder, _prepareColumnDesc } from '@spinajs/orm';
 import '@spinajs/log';
 
-import { MsSqlOrmDriver } from '../src/index.js';
+import { MsSqlCatalogReader, MsSqlOrmDriver } from '../src/index.js';
 import { mergeArrays } from './util.js';
 
 const options = { Name: 'mssql-recursive-compile', Driver: 'orm-driver-mssql', Database: 'test' };
@@ -158,12 +158,25 @@ class RecordingMsSqlDriver extends MsSqlOrmDriver {
     return this;
   }
 
-  public async tableInfo(): Promise<IColumnDescriptor[]> {
+  public async tableInfo(_name?: string, _schema?: string): Promise<IColumnDescriptor[]> {
     return [
       _prepareColumnDesc({ Name: 'Id', Type: 'int', NativeType: 'int', PrimaryKey: true }),
       _prepareColumnDesc({ Name: 'parent_id', Type: 'int', NativeType: 'int', Nullable: true }),
       _prepareColumnDesc({ Name: 'Name', Type: 'nvarchar', NativeType: 'nvarchar' }),
     ];
+  }
+
+  public resolve(): void {
+    super.resolve();
+    this.Container.register(RecordingMsSqlCatalog).as(CatalogReader);
+  }
+}
+
+/** Answers schema().tableInfo() from the fake's own tableInfo(). */
+@NewInstance()
+class RecordingMsSqlCatalog extends MsSqlCatalogReader<RecordingMsSqlDriver> {
+  public tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
+    return this.driver.tableInfo(name, schema);
   }
 }
 

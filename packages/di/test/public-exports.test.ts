@@ -7,4 +7,8 @@ describe('the @spinajs/di root', () => {
     expect(di).to.not.have.property('noteBoundSingle');
     expect(di).to.have.property('notePendingProperty');
   });
+
+  it('exports the descriptor metadata key', () => {
+    expect(di).to.have.property('DI_DESCRIPTION_SYMBOL', '__DI_INJECTION_DESCRIPTOR__');
+  });
 });

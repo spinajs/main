@@ -4,27 +4,27 @@ import { FakeSqliteDriver } from './misc.js';
 
 class ProbeDriver extends FakeSqliteDriver {
   public probe<R>(fn: () => R): R {
-    return this.outsideTransaction(fn);
+    return this.Transactions.outsideTransaction(fn);
   }
 }
 
 const driver = () => new ProbeDriver({ Name: 'probe', Driver: 'sqlite' });
 
-describe('OrmDriver.outsideTransaction', () => {
+describe('Transactions.outsideTransaction', () => {
   it('hides the ambient transaction from synchronous and deferred work', async () => {
     const d = driver();
 
     await d.transaction(async () => {
-      expect(d.CurrentTransaction).to.not.equal(undefined);
-      expect(d.probe(() => d.CurrentTransaction)).to.equal(undefined);
+      expect(d.Transactions.Current).to.not.equal(undefined);
+      expect(d.probe(() => d.Transactions.Current)).to.equal(undefined);
 
       const later = await d.probe(async () => {
         await new Promise<void>((resolve) => setImmediate(resolve));
-        return d.CurrentTransaction;
+        return d.Transactions.Current;
       });
       expect(later).to.equal(undefined);
 
-      expect(d.CurrentTransaction).to.not.equal(undefined);
+      expect(d.Transactions.Current).to.not.equal(undefined);
     });
   });
 
@@ -35,7 +35,7 @@ describe('OrmDriver.outsideTransaction', () => {
     await d.transaction(async () => {
       await new Promise<void>((resolve) =>
         setImmediate(() => {
-          seen = d.CurrentTransaction;
+          seen = d.Transactions.Current;
           resolve();
         }),
       );

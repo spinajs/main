@@ -3,7 +3,7 @@ import type { ModelEntry, ModelTenant, TenancyModel } from '@spinajs/manifest';
 import type { ExtractorContext } from '../context.js';
 import { literalValue } from '../decorators.js';
 import { owningPackage, type OwningPackage } from '../schema/framework-members.js';
-import { classSymbolOf, modelIdOf, otherPackageOf } from './access-resources.js';
+import { classSymbolOf, modelIdOf, otherPackageOf, unwrapped } from './access-resources.js';
 import { declaredDecorator, isFunctionOf, programDeclares } from './decorator-origin.js';
 import { modelDeclarationOf } from './models.js';
 import { baseChain } from '../symbols.js';
@@ -40,13 +40,6 @@ function decorated(node: ts.Node, ctx: ExtractorContext): [ts.Symbol, Registrati
   const found = declaredDecorator(node, TENANCY_ORM, ['Tenant'], ctx);
   const symbol = found && ctx.checker.getSymbolAtLocation(node.name);
   return found && symbol ? [symbol, { tenant: tenantOf(found.decorator.args[0], ctx), node }] : undefined;
-}
-
-/** `M as typeof M`, `(M)`, `M satisfies …`, `M!`: the class inside. */
-function unwrapped(expr: ts.Expression): ts.Expression {
-  let e = expr;
-  while (ts.isAsExpression(e) || ts.isSatisfiesExpression(e) || ts.isNonNullExpression(e) || ts.isParenthesizedExpression(e) || ts.isTypeAssertionExpression(e)) e = e.expression;
-  return e;
 }
 
 function registered(node: ts.Node, ctx: ExtractorContext): [ts.Symbol, Registration] | undefined {

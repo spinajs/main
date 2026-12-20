@@ -177,7 +177,7 @@ describe('authz:ancestors-verify / authz:ancestors-rebuild', function () {
     beforeEach(() => {
       const bus = new RecordingChangeBus();
       published = [];
-      bus.subscribe((change) => published.push({ change, inTx: db.driver().CurrentTransaction !== undefined }));
+      bus.subscribe((change) => published.push({ change, inTx: db.driver().Transactions.Current !== undefined }));
       undo = testHost.registerInRoot(ChangeBus, testHost.instance(bus));
     });
 

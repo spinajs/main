@@ -39,7 +39,7 @@ SELECT ... FROM [shop].[dbo].[orders] as [#orders#] WHERE ... = @p0 ORDER BY [Pa
 | `whereColumn('ParentRef', '=', outer(Wrapper.Text('Id')))` in a `whereExist()` sub-query | shared `SqlColumnCompareStatement` | `[c].[ParentRef] = CAST([p].[Id] AS NVARCHAR(4000))`, each side qualified by its own query's alias |
 | `whereNot(function () { this.where('Flag', 'a'); })` | shared `SqlWhereQueryStatement` | `NOT ( [Flag] = ? )`; an empty group gives `1 = 0` |
 | `selectCondition('isA', function () { this.where('Flag', 'a'); })` | shared `SqlColumnConditionStatement` | `CASE WHEN [Flag] = ? THEN 1 ELSE 0 END AS [isA]`, since T-SQL selects no predicate as a value |
-| `where('At', '<=', driver.now())` | `MsSqlNowExpression` | `[At] <= SYSDATETIMEOFFSET()`, no binding |
+| `where('At', '<=', driver.clock().now())` | `MsSqlClockQueryCompiler` | `[At] <= SYSDATETIMEOFFSET()`, no binding |
 | `whereExist('Owner', ...)` | shared `SqlExistsQueryStatement` | `EXISTS (...)` with bracket-quoted correlation `[account].[id] = [#items#].[user_id]` |
 | inlined value (views, `LiteralQuoter.quote()`) | `MsSqlLiteralQuoter` | `N'it''s'`, `1` / `0` for booleans |
 | `withRecursive('parent_id', 'Id')`, a `@Recursive()` populate | `MsSqlSelectQueryCompiler.recursive()` | `WITH recursive_cte([Id],[parent_id]) AS ( <anchor> UNION ALL <recursive member> ) SELECT * FROM recursive_cte OPTION (MAXRECURSION 1000)`. No `RECURSIVE` keyword; no column list when no column is selected. See [Recursive queries](#recursive-queries) |
@@ -62,7 +62,7 @@ All registered in the driver's child container by `MsSqlOrmDriver.resolve()`; no
 | Prefix match | `StartsWithStatement`, new instance | `MsSqlStartsWithStatement` | `SqlStartsWithStatement` (does not escape `[`) | Extend `MsSqlStartsWithStatement` (exported from `@spinajs/orm-mssql`) and override `pattern()`, calling `super.pattern()` to keep the `[` escape; register `.as(StartsWithStatement)`. |
 | Where conditions, `LikeLiteral` | `WhereStatement`, new instance | `MsSqlWhereStatement` | `SqlWhereStatement` (does not escape `[`) | Extend `MsSqlWhereStatement` (exported from `@spinajs/orm-mssql`), override `escapeLike(text)` calling `super.escapeLike(text)`, or `build()`; register `.as(WhereStatement)`. Keep the `(column, operator, value, builder)` constructor, which `clone()` calls. |
 | Text cast | `TextWrapper`, new instance | `MsSqlTextWrapper` (`NVARCHAR(4000)`) | `SqlTextWrapper` (`TEXT`) | Extend `SqlTextWrapper`, override `textType()`. |
-| `driver.now()` | `NowExpression` | `MsSqlNowExpression` (`SYSDATETIMEOFFSET()`) | | Extend `NowExpression`, implement `sql()`. |
+| `driver.clock()` | `ClockQueryCompiler` | `MsSqlClockQueryCompiler` (`now()`: `SYSDATETIMEOFFSET()`) | | Extend `MsSqlClockQueryCompiler`, override `now()`, `ago()` or `epochMillis()`, register it `.as(ClockQueryCompiler)` in `resolve()`. |
 | Recursive CTE | no token of its own: the select compiler's `recursive(builder)` | `MsSqlSelectQueryCompiler.recursive()` | `SqlWithRecursiveCompiler.recursive()`, mixed into `SqlSelectQueryCompiler` (`WITH RECURSIVE`, not T-SQL) | Extend `SqlSelectQueryCompiler`, override `recursive(builder)`, register `.as(SelectQueryCompiler)`. The `RecursiveQueryCompiler` token of `@spinajs/orm` is never resolved. |
 
 ### Paging: custom implementation

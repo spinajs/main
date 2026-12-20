@@ -5,6 +5,6 @@ import { DbTimeSource } from './clock.js';
 @Injectable(DbTimeSource)
 export class SqlDbTimeSource extends DbTimeSource {
   public async read(): Promise<number> {
-    return (await defaultSqlDriver()).epochMillis();
+    return (await defaultSqlDriver()).clock().epochMillis();
   }
 }

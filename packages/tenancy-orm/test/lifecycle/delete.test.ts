@@ -90,8 +90,11 @@ describe('deleting a tenant', function () {
     const row = await requireRow('acme');
     expect([row.state, row.domains.filter((d) => d !== ''), row.settings]).to.deep.eq(['deleted', [], {}]);
     expect(row.lifecycleRecord().operation).to.eq(undefined);
-    // Its step, then parts:verify: a part without a sweep of its own is purged again.
+    // Its step, before the rows of rows:verify and of parts:verify, then the sweep of parts:verify: a part without a
+    // sweep of its own is purged there once more.
     expect(Flaky.seen).to.deep.eq([
+      { tenant: 'acme', keep: [] },
+      { tenant: 'acme', keep: [] },
       { tenant: 'acme', keep: [] },
       { tenant: 'acme', keep: [] },
     ]);

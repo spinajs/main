@@ -1,8 +1,10 @@
 import 'mocha';
 import { expect } from 'chai';
+import { readFileSync } from 'node:fs';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import '@spinajs/log';
 import { MemoryAuditStore } from '@spinajs/audit/testing';
 import { Cli, CliCommandHook, CommanderCommand } from '@spinajs/cli';
@@ -153,5 +155,17 @@ describe('compliance:evidence', function () {
     await spinajs('--all-tenants', 'Q4 audit');
     expect(process.exitCode).to.equal(undefined);
     expect(JSON.parse(await readFile(join(dir, 'evidence', 'personal-reads.json'), 'utf8'))).to.have.nested.property('data.total', 2);
+  });
+});
+
+describe('compliance cli manifest', () => {
+  const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+  // Under a manifest the Cli lists only the commands of the fragments `spinajs build` took, and it takes none without the field.
+  it('declares its manifest fragment, which lists compliance:evidence', () => {
+    const pkg: unknown = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+    expect(pkg).to.have.nested.property('spinajs.manifest', 'lib/manifest.fragment.json');
+    const fragment: unknown = JSON.parse(readFileSync(join(root, 'lib', 'manifest.fragment.json'), 'utf8'));
+    expect(fragment).to.have.nested.property('commands[0].name', 'compliance:evidence');
   });
 });

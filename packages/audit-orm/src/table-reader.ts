@@ -1,5 +1,5 @@
 import { AuditReader, AuditWriteFailed } from '@spinajs/audit';
-import type { AuditFilter, AuditPage, AuditPinnedHead, AuditRedaction, AuditSubject, AuditSubjectsRedaction, AuditVerifyReport, StoredAuditEvent, TrailConfig } from '@spinajs/audit';
+import type { AuditFilter, AuditPage, AuditPinnedHead, AuditRedaction, AuditSubject, AuditSubjectsRedaction, AuditVerification, AuditVerifyReport, StoredAuditEvent, TrailConfig } from '@spinajs/audit';
 import { Injectable } from '@spinajs/di';
 import type { BuilderContext, IWhereBuilder, OrmDriver, SelectQueryBuilder } from '@spinajs/orm';
 
@@ -8,6 +8,9 @@ import { pruneSealed } from './seal/prune.js';
 import { ARCHIVE_CLOCK_SKEW_MS, verifyTable } from './seal/verify.js';
 import { distinctConnections } from './ship/services.js';
 import { trailTableOn } from './trail-tables.js';
+
+const WALKS = { erase: ['forget', 'erased'], read: ['a read', 'read'], verify: ['a verification', 'verified'] } as const;
+type WalkPurpose = keyof typeof WALKS;
 
 const DELETE_CHUNK = 500;
 
@@ -144,6 +147,18 @@ export class TableAuditReader extends AuditReader {
     }
   }
 
+  /** Walks the connections as `listEach` does: a sealer seals the trail's table on every connection that holds it. */
+  override async *verifyEach(trail: TrailConfig): AsyncGenerator<AuditVerification> {
+    if (!this.walksConnections(trail)) {
+      yield* super.verifyEach(trail);
+      return;
+    }
+    const own = this.driver(trail, undefined);
+    const others = await this.otherConnections(trail, own, 'verify');
+    yield { connection: undefined, report: await this.verify(trail) };
+    for (const driver of others) yield { connection: driver.Options.Name, report: await this.verify(trail, driver.Options.Name) };
+  }
+
   redactDataSubject(trail: TrailConfig, dataSubject: string, source?: string): Promise<number> {
     return this.redactDataSubjectOn(this.driver(trail, source), trail, dataSubject, source);
   }
@@ -152,12 +167,22 @@ export class TableAuditReader extends AuditReader {
     return this.redactSubjectsOn(this.driver(trail, source), trail, type, ids, source);
   }
 
+  /** The sources a table with a source column holds events of `filter` under, in the caller's scope, by name. */
+  protected async sources(trail: TrailConfig, filter: AuditFilter): Promise<string[]> {
+    if (filter.kinds?.length === 0 || filter.actions?.length === 0) return [];
+    const select: Select = this.driver(trail, undefined).select().from(this.table(trail)).columns(['source']).distinct();
+    markScope(select, trail, filter.allScopes);
+    scope(select, filter);
+    span(select, filter);
+    return rowsOf(await select.orderBy('source')).flatMap((r) => (typeof r.source === 'string' ? [r.source] : []));
+  }
+
   private walksConnections(trail: TrailConfig): boolean {
     return !this.hasSourceColumn() && this.table(trail) === trail.table && this.driver(trail, undefined) === findConnection(trail.connection);
   }
 
   // Every connection is looked at before anything is blanked or read.
-  private async otherConnections(trail: TrailConfig, own: OrmDriver, purpose: 'erase' | 'read' = 'erase'): Promise<OrmDriver[]> {
+  private async otherConnections(trail: TrailConfig, own: OrmDriver, purpose: WalkPurpose = 'erase'): Promise<OrmDriver[]> {
     const others: OrmDriver[] = [];
     for (const driver of distinctConnections()) {
       if (driver !== own && (await this.holdsTable(driver, trail, purpose))) others.push(driver);
@@ -165,13 +190,13 @@ export class TableAuditReader extends AuditReader {
     return others;
   }
 
-  private async holdsTable(driver: OrmDriver, trail: TrailConfig, purpose: 'erase' | 'read'): Promise<boolean> {
+  private async holdsTable(driver: OrmDriver, trail: TrailConfig, purpose: WalkPurpose): Promise<boolean> {
     try {
-      return (await trailTableOn(driver, this.table(trail))) === 'trail';
+      return (await trailTableOn(driver.schema(), this.table(trail))) === 'trail';
     } catch (err) {
       const why = err instanceof Error ? err.message : String(err);
-      const what = purpose === 'erase' ? 'forget' : 'a read';
-      throw new AuditWriteFailed(`audit: ${what} on trail ${JSON.stringify(trail.name)} could not look for table ${this.table(trail)} on connection ${JSON.stringify(driver.Options.Name)}, so nothing was ${purpose === 'erase' ? 'erased' : 'read'}: ${why}`, err);
+      const [what, done] = WALKS[purpose];
+      throw new AuditWriteFailed(`audit: ${what} on trail ${JSON.stringify(trail.name)} could not look for table ${this.table(trail)} on connection ${JSON.stringify(driver.Options.Name)}, so nothing was ${done}: ${why}`, err);
     }
   }
 

@@ -29,7 +29,7 @@ function rowOf(r: VerifyDiffRow, verify: VerifyModule): PermissionChangeRow {
 
 @Command('manifest:diff <base> <head>', 'Compares two application manifests and classifies breaking changes')
 @Option({ flags: '--format <format>', description: 'output format', defaultValue: 'markdown', choices: ['markdown', 'json'] })
-@Option({ flags: '--fail-on <level>', description: 'exit with code 1 when the diff reaches this level: breaking, or widening (breaking, wider access, or access that could not be compared)', choices: [...FAIL_LEVELS] })
+@Option({ flags: '--fail-on <level>', description: 'exit with code 1 when the diff reaches this level: breaking, or widening (breaking, wider access, access that could not be compared, or a loosened personal-data declaration)', choices: [...FAIL_LEVELS] })
 @Option({ flags: '-o, --out <path>', description: 'write the report to this file instead of stdout, which also carries the framework log' })
 export class ManifestDiff extends CliCommand {
   protected write(text: string): void {

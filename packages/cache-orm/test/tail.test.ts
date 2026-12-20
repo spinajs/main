@@ -22,7 +22,7 @@ class ProbeBus extends DbTagBus {
   public readonly inTransaction: boolean[] = [];
 
   public poll(): Promise<number> {
-    this.inTransaction.push(mainDriver().CurrentTransaction !== undefined);
+    this.inTransaction.push(mainDriver().Transactions.Current !== undefined);
     return super.poll();
   }
 }

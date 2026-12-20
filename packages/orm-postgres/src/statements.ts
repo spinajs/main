@@ -1,6 +1,6 @@
 import { Autoinject, Container, IContainer, Inject, NewInstance } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { IdentifierQuoter, NowExpression, OrmDriver, SessionSettingStatement, Wrap, qualifierOf, PolicyExistsStatement, RoleMembershipStatement } from '@spinajs/orm';
+import { IdentifierQuoter, OrmDriver, SessionSettingStatement, Wrap, qualifierOf, PolicyExistsStatement, RoleMembershipStatement } from '@spinajs/orm';
 import type { IQueryStatement, IQueryStatementResult, QueryBuilder, SelectQueryBuilder, WhereBuilder, WrapStatement } from '@spinajs/orm';
 import { _columnWrap, SqlDateTimeWrapper, SqlInStatement, SqlJoinStatement, SqlLiteralQuoter } from '@spinajs/orm-sql';
 import { DateTime } from 'luxon';
@@ -99,13 +99,6 @@ export class PostgresInStatement extends SqlInStatement {
 
   protected listBinding(values: unknown[]): unknown {
     return values;
-  }
-}
-
-/** The start of the current transaction, as for a column default. */
-export class PostgresNowExpression extends NowExpression {
-  public sql(): string {
-    return 'CURRENT_TIMESTAMP';
   }
 }
 

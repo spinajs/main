@@ -13,6 +13,7 @@ const CC6_2 = soc2('CC6.2', 'Registration and authorization of users before acce
 const CC6_3 = soc2('CC6.3', 'Role-based access, least privilege and segregation of duties');
 const CC6_5 = soc2('CC6.5', 'Disposal of protected information when no longer required');
 const CC7_2 = soc2('CC7.2', 'Monitoring of system components for anomalies');
+const ART5_2 = gdpr('Art. 5(2)', 'Accountability');
 const ART17 = gdpr('Art. 17', 'Right to erasure');
 const ART25 = gdpr('Art. 25', 'Data protection by design and by default');
 const ART30 = gdpr('Art. 30', 'Records of processing activities');
@@ -33,7 +34,8 @@ export const CONTROL_MAP: Readonly<Record<string, readonly ControlRef[]>> = Obje
   'access-matrix': [CC6_1, CC6_3, ART25, ART32, A5_15, A5_18, A8_3],
   'entry-points': [CC6_1, A8_3],
   'data-map': [ART30, A5_12, A5_34],
-  'personal-reads': [ART30, ART32, CC7_2, A8_15],
+  // A read log evidences accountability, not the record of processing activities (Art. 30), which data-map holds.
+  'personal-reads': [ART5_2, ART32, CC7_2, A8_15],
   deletions: [ART17, A8_10, CC6_5],
   denials: [CC6_1, CC7_2, A8_15, A8_16],
   security: [CC6_2, CC7_2, A5_17, A8_5, A8_15],

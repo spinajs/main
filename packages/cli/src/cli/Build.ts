@@ -34,26 +34,6 @@ const dirOf = (dir: string): string => (resolve(dir).split(sep).includes('node_m
 const entriesOf = (m: Manifest): number => m.controllers.length + m.socketControllers.length + m.schedules.length + m.commands.length + m.migrations.length;
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
-const hasExactKeys = (value: Record<string, unknown>, required: string[], optional: string[] = []): boolean => required.every((k) => Object.hasOwn(value, k)) && Object.keys(value).every((k) => required.includes(k) || optional.includes(k));
-
-const COMBINE_ALGORITHMS = ['deny-overrides', 'permit-overrides', 'first-applicable'];
-
-function isCombineEntry(value: unknown): boolean {
-  if (!isRecord(value) || !hasExactKeys(value, ['algorithm'], ['models'])) return false;
-  const { algorithm, models } = value;
-  const known = (typeof algorithm === 'string' && COMBINE_ALGORITHMS.includes(algorithm)) || (isRecord(algorithm) && hasExactKeys(algorithm, ['opaque']) && typeof algorithm.opaque === 'string');
-  return known && (models === undefined || (Array.isArray(models) && models.every((m) => typeof m === 'string')));
-}
-
-const isCombine = (value: unknown): boolean => isRecord(value) && hasExactKeys(value, ['default'], ['types']) && isCombineEntry(value.default) && (value.types === undefined || (isRecord(value.types) && Object.values(value.types).every(isCombineEntry)));
-
-const isPrincipal = (value: unknown): boolean => isRecord(value) && hasExactKeys(value, ['ceiling', 'delegation', 'ancestry', 'roles'], ['companions']) && typeof value.ceiling === 'boolean' && typeof value.delegation === 'boolean' && typeof value.ancestry === 'string' && isRecord(value.roles) && (value.companions === undefined || value.companions === 'refuse');
-
-/** The top level of `PolicyIR`, which `validateIR` assumes: it checks references only, so an extra key or a wrong `version` would be hashed and recorded. */
-function isPolicyIRShape(value: unknown): boolean {
-  if (!isRecord(value) || !hasExactKeys(value, ['version', 'types', 'permissions', 'caveats', 'combine', 'principal', 'opaque'])) return false;
-  return value.version === 1 && isRecord(value.types) && isRecord(value.permissions) && isRecord(value.caveats) && Array.isArray(value.opaque) && isCombine(value.combine) && isPrincipal(value.principal);
-}
 
 type Compiler = typeof import('@spinajs/compiler');
 type AppDirs = import('@spinajs/compiler').AppDirs;
@@ -149,9 +129,9 @@ export class Build extends CliCommand {
   private async policy(file: string): Promise<ManifestPolicy | undefined> {
     if (!existsSync(file)) return undefined;
     try {
-      const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'));
-      if (!isPolicyIRShape(parsed)) return { problem: 'not a policy IR' };
       const ir = await this.loadIrForBuild();
+      const parsed = ir.parsePolicyIR(readFileSync(file, 'utf8'));
+      if (parsed === undefined) return { problem: 'not a policy IR' };
       // Below the top level validateIR still expects schema-valid input: a malformed type or binding throws, and the catch reports it.
       const invalid = ir.validateIR(parsed);
       if (invalid.length > 0) return { problem: `invalid IR: ${invalid.map((d) => d.code).join(', ')}` };

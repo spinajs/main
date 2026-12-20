@@ -47,6 +47,20 @@ module.exports = {
       to: { path: ['^packages/tenancy(-orm)?/', 'node_modules/@spinajs/tenancy(-orm)?/'] },
     },
     {
+      name: 'privacy-scheduler-subpath-only',
+      severity: 'error',
+      comment: 'privacy installs without the scheduler: only the optional @spinajs/privacy/scheduler subpaths may import it.',
+      from: { path: '^packages/privacy/src/', pathNot: '^packages/privacy/src/(tenancy/)?scheduler[.]ts$' },
+      to: { path: ['^packages/scheduler/', 'node_modules/@spinajs/scheduler/'] },
+    },
+    {
+      name: 'privacy-audit-subpaths-only',
+      severity: 'error',
+      comment: 'privacy installs without audit: only the optional @spinajs/privacy/audit and /audit-orm subpaths may import it.',
+      from: { path: '^packages/privacy/src/', pathNot: '^packages/privacy/src/audit(-orm)?/' },
+      to: { path: ['^packages/audit(-orm)?/', 'node_modules/@spinajs/audit(-orm)?/'] },
+    },
+    {
       name: 'not-to-unresolvable',
       severity: 'error',
       from: {},
@@ -98,7 +112,8 @@ module.exports = {
   options: {
     // lib/ is not followed rather than excluded: an import by package name resolves there, and authz-not-to-authn needs the target.
     doNotFollow: { path: ['node_modules', '(^|/)lib/'] },
-    exclude: { path: ['/test/fixtures/', '/create-spinajs/templates/'] },
+    // Snapshots are generated client code: their imports (next/cache) belong to the app, and the client tests typecheck them.
+    exclude: { path: ['/test/fixtures/', '/test/__snapshots__/', '/create-spinajs/templates/'] },
     tsPreCompilationDeps: true,
     tsConfig: { fileName: 'tsconfig.json' },
     enhancedResolveOptions: {

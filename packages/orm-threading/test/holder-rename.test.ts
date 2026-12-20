@@ -59,7 +59,7 @@ describe('mutex holder rename', function () {
   });
 
   it('has the Holder column and no Tenant column once the startup migrations ran', async () => {
-    const columns = (await (await driver()).tableInfo('__mutex__')).map((c) => c.Name);
+    const columns = (await (await driver()).schema().tableInfo('__mutex__')).map((c) => c.Name);
 
     expect(columns).to.include('Holder');
     expect(columns).to.not.include('Tenant');

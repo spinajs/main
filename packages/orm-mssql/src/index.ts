@@ -1,5 +1,7 @@
 import { MsSqlSqlExpressions } from './expressions.js';
-import { DatetimeValueConverter, DefaultValueBuilder, NowExpression, DeleteQueryCompiler, SelectQueryCompiler, TableAliasCompiler, OnDuplicateQueryCompiler, OrderByQueryCompiler, TableQueryCompiler, ColumnQueryCompiler, InsertQueryCompiler, QueryContext, OrmDriver, IColumnDescriptor, TableExistsCompiler, LimitQueryCompiler, IDriverOptions, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, InSetStatement, InStatement, StartsWithStatement, IdentifierQuoter, TruncateTableQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, TextWrapper, ServerResponseMapper, DbServerResponse, AlterTableQueryCompiler, AlterColumnQueryCompiler, SqlExpressions, LiveForeignKey, LiveIndex, groupIndexColumns, referentialRule, SqlDialect, MigrationLock, DefaultMigrationService, WhereStatement, JoinStatement, TableCloneQueryCompiler, SchemaExistsCompiler, TablesInCompiler } from '@spinajs/orm';
+import { MsSqlClockQueryCompiler } from './clock.js';
+import { DatetimeValueConverter, DefaultValueBuilder, ClockQueryCompiler, DeleteQueryCompiler, SelectQueryCompiler, TableAliasCompiler, OnDuplicateQueryCompiler, OrderByQueryCompiler, TableQueryCompiler, ColumnQueryCompiler, InsertQueryCompiler, QueryContext, OrmDriver, TableExistsCompiler, LimitQueryCompiler, IDriverOptions, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, InSetStatement, InStatement, StartsWithStatement, IdentifierQuoter, TruncateTableQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, TextWrapper, ServerResponseMapper, DbServerResponse, AlterTableQueryCompiler, AlterColumnQueryCompiler, SqlExpressions, SqlDialect, MigrationLock, TableKeyOperations, Transactions, DefaultMigrationService, WhereStatement, JoinStatement, TableCloneQueryCompiler, SchemaExistsCompiler, TablesInCompiler, CatalogReader } from '@spinajs/orm';
+import { MsSqlTransactions } from './transactions.js';
 import type { InsertQueryBuilder } from '@spinajs/orm';
 import { MSSQL_SQL_DIALECT } from './sql-dialect.js';
 export { MSSQL_SQL_DIALECT } from './sql-dialect.js';
@@ -7,13 +9,13 @@ import { Injectable, NewInstance } from '@spinajs/di';
 
 import { IsoDatetimeValueConverter, SqlDriver, SqlTruncateTableQueryCompiler, UnsupportedEventQueryCompiler, UnsupportedDropEventQueryCompiler, RowQueue } from '@spinajs/orm-sql';
 import mssql from 'mssql';
-import { IIndexInfo, ITableColumnInfo } from './types.js';
 import { MsSqlTableExistsCompiler, MsSqlLimitCompiler, MsSqlOrderByCompiler, MsSqlTableQueryCompiler, MsSqlColumnQueryCompiler, MsSqlDefaultValueBuilder, MsSqlInsertQueryCompiler, MsSqlDeleteQueryCompiler, MsSqlSelectQueryCompiler, MsSqlTableAliasCompiler, MsSqlOnDuplicateQueryCompiler, MsSqlCreateDatabaseQueryCompiler, MsSqlDropDatabaseQueryCompiler, MsSqlCreateViewCompiler, MsSqlAlterTableQueryCompiler, MsSqlAlterColumnQueryCompiler, MsSqlTableCloneQueryCompiler, MsSqlSchemaExistsCompiler, MsSqlTablesInCompiler } from './compilers.js';
-import { BracketIdentifierQuoter, MsSqlInSetStatement, MsSqlInStatement, MsSqlJoinStatement, MsSqlLiteralQuoter, MsSqlNowExpression, MsSqlStartsWithStatement, MsSqlTextWrapper, MsSqlWhereStatement, msSqlEscapeIdentifier, otherCatalog, schemaPredicate, connectionSchema } from './statements.js';
+import { BracketIdentifierQuoter, MsSqlInSetStatement, MsSqlInStatement, MsSqlJoinStatement, MsSqlLiteralQuoter, MsSqlStartsWithStatement, MsSqlTextWrapper, MsSqlWhereStatement, msSqlEscapeIdentifier, connectionSchema, firstRowValue } from './statements.js';
 import { mapMsSqlError } from './errors.js';
 import { MsSqlMigrationLock } from './migration-lock.js';
 import { MsSqlMigrationService } from './migration-service.js';
-import { columnDefault } from './column-default.js';
+import { MsSqlTableKeyOperations } from './table-key-operations.js';
+import { MsSqlCatalogReader } from './catalog-reader.js';
 import { toNamedParameters } from './named-parameters.js';
 import { keyValue, outputKeys } from './inserted-keys.js';
 
@@ -24,6 +26,10 @@ export { MsSqlStartsWithStatement, MsSqlWhereStatement } from './statements.js';
 export * from './expressions.js';
 export * from './migration-lock.js';
 export * from './migration-service.js';
+export * from './table-key-operations.js';
+export * from './catalog-reader.js';
+export * from './transactions.js';
+export { MsSqlClockQueryCompiler } from './clock.js';
 
 export interface IMsSqlTransactionContext extends ITransactionContext {
   transaction: mssql.Transaction;
@@ -38,12 +44,6 @@ const MSSQL_ISOLATION_LEVELS: Record<IsolationLevel, mssql.IIsolationLevel> = {
   SERIALIZABLE: mssql.ISOLATION_LEVEL.SERIALIZABLE,
 };
 
-
-/** A column of the first row of a result set. */
-const firstRowValue = (set: unknown, column: string): unknown => {
-  const row: unknown = Array.isArray(set) ? set[0] : undefined;
-  return typeof row === 'object' && row !== null ? Reflect.get(row, column) : undefined;
-};
 
 /**
  * An insert or upsert result. The batch's own row, with its count as `INSERTED`, is in its last result set: a trigger may
@@ -101,7 +101,7 @@ export class MsSqlServerResponseMapper extends ServerResponseMapper {
 export class MsSqlOrmDriver extends SqlDriver {
   protected _connectionPool: mssql.ConnectionPool = null as any;
   // `_executionId` went with the per-driver query timing master centralised, and
-  // `TransactionStorage` moved up to OrmDriver so ambient-connection propagation is part of
+  // `TransactionStorage` moved to the `Transactions` service so ambient-connection propagation is part of
   // the contract rather than each driver's own business.
 
   public readonly SupportedIsolationLevels: IsolationLevel[] = ['READ UNCOMMITTED', 'READ COMMITTED', 'REPEATABLE READ', 'SERIALIZABLE'];
@@ -118,7 +118,7 @@ export class MsSqlOrmDriver extends SqlDriver {
   }
 
   public executeOnDb(stmt: string, params: any[], context: QueryContext): Promise<any> {
-    return this.withSessionSettings(() => this.runQuery(stmt, params, context));
+    return this.Transactions.withSessionSettings(() => this.runQuery(stmt, params, context));
   }
 
   private async runQuery(stmt: string, params: any[], context: QueryContext): Promise<any> {
@@ -127,7 +127,7 @@ export class MsSqlOrmDriver extends SqlDriver {
     // Check if we're inside a transaction context and use that request.
     // The context comes from the base driver; only this driver's `_begin` populates it, so
     // it must be narrowed from ITransactionContext to read `request`.
-    const txContext = this.TransactionStorage.getStore() as IMsSqlTransactionContext | undefined;
+    const txContext = this.Transactions.Ambient as IMsSqlTransactionContext | undefined;
     const req = txContext ? txContext.transaction.request() : this._connectionPool.request();
 
     finalQuery = toNamedParameters(finalQuery, params?.length ?? 0);
@@ -194,6 +194,9 @@ export class MsSqlOrmDriver extends SqlDriver {
       concurrentTransactions: true,
       nativeJson: false,
       streaming: true,
+      upsertGuard: true,
+      tableIndexes: true,
+      tableForeignKeys: true,
     };
   }
 
@@ -208,6 +211,7 @@ export class MsSqlOrmDriver extends SqlDriver {
 
   protected connectionConfig(): mssql.config {
     const options = this.Options.Options ?? {};
+    const pool = this.Lifecycle.resolvedPoolOptions();
 
     return {
       user: this.Options.User,
@@ -227,10 +231,10 @@ export class MsSqlOrmDriver extends SqlDriver {
         useUTC: true,
       },
       pool: {
-        max: this.resolvedPoolOptions().Max,
-        min: this.resolvedPoolOptions().Min,
-        idleTimeoutMillis: this.resolvedPoolOptions().IdleTimeout,
-        acquireTimeoutMillis: this.resolvedPoolOptions().AcquireTimeout,
+        max: pool.Max,
+        min: pool.Min,
+        idleTimeoutMillis: pool.IdleTimeout,
+        acquireTimeoutMillis: pool.AcquireTimeout,
       },
     };
   }
@@ -291,7 +295,7 @@ export class MsSqlOrmDriver extends SqlDriver {
     this.Container.register(MsSqlTableQueryCompiler).as(TableQueryCompiler);
     this.Container.register(MsSqlColumnQueryCompiler).as(ColumnQueryCompiler);
     this.Container.register(MsSqlDefaultValueBuilder).as(DefaultValueBuilder);
-    this.Container.register(MsSqlNowExpression).as(NowExpression);
+    this.Container.register(MsSqlClockQueryCompiler).as(ClockQueryCompiler);
     this.Container.register(MsSqlInsertQueryCompiler).as(InsertQueryCompiler);
     this.Container.register(MsSqlDeleteQueryCompiler).as(DeleteQueryCompiler);
     this.Container.register(MsSqlSelectQueryCompiler).as(SelectQueryCompiler);
@@ -299,6 +303,9 @@ export class MsSqlOrmDriver extends SqlDriver {
     this.Container.register(MsSqlTableAliasCompiler).as(TableAliasCompiler);
     this.Container.register(IsoDatetimeValueConverter).as(DatetimeValueConverter);
     this.Container.register(MsSqlOnDuplicateQueryCompiler).as(OnDuplicateQueryCompiler);
+    this.Container.register(MsSqlTableKeyOperations).as(TableKeyOperations);
+    this.Container.register(MsSqlCatalogReader).as(CatalogReader);
+    this.Container.register(MsSqlTransactions).as(Transactions);
     this.Container.register(MsSqlInSetStatement).as(InSetStatement);
     this.Container.register(MsSqlInStatement).as(InStatement);
     this.Container.register(MsSqlTextWrapper).as(TextWrapper);
@@ -340,139 +347,8 @@ export class MsSqlOrmDriver extends SqlDriver {
     return this;
   }
 
-  public async lockTableShared(table: string): Promise<void> {
-    this.assertInTransaction('lockTableShared');
-    await this.schema().raw(`SELECT COUNT(*) FROM ${this.Container.resolve(IdentifierQuoter).quoteQualified(table)} WITH (TABLOCK, HOLDLOCK)`);
-  }
-
-  /**
-   * The prefix of the catalog views of `catalog`: none for the connection's own database, `[catalog].` for another
-   * database of the server, null for a database that does not exist.
-   */
-  private async catalogPrefix(catalog: string | undefined): Promise<string | null> {
-    const quoted = otherCatalog(catalog, this.Options.Database);
-    if (quoted === undefined) return '';
-
-    const found: unknown = await this.executeOnDb('SELECT DB_ID(?) AS id', [catalog], QueryContext.Select);
-    return typeof firstRowValue(found, 'id') === 'number' ? `${quoted}.` : null;
-  }
-
-  /**
-   * @param schema - the database (`TABLE_CATALOG`), which is what the ORM passes; the SQL Server schema comes from `Options.Schema`
-   */
-  public async tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
-    const prefix = await this.catalogPrefix(schema);
-    const tableSchema = schemaPredicate(this.Options);
-    const catalogFilter = schema && !prefix;
-    const filter = `${catalogFilter ? ' AND TABLE_CATALOG=?' : ''}${tableSchema.sql}`;
-    const filterBindings = [name, ...(catalogFilter ? [schema] : []), ...tableSchema.bindings];
-    // COLUMNPROPERTY reads the session's database only
-    const identity = prefix
-      ? `(SELECT CAST(sc.is_identity AS INT) FROM ${prefix}sys.columns sc JOIN ${prefix}sys.objects so ON so.object_id = sc.object_id JOIN ${prefix}sys.schemas ss ON ss.schema_id = so.schema_id WHERE so.name = TABLE_NAME AND ss.name = TABLE_SCHEMA AND sc.name = COLUMN_NAME)`
-      : "COLUMNPROPERTY(OBJECT_ID(QUOTENAME(TABLE_SCHEMA) + '.' + QUOTENAME(TABLE_NAME)), COLUMN_NAME, 'IsIdentity')";
-
-    const tblInfo = prefix === null ? [] : ((await this.executeOnDb(`SELECT *, ${identity} AS IS_IDENTITY FROM ${prefix}INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME=?${filter}`, filterBindings, QueryContext.Select)) as ITableColumnInfo[]);
-
-    if (!tblInfo || !Array.isArray(tblInfo) || tblInfo.length === 0 || prefix === null) {
-      return null as any;
-    }
-
-    const indexList = (await this.executeOnDb(
-      `SELECT C.COLUMN_NAME,T.CONSTRAINT_TYPE FROM ${prefix}INFORMATION_SCHEMA.TABLE_CONSTRAINTS T JOIN ${prefix}INFORMATION_SCHEMA.CONSTRAINT_COLUMN_USAGE C ON C.CONSTRAINT_NAME=T.CONSTRAINT_NAME AND C.CONSTRAINT_SCHEMA=T.CONSTRAINT_SCHEMA WHERE C.TABLE_NAME=?${filter.replace(/TABLE_/g, 'C.TABLE_')}`,
-      filterBindings,
-      QueryContext.Select,
-    )) as IIndexInfo[];
-
-    // A filtered or disabled index does not keep the whole table unique, so a MERGE on its columns could match several
-    // rows. Only the key columns: INCLUDE columns are not part of what the index keeps unique. The schema is filtered
-    // as the columns above are (any schema without Options.Schema), not as tableIndexes() does (dbo): the indexes must
-    // belong to the table whose columns were read.
-    const targets = (await this.executeOnDb(
-      `SELECT i.name AS index_name, c.name AS column_name
-       FROM ${prefix}sys.indexes i
-       JOIN ${prefix}sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id
-       JOIN ${prefix}sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
-       JOIN ${prefix}sys.tables t ON t.object_id = i.object_id
-       JOIN ${prefix}sys.schemas s ON s.schema_id = t.schema_id
-       WHERE t.name = ?${tableSchema.bindings.length > 0 ? ' AND s.name = ?' : ''} AND i.is_unique = 1 AND i.is_primary_key = 0 AND i.has_filter = 0 AND i.is_disabled = 0 AND i.is_hypothetical = 0 AND ic.is_included_column = 0`,
-      [name, ...tableSchema.bindings],
-      QueryContext.Select,
-    )) as Array<{ index_name: string; column_name: string }>;
-
-    return tblInfo.map((r: ITableColumnInfo) => {
-      const isPrimary = indexList.find((c) => c.CONSTRAINT_TYPE === 'PRIMARY KEY' && c.COLUMN_NAME === r.COLUMN_NAME) !== undefined;
-      const sUnique = indexList.find((c) => c.CONSTRAINT_TYPE === 'UNIQUE' && c.COLUMN_NAME === r.COLUMN_NAME) !== undefined;
-      const uniqueConstraints = targets.filter((t) => t.column_name === r.COLUMN_NAME).map((t) => t.index_name);
-      return {
-        Type: r.DATA_TYPE,
-        MaxLength: r.CHARACTER_MAXIMUM_LENGTH ?? -1,
-        Comment: '',
-        DefaultValue: columnDefault(r.COLUMN_DEFAULT, r.DATA_TYPE),
-        NativeType: r.DATA_TYPE,
-        Unsigned: false,
-        Nullable: r.IS_NULLABLE === 'YES',
-        Virtual: false,
-        PrimaryKey: isPrimary,
-        Uuid: false,
-        Ignore: false,
-        IsForeignKey: false,
-        ForeignKeyDescription: null as any,
-        Aggregate: false,
-        AutoIncrement: r.IS_IDENTITY === 1,
-        Name: r.COLUMN_NAME,
-        Converter: null as any,
-        Schema: schema ? schema : this.Options.Database,
-        Unique: sUnique,
-        ...(sUnique || uniqueConstraints.length > 0 ? { UniqueConstraints: uniqueConstraints } : {}),
-      } as unknown as IColumnDescriptor;
-    });
-  }
-
-  /** @param schema - the database ( catalog ), as `tableInfo` takes it */
-  public async tableIndexes(name: string, schema?: string): Promise<LiveIndex[]> {
-    const prefix = await this.catalogPrefix(schema);
-    if (prefix === null) return [];
-
-    const rows = (await this.executeOnDb(
-      `SELECT i.name AS name, c.name AS col, i.is_unique AS is_unique, i.is_primary_key AS is_primary
-       FROM ${prefix}sys.indexes i
-       JOIN ${prefix}sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id
-       JOIN ${prefix}sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
-       JOIN ${prefix}sys.tables t ON t.object_id = i.object_id
-       JOIN ${prefix}sys.schemas s ON s.schema_id = t.schema_id
-       WHERE t.name = ? AND s.name = ? AND i.type > 0 AND ic.is_included_column = 0
-       ORDER BY i.name, ic.key_ordinal`,
-      [name, this.tableSchema()],
-      QueryContext.Select,
-    )) as Array<{ name: string; col: string; is_unique: boolean; is_primary: boolean }>;
-
-    return groupIndexColumns(rows.map((r) => ({ name: r.name, column: r.col, unique: Boolean(r.is_unique), primary: Boolean(r.is_primary) })));
-  }
-
-  /** @param schema - the database ( catalog ), as `tableInfo` takes it */
-  public async tableForeignKeys(name: string, schema?: string): Promise<LiveForeignKey[]> {
-    const prefix = await this.catalogPrefix(schema);
-    if (prefix === null) return [];
-
-    const rows = (await this.executeOnDb(
-      `SELECT fk.name AS name, pc.name AS col, rt.name AS ref_table, rc.name AS ref_col, fk.delete_referential_action_desc AS on_delete, fk.update_referential_action_desc AS on_update
-       FROM ${prefix}sys.foreign_keys fk
-       JOIN ${prefix}sys.foreign_key_columns fkc ON fkc.constraint_object_id = fk.object_id
-       JOIN ${prefix}sys.tables t ON t.object_id = fk.parent_object_id
-       JOIN ${prefix}sys.schemas s ON s.schema_id = t.schema_id
-       JOIN ${prefix}sys.columns pc ON pc.object_id = fkc.parent_object_id AND pc.column_id = fkc.parent_column_id
-       JOIN ${prefix}sys.tables rt ON rt.object_id = fkc.referenced_object_id
-       JOIN ${prefix}sys.columns rc ON rc.object_id = fkc.referenced_object_id AND rc.column_id = fkc.referenced_column_id
-       WHERE t.name = ? AND s.name = ?
-       ORDER BY fk.name, fkc.constraint_column_id`,
-      [name, this.tableSchema()],
-      QueryContext.Select,
-    )) as Array<{ name: string; col: string; ref_table: string; ref_col: string; on_delete: string; on_update: string }>;
-
-    return rows.map((r) => ({ name: r.name, column: r.col, table: r.ref_table, references: r.ref_col, onDelete: referentialRule(r.on_delete), onUpdate: referentialRule(r.on_update) }));
-  }
-
-  private tableSchema(): string {
+  /** The schema of the tables this connection reads and changes: `Options.Schema`, else dbo, never the login's default schema. */
+  public tableSchemaName(): string {
     return connectionSchema(this.Options) ?? 'dbo';
   }
 

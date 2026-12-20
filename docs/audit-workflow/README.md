@@ -65,7 +65,17 @@ Each lifecycle event becomes an `action` event `workflow.<event type>` with the 
 | `action` | `workflow.instance.started`, `workflow.instance.signalled`, `workflow.instance.cancel-requested`, `workflow.instance.retry-requested`, `workflow.step.finished`, `workflow.step.compensated`, `workflow.instance.finished` |
 | `subject` | `{ type: 'workflow', id: <instance id> }` |
 | `outcome` | `failed` for a failed step or compensation, and for an instance that ended `failed` or `compensated`; otherwise `ok` |
-| `data` | `workflow`, `version`, and per event: `signal` (signalled); `step`, `kind`, `status`, `attempt`, `durationMs`, `error: { name, message }` (step finished); `step`, `status` (compensated); `status`, `reason` (instance finished) |
+| `data` | `workflow`, `version`, and per event: `signal` (signalled); `step`, `kind`, `status`, `attempt`, `durationMs`, `error: { name, step? }` (step finished); `step`, `status` (compensated); `status`, `reason` (instance finished) |
+
+A failed step's error is recorded by its name and its `step` (the failed step itself, as in `data.step`),
+never its message, stack or details: a message can quote the data the step worked on, a trail is kept and may be sealed for
+years, and these events carry no data subject that erasure could find them by. The full error stays in the step's
+`__workflow_step` row. `@spinajs/audit-scheduler` records a failed run's error the same way.
+
+An instance's `reason` is recorded only when the engine wrote it (`WORKFLOW_ENGINE_REASONS` of `@spinajs/workflow`:
+`fail`, `timeout`, `non-determinism`, `error`, `compensation-failed`, `cancelled`). The text a caller gave
+`WorkflowService.cancel(id, reason)` is recorded as `cancelled`, for the same reason as an error's message; it stays in the
+instance row.
 
 A `cancelled` instance is `ok`: it did what was asked of it.
 

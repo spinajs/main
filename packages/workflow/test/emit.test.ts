@@ -226,7 +226,7 @@ describe('ctx.emit through the outbox (W7)', () => {
     const driver = await workflowDriver();
     const seen: { depth: number | undefined; tx: object | undefined }[] = [];
     TestFaults.failure = (point) => {
-      if (point === 'outbox.after-insert') seen.push({ depth: driver.CurrentTransaction?.depth, tx: driver.CurrentTransaction });
+      if (point === 'outbox.after-insert') seen.push({ depth: driver.Transactions.Current?.depth, tx: driver.Transactions.Current });
       return undefined;
     };
     const { id } = await service.start('em-fan-out', { orders: ['B-1', 'B-2'] }, { id: 'em-10' });

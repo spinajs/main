@@ -6,8 +6,9 @@ import type { TypedArray } from './array.js';
 import * as DI from './root.js';
 import { notePendingProperty, PROPERTY_TYPE_RESOLVER } from './property-type.js';
 import { getTypeName, isChainArray, isConstructor, isPromise, isTypedArray } from './helpers.js';
+import { DI_DESCRIPTION_SYMBOL } from './descriptor-key.js';
 
-export const DI_DESCRIPTION_SYMBOL = '__DI_INJECTION_DESCRIPTOR__';
+export { DI_DESCRIPTION_SYMBOL };
 
 /**
  * The descriptor owned by `target`. A new one keeps the lifetime of the nearest decorated base class,
