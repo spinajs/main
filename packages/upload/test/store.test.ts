@@ -2,10 +2,13 @@ import 'mocha';
 import { expect } from 'chai';
 import { randomUUID } from 'node:crypto';
 import { LogLevel } from '@spinajs/log';
-import { OrmException } from '@spinajs/orm';
+import { DI } from '@spinajs/di';
+import { OrmException, WriteObserver } from '@spinajs/orm';
+import type { CaptureInterest, WriteStatement } from '@spinajs/orm';
 import { DateTime } from 'luxon';
 import sinon from 'sinon';
 
+import { UploadBlob, UploadPart, UploadSession } from '../src/index.js';
 import type { UploadStore } from '../src/index.js';
 import { uploadLogs } from './support/capture.js';
 import { insertSessionRow, resetUploads, rows, uploadEnv } from './support/env.js';
@@ -226,5 +229,45 @@ describe('UploadStore.insertSessionWithinCap on a lock conflict', () => {
 
     expect(await rejection(store.transaction(() => store.insertSessionWithinCap(newRow(), 3)))).to.be.instanceOf(OrmException);
     expect(lockOwner.callCount).to.eq(1);
+  });
+});
+
+/** Takes no capture; a write observer sees a statement only when it was built from a model. */
+class UploadWrites extends WriteObserver {
+  public static readonly seen: string[] = [];
+
+  public interest({ kind, model }: WriteStatement): CaptureInterest | undefined {
+    if (model === UploadSession || model === UploadPart || model === UploadBlob) UploadWrites.seen.push(`${kind} ${model.name}`);
+    return undefined;
+  }
+
+  public async observe(): Promise<void> {}
+}
+
+describe('UploadStore writes', () => {
+  let store: UploadStore;
+
+  before(async () => {
+    ({ store } = await uploadEnv());
+    DI.register(UploadWrites).as(WriteObserver);
+    DI.uncache(Array.ofType(WriteObserver));
+  });
+  after(() => {
+    DI.RootContainer.Registry.unregister(UploadWrites);
+    DI.uncache(Array.ofType(WriteObserver));
+  });
+  beforeEach(resetUploads);
+
+  it('reach the write observers of the upload models', async () => {
+    const now = DateTime.utc();
+    const id = await insertSessionRow();
+    UploadWrites.seen.length = 0;
+
+    await store.claim(id, 't', now, now.minus({ minutes: 30 }), null);
+    await store.upsertPart({ session_id: id, number: 1, size: 3, sha256: 'a'.repeat(64), storage_key: 'k1', detected_mime: null, received_at: now });
+    await store.insertBlob({ id: randomUUID(), session_id: id, fs: 'temp', key: 'k1', kind: 'part' }, now);
+    await store.dropParts(id, now);
+
+    expect(UploadWrites.seen).to.include.members(['update UploadSession', 'insert UploadPart', 'insert UploadBlob', 'update UploadBlob', 'delete UploadPart']);
   });
 });

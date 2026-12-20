@@ -1,0 +1,15 @@
+//- Email address changed: sent to the OLD address
+//-
+//- Rendered with the serialized User, which already holds the new Email, plus OldEmail and NewEmail. No link or
+//- password reset advice belongs here: a password reset now goes to the new address.
+doctype html
+html
+  head
+    meta(charset='utf-8')
+    title Your email address was changed
+  body
+    p Hello #{ Login || OldEmail },
+    p The email address of your account was changed from #{ OldEmail } to #{ NewEmail }.
+    p If you did not make this change, contact support at once. A password reset now goes to the new address.
+    p —
+    p This is an automated message; please do not reply.

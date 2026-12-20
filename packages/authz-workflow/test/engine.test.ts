@@ -74,4 +74,12 @@ describe('authz-workflow with the engine', function () {
     expect(await states(id)).to.deep.equal(['rejected']);
     expect((await WorkflowInstanceModel.where('Id', id).first()).Status).to.equal('waiting');
   });
+
+  it('a role held in one org does not approve a wait without a record id', async () => {
+    const { id } = await service.start('az-approval', null);
+    await service.signal(id, 'approved', { ok: true }, { principal: 'user:regional' });
+    await engine.tick();
+    expect(await states(id)).to.deep.equal(['rejected']);
+    expect((await WorkflowInstanceModel.where('Id', id).first()).Status).to.equal('waiting');
+  });
 });
