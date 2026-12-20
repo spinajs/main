@@ -236,4 +236,34 @@ describe('update() of a @Translatable() model in a non-default language', functi
     expect(article.Title).to.eq('title');
     expect(await translationsOf('StampedArticle', 1)).to.deep.eq({});
   });
+
+  const failures: [string, (article: HookedArticle) => sinon.SinonStub][] = [
+    ['the translation cannot be stored', () => sinon.stub(IntlResource.prototype, 'insert').rejects(new Error('refused'))],
+    ["the model's own after-update hook throws", (article) => sinon.stub(article, 'countAfter').throws(new Error('refused'))],
+  ];
+  const articles: [string, () => Promise<HookedArticle>][] = [
+    ['a loaded model', async () => await HookedArticle.where('Id', 1).first()],
+    ['a model never loaded', () => Promise.resolve(new HookedArticle({ Id: 1 }))],
+  ];
+  for (const [failure, fail] of failures) {
+    for (const [kind, load] of articles) {
+      it(`when ${failure}, a repeated update() of ${kind} stores the translation`, async () => {
+        const article = await load();
+        article.setLanguage('en_GB');
+        article.Title = 'title';
+        article.Body = 'body';
+        const stub = fail(article);
+
+        await expect(article.update()).to.be.rejectedWith('refused');
+        expect(await translationsOf('HookedArticle', 1)).to.deep.eq({});
+        expect(article.changeSet().map((c) => c.Column)).to.deep.eq(['Title']);
+
+        stub.restore();
+        await article.update();
+
+        expect(await translationsOf('HookedArticle', 1)).to.deep.eq({ 'en_GB.Title': 'title' });
+        expect(article.IsDirty).to.eq(false);
+      });
+    }
+  }
 });

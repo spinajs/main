@@ -31,6 +31,7 @@ Translations are saved by `TranslationHook`, a `ModelHook` for the marked models
 - The update hooks see the translation being saved. A value a before-update hook writes into a translated column is saved as the translation.
 - `update(data)` applies `data` with `fill()`: only columns and relations of the model are taken.
 - A model that was never loaded no longer writes `NULL` over a stored translation of a translated column the caller did not set.
-- When a translation cannot be stored after the row was written, the model reads clean: `refresh()` it and set the values again before a retry.
+- When a translation cannot be stored after the row was written, or an after-update hook of the model throws first, the translated columns still count as changed: repeat the write to store them.
+- A translation-only write of a model without `@UpdatedAt` sends no UPDATE of the row, in `save()` as in `update()`, so a query middleware on that UPDATE (tenancy, authorization) and the `@Version` check do not see it.
 
 The protected `Language` is now the public `TranslationLanguage`. It is not a column: it is never written or emitted by `dehydrate()`, and it is not taken from a row, from constructor data, `fill()` or `update(data)`, so a request body cannot choose the language a write lands in. A table column named `Language` is an ordinary column of the model. `refresh()` keeps the held language, also inside a request in another language.
