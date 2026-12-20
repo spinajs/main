@@ -18,7 +18,10 @@ export interface FakeItem {
   /** An item that is neither a file nor a folder, such as a OneNote notebook. */
   package?: boolean;
   content: Buffer<ArrayBuffer>;
+  /** Changes with the content: the cTag. */
   version: number;
+  /** Changes with the content, the name and the parent: the eTag. */
+  revision: number;
   created: string;
   modified: string;
 }
@@ -54,6 +57,9 @@ export class FakeGraph {
   public copyError?: string;
   protected readonly failures: { match: (r: RecordedRequest) => boolean; status: number; code: string }[] = [];
   protected readonly lostAnswers: ((r: RecordedRequest) => boolean)[] = [];
+  protected readonly interrupts: { match: (r: RecordedRequest) => boolean; action: () => Promise<unknown> }[] = [];
+  /** What a PATCH onto a taken name does; Microsoft does not document it. */
+  public onTakenName: 'refuse' | 'replace' | 'rename' = 'refuse';
   protected lastId = 0;
 
   constructor() {
@@ -96,10 +102,15 @@ export class FakeGraph {
     this.lostAnswers.push(match);
   }
 
+  /** The next request `match` accepts arrives at Graph only after `action` is done. */
+  public interruptNext(match: (r: RecordedRequest) => boolean, action: () => Promise<unknown>): void {
+    this.interrupts.push({ match, action });
+  }
+
   /** The eTag Graph reports for the item. */
   public eTag(path: string): string {
     const item = this.items.get(path);
-    return item ? `"{${item.id}},${item.version}"` : '';
+    return item ? `"{${item.id}},${item.revision}"` : '';
   }
 
   public sessionUploads(): RecordedRequest[] {
@@ -118,6 +129,12 @@ export class FakeGraph {
       body: Buffer.from(await request.arrayBuffer()),
     };
     this.requests.push(recorded);
+
+    const interrupt = this.interrupts.findIndex((i) => i.match(recorded));
+    if (interrupt !== -1) {
+      const [i] = this.interrupts.splice(interrupt, 1);
+      await i.action();
+    }
 
     const failure = this.failures.findIndex((f) => f.match(recorded));
     if (failure !== -1) {
@@ -228,7 +245,7 @@ export class FakeGraph {
     const existing = this.items.get(path);
     this.ensureParents(path);
     const item = existing ?? this.newItem(false);
-    this.items.set(path, { ...item, content: body, version: item.version + (existing ? 1 : 0), modified: new Date().toISOString() });
+    this.items.set(path, { ...item, content: body, version: item.version + (existing ? 1 : 0), revision: item.revision + (existing ? 1 : 0), modified: new Date().toISOString() });
     return this.json(existing ? 200 : 201, this.toJson(path, this.items.get(path)!));
   }
 
@@ -310,13 +327,21 @@ export class FakeGraph {
     const body = JSON.parse(r.body.toString()) as { name: string; parentReference?: { id: string } };
     const parent = body.parentReference ? this.pathOfId(body.parentReference.id) : this.parentOf(path);
     if (!this.items.has(path) || parent === undefined) return this.error(404, 'itemNotFound');
-    const target = parent ? `${parent}/${body.name}` : body.name;
+    const ifMatch = r.headers.get('If-Match');
+    if (ifMatch && ifMatch !== this.eTag(path)) return this.error(412, 'resourceModified');
+
+    let target = parent ? `${parent}/${body.name}` : body.name;
+    const taken = this.find(target);
     // The item itself under another case is no conflict.
-    if (this.items.has(this.find(target)) && this.find(target) !== path) return this.error(409, 'nameAlreadyExists');
+    if (this.items.has(taken) && taken !== path) {
+      if (this.onTakenName === 'refuse') return this.error(409, 'nameAlreadyExists');
+      if (this.onTakenName === 'replace') this.removeTree(taken);
+      else target = `${target} 1`;
+    }
     for (const key of this.subtree(path)) {
       const item = this.items.get(key)!;
       this.items.delete(key);
-      this.items.set(target + key.slice(path.length), item);
+      this.items.set(target + key.slice(path.length), key === path ? { ...item, revision: item.revision + 1 } : item);
     }
     return this.json(200, this.toJson(target, this.items.get(target)!));
   }
@@ -406,7 +431,7 @@ export class FakeGraph {
 
   protected newItem(folder: boolean): FakeItem {
     const now = new Date().toISOString();
-    return { id: `item-${++this.lastId}`, folder, content: Buffer.alloc(0), version: 1, created: now, modified: now };
+    return { id: `item-${++this.lastId}`, folder, content: Buffer.alloc(0), version: 1, revision: 1, created: now, modified: now };
   }
 
   protected json(status: number, body: object, headers: Record<string, string> = {}): Response {

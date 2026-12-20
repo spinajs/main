@@ -154,14 +154,18 @@ export class fsOneDrive extends fs {
 
   /** The item at `path`, or undefined when Graph answers 404. */
   protected async getItem(path: string, select: string): Promise<IDriveItem | undefined> {
+    return this.readItem(this.itemPath(path), select, `Cannot read ${path}`);
+  }
+
+  protected async readItem(itemPath: string, select: string, failure: string): Promise<IDriveItem | undefined> {
     try {
-      const item: IDriveItem = await this.Client.api(this.itemPath(path)).select(select).get();
+      const item: IDriveItem = await this.Client.api(itemPath).select(select).get();
       return item;
     } catch (err) {
       if (isGraphStatus(err, 404)) {
         return undefined;
       }
-      throw this.ioError(err, `Cannot read ${path}`);
+      throw this.ioError(err, failure);
     }
   }
 
@@ -633,31 +637,67 @@ export class fsOneDrive extends fs {
     const aside = this.tmpname(extname(newPath));
     try {
       if (replaced) {
-        await this.patchItem(replaced.id, { name: aside }, failure);
+        await this.patchItem(replaced.id, { name: aside }, failure, replaced.eTag);
       }
       await this.patchItem(source.id, { parentReference: { id: parent.id }, name }, failure);
     } catch (err) {
-      if (replaced) {
-        await this.patchItem(replaced.id, { name }, failure).catch((restoreErr: unknown) =>
-          this.Logger.error({ error: restoreErr, aside, newPath }, 'Cannot give ${newPath} its name back, its content may be in ${aside} in the same folder'),
-        );
+      if (!(await this.recoverMove(source.id, parent.id, newPath, aside, replaced?.id))) {
+        throw err;
       }
-      throw err;
     }
     if (replaced) {
-      await this.deleteItem(this.itemPathById(replaced.id), `Cannot remove the replaced file ${aside}`).catch((err: unknown) =>
+      // By path, not by id: another process may have moved the old file to a place of its own.
+      await this.deleteItem(this.itemPath(posix.join(posix.dirname(newPath), aside)), `Cannot remove the replaced file ${aside}`).catch((err: unknown) =>
         this.Logger.warn({ error: err, aside, newPath }, 'Cannot remove ${aside}, the file that ${newPath} replaced'),
       );
     }
   }
 
-  /** Addresses the item by id, so a request whose answer was lost can be sent again: a repeated change is no change. */
-  protected async patchItem(id: string, change: { name: string; parentReference?: { id: string } }, failure: string): Promise<void> {
+  /**
+   * After a failed move: true when the source is at `newPath` anyway and only the answers got lost. Otherwise gives the
+   * file renamed to `aside` its name back, unless it was moved on or the name is taken.
+   */
+  protected async recoverMove(sourceId: string, parentId: string, newPath: string, aside: string, replacedId?: string): Promise<boolean> {
+    const name = basename(newPath);
+    const failure = `Cannot restore ${newPath}`;
+    try {
+      const source = await this.readItem(this.itemPathById(sourceId), 'id,name,parentReference', failure);
+      if (source?.name === name && source.parentReference?.id === parentId) {
+        return true;
+      }
+      const old = replacedId === undefined ? undefined : await this.readItem(this.itemPathById(replacedId), 'id,name,eTag', failure);
+      if (old?.name === aside) {
+        if (await this.getItem(newPath, 'id')) {
+          throw new IOFail(`${failure}, another item took the name in onedrive ${this.Name}`);
+        }
+        await this.patchItem(old.id, { name }, failure, old.eTag);
+      }
+    } catch (err) {
+      this.Logger.error({ error: err, aside, newPath }, 'Cannot clean up after the failed move to ${newPath}, a file it was to replace may be called ${aside} in the same folder');
+    }
+    return false;
+  }
+
+  /**
+   * Addresses the item by id, so a request whose answer was lost can be sent again. With `ifMatch` the repeated request
+   * is refused when the lost one was carried out, so the name tells whether the change is done.
+   */
+  protected async patchItem(id: string, change: { name: string; parentReference?: { id: string } }, failure: string, ifMatch?: string): Promise<void> {
     for (let attempt = 0; ; attempt++) {
+      const request = this.Client.api(this.itemPathById(id));
+      if (ifMatch) {
+        request.header('If-Match', ifMatch);
+      }
       try {
-        await this.Client.api(this.itemPathById(id)).patch(change);
+        await request.patch(change);
         return;
       } catch (err) {
+        if (ifMatch && isGraphStatus(err, 412)) {
+          if ((await this.readItem(this.itemPathById(id), 'id,name', failure))?.name === change.name) {
+            return;
+          }
+          throw new IOFail(`${failure}, the destination changed meanwhile in onedrive ${this.Name}`, err);
+        }
         // The Graph client repeats 429, 503 and 504 itself; -1 is its status for a request without an answer.
         if (attempt === MAX_RETRIES || ![-1, 500, 502].some((status) => isGraphStatus(err, status))) {
           throw this.ioError(err, failure);
@@ -676,7 +716,7 @@ export class fsOneDrive extends fs {
     if (!source) {
       throw new IOFail(`Cannot copy or move ${path}, it does not exist in onedrive ${this.Name}`);
     }
-    const existing = await this.getItem(dest, 'id,file');
+    const existing = await this.getItem(dest, 'id,eTag,file');
     if (existing && existing.id !== source.id && !existing.file) {
       throw new IOFail(`Cannot replace ${dest}, it is not a file in onedrive ${this.Name}`);
     }

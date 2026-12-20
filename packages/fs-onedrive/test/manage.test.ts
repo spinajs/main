@@ -17,7 +17,10 @@ const fast = () => DI.resolve<fs>('__file_provider__', ['fast']);
 const renamesTo = (accepts: (name: string) => boolean) => (r: RecordedRequest) =>
   r.method === 'PATCH' && accepts((JSON.parse(r.body.toString()) as { name: string }).name);
 const toDestination = renamesTo((name) => name === 'b.txt');
-const toAside = renamesTo((name) => name !== 'b.txt');
+const toArchive = renamesTo((name) => name === 'b-1.txt');
+const toAside = renamesTo((name) => name !== 'b.txt' && name !== 'b-1.txt');
+const deletes = (r: RecordedRequest) => r.method === 'DELETE';
+const readsById = (r: RecordedRequest) => r.method === 'GET' && r.url.pathname.includes('/items/');
 
 describe('fsOneDrive copy, move, rename and rm', function () {
   this.timeout(15000);
@@ -146,6 +149,84 @@ describe('fsOneDrive copy, move, rename and rm', function () {
     await expect((await fast()).move('a.txt', 'b.txt')).to.be.rejectedWith(IOFail);
     expect([...graph().items.keys()].sort()).to.deep.equal(['', 'a.txt', 'b.txt']);
     expect(graph().content('b.txt')).to.equal('old');
+  });
+
+  for (const { when, at, left } of [
+    { when: 'before the old file is renamed aside', at: toAside, left: ['', 'archive', 'archive/b-1.txt', 'new.txt'] },
+    { when: 'before the new file takes the name', at: toDestination, left: ['', 'archive', 'archive/b-1.txt', 'b.txt'] },
+    { when: 'before the old file is deleted', at: deletes, left: ['', 'archive', 'archive/b-1.txt', 'b.txt'] },
+  ]) {
+    it(`a log file archived ${when} is not deleted by the move that replaces it`, async () => {
+      graph().addFile('b.txt', 'old');
+      graph().addFile('new.txt', 'new');
+      const drive = await od();
+
+      let release = (): void => undefined;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      let waiting = (): void => undefined;
+      const read = new Promise<void>((resolve) => (waiting = resolve));
+      graph().interruptNext(toArchive, () => {
+        waiting();
+        return held;
+      });
+      const archive = drive.move('b.txt', 'archive/b-1.txt');
+      await read;
+
+      graph().interruptNext(at, () => {
+        release();
+        return archive;
+      });
+      const [replace] = await Promise.allSettled([drive.move('new.txt', 'b.txt')]);
+      await archive;
+
+      expect(graph().content('archive/b-1.txt')).to.equal('old');
+      expect([...graph().items.keys()].sort()).to.deep.equal(left);
+      expect(replace.status).to.equal(at === toAside ? 'rejected' : 'fulfilled');
+    });
+  }
+
+  for (const onTakenName of ['refuse', 'replace', 'rename'] as const) {
+    it(`a move whose answers were all lost is done, and the new file stays (taken name: ${onTakenName})`, async () => {
+      graph().onTakenName = onTakenName;
+      graph().addFile('a.txt', 'new');
+      graph().addFile('b.txt', 'old');
+      for (let i = 0; i < 4; i++) graph().loseNextAnswer(toDestination);
+      await (await fast()).move('a.txt', 'b.txt');
+      expect([...graph().items.keys()].sort()).to.deep.equal(['', 'b.txt']);
+      expect(graph().content('b.txt')).to.equal('new');
+    });
+
+    it(`a failed move does not put the old file over one that took its name (taken name: ${onTakenName})`, async () => {
+      graph().onTakenName = onTakenName;
+      graph().addFile('a.txt', 'new');
+      graph().addFile('b.txt', 'old');
+      graph().interruptNext(toDestination, () => {
+        graph().addFile('b.txt', 'from someone else');
+        return Promise.resolve();
+      });
+      graph().failNext(toDestination, 423, 'resourceLocked');
+      await expect((await fast()).move('a.txt', 'b.txt')).to.be.rejectedWith(IOFail);
+      expect(graph().content('b.txt')).to.equal('from someone else');
+      expect([...graph().items.values()].filter((i) => !i.folder).map((i) => i.content.toString()).sort()).to.deep.equal(['from someone else', 'new', 'old']);
+    });
+  }
+
+  it('a move to a free name whose answers were all lost is done', async () => {
+    graph().addFile('a.txt', 'new');
+    for (let i = 0; i < 4; i++) graph().loseNextAnswer(toDestination);
+    await (await fast()).move('a.txt', 'b.txt');
+    expect([...graph().items.keys()].sort()).to.deep.equal(['', 'b.txt']);
+  });
+
+  it('a failed move restores nothing when the state of the files cannot be read', async () => {
+    graph().addFile('a.txt', 'new');
+    graph().addFile('b.txt', 'old');
+    graph().failNext(toDestination, 423, 'resourceLocked');
+    graph().failNext(readsById, 500, 'generalException');
+    await expect((await fast()).move('a.txt', 'b.txt')).to.be.rejectedWith(IOFail, 'Cannot move a.txt to b.txt');
+    expect(graph().requests.filter((r) => r.method === 'PATCH')).to.have.length(2);
+    expect(graph().content('a.txt')).to.equal('new');
+    expect([...graph().items.values()].map((i) => i.content.toString())).to.include('old');
   });
 
   it('copy and move refuse to replace an item that is neither a file nor a folder', async () => {
