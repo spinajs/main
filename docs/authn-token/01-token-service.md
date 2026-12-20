@@ -131,7 +131,8 @@ Password resets call it when `authn.local.reset.revokeTokens` is on (the default
 3. When it revoked any, it publishes `{ kind: 'all' }` on the `CredentialChangeBus`: the cache keys tokens by owner and id, and a tenant's tokens span owners.
 4. It publishes one `token.revoke` with `{ tenant, count }` and no `identity`, and answers the count.
 
-The deletion of a tenant calls it, so no live token names a deleted tenant.
+The deletion of a tenant calls it through `@spinajs/tenancy/tokens` (part `tokens`), so no live token names a deleted
+tenant.
 
 ### Validation cache
 
