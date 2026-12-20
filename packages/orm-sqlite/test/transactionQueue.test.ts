@@ -375,7 +375,7 @@ describe('sqlite transaction serialisation with a COMMIT in flight', function ()
         .insert()
         .into('gap_tx')
         .values({ Name: 'late' })
-        .middleware({
+        .attachMiddleware({
           transactional: () => true,
           afterQueryExecution: () => {
             throw new Error('after hook failed');
