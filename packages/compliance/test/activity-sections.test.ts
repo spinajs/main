@@ -9,7 +9,12 @@ import { InvalidOperation } from '@spinajs/exceptions';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 
-import { DeletionsSource, DenialsSource, IntegritySource, PersonalReadsSource, SecuritySource, collectEvidence } from '../src/index.js';
+import { collectEvidence } from '../src/index.js';
+import { DeletionsSource } from '../src/sections/deletions.js';
+import { DenialsSource } from '../src/sections/denials.js';
+import { IntegritySource } from '../src/sections/integrity.js';
+import { PersonalReadsSource } from '../src/sections/personal-reads.js';
+import { SecuritySource } from '../src/sections/security.js';
 import type { EvidenceOptions } from '../src/index.js';
 import { MemoryDecisionLog, REPORT, REPORTS, SPREAD_ORDERS, decision, event, inTenant, seed } from './fixtures/logs.js';
 import { manifestWith } from './fixtures/manifest.js';
