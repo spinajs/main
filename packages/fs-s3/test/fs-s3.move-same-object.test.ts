@@ -1,78 +1,13 @@
 import 'mocha';
 import { expect } from 'chai';
-import { createHash } from 'crypto';
 import { mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { Readable } from 'stream';
-import { CopyObjectCommand, DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { IOFail } from '@spinajs/exceptions';
-import { fs, fsNative, fsWrapper } from '@spinajs/fs';
+import { fs, fsWrapper } from '@spinajs/fs';
 
 import './common.js';
-import { fsS3 } from './../src/index.js';
-import { quiet } from './backends.js';
-
-interface StoredObject {
-  body: Buffer;
-  etag: string;
-  modified: Date;
-}
-
-/** The buckets of one S3 endpoint, for the commands copy and move send. */
-class FakeS3 {
-  public readonly buckets = new Map<string, Map<string, StoredObject>>();
-  public readonly sent: string[] = [];
-  /** AWS and MinIO refuse a CopyObject onto itself; some S3-compatible stores accept it. */
-  public acceptsSelfCopy = false;
-
-  public keys(bucket: string): string[] {
-    return [...(this.buckets.get(bucket)?.keys() ?? [])];
-  }
-
-  public put(bucket: string, key: string, body: Buffer): void {
-    const objects = this.buckets.get(bucket) ?? new Map<string, StoredObject>();
-    this.buckets.set(bucket, objects);
-    objects.set(key, { body, etag: `"${createHash('md5').update(body).digest('hex')}"`, modified: new Date(Math.floor(Date.now() / 1000) * 1000) });
-  }
-
-  public async send(command: unknown): Promise<unknown> {
-    this.sent.push((command as object).constructor.name);
-    if (command instanceof GetObjectCommand) {
-      return { Body: Readable.from([this.object(command.input.Bucket, command.input.Key).body]) };
-    }
-    if (command instanceof HeadObjectCommand) {
-      const o = this.object(command.input.Bucket, command.input.Key, 'NotFound');
-      return { ETag: o.etag, LastModified: o.modified, ContentLength: o.body.length, Metadata: {} };
-    }
-    if (command instanceof PutObjectCommand) {
-      const chunks: Buffer[] = [];
-      for await (const chunk of Readable.from([command.input.Body as Uint8Array])) chunks.push(Buffer.from(chunk as Uint8Array));
-      this.put(command.input.Bucket!, command.input.Key!, Buffer.concat(chunks));
-      return {};
-    }
-    if (command instanceof CopyObjectCommand) {
-      const [bucket, ...key] = command.input.CopySource!.split('/');
-      const source = key.map(decodeURIComponent).join('/');
-      if (bucket === command.input.Bucket && source === command.input.Key && !this.acceptsSelfCopy) {
-        throw Object.assign(new Error('This copy request is illegal because it is trying to copy an object to itself'), { name: 'InvalidRequest' });
-      }
-      this.put(command.input.Bucket!, command.input.Key!, this.object(bucket, source).body);
-      return {};
-    }
-    if (command instanceof DeleteObjectCommand) {
-      this.buckets.get(command.input.Bucket!)?.delete(command.input.Key!);
-      return {};
-    }
-    throw new Error(`FakeS3 does not answer ${(command as object).constructor.name}`);
-  }
-
-  private object(bucket: string | undefined, key: string | undefined, missing = 'NoSuchKey'): StoredObject {
-    const o = this.buckets.get(bucket ?? '')?.get(key ?? '');
-    if (!o) throw Object.assign(new Error(missing), { name: missing });
-    return o;
-  }
-}
+import { FakeS3, fakeProvider } from './fake-s3.js';
 
 /** Keeps the paths it is given, as fsReadOnly and fsTemp do. */
 class PassThroughFs extends fsWrapper {
@@ -95,19 +30,8 @@ describe('fs s3 copy and move onto the same object (no server)', function () {
   });
   afterEach(() => rmSync(sandbox, { recursive: true, force: true }));
 
-  function provider(name: string, bucket = 'files'): fsS3 {
-    const client = new S3Client({ region: 'us-east-1', credentials: { accessKeyId: 'unit', secretAccessKey: 'unit' } });
-    Object.defineProperty(client, 'send', { value: (command: unknown) => s3.send(command) });
-    const temp = new fsNative({ name: 'temp', basePath: sandbox });
-    Object.defineProperty(temp, 'Logger', { value: quiet });
-    const p = new fsS3({ name, bucket });
-    Object.defineProperty(p, 'S3', { value: client });
-    Object.defineProperty(p, 'Logger', { value: quiet });
-    Object.defineProperty(p, 'TempFs', { value: temp });
-    return p;
-  }
-
-  const content = (bucket: string, key: string) => s3.buckets.get(bucket)?.get(key)?.body.toString();
+  const provider = (name: string, bucket = 'files') => fakeProvider(s3, sandbox, name, bucket);
+  const content = (bucket: string, key: string) => s3.content(bucket, key);
 
   it('refuses move(a, a, itself) and keeps the object', async () => {
     const files = provider('files');

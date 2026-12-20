@@ -38,8 +38,8 @@ const toNumber = (v: string) => Number(v);
 const toText = (v: string) => v;
 const toDate = (v: string) => DateTime.fromISO(v);
 
-// 412: the key exists; 409: a concurrent conditional write to the key won (AWS ConditionalRequestConflict)
-const keyTaken = (err: unknown): boolean => err instanceof S3ServiceException && [409, 412].includes(err.$metadata?.httpStatusCode ?? 0);
+// 412: the condition does not hold (the key exists, or its ETag changed); 409: a concurrent write to the key won (AWS ConditionalRequestConflict)
+const conditionFailed =(err: unknown): boolean => err instanceof S3ServiceException && [409, 412].includes(err.$metadata?.httpStatusCode ?? 0);
 
 /** The algorithm of the `hash` metadata that write() and upload() store. */
 const STORED_HASH_ALGORITHM = 'sha256';
@@ -548,7 +548,7 @@ export class fsS3 extends fs {
       await upload.done();
     } catch (err) {
       await this.abortMultipartUpload(key, upload.uploadId);
-      if (exclusive && keyTaken(err)) {
+      if (exclusive && conditionFailed(err)) {
         throw new ResourceDuplicated(`${action}, ${key} already exists`, err);
       }
       throw err;
@@ -631,9 +631,21 @@ export class fsS3 extends fs {
    * Copy file to another location and deletes src file
    */
   protected async doMove(oldPath: string, newPath: string, dstFs?: fs): Promise<void> {
+    // The ETag is read before the copy, so a version written during the transfer fails the delete instead of being lost
+    const { Version } = await this.doStat(oldPath);
     await this.copy(oldPath, newPath, dstFs);
-    // copy took one key; rm would also remove the keys under oldPath/, which were not copied
-    await this.deleteKey(oldPath);
+    try {
+      // copy took one key; rm would also remove the keys under oldPath/, which were not copied
+      await this.deleteKey(oldPath, Version);
+    } catch (err) {
+      if (conditionFailed(err)) {
+        throw new IOFail(`Cannot move ${oldPath} to ${newPath}: it changed in bucket ${this.Options.bucket} during the copy, so it was not deleted`, err);
+      }
+      // With If-Match, S3 answers 404 for a key someone else removed after the copy: the move is done
+      if (!(err instanceof S3ServiceException && err.$metadata?.httpStatusCode === 404)) {
+        throw err;
+      }
+    }
   }
 
   /** Another provider entry on this bucket, or a wrapper around one, can lead to the object that is copied. */
@@ -694,8 +706,8 @@ export class fsS3 extends fs {
     }
   }
 
-  private async deleteKey(key: string): Promise<void> {
-    await this.S3.send(new DeleteObjectCommand({ Bucket: this.Options.bucket, Key: key }));
+  private async deleteKey(key: string, ifMatch?: string): Promise<void> {
+    await this.S3.send(new DeleteObjectCommand({ Bucket: this.Options.bucket, Key: key, IfMatch: ifMatch }));
   }
 
   private async deleteKeys(keys: string[]): Promise<void> {
