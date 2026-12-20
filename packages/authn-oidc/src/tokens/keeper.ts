@@ -54,7 +54,7 @@ export class ProviderTokenKeeper {
     const prev = await this.d.store.get(identity, provider);
     const sameSubject = prev !== null && prev.subject === subject && prev.revokedAt === null;
     // Google answers a refresh token only on the first grant (and after prompt=consent).
-    const carriedOver = set.refreshToken === undefined && sameSubject;
+    const carriedOver = set.refreshToken === undefined && sameSubject && prev.refreshToken !== null;
     const refreshToken = set.refreshToken ?? (carriedOver ? prev.refreshToken : null);
     // D-FL2-5: the row never claims more than its refresh token was issued for, so earlier scopes count only with the earlier token.
     const scopes = scopeTokens(set.scope ?? (carriedOver ? [...prev.scopes, ...asked] : asked));

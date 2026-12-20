@@ -155,10 +155,10 @@ describe('authn-oidc: keeping provider tokens', function () {
     const alice: IdentityRef = { type: 'user', id: 'alice' };
     const asked = ['openid', 'Files.ReadWrite'];
 
-    async function keptAfterEarlierRow(set: { accessToken: string; refreshToken?: string }) {
+    async function keptAfterEarlierRow(set: { accessToken: string; refreshToken?: string }, earlierRefreshToken: string | null = 'rt-0') {
       const store = new MemoryProviderTokenStore();
       const w = await world({ provider: ACCESS });
-      await store.save({ identity: alice, provider: 'corp', subject: 'sub-1', accessToken: 'at-0', accessTokenExpiresAt: null, refreshToken: 'rt-0', scopes: ['Mail.Send'] });
+      await store.save({ identity: alice, provider: 'corp', subject: 'sub-1', accessToken: 'at-0', accessTokenExpiresAt: null, refreshToken: earlierRefreshToken, scopes: ['Mail.Send'] });
       const keeper = new ProviderTokenKeeper({ store, audit: AuthnAudit.over([]), identities: KNOWN });
       expect(await keeper.keep(alice, w.provider, { tokens: new CapturedTokenSet(set, 'sub-1') }, w.request({}).ctx, 'login', asked)).to.eq(true);
       return (await store.get(alice, 'corp'))!;
@@ -173,6 +173,12 @@ describe('authn-oidc: keeping provider tokens', function () {
     it('records the asked scopes only when it brings a new refresh token', async () => {
       const rec = await keptAfterEarlierRow({ accessToken: 'at-1', refreshToken: 'rt-1' });
       expect(rec.refreshToken).to.eq('rt-1');
+      expect(rec.scopes).to.deep.eq(asked);
+    });
+
+    it('records the asked scopes only when the earlier row holds no refresh token to carry over', async () => {
+      const rec = await keptAfterEarlierRow({ accessToken: 'at-1' }, null);
+      expect(rec.refreshToken).to.eq(null);
       expect(rec.scopes).to.deep.eq(asked);
     });
   });
