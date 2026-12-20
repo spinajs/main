@@ -338,12 +338,17 @@ export class FakeGraph {
       if (this.onTakenName === 'replace') this.removeTree(taken);
       else target = `${target} 1`;
     }
+    this.relocate(path, target);
+    return this.json(200, this.toJson(target, this.items.get(target)!));
+  }
+
+  /** Gives the item another path, as a PATCH of any app does. */
+  public relocate(path: string, target: string): void {
     for (const key of this.subtree(path)) {
       const item = this.items.get(key)!;
       this.items.delete(key);
       this.items.set(target + key.slice(path.length), key === path ? { ...item, revision: item.revision + 1 } : item);
     }
-    return this.json(200, this.toJson(target, this.items.get(target)!));
   }
 
   protected copyItem(r: RecordedRequest, path: string): Response {

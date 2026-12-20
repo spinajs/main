@@ -639,7 +639,7 @@ export class fsOneDrive extends fs {
       if (replaced) {
         await this.patchItem(replaced.id, { name: aside }, failure, replaced.eTag);
       }
-      await this.patchItem(source.id, { parentReference: { id: parent.id }, name }, failure);
+      await this.patchItem(source.id, { parentReference: { id: parent.id }, name }, failure, source.eTag);
     } catch (err) {
       if (!(await this.recoverMove(source.id, parent.id, newPath, aside, replaced?.id))) {
         throw err;
@@ -680,7 +680,7 @@ export class fsOneDrive extends fs {
 
   /**
    * Addresses the item by id, so a request whose answer was lost can be sent again. With `ifMatch` the repeated request
-   * is refused when the lost one was carried out, so the name tells whether the change is done.
+   * is refused when the lost one was carried out, so the name and the parent tell whether the change is done.
    */
   protected async patchItem(id: string, change: { name: string; parentReference?: { id: string } }, failure: string, ifMatch?: string): Promise<void> {
     for (let attempt = 0; ; attempt++) {
@@ -693,10 +693,11 @@ export class fsOneDrive extends fs {
         return;
       } catch (err) {
         if (ifMatch && isGraphStatus(err, 412)) {
-          if ((await this.readItem(this.itemPathById(id), 'id,name', failure))?.name === change.name) {
+          const item = await this.readItem(this.itemPathById(id), 'id,name,parentReference', failure);
+          if (item?.name === change.name && (!change.parentReference || item.parentReference?.id === change.parentReference.id)) {
             return;
           }
-          throw new IOFail(`${failure}, the destination changed meanwhile in onedrive ${this.Name}`, err);
+          throw new IOFail(`${failure}, the ${change.parentReference ? 'source' : 'destination'} changed meanwhile in onedrive ${this.Name}`, err);
         }
         // The Graph client repeats 429, 503 and 504 itself; -1 is its status for a request without an answer.
         if (attempt === MAX_RETRIES || ![-1, 500, 502].some((status) => isGraphStatus(err, status))) {
@@ -712,7 +713,7 @@ export class fsOneDrive extends fs {
    * the case of names, so a rename from a.txt to A.txt finds a.txt there.
    */
   protected async destinationState(path: string, dest: string): Promise<{ source: IDriveItem; existing?: IDriveItem }> {
-    const source = await this.getItem(path, 'id');
+    const source = await this.getItem(path, 'id,eTag');
     if (!source) {
       throw new IOFail(`Cannot copy or move ${path}, it does not exist in onedrive ${this.Name}`);
     }

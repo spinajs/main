@@ -156,7 +156,24 @@ describe('fsOneDrive copy, move, rename and rm', function () {
     { when: 'before the new file takes the name', at: toDestination, left: ['', 'archive', 'archive/b-1.txt', 'b.txt'] },
     { when: 'before the old file is deleted', at: deletes, left: ['', 'archive', 'archive/b-1.txt', 'b.txt'] },
   ]) {
-    it(`a log file archived ${when} is not deleted by the move that replaces it`, async () => {
+    it(`a log file another app archives ${when} is not deleted by the move that replaces it`, async () => {
+      graph().addFolder('archive');
+      graph().addFile('b.txt', 'old');
+      graph().addFile('new.txt', 'new');
+      const { id } = graph().items.get('b.txt')!;
+      graph().interruptNext(at, () => {
+        const [path] = [...graph().items].find(([, item]) => item.id === id)!;
+        graph().relocate(path, 'archive/b-1.txt');
+        return Promise.resolve();
+      });
+      const [replace] = await Promise.allSettled([(await od()).move('new.txt', 'b.txt')]);
+
+      expect(graph().content('archive/b-1.txt')).to.equal('old');
+      expect([...graph().items.keys()].sort()).to.deep.equal(left);
+      expect(replace.status).to.equal(at === toAside ? 'rejected' : 'fulfilled');
+    });
+
+    it(`a move that archives a log file ${when} resolves only when the old file is in the archive`, async () => {
       graph().addFile('b.txt', 'old');
       graph().addFile('new.txt', 'new');
       const drive = await od();
@@ -169,7 +186,7 @@ describe('fsOneDrive copy, move, rename and rm', function () {
         waiting();
         return held;
       });
-      const archive = drive.move('b.txt', 'archive/b-1.txt');
+      const archive = Promise.allSettled([drive.move('b.txt', 'archive/b-1.txt')]);
       await read;
 
       graph().interruptNext(at, () => {
@@ -177,13 +194,53 @@ describe('fsOneDrive copy, move, rename and rm', function () {
         return archive;
       });
       const [replace] = await Promise.allSettled([drive.move('new.txt', 'b.txt')]);
-      await archive;
+      const [archived] = await archive;
 
-      expect(graph().content('archive/b-1.txt')).to.equal('old');
-      expect([...graph().items.keys()].sort()).to.deep.equal(left);
+      expect(archived.status).to.equal(at === toAside ? 'fulfilled' : 'rejected');
       expect(replace.status).to.equal(at === toAside ? 'rejected' : 'fulfilled');
+      expect(graph().content('archive/b-1.txt')).to.equal(at === toAside ? 'old' : undefined);
+      expect(graph().content(at === toAside ? 'new.txt' : 'b.txt')).to.equal('new');
     });
   }
+
+  for (const old of [undefined, 'old']) {
+    it(`of two moves of one source only one resolves (${old ? 'a file' : 'nothing'} at the target of the loser)`, async () => {
+      graph().addFile('inbox/x', 'job');
+      graph().addFolder('work1');
+      graph().addFolder('work2');
+      if (old) graph().addFile('work2/x', old);
+      const drive = await od();
+      graph().interruptNext(
+        renamesTo((name) => name === 'x'),
+        () => drive.move('inbox/x', 'work1/x'),
+      );
+      await expect(drive.move('inbox/x', 'work2/x')).to.be.rejectedWith(IOFail, 'changed meanwhile');
+      expect([...graph().items.keys()].sort()).to.deep.equal(['', 'inbox', 'work1', 'work1/x', 'work2', ...(old ? ['work2/x'] : [])]);
+      expect(graph().content('work1/x')).to.equal('job');
+      expect(graph().content('work2/x')).to.equal(old);
+    });
+  }
+
+  it('of two moves of one source started together only one resolves', async () => {
+    graph().addFile('inbox/x', 'job');
+    graph().addFolder('work1');
+    graph().addFolder('work2');
+    const drive = await od();
+    const results = await Promise.allSettled(['work1/x', 'work2/x'].map((target) => drive.move('inbox/x', target)));
+    expect(results.map((r) => r.status).sort()).to.deep.equal(['fulfilled', 'rejected']);
+    expect(graph().content(results[0].status === 'fulfilled' ? 'work1/x' : 'work2/x')).to.equal('job');
+  });
+
+  it('a move to another folder resolves when its answer is lost', async () => {
+    graph().addFile('inbox/x', 'job');
+    graph().addFile('work1/x', 'old');
+    const toWork = renamesTo((name) => name === 'x');
+    graph().loseNextAnswer(toWork);
+    await (await fast()).move('inbox/x', 'work1/x');
+    expect([...graph().items.keys()].sort()).to.deep.equal(['', 'inbox', 'work1', 'work1/x']);
+    expect(graph().content('work1/x')).to.equal('job');
+    expect(graph().requests.filter(toWork)).to.have.length(2);
+  });
 
   for (const onTakenName of ['refuse', 'replace', 'rename'] as const) {
     it(`a move whose answers were all lost is done, and the new file stays (taken name: ${onTakenName})`, async () => {
