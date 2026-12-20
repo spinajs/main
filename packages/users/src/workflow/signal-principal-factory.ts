@@ -5,10 +5,8 @@ import { PrincipalFactory } from '@spinajs/authn/contracts';
 import { Autoinject, Injectable } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log';
 
-import { userModel } from '../model-token.js';
-import type { User } from '../models/User.js';
+import { loadUser } from '../load-user.js';
 import { UserPrincipalFactory } from '../principal/user-principal-factory.js';
-import { runAsSystem } from '../system.js';
 import { isUserUuid } from '../user-uuid.js';
 
 /** The `source` of a principal a permissioned wait checks a signal as. */
@@ -57,8 +55,7 @@ export class UserSignalPrincipalFactory extends SignalPrincipalFactory {
       return UNATTENDED;
     }
 
-    // The application's user model may be an @AccessResource; the principal of the signal is not known yet.
-    const user = (await runAsSystem('workflow-signal', () => userModel().query().whereUuid(ref.id).populate('Metadata').first())) as User | undefined;
+    const user = await loadUser(ref.id, 'workflow-signal');
     if (!user?.canAct()) {
       return UNATTENDED;
     }

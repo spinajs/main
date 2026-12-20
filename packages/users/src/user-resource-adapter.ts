@@ -1,9 +1,9 @@
-import { AuthzService, GLOBAL, ResourceAdapter, SYSTEM } from '@spinajs/authz';
+import { GLOBAL, ResourceAdapter } from '@spinajs/authz';
 import type { PermissionDef, ResourceRef } from '@spinajs/authz';
-import { DI, Injectable } from '@spinajs/di';
+import { Injectable } from '@spinajs/di';
 
+import { loadUser } from './load-user.js';
 import type { User } from './models/User.js';
-import { userModel } from './model-token.js';
 
 const USER = 'user';
 const USER_METADATA = 'user.metadata';
@@ -75,14 +75,7 @@ export class UserResourceAdapter extends ResourceAdapter<User> {
     return this.find(ref.id, true);
   }
 
-  // As SYSTEM: the application's user model may be scoped, and the lookup itself must not be.
   protected async find(uuid: string, withMetadata: boolean): Promise<User | null> {
-    const authz = (await DI.resolve(AuthzService)) as AuthzService;
-    const found = await authz.runAs(SYSTEM, 'user-resource-adapter', () => {
-      const query = userModel().query().where('Uuid', uuid);
-      return (withMetadata ? query.populate('Metadata') : query).first();
-    });
-
-    return (found as User | undefined) ?? null;
+    return (await loadUser(uuid, 'user-resource-adapter', { metadata: withMetadata })) ?? null;
   }
 }

@@ -1,13 +1,12 @@
-import { AuthzService, SYSTEM } from '@spinajs/authz';
 import { PrincipalFactory } from '@spinajs/authn/contracts';
 import type { AuthnFacts, Ceiling, IdentityRef, Principal } from '@spinajs/authn/contracts';
-import { Autoinject, DI, Injectable } from '@spinajs/di';
+import { Autoinject, Injectable } from '@spinajs/di';
 import { InvalidArgument, ResourceNotFound } from '@spinajs/exceptions';
 
 import { UserIsBanned, UserNotActive } from '../exceptions.js';
+import { loadUser } from '../load-user.js';
 import { UserBase } from '../models/User.js';
 import type { User } from '../models/User.js';
-import { userModel } from '../model-token.js';
 import { PrincipalAttributeProvider } from './attribute-provider.js';
 
 type Extra = Parameters<PrincipalFactory['principalOf']>[2];
@@ -130,16 +129,12 @@ export class UserPrincipalFactory extends PrincipalFactory {
       throw new InvalidArgument(`UserPrincipalFactory builds user principals only, not ${JSON.stringify(id?.type)}`, 'id');
     }
 
-    // The application's user model may be an @AccessResource: the lookup itself must not be scoped.
-    // Per call: resolving AuthzService boots its domain, which can reach this factory.
-    const authz = (await DI.resolve(AuthzService)) as AuthzService;
-    const user = await authz.runAs(SYSTEM, 'principal-factory', () => userModel().query().whereUuid(id.id).populate('Metadata').first());
-
+    const user = await loadUser(id.id, 'principal-factory');
     if (!user) {
       throw new ResourceNotFound(`No user ${id.id}`);
     }
 
-    return user as User;
+    return user;
   }
 
   protected async build(user: User, base: Omit<Principal, 'type' | 'id' | 'authenticated' | 'attributes' | 'identity'>, asserted: Readonly<Record<string, unknown>> | undefined, refuseUnusable = true): Promise<Principal> {
