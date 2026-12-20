@@ -24,7 +24,7 @@ import { InvalidArgument, InvalidOperation, IOFail, MethodNotImplemented, Resour
 import { createReadStream, existsSync } from 'fs';
 import crypto from 'crypto';
 import { DateTime } from 'luxon';
-import { PassThrough, Readable, Writable } from 'stream';
+import { finished, PassThrough, pipeline as pipelineWithCallback, Readable, Writable } from 'stream';
 import { pipeline } from 'stream/promises';
 import iconv from 'iconv-lite';
 import { S3UrlSigner, IS3Config } from './interfaces.js';
@@ -227,24 +227,22 @@ export class fsS3 extends fs {
    */
   protected async doDownload(path: string): Promise<string> {
     const tmpName = this.TempFs.tmppath(extname(path));
-    const wStream = await this.TempFs.writeStream(tmpName);
+    const { Body: body } = await this.S3.send(new GetObjectCommand({ Bucket: this.Options.bucket, Key: path }));
 
-    const command = new GetObjectCommand({
-      Bucket: this.Options.bucket,
-      Key: path,
-    });
+    if (!(body instanceof Readable)) {
+      throw new IOFail(`Cannot download file ${path}, empty response`);
+    }
 
-    const result = await this.S3.send(command);
+    try {
+      await pipeline(body, await this.TempFs.writeStream(tmpName));
+    } catch (err) {
+      // writeStream() itself may have failed, before the pipeline owned the body
+      body.destroy();
+      await this.TempFs.rm(tmpName).catch((error: unknown) => this.Logger.warn({ error, tmpName }, 'Cannot remove the partial download ${tmpName}'));
+      throw new IOFail(`Cannot download file ${path}, bucket ${this.Options.bucket}`, err);
+    }
 
-    return new Promise((resolve, reject) => {
-      if (result.Body instanceof Readable) {
-        result.Body.pipe(wStream)
-          .on('error', (err: Error) => reject(err))
-          .on('close', () => resolve(tmpName));
-      } else {
-        reject(new IOFail(`Cannot download file ${path}, empty response`));
-      }
-    });
+    return tmpName;
   }
 
   /**
@@ -274,8 +272,8 @@ export class fsS3 extends fs {
     const result = await this.S3.send(command);
     const rStream = result.Body as Readable;
     if (encoding) {
-      const encodedStream = rStream.pipe(iconv.decodeStream(encoding));
-      return encodedStream;
+      // the callback form returns the decoder, destroys it when the body fails, and the body when the reader stops
+      return pipelineWithCallback(rStream, iconv.decodeStream(encoding), () => undefined);
     }
 
     return rStream;
@@ -513,16 +511,19 @@ export class fsS3 extends fs {
       },
     });
 
-    // pipe() does not forward source errors; the upload would wait for the rest of the body forever
-    const onSourceError = (err: unknown) => pass.destroy(err instanceof Error ? err : new IOFail(String(err)));
-    rStream?.on('error', onSourceError);
+    // pipe() forwards neither a source error nor a source that closes before its end; the upload would wait for the rest of the body forever
+    const unwatchSource =
+      rStream &&
+      finished(rStream, { writable: false }, (err) => {
+        if (err) pass.destroy(err instanceof Error ? err : new IOFail(String(err)));
+      });
 
     // two-argument then: a throw from the success path must not be reported as a failed upload of a stored object;
     // the trailing catch only logs it. The source listener stays after a failure: a late source error must still be handled
     void this.finishUpload(upload, path, options.exclusive, `Cannot write stream to ${path}`)
       .then(
         () => {
-          rStream?.off('error', onSourceError);
+          unwatchSource?.();
           this.Logger.trace({ path, bucket: this.Options.bucket }, 'Stream upload to ${path} finished, bucket: ${bucket}');
           pass.destroy();
           pass.emit('close');

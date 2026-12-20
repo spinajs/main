@@ -22,12 +22,16 @@ A German visitor types "lampe" into the shop search and expects the list sorted 
 
 ```ts sample
 import { defaultLanguage } from '@spinajs/intl';
-import { Connection, Model, Primary } from '@spinajs/orm';
+import { Connection, Model, ModelBase, Primary } from '@spinajs/orm';
 import { IntlResource, Translatable, Translate } from '@spinajs/intl-orm';
+import type { TranslatableRow } from '@spinajs/intl-orm';
 
+export interface Product extends TranslatableRow {}
+
+@Translatable()
 @Connection('default')
 @Model('products')
-export class Product extends Translatable {
+export class Product extends ModelBase<Product> {
   @Primary()
   public Id: number;
 
@@ -71,7 +75,7 @@ export async function productPage(lang: string, page: number, perPage: number): 
 
 ## How it works
 
-- `IntlResource` is an ordinary model over `intl_resources`, one row per record, column and language. `Resource` is the class name and `ResourceId` the record's primary key, as written by `Translatable.update()`.
+- `IntlResource` is an ordinary model over `intl_resources`, one row per record, column and language. `Resource` is the class name and `ResourceId` the record's primary key, as a save in another language writes them.
 - `whereIn('Id', subQuery)` compiles `Id IN ( SELECT ResourceId FROM intl_resources WHERE ... )`. See [Sub-queries](../../orm/05-query-builder.md#sub-queries).
 - `IntlResource` has no `@Translate()` column and no relation, so the automatic translation leaves its queries alone.
 - `translate(lang)` on the final query loads the names for display, in one more select.

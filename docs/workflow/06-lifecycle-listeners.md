@@ -27,7 +27,7 @@ was raised.
 | Event | When | Extra fields |
 | --- | --- | --- |
 | `instance.started` | `start()` created the instance; a `start()` that found it under its id tells nothing | |
-| `instance.signalled` | `signal()` accepted an event (not a duplicate `dedupKey`, not a finished instance) | `signal` |
+| `instance.signalled` | `signal()` accepted an event (not a duplicate `dedupKey`, not a finished instance, not a signer the pending wait refused) | `signal` |
 | `instance.cancel-requested` | `cancel()` marked a running, sleeping or waiting instance | |
 | `instance.retry-requested` | `retry()` reset a failed instance | |
 | `step.finished` | a step, emit, sleep, wait or marker journaled its final outcome | `step`, `kind`, `status` (`succeeded`, `failed`), `attempt`, `durationMs`, `error` |

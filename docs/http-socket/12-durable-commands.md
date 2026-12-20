@@ -237,9 +237,10 @@ public async create(@Payload() note: NewNote, @Signal() signal: AbortSignal) {
 ### An offline-safe note editor command
 
 ```ts sample
+import { Authenticated } from '@spinajs/authn-http/socket';
 import { Autoinject, Injectable } from '@spinajs/di';
 import { ResourceNotFound } from '@spinajs/exceptions';
-import { BaseSocketController, Command, Payload, Signal, SocketController } from '@spinajs/http-socket';
+import { BaseSocketController, Command, Payload, Signal, SocketController, SocketPolicy } from '@spinajs/http-socket';
 
 @Injectable()
 export class NoteStore {
@@ -263,6 +264,7 @@ export class NoteStore {
 }
 
 @SocketController('notes')
+@SocketPolicy(Authenticated)
 export class NotesSocket extends BaseSocketController {
   @Autoinject()
   protected Notes: NoteStore;
