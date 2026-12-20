@@ -3,7 +3,7 @@ import { _is_string, _max_length, _non_empty, _try_check_arg, asciiLower } from 
 import { AuthenticationFailed } from '@spinajs/exceptions';
 import { isTenantId } from '@spinajs/authn/contracts';
 
-import type { OidcExternalSubject } from './contracts.js';
+import type { OidcExternalSubject, OidcTenantIssuer } from './contracts.js';
 import type { OidcProviderOptions } from './options/options.js';
 import { OidcDiscovery } from './discovery.js';
 import type { OidcHttpClient } from './http/client.js';
@@ -49,6 +49,12 @@ export interface OidcAdminConsentQuery extends OidcCallbackQuery {
 }
 
 const PROOF_SCOPES: readonly string[] = Object.freeze(['openid', 'profile']);
+
+function missingForProof(tenantIssuer: OidcTenantIssuer | null, tenant: string | undefined, sessionHash: string | undefined): string | null {
+  if (tenantIssuer === null) return 'a multi-tenant provider';
+  if (!isTenantId(tenant)) return 'a tenant id';
+  return sessionHash === undefined ? 'the session binding' : null;
+}
 
 const MAX_CODE_LENGTH = 4096;
 
@@ -103,7 +109,8 @@ export class OidcProvider {
     if (input.mode === 'admin-consent') throw new AuthenticationFailed('authn-oidc: an admin consent starts with beginAdminConsent');
     const proof = input.mode === 'admin-consent-proof';
     const tenant = proof ? input.tenant : undefined;
-    if (proof && (this.options.tenantIssuer === null || !isTenantId(tenant))) throw new AuthenticationFailed('authn-oidc: an admin consent proof needs a multi-tenant provider and a tenant');
+    const missing = proof ? missingForProof(this.options.tenantIssuer, tenant, input.sessionHash) : null;
+    if (missing !== null) throw new AuthenticationFailed(`authn-oidc: an admin consent proof needs ${missing}`);
     const endpoints = await this.endpoints(input.now);
     const flow = newFlow({
       provider: this.name,
@@ -146,14 +153,15 @@ export class OidcProvider {
    * where leg 2 signs in; it proves nothing. Throws on every failure; the state is claimed once.
    */
   public async adminConsentAnswer(flow: OidcFlow, query: OidcAdminConsentQuery, now: Date): Promise<string> {
-    const refuse = this.refuser('admin consent');
-    const refused = this.options.tenantIssuer?.refused;
-    if (flow.m !== 'admin-consent' || refused === undefined) refuse('not an admin consent flow');
+    const refuse: (reason: string) => never = this.refuser('admin consent');
+    const tenantIssuer = this.options.tenantIssuer;
+    if (tenantIssuer === null) refuse('needs a multi-tenant provider');
+    if (flow.m !== 'admin-consent') refuse('not an admin consent flow');
     await this.claimFlow(flow, query, now, refuse);
     if (query.error !== undefined) refuse('the provider answered an error');
     if (query.admin_consent !== 'True') refuse('consent not granted');
     const tenant = typeof query.tenant === 'string' ? asciiLower(query.tenant) : '';
-    if (!isTenantId(tenant) || (refused ?? []).includes(tenant)) refuse('tenant');
+    if (!isTenantId(tenant) || tenantIssuer.refused.includes(tenant)) refuse('tenant');
     return tenant;
   }
 
@@ -179,8 +187,9 @@ export class OidcProvider {
    * start of a reauth flow), userinfo and the mapping. Throws on every failure.
    */
   public async complete(flow: OidcFlow, query: OidcCallbackQuery, now: Date, capture?: OidcTokenCapture): Promise<OidcExternalSubject> {
-    const refuse = this.refuser('callback');
+    const refuse: (reason: string) => never = this.refuser('callback');
     if (flow.m === 'admin-consent') refuse('an admin consent answer carries no code');
+    const consented = flow.m === 'admin-consent-proof' ? (flow.x ?? refuse('the proof names no tenant')) : undefined;
     await this.claimFlow(flow, query, now, refuse);
     const secrets = flowSecrets(flow);
     if (query.error !== undefined) refuse('the provider answered an error');
@@ -193,9 +202,8 @@ export class OidcProvider {
     if (query.iss !== undefined && tenantIssuer === null && (issuer === null || query.iss !== issuer)) refuse('iss');
     if (query.iss === undefined && endpoints.issParameter) refuse('iss missing');
 
-    const proof = flow.m === 'admin-consent-proof';
     const tokens = await exchangeCode(this.http, {
-      endpoint: proof && flow.x !== undefined ? entraTenantEndpoint(endpoints.token, flow.x) : endpoints.token,
+      endpoint: consented !== undefined ? entraTenantEndpoint(endpoints.token, consented) : endpoints.token,
       clientId: this.options.clientId,
       clientSecret: this.options.clientSecret.secret,
       auth: this.options.tokenEndpointAuth,
@@ -224,13 +232,13 @@ export class OidcProvider {
     if (flow.m === 'reauth' && idClaims === null) refuse('a re-authentication needs an ID token');
     // A multi-tenant RFC 9207 iss names the tenant, which only the validated ID token vouches for.
     if (tenantIssuer !== null && query.iss !== undefined && (idClaims === null || query.iss !== idClaims.iss)) refuse('iss');
-    if (proof && (idClaims === null || idClaims.tid !== flow.x)) refuse('the tenant is not the consented one');
+    if (consented !== undefined && (idClaims === null || idClaims.tid !== consented)) refuse('the tenant is not the consented one');
 
     const wantsUserinfo = this.options.userinfo === true || (this.options.userinfo === 'auto' && endpoints.userinfo !== undefined);
     let userinfo: Readonly<Record<string, unknown>> | null = null;
     if (wantsUserinfo) {
       if (endpoints.userinfo === undefined) refuse('no userinfo endpoint');
-      userinfo = await fetchUserinfo(this.http, endpoints.userinfo!, tokens.accessToken);
+      userinfo = await fetchUserinfo(this.http, endpoints.userinfo, tokens.accessToken);
       if (idClaims !== null && userinfo.sub !== idClaims.sub) refuse('userinfo sub');
     }
 

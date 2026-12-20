@@ -19,7 +19,7 @@ The same action runs for every interactive login, a password login included; `in
 | --- | --- | --- | --- | --- |
 | Login hook | `ActionHook` (`@spinajs/hooks`), the type list read when `Hooks` boots | none | your hooks | `@Injectable(ActionHook)` on a subclass with `actions = ['authn.login.identified']`, or `DI.register(MyHook).as(ActionHook)`, before the app boots. Every matching registration runs. |
 | Back-channel logout hook | `ActionHook` with `actions = ['authn.logout.backchannel']` | none | your hooks | As above. Observes a validated logout token; it cannot keep the sessions. |
-| Directory consent hook | `ActionHook` with `actions = ['authn.oidc.directory.consented']` | none | your hooks | As above. Runs when an administrator of a directory proved it by signing in (see [Directory admin consent](15-admin-consent.md)); input `{ provider, tid, actor, ctx, admin: { subject } }`; refusable; record in `before`. |
+| Directory consent hook | `ActionHook` with `actions = ['authn.oidc.directory.consented']` | none | your hooks | As above. Runs when an administrator of a directory proved it by signing in (see [`authn.oidc.directory.consented`](#authnoidcdirectoryconsented)); input `{ provider, tid, actor, ctx, admin: { subject } }`; refusable; record in `before`. |
 
 For an OIDC login, `ctx.input.external` is an `OidcExternalSubject`: `provider` is `oidc:<name>`, and `claims` holds `name`, `groups` and `raw`.
 
@@ -62,7 +62,7 @@ It is not refusable: the IdP already ended the session. A refusal, a throw or a 
 
 ### `authn.oidc.directory.consented`
 
-Runs when an administrator who is a home member of a Microsoft Entra directory signed in to your application inside a signed-in user's session, after the admin consent flow (see [Directory admin consent](15-admin-consent.md)). Import `AUTHN_OIDC_DIRECTORY_CONSENTED` from `@spinajs/authn-oidc` to bring the action's types into your program.
+Runs when an administrator who is a home member of a Microsoft Entra directory signed in to your application inside a signed-in user's session, after the admin consent flow (see [Directory admin consent](10-programmatic-api.md#directory-admin-consent)). Nothing in this release runs it yet: the admin consent service that does has not shipped. Import `AUTHN_OIDC_DIRECTORY_CONSENTED` from `@spinajs/authn-oidc` to bring the action's types into your program.
 
 | Input | Meaning |
 | --- | --- |
