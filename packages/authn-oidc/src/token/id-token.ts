@@ -2,14 +2,22 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { compactVerify, decodeProtectedHeader } from 'jose';
 import { isFiniteNumber } from '@spinajs/util';
 import { AuthenticationFailed } from '@spinajs/exceptions';
+import { TENANT_ISSUER_PLACEHOLDER, tenantOfIssuer } from '@spinajs/authn/contracts';
 
-import type { OidcSigningAlgorithm } from '../contracts.js';
+import type { OidcSigningAlgorithm, OidcTenantIssuer } from '../contracts.js';
 import type { OidcJwks } from '../jwks.js';
 import { isPlainObject } from '../support.js';
 
 export interface IdTokenRules {
   readonly issuer: string;
   readonly issuerAliases: readonly string[];
+  /** Single-tenant Entra: the token's tid must be this tenant, the one `issuer` names. */
+  readonly issuerTenant?: string | null;
+  /**
+   * A multi-tenant issuer: iss must be its template filled with the token's own tid (issuer and aliases are not used),
+   * and the signing key's JWKS entry must name an issuer that admits that iss.
+   */
+  readonly tenantIssuer?: OidcTenantIssuer | null;
   readonly clientId: string;
   /** A subset of OIDC_SIGNING_ALGORITHMS: never none, never HMAC. */
   readonly algorithms: readonly OidcSigningAlgorithm[];
@@ -45,6 +53,14 @@ const sameText = (a: string, b: string): boolean => {
 };
 
 /**
+ * Microsoft's signing-key issuer rule for a key set shared by many tenants: a key signs for `iss` only when the issuer its
+ * JWKS entry names, with `{tenantid}` replaced by the token's tid, equals `iss`. A key that names no issuer signs for nobody.
+ */
+export function keyIssuerAllows(keyIssuer: string | undefined, iss: string, tid: string): boolean {
+  return keyIssuer !== undefined && keyIssuer.split(TENANT_ISSUER_PLACEHOLDER).join(tid) === iss;
+}
+
+/**
  * OIDC Core §3.1.3.7 (D10): signature with an allowed algorithm and a provider key, then iss, aud, azp, exp, iat, nbf,
  * nonce, sub, at_hash and, for a re-authentication, auth_time. Throws on any failure; the message names the check, never a token.
  */
@@ -60,8 +76,8 @@ export async function validateIdToken(token: string, jwks: OidcJwks, r: IdTokenR
   if (header.crit !== undefined) refuse('crit header');
   if (header.kid !== undefined && typeof header.kid !== 'string') refuse('kid');
 
-  const key = await jwks.key({ alg: alg as string, ...(header.kid !== undefined ? { kid: header.kid as string } : {}) }, r.now.getTime());
-  const { payload } = await compactVerify(token, key, { algorithms: [alg as string] });
+  const signer = await jwks.signer({ alg: alg as string, ...(header.kid !== undefined ? { kid: header.kid as string } : {}) }, r.now.getTime());
+  const { payload } = await compactVerify(token, signer.key, { algorithms: [alg as string] });
 
   let claims: unknown;
   try {
@@ -72,7 +88,13 @@ export async function validateIdToken(token: string, jwks: OidcJwks, r: IdTokenR
   if (!isPlainObject(claims)) return refuse('payload is not an object');
   const c = claims;
 
-  if (typeof c.iss !== 'string' || !(c.iss === r.issuer || r.issuerAliases.includes(c.iss))) refuse('iss');
+  const iss = typeof c.iss === 'string' ? c.iss : '';
+  const tenant = r.tenantIssuer ? tenantOfIssuer(r.tenantIssuer.template, c, r.tenantIssuer.refused) : null;
+  const issOk = r.tenantIssuer ? tenant !== null : iss !== '' && (iss === r.issuer || r.issuerAliases.includes(iss));
+  if (!issOk) refuse('iss');
+  // The JWKS is shared by every tenant, so the key itself must be allowed to sign for this iss.
+  if (tenant !== null && !keyIssuerAllows(signer.issuer, iss, tenant)) refuse('signing key issuer');
+  if (typeof r.issuerTenant === 'string' && c.tid !== r.issuerTenant) refuse('tid');
 
   const aud = c.aud;
   const audiences = typeof aud === 'string' ? [aud] : Array.isArray(aud) ? aud : [];

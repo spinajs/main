@@ -46,7 +46,7 @@ const oidc: OidcConfig = {
       tenant: '00000000-0000-0000-0000-000000000000',
       clientId: '11111111-1111-1111-1111-111111111111',
       clientSecret: { secret: 'env://OIDC_MICROSOFT_SECRET' },
-      requiredClaims: { tid: '00000000-0000-0000-0000-000000000000' },
+      // No requiredClaims.tid: the preset admits only this tenant's directory.
     },
   },
   redirects: { success: '/app', failure: '/login?sso=failed' },
@@ -101,7 +101,7 @@ The full sequence is on [Login flow](../01-login-flow.md); every provider key is
 
 - **Leaving a provider out of `authn.strategies`.** Its start route still redirects to the provider, but the callback finds no strategy and always fails.
 - **Renaming a provider key.** Every link stores `oidc:<name>`; a new name finds none of them, and every user of the provider is unlinked.
-- **`tenant: 'common'` for Entra.** The schema refuses it: the preset supports one tenant, by its GUID. Add one provider per tenant.
+- **`tenant: 'common'` for Entra.** The schema refuses it: `common` also admits personal Microsoft accounts. Use one tenant by its GUID, or `tenant: 'organizations'` with the `tenants` that may sign in ([Presets](../03-presets.md#important-behaviour)).
 - **No `publicOrigin` behind a proxy.** The default redirect URI then comes from `Host` and `X-Forwarded-*` of a trusted proxy only; without `http.trustProxy` it starts with `http://` and the provider refuses it. A production boot warns for every provider without `redirectUri` when `publicOrigin` is unset.
 - **Starting the flow with `fetch()`.** The script follows the 302 itself and the user never sees the provider's page. Navigate the window instead.
 - **An absolute `returnTo`.** Only an app-relative path is kept; anything else falls back to `redirects.success`.

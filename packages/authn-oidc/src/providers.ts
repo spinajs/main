@@ -15,6 +15,7 @@ import { OidcHttpClient } from './http/client.js';
 import { OidcProvider } from './provider.js';
 import { OidcStrategy } from './strategy.js';
 import { isRelaxedEnv } from './support.js';
+import { OidcIssuerTenants } from './tenants.js';
 
 /**
  * The configured providers (`authn.oidc`) of a container's Configuration, read and checked at boot, each with its
@@ -40,6 +41,9 @@ export class OidcProviders extends AsyncService {
 
   @Autoinject(IdentityStore, { optional: true })
   protected Identities: IdentityStore | undefined;
+
+  @Autoinject(OidcIssuerTenants)
+  protected Tenants!: OidcIssuerTenants;
 
   @Config('authn.oidc')
   protected Oidc: ConfiguredOidc;
@@ -68,7 +72,7 @@ export class OidcProviders extends AsyncService {
       const identities = this.Identities ?? null;
       const relaxed = isRelaxedEnv(this.env);
       for (const [name, options] of this.options.providers) {
-        this.byName.set(name, new OidcStrategy({ provider: new OidcProvider(options, this.Http, this.Nonces, relaxed), links: this.Links, identities, linking: this.linking }));
+        this.byName.set(name, new OidcStrategy({ provider: new OidcProvider(options, this.Http, this.Nonces, relaxed), links: this.Links, identities, linking: this.linking, tenants: this.Tenants }));
       }
     }
     this.warnRequestOrigins();

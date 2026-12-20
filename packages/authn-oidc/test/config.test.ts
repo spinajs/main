@@ -71,6 +71,9 @@ describe('authn-oidc config', () => {
         idToken: true,
         issuer: ISSUER,
         issuerAliases: [],
+        discovery: null,
+        tenantIssuer: null,
+        issuerTenant: null,
         endpoints: null,
         clientId: 'canvas',
         clientSecret: { secret: SECRET },
@@ -78,6 +81,8 @@ describe('authn-oidc config', () => {
         redirectUri: null,
         scopes: ['openid', 'email', 'profile'],
         claims: { subject: 'sub', email: 'email', emailVerified: 'email_verified', name: 'name', groups: 'groups' },
+        subjectScope: null,
+        directoryTenants: false,
         algorithms: [...OIDC_SIGNING_ALGORITHMS],
         clockSkewSeconds: 30,
         userinfo: 'auto',
@@ -165,6 +170,19 @@ describe('authn-oidc config', () => {
     it('entra resolves the tenant into its v2.0 issuer, lower-cased', () => {
       expect(one(client({ preset: 'entra', tenant: TENANT })).issuer).to.eq(`https://login.microsoftonline.com/${TENANT}/v2.0`);
       expect(one(client({ preset: 'entra', tenant: TENANT.toUpperCase() })).issuer).to.eq(`https://login.microsoftonline.com/${TENANT}/v2.0`);
+    });
+
+    it('entra organizations resolves the template issuer and keeps the tenants', () => {
+      const p = one(client({ preset: 'entra', tenant: 'organizations', tenants: [TENANT] }));
+      expect(p.issuer).to.eq('https://login.microsoftonline.com/{tenantid}/v2.0');
+      expect(p.source).to.deep.eq({ preset: 'entra', tenant: 'organizations', tenants: [TENANT] });
+    });
+
+    it('entra organizations leaves the configured tenants array unfrozen', () => {
+      const tenants = [TENANT];
+      const p = one(client({ preset: 'entra', tenant: 'organizations', tenants }));
+      expect(Object.isFrozen(tenants)).to.eq(false);
+      expect(p.source).to.deep.include({ tenants: [TENANT] });
     });
 
     it('keycloak resolves {baseUrl}/realms/{realm}, trimming the trailing slash', () => {

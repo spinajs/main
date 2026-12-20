@@ -1,8 +1,9 @@
 import type { Log } from '@spinajs/log';
 import { InvalidOption } from '@spinajs/exceptions';
+import { asciiLower } from '@spinajs/util';
 
-import type { OidcAppPath, OidcAuthorizationParams, OidcClaimPath, OidcClaimsMapping, OidcEndpoints, OidcPresetId, OidcProviderConfig, OidcProviderSource, OidcSecretRef, OidcSigningAlgorithm, OidcStrategyName, OidcTokenEndpointAuth } from '../contracts.js';
-import { DEFAULT_CLAIMS, OIDC_PRESETS, resolveEndpoints, resolveIssuer } from '../presets.js';
+import type { OidcAppPath, OidcAuthorizationParams, OidcClaimPath, OidcClaimsMapping, OidcEndpoints, OidcPresetId, OidcProviderConfig, OidcProviderSource, OidcSecretRef, OidcSigningAlgorithm, OidcStrategyName, OidcTenantIssuer, OidcTokenEndpointAuth } from '../contracts.js';
+import { DEFAULT_CLAIMS, ENTRA_CONSUMER_TENANT, ENTRA_ORGANIZATIONS, OIDC_PRESETS, resolveDiscovery, resolveEndpoints, resolveIssuer, resolveIssuerTenant, resolveTenantIssuer } from '../presets.js';
 import { checkedUrl, deepFreeze, isRelaxedEnv } from '../support.js';
 import { OIDC_APP_PATH_PATTERN } from './schema.js';
 
@@ -17,6 +18,12 @@ export interface OidcProviderOptions {
   /** null for plain OAuth2. */
   readonly issuer: string | null;
   readonly issuerAliases: readonly string[];
+  /** Where discovery is fetched when not at the issuer (Entra organizations); null: the issuer. */
+  readonly discovery: string | null;
+  /** A multi-tenant issuer (Entra organizations); null: `issuer` is exact. */
+  readonly tenantIssuer: OidcTenantIssuer | null;
+  /** The directory tenant the issuer names (single-tenant Entra), lower case; the ID token's tid must equal it. null: no such rule. */
+  readonly issuerTenant: string | null;
   /** Fixed endpoints of plain OAuth2; null when discovery finds them. */
   readonly endpoints: OidcEndpoints | null;
   readonly clientId: string;
@@ -26,6 +33,10 @@ export interface OidcProviderOptions {
   readonly redirectUri: string | null;
   readonly scopes: readonly string[];
   readonly claims: OidcClaimsMapping;
+  /** 'tid': the subject is `<tid>:<claims.subject>` (OidcPreset.subjectScope). */
+  readonly subjectScope: 'tid' | null;
+  /** The provider signs in users of directory tenants, which OidcIssuerTenants admits (Entra); independent of subjectScope. */
+  readonly directoryTenants: boolean;
   readonly algorithms: readonly OidcSigningAlgorithm[];
   readonly clockSkewSeconds: number;
   /** 'auto': fetch when the provider has a userinfo endpoint. */
@@ -63,7 +74,7 @@ export interface BuildOidcOptionsExtra {
 }
 
 const ROOT = 'authn.oidc';
-const SOURCE_KEYS = ['preset', 'issuer', 'tenant', 'baseUrl', 'realm', 'domain', 'authorizationServer', 'host'] as const;
+const SOURCE_KEYS = ['preset', 'issuer', 'tenant', 'tenants', 'baseUrl', 'realm', 'domain', 'authorizationServer', 'host'] as const;
 /** nOAuth: claims a user or a tenant admin can change, so they never identify an account. */
 const MUTABLE_SUBJECT_CLAIMS = new Set(['email', 'upn', 'preferred_username', 'login', 'name']);
 const APP_PATH = new RegExp(OIDC_APP_PATH_PATTERN);
@@ -104,8 +115,11 @@ function checkUrls(at: string, raw: Record<string, unknown>, relaxed: boolean): 
   }
 }
 
+// The options are deep-frozen in place, so an array is copied to leave the configuration's own tree as it was.
+const copied = (v: unknown): unknown => (Array.isArray(v) ? [...v] : v);
+
 function sourceOf(raw: Record<string, unknown>): OidcProviderSource {
-  return Object.fromEntries(SOURCE_KEYS.filter((k) => raw[k] !== undefined).map((k) => [k, raw[k]])) as unknown as OidcProviderSource;
+  return Object.fromEntries(SOURCE_KEYS.filter((k) => raw[k] !== undefined).map((k) => [k, copied(raw[k])])) as unknown as OidcProviderSource;
 }
 
 function buildProvider(name: string, provider: ConfiguredProvider, env: string | undefined, extra: BuildOidcOptionsExtra): OidcProviderOptions {
@@ -123,6 +137,12 @@ function buildProvider(name: string, provider: ConfiguredProvider, env: string |
   }
 
   const source = sourceOf(raw);
+  if (source.preset === 'entra' && source.tenant !== ENTRA_ORGANIZATIONS && asciiLower(source.tenant) === ENTRA_CONSUMER_TENANT) {
+    fail(`${at}.tenant is the tenant of personal Microsoft accounts; the entra preset signs in work or school accounts only`);
+  }
+  if (source.preset === 'entra' && source.tenant === ENTRA_ORGANIZATIONS && source.tenants === undefined) {
+    extra.log?.warn({ configPath: at }, '${configPath}.tenant is organizations without tenants, so no tenant can sign in until an OidcIssuerTenants service admits one');
+  }
   const presetId = provider.preset ?? null;
   const preset = presetId ? OIDC_PRESETS[presetId] : null;
   const idToken = preset ? preset.idToken : true;
@@ -134,6 +154,8 @@ function buildProvider(name: string, provider: ConfiguredProvider, env: string |
 
   const configuredScopes = provider.scopes ?? preset?.scopes ?? ['openid', 'email', 'profile'];
   const scopes = idToken && !configuredScopes.includes('openid') ? ['openid', ...configuredScopes] : [...configuredScopes];
+  const subjectScope = preset?.subjectScope ?? null;
+  if (subjectScope === 'tid' && !scopes.includes('profile')) fail(`${at}.scopes must include profile: the subject reads oid, which Entra sends only with it`);
 
   // Floor (see buildOidcOptions): the strategy reads these switches as truthy, so only true may turn one on.
   const linking = { jit: provider.linking?.jit === true, byVerifiedEmail: provider.linking?.byVerifiedEmail === true };
@@ -154,6 +176,9 @@ function buildProvider(name: string, provider: ConfiguredProvider, env: string |
     idToken,
     issuer: idToken ? resolveIssuer(source) : null,
     issuerAliases: preset?.issuerAliases ? [...preset.issuerAliases] : [],
+    discovery: idToken ? resolveDiscovery(source) : null,
+    tenantIssuer: idToken ? resolveTenantIssuer(source) : null,
+    issuerTenant: idToken ? resolveIssuerTenant(source) : null,
     endpoints: idToken ? null : { ...resolveEndpoints(source) },
     clientId: provider.clientId,
     clientSecret: redacted(provider.clientSecret.secret),
@@ -161,6 +186,8 @@ function buildProvider(name: string, provider: ConfiguredProvider, env: string |
     redirectUri: provider.redirectUri ?? null,
     scopes,
     claims,
+    subjectScope,
+    directoryTenants: presetId === 'entra',
     algorithms: [...provider.algorithms],
     clockSkewSeconds: skew,
     // The subject of a plain OAuth2 provider comes from userinfo, so it is always on.

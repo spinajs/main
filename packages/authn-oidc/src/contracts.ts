@@ -59,6 +59,12 @@ export type OidcAppPath = `/${string}`;
 /** A Microsoft Entra tenant id (a GUID); N10's schema checks the full pattern. */
 export type OidcEntraTenantId = `${string}-${string}-${string}-${string}-${string}`;
 
+/** A multi-tenant issuer: each token's iss is `template` with its own tid in place of `{tenantid}`; `refused` tids never sign in. */
+export interface OidcTenantIssuer {
+  readonly template: string;
+  readonly refused: readonly string[];
+}
+
 export interface OidcClientConfig {
   readonly clientId: string;
   /** Required: 3.0 has confidential clients only. A later RFC may add an explicit public-client mode, never one inferred from a missing secret. */
@@ -113,8 +119,13 @@ export type OidcProviderSource =
   | { readonly preset: 'google' }
   | {
       readonly preset: 'entra';
-      /** One tenant, by id: a domain or 'common', 'organizations', 'consumers' would not match the iss of the tenant's tokens. */
-      readonly tenant: OidcEntraTenantId;
+      /**
+       * One tenant by id, or 'organizations': any work or school tenant that OidcIssuerTenants admits (`tenants` by
+       * default). A domain, 'common' or 'consumers' would not match the iss of a tenant's tokens.
+       */
+      readonly tenant: OidcEntraTenantId | 'organizations';
+      /** 'organizations' only: the tenant ids ConfigOidcIssuerTenants admits; none when absent. */
+      readonly tenants?: readonly OidcEntraTenantId[];
     }
   | {
       readonly preset: 'keycloak';
@@ -187,6 +198,8 @@ export type OidcPreset = {
   readonly scopes: readonly string[];
   readonly claims: OidcClaimsMapping;
   readonly tokenEndpointAuth: OidcTokenEndpointAuth;
+  /** 'tid': the stored subject is `<tid>:<mapped subject>`, for an IdP whose subject is unique per directory tenant only. */
+  readonly subjectScope?: 'tid';
 } & (
   | {
       readonly idToken: true;

@@ -10,9 +10,10 @@ import { ActionHook } from '@spinajs/hooks';
 import type { ActionPattern, BeforeContext } from '@spinajs/hooks';
 
 import { OIDC_PRESET_IDS, OIDC_SIGNING_ALGORITHMS } from '../src/contracts.js';
-import type { OidcAppPath, OidcAuthorizationParams, OidcClaimPath, OidcClaimsMapping, OidcClientConfig, OidcConfig, OidcEndpoints, OidcEntraTenantId, OidcExternalSubject, OidcMappedClaims, OidcPreset, OidcPresetId, OidcProviderConfig, OidcProviderSource, OidcRateLimitSetting, OidcReservedParam, OidcSecretRef, OidcSigningAlgorithm, OidcStrategyName, OidcTokenEndpointAuth } from '../src/contracts.js';
+import type { OidcAppPath, OidcAuthorizationParams, OidcClaimPath, OidcClaimsMapping, OidcClientConfig, OidcConfig, OidcEndpoints, OidcEntraTenantId, OidcExternalSubject, OidcMappedClaims, OidcPreset, OidcPresetId, OidcProviderConfig, OidcProviderSource, OidcRateLimitSetting, OidcReservedParam, OidcSecretRef, OidcSigningAlgorithm, OidcStrategyName, OidcTenantIssuer, OidcTokenEndpointAuth } from '../src/contracts.js';
 import * as contracts from '../src/contracts.js';
 import * as index from '../src/index.js';
+import type { OidcSigningKey } from '../src/index.js';
 
 const expect = chai.expect;
 
@@ -36,8 +37,11 @@ const INDEX_VALUES = [
   'OIDC_SIGNING_ALGORITHMS', 'OidcAccountLinks', 'OidcBootstrapper', 'OidcDiscovery', 'OidcHttpClient', 'OidcJwks', 'OidcLogin', 'OidcLogoutExtension', 'OidcProvider', 'OidcProviders',
   'OidcStrategy', 'appPathOrNull', 'atHashOf', 'authorizationUrl', 'checkedRequestOrigin', 'clearFlowCookie', 'codeChallengeOf', 'decodeFlow', 'discoveryUrlOf', 'encodeFlow',
   'exchangeCode', 'fetchUserinfo', 'flowCookie', 'flowCookieName', 'flowIsLive', 'flowSecrets', 'hasRequiredClaims', 'mapClaims', 'newFlow', 'providerNamesOf',
-  'rawClaims', 'readClaim', 'registerOidcStrategies', 'requestOrigin', 'resolveEndpoints', 'resolveIssuer', 'sessionBindingOf', 'sha256hex',
-  'stateClaim', 'validateIdToken', 'buildOidcOptions', 'AUTHN_OIDC_RATE_LIMITS', 'AUTHN_OIDC_RATE_LIMITED_ROUTES', 'AUTHN_OIDC_SESSION_RATE_LIMITS', 'OidcRateLimit', 'OidcSessionRateLimit', 'OidcThrottledResponse', 'isNavigation', 'oidcFailure', 'oidcThrottled',
+  'rawClaims', 'readClaim', 'registerOidcStrategies', 'requestOrigin', 'resolveEndpoints', 'resolveIssuer', 'resolveIssuerTenant', 'sessionBindingOf', 'sha256hex',
+  'stateClaim', 'tidOf', 'validateIdToken', 'buildOidcOptions', 'AUTHN_OIDC_RATE_LIMITS', 'AUTHN_OIDC_RATE_LIMITED_ROUTES', 'AUTHN_OIDC_SESSION_RATE_LIMITS', 'OidcRateLimit', 'OidcSessionRateLimit', 'OidcThrottledResponse', 'isNavigation', 'oidcFailure', 'oidcThrottled',
+  'ConfigOidcIssuerTenants', 'OidcIssuerTenants', 'TENANT_ISSUER_PLACEHOLDER', 'admitsTenantOf', 'configuredTenantsOf', 'isTenantId', 'tenantOfIssuer',
+  'ENTRA_CONSUMER_TENANT', 'ENTRA_ORGANIZATIONS', 'ENTRA_ORGANIZATIONS_ISSUER', 'keyIssuerAllows', 'resolveDiscovery', 'resolveTenantIssuer',
+  'AUTHN_OIDC_DIRECTORY_CONSENTED', 'ENTRA_ADMIN_CONSENT_ROLES', 'entraAdminConsentEndpoint', 'entraTenantEndpoint', 'isEntraDirectoryAdmin',
 ].sort();
 
 const secret: OidcSecretRef = { secret: 'env://OIDC_CORP_SECRET' };
@@ -187,6 +191,8 @@ describe('authn-oidc contracts', () => {
       expect(source.issuer).to.contain('new name');
       expect(source.tenant).to.contain('by id');
       expect(source.tenant).to.contain("'common'");
+      expect(source.tenant).to.contain('organizations');
+      expect(source.tenants).to.contain('ConfigOidcIssuerTenants');
       expect(source.authorizationServer).to.contain('null: the org authorization server');
       expect(source.host).to.contain('GitHub Enterprise Server');
       expect(source.userinfo).to.contain('cannot be turned off');
@@ -261,13 +267,19 @@ describe('authn-oidc contracts', () => {
       expect([publicClient, none]).to.have.length(2);
     });
 
-    it('entra takes one tenant id, never a domain or a multi-tenant alias', () => {
+    it("entra takes one tenant id or 'organizations', never a domain or 'common'", () => {
       same<OidcEntraTenantId, `${string}-${string}-${string}-${string}-${string}`>(true);
-      // @ts-expect-error multi-tenant is not supported in 3.0
+      // @ts-expect-error 'common' also admits personal accounts
       const common: OidcProviderConfig = { preset: 'entra', tenant: 'common', clientId: 'c', clientSecret: secret };
       // @ts-expect-error a domain does not match the iss of the tenant's tokens
       const domain: OidcProviderConfig = { preset: 'entra', tenant: 'contoso.com', clientId: 'c', clientSecret: secret };
-      expect([common, domain]).to.have.length(2);
+      const orgs: OidcProviderConfig = { preset: 'entra', tenant: 'organizations', tenants: [TENANT], clientId: 'c', clientSecret: secret };
+      expect([common, domain, orgs]).to.have.length(3);
+    });
+
+    it('a multi-tenant issuer and a signing key are exactly the chosen shapes', () => {
+      same<OidcTenantIssuer, { readonly template: string; readonly refused: readonly string[] }>(true);
+      same<OidcSigningKey, { readonly key: CryptoKey; readonly issuer?: string }>(true);
     });
 
     it('github cannot turn userinfo off', () => {
@@ -374,7 +386,7 @@ describe('authn-oidc contracts', () => {
     });
 
     it('OidcProviderSource selects discovery or one preset with its parameters', () => {
-      same<OidcProviderSource, { readonly preset?: undefined; readonly issuer: string } | { readonly preset: 'google' } | { readonly preset: 'entra'; readonly tenant: OidcEntraTenantId } | { readonly preset: 'keycloak'; readonly baseUrl: string; readonly realm: string } | { readonly preset: 'auth0'; readonly domain: string } | { readonly preset: 'okta'; readonly domain: string; readonly authorizationServer?: string | null } | { readonly preset: 'github'; readonly host?: string; readonly userinfo?: true }>(true);
+      same<OidcProviderSource, { readonly preset?: undefined; readonly issuer: string } | { readonly preset: 'google' } | { readonly preset: 'entra'; readonly tenant: OidcEntraTenantId | 'organizations'; readonly tenants?: readonly OidcEntraTenantId[] } | { readonly preset: 'keycloak'; readonly baseUrl: string; readonly realm: string } | { readonly preset: 'auth0'; readonly domain: string } | { readonly preset: 'okta'; readonly domain: string; readonly authorizationServer?: string | null } | { readonly preset: 'github'; readonly host?: string; readonly userinfo?: true }>(true);
       same<OidcProviderConfig, OidcClientConfig & OidcProviderSource>(true);
       same<Exclude<OidcProviderSource['preset'], undefined>, OidcPresetId>(true);
     });
@@ -387,6 +399,7 @@ describe('authn-oidc contracts', () => {
           readonly scopes: readonly string[];
           readonly claims: OidcClaimsMapping;
           readonly tokenEndpointAuth: OidcTokenEndpointAuth;
+          readonly subjectScope?: 'tid';
         } & ({ readonly idToken: true; readonly issuer: string; readonly issuerAliases?: readonly string[]; readonly endpoints?: never } | { readonly idToken: false; readonly issuer?: never; readonly issuerAliases?: never; readonly endpoints: OidcEndpoints })
       >(true);
       const google: OidcPreset = { id: 'google', idToken: true, issuer: 'https://accounts.google.com', issuerAliases: ['accounts.google.com'], scopes: ['openid'], claims: { subject: 'sub', email: 'email', emailVerified: 'email_verified', name: 'name', groups: null }, tokenEndpointAuth: 'client_secret_basic' };

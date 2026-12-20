@@ -8,3 +8,5 @@ Keycloak `https://kc.example.test` realm `corp`, Auth0 `corp.eu.auth0.com`,
 Okta `corp.okta.com` with authorization server `default`. No keys are
 recorded: the tests sign with fake keys served at each document's `jwks_uri`.
 GitHub has no discovery document (plain OAuth2).
+
+`entra-organizations.json`: `https://login.microsoftonline.com/organizations/v2.0/.well-known/openid-configuration` recorded 2026-12-20, unchanged (its `issuer` is the `{tenantid}` template).

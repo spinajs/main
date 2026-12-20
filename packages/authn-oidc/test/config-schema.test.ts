@@ -168,7 +168,7 @@ describe('authn.oidc through its own schema', function () {
     });
 
     it('names an Entra tenant that is not a GUID, and a realm or authorization server that is not one segment', async () => {
-      for (const tenant of ['common', 'organizations', 'consumers', 'contoso.com', `${TENANT}x`, TENANT.replace(/-/g, '')]) {
+      for (const tenant of ['common', 'consumers', 'contoso.com', `${TENANT}x`, TENANT.replace(/-/g, '')]) {
         expect(await bad({ corp: client({ preset: 'entra', tenant }) }), tenant).to.include(at('corp', 'tenant'));
       }
       for (const realm of ['', 'a/b', '..', '.', 'a?b', 'a b']) {
@@ -177,6 +177,14 @@ describe('authn.oidc through its own schema', function () {
       for (const authorizationServer of ['', 'a/b', '..']) {
         expect(await bad({ corp: client({ preset: 'okta', domain: 'corp.okta.com', authorizationServer }) }), authorizationServer).to.include(at('corp', 'authorizationServer'));
       }
+    });
+
+    it('takes organizations with a tenants list, and tenants only with organizations', async () => {
+      expect(await bad({ corp: client({ preset: 'entra', tenant: 'organizations', tenants: [TENANT] }) })).to.deep.eq([]);
+      expect(await bad({ corp: client({ preset: 'entra', tenant: 'organizations' }) })).to.deep.eq([]);
+      expect(await bad({ corp: client({ preset: 'entra', tenant: TENANT, tenants: [TENANT] }) })).to.include(at('corp', 'tenants'));
+      expect(await bad({ corp: client({ preset: 'entra', tenant: 'organizations', tenants: ['contoso.com'] }) })).to.include(at('corp', 'tenants.0'));
+      expect(await bad({ corp: client({ preset: 'google', tenants: [TENANT] }) })).to.include(at('corp', 'tenants'));
     });
 
     it('names a domain or host that is not a plain host name with a port in 1-65535', async () => {

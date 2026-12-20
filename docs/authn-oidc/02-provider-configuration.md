@@ -34,7 +34,8 @@ Each provider takes exactly one source: an `issuer`, or a `preset` with the extr
 | --- | --- | --- | --- | --- |
 | `…<name>.issuer` | string | none | https URL without credentials, query or fragment | A generic OIDC provider. Discovery reads `<issuer>/.well-known/openid-configuration`. Required without `preset`. |
 | `…<name>.preset` | string | none | `google`, `entra`, `keycloak`, `auth0`, `okta`, `github` | A well-known provider. See [Presets](03-presets.md). |
-| `…<name>.tenant` | string | none | a GUID | `entra` only, required. |
+| `…<name>.tenant` | string | none | a GUID, or `'organizations'` | `entra` only, required. A GUID signs in that one tenant; `'organizations'` signs in the work or school tenants `OidcIssuerTenants` admits. See [Presets](03-presets.md#important-behaviour). |
+| `…<name>.tenants` | string[] | none | unique GUIDs, at most 1000 | `entra` with `tenant: 'organizations'` only. The tenants the default `ConfigOidcIssuerTenants` admits; without it, none. |
 | `…<name>.baseUrl` | string | none | https URL without credentials, query or fragment | `keycloak` only, required. |
 | `…<name>.realm` | string | none | one path segment, never `.` or `..` | `keycloak` only, required. |
 | `…<name>.domain` | string | none | a host name with an optional port | `auth0` and `okta`, required. |
@@ -107,7 +108,7 @@ The schema refuses, when the configuration validates:
 - an unknown key under `authn.oidc`, under a provider, under `claims`, `clientSecret`, `linking` or `logout`;
 - a provider name outside `^[a-z0-9_-]{1,59}$`;
 - a provider with neither `issuer` nor `preset`, a missing required preset key, or a source key of another preset;
-- an `entra` `tenant` that is not a GUID, a `realm` or `authorizationServer` that is not one path segment, a `domain` or `host` that is not a host name;
+- an `entra` `tenant` that is neither a GUID nor `'organizations'`, a `tenants` entry that is not a GUID, a `tenants` list without `tenant: 'organizations'`, a `realm` or `authorizationServer` that is not one path segment, a `domain` or `host` that is not a host name;
 - an `authorizationParams` key from `OIDC_RESERVED_PARAMS`, a `scopes` entry that is not a scope token, an `algorithms` entry outside the list;
 - a `redirects` path that is not app-relative.
 
@@ -117,11 +118,15 @@ The schema refuses, when the configuration validates:
 - a `redirectUri` or `logout.postLogoutRedirectUri` that is not an absolute https URL without credentials or fragment;
 - a `claims.subject` whose last path segment is `email`, `upn`, `preferred_username`, `login` or `name` (any case);
 - a `clockSkewSeconds` that is not an integer from 0 to 300;
-- a `requiredClaims` number that is `NaN` or infinite.
+- a `requiredClaims` number that is `NaN` or infinite;
+- an `entra` `tenant` that is the tenant of personal Microsoft accounts (`9188040d-6c67-4c5b-b112-36a304b66dad`): the preset signs in work or school accounts only.
 
 In development and test, `http` URLs pass both checks. An unset env counts as production.
 
-It only warns when a provider's `linking.<key>` is on and `authn.linking.<key>` is off: that switch has no effect.
+It only warns:
+
+- when a provider's `linking.<key>` is on and `authn.linking.<key>` is off: that switch has no effect;
+- when an `entra` provider has `tenant: 'organizations'` without `tenants`: no tenant can sign in until an `OidcIssuerTenants` service admits one.
 
 ## Services and extension points
 
@@ -144,7 +149,7 @@ It only warns when a provider's `linking.<key>` is on and `authn.linking.<key>` 
 ## Best practices
 
 - Keep `clientSecret.secret` a reference (`env://…`, or a secret store protocol). The configuration resolves it; the config file never holds the value.
-- Set `requiredClaims` for a multi-domain IdP, such as Google's `hd` or Entra's `tid`, so only your organisation signs in.
+- Set `requiredClaims` for a multi-domain IdP, such as Google's `hd`, so only your organisation signs in. The `entra` preset already admits only its directories, so it needs no `tid` entry: a single-tenant provider its one tenant, an `organizations` provider the tenants `OidcIssuerTenants` admits.
 - Narrow `algorithms` to what your IdP signs with, such as `['RS256']`.
 
 ## Patterns and antipatterns

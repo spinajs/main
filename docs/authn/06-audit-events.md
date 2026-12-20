@@ -98,8 +98,11 @@ Event types (`AuthnEventType`):
 | Email codes | `code.request` |
 | Refused by an action hook | `role.switch`, `request.refuse` |
 | Stored provider tokens | `provider-token.store`, `provider-token.use`, `provider-token.refresh`, `provider-token.revoke`, `provider-token.remove`, `provider-token.consent`, `provider-token.obo` |
+| Directories | `directory.consented` |
 
 The `provider-token.*` events carry `identity` and, in `data`, only the `provider` key, the `scopes` names, a `reason`, whether the access token was `refreshed` and how many rows were `removed`; never a token. `removeProviderTokens` publishes `provider-token.remove` (see [Stored provider tokens](02-contracts-and-packages.md#stored-provider-tokens)).
+
+`directory.consented` is published by `@spinajs/authn-oidc` when an administrator connected a Microsoft Entra directory; `identity` is the application identity that ran the flow, `data` is `{ provider, directory }`.
 
 The reasons the core writes are listed in [Authentication flow](01-authentication-flow.md#results-and-failure-reasons).
 

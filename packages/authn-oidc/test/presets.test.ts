@@ -30,6 +30,11 @@ async function idpOf(id: string): Promise<FakeIdp> {
   return idp;
 }
 
+const OID = '00000000-0000-0000-66f3-3332eca7ea81';
+/** The login claims and the stored subject of one preset: Entra stores tid:oid, the others sub. */
+const loginOf = (id: string, sub: string) =>
+  id === 'entra' ? { claims: { sub, oid: OID, tid: TENANT }, subject: `${TENANT}:${OID}` } : { claims: { sub }, subject: sub };
+
 describe('authn-oidc presets', () => {
   for (const [id, config] of Object.entries(PRESET_CONFIGS)) {
     describe(id, () => {
@@ -47,12 +52,13 @@ describe('authn-oidc presets', () => {
         const idp = await idpOf(id);
         const w = await world({ idp, provider: config });
         const alice = w.identities.add({ login: 'alice@example.test' });
-        await w.links.link(alice, { provider: 'oidc:corp', subject: 'sub-1' });
-        const { begun, done } = await w.roundTrip({ claims: { sub: 'sub-1', email: 'alice@example.test', email_verified: true, name: 'Alice', groups: ['eng'] } }, { withIss: true });
+        const login = loginOf(id, 'sub-1');
+        await w.links.link(alice, { provider: 'oidc:corp', subject: login.subject });
+        const { begun, done } = await w.roundTrip({ claims: { ...login.claims, email: 'alice@example.test', email_verified: true, name: 'Alice', groups: ['eng'] } }, { withIss: true });
         expect(begun.location!.startsWith(recorded(id).authorization_endpoint as string)).to.eq(true);
         expect(done.status, JSON.stringify(done)).to.eq(303);
         const external = w.hook.calls[0][1];
-        expect(external.subject).to.eq('sub-1');
+        expect(external.subject).to.eq(login.subject);
         const preset = OIDC_PRESETS[id as keyof typeof OIDC_PRESETS];
         expect(external.emailVerified).to.eq(false, 'the provider linking switch is off, so no email counts as verified');
         expect(Boolean((external.claims as { groups?: unknown }).groups)).to.eq(preset.claims.groups !== null);
@@ -73,7 +79,7 @@ describe('authn-oidc presets', () => {
     const idp = await idpOf('entra');
     const w = await world({ idp, provider: { preset: 'entra', tenant: TENANT, linking: { byVerifiedEmail: true } }, linking: { jit: false, byVerifiedEmail: true } });
     w.identities.add({ login: 'victim@example.test', email: 'victim@example.test' });
-    const { done } = await w.roundTrip({ claims: { sub: 'attacker', email: 'victim@example.test', email_verified: true } });
+    const { done } = await w.roundTrip({ claims: { sub: 'attacker', oid: OID, tid: TENANT, email: 'victim@example.test', email_verified: true } });
     expect(done.status).to.eq(401);
   });
 
@@ -81,9 +87,9 @@ describe('authn-oidc presets', () => {
     const idp = await idpOf('entra');
     const w = await world({ idp, provider: { preset: 'entra', tenant: TENANT } });
     const alice = w.identities.add({ login: 'alice@example.test' });
-    await w.links.link(alice, { provider: 'oidc:corp', subject: 'e-1' });
+    await w.links.link(alice, { provider: 'oidc:corp', subject: `${TENANT}:${OID}` });
     const other = 'https://login.microsoftonline.com/00000000-0000-0000-0000-000000000000/v2.0';
-    expect((await w.roundTrip({ claims: { sub: 'e-1' }, override: { iss: other } })).done.status).to.eq(401);
+    expect((await w.roundTrip({ claims: { sub: 'e-1', oid: OID, tid: TENANT }, override: { iss: other } })).done.status).to.eq(401);
   });
 
   it('keycloak advertises RFC 9207, so a callback without iss fails', async () => {

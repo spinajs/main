@@ -23,7 +23,7 @@ The checks run in the order of the [login flow](01-login-flow.md). Any failed ch
 | CSRF on the callback, login fixation | `state` is a hash of the whole flow cookie and must match; the cookie is `HttpOnly` and `__Host-` outside development and test. | `flowSecrets()`, `OidcProvider.complete()` |
 | Replayed callback | The state is claimed once in `NonceStore` before any call to the IdP. | `stateClaim()`, `NonceStore.claim()` |
 | Stale flow | A flow lives 600 seconds and may be at most 60 seconds in the future. | `flowIsLive()` |
-| IdP mix-up | The flow's provider must be the callback's provider. The RFC 9207 `iss` must equal the issuer when sent, and must be sent when discovery advertises it. | `OidcProvider.complete()` |
+| IdP mix-up | The flow's provider must be the callback's provider. The RFC 9207 `iss` must equal the issuer when sent, and must be sent when discovery advertises it. For Entra `organizations`, whose issuer is a template, a sent `iss` must equal the `iss` of the validated ID token. | `OidcProvider.complete()` |
 | Code interception | The token request carries the PKCE verifier, derived from a 32-byte random seed. | `exchangeCode()` |
 | Open redirect | `returnTo` and `redirects.*` must be app-relative paths: one leading `/`, never `//` or `/\`, no space, backslash or control character. | `appPathOrNull()`, the schema's `OIDC_APP_PATH_PATTERN` |
 | Host header injection in the redirect URI | A provider's `redirectUri` gives the `redirect_uri` and the origin of the default `post_logout_redirect_uri`. Without it, the default `redirect_uri` and `post_logout_redirect_uri` use `authn.http.publicOrigin` when set. Otherwise `Host`, or `X-Forwarded-Host` from a trusted proxy, must give an origin `parseOrigin()` accepts, or the flow answers 400 `E_OIDC_ORIGIN`. A well-formed forged `Host` is refused by the IdP's exact match of the registered URI. | `checkedRequestOrigin()`, `OidcLogin`, `OidcProviders` (boot warning) |
@@ -35,16 +35,17 @@ The checks run in the order of the [login flow](01-login-flow.md). Any failed ch
 
 1. The token is a compact JWS of three base64url parts.
 2. The header `alg` is in the provider's `algorithms`, and so in `OIDC_SIGNING_ALGORITHMS`: asymmetric only, never `none`, never HMAC. A `crit` header is refused.
-3. `OidcJwks.key()` finds exactly one key of the provider that fits the algorithm, and `jose` verifies the signature with that algorithm only.
+3. `OidcJwks.signer()` finds exactly one key of the provider that fits the algorithm, and `jose` verifies the signature with that algorithm only.
 4. The payload is a JSON object in valid UTF-8.
-5. `iss` equals the issuer, or an alias of the preset (Google's `accounts.google.com`).
-6. `aud` holds the client id and no other audience.
-7. `azp` equals the client id when present, and is required when `aud` has several values.
-8. `exp` is a finite number in the future, `iat` is a finite number not in the future, and `nbf`, when present, is not in the future. Each within `clockSkewSeconds` (default 30).
-9. `nonce` equals the flow's nonce (constant-time compare).
-10. `sub` is a string of 1 to 255 characters.
-11. `at_hash`, when present, matches the access token (the left half of its hash with the algorithm's hash function).
-12. For a re-authentication only: `auth_time` is a finite number, not after now and not before the flow start, each within `clockSkewSeconds`.
+5. `iss` equals the issuer, or an alias of the preset (Google's `accounts.google.com`); for Entra organizations, the template filled with the token's own `tid`, never the consumer tenant.
+6. **Signing-key issuer (Entra organizations).** The organizations JWKS is shared by every tenant, and each key names in `issuer` who it may sign for. A token is refused unless that member, with `{tenantid}` replaced by the token's `tid`, equals `iss`; a key without the member is refused (`keyIssuerAllows()`). Microsoft: "Applications using the v2.0 tenant-independent metadata need to validate the signing key issuer." ([Validate the signing key issuer](https://learn.microsoft.com/en-us/entra/identity-platform/access-tokens#validate-the-signing-key-issuer)).
+7. `aud` holds the client id and no other audience.
+8. `azp` equals the client id when present, and is required when `aud` has several values.
+9. `exp` is a finite number in the future, `iat` is a finite number not in the future, and `nbf`, when present, is not in the future. Each within `clockSkewSeconds` (default 30).
+10. `nonce` equals the flow's nonce (constant-time compare).
+11. `sub` is a string of 1 to 255 characters.
+12. `at_hash`, when present, matches the access token (the left half of its hash with the algorithm's hash function).
+13. For a re-authentication only: `auth_time` is a finite number, not after now and not before the flow start, each within `clockSkewSeconds`.
 
 The userinfo `sub` must then equal the ID token's.
 
@@ -65,6 +66,7 @@ The userinfo `sub` must then equal the ID token's.
 | The subject mapping never names a mutable claim (`email`, `upn`, `preferred_username`, `login`, `name`): nOAuth. | `buildOidcOptions()` |
 | A first login links by email only with both switches on, a boolean `true` verified flag from the same document as the email, and the identity's own stored email. | `OidcStrategy.gate()`, `mapClaims()`, `DefaultAuthnService` |
 | JIT needs both switches on. | `OidcStrategy.gate()`, `DefaultAuthnService` |
+| A provider with directory tenants (Entra) signs in only a `tid` that `OidcIssuerTenants` admits; without that service it refuses every login. | `OidcStrategy.admitsTenant()`, `admitsTenantOf()` |
 | Every failure answers like a wrong password (401 `E_AUTH_FAILED`, or 303 to `redirects.failure` with no reason). | `OidcLogin.failure()` |
 | The client secret prints as `[redacted]` in JSON and `util.inspect`; config errors name the key, never the value. | `buildOidcOptions()` |
 | Answers carry `Cache-Control: no-store`; the success page sends no referrer. | `OidcResponse`, `OidcLogin` |
@@ -92,6 +94,7 @@ The flow cookie is read from the raw `Cookie` header (`@Header('cookie')`, cappe
 
 - **Nothing here is configurable off.** The provider keys narrow the checks (`algorithms`, `clockSkewSeconds`, `requiredClaims`); none widens them.
 - **Development and test relax https and the cookie.** `http` URLs pass, and the flow cookie is `spinajs-oidc` without `Secure`. An unset env counts as production, so a staging host must set its env explicitly to get `http`.
+- **`OidcIssuerTenants` is asked at login, link and re-authentication only.** Removing a tenant from the configuration, or a service that starts answering `false`, stops the next sign-in of that directory and does not end its sessions. Revoke them (`SessionIssuer.revokeAll(identity)` for each identity of that directory) when a directory is blocked.
 - **The cookie has no server key.** It grants nothing without the IdP's code; a changed cookie yields a state the IdP never saw.
 - **Errors are `@spinajs/exceptions` classes.** A refused callback, ID token, token key or link callback, and a login without a usable subject, throw `AuthenticationFailed`. A provider that answers badly (HTTP status, content type, size, discovery document, JWKS, token or userinfo response) or failed recently throws `UnexpectedServerError`. A bad call argument (an unknown provider name, a non-finite time, a URL the client refuses to fetch) throws `InvalidArgument`. The login and link routes turn each into the one failure answer.
 
@@ -99,7 +102,9 @@ The flow cookie is read from the raw `Cookie` header (`@Header('cookie')`, cappe
 
 - No public clients (no client without a secret).
 - No `max_age` or `acr_values` in `authorizationParams`. Only a re-authentication sends `max_age=0` and checks `auth_time`; nothing checks `acr`.
-- Entra ID by one tenant GUID only; no multi-tenant.
+- Entra ID: one tenant or `organizations`; `common` and `consumers` are not supported.
+- Back-channel logout: Entra advertises none.
+- A key of the organizations JWKS without an `issuer` member signs nothing: its tokens are refused.
 - No signed or encrypted userinfo answers.
 - The route prefix is fixed at `auth/oidc`.
 - Link callbacks are not throttled; `AccountLinkService` audits them.
@@ -108,7 +113,7 @@ The flow cookie is read from the raw `Cookie` header (`@Header('cookie')`, cappe
 ## Best practices
 
 - Run with an explicit app env in every deployment, so the https rule and the `__Host-` cookie apply where they should.
-- Pin the tenant or domain with `requiredClaims` for multi-tenant IdPs (`hd`, `tid`).
+- Pin the domain with `requiredClaims` for a Google Workspace provider (`hd`). Entra tenants are checked by `OidcIssuerTenants`, so an `entra` provider needs no `tid` entry: a single-tenant provider admits its one tenant, an `organizations` provider the tenants the service admits.
 - Keep `authn.linking.*` off unless you need it, and turn on per-provider switches only for IdPs that verify emails.
 
 ## Related
