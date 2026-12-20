@@ -17,9 +17,9 @@ Import `@spinajs/msgraph` in the app entry: the import registers the `msgraph` c
 | Feature | What it does |
 | --- | --- |
 | [Graph client and throttling](01-client-and-throttling.md) | `MsGraph.forPrincipal()` / `forUser()` and `GraphClient`: the user's own token per request, 429 retried for every method, 503 and 504 only for `GET`, `PUT` and `DELETE`, one retry with a fresh token on 401, size cap, next links bound to their collection. |
-| [Files](02-files.md) | `client.files`: list, read, download, upload (with upload sessions over 4 MiB), copy, move and delete in the own OneDrive or any drive by id, by validated path. |
-| [Sharing links and SharePoint lists](03-sharepoint-lists.md) | `client.shares` resolves a pasted sharing link, site URL or list URL to a drive item, a list or a site; `client.lists` reads list items page by page and adds new ones. |
-| [Mail and calendar](04-mail-and-calendar.md) | `mail.send()`, `calendar.view()` and `calendar.create()` as the user: checked addresses and bodies, and no second send when a mail may have gone out. |
+| [Files](02-files.md) | `client.files`: list, read, download, upload (with upload sessions over 4 MiB), copy, move and delete by validated path, in the own OneDrive (`Files.Read`, to write `Files.ReadWrite`) or in any drive by id (`Files.Read.All`, to write `Files.ReadWrite.All`). |
+| [Sharing links and SharePoint lists](03-sharepoint-lists.md) | `client.shares` resolves a pasted sharing link, site URL or list URL to a drive item, a list or a site (`Files.ReadWrite` for a sharing link, `Sites.Read.All` for a site, a list or a link to a list); `client.lists` reads list items page by page (`Sites.Read.All`) and adds new ones (`Sites.ReadWrite.All`). |
+| [Mail and calendar](04-mail-and-calendar.md) | `mail.send()` (`Mail.Send`), `calendar.view()` (`Calendars.ReadBasic`) and `calendar.create()` (`Calendars.ReadWrite`) as the user: checked addresses and bodies, and no second send when a mail may have gone out. |
 | [Teams messages](05-teams-messages.md) | `teams.channelMessage()` (`ChannelMessage.Send`) and `teams.chatMessage()` (`ChatMessage.Send`) as the user: checked ids, an explicit `text` or `html`, up to 28 KB, and no second send when a message may have been posted. |
 | [App-only access](06-app-only.md) | `MsGraph.appOnly()` with the client credentials grant, for code that brings its own secret; no route uses it. |
 | [Configuration](#configuration) | The `msgraph.*` keys: the provider whose tokens call Graph, the Graph base URL, retries, the timeout and the size cap. |
