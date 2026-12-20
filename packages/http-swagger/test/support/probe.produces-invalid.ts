@@ -13,7 +13,6 @@ class InvalidProducesConfiguration extends TestConfiguration {
   }
 }
 
-DI.setESMModuleSupport();
 DI.register(InvalidProducesConfiguration).as(Configuration);
 DI.resolve(FsBootsrapper).bootstrap();
 await DI.resolve(Configuration);

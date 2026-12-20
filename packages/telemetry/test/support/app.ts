@@ -38,7 +38,6 @@ const ERROR_MAP = DI.get<Map<string, Class<unknown>>>('__http_error_map__');
 export async function startApp(opts: { controllers?: Class<BaseController>[]; config?: Readonly<Record<string, unknown>>; rbac?: boolean } = {}): Promise<TestApp> {
   if (running) throw new Error('startApp: an app is already running; call stopApp() first');
 
-  DI.setESMModuleSupport();
   const errorMap = DI.get<Map<string, Class<unknown>>>('__http_error_map__');
   for (const [name, type] of ERROR_MAP ?? []) if (!errorMap?.has(name)) DI.register(type).asMapValue('__http_error_map__', name);
   const cfg = await testHost.installHost();

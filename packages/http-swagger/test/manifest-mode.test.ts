@@ -43,7 +43,6 @@ async function boot(manifest: Switch | undefined, prefix?: string, configured?: 
   DI.clearCache();
   // the previous case's decision is a registered value, which clearCache() keeps; with it the loader would list app-basic
   decide(undefined);
-  DI.setESMModuleSupport();
   DI.register(configWith(prefix, configured)).as(Configuration);
   DI.resolve(FsBootsrapper).bootstrap();
   await DI.resolve(Configuration);

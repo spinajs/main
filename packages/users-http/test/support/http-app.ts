@@ -245,7 +245,6 @@ export async function startUsersHttpApp(opts: UsersHttpAppOptions): Promise<User
   if (running) throw new Error('startUsersHttpApp: an app is already running; call stopUsersHttpApp() first');
   options = opts;
 
-  DI.setESMModuleSupport();
   DI.register(UsersHttpAppConfiguration).as(Configuration);
   DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
   registerAuthzHost();

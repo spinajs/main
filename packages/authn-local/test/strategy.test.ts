@@ -511,7 +511,6 @@ describe('LocalPasswordStrategy DI wiring', function () {
   this.timeout(60_000);
 
   before(async () => {
-    DI.setESMModuleSupport();
     DI.register(StrategyTestConfiguration).as(Configuration);
     DI.register(FakeIdentityStore).as(IdentityStore);
     DI.register(MemoryPasswordCredentialStore).as(PasswordCredentialStore);
@@ -639,7 +638,6 @@ describe('LocalPasswordStrategy boot checks', function () {
   this.timeout(60_000);
 
   before(async () => {
-    DI.setESMModuleSupport();
     DI.register(StrategyBadPolicyConfiguration).as(Configuration);
     await DI.resolve(Configuration);
     DI.uncache(LocalPasswordPolicy);

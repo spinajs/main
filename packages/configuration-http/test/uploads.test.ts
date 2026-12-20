@@ -74,7 +74,6 @@ describe('ConfigFileUploads', function () {
     DI.register(TestConfiguration).as(Configuration);
     DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
     DI.register(FakeFileInfo).as(FileInfoService);
-    DI.setESMModuleSupport();
 
     const bootstrappers = await DI.resolve(Array.ofType(Bootstrapper));
     for (const b of bootstrappers) {

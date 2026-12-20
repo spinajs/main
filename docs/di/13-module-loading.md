@@ -12,7 +12,6 @@
 | Member | Meaning |
 | --- | --- |
 | `DI.__spinajs_require__(module: string): Promise<unknown>` | Loads a module by path or URL |
-| `DI.setESMModuleSupport()` | Deprecated no-op since 4.0 (emits one `DeprecationWarning`); still registers `{ mjs: true }` as `'__esmMode__'`. Removed in 5.0 |
 | `DI.IModuleLoader` | `{ load(module: string): Promise<unknown> }`; exported inside the `DI` namespace only |
 
 ## Services and extension points
@@ -63,7 +62,6 @@ void main();
 
 ## Best practices
 
-- Do not call `DI.setESMModuleSupport()` in new code; it does nothing useful since 4.0.
 - Make a custom loader accept both plain paths and `file://` URLs; callers in the framework pass both.
 
 ## Related

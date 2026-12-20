@@ -16,7 +16,6 @@ describe('Swagger Server-Sent Events responses', function () {
 
   before(async () => {
     DI.clearCache();
-    DI.setESMModuleSupport();
     DI.register(TestConfiguration).as(Configuration);
 
     const bootstrapper = DI.resolve(FsBootsrapper);

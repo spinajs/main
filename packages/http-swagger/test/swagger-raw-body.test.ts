@@ -19,7 +19,6 @@ describe('Swagger raw-body route args, end to end', function () {
 
   before(async () => {
     DI.clearCache();
-    DI.setESMModuleSupport();
     DI.register(TestConfiguration).as(Configuration);
 
     DI.resolve(FsBootsrapper).bootstrap();
