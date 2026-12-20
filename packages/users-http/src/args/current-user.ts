@@ -1,10 +1,10 @@
-import { AuthzService, SYSTEM, Unauthenticated } from '@spinajs/authz';
+import { Unauthenticated } from '@spinajs/authz';
 import type { IAuthzAsyncStorage, Principal } from '@spinajs/authz';
-import { DI, Injectable } from '@spinajs/di';
-import { Forbidden } from '@spinajs/exceptions';
+import { Injectable } from '@spinajs/di';
+import { Forbidden, InvalidArgument } from '@spinajs/exceptions';
 import { Parameter, Route, RouteArgs } from '@spinajs/http';
 import type { IRouteArgsResult, IRouteCall, IRouteParameter, Request } from '@spinajs/http';
-import { userModel } from '@spinajs/users';
+import { isUserUuid, loadUser } from '@spinajs/users';
 import type { User } from '@spinajs/users';
 
 /** Route arg of {@link CurrentUser}. http resolves a route arg by its class name, so the name must not clash with another package's. */
@@ -28,9 +28,12 @@ async function currentUser(principal: Principal | undefined): Promise<User> {
     throw new Forbidden(`this route acts for a user, not for a ${principal.type} principal`);
   }
 
-  const authz = (await DI.resolve(AuthzService)) as AuthzService;
-  // As SYSTEM: the application's user model may be scoped, and the lookup of the caller's own row must not be.
-  const user = (await authz.runAs(SYSTEM, 'current-user-arg', () => userModel().query().whereUuid(principal.id).populate('Metadata').first())) as User | undefined;
+  // 400 as the former whereUuid lookup answered, not the 401 of an account that no longer exists.
+  if (!isUserUuid(principal.id)) {
+    throw new InvalidArgument('uuid should be a v4 uuid', 'uuid', 'PATTERN_MISMATCH');
+  }
+
+  const user = await loadUser(principal.id, 'current-user-arg');
   if (!user || user.DeletedAt) {
     throw new Unauthenticated('the signed-in account no longer exists');
   }

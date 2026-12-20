@@ -9,7 +9,7 @@
 3. `extract()` reads the principal from `req.storage.Principal`, which the authz principal middleware set.
 4. No principal, or `authenticated !== true`: it throws `Unauthenticated` (`401`).
 5. `principal.type !== 'user'` (a service, or an agent acting for a user): it throws `Forbidden` (`403`).
-6. It reads the row as `SYSTEM`: `userModel().query().whereUuid(principal.id).populate('Metadata').first()`.
+6. A `principal.id` that is no uuid throws `InvalidArgument` (`400`). Otherwise it reads the row with `loadUser(principal.id, 'current-user-arg')`: through `userModel()`, as `SYSTEM`, `Metadata` populated.
 7. No row, or `DeletedAt` set (deleted since the request authenticated): `Unauthenticated` (`401`).
 8. The row becomes the action argument.
 

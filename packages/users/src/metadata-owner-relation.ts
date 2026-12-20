@@ -1,8 +1,8 @@
-import { AuthzService, RelationResolver, SYSTEM, requestScope } from '@spinajs/authz';
+import { RelationResolver, requestScope } from '@spinajs/authz';
 import type { Principal, ResourceRef } from '@spinajs/authz';
-import { DI, Injectable } from '@spinajs/di';
+import { Injectable } from '@spinajs/di';
 
-import { userModel } from './model-token.js';
+import { loadUser } from './load-user.js';
 
 const USER_METADATA = 'user.metadata';
 
@@ -68,7 +68,6 @@ export class UserMetadataOwnerRelation extends RelationResolver {
 
   /** The users row of `uuid`, read as SYSTEM. */
   protected async userOf(uuid: string): Promise<{ Id?: unknown; DeletedAt?: unknown } | undefined> {
-    const authz = (await DI.resolve(AuthzService)) as AuthzService;
-    return (await authz.runAs(SYSTEM, 'user-metadata-owner', () => userModel().query().where('Uuid', uuid).first())) as { Id?: unknown; DeletedAt?: unknown } | undefined;
+    return loadUser(uuid, 'user-metadata-owner', { metadata: false });
   }
 }

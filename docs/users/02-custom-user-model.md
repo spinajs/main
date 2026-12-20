@@ -17,7 +17,7 @@ It is a **class** token, not an instance factory: authz query enforcement keys o
 | Code | Class | Why |
 | --- | --- | --- |
 | `getUser()`, `getUsersByRole()`, `_get_user()` | `userModel()` | Application reads. |
-| `UserPrincipalFactory`, `UserInitiatorPrincipalFactory`, `UserResourceAdapter`, `UserMetadataOwnerRelation` | `userModel()`, run as `SYSTEM` | The principal's `identity` is your subclass; a scoped model cannot hide the row from the lookup. |
+| `loadUser()`, and through it `UserPrincipalFactory`, `UserInitiatorPrincipalFactory`, `UserSignalPrincipalFactory`, `UserResourceAdapter`, `UserMetadataOwnerRelation`, `UserLifecycleMailHook` and users-http's `@CurrentUser()`, metadata routes and account guard | `userModel()`, run as `SYSTEM` | The principal's `identity` is your subclass; a scoped model cannot hide the row from the lookup. |
 | `getUserUnsafe()` | `UserBase` | Reads any row. |
 | `assertUserUnique()` | base `User` | Uniqueness is global. |
 | `create()` | `userModel()`, read once per call | The insert, and the delete of a half-created account, go through your subclass, so its history and write enforcement see them. |
@@ -67,7 +67,7 @@ export async function departmentOf(uuid: string): Promise<string> {
 
 ### Add query scopes
 
-The ORM binds only the methods declared on the scope object's **own** class; methods inherited from `UserQueryScopes` are not bound. Extend `UserQueryScopes`, redeclare every inherited scope you or users call (users calls `whereAnything` and `whereUuid` on `userModel()`), and add your own.
+The ORM binds only the methods declared on the scope object's **own** class; methods inherited from `UserQueryScopes` are not bound. Extend `UserQueryScopes`, redeclare every inherited scope you or users call (users calls `whereAnything` on `userModel()`), and add your own.
 
 ```ts sample
 import { DI } from '@spinajs/di';
