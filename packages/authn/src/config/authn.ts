@@ -30,6 +30,7 @@ const authn = {
       jit: false,
       byVerifiedEmail: false,
     },
+    registration: { landing: 'none' },
     login: {
       requireVerifiedAddress: false,
     },

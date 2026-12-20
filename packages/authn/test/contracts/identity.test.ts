@@ -10,6 +10,7 @@ import type { IdentityStatus } from '../../src/contracts/identity.js';
 import { IdentityLinkStore } from '../../src/contracts/link.js';
 import type { IdentityLink } from '../../src/contracts/link.js';
 import type { ExternalSubject, IdentityRef } from '../../src/contracts/credentials.js';
+import type { ProvisionHints } from '../../src/contracts/admission.js';
 import * as index from '../../src/contracts/index.js';
 
 const expect = chai.expect;
@@ -151,7 +152,7 @@ describe('identity store and account link contracts', () => {
         { name: 'findByLogin', modifiers: ['abstract'], optional: false, params: ['login'] },
         { name: 'status', modifiers: ['abstract'], optional: false, params: ['id'] },
         { name: 'display', modifiers: ['abstract'], optional: false, params: ['id'] },
-        { name: 'provision', modifiers: [], optional: true, params: ['external'] },
+        { name: 'provision', modifiers: [], optional: true, params: ['external', 'hints'] },
       ]);
       expect(c.PasswordCredentialStore.base).to.eq(null);
       expect(shape(c.PasswordCredentialStore.members)).to.deep.eq([
@@ -175,8 +176,8 @@ describe('identity store and account link contracts', () => {
     it('docs carry the rules a reader needs', () => {
       const identity = classMembers('identity.ts');
       const provision = docOf(identity.IdentityStore.members, 'provision');
-      expect(provision).to.contain('authn.linking.jit');
-      expect(provision).to.contain('off by default');
+      expect(provision).to.contain('authn.registration');
+      expect(provision).to.contain('ProvisionRefused');
       const set = docOf(identity.PasswordCredentialStore.members, 'set');
       expect(set).to.contain('never a raw password');
       expect(set).to.contain('A03');
@@ -216,7 +217,7 @@ describe('identity store and account link contracts', () => {
       same<ReturnType<IdentityStore['status']>, Promise<IdentityStatus>>(true);
       same<Parameters<IdentityStore['display']>, [IdentityRef]>(true);
       same<ReturnType<IdentityStore['display']>, Promise<{ email?: string; name?: string }>>(true);
-      same<IdentityStore['provision'], ((external: ExternalSubject) => Promise<IdentityRef>) | undefined>(true);
+      same<IdentityStore['provision'], ((external: ExternalSubject, hints?: ProvisionHints) => Promise<IdentityRef>) | undefined>(true);
     });
 
     it('PasswordCredentialStore members have the design types', () => {

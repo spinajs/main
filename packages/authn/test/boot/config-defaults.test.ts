@@ -40,7 +40,7 @@ describe('authn shipped config', () => {
 
   it('ships only the keys whose 3.0 shape authn owns', () => {
     expect(Object.keys(shipped)).to.deep.eq(['authn']);
-    expect(Object.keys(authn).sort()).to.deep.eq(['audit', 'freshAuth', 'impersonation', 'linking', 'login', 'mfa', 'strategies', 'throttle']);
+    expect(Object.keys(authn).sort()).to.deep.eq(['audit', 'freshAuth', 'impersonation', 'linking', 'login', 'mfa', 'registration', 'strategies', 'throttle']);
     expect(Object.keys(authn.mfa)).to.deep.eq(['policy']);
   });
 

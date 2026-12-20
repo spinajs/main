@@ -11,3 +11,6 @@ export * from './link/index.js';
 export * from './impersonation/index.js';
 export * from './bus/index.js';
 export * from './hooks.js';
+export * from './registration/index.js';
+export { statusRefusal } from './support/identity.js';
+export type { RefusalOptions } from './support/identity.js';
