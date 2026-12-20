@@ -212,6 +212,10 @@ class PadSpaceTrail implements AuditTrail {
     throw new Error('not read by latest()');
   }
 
+  public sinceEach(): AsyncGenerator<AuditPage> {
+    throw new Error('not read by latest()');
+  }
+
   public forget(): Promise<number> {
     throw new Error('not read by latest()');
   }
