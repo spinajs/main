@@ -81,10 +81,11 @@ describe('authz-replay cli discovery', function () {
     expect(lastJson(stdout)).to.deep.equal([]);
   });
 
+  // resolveMigrationTool() asks for the guard first: the Orm is booted as a migration tool's, not as an application's.
   it('authz:replay registers the decision log model before it boots the ORM', () => {
     const stdout = execFileSync(process.execPath, ['--input-type=module', '-e', MODELS_AT_ORM_BOOT, COMMANDS], { cwd: PKG_ROOT, encoding: 'utf8' });
     const seen = lastJson(stdout);
-    expect(seen).to.have.property('first', 'Orm');
+    expect(seen).to.have.property('first', 'OrmMigrationGuard');
     expect(seen).to.have.property('models').that.includes('AuthzDecisionLogEntry');
   });
 });

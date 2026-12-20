@@ -11,6 +11,7 @@ import type { Recording, ReplayBudget, ReplayOutcome, StateView } from '@spinajs
 
 import { AUTHZ_POLICY_ARTIFACT, AUTHZ_REPLAY_DOMAIN } from './names.js';
 import { outcomeOf } from './outcome.js';
+import { nameUnserved } from './unserved.js';
 import { rowParts } from './parts.js';
 import { trailReplay } from './ports.js';
 import { AuthzChangeReaders } from './readers.js';
@@ -67,7 +68,10 @@ export class AuthzReplayer extends Replayer {
     if (!(payload instanceof DecisionRecording)) return { outcome: 'unknown', missing: [{ input: 'record', reason: 'the recording was not read from the decision log' }], divergences: [] };
     try {
       // The generic command has no principal and the route has the caller's: no guard may scope a replay read.
-      const report = await runWithPrincipal(SYSTEM, async () => replayDecision(payload.record, await depsOf(), { signal, truncated: payload.truncated, maxChanges: budget.maxChanges }));
+      const report = await runWithPrincipal(SYSTEM, async () => {
+        const deps = await depsOf();
+        return nameUnserved(await replayDecision(payload.record, deps, { signal, truncated: payload.truncated, maxChanges: budget.maxChanges }), (hash) => deps.loadPolicy(hash));
+      });
       return outcomeOf(report);
     } catch (e) {
       // Rows of a tenant model cannot be read outside their tenant (tenancy-orm refuses the statement): the state at T

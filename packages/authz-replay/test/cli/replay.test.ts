@@ -3,6 +3,7 @@ import 'mocha';
 import { DecisionReplay, ReplayBusy, ReplayInTransaction } from '@spinajs/authz';
 import type { ReplayOptions, ReplayReport } from '@spinajs/authz';
 import { DI } from '@spinajs/di';
+import { OrmMigrationGuard } from '@spinajs/orm';
 
 import { AuthzReplayCommand } from '../../src/cli/commands/replay.js';
 
@@ -33,13 +34,9 @@ class StubReplay extends DecisionReplay {
   }
 }
 
-/** The command without its ORM boot, its output kept in `lines`. */
-class TestCommand extends AuthzReplayCommand {
+/** The command, its output kept in `lines`. */
+class CapturedCommand extends AuthzReplayCommand {
   public readonly lines: string[] = [];
-
-  protected override prepare(): Promise<void> {
-    return Promise.resolve();
-  }
 
   protected override out(line = ''): void {
     this.lines.push(line);
@@ -48,6 +45,17 @@ class TestCommand extends AuthzReplayCommand {
   protected override fail(message: string): void {
     this.lines.push(`FAIL ${message}`);
     process.exitCode = 1;
+  }
+
+  protected override warn(line: string): void {
+    this.lines.push(`WARN ${line}`);
+  }
+}
+
+/** The command without its ORM boot. */
+class TestCommand extends CapturedCommand {
+  protected override prepare(): Promise<void> {
+    return Promise.resolve();
   }
 }
 
@@ -63,8 +71,8 @@ describe('authz:replay', () => {
     process.exitCode = undefined;
   });
 
-  const run = async (opts: Record<string, unknown> = {}, id = ID): Promise<void> => {
-    const cmd = Object.assign(new TestCommand(), { Container: DI.RootContainer, Replay: replay, RetryMs: 1 });
+  const run = async (opts: Record<string, unknown> = {}, id = ID, busyWaitMs?: number): Promise<void> => {
+    const cmd = Object.assign(new TestCommand(), { Container: DI.RootContainer, Replay: replay, RetryMs: 1, BusyWaitMs: busyWaitMs });
     await cmd.execute(id, opts);
     out.push(...cmd.lines);
   };
@@ -141,11 +149,38 @@ describe('authz:replay', () => {
     expect(process.exitCode).to.equal(1);
   });
 
-  it('waits while the replays of the process are busy', async () => {
-    replay.answers.push(async () => Promise.reject(new ReplayBusy(2)));
+  it('waits while the replays of the process are busy, and says so once on stderr', async () => {
+    replay.answers.push(
+      async () => Promise.reject(new ReplayBusy(2)),
+      async () => Promise.reject(new ReplayBusy(2)),
+    );
     await run();
-    expect(replay.options).to.have.length(2);
-    expect(out[0]).to.equal('faithful (evidence: outcome)');
+    expect(replay.options).to.have.length(3);
+    expect(out.slice(0, 2)).to.deep.equal([`WARN ${new ReplayBusy(2).message}; asking again every 1 ms`, 'faithful (evidence: outcome)']);
+    expect(process.exitCode).to.equal(undefined);
+  });
+
+  // A replayer abandoned at its timeout keeps its slot until it settles, which one that ignores its signal never does.
+  it('fails when the replays stay busy past the wait, naming why', async () => {
+    replay.answers = Array.from({ length: 10_000 }, () => async () => Promise.reject(new ReplayBusy(1)));
+    await run({}, ID, 20);
+    expect(failed('still busy after 20 ms: a replayer of the process that ignores its signal keeps its slot')).to.equal(true);
+    expect(out.filter((l) => l.startsWith('WARN'))).to.have.length(1);
+    expect(process.exitCode).to.equal(1);
+  });
+
+  // As when a CLI hook resolved the Orm before the command: the Orm, and the guard of its container, are the application's.
+  it("refuses an Orm booted as the application's before the command, and replays nothing", async function () {
+    // prepare() imports the package index first.
+    this.timeout(60_000);
+    const container = DI.RootContainer.child();
+    container.resolve(OrmMigrationGuard, [{ Enabled: true }]);
+    const cmd = Object.assign(new CapturedCommand(), { Container: container, Replay: replay, RetryMs: 1 });
+    await cmd.execute(ID, {});
+    out.push(...cmd.lines);
+    expect(failed('resolveMigrationTool() needs the boot guard disabled')).to.equal(true);
+    expect(replay.options).to.have.length(0);
+    expect(process.exitCode).to.equal(1);
   });
 
   it('prints any other refusal of the replay once and exits 1, without asking again', async () => {
