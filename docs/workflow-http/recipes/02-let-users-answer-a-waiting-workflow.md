@@ -130,7 +130,7 @@ Details: [Permissioned waits](../../workflow/02-timers-and-signals.md#permission
 ## Variations
 
 - **A wait without a permission** takes the first signal of its name from anyone who holds `workflow:signal`. Use it for signals only trusted operators send.
-- **A type-level check.** Leave `resource` out and the permission is checked on its resource type (`expense`), for roles granted on every expense.
+- **A type-level check.** Leave `resource` out and the permission is checked on its resource type (`expense`), for roles granted on every expense. A role held in one scope does not pass such a wait.
 - **Signals from your own code.** A controller of your app can call `WorkflowService.signal(id, name, payload, { principal })` itself; then your code decides who signs ([authz-workflow](../../authz-workflow/README.md)).
 - **Reminders while waiting.** Loop over `waitForEvent` with a timeout and send a reminder step between waits ([Signals](../../workflow/02-timers-and-signals.md#signals)).
 

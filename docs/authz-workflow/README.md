@@ -3,8 +3,8 @@
 `AuthzSignalAuthorizer` replaces `DenyAllSignalAuthorizer`. A `waitForEvent(name, { permission, resource })`
 consumes a signal only when `@spinajs/authz` allows the principal the signal was stamped with.
 
-- Only a definite allow, or an allow at the type level, passes. A conditional allow on one row is denied, because no
-  row is loaded.
+- Only an unconditional allow passes, on a resource with or without an `id`. A conditional allow (a role held in one
+  scope, a grant limited to owned rows) is denied, because no row is loaded to settle it.
 - Everything else is rejected without a check: a signal without a principal or with one that is not `type:id`, and
   every signal of a wait whose permission is not `resource:action` or whose resource is not `{ type, id? }` (the
   authorizer logs a warning for such a wait).
