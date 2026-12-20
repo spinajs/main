@@ -177,6 +177,8 @@ describe('identity store and account link contracts', () => {
       const identity = classMembers('identity.ts');
       const provision = docOf(identity.IdentityStore.members, 'provision');
       expect(provision).to.contain('authn.registration');
+      expect(provision).to.contain('authn.linking.jit');
+      expect(provision).to.contain('without a verified address');
       expect(provision).to.contain('ProvisionRefused');
       const set = docOf(identity.PasswordCredentialStore.members, 'set');
       expect(set).to.contain('never a raw password');

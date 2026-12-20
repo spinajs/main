@@ -1,5 +1,7 @@
 # Registration and admission
 
+> This page describes the contract and the default admission. `DefaultAuthnService` does not ask the admission yet: until it does, `authn.linking.jit` alone decides JIT sign-up (see [Account linking](10-account-linking.md#linking-at-login)), so `mode: 'closed'` does not stop it yet.
+
 `authn.registration` decides who may sign up through an external provider: nobody (`closed`, the default), users of a known company directory (`company`), anyone (`open`), or both of the last two. Before the core links an unlinked external subject or creates an account for it, it asks the `ExternalSubjectAdmission`. `DefaultExternalSubjectAdmission` answers from `authn.registration`; an app or a package replaces it to add its own rules.
 
 ## How it works
@@ -103,7 +105,7 @@ The merged member is visible through `@spinajs/authn` too. Keep merged members p
 
 ### `IdentityStore.provision` and `ProvisionRefused`
 
-`provision?(external, hints?)` creates the account. A store that will not create a subject throws `ProvisionRefused` (an `InvalidOperation`) with one of four reasons; the core answers the login as `not_linked` and audits the reason:
+`provision?(external, hints?)` creates the account. An interactive strategy calls it with the admission's `hints` and a vouched address; a bearer strategy calls it under `authn.linking.jit` alone, without hints and without a verified address, so the store checks what it requires itself. A store that will not create a subject throws `ProvisionRefused` (an `InvalidOperation`) with one of four reasons; the core answers the login as `not_linked` and audits the reason:
 
 | Reason | Meaning |
 | --- | --- |
@@ -120,7 +122,7 @@ The merged member is visible through `@spinajs/authn` too. Keep merged members p
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `ExternalSubjectAdmission` | `ExternalSubjectAdmission`, per child container | `DefaultExternalSubjectAdmission` | Your own | Extend `DefaultExternalSubjectAdmission` and override `company()`, or implement `admit()`; register it with `@Injectable(ExternalSubjectAdmission)` |
+| `ExternalSubjectAdmission` | `ExternalSubjectAdmission`, per child container | `DefaultExternalSubjectAdmission` | Your own | Extend `DefaultExternalSubjectAdmission` and override `company()`, or implement `admit()`; register it with `@Injectable(ExternalSubjectAdmission)`. The last registration wins and the `@spinajs/authn` root import registers the default, so register yours in a module that imports `@spinajs/authn` first (a subclass of the default does) |
 
 ## Important behaviour
 
@@ -137,19 +139,22 @@ import type { AdmissionVerdict, ExternalSubject } from '@spinajs/authn';
 import { ExternalSubjectAdmission } from '@spinajs/authn/contracts';
 import { Injectable } from '@spinajs/di';
 
-/** Lets anyone with a verified example.com address sign up, without a personal tenant; everyone else follows the configured mode. */
+/**
+ * Lets anyone with an example.com address verified by the company's own IdP sign up, without a personal tenant;
+ * everyone else follows the configured mode. Another provider's `emailVerified` is not trusted for the domain.
+ */
 @Injectable(ExternalSubjectAdmission)
 export class ExampleCompanyAdmission extends DefaultExternalSubjectAdmission {
   protected readonly knowsCompanies = true;
 
   protected company(external: ExternalSubject): Promise<AdmissionVerdict | null> {
-    const known = external.emailVerified === true && external.email?.endsWith('@example.com') === true;
+    const known = external.provider === 'oidc:corp' && external.emailVerified === true && external.email?.endsWith('@example.com') === true;
     return Promise.resolve(known ? { allow: true, provision: true, hints: { via: 'company', landing: 'none' } } : null);
   }
 }
 ```
 
-With `authn.registration.mode: 'company'` only example.com users sign up; with `['company', 'open']` everyone does, and example.com users sign up `via: 'company'`.
+With `authn.registration.mode: 'company'` only example.com users of the `corp` provider sign up; with `['company', 'open']` everyone does, and those users sign up `via: 'company'`.
 
 ## Related
 

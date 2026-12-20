@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import 'mocha';
 import type { IContainer } from '@spinajs/di';
+import { InvalidOperation } from '@spinajs/exceptions';
 
-import { ExternalSubjectAdmission, IdentityStore, DefaultExternalSubjectAdmission, externalName, registrationOf, statusRefusal } from '../../src/index.js';
+import { COMPANY_MODE_UNKNOWN, ExternalSubjectAdmission, IdentityStore, DefaultExternalSubjectAdmission, ProvisionRefused, externalName, registrationOf, statusRefusal } from '../../src/index.js';
 import type { AdmissionVerdict, AuthnContext, ExternalSubject, IdentityRef, IdentityStatus } from '../../src/index.js';
+import { TestLog } from '../audit/test-log.js';
 import { buildCore, configuredChild, useHarnessLog, violationPaths } from '../behaviour/harness.js';
 import type { CoreParts } from '../behaviour/harness.js';
 
@@ -86,6 +88,42 @@ describe('authn: registration modes and the default admission (K5)', function ()
       const a = await admissionOf({ registration: { mode: ['company', 'open'] } }, (child) => child.register(KnownCompany).as(ExternalSubjectAdmission));
       assert.deepEqual(await a.admit(subject({ subject: 'acme-1' }), ctx()), { allow: true, provision: true, hints: { via: 'company', landing: 'none' } });
       assert.deepEqual(await a.admit(subject({ subject: 'stranger' }), ctx()), { allow: true, provision: true, hints: { via: 'open' } });
+    });
+
+    describe('checkConfiguration', () => {
+      const companyWarnings = (): number => TestLog.of('authn-boot').filter((e) => e.level === 'warn' && e.message === COMPANY_MODE_UNKNOWN).length;
+
+      async function checkTwice(authn: Record<string, unknown>, register?: (child: IContainer) => void): Promise<void> {
+        const a = await admissionOf(authn, register);
+        const configuration = parts?.configuration;
+        assert.ok(configuration);
+        await a.checkConfiguration?.(configuration);
+        await a.checkConfiguration?.(configuration);
+      }
+
+      it('warns once that company admits no sign-up when no subclass knows a directory', async () => {
+        await checkTwice({ registration: { mode: 'company' } });
+        assert.equal(companyWarnings(), 1);
+      });
+
+      it('stays silent for a subclass that knows companies, and for open and closed', async () => {
+        await checkTwice({ registration: { mode: ['company', 'open'] } }, (child) => child.register(KnownCompany).as(ExternalSubjectAdmission));
+        await parts?.dispose();
+        await checkTwice({ registration: { mode: 'open' } });
+        await parts?.dispose();
+        await checkTwice({ registration: { mode: 'closed' } });
+        assert.equal(companyWarnings(), 0);
+      });
+    });
+  });
+
+  describe('ProvisionRefused', () => {
+    it('is an InvalidOperation that carries its reason', () => {
+      const e = new ProvisionRefused('email_taken');
+      assert.ok(e instanceof ProvisionRefused);
+      assert.ok(e instanceof InvalidOperation);
+      assert.equal(e.reason, 'email_taken');
+      assert.match(e.message, /email_taken/);
     });
   });
 
