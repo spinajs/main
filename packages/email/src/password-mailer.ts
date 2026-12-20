@@ -5,7 +5,7 @@ import { EmailService, IEmail, IEmailTemplate, PasswordMailConfiguration } from 
 import { redactText } from './redact.js';
 
 /** `AuthnMailPurpose` of `@spinajs/authn-local`. */
-export type PasswordMailPurpose = 'reset' | 'invite' | 'verify' | 'code' | 'account-exists';
+export type PasswordMailPurpose = 'reset' | 'invite' | 'verify' | 'code' | 'account-exists' | 'email-change';
 
 /** The fields of `PasswordMail` from `@spinajs/authn-local`, declared here so this package never imports it. */
 export interface IPasswordMail {
@@ -31,7 +31,14 @@ export interface EmailPasswordMailerDeps {
   readonly defaultConnection?: string;
 }
 
-const DEFAULT_SUBJECTS: Readonly<Record<PasswordMailPurpose, string>> = { reset: 'Reset your password', invite: 'Set up your account', verify: 'Confirm your email address', code: 'Your sign-in code', 'account-exists': 'You already have an account' };
+const DEFAULT_SUBJECTS: Readonly<Record<PasswordMailPurpose, string>> = {
+  reset: 'Reset your password',
+  invite: 'Set up your account',
+  verify: 'Confirm your email address',
+  code: 'Your sign-in code',
+  'account-exists': 'You already have an account',
+  'email-change': 'Confirm your new email address',
+};
 
 /** What the package config ships as `email.password.<purpose>.template`, for the `deps` seam and a config without it. */
 const BUILTIN_TEMPLATES: Readonly<Record<PasswordMailPurpose, IEmailTemplate>> = {
@@ -40,6 +47,7 @@ const BUILTIN_TEMPLATES: Readonly<Record<PasswordMailPurpose, IEmailTemplate>> =
   verify: { file: 'authn/verify.mjml', fs: 'email-builtin-templates' },
   code: { file: 'authn/code.mjml', fs: 'email-builtin-templates' },
   'account-exists': { file: 'authn/account-exists.mjml', fs: 'email-builtin-templates' },
+  'email-change': { file: 'authn/email-change.mjml', fs: 'email-builtin-templates' },
 };
 
 /** `base` with the `token` and `email` query parameters the redemption page reads. */

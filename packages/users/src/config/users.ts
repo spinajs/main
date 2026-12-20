@@ -91,6 +91,20 @@ const usersConfig = {
         subject: 'Your password will expire soon',
       },
 
+      // sent to the old address
+      emailChanged: {
+        enabled: true,
+        template: './user-email-changed-template.pug',
+        subject: 'Your email address was changed',
+      },
+
+      // sent to the current address
+      emailChangeRequested: {
+        enabled: true,
+        template: './user-email-change-requested-template.pug',
+        subject: 'Email change requested',
+      },
+
       activated: {
         enabled: true,
         template: './user-activated-email-template.pug',

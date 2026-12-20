@@ -1,5 +1,4 @@
 import type { IUpdateResult, IWhereBuilder, OrmDriver } from '@spinajs/orm';
-import { onPrimary } from './sql.js';
 
 export interface RowLeaseColumns {
   owner: string;
@@ -39,7 +38,7 @@ export class RowLease {
 
   /** Claims a free row (no owner, or `until < now`); `extraWhere` adds equality conditions (`null` means IS NULL). */
   public async claim(target: RowLeaseTarget, owner: string, ttlMs: number, now: number, extraWhere: Record<string, unknown> = {}): Promise<{ epoch: number } | null> {
-    const rows = (await onPrimary(this.driver.select().from(target.table).columns([this.columns.epoch]).where(target.key))) as Array<Record<string, unknown>>;
+    const rows = (await this.driver.select().from(target.table).columns([this.columns.epoch]).where(target.key).onPrimary()) as Array<Record<string, unknown>>;
     if (rows.length !== 1) return null;
     return this.claimObserved(target, owner, ttlMs, now, Number(rows[0][this.columns.epoch]), extraWhere);
   }

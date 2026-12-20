@@ -2,7 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { DenyAllSignalAuthorizer, SignalAuthorizer, Workflow, WorkflowDefinition, WorkflowService, type WorkflowContext, type WorkflowEngine } from '../src/index.js';
+import { DenyAllSignalAuthorizer, scopedWorkflowDriver, SignalAuthorizer, Workflow, WorkflowDefinition, WorkflowService, type WorkflowContext, type WorkflowEngine } from '../src/index.js';
 import { activation } from './support/activation.js';
 import { TestSignalAuthorizer } from './support/authorizer.js';
 import { engine } from './support/engine.js';
@@ -22,6 +22,15 @@ export class AuPlain extends WorkflowDefinition<null, string | null> {
   public async run(ctx: WorkflowContext<null>): Promise<string | null> {
     const e = await ctx.waitForEvent<string>('note');
     return e?.payload ?? null;
+  }
+}
+
+@Workflow('au-stages')
+export class AuStages extends WorkflowDefinition<null, string> {
+  public async run(ctx: WorkflowContext<null>): Promise<string> {
+    await ctx.waitForEvent('approved', { permission: 'stage:one' });
+    await ctx.waitForEvent('approved', { permission: 'stage:two' });
+    return 'done';
   }
 }
 
@@ -86,7 +95,10 @@ describe('permissioned signals (D7)', () => {
     await service.signal(id, 'approved', 'later', { principal: 'boss' });
     await r1.tick();
     expect((await instance(id)).Result).to.deep.equal({ by: 'boss', note: 'later' });
-    expect(TestSignalAuthorizer.calls.map((c) => c.slice(1, 3))).to.deep.equal([['orders:approve', { order: 7 }]]);
+    expect(TestSignalAuthorizer.calls.map((c) => c.slice(1, 3))).to.deep.equal([
+      ['orders:approve', { order: 7 }],
+      ['orders:approve', { order: 7 }],
+    ]);
   });
 
   it('a failing authorizer decides nothing: the event stays pending, the instance waiting, and a healthy one consumes it later', async () => {
@@ -117,7 +129,7 @@ describe('permissioned signals (D7)', () => {
     const { id } = await service.start('au-dated', null);
     await service.signal(id, 'approved', 'a');
     await r1.tick();
-    await service.signal(id, 'approved', 'b');
+    await seedEvent(id, 'approved', { Payload: 'b' });
     await r1.tick();
     expect(TestSignalAuthorizer.calls.map((c) => c[2])).to.deep.equal([{ at: new Date(T0).toISOString() }, { at: new Date(T0).toISOString() }]);
   });
@@ -140,5 +152,72 @@ describe('permissioned signals (D7)', () => {
     await r1.tick();
     expect((await instance(id)).Result).to.equal('hello');
     expect(TestSignalAuthorizer.calls).to.deep.equal([]);
+  });
+
+  it('a signal to a pending permissioned wait the authorizer refuses is answered forbidden and not stored', async () => {
+    TestSignalAuthorizer.decide = (principal) => principal === 'boss';
+    const { id } = await service.start('au-approval', 7);
+    await r1.tick();
+    expect(await service.signal(id, 'approved', 'sneaky', { principal: 'mallory' })).to.deep.equal({ accepted: false, reason: 'forbidden' });
+    expect(await eventsOf(id)).to.deep.equal([]);
+    expect(pick(await instance(id), 'Status', 'WaitingFor')).to.deep.equal({ Status: 'waiting', WaitingFor: 'approved' });
+    expect(TestSignalAuthorizer.calls).to.deep.equal([['mallory', 'orders:approve', { order: 7 }, { instanceId: id, workflow: 'au-approval', event: 'approved' }]]);
+  });
+
+  it('a signal sent before the wait is reached is stored unchecked and checked when consumed', async () => {
+    const { id } = await service.start('au-approval', 7);
+    expect(await service.signal(id, 'approved', 'early', { principal: 'mallory' })).to.deep.equal({ accepted: true });
+    expect(TestSignalAuthorizer.calls).to.deep.equal([]);
+    await r1.tick();
+    expect((await eventsOf(id)).map((e) => e.State)).to.deep.equal(['rejected']);
+  });
+
+  it('a resend of a stored signal is a duplicate, also when the wait pending by then refuses its signer', async () => {
+    TestSignalAuthorizer.decide = (_principal, permission) => permission === 'stage:one';
+    const { id } = await service.start('au-stages', null);
+    await r1.tick();
+    expect(await service.signal(id, 'approved', 1, { principal: 'first', dedupKey: 'k' })).to.deep.equal({ accepted: true });
+    await r1.tick();
+    expect((await stepsOf(id)).map((s) => [s.Key, s.Status])).to.deep.equal([
+      ['wait:approved#1', 'succeeded'],
+      ['wait:approved#2', 'pending'],
+    ]);
+    expect(await service.signal(id, 'approved', 1, { principal: 'first', dedupKey: 'k' })).to.deep.equal({ accepted: false, reason: 'duplicate' });
+    expect(await service.signal(id, 'approved', 1, { principal: 'first', dedupKey: 'other' })).to.deep.equal({ accepted: false, reason: 'forbidden' });
+    expect((await eventsOf(id)).map((e) => [e.DedupKey, e.State])).to.deep.equal([['k', 'consumed']]);
+  });
+
+  it('an authorizer that fails at send time decides nothing: the signal is stored', async () => {
+    const { id } = await service.start('au-approval', 7);
+    await r1.tick();
+    TestSignalAuthorizer.decide = () => {
+      throw new Error('authz backend down');
+    };
+    expect(await service.signal(id, 'approved', 'go', { principal: 'boss' })).to.deep.equal({ accepted: true });
+    expect((await eventsOf(id)).map((e) => e.State)).to.deep.equal(['pending']);
+  });
+
+  it('a pending wait without a permission takes the signal without asking', async () => {
+    TestSignalAuthorizer.decide = () => {
+      throw new Error('must not be asked');
+    };
+    const { id } = await service.start('au-plain', null);
+    await r1.tick();
+    expect(await service.signal(id, 'note', 'hello')).to.deep.equal({ accepted: true });
+    expect(TestSignalAuthorizer.calls).to.deep.equal([]);
+  });
+
+  // inside the signal's own transaction an authorizer that awaits another caller's read never ends on SQLite
+  it("asks outside a transaction of its own, and in a savepoint of the caller's", async () => {
+    const { id } = await service.start('au-approval', 7);
+    await r1.tick();
+    const depths: (number | undefined)[] = [];
+    TestSignalAuthorizer.decide = () => {
+      depths.push(scopedWorkflowDriver().Transactions.Current?.depth);
+      return false;
+    };
+    await service.signal(id, 'approved', 'a', { principal: 'mallory' });
+    await scopedWorkflowDriver().transaction(() => service.signal(id, 'approved', 'b', { principal: 'mallory' }));
+    expect(depths).to.deep.equal([undefined, 1]);
   });
 });
