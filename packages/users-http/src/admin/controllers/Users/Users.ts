@@ -1,3 +1,4 @@
+import '@spinajs/authn/register-schema';
 import { PasswordService } from '@spinajs/authn/contracts';
 import { Config } from '@spinajs/configuration';
 import { Autoinject, DI } from '@spinajs/di';
