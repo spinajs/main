@@ -27,10 +27,10 @@ Use it for user-facing text stored in your own tables: product names, category t
 2. When it equals `intl.defaultLocale`, the hook does nothing and the write goes to the base table.
 3. Otherwise it sets `TranslationLanguage` to that language and notes the changed `@Translate()` columns from `changeSet()`: these are the translations to save.
 4. `heldColumns()` names the `@Translate()` columns of the model, so the ORM [leaves them out of the row's UPDATE](../orm/26-model-hooks.md#columns-a-hook-stores-itself), with or without a snapshot. The base table keeps its default-language text.
-5. The rest of the row is written as in the default language: the missing-table refusal, the key check, `@UpdatedAt`, `@Version`, the relation keys and the update hooks all apply. When only translations changed, no statement is sent, unless the model has `@UpdatedAt`: that column is then written alone.
-6. After the write, after every other after-update hook, one `IntlResource` per noted column is written with `insert(InsertBehaviour.InsertOrUpdate)`, one statement per column, in sequence. When the row write throws, no translation is written and the model keeps the translated values.
+5. The rest of the row is written as in the default language: the missing-table refusal, the key check, `@UpdatedAt`, `@Version`, the relation keys and the update hooks all apply. When only translations changed, the `UPDATE` still goes out: it writes `@UpdatedAt` and `@Version` alone, or sets one translated column to itself when the model has neither. So the tenancy and authorization middlewares are asked for a translation as for any other edit.
+6. After the write, after every other after-update hook, one `IntlResource` per noted column is written with `insert(InsertBehaviour.InsertOrUpdate)`, one statement per column, in sequence. When the row write throws or writes no row, no translation is written, and the model keeps the translated values and counts them as changed.
 
-`update()` returns the `UPDATE` result, or `{ RowsAffected: 1, LastInsertId: 0 }` when translations changed and no statement was sent.
+`update()` returns the `UPDATE` result. `RowsAffected: 0` means that nothing was stored, the translations included: the key names no row, or a middleware narrowed the statement to other rows.
 
 ```ts sample
 import { BeforeUpdate, Connection, Model, ModelBase, Primary, UpdatedAt } from '@spinajs/orm';
@@ -83,10 +83,12 @@ sequenceDiagram
   else other language
     H->>H: note the changed @Translate columns
     M->>H: heldColumns()
-    M->>DB: UPDATE changed non-translated columns ( and UpdatedAt ) WHERE pk
-    M->>H: afterUpdate, last
-    loop each noted column
-      H->>R: INSERT ... ON DUPLICATE UPDATE (ResourceId, Resource, Column, Lang, Value)
+    M->>DB: UPDATE changed non-translated columns ( and UpdatedAt, Version ) WHERE pk
+    opt the UPDATE wrote the row
+      M->>H: afterUpdate, last
+      loop each noted column
+        H->>R: INSERT ... ON DUPLICATE UPDATE (ResourceId, Resource, Column, Lang, Value)
+      end
     end
   end
 ```
@@ -146,26 +148,31 @@ Members of a row of a marked model (`TranslatableRow`):
 
 ### Deleting translations with their entity
 
-The package does not delete translations when an entity is deleted. A hook for the marked models does it for the whole application:
+The package does not delete translations when an entity is deleted. Delete them once `destroy()` reports that it deleted the row:
 
 ```ts sample
-import { Injectable } from '@spinajs/di';
-import { extractModelDescriptor, ModelHook } from '@spinajs/orm';
-import type { ModelHookTarget, ModelRowContext } from '@spinajs/orm';
+import { rowsAffected } from '@spinajs/orm';
+import type { ModelBase } from '@spinajs/orm';
 import { IntlResource } from '@spinajs/intl-orm';
 
-/** Deleting an entity through destroy() also deletes its translations. */
-@Injectable(ModelHook, { when: (model: ModelHookTarget) => extractModelDescriptor(model)?.RowTranslation === true })
-export class DeleteTranslations extends ModelHook {
-  public async afterDelete(ctx: ModelRowContext): Promise<void> {
+/** Deletes an entity with its translations. False when no row was deleted. */
+export async function destroyTranslated(entity: ModelBase): Promise<boolean> {
+  return await IntlResource.transaction(async () => {
+    const result: unknown = await entity.destroy();
+    if (rowsAffected(result) === 0) return false;
+
     // a soft-deleted entity can come back, with its translations
-    if (ctx.operation !== 'delete') return;
-    await IntlResource.destroy().where({ Resource: ctx.model.name, ResourceId: ctx.instance.PrimaryKeyValue });
-  }
+    if (!entity.ModelDescriptor?.SoftDelete?.DeletedAt) {
+      await IntlResource.destroy().where({ Resource: entity.constructor.name, ResourceId: entity.PrimaryKeyValue });
+    }
+    return true;
+  });
 }
 ```
 
-`Model.destroy().where(...)` and the other [bulk deletes](../orm/26-model-hooks.md#bulk-hooks) have no instance, so the hook does not run for them.
+Do not do it in an `afterDelete` hook. That hook also runs when the `DELETE` matched no row, for example because a tenancy middleware narrowed it, and it does not see the row count: it would delete the translations of another tenant's entity.
+
+The transaction covers both deletes when the entity is on the `default` connection, where `IntlResource` lives.
 
 ## Important behaviour
 
@@ -175,7 +182,7 @@ export class DeleteTranslations extends ModelHook {
 - `save()` and `archive()` store translations as `update()` does. `save()` does it for every changed row of the graph, each in its own language.
 - A write in a non-default language issues one `UPDATE` plus one upsert per translated column. `save()` runs them in its transaction when the model is on the `default` connection too; `update()` and `archive()` open none. When an upsert fails outside a transaction, the row stays written. The translated columns still count as changed, also when an after-update hook of the model throws before the upsert, so repeating the write stores them. Wrap the call in `Model.transaction()` when a partial write matters.
 - A model that was never loaded (`new Product({ Id: 1, Price: 5 })`) has no snapshot, so every column counts as changed. In a non-default language it writes a translation only for a translated column it was given; one left unset (or still at its column default) keeps the stored translation. To clear a translation of such a model pass the value in the data (`update({ Text: null })`): assigning the column's default value is not seen.
-- A translation-only update of a model with `@UpdatedAt` still writes `UpdatedAt` and runs the update hooks once, so an ETag or a cache that reads `UpdatedAt` sees the edit. Without `@UpdatedAt` it sends no `UPDATE` and runs the update hooks once too.
+- A translation-only update of a model with `@UpdatedAt` still writes `UpdatedAt` and runs the update hooks once, so an ETag or a cache that reads `UpdatedAt` sees the edit. Without `@UpdatedAt` its `UPDATE` changes no value, or moves `@Version` alone, and the update hooks run once too.
 - The update hooks see the translation being saved, and they run for a translation-only update too. A value a before-update hook writes into a translated column is saved as the translation.
 - An insert is not language-aware: a new entity always writes its translated columns to the base table, whatever the current language.
 - `destroy()` leaves the entity's `intl_resources` rows behind; see [Deleting translations with their entity](#deleting-translations-with-their-entity).
@@ -217,7 +224,7 @@ export class Product extends ModelBase<Product> {
 - A translation-only update runs the update hooks, and the hooks see the translation instead of the stored text.
 - `save()` and `archive()` in a non-default language store the translation. They used to overwrite the row's default-language text with it.
 - `refresh()` keeps the held language, also inside a request in another language.
-- A base model of your own that overrode `update()`, `translate()` or `destroy()` becomes a `ModelHook`, as in [Deleting translations with their entity](#deleting-translations-with-their-entity).
+- A base model of your own that overrode `update()`, `translate()` or `destroy()` becomes a [`ModelHook`](../orm/26-model-hooks.md). After hooks run even when the statement matched no row.
 
 ## Patterns and antipatterns
 

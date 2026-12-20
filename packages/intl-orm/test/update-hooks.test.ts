@@ -5,7 +5,8 @@ import { expect } from 'chai';
 import sinon from 'sinon';
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import { OptimisticLockError, OrmException } from '@spinajs/orm';
+import { OptimisticLockError, OrmException, QueryMiddleware, UpdateQueryBuilder } from '@spinajs/orm';
+import type { QueryBuilder } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 
@@ -16,6 +17,15 @@ import './migrations/Test_2022_06_28_01_13_00.js';
 import './migrations/UpdateHooks_2026_12_08_00_00_00.js';
 
 chai.use(chaiAsPromised);
+
+/** The row every UPDATE is narrowed to while `id` is set, as a tenancy or authorization middleware narrows it. */
+const scope: { id?: number } = {};
+
+class NarrowsUpdates extends QueryMiddleware {
+  public afterQueryCreation(query: QueryBuilder): void {
+    if (scope.id !== undefined && query instanceof UpdateQueryBuilder) query.where('Id', scope.id);
+  }
+}
 
 /** The UPDATE statements sent for `table` while `fn` runs. */
 async function updatesOf(table: string, fn: () => Promise<unknown>): Promise<string[]> {
@@ -39,6 +49,7 @@ describe('update() of a @Translatable() model in a non-default language', functi
   before(() => {
     DI.register(TestConfiguration).as(Configuration);
     DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
+    DI.register(NarrowsUpdates).as(QueryMiddleware);
   });
 
   beforeEach(async () => {
@@ -46,9 +57,11 @@ describe('update() of a @Translatable() model in a non-default language', functi
     updateHookCalls.before = 0;
     updateHookCalls.after = 0;
     hookedTitle.value = undefined;
+    scope.id = undefined;
   });
 
   afterEach(() => {
+    scope.id = undefined;
     DI.clearCache();
     sinon.restore();
   });
@@ -68,7 +81,7 @@ describe('update() of a @Translatable() model in a non-default language', functi
     expect(article.IsDirty).to.eq(false);
   });
 
-  it('a translation-only update of a model without @UpdatedAt sends no UPDATE and runs the update hooks once', async () => {
+  it('a translation-only update of a model without @UpdatedAt sends an UPDATE that changes nothing and runs the update hooks once', async () => {
     const article = await HookedArticle.where('Id', 1).first();
     article.setLanguage('en_GB');
     article.Title = 'title';
@@ -76,9 +89,10 @@ describe('update() of a @Translatable() model in a non-default language', functi
     let result: unknown;
     const updates = await updatesOf('hooked_article', async () => (result = await article.update()));
 
-    expect(updates).to.deep.eq([]);
+    expect(updates).to.deep.eq(['UPDATE `hooked_article` SET `Title` = `Title` WHERE `Id` = ?']);
+    expect((await HookedArticle.where('Id', 1).first()).Title).to.eq('tytul');
     expect(updateHookCalls).to.deep.eq({ before: 1, after: 1 });
-    expect(result).to.deep.eq({ RowsAffected: 1, LastInsertId: 0 });
+    expect(result).to.deep.include({ RowsAffected: 1 });
     expect(await translationsOf('HookedArticle', 1)).to.deep.eq({ 'en_GB.Title': 'title' });
   });
 
@@ -134,6 +148,7 @@ describe('update() of a @Translatable() model in a non-default language', functi
     article.Title = 'title';
 
     expect(await article.update()).to.deep.include({ RowsAffected: 0 });
+    expect(await translationsOf('StampedArticle', 1)).to.deep.eq({});
   });
 
   it('refuses a model without its key value as the default language does', async () => {
@@ -235,6 +250,49 @@ describe('update() of a @Translatable() model in a non-default language', functi
 
     expect(article.Title).to.eq('title');
     expect(await translationsOf('StampedArticle', 1)).to.deep.eq({});
+  });
+
+  for (const write of ['update', 'save'] as const) {
+    for (const mixed of [false, true]) {
+      it(`${write}() of ${mixed ? 'a translation and a plain column' : 'a translation'} of a row out of scope stores no translation, and a retry in scope does`, async () => {
+        const article = await HookedArticle.where('Id', 1).first();
+        article.setLanguage('en_GB');
+        article.Title = 'title';
+        if (mixed) article.Body = 'body';
+        const written = async () => (write === 'save' ? (await article.save()).Updated : (await article.update()).RowsAffected);
+        scope.id = 2;
+
+        expect(await written()).to.eq(0);
+        expect(await translationsOf('HookedArticle', 1)).to.deep.eq({});
+        expect(article.changeSet().map((c) => c.Column)).to.deep.eq(['Title']);
+
+        scope.id = 1;
+        expect(await written()).to.eq(1);
+        expect(await translationsOf('HookedArticle', 1)).to.deep.eq({ 'en_GB.Title': 'title' });
+      });
+    }
+  }
+
+  it('a translation for an id that names no row is not stored', async () => {
+    const article = new HookedArticle({ Id: 99, Title: 'title' });
+    article.setLanguage('en_GB');
+
+    expect(await article.update()).to.deep.include({ RowsAffected: 0 });
+
+    expect(await translationsOf('HookedArticle', 99)).to.deep.eq({});
+  });
+
+  it('a translation-only update moves @Version, and a stale copy stores no translation', async () => {
+    const article = await VersionedArticle.where('Id', 1).first();
+    const stale = await VersionedArticle.where('Id', 1).first();
+    article.setLanguage('en_GB');
+    await article.update({ Title: 'title' });
+    expect(article.Version).to.eq(2);
+
+    stale.setLanguage('en_GB');
+    await expect(stale.update({ Title: 'stale' })).to.be.rejectedWith(OptimisticLockError);
+
+    expect(await translationsOf('VersionedArticle', 1)).to.deep.eq({ 'en_GB.Title': 'title' });
   });
 
   const failures: [string, (article: HookedArticle) => sinon.SinonStub][] = [
