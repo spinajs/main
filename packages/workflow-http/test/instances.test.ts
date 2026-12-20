@@ -138,6 +138,15 @@ describe('workflow-http: instances', function () {
       expect(await req().post(`workflow/instances/${INSTANCE_ID}/signals/approved`).set(asRole('workflow-reader')).send({})).to.have.status(403);
       expect(await req().post('workflow/instances/nope/signals/approved').set(asRole('workflow-signaler')).send({})).to.have.status(404);
     });
+
+    it('answers 403 when the waiting step refuses the signer, and 202 with the reason for an ended instance', async () => {
+      fake.signalResult = { accepted: false, reason: 'forbidden' };
+      expect(await req().post(`workflow/instances/${INSTANCE_ID}/signals/approved`).set(asRole('workflow-signaler')).send({})).to.have.status(403);
+      fake.signalResult = { accepted: false, reason: 'ended' };
+      const res = await req().post(`workflow/instances/${INSTANCE_ID}/signals/approved`).set(asRole('workflow-signaler')).send({});
+      expect(res).to.have.status(202);
+      expect(res.body).to.deep.equal({ accepted: false, reason: 'ended' });
+    });
   });
 
   describe('cancel and retry', () => {

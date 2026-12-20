@@ -21,7 +21,7 @@ Installing is enough. The package's config fragment adds its controller director
 | [Own account routes](03-own-account.md) | `UserController`: `GET /user`, and the roles and profiles a new API token may carry |
 | [User metadata routes](04-user-metadata-routes.md) | `UserMetadataController`: CRUD of key-value metadata, own (`/user/metadata`) and of another user (`/user/:uuid/metadata`), reserved keys hidden |
 | [Metadata service](05-metadata-service.md) | `UserMetadataService` and `MetadataScope`: reuse them in your own routes, subclass or replace them |
-| [User administration](06-user-administration.md) | `Users`: list, filter and sort accounts, read one, create (invite), update login, email and roles, delete and restore |
+| [User administration](06-user-administration.md) | `Users`: list, filter and sort accounts, read one, create (invite), update login, email and roles, delete and restore; the caller's own new email waits for confirmation |
 | [Account lifecycle and sessions](07-lifecycle-and-sessions.md) | `Security`: activate, deactivate, ban, unban, list and end a user's sessions, with fresh authentication and the credential admin rule |
 | [Account guard](08-account-guard.md) | `AccountDisableHook` on `users.deactivate`, `users.ban`, `users.delete`, `AccountGuard` for the role replacement, `AccountStanding`: self lockout and last privileged account rules; extend or replace them |
 | [Admin profile route](09-admin-profile.md) | `Profile`: `GET /users/profile/:login` through the config-selected `UserProfileProvider` |

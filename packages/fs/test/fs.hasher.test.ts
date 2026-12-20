@@ -7,7 +7,8 @@ import { Configuration } from '@spinajs/configuration';
 import { dir, fsApp } from './common.js';
 import { DefaultFileHasher, FileHasher, fsService } from '../src/index.js';
 import { IOFail } from '@spinajs/exceptions';
-import { Readable } from 'stream';
+import { PassThrough, Readable } from 'stream';
+import { once } from 'events';
 import type { TestApp } from '@spinajs/testing';
 
 const SHA256_HELLO_WORLD = 'b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9';
@@ -127,5 +128,22 @@ describe('fs hasher tests', function () {
 
         const result = await hasher.hash(dir('sample-files/test.txt'));
         expect(result).to.eq(SHA1_HELLO_WORLD);
+    });
+
+    it('hashStream rejects when the stream closes before its end', async () => {
+        const source = new PassThrough();
+        const hash = new DefaultFileHasher('sha256').hashStream(source);
+
+        source.write('partial');
+        source.destroy();
+
+        await expect(hash).to.be.rejectedWith(IOFail);
+    });
+
+    it('hashStream rejects a stream that was already read', async () => {
+        const source = Readable.from(['hello'], { objectMode: false });
+        await once(source.resume(), 'end');
+
+        await expect(new DefaultFileHasher('sha256').hashStream(source)).to.be.rejectedWith(IOFail);
     });
 });

@@ -93,7 +93,7 @@ export class WorkflowHealthController extends BaseController {
 - **`workflow:manage` does not include reading payloads.** An operator who must see the input to decide on a retry needs `workflow:read-payload` too.
 - **`workflow:read-payload` alone opens the payload route.** It does not need `workflow:read`, so a role with only `read-payload` reads full instances by id. Grant it on top of `workflow:read`, as `workflow.auditor` does.
 - **`admin.workflow` cannot be assigned.** Assign `admin`, or a role of your own that `extends` it.
-- **`workflow:signal` is not the last word.** A permissioned wait checks its own permission when it consumes the signal ([Let users answer a waiting workflow over HTTP](02-let-users-answer-a-waiting-workflow.md)).
+- **`workflow:signal` is not the last word.** A permissioned wait checks its own permission when the signal is sent, if it is already pending, and again when it consumes the signal ([Let users answer a waiting workflow over HTTP](02-let-users-answer-a-waiting-workflow.md)).
 
 ## See also
 
