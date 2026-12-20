@@ -81,6 +81,9 @@ export interface ISupportedFeature {
 
   /** `schema().foreignKeysEnforced()` tells whether the connection that runs migrations enforces foreign keys. Unset reads as false. */
   foreignKeyEnforcement?: boolean;
+
+  /** The datetime columns the ORM creates keep milliseconds. Unset reads as false: instants then compare to the second. */
+  millisecondDateTimes?: boolean;
 }
 
 export interface IRelation<R extends ModelBase<R>, O extends ModelBase<O>> extends Array<R> {
