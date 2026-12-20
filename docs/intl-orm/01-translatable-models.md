@@ -135,7 +135,7 @@ db: {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `TranslationHook` | `ModelHook` list, registered for models marked `@Translatable()`; singleton | `TranslationHook` | none | Add your own `ModelHook` beside it for an extra step, as [below](#deleting-translations-with-their-entity). To replace it, register a subclass with `@Injectable(ModelHook, { when })` and call `DI.unregister(TranslationHook)` before the first write. |
+| `TranslationHook` | `ModelHook` list, registered for models marked `@Translatable()`; singleton | `TranslationHook` | none | Add your own [`ModelHook`](../orm/26-model-hooks.md) beside it for an extra step. To replace it, register a subclass with `@Injectable(ModelHook, { when })` and call `DI.unregister(TranslationHook)` before the first write. |
 | `@Translate()` and `IColumnDescriptor.Translate` | Not in DI: a `declare module '@spinajs/orm'` augmentation plus a property decorator | `@Translate()` | Set `Translate` on a descriptor yourself, eg. in your own decorator built on `extractDecoratorPropertyDescriptor` | Read `descriptor.Columns.filter((c) => c.Translate)` in your own code to find translatable columns. |
 
 Members of a row of a marked model (`TranslatableRow`):
