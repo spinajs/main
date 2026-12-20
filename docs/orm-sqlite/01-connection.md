@@ -79,7 +79,6 @@ Keys under `db.Connections[]`. Keys shared by all drivers are described in [Conn
 | `db.Connections[].Filename` | `string` | required | file path, `:memory:`, `''` | Database file, expanded with `format()` (`${env:NAME}`, `${cwd}`, ...). `''` is an anonymous temporary database. The parent directory must exist. |
 | `db.Connections[].ForeignKeys` | `boolean` | `false` | | Enforces foreign keys on the writer, set before any statement can use it, on every connect and reconnect. See [Schema and DDL](04-schema-and-ddl.md#enforce-foreign-keys-on-every-connection). |
 | `db.Connections[].Pool.Max` | `number` | `10` | `>= 1` | Writer plus read-only handles: `Max - 1` read handles. See [Read handle pool](02-read-pool.md). |
-| `db.Connections[].PoolLimit` | `number` | | | Deprecated `Pool.Max`. |
 | `db.Connections[].Resilience.HealthCheckInterval` | `number` | `30000` | ms, `0` disables | Interval of the health probe. On SQLite the probe reads `PRAGMA schema_version` on the writer handle. |
 | `db.Connections[].Resilience.MaxRetries` | `number` | `5` | `>= 0` | Retries of a statement that failed with `SQLITE_BUSY` outside a transaction. |
 | `db.Connections[].Resilience.RetryDelay` | `number` | `200` | ms | First wait before a `SQLITE_BUSY` retry; doubles each attempt. |

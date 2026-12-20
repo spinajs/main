@@ -57,7 +57,6 @@ sequenceDiagram
 | `db.Connections[].Pool.Min` | `number` | `0` | `>= 0` | Passed as `min`. |
 | `db.Connections[].Pool.IdleTimeout` | `number` | `30000` | ms | Passed as `idleTimeoutMillis`. |
 | `db.Connections[].Pool.AcquireTimeout` | `number` | `10000` | ms | Passed as `connectionTimeoutMillis`: how long a query waits for a client. |
-| `db.Connections[].PoolLimit` | `number` | | | Deprecated. Used as `Pool.Max` when `Pool.Max` is absent. |
 | `db.Connections[].Resilience.*` | object | see [Observability and resilience](../orm/13-observability-and-resilience.md#configuration) | | Health-check interval and retry backoff. |
 | `db.Connections[].Migration.*` | object | see [Connections](../orm/01-connections.md#configuration) | | Migration boot check (`Check`), migration table and transaction mode. See [Migrations](../orm/10-migrations.md#configuration). |
 
