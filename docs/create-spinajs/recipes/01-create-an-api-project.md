@@ -106,17 +106,17 @@ The full file list, the configuration keys and the scripts are in [The `api` tem
 - **pnpm or yarn.** `pnpm create spinajs` and `yarn create spinajs` default the package manager to themselves. `--pm pnpm` picks one from any launcher. The next steps then read `pnpm build`, `pnpm doctor`.
 - **The current directory.** `npm create spinajs@latest .` creates the app in an empty current directory and names the package after it.
 - **Install later.** `--no-install` skips the install; the next steps then start with `npm install`.
-- **Run from a checkout of the repository.** When `create-spinajs` is not on the npm registry, build it in a clone of `spinajs/main` and start its bin with Node.js. Without `npm create`, nothing tells the creator the package manager: the default is `npm`, pass `--pm` for another one.
+- **Run from a checkout of the repository.** When `create-spinajs` is not on the npm registry, build it in a clone of `spinajs/main` and start its bin with Node.js. Without `npm create`, nothing tells the creator the package manager: the default is `npm`, pass `--pm` for another one. Pass `--no-install`: see the pinned-version pitfall below.
 
 ```bash
 npm ci
 npm run build --workspace create-spinajs
-node packages/create-spinajs/lib/cli.js ../shop-api --pm pnpm
+node packages/create-spinajs/lib/cli.js ../shop-api --pm pnpm --no-install
 ```
 
 ## Pitfalls
 
-- **Pinned versions that are not published.** `package.json` pins every `@spinajs/*` package to the version of `create-spinajs` itself. When the registry has no such version, which happens with a build from a repository checkout, the install fails with exit code `1`; the files stay in place.
+- **A creator built from a checkout pins an unreleased version.** `package.json` pins every `@spinajs/*` package to the version of `create-spinajs` itself. A release publishes all of them at that version together, so a creator from npm always finds them. A build from a repository checkout pins the checkout's version, which the registry may not have (the install fails with exit code `1`, the files stay in place) or may have from an older release line, whose code does not match the templates. From a checkout, pass `--no-install` and install the workspace packages as tarballs, as `npm run test:templates` does.
 - **Flags before `--`.** `npm create spinajs@latest shop-api --yes` gives `--yes` to npm, not to the creator. Put the creator's flags after `--`.
 - **A directory inside another repository.** The git step is skipped there, and the creator says so. Commit the new files in the outer repository.
 - **No git identity.** Without `user.name` and `user.email`, the repository is created but nothing is committed. Commit the files yourself.
