@@ -323,8 +323,11 @@ export interface IdentityStatus {
 }
 /** Implemented by @spinajs/users. */
 export declare abstract class IdentityAddressVerifier {
-    /** Idempotent: an address verified earlier keeps its first time. */
-    abstract markVerified(id: IdentityRef, at: Date): Promise<void>;
+    /**
+     * Idempotent: an address verified earlier keeps its first time. `address` is the one the secret proved: write nothing when
+     * the identity holds another by now, in the same statement that writes the mark. Without it any address is marked.
+     */
+    abstract markVerified(id: IdentityRef, at: Date, address?: string): Promise<void>;
 }
 /** Implemented by @spinajs/users. Absent: the registration route answers 404. */
 export declare abstract class IdentityRegistrar {

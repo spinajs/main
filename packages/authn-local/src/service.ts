@@ -363,11 +363,11 @@ export class LocalPasswordService extends PasswordService {
     }
 
     // Before the lookup and the redeems: a refusal tells nothing about the login and spends no secret.
-    const redeemed: { id?: IdentityRef } = {};
+    const redeemed: { id?: IdentityRef; address?: string } = {};
     try {
       return await this.runHooked('authn.password.reset.redeem', { login, ctx }, () => this.redeemNow(login, secret, newPassword, ctx, redeemed), {
         mutable: [],
-        output: (r): PasswordResetOutput => (r.status === 'reset' ? { ...r, id: redeemed.id as IdentityRef } : r),
+        output: (r): PasswordResetOutput => (r.status === 'reset' ? { ...r, id: redeemed.id as IdentityRef, ...(redeemed.address ? { address: redeemed.address } : {}) } : r),
       });
     } catch (err) {
       const refusal = hookRefusalOf(err, 'authn.password.reset.redeem');
@@ -377,8 +377,8 @@ export class LocalPasswordService extends PasswordService {
     }
   }
 
-  /** `redeemed.id` is set to the identity whose password the redeem set, for the after hooks. */
-  protected async redeemNow(login: string, secret: string, newPassword: string, ctx: AuthnContext, redeemed?: { id?: IdentityRef }): Promise<PasswordResetResult> {
+  /** `redeemed` gets the identity whose password the redeem set and the address read before it, for the after hooks. */
+  protected async redeemNow(login: string, secret: string, newPassword: string, ctx: AuthnContext, redeemed?: { id?: IdentityRef; address?: string }): Promise<PasswordResetResult> {
     const identities = await this.identities();
     const secrets = await this.secrets();
     const id = await identities.findByLogin(login);
@@ -388,7 +388,8 @@ export class LocalPasswordService extends PasswordService {
 
     // After the lookup, so the similarity rule sees the account's identifiers; before the redeems, so a violation does not
     // use up the secret. A refused account shows the rule a throwaway ref, as an unknown login does.
-    const violations = await this.policyComponent().check(newPassword, await this.policyContext(target ?? throwaway(), login));
+    const shown = await this.policyContext(target ?? throwaway(), login);
+    const violations = await this.policyComponent().check(newPassword, shown);
     if (violations.length > 0) {
       return { status: 'rejected', violations };
     }
@@ -409,7 +410,7 @@ export class LocalPasswordService extends PasswordService {
     const purpose = asReset ? 'reset' : 'invite';
 
     await this.storePassword(target, newPassword);
-    if (redeemed) redeemed.id = target;
+    if (redeemed) Object.assign(redeemed, { id: target, address: shown.email });
     await this.sessions().revokeAll(target, { includeImpersonations: true });
     await this.revokeTokensOf(target, ctx);
 
@@ -542,15 +543,17 @@ export class LocalPasswordService extends PasswordService {
     if (!parsed) return this.malformedVerification(ctx);
     const status = await (await this.identities()).status(parsed.id);
     const target = eligible(status) ? parsed.id : null;
+    // Read before the redeem and compared again when the mark is written: an address the identity moves to meanwhile stays unproven.
+    const { email } = await (await this.identities()).display(target ?? throwaway());
     // Always one redeem, on a throwaway ref where no real one is due: otherwise the time tells a forged identity part apart.
     const redeemed = await (await this.secrets()).redeem(target ?? throwaway(), 'verify', parsed.raw);
 
-    if (!target || !redeemed) {
-      const reason = !status.exists ? 'unknown_identity' : !target ? 'status' : 'secret';
+    if (!target || !redeemed || !email) {
+      const reason = !status.exists ? 'unknown_identity' : !target ? 'status' : !redeemed ? 'secret' : 'no_address';
       await this.audit(ctx, { type: 'address.verify', outcome: 'failure', ...(status.exists ? { identity: parsed.id } : {}), reason });
       return INVALID;
     }
-    await verifier.markVerified(target, ctx.now);
+    await verifier.markVerified(target, ctx.now, email);
     await this.audit(ctx, { type: 'address.verify', outcome: 'success', identity: target });
     return { status: 'verified' };
   }

@@ -85,15 +85,17 @@ export function raw(condition: Condition): RawQuery {
   return RawQuery.create(condition.sql, condition.bindings);
 }
 
-/** @internal Sets `EmailVerifiedAt` once: a later verification keeps the first time. */
-export async function recordAddressVerifiedAt(uuid: string, at: Date): Promise<void> {
+/** @internal Sets `EmailVerifiedAt` once: a later verification keeps the first time. With `address`, only while `Email` is still that one. */
+export async function recordAddressVerifiedAt(uuid: string, at: Date, address?: string): Promise<void> {
   const driver = usersDriver();
-  await driver
+  const query = driver
     .update()
     .in(USERS_TABLE)
     .update({ EmailVerifiedAt: at })
     .where('Uuid', uuid)
     .where(raw({ sql: `${quoted(driver, 'EmailVerifiedAt')} IS NULL`, bindings: [] }));
+  if (address !== undefined) query.where(raw(exactlyEquals(driver, 'Email', address)));
+  await query;
 }
 
 /** @internal Written even when the loaded row reads null (the ORM skips a clean field): the address may have been verified since. */

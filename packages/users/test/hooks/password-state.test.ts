@@ -12,7 +12,7 @@ import { Argon2PasswordHasher, LocalPasswordPolicy, LocalPasswordService, Passwo
 import type { PasswordMail } from '@spinajs/authn-local';
 
 import { QueueAuthnEventListener, USER_COMMON_METADATA, User, UserActivated, UserAddressVerifier, UserChanged, UserIdentityStore, UserPasswordStateHook, UserPasswordStore } from '../../src/index.js';
-import { deactivate } from '../../src/actions.js';
+import { deactivate, updateUser } from '../../src/actions.js';
 import { bootUsersDb, registerUsersTestHost, releaseUsersHost, seedUser, storedUser } from '../support/users-db.js';
 
 const OLD = 'Old-Password-1';
@@ -187,6 +187,24 @@ describe('UserPasswordStateHook (HOOK-4, R2)', function () {
       expect(Boolean(u.IsActive)).to.eq(true);
       expect(await markerRows(u.Id)).to.eq(0);
       expect(u.EmailVerifiedAt).to.be.ok;
+    });
+
+    it('an invite redeemed while the address changes does not mark the new address', async () => {
+      const x = await setup();
+      const { ref } = await withPassword(x, 'state-invite-moved', { active: false, invitePending: true });
+      await x.service.invite(ref, ctx());
+      await x.service.drain();
+      const store = x.passwords.set.bind(x.passwords);
+      sinon.stub(x.passwords, 'set').callsFake(async (...args) => {
+        await updateUser(await storedUser(ref.id), { Email: 'state-invite-new@spinajs.pl' });
+        return store(...args);
+      });
+
+      expect(await x.service.redeemReset('state-invite-moved@spinajs.pl', x.secretOf(ref, 'invite'), NEW, ctx())).to.deep.eq({ status: 'reset', purpose: 'invite' });
+
+      const u = await storedUser(ref.id);
+      expect(u.Email).to.eq('state-invite-new@spinajs.pl');
+      expect(u.EmailVerifiedAt).to.not.be.ok;
     });
 
     it('a plain reset of an active account does not mark the address verified', async () => {
