@@ -7907,7 +7907,7 @@
   },
   "packages/users-http/src/services/user-roles.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/users-http/src/services/users-access.ts": {
@@ -7943,7 +7943,7 @@
   },
   "packages/users-http/test/support/authz-host.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 7
+      "count": 6
     }
   },
   "packages/users-http/test/support/http-app.ts": {
@@ -8318,7 +8318,7 @@
   },
   "packages/users/test/support/authz-host.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 5
+      "count": 4
     }
   },
   "packages/users/test/support/child-config.ts": {

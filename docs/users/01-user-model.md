@@ -32,6 +32,12 @@
 | `Metadata` | `MetadataRelation<UserMetadataBase, User>` | Key-value extras. |
 | `IsBanned` | `boolean` (getter) | Ban state from metadata, duration aware. |
 
+### Instance methods
+
+| Method | Returns |
+| --- | --- |
+| `globalRoles()` | `Promise<string[]>`: the roles assigned to `user:<Uuid>` itself at GLOBAL now, each once. Expired assignments, assignments at another scope and roles held through a subject set are left out. Read from the authz-rbac `AssignmentStore` on every call; without one registered it throws `AuthzConfigError`. |
+
 ### Static getters
 
 Each builds its query from the receiving class (`this.query()`), so a subclass registered as the user model gets its own scopes and hooks. Each resolves `undefined` when nothing matches.
@@ -158,7 +164,7 @@ export class HideInternalUserMetadata extends Bootstrapper {
 - An expired ban leaves `user:ban:is_banned` stored until `unban()` removes it. `IsBanned` is `false` for it and `ban()` accepts a new ban.
 - `dehydrateWithRelations()` also hides `2fa:enabled` (it is under a reserved prefix). MFA status comes from authn's MFA routes.
 - `UserMetadataBase` applies no access check. Callers such as users-http decide each row.
-- The `users` table has no role column: roles are role assignments of [`@spinajs/authz-rbac`](../authz-rbac/README.md).
+- The `users` table has no role column: roles are role assignments of [`@spinajs/authz-rbac`](../authz-rbac/README.md). `user.globalRoles()` lists the user's own GLOBAL ones; it is no permission check, ask authz for that.
 
 ## Best practices
 
@@ -191,6 +197,17 @@ export async function newsletterRecipients(): Promise<string[]> {
   const users = (await userModel().query().isActiveUser().whereMetadata(USER_COMMON_METADATA.USER_NEWSLETTER_ENABLED, 'true').populate('Metadata')) as User[];
 
   return users.filter((u) => !u.IsBanned).map((u) => u.Email);
+}
+```
+
+### Read the roles of a user
+
+```ts sample
+import { getUser } from '@spinajs/users';
+
+export async function isEditor(uuid: string): Promise<boolean> {
+  const user = await getUser(uuid);
+  return (await user.globalRoles()).includes('editor');
 }
 ```
 
