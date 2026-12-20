@@ -29,7 +29,7 @@ The fields of authn-local's `PasswordMail`, declared here so this package never 
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `identity` | `{ type: string; id: string }` | Who the mail is for. |
-| `purpose` | `'reset' \| 'invite' \| 'verify' \| 'code'` | Which mail. |
+| `purpose` | `'reset' \| 'invite' \| 'verify' \| 'code' \| 'account-exists' \| 'email-change'` | Which mail. `email-change` goes to the address an account asked to move to; the page of `verify` redeems it. |
 | `to` | `{ email?: string; name?: string }` | Recipient address and display name. |
 | `secret` | `string` | The raw single-use secret. For purpose `code`, the code itself. |
 | `code` | `string`, optional | The 6-digit code of purpose `code`. |
@@ -46,18 +46,19 @@ The fields of authn-local's `PasswordMail`, declared here so this package never 
 | `verify` | `authn/verify.mjml` | `email-builtin-templates` | `Confirm your email address` |
 | `code` | `authn/code.mjml` | `email-builtin-templates` | `Your sign-in code` |
 | `account-exists` | `authn/account-exists.mjml` | `email-builtin-templates` | `You already have an account` |
+| `email-change` | `authn/email-change.mjml` | `email-builtin-templates` | `Confirm your new email address` |
 
-The files ship in the package under `lib/templates/authn/`. The package config registers the `fsNative` provider `email-builtin-templates` over `node_modules/@spinajs/email/lib/templates` (from `WORKSPACE_ROOT_PATH` or `cwd`). Each file is self-contained (no `mj-include`): a header with `AppName`, a button and a plain-link line bound to `ActionUrl`, the lifetime, and a footer that says to ignore an unexpected mail. Without a link the token takes the place of the button. `account-exists` has no secret and no lifetime: its button opens the reset page (`authn.local.reset.url`) as it is, with no `token` or `email` query, and without that URL it shows no button.
+The files ship in the package under `lib/templates/authn/`. The package config registers the `fsNative` provider `email-builtin-templates` over `node_modules/@spinajs/email/lib/templates` (from `WORKSPACE_ROOT_PATH` or `cwd`). Each file is self-contained (no `mj-include`): a header with `AppName`, a button and a plain-link line bound to `ActionUrl`, the lifetime, and a footer that says to ignore an unexpected mail. Without a link the token takes the place of the button. `account-exists` has no secret and no lifetime: its button opens the reset page (`authn.local.reset.url`) as it is, with no `token` or `email` query, and without that URL it shows no button. The reader of `email-change` may not be the owner of the account, so its text does not call the account theirs and does not show `Name`, which is the login of the account.
 
 ### Template model
 
 | Variable | Type | Value |
 | --- | --- | --- |
-| `Purpose` | `string` | `reset`, `invite`, `verify`, `code` or `account-exists`. |
+| `Purpose` | `string` | `reset`, `invite`, `verify`, `code`, `account-exists` or `email-change`. |
 | `Subject` | `string` | The mail subject. |
 | `Name` | `string` | Recipient display name, or `''`. |
 | `Email` | `string` | Recipient address. |
-| `ActionUrl` | `string` | The redemption link with the secret, or `''` when `authn.local.reset.url` (`authn.local.verify.url` for `verify`) is empty. |
+| `ActionUrl` | `string` | The redemption link with the secret, or `''` when `authn.local.reset.url` (`authn.local.verify.url` for `verify` and `email-change`) is empty. |
 | `ResetUrl` | `string` | The same as `ActionUrl`. |
 | `Token` | `string` | The raw secret, for apps without a redemption page. |
 | `Code` | `string` | The 6-digit code of the `code` mail, else `''`. |
@@ -107,6 +108,8 @@ A `template` must be a non-empty `.mjml` path, or `{ file, fs }` with an `.mjml`
 | `email.password.code.template` | `string \| { file, fs }` | `{ file: 'authn/code.mjml', fs: 'email-builtin-templates' }` | an `.mjml` file | Email code mail template. |
 | `email.password.account-exists.subject` | `string` | `'You already have an account'` | | Subject of the mail to the owner of an address someone tried to register. |
 | `email.password.account-exists.template` | `string \| { file, fs }` | `{ file: 'authn/account-exists.mjml', fs: 'email-builtin-templates' }` | an `.mjml` file | Template of that mail. |
+| `email.password.email-change.subject` | `string` | `'Confirm your new email address'` | | Subject of the mail to the address an account asked to move to. |
+| `email.password.email-change.template` | `string \| { file, fs }` | `{ file: 'authn/email-change.mjml', fs: 'email-builtin-templates' }` | an `.mjml` file | Template of that mail. |
 | `email.defaultConnection` | `string` | not set | a connection name | Fallback connection. |
 
 ```ts

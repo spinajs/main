@@ -23,8 +23,11 @@ export interface PasswordLoginInput {
   readonly ctx: AuthnContext;
 }
 
-/** A redeemed reset or invite names the identity it set the password of; a refused or failed redeem names none. */
-export type PasswordResetOutput = Exclude<PasswordResetResult, { status: 'reset' }> | { readonly status: 'reset'; readonly purpose: 'reset' | 'invite'; readonly id: IdentityRef };
+/**
+ * A redeemed reset or invite names the identity it set the password of, and the address that identity had before the redeem:
+ * the one the secret proved. A refused or failed redeem names neither.
+ */
+export type PasswordResetOutput = Exclude<PasswordResetResult, { status: 'reset' }> | { readonly status: 'reset'; readonly purpose: 'reset' | 'invite'; readonly id: IdentityRef; readonly address?: string };
 
 export interface PasswordInviteInput {
   readonly id: IdentityRef;
