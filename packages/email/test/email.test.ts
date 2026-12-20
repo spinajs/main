@@ -18,7 +18,7 @@ import '@spinajs/email-smtp-transport';
 import '@spinajs/orm-sqlite';
 
 import { EmailService } from '../src/index.js';
-import { fs, FsBootsrapper } from '@spinajs/fs';
+import { fs, FsBootstrapper } from '@spinajs/fs';
 
 chai.use(chaiAsPromised);
 
@@ -202,7 +202,7 @@ describe('smtp email transport', function () {
     DI.clearCache();
     DI.register(ConnectionConf).as(Configuration);
 
-    const b = await DI.resolve(FsBootsrapper);
+    const b = await DI.resolve(FsBootstrapper);
     await b.bootstrap();
 
     await DI.resolve(Configuration);

@@ -5,7 +5,7 @@ import chaiHttp from 'chai-http';
 import { Bootstrapper, DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
 import { BaseController, Controllers, HttpServer, ServerMiddleware } from '@spinajs/http';
-import { FsBootsrapper, fsService } from '@spinajs/fs';
+import { FsBootstrapper, fsService } from '@spinajs/fs';
 import { AuthzContributor } from '@spinajs/authz';
 import { PrincipalMiddleware } from '@spinajs/authz-http';
 import { ConfigRoleStore, MemoryAssignmentStore, RbacContributor, RbacModel } from '@spinajs/authz-rbac';
@@ -51,7 +51,7 @@ export async function startApp(opts: { controllers?: Class<BaseController>[]; co
     testHost.registerInRoot(AuthzContributor, testHost.instance(new RbacContributor(model)));
   }
 
-  DI.resolve(FsBootsrapper).bootstrap();
+  DI.resolve(FsBootstrapper).bootstrap();
   await DI.resolve(fsService);
   for (const b of (await DI.resolve(Array.ofType(Bootstrapper))) as Bootstrapper[]) {
     await b.bootstrap();

@@ -6,7 +6,7 @@ import { Controllers, HttpServer } from '@spinajs/http';
 import { TestConfiguration, req } from './common.js';
 import '../src/index.js';
 import './controllers/RelationController.js';
-import { FsBootsrapper, fsService } from '@spinajs/fs';
+import { FsBootstrapper, fsService } from '@spinajs/fs';
 
 describe('Swagger @Relation reflection', function () {
   this.timeout(30000);
@@ -14,7 +14,7 @@ describe('Swagger @Relation reflection', function () {
   before(async () => {
     DI.clearCache();
     DI.register(TestConfiguration).as(Configuration);
-    const bootstrapper = DI.resolve(FsBootsrapper);
+    const bootstrapper = DI.resolve(FsBootstrapper);
     bootstrapper.bootstrap();
     await DI.resolve(Configuration);
     await DI.resolve(fsService);

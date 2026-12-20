@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { Controllers, HttpServer } from '@spinajs/http';
-import { FsBootsrapper, fsService } from '@spinajs/fs';
+import { FsBootstrapper, fsService } from '@spinajs/fs';
 import { TestConfiguration, req } from './common.js';
 import '../src/index.js';
 
@@ -23,7 +23,7 @@ describe('Swagger @BasePath placeholders of an inherited controller (spec §11.1
     DI.clearCache();
     DI.register(TestConfiguration).as(Configuration);
 
-    DI.resolve(FsBootsrapper).bootstrap();
+    DI.resolve(FsBootstrapper).bootstrap();
     await DI.resolve(Configuration);
     await DI.resolve(fsService);
     await DI.resolve(Controllers);

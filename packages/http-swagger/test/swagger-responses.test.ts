@@ -5,7 +5,7 @@ import { Configuration } from '@spinajs/configuration';
 import { Controllers, HttpServer } from '@spinajs/http';
 import { TestConfiguration, req } from './common.js';
 import '../src/index.js';
-import { FsBootsrapper, fsService } from '@spinajs/fs';
+import { FsBootstrapper, fsService } from '@spinajs/fs';
 
 interface JsonNode {
   [key: string]: JsonNode;
@@ -20,7 +20,7 @@ describe('Swagger error response components', function () {
     DI.clearCache();
     DI.register(TestConfiguration).as(Configuration);
 
-    const bootstrapper = DI.resolve(FsBootsrapper);
+    const bootstrapper = DI.resolve(FsBootstrapper);
     bootstrapper.bootstrap();
     await DI.resolve(Configuration);
     await DI.resolve(fsService);

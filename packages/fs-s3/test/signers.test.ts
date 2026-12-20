@@ -4,7 +4,7 @@ import { expect } from 'chai';
 import { DateTime } from 'luxon';
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
-import { fs, FsBootsrapper, fsService } from '@spinajs/fs';
+import { fs, FsBootstrapper, fsService } from '@spinajs/fs';
 // The integration suite boots the providers, whose @Logger needs a Log implementation registered.
 import '@spinajs/log';
 import './../src/index.js';
@@ -149,7 +149,7 @@ describe('URL signing – integration tests (fsS3)', function () {
   this.timeout(65000);
 
   before(async () => {
-    const bootstrapper = DI.resolve(FsBootsrapper);
+    const bootstrapper = DI.resolve(FsBootstrapper);
     bootstrapper.bootstrap();
 
     // Shared with fs-s3.test.ts on purpose – see the note in common.ts. This used to be
