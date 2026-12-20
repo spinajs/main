@@ -43,6 +43,7 @@ const INDEX_VALUES = [
   'ENTRA_CONSUMER_TENANT', 'ENTRA_ORGANIZATIONS', 'ENTRA_ORGANIZATIONS_ISSUER', 'keyIssuerAllows', 'resolveDiscovery', 'resolveTenantIssuer',
   'AUTHN_OIDC_DIRECTORY_CONSENTED', 'ENTRA_ADMIN_CONSENT_ROLES', 'entraAdminConsentEndpoint', 'entraTenantEndpoint', 'isEntraDirectoryAdmin',
   'CapturedTokenSet', 'OFFLINE_ACCESS', 'clientAuth', 'entraResourceOf', 'offlineScopeOf', 'optionalMembers',
+  'PROVIDER_TOKEN_KEEP_ORDER', 'ProviderTokenKeeper', 'ProviderTokenLoginHook', 'missingScopes', 'normaliseScopes', 'widensOnRefresh',
 ].sort();
 
 const secret: OidcSecretRef = { secret: 'env://OIDC_CORP_SECRET' };

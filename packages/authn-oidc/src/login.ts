@@ -1,7 +1,7 @@
 import type { Log } from '@spinajs/log';
 import { _is_string, _max_length, _try_check_arg, escapeHtml } from '@spinajs/util';
 import { AUTHN_FAILURE_BODY } from '@spinajs/authn/contracts';
-import type { AuthenticationResult, AuthnContext, AuthnService, Credentials, IdentityLinkStore, SessionHandle, SessionIssuer } from '@spinajs/authn/contracts';
+import type { AuthenticationResult, AuthnContext, AuthnService, Credentials, IdentityLinkStore, IdentityRef, SessionHandle, SessionIssuer } from '@spinajs/authn/contracts';
 
 import type { OidcAppPath } from './contracts.js';
 import { clearFlowCookie, decodeFlow, flowCookie, flowCookieName, flowSecrets, sessionBindingOf } from './flow/cookie.js';
@@ -10,6 +10,7 @@ import type { FlowCookie, OidcFlow } from './flow/cookie.js';
 import { OIDC_ID_TOKEN_KEY } from './id-token-key.js';
 import type { OidcCallbackQuery, OidcTokenCapture } from './provider.js';
 import type { OidcCallbackPayload, OidcStrategy } from './strategy.js';
+import type { ProviderTokenKeeper } from './tokens/keeper.js';
 
 /** What the HTTP layer knows about the request. */
 export interface OidcRequest {
@@ -67,6 +68,8 @@ export interface OidcLoginDeps {
   readonly linker?: OidcAccountLinks | null;
   /** Finds the link a DELETE names by provider. */
   readonly links?: IdentityLinkStore | null;
+  /** Keeps the token set of a provider with `access` after a login, a link and a re-authentication. */
+  readonly tokens?: ProviderTokenKeeper | null;
 }
 
 /** An answer without a body that says nothing about why: the link routes' refusals. */
@@ -125,17 +128,20 @@ export class OidcLogin {
     const credentials: Credentials = { kind: 'external', provider: strategy.name, payload: payload as unknown as Record<string, unknown> };
     const mode = decodeFlow(flow)?.m;
     if (mode === 'link') {
-      return this.linkCallback(strategy, credentials, req);
+      return this.linkCallback(strategy, credentials, capture, req);
     }
     if (mode === 'reauth') {
       return this.reauthCallback(strategy, credentials, capture, req);
     }
     let result: AuthenticationResult;
+    const release = this.holdTokens(strategy, capture, flow);
     try {
       result = await this.d.service.authenticate(credentials, { ...req.ctx, purpose: 'login' });
     } catch (err) {
       this.d.log?.error({ provider, errorName: errorName(err) }, 'authn-oidc: the login with provider ${provider} failed unexpectedly: ${errorName}');
       return this.failure(req);
+    } finally {
+      release();
     }
     if (result.status === 'failure') return this.failure(req, result.retryAfterSeconds);
 
@@ -145,6 +151,7 @@ export class OidcLogin {
       return this.failure(req);
     }
     await this.keepIdToken(handle, capture);
+    await this.keepLoginTokens(result, handle, strategy, capture, req.ctx);
     const returnTo = decodeFlow(flow)?.r ?? this.d.redirects.success;
     return this.moveOn(req, returnTo, [clearFlowCookie(this.d.env), this.d.sessionCookie(handle)]);
   }
@@ -156,6 +163,28 @@ export class OidcLogin {
       await this.d.sessions.set(handle, OIDC_ID_TOKEN_KEY.name, capture.idToken);
     } catch (err) {
       this.d.log?.warn({ errorName: errorName(err) }, 'authn-oidc: the ID token could not be kept in the session: ${errorName}');
+    }
+  }
+
+  /** Lets ProviderTokenLoginHook find the capture while the service runs the login. */
+  protected holdTokens(strategy: OidcStrategy, capture: OidcTokenCapture, flow: string): () => void {
+    return this.d.tokens?.hold(strategy.provider.name, capture, flow) ?? (() => undefined);
+  }
+
+  /** ProviderTokenLoginHook kept the set unless no hook ran (a service without a hooks runner). */
+  protected async keepLoginTokens(result: Exclude<AuthenticationResult, { status: 'failure' }>, handle: SessionHandle, strategy: OidcStrategy, capture: OidcTokenCapture, ctx: AuthnContext): Promise<void> {
+    if (!capture.tokens || !this.d.tokens) return;
+    // v4's mfa_required carries only the pending handle: the identity is the pending session's.
+    const identity = result.status === 'success' ? result.identity : await this.holderOf(handle);
+    if (identity) await this.d.tokens.keep(identity, strategy.provider, capture, ctx, 'login');
+  }
+
+  /** The identity of a session the flow issued or used; null when it cannot be read, and the flow succeeds without its tokens. */
+  protected async holderOf(handle: SessionHandle): Promise<IdentityRef | null> {
+    try {
+      return (await this.d.sessions.restore(handle.id))?.identity ?? null;
+    } catch {
+      return null;
     }
   }
 
@@ -197,6 +226,8 @@ export class OidcLogin {
     }
     // The reissued session carries the login's ID token over; the newer one is the better id_token_hint.
     await this.keepIdToken(next, capture);
+    const holder = this.d.tokens ? await this.holderOf(next) : null;
+    if (holder) await this.d.tokens?.keep(holder, strategy.provider, capture, ctx, 'reauth');
     return this.moveOn(req, flow.r ?? this.d.redirects.success, [clearFlowCookie(this.d.env), this.d.sessionCookie(next)]);
   }
 
@@ -230,7 +261,7 @@ export class OidcLogin {
   }
 
   /** A link flow's callback: the same session must come back, then the link service decides (fresh auth, A19). */
-  protected async linkCallback(strategy: OidcStrategy, credentials: Credentials, req: OidcRequest): Promise<OidcAnswer> {
+  protected async linkCallback(strategy: OidcStrategy, credentials: Credentials, capture: OidcTokenCapture, req: OidcRequest): Promise<OidcAnswer> {
     const session = req.session;
     const hop = this.sessionHop(strategy, decodeFlow((credentials as { payload?: { flow?: unknown } }).payload?.flow), req, Boolean(this.d.linker));
     if (hop) return hop;
@@ -244,6 +275,8 @@ export class OidcLogin {
       this.d.log?.warn({ strategy: strategy.name, errorName: errorName(err) }, 'authn-oidc: linking with ${strategy} failed: ${errorName}');
       return this.failure(req);
     }
+    const holder = this.d.tokens ? await this.holderOf(session) : null;
+    if (holder) await this.d.tokens?.keep(holder, strategy.provider, capture, ctx, 'link');
     return this.moveOn(req, this.d.redirects.success, [clearFlowCookie(this.d.env)]);
   }
 

@@ -9,6 +9,7 @@ import type { OidcFlow } from './flow/cookie.js';
 import type { OidcCallbackQuery, OidcProvider, OidcTokenCapture } from './provider.js';
 import { isPlainObject } from './support.js';
 import { admitsTenantOf } from './tenants.js';
+import type { ProviderTokenKeeper } from './tokens/keeper.js';
 
 /** What the callback route passes as `Credentials.payload` of kind 'external'. */
 export interface OidcCallbackPayload {
@@ -28,6 +29,8 @@ export interface OidcStrategyDeps {
   readonly linking?: { readonly jit: boolean; readonly byVerifiedEmail: boolean };
   /** K1: asked for every provider with directory tenants (OidcProviderOptions.directoryTenants); without it such a provider refuses. */
   readonly tenants?: OidcIssuerTenants | null;
+  /** Gets the token set back to the callback's own capture when the strategy filled a hook's copy of it. */
+  readonly tokens?: Pick<ProviderTokenKeeper, 'adopt'> | null;
 }
 
 const QUERY_KEYS = ['code', 'state', 'iss', 'error'] as const;
@@ -96,6 +99,7 @@ export class OidcStrategy extends AuthenticationStrategy {
     try {
       external = await this.deps.provider.complete(input.flow, input.query, ctx.now, input.capture);
       if (!(await this.admitsTenant(external))) return FAILED;
+      this.adoptCapture(input);
     } catch {
       return FAILED;
     }
@@ -125,22 +129,27 @@ export class OidcStrategy extends AuthenticationStrategy {
     if (input === null || input.flow === null || input.flow.m !== 'link' || input.flow.h !== sessionHash) {
       throw new AuthenticationFailed('authn-oidc: not a link callback of this session');
     }
-    const external = await this.deps.provider.complete(input.flow, input.query, ctx.now);
+    const external = await this.deps.provider.complete(input.flow, input.query, ctx.now, input.capture);
     if (!(await this.admitsTenant(external))) throw new AuthenticationFailed('authn-oidc: the directory tenant is not admitted');
     return external;
   }
 
-  protected callbackOf(c: Credentials): { flow: OidcFlow | null; query: OidcCallbackQuery; capture?: OidcTokenCapture } | null {
+  protected callbackOf(c: Credentials): { flow: OidcFlow | null; query: OidcCallbackQuery; capture?: OidcTokenCapture; raw?: string } | null {
     try {
       if (!this.accepts(c)) return null;
       const payload = (c as { payload?: unknown }).payload;
       if (!isPlainObject(payload)) return null;
       const query = queryOf(payload.query);
       if (query === null) return null;
-      return { flow: decodeFlow(payload.flow), query, ...(isPlainObject(payload.capture) ? { capture: payload.capture } : {}) };
+      return { flow: decodeFlow(payload.flow), query, ...(isPlainObject(payload.capture) ? { capture: payload.capture } : {}), ...(typeof payload.flow === 'string' ? { raw: payload.flow } : {}) };
     } catch {
       return null;
     }
+  }
+
+  /** With an `authn.login` hook the payload is a copy (hookCopy): the token set its capture got goes back to the callback's own. */
+  protected adoptCapture(input: { readonly capture?: OidcTokenCapture; readonly raw?: string }): void {
+    if (input.capture && input.raw !== undefined) this.deps.tokens?.adopt(input.raw, input.capture);
   }
 
   protected admitsTenant(external: OidcExternalSubject): Promise<boolean> {

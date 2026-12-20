@@ -8,6 +8,7 @@ import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { AUTHN_CONFIGURATION_SCHEMA, AuthnEventListener, AuthnService, AuthnThrottle, DefaultAuthnService, DEFAULT_THROTTLE_PARAMS, IdentityLinkStore, IdentityStore, MemoryAuthnThrottle, MemoryNonceStore, MfaStep, NonceStore, PrincipalFactory, SessionIssuer } from '@spinajs/authn';
 import type { IdentityRef, SessionHandle } from '@spinajs/authn';
 import { FakeIdentityStore, FakeMfaStep, MemoryLinkStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory } from '@spinajs/authn-testing';
+import { DefaultHooks, Hooks } from '@spinajs/hooks';
 import { BackchannelForm } from '../src/dto.js';
 
 import { encodeFlow } from '../src/flow/cookie.js';
@@ -95,6 +96,8 @@ async function world(): Promise<World> {
   bind(child, OidcHttpClient, 'KitIdp', idp);
   bind(child, NonceStore, 'KitNonces', nonces);
   registerOidcStrategies(['corp'], child);
+  // The package registers ProviderTokenLoginHook, so every login runs the hooks of this container's runner.
+  child.register(DefaultHooks).as(Hooks);
   child.register(DefaultAuthnService).as(AuthnService);
   const service = await child.resolve(AuthnService);
   const providers = await child.resolve(OidcProviders);

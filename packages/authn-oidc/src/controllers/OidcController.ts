@@ -32,6 +32,7 @@ import type { OidcConnection } from '../args.js';
 // Registers the RP-initiated logout extension and the oidc:<name> strategies: the controller scan imports this file, and an app may never import the package entry.
 import '../logout-extension.js';
 import '../bootstrap.js';
+import '../tokens/login-hook.js';
 
 export { OidcResponse };
 
@@ -340,6 +341,7 @@ export class OidcController extends BaseController {
       callbackPath: (p) => `/${ROUTE_PREFIX}/${encodeURIComponent(p)}/callback`,
       linker: this.Linker ?? null,
       links: this.Links ?? null,
+      tokens: providers.tokenKeeper,
       log: { warn: (...args: unknown[]) => this.Log?.warn(...(args as Parameters<Log['warn']>)), error: (...args: unknown[]) => this.Log?.error(...(args as Parameters<Log['error']>)) },
     });
   }

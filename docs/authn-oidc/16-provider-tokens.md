@@ -12,7 +12,7 @@ A provider with an `access` block asks, at login, for API scopes beyond the logi
 | `scope`, the scopes the provider granted | A user or a tenant policy can grant fewer scopes than were asked for. |
 | The mapped subject (`OidcExternalSubject.subject`) | The tokens belong to that external account, not just to whichever local user is signed in. |
 
-`OidcProvider.complete()` puts these in `OidcTokenCapture.tokens` as a `CapturedTokenSet` (`set`: the `OidcTokenSet`; `subject`). This version keeps the set only in the caller's `capture` object for the length of the callback: nothing writes it to a store yet. `ProviderTokenStore` of `@spinajs/authn` is the port that will keep it ([Provider token store](../authn-orm/08-provider-token-store.md)).
+`OidcProvider.complete()` puts these in `OidcTokenCapture.tokens` as a `CapturedTokenSet` (`set`: the `OidcTokenSet`; `subject`). `ProviderTokenKeeper` then saves the set in `ProviderTokenStore` of `@spinajs/authn` ([Provider token store](../authn-orm/08-provider-token-store.md)), one row per identity and provider, and removes it from the capture.
 
 A `CapturedTokenSet` never prints. `JSON.stringify` gives `{ "redacted": true }` and `util.inspect` gives `CapturedTokenSet [redacted]`, so a logged capture object shows no token. The login puts no part of the set in the session, a cookie or an answer.
 
@@ -68,6 +68,58 @@ export default { authn: { oidc } };
 - `buildOidcOptions()` refuses an `access.scopes` that is not a list.
 - `buildOidcOptions()` refuses an `entra` provider whose `access` names scopes of more than one resource. An Entra access token is for one resource, so such a block could never be refreshed in one request. `entraResourceOf(scope)` gives a scope's resource. A bare permission such as `Files.ReadWrite` belongs to `https://graph.microsoft.com`. `https://graph.microsoft.com/Mail.Send` belongs to the same resource. `api://<app id>/orders.read` belongs to `api://<app id>`. `openid`, `profile`, `email` and `offline_access` belong to no resource.
 
+## When a set is kept
+
+| Flow | Kept for | Event `data.grant` |
+| --- | --- | --- |
+| A login that succeeds | the identity that signed in | `login` |
+| A login that answers `mfa_required` | the identity of the pending session | `login` |
+| A link (`POST /auth/oidc/:provider/link`) that succeeds | the identity of the linking session | `link` |
+| A re-authentication (`GET /auth/oidc/:provider/reauth`) that succeeds | the identity of the session | `reauth` |
+
+Nothing is kept for:
+
+- a login a `before` hook of `authn.login.identified` refused;
+- a login the core refused after identifying the user: a blocked identity, a refusing `authn.session.start` hook, any other failure;
+- an identity whose `type` is not `user`, such as the `signup` identity of a code sign-up's pending session, or one the `IdentityStore` does not know or reports deleted;
+- an admin consent flow and its proof: they capture no token set;
+- a provider without an `access` block.
+
+Each kept set publishes one `provider-token.store` event. Its `data` holds `provider` (the `authn.oidc.providers` key), `grant` and `scopes`. It never holds a token.
+
+```json
+{ "type": "provider-token.store", "outcome": "success", "identity": { "type": "user", "id": "42" }, "data": { "provider": "m365", "grant": "login", "scopes": ["openid", "Files.ReadWrite", "offline_access"] } }
+```
+
+### The order of `after` hooks
+
+`ProviderTokenLoginHook` saves the login's set in its `after` hook on `authn.login.identified`. Its `order` is `PROVIDER_TOKEN_KEEP_ORDER` (1000). Hooks run in descending `order` in the `after` phase, so it runs before every `after` hook of a lower `order`, such as one of the default `order` 0. Such a hook can read the fresh set:
+
+```ts sample
+import { ProviderTokenStore } from '@spinajs/authn';
+import { ActionHook } from '@spinajs/hooks';
+import type { ActionPattern, AfterContext } from '@spinajs/hooks';
+
+export class GroupSyncHook extends ActionHook<'authn.login.identified'> {
+  public readonly actions: readonly ActionPattern[] = ['authn.login.identified'];
+
+  constructor(private readonly tokens: ProviderTokenStore) {
+    super();
+  }
+
+  public async after(ctx: AfterContext<'authn.login.identified'>): Promise<void> {
+    if (ctx.output.status !== 'success') return;
+    const row = await this.tokens.get(ctx.input.identity, 'm365');
+    if (row?.accessToken) {
+      // Call the provider's API with row.accessToken.
+    }
+  }
+}
+```
+
+The hook registers itself when the app imports `@spinajs/authn-oidc` or its controllers. `OidcLogin.callback` still saves the set after the login when no hook ran, so a service without a hooks runner keeps it too, without this ordering.
+
+## Important behaviour
 ## Important behaviour
 
 - **An admin consent proof asks for and captures nothing of `access`.** Leg 2 of an admin consent (`mode: 'admin-consent-proof'`) only proves an administrator's role. It asks for `openid profile` alone, ignores `extraScopes` and `consent`, and `complete()` leaves `capture.tokens` unset: those tokens are the administrator's, not the app user's.
@@ -75,7 +127,12 @@ export default { authn: { oidc } };
 - **A malformed refresh token fails the login.** A `refresh_token` that is not a non-empty string of at most 16384 characters fails the token exchange. A malformed `expires_in` is left out. A string of digits counts as a number, since some providers send one.
 - **A generic `issuer` provider with `access` always asks for `offline_access`.** `access` has no member that changes the offline strategy, so an IdP that refuses the `offline_access` scope cannot take an `access` block.
 - **GitHub's `scope` is comma-separated.** GitHub answers `repo,gist` where RFC 6749 uses spaces, so a GitHub capture carries one `scope` entry, `'repo,gist'`. A comma is allowed inside a scope token, so the answer is not split on commas.
-- **Google issues a refresh token on the first consent only.** A later login answers none, so ask with `consent: true` when you need a new one.
+- **Google issues a refresh token on the first consent only.** A later login answers none, so ask with `consent: true` when you need a new one. A login without a refresh token keeps the stored one when the row belongs to the same subject and is not revoked.
+- **One row per identity and provider.** A second account of the same provider linked to the same identity replaces the first account's tokens when it signs in. Provider API calls then go to the account that signed in last.
+- **Scopes as granted.** The row keeps the `scope` the provider answered, split into scope tokens: GitHub's `repo,gist` stays one entry. Entra answers full resource URIs, often lower-cased, and leaves `offline_access` out; `missingScopes(preset, wanted, granted)` compares them after `normaliseScopes`. A provider that answers no `scope` gets the scopes the flow asked for, plus those of the stored row of the same subject.
+- **A store failure does not fail the flow.** The login, link or re-authentication succeeds, and the log says the tokens could not be stored, naming the provider and the error class only.
+- **An audit event a blocking listener refuses removes the set again.** A set without its `provider-token.store` record is not kept, and the log says so.
+- **Boot fails without a store.** A provider with an `access` block and no registered `ProviderTokenStore` fails `OidcProviders` at boot with `InvalidOption` naming `authn.oidc.providers.<name>.access`. Register `DbProviderTokenStore` of `@spinajs/authn-orm`.
 
 ## Related
 
