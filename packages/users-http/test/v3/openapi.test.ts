@@ -2,10 +2,10 @@ import 'mocha';
 import { expect } from 'chai';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { parseFnParamNames } from '@spinajs/http';
+import { FromBody, parseFnParamNames } from '@spinajs/http';
 import type { BaseController } from '@spinajs/http';
 import { OpenApiBuilder } from '@spinajs/http-swagger';
-import { DtoSchemaProvider } from '@spinajs/validation';
+import { DtoSchemaProvider, SchemaProvider } from '@spinajs/validation';
 
 import { Security, UserMetadataController, Users } from '../../src/index.js';
 
@@ -20,6 +20,12 @@ const BODIES: Record<string, { required?: string[]; has: string }> = {
   UserMetadataController_updateMetadata: { required: ['Key', 'Type'], has: 'Value' },
 };
 
+/** Built without the DI container, which injects the schema providers and the body handler. */
+class Builder extends OpenApiBuilder {
+  protected override SchemaProviders: SchemaProvider[] = [new DtoSchemaProvider()];
+  protected override BodyArg: FromBody = new FromBody();
+}
+
 interface Operation {
   operationId: string;
   requestBody?: { content?: Record<string, { schema?: { properties?: Record<string, unknown>; required?: string[] } } | undefined> };
@@ -33,8 +39,7 @@ describe('OpenAPI request bodies of the users-http DTO routes', () => {
   const operations = new Map<string, { path: string; method: string; op: Operation }>();
 
   before(() => {
-    const builder = new OpenApiBuilder({ enabled: true, title: 'users-http', version: '1.0.0' });
-    (builder as unknown as { SchemaProviders: unknown[] }).SchemaProviders = [new DtoSchemaProvider()];
+    const builder = new Builder({ enabled: true, title: 'users-http', version: '1.0.0' });
     for (const c of [Users, Security, UserMetadataController]) {
       const instance = new c() as BaseController;
       // What the Controllers scan does from the source; the runtime names are the same for these handlers.

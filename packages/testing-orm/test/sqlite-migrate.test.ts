@@ -59,7 +59,7 @@ describe('TestDatabase.migrate() on sqlite', function () {
     try {
       // :memory: lives in one connection: the app's Orm has to be the one the tool migrated
       expect(await DI.resolve(Orm)).to.equal(orm);
-      expect(await orm.Connections.get(CONNECTION)!.tableInfo('tdb_sqlite_items')).to.not.equal(null);
+      expect(await orm.Connections.get(CONNECTION)!.schema().tableInfo('tdb_sqlite_items')).to.not.equal(null);
       expect(SEEDED).to.deep.equal(['seeded']);
     } finally {
       await dispose();
@@ -69,7 +69,7 @@ describe('TestDatabase.migrate() on sqlite', function () {
   it('with { seed: false } applies the migrations without their seeds', async () => {
     const { orm, dispose } = await bootSqlite(false);
     try {
-      expect(await orm.Connections.get(CONNECTION)!.tableInfo('tdb_sqlite_items')).to.not.equal(null);
+      expect(await orm.Connections.get(CONNECTION)!.schema().tableInfo('tdb_sqlite_items')).to.not.equal(null);
       expect(SEEDED).to.deep.equal([]);
     } finally {
       await dispose();

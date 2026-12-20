@@ -1,5 +1,5 @@
 import { Configuration, registerConfigurationSchema } from "@spinajs/configuration";
-import { Injectable, Bootstrapper, DI } from "@spinajs/di";
+import { Autoinject, Bootstrapper, Container, DI, Injectable, SyncService, type IContainer } from "@spinajs/di";
 import { Log, setLogContextProvider } from "@spinajs/log-common";
 import { ambientLogContext } from "./trace-context.js";
 import { wirePerfScope } from "./perf.js";
@@ -68,8 +68,32 @@ const unhandledRejection = (rejected: unknown, p: Promise<unknown>) => {
 // register the beforeExit drain twice.
 let beforeExitAttached = false;
 
+// The handlers are shared, so they stay while any container that booted the log is live.
+let processHandlerOwners = 0;
+
+/** Ties the process handlers to the container that booted the log: its dispose() or restore() disposes this. */
+class ProcessHandlerOwner extends SyncService {
+  public resolve(): void {
+    processHandlerOwners++;
+    super.resolve();
+  }
+
+  public async dispose(): Promise<void> {
+    // restore() can put an owner that was already disposed back into the cache
+    if (!this.resolved) return;
+    this.resolved = false;
+    if (--processHandlerOwners === 0) {
+      process.removeListener("uncaughtException", uncaughtExceptionHandler);
+      process.removeListener("unhandledRejection", unhandledRejection);
+    }
+  }
+}
+
 @Injectable(Bootstrapper)
 export class LogBotstrapper extends Bootstrapper {
+  @Autoinject(Container)
+  protected Container!: IContainer;
+
   public bootstrap(): void {
     registerConfigurationSchema(CONFIGURATION_SCHEMA);
 
@@ -104,6 +128,7 @@ export class LogBotstrapper extends Bootstrapper {
 
       process.on("uncaughtException", uncaughtExceptionHandler);
       process.on("unhandledRejection", unhandledRejection);
+      this.Container.resolve(ProcessHandlerOwner);
     }
   }
 }

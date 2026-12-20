@@ -85,7 +85,7 @@ async function holdsTable(trail: TrailConfig, connection: string): Promise<boole
   // An archive keeps every source in one table on its own connection; a source that wrote nothing reads as empty.
   if (trail.archiveConnection !== undefined) return true;
   // A missing table answers null; an unreachable connection throws, so the read fails instead of coming back partial.
-  const columns: unknown = await auditConnection(connection).tableInfo(trail.table);
+  const columns: unknown = await auditConnection(connection).schema().tableInfo(trail.table);
   return Array.isArray(columns) && columns.length > 0;
 }
 

@@ -79,7 +79,7 @@ export async function checkBilling(loggedHead: { toSeq: number; hash: string }):
 }
 ```
 
-`verify(source?, pinned?)` walks the seal chain of the trail's table on `source` (default the trail's connection; for an archive, the archive connection, where `source` does not narrow the chain) and stops at the first seal or event that does not match. A table trail sealed on several connections is verified one connection per call; `spinajs audit:verify` without `--source` calls it for each. It refuses to run inside an open transaction.
+`verify(source?, pinned?)` walks the seal chain of the trail's table on `source` (default the trail's connection; for an archive, the archive connection, where `source` does not narrow the chain) and stops at the first seal or event that does not match. A table trail sealed on several connections is verified one connection per call; `verifyEach()` verifies every connection that holds the trail's table, the trail's own first, and yields `{ connection, report }` for each (`connection` undefined for the trail's own; it takes no pinned head, which belongs to one chain). `spinajs audit:verify` without `--source` calls `verify` for each. It refuses to run inside an open transaction.
 
 | Report field | Meaning |
 | --- | --- |
@@ -122,6 +122,8 @@ The sealing window is twice `settleSeconds` rounded up to the seal period, plus 
 An `erasure` event explains a blanked payload of its subject at or before its `at` only where it can be vouched for: inside a seal that verified (and that covers it), or in the unsealed tail while it is younger than the sealing window. A forged erasure record that got sealed proves nothing against someone who can write the trail table: they can append the record and let the sealer seal it, a keyed sealer included. Against such a writer only the head hash shipped out of the database helps, pinned before the blanking.
 
 The erasure record of `forgetDataSubject` (subject type `data_subject`, [Data subjects](11-data-subjects.md#forgetting-a-person)) explains, on the same terms, every blanked payload whose `data_subject` equals its own, byte for byte, at or before its `at`. It explains no other person's rows, and a row without a data subject only through an erasure record of its subject.
+
+Both kinds explain only the rows their `forget` could blank. With `@spinajs/tenancy-orm` installed, a record written inside a tenant (its `tenant` column is `acme`) explains the rows of `acme`; a blanked `globex` row of the same subject or person stays in `unexplainedRedactions`. A record without a tenant, or written across tenants (`'*'`), explains the rows of every tenant. Without `@spinajs/tenancy-orm`, `forget` inside a tenant scope blanks the rows of every tenant but records the erasure in that tenant, so `verify` reports the other tenants' blanked rows: run `forget` there with no tenant scope.
 
 A **pinned head** is a seal end and hash kept outside the database, for example the sealer's log line. The walk must meet a seal ending at its `toSeq` with that hash, else `chain`. It protects the chain up to that seal only: pin the latest logged head.
 

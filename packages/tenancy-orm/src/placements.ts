@@ -5,10 +5,11 @@ import type { Class } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { ConnectionRouter, InsertQueryBuilder, Orm, QueryMiddleware, UpdateQueryBuilder, extractModelDescriptor } from '@spinajs/orm';
 import type { IDriverOptions, IPoolOptions, ModelBase, OrmDriver, QueryBuilder } from '@spinajs/orm';
-import { TenantMismatch, TenantRequired, TenantUnavailable, tenantRegistry, tenantScope } from '@spinajs/tenancy';
+import { TenantMismatch, TenantRequired, tenantRegistry, tenantScope } from '@spinajs/tenancy';
 import type { TenantScope } from '@spinajs/tenancy';
 
 import { assertTenantSchemaOpen } from './lifecycle/open-check.js';
+import { requireRow } from './lifecycle/record.js';
 import { assertPlacementCurrent } from './lifecycle/pending.js';
 import { askSchemaDriver, readPlacedColumns, requirePlacedTablesOf, isolationSchemasOf } from './placed-read.js';
 import { TENANCY_ORM_DEFAULTS } from './schema.js';
@@ -92,7 +93,7 @@ export class TenantConnectionRouter extends ConnectionRouter {
 
     const name = placementName(own.Options.Name, scope.tenant.id);
     // BET7-I-R2: a transaction the caller opened on the base connection does not cover a statement that runs on the tenant's
-    if (own.CurrentTransaction !== undefined) {
+    if (own.Transactions.Current !== undefined) {
       throw new InvalidOperation(
         `tenancy-orm: a transaction is open on connection ${own.Options.Name}, and inside tenant "${scope.tenant.id}" its statements run on ${name}: they would commit apart. Open the transaction inside the tenant scope (Model.transaction(), ormConnection(name).transaction())`,
       );
@@ -191,18 +192,19 @@ export class TenantConnectionRouter extends ConnectionRouter {
 
   private async withTenantSchema(current: IDriverOptions, opening: PlacementOpening): Promise<IDriverOptions> {
     const { tenant, shared, base, own } = opening;
-    const record = await (await tenantRegistry()).get(tenant);
-    if (!record) throw new TenantUnavailable('unknown', `tenancy-orm: no tenant "${tenant}"`);
-    if (record.placement === undefined) {
+    // Past the registry cache: the checks below must see a state, mark or migration change made since the last open.
+    const row = await requireRow(tenant);
+    const placement = row.toRecord().placement;
+    if (placement === undefined) {
       throw new InvalidOperation(`tenancy-orm: tenant "${tenant}" has no placement, so the connection of its schema cannot be opened; provision the tenant's schema first`);
     }
 
-    const schema = record.placement.schema;
+    const schema = placement.schema;
     if (shared.includes(schema)) {
       throw new InvalidOperation(`tenancy-orm: the schema "${schema}" of tenant "${tenant}" is a shared schema of connection ${base}, so it holds no table of its own; give the tenant a schema of its own`);
     }
     // a connection skips a schema of its lookup list that does not exist, and the tenant would run on the shared ones alone
-    if (!(await own.schemaExists(schema))) {
+    if (!(await own.schema().schemaExists(schema))) {
       throw new InvalidOperation(`tenancy-orm: the schema "${schema}" of tenant "${tenant}" does not exist, so the connection of its schema cannot be opened; provision the tenant's schema first`);
     }
 
@@ -210,9 +212,10 @@ export class TenantConnectionRouter extends ConnectionRouter {
     const orm = DI.get(Orm);
     if (orm) {
       const bases = new Set([base]);
-      await assertTenantSchemaOpen(orm, bases, tenant, schema);
-      await assertPlacementCurrent(orm, bases, tenant);
-      requirePlacedTablesOf(orm, base, schema, await own.tablesIn(schema));
+      const tables = await own.schema().tablesIn(schema);
+      await assertTenantSchemaOpen(orm, own, row, schema, tables);
+      await assertPlacementCurrent(orm, bases, row);
+      requirePlacedTablesOf(orm, base, schema, tables);
       // known columns serve the tenant; a refresh running meanwhile reads another schema and may fail there
       if (!this.columnsKnown(orm)) await this.readColumns(orm, schema);
     }

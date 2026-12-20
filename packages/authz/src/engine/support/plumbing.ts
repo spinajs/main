@@ -4,6 +4,8 @@ import { validDate } from '../vote.js';
 import { bornOf, epoch } from '../cache/generation.js';
 import { newNested, scopeMap } from './misc.js';
 
+export { logAt } from './log.js';
+
 export function newRun(engine: Engine, sync: boolean, scope: RequestScope | undefined): Run {
   return topRun(engine, sync, scopeMap(scope), now(engine), 0);
 }
@@ -18,12 +20,4 @@ export function now(engine: Engine): Date {
   const now = validDate(engine.clock());
   if (!now) throw new AuthzConfigError(`${engine.where}: the clock returned an invalid date`);
   return now;
-}
-
-export function logAt(engine: Engine, level: 'error' | 'warn' | 'debug', fields: Record<string, unknown>, template: string): void {
-  try {
-    engine.log[level]({ domain: engine.domain, ...fields }, template);
-  } catch {
-    // a broken logger must not change a decision
-  }
 }

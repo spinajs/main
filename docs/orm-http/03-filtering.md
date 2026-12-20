@@ -21,12 +21,12 @@ Reading a request:
 Applying:
 
 1. `query.filter(filters, op?, columns?)` returns the builder unchanged for `undefined`, `null` or `[]`.
-2. More than 100 top-level entries throw `InvalidArgument` (`400`).
+2. More than 100 entries (`MAX_FILTERS`), conditions and groups counted at every depth, throw `InvalidArgument` (`400`).
 3. `columns` defaults to the model's `filterColumns()`.
 4. Inside one `andWhere(function () { ... })` group, each entry is checked (object, `Column`, known `Operator`, filterable column, operator allowed; a failed check throws `InvalidArgument`) and applied with `andWhere` (op `and` or absent) or `orWhere` (op `or`). Under op `or`, an `in`, `nin`, `in-set`, `nin-set`, `exists` or `n-exists` entry is one bracketed condition: `Age > 18 OR Role in [admin, owner]` compiles to `` ( `Age` > ? OR ( `Role` IN (?,?) ) ) ``.
-5. A nested group `{ op, filters }` becomes one bracketed condition with its own operator.
+5. A nested group `{ op, filters }` becomes one bracketed condition with its own operator; with `not: true` it becomes `NOT ( … )`.
 6. A column with a custom `query` calls it instead of the built-in operator, as one bracketed condition joined like any other entry; see [Custom filter columns](07-custom-filter-columns.md).
-7. A relation column (`Author.Name`) at a level ANDed with everything is applied on the query itself, outside the group, so `populate()` loads the relation. Under an `or` level with other entries it is an `EXISTS` over the relation inside the group, and nothing is populated: `Age > 18 OR Author.Name = x` compiles to `( Age > ? OR ( author_id IS NOT NULL AND EXISTS ( SELECT * FROM authors AS authors_exists WHERE authors_exists.Name = ? AND authors_exists.Id = books.author_id ) ) )`. An aggregate column is applied on the query itself so `HAVING` works; under an `or` level with other entries it throws `InvalidArgument`.
+7. A relation column (`Author.Name`) at a level ANDed with everything is applied on the query itself, outside the group, so `populate()` loads the relation. Under an `or` level with other entries it is an `EXISTS` over the relation inside the group, and nothing is populated: `Age > 18 OR Author.Name = x` compiles to `( Age > ? OR ( author_id IS NOT NULL AND EXISTS ( SELECT * FROM authors AS authors_exists WHERE authors_exists.Name = ? AND authors_exists.Id = books.author_id ) ) )`. An aggregate column is applied on the query itself so `HAVING` works; under an `or` level with other entries it throws `InvalidArgument`. With `nlike`, `nb-like`, `ne-like`, `empty` or `nempty`, or inside a negated group, a relation column is an `EXISTS` at every level, an ANDed one too, and nothing is populated; see [Negated groups](#negated-groups).
 
 ```mermaid
 sequenceDiagram
@@ -54,6 +54,7 @@ sequenceDiagram
 | `@Filterable({ operators, query?, aggregate?, value? })` | Model property | `IFilterableOptions`: the same three, and `value`, the JSON schema of one filter value | As above; `value` replaces the value type read from the column. |
 | `@Filterable(Model)` | Model property | a model class | Copies that model's filterable columns as `<property>.<column>`. |
 | `@Filter(ModelOrColumns)` | Route method parameter | a model class, or `IColumnFilter[]` | Reads, parses and validates an `IFilterRequest`. |
+| `@FilterGroupDepth(depth)` | Model class | `depth`: 1 to `MAX_FILTER_GROUP_DEPTH` (4) | Lets the model's filter schema nest groups `depth` levels deep instead of one. |
 
 ### Operators
 
@@ -65,6 +66,11 @@ sequenceDiagram
 | `like` | `LIKE '%value%' ESCAPE '~'`: values containing it | non-empty string; `null` throws `InvalidArgument` (`<column> should be string`) |
 | `b-like` | `LIKE '%value' ESCAPE '~'`: values **ending** with it | as `like` |
 | `e-like` | `LIKE 'value%' ESCAPE '~'`: values **beginning** with it | as `like` |
+| `nlike` | `NOT ( … LIKE '%value%' … )`: text that does not contain the value | as `like` |
+| `nb-like` | `NOT ( … LIKE '%value' … )`: text that does not **end** with the value | as `like` |
+| `ne-like` | `NOT ( … LIKE 'value%' … )`: text that does not **begin** with the value | as `like` |
+| `empty` | `IS NULL OR = ''`: null or empty text | none |
+| `nempty` | `IS NOT NULL AND != ''`: text that is neither null nor empty | none |
 | `regexp` | `REGEXP ?` | as `like` |
 | `between` / `notbetween` | `BETWEEN ? AND ?` / `NOT BETWEEN ? AND ?`, bounds converted like an `eq` value | array of exactly 2 values `[from, to]`, neither `null` |
 | `in` / `nin` | `IN (...)` / `NOT IN (...)` | array, at least 1 value; a `nin` list holding `null` is answered 400 by the filter schema; from code, `.filter()` throws `InvalidArgument` |
@@ -72,7 +78,7 @@ sequenceDiagram
 | `isnull` / `notnull` | `IS NULL` / `IS NOT NULL` | none |
 | `exists` / `n-exists` | `whereExist(column)` / `whereNotExists(column)` on a relation | none |
 
-A failed value check throws `InvalidArgument` (`400`). These checks run in `.filter()`; `@Filter()` checks the value earlier and closer, see [Value schema](#value-schema). First, on every column, plain or custom, an operator other than `isnull`, `notnull`, `exists` and `n-exists` without a `Value` (no key, or `undefined`) throws `Operator '<op>' for column '<column>' requires a value, got: undefined` (code `VALUE_REQUIRED`).
+A failed value check throws `InvalidArgument` (`400`). These checks run in `.filter()`; `@Filter()` checks the value earlier and closer, see [Value schema](#value-schema). First, on every column, plain or custom, an operator other than `isnull`, `notnull`, `exists`, `n-exists`, `empty` and `nempty` without a `Value` (no key, or `undefined`) throws `Operator '<op>' for column '<column>' requires a value, got: undefined` (code `VALUE_REQUIRED`).
 
 The value of `like`, `b-like` and `e-like` is matched literally: `%` and `_` (and `[` on MSSQL) in it match only themselves, and on MySQL and PostgreSQL a backslash is no longer an escape. A client searching for `%` gets the rows containing a `%`, not every row. Case sensitivity stays the database's: SQLite, MySQL with a `_ci` collation and MSSQL with a `CI` collation ignore case, PostgreSQL does not.
 
@@ -80,7 +86,28 @@ The names `b-like` and `e-like` read backwards: `b-like` is "ends with", `e-like
 
 The value of `like`, `b-like` and `e-like` is matched literally: `%` and `_` (and `[` on MSSQL) in it match only themselves, and on MySQL and PostgreSQL a backslash is no longer an escape. A client searching for `%` gets the rows containing a `%`, not every row. Case sensitivity stays the database's: SQLite, MySQL with a `_ci` collation and MSSQL with a `CI` collation ignore case, PostgreSQL does not.
 
-The names `b-like` and `e-like` read backwards: `b-like` is "ends with", `e-like` is "begins with". Existing clients depend on that meaning, so it stays.
+The names `b-like` and `e-like` read backwards: `b-like` is "ends with", `e-like` is "begins with". Existing clients depend on that meaning, so it stays. The negated forms keep the same prefixes: `nb-like` is "does not end with", `ne-like` "does not begin with".
+
+On a column of the model's own table, a row whose column is null matches neither `like` nor `nlike`: SQL compares null with nothing, so `NOT ( null LIKE … )` is not true either. To keep such rows, put the negated operator and `empty` (or `isnull`) in an `or` group. On a relation column it is the other way round: `Author.Name nlike x` compiles to `NOT ( author_id IS NOT NULL AND EXISTS ( … Name LIKE ? … ) )` and keeps the rows without an author and the rows whose author's name is null. `empty` and `nempty` on a relation column need a related row: a row without one matches neither.
+
+### Negated groups
+
+A group with `"not": true` keeps the rows its conditions do not match. It is ANDed or ORed with the entries beside it like any other group.
+
+```json
+{ "filters": [ { "Column": "Amount", "Operator": "gte", "Value": 100 },
+               { "not": true, "op": "or", "filters": [ { "Column": "Status", "Operator": "eq", "Value": "paid" },
+                                                       { "Column": "Note", "Operator": "empty" } ] } ] }
+```
+
+An aggregate column cannot sit inside a negated group: it is applied on the whole query, which would drop the negation, so `.filter()` throws `InvalidArgument`. A relation column (`Author.Name`) inside a negated group is an `EXISTS` over the relation inside the `NOT ( … )`, as under an `or` level, and nothing is populated: `{ "not": true, "filters": [ { "Column": "Author.Name", "Operator": "eq", "Value": "acme" } ] }` compiles to `NOT ( author_id IS NOT NULL AND EXISTS ( … Name = ? … ) )`, so it keeps the rows without an author and the rows whose author's name is null.
+
+Each relation condition is its own `EXISTS`, so on a to-many relation the conditions of one negated group can be met by different related rows. This group drops an author who has a book "a" and another book "e", although no single book has both titles:
+
+```json
+{ "not": true, "filters": [ { "Column": "Books.Title", "Operator": "eq", "Value": "a" },
+                            { "Column": "Books.Title", "Operator": "eq", "Value": "e" } ] }
+```
 
 ### Request shape
 
@@ -99,6 +126,7 @@ The names `b-like` and `e-like` read backwards: `b-like` is "ends with", `e-like
 
 - Field names are capitalised: `Column`, `Operator`, `Value`.
 - `op` is `and` or `or` (`FilterableLogicalOperators`). Anything but `or` means `and`, at every level.
+- A group may carry `"not": true`; see [Negated groups](#negated-groups).
 - In a query string the whole object is JSON: `?filter=%7B%22op%22%3A%22and%22%2C...%7D`.
 
 ### Value schema
@@ -108,10 +136,10 @@ The names `b-like` and `e-like` read backwards: `b-like` is "ends with", `e-like
 | Operators | `Value` |
 | --- | --- |
 | `eq`, `neq`, `gt`, `gte`, `lt`, `lte` | one value of the column's type, required |
-| `like`, `b-like`, `e-like`, `regexp` | a string, whatever the column's type, required |
+| `like`, `b-like`, `e-like`, `nlike`, `nb-like`, `ne-like`, `regexp` | a string, whatever the column's type, required |
 | `in`, `nin`, `in-set`, `nin-set` | an array of at least one value of the column's type, required |
 | `between`, `notbetween` | an array of exactly two values of the column's type, required |
-| `isnull`, `notnull`, `exists`, `n-exists` | none, not checked |
+| `isnull`, `notnull`, `exists`, `n-exists`, `empty`, `nempty` | none, not checked |
 
 The column's type comes from, in this order:
 
@@ -129,7 +157,7 @@ The validator coerces types: `"3"` for an integer column reaches the query as `3
 
 ### The generated schema
 
-`Model.filterSchema()` and `filterSchemaFor(columns, model?)` return, for `Title` (`eq`, `like`) and an integer `Views` (`gt`):
+`Model.filterSchema()` and `filterSchemaFor(columns, model?, maxDepth?)` return, for `Title` (`eq`, `like`) and an integer `Views` (`gt`):
 
 ```json
 {
@@ -155,6 +183,7 @@ The validator coerces types: `"3"` for an integer column reaches the query as `3
             "required": ["filters"],
             "properties": {
               "op": { "type": "string", "enum": ["and", "or"] },
+              "not": { "type": "boolean" },
               "filters": { "type": "array", "items": { "type": "object", "anyOf": ["<the column items above>"], "allOf": ["<the value rules below>"] } }
             }
           }
@@ -173,9 +202,62 @@ The validator coerces types: `"3"` for an integer column reaches the query as `3
 ```
 
 - The `anyOf` items admit a known column with one of its operators. The `allOf` rules check `Value`; `Value` appears only under a `then`, which is what keeps coercion to the matching column.
-- Groups nest one level in the schema. `.filter()` itself walks any depth.
+- Groups nest one level in the schema unless the model has `@FilterGroupDepth(n)`; see [Nested groups](#nested-groups). `.filter()` itself walks any depth.
 - A model with no `@Filterable` column returns `{}` from `filterSchema()` and `[]` from `filterColumns()`.
 - `FILTER_OPERATOR_GROUPS` maps every `FilterableOperators` member to its group.
+
+### Nested groups
+
+A group holds conditions. To let it hold groups of its own, put `@FilterGroupDepth(n)` on the model:
+
+```ts sample
+import { Connection, Model, ModelBase, Primary } from '@spinajs/orm';
+import { FilterGroupDepth, Filterable } from '@spinajs/orm-http';
+
+@FilterGroupDepth(2)
+@Connection('default')
+@Model('orders')
+export class Order extends ModelBase<Order> {
+  @Primary()
+  public Id: number;
+
+  @Filterable(['gte'])
+  public Amount: number;
+
+  @Filterable(['eq'])
+  public Status: string;
+
+  @Filterable(['nlike', 'isnull'])
+  public Note: string;
+}
+```
+
+With depth 2 a client can send "amount at least 60, and either paid or a note without `urgent`, a missing note included":
+
+```json
+{ "filters": [
+  { "Column": "Amount", "Operator": "gte", "Value": 60 },
+  { "op": "or", "filters": [
+    { "Column": "Status", "Operator": "eq", "Value": "paid" },
+    { "op": "or", "filters": [
+      { "Column": "Note", "Operator": "nlike", "Value": "urgent" },
+      { "Column": "Note", "Operator": "isnull" } ] } ] } ] }
+```
+
+| Depth | A request may send |
+| --- | --- |
+| 1 (no decorator) | conditions, and groups of conditions |
+| 2 | groups inside those groups |
+| 3, 4 | one more level each |
+
+- A model without `@FilterGroupDepth` gets exactly the one-level schema.
+- `not` is allowed on a group at every level.
+- The schema is unrolled to the depth, not recursive. `MAX_FILTER_GROUP_DEPTH` (4) is the ceiling. `@FilterGroupDepth` throws for a depth that is not an integer from 1 to 4, and `filterSchemaFor(columns, model, depth)` throws `InvalidOption` for one.
+- A group nested deeper than the model allows answers `400` before the handler runs.
+- `@Filter([...columns])` stays one level. A handler that needs more builds the schema with `filterSchemaFor(columns, undefined, depth)`.
+- The bound is the schema that `@Filter` validates against. `.filter()` and `readList` walk whatever they are handed.
+- An aggregate column is still refused inside a negated group or ORed with other entries, at any depth. A relation column there becomes an `EXISTS`, as at the first level.
+- The OpenAPI document describes the conditions of a filter, not its groups, at any depth.
 
 ## Services and extension points
 
@@ -193,12 +275,30 @@ The operator map is private to `builders.ts`. You cannot add an operator name; g
 - All conditions sit in one `andWhere(...)` group, so they AND with conditions you add yourself.
 - Validation errors from `.filter()` (unknown operator, non-filterable column, more than 100 entries, an array for a single-value operator) are `InvalidArgument` and answer `400`. `@Filter()` rejects most of them earlier, also with a `400`.
 - `.filter()` called from code does not run the value schema: it checks presence, arrays for list and pair operators, a single value for `eq` to `lte`, and strings for the `like` family, not the column type.
-- The schema refuses more than 100 top-level entries (`MAX_FILTERS`), the limit `.filter()` applies: such a request answers `400` from validation, before `.filter()` runs. Neither limits the entries of a nested group.
-- Columns copied with `@Filterable(OtherModel)` (`Author.Name`) populate the relation and AND the condition onto the whole query, or, ORed with other entries, become an `EXISTS` over the relation that populates nothing.
+- The schema refuses more than 100 top-level entries (`MAX_FILTERS`): such a request answers `400` from validation, before `.filter()` runs. `.filter()` counts the conditions and groups at every depth against the same 100, so a request whose groups carry more passes the schema and answers `400` from `.filter()`.
+- Columns copied with `@Filterable(OtherModel)` (`Author.Name`) populate the relation and AND the condition onto the whole query, or, ORed with other entries, inside a negated group or with `nlike`, `nb-like`, `ne-like`, `empty` or `nempty`, become an `EXISTS` over the relation that populates nothing.
 - A column marked aggregate (`@Filterable(ops, null, true)`) lands in `HAVING`, ANDed with the rest of the query. It cannot be ORed with other entries either.
 - `filter()` needs the columns: from `filterColumns()` (bound by the bootstrapper) or from the third argument.
 - `@Filterable` on a property without a column creates a virtual column. It is never selected or written; filter on it with a custom `query`.
-- `like`, `b-like` and `e-like` bind a `LikeLiteral` from `@spinajs/orm`. A custom `query` gets the raw value and does its own escaping; see [Custom filter columns](07-custom-filter-columns.md).
+- `like`, `b-like` and `e-like` and their negations bind a `LikeLiteral` from `@spinajs/orm`. A custom `query` gets the raw value and does its own escaping; see [Custom filter columns](07-custom-filter-columns.md).
+
+## Semantics
+
+- **The like family is literal.** `like`, `b-like`, `e-like`, `nlike`, `nb-like` and `ne-like` escape `%`, `_` and the escape character `~` with `~` and bind the pattern with `ESCAPE '~'`, on every SQL driver; MSSQL also escapes `[`. `like` with the value `%` matches only the rows that contain a percent sign.
+- **A null column matches no comparison.** On a column of the model's own table, SQL's three-valued logic leaves a row whose column is null out of `neq`, `nin`, `like`, `nlike`, `nb-like` and `ne-like` alike. To keep such rows, OR the condition with `isnull` in a group, as below. Inside another group this needs `@FilterGroupDepth(2)` on the model; see [Nested groups](#nested-groups). On a relation column (`Author.Name`), `neq`, `nin` and `like` leave such rows out as well, but `nlike`, `nb-like` and `ne-like` keep them, together with the rows that have no related row; see [Operators](#operators).
+- **`empty` is null or `''`, nothing else.** Text of spaces alone is not empty on SQLite and PostgreSQL. MSSQL, and MySQL with a `PAD SPACE` collation, ignore trailing spaces when they compare text, so there `'   '` equals `''` and matches `empty`.
+- **A filter value takes its column's type.** A float or decimal column takes a decimal value; an integer column refuses a fraction with `400` (see [Value schema](#value-schema)).
+
+"Does not contain `urgent`, a missing note included":
+
+```json
+{ "op": "or", "filters": [ { "Column": "Note", "Operator": "nlike", "Value": "urgent" },
+                           { "Column": "Note", "Operator": "isnull" } ] }
+```
+
+## Limits
+
+- Case sensitivity and accent folding are not operators: text comparison follows the column's collation. A case-insensitive or accent-insensitive search needs a column or collation that compares that way.
 
 ## Best practices
 

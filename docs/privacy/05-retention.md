@@ -92,6 +92,16 @@ Before deleting rows, retention looks at every model with a relation into the de
 Make the key nullable to let the rows go: retention deletes the rows of the expired model only, never the rows that
 reference them.
 
+A key into a column other than the primary key (`SubscriptionNote.SubscriptionEmail` into `Subscription.Email`) is
+matched against the value the deleted row holds when the transaction reads it again (on another connection: when it
+is read again just before that connection's nullify), not the value the run planned with: a reference to an email changed during the run is set to `NULL`, and one to the email it held before is left,
+since that value may belong to another row by then.
+
+Where the connection supports row locks (PostgreSQL, MySQL, SQL Server), the transaction's read of the rows it is about
+to delete locks them (`FOR UPDATE`): a writer that changes such a row waits until the delete commits or rolls back,
+so a value or a `from` column changed after that read cannot slip past the nullify and the delete. A row written after it that references a deleted row is still caught by the check after the delete, which fails the model. On SQLite the transaction's first write locks the
+database, which has the same effect.
+
 ## Refusals and failures
 
 A run refuses before any write, with `PrivacyConfigError`:
@@ -107,6 +117,9 @@ statement tenancy-orm refused) does not stop the others. After the last model th
 its `result.failed` names each failed model with its reason. The rows of a model whose only failure was a listener are
 already written: retention does not write them again, so their history stays until the listener's own store is
 repaired and cleaned (the next run tells it nothing about them).
+
+To run retention by hand, for example after a failed run, use `spinajs privacy:retention` (see
+[CLI commands](07-cli.md#privacyretention)).
 
 ## The schedule
 

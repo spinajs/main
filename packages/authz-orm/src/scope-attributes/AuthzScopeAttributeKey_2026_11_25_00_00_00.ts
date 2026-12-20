@@ -108,7 +108,7 @@ async function versionUnchanged(connection: OrmDriver, version: string): Promise
 async function rebuild(connection: OrmDriver, to: Shape): Promise<void> {
   const schema = connection.schema();
   if (await schema.tableExists(SCOPE_ATTRIBUTE_TABLE)) {
-    const columns = (await connection.tableInfo(SCOPE_ATTRIBUTE_TABLE, connection.Options.Database)).map((c) => c.Name);
+    const columns = (await connection.schema().tableInfo(SCOPE_ATTRIBUTE_TABLE, connection.Options.Database)).map((c) => c.Name);
     if (columns.includes('id') === to.keyed) return;
     const collation = to.keyed ? await exactCollation(connection) : undefined;
     await schema.dropTable(to.building).ifExists();

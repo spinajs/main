@@ -48,7 +48,7 @@ export async function archiveEvents(driver: OrmDriver, table: string, source: st
   if (source.length > AUDIT_SOURCE_WIDTH) throw new AuditConfigError(`audit: source connection name ${JSON.stringify(source)} is longer than ${AUDIT_SOURCE_WIDTH} characters and cannot be archived`);
   if (events.length === 0) return 0;
   // Inside a transaction the caller holds open, the rows commit with it: a savepoint of ours there could interleave with the caller's.
-  if (driver.CurrentTransaction !== undefined) return storeNew(driver, table, source, events);
+  if (driver.Transactions.Current !== undefined) return storeNew(driver, table, source, events);
   for (let attempt = 1; ; attempt += 1) {
     try {
       return await driver.transaction(() => storeNew(driver, table, source, events));

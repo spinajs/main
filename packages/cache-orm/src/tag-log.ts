@@ -26,7 +26,7 @@ export function toTagLogRow(value: unknown): TagLogRow | undefined {
 /** @internal */
 export async function hasTagLog(driver: OrmDriver): Promise<boolean> {
   try {
-    return (await driver.tableInfo(CACHE_TAG_LOG_TABLE)).length > 0;
+    return (await driver.schema().tableInfo(CACHE_TAG_LOG_TABLE)).length > 0;
   } catch {
     return false;
   }

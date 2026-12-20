@@ -3,9 +3,10 @@
 /* eslint-disable prettier/prettier */
 
 import { SqlDropEventQueryCompiler, SqlDropTableQueryCompiler, SqlEventQueryCompiler, SqlOnDuplicateQueryCompiler, SqlIndexQueryCompiler, SqlForeignKeyQueryCompiler, SqlSelectQueryCompiler, SqlUpdateQueryCompiler, SqlDeleteQueryCompiler, SqlInsertQueryCompiler, SqlTableQueryCompiler, SqlColumnQueryCompiler, SqlOrderByQueryCompiler, SqlAlterColumnQueryCompiler, SqlTableCloneQueryCompiler, SqlAlterTableQueryCompiler, SqlLimitQueryCompiler, SqlTableAliasCompiler, SqlTruncateTableQueryCompiler, SqlRawSchemaQueryCompiler, SqlCreateDatabaseQueryCompiler, SqlDropDatabaseQueryCompiler } from './../src/compilers.js';
-import { OrmDriver, IColumnDescriptor, InStatement, RawQueryStatement, BetweenStatement, WhereStatement, ColumnStatement, ColumnMethodStatement, ExistsQueryStatement, ColumnRawStatement, WhereQueryStatement, SelectQueryCompiler, UpdateQueryCompiler, DeleteQueryCompiler, InsertQueryCompiler, TableQueryCompiler, ColumnQueryCompiler, OrderByQueryCompiler, OnDuplicateQueryCompiler, JoinStatement, IndexQueryCompiler, WithRecursiveStatement, ForeignKeyQueryCompiler, GroupByStatement, DateTimeWrapper, DateWrapper, ITransactionContext, ITransactionOptions, AlterColumnQueryCompiler, TableCloneQueryCompiler, AlterTableQueryCompiler, LimitQueryCompiler, TableAliasCompiler, TruncateTableQueryCompiler, DatetimeValueConverter, DropTableCompiler, DefaultValueBuilder, DropEventQueryCompiler, EventQueryCompiler, TimeValueConverter, RawSchemaQueryCompiler, ServerResponseMapper, InsertQueryBuilder, extractModelDescriptor, pkColumns, IdentifierQuoter, LiteralQuoter, InSetStatement, CreateDatabaseCompiler, DropDatabaseCompiler, CreateViewCompiler } from '@spinajs/orm';
+import { CatalogReader, OrmDriver, IColumnDescriptor, InStatement, RawQueryStatement, BetweenStatement, WhereStatement, ColumnStatement, ColumnMethodStatement, ExistsQueryStatement, ColumnRawStatement, WhereQueryStatement, SelectQueryCompiler, UpdateQueryCompiler, DeleteQueryCompiler, InsertQueryCompiler, TableQueryCompiler, ColumnQueryCompiler, OrderByQueryCompiler, OnDuplicateQueryCompiler, JoinStatement, IndexQueryCompiler, WithRecursiveStatement, ForeignKeyQueryCompiler, GroupByStatement, DateTimeWrapper, DateWrapper, ITransactionContext, ITransactionOptions, AlterColumnQueryCompiler, TableCloneQueryCompiler, AlterTableQueryCompiler, LimitQueryCompiler, TableAliasCompiler, TruncateTableQueryCompiler, DatetimeValueConverter, DropTableCompiler, DefaultValueBuilder, DropEventQueryCompiler, EventQueryCompiler, TimeValueConverter, RawSchemaQueryCompiler, ServerResponseMapper, InsertQueryBuilder, extractModelDescriptor, pkColumns, IdentifierQuoter, LiteralQuoter, InSetStatement, CreateDatabaseCompiler, DropDatabaseCompiler, CreateViewCompiler } from '@spinajs/orm';
 import { SqlInSetStatement, SqlInStatement, SqlRawStatement, SqlBetweenStatement, SqlWhereStatement, SqlColumnStatement, SqlColumnMethodStatement, SqlExistsQueryStatement, SqlColumnRawStatement, SqlWhereQueryStatement, SqlJoinStatement, SqlWithRecursiveStatement, SqlGroupByStatement, SqlDateTimeWrapper, SqlDateWrapper } from '../src/statements.js';
 import { FrameworkConfiguration } from '@spinajs/configuration';
+import { NewInstance } from '@spinajs/di';
 import _ from 'lodash';
 import { join, normalize, resolve } from 'path';
 import { SqlDatetimeValueConverter, SqlTimeValueConverter } from '../src/converters.js';
@@ -77,6 +78,14 @@ export function testTable2Info(): IColumnDescriptor[] {
   ];
 }
 
+/** Answers `schema().tableInfo()` from the fake driver's own `tableInfo()`, which the tests stub on the prototype. */
+@NewInstance()
+export class FakeCatalogReader extends CatalogReader<OrmDriver & { tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> }> {
+  public tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
+    return this.driver.tableInfo(name, schema);
+  }
+}
+
 export class FakeSqliteDriver extends SqlDriver {
   public supportedFeatures() {
     return {
@@ -137,12 +146,14 @@ export class FakeSqliteDriver extends SqlDriver {
     return this;
   }
 
-  public tableInfo(_table: string, _schema: string): Promise<IColumnDescriptor[]> {
+  public tableInfo(_table: string, _schema?: string): Promise<IColumnDescriptor[]> {
     return null as any;
   }
 
   public resolve() {
     super.resolve();
+
+    this.Container.register(FakeCatalogReader).as(CatalogReader);
 
     this.Container.register(SqlInStatement).as(InStatement);
     this.Container.register(SqlRawStatement).as(RawQueryStatement);
@@ -200,6 +211,11 @@ export class FakeSqliteDriver extends SqlDriver {
 }
 
 export class ConnectionConf extends FrameworkConfiguration {
+  // The tests are written against no package config; the file sources would load every installed @spinajs package's.
+  protected loadSources(): void {
+    this.Sources = [];
+  }
+
   public async resolve(): Promise<void> {
     await super.resolve();
 

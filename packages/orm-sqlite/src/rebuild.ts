@@ -95,7 +95,7 @@ function opensClause(words: string[], i: number): boolean {
 }
 
 /** Column constraint clauses of a definition as written, each with its leading `CONSTRAINT name` when it has one. */
-function clauses(definition: string): { kind: string; text: string }[] {
+function clauses(definition: string): { kind: string; text: string; start: number; end: number }[] {
   const all = spans(definition).slice(1);
   const words = all.map((t) => t.text);
   const out: { kind: string; start: number; end: number }[] = [];
@@ -107,7 +107,7 @@ function clauses(definition: string): { kind: string; text: string }[] {
       if (named) i += 2;
     } else if (out.length > 0) out[out.length - 1].end = all[i].end;
   }
-  return out.map((c) => ({ kind: c.kind, text: definition.slice(c.start, c.end) }));
+  return out.map((c) => ({ ...c, text: definition.slice(c.start, c.end) }));
 }
 
 /**
@@ -140,4 +140,48 @@ export function modifiedDefinition(previous: string, column: AlterColumnQueryBui
     }
   }
   return [compiled, ...kept].join(' ');
+}
+
+const sameName = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
+
+/** The columns of a table constraint `[CONSTRAINT name] UNIQUE (a, b) [ON CONFLICT …]`; undefined for any other definition or a column with a collation or an order. */
+function uniqueConstraintColumns(definition: string): string[] | undefined {
+  const words = tokens(definition);
+  const at = words[0]?.toUpperCase() === 'CONSTRAINT' ? 2 : 0;
+  const group = words[at + 1];
+  if (words[at]?.toUpperCase() !== 'UNIQUE' || !group?.startsWith('(')) return undefined;
+  const parts: string[][] = [[]];
+  for (const word of tokens(group.slice(1, -1))) {
+    if (word === ',') parts.push([]);
+    else parts[parts.length - 1].push(word);
+  }
+  return parts.every((part) => part.length === 1) ? parts.map((part) => unquote(part[0])) : undefined;
+}
+
+/**
+ * The table body without the UNIQUE over exactly `columns`, in that order: a column's own `UNIQUE` clause when
+ * `columns` is that one column, and every table constraint `UNIQUE (…)` over them. Undefined when the body has none.
+ */
+export function withoutUnique(body: string[], columns: readonly string[]): string[] | undefined {
+  let removed = false;
+  const next: string[] = [];
+  for (const definition of body) {
+    const table = uniqueConstraintColumns(definition);
+    if (table !== undefined && table.length === columns.length && table.every((c, n) => sameName(c, columns[n]))) {
+      removed = true;
+      continue;
+    }
+
+    const column = definedColumn(definition);
+    const unique = column !== undefined && columns.length === 1 && sameName(column, columns[0]) ? clauses(definition).filter((c) => c.kind === 'UNIQUE') : [];
+    if (unique.length === 0) {
+      next.push(definition);
+      continue;
+    }
+    removed = true;
+    let kept = definition;
+    for (const clause of [...unique].reverse()) kept = `${kept.slice(0, clause.start).trimEnd()} ${kept.slice(clause.end).trimStart()}`.trim();
+    next.push(kept);
+  }
+  return removed ? next : undefined;
 }

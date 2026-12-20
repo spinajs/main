@@ -49,10 +49,10 @@ are passed.
   statement otherwise, because the driver runs the compilation `lookup` was given.
 - That one compile is the compile of an execution, like the driver's own: a `QueryMiddleware.onJoin()` reads
   `executing: true` in it and may refuse the join there.
-- A select inside a transaction (`TransactionInScope`, which also covers one issued while its COMMIT or ROLLBACK is in
+- A select inside a transaction (`Transactions.InScope`, which also covers one issued while its COMMIT or ROLLBACK is in
   flight) is never passed, nor is a select that a middleware's `transactional()` wrapped in a
   transaction of its own: a cached answer could hide the transaction's own uncommitted writes or predate its snapshot.
-  A select issued in an `afterCommit()` callback runs once the transaction ended and is passed.
+  A select issued in a `Transactions.afterCommit()` callback runs once the transaction ended and is passed.
 
 ## Populate queries
 
@@ -63,7 +63,7 @@ first, so walk it until it returns `undefined`.
 
 ## Session settings
 
-`OrmDriver.sessionSettingsInScope()` returns the merged `ConnectionSessionSettings` a statement issued now would run
+`driver.Transactions.sessionSettings()` returns the merged `ConnectionSessionSettings` a statement issued now would run
 with. Under row-level security they decide which rows a statement sees, so a cache key includes them.
 
 ## Read accessors for a cache
@@ -108,7 +108,7 @@ runs the statement; do not log it or keep it.
 
 ## The tables a transaction has written
 
-`OrmDriver.writtenTables()` answers, inside a transaction, the lower-cased tables its statements have written so far
+`driver.Transactions.writtenTables()` answers, inside a transaction, the lower-cased tables its statements have written so far
 (`'all'` after a write that named no table, such as an `executeSql()` fragment or an `index()` drop without
 `table()`), and `undefined` outside one. A schema statement lists the tables it names: an `alterTable()` its table, and
 with `rename()` the new name too. A

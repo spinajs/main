@@ -110,7 +110,7 @@ describe('Sqlite - only the rowid alias is AutoIncrement', function () {
   it('flags the key column of each table shape as SQLite treats it', async () => {
     const flags: Array<[string, boolean | undefined]> = [];
     for (const [table, , key] of SHAPES) {
-      flags.push([table, (await driver().tableInfo(table)).find((c) => c.Name === key)?.AutoIncrement]);
+      flags.push([table, (await driver().schema().tableInfo(table)).find((c) => c.Name === key)?.AutoIncrement]);
     }
 
     expect(flags).to.deep.eq(SHAPES.map(([table, , , flag]) => [table, flag]));
@@ -119,22 +119,21 @@ describe('Sqlite - only the rowid alias is AutoIncrement', function () {
   it('flags no column of a table without a primary key or of a composite key', async () => {
     await raw('CREATE TABLE ra_nopk (Id INTEGER, Name TEXT)');
 
-    expect((await driver().tableInfo('ra_nopk')).map((c) => c.AutoIncrement)).to.deep.eq([false, false]);
-    expect((await driver().tableInfo('ra_s_composite')).map((c) => c.AutoIncrement)).to.deep.eq([false, false]);
+    expect((await driver().schema().tableInfo('ra_nopk')).map((c) => c.AutoIncrement)).to.deep.eq([false, false]);
+    expect((await driver().schema().tableInfo('ra_s_composite')).map((c) => c.AutoIncrement)).to.deep.eq([false, false]);
   });
 
   describe('INTEGER PRIMARY KEY DESC, which SQLite does not make a rowid alias', () => {
-    it('reports no key for an insert without one, whose row SQLite stores with a NULL key', async () => {
-      expect(await insertedKeys(RaDesc, { Name: 'a' })).to.eq(undefined);
+    it('stores a NULL key for a model-less insert without one', async () => {
+      await driver().insert().into('ra_desc').values({ Name: 'a' });
+
       expect(await ids('ra_desc')).to.deep.eq([null]);
     });
 
-    it('leaves the key of a model insert without one null, as the row stores it', async () => {
-      const model = new RaDesc({ Name: 'a' });
-      await model.insert();
-
-      expect(model.Id).to.eq(null);
-      expect(await ids('ra_desc')).to.deep.eq([null]);
+    it('refuses a model insert without a key instead of storing a NULL key', async () => {
+      await expect(insertedKeys(RaDesc, { Name: 'a' })).to.be.rejectedWith(InvalidArgument, "primary key Id is generated: 'auto'");
+      await expect(new RaDesc({ Name: 'b' }).insert()).to.be.rejectedWith(InvalidArgument, "primary key Id is generated: 'auto'");
+      expect(await ids('ra_desc')).to.deep.eq([]);
     });
 
     it('stores and reports a supplied key', async () => {
@@ -157,9 +156,9 @@ describe('Sqlite - only the rowid alias is AutoIncrement', function () {
     });
 
     it('fails before SQLite on an insert without a key', async () => {
-      await expect(createQuery(RaWithoutRowid, InsertQueryBuilder).query.values({ Id: null, Name: 'a' })).to.be.rejectedWith(InvalidArgument, 'value column Id cannot be null');
-      await expect(new RaWithoutRowid({ Name: 'b' }).insert()).to.be.rejectedWith(InvalidArgument, 'value column Id cannot be null');
-      await expect(createQuery(RaWithoutRowidDefault, InsertQueryBuilder).query.values({ Id: null, Name: 'c' })).to.be.rejectedWith(InvalidArgument, 'value column Id cannot be null');
+      await expect(createQuery(RaWithoutRowid, InsertQueryBuilder).query.values({ Id: null, Name: 'a' })).to.be.rejectedWith(InvalidArgument, "primary key Id is generated: 'auto'");
+      await expect(new RaWithoutRowid({ Name: 'b' }).insert()).to.be.rejectedWith(InvalidArgument, "primary key Id is generated: 'auto'");
+      await expect(createQuery(RaWithoutRowidDefault, InsertQueryBuilder).query.values({ Id: null, Name: 'c' })).to.be.rejectedWith(InvalidArgument, "primary key Id is generated: 'auto'");
       expect(await ids('ra_wr')).to.deep.eq([]);
       expect(await ids('ra_wr_default')).to.deep.eq([]);
     });
@@ -183,7 +182,7 @@ describe('Sqlite - only the rowid alias is AutoIncrement', function () {
     it('stores the rowid SQLite fills, not the column default', async () => {
       expect(await insertedKeys(RaPlain, { Name: 'a' })).to.eq(undefined);
       expect(await ids('ra_plain')).to.deep.eq([1]);
-      expect((await driver().tableInfo('ra_plain')).find((c) => c.Name === 'Id')!.AutoIncrement).to.eq(true);
+      expect((await driver().schema().tableInfo('ra_plain')).find((c) => c.Name === 'Id')!.AutoIncrement).to.eq(true);
     });
   });
 });

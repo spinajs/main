@@ -89,10 +89,10 @@ describe('DbChangeLog', function () {
       });
 
       it('the migration creates both tables', async () => {
-        const log = await driver.tableInfo(CHANGE_LOG_TABLE, driver.Options.Database);
+        const log = await driver.schema().tableInfo(CHANGE_LOG_TABLE, driver.Options.Database);
         expect(log.map((c) => c.Name).sort()).to.deep.equal(['actor', 'at', 'before', 'key', 'kind', 'op', 'payload', 'seq', 'trace_id']);
         expect(log.filter((c) => c.PrimaryKey).map((c) => c.Name)).to.deep.equal(['seq']);
-        const versions = await driver.tableInfo(POLICY_VERSION_TABLE, driver.Options.Database);
+        const versions = await driver.schema().tableInfo(POLICY_VERSION_TABLE, driver.Options.Database);
         expect(versions.map((c) => c.Name).sort()).to.deep.equal(['first_seen_at', 'ir', 'policy_hash']);
       });
 

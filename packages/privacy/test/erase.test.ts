@@ -175,7 +175,16 @@ class AuditEraser extends RequiredOnly {
   public readonly erasesAudit = true;
 }
 
-async function bootHistory(listener?: typeof RequiredOnly): Promise<void> {
+/** Erases the audit, but its failure would not fail the erasure. */
+class AuditEraserOnly extends PrivacyListener {
+  public readonly erasesAudit = true;
+
+  public on(): Promise<void> {
+    return Promise.resolve();
+  }
+}
+
+async function bootHistory(listener?: new () => PrivacyListener): Promise<void> {
   await boot({
     register: (c: IContainer) => {
       c.register(History).as(WriteObserver);
@@ -191,7 +200,7 @@ describe('erase with a history trail', function () {
   afterEach(shutdown);
 
   it('refuses unless a required listener erases the audit, and writes nothing', async () => {
-    for (const listener of [undefined, RequiredOnly]) {
+    for (const listener of [undefined, RequiredOnly, AuditEraserOnly]) {
       await bootHistory(listener);
       await expect(eraseUser(42)).to.be.rejectedWith(PrivacyConfigError, /history trail \(.*User.*\); import @spinajs\/privacy\/audit/);
       expect(await row('users', 42)).to.include({ Email: 'ann@example.com' });
@@ -306,6 +315,33 @@ describe('erase with a failing required listener', function () {
     expect(told).to.deep.eq([]);
   });
 
+  it("refuses a report whose subject step holds another person's key, or no keys, and tells no one", async () => {
+    down = true;
+    const err: unknown = await eraseUser(42).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    if (!(err instanceof ErasureFailed)) throw new Error('expected ErasureFailed');
+    down = false;
+    told.length = 0;
+    // users:10: order 10 is a committed step whose keys hold '10', but it is not the subject's step.
+    for (const [subject, message] of [
+      ['users:43', /report of users:43 did not write the row 43/],
+      ['users:10', /report of users:10 did not write the row 10/],
+    ] as const) {
+      await expect(privacy().forgetAudit({ ...err.report, subject })).to.be.rejectedWith(PrivacyConfigError, message);
+    }
+    const own = err.report.steps.find((s) => s.model === 'User');
+    if (!own) throw new Error('no User step');
+    const split = { ...err.report, subject: 'users:43', steps: [...err.report.steps, { ...own, keys: ['43'], committed: false }] };
+    await expect(privacy().forgetAudit(split)).to.be.rejectedWith(PrivacyConfigError, /did not write the row 43/);
+    const keyless = { ...err.report, steps: err.report.steps.map((s) => (s.model === 'User' ? { ...s, keys: undefined } : s)) };
+    await expect(privacy().forgetAudit(keyless)).to.be.rejectedWith(PrivacyConfigError, /did not write the row 42/);
+    expect(told).to.deep.eq([]);
+    await privacy().forgetAudit(err.report);
+    expect(told.map((e) => e.type)).to.deep.eq(['erased']);
+  });
+
   it('refuses a report without a subject step, and one of an unknown subject type, and tells no one', async () => {
     down = false;
     told.length = 0;
@@ -345,6 +381,10 @@ describe('replay for a subject whose model keeps its row', function () {
     expect(told.map((e) => e.type)).to.deep.eq(['erased']);
     const partial = { ...audited.report, steps: [...audited.report.steps, { ...audited.report.steps[0], model: 'RemoteNote', table: 'remote_notes', committed: false }] };
     await expect(privacy().forgetAudit(partial)).to.be.rejectedWith(PrivacyConfigError, /rerun the erasure/);
+    // Nothing written: every step committed holds for no steps at all.
+    for (const steps of [[], [{ ...audited.report.steps[0], action: 'shared' as const, committed: false }]]) {
+      await expect(privacy().forgetAudit({ ...audited.report, steps })).to.be.rejectedWith(PrivacyConfigError, /rerun the erasure/);
+    }
 
     const driver = await sqlite();
     await driver.schema().raw("CREATE TRIGGER notes_locked BEFORE UPDATE ON customer_notes BEGIN SELECT RAISE(ABORT, 'notes locked'); END");
@@ -457,6 +497,38 @@ describe("erase inside the caller's transaction", function () {
     await expect((await sqlite('remote')).transaction(() => eraseUser(42))).to.be.rejectedWith(PrivacyConfigError, /outside the transaction open on connection remote$/);
     expect(await remoteNote()).to.include({ Text: 'remote' });
     expect(await row('users', 42)).to.include({ Email: 'ann@example.com' });
+  });
+});
+
+class WritesOnRemote extends PrivacyListener {
+  public override writesOn(): Iterable<OrmDriver> {
+    return [...(DI.get(Orm)?.Connections.values() ?? [])].filter((d) => d.Options.Name === 'remote');
+  }
+
+  public on(event: PrivacyEvent): Promise<void> {
+    told.push(event);
+    return Promise.resolve();
+  }
+}
+
+describe("erase inside the caller's transaction on a connection only a listener writes", function () {
+  this.timeout(30000);
+
+  before(async () => {
+    await boot({ register: (c: IContainer) => c.register(WritesOnRemote).as(PrivacyListener) });
+    await seed({ users: [{ Id: 42, Email: 'ann@example.com', Name: 'Ann' }] });
+  });
+  after(shutdown);
+
+  it('refuses before any write and tells no one; a dry run and a run outside it pass', async () => {
+    told.length = 0;
+    const remote = await sqlite('remote');
+    await expect(remote.transaction(() => eraseUser(42))).to.be.rejectedWith(PrivacyConfigError, /outside the transaction open on connection remote$/);
+    expect(await row('users', 42)).to.include({ Email: 'ann@example.com' });
+    expect(told).to.deep.eq([]);
+    expect((await remote.transaction(() => privacy().erase({ type: 'users', id: 42 }, { allowUnreachable: true, dryRun: true }))).dryRun).to.eq(true);
+    expect(step(await eraseUser(42), 'User')).to.deep.include({ rows: 1, committed: true });
+    expect(told.map((e) => e.type)).to.deep.eq(['erased']);
   });
 });
 
@@ -586,7 +658,16 @@ describe('erase refusals', function () {
 
   it('refuses a blocked plan', async () => {
     await boot({ extra: [NewsletterTag, NewsletterLink] });
-    await expect(eraseUser(42)).to.be.rejectedWith(PrivacyConfigError, /blocked by NewsletterLink\.NewsletterId \(references-deleted-rows\)/);
+    const err: unknown = await eraseUser(42).catch((e: unknown) => e);
+    expect(err).to.be.instanceOf(PrivacyConfigError);
+    expect((err as Error).message).to.match(/blocked by NewsletterLink\.NewsletterId \(references-deleted-rows\)/).and.not.match(/were not read/);
+  });
+
+  it('does not blame a late column read for the unknown nullability of a model that is not placed', async () => {
+    await boot({ tables: false, extra: [NewsletterTag, NewsletterLink] });
+    const err: unknown = await eraseUser(42).catch((e: unknown) => e);
+    expect(err).to.be.instanceOf(PrivacyConfigError);
+    expect((err as Error).message).to.match(/\(unknown-nullability\)/).and.not.match(/were not read/);
   });
 
   it('refuses an unreachable personal model unless allowed; another subject type does not refuse', async () => {

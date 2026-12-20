@@ -3,7 +3,7 @@ import { DbClock } from '@spinajs/durable';
 import { ConcurrencyConflict, InvalidArgument, InvalidOperation, ResourceDuplicated } from '@spinajs/exceptions';
 import { checkTenantSettings, isTenantId, sweepTenantPart, tenantChanged, tenantRef, tenantRegistry } from '@spinajs/tenancy';
 import { Orm } from '@spinajs/orm';
-import type { MigrationResolveAction } from '@spinajs/orm';
+import type { MigrationResolveAction, OrmDriver } from '@spinajs/orm';
 import type { TenantDataPartContext, TenantExportTarget, TenantPlacement, TenantRecord } from '@spinajs/tenancy';
 import { DateTime } from 'luxon';
 import { isDeepStrictEqual } from 'node:util';
@@ -22,6 +22,7 @@ import type { LifecycleLease } from './lease.js';
 import { assertSchemaFree, migrateTenantSchema, placedBaseDrivers, releaseTenantConnections, resolveTenantMigration, tenantSchemaOf } from './placement.js';
 import { checkTenantSchema } from './schema-checks.js';
 import { TenantProvisioner, newSchemaToken, schemaMarkText } from './provisioner.js';
+import type { TenantSchemaMark } from './provisioner.js';
 import { assertBridges, checkLeftBridges, lifecycleBridges, withBridges } from './bridges.js';
 import { TenantDeletionStopped, deleteTenantRows, lifecycleDrainMs, onSharedConnection, scrubDeletedTenant } from './delete.js';
 import { recordLifecycleEvent } from './events.js';
@@ -80,6 +81,10 @@ function assertExportable(row: TenantModel): void {
 function assertDeletable(row: TenantModel): void {
   if (row.state === 'active') throw new TenantStateConflict(`tenancy-orm: tenant "${row.id}" is active; suspend it first, a deletion cannot be undone`);
 }
+
+const foreignOwner = (mark: TenantSchemaMark, id: string): string => `${mark.tenant === id ? 'another row of this tenant id' : `tenant "${mark.tenant}"`}${mark.deleted ? ' (a tombstone)' : ''}`;
+
+const inParentheses = (hint: string | undefined): string => (hint === undefined ? '' : ` (${hint})`);
 
 function sameInput(row: TenantModel, plan: ProvisionPlan): boolean {
   const stored = row.toRecord();
@@ -419,28 +424,46 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
       await steps.record({ schemaToken: token });
     }
     const blocked: string[] = [];
-    const busy: string[] = [];
+    const busy: { connection: string; hint?: string }[] = [];
     const foreign: string[] = [];
+    let firstForeign: OrmDriver | undefined;
+    const unmarked: { connection: string; holds: string; mark: string }[] = [];
     for (const base of bases) {
       const result = await provisioner.drop(base, schema, id, token);
       if (result.status === 'blocked') blocked.push(...result.dependents.map((object) => `${base.Options.Name}: ${object}`));
-      if (result.status === 'busy') busy.push(base.Options.Name);
-      if (result.status === 'foreign') foreign.push(`${base.Options.Name}: ${result.mark.tenant === id ? 'another row of this tenant id' : `tenant "${result.mark.tenant}"`}${result.mark.deleted ? ' (a tombstone)' : ''}`);
+      if (result.status === 'busy') busy.push({ connection: base.Options.Name, hint: result.hint });
+      if (result.status === 'foreign') {
+        firstForeign ??= base;
+        foreign.push(`${base.Options.Name}: ${foreignOwner(result.mark, id)}`);
+      }
+      if (result.status === 'unmarked') {
+        const holds = result.relations.length > 0 ? result.relations.join(', ') : 'no table';
+        unmarked.push({ connection: base.Options.Name, holds, mark: base.schema().schemaCommentStatement(schema, schemaMarkText(id, token)) });
+      }
     }
     if (blocked.length > 0) {
       throw new TenantDeletionStopped(id, 'schema', blocked, `objects outside its schema depend on it, and dropping the schema would drop them too: ${blocked.join('; ')}; remove them, or change them so they no longer use the schema "${schema}", then run the deletion again`);
     }
     // The drop's lock timed out; the schema and its data are as they were.
     if (busy.length > 0) {
-      throw new TenantDeletionStopped(id, 'schema', busy, `a unit of work still holds a table of the schema "${schema}" on ${busy.join(', ')}, so the drop did not get its lock in time and dropped nothing; the tenant stays deleting and refused; run the deletion again once that work ended (a session idle in a transaction shows in pg_stat_activity)`);
+      const names = busy.map((b) => b.connection);
+      throw new TenantDeletionStopped(id, 'schema', names, `a unit of work still holds a table of the schema "${schema}" on ${names.join(', ')}, so the drop did not get its lock in time and dropped nothing; the tenant stays deleting and refused; run the deletion again once that work ended${inParentheses(busy[0].hint)}`);
     }
     // The schema stays, so the deletion does not end as if it had gone.
-    if (foreign.length > 0) {
+    if (firstForeign !== undefined) {
       throw new TenantDeletionStopped(
         id,
         'schema',
         foreign,
-        `the schema "${schema}" carries the mark of ${foreign.join(', ')}, so it is not dropped. If it is this tenant's (its row was rewritten or restored without its token), mark it for this row: COMMENT ON SCHEMA "${schema}" IS '${schemaMarkText(id, token)}'; if it belongs to another installation or another tenant, this row names the wrong schema: UPDATE tenants SET placement = NULL WHERE id = '${id}'; then run the deletion again`,
+        `the schema "${schema}" carries the mark of ${foreign.join(', ')}, so it is not dropped. If it is this tenant's (its row was rewritten or restored without its token), mark it for this row: ${firstForeign.schema().schemaCommentStatement(schema, schemaMarkText(id, token))}; if it belongs to another installation or another tenant, this row names the wrong schema: UPDATE tenants SET placement = NULL WHERE id = '${id}'; then run the deletion again`,
+      );
+    }
+    if (unmarked.length > 0) {
+      throw new TenantDeletionStopped(
+        id,
+        'schema',
+        unmarked.map((u) => u.connection),
+        `the schema "${schema}" carries no tenant mark, so it is not dropped; ${unmarked.map((u) => `on ${u.connection} it holds ${u.holds}, which a drop removes`).join('; ')}. If it is tenant "${id}"'s (created by hand or before the lifecycle), mark it: ${unmarked.map((u) => u.mark).join('; ')}; then run the deletion again`,
       );
     }
   }
@@ -460,7 +483,7 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
       const mark = await provisioner.owner(base, schema);
       if (mark && !mark.deleted && mark.tenant === id && mark.token === token) continue;
       throw new InvalidOperation(
-        `tenancy-orm: the schema "${schema}" is not marked for this row of tenant "${id}" on connection ${base.Options.Name}${mark === null ? `; if it is this tenant's, mark it: ${base.schemaCommentStatement(schema, schemaMarkText(id, token))}` : ''}; nothing was migrated`,
+        `tenancy-orm: the schema "${schema}" is not marked for this row of tenant "${id}" on connection ${base.Options.Name}${mark === null ? `; if it is this tenant's, mark it: ${base.schema().schemaCommentStatement(schema, schemaMarkText(id, token))}` : ''}; nothing was migrated`,
       );
     }
   }

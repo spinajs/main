@@ -36,7 +36,7 @@ const ticks = async () => {
 class RecordingForgetter extends ScopeForgetter {
   readonly calls: { scope: ResourceRef; reason: string | undefined; ormTx: boolean }[] = [];
   async forget(scope: ResourceRef, ctx: AdminContext, tx: AuthzTx): Promise<{ affected: number; tags: readonly string[]; events: readonly AuthzEvent[] }> {
-    this.calls.push({ scope, reason: ctx.reason, ormTx: tx.driver instanceof OrmDriver && tx.driver.CurrentTransaction !== undefined });
+    this.calls.push({ scope, reason: ctx.reason, ormTx: tx.driver instanceof OrmDriver && tx.driver.Transactions.Current !== undefined });
     return { affected: 1, tags: [`test:${scope.type}:${scope.id}`], events: [] };
   }
 }
@@ -99,7 +99,7 @@ describe('AncestorObserver', function () {
         await createAncestorTable(db, dialect);
         Project = (await db.define({ name: 'Project', columns: { org_id: 'TEXT' }, decorate: (c, p) => { AccessResource('project')(c); Parent('org')(p, 'org_id'); } }, dialect)) as M;
         Task = (await db.define({ name: 'Task', columns: { id: dialect === 'postgres' ? 'SERIAL' : 'INTEGER', project_id: 'TEXT', title: 'TEXT' }, decorate: (c, p) => { AccessResource('task')(c); Parent('project')(p, 'project_id'); } }, dialect)) as M;
-        bus.subscribe((change) => published.push({ change, inTx: driver.CurrentTransaction !== undefined }));
+        bus.subscribe((change) => published.push({ change, inTx: driver.Transactions.Current !== undefined }));
         await Project.insert([{ id: 'p1', org_id: 'o1' }, { id: 'p2', org_id: 'o2' }]);
       });
 

@@ -10,7 +10,7 @@ class CacheTransactionRule extends QueryMiddleware {
   public order = Number.MAX_SAFE_INTEGER;
 
   public beforeQueryExecution(query: QueryBuilder): void {
-    if (!(query instanceof SelectQueryBuilder) || query.Driver.CurrentTransaction === undefined) return;
+    if (!(query instanceof SelectQueryBuilder) || query.Driver.Transactions.Current === undefined) return;
     try {
       const plan = planStatement(query);
       if (plan !== undefined) cacheSkipped(plan.cache, 'transaction');

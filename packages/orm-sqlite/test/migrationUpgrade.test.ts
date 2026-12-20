@@ -58,6 +58,11 @@ const LEGACY_MARKER_TABLE = 'upgrade_legacy_marker';
 const FRESH_MARKER_TABLE = 'upgrade_fresh_marker';
 
 class UpgradeConnectionConf extends FrameworkConfiguration {
+  // The tests are written against no package config; the file sources would load every installed @spinajs package's.
+  protected loadSources(): void {
+    this.Sources = [];
+  }
+
   public async resolve(): Promise<void> {
     await super.resolve();
 
@@ -202,7 +207,7 @@ describe('Sqlite migration tracking table upgrade', function () {
   }
 
   /**
-   * PRAGMA rather than driver.tableInfo(): tableInfo() reads the value-converter map that only an
+   * PRAGMA rather than driver.schema().tableInfo(): it reads the value-converter map that only an
    * Orm boot registers, and these snapshots are taken outside any Orm.
    */
   async function snapshot(): Promise<{ columns: string[]; lockTableExists: boolean }> {
@@ -303,7 +308,7 @@ describe('Sqlite migration tracking table upgrade', function () {
   });
 
   it('adds every new tracking column on migrate-up and keeps the legacy ones', async () => {
-    const cols = await connection().tableInfo(MIGRATION_TABLE_NAME, connection().Options.Database);
+    const cols = await connection().schema().tableInfo(MIGRATION_TABLE_NAME, connection().Options.Database);
 
     expect(cols, 'tracking table is gone after migrate-up').to.be.not.null;
 

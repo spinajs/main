@@ -2,6 +2,7 @@ import type express from 'express';
 import { InvalidOption } from '@spinajs/exceptions';
 
 import { EntityTooLargeException } from './exceptions.js';
+import { bodyParserRefusal } from './body-parser-errors.js';
 import { effectiveParserOptions, jsonParser, textParser, urlencodedParser } from './body-parser-options.js';
 import type { IBodyParsersConfiguration } from './body-parser-options.js';
 
@@ -33,14 +34,12 @@ const underPath = (path: string, prefix: string): boolean => {
   return r === '' || p === r || p.startsWith(`${r}/`);
 };
 
-const isTooLarge = (err: unknown): boolean => (err as { type?: string } | null)?.type === 'entity.too.large';
-
 function chain(handlers: express.RequestHandler[]): express.RequestHandler {
   return (req, res, next) => {
     let i = 0;
     const step = (err?: unknown) => {
       if (err) {
-        next(isTooLarge(err) ? new EntityTooLargeException('request body is too large') : err);
+        next(bodyParserRefusal(err));
         return;
       }
       const handler = handlers[i++];

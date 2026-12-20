@@ -8,7 +8,7 @@ import { SYSTEM, UNATTENDED } from '../contracts/principal.js';
 import type { Principal, PrincipalRef, ResourceRef, ResourceType } from '../contracts/principal.js';
 import { GLOBAL } from '../contracts/resource.js';
 import type { RelationResolver, ResourceAdapter, ScopeAttributeSchema, ScopeAttributeStore, ScopeResolver } from '../contracts/adapter.js';
-import type { DecisionAudit, DecisionCache } from '../contracts/service.js';
+import type { CheckInput, DecisionAudit, DecisionCache } from '../contracts/service.js';
 import type { ConditionCompiler } from '../conditions/contracts.js';
 import type { AuthzLog } from '../host/log.js';
 import { BUILTIN_COMBINATORS } from './combinators.js';
@@ -16,6 +16,7 @@ import type { CombineConfig, RouteTable } from './routes.js';
 import type { FieldCombiner } from './fields.js';
 import type { DecisionTap } from '../contracts/tap.js';
 import type { ReadRecorder } from './support/reads.js';
+import type { Pipeline } from './run.js';
 
 /**
  * summary() and covers() check at most this many permissions (one check per
@@ -281,6 +282,8 @@ export const byName = (a: Vote, b: Vote): number => compareStrings(a.model, b.mo
 
 /** The state of one Authorizer, shared by the engine functions; built once by the constructor. */
 export interface Engine {
+  /** The check pipeline. A nested check (an intersect delegate, ctx.check) reaches it here, not by importing pipeline/index.ts, which imports them. */
+  readonly pipeline: (engine: Engine, input: CheckInput, run: Run, resolved?: { readonly ref: ResourceRef; readonly subject: unknown }) => Pipeline<Checked>;
   readonly domain: string;
   readonly where: string;
   readonly registry: PermissionRegistry;

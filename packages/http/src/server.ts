@@ -1,5 +1,5 @@
 import { AsyncService, IContainer, Autoinject, Injectable, Container, Inject } from '@spinajs/di';
-import { Config, Configuration } from '@spinajs/configuration';
+import { Config, Configuration, InvalidConfiguration } from '@spinajs/configuration';
 import { Logger, Log } from '@spinajs/log';
 import { fsNative, getFs, IFsLocalOptions } from '@spinajs/fs';
 import { Templates } from '@spinajs/templates';
@@ -21,9 +21,11 @@ import { globalErrorReplier, refuseRemovedHooks, serverMiddlewareHandlers } from
 import { RouteIndex } from './route-index.js';
 import { NotFoundMiddleware } from './middlewares/NotFound.js';
 import { ErrorHandlerMiddleware } from './middlewares/ErrorHandler.js';
+import { bodyParserErrors } from './body-parser-errors.js';
 import './transformers/index.js';
 import './middlewares/ResponseTime.js';
 import './middlewares/RequestId.js';
+import './middlewares/MalformedPath.js';
 import './middlewares/RealIp.js';
 import './middlewares/ReqStorage.js';
 import './middlewares/AccessLog.js';
@@ -141,6 +143,12 @@ export class HttpServer extends AsyncService {
 
     await super.resolve();
 
+    if (this._listenPath() !== undefined && this.HttpConfig.host) {
+      throw new InvalidConfiguration(
+        `http.host (${this.HttpConfig.host}) cannot be combined with a pipe or socket path in http.port (${this.HttpConfig.port}): remove one of them`,
+      );
+    }
+
     this.Express = Express();
     if (this.Etag !== 'express') {
       this.Express.set('etag', this.Etag);
@@ -184,6 +192,7 @@ export class HttpServer extends AsyncService {
       this.Log.info({ middleware: m.name || 'anonymous' }, 'Using http.middlewares handler ${middleware}');
       this.use(m);
     });
+    this.use(bodyParserErrors());
     this.warnLostDefaults();
 
     this._mountServerMiddlewares();
@@ -312,28 +321,41 @@ export class HttpServer extends AsyncService {
       this._afterAttached = true;
     }
 
+    const { port, host } = this.HttpConfig;
+    const path = this._listenPath();
+    const where = path !== undefined ? '${port}' : host ? '${host}:${port}' : 'port ${port} on all interfaces';
+
     await new Promise<void>((res, rej) => {
       // .once, removed on success, so repeated start()/restart never accumulates
       // 'error' listeners on the reused server object.
       const onError = (err: any) => {
         if (err.code === 'EADDRINUSE') {
-          this.Log.error({ port: this.HttpConfig.port }, '----- Port ${port} is busy -----');
+          this.Log.error({ port, host }, `----- ${where} is busy -----`);
         }
         rej(err);
       };
       this.Server.once('error', onError);
 
-      this.Server.listen(this.HttpConfig.port, () => {
+      this.Server.listen(path !== undefined ? { path } : { port, host }, () => {
         this.Server.removeListener('error', onError);
         this._state = LifecycleState.Listening;
         this._emit('http.server.listening');
         if (this.Routes.unmounted) {
           this.Log.warn('Controllers registered routes but no controllers router was mounted in the RouteIndex: server middlewares get no ctx.route before routing, @Cors routes keep the global CORS policy and @CsrfExempt() exempts nothing.');
         }
-        this.Log.info({ port: this.HttpConfig.port }, 'Server started at port ${port}');
+        this.Log.info({ port, host }, `Server started at ${where}`);
         res();
       });
     });
+  }
+
+  /**
+   * Node's own rule ( net isPipeName ): a string port that is not a number is a named pipe or Unix socket path,
+   * which is how iisnode or a process manager hands over the endpoint.
+   */
+  private _listenPath(): string | undefined {
+    const port = this.HttpConfig.port;
+    return typeof port === 'string' && !(Number(port) >= 0) ? port : undefined;
   }
 
   /**

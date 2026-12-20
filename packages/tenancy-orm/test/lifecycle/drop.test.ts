@@ -1,7 +1,7 @@
 import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
-import { InvalidOperation, ResourceDuplicated } from '@spinajs/exceptions';
+import { ResourceDuplicated } from '@spinajs/exceptions';
 import { QueryContext } from '@spinajs/orm';
 
 import { SchemaTenantProvisioner } from '../../src/index.js';
@@ -59,8 +59,7 @@ describe('dropping a tenant schema', function () {
   it("never drops a schema that is not this row's; one without a mark is named with what it holds", async () => {
     await sql('CREATE SCHEMA reporting');
     await sql('CREATE TABLE reporting.kept (id int)');
-    await expect(provisioner.drop(placed.base, 'reporting', 'gamma', T1)).to.be.rejectedWith(InvalidOperation, `COMMENT ON SCHEMA "reporting" IS 'spinajs:tenant:gamma:${T1}'`);
-    await expect(provisioner.drop(placed.base, 'reporting', 'gamma', T1)).to.be.rejectedWith(InvalidOperation, 'it holds kept');
+    expect(await provisioner.drop(placed.base, 'reporting', 'gamma', T1)).to.deep.eq({ status: 'unmarked', relations: ['kept'] });
     expect(await tablesOf(placed.base, 'reporting')).to.deep.eq(['kept']);
 
     await provisioner.create(placed.base, 't_beta', 'beta', T1);

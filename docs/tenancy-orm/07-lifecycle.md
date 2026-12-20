@@ -67,7 +67,7 @@ upsert on a key, not a plain insert).
 When the application has a model declared `@Tenant({ isolation: 'schema' })`, every new tenant gets a schema:
 `t_<id>` for an id of `a-z`, `0-9` and `_`, otherwise `th_` and a name with a hash of the id (PostgreSQL names are at
 most 63 bytes). Pass `placement: { kind: 'schema', schema: 'customer_acme' }` to choose it; it must be a name the
-driver of every schema-mode connection accepts (`schemaNameRefusal()`; on PostgreSQL `a-z`, `0-9` and `_`, not starting
+driver of every schema-mode connection accepts (`schema().schemaNameRefusal()`; on PostgreSQL `a-z`, `0-9` and `_`, not starting
 with a digit, at most 63 bytes, not `pg_*`, `public` or `information_schema`), no other tenant uses and no schema of the database has yet. A
 driver without schema operations refuses every name with `TEN006`. The data of a migration marked `PerPlacement` is not
 seeded per tenant: write a `TenantSeeder`.
@@ -78,7 +78,7 @@ with a schema that carries this row's mark, and `migrate()` runs only in such a 
 that another tenant's row names, or that another installation on the same database made for a tenant with the same id,
 is never adopted or migrated. A copy of this installation's own tenant table restored together with its schemas
 carries the same tokens, so it is the same tenant. A schema created by hand has no mark: `migrate(id)` writes a token on
-the row and stops with the `COMMENT ON SCHEMA` statement that marks it; a human runs it after checking the schema is
+the row and stops with the statement, written by the driver, that marks it; a human runs it after checking the schema is
 the tenant's.
 
 A `PerPlacement` migration must not create a table that also exists in the shared schema (the outbox's `queue_outbox`,
@@ -88,9 +88,10 @@ Provisioning and `migrate()` refuse such a schema and name the table.
 ## Dropping a tenant's schema
 
 `TenantProvisioner.drop()` drops a tenant's schema only when it carries this row's mark, and only when dropping it
-drops or changes nothing outside the schema. `SchemaTenantProvisioner` reads the mark with the connection's
-`OrmDriver.schemaComment()` and drops through `dropSchema()`; a driver without these refuses with `NotSupported`
-(`TEN006`). `DROP SCHEMA ... CASCADE` drops every object of the schema and, with each
+drops or changes nothing outside the schema. It answers `foreign` with the mark of another row, and `unmarked` with
+the tables of a schema without a mark; a deletion stops at both. `SchemaTenantProvisioner` reads the mark with the
+connection's `schema().schemaComment()` and drops through `schema().dropSchema()`; a driver without these refuses with
+`NotSupported` (`TEN006`). `DROP SCHEMA ... CASCADE` drops every object of the schema and, with each
 of them, every object that depends on one, in whatever schema it lives. So before it drops anything, `drop()` reads
 from the catalog everything the `DROP` would take, of any kind, and answers `blocked` with each object named when one
 of them is outside the schema. For example: a view or materialized view over a tenant table (a cross-tenant report),
@@ -156,15 +157,21 @@ command for that tenant: `spinajs tenant:migrate-resolve <id> <name> --applied |
 
 A tenant connection opens only when the tenant is not `deleting` or `deleted`, its schema carries this row's mark, and
 the schema holds no copy of a table of the shared schema. Otherwise the statement fails with `TenantUnavailable`
-(reason `inactive`) naming what is wrong. The check runs once per open of the connection, on the base connection: a
-read of the tenant row, of the schema's comment and of the tables of the shared schemas and of the tenant's.
+(reason `inactive`) naming what is wrong. The check runs once per open of the connection, on the base connection: one
+read of the tenant row, past the registry cache, then of the schema's comment and of the tables of the shared schemas
+and of the tenant's. Nothing of it is kept for the next open, so a state, mark or migration change made meanwhile is
+seen there.
 
 With `tenancy.migrations.onPending: 'reject'` (the default) a tenant whose schema misses a `PerPlacement` migration of
 the running code is refused the same way, until `migrate-up --tenant <id>` or `--all-tenants` migrated it. Run the
 migrations before the new code serves. `'serve'` lets such a tenant in.
 
-Every process that the `TenantChangeBus` reaches closes the connections of a tenant that was suspended, deleted or
-given another schema when the change is announced; the next statement of an active tenant opens it again.
+Every process that the `TenantChangeBus` reaches closes the connections of a tenant that is `deleting` or `deleted`, or
+that was given another schema, when the change is announced; the next statement of an active tenant opens it again.
+An announcement of a `suspended` or `provisioning` tenant closes nothing: a seeder or an export of that tenant keeps
+its connection, and the tenant's requests, jobs and socket handshakes are refused anyway (see
+[Who is refused, and when](#who-is-refused-and-when)). Only `suspend()` itself releases the tenant's connections, in
+the process that calls it.
 
 ## Domains
 
@@ -188,9 +195,8 @@ nothing and answers `false`, whatever state the row was read in; a move to `acti
 lifecycle record changed since the row was read; a move to `active` of a row whose lifecycle record
 names a deletion throws `TenantStateConflict` instead (also for a `deleting` row), and one that cannot be read `InvalidOperation`. Neither call takes the lease: a suspension does not
 wait for a running operation and never writes the `lifecycle` record that operation holds. A suspension also closes
-the tenant's database connections in this process (`suspend()` releases them after the statement); another process
-closes its own when the `TenantChangeBus` reaches it (with the default bus, none does), and every process refuses new
-work of the tenant as below.
+the tenant's database connections in this process (`suspend()` releases them after the statement); other processes
+keep theirs, also those the `TenantChangeBus` reaches, and every process refuses new work of the tenant as below.
 
 Refused, with the row left as it was:
 
@@ -220,8 +226,8 @@ reads, those reads must still go to the primary, or a call is refused as a confl
 
 - The process that suspended the tenant refuses every new request, job and socket handshake of it once `suspend()`
   returned: the call announces the tenant with `tenantChanged(id)`, which forgets it in this process's registry cache.
-- A process the `TenantChangeBus` reaches refuses them at once too, and closes its open connections of the tenant's
-  schema; with the default bus that is no other process.
+- A process the `TenantChangeBus` reaches refuses them at once too, and keeps its open connections of the tenant's
+  schema for the work already running there; with the default bus that is no other process.
 - Every other process refuses them when its own cache entry of the tenant expires, at most `tenancy.registryCacheMs`
   (5000 ms by default) after `suspend()` returned. Until then it still admits new requests, jobs and socket handshakes
   of the tenant. Lower the setting where that window matters more than the reads the cache saves.

@@ -1,10 +1,12 @@
 import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
+import sinon from 'sinon';
 import { InvalidOperation, NotSupported } from '@spinajs/exceptions';
 import { QueryContext, extractModelDescriptor } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { PgliteOrmDriver } from '@spinajs/orm-pglite';
+import { PostgresCatalogReader } from '@spinajs/orm-postgres';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 
@@ -100,11 +102,10 @@ describe('columns of a schema-mode model', function () {
     // The refresh reads no column until the open finished: an open that waited for it would time out here.
     let release = (): void => undefined;
     const gate = new Promise<void>((resolve) => (release = resolve));
-    const tableInfo = placed.base.tableInfo.bind(placed.base);
-    placed.base.tableInfo = async (name, schema) => {
+    const read = sinon.stub(PostgresCatalogReader.prototype, 'tableInfo').callsFake(async function (this: PostgresCatalogReader, name: string, schema?: string) {
       await gate;
-      return tableInfo(name, schema);
-    };
+      return read.wrappedMethod.call(this, name, schema);
+    });
     try {
       let refreshed = false;
       const refresh = (async () => {
@@ -116,7 +117,7 @@ describe('columns of a schema-mode model', function () {
       release();
       await refresh;
     } finally {
-      placed.base.tableInfo = tableInfo;
+      read.restore();
       release();
     }
   });

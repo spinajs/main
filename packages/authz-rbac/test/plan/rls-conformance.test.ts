@@ -192,7 +192,7 @@ describe('RLS conformance: RBAC (postgres)', function () {
     const listed = await listPlan(principal, permission);
     const plan = listed === undefined ? undefined : asPlan(listed);
     if (plan === undefined) return [];
-    const filter = planFilter(plan, { type: 'doc', id: Wrapper.Text('id'), relation: relations, ancestorTable: ANCESTORS, now: () => db.driver.now(), from: (table, alias) => db.driver.select<unknown>().from(table, alias) }, compilers);
+    const filter = planFilter(plan, { type: 'doc', id: Wrapper.Text('id'), relation: relations, ancestorTable: ANCESTORS, now: () => db.driver.clock().now(), from: (table, alias) => db.driver.select<unknown>().from(table, alias) }, compilers);
     if (filter.kind === 'none') return [];
     const query = db.driver.select().select('id').from(DOCS);
     if (filter.kind === 'where')

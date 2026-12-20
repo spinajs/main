@@ -16,7 +16,7 @@ import { useTestApp } from '@spinajs/testing';
 import { ResourceColumnContributor, ResourceHistoryContributor, RowContributors } from '../../src/index.js';
 import { ResourceStreams } from '../../src/resources/streams.js';
 import { TEST_CONFIG, driverOf } from '../support/db.js';
-import { Counter, Note, Report, asSystem, collect, failure, instantBetween, sourceAt } from '../support/resources.js';
+import { Counter, Note, Report, Twin, TwinView, asSystem, collect, failure, instantBetween, sourceAt } from '../support/resources.js';
 
 const read = (s: HistoricalTupleSource, type: string, id: string, relation: string): Promise<TupleSubjectRef[]> => collect(s.read({ type, id }, relation));
 const reverse = (s: HistoricalTupleSource, subject: TupleSubjectRef, relation: string, type: string): Promise<ObjectRef[]> => collect(s.reverse(subject, relation, type));
@@ -99,6 +99,14 @@ describe('ResourceColumnContributor', function () {
     // One @Parent column: an `ancestor via 'orm'` read (an IR compiled when counter had several) has no parts now.
     expect(contributor.parts('counter', 'parent', { kind: 'ancestor', via: 'orm' })).to.deep.equal([]);
     expect(contributor.parts('report', 'parent', { kind: 'column', model: 'Report', column: 'folder_id' })).to.equal(undefined);
+  });
+
+  it('refuses two models of one type on one table, each as a gap naming the shared table', async () => {
+    expect(await contributor.coverageGap('twin')).to.equal('Twin shares the table rpc_twin with another @AccessResource model; replay reads one model per table');
+    const streams = DI.resolve(ResourceStreams);
+    expect(streams.ofModel(Twin)).to.deep.include({ readable: false, reason: 'Twin shares the table rpc_twin with another @AccessResource model; replay reads one model per table' });
+    expect(streams.ofModel(TwinView)).to.deep.include({ readable: false, reason: 'TwinView shares the table rpc_twin with another @AccessResource model; replay reads one model per table' });
+    expect(contributor.layout.entities()).to.not.include('rpc_twin');
   });
 
   it('rebuilds every relation column at T from row history, a reparent after T included, null and absent kept apart', async () => {

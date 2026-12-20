@@ -68,6 +68,7 @@ export class Authorizer {
     const config = readConfig(where, options.config ?? {});
     const routing = { domain: this.domain, registry: options.registry, modelList, combinators: combinatorsOf(where, options.combinators), combineConfig: options.combine ?? DEFAULT_COMBINE };
     this.engine = {
+      pipeline,
       ...routing,
       where,
       config,

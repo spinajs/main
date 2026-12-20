@@ -126,6 +126,7 @@ Server settings this page depends on: `event_scheduler = ON` for events; MySQL 8
 | Default values | `DefaultValueBuilder` | `SqlDefaultValueBuilder` | | Extend and override `date()` / `dateTime()`; register `.as(DefaultValueBuilder)`. |
 | Clone, truncate | `TableCloneQueryCompiler`, `TruncateTableQueryCompiler` | `SqlTableCloneQueryCompiler`, `SqlTruncateTableQueryCompiler` | | Extend the `Sql*` class, register under its token. |
 | Event compilers | `EventQueryCompiler`, `DropEventQueryCompiler` | `SqlEventQueryCompiler`, `SqlDropEventQueryCompiler` | `Unsupported*` classes on the other drivers | Extend, register under its token. |
+| Unique keys | `TableKeyOperations`; `@NewInstance()`, resolved with `[driver]` by `alterTable()` with a `dropUnique()` | `MySqlTableKeyOperations` (exported): `DROP INDEX ... ON` for each unique index over the columns, outside a transaction because MySQL DDL commits on its own | | Extend, register `.as(TableKeyOperations)` after `super.resolve()`. See [Drop a unique key the database named](../orm/09-schema-builder.md#drop-a-unique-key-the-database-named). |
 
 ### View compiler: custom implementation
 
@@ -186,7 +187,7 @@ export class InvokerViewsMySqlDriver extends MySqlOrmDriver {
 - `algorithm()`, `security()` and `checkOption()` reject values outside their lists, because those values reach the SQL unquoted.
 - A column written by hand as plain `DATETIME` or `TIMESTAMP` keeps second precision: MySQL rounds the milliseconds `SqlDatetimeValueConverter` writes, so a value read back differs from the one saved. `dateTime()` and `timestamp()` create `(3)` columns.
 - `time()` creates a plain `TIME`, which keeps second precision too: a `TimeSpan` of `00:00:01.600` is stored as `00:00:02`. Create the column as `TIME(3)` with raw DDL to keep the milliseconds `SqlTimeValueConverter` writes.
-- `driver.lockTableShared(t)` is `SELECT COUNT(*) FROM <t> FOR UPDATE`, not `LOCK TABLES`, which would commit the open transaction. It is exclusive, so the locks reach the clustered records even when the count scans a secondary index. Its row locks keep writers out until commit under `REPEATABLE READ`; plain (non-locking) reads go on. Outside a transaction it throws `InvalidOperation`. See [Shared table lock](../orm/08-transactions.md#shared-table-lock).
+- `driver.Transactions.lockTableShared(t)` is `SELECT COUNT(*) FROM <t> FOR UPDATE`, not `LOCK TABLES`, which would commit the open transaction. It is exclusive, so the locks reach the clustered records even when the count scans a secondary index. Its row locks keep writers out until commit under `REPEATABLE READ`; plain (non-locking) reads go on. Outside a transaction it throws `InvalidOperation`. See [Shared table lock](../orm/08-transactions.md#shared-table-lock).
 
 ## Best practices
 

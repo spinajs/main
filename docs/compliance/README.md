@@ -30,7 +30,7 @@ Importing the package registers the sections below. `collectEvidence` asks every
 | `deletions` | Row deletes per subject type, and every erasure record with its time and actor. | audit log |
 | `denials` | The decision log's summary of the window and its first 100 denied decisions. | decision log |
 | `security` | `security` events by action and outcome. | audit log |
-| `integrity` | `verify()` of every sealed trail. | audit log |
+| `integrity` | `verifyEach()` of every sealed trail, on every connection that holds its table. | audit log |
 
 ## Pages
 

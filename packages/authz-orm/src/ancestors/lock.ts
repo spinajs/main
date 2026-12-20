@@ -2,7 +2,7 @@ import type { ResourceRef } from '@spinajs/authz';
 import { SqlExpressions, supportsRowLocks } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 
-import { groupIds } from './read.js';
+import { groupIds } from './group-ids.js';
 import { AUTHZ_RESOURCE_LOCK_TABLE } from './table.js';
 
 const byType = (a: [string, string[]], b: [string, string[]]): number => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);

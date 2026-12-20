@@ -6,11 +6,13 @@ import { RouteMiddleware } from '@spinajs/http';
 import type { IController, IMiddlewareContext, IMiddlewareDescriptor, IRoute, MiddlewareStage } from '@spinajs/http';
 import { TENANCY_DEFAULTS, TenantUnavailable, allTenantsScope, applyTenantScope, tenantScopeOf } from '@spinajs/tenancy';
 import type { TenantRecord, TenantResolver, TenantScope } from '@spinajs/tenancy';
+import type { Principal } from '@spinajs/principal';
 import { resolveTenant } from './admission.js';
 import { TenantRefused } from './refusal.js';
 import { tenantResolvers } from './resolvers.js';
 import { assertCredentialTenant } from './credential.js';
 import { httpSource } from './source.js';
+import { principalsOf } from './principals.js';
 import './storage.js';
 
 /** What a route says about its tenancy; `@TenantRoute()`, `@NoTenant()` and `@AllTenants(reason)` write it. */
@@ -30,6 +32,17 @@ function checkDeclaration(declaration: unknown): void {
   if (tenancy === 'all' && (typeof reason !== 'string' || reason.trim() === '')) {
     throw new InvalidArgument('@AllTenants needs a reason', 'reason');
   }
+}
+
+const refusalStatus = (unknownTenant: number): 403 | 404 => (unknownTenant === 403 ? 403 : 404);
+
+// A credential made for one tenant never acts across tenants, even on a route whose policy is too broad.
+function oneTenantCredential(principals: readonly Principal[]): TenantUnavailable | undefined {
+  const principal = principals.find((p) => p.authn?.tenant !== undefined && p.authn.tenant !== '*');
+  const facts = principal?.authn;
+  if (principal === undefined || facts?.tenant === undefined) return undefined;
+  const credential = facts.sessionHandle !== undefined ? 'session' : `${facts.strategy} credential`;
+  return new TenantUnavailable('forbidden', `the ${credential} of ${principal.type}:${principal.id} is bound to tenant "${facts.tenant}"; a cross-tenant route admits only one bound to all tenants or to none`);
 }
 
 function declared(middlewares: readonly IMiddlewareDescriptor[] | undefined): unknown {
@@ -86,17 +99,21 @@ export class TenantMiddleware extends RouteMiddleware {
   protected async scopeOf(ctx: IMiddlewareContext): Promise<TenantScope | undefined> {
     const declaration = this.declaration;
     if (declaration.tenancy === 'none') return undefined;
-    if (declaration.tenancy === 'all') return allTenantsScope(declaration.reason);
+    if (declaration.tenancy === 'all') {
+      const refusal = oneTenantCredential(principalsOf(ctx.storage));
+      if (refusal) throw new TenantRefused(refusalStatus(this.UnknownTenant), refusal);
+      return allTenantsScope(declaration.reason);
+    }
     return tenantScopeOf(await this.admit(ctx));
   }
 
   protected async admit(ctx: IMiddlewareContext): Promise<TenantRecord> {
-    const status = this.UnknownTenant === 403 ? 403 : 404;
+    const status = refusalStatus(this.UnknownTenant);
     try {
       const source = httpSource(ctx);
       const tenant = await resolveTenant(this.Resolvers, source, this.Container);
       if (tenant) {
-        assertCredentialTenant(source.principal, tenant.id);
+        for (const principal of principalsOf(ctx.storage)) assertCredentialTenant(principal, tenant.id);
         return tenant;
       }
     } catch (err) {

@@ -112,6 +112,48 @@ describe('LogBotstrapper process handlers', function () {
     expect(r.ms, 'the 5 s bound, not the 60 s spawn timeout').to.be.lessThan(40_000);
   });
 
+  // `unhandledRejection,uncaughtException` listener counts
+  const listeners = (out: string, label: string) => out.split('__PROBE__').find((part) => part.startsWith(`${label}:`))?.slice(label.length + 1);
+
+  it('remove both process handlers when the container that booted the app is disposed', () => {
+    const r = probe('disposed');
+
+    expect(listeners(r.out, 'booted'), r.out).to.not.equal(listeners(r.out, 'before'));
+    expect(listeners(r.out, 'after'), r.out).to.equal(listeners(r.out, 'before'));
+    expect(r.status, r.out).to.equal(0);
+  });
+
+  it('remove both process handlers when the container is restored to a snapshot taken before the boot, as a test app is', () => {
+    const r = probe('restored');
+
+    expect(listeners(r.out, 'booted'), r.out).to.not.equal(listeners(r.out, 'before'));
+    expect(listeners(r.out, 'after'), r.out).to.equal(listeners(r.out, 'before'));
+    expect(r.status, r.out).to.equal(0);
+  });
+
+  it('keep the process handlers until the last of two booted containers is disposed', () => {
+    const r = probe('two-apps');
+
+    expect(listeners(r.out, 'one-left'), r.out).to.equal(listeners(r.out, 'booted'));
+    expect(listeners(r.out, 'after'), r.out).to.equal(listeners(r.out, 'before'));
+    expect(r.status, r.out).to.equal(0);
+  });
+
+  it('count a container once when a restore puts its disposed owner back and it is disposed again', () => {
+    const r = probe('restored-after-dispose');
+
+    expect(listeners(r.out, 'one-left'), r.out).to.equal(listeners(r.out, 'booted'));
+    expect(listeners(r.out, 'after'), r.out).to.equal(listeners(r.out, 'before'));
+    expect(r.status, r.out).to.equal(0);
+  });
+
+  it('remove the process handlers when a container that booted twice is disposed', () => {
+    const r = probe('booted-twice');
+
+    expect(listeners(r.out, 'after'), r.out).to.equal(listeners(r.out, 'before'));
+    expect(r.status, r.out).to.equal(0);
+  });
+
   it('with logger.exitOnUncaught false, log an uncaught exception and keep the process running, which then exits with 1', () => {
     const r = probe('throw-keep');
 

@@ -4,7 +4,7 @@ import chaiAsPromised from 'chai-as-promised';
 import { DI } from '@spinajs/di';
 import { NotSupported } from '@spinajs/exceptions';
 import { Orm } from '@spinajs/orm';
-import type { OrmDriver, QueryBuilder } from '@spinajs/orm';
+import type { BuilderContext, OrmDriver } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 import { bootApp } from './support/app.js';
 import { everywhere, inTenant } from './support/scope.js';
@@ -15,7 +15,7 @@ const expect = chai.expect;
 
 type Row = Record<string, unknown>;
 
-const marked = <T extends QueryBuilder>(query: T, builtBy = 'audit trail "history"'): T => {
+const marked = <T extends { Context: BuilderContext }>(query: T, builtBy = 'audit trail "history"'): T => {
   query.Context.unconfined = builtBy;
   return query;
 };

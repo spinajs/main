@@ -79,7 +79,7 @@ export async function shopDatabaseStatus() {
   const shop = orm.Connections.get('shop')!;
 
   return {
-    connected: shop.State === ConnectionState.Connected,
+    connected: shop.Lifecycle.State === ConnectionState.Connected,
     reachable: await shop.ping(),
   };
 }
@@ -114,7 +114,7 @@ The full key list is in [Connection and configuration](../01-configuration.md#co
 - **A named instance.** Set `Options: { InstanceName: 'SQLEXPRESS' }` and leave out `Port`. `mssql` asks SQL Server Browser (UDP 1434) for the port.
 - **Two databases on one server.** Add a second entry with its own `Name` and `Database`; each entry opens its own pool. See [Connect to two databases](../01-configuration.md#connect-to-two-databases-on-a-custom-port).
 - **An `mssql` option the driver does not pass**, such as Windows (NTLM) authentication or an application name. Subclass `MsSqlOrmDriver`, override `connectionConfig()`, spread `super.connectionConfig()`, and register the subclass under its own driver string. See [Connection setup: custom implementation](../01-configuration.md#connection-setup-custom-implementation).
-- **Retries after a dropped connection.** The driver does not retry statements. Wrap `executeOnDb()` in `withReconnect()` in a subclass, as in [Retry statements after a dropped connection](../02-executing-statements.md#retry-statements-after-a-dropped-connection).
+- **Retries after a dropped connection.** The driver does not retry statements. Wrap `executeOnDb()` in `this.Lifecycle.withReconnect()` in a subclass, as in [Retry statements after a dropped connection](../02-executing-statements.md#retry-statements-after-a-dropped-connection).
 - **Local development against a container.** Keep the default `TrustServerCertificate: true` there; the container's certificate is self-signed.
 
 ## Pitfalls

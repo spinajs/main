@@ -6,22 +6,22 @@ A new database gets its own driver package: a class that extends `SqlDriver`, se
 
 1. **Package.** Create `packages/orm-<dialect>/` depending on `@spinajs/orm`, `@spinajs/orm-sql`, `@spinajs/di`, `@spinajs/exceptions` and the database client. `src/index.ts` exports the driver and, as `orm-sqlite` and `orm-postgres` do, its compilers and statements (`export * from './compilers.js'`), so users can extend them.
 2. **Empty class.** Declare `@Injectable('orm-driver-<dialect>') @NewInstance() export class <Dialect>OrmDriver extends SqlDriver`. The string is what `db.Connections[].Driver` names; `@NewInstance()` gives each connection its own driver.
-3. **Connection.** Implement `connect()` (open the pool or handle, test it, `setState(ConnectionState.Connected)`), `disconnect()` (`stopHealthCheck()`, `setState(ConnectionState.Disconnected)`, close) and `ping()`. Read connection keys from `this.Options` and pool sizes from `this.resolvedPoolOptions()`.
+3. **Connection.** Implement `connect()` (open the pool or handle, test it, `Lifecycle.setState(ConnectionState.Connected)`), `disconnect()` (`Lifecycle.stopHealthCheck()`, `Lifecycle.setState(ConnectionState.Disconnected)`, close) and `ping()`. Read connection keys from `this.Options` and pool sizes from `this.Lifecycle.resolvedPoolOptions()`.
 4. **Sending.** Implement `executeOnDb(stmt, params, context)`:
    1. Convert datetimes among the bindings with `this.toDriverParams(params)`.
    2. Translate the `?` placeholders if the client needs another form (`$1` for `pg`, `@p0` for `mssql`).
-   3. Use the transaction's connection when `this.TransactionStorage.getStore()` holds one, otherwise acquire from the pool and report the wait with `observeAcquireSeconds()`.
+   3. Use the transaction's connection when `this.Transactions.Current` holds one, otherwise acquire from the pool and report the wait with `Lifecycle.observeAcquireSeconds()`.
    4. Shape the result by `QueryContext` (see [`SqlDriver`](01-sql-driver.md#what-executeondb-returns)).
    5. Map errors: a primary or unique key failure to `UniqueViolation(message, { table, constraint, columns }, err)`, another constraint failure to `ConstraintViolation(message, kind, info, this.Options, stmt, params, err)`, anything else to `OrmException(message, this.Options, stmt, params, err)`. All three come from `@spinajs/orm`.
-   6. Run the whole send through `this.withReconnect(...)` so transport failures retry.
+   6. Run the whole send through `this.Lifecycle.withReconnect(...)` so transport failures retry.
 5. **Dialect registrations.** In `resolve()`, call `super.resolve()`, then register every token `SqlDriver` leaves out and every shared class the engine cannot run. See [What to register](#what-to-register).
 6. **Feature flags.** Implement `supportedFeatures()` and set `SupportedIsolationLevels`. They switch core behaviour; see [Feature flags](#feature-flags).
 7. **Keys of inserted rows.** With `insertReturning: true` the ORM asks for the key columns with `RETURNING`, and the default `ServerResponseMapper.insertedKeys()` reads them from the returned rows. An engine without `RETURNING` must override `insertedKeys()` in its mapper: the default then reports no keys, so models keep an empty key after `insert()`, `save()` throws `OrmException` (`insert of <Model#key> returned no generated key ...`), and write observers get `unknownKeys: true`. See [Keys of inserted rows without RETURNING](#keys-of-inserted-rows-without-returning).
-8. **Transactions.** Implement the seven primitives. `OrmDriver.transaction()` calls them, keeps nesting depth, names savepoints `sp_1`, `sp_2`, ... and runs the callback inside `TransactionStorage`.
-9. **Schema reflection.** Implement `tableInfo(name, schema?)`. `Orm.reloadTableInfo()` calls it for every model at boot to fill columns that have no decorator.
+8. **Transactions.** Implement the seven primitives. The driver's `Transactions` service (what `transaction()` forwards to) calls them, keeps nesting depth, names savepoints `sp_1`, `sp_2`, ... and runs the callback in its `AsyncLocalStorage`. A table lock goes in a `Transactions` subclass registered `.as(Transactions)`.
+9. **Schema reflection.** Subclass `CatalogReader` and implement `tableInfo(name, schema?)` in it; register it `.as(CatalogReader)` in `resolve()`. `Orm.reloadTableInfo()` calls it through `driver.schema().tableInfo()` for every model at boot to fill columns that have no decorator. Where the engine can, implement `tableIndexes()`, `tableForeignKeys()` and `foreignKeysEnforced()` in the same reader and set their flags; see [Feature flags](#feature-flags).
 10. **Use.** Import the package once so the decorator registers the class, and point a connection at it: `{ Driver: 'orm-driver-<dialect>', Name: 'main', Host: ..., Database: ... }`. `Orm` resolves the driver with that entry, `resolve()` runs, then `connect()`.
 
-Errors on the way: `Orm` throws `OrmException('ORM connection driver <Driver> not registerd')` when nothing is registered under the string, and wraps a failed resolve or connect in `OrmException`. A token you forgot to register fails when the feature is first used.
+Errors on the way: `Orm` throws `OrmException('ORM connection driver <Driver> not registered')` when nothing is registered under the string, and wraps a failed resolve or connect in `OrmException`. A token you forgot to register fails when the feature is first used.
 
 ```mermaid
 sequenceDiagram
@@ -35,7 +35,7 @@ sequenceDiagram
   D->>C: your resolve(): quoters, mapper, dialect compilers
   Orm->>D: connect()
   D->>DB: open pool, test connection
-  Orm->>D: reloadTableInfo(): tableInfo(table)
+  Orm->>D: reloadTableInfo(): schema().tableInfo(table), answered by your CatalogReader
   Note over Orm,DB: queries: execute(builder) -> toDB() -> executeOnDb(sql, bindings, context)
 ```
 
@@ -45,17 +45,17 @@ sequenceDiagram
 | --- | --- | --- |
 | `executeOnDb(stmt, params, context)` | Send one statement; return by `QueryContext`. | `PostgresOrmDriver._executeOnDbOnce()`: placeholders, pool or transaction connection, `mapPostgresError()` |
 | `connect()`, `disconnect()` | Open, test, set state; stop health check, close. Run the session in UTC: SQL-side `now()` and datetime text follow the session zone. | `PostgresOrmDriver.poolConfig()` (`TimeZone=UTC`), `MySqlOrmDriver.pinSessionZone()` (`SET time_zone` from the `TimeZone` option) |
-| `ping()` | `true` when a trivial query succeeds. Bypass `withReconnect()`. | `MySqlOrmDriver.ping()`: `SELECT 1` through `_executeOnDbOnce()` |
-| `supportedFeatures()` | `{ events, insertReturning, concurrentTransactions?, nativeJson?, streaming? }`; see [Feature flags](#feature-flags) | all four drivers |
+| `ping()` | `true` when a trivial query succeeds. Bypass `Lifecycle.withReconnect()`. | `MySqlOrmDriver.ping()`: `SELECT 1` through `_executeOnDbOnce()` |
+| `supportedFeatures()` | `{ events, insertReturning, concurrentTransactions?, nativeJson?, streaming?, sessionSettings?, tableIndexes?, tableForeignKeys?, foreignKeyEnforcement? }`; see [Feature flags](#feature-flags) | all four drivers |
 | Error mapping | `executeOnDb()` rejects with `UniqueViolation` (extends `ResourceDuplicated`) for a unique or primary-key violation only, `ConstraintViolation` with its `kind` (`not_null`, `check`, `foreign_key`, `other`) for another constraint, `OrmException` for the rest. Fill `table`, `constraint` and `columns` where the client reports them. | `mapPostgresError()` (`code` `23505`, the rest of class `23`), `mapMySqlError()` (`errno` `1062`), `mapMsSqlError()` (`number` `2627` / `2601`), `mapSqliteError()` (`UNIQUE constraint failed`) |
 | `MaxBindings`, `MaxInsertRows` | The server's parameters per statement and rows per `VALUES` list, read by `InsertQueryBuilder.splitByDriverLimits()`, `insertChunked()` and `deleteChunked()`. | `MaxBindings`: SQLite `32766`, MySQL and PostgreSQL `65535`, MSSQL `2000`. `MaxInsertRows`: MSSQL `1000` |
-| `lockTableShared(table)` | Keep other writers off `table` until the transaction ends. Start with `this.assertInTransaction('lockTableShared')`. | PostgreSQL `LOCK TABLE ... IN SHARE MODE`, MySQL `SELECT COUNT(*) ... FOR UPDATE`, MSSQL `SELECT COUNT(*) ... WITH (TABLOCK, HOLDLOCK)`, SQLite `DELETE FROM ... WHERE 0` |
+| `lockTableShared(table)`, in a `Transactions` subclass registered `.as(Transactions)` | Keep other writers off `table` until the transaction ends. Start with `this.assertInTransaction('lockTableShared')`. | PostgreSQL `LOCK TABLE ... IN SHARE MODE`, MySQL `SELECT COUNT(*) ... FOR UPDATE`, MSSQL `SELECT COUNT(*) ... WITH (TABLOCK, HOLDLOCK)`, SQLite `DELETE FROM ... WHERE 0` |
 | `SupportedIsolationLevels` | Levels the engine honours. | SQLite `['SERIALIZABLE']`, the others all four |
-| `tableInfo(name, schema?)` | `IColumnDescriptor[]`, or `null` for a missing table. | SQLite `PRAGMA table_info`, MySQL / MSSQL / PostgreSQL `information_schema` |
+| `tableInfo(name, schema?)` of a `CatalogReader` | In your `CatalogReader` subclass, registered in `resolve()`: `IColumnDescriptor[]`, or `null` for a missing table. The base class refuses with `NotSupported`. `tableIndexes()`, `tableForeignKeys()` and `foreignKeysEnforced()` are optional and need their flags. | `SqliteCatalogReader` (`PRAGMA table_info`), `MySqlCatalogReader` / `MsSqlCatalogReader` / `PostgresCatalogReader` (`information_schema`) |
 | `_begin`, `_commit`, `_rollback`, `_dispose` | Open, end and release a transaction. | MySQL / PostgreSQL carry a pooled connection on the context |
 | `_savepoint`, `_releaseSavepoint`, `_rollbackToSavepoint` | Savepoints by name. | MSSQL: `SAVE TRANSACTION`, no-op release |
 | `poolMetrics()` | `{ Size, InUse, Waiting }`; must not throw. | `PostgresOrmDriver.poolMetrics()` |
-| `isRetryableError(err)` | Which errors `withReconnect()` retries; `false` inside a transaction. | `MySqlOrmDriver`, `PostgresOrmDriver` |
+| `isRetryableError(err)` | Which errors `Lifecycle.withReconnect()` retries; `false` inside a transaction. | `MySqlOrmDriver`, `PostgresOrmDriver` |
 | `resolve()` | `super.resolve()`, then the dialect registrations. | all four |
 
 ## What to register
@@ -72,7 +72,8 @@ Mandatory, because `SqlDriver` has no portable implementation:
 | `LimitQueryCompiler` | The select and delete compilers resolve it. | `SqlLimitQueryCompiler` or your own |
 | `CreateViewCompiler` | `SqlCreateViewQueryCompiler` refuses every optional clause. | a subclass per driver; see [View compiler hooks](06-view-compiler-hooks.md) |
 | `EventQueryCompiler`, `DropEventQueryCompiler` | Scheduled events. | `SqlEventQueryCompiler` (MySQL) or `UnsupportedEventQueryCompiler` / `UnsupportedDropEventQueryCompiler` |
-| `NowExpression` | `driver.now()` resolves it; `sql()` returns the engine's current-instant expression. | one per driver (`UTC_TIMESTAMP(3)`, `SYSDATETIMEOFFSET()`, ...) |
+| `ClockQueryCompiler` | The SQL of `driver.clock()`. Subclass it and return the engine's SQL from `now()`, `ago(amount, unit)` and `epochMillis()` (a statement that reads the column `ms`); the base refuses with `NotSupported`. | one per driver (`UTC_TIMESTAMP(3)`, `SYSDATETIMEOFFSET()`, ...) |
+| `CatalogReader` | `driver.schema().tableInfo()` and the other catalog reads resolve it with `[driver]`; the base class refuses every read with `NotSupported`, so the boot table read fails without it. | `SqliteCatalogReader`, `MySqlCatalogReader`, `MsSqlCatalogReader`, `PostgresCatalogReader` |
 
 Register when the engine supports the feature; leave out otherwise, so the feature fails instead of sending MySQL syntax:
 
@@ -119,7 +120,7 @@ On top of `SqlDriver.resolve()`. "shared" means the `@spinajs/orm-sql` class, cl
 | `DropDatabaseCompiler` | `SqliteDropDatabaseQueryCompiler` (throws) | (SqlDriver) | `MsSqlDropDatabaseQueryCompiler` | shared |
 | `DefaultValueBuilder` | `SqlLiteDefaultValueBuilder` | `SqlDefaultValueBuilder` | `MsSqlDefaultValueBuilder` | `PostgresDefaultValueBuilder` |
 | `DatetimeValueConverter` | `IsoDatetimeValueConverter` | (SqlDriver) | `IsoDatetimeValueConverter` | `IsoDatetimeValueConverter` |
-| `NowExpression` | `SqliteNowExpression` | `MySqlNowExpression` | `MsSqlNowExpression` | `PostgresNowExpression` |
+| `ClockQueryCompiler` | `SqliteClockQueryCompiler` | `MySqlClockQueryCompiler` | `MsSqlClockQueryCompiler` | `PostgresClockQueryCompiler` |
 | `InSetStatement` | `SqliteInSetStatement` | `MySqlInSetStatement` | `MsSqlInSetStatement` | (SqlDriver, portable `LIKE`) |
 | `InStatement` | `SqliteInStatement` (`json_each(?)`) | (SqlDriver, expanded `IN`) | `MsSqlInStatement` (`OPENJSON(?)`, over 200 values) | `PostgresInStatement` (`= ANY(?)`) |
 | `StartsWithStatement` | `SqliteStartsWithStatement` (`GLOB`, case-sensitive) | (SqlDriver) | `MsSqlStartsWithStatement` | (SqlDriver) |
@@ -135,6 +136,9 @@ On top of `SqlDriver.resolve()`. "shared" means the `@spinajs/orm-sql` class, cl
 | `events` | Whether `EventQueryBuilder` is supported. | `false` | `true` | `false` | `false` |
 | `concurrentTransactions` | `false`: `transaction()` queues outermost transactions and runs them one at a time. Optional, defaults to `true`. | `false` | `true` | `true` | `true` |
 | `nativeJson` | Whether the engine has a JSON column type; without it `json()` is stored as text. Migrations branch on it. Optional, defaults to `false`. | `false` | `true` | `false` | `true` |
+| `sessionSettings` | Whether the driver applies `SessionSettings` after `BEGIN` through a `SessionSettingsQueryCompiler` it registers. Set it only together with that registration: features such as tenant row level security send no settings to a driver without it. Optional, defaults to `false`. | `false` | `false` | `false` | `true` |
+| `tableIndexes`, `tableForeignKeys` | Whether the `CatalogReader` answers `schema().tableIndexes()` / `tableForeignKeys()`. Schema diff, the write capture and the migrations read them only where the flag is set. Optional, defaults to `false`. | `true` | `true` | `true` | `true` |
+| `foreignKeyEnforcement` | Whether the `CatalogReader` answers `schema().foreignKeysEnforced()`. Schema diff reads it for `MIG006`. Optional, defaults to `false`. | `true` | `false` | `false` | `false` |
 | `SupportedIsolationLevels` | `transaction(cb, { isolation })` rejects a level not listed. Empty rejects every explicit level. | `['SERIALIZABLE']` | all four | all four | all four |
 
 Declare only what the engine guarantees: a `MaxBindings` above the engine's limit makes large inserts fail instead of splitting.
@@ -143,17 +147,17 @@ Declare only what the engine guarantees: a `MaxBindings` above the engine's limi
 
 - Register after `super.resolve()`: the container returns the last registration of a token.
 - Registrations live in `this.Container`, the driver's child container; other connections are unaffected.
-- `executeOnDb()` must read `this.TransactionStorage.getStore()`: inside `driver.transaction()` every statement, including those `OrmDriver` itself sends for nested savepoints, must use the transaction's connection.
-- `withReconnect()` reconnects with `this.connect()` between attempts and backs off per `Resilience` options. Return `false` from `isRetryableError()` inside a transaction: the statement would be replayed outside it.
+- `executeOnDb()` must read `this.Transactions.Current`: inside `driver.transaction()` every statement, including those `driver.Transactions` sends for nested savepoints, must use the transaction's connection.
+- `Lifecycle.withReconnect()` reconnects with `this.connect()` between attempts and backs off per `Resilience` options. Return `false` from `isRetryableError()` inside a transaction: the statement would be replayed outside it.
 - `ITransactionContext.depth` is owned by the base class. A single-handle driver (SQLite) returns `{ depth: 0 }` from `_begin()` and declares `concurrentTransactions: false`, so the core never opens a second transaction on its handle.
-- `tableInfo()` must fill `NativeType`: the orphan-policy resolver treats an empty `NativeType` as unknown and refuses to act on that column.
-- `tableInfo()` must return `null` for a missing table, and never throw for one: `Orm.reloadTableInfo()` and the migration service read a missing table from the `null`, and `db.StrictTableCheck` turns it into the boot error.
+- The reader's `tableInfo()` must fill `NativeType`: the orphan-policy resolver treats an empty `NativeType` as unknown and refuses to act on that column.
+- The reader's `tableInfo()` must return `null` for a missing table, and never throw for one: `Orm.reloadTableInfo()` and the migration service read a missing table from the `null`, and `db.StrictTableCheck` turns it into the boot error.
 - Placeholder translation sees the whole statement text, quoted literals included. `PostgresOrmDriver` and `MsSqlOrmDriver` rewrite only as many `?` as there are bindings; a `?` beyond that count stays as text.
 - A multi-statement result is sent sequentially in compile order.
 
 ## Best practices
 
-- Copy the shape of `PostgresOrmDriver`: it uses `toDriverParams()`, `withReconnect()`, `isRetryableError()`, `poolMetrics()`, `observeAcquireSeconds()`, `setState()` and maps every error with `mapPostgresError()`.
+- Copy the shape of `PostgresOrmDriver`: it uses `toDriverParams()`, `Lifecycle.withReconnect()`, `isRetryableError()`, `poolMetrics()`, `Lifecycle.observeAcquireSeconds()`, `Lifecycle.setState()` and maps every error with `mapPostgresError()`.
 - Export your error mapper (`mapPostgresError`, `mapMySqlError`, `mapMsSqlError`, `mapSqliteError` are exported) so tools that run raw client calls can map the same way.
 - Claim a shared class explicitly (`register(SqlTruncateTableQueryCompiler).as(TruncateTableQueryCompiler)`) when its SQL is valid for your engine, and say so in a comment. Nothing is inherited by accident.
 - Export your compilers and statements from the package entry so users can extend them; `@spinajs/orm-mssql` does not, and its classes cannot be subclassed from outside.
@@ -182,7 +186,7 @@ public resolve() {
 const connection = await this.Pool.acquire();
 
 // Do
-const tx = this.TransactionStorage.getStore() as IAnsiTransactionContext | undefined;
+const tx = this.Transactions.Current as IAnsiTransactionContext | undefined;
 const connection = tx?.connection ?? (await this.Pool.acquire());
 ```
 
@@ -195,10 +199,12 @@ const connection = tx?.connection ?? (await this.Pool.acquire());
 ```ts sample
 import { Container, Inject, Injectable, NewInstance } from '@spinajs/di';
 import {
+  CatalogReader,
   ColumnQueryBuilder,
   ColumnQueryCompiler,
   ConnectionState,
   ConstraintViolation,
+  ClockQueryCompiler,
   CreateViewCompiler,
   DbServerResponse,
   DropEventQueryCompiler,
@@ -215,7 +221,6 @@ import {
   LimitBuilder,
   LimitQueryCompiler,
   LiteralQuoter,
-  NowExpression,
   OnDuplicateQueryCompiler,
   OrmDriver,
   IDriverOptions,
@@ -226,10 +231,11 @@ import {
   SqlExpressions,
   TableExistsCompiler,
   TableExistsQueryBuilder,
+  Transactions,
   TruncateTableQueryCompiler,
   UniqueViolation,
 } from '@spinajs/orm';
-import type { SqlFragment } from '@spinajs/orm';
+import type { IntervalUnit, SqlFragment } from '@spinajs/orm';
 import {
   SqlColumnQueryCompiler,
   SqlCreateViewQueryCompiler,
@@ -388,9 +394,18 @@ export class AnsiInsertQueryCompiler extends SqlInsertQueryCompiler {
 }
 
 /** CURRENT_TIMESTAMP is the UTC instant only in a UTC session; a real driver sets the session zone when a connection opens. */
-export class AnsiNowExpression extends NowExpression {
-  public sql(): string {
-    return 'CURRENT_TIMESTAMP';
+@NewInstance()
+export class AnsiClockQueryCompiler extends ClockQueryCompiler {
+  public now(): ICompilerOutput {
+    return this.output('CURRENT_TIMESTAMP');
+  }
+
+  public ago(amount: number, unit: IntervalUnit): ICompilerOutput {
+    return this.output(`(CURRENT_TIMESTAMP - INTERVAL '${amount} ${unit}')`);
+  }
+
+  public epochMillis(): ICompilerOutput {
+    return this.output('SELECT CAST(EXTRACT(EPOCH FROM CURRENT_TIMESTAMP) * 1000 AS BIGINT) AS ms');
   }
 }
 
@@ -442,118 +457,11 @@ export function mapAnsiError(err: unknown, driver: Partial<IDriverOptions>, quer
   return new OrmException('Error executing orm command', driver, query, bindings, err);
 }
 
-@Injectable('orm-driver-ansidb')
+/** Answers `driver.schema().tableInfo()` from `information_schema`. */
 @NewInstance()
-export class AnsiDbOrmDriver extends SqlDriver {
-  protected Pool: AnsiPool | null = null;
-
-  public readonly SupportedIsolationLevels: IsolationLevel[] = ['READ COMMITTED', 'REPEATABLE READ', 'SERIALIZABLE'];
-
-  public readonly MaxBindings = 65535;
-
-  public executeOnDb(stmt: string, params: unknown[], context: QueryContext): Promise<unknown> {
-    const bound = this.toDriverParams(params);
-    return this.withReconnect(() => this.send(stmt, bound, context));
-  }
-
-  protected async send(stmt: string, params: unknown[], context: QueryContext): Promise<unknown> {
-    const tx = this.TransactionStorage.getStore() as IAnsiTransactionContext | undefined;
-    let connection = tx?.connection;
-    let release = false;
-
-    try {
-      if (!connection) {
-        const started = process.hrtime.bigint();
-        connection = await this.Pool!.acquire();
-        this.observeAcquireSeconds(Number(process.hrtime.bigint() - started) / 1e9);
-        release = true;
-      }
-
-      const result = await connection.query(toPositional(stmt, params), params);
-
-      switch (context) {
-        case QueryContext.Update:
-        case QueryContext.Delete:
-          return { RowsAffected: result.rowCount };
-        case QueryContext.Insert:
-        case QueryContext.Upsert:
-        case QueryContext.InsertReturning:
-          return { RowsAffected: result.rowCount, LastInsertId: 0, Returning: result.rows };
-        default:
-          return result.rows;
-      }
-    } catch (err) {
-      throw mapAnsiError(err, this.Options, stmt, params);
-    } finally {
-      if (release) {
-        connection?.release();
-      }
-    }
-  }
-
-  protected isRetryableError(err: unknown): boolean {
-    return this.TransactionStorage.getStore() ? false : super.isRetryableError(err);
-  }
-
-  public async connect(): Promise<OrmDriver> {
-    const pool = this.resolvedPoolOptions();
-    this.Pool = createPool({
-      host: this.Options.Host,
-      port: this.Options.Port,
-      user: this.Options.User,
-      password: this.Options.Password,
-      database: this.Options.Database,
-      min: pool.Min,
-      max: pool.Max,
-      idleTimeoutMillis: pool.IdleTimeout,
-      acquireTimeoutMillis: pool.AcquireTimeout,
-    });
-
-    try {
-      (await this.Pool.acquire()).release();
-    } catch (err) {
-      await this.Pool.end().catch(() => undefined);
-      this.Pool = null;
-      throw err;
-    }
-
-    this.setState(ConnectionState.Connected);
-    return this;
-  }
-
-  public async disconnect(): Promise<OrmDriver> {
-    this.stopHealthCheck();
-    this.setState(ConnectionState.Disconnected);
-    await this.Pool?.end();
-    this.Pool = null;
-    return this;
-  }
-
-  public async ping(): Promise<boolean> {
-    try {
-      await this.send('SELECT 1', [], QueryContext.Select);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  public poolMetrics(): IPoolMetrics {
-    const total = this.Pool?.total ?? 0;
-    return { Size: total, InUse: Math.max(total - (this.Pool?.idle ?? 0), 0), Waiting: this.Pool?.waiting ?? 0 };
-  }
-
-  public supportedFeatures(): ISupportedFeature {
-    return { events: false, insertReturning: true, nativeJson: true };
-  }
-
-  public async lockTableShared(table: string): Promise<void> {
-    this.assertInTransaction('lockTableShared');
-    await this.schema().raw(`LOCK TABLE ${this.Container.resolve(IdentifierQuoter).quoteQualified(table)} IN SHARE MODE`);
-  }
-
+export class AnsiCatalogReader extends CatalogReader<AnsiDbOrmDriver> {
   public async tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
-    const rows = (await this.executeOnDb(
+    const rows = (await this.driver.executeOnDb(
       'SELECT column_name, data_type, is_nullable, column_default, is_identity FROM information_schema.columns WHERE table_name = ? AND table_schema = ? ORDER BY ordinal_position',
       [name, schema ?? 'public'],
       QueryContext.Select,
@@ -585,6 +493,119 @@ export class AnsiDbOrmDriver extends SqlDriver {
       ForeignKeyDescription: null,
     }) as IColumnDescriptor);
   }
+}
+
+export class AnsiTransactions extends Transactions {
+  public async lockTableShared(table: string): Promise<void> {
+    this.assertInTransaction('lockTableShared');
+    await this.driver.schema().raw(`LOCK TABLE ${this.driver.Container.resolve(IdentifierQuoter).quoteQualified(table)} IN SHARE MODE`);
+  }
+}
+
+@Injectable('orm-driver-ansidb')
+@NewInstance()
+export class AnsiDbOrmDriver extends SqlDriver {
+  protected Pool: AnsiPool | null = null;
+
+  public readonly SupportedIsolationLevels: IsolationLevel[] = ['READ COMMITTED', 'REPEATABLE READ', 'SERIALIZABLE'];
+
+  public readonly MaxBindings = 65535;
+
+  public executeOnDb(stmt: string, params: unknown[], context: QueryContext): Promise<unknown> {
+    const bound = this.toDriverParams(params);
+    return this.Lifecycle.withReconnect(() => this.send(stmt, bound, context));
+  }
+
+  protected async send(stmt: string, params: unknown[], context: QueryContext): Promise<unknown> {
+    const tx = this.Transactions.Current as IAnsiTransactionContext | undefined;
+    let connection = tx?.connection;
+    let release = false;
+
+    try {
+      if (!connection) {
+        const started = process.hrtime.bigint();
+        connection = await this.Pool!.acquire();
+        this.Lifecycle.observeAcquireSeconds(Number(process.hrtime.bigint() - started) / 1e9);
+        release = true;
+      }
+
+      const result = await connection.query(toPositional(stmt, params), params);
+
+      switch (context) {
+        case QueryContext.Update:
+        case QueryContext.Delete:
+          return { RowsAffected: result.rowCount };
+        case QueryContext.Insert:
+        case QueryContext.Upsert:
+        case QueryContext.InsertReturning:
+          return { RowsAffected: result.rowCount, LastInsertId: 0, Returning: result.rows };
+        default:
+          return result.rows;
+      }
+    } catch (err) {
+      throw mapAnsiError(err, this.Options, stmt, params);
+    } finally {
+      if (release) {
+        connection?.release();
+      }
+    }
+  }
+
+  public isRetryableError(err: unknown): boolean {
+    return this.Transactions.Current ? false : super.isRetryableError(err);
+  }
+
+  public async connect(): Promise<OrmDriver> {
+    const pool = this.Lifecycle.resolvedPoolOptions();
+    this.Pool = createPool({
+      host: this.Options.Host,
+      port: this.Options.Port,
+      user: this.Options.User,
+      password: this.Options.Password,
+      database: this.Options.Database,
+      min: pool.Min,
+      max: pool.Max,
+      idleTimeoutMillis: pool.IdleTimeout,
+      acquireTimeoutMillis: pool.AcquireTimeout,
+    });
+
+    try {
+      (await this.Pool.acquire()).release();
+    } catch (err) {
+      await this.Pool.end().catch(() => undefined);
+      this.Pool = null;
+      throw err;
+    }
+
+    this.Lifecycle.setState(ConnectionState.Connected);
+    return this;
+  }
+
+  public async disconnect(): Promise<OrmDriver> {
+    this.Lifecycle.stopHealthCheck();
+    this.Lifecycle.setState(ConnectionState.Disconnected);
+    await this.Pool?.end();
+    this.Pool = null;
+    return this;
+  }
+
+  public async ping(): Promise<boolean> {
+    try {
+      await this.send('SELECT 1', [], QueryContext.Select);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  public poolMetrics(): IPoolMetrics {
+    const total = this.Pool?.total ?? 0;
+    return { Size: total, InUse: Math.max(total - (this.Pool?.idle ?? 0), 0), Waiting: this.Pool?.waiting ?? 0 };
+  }
+
+  public supportedFeatures(): ISupportedFeature {
+    return { events: false, insertReturning: true, nativeJson: true };
+  }
 
   public resolve() {
     super.resolve();
@@ -594,10 +615,11 @@ export class AnsiDbOrmDriver extends SqlDriver {
     this.Container.register(AnsiLiteralQuoter).as(LiteralQuoter);
     this.Container.register(AnsiSqlExpressions).as(SqlExpressions);
     this.Container.register(AnsiServerResponseMapper).as(ServerResponseMapper);
+    this.Container.register(AnsiCatalogReader).as(CatalogReader);
     this.Container.register(AnsiTableExistsCompiler).as(TableExistsCompiler);
     this.Container.register(AnsiLimitQueryCompiler).as(LimitQueryCompiler);
     this.Container.register(AnsiCreateViewCompiler).as(CreateViewCompiler);
-    this.Container.register(AnsiNowExpression).as(NowExpression);
+    this.Container.register(AnsiClockQueryCompiler).as(ClockQueryCompiler);
 
     // dialect spelling
     this.Container.register(AnsiInsertQueryCompiler).as(InsertQueryCompiler);
@@ -610,6 +632,9 @@ export class AnsiDbOrmDriver extends SqlDriver {
     // no scheduler in this engine
     this.Container.register(UnsupportedEventQueryCompiler).as(EventQueryCompiler);
     this.Container.register(UnsupportedDropEventQueryCompiler).as(DropEventQueryCompiler);
+
+    // the base Transactions throws NotSupported from lockTableShared()
+    this.Container.register(AnsiTransactions).as(Transactions);
   }
 
   protected async _begin(options?: ITransactionOptions): Promise<ITransactionContext> {
@@ -742,5 +767,5 @@ For tests that run whole model queries, subclass your driver, override `executeO
 - [View compiler hooks](06-view-compiler-hooks.md): the view compiler every driver supplies.
 - [Connections](../orm/01-connections.md): connection options, `ISupportedFeature`.
 - [Transactions](../orm/08-transactions.md): how the primitives are orchestrated.
-- [Observability and resilience](../orm/13-observability-and-resilience.md): `withReconnect()`, health check, pool metrics.
+- [Observability and resilience](../orm/13-observability-and-resilience.md): `Lifecycle.withReconnect()`, health check, pool metrics.
 - [`@spinajs/orm-sqlite`](../orm-sqlite/README.md), [`@spinajs/orm-mysql`](../orm-mysql/README.md), [`@spinajs/orm-mssql`](../orm-mssql/README.md), [`@spinajs/orm-postgres`](../orm-postgres/README.md): the reference drivers.

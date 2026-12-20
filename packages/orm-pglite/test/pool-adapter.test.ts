@@ -55,6 +55,20 @@ describe('PGlite pool adapter', function () {
     expect(row.doc).to.deep.equal({ a: 1 });
   });
 
+  it('parses each element of a timestamp[] and a date[] as UTC, as the scalar types', async () => {
+    const zone = process.env.TZ;
+    // pg-types reads a timestamp without zone in the process zone; a machine on UTC would hide that.
+    process.env.TZ = 'Asia/Tokyo';
+    try {
+      const [row] = (await onClient(async (query) => (await query(`SELECT '{"2026-10-19 12:00:00.123",infinity}'::timestamp[] AS ts, '{2026-10-19}'::date[] AS days`)).rows)) as Array<Record<string, unknown>>;
+
+      expect(row).to.deep.equal({ ts: [new Date('2026-10-19T12:00:00.123Z'), Infinity], days: [new Date('2026-10-19T00:00:00.000Z')] });
+    } finally {
+      if (zone === undefined) delete process.env.TZ;
+      else process.env.TZ = zone;
+    }
+  });
+
   it('serializes parameters the way pg does', async () => {
     const rows = await onClient(async (query) => {
       await query('CREATE TABLE adapter_params (t text, j jsonb, ia int4[], b bool)');

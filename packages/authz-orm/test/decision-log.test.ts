@@ -95,7 +95,7 @@ describe('authz-orm DbDecisionLog', function () {
 
       it('the migration creates authz_decision_log with its columns; down drops it', async () => {
         await migration.up(driver);
-        const columns = (await driver.tableInfo(DECISION_LOG_TABLE, driver.Options.Database)).map((c) => [c.Name, c.Nullable]);
+        const columns = (await driver.schema().tableInfo(DECISION_LOG_TABLE, driver.Options.Database)).map((c) => [c.Name, c.Nullable]);
         expect(Object.fromEntries(columns)).to.deep.equal({
           id: false,
           at: false,
@@ -168,7 +168,7 @@ describe('authz-orm DbDecisionLog', function () {
         await migration.down(driver);
         await migration.up(driver);
         await facts.up(driver);
-        const columns = async () => Object.fromEntries((await driver.tableInfo(DECISION_LOG_TABLE, driver.Options.Database)).map((c) => [c.Name, c.Nullable]));
+        const columns = async () => Object.fromEntries((await driver.schema().tableInfo(DECISION_LOG_TABLE, driver.Options.Database)).map((c) => [c.Name, c.Nullable]));
         expect(await columns()).to.include({ facts: true, logged_at: true, duration_ms: true });
         await facts.down(driver);
         expect(Object.keys(await columns())).to.not.include.members(['facts', 'logged_at', 'duration_ms']);
@@ -304,7 +304,7 @@ describe('authz-orm DbDecisionLog', function () {
           expect(await service.up([unit])).to.deep.equal([]);
           await db.orm.reloadTableInfo();
 
-          const columns = Object.fromEntries((await driver.tableInfo(DECISION_LOG_TABLE, driver.Options.Database)).map((c) => [c.Name, c.Nullable]));
+          const columns = Object.fromEntries((await driver.schema().tableInfo(DECISION_LOG_TABLE, driver.Options.Database)).map((c) => [c.Name, c.Nullable]));
           expect(columns).to.include({ tenant: true });
           const old = await readDecisionRecord(record().id);
           expect(old?.record).to.deep.equal(record({ durationMs: 3 }));
@@ -314,7 +314,7 @@ describe('authz-orm DbDecisionLog', function () {
 
           await new AuthzDecisionLogTenant_2026_11_26_00_00_00().down(driver);
           await db.orm.reloadTableInfo();
-          expect((await driver.tableInfo(DECISION_LOG_TABLE, driver.Options.Database)).map((c) => c.Name)).to.not.include('tenant');
+          expect((await driver.schema().tableInfo(DECISION_LOG_TABLE, driver.Options.Database)).map((c) => c.Name)).to.not.include('tenant');
         });
       });
     }

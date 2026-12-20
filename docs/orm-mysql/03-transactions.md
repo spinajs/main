@@ -6,7 +6,7 @@
 
 1. **Validate.** `OrmDriver.transaction(cb, options)` checks `options.isolation` against `SupportedIsolationLevels`. MySQL declares `READ UNCOMMITTED`, `READ COMMITTED`, `REPEATABLE READ` and `SERIALIZABLE`. Any other value throws `OrmException('isolation level <x> not supported by driver orm-driver-mysql')` before a connection is taken.
 2. **Begin.** `_begin(options)` takes a connection with `acquire()`, which waits for the connection's `SET time_zone`, when `TimeZone` sends one, and fails when it failed (see [Dates and time zone](01-mysql-driver.md#dates-and-time-zone)). With an isolation level it first runs `SET TRANSACTION ISOLATION LEVEL <level>` on that connection. Then it runs `SET autocommit = 0` and `connection.beginTransaction()`. It resolves an `IMySqlTransactionContext`: `{ connection, depth: 0 }`. A failed `SET TRANSACTION` releases the connection and rejects. A failure after it destroys the connection, because its session is half set, and rejects.
-3. **Run.** `transaction()` runs `cb` inside `TransactionStorage.run(ctx, ...)`, an `AsyncLocalStorage`. Every statement on this driver in that async path reaches `executeOnDb()`, finds the context, and runs on `ctx.connection`. The connection is not released after each statement. Once the transaction ended, a statement still issued from that async path (a promise the callback did not await) finds no transaction and runs on a pooled connection of its own.
+3. **Run.** `transaction()` runs `cb` with `ctx` in the `AsyncLocalStorage` of the driver's `Transactions` service. Every statement on this driver in that async path reaches `executeOnDb()`, finds the context, and runs on `ctx.connection`. The connection is not released after each statement. Once the transaction ended, a statement still issued from that async path (a promise the callback did not await) finds no transaction and runs on a pooled connection of its own.
 4. **Nest.** A `transaction()` call inside the callback takes a savepoint instead: `_savepoint()` runs `` SAVEPOINT `sp_<n>` `` on the same connection. Success runs `` RELEASE SAVEPOINT `sp_<n>` ``; a throw runs `` ROLLBACK TO SAVEPOINT `sp_<n>` `` and re-throws.
 5. **Finish.** The callback resolves: `_commit()` calls `connection.commit()`. It throws: `_rollback()` calls `connection.rollback()`; a rollback error is swallowed so the original error surfaces. A `COMMIT` or `ROLLBACK` that succeeds sets `ended` on the context, which from then on names no transaction: on MySQL the transaction counts as over once `COMMIT` answers, a step before the other drivers.
 6. **Release.** `_dispose()` runs on every path, exactly once. When `ended` is set it sends `SET autocommit = 1` and releases the connection to the pool. When neither `COMMIT` nor `ROLLBACK` succeeded, or the restore fails, it destroys the connection, and the server rolls back what the session still held. Then `afterCommit` callbacks run.
@@ -39,7 +39,7 @@ No transaction keys of its own. `Migration.Transaction.Mode` wraps migrations in
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Transaction primitives | `_begin`, `_commit`, `_rollback`, `_savepoint`, `_releaseSavepoint`, `_rollbackToSavepoint`, `_dispose`, `restoreAutocommit` (protected, on the driver) | `MySqlOrmDriver` | | Override in a driver subclass; call `super` to keep the connection handling. |
-| Transaction context | `IMySqlTransactionContext` (exported type): `ITransactionContext` plus `connection: PoolConnection`, `rolledBackBy?` and `ended?` | built by `_begin()` | | Read it through `driver.CurrentTransaction` to reach the `mysql2` connection. |
+| Transaction context | `IMySqlTransactionContext` (exported type): `ITransactionContext` plus `connection: PoolConnection`, `rolledBackBy?` and `ended?` | built by `_begin()` | | Read it through `driver.Transactions.Current` to reach the `mysql2` connection. |
 | Isolation levels | `SupportedIsolationLevels` (public, readonly) | all four | | Redeclare in a subclass to forbid a level. |
 
 ### Transaction primitives: custom implementation
@@ -96,7 +96,7 @@ export class CheckoutMySqlDriver extends MySqlOrmDriver {
 ## Best practices
 
 - Pass `{ isolation }` only when the default `REPEATABLE READ` is wrong for the task, eg. `SERIALIZABLE` for a check-then-insert.
-- Keep remote calls out of the callback; queue them with `driver.afterCommit()`.
+- Keep remote calls out of the callback; queue them with `driver.Transactions.afterCommit()`.
 - Read a row you will change in the same transaction at `SERIALIZABLE`, so InnoDB locks it until commit (see the stock example below).
 - Retry a transaction that failed with a deadlock (errno 1213) or a lock wait timeout (1205) as a whole, a bounded number of times. A statement retried inside the same transaction after a deadlock is refused with `TransactionAborted` on every try.
 
@@ -179,7 +179,7 @@ export async function auditedRefund(orderId: number) {
   const shop = DI.resolve<OrmDriver>('OrmConnection', ['shop'])!;
 
   await shop.transaction(async () => {
-    const ctx = shop.CurrentTransaction as IMySqlTransactionContext;
+    const ctx = shop.Transactions.Current as IMySqlTransactionContext;
     // matches the Id column of SHOW PROCESSLIST, for tracing a lock in the server
     console.log(`refund ${orderId} runs on MySQL thread ${ctx.connection.threadId}`);
 
@@ -190,6 +190,6 @@ export async function auditedRefund(orderId: number) {
 
 ## Related
 
-- [Transactions](../orm/08-transactions.md): `transaction()`, `afterCommit()`, nesting rules, who opens transactions for you.
+- [Transactions](../orm/08-transactions.md): `transaction()`, `Transactions.afterCommit()`, nesting rules, who opens transactions for you.
 - [MySQL driver](01-mysql-driver.md#retries): the retry rules this page suspends inside a transaction.
 - [Schema, views and events](06-schema-views-and-events.md#ddl-is-not-transactional): implicit commits.

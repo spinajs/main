@@ -219,7 +219,7 @@ export class DefaultMigrationService extends OrmMigrationService {
 
     if (!wasAbsent) {
       // Same unqualified-probe rule as createTableIfAbsent: the connection's own scope, no db arg.
-      const cols = (await this.driver.tableInfo(this.table)) ?? [];
+      const cols = (await this.driver.schema().tableInfo(this.table)) ?? [];
       const has = (n: string) => cols.some((c) => c.Name === n);
 
       if (!has('StartedAt') || !has('FinishedAt') || !has('RolledBackAt') || !has('Logs') || !has('Checksum') || !has('Batch')) {
@@ -789,7 +789,7 @@ export class DefaultMigrationService extends OrmMigrationService {
           // down() already succeeded, so outside a transaction the schema is reverted while
           // the row still claims the migration is applied - the one state nothing downstream
           // can detect. Inside a transaction the wrapper unwinds both, so it is not a lie there
-          if (!options?.fake && this.driver.CurrentTransaction === undefined) {
+          if (!options?.fake && this.driver.Transactions.Current === undefined) {
             this.Log.error(
               { error: err, migration: u.name, connection: this.driver.Options.Name, table: this.table },
               'Migration ${migration} on connection ${connection}: down() completed but its tracking row could not be removed. The schema is reverted while the table still reports this migration as applied - delete the row from ${table} by hand, or every later up() will skip it.',

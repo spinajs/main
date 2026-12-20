@@ -46,6 +46,8 @@ describe('control map and evidence writer', () => {
     expect(ids).to.have.length(8);
     for (const id of ids) expect(CONTROL_MAP[id], id).to.be.an('array').that.is.not.empty;
     expect(controlsOf('deletions').map((c) => `${c.framework} ${c.id}`)).to.deep.equal(['GDPR Art. 17', 'ISO 27001 A.8.10', 'SOC 2 CC6.5']);
+    expect(controlsOf('personal-reads').map((c) => `${c.framework} ${c.id}`)).to.deep.equal(['GDPR Art. 5(2)', 'GDPR Art. 32', 'SOC 2 CC7.2', 'ISO 27001 A.8.15']);
+    expect(controlsOf('data-map').map((c) => `${c.framework} ${c.id}`)).to.include('GDPR Art. 30');
     expect(controlsOf('unknown')).to.deep.equal([]);
     expect(controlsOf('constructor')).to.deep.equal([]);
   });
@@ -107,16 +109,17 @@ describe('control map and evidence writer', () => {
       { trail: 'history', sealed: true, verified: true, tampered: true, complete: false },
       { trail: 'sealed', sealed: true, verified: true, tampered: false, complete: false },
       { trail: 'security', sealed: true, verified: true, tampered: false, complete: true },
+      { trail: 'security', connection: 'orders', sealed: true, verified: true, tampered: true, complete: false },
     ];
     await writeEvidence({ ...bundle, sections }, dir);
     const readme = await readFile(join(dir, 'README.md'), 'utf8');
 
     expect(readme).to.contain('| [Security events](security.json) | audit-log | no evidence | security unreadable |');
-    expect(readme).to.contain('| [What was accessed](personal-reads.json) | audit-log | GDPR Art. 30, GDPR Art. 32, SOC 2 CC7.2, ISO 27001 A.8.15 | logged unreadable |');
+    expect(readme).to.contain('| [What was accessed](personal-reads.json) | audit-log | GDPR Art. 5(2), GDPR Art. 32, SOC 2 CC7.2, ISO 27001 A.8.15 | logged unreadable |');
     expect(readme).to.contain('| [Audit log integrity](integrity.json) | audit-log | no evidence | default not sealed |');
 
     const out = join(dir, 'verified');
     await writeEvidence({ ...bundle, sections: [{ id: 'integrity', title: 'Audit log integrity', data: integrity, sources: ['audit-log'] }] }, out);
-    expect(await readFile(join(out, 'README.md'), 'utf8')).to.contain('| [Audit log integrity](integrity.json) | audit-log | SOC 2 CC7.2, ISO 27001 A.8.15 | history tampered, sealed incomplete |');
+    expect(await readFile(join(out, 'README.md'), 'utf8')).to.contain('| [Audit log integrity](integrity.json) | audit-log | SOC 2 CC7.2, ISO 27001 A.8.15 | history tampered, sealed incomplete, security on orders tampered |');
   });
 });

@@ -17,7 +17,7 @@ A checkout takes stock off each product and records the order. Either all of it 
 
 1. Put the work in a callback. Throwing anywhere inside it rolls back every statement it ran.
 
-2. Queue side effects with `driver.afterCommit()`; they run after the commit, and never after a rollback.
+2. Queue side effects with `driver.Transactions.afterCommit()`; they run after the commit, and never after a rollback.
 
 3. Wrap an optional step in a nested `transaction()` and catch its error. The nested call is a savepoint: its failure undoes only its own statements.
 
@@ -100,7 +100,7 @@ A checkout takes stock off each product and records the order. Either all of it 
          // loyalty points are optional: the savepoint rolled back, the order stays
        }
 
-       await driver.afterCommit(() => notifier.orderPlaced(order.Id));
+       await driver.Transactions.afterCommit(() => notifier.orderPlaced(order.Id));
        return order;
      });
    }
@@ -112,7 +112,7 @@ A checkout takes stock off each product and records the order. Either all of it 
 2. Every builder that executes inside `cb`, on that connection, reads the context and runs on the transaction's connection. Model statics, `save()` and relation writes join without any argument.
 3. When `cb` resolves the driver commits; when it throws the driver rolls back and rethrows the original error.
 4. A `transaction()` call inside an open one takes a savepoint (`sp_<n>`), releases it on success and rolls back to it on a throw. The outer transaction stays open.
-5. `afterCommit()` callbacks run in registration order once the outermost transaction committed, outside it. A rolled-back savepoint drops the callbacks queued inside it.
+5. `Transactions.afterCommit()` callbacks run in registration order once the outermost transaction committed, outside it. A rolled-back savepoint drops the callbacks queued inside it.
 
 Details: [Transactions](../08-transactions.md).
 
@@ -120,8 +120,8 @@ Details: [Transactions](../08-transactions.md).
 
 - Ask for an isolation level on the outermost call: `Order.transaction(cb, { isolation: 'SERIALIZABLE' })`. A level the driver does not list in `SupportedIsolationLevels` throws before anything runs; SQLite lists only `'SERIALIZABLE'`.
 - Hold the driver yourself when you are not inside a model: `orm.Connections.get('default')!.transaction(cb)`, or `model.driver().transaction(cb)`.
-- A service that must only run inside a caller's transaction checks `driver.CurrentTransaction !== undefined`, or calls `requireModelTransaction(Model, driver)`, which throws `TransactionRequired` otherwise.
-- Keep other writers off a table between a check and the change that relies on it: `await driver.lockTableShared('products')` inside the transaction. See [Shared table lock](../08-transactions.md#shared-table-lock).
+- A service that must only run inside a caller's transaction checks `driver.Transactions.Current !== undefined`, or calls `requireModelTransaction(Model, driver)`, which throws `TransactionRequired` otherwise.
+- Keep other writers off a table between a check and the change that relies on it: `await driver.Transactions.lockTableShared('products')` inside the transaction. See [Shared table lock](../08-transactions.md#shared-table-lock).
 - `TransactionAborted` means the database ended the transaction itself (a MySQL deadlock, for example). Retry the whole `transaction()` call.
 
 ## Pitfalls

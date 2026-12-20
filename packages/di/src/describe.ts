@@ -1,4 +1,4 @@
-import { DI_DESCRIPTION_SYMBOL } from './decorators.js';
+import { DI_DESCRIPTION_SYMBOL } from './descriptor-key.js';
 import { ResolveType } from './enums.js';
 import { getTypeName, isConstructor, isFactory, isTypedArray } from './helpers.js';
 import { AsyncService } from './interfaces.js';

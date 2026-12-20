@@ -5,14 +5,14 @@ SQLite serializes writers at the file level, so a second writer handle buys noth
 ## How it works
 
 1. **Open.** `connect()` calls `openReadPool(filename)` after the writer opened:
-   1. Reads `Max` from `resolvedPoolOptions()`: `Pool.Max`, else the deprecated `PoolLimit`, else `10`.
+   1. Reads `Max` from `Lifecycle.resolvedPoolOptions()`: `Pool.Max`, else the deprecated `PoolLimit`, else `10`.
    2. Closes any read handles still open.
    3. Stops when `Max <= 1`, or the trimmed filename is `:memory:` or `''`. Each handle on those would open its own private database.
    4. Opens `Max - 1` handles in parallel with `new sqlite3.Database(filename, sqlite3.OPEN_READONLY)`.
    5. Drops a handle that fails to open, with a `warn` log on `orm-driver-<Name>` (`could not open a read-only sqlite handle for <Name>`). The connection still works on the writer.
 2. **Route.** `executeOnDb()` asks `handleFor(queryContext)` for a handle. `handleFor()` returns the writer when `usesWriter(queryContext)` is `true`, which the writer gate also reads:
    1. No read handles, or a `QueryContext` other than `Select`: the writer.
-   2. A transaction in scope (`TransactionStorage.getStore()` is set): the writer.
+   2. A transaction in scope (`driver.Transactions.Current` is set): the writer.
    3. Otherwise the next read handle, round-robin.
 3. **Report.** `poolMetrics()` returns `{ Size: 1 + read handles, InUse: 0, Waiting: 0 }`, or `Size: 0` when disconnected. `sqlite3` queues per handle internally, so there is nothing to count in `InUse` or `Waiting`.
 4. **Close.** `disconnect()` calls `closeReadPool()` before closing the writer.

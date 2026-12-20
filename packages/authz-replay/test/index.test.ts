@@ -62,8 +62,9 @@ describe('the package index', () => {
     expect([layout.entities(), layout.keyOf('authz_rebac_tuple', 'k1'), layout.rowOf('k1'), layout.coverageOf(undefined)]).to.deep.equal([['authz_rebac_tuple'], 'k1', { entity: 'authz_rebac_tuple', id: 'k1' }, ['authz_rebac_tuple']]);
   });
 
-  it('registers the authz replayer, and not yet its DecisionReplay (R-03d does)', () => {
+  it('registers the authz replayer and its DecisionReplay', () => {
     expect(DI.getRegisteredTypes(Replayer) ?? []).to.include(api.AuthzReplayer);
-    expect(DI.getRegisteredTypes(DecisionReplay) ?? []).to.not.include(api.AuthzDecisionReplay);
+    expect(DI.getRegisteredTypes(DecisionReplay) ?? []).to.deep.equal([api.AuthzDecisionReplay]);
+    expect(DI.resolve(DecisionReplay)).to.be.instanceOf(api.AuthzDecisionReplay);
   });
 });

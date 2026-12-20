@@ -1,11 +1,11 @@
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import { Connection, CreatedAt, DateTime as DateTimeColumn, Model, ModelBase, Orm, Primary, QueryContext } from '@spinajs/orm';
+import { ClockQueryCompiler, Connection, CreatedAt, DateTime as DateTimeColumn, Model, ModelBase, Orm, Primary, QueryContext } from '@spinajs/orm';
 import * as chai from 'chai';
 import { DateTime, Settings } from 'luxon';
 import 'mocha';
 import '@spinajs/log';
-import { SqliteOrmDriver } from '../src/index.js';
+import { SqliteClockQueryCompiler, SqliteOrmDriver } from '../src/index.js';
 import { ConnectionConf, db } from './common.js';
 
 const expect = chai.expect;
@@ -126,14 +126,15 @@ describe('sqlite datetimes', function () {
   it('compares stored instants with the database clock, and stamps with it', async () => {
     await DtDoc.insert({ id: 1, at: DateTime.fromMillis(Date.now() - 3_600_000) });
     await DtDoc.insert({ id: 2, at: DateTime.fromMillis(Date.now() + 3_600_000) });
-    expect(driver().now().Query).to.eq("strftime('%Y-%m-%dT%H:%M:%fZ', 'now')");
+    expect(driver().Container.resolve(ClockQueryCompiler)).to.be.instanceOf(SqliteClockQueryCompiler);
+    expect(driver().clock().now().Query).to.eq("strftime('%Y-%m-%dT%H:%M:%fZ', 'now')");
 
     await inZone('Asia/Kolkata', async () => {
-      const past = await DtDoc.where('at', '<=', driver().now());
+      const past = await DtDoc.where('at', '<=', driver().clock().now());
       expect(past.map((d) => d.id)).to.deep.eq([1]);
 
       const before = Date.now();
-      await driver().executeOnDb(`INSERT INTO dt_doc (id, at) VALUES (3, ${driver().now().Query})`, [], QueryContext.Insert);
+      await driver().executeOnDb(`INSERT INTO dt_doc (id, at) VALUES (3, ${driver().clock().now().Query})`, [], QueryContext.Insert);
       const stamped = await DtDoc.where('id', 3).first();
       expect(stamped.at.toMillis()).to.be.within(before - 1000, Date.now() + 1000);
     });

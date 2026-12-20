@@ -8,7 +8,7 @@ The `spinajs` bin boots the framework, builds the command tree from every discov
 2. **Module loading.** `@spinajs/di` loads every scanned file with `import()`.
 3. **Bootstrappers.** `DI.resolve(Array.ofType(Bootstrapper))` returns every `Bootstrapper` registered by the modules loaded so far; the bin awaits `bootstrap()` on each.
 4. **Configuration.** `await DI.resolve(Configuration)` loads every config file, including each `@spinajs/*` package's `system.dirs.cli` entry, and reads `--app`, `--env` and `--apppath` from `process.argv`.
-5. **App modules.** The bin imports each module `system.cli.imports` lists, one after another, in list order (see [Configuration](#configuration)). This is how a command sees what the application registers at import: an ORM driver, its models, migrations a package exports. A module that fails to import stops the run. Then the bin awaits `bootstrap()` on each `Bootstrapper` these modules registered, so their configuration schemas apply; they run after the configuration loaded, so one that must act before it (eg. one adding a config source) has no effect under the bin.
+5. **App modules.** The bin imports each module `system.cli.imports` lists, one after another, in list order (see [Configuration](#configuration)). This is how a command sees what the application registers at import: an ORM driver, its models, migrations a package exports. A module that fails to import stops the run. Then the bin resolves the list again and runs the bootstrappers that have not run yet: those registered by these modules and by the modules the config files imported, and those they register in turn; each bootstrapper runs once. See [Who runs bootstrappers](../di/10-service-lifecycle.md#who-runs-bootstrappers). Their configuration schemas apply; they run after the configuration loaded, so one that must act before it (eg. one adding a config source) has no effect under the bin.
 6. **Logger.** `resolveCliLog()` returns the framework `Log` named `CLI` when an implementation is registered, else `InternalLoggerProxy`. It logs `Welcome to spinajs cli...` at `success` level.
 7. **Run.** `await DI.resolve(Cli)` runs [`Cli.resolve()`](07-cli-service.md): it lists the command files, builds the commander tree and parses argv. The chosen command's `execute()` runs inside this call.
 8. **Exit.** On success the bin calls `process.exit(process.exitCode ?? 0)`. On an error in any of steps 3 to 7 it logs the message (unless it is a `CommanderError`, which commander already logged) and calls `process.exit(-1)`. Before step 6 there is no logger yet, so the error goes to `console.error`.
@@ -20,11 +20,11 @@ sequenceDiagram
   participant Conf as Configuration
   participant Cli
   participant Cmd as CliCommand
-  Bin->>DI: resolve(Array.ofType(Bootstrapper))
+  Bin->>DI: resolve(Array.ofType(Bootstrapper)), bootstrap() each
   Bin->>DI: resolve(Configuration)
   DI->>Conf: load config files, read --app/--env/--apppath
   Bin->>Bin: import each system.cli.imports entry, in order
-  Bin->>DI: resolve(Array.ofType(Bootstrapper)), bootstrap the new ones
+  Bin->>DI: resolve(Array.ofType(Bootstrapper)), bootstrap() those not run yet
   Bin->>DI: resolve(Cli)
   DI->>Cli: resolve()
   Cli->>Cli: list files in system.dirs.cli, build commander tree
@@ -77,7 +77,7 @@ These options belong to `@spinajs/configuration`. The default argv provider remo
 | --- | --- | --- | --- | --- |
 | `system.cli.imports` | `string[]` | `[]` | file paths, absolute or relative to the working directory, or `file:` URLs | Modules the bin imports after the configuration loads and before it builds the command tree, in list order, followed by the `Bootstrapper`s they register. An app's list replaces a package's (see [Arrays](../configuration/01-configuration-service.md#arrays)). Schema `spinajs/cli.configuration.schema.json`, registered when the bin starts. |
 
-List the modules whose import registers what your commands need: the module that imports your ORM driver, your models, a package whose migrations `migrate-up` must apply. Without them the bin loads your config files and its command directories, nothing else, so `migrate-up` fails with `ORM connection driver ... not registerd` or applies the migrations of only the modules something else happened to import.
+List the modules whose import registers what your commands need: the module that imports your ORM driver, your models, a package whose migrations `migrate-up` must apply. Without them the bin loads your config files and its command directories, nothing else, so `migrate-up` fails with `ORM connection driver ... not registered` or applies the migrations of only the modules something else happened to import.
 
 ```ts
 // src/config/cli.ts, built to lib/config/cli.js
@@ -117,6 +117,7 @@ It is not exported from `@spinajs/cli`.
 - `process.exit()` runs right after the command resolves. Work the command started but did not await (timers, open sockets, unflushed streams) is cut off.
 - `configuration:dump` logs every configuration value, including secrets, to every configured log target.
 - `system.cli.imports` runs code: every entry is imported. Set it in the app's config files, not from a remote or user-editable config source.
+- A bootstrapper registered by a module that only a command file imports never runs: the commands are scanned after the last bootstrapper pass. Import that module from a config file or list it in `system.cli.imports` instead.
 
 ## Best practices
 

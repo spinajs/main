@@ -7,11 +7,13 @@
 | `access-matrix` | CC6.1, CC6.3 | Art. 25, Art. 32 | A.5.15, A.5.18, A.8.3 |
 | `entry-points` | CC6.1 | | A.8.3 |
 | `data-map` | | Art. 30 | A.5.12, A.5.34 |
-| `personal-reads` | CC7.2 | Art. 30, Art. 32 | A.8.15 |
+| `personal-reads` | CC7.2 | Art. 5(2), Art. 32 | A.8.15 |
 | `deletions` | CC6.5 | Art. 17 | A.8.10 |
 | `denials` | CC6.1, CC7.2 | | A.8.15, A.8.16 |
 | `security` | CC6.2, CC7.2 | | A.5.17, A.8.5, A.8.15 |
 | `integrity` | CC7.2 | | A.8.15 |
+
+A log of who read which personal data is evidence of accountability (Art. 5(2)) and of security (Art. 32). It is not the record of processing activities of Art. 30 (purposes, categories, recipients): that is the data map.
 
 `controlsOf(sectionId)` returns the list, empty for a section the map does not name (a custom `EvidenceSource`).
 
@@ -38,4 +40,4 @@ A section id names its file, so it must be lower-case letters, digits and dashes
 
 ### Gaps
 
-The README's Gaps column lists the trails a section could not read (`<trail> unreadable`) and, for `integrity`, the trails that are not sealed, could not be verified, are `tampered`, or were verified only part of the way (`incomplete`: a seal whose key is not configured here). A section with gaps is evidence for its controls only for the trails it could read. A section with gaps that holds no event and no verified trail is marked `no evidence` and claims no control: in a default app the built-in `security` trail is a `LogAuditStore` with no reader, so its row reads `no evidence | security unreadable` until the trail is moved to a table store.
+The README's Gaps column lists the trails a section could not read (`<trail> unreadable`) and, for `integrity`, the trails that are not sealed, could not be verified, are `tampered`, or were verified only part of the way (`incomplete`: a seal whose key is not configured here); a verdict of another connection than the trail's own reads `<trail> on <connection> tampered`. A section with gaps is evidence for its controls only for the trails it could read. A section with gaps that holds no event and no verified trail is marked `no evidence` and claims no control: in a default app the built-in `security` trail is a `LogAuditStore` with no reader, so its row reads `no evidence | security unreadable` until the trail is moved to a table store.

@@ -32,9 +32,6 @@ class FakeDriver extends SqlDriver {
   public supportedFeatures(): any {
     return {};
   }
-  public tableInfo(): Promise<any[]> {
-    return Promise.resolve([]);
-  }
   public transaction(): Promise<any> {
     return Promise.resolve();
   }
@@ -111,9 +108,6 @@ describe("SqlDriver.execute perf instrumentation", () => {
       }
       public supportedFeatures(): any {
         return {};
-      }
-      public tableInfo(): Promise<any[]> {
-        return Promise.resolve([]);
       }
       public transaction(): Promise<any> {
         return Promise.resolve();

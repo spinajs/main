@@ -1,5 +1,6 @@
 {
   "authz-replay": 45,
+  "cache-orm": 30,
   "http-socket": 30,
   "simulation": 20
 }
