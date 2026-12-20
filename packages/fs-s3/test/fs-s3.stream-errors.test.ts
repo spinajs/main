@@ -115,4 +115,29 @@ describe('fs s3 stream errors (no server)', function () {
       expect(body.destroyed).to.be.true;
     });
   });
+
+  describe('writeStream with a source', () => {
+    it('fails when the source closes before its end', async () => {
+      const source = new PassThrough();
+      const stream = await provider(() => ({})).writeStream('a.txt', source);
+      const failed = once(stream, 'error');
+
+      source.write('partial');
+      source.destroy();
+
+      const [err] = await failed;
+      expect((err as NodeJS.ErrnoException).code).to.equal('ERR_STREAM_PREMATURE_CLOSE');
+    });
+
+    it('fails with an IOFail when the source emits an error that is not an Error', async () => {
+      const source = new PassThrough();
+      const stream = await provider(() => ({})).writeStream('a.txt', source);
+      const failed = once(stream, 'error');
+
+      source.emit('error', 'disk gone');
+
+      const [err] = await failed;
+      expect(err).to.be.instanceOf(IOFail);
+    });
+  });
 });
