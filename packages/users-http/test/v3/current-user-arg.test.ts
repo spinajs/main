@@ -85,4 +85,9 @@ describe('users-http v3: @CurrentUser() route arg', function () {
   it('refuses a user principal whose id is not a uuid with 400', async () => {
     await expect(extract(userPrincipal('not-a-uuid'))).to.be.rejectedWith(InvalidArgument);
   });
+
+  it('refuses a user principal whose id is a uuid padded with whitespace with 400', async () => {
+    const user = await app.seedUser({ login: 'arg-padded' });
+    await expect(extract(userPrincipal(` ${user.Uuid} `))).to.be.rejectedWith(InvalidArgument);
+  });
 });
