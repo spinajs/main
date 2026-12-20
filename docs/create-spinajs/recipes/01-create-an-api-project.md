@@ -30,7 +30,7 @@ Create a git repository? (y/n) [y]:
 ```
 
    - **Project directory**: a new or empty directory. A directory with any file in it, hidden files included, is refused and the question is asked again.
-   - **Template**: take `api`. It is the only template whose files ship in the package; `api-orm` and `full` fail (see [Pitfalls](#pitfalls)).
+   - **Template**: take `api`, an HTTP API without a database. `api-orm` adds the ORM and a migrated todo table, `full` adds sign-in, roles and a schedule on top: see [Templates](../README.md#templates).
    - **Database**: asked only after `api-orm` or `full`.
    - **Package manager**: the default is the one that runs the command, so `pnpm create spinajs` defaults to `pnpm`.
 
@@ -116,7 +116,6 @@ node packages/create-spinajs/lib/cli.js ../shop-api --pm pnpm
 
 ## Pitfalls
 
-- **`api-orm` and `full` fail.** Both are accepted values, but their template layers are not in the package. The creator stops with an `ENOENT` error for the missing layer, exit code `1`, and writes no file. `--db sqlite`, `--db postgres` or `--db mysql` without `--template` leaves only `api-orm` and `full` to choose, defaults to `api-orm` and fails the same way. Create an `api` app and add the ORM packages yourself: see [orm recipes](../../orm/recipes/README.md).
 - **Pinned versions that are not published.** `package.json` pins every `@spinajs/*` package to the version of `create-spinajs` itself. When the registry has no such version, which happens with a build from a repository checkout, the install fails with exit code `1`; the files stay in place.
 - **Flags before `--`.** `npm create spinajs@latest shop-api --yes` gives `--yes` to npm, not to the creator. Put the creator's flags after `--`.
 - **A directory inside another repository.** The git step is skipped there, and the creator says so. Commit the new files in the outer repository.
