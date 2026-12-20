@@ -412,5 +412,17 @@ describe('User model tests', function () {
       const bare = await User.query().whereLogin('no-metadata').firstOrFail();
       expect(() => bare.canAct()).to.throw(MetadataNotPopulated);
     });
+
+    it('answers false without metadata for a deleted and an inactive user', async () => {
+      await stored('bare-inactive', { IsActive: false });
+      const inactive = await User.query().whereLogin('bare-inactive').firstOrFail();
+      expect(inactive.Metadata.Populated).to.eq(false);
+      expect(inactive.canAct()).to.eq(false);
+
+      await (await stored('bare-deleted')).destroy();
+      const deleted = await User.query().withDeleted().whereLogin('bare-deleted').firstOrFail();
+      expect(deleted.Metadata.Populated).to.eq(false);
+      expect(deleted.canAct()).to.eq(false);
+    });
   });
 });

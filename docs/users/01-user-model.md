@@ -26,7 +26,7 @@
 | `RegisteredAt` | `DateTime` | `@DateTime()`. Set by `create()`. |
 | `PasswordSetAt` | `DateTime` | `@DateTime()`, `@Hidden()`. When the current password was set; written by [`UserPasswordStateHook`](07-identity-and-password-stores.md#the-password-state). |
 | `EmailVerifiedAt` | `DateTime \| null` | `@DateTime()`. When the address in `Email` was verified (a verify link or an invite redeem); `null`: not verified. Written by `UserAddressVerifier` and [`UserPasswordStateHook`](07-identity-and-password-stores.md#the-password-state); cleared by `updateUser()` when `Email` changes, unless the same update sets it. |
-| `DeletedAt` | `DateTime` | `@SoftDelete()`. Normal reads skip soft-deleted rows; add `.withDeleted()` to see them. |
+| `DeletedAt` | `DateTime \| null` | `@SoftDelete({ nullable: true })`. `null` while the user is not deleted. Normal reads skip soft-deleted rows; add `.withDeleted()` to see them. |
 | `LastLoginAt` | `DateTime` | `@DateTime()`. No package in this monorepo writes it; see [Authentication event listeners](08-authn-event-sinks.md#custom-listener-stamp-the-last-login-time). |
 | `IsActive` | `boolean` | Account passed registration. Independent of a ban. |
 | `Metadata` | `MetadataRelation<UserMetadataBase, User>` | Key-value extras. |
