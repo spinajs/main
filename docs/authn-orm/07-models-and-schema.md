@@ -1,11 +1,11 @@
 # Models and schema
 
-Every store of the package reads and writes through one of six ORM models. Each model names its table and the `default` connection, so the stores take no driver. The package ships one migration on the same connection, which creates the tables.
+Every store of the package reads and writes through one of seven ORM models. Each model names its table and the `default` connection, so the stores take no driver. The package ships two migrations on the same connection, which create the tables.
 
 ## How it works
 
-1. Importing `@spinajs/authn-orm` defines the six models (`@Model`, `@Connection('default')`) and the migration `AuthnInitial_2026_10_02_00_00_00` (`@Migration('default')`).
-2. `Orm.resolve()` binds each model to the driver stored under `default`, which `db.DefaultConnection` creates. Resolving the `Orm` runs no migration: `npx spinajs migrate-up` applies `AuthnInitial_2026_10_02_00_00_00` as a deploy step, and with `db.MigrationCheck` at `'fail'` (the default) `Orm.resolve()` rejects while it is pending. See [Migrations](../orm/10-migrations.md).
+1. Importing `@spinajs/authn-orm` defines the seven models (`@Model`, `@Connection('default')`) and the migrations `AuthnInitial_2026_10_02_00_00_00` and `AuthnProviderToken_2026_12_19_00_00_00` (`@Migration('default')`).
+2. `Orm.resolve()` binds each model to the driver stored under `default`, which `db.DefaultConnection` creates. Resolving the `Orm` runs no migration: `npx spinajs migrate-up` applies the migrations as a deploy step, and with `db.MigrationCheck` at `'fail'` (the default) `Orm.resolve()` rejects while one is pending. See [Migrations](../orm/10-migrations.md).
 3. Every store injects the `Orm` (`@Autoinject(Orm)`), so resolving a store resolves the `Orm` and binds the models; a CLI command or a worker needs no explicit `DI.resolve(Orm)`.
 4. Reads hydrate each `@DT()` column into a luxon `DateTime` through the ORM datetime converter. Writes pass `DateTime` values in UTC, computed in Node.
 
@@ -31,13 +31,14 @@ The models use these `@spinajs/orm` decorators:
 | `AuthnNonce` | `authn_nonce` | `k` | [`DbNonceStore`](04-nonce-store.md) |
 | `AuthnMfa` | `authn_mfa` | `(identity, step)` | [`DbMfaStore`](05-mfa-store.md), and through it `DbMfaEnrolments` |
 | `AuthnRecoveryCode` | `authn_recovery_code` | `id` | [`DbMfaStore`](05-mfa-store.md) |
+| `AuthnProviderToken` | `authn_provider_token` | `(identity, provider)` | [`DbProviderTokenStore`](08-provider-token-store.md) |
 
 ## Configuration
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `db.DefaultConnection` | `string` | unset | a connection `Name` | Creates the `default` connection every model and the migration use. Required. |
-| `db.StrictTableCheck` | `boolean` | `true` | `true`, `false` | Fails `Orm.resolve()` when one of the six tables is missing. |
+| `db.StrictTableCheck` | `boolean` | `true` | `true`, `false` | Fails `Orm.resolve()` when one of the seven tables is missing. |
 
 The `db.*` keys are owned by `@spinajs/orm`; see [Connections](../orm/01-connections.md#configuration). A configuration that sets `db.Connections[].Migration.OnStartup` fails the boot with an `OrmException`.
 
@@ -50,7 +51,7 @@ db: {
 
 ## Schema
 
-Created by `AuthnInitial_2026_10_02_00_00_00`. None of the tables has a foreign key to `users`. The schema builder has no `char` type, so the 64-character hash columns are `varchar(64)`.
+Created by `AuthnInitial_2026_10_02_00_00_00`; `authn_provider_token` by `AuthnProviderToken_2026_12_19_00_00_00`, see [Provider token store](08-provider-token-store.md#schema). None of the tables has a foreign key to `users`. The schema builder has no `char` type, so the 64-character hash columns are `varchar(64)`.
 
 ### `authn_throttle`
 
@@ -129,6 +130,7 @@ Index `authn_recovery_code_owner`: `identity`.
 | Migration | Connection | `up()` | `down()` |
 | --- | --- | --- | --- |
 | `AuthnInitial_2026_10_02_00_00_00` | `default` | Creates the six tables and their indexes. | Drops the six tables in reverse order. |
+| `AuthnProviderToken_2026_12_19_00_00_00` | `default` | Creates `authn_provider_token`. | Drops `authn_provider_token`. |
 
 `@spinajs/authn-keys` ships no migration or model for `authn_nonce`: its strategies claim through `DbNonceStore` into the table this migration creates.
 
@@ -148,8 +150,8 @@ Index `authn_recovery_code_owner`: `identity`.
 - A store call made inside your own `transaction()` on the `default` driver joins that transaction and rolls back with it, as every model statement does. See [`@spinajs/orm` Transactions](../orm/08-transactions.md).
 - Time comes from Node: `ctx.now`, or `Date` at call time. Every claim, expiry and compare-and-set compares in SQL against a bound value; SQL `now()` is never used.
 - Datetimes are written as UTC, as ISO-8601 text on SQLite. A `Date` outside the years 1000 to 9999 throws `InvalidArgument` before any statement, because SQLite compares those columns as text.
-- With `db.StrictTableCheck` on (the default), importing the package makes all six tables required on the `default` connection, whether the app uses every store or not.
-- Secrets are never stored in clear: single-use secrets and recovery codes as SHA-256, MFA secrets as cipher text, throttle keys as an HMAC under `authn.audit.hashKey.secret`.
+- With `db.StrictTableCheck` on (the default), importing the package makes all seven tables required on the `default` connection, whether the app uses every store or not. An app that upgrades runs `npx spinajs migrate-up` once to create `authn_provider_token`.
+- Secrets are never stored in clear: single-use secrets and recovery codes as SHA-256, MFA secrets and provider tokens as cipher text, throttle keys as an HMAC under `authn.audit.hashKey.secret`.
 
 ### Drivers and known gaps
 
