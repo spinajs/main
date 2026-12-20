@@ -13,7 +13,7 @@ import type { AuthnFacts, Principal } from '@spinajs/principal';
 import { TenantUnavailable, currentTenant, runInTenant } from '@spinajs/tenancy';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import { NoTenant, TenantMiddleware, TenantRefused, assertCredentialTenant } from '../src/index.js';
+import { AllTenants, NoTenant, TenantMiddleware, TenantRefused, assertCredentialTenant } from '../src/index.js';
 import { TenantSocketContext } from '../src/socket.js';
 import { TenantSocketSweep } from '../src/socket-sweep.js';
 import { handshakeOutcome, startSocketApp } from './support/sockets.js';
@@ -91,6 +91,52 @@ describe('sessions bound to a tenant', () => {
     expect(await outcome((await mount()).onBefore(context(session('globex'))))).to.equal('refused 404');
     expect(await outcome((await mount()).onBefore(context(session())))).to.equal('refused 404');
     expect(await outcome((await mount()).onBefore(context(token())))).to.equal('admitted');
+  });
+
+  it('TenantMiddleware on an @AllTenants route refuses a session or token bound to one tenant and admits one bound to all tenants or to none', async () => {
+    const mount = () => app.container.resolve(TenantMiddleware, [{ tenancy: 'all', reason: 'operator report' }]);
+
+    for (const [name, principal] of [
+      ['acme session', session('acme')],
+      ['acme token', token('acme')],
+      ['globex token', token('globex', ['acme', 'globex'])],
+    ] as const) {
+      const ctx = context(principal);
+      const refusal = await (await mount()).onBefore(ctx).then(
+        () => undefined,
+        (err: unknown) => err,
+      );
+      expect(refusal, name).to.be.instanceOf(TenantRefused);
+      expect(refusal instanceof TenantRefused && refusal.status, name).to.equal(404);
+      expect(refusal instanceof TenantRefused && refusal.inner instanceof TenantUnavailable && refusal.inner.reason, name).to.equal('forbidden');
+      expect(ctx.storage, name).to.not.have.property('Tenant');
+    }
+    for (const [name, principal] of [
+      ['session of all tenants', session('*')],
+      ['session of none', session()],
+      ['token of all tenants', token('*')],
+      ['token of none', token()],
+    ] as const) {
+      const ctx = context(principal);
+      expect(await outcome((await mount()).onBefore(ctx)), name).to.equal('admitted');
+      expect(ctx.storage.Tenant, name).to.deep.equal({ kind: 'all', reason: 'operator report' });
+    }
+  });
+
+  it('TenantMiddleware on an @AllTenants route refuses a tenant-bound credential behind a link principal', async () => {
+    const acme = token('acme');
+    const link: Principal = { type: 'link', id: 'unresolved', authenticated: true, source: 'link', companions: [{ type: acme.type, id: acme.id }], attributes: {} };
+    const ctx = { req: { hostname: 'localhost', headers: {}, params: {} }, res: {}, storage: { Principal: link, AuthnPrincipal: acme } } as unknown as IMiddlewareContext;
+    expect(await outcome((await app.container.resolve(TenantMiddleware, [{ tenancy: 'all', reason: 'operator report' }])).onBefore(ctx))).to.equal('refused 404');
+    expect(ctx.storage).to.not.have.property('Tenant');
+  });
+
+  it('TenantMiddleware where a tenant is required refuses a session of another tenant behind a link principal', async () => {
+    const globex = session('globex');
+    const link: Principal = { type: 'link', id: 'unresolved', authenticated: true, source: 'link', companions: [{ type: globex.type, id: globex.id }], attributes: { tenants: ['acme'] } };
+    const ctx = { req: { hostname: 'localhost', headers: { 'x-tenant': 'acme' }, params: {} }, res: {}, storage: { Principal: link, AuthnPrincipal: globex } } as unknown as IMiddlewareContext;
+    expect(await outcome((await app.container.resolve(TenantMiddleware)).onBefore(ctx))).to.equal('refused 404');
+    expect(ctx.storage).to.not.have.property('Tenant');
   });
 
   it('a recovered socket is let through only while its tenant is admitted and its session bound to it', async () => {
@@ -205,6 +251,12 @@ class SessionRoutes extends BaseController {
   public open() {
     return new Ok({});
   }
+
+  @AllTenants('operator note report')
+  @Get('notes')
+  public notes() {
+    return new Ok({ notes: Object.values(NOTES) });
+  }
 }
 
 const serverConfiguration = class SessionTenancyConfiguration extends FrameworkConfiguration {
@@ -305,6 +357,28 @@ describe('a session on a real request', function () {
     expect(inGlobex.status, inGlobex.body).to.equal(404);
     expect(inGlobex.body).to.not.include('globex note');
     expect((await read('/s/note', { host: 'shop.globex.example', 'x-token': 'globex' })).body).to.include('globex note');
+  });
+
+  it("refuses on an @AllTenants route a session or token bound to one tenant: it never reads another tenant's row there", async () => {
+    const inAcme = await issue('acme');
+
+    const refused: Record<string, string>[] = [{ 'x-token': 'acme' }, { 'x-session': inAcme }, { host: 'shop.acme.example', 'x-token': 'acme' }];
+    for (const headers of refused) {
+      const reply = await read('/s/notes', headers);
+      expect(reply.status, JSON.stringify(headers)).to.equal(404);
+      expect(reply.body, JSON.stringify(headers)).to.not.include('globex note');
+    }
+  });
+
+  it('admits on an @AllTenants route a session or token bound to all tenants or to none', async () => {
+    const outside = await issue();
+
+    const admitted: Record<string, string>[] = [{ 'x-token': '*' }, { 'x-token': '' }, { 'x-session': outside }];
+    for (const headers of admitted) {
+      const reply = await read('/s/notes', headers);
+      expect(reply.status, JSON.stringify(headers)).to.equal(200);
+      expect(reply.body, JSON.stringify(headers)).to.include('globex note');
+    }
   });
 
   it('refuses a token bound to all tenants or to a suspended tenant, whatever tenant header it sends', async () => {

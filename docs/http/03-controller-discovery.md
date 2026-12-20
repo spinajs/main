@@ -1,14 +1,15 @@
 # Controller discovery
 
-`ControllerSource` services tell the `Controllers` loader which controller classes exist. Two ship with the package: a directory scan and a DI registry reader. Add your own to mount controllers from a plugin manifest, behind a feature flag, or from a remote registry. `Controllers.add()` mounts one more controller after startup.
+`ControllerSource` services tell the `Controllers` loader which controller classes exist. Two ship with the package: a directory scan and a DI registry reader. Add your own to mount controllers from a plugin manifest or a remote registry. `@MountWhen` mounts a controller on a condition, and `Controllers.add()` mounts one more controller after startup.
 
 ## How it works
 
 1. `Controllers.getSources()` resolves `Array.ofType(ControllerSource)`: every class registered with `@Injectable(ControllerSource)`.
 2. `Controllers.listControllers()` calls `getControllers()` on every source in parallel and flattens the results. Each entry is a `ClassInfo<BaseController>`: `name`, `type` and `file`.
 3. It deduplicates by `type`. When two sources list the same class, the entry whose `file` is a real path wins over a sentinel such as `<di>` or `<dynamic>`; the cache needs the file to read parameter names and JSDoc.
-4. Entries without a `type` are kept, logged as a warning in `Controllers.resolve()`, and skipped.
-5. `Controllers.resolve()` registers each type as `BaseController` and resolves them all; see [Controllers and routing](02-controllers-and-routing.md#how-it-works).
+4. It asks the [`@MountWhen`](#mounting-on-a-condition-mountwhen) condition of each typed entry and drops the entries whose condition returns `false`.
+5. Entries without a `type` are kept, logged as a warning in `Controllers.resolve()`, and skipped.
+6. `Controllers.resolve()` registers each type as `BaseController` and resolves them all; see [Controllers and routing](02-controllers-and-routing.md#how-it-works).
 
 Sources only **discover**. They never create controller instances; DI does that in one pass.
 
@@ -37,7 +38,31 @@ Sources only **discover**. They never create controller instances; DI does that 
 1. It returns at once when the type is already mounted.
 2. It registers the type as `BaseController`, resolves it, and runs `Controllers.register()`.
 3. The new router joins the shared controllers router, which already sits at a fixed place in the Express stack, so the new routes answer at once and stay before the 404 handler.
-4. When anything fails, it unregisters the type and drops the cached `BaseController` list, then rethrows; a fixed retry registers cleanly.
+4. When resolving or registering fails, it unregisters the type and drops the cached `BaseController` list, then rethrows; a fixed retry registers cleanly. A `@MountWhen` condition that threw or rejected stays cached, so every later `add()` of that type rejects with the same error until the application restarts.
+
+### Mounting on a condition: `@MountWhen`
+
+`@MountWhen(condition)` mounts a controller only when `condition` returns `true`. The condition gets the container `Controllers` was resolved in (the root container of an application) and the `Configuration`, and may be async:
+
+```ts
+import { BaseController, BasePath, Get, MountWhen, Ok } from '@spinajs/http';
+
+@BasePath('reports')
+@MountWhen((_, config) => config.get<boolean>('app.reports.enabled', false))
+export class ReportsController extends BaseController {
+  @Get('/')
+  public list() {
+    return new Ok([]);
+  }
+}
+```
+
+1. `Controllers` asks each condition once per boot and keeps the answer; `listControllers()`, `resolve()` and `add()` share it. The controllers a source lists are asked before any controller is created; `add()` asks a type it meets for the first time. A later configuration change neither mounts nor unmounts a controller until the application restarts.
+2. A controller whose condition returns `false` is left out of `Controllers.Controllers` (and so out of the OpenAPI document `@spinajs/http-swagger` builds from the controllers; a document built from the manifest still lists its routes), registers no route, and is not created by `Controllers`: it exists only when something else registers it as `BaseController` (point 6) or resolves the class itself. `Controllers` logs `Controller <name> is not mounted: its @MountWhen condition returned false` at `info`.
+3. `add()` of such a controller returns without registering it.
+4. A condition that returns anything but a boolean fails the boot with `ControllerRegistrationException`; one that throws or rejects fails the boot with its own error. In `add()` either rejects the call.
+5. A subclass inherits the condition; its own `@MountWhen` replaces it.
+6. A controller registered as `BaseController` before `Controllers` resolves by anything other than `Controllers` (a `Bootstrapper`, `@Injectable(BaseController)` on the class) is created when `Controllers` resolves the list, even with a `false` condition; it is only left unmounted. Being registered, it is still read by `@spinajs/authz-http` at boot: by the unguarded-routes check, and by `AccessContributor`, which hands its `@Access` permissions to the authz domain's boot check, so an unknown permission there fails the boot.
 
 ## Configuration
 
@@ -115,7 +140,7 @@ export class FeatureFlagControllerSource extends ControllerSource {
 }
 ```
 
-Keep these controllers out of `system.dirs.controllers`, or the directory scan mounts them regardless of the flag.
+Keep these controllers out of `system.dirs.controllers`, or the directory scan mounts them regardless of the flag. The same flag on the controller, `@MountWhen((_, config) => config.get<boolean>('features.reports', false) === true)`, needs no source and works for scanned controllers too; a source like this one suits a table of controllers kept in one place.
 
 ## Important behaviour
 
@@ -128,7 +153,7 @@ Keep these controllers out of `system.dirs.controllers`, or the directory scan m
 ## Best practices
 
 - Register package controllers from a `Bootstrapper` with `DI.register(MyController).as(BaseController)`, so the app does not need to list the package's directory.
-- Keep a controller whose mounting depends on configuration out of the scanned directories and hand it in through a source, as `@spinajs/authz-http` does for its explain route.
+- Put a condition on the controller with `@MountWhen` when its mounting depends on configuration or a service. Reach for a custom source when the list of controllers itself is kept elsewhere: a table in one place, as in the sample above, or a debug route mounted outside production, as the explain route of `@spinajs/authz-http` does.
 - Ship the `.d.ts` files next to the compiled controllers; the cache parses them.
 
 ## Patterns and antipatterns

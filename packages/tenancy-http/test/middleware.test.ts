@@ -5,6 +5,7 @@ import { InvalidArgument } from '@spinajs/exceptions';
 import { TenantUnavailable } from '@spinajs/tenancy';
 import type { MemoryTenantRegistry } from '@spinajs/tenancy';
 import type { TestApp } from '@spinajs/testing';
+import type { Principal } from '@spinajs/principal';
 import { TenantMiddleware, TenantRefused } from '../src/index.js';
 import type { TenantRouteDeclaration } from '../src/index.js';
 import { seedTenants, tenancyHttpApp, user } from './support/source.js';
@@ -130,6 +131,17 @@ describe('TenantMiddleware', () => {
     const refusal = await refusalOf((await mount()).onBefore(context()));
 
     expect([refusal.status, refusal.code, refusal.message]).to.deep.eq([403, 'tenant.unavailable', 'Forbidden']);
+  });
+
+  it('answers 403 to a credential bound to one tenant on a cross-tenant route when tenancy.http.unknownTenant says so', async () => {
+    app = await tenancyHttpApp({ http: { unknownTenant: 403 } });
+    const acmeToken: Principal = { ...alice, authn: { method: 'token', strategy: 'token', assurance: 'aal1', mfa: [], authenticatedAt: new Date(), tenant: 'acme' } };
+    const ctx = context({ storage: { Principal: acmeToken } });
+
+    const refusal = await refusalOf((await mount({ tenancy: 'all', reason: 'status page' })).onBefore(ctx));
+
+    expect([refusal.status, refusal.code, refusal.message]).to.deep.eq([403, 'tenant.unavailable', 'Forbidden']);
+    expect(ctx.storage).to.not.have.property('Tenant');
   });
 
   it('removes any scope where the route declares none', async () => {

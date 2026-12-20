@@ -17,7 +17,7 @@ table itself when it starts.
 5. Each read handles every registered model, or only those in `options.models`:
    - looks up the connection named by `descriptor.Connection`; when none exists it logs a warning
      and skips the model, which then has no `Driver` and no table columns;
-   - sets `descriptor.Driver` and calls `OrmDriver.tableInfo(TableName, Database)`;
+   - sets `descriptor.Driver` and calls `driver.schema().tableInfo(TableName, Database)`;
    - rebuilds `descriptor.Columns` from the decorator-declared columns plus the reflected ones: a
      declared column receives every defined table property, a table column no decorator declares
      is appended. Nothing an earlier read added survives, so a column a migration dropped or renamed
@@ -46,7 +46,7 @@ sequenceDiagram
   Class->>DI: @Model registers class under __models__
   Orm->>DI: getRegisteredTypes('__models__')
   Orm->>Orm: registerModel() for each class
-  Orm->>Driver: tableInfo(TableName, Database)
+  Orm->>Driver: schema().tableInfo(TableName, Database)
   Driver-->>Orm: IColumnDescriptor[]
   Orm->>Orm: merge columns, attach converters, build schemas
   Orm->>Orm: wireRelations(), applyModelMixins()
@@ -783,4 +783,4 @@ column as an error instead of a warning.
 - [Schema builder](09-schema-builder.md): `table.uuid()`.
 - [JSON schema](11-json-schema.md): how `Schema` and `ResponseSchema` use `Hidden` and `Ignore`.
 - [Discrimination maps](14-discrimination-maps.md): one table, several classes.
-- [`@spinajs/orm-sql`](../orm-sql/README.md): `tableInfo()` and the SQL drivers.
+- [`@spinajs/orm-sql`](../orm-sql/README.md): the SQL drivers.

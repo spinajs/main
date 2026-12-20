@@ -12,7 +12,7 @@ import { tenancyDriver } from './record.js';
  * The write is committed when they run, so a failure is logged, not thrown.
  */
 export async function announce(id: string, then?: () => Promise<void>): Promise<void> {
-  await (await tenancyDriver()).afterCommit(async () => {
+  await (await tenancyDriver()).Transactions.afterCommit(async () => {
     try {
       await tenantChanged(id);
       await then?.();

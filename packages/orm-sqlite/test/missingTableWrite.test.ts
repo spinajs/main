@@ -238,10 +238,10 @@ describe('sqlite: a write through a model whose table was missing when the Orm r
     });
 
     it('never hands back a @JunctionTable() property', () => {
-      // as a many-to-many populate does: hydrate with the junction row under JunctionModel, then drop that key
+      // as a many-to-many populate does: the member's @JunctionTable() property is set to the junction row its list keeps
       const m = new RJn();
-      m.hydrate({ Id: 10, Ref: 'seed', Name: 'seed', JunctionModel: { Id: 1, Ref: 'link', Name: 'link' } } as Partial<RJn>);
-      Reflect.deleteProperty(m, 'JunctionModel');
+      m.hydrate({ Id: 10, Ref: 'seed', Name: 'seed' });
+      m.Link = new RDec({ Id: 1, Ref: 'link', Name: 'link' });
 
       expect(extractModelDescriptor(RJn)!.TableMissing).to.equal(true);
       expect(m.Link).to.be.instanceOf(RDec);

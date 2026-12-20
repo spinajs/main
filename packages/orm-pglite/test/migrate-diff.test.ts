@@ -228,7 +228,7 @@ for (const connection of ['pglite', 'sqlite'] as const) {
       const changed = await diff(driver, models);
       expect(changed.changes.filter(isActionable).map((c) => c.reason)).to.deep.equal(['rt7_events.Seen: NOT NULL', 'rt7_events.Code: NOT NULL']);
       await apply(driver, changed.changes, 'DefaultKeep');
-      const columns = (await driver.tableInfo('rt7_events')).filter((c) => c.Name !== 'Id');
+      const columns = (await driver.schema().tableInfo('rt7_events')).filter((c) => c.Name !== 'Id');
       const raw = (value: unknown): unknown => (value instanceof RawQuery ? { raw: value.Query } : value);
       expect(columns.map((c) => [c.Name, c.Nullable, raw(c.DefaultValue), c.MaxLength])).to.deep.equal([
         ['Seen', false, { raw: 'CURRENT_TIMESTAMP' }, -1],
@@ -246,7 +246,7 @@ for (const connection of ['pglite', 'sqlite'] as const) {
       expect(kinds(removed)).to.deep.equal(['!dropIndex rt8_logs']);
       await apply(driver, removed.changes, 'IndexDrop', true);
       expect(kinds(await diff(driver, v2, { base: v1 }))).to.deep.equal([]);
-      expect((await driver.tableIndexes!('rt8_logs')).filter((i) => !i.primary)).to.deep.equal([]);
+      expect((await driver.schema().tableIndexes('rt8_logs')).filter((i) => !i.primary)).to.deep.equal([]);
     });
 
     it('drops a table no model maps since --base only as DESTRUCTIVE', async () => {
@@ -257,7 +257,7 @@ for (const connection of ['pglite', 'sqlite'] as const) {
       expect(kinds(dropped)).to.deep.equal(['!dropTable rt10_gone']);
       await apply(driver, dropped.changes, 'TableDrop', true);
       expect(kinds(await diff(driver, [kept], { base: v1 }))).to.deep.equal([]);
-      expect(await driver.tableInfo('rt10_gone')).to.equal(null);
+      expect(await driver.schema().tableInfo('rt10_gone')).to.equal(null);
     });
 
     it('modifies a referenced table: in place on postgres; sqlite refuses the rebuild while foreign keys are enforced', async () => {

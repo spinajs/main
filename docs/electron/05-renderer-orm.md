@@ -1,6 +1,6 @@
 # Renderer ORM bridge
 
-The renderer entry registers `ElectronRendererOrm` as `Orm` and `RendererOrmDriverBridge` under the `orm-driver-sqlite`, `orm-driver-mysql`, `orm-driver-mssql`, `orm-driver-postgres` and `orm-driver-mysql-ssh` tokens. The renderer `Orm` then opens one bridge per configured connection, and the bridge forwards raw statements and `tableInfo()` to the main-process connection of the same name. The database itself is only ever opened in main.
+The renderer entry registers `ElectronRendererOrm` as `Orm` and `RendererOrmDriverBridge` under the `orm-driver-sqlite`, `orm-driver-mysql`, `orm-driver-mssql`, `orm-driver-postgres` and `orm-driver-mysql-ssh` tokens. The renderer `Orm` then opens one bridge per configured connection, and the bridge forwards raw statements, and its schema builder the schema reads (`schemaExists()`, `tablesIn()`, `tableInfo()`), to the main-process connection of the same name. The database itself is only ever opened in main.
 
 It does **not** run query builders: `RendererOrmDriverBridge.execute(builder)` resolves with the driver itself, not with rows. Model queries such as `await Invoice.where(...)` do not reach the database from the renderer.
 
@@ -11,7 +11,7 @@ It does **not** run query builders: `RendererOrmDriverBridge.execute(builder)` r
 3. For each connection it resolves `connection.Driver` (eg. `orm-driver-sqlite`) and gets a `RendererOrmDriverBridge` built with that connection's options.
 4. `connect()`, `disconnect()` and `ping()` resolve at once without IPC.
 5. `executeOnDb(stmt, params, context)` calls `callOnOrmConnection(Options.Name, 'executeOnDb', stmt, params, context)`.
-6. `tableInfo(name, schema)` calls `callOnOrmConnection(Options.Name, 'tableInfo', name, schema)`.
+6. The bridge registers `RendererSchemaQueryBuilder` in its container, so `driver.schema()` returns it: `schemaExists(name)`, `tablesIn(name?)` and `tableInfo(name, schema?)` call `callOnOrmSchema(Options.Name, 'schemaExists' | 'tablesIn' | 'tableInfo', ...)`, and main answers with `connection.schema()`, see [Main process IPC bridge](01-main-process-bridge.md#schema-builder-call-callonormschema). Every other schema builder call runs nothing in the renderer, as before.
 7. In main, `callOnOrmConnection()` runs the method on `Orm.Connections.get(name)` as `SYSTEM`, see [Main process IPC bridge](01-main-process-bridge.md#orm-connection-call-callonormconnection).
 
 ```mermaid
@@ -35,7 +35,7 @@ The bridge uses the main ORM configuration, read over IPC. See [`@spinajs/orm` c
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `db.Connections[].Name` | `string` | required | name of a main connection | The bridge forwards to the main connection with this name. |
-| `db.Connections[].Driver` | `string` | required | `orm-driver-sqlite`, `orm-driver-mysql`, `orm-driver-mssql`, `orm-driver-postgres`, `orm-driver-mysql-ssh` | Must be a token registered in the renderer; other tokens fail with `ORM connection driver ... not registerd`. |
+| `db.Connections[].Driver` | `string` | required | `orm-driver-sqlite`, `orm-driver-mysql`, `orm-driver-mssql`, `orm-driver-postgres`, `orm-driver-mysql-ssh` | Must be a token registered in the renderer; other tokens fail with `ORM connection driver ... not registered`. |
 
 ## Services and extension points
 
@@ -51,8 +51,7 @@ The bridge uses the main ORM configuration, read over IPC. See [`@spinajs/orm` c
 | `supportedFeatures()` | `{ events: false, insertReturning: false }`. |
 | `execute(builder)` | Resolves with the driver. Runs no query. |
 | `executeOnDb(stmt, params, context)` | Forwards to the main connection. |
-| `tableInfo(name, schema?)` | Forwards to the main connection. |
-| `schemaExists(schema)`, `tablesIn(schema?)` | Forward to the main connection. |
+| `schema()` | Returns a `RendererSchemaQueryBuilder`: `schemaExists(name)`, `tablesIn(name?)` and `tableInfo(name, schema?)` forward to the main connection's schema builder over `callOnOrmSchema`. |
 | `ping()` | Resolves `true` without IPC. |
 | `connect()`, `disconnect()` | Resolve with the driver without IPC. |
 | Transactions (`_begin`, `_commit`, `_rollback`, savepoints, `_dispose`) | No-ops. `transaction(fn)` still runs `fn`, with no transaction in the database. |

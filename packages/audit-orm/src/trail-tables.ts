@@ -13,11 +13,12 @@ function columnNames(columns: unknown): string[] {
 }
 
 /**
- * `trail` when `table` on `driver` has the trail columns, `other` when a table of that name lacks them, `none` when there
- * is none. Only `tableInfo` is used, typed loosely: the MSSQL driver answers null for a missing table.
+ * `trail` when `table` in `schema` (a connection's `schema()`) has the trail columns, `other` when a table of that name
+ * lacks them, `none` when there is none. Only `tableInfo` is used, typed loosely: the MSSQL driver answers null for a
+ * missing table.
  */
-export async function trailTableOn(driver: { tableInfo(table: string): Promise<unknown> }, table: string): Promise<'trail' | 'other' | 'none'> {
-  const names = columnNames(await driver.tableInfo(table));
+export async function trailTableOn(schema: { tableInfo(table: string): Promise<unknown> }, table: string): Promise<'trail' | 'other' | 'none'> {
+  const names = columnNames(await schema.tableInfo(table));
   if (TRAIL_COLUMNS.every((c) => names.includes(c))) return 'trail';
   return names.length > 0 ? 'other' : 'none';
 }

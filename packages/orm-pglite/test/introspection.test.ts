@@ -50,25 +50,25 @@ describe('postgres index and foreign-key introspection (on PGlite)', function ()
   });
 
   it('reports the primary key and a composite index in key order, from the configured schema', async () => {
-    expect(await driver.tableIndexes('in_posts')).to.deep.equal([
+    expect(await driver.schema().tableIndexes('in_posts')).to.deep.equal([
       { name: 'in_posts_pkey', columns: ['Id'], unique: true, primary: true },
       { name: 'ix_posts_user_views', columns: ['UserId', 'Views'], unique: false, primary: false },
     ]);
   });
 
   it('reports a unique column and a composite primary key', async () => {
-    expect((await driver.tableIndexes('in_users')).filter((i) => i.unique && !i.primary).map((i) => i.columns)).to.deep.equal([['Email']]);
-    expect((await driver.tableIndexes('in_codes')).filter((i) => i.primary).map((i) => i.columns)).to.deep.equal([['TenantId', 'Code']]);
+    expect((await driver.schema().tableIndexes('in_users')).filter((i) => i.unique && !i.primary).map((i) => i.columns)).to.deep.equal([['Email']]);
+    expect((await driver.schema().tableIndexes('in_codes')).filter((i) => i.primary).map((i) => i.columns)).to.deep.equal([['TenantId', 'Code']]);
   });
 
   it('marks an index with an expression part inexact and lists only its plain columns', async () => {
     await driver.schema().raw('CREATE UNIQUE INDEX ux_codes_lower ON shop.in_codes ("TenantId", lower("Code"))');
 
-    expect((await driver.tableIndexes('in_codes')).find((i) => i.name === 'ux_codes_lower')).to.deep.equal({ name: 'ux_codes_lower', columns: ['TenantId'], unique: true, primary: false, inexact: true });
+    expect((await driver.schema().tableIndexes('in_codes')).find((i) => i.name === 'ux_codes_lower')).to.deep.equal({ name: 'ux_codes_lower', columns: ['TenantId'], unique: true, primary: false, inexact: true });
   });
 
   it('reports foreign keys with their referential actions', async () => {
-    const keys = await driver.tableForeignKeys('in_posts');
+    const keys = await driver.schema().tableForeignKeys('in_posts');
 
     expect(keys.map((k) => ({ column: k.column, table: k.table, references: k.references, onDelete: k.onDelete, onUpdate: k.onUpdate }))).to.deep.equal([
       { column: 'UserId', table: 'in_users', references: 'Id', onDelete: 'CASCADE', onUpdate: 'CASCADE' },
@@ -77,11 +77,11 @@ describe('postgres index and foreign-key introspection (on PGlite)', function ()
   });
 
   it('reads nothing for a table of another schema', async () => {
-    expect(await driver.tableIndexes('in_posts', 'public')).to.deep.equal([]);
+    expect(await driver.schema().tableIndexes('in_posts', 'public')).to.deep.equal([]);
   });
 
   it('tableInfo reports the length of a bounded varchar and -1 for the rest', async () => {
-    const codes = await driver.tableInfo('in_codes', 'shop');
+    const codes = await driver.schema().tableInfo('in_codes', 'shop');
 
     expect(codes.find((c) => c.Name === 'Code')!.MaxLength).to.equal(32);
     expect(codes.find((c) => c.Name === 'TenantId')!.MaxLength).to.equal(-1);
@@ -94,7 +94,7 @@ describe('postgres index and foreign-key introspection (on PGlite)', function ()
       model('Code', 'in_codes', [col('TenantId', { family: 'integer' }, { primary: true }), col('Code', { family: 'text', length: 32 }, { primary: true })]),
     ];
     for (const e of entries) {
-      expect(unique(manifestColumns(e, PGLITE_SQL_DIALECT)), e.tableName).to.deep.equal(unique(await driver.tableInfo(e.tableName, 'shop')));
+      expect(unique(manifestColumns(e, PGLITE_SQL_DIALECT)), e.tableName).to.deep.equal(unique(await driver.schema().tableInfo(e.tableName, 'shop')));
     }
   });
 });

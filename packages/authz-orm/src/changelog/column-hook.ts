@@ -82,7 +82,7 @@ export class ColumnChangeObserver extends WriteObserver {
     const work = this.workOf(statement);
     if (!work) return;
     const { query } = statement;
-    if (query.Driver.CurrentTransaction === undefined) {
+    if (query.Driver.Transactions.Current === undefined) {
       throw new AuthzConfigError(`authz-orm: a ${work.kind} of ${nameOf(work.model)} (resource '${work.entry.type}') must run in a transaction so its relation columns reach the changelog with it, and none could be opened on connection ${JSON.stringify(query.Driver.Options.Name)}`);
     }
     requireConnection(ChangeLogRecord, query.Driver, `authz-orm: a ${work.kind} of ${nameOf(work.model)} (resource '${work.entry.type}')`);

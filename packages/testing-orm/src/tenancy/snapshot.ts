@@ -66,7 +66,7 @@ export async function reset(models: readonly CheckedModel[]): Promise<void> {
 export function withUniqueIndexes(models: readonly CheckedModel[]): Promise<CheckedModel[]> {
   return Promise.all(
     models.map(async (m) => {
-      const indexes = (await m.driver.tableIndexes?.(m.table)) ?? [];
+      const indexes = m.driver.supportedFeatures().tableIndexes === true ? await m.driver.schema().tableIndexes(m.table) : [];
       const columns = indexes.filter((index) => index.unique && !index.primary).flatMap((index) => index.columns);
       return { ...m, unique: new Set([...m.unique, ...columns]) };
     }),

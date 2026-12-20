@@ -3,7 +3,7 @@ import type { AuditPinnedHead, AuditSubject, AuditTamper, AuditUncoveredRow, Aud
 import { InvalidOperation } from '@spinajs/exceptions';
 import type { OrmDriver, SelectQueryBuilder } from '@spinajs/orm';
 
-import { DATA_SUBJECT_TYPE, erasureRecords, rowsOf, toStored } from '../rows.js';
+import { DATA_SUBJECT_TYPE, erasedTenant, erasureRecords, rowsOf, toStored } from '../rows.js';
 import type { AuditRow } from '../rows.js';
 import { keylessUpToFor, sealConfig } from './config.js';
 import type { SealKey } from './config.js';
@@ -47,6 +47,7 @@ interface Checked {
   readonly redacted: boolean;
   readonly subject: AuditSubject | undefined;
   readonly dataSubject: string | undefined;
+  readonly tenant: string | undefined;
   readonly at: number;
 }
 
@@ -81,7 +82,7 @@ function check(row: AuditRow, seal: AuditSeal): Checked | AuditTamper {
   }
   const kept = storedHash(row);
   if (!stored.redacted && kept !== undefined && kept !== payloadHash(stored.data)) return tamper(seal, 'payload', stored.seq);
-  return { seq: stored.seq, digest: rowDigest(row, stored), redacted: stored.redacted, subject: stored.subject, dataSubject: stored.dataSubject, at: stored.at.getTime() };
+  return { seq: stored.seq, digest: rowDigest(row, stored), redacted: stored.redacted, subject: stored.subject, dataSubject: stored.dataSubject, tenant: erasedTenant(stored.tenant), at: stored.at.getTime() };
 }
 
 function* choices(n: number, k: number, from = 0): Generator<number[]> {
@@ -173,7 +174,12 @@ async function checkSeal(driver: OrmDriver, table: string, seal: AuditSeal, afte
   return undefined;
 }
 
-const keyOf = (subject: AuditSubject | undefined): string => JSON.stringify([subject?.type, subject?.id]);
+const keyOf = (subject: AuditSubject | undefined, tenant: string | undefined): string => JSON.stringify([subject?.type, subject?.id, tenant ?? null]);
+const personKeyOf = (dataSubject: string, tenant: string | undefined): string => JSON.stringify([dataSubject, tenant ?? null]);
+
+function raise(latest: Map<string, number>, key: string, at: number): void {
+  latest.set(key, Math.max(latest.get(key) ?? Number.NEGATIVE_INFINITY, at));
+}
 
 interface Vouched {
   /** The end of the verified part of the chain. */
@@ -188,8 +194,8 @@ interface Vouched {
 // An erasure record counts only where a seal vouches for it, or in the tail while a genuine one could still be unsealed.
 const vouched = (erasure: StoredAuditEvent, v: Vouched): boolean => (erasure.seq <= v.verifiedTo && !v.uncovered.has(erasure.seq)) || (erasure.seq > v.sealedTo && erasure.at.getTime() >= v.freshFrom);
 
-// The latest vouched erasure record (`forgetDataSubject`'s, subject type 'data_subject') of each data subject. whereIn
-// follows the column collation, so the match is made again in JS, byte for byte.
+// The latest vouched erasure record (`forgetDataSubject`'s, subject type 'data_subject') of each data subject and the
+// tenant it covers. whereIn follows the column collation, so the match is made again in JS, byte for byte.
 async function dataSubjectErasures(driver: OrmDriver, table: string, redactions: readonly Checked[], v: Vouched): Promise<Map<string, number>> {
   const people = [...new Set(redactions.flatMap((r) => (r.dataSubject === undefined ? [] : [r.dataSubject])))];
   const erasedAt = new Map<string, number>();
@@ -199,15 +205,18 @@ async function dataSubjectErasures(driver: OrmDriver, table: string, redactions:
     const select = driver.select().from(table).where(erasureRecords).whereExactly('subject_type', DATA_SUBJECT_TYPE).whereIn('data_subject', chunk);
     for (const erasure of rowsOf(await select).map(toStored)) {
       if (erasure.dataSubject === undefined || !chunk.includes(erasure.dataSubject) || !vouched(erasure, v)) continue;
-      erasedAt.set(erasure.dataSubject, Math.max(erasedAt.get(erasure.dataSubject) ?? Number.NEGATIVE_INFINITY, erasure.at.getTime()));
+      raise(erasedAt, personKeyOf(erasure.dataSubject, erasedTenant(erasure.tenant)), erasure.at.getTime());
     }
   }
   return erasedAt;
 }
 
-/** The redacted events that no vouched-for `erasure` record of their subject or of their data subject, at or after them, explains. */
+/**
+ * The redacted events that no vouched-for `erasure` record of their subject or of their data subject, at or after them,
+ * explains. A record written inside a tenant explains that tenant's events only, as its `forget` blanked only those.
+ */
 async function unexplained(driver: OrmDriver, table: string, redactions: readonly Checked[], v: Vouched): Promise<number[]> {
-  const subjects = [...new Map(redactions.flatMap((r) => (r.subject === undefined ? [] : [[keyOf(r.subject), r.subject] as const]))).values()];
+  const subjects = [...new Map(redactions.flatMap((r) => (r.subject === undefined ? [] : [[keyOf(r.subject, undefined), r.subject] as const]))).values()];
   const erasedAt = new Map<string, number>();
   // spinajs-orm-ignore ORM102: deliberate batching, one SELECT per SUBJECT_CHUNK erased subjects
   for (let i = 0; i < subjects.length; i += SUBJECT_CHUNK) {
@@ -216,12 +225,16 @@ async function unexplained(driver: OrmDriver, table: string, redactions: readonl
     select.whereIn('subject_type', [...new Set(chunk.map((s) => s.type))]).whereIn('subject_id', [...new Set(chunk.map((s) => s.id))]);
     for (const erasure of rowsOf(await select).map(toStored)) {
       if (!vouched(erasure, v)) continue;
-      const key = keyOf(erasure.subject);
-      erasedAt.set(key, Math.max(erasedAt.get(key) ?? Number.NEGATIVE_INFINITY, erasure.at.getTime()));
+      raise(erasedAt, keyOf(erasure.subject, erasedTenant(erasure.tenant)), erasure.at.getTime());
     }
   }
   const personErasedAt = await dataSubjectErasures(driver, table, redactions, v);
-  const explained = (r: Checked): boolean => r.at <= (erasedAt.get(keyOf(r.subject)) ?? Number.NEGATIVE_INFINITY) || (r.dataSubject !== undefined && r.at <= (personErasedAt.get(r.dataSubject) ?? Number.NEGATIVE_INFINITY));
+  const explained = (r: Checked): boolean => {
+    const covering = r.tenant === undefined ? [undefined] : [undefined, r.tenant];
+    const person = r.dataSubject;
+    const latest = covering.flatMap((t) => [erasedAt.get(keyOf(r.subject, t)), person === undefined ? undefined : personErasedAt.get(personKeyOf(person, t))]);
+    return latest.some((at) => at !== undefined && r.at <= at);
+  };
   return redactions.filter((r) => !explained(r)).map((r) => r.seq);
 }
 
@@ -292,7 +305,7 @@ function runOf(connection: string, table: string, options: VerifyTableOptions): 
  * transaction of its own and refuses a caller's: there it would count rows that can still roll back.
  */
 export async function verifyTable(driver: OrmDriver, table: string, options: VerifyTableOptions = {}): Promise<Omit<AuditVerifyReport, 'trail'>> {
-  if (driver.CurrentTransaction !== undefined) throw new InvalidOperation(`audit: verifying ${JSON.stringify(table)} on connection ${JSON.stringify(driver.Options.Name)} needs a transaction of its own; run it outside an open transaction`);
+  if (driver.Transactions.Current !== undefined) throw new InvalidOperation(`audit: verifying ${JSON.stringify(table)} on connection ${JSON.stringify(driver.Options.Name)} needs a transaction of its own; run it outside an open transaction`);
   const walk: Walk = { seals: 0, intact: 0, redacted: 0, prunedSeals: 0, uncovered: [], earlyPrunes: [], redactions: [] };
   const run = runOf(driver.Options.Name, table, options);
   const { good, tampered, unverifiable } = await walkChain(driver, table, run, walk);

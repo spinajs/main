@@ -30,7 +30,8 @@ function gapsOf(section: EvidenceSection): string[] {
   if (Array.isArray(data)) {
     return data.flatMap((r: unknown) => {
       const gap = isRecord(r) && typeof r.trail === 'string' ? integrityGap(r) : undefined;
-      return isRecord(r) && gap !== undefined ? [`${String(r.trail)} ${gap}`] : [];
+      const where = isRecord(r) && typeof r.connection === 'string' ? ` on ${r.connection}` : '';
+      return isRecord(r) && gap !== undefined ? [`${String(r.trail)}${where} ${gap}`] : [];
     });
   }
   return [];

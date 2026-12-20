@@ -4,7 +4,7 @@ import { Injectable } from '@spinajs/di';
 import { EvidenceSource } from '../bundle.js';
 import type { EvidenceOptions, EvidenceSection, EvidenceWindow } from '../bundle.js';
 import type { EventRef, UnreadableTrail } from './refs.js';
-import { MISSING_AUDIT, Tally, auditModule, eachPage, readFailed, refOf } from './trails.js';
+import { MISSING_AUDIT, Tally, auditModule, byTime, eachPage, readFailed, refOf } from './trails.js';
 
 /** gv-10's record of a data-subject erasure: a custom action of its own, so `forgetDataSubject` never blanks it. */
 const PRIVACY_ERASURE = 'privacy.erasure';
@@ -29,8 +29,8 @@ export interface DeletionsData {
   readonly unreadable: readonly UnreadableTrail[];
 }
 
-const erasureOf = (trail: string, e: StoredAuditEvent): ErasureRef => {
-  const { subject, ...ref } = refOf(trail, e);
+const erasureOf = (trail: string, connection: string | undefined, e: StoredAuditEvent): ErasureRef => {
+  const { subject, ...ref } = refOf(trail, connection, e);
   return { ...ref, ...(subject === undefined ? {} : { subjectType: subject.type }), ...(typeof e.data.redacted === 'number' ? { redacted: e.data.redacted } : {}) };
 };
 
@@ -52,14 +52,14 @@ export class DeletionsSource extends EvidenceSource {
     const subjectErasures: ErasureRef[] = [];
     const dataSubjectErasures: ErasureRef[] = [];
     const privacyErasures: ErasureRef[] = [];
-    const unreadableErasures = await eachPage(audit, window, options, { kinds: ['custom'], actions: [audit.ERASURE.action, PRIVACY_ERASURE] }, (trail, page) => {
+    const unreadableErasures = await eachPage(audit, window, options, { kinds: ['custom'], actions: [audit.ERASURE.action, PRIVACY_ERASURE] }, (trail, page, connection) => {
       for (const e of page) {
-        if (e.action === PRIVACY_ERASURE) privacyErasures.push(erasureOf(trail, e));
-        else if (audit.isErasureRecord(e)) (e.subject?.type === DATA_SUBJECT ? dataSubjectErasures : subjectErasures).push(erasureOf(trail, e));
+        if (e.action === PRIVACY_ERASURE) privacyErasures.push(erasureOf(trail, connection, e));
+        else if (audit.isErasureRecord(e)) (e.subject?.type === DATA_SUBJECT ? dataSubjectErasures : subjectErasures).push(erasureOf(trail, connection, e));
       }
     }).catch(fail);
     const unreadable = new Map([...unreadableDeletes, ...unreadableErasures].map((u) => [u.trail, u]));
-    const data: DeletionsData = { deletes: deletes.sorted(), subjectErasures, dataSubjectErasures, privacyErasures, unreadable: [...unreadable.values()].sort((a, b) => (a.trail < b.trail ? -1 : 1)) };
+    const data: DeletionsData = { deletes: deletes.sorted(), subjectErasures: subjectErasures.sort(byTime), dataSubjectErasures: dataSubjectErasures.sort(byTime), privacyErasures: privacyErasures.sort(byTime), unreadable: [...unreadable.values()].sort((a, b) => (a.trail < b.trail ? -1 : 1)) };
     return { id: this.id, title: 'What was deleted when', data, sources: ['audit-log'] };
   }
 }

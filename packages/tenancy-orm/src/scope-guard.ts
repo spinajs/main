@@ -17,7 +17,7 @@ export function refuseScopeChangeInTransaction(from: TenantScope | undefined, to
   if (before === after) return;
   // Connections lists a driver once per name and alias.
   for (const driver of new Set(DI.get(Orm)?.Connections.values() ?? [])) {
-    if (driver.CurrentTransaction === undefined) continue;
+    if (driver.Transactions.Current === undefined) continue;
     if (isTenantConnection(driver)) throw placementScopeChanged(before, after, driver);
     if (carriesTenantSettings(driver)) throw scopeChanged(before, after, driver);
   }

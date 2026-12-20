@@ -48,14 +48,14 @@ describe('mysql tableInfo of a missing table (integration)', function () {
   });
 
   it('answers null for a table that does not exist', async () => {
-    expect(await driver.tableInfo('no_such_table')).to.equal(null);
+    expect(await driver.schema().tableInfo('no_such_table')).to.equal(null);
   });
 
   it('answers null for a table of another database that does not exist', async () => {
-    expect(await driver.tableInfo('present_t', 'mysql')).to.equal(null);
+    expect(await driver.schema().tableInfo('present_t', 'mysql')).to.equal(null);
   });
 
   it('answers the columns of a table that exists', async () => {
-    expect((await driver.tableInfo('present_t')).map((c) => c.Name)).to.deep.equal(['Id', 'Name']);
+    expect((await driver.schema().tableInfo('present_t')).map((c) => c.Name)).to.deep.equal(['Id', 'Name']);
   });
 });

@@ -53,7 +53,7 @@ Every `QueryContext` goes through the same mapping, `Schema` and `Transaction` i
 
 ### Table reflection
 
-`Orm.reloadTableInfo()` calls `tableInfo(name, schema?)` for every model on this connection, with the connection's `Database` as `schema`, so a model reflects the table of the database its queries address. `tableInfo`, `tableIndexes` and `tableForeignKeys` read a given `schema` through the qualified pragmas (`` PRAGMA "<schema>".table_info("<table>") `` and the same for `index_list`, `index_info` and `foreign_key_list`) and read the unqualified table without one. A `schema` that is not attached reads as holding no table: attach it, then call `reloadTableInfo()`. Until that call a model of such a table refuses its writes (`model <Model>: table <table> on connection <connection> was missing when the Orm read it ...`) instead of writing its declared columns only. A connection whose `Database` is attached only after the boot also needs `db.StrictTableCheck: false`, or `Orm.resolve()` fails on the missing table. `schema().tableExists(name, schema)` reads `` `<schema>`.sqlite_master `` by the same rules, and `tableExists(name)` reads the unqualified `sqlite_master` of `main`, whatever the connection's `Database`, where an unqualified `CREATE TABLE` puts the table. `tableInfo` returns `null` when the table does not exist, otherwise one `IColumnDescriptor` per column:
+`Orm.reloadTableInfo()` calls `driver.schema().tableInfo(name, schema?)` for every model on this connection, with the connection's `Database` as `schema`, so a model reflects the table of the database its queries address. The connection's `SqliteCatalogReader` answers it: `tableInfo`, `tableIndexes` and `tableForeignKeys` read a given `schema` through the qualified pragmas (`` PRAGMA "<schema>".table_info("<table>") `` and the same for `index_list`, `index_info` and `foreign_key_list`) and read the unqualified table without one. A `schema` that is not attached reads as holding no table: attach it, then call `reloadTableInfo()`. Until that call a model of such a table refuses its writes (`model <Model>: table <table> on connection <connection> was missing when the Orm read it ...`) instead of writing its declared columns only. A connection whose `Database` is attached only after the boot also needs `db.StrictTableCheck: false`, or `Orm.resolve()` fails on the missing table. `schema().tableExists(name, schema)` reads `` `<schema>`.sqlite_master `` by the same rules, and `tableExists(name)` reads the unqualified `sqlite_master` of `main`, whatever the connection's `Database`, where an unqualified `CREATE TABLE` puts the table. `tableInfo` returns `null` when the table does not exist, otherwise one `IColumnDescriptor` per column:
 
 | Field | Source |
 | --- | --- |
@@ -137,14 +137,16 @@ Overridable members of `SqliteOrmDriver`:
 | `usesWriter(context)` | protected | `true` for non-`Select`, inside transactions and when there are no read handles; side-effect free | route differently; both `handleFor()` and the writer gate in `executeOnDb()` follow it, so they stay in sync. See [Read handle pool](02-read-pool.md#services-and-extension-points) |
 | `handleFor(context)` | protected | the writer when `usesWriter(context)`, else round-robin read handle | pick among read handles differently; to send a query to the writer, override `usesWriter()` instead, or the writer gate does not hold it |
 | `beginStatement(options?)` | protected | `BEGIN TRANSACTION` | `BEGIN IMMEDIATE TRANSACTION`; see [Transactions](03-transactions.md#transaction-primitives-custom-implementation) |
-| `lockTableShared(table)` | public | `DELETE FROM <table> WHERE 0` inside the transaction: takes the `RESERVED` lock | leave as is |
+| `SqliteTransactions.lockTableShared(table)`, on `driver.Transactions` | public | `DELETE FROM <table> WHERE 0` inside the transaction: takes the `RESERVED` lock | leave as is |
 | `openReadPool(filename)`, `closeReadPool()` | protected | open `Max - 1` read-only handles / close them | change how read handles open |
 | `warnAboutUnseenDatabase()` | protected | warns when `Database` is not `main` and read handles are open | override as a no-op when `usesWriter()` already routes those reads to the writer |
-| `supportedFeatures()` | public | `{ events: false, insertReturning: true, nativeJson: false, concurrentTransactions: false, streaming }` | leave as is; the core picks key read-back and transaction queueing from it |
+| `supportedFeatures()` | public | `{ events: false, insertReturning: true, nativeJson: false, concurrentTransactions: false, streaming, tableIndexes: true, tableForeignKeys: true, foreignKeyEnforcement: true }` | leave as is; the core picks key read-back and transaction queueing from it |
 | `ping()` | public | `PRAGMA schema_version` on the writer; `false` without a writer or when it fails | probe something else |
-| `tableInfo(name, schema?)` | public | `PRAGMA` reflection above | read extra metadata, eg. column collations |
+| `foreignKeysEnforced()` | public | `PRAGMA foreign_keys` on the writer handle, without the writer gate (`_begin()` reads it while the gate is closed); `schema().foreignKeysEnforced()` answers from it | leave as is |
 | `poolMetrics()` | public | `{ Size: writer + read handles, InUse: 0, Waiting: 0 }` | report other gauges |
 | `Db`, `ReadPool` | protected fields | the `sqlite3.Database` writer and the read handles | use from a subclass |
+
+The catalog reads are not driver members. `SqliteCatalogReader`, which `resolve()` registers `.as(CatalogReader)`, answers `schema().tableInfo()`, `tableIndexes()`, `tableForeignKeys()` and `foreignKeysEnforced()` with the `PRAGMA` reflection above. To read extra metadata, for example column collations, subclass it and register the subclass `.as(CatalogReader)` in your driver's `resolve()`, after `super.resolve()`.
 
 ### `SqliteOrmDriver`: custom implementation
 
@@ -204,7 +206,7 @@ export class PatientConfiguration extends FrameworkConfiguration {
 
 ## Best practices
 
-- Import the package for its side effect (`import '@spinajs/orm-sqlite'`) in the module that boots `Orm`. Without the import, `Orm` throws `ORM connection driver orm-driver-sqlite not registerd`.
+- Import the package for its side effect (`import '@spinajs/orm-sqlite'`) in the module that boots `Orm`. Without the import, `Orm` throws `ORM connection driver orm-driver-sqlite not registered`.
 - Create the database directory before `Orm` resolves, eg. with `fs.mkdirSync(dir, { recursive: true })`.
 - Use `Filename: ':memory:'` for tests; each `DI.resolve(Orm)` gets a clean database.
 - Catch `UniqueViolation` (or `ResourceDuplicated` from `@spinajs/exceptions`) for duplicates, and `ConstraintViolation` with its `kind` for other constraint failures. Do not match on `inner.code` or the message.

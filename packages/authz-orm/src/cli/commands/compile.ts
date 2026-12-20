@@ -82,17 +82,18 @@ export class CompileCommand extends AuthzOrmCliCommand {
     } catch (e) {
       return notFound(e) ? 'missing' : `not readable: ${e instanceof Error ? e.message : String(e)}`;
     }
-    let parsed: unknown;
+    let parsed: PolicyIR | undefined;
     try {
-      parsed = JSON.parse(text);
+      parsed = ir.parsePolicyIR(text);
     } catch {
       return 'not valid JSON';
     }
+    if (parsed === undefined) return 'invalid IR: not a policy IR';
     try {
-      // validateIR and canonicalize expect schema-valid input: on JSON that is not a policy IR they throw instead of reporting.
-      const invalid = ir.validateIR(parsed as PolicyIR);
+      // validateIR and canonicalize expect schema-valid input: on a malformed type or binding they throw instead of reporting.
+      const invalid = ir.validateIR(parsed);
       if (invalid.length > 0) return `invalid IR: ${invalid.map((d) => d.code).join(', ')}`;
-      const existing = ir.policyHash(parsed as PolicyIR);
+      const existing = ir.policyHash(parsed);
       return existing === hash ? undefined : `hash ${existing} differs from the compiled ${hash}`;
     } catch (e) {
       return `invalid IR: not a policy IR (${e instanceof Error ? e.message : String(e)})`;

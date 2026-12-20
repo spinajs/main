@@ -2,6 +2,7 @@ import { requestProxyTrust } from '@spinajs/http';
 import type { IMiddlewareContext } from '@spinajs/http';
 import type { Principal } from '@spinajs/principal';
 import { requestHost } from './host.js';
+import { principalsOf, readStore } from './principals.js';
 
 export { hostOf } from './host.js';
 
@@ -23,24 +24,13 @@ export function isTenantRequestSource(value: unknown): value is TenantRequestSou
   return isObject(value) && isObject(value.headers) && isObject(value.params);
 }
 
-// The store's keys of other packages (authz, authn) are not in this package's types: they are read by name and checked.
-const read = (store: object, key: string): unknown => Reflect.get(store, key) as unknown;
-
-function isPrincipal(value: unknown): value is Principal {
-  return isObject(value) && typeof value.type === 'string' && typeof value.id === 'string' && typeof value.authenticated === 'boolean' && isObject(value.attributes);
-}
-
 /** The principal authz established, else the one authn left, of a request or call store. */
 export function principalOf(store: object): Principal | undefined {
-  for (const key of ['Principal', 'AuthnPrincipal']) {
-    const value = read(store, key);
-    if (isPrincipal(value)) return value;
-  }
-  return undefined;
+  return principalsOf(store)[0];
 }
 
 function sessionOf(store: object): TenantRequestSource['session'] {
-  const session = read(store, 'AuthnSession');
+  const session = readStore(store, 'AuthnSession');
   const data = isObject(session) ? session.data : undefined;
   return data instanceof Map ? data : undefined;
 }

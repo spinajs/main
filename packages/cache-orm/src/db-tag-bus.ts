@@ -73,13 +73,13 @@ export class DbTagBus extends TransactionalTagBus {
 
   public async publishIn(driver: OrmDriver, bumps: readonly TagBump[]): Promise<void> {
     if (bumps.length === 0) return;
-    if (driver.CurrentTransaction === undefined) {
+    if (driver.Transactions.Current === undefined) {
       await this.append(driver, bumps);
       this.deliver(bumps);
       return;
     }
     await this.appendInTransaction(driver, bumps);
-    await driver.afterCommit(() => this.deliver(bumps));
+    await driver.Transactions.afterCommit(() => this.deliver(bumps));
   }
 
   /** The first subscriber starts the tail, the last one to leave stops it. */

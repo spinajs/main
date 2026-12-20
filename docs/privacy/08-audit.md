@@ -1,7 +1,8 @@
 # Audit trail
 
 `@spinajs/privacy/audit` connects personal data to `@spinajs/audit`: it names the person every audit event is about,
-and it blanks that person's audit and history payloads when they are erased.
+and it blanks that person's audit and history payloads when they are erased, and the history of the rows a retention
+run blanks or deletes.
 `@spinajs/audit` is an optional peer dependency; import the subpath once at start-up.
 
 ```ts
@@ -13,7 +14,7 @@ The import registers four classes:
 | Class | Port | Does |
 | --- | --- | --- |
 | `PersonalDataSubjectResolver` | `DataSubjectResolver` of `@spinajs/audit` | stamps `dataSubject` on events about a person's rows |
-| `PrivacyAuditRecorder` | `PrivacyListener` | blanks audit payloads on `erased`, records `privacy.erasure` and `privacy.export` |
+| `PrivacyAuditRecorder` | `PrivacyListener` | blanks audit payloads on `erased` and `retained`, records `privacy.erasure` and `privacy.export` |
 | `AuditExportContributor` | `SubjectExportContributor` | adds the person's audit events to an export, as `extra.audit` |
 | `NoSubjectPrincipalMatcher` | `SubjectPrincipalMatcher` | recognises nobody, so every party on an exported event is `'other'` |
 
@@ -126,6 +127,14 @@ The recorder's `writesOn()` names every ORM connection: a table trail forgets on
 and which ones do only a statement can tell. So with `@spinajs/privacy/audit` imported, `erase()` refuses inside a
 transaction of yours on any connection, before any write; a dry run is still allowed.
 
+## Retention
+
+On `retained`, which a retention run tells for the rows it blanked or deleted, the recorder runs
+`forgetSubjects(<table>, keys)` on the same trails. It writes no `privacy.erasure` record. Trails in
+`privacy.audit.keep` and trails that cannot be read back keep those events, and the run's result does not report them.
+Its failure fails the retention run of that model; the rows stay written, and the next run does not tell them again
+([Retention, refusals and failures](05-retention.md#refusals-and-failures)).
+
 ## Audit events in an export
 
 `privacy().export()` adds, under `extra.audit`, the events about the person on every trail of `trailNames()` except
@@ -145,8 +154,9 @@ those in `privacy.audit.keep`, oldest first:
 - A table trail is read on its own connection and on every boot connection that holds its table, because
   transactional events sit on the connection of each audited write. Connections opened later, per tenant, are not read.
 - A trail that cannot be read by data subject is listed in `unavailable` with the reason: one whose `mask` or `omit`
-  lists `dataSubject`, one that hashes it without `audit.hashKey.secret`, and one whose store has no reader. Any other
-  read error fails the export.
+  lists `dataSubject`, one that hashes it without `audit.hashKey.secret`, and one whose store has no reader. The first
+  two are told from the trail's configuration. Any other read error fails the export, among them a trail whose `store`
+  names no registered `AuditStore`.
 - Each event loses `origin`, the client address. Its `actor` and `onBehalfOf` become `'other'` unless they are the
   person's own principal: the staff and other users on the person's events are not handed over (GDPR Art. 15(4)).
   Blanked events are included as they are stored, with `redacted: true`.

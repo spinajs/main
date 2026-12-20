@@ -19,7 +19,7 @@ const failure = (p: PromiseLike<unknown>) =>
 describe('postgres integration - schema builder and migrations', function () {
   let suite: IPgSuite;
 
-  const columns = async (table: string) => Object.fromEntries((await suite.driver.tableInfo(table)).map((c) => [c.Name, c]));
+  const columns = async (table: string) => Object.fromEntries((await suite.driver.schema().tableInfo(table)).map((c) => [c.Name, c]));
 
   before(async function () {
     suite = await openSuite(this, { name: 'schema' });
@@ -51,7 +51,7 @@ describe('postgres integration - schema builder and migrations', function () {
       t.uuid('Ref');
     });
 
-    const info = await suite.driver.tableInfo('pg_all_types');
+    const info = await suite.driver.schema().tableInfo('pg_all_types');
     expect(Object.fromEntries(info.map((c) => [c.Name, c.Type]))).to.deep.equal({
       Id: 'int4',
       Big: 'int8',

@@ -104,9 +104,9 @@ A degraded database with a healthy backlog answers 200, because the worst status
 
 ## How it works
 
-- `HealthCheckRunner` is a singleton that gets every `HealthCheck` through `@Autoinject(HealthCheck)`. `run()` starts all checks at once and races each against `telemetry.health.timeoutMs` (default `2000`). A throw or a timeout becomes a `down` line with the error message.
+- `HealthCheckRunner` is a singleton that gets every `HealthCheck` through `@Autoinject(HealthCheck)`. `run()` starts all checks at once and races each against `telemetry.health.timeoutMs` (default `2000`). A throw becomes a `down` line reading `the check threw`, and the thrown error goes to the `telemetry` log; a timeout becomes a `down` line reading `health check timed out after <n>ms`. A check's `data.error` is left out for a caller without `telemetry:read`.
 - The overall status is the worst line: `down` beats `degraded` beats `up`. `down` answers 503 (`ServiceUnavailable`); `degraded` answers 503 only with `telemetry.health.failOnDegraded: true`. The body is the report either way.
-- `/telemetry/health` returns uptime, pid, Node version, `version` when set, and the hash of the manifest the app booted from. It never touches a dependency, so a slow database cannot get the pod restarted.
+- `/telemetry/health` returns the status and the hash of the manifest the app booted from; uptime, pid, Node version and `version` (when set) only to a caller holding `telemetry:read`. It never touches a dependency, so a slow database cannot get the pod restarted.
 
 See [Health and readiness](../08-health-and-readiness.md) for the full flow.
 

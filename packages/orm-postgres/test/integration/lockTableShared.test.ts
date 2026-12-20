@@ -35,7 +35,7 @@ describe('postgres lockTableShared (integration)', function () {
 
     try {
       await pgdb!.driver.transaction(async () => {
-        await pgdb!.driver.lockTableShared('pg_lock_t');
+        await pgdb!.driver.Transactions.lockTableShared('pg_lock_t');
 
         const held = (await pgdb!.driver.executeOnDb(`SELECT mode FROM pg_locks WHERE relation = 'pg_lock_t'::regclass AND pid = pg_backend_pid() AND granted`, [], QueryContext.Select)) as { mode: string }[];
         expect(held.map((l) => l.mode)).to.include('ShareLock');
@@ -57,7 +57,7 @@ describe('postgres lockTableShared (integration)', function () {
 
   it('refuses to run outside a transaction', async () => {
     const err = await pgdb!.driver
-      .lockTableShared('pg_lock_t')
+      .Transactions.lockTableShared('pg_lock_t')
       .then(
         () => undefined,
         (e: unknown) => e,

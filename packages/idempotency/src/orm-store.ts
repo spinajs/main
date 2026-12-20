@@ -150,7 +150,7 @@ export class OrmIdempotencyStore extends IdempotencyStore {
   // A locking read sees a claim committed after this transaction's snapshot (InnoDB REPEATABLE READ)
   protected async current(key: string, now: number): Promise<IdempotencyHeld | undefined> {
     const query = IdempotencyKeyModel.where('Key', key);
-    const [row] = await (query.Driver.CurrentTransaction ? query.forShare() : onPrimary(query));
+    const [row] = await (query.Driver.Transactions.Current ? query.forShare() : onPrimary(query));
     return held(row, now);
   }
 

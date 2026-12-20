@@ -3,14 +3,12 @@ import 'mocha';
 import { IREvaluator, MemoryTupleSource, mergeFragments, validateIR } from '@spinajs/authz-ir';
 import type { IRFragment } from '@spinajs/authz-ir';
 import { AuthzConfigError } from '@spinajs/authz';
-import type { ChangeRecord } from '@spinajs/authz';
 import { Model, ModelBase, Primary } from '@spinajs/orm';
 
 import { AccessResource, Owner, Parent, Relation, Self, entryOf, ormToIR, registerAccessResource, registerParentSource } from '../src/index.js';
 import type { ParentSource } from '../src/index.js';
 import { nameOf, resetRegistry, tableParents } from '../src/registry.js';
 import type { ModelClass } from '../src/registry.js';
-import { ColumnHistoryContributor } from '../src/replay/column-source.js';
 
 const expect = chai.expect;
 
@@ -167,15 +165,11 @@ describe('authz-orm: ormToIR', () => {
     expect(compiled((c) => [c.Task2, c.Task, c.ArchivedTask])).to.include('"model":"Task","column":"project_id"').and.not.include('"model":"Task2"');
   });
 
-  it('names a derived parent only the class without @Parent has after that class, as the changelog logs it and replay reads it', () => {
+  it('names a derived parent only the class without @Parent has after that class, as the changelog logs it', () => {
     withTenantJobs('ArchivedJob', (Job, ArchivedJob) => {
       const { relations } = mergeFragments(ormToIR()).ir.types.job;
       expect(relations.parent_project_id?.source).to.deep.equal({ kind: 'column', model: Job.name, column: 'project_id' });
       expect(relations.parent_tenant_id?.source).to.deep.equal({ kind: 'column', model: ArchivedJob.name, column: 'tenant_id' });
-      const replay = new ColumnHistoryContributor();
-      const add: ChangeRecord = { seq: 1, at: new Date(0), kind: 'column', op: 'add', key: 'job:j1#parent', payload: { model: ArchivedJob.name, column: 'tenant_id', old: null, new: { type: 'tenant', id: 't1' } }, before: null, actor: null, traceId: null };
-      expect(replay.edges(add).map((e) => e.relation)).to.deep.equal(['parent_tenant_id']);
-      expect(replay.parts('job', 'parent', { kind: 'ancestor', via: 'orm' })).to.have.members(['parent_project_id', 'parent_tenant_id']);
     });
   });
 

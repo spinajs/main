@@ -122,9 +122,15 @@ describe('the tenant admin routes of tenancy-http', function () {
     const suspended = await op.post(`/tenants/${id}/suspend`, { reason: 'x' });
     expect(suspended.status, JSON.stringify(suspended.body)).to.eq(200);
     expect(suspended.body).to.include({ id, state: 'suspended' });
+    const whileSuspended = await op.get(`/tenants/${id}`);
+    expect(whileSuspended.status, JSON.stringify(whileSuspended.body)).to.eq(200);
+    expect(whileSuspended.body).to.include({ id, state: 'suspended' });
     const resumed = await op.post(`/tenants/${id}/resume`);
     expect(resumed.status, JSON.stringify(resumed.body)).to.eq(200);
     expect(resumed.body).to.include({ id, state: 'active' });
+    const afterResume = await op.get(`/tenants/${id}`);
+    expect(afterResume.status, JSON.stringify(afterResume.body)).to.eq(200);
+    expect(afterResume.body).to.include({ id, state: 'active' });
   });
 
   it('answers a body or query its schema refuses with 400, before the lifecycle runs', async () => {

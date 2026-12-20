@@ -1,6 +1,6 @@
 import { NewInstance } from '@spinajs/di';
 import { DefaultValueBuilder, RawQuery } from '@spinajs/orm';
-import { SqliteNowExpression } from './statements.js';
+import { SQLITE_NOW_SQL } from './clock.js';
 
 @NewInstance()
 export class SqlLiteDefaultValueBuilder<T> extends DefaultValueBuilder<T> {
@@ -14,7 +14,7 @@ export class SqlLiteDefaultValueBuilder<T> extends DefaultValueBuilder<T> {
   }
 
   public dateTime(): T {
-    this.Query = RawQuery.create(new SqliteNowExpression().sql());
+    this.Query = RawQuery.create(SQLITE_NOW_SQL);
     return this.Owner;
   }
 

@@ -1,9 +1,10 @@
 import { DI, Injectable } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
+import { Orm } from '@spinajs/orm';
 import type { ModelBaseClass } from '@spinajs/orm';
 import { TenancyServices, TenantIterationAborted, currentTenant, forEachTenant, runInTenant, tenantScope } from '@spinajs/tenancy';
 import type { TenantState } from '@spinajs/tenancy';
-import { TenantModels } from '@spinajs/tenancy-orm';
+import { TenantModels, warmPlacedColumns } from '@spinajs/tenancy-orm';
 
 import type { TenantNotVisited } from '../listener.js';
 import { PersonalDataScope } from '../scope.js';
@@ -29,6 +30,14 @@ export class TenantPersonalDataScope extends PersonalDataScope {
 
   public acrossTenants(): boolean {
     return tenantScope()?.kind === 'all';
+  }
+
+  /**
+   * The columns of schema-mode models are read from a tenant schema, at boot without waiting for it. Until then the
+   * nullability of their keys is unknown and blocks the plan, so the first call of a fresh process waits for the read.
+   */
+  public async ready(): Promise<void> {
+    await warmPlacedColumns(await DI.resolve(Orm));
   }
 
   public placed(model: ModelBaseClass): boolean {

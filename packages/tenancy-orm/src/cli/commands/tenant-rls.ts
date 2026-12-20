@@ -4,13 +4,12 @@ import { join, resolve } from 'node:path';
 import { CliCommand, Command, Option } from '@spinajs/cli';
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import { IOFail, InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
+import { IOFail, InvalidArgument, InvalidOperation, NotSupported } from '@spinajs/exceptions';
 import { resolveMigrationTool } from '@spinajs/orm';
 import type { Orm } from '@spinajs/orm';
 
 import { generateTenantRls, tenantRlsMigrationSource, tenantRlsTables } from '../../rls.js';
-import type { TenantRlsTable } from '../../rls.js';
-import { speaksPostgres } from '../../session.js';
+import type { TenantRlsOptions, TenantRlsOutput, TenantRlsTable } from '../../rls.js';
 
 interface TenantRlsCommandOptions {
   readonly out: string;
@@ -24,16 +23,23 @@ function configuredBypassRole(): string | undefined {
   return typeof value === 'string' && value !== '' ? value : undefined;
 }
 
-function byConnection(orm: Orm, tables: readonly TenantRlsTable[]): Map<string, TenantRlsTable[]> {
+function byConnection(tables: readonly TenantRlsTable[]): Map<string, TenantRlsTable[]> {
   const out = new Map<string, TenantRlsTable[]>();
-  for (const t of tables) {
-    const driver = orm.Connections.get(t.connection);
-    if (driver === undefined || !speaksPostgres(driver)) {
-      throw new InvalidOperation(`tenant:rls: ${t.table} is on connection ${t.connection}, which is not PostgreSQL; row level security needs PostgreSQL or PGlite, set rls: false on its model`);
-    }
-    out.set(t.connection, [...(out.get(t.connection) ?? []), t]);
-  }
+  for (const t of tables) out.set(t.connection, [...(out.get(t.connection) ?? []), t]);
   return out;
+}
+
+function policiesOf(orm: Orm, connection: string, tables: readonly TenantRlsTable[], options: TenantRlsOptions): TenantRlsOutput {
+  const driver = orm.Connections.get(connection);
+  if (driver === undefined) throw new InvalidOperation(`tenant:rls: ${tables[0].table} is on connection ${connection}, which the Orm does not have`);
+  try {
+    return generateTenantRls(driver, tables, options);
+  } catch (err) {
+    if (err instanceof NotSupported) {
+      throw new InvalidOperation(`tenant:rls: ${tables[0].table} is on connection ${connection}, whose driver has no row level security; set rls: false on its model (${err.message})`);
+    }
+    throw err;
+  }
 }
 
 /** Boots the Orm as a migration tool, so neither a pending migration nor a missing table stops it. */
@@ -51,16 +57,17 @@ export class TenantRlsCommand extends CliCommand {
   public async execute(options: TenantRlsCommandOptions): Promise<void> {
     if (options.bypassRole?.trim() === '') throw new InvalidArgument('tenant:rls: --bypass-role is empty; name the database role the all-tenants scope lets through, or leave the option out');
     const orm = this.Orm ?? (await resolveMigrationTool()).Orm;
-    const groups = byConnection(orm, tenantRlsTables());
+    const groups = byConnection(tenantRlsTables());
     if (groups.size === 0) throw new InvalidOperation('tenant:rls: no row-mode tenant model declares rls (@Tenant({ rls: true }) or tenancy.orm.rls: true)');
     const bypassRole = options.bypassRole ?? configuredBypassRole();
+    const policies = [...groups].map(([connection, tables]) => ({ connection, tables, output: policiesOf(orm, connection, tables, bypassRole === undefined ? {} : { bypassRole }) }));
     const out = resolve(options.out);
     const at = stamp(this.Now());
     await mkdir(out, { recursive: true });
-    for (const [connection, tables] of groups) {
+    for (const { connection, tables, output } of policies) {
       const name = `TenantRls_${at}${groups.size > 1 ? `_${connection.replace(/[^A-Za-z0-9_]/g, '_')}` : ''}`;
       const file = join(out, `${name}.ts`);
-      const source = tenantRlsMigrationSource(generateTenantRls(tables, bypassRole === undefined ? {} : { bypassRole }), name, connection);
+      const source = tenantRlsMigrationSource(output, name, connection);
       try {
         // 'wx': two runs in one second produce the same class name, and the first file must survive
         await writeFile(file, source, { flag: 'wx' });

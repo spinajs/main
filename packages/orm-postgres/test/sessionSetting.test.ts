@@ -102,15 +102,16 @@ describe('postgres session setting conditions', function () {
       .whereInSessionList('subject', 'app.keys')
       .whereInSessionRecords({ id: Wrapper.Text('owner_id') }, 'app.people', { type: 'user' })
       .whereSessionSetting('app.mode', 'strict');
-    const q = driver.select().from('docs', 'd').where('archived', false).whereExist(grants);
+    // A string filter: a boolean would bind as false or 0 depending on whether an earlier file left the Orm's converters registered.
+    const q = driver.select().from('docs', 'd').where('status', 'draft').whereExist(grants);
 
     const expected =
-      `SELECT * FROM "docs" as "d" WHERE "d"."archived" = ? AND EXISTS ( SELECT * FROM "grants" as "g" WHERE "g"."doc_id" = "d"."id" AND "g"."subject" IN (SELECT jsonb_array_elements_text(${LIST}))` +
+      `SELECT * FROM "docs" as "d" WHERE "d"."status" = ? AND EXISTS ( SELECT * FROM "grants" as "g" WHERE "g"."doc_id" = "d"."id" AND "g"."subject" IN (SELECT jsonb_array_elements_text(${LIST}))` +
       ` AND CAST("g"."owner_id" AS TEXT) IN (SELECT e->>'id' FROM jsonb_array_elements(${PEOPLE}) AS e WHERE e->>'type' = ?) AND current_setting('app.mode', true) = ? )`;
     const original = q.toDB();
     const copy = q.clone().toDB();
     expect(original.expression).to.eq(expected);
-    expect(original.bindings).to.deep.eq([false, 'user', 'strict']);
+    expect(original.bindings).to.deep.eq(['draft', 'user', 'strict']);
     expect(copy.expression).to.eq(expected);
     expect(copy.bindings).to.deep.eq(original.bindings);
   });
