@@ -147,6 +147,36 @@ registerAuditable(Invoice, false); // Invoice.audit and row.audit are gone; audi
 
 Thrown when the trail cannot answer from this application: its store has no reader (`LogAuditStore`, a shipping trail without `reader`), its reader ignores `beforeSeq`, or, for `verify`, the trail is not sealed or its reader cannot verify.
 
+## Can this trail be read by data subject?
+
+Not every trail answers `about` ([Data subjects](11-data-subjects.md#reading-the-events-about-a-person)), and the reason is in its configuration, not in the person asked about. `aboutUnavailable(config, container?)` tells it before anything is read: it resolves to the message of the error `about` would throw, or to `undefined` when `about` can read the trail. It makes the same checks as `about` and reads no event.
+
+Ask at boot when a feature needs the trail, such as a page that shows users their own sign-in history, so that a wrong configuration stops the start instead of failing on the first user:
+
+```ts sample
+import { AuditConfigError, aboutUnavailable, trailConfig } from '@spinajs/audit';
+
+export async function assertHistoryReadable(trail: string): Promise<void> {
+  const reason = await aboutUnavailable(trailConfig(trail));
+  if (reason !== undefined) throw new AuditConfigError(reason);
+}
+```
+
+When the feature is optional, ask before its route answers and leave it out instead.
+
+| Reason | What to change |
+| --- | --- |
+| The trail's `mask` or `omit` lists `dataSubject`, so the events do not say whom they are about. | List it in `hash`, or in none of the three. Events already recorded stay unreadable by person. |
+| The trail's `hash` lists `dataSubject` and `audit.hashKey.secret` is not set, so the key is random per process. | Set the secret. Events hashed before that are not found. |
+| The trail cannot be read from this application: its store has no reader (`LogAuditStore`, a shipping trail without `reader`), or no store is registered under its name. | Give the trail a store with a reader, such as `TableAuditStore` of `@spinajs/audit-orm`, and import the package that registers it. |
+
+The built-in `security` trail is refused until both its `store` and the hash secret are configured: it hashes `dataSubject` and writes to the log.
+
+- The text names the trail, its store and configuration keys. It is for a log or a boot error; do not send it to a client.
+- `undefined` is not a promise that every read succeeds. A missing table, a connection that is down, or a custom reader that ignores `dataSubject` shows only when something is read.
+- It looks at what is registered when it is called, so call it after the application has imported its stores and loaded its configuration. `container` defaults to the root container.
+- `trailConfig(name)` throws `AuditConfigError` for a trail that does not exist.
+
 ## Inside a tenant scope
 
 A trail table holds the events of every tenant; each records the tenant it was written in (`tenant`). With `@spinajs/tenancy-orm` installed, every read of a table trail (`of`, `since`, `sinceEach`, `byActor`, `byTrace`, `Model.audit()`, `row.audit()`, `auditOf()`) inside a tenant scope answers only the events written in that tenant. Events written across all tenants (`tenant` `*`) or with no scope are read only with no scope or inside `runAcrossTenants(reason)`. A read asked with `allScopes: true` throws `NotSupported` inside a tenant scope. `verify` is neither confined nor refused: it returns a report, not events.

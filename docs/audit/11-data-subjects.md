@@ -97,6 +97,8 @@ The trail's own `omit`, `mask` and `hash` lists decide what `data_subject` holds
 
 An `omit`, `mask` or `hash` given on one `record()` call is not known to the trail: events written that way are not found.
 
+`aboutUnavailable(trailConfig(name))` tells at boot whether `about` would refuse a trail, and why ([Can this trail be read by data subject?](02-reading-the-trail.md#can-this-trail-be-read-by-data-subject)).
+
 ### Table trails
 
 `@spinajs/audit-orm`'s `TableAuditReader` filters and blanks by `data_subject` with a byte-exact comparison, on every connection that holds the trail table: the trail's own connection (or `source`) first, then every other boot connection whose database has the table, each with its own erasure record. A connection with no event of the person gets none. `forgetSubjects` selects the matching rows in chunks of 500 subject ids, keeps only the ids equal byte for byte to a requested one (a MySQL column collation is case-insensitive by default; `Ab` and `ab` stay two subjects), and blanks them by primary key, 500 rows per statement.

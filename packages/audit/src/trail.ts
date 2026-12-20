@@ -65,6 +65,18 @@ export async function listAudit(config: TrailConfig, operation: string, by: Pick
   return belowSeq(config, reader, query.beforeSeq, await reader.list(config, { ...query, ...by, order: query.order === 'desc' ? 'desc' : 'asc', limit }));
 }
 
+/** Why `about` would refuse trail `config` before it reads anything; undefined when it can read it by data subject. */
+export async function aboutUnavailable(config: TrailConfig, container: IContainer = DI.RootContainer): Promise<string | undefined> {
+  try {
+    dataSubjectLookup(config, 'probe:0', container);
+    await readerOf(config, 'about', container);
+    return undefined;
+  } catch (err) {
+    if (err instanceof AuditConfigError || err instanceof AuditNotSupported) return err.message;
+    throw err;
+  }
+}
+
 export class StoreAuditTrail implements AuditTrail {
   constructor(private readonly recordErasure: RecordErasure, public readonly config: TrailConfig, private readonly container: IContainer = DI.RootContainer) {}
 
