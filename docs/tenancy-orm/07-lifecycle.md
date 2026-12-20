@@ -164,8 +164,12 @@ With `tenancy.migrations.onPending: 'reject'` (the default) a tenant whose schem
 the running code is refused the same way, until `migrate-up --tenant <id>` or `--all-tenants` migrated it. Run the
 migrations before the new code serves. `'serve'` lets such a tenant in.
 
-Every process that the `TenantChangeBus` reaches closes the connections of a tenant that was suspended, deleted or
-given another schema when the change is announced; the next statement of an active tenant opens it again.
+Every process that the `TenantChangeBus` reaches closes the connections of a tenant that is `deleting` or `deleted`, or
+that was given another schema, when the change is announced; the next statement of an active tenant opens it again.
+An announcement of a `suspended` or `provisioning` tenant closes nothing: a seeder or an export of that tenant keeps
+its connection, and the tenant's requests, jobs and socket handshakes are refused anyway (see
+[Who is refused, and when](#who-is-refused-and-when)). Only `suspend()` itself releases the tenant's connections, in
+the process that calls it.
 
 ## Domains
 
@@ -189,9 +193,8 @@ nothing and answers `false`, whatever state the row was read in; a move to `acti
 lifecycle record changed since the row was read; a move to `active` of a row whose lifecycle record
 names a deletion throws `TenantStateConflict` instead (also for a `deleting` row), and one that cannot be read `InvalidOperation`. Neither call takes the lease: a suspension does not
 wait for a running operation and never writes the `lifecycle` record that operation holds. A suspension also closes
-the tenant's database connections in this process (`suspend()` releases them after the statement); another process
-closes its own when the `TenantChangeBus` reaches it (with the default bus, none does), and every process refuses new
-work of the tenant as below.
+the tenant's database connections in this process (`suspend()` releases them after the statement); other processes
+keep theirs, also those the `TenantChangeBus` reaches, and every process refuses new work of the tenant as below.
 
 Refused, with the row left as it was:
 
@@ -221,8 +224,8 @@ reads, those reads must still go to the primary, or a call is refused as a confl
 
 - The process that suspended the tenant refuses every new request, job and socket handshake of it once `suspend()`
   returned: the call announces the tenant with `tenantChanged(id)`, which forgets it in this process's registry cache.
-- A process the `TenantChangeBus` reaches refuses them at once too, and closes its open connections of the tenant's
-  schema; with the default bus that is no other process.
+- A process the `TenantChangeBus` reaches refuses them at once too, and keeps its open connections of the tenant's
+  schema for the work already running there; with the default bus that is no other process.
 - Every other process refuses them when its own cache entry of the tenant expires, at most `tenancy.registryCacheMs`
   (5000 ms by default) after `suspend()` returned. Until then it still admits new requests, jobs and socket handshakes
   of the tenant. Lower the setting where that window matters more than the reads the cache saves.
