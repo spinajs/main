@@ -5,6 +5,7 @@ import { erase, plannedWrites, refuseCallerTransaction, touchedModels } from './
 import type { EraseOptions, Erasure } from './erase.js';
 import { ErasureFailed, PrivacyConfigError } from './errors.js';
 import { exportedRows, subjectRows } from './export.js';
+import { listenerConnections } from './listener.js';
 import type { ErasureReport, ListenerFailure, TenantNotVisited } from './listener.js';
 import type { ErasurePlan } from './plan.js';
 import type { Row } from './rows.js';
@@ -65,7 +66,7 @@ export async function erasePerTenant(e: Erasure, options: EraseOptions, scope: P
   const { groups } = await plannedWrites(globalErasure);
   const bases = new Set([...tenantModels].map((m) => e.rows.driver(m)));
   // A dry run too, on the tenants' base connections only: inside a tenant tenancy-orm refuses every statement under their transaction.
-  refuseCallerTransaction(options.dryRun === true ? bases : new Set([...groups.keys(), ...bases]));
+  refuseCallerTransaction(options.dryRun === true ? bases : new Set([...groups.keys(), ...bases, ...(await listenerConnections())]));
 
   const parts = new Map<string, ErasureReport>();
   const audit: ListenerFailure[] = [];

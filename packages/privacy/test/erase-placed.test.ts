@@ -2,8 +2,8 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
 import { DI } from '@spinajs/di';
-import { QueryContext, QueryMiddleware, SelectQueryBuilder, UpdateQueryBuilder } from '@spinajs/orm';
-import type { QueryBuilder } from '@spinajs/orm';
+import { Orm, QueryContext, QueryMiddleware, SelectQueryBuilder, UpdateQueryBuilder } from '@spinajs/orm';
+import type { OrmDriver, QueryBuilder } from '@spinajs/orm';
 import { TenancyServices, currentTenant, runAcrossTenants, runInTenant } from '@spinajs/tenancy';
 import type { TenantState } from '@spinajs/tenancy';
 import { tenantRouter } from '@spinajs/tenancy-orm';
@@ -28,9 +28,15 @@ let failGlobalOnce = false;
 let failTenantOnce: string | undefined;
 let failUpdateIn: string | undefined;
 let failGlobalRead = false;
+let writesOnSqlite = false;
 
 class Recording extends PrivacyListener {
   public readonly required = true;
+
+  public override writesOn(): Iterable<OrmDriver> {
+    const sqlite = DI.get(Orm)?.Connections.get('sqlite');
+    return writesOnSqlite && sqlite ? [sqlite] : [];
+  }
 
   public on(event: PrivacyEvent): Promise<void> {
     if (event.type !== 'erased') return Promise.resolve();
@@ -75,6 +81,7 @@ describe('erase across tenants under schema isolation', function () {
     failTenantOnce = undefined;
     failUpdateIn = undefined;
     failGlobalRead = false;
+    writesOnSqlite = false;
     pv = await bootPv({
       register: (c) => {
         c.register(Recording).as(PrivacyListener);
@@ -244,6 +251,18 @@ describe('erase across tenants under schema isolation', function () {
     await pv.base.transaction(async () => {
       await expect(erase42()).to.be.rejectedWith(PrivacyConfigError, /call it outside the transaction open on connection pv/);
       await expect(erase42({ dryRun: true })).to.be.rejectedWith(PrivacyConfigError, /call it outside the transaction open on connection pv/);
+    });
+    expect(await addressOf(pv, 'acme')).to.eq('acme street 1');
+    expect(told).to.deep.eq([]);
+  });
+
+  it("refuses inside the caller's transaction on a connection a listener writes before any tenant is written; a dry run passes", async () => {
+    writesOnSqlite = true;
+    const sqlite = DI.get(Orm)?.Connections.get('sqlite');
+    if (!sqlite) throw new Error('no sqlite connection');
+    await sqlite.transaction(async () => {
+      await expect(erase42()).to.be.rejectedWith(PrivacyConfigError, /call it outside the transaction open on connection sqlite/);
+      expect((await erase42({ dryRun: true })).dryRun).to.eq(true);
     });
     expect(await addressOf(pv, 'acme')).to.eq('acme street 1');
     expect(told).to.deep.eq([]);
