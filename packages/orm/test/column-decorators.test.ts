@@ -2,7 +2,8 @@ import * as chai from 'chai';
 import 'mocha';
 import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { Column, Index, Model } from '../src/decorators.js';
+import { DateTime } from 'luxon';
+import { Column, Index, Model, SoftDelete } from '../src/decorators.js';
 import { extractModelDescriptor } from '../src/descriptor.js';
 import { MODELS } from '../src/tokens.js';
 import { ModelBase } from '../src/model.js';
@@ -72,6 +73,36 @@ describe('@Column, @Index and @Model options', () => {
     it('sets the columns mode only when given', () => {
       expect(extractModelDescriptor(ExhaustiveModel)!.ColumnsMode).to.equal('exhaustive');
       expect(extractModelDescriptor(PartialModel)!.ColumnsMode).to.equal(undefined);
+    });
+  });
+
+  describe('@SoftDelete', () => {
+    it('takes a column typed DateTime | null marked nullable', () => {
+      class Restorable extends ModelBase {
+        @SoftDelete({ nullable: true })
+        public DeletedAt: DateTime | null;
+      }
+      expect(extractModelDescriptor(Restorable)!.SoftDelete.DeletedAt).to.equal('DeletedAt');
+    });
+
+    it('refuses a column typed DateTime | null without nullable', () => {
+      expect(() => {
+        class Unmarked extends ModelBase {
+          @SoftDelete()
+          public DeletedAt: DateTime | null;
+        }
+        return Unmarked;
+      }).to.throw('must be DateTime type');
+    });
+
+    it('refuses a column that is not a DateTime', () => {
+      expect(() => {
+        class Stringly extends ModelBase {
+          @SoftDelete()
+          public DeletedAt: string;
+        }
+        return Stringly;
+      }).to.throw('must be DateTime type');
     });
   });
 });
