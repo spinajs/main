@@ -3,7 +3,7 @@ import { Bootstrapper, DI } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { ICommonTargetOptions, ILogEntry, LogLevel, LogTarget } from '@spinajs/log-common';
 
-import '../../src/index.js';
+import { LogBotstrapper } from '../../src/index.js';
 
 const mode = process.argv[2];
 
@@ -61,7 +61,50 @@ DI.setESMModuleSupport();
 DI.register(ProbeConfiguration).as(Configuration);
 DI.register(ProbeFlushTarget).as('ProbeFlushTarget');
 
-if (mode === 'invalid-unawaited') {
+const listenerCounts = (): string => `${process.listenerCount('unhandledRejection')},${process.listenerCount('uncaughtException')}`;
+const printListeners = (label: string): void => void process.stdout.write(`__PROBE__${label}:${listenerCounts()}__PROBE__\n`);
+
+if (mode === 'disposed' || mode === 'restored') {
+  printListeners('before');
+  const snapshot = DI.RootContainer.snapshot();
+  await boot();
+  printListeners('booted');
+  if (mode === 'disposed') await DI.RootContainer.dispose();
+  else await DI.RootContainer.restore(snapshot);
+  printListeners('after');
+} else if (mode === 'two-apps') {
+  printListeners('before');
+  // as createTestApp's child apps are
+  const first = DI.RootContainer.child({ isolateSingletons: true });
+  const second = DI.RootContainer.child({ isolateSingletons: true });
+  first.resolve(LogBotstrapper).bootstrap();
+  second.resolve(LogBotstrapper).bootstrap();
+  printListeners('booted');
+  await first.dispose();
+  printListeners('one-left');
+  await second.dispose();
+  printListeners('after');
+} else if (mode === 'restored-after-dispose') {
+  printListeners('before');
+  const first = DI.RootContainer.child({ isolateSingletons: true });
+  const second = DI.RootContainer.child({ isolateSingletons: true });
+  first.resolve(LogBotstrapper).bootstrap();
+  const booted = first.snapshot();
+  second.resolve(LogBotstrapper).bootstrap();
+  printListeners('booted');
+  await first.dispose();
+  await first.restore(booted);
+  await first.dispose();
+  printListeners('one-left');
+  await second.dispose();
+  printListeners('after');
+} else if (mode === 'booted-twice') {
+  printListeners('before');
+  await boot();
+  await boot();
+  await DI.RootContainer.dispose();
+  printListeners('after');
+} else if (mode === 'invalid-unawaited') {
   // An entry that starts its boot and neither awaits nor catches it.
   void boot();
 } else if (mode.startsWith('early')) {
