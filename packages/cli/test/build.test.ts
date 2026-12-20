@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { defaultMigrationDirs, type Configuration } from '@spinajs/configuration';
 import { hashManifest, type Manifest } from '@spinajs/manifest';
 import { Build } from '../src/cli/Build.js';
+import { loadIr } from '../src/cli/AuthzExport.js';
 import type { AuthzIrModule } from '../src/cli/AuthzExport.js';
 import { stripFrameworkOptions } from '../src/argv.js';
 
@@ -68,7 +69,9 @@ class WithIr extends WithDirs {
     return this.ir instanceof Error ? Promise.reject(this.ir) : Promise.resolve(this.ir as AuthzIrModule);
   }
 }
-const fakeIr = (codes: string[] = []): Partial<AuthzIrModule> => ({ validateIR: () => codes.map((code) => ({ code })), canonicalize: () => 'CANON', policyHash: () => 'HASH' });
+let realIr: AuthzIrModule | undefined;
+/** Reads the file with the real `parsePolicyIR`, which `before` loads. */
+const fakeIr = (codes: string[] = []): Partial<AuthzIrModule> => ({ parsePolicyIR: (text) => realIr?.parsePolicyIR(text), validateIR: () => codes.map((code) => ({ code })), canonicalize: () => 'CANON', policyHash: () => 'HASH' });
 
 /** A compiler that writes the manifest it returns, as the real one does. */
 class Writes extends WithDirs {
@@ -266,6 +269,9 @@ describe('build', function () {
   });
 
   describe('--authz-ir', () => {
+    before(async () => {
+      realIr = await loadIr();
+    });
     const file = () => join(dir, 'authz.ir.json');
     const policyIr = { version: 1, types: {}, permissions: {}, caveats: {}, combine: { default: { algorithm: 'deny-overrides' } }, principal: { ceiling: true, delegation: true, ancestry: 'parent', roles: {} }, opaque: [] };
     const received = async (cmd: WithIr, options: { authzIr?: string; tsconfig?: string } = { authzIr: file() }) => {

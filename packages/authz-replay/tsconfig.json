@@ -18,6 +18,7 @@
     { "path": "../authz-rbac/tsconfig.json" },
     { "path": "../authz-rebac/tsconfig.json" },
     { "path": "../authz-testing/tsconfig.json" },
+    { "path": "../cli/tsconfig.json" },
     { "path": "../di/tsconfig.json" },
     { "path": "../exceptions/tsconfig.json" },
     { "path": "../orm/tsconfig.json" },

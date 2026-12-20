@@ -1,11 +1,11 @@
 /* eslint-disable prettier/prettier */
 import { ITransactionContext, ITransactionOptions, ValueConverter, DatetimeValueConverter, QueryMiddleware, ServerResponseMapper, DbServerResponse } from './../src/interfaces.js';
 import { join, normalize, resolve } from 'path';
-import { IColumnDescriptor, ColumnQueryCompiler, DropTableCompiler, TableExistsCompiler, SelectQueryCompiler, ICompilerOutput, DeleteQueryCompiler, InsertQueryCompiler, UpdateQueryCompiler, TableQueryCompiler, QueryBuilder, Builder, SelectQueryBuilder, DefaultValueBuilder, RawQuery, IMigrationRecord, MIGRATION_TABLE_NAME, SlowQueryMiddleware, InsertQueryBuilder, extractModelDescriptor, pkColumns } from '../src/index.js';
+import { CatalogReader, IColumnDescriptor, ColumnQueryCompiler, DropTableCompiler, TableExistsCompiler, SelectQueryCompiler, ICompilerOutput, DeleteQueryCompiler, InsertQueryCompiler, UpdateQueryCompiler, TableQueryCompiler, QueryBuilder, Builder, SelectQueryBuilder, DefaultValueBuilder, RawQuery, IMigrationRecord, MIGRATION_TABLE_NAME, SlowQueryMiddleware, InsertQueryBuilder, extractModelDescriptor, pkColumns } from '../src/index.js';
 import { OrmDriver } from './../src/driver.js';
 import { DbPropertyHydrator, NonDbPropertyHydrator, ModelHydrator, OneToOneRelationHydrator, OneToManyRelationHydrator, ModelInputHydrator, ColumnInputHydrator, RelationValueInputHydrator, OneToManyRelationInputHydrator, OneToOneRelationInputHydrator } from './../src/hydrators.js';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
-import { Bootstrapper, DI } from '@spinajs/di';
+import { Bootstrapper, DI, NewInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import type { TestAppOptions } from '@spinajs/testing';
 import '@spinajs/log';
@@ -1040,6 +1040,11 @@ export const TEST_TABLE_INFO: Record<string, IColumnDescriptor[]> = {
 };
 
 export class ConnectionConf extends FrameworkConfiguration {
+  // The tests are written against no package config; the file sources would load every installed @spinajs package's.
+  protected loadSources(): void {
+    this.Sources = [];
+  }
+
   public async resolve(): Promise<void> {
     await super.resolve();
 
@@ -1083,6 +1088,14 @@ export class ConnectionConf extends FrameworkConfiguration {
         ],
       },
     };
+  }
+}
+
+/** Answers `schema().tableInfo()` from the fake driver's own `tableInfo()`, which the tests stub on the prototype. */
+@NewInstance()
+export class FakeCatalogReader extends CatalogReader<OrmDriver & { tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> }> {
+  public tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
+    return this.driver.tableInfo(name, schema);
   }
 }
 
@@ -1131,8 +1144,13 @@ export class FakeSqliteDriver extends OrmDriver {
     return this;
   }
 
-  public async tableInfo(table: string, _schema: string): Promise<IColumnDescriptor[]> {
+  public async tableInfo(table: string, _schema?: string): Promise<IColumnDescriptor[]> {
     return TEST_TABLE_INFO[table] || [];
+  }
+
+  public resolve(): void {
+    super.resolve();
+    this.Container.register(FakeCatalogReader).as(CatalogReader);
   }
 
   protected async _begin(_options?: ITransactionOptions): Promise<ITransactionContext> {
@@ -1194,8 +1212,13 @@ export class FakeMysqlDriver extends OrmDriver {
     return this;
   }
 
-  public async tableInfo(_table: string, _schema: string): Promise<IColumnDescriptor[]> {
+  public async tableInfo(_table: string, _schema?: string): Promise<IColumnDescriptor[]> {
     return [];
+  }
+
+  public resolve(): void {
+    super.resolve();
+    this.Container.register(FakeCatalogReader).as(CatalogReader);
   }
 
   protected async _begin(_options?: ITransactionOptions): Promise<ITransactionContext> {
@@ -1472,5 +1495,17 @@ export class FakeServerResponseMapper extends ServerResponseMapper {
     const pk = descriptor ? pkColumns(descriptor) : [];
     const autoIncrement = pk.length === 1 && descriptor?.Columns.find((c) => c.Name === pk[0])?.AutoIncrement === true;
     return autoIncrement && insert.Values.length === 1 ? [{ [pk[0]]: this.read(response).LastInsertId }] : undefined;
+  }
+}
+
+/** A FakeSqliteDriver whose database holds only `Tables`; tableInfo() answers null for any other table, as every real driver does. */
+export class TableSetDriver extends FakeSqliteDriver {
+  public static readonly Tables = new Set<string>();
+
+  public async tableInfo(table: string): Promise<IColumnDescriptor[]> {
+    // a table seeded in TEST_TABLE_INFO, eg. the migration tracking table in its current shape, answers its columns
+    if (TEST_TABLE_INFO[table]) return TEST_TABLE_INFO[table];
+    // the abstract signature does not declare the null a missing table answers
+    return TableSetDriver.Tables.has(table) ? [] : (null as unknown as IColumnDescriptor[]);
   }
 }

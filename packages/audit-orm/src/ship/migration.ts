@@ -45,6 +45,7 @@ export class AuditArchiveTableMigration extends OrmMigration {
     await connection.index().table(name).name(`${name}_trace`).columns(['trace_id']);
     await connection.index().table(name).name(`${name}_at`).columns(['at']);
     await connection.index().table(name).name(`${name}_id`).columns(['id']).unique();
+    await connection.index().table(name).name(`${name}_data_subject`).columns(['data_subject', 'seq']);
   }
 
   public async down(connection: OrmDriver): Promise<void> {

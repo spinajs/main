@@ -67,6 +67,20 @@ export interface ISupportedFeature {
 
   /** `executeStream` reads from a server-side cursor. Unset reads as false: `stream()` then pages by keyset. */
   streaming?: boolean;
+
+  /** Its `OnDuplicateQueryCompiler` honours `whenSame()`. Unset reads as false. */
+  upsertGuard?: boolean;
+  /** Sends `SessionSettings` as transaction-local settings when a transaction begins. Unset reads as false. */
+  sessionSettings?: boolean;
+
+  /** `schema().tableIndexes()` reads the indexes of a table. Unset reads as false. */
+  tableIndexes?: boolean;
+
+  /** `schema().tableForeignKeys()` reads the foreign keys of a table. Unset reads as false. */
+  tableForeignKeys?: boolean;
+
+  /** `schema().foreignKeysEnforced()` tells whether the connection that runs migrations enforces foreign keys. Unset reads as false. */
+  foreignKeyEnforcement?: boolean;
 }
 
 export interface IRelation<R extends ModelBase<R>, O extends ModelBase<O>> extends Array<R> {
@@ -2117,14 +2131,6 @@ export class ValueConverter implements IValueConverter {
 export class DatetimeValueConverter extends ValueConverter { }
 
 /**
- * The database's current instant as an SQL expression of the dialect, comparable with the datetime
- * columns the ORM creates. Each driver registers its own.
- */
-export abstract class NowExpression {
-  public abstract sql(): string;
-}
-
-/**
  * Converter for TIME field ( eq. mysql datetime into timespan HH:MM:SS )
  */
 export class TimeValueConverter extends ValueConverter { }
@@ -2424,7 +2430,7 @@ export interface IIdentityMap {
 }
 
 /**
- * One level of a transaction: the outermost transaction or one savepoint. Owned by `OrmDriver`: one savepoint at a
+ * One level of a transaction: the outermost transaction or one savepoint. Owned by `Transactions`: one savepoint at a
  * time is open on a level, and while it is open the level's other statements and savepoints wait, in arrival order.
  */
 export interface ITransactionLevel {
@@ -2448,7 +2454,7 @@ export interface ITransactionLevel {
   /** Set in the step that sends this savepoint's end statement; a statement its async path issues later belongs to the nearest enclosing open level. */
   ended?: boolean;
 
-  /** The warning timer of the current hold, armed while work waits; owned by `OrmDriver`. */
+  /** The warning timer of the current hold, armed while work waits; owned by `Transactions`. */
   watch?: NodeJS.Timeout;
 }
 
@@ -2469,13 +2475,13 @@ export interface ITransactionContext {
    */
   IdentityMap?: IIdentityMap;
 
-  /** Callbacks queued by `OrmDriver.afterCommit`, run after the outermost commit. Owned by `OrmDriver`. */
+  /** Callbacks queued by `Transactions.afterCommit`, run after the outermost commit. Owned by `Transactions`. */
   afterCommit?: (() => void | Promise<void>)[];
 
-  /** Tables written in this transaction, lower-cased, `'*'` for a write that named none. Owned by `OrmDriver`: `recordWrite()` appends, `writtenTables()` reads. */
+  /** Tables written in this transaction, lower-cased, `'*'` for a write that named none. Owned by `Transactions`: `recordWrite()` appends, `writtenTables()` reads. */
   WrittenTables?: string[];
 
-  /** The outermost level of this transaction, created by `OrmDriver` on first use. */
+  /** The outermost level of this transaction, created by `Transactions` on first use. */
   level?: ITransactionLevel;
 
   /** Set when the outermost transaction ended. Promises started inside it keep this context; it no longer names a transaction. */
@@ -2484,7 +2490,7 @@ export interface ITransactionContext {
   /** Set as the outermost COMMIT or ROLLBACK is sent; work that reaches the driver from then on is late. */
   ending?: boolean;
 
-  /** Settles once `ended` is set: late work waits for it before running outside the transaction. Owned by `OrmDriver`. */
+  /** Settles once `ended` is set: late work waits for it before running outside the transaction. Owned by `Transactions`. */
   end?: Promise<void>;
 }
 

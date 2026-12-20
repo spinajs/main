@@ -111,20 +111,26 @@ describe('privacy/audit: extra.audit of an export', function () {
   });
 
   it('leaves a kept trail out, and lists the trails it cannot read by data subject as unavailable', async () => {
-    await boot({ ...auditOptions({ trails: { legal: { store: 'MemoryAuditStore' }, masked: { store: 'MemoryAuditStore', mask: ['dataSubject'] }, log: { store: 'LogAuditStore' } }, keep: ['legal'] }), extra: NewsletterTag });
+    await boot({ ...auditOptions({ trails: { legal: { store: 'MemoryAuditStore' }, masked: { store: 'MemoryAuditStore', mask: ['dataSubject'] }, omitted: { store: 'MemoryAuditStore', omit: ['dataSubject'] }, log: { store: 'LogAuditStore' } }, keep: ['legal'] }), extra: NewsletterTag });
     await audit().record(about('users:42', 1), { trail: 'legal' });
     await audit().record(about('users:42', 1), { trail: 'masked' });
     const part = await exportUser(42);
     expect(Object.keys(part.trails).sort()).to.deep.eq(['default', 'history']);
-    expect(part.unavailable.map((u) => u.trail)).to.deep.eq(['security', 'masked', 'log']);
+    expect(part.unavailable.map((u) => u.trail)).to.deep.eq(['security', 'masked', 'omitted', 'log']);
     expect(part.unavailable[0].reason).to.match(/"security" hashes dataSubject without audit.hashKey.secret/);
     expect(part.unavailable[1].reason).to.match(/masks or omits dataSubject/);
-    expect(part.unavailable[2].reason).to.match(/LogAuditStore.*cannot be read/);
+    expect(part.unavailable[2].reason).to.match(/"omitted" masks or omits dataSubject/);
+    expect(part.unavailable[3].reason).to.match(/LogAuditStore.*cannot be read/);
   });
 
   it('fails the export when a trail cannot be read for another reason', async () => {
     await boot({ ...auditOptions({ trails: { broken: { store: 'FailingAuditStore' } }, register: (c) => c.register(FailingAuditStore).as(AuditStore) }), extra: NewsletterTag });
     await expect(privacy().export({ type: 'users', id: 42 })).to.be.rejectedWith(/audit trail 'broken' cannot be read: the disk is gone/);
+  });
+
+  it('fails the export when a trail names a store that is not registered', async () => {
+    await boot({ ...auditOptions({ trails: { ghost: { store: 'NoSuchAuditStore' } } }), extra: NewsletterTag });
+    await expect(privacy().export({ type: 'users', id: 42 })).to.be.rejectedWith(/audit trail 'ghost' cannot be read: .*no AuditStore is registered/);
   });
 
   it("names every other party 'other' and drops the client address", async () => {

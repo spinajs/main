@@ -104,7 +104,7 @@ flowchart LR
 
 ## Pitfalls
 
-- **A JSON file from disk is not checked by `validateIR` alone.** `validateIR` expects schema-valid input and can throw on anything else; validate untrusted files against `POLICY_IR_SCHEMA` (JSON Schema 2020-12) first.
+- **A JSON file from disk is not checked by `validateIR` alone.** `validateIR` expects schema-valid input and can throw on anything else. Read the file with `parsePolicyIR(text)`, which refuses a wrong top level, then call `validateIR` inside a `try`; validate untrusted files against `POLICY_IR_SCHEMA` (JSON Schema 2020-12) for a full structural check.
 - **Opaque parts weaken every verdict.** A custom model without `toIR` makes the verifier answer `depends on opaque` (`AZV003`). Give your models a `toIR` ([Make your own model visible to analysis](03-describe-your-own-model.md)).
 - **Admin edits do not move the hash.** A role or policy written through `AuthzAdmin` into a database store is a placeholder in the config IR; those edits reach the changelog instead.
 - **`--check` boots the app.** The CI job needs the database configuration, and the command runs startup migrations.

@@ -132,6 +132,6 @@ export class OrmKeyStore extends KeyStore {
 
   /** After the commit of the transaction open on `AuthnKey`'s connection, or at once outside one; dropped on a rollback. */
   afterCommit(cb: () => void | Promise<void>): Promise<void> {
-    return modelDriver(AuthnKey).afterCommit(cb);
+    return modelDriver(AuthnKey).Transactions.afterCommit(cb);
   }
 }

@@ -190,7 +190,7 @@ describe('AuthzScopeAttributeKey_2026_11_25_00_00_00', function () {
       };
       const stored = async (): Promise<Row[]> => byLeaf((await driver.select().from(SCOPE_ATTRIBUTE_TABLE)) as Row[]);
       const shape = async (): Promise<{ names: string[]; key: string[] }> => {
-        const info = await driver.tableInfo(SCOPE_ATTRIBUTE_TABLE, driver.Options.Database);
+        const info = await driver.schema().tableInfo(SCOPE_ATTRIBUTE_TABLE, driver.Options.Database);
         return { names: info.map((c) => c.Name).sort(), key: info.filter((c) => c.PrimaryKey).map((c) => c.Name).sort() };
       };
       /** The table as the 3.x migration leaves it, holding `rows`; resolves with the rows as the driver reads them back. */

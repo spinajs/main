@@ -45,34 +45,34 @@ describe('sqlite index and foreign-key introspection', function () {
   });
 
   it('reports the rowid primary key as PRIMARY and a composite index in key order', async () => {
-    expect(await driver().tableIndexes('in_posts')).to.deep.equal([
+    expect(await driver().schema().tableIndexes('in_posts')).to.deep.equal([
       { name: 'PRIMARY', columns: ['Id'], unique: true, primary: true },
       { name: 'ix_posts_user_views', columns: ['UserId', 'Views'], unique: false, primary: false },
     ]);
   });
 
   it('reports a unique column and a composite primary key', async () => {
-    expect((await driver().tableIndexes('in_users')).filter((i) => i.unique && !i.primary).map((i) => i.columns)).to.deep.equal([['Email']]);
-    expect((await driver().tableIndexes('in_codes')).filter((i) => i.primary).map((i) => i.columns)).to.deep.equal([['TenantId', 'Code']]);
+    expect((await driver().schema().tableIndexes('in_users')).filter((i) => i.unique && !i.primary).map((i) => i.columns)).to.deep.equal([['Email']]);
+    expect((await driver().schema().tableIndexes('in_codes')).filter((i) => i.primary).map((i) => i.columns)).to.deep.equal([['TenantId', 'Code']]);
   });
 
   it('reports foreign keys with their referential actions', async () => {
-    expect(await driver().tableForeignKeys('in_posts')).to.deep.equal([{ name: 'fk_in_posts_0', column: 'UserId', table: 'in_users', references: 'Id', onDelete: 'CASCADE', onUpdate: 'CASCADE' }]);
+    expect(await driver().schema().tableForeignKeys('in_posts')).to.deep.equal([{ name: 'fk_in_posts_0', column: 'UserId', table: 'in_users', references: 'Id', onDelete: 'CASCADE', onUpdate: 'CASCADE' }]);
   });
 
   it('leaves tableInfo as it was: Unique from a single-column unique index, the foreign key on its column', async () => {
-    const users = await driver().tableInfo('in_users');
+    const users = await driver().schema().tableInfo('in_users');
     expect(users.find((c) => c.Name === 'Email')!.Unique).to.equal(true);
     expect(users.find((c) => c.Name === 'Id')!.Unique).to.equal(false);
 
-    const posts = await driver().tableInfo('in_posts');
+    const posts = await driver().schema().tableInfo('in_posts');
     expect(posts.find((c) => c.Name === 'UserId')!.ForeignKeyDescription).to.deep.equal({ From: 'UserId', Table: 'in_users', To: 'Id' });
   });
 
   it('reports whether the connection enforces foreign keys', async () => {
-    expect(await driver().foreignKeysEnforced()).to.equal(false);
+    expect(await driver().schema().foreignKeysEnforced()).to.equal(false);
     await driver().schema().raw('PRAGMA foreign_keys = ON');
-    expect(await driver().foreignKeysEnforced()).to.equal(true);
+    expect(await driver().schema().foreignKeysEnforced()).to.equal(true);
     await driver().schema().raw('PRAGMA foreign_keys = OFF');
   });
 
@@ -87,7 +87,7 @@ describe('sqlite index and foreign-key introspection', function () {
       t.boolean('Flag').default().value(1);
       t.text('Note');
     });
-    const defaults = (await driver().tableInfo('in_defaults')).map((c) => [c.Name, c.DefaultValue instanceof RawQuery ? { raw: c.DefaultValue.Query } : c.DefaultValue] as const);
+    const defaults = (await driver().schema().tableInfo('in_defaults')).map((c) => [c.Name, c.DefaultValue instanceof RawQuery ? { raw: c.DefaultValue.Query } : c.DefaultValue] as const);
     expect(defaults).to.deep.equal([
       ['Id', null],
       ['Code', "it's"],
@@ -113,9 +113,9 @@ describe('sqlite index and foreign-key introspection', function () {
       entry('in_tags', [column('Code', 'text', true)]),
     ];
     for (const e of entries) {
-      expect(unique(manifestColumns(e, SQLITE_SQL_DIALECT)), e.tableName).to.deep.equal(unique(await driver().tableInfo(e.tableName)));
+      expect(unique(manifestColumns(e, SQLITE_SQL_DIALECT)), e.tableName).to.deep.equal(unique(await driver().schema().tableInfo(e.tableName)));
     }
-    expect(unique(await driver().tableInfo('in_tags'))).to.deep.equal(['Code']);
+    expect(unique(await driver().schema().tableInfo('in_tags'))).to.deep.equal(['Code']);
   });
 
   it('flags AutoIncrement under db.Models.Source = manifest the columns tableInfo() flags: the rowid alias only', async () => {
@@ -130,8 +130,8 @@ describe('sqlite index and foreign-key introspection', function () {
       entry('in_pairs', [inferred('A'), inferred('B')]),
     ];
     for (const e of entries) {
-      expect(autoIncrement(manifestColumns(e, SQLITE_SQL_DIALECT)), e.tableName).to.deep.equal(autoIncrement(await driver().tableInfo(e.tableName)));
+      expect(autoIncrement(manifestColumns(e, SQLITE_SQL_DIALECT)), e.tableName).to.deep.equal(autoIncrement(await driver().schema().tableInfo(e.tableName)));
     }
-    expect(autoIncrement(await driver().tableInfo('in_users'))).to.deep.equal(['Id']);
+    expect(autoIncrement(await driver().schema().tableInfo('in_users'))).to.deep.equal(['Id']);
   });
 });

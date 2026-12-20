@@ -118,7 +118,7 @@ for (const target of REAL_DB_TARGETS) {
 
       const rows = await driver().select<Array<Record<string, unknown>>>().from('__scheduler');
       expect(rows.map((r) => r.Name)).to.deep.eq(['close-day']);
-      expect((await driver().tableInfo('__scheduler_run')).map((c) => c.Name)).to.not.include('Tenant');
+      expect((await driver().schema().tableInfo('__scheduler_run')).map((c) => c.Name)).to.not.include('Tenant');
     });
   });
 }

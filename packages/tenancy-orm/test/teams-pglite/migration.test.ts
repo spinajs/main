@@ -52,7 +52,7 @@ describe('the teams tenancy migration (PGlite)', function () {
 
   it('gives the other team tables a nullable tenant column', async () => {
     for (const table of ['groups', 'team_invitations', 'team_invitation_uses']) {
-      const column = (await driver.tableInfo(table))?.find((c) => c.Name === 'tenant_id');
+      const column = (await driver.schema().tableInfo(table))?.find((c) => c.Name === 'tenant_id');
       expect(column?.Nullable, table).to.eq(true);
     }
   });

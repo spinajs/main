@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-floating-promises */
 import { expect } from 'chai';
 import 'mocha';
+import '@spinajs/log';
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { Orm, SelectQueryBuilder, DeleteQueryBuilder, SortOrder, extractModelDescriptor, IColumnDescriptor, Dataset } from '@spinajs/orm';

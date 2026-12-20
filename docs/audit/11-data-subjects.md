@@ -55,7 +55,7 @@ A data subject must be 1 to 255 characters; `about`, `aboutEach` and `forgetData
 
 ### Reading across connections
 
-`aboutEach(dataSubject, query?)` walks the events about the person on every connection the trail's reader reads, page by page, each page `{ connection, events }` oldest first (`query.order` is ignored). It runs on `AuditReader.listEach`: by default the pages of `list` on one connection, the trail's own or `query.source`; a table trail also walks every other connection that holds the trail's table, as `forget` does. A subject export reads through it.
+`aboutEach(dataSubject, query?)` walks the events about the person on every connection the trail's reader reads, page by page, each page `{ connection, events }` oldest first (`query.order` is ignored). It runs on `AuditReader.listEach`: by default the pages of `list` on one connection, the trail's own or `query.source`; a table trail also walks every other connection that holds the trail's table, as `forget` does. A shipping trail read through `ArchiveAuditReader` walks every source of the archive that holds events of the person: the trail's own first (`connection` undefined), then the others by name, the same sources `forgetDataSubject` without a `source` blanks ([Shipping](06-shipping.md#reading-an-archive)). A subject export reads through it.
 
 ```ts sample
 import { audit } from '@spinajs/audit';
@@ -103,7 +103,7 @@ An `omit`, `mask` or `hash` given on one `record()` call is not known to the tra
 
 `verify` accepts a data-subject erasure record as the explanation of the payloads it blanked ([Integrity and verification](07-integrity-and-verification.md#erasure-records)).
 
-The migration `AuditEventDataSubject_2026_12_15_00_00_00` adds the index `audit_event_data_subject (data_subject, seq)` to the default `audit_event` table. A trail table of your own, the `history` trail's `orm_history` included, needs the same index next to the `AuditTrailTableMigration` subclass that creates it:
+The migration `AuditEventDataSubject_2026_12_15_00_00_00` adds the index `audit_event_data_subject (data_subject, seq)` to the default `audit_event` table. A trail table of your own, the `history` trail's `orm_history` included, needs the same index next to the `AuditTrailTableMigration` subclass that creates it (an archive gets it from `AuditArchiveTableMigration`, see [Shipping](06-shipping.md#reading-an-archive)):
 
 ```ts sample
 import { AuditDataSubjectIndexMigration } from '@spinajs/audit-orm';

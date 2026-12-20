@@ -172,6 +172,12 @@ A term takes part through `applyRls(args, where, row: RlsRow)`: it adds its cond
 policy, as `apply()` does for a list query. The policy's driver compiles the conditions and writes every value as a
 literal, because the database stores the policy as text.
 
+The session is the transaction's settings. With `authz.orm.rls.session: true`, `AuthzRlsSessionSettings` sets
+`spina.subject_keys`, `spina.principal` and `spina.bypass` (`on` under `SYSTEM`) in every transaction of the current
+principal, and wraps a statement outside a transaction in one; without it the policies show no row. It sets them only
+on a connection whose driver reports `supportedFeatures().sessionSettings` (PostgreSQL and PGlite). Statements on any
+other connection of the app, such as a SQLite or MySQL one, run without them and do not fail.
+
 - `args` come from an `RlsPlanSource`: the plan for any principal. The principal is not known when the policy is
   written; the term reads it from the session through `row`, never from `args`.
 - `row.subjectKeyIn(where, column)`: `column` of `where`'s query holds one of the session's subject keys

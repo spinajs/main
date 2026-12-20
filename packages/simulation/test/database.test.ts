@@ -1,7 +1,9 @@
 import 'mocha';
 import { expect } from 'chai';
+import { spawnSync } from 'node:child_process';
 import { existsSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { DI } from '@spinajs/di';
 import { Clock, DbClock, FaultInjector } from '@spinajs/durable';
 import { createEnv, ensure, invariant, resolveOptions, runInContext, simulate, SimCrash, type MutableSimEnv } from '../src/index.js';
@@ -71,7 +73,7 @@ describe('SimDatabase and SimEnv.boot', () => {
     const tx = runInContext(ctx, () =>
       env.database.driver.transaction(async () => {
         await insert('lost');
-        await env.database.driver.afterCommit(() => void (afterCommitRan = true));
+        await env.database.driver.Transactions.afterCommit(() => void (afterCommitRan = true));
         env.replicas.crash(ctx);
       }),
     );
@@ -192,5 +194,20 @@ describe('SimDatabase and SimEnv.boot', () => {
     expect(report.failure?.invariant).to.equal('always-fails');
     expect(existsSync(report.databaseFile!)).to.equal(true);
     rmSync(dirname(report.databaseFile!), { recursive: true, force: true });
+  });
+});
+
+describe('a booted simulation and the log process handlers', () => {
+  it('leaves the crash of a park nobody awaits to the harness while the app is booted', function () {
+    this.timeout(120_000);
+    const cwd = fileURLToPath(new URL('..', import.meta.url));
+    const env: NodeJS.ProcessEnv = { ...process.env };
+    // LogBotstrapper installs its process handlers only when TESTING is unset
+    delete env.TESTING;
+    const r = spawnSync(process.execPath, ['--no-warnings', '--loader', 'ts-node/esm', 'test/support/probe.booted-park.ts'], { cwd, encoding: 'utf8', env, timeout: 100_000 });
+    const out = `${r.stdout}${r.stderr}`;
+
+    expect(out).to.contain('__PROBE__returned:fails__PROBE__');
+    expect(r.status, out).to.equal(0);
   });
 });

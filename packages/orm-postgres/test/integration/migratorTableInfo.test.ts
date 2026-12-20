@@ -8,7 +8,7 @@ import { randomBytes } from 'node:crypto';
 import * as sinon from 'sinon';
 import '@spinajs/log';
 
-import { PostgresOrmDriver } from '../../src/index.js';
+import { PostgresCatalogReader, PostgresOrmDriver } from '../../src/index.js';
 import { adminQuery, PG_SERVER, requirePostgres } from './support.js';
 
 const CONNECTION = 'pg-mti';
@@ -16,6 +16,11 @@ const CONNECTION = 'pg-mti';
 let database = '';
 
 class MigratorTableInfoPgConf extends FrameworkConfiguration {
+  // The tests are written against no package config; the file sources would load every installed @spinajs package's.
+  protected loadSources(): void {
+    this.Sources = [];
+  }
+
   public async resolve(): Promise<void> {
     await super.resolve();
 
@@ -113,7 +118,7 @@ describe('postgres OrmMigrator table info re-read (integration)', function () {
 
   afterEach(async () => {
     for (const driver of connects.thisValues as PostgresOrmDriver[]) {
-      driver.stopHealthCheck();
+      driver.Lifecycle.stopHealthCheck();
       await driver.disconnect();
     }
 
@@ -127,7 +132,7 @@ describe('postgres OrmMigrator table info re-read (integration)', function () {
     await migrator.migrate({ name: schema!.create.name });
     expect(names(schema!.Post)).to.have.members(['Id', 'Title']);
 
-    const tableInfo = sinon.spy(PostgresOrmDriver.prototype, 'tableInfo');
+    const tableInfo = sinon.spy(PostgresCatalogReader.prototype, 'tableInfo');
     await migrator.migrate();
 
     const reads = tableInfo.getCalls().map((c) => c.args[0]);

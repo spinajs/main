@@ -36,7 +36,7 @@ const SCHEMA_NAME = /^[a-z_][a-z0-9_]{0,62}$/;
 
 async function ensureSchema(base: OrmDriver, schema: string): Promise<void> {
   if (!SCHEMA_NAME.test(schema)) throw new Error(`schema name "${schema}" is not a plain identifier`);
-  if (await base.schemaExists(schema)) return;
+  if (await base.schema().schemaExists(schema)) return;
   await executeSql(sql`CREATE SCHEMA ${sql.raw(`"${schema}"`)}`, { connection: base.Options.Name });
 }
 
@@ -111,7 +111,7 @@ sequenceDiagram
   participant DB
   Cmd->>Registry: list active and suspended tenants
   loop each tenant with a placement
-    Cmd->>DB: schemaExists, CREATE SCHEMA when missing
+    Cmd->>DB: schema().schemaExists, CREATE SCHEMA when missing
     Cmd->>Orm: addConnection default#acme, search path t_acme
     Cmd->>Runner: migrate connection default, placement default#acme
     Runner->>DB: PerPlacement migrations, tracking rows in t_acme

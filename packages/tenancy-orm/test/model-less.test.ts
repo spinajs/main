@@ -16,7 +16,7 @@ const expect = chai.expect;
 
 type Row = Record<string, unknown>;
 
-const codes = (rows: readonly Row[]): string[] => rows.map((row) => String(row.code)).sort();
+const codes = (rows: readonly { readonly code?: unknown }[]): string[] => rows.map((row) => String(row.code)).sort();
 const summary = async (): Promise<string[]> => (await everywhere(() => Invoice.query())).map((row) => `${row.code}:${row.tenant_id}:${row.status}`).sort();
 
 /** Takes every update of Invoice, as orm-history and authz-orm's observers do: the capture reads the rows without the model. */

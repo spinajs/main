@@ -103,7 +103,7 @@ describe('tenancy-orm cli discovery', function () {
     try {
       const { stdout, file } = runCli(out, ':memory:');
       expect(stdout).to.include(`wrote ${file}`).and.include('cli_invoice: restrictive policy on tenant_id, bypass role app');
-      expect(readFileSync(file, 'utf8')).to.include('@Migration("pg")').and.include('ALTER TABLE \\"cli_invoice\\" FORCE ROW LEVEL SECURITY');
+      expect(readFileSync(file, 'utf8')).to.include('@Migration("pg")').and.include('ALTER TABLE \\"cli_invoice\\" ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY');
     } finally {
       rmSync(out, { recursive: true, force: true });
     }

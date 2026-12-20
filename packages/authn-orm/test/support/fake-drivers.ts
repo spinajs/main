@@ -1,8 +1,8 @@
 /** MySQL and MSSQL drivers that record the SQL they are given instead of running it: no server needed. */
-import { DI } from '@spinajs/di';
-import { IColumnDescriptor, OrmDriver, QueryContext } from '@spinajs/orm';
-import { MsSqlOrmDriver } from '@spinajs/orm-mssql';
-import { MySqlOrmDriver } from '@spinajs/orm-mysql';
+import { DI, NewInstance } from '@spinajs/di';
+import { CatalogReader, IColumnDescriptor, OrmDriver, QueryContext } from '@spinajs/orm';
+import { MsSqlCatalogReader, MsSqlOrmDriver } from '@spinajs/orm-mssql';
+import { MySqlCatalogReader, MySqlOrmDriver } from '@spinajs/orm-mysql';
 
 export interface Executed {
   stmt: string;
@@ -38,8 +38,21 @@ export class FakeMySql extends MySqlOrmDriver implements Recording {
     return this;
   }
 
-  public tableInfo(): Promise<IColumnDescriptor[]> {
+  public tableInfo(_name?: string, _schema?: string): Promise<IColumnDescriptor[]> {
     return Promise.resolve([]);
+  }
+
+  public resolve(): void {
+    super.resolve();
+    this.Container.register(FakeMySqlCatalog).as(CatalogReader);
+  }
+}
+
+/** Answers schema().tableInfo() from the fake's own tableInfo(). */
+@NewInstance()
+export class FakeMySqlCatalog extends MySqlCatalogReader<FakeMySql> {
+  public tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
+    return this.driver.tableInfo(name, schema);
   }
 }
 
@@ -64,8 +77,21 @@ export class FakeMsSql extends MsSqlOrmDriver implements Recording {
     return this;
   }
 
-  public tableInfo(): Promise<IColumnDescriptor[]> {
+  public tableInfo(_name?: string, _schema?: string): Promise<IColumnDescriptor[]> {
     return Promise.resolve([]);
+  }
+
+  public resolve(): void {
+    super.resolve();
+    this.Container.register(FakeMsSqlCatalog).as(CatalogReader);
+  }
+}
+
+/** Answers schema().tableInfo() from the fake's own tableInfo(). */
+@NewInstance()
+export class FakeMsSqlCatalog extends MsSqlCatalogReader<FakeMsSql> {
+  public tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
+    return this.driver.tableInfo(name, schema);
   }
 }
 

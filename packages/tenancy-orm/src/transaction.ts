@@ -43,7 +43,7 @@ export function carriesTenantSettings(driver: OrmDriver): boolean {
  */
 export function keepOneScopePerTransaction(query: QueryBuilder, scope: TenantScope | undefined): void {
   const driver = query.Driver;
-  const transaction = driver.CurrentTransaction;
+  const transaction = driver.Transactions.Current;
   if (transaction === undefined || !carriesTenantSettings(driver)) return;
   const key = scopeKey(scope);
   const first = pinned.get(transaction);

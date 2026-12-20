@@ -151,7 +151,7 @@ export class Builder<T = any> implements IBuilder<T> {
 
     if (this._nonSelect) {
       // Before the driver: a statement that fails part way may already have written (a chunked insert has no savepoint).
-      this._driver.recordWrite(this.writeTargets());
+      this._driver.Transactions.recordWrite(this.writeTargets());
     }
 
     const result = await executeRecorded(this._driver, () => this.schemaTouches(), () => this._executeOnDriver());
@@ -285,7 +285,7 @@ export class Builder<T = any> implements IBuilder<T> {
   /** The query middlewares and the driver call, in one transaction when a middleware asks and none is open. */
   private async _runStatement(): Promise<T> {
     // Asked after beforeBulk: a middleware decides on the statement the hooks left.
-    const wrap = this._driver.CurrentTransaction === undefined && this._wantsTransaction();
+    const wrap = this._driver.Transactions.Current === undefined && this._wantsTransaction();
     return wrap ? await this._driver.transaction(() => this._executeWithQueryMiddlewares()) : await this._executeWithQueryMiddlewares();
   }
 

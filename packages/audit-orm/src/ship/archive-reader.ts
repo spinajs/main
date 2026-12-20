@@ -1,5 +1,5 @@
 import { AuditReader } from '@spinajs/audit';
-import type { AuditFilter, AuditSubject, StoredAuditEvent, TrailConfig } from '@spinajs/audit';
+import type { AuditFilter, AuditPage, AuditSubject, StoredAuditEvent, TrailConfig } from '@spinajs/audit';
 import { Injectable } from '@spinajs/di';
 import type { OrmDriver } from '@spinajs/orm';
 
@@ -27,6 +27,35 @@ export class ArchiveAuditReader extends TableAuditReader {
 
   override list(trail: TrailConfig, filter: AuditFilter, by?: 'seq' | 'at'): Promise<readonly StoredAuditEvent[]> {
     return super.list(withSource(trail), filter.source === undefined ? filter : { ...filter, source: named(filter.source) }, by);
+  }
+
+  /**
+   * Without `filter.source`, every source that holds events of `filter`: the trail's own first (as `connection`
+   * undefined), then the others by name. It reads what an erasure without a source blanks.
+   */
+  override async *listEach(trail: TrailConfig, filter: AuditFilter): AsyncGenerator<AuditPage> {
+    if (filter.source !== undefined) {
+      yield* super.listEach(trail, filter);
+      return;
+    }
+    const own = named(trail.connection);
+    const sources = await this.sources(trail, filter);
+    if (sources.includes(own)) yield* super.listEach(trail, filter);
+    for (const source of sources) {
+      if (source !== own) yield* this.storedPages(trail, filter, source);
+    }
+  }
+
+  // `source` is a name the archive holds, so it is not resolved as an alias of a local connection, as `list` resolves a caller's.
+  private async *storedPages(trail: TrailConfig, filter: AuditFilter, source: string): AsyncGenerator<AuditPage> {
+    let afterSeq = filter.afterSeq;
+    for (;;) {
+      const events = await super.list({ ...trail, connection: source }, { ...filter, afterSeq, order: 'asc' });
+      if (events.length === 0) return;
+      yield { connection: source, events };
+      if (events.length < filter.limit) return;
+      afterSeq = events[events.length - 1].seq;
+    }
   }
 
   override redact(trail: TrailConfig, subject: AuditSubject, source?: string): Promise<number> {

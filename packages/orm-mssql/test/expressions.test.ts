@@ -22,10 +22,6 @@ describe('mssql sql expressions', function () {
     DI.clearCache();
   });
 
-  it('reads epoch milliseconds from SYSUTCDATETIME', () => {
-    expect(expressions.epochMillis()).to.eq("DATEDIFF_BIG(MILLISECOND, '19700101', SYSUTCDATETIME())");
-  });
-
   it('reads the database time with one select of that expression', async () => {
     const calls: unknown[][] = [];
     driver.executeOnDb = async (...args: unknown[]) => {
@@ -33,7 +29,7 @@ describe('mssql sql expressions', function () {
       return [{ ms: '1767225600123' }];
     };
 
-    expect(await driver.epochMillis()).to.eq(1767225600123);
+    expect(await driver.clock().epochMillis()).to.eq(1767225600123);
     expect(calls).to.deep.eq([["SELECT DATEDIFF_BIG(MILLISECOND, '19700101', SYSUTCDATETIME()) AS ms", [], QueryContext.Select]]);
   });
 
@@ -47,10 +43,10 @@ describe('mssql sql expressions', function () {
   });
 
   it('ago() is a DATEADD on SYSDATETIMEOFFSET(), the clock of now()', () => {
-    expect(expressions.ago(7, 'day')).to.eq('(DATEADD(day, -7, SYSDATETIMEOFFSET()))');
-    expect(driver.ago(30, 'second').Query).to.eq('(DATEADD(second, -30, SYSDATETIMEOFFSET()))');
-    expect(driver.ago(5, 'minute').Query).to.eq('(DATEADD(minute, -5, SYSDATETIMEOFFSET()))');
-    expect(driver.ago(2, 'hour').Query).to.eq('(DATEADD(hour, -2, SYSDATETIMEOFFSET()))');
+    expect(driver.clock().ago(7, 'day').Query).to.eq('(DATEADD(day, -7, SYSDATETIMEOFFSET()))');
+    expect(driver.clock().ago(30, 'second').Query).to.eq('(DATEADD(second, -30, SYSDATETIMEOFFSET()))');
+    expect(driver.clock().ago(5, 'minute').Query).to.eq('(DATEADD(minute, -5, SYSDATETIMEOFFSET()))');
+    expect(driver.clock().ago(2, 'hour').Query).to.eq('(DATEADD(hour, -2, SYSDATETIMEOFFSET()))');
   });
 
   it('takes a row lock as a table hint after the table', () => {

@@ -170,7 +170,7 @@ async function indexesOf(query: InsertQueryBuilder, plan: Plan): Promise<LiveInd
   // The database the write is qualified with, passed as the ORM passes it to tableInfo() when it reflects the model
   // (PostgreSQL reads its own `Database` as its default schema); `query.Driver` may be another connection of the server.
   const database = descriptor?.Connection ? DI.resolve<OrmDriver | undefined>('OrmConnection', [descriptor.Connection])?.Options.Database : undefined;
-  const indexes = await query.Driver.tableIndexes?.(plan.table, database);
+  const indexes = query.Driver.supportedFeatures().tableIndexes === true ? await query.Driver.schema().tableIndexes(plan.table, database) : undefined;
   if (key !== undefined) indexCache.set(key, { indexes });
   return indexes;
 }

@@ -7,7 +7,8 @@ const TENANT_INDEXES = [
 
 /** `undefined` on a driver that cannot list indexes. */
 async function hasIndex(connection: OrmDriver, table: string, name: string): Promise<boolean | undefined> {
-  return (await connection.tableIndexes?.(table))?.some((i) => i.name === name);
+  if (connection.supportedFeatures().tableIndexes !== true) return undefined;
+  return (await connection.schema().tableIndexes(table)).some((i) => i.name === name);
 }
 
 /**

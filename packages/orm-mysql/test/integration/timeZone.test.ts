@@ -105,7 +105,7 @@ describe(`mysql TimeZone option, process in ${PROCESS_ZONE} (integration)`, func
     it('compares a bound instant with now() on the same clock', async () => {
       const driver = await open();
 
-      const drift = await one<{ s: number }>(driver, `SELECT ABS(TIMESTAMPDIFF(SECOND, ?, ${driver.now().Query})) AS s`, [new Date()]);
+      const drift = await one<{ s: number }>(driver, `SELECT ABS(TIMESTAMPDIFF(SECOND, ?, ${driver.clock().now().Query})) AS s`, [new Date()]);
       expect(Number(drift.s)).to.be.lessThan(5);
     });
   });
@@ -146,7 +146,7 @@ describe(`mysql TimeZone option, process in ${PROCESS_ZONE} (integration)`, func
     expect((await one<{ t: string }>(driver, 'SELECT CAST(At AS CHAR) AS t FROM tz_t WHERE Id = 10')).t).to.eq('2026-10-01 00:00:00.000');
     expect((await one<{ At: Date }>(driver, 'SELECT At FROM tz_t WHERE Id = 10')).At.getTime()).to.eq(AT.getTime());
 
-    const drift = await one<{ s: number }>(driver, `SELECT ABS(TIMESTAMPDIFF(SECOND, ?, ${driver.now().Query})) AS s`, [new Date()]);
+    const drift = await one<{ s: number }>(driver, `SELECT ABS(TIMESTAMPDIFF(SECOND, ?, ${driver.clock().now().Query})) AS s`, [new Date()]);
     expect(Number(drift.s)).to.be.lessThan(5);
   });
 });

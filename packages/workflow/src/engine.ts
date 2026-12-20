@@ -53,6 +53,8 @@ const INTERRUPTION_REASON = { fail: 'fail', timeout: 'timeout', nondeterminism: 
 const STOPS_COMPENSATION = new Set<AbortReason>(['lease-lost', 'crashed', 'journal-failed', 'shutdown']);
 /** A run that no longer matches its journal cannot tell which steps it took; a failed pass is resumed by retry(). */
 const UNCOMPENSATED = new Set<string>([INTERRUPTION_REASON.nondeterminism, 'compensation-failed']);
+/** Every instance `Reason` the engine writes itself; any other is the text a caller gave `WorkflowService.cancel()`. */
+export const WORKFLOW_ENGINE_REASONS: ReadonlySet<string> = new Set([...Object.values(INTERRUPTION_REASON), 'error', 'compensation-failed', 'cancelled']);
 
 let processReplicaId: string | undefined;
 

@@ -175,7 +175,16 @@ class AuditEraser extends RequiredOnly {
   public readonly erasesAudit = true;
 }
 
-async function bootHistory(listener?: typeof RequiredOnly): Promise<void> {
+/** Erases the audit, but its failure would not fail the erasure. */
+class AuditEraserOnly extends PrivacyListener {
+  public readonly erasesAudit = true;
+
+  public on(): Promise<void> {
+    return Promise.resolve();
+  }
+}
+
+async function bootHistory(listener?: new () => PrivacyListener): Promise<void> {
   await boot({
     register: (c: IContainer) => {
       c.register(History).as(WriteObserver);
@@ -191,7 +200,7 @@ describe('erase with a history trail', function () {
   afterEach(shutdown);
 
   it('refuses unless a required listener erases the audit, and writes nothing', async () => {
-    for (const listener of [undefined, RequiredOnly]) {
+    for (const listener of [undefined, RequiredOnly, AuditEraserOnly]) {
       await bootHistory(listener);
       await expect(eraseUser(42)).to.be.rejectedWith(PrivacyConfigError, /history trail \(.*User.*\); import @spinajs\/privacy\/audit/);
       expect(await row('users', 42)).to.include({ Email: 'ann@example.com' });
@@ -618,7 +627,16 @@ describe('erase refusals', function () {
 
   it('refuses a blocked plan', async () => {
     await boot({ extra: [NewsletterTag, NewsletterLink] });
-    await expect(eraseUser(42)).to.be.rejectedWith(PrivacyConfigError, /blocked by NewsletterLink\.NewsletterId \(references-deleted-rows\)/);
+    const err: unknown = await eraseUser(42).catch((e: unknown) => e);
+    expect(err).to.be.instanceOf(PrivacyConfigError);
+    expect((err as Error).message).to.match(/blocked by NewsletterLink\.NewsletterId \(references-deleted-rows\)/).and.not.match(/were not read/);
+  });
+
+  it('does not blame a late column read for the unknown nullability of a model that is not placed', async () => {
+    await boot({ tables: false, extra: [NewsletterTag, NewsletterLink] });
+    const err: unknown = await eraseUser(42).catch((e: unknown) => e);
+    expect(err).to.be.instanceOf(PrivacyConfigError);
+    expect((err as Error).message).to.match(/\(unknown-nullability\)/).and.not.match(/were not read/);
   });
 
   it('refuses an unreachable personal model unless allowed; another subject type does not refuse', async () => {

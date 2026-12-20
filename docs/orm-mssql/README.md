@@ -14,7 +14,7 @@ npm install @spinajs/orm @spinajs/orm-mssql
 
 | Feature | What it does |
 | --- | --- |
-| [Connection and configuration](01-configuration.md) | Registers the `orm-driver-mssql` driver; connection keys, the `mssql` pool, TLS options, `ping()`, `tableInfo()` |
+| [Connection and configuration](01-configuration.md) | Registers the `orm-driver-mssql` driver; connection keys, the `mssql` pool, TLS options, `ping()`, `schema().tableInfo()` |
 | [Executing statements](02-executing-statements.md) | `executeOnDb()`: backtick stripping, `?` to `@p0` rewriting with `toNamedParameters()`, raw `Date` parameters, result shapes per `QueryContext`, error mapping with `mapMsSqlError()` |
 | [Transactions](03-transactions.md) | Four isolation levels, `SAVE TRANSACTION` savepoints, `IMsSqlTransactionContext` |
 | [Inserts and upserts](04-inserts-and-upserts.md) | `OUTPUT inserted.<key>` keys, `MsSqlServerResponseMapper`, `MERGE` upserts, no `INSERT IGNORE` or `INSERT OR REPLACE`, batches split by `MaxBindings` / `MaxInsertRows` |
@@ -80,7 +80,7 @@ export class AppConfiguration extends FrameworkConfiguration {
 | Batch key backfill | Not supported: a multi-row insert reports no keys (see [Inserts and upserts](04-inserts-and-upserts.md)) |
 | Batch limits | `MaxBindings` `2000`, `MaxInsertRows` `1000`: a larger insert is split into several statements |
 | Long `whereIn()` | More than 200 strings or numbers bind as one JSON parameter read with `OPENJSON(?)` |
-| `driver.now()` | `SYSDATETIMEOFFSET()` |
+| `driver.clock().now()` | `SYSDATETIMEOFFSET()` |
 | Datetime columns | `dateTime()` / `timestamp()` create `DATETIMEOFFSET(3)`; values are written as ISO 8601 in UTC |
 | Constraint errors | `UniqueViolation` (2627, 2601), `ConstraintViolation` (515, 547), else `OrmException` |
 | `INSERT IGNORE`, `INSERT OR REPLACE` | Throw `OrmException` |

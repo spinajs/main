@@ -231,7 +231,7 @@ describe('http: no request value in 400 bodies or logs', function () {
       expect(problemOf(res).instance).to.eq('/secret-echo/reset/:token');
       expect(await accessLine('/secret-echo/reset/:token?code=[redacted]'), logLines().join('\n')).to.be.a('string');
       expectNowhere(res, [token, 'Zq7pathQsCodeLm2']);
-      const errorLine = logLines().find((line) => line.includes('Error in controller GET'));
+      const errorLine = logLines().find((line) => line.includes('Request refused at GET'));
       expect(errorLine, logLines().join('\n')).to.include('"url":"/secret-echo/reset/:token?code=[redacted]"');
     });
 
@@ -320,7 +320,7 @@ describe('http: no request value in 400 bodies or logs', function () {
         expect(res.body).to.not.have.property('instance');
         expect(problemOf(res).detail).to.eq('Route not found');
         expect(await accessLine('<unmatched>?code=[redacted]'), logLines().join('\n')).to.be.a('string');
-        expect(lineOf('http', 'Error in controller GET'), logLines().join('\n')).to.include('"url":"<unmatched>?code=[redacted]"');
+        expect(lineOf('http', 'Request refused at GET'), logLines().join('\n')).to.include('"url":"<unmatched>?code=[redacted]"');
         expect(await perfRouteOf('GET')).to.eq('<unmatched>');
         expectNowhere(res, [token, code, 'no-such-route']);
         expect(JSON.stringify(sink.rollups)).to.not.contain(token);

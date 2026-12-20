@@ -12,7 +12,7 @@ export const AGO_CASES = [
     run: async ({ driver }) => {
       await CfUser.create({ Name: 'old', Active: true, CreatedAt: DateTime.utc().minus({ days: 10 }) });
       await CfUser.create({ Name: 'new', Active: true, CreatedAt: DateTime.utc().minus({ days: 1 }) });
-      return (await CfUser.where('CreatedAt', '<', driver.ago(7, 'day'))).map((u) => u.Name);
+      return (await CfUser.where('CreatedAt', '<', driver.clock().ago(7, 'day'))).map((u) => u.Name);
     },
   }),
 ];

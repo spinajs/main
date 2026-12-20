@@ -172,7 +172,7 @@ describe('Sqlite driver migrate', () => {
 
   it('Should migrate create migrate table', async () => {
     await (await migrations()).up();
-    const mTable = await db().Connections.get('sqlite')!.tableInfo(TEST_MIGRATION_TABLE_NAME);
+    const mTable = await db().Connections.get('sqlite')!.schema().tableInfo(TEST_MIGRATION_TABLE_NAME);
     const mResult = await db().Connections.get('sqlite')!.select().from(TEST_MIGRATION_TABLE_NAME).first();
     expect(mTable).to.be.not.null;
     expect(mResult).to.be.not.null;

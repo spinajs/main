@@ -94,7 +94,7 @@ describe('authz-orm DbDecisionAudit', function () {
         expect(await driver.schema().tableExists(AUDIT_TABLE)).to.equal(true);
         const indexes = dialect === 'sqlite' ? await db.raw(`SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'authz_audit_at'`) : await db.raw(`SELECT indexname AS name FROM pg_indexes WHERE indexname = 'authz_audit_at'`, [], dialect);
         expect((indexes as { name: string }[]).map((r) => r.name)).to.deep.equal(['authz_audit_at']);
-        const columns = (await driver.tableInfo(AUDIT_TABLE, driver.Options.Database)).map((c) => [c.Name, c.Nullable]);
+        const columns = (await driver.schema().tableInfo(AUDIT_TABLE, driver.Options.Database)).map((c) => [c.Name, c.Nullable]);
         expect(Object.fromEntries(columns)).to.deep.equal({ id: false, at: false, kind: false, principal: false, permission: true, resource: true, reason: true, trace: true });
 
         await migration.down(driver);
@@ -120,11 +120,11 @@ describe('authz-orm DbDecisionAudit', function () {
         await migration.down(driver);
         await migration.up(driver);
         await subjectMigration.up(driver);
-        const nullable = Object.fromEntries((await driver.tableInfo(AUDIT_TABLE, driver.Options.Database)).map((c) => [c.Name, c.Nullable]));
+        const nullable = Object.fromEntries((await driver.schema().tableInfo(AUDIT_TABLE, driver.Options.Database)).map((c) => [c.Name, c.Nullable]));
         expect(nullable.subject).to.equal(true);
 
         await subjectMigration.down(driver);
-        const names = (await driver.tableInfo(AUDIT_TABLE, driver.Options.Database)).map((c) => c.Name);
+        const names = (await driver.schema().tableInfo(AUDIT_TABLE, driver.Options.Database)).map((c) => c.Name);
         expect(names).to.not.include('subject');
       });
 

@@ -86,7 +86,7 @@ describe('a key revoked inside a transaction', () => {
       const rolledBack = await register();
       const driver = modelDriver(AuthnKey);
       const seen: { change: CredentialChange; inTransaction: boolean }[] = [];
-      bus.subscribe((change) => seen.push({ change, inTransaction: driver.CurrentTransaction !== undefined }));
+      bus.subscribe((change) => seen.push({ change, inTransaction: driver.Transactions.Current !== undefined }));
 
       await driver.transaction(async () => {
         assert.strictEqual(await registry.revoke(SVC, committed.kid, clock.ctx()), true);
@@ -125,7 +125,7 @@ describe('a key revoked inside a transaction', () => {
       const rolledBack = await register();
       const driver = modelDriver(AuthnKey);
       const seen: { change: CredentialChange; inTransaction: boolean }[] = [];
-      bus.subscribe((change) => seen.push({ change, inTransaction: driver.CurrentTransaction !== undefined }));
+      bus.subscribe((change) => seen.push({ change, inTransaction: driver.Transactions.Current !== undefined }));
 
       await driver.transaction(async () => {
         await driver.transaction(async () => {

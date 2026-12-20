@@ -6,7 +6,7 @@ A filter column can carry its own SQL: `IColumnFilter.query` receives the client
 
 1. Declare the column with `@Filterable(operators, queryFunc)` on the model, or as `{ column, operators, query }` in an `IColumnFilter[]` list.
 2. The schema still limits the column to `operators`. The query function never sees an operator outside that list. It takes any string, number, boolean, array or `null` as `Value`, for every operator, unless the column declares a `value` schema; then `Value` is checked by operator as for a plain column (see [Value schema](03-filtering.md#value-schema)).
-3. `SelectQueryBuilder.filter()` checks the column and operator as for any column. An operator that takes a value and gets none (no `Value` in the entry) is refused with `InvalidArgument` (`Operator 'neq' for column 'Role' requires a value, got: undefined`, code `VALUE_REQUIRED`, a `400`) before the query function runs, as for a plain column. `isnull`, `notnull`, `exists` and `n-exists` take no value and are not checked.
+3. `SelectQueryBuilder.filter()` checks the column and operator as for any column. An operator that takes a value and gets none (no `Value` in the entry) is refused with `InvalidArgument` (`Operator 'neq' for column 'Role' requires a value, got: undefined`, code `VALUE_REQUIRED`, a `400`) before the query function runs, as for a plain column. `isnull`, `notnull`, `exists`, `n-exists`, `empty` and `nempty` take no value and are not checked.
 4. It calls `query(operator, value)` and invokes the returned `WhereFunction` with the current group builder as `this`.
 5. The built-in operator and the rest of its value check are skipped: the function owns both.
 

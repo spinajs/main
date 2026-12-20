@@ -1,5 +1,5 @@
-import { AuditConfigError, AuditNotSupported, audit, trailNames } from '@spinajs/audit';
-import type { StoredAuditEvent } from '@spinajs/audit';
+import { AuditNotSupported, audit, hasHashSecret, trailConfig, trailNames } from '@spinajs/audit';
+import type { StoredAuditEvent, TrailConfig } from '@spinajs/audit';
 import { Config } from '@spinajs/configuration';
 import { Autoinject, Injectable } from '@spinajs/di';
 
@@ -52,15 +52,27 @@ export class AuditExportContributor extends SubjectExportContributor {
     for (const name of trailNames().filter((n) => !this.keep.includes(n))) {
       let events: StoredAuditEvent[];
       try {
+        const reason = this.unreadable(trailConfig(name));
+        if (reason !== undefined) {
+          unavailable.push({ trail: name, reason });
+          continue;
+        }
         events = await this.read(name, dataSubject);
       } catch (err) {
-        if (!(err instanceof AuditConfigError || err instanceof AuditNotSupported)) throw failed(name, 'cannot be read', err);
+        if (!(err instanceof AuditNotSupported)) throw failed(name, 'cannot be read', err);
         unavailable.push({ trail: name, reason: err.message });
         continue;
       }
       trails.set(name, events.map((e) => this.exported(e, dataSubject)));
     }
     return { trails: Object.fromEntries(trails), unavailable };
+  }
+
+  /** Why the trail's configuration keeps it from being read by data subject, or undefined when it can be. */
+  protected unreadable(trail: TrailConfig): string | undefined {
+    if (trail.mask.includes('dataSubject') || trail.omit.includes('dataSubject')) return `audit: trail ${JSON.stringify(trail.name)} masks or omits dataSubject`;
+    if (trail.hash.includes('dataSubject') && !hasHashSecret()) return `audit: trail ${JSON.stringify(trail.name)} hashes dataSubject without audit.hashKey.secret`;
+    return undefined;
   }
 
   /** Every page of every connection the trail's reader walks, merged. */

@@ -515,23 +515,23 @@ describe('FrameworkConfiguration load', () => {
 });
 
 describe('loadJsConfigFile', () => {
-  it('tags a copy, so the cached module merges with one __file__ on every later load in the process', async () => {
+  it('returns a copy of the cached module with only the keys of the file', async () => {
     const file = resolve(normalize(join(process.cwd(), 'test', 'mocks', 'config', 'bar.cjs')));
     await loadJsConfigFile(file);
-    const second = (await loadJsConfigFile(file)) as { test: { __file__: string[]; array: number[] } };
+    const second = (await loadJsConfigFile(file)) as { test: { array: number[] } };
     const cached = (await DI.__spinajs_require__(file)) as { test: Record<string, unknown> };
-    expect(cached.test).to.not.have.property('__file__');
-    expect(second.test.__file__).to.deep.equal([file]);
+    expect(second).to.not.equal(cached);
+    expect(second.test).to.not.have.property('__file__');
     expect(second.test.array).to.deep.equal([3, 4]);
   });
 
   it('passes a root section that is not a plain object through untouched', async () => {
     const file = resolve(normalize(join(process.cwd(), 'test', 'mocks', 'config', 'non-plain.cjs')));
-    const loaded = (await loadJsConfigFile(file)) as { stamp: Date; holder: { computed: number }; plain: { __file__: string[] } };
+    const loaded = (await loadJsConfigFile(file)) as { stamp: Date; holder: { computed: number }; plain: object };
     const cached = (await DI.__spinajs_require__(file)) as { stamp: Date; holder: unknown };
     expect(loaded.stamp).to.equal(cached.stamp);
     expect(loaded.holder).to.equal(cached.holder);
     expect(loaded.holder.computed).to.equal(42);
-    expect(loaded.plain.__file__).to.deep.equal([file]);
+    expect(loaded.plain).to.not.have.property('__file__');
   });
 });

@@ -4,7 +4,7 @@ import 'mocha';
 
 import { OrmDriver } from '../src/driver.js';
 import { Builder } from '../src/builders.js';
-import { IColumnDescriptor, ISupportedFeature, ITransactionContext, ITransactionOptions } from '../src/interfaces.js';
+import { ISupportedFeature, ITransactionContext, ITransactionOptions } from '../src/interfaces.js';
 
 const expect = chai.expect;
 chai.use(chaiAsPromised);
@@ -39,10 +39,6 @@ class QueueTxDriver extends OrmDriver {
 
   public supportedFeatures(): ISupportedFeature {
     return this.concurrent === undefined ? { events: false, insertReturning: false } : { events: false, insertReturning: false, concurrentTransactions: this.concurrent };
-  }
-
-  public async tableInfo(_name: string, _schema?: string): Promise<IColumnDescriptor[]> {
-    return [];
   }
 
   protected async _begin(_options?: ITransactionOptions): Promise<ITransactionContext> {
@@ -177,7 +173,7 @@ describe('OrmDriver outermost transaction queue', () => {
     let ranAfter = false;
 
     await d.transaction(async (tx) => {
-      await tx.afterCommit(async () => {
+      await tx.Transactions.afterCommit(async () => {
         await d.transaction(async () => {
           ranAfter = true;
         });

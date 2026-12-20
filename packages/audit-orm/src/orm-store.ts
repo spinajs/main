@@ -15,14 +15,14 @@ export function writeDriver(write: AuditAppend, store: string): OrmDriver {
   const { trail, transaction } = write;
   if (transaction === undefined) return auditConnection(write.connection ?? trail.connection);
   if (!isDriver(transaction)) throw new AuditConfigError(`audit: ${store} takes the OrmDriver of the audited write as the transaction of trail ${quoted(trail.name)}`);
-  if (transaction.CurrentTransaction === undefined) throw new AuditWriteFailed(`audit: a transactional write to trail ${quoted(trail.name)} found no open transaction on connection ${quoted(transaction.Options.Name)}`);
+  if (transaction.Transactions.Current === undefined) throw new AuditWriteFailed(`audit: a transactional write to trail ${quoted(trail.name)} found no open transaction on connection ${quoted(transaction.Options.Name)}`);
   return transaction;
 }
 
 /** `AuditStore.joinsCaller`: a driver that serves one transaction at a time, with one open in the caller's async context. Never throws. */
 export function joinsCallerOn(trail: TrailConfig, connection: string | undefined): boolean {
   const driver = findConnection(connection ?? trail.connection);
-  return driver !== undefined && driver.supportedFeatures().concurrentTransactions === false && driver.CurrentTransaction !== undefined;
+  return driver !== undefined && driver.supportedFeatures().concurrentTransactions === false && driver.Transactions.Current !== undefined;
 }
 
 /**
@@ -34,7 +34,7 @@ export function insertForWrite(driver: OrmDriver, write: AuditAppend, table: str
   // A chain of joined writes of our own would deadlock against the ORM's turn queue: a record inside a nested
   // transaction would wait for one queued behind that transaction's savepoint. Whatever audits builder writes must
   // leave trail tables out, or each joined insert raises another one.
-  if (write.transaction !== undefined || driver.CurrentTransaction === undefined) return insertRows(driver, table, rows);
+  if (write.transaction !== undefined || driver.Transactions.Current === undefined) return insertRows(driver, table, rows);
   return inSavepoint(driver, write, table, rows);
 }
 

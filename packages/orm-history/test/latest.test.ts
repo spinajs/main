@@ -2,7 +2,7 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
 import { audit } from '@spinajs/audit';
-import type { AuditInput, AuditPage, AuditQuery, AuditSubject, AuditTrail, AuditVerifyReport, StoredAuditEvent, TrailConfig } from '@spinajs/audit';
+import type { AuditInput, AuditPage, AuditQuery, AuditSubject, AuditTrail, AuditVerification, AuditVerifyReport, StoredAuditEvent, TrailConfig } from '@spinajs/audit';
 import { rowsOf } from '@spinajs/audit-orm';
 
 import { HistoryConfigError, registerHistory } from '../src/index.js';
@@ -212,6 +212,10 @@ class PadSpaceTrail implements AuditTrail {
     throw new Error('not read by latest()');
   }
 
+  public sinceEach(): AsyncGenerator<AuditPage> {
+    throw new Error('not read by latest()');
+  }
+
   public forget(): Promise<number> {
     throw new Error('not read by latest()');
   }
@@ -233,6 +237,10 @@ class PadSpaceTrail implements AuditTrail {
   }
 
   public verify(): Promise<AuditVerifyReport> {
+    throw new Error('not read by latest()');
+  }
+
+  public verifyEach(): AsyncGenerator<AuditVerification> {
     throw new Error('not read by latest()');
   }
 }
