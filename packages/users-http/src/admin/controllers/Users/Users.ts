@@ -9,7 +9,7 @@ import { InvalidArgument, ResourceDuplicated } from '@spinajs/exceptions';
 import { LikeLiteral, SortOrder, SqlOperator } from '@spinajs/orm';
 import type { RelationName } from '@spinajs/orm';
 import { Filter, FilterableOperators, IColumnFilter, IFilterEntry, IFilterRequest, Include, isFilterGroup, PaginationDTO, Sort } from '@spinajs/orm-http';
-import { assertLoginNotReserved, assertUserUnique, create, deleteUser, globalRoleHoldersQuery, loadUser, restoreUser, roleList, runAsSystem, updateUser, User, UserAlreadyExists, UserCreatedIncomplete, userModel, voidMailedSecrets } from '@spinajs/users';
+import { assertLoginNotReserved, assertUserUnique, create, deleteUser, globalRoleHoldersQuery, loadUser, requestEmailChange, restoreUser, roleList, runAsSystem, updateUser, User, UserAlreadyExists, UserCreatedIncomplete, userModel, voidMailedSecrets } from '@spinajs/users';
 import type { EmailChangeResult } from '@spinajs/users';
 import { ROLE_NAME_MAX_LENGTH, ROLE_NAME_PATTERN } from '@spinajs/authz';
 import type { AuthzCommand, Principal } from '@spinajs/authz';
