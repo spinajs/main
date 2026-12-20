@@ -37,24 +37,22 @@ describe('msgraph: Teams messages', () => {
   });
 
   it('refuses an empty message and one over 28 KB', async () => {
-    const teams = new GraphClient({ transport: new FakeGraphTransport(), tokens: new FakeGraphTokenSource() }).teams;
-    for (const content of ['', 'x'.repeat(28 * 1024 + 1)]) {
-      let err: unknown;
-      try {
-        await teams.chatMessage(CHAT, { contentType: 'text', content });
-      } catch (e) {
-        err = e;
-      }
-      expect((err as Error).name).to.eq('InvalidArgument');
+    const t = new FakeGraphTransport();
+    const teams = new GraphClient({ transport: t, tokens: new FakeGraphTokenSource() }).teams;
+    for (const content of ['', 'x'.repeat(28 * 1024 + 1), 'ż'.repeat(14 * 1024) + 'x']) {
+      expect((await rejection(teams.channelMessage(TEAM, CHANNEL, { contentType: 'text', content }))).name).to.eq('InvalidArgument');
+      expect((await rejection(teams.chatMessage(CHAT, { contentType: 'text', content }))).name).to.eq('InvalidArgument');
     }
+    expect(t.requests).to.have.length(0);
   });
 
   it('counts the size in UTF-8 bytes and accepts exactly 28 KB', async () => {
-    const t = new FakeGraphTransport().on('POST', `${BASE}/chats/*`, () => ({ status: 201, json: { id: 'm3' } }));
+    const t = new FakeGraphTransport().on('POST', `${BASE}/*`, () => ({ status: 201, json: { id: 'm3' } }));
     const teams = new GraphClient({ transport: t, tokens: new FakeGraphTokenSource() }).teams;
-    await teams.chatMessage(CHAT, { contentType: 'text', content: 'ż'.repeat(14 * 1024) });
-    expect((await rejection(teams.chatMessage(CHAT, { contentType: 'text', content: 'ż'.repeat(14 * 1024) + 'x' }))).name).to.eq('InvalidArgument');
-    expect(t.requests).to.have.length(1);
+    const body: MailBody = { contentType: 'text', content: 'ż'.repeat(14 * 1024) };
+    await teams.channelMessage(TEAM, CHANNEL, body);
+    await teams.chatMessage(CHAT, body);
+    expect(t.requests).to.have.length(2);
   });
 
   it('accepts the id forms of one-to-one, group and meeting chats', async () => {

@@ -8,7 +8,7 @@ import type { MailBody } from './mail.js';
 
 export interface ChatMessage {
   readonly id: string;
-  readonly webUrl?: string;
+  readonly webUrl?: string | null;
   readonly createdDateTime?: string;
 }
 

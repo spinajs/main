@@ -31,7 +31,7 @@ export async function remind(graph: GraphClient, chatId: string, text: string): 
 }
 ```
 
-- Both resolve to the created message: its `id`, and `webUrl` and `createdDateTime` where Graph answers them.
+- Both resolve to the created message: its `id`, `createdDateTime` and `webUrl`, the link to a channel message. A chat message has no link: Graph answers `webUrl: null`.
 - The message appears under the user's name, in the channels and chats that user may post to.
 - A channel message starts a new conversation. Replies, mentions and attachments are not supported.
 - Microsoft's terms of use forbid using Teams as a log file: send only messages that people will read.
@@ -63,8 +63,9 @@ Both calls are `POST` requests, so the client does not send them again when Grap
 | --- | --- | --- |
 | 429 | waits and sends again, up to `msgraph.retry.maxAttempts`; then `GraphThrottled` (503, `graph_throttled`) | No: Graph refused every attempt |
 | 401 | sends once more with a fresh token; then `ConsentRequired` (409) | No |
-| 503 or 504 | sends once; `GraphError` (502, `graph_error`, `graph_status` 503 or 504) | Unknown |
+| 500, 502, 503 or 504 | sends once; `GraphError` (502, `graph_error`, `graph_status` the status of Graph) | Unknown |
 | no answer within `msgraph.timeoutMs` | sends once; `GraphError` (502, `graph_code: 'timeout'`) | Unknown |
 | the connection breaks | sends once; the error of the transport, not a `GraphError` | Unknown |
+| the message was posted, but the answer cannot be read | fails with `UnexpectedServerError` (500, not JSON) or `GraphTooLarge` (413, over the size cap) | Yes |
 
-Where the answer is unknown, look in the channel or chat before posting again. In a queue job, let only `GraphThrottled` lead to an automatic retry.
+Where the outcome is unknown, look in the channel or chat before posting again. In a queue job, let only `GraphThrottled` lead to an automatic retry.
