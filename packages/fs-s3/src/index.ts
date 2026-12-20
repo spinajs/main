@@ -24,7 +24,7 @@ import { InvalidArgument, InvalidOperation, IOFail, MethodNotImplemented, Resour
 import { createReadStream, existsSync } from 'fs';
 import crypto from 'crypto';
 import { DateTime } from 'luxon';
-import { PassThrough, pipeline as pipelineWithCallback, Readable, Writable } from 'stream';
+import { finished, PassThrough, pipeline as pipelineWithCallback, Readable, Writable } from 'stream';
 import { pipeline } from 'stream/promises';
 import iconv from 'iconv-lite';
 import { S3UrlSigner, IS3Config } from './interfaces.js';
@@ -511,16 +511,19 @@ export class fsS3 extends fs {
       },
     });
 
-    // pipe() does not forward source errors; the upload would wait for the rest of the body forever
-    const onSourceError = (err: unknown) => pass.destroy(err instanceof Error ? err : new IOFail(String(err)));
-    rStream?.on('error', onSourceError);
+    // pipe() forwards neither a source error nor a source that closes before its end; the upload would wait for the rest of the body forever
+    const unwatchSource =
+      rStream &&
+      finished(rStream, { writable: false }, (err) => {
+        if (err) pass.destroy(err instanceof Error ? err : new IOFail(String(err)));
+      });
 
     // two-argument then: a throw from the success path must not be reported as a failed upload of a stored object;
     // the trailing catch only logs it. The source listener stays after a failure: a late source error must still be handled
     void this.finishUpload(upload, path, options.exclusive, `Cannot write stream to ${path}`)
       .then(
         () => {
-          rStream?.off('error', onSourceError);
+          unwatchSource?.();
           this.Logger.trace({ path, bucket: this.Options.bucket }, 'Stream upload to ${path} finished, bucket: ${bucket}');
           pass.destroy();
           pass.emit('close');
