@@ -18,6 +18,19 @@ An identity whose store does not track verification (`IdentityStatus.addressVeri
 
 The `authn.address.verify.request` [action hooks](16-action-hooks.md) run after the throttle of step 1, around steps 2 and 3; a refusal answers `{ status: 'accepted' }` and mails nothing. The `authn.address.verify` hooks run around step 5, before the secret is read; a refusal answers `{ status: 'invalid' }` and leaves the secret usable.
 
+## Email change
+
+An account can ask to move to another address. The address stays pending until its owner opens a link, so the account never holds an address nobody proved. `IdentityAddressChange` (from `@spinajs/authn`) keeps the pending address and applies it.
+
+1. The application stores the pending address and calls `requestAddressChange(id, ctx)`. The request counts in the `reset` throttle flow under its own account key (`email-change:<type>:<id>`).
+2. When the identity can verify and `IdentityAddressChange.pending(id)` names an address, it dispatches an `AuthnMailRequest` of purpose `email-change`. The request holds neither the secret nor the address. Nothing pending gets no mail and the same `{ status: 'accepted' }`.
+3. `deliver()` reads the pending address again and mails the link there, from `authn/email-change.mjml`. A change that was cancelled meanwhile gets no mail. The secret has the purpose `email-change:<first 16 hex digits of the address's SHA-256>`, so a link mailed for one address never confirms another.
+4. `redeemVerification(secret, ctx)` takes this secret too, and calls `IdentityAddressChange.confirm(id, address, ctx.now)`. It answers `verified` when the identity moved, and `invalid` for every refusal, for example an address another account took meanwhile.
+
+The link uses `authn.local.verify.url` and `authn.local.verify.ttlSeconds`, so one page and `POST /auth/verify` serve both kinds. `redeemVerification` always redeems twice and reads the pending address once, so its time does not tell the kinds of secret apart.
+
+Without an `IdentityAddressChange`, `requestAddressChange` throws `InvalidOperation`.
+
 ## Example
 
 ```ts
@@ -40,7 +53,7 @@ The page at `authn.local.verify.url` reads the `token` query parameter and posts
 - Redeeming an invite also marks the address verified in `@spinajs/users`, because the invite secret was mailed to it.
 - The mark belongs to one address. An `IdentityAddressVerifier` must write it only while the identity still has the `address` it is given, in one statement. Otherwise a change of the address during the redeem leaves the new address verified, although nobody proved it.
 - A second verify secret voids the earlier one, as for every secret purpose.
-- Without an `IdentityAddressVerifier`, `redeemVerification` throws `InvalidOperation`.
+- With neither an `IdentityAddressVerifier` nor an `IdentityAddressChange`, `redeemVerification` throws `InvalidOperation`. With only an `IdentityAddressChange` it confirms email changes and answers `invalid` to a verify secret.
 
 ## Audit events
 
@@ -51,6 +64,9 @@ The page at `authn.local.verify.url` reads the `token` query parameter and posts
 | `address.verify.request` | `success` or `failure` | `no_mailer` on failure | `identity` | `requestVerification()` |
 | `address.verify` | `failure` | `malformed`, `unknown_identity`, `status`, `secret` or `no_address` | `identity` when it exists | `redeemVerification()` |
 | `address.verify` | `success` | | `identity` | `redeemVerification()` |
+| `throttle.block` | `failure` | `throttled` | `identity`, `data: { flow: 'email-change' }` | `requestAddressChange()` |
+| `address.verify.request` | `success` or `failure` | `status`, `no_pending` or `no_mailer` on failure | `identity`, `data: { via: 'email-change' }` | `requestAddressChange()` |
+| `address.verify` | `success` or `failure` | `change_refused` on failure | `identity`, `data: { via: 'email-change' }` | `redeemVerification()` of an email-change secret |
 | `address.verify.request` | `failure` | `hook:<code>` or `hook_error` | `identity` | `requestVerification()`: an action hook refused or failed |
 | `address.verify` | `failure` | `hook:<code>` or `hook_error` | | `redeemVerification()`: an action hook refused or failed |
 
@@ -58,7 +74,7 @@ The page at `authn.local.verify.url` reads the `token` query parameter and posts
 
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
-| `authn.local.verify.ttlSeconds` | integer >= 1 | `86400` | Lifetime of a verify secret and of its queued request. |
+| `authn.local.verify.ttlSeconds` | integer >= 1 | `86400` | Lifetime of a verify or email-change secret and of its queued request. |
 | `authn.local.verify.url` | string | `''` | The page that redeems the secret. Empty: the mail shows the secret instead of a link. Set it when you serve the routes. |
 | `authn.login.requireVerifiedAddress` | boolean | `false` | Refuse logins of accounts whose address the `IdentityStore` reports unverified (`@spinajs/authn`). |
 | `email.password.verify.subject` | string | `'Confirm your email address'` | Subject of the verify mail (`@spinajs/email`). |

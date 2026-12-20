@@ -14,8 +14,8 @@
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `identity` | `IdentityRef` | Whose secret it is. |
-| `purpose` | `'reset' \| 'invite' \| 'verify' \| 'code'` | Which message. |
-| `to` | `{ email?: string; name?: string }` | From `IdentityStore.display()`. |
+| `purpose` | `'reset' \| 'invite' \| 'verify' \| 'code' \| 'account-exists' \| 'email-change'` | Which message. |
+| `to` | `{ email?: string; name?: string }` | From `IdentityStore.display()`; for `email-change` the pending address. |
 | `secret` | `string` | The raw single-use secret. For purpose `code`, the code itself. |
 | `code` | `string`, optional | The 6-digit code of purpose `code` ([Email codes](15-email-codes.md)). That mail has no link: `url` is `''`. |
 | `url` | `string` | `authn.local.reset.url`, the page that redeems the secret, for both purposes. May be `''`. |

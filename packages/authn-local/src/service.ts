@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { Autoinject, Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import './register-schema.js';
@@ -10,7 +10,7 @@ import { Log, Logger } from '@spinajs/log';
 import { Hooks } from '@spinajs/hooks';
 import type { ActionName, InputOf, OutputOf, RunOptions } from '@spinajs/hooks';
 import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
-import { AuthnThrottle, IdentityAddressVerifier, IdentityStore, PasswordCredentialStore, PasswordService, SecretStore, SessionIssuer, TokenService, DEFAULT_IPV6_PREFIX, identityThrottleKeys, ipKey, ipv6PrefixOf, sameRef } from '@spinajs/authn/contracts';
+import { AuthnThrottle, IdentityAddressChange, IdentityAddressVerifier, IdentityStore, PasswordCredentialStore, PasswordService, SecretStore, SessionIssuer, TokenService, DEFAULT_IPV6_PREFIX, identityThrottleKeys, ipKey, ipv6PrefixOf, sameRef } from '@spinajs/authn/contracts';
 import type {
   AddressVerificationRequestResult,
   AddressVerificationResult,
@@ -75,6 +75,8 @@ export interface LocalPasswordServiceDeps {
   readonly dispatcher?: AuthnMailDispatcher;
   /** Required by `redeemVerification`. */
   readonly verifier?: IdentityAddressVerifier | null;
+  /** Required by `requestAddressChange`; null or missing: `redeemVerification` confirms no email change. */
+  readonly addressChange?: IdentityAddressChange | null;
   /** Otherwise `authn.throttle.ipv6Prefix`, else `http.throttle.ipv6Prefix`; default 64. */
   readonly ipv6Prefix?: number;
   /** `authn.local.verify.ttlSeconds`; default 86400. */
@@ -95,6 +97,18 @@ const throwaway = (): IdentityRef => ({ type: 'user', id: randomUUID() });
 
 /** Its own account key: a verify request must not use up the reset request of the same account. */
 const verifyKey = (id: IdentityRef): ThrottleKey => ({ kind: 'account', value: `verify:${id.type}:${id.id}` });
+
+/** Its own account key: an email change request must not use up the reset or verify request of the same account. */
+const emailChangeKey = (id: IdentityRef): ThrottleKey => ({ kind: 'account', value: `email-change:${id.type}:${id.id}` });
+
+/** Bound to the address, so a link mailed for one pending address never confirms a later one. Fits DbSecretStore's 32 characters. */
+const emailChangePurpose = (address: string): string => `email-change:${createHash('sha256').update(address, 'utf8').digest('hex').slice(0, 16)}`;
+
+/** The SecretStore purpose of the secret a mail of `purpose` to `address` holds. */
+const secretPurpose = (purpose: AuthnMailPurpose, address: string): string => (purpose === 'code' ? EMAIL_CODE_PURPOSE : purpose === 'email-change' ? emailChangePurpose(address) : purpose);
+
+/** POST /auth/verify redeems both, so both carry their identity (`verifySecretOf`). */
+const redeemedByVerify = (purpose: AuthnMailPurpose): boolean => purpose === 'verify' || purpose === 'email-change';
 
 /** Its own account key: a code request must not use up the reset or verify request of the same account. */
 const codeKey = (id: IdentityRef): ThrottleKey => ({ kind: 'account', value: `code:${id.type}:${id.id}` });
@@ -191,6 +205,9 @@ export class LocalPasswordService extends PasswordService {
 
   @Autoinject(IdentityAddressVerifier, { optional: true })
   protected Verifier: IdentityAddressVerifier | undefined;
+
+  @Autoinject(IdentityAddressChange, { optional: true })
+  protected AddressChange: IdentityAddressChange | undefined;
 
   @Autoinject(Hooks)
   protected Hooks: Hooks;
@@ -482,6 +499,29 @@ export class LocalPasswordService extends PasswordService {
   }
 
   /**
+   * Counts first; an identity that cannot verify or has nothing pending gets no mail and the same answer. No action hook runs:
+   * the action that keeps the address pending has its own (`users.email.change`).
+   */
+  public async requestAddressChange(id: IdentityRef, ctx: AuthnContext): Promise<AddressVerificationRequestResult> {
+    const change = this.addressChange();
+    const gate = await this.throttle().attempt([emailChangeKey(id)], 'reset', ctx);
+    if (!gate.allowed) {
+      await this.audit(ctx, { type: 'throttle.block', outcome: 'failure', identity: id, reason: 'throttled', data: { flow: 'email-change' } });
+      return { status: 'throttled', retryAfterSeconds: gate.retryAfterSeconds };
+    }
+    const data = { via: 'email-change' };
+    const status = await (await this.identities()).status(id);
+    const refused = !eligible(status) ? 'status' : (await change.pending(id)) === null ? 'no_pending' : null;
+    if (refused) {
+      await this.audit(ctx, { type: 'address.verify.request', outcome: 'failure', identity: id, reason: refused, data });
+      return { status: 'accepted' };
+    }
+    const sent = await this.dispatchMail(id, 'email-change', this.verifyTtlSeconds());
+    await this.audit(ctx, { type: 'address.verify.request', outcome: sent ? 'success' : 'failure', identity: id, ...(sent ? {} : { reason: 'no_mailer' }), data });
+    return { status: 'accepted' };
+  }
+
+  /**
    * Counts first; then the lookup, issue, mail and audit run as deferred work, so the answer and its timing are the same for
    * known and unknown logins (SR-04).
    */
@@ -513,7 +553,7 @@ export class LocalPasswordService extends PasswordService {
 
   /** Every refusal answers `invalid`; the reason goes to audit only. */
   public async redeemVerification(secret: string, ctx: AuthnContext): Promise<AddressVerificationResult> {
-    const verifier = this.verifier();
+    const verifier = this.addressChangeOrNull() ? this.verifierOrNull() : this.verifier();
     const gate = await this.throttle().attempt([this.resetIpKey(ctx)], 'reset', ctx);
     if (!gate.allowed) {
       await this.audit(ctx, { type: 'throttle.block', outcome: 'failure', reason: 'throttled', data: { flow: 'verify' } });
@@ -531,24 +571,26 @@ export class LocalPasswordService extends PasswordService {
     }
   }
 
-  /** One throwaway redeem, as for a well-formed secret, so the time does not tell a malformed one apart. */
+  /** Two throwaway redeems, as many as a well-formed secret costs, so the time does not tell a malformed one apart. */
   protected async malformedVerification(ctx: AuthnContext): Promise<AddressVerificationResult> {
-    await (await this.secrets()).redeem(throwaway(), 'verify', '');
+    const secrets = await this.secrets();
+    await secrets.redeem(throwaway(), 'verify', '');
+    await secrets.redeem(throwaway(), emailChangePurpose(''), '');
     await this.audit(ctx, { type: 'address.verify', outcome: 'failure', reason: 'malformed' });
     return INVALID;
   }
 
-  protected async redeemVerificationNow(secret: string, ctx: AuthnContext, verifier: IdentityAddressVerifier): Promise<AddressVerificationResult> {
+  protected async redeemVerificationNow(secret: string, ctx: AuthnContext, verifier: IdentityAddressVerifier | null): Promise<AddressVerificationResult> {
     const parsed = parseVerifySecret(secret);
     if (!parsed) return this.malformedVerification(ctx);
     const status = await (await this.identities()).status(parsed.id);
     const target = eligible(status) ? parsed.id : null;
     // Read before the redeem and compared again when the mark is written: an address the identity moves to meanwhile stays unproven.
     const { email } = await (await this.identities()).display(target ?? throwaway());
-    // Always one redeem, on a throwaway ref where no real one is due: otherwise the time tells a forged identity part apart.
-    const redeemed = await (await this.secrets()).redeem(target ?? throwaway(), 'verify', parsed.raw);
+    const redeemed = await this.redeemVerifyOrChange(target, verifier !== null, parsed.raw);
 
-    if (!target || !redeemed || !email) {
+    if (target && redeemed && redeemed !== 'verify') return this.confirmAddressChange(target, redeemed.pending, ctx);
+    if (!target || !verifier || !redeemed || !email) {
       const reason = !status.exists ? 'unknown_identity' : !target ? 'status' : !redeemed ? 'secret' : 'no_address';
       await this.audit(ctx, { type: 'address.verify', outcome: 'failure', ...(status.exists ? { identity: parsed.id } : {}), reason });
       return INVALID;
@@ -556,6 +598,26 @@ export class LocalPasswordService extends PasswordService {
     await verifier.markVerified(target, ctx.now, email);
     await this.audit(ctx, { type: 'address.verify', outcome: 'success', identity: target });
     return { status: 'verified' };
+  }
+
+  /**
+   * What `raw` proves for `target`: its address, its pending address, or null. Always two redeems, on throwaway refs where no
+   * real one is due: otherwise the time tells a forged identity part, or the two kinds of secret, apart.
+   */
+  protected async redeemVerifyOrChange(target: IdentityRef | null, verifies: boolean, raw: string): Promise<'verify' | { readonly pending: string } | null> {
+    const secrets = await this.secrets();
+    const pending = await this.pendingAddress(target ?? throwaway());
+    const asVerify = await secrets.redeem(target && verifies ? target : throwaway(), 'verify', raw);
+    const asChange = await secrets.redeem(target && pending !== null && !asVerify ? target : throwaway(), emailChangePurpose(pending ?? ''), raw);
+    if (asVerify) return 'verify';
+    return asChange && pending !== null ? { pending } : null;
+  }
+
+  /** A refusal of the store answers as a wrong secret does. */
+  protected async confirmAddressChange(id: IdentityRef, address: string, ctx: AuthnContext): Promise<AddressVerificationResult> {
+    const moved = await this.addressChange().confirm(id, address, ctx.now);
+    await this.audit(ctx, { type: 'address.verify', outcome: moved ? 'success' : 'failure', identity: id, ...(moved ? {} : { reason: 'change_refused' }), data: { via: 'email-change' } });
+    return moved ? { status: 'verified' } : INVALID;
   }
 
   /** Dispatched without a secret: the mail points at the reset page. An identity that cannot sign in gets none. */
@@ -682,15 +744,15 @@ export class LocalPasswordService extends PasswordService {
       this.warnNoMailer(id, purpose);
       return false;
     }
-    const to = await (await this.identities()).display(id);
+    const to = await this.recipient(id, purpose);
     if (!to.email) {
       this.log().warn(log, 'The ${purpose} mail for ${identityType} ${identityId} was not sent: the identity has no email address');
       return false;
     }
-    const issued = await this.issueFor(id, purpose, ttlSeconds);
+    const issued = await this.issueFor(id, purpose, ttlSeconds, to.email);
     // A change of the address voids the secrets issued before it; this one may have been issued after it, for the old address.
-    if (issued.secret && (await (await this.identities()).display(id)).email !== to.email) {
-      await this.spend(id, purpose, issued.secret);
+    if (issued.secret && (await this.recipient(id, purpose)).email !== to.email) {
+      await this.spend(id, purpose, issued.secret, to.email);
       this.log().warn(log, 'The ${purpose} mail for ${identityType} ${identityId} is dropped: the address changed while it was prepared');
       return false;
     }
@@ -699,20 +761,28 @@ export class LocalPasswordService extends PasswordService {
   }
 
   /** Redeems a secret nobody was mailed. Issuing another would void it too, but also a newer one, mailed to the new address. */
-  protected async spend(id: IdentityRef, purpose: AuthnMailPurpose, secret: string): Promise<void> {
-    const raw = purpose === 'verify' ? (parseVerifySecret(secret)?.raw ?? '') : secret;
-    await (await this.secrets()).redeem(id, purpose === 'code' ? EMAIL_CODE_PURPOSE : purpose, raw);
+  protected async spend(id: IdentityRef, purpose: AuthnMailPurpose, secret: string, address: string): Promise<void> {
+    const raw = redeemedByVerify(purpose) ? (parseVerifySecret(secret)?.raw ?? '') : secret;
+    await (await this.secrets()).redeem(id, secretPurpose(purpose, address), raw);
+  }
+
+  /** What the store shows for `id`; an email-change mail goes to the pending address, or nowhere when nothing is pending any more. */
+  protected async recipient(id: IdentityRef, purpose: AuthnMailPurpose): Promise<{ email?: string; name?: string }> {
+    const shown = await (await this.identities()).display(id);
+    if (purpose !== 'email-change') return shown;
+    const email = await this.pendingAddress(id);
+    return { ...(email ? { email } : {}), ...(shown.name ? { name: shown.name } : {}) };
   }
 
   /** The secret to mail for `purpose` with the page that redeems it; a code has no page, an account-exists mail no secret. */
-  protected async issueFor(id: IdentityRef, purpose: AuthnMailPurpose, ttlSeconds: number): Promise<{ secret: string; url: string; code?: string }> {
+  protected async issueFor(id: IdentityRef, purpose: AuthnMailPurpose, ttlSeconds: number, address: string): Promise<{ secret: string; url: string; code?: string }> {
     if (purpose === 'code') {
       const code = await new EmailCodes(await this.secrets()).issue(id, ttlSeconds);
       return { secret: code, code, url: '' };
     }
     if (purpose === 'account-exists') return { secret: '', url: this.resetUrl() };
-    const raw = await (await this.secrets()).issue(id, purpose, ttlSeconds);
-    return purpose === 'verify' ? { secret: verifySecretOf(id, raw), url: this.verifyUrl() } : { secret: raw, url: this.resetUrl() };
+    const raw = await (await this.secrets()).issue(id, secretPurpose(purpose, address), ttlSeconds);
+    return redeemedByVerify(purpose) ? { secret: verifySecretOf(id, raw), url: this.verifyUrl() } : { secret: raw, url: this.resetUrl() };
   }
 
   /**
@@ -789,8 +859,28 @@ export class LocalPasswordService extends PasswordService {
     return this.Deps ? (this.Deps.verifyUrl ?? AUTHN_LOCAL_DEFAULTS.verify.url) : this.VerifyUrl;
   }
 
+  protected addressChangeOrNull(): IdentityAddressChange | null {
+    return (this.Deps ? this.Deps.addressChange : this.AddressChange) ?? null;
+  }
+
+  protected addressChange(): IdentityAddressChange {
+    const change = this.addressChangeOrNull();
+    if (!change) {
+      throw new InvalidOperation(this.Deps ? 'LocalPasswordService was built without an IdentityAddressChange' : 'An email change needs an IdentityAddressChange, and none is registered');
+    }
+    return change;
+  }
+
+  protected async pendingAddress(id: IdentityRef): Promise<string | null> {
+    return (await this.addressChangeOrNull()?.pending(id)) ?? null;
+  }
+
+  protected verifierOrNull(): IdentityAddressVerifier | null {
+    return (this.Deps ? this.Deps.verifier : this.Verifier) ?? null;
+  }
+
   protected verifier(): IdentityAddressVerifier {
-    const verifier = (this.Deps ? this.Deps.verifier : this.Verifier) ?? null;
+    const verifier = this.verifierOrNull();
     if (!verifier) {
       throw new InvalidOperation(this.Deps ? 'LocalPasswordService was built without an IdentityAddressVerifier' : 'Address verification needs an IdentityAddressVerifier, and none is registered');
     }
