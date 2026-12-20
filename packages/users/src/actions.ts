@@ -5,7 +5,7 @@ import { emailDeferred, IEmailAttachement } from '@spinajs/email';
 import { ev } from '@spinajs/queue';
 import { NO_PASSWORD, USER_COMMON_METADATA, User, UserBase, isReservedLogin, isReservedMetadataKey } from './models/User.js';
 import { cfg } from '@spinajs/configuration';
-import { UserActivated, UserBanned, UserChanged, UserCreated, UserDeactivated, UserDeleted, UserUnbanned } from './events/index.js';
+import { UserActivated, UserBanned, UserChanged, UserCreated, UserDeactivated, UserDeleted, UserRestored, UserUnbanned } from './events/index.js';
 import { Constructor, DI } from '@spinajs/di';
 import { Log } from '@spinajs/log';
 import { UserEvent } from './events/UserEvent.js';
@@ -981,6 +981,33 @@ export async function deleteUser(identifier: number | string | User, actor: Prin
       await ev(new UserDeleted(u));
     },
     { mutable: [], output: () => undefined },
+  );
+}
+
+/**
+ * Clears `DeletedAt` of a soft-deleted user and emits {@link UserRestored}. `IsActive` stays as it was: restoring is
+ * not activating. The sessions and tokens ended by the deletion stay ended.
+ *
+ * @param identifier - numeric id, uuid / email / login string, or an existing {@link User} instance
+ * @param actor - who runs it, as the action's hooks see it; SYSTEM by default
+ */
+export async function restoreUser(identifier: number | string | User, actor: Principal = SYSTEM): Promise<User> {
+  const id = _check_arg(_trim(), _non_nil())(identifier, 'identifier');
+  const u = id instanceof User ? id : await userModel().query().withDeleted().whereAnything(id).populate('Metadata').firstOrFail();
+
+  if (!u.DeletedAt) {
+    throw new InvalidArgument(`User ${u.Uuid} is not deleted`);
+  }
+
+  return runUserAction(
+    'users.restore',
+    () => ({ user: userView(u), actor: actorView(actor) }),
+    async () => {
+      await saveUser(u, { DeletedAt: null });
+      await ev(new UserRestored(u));
+      return u;
+    },
+    { mutable: [], output: userView },
   );
 }
 

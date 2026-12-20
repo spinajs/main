@@ -25,6 +25,7 @@ const usersConfig = {
       UserBanned: { connection: 'rbac-user-empty-queue' },
       UserDeactivated: { connection: 'rbac-user-empty-queue' },
       UserDeleted: { connection: 'rbac-user-empty-queue' },
+      UserRestored: { connection: 'rbac-user-empty-queue' },
       UserLogged: { connection: 'rbac-user-empty-queue' },
       UserUnbanned: { connection: 'rbac-user-empty-queue' },
       UserPasswordChanged: { connection: 'rbac-user-empty-queue' },
