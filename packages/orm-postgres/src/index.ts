@@ -99,6 +99,9 @@ const parseTimestamptz = defaultParser(pg.types.builtins.TIMESTAMPTZ, 'text');
 const parseDate = defaultParser(pg.types.builtins.DATE, 'text');
 const TIMESTAMP_OID: number = pg.types.builtins.TIMESTAMP;
 const DATE_OID: number = pg.types.builtins.DATE;
+const TIMESTAMP_ARRAY_OID = 1115;
+const DATE_ARRAY_OID = 1182;
+const parseTextArray = defaultParser(1009, 'text');
 
 /**
  * Parses `timestamp` (without time zone) as UTC: the datetime converter writes UTC into such a
@@ -121,7 +124,16 @@ export function parseUtcDate(value: string): unknown {
   return value.endsWith(' BC') ? parseUtcTimestamp(`${value.slice(0, -3)} 00:00:00 BC`) : parseUtcTimestamp(`${value} 00:00:00`);
 }
 
-/** The pool's type parsers: `timestamp` and `date` as UTC, the rest as pg reads them ( `timestamptz` text carries its offset ). */
+// pg-types parses the elements of a timestamp[] and a date[] with its own scalar parsers, in the process zone.
+function eachElement(parse: (value: string) => unknown): (value: string) => unknown {
+  const element = (v: unknown): unknown => (Array.isArray(v) ? v.map(element) : typeof v === 'string' ? parse(v) : v);
+  return (value) => element(parseTextArray(value));
+}
+
+const parseUtcTimestampArray = eachElement(parseUtcTimestamp);
+const parseUtcDateArray = eachElement(parseUtcDate);
+
+/** The pool's type parsers: `timestamp` and `date` as UTC, also as array elements; the rest as pg reads them ( `timestamptz` text carries its offset ). */
 export function utcTypeParser(oid: number, format?: string): (value: string) => unknown {
   if (format !== 'binary' && oid === TIMESTAMP_OID) {
     return parseUtcTimestamp;
@@ -129,6 +141,14 @@ export function utcTypeParser(oid: number, format?: string): (value: string) => 
 
   if (format !== 'binary' && oid === DATE_OID) {
     return parseUtcDate;
+  }
+
+  if (format !== 'binary' && oid === TIMESTAMP_ARRAY_OID) {
+    return parseUtcTimestampArray;
+  }
+
+  if (format !== 'binary' && oid === DATE_ARRAY_OID) {
+    return parseUtcDateArray;
   }
 
   return defaultParser(oid, format);
