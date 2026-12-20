@@ -143,7 +143,7 @@ describe('identity store and account link contracts', () => {
       const c = classMembers('identity.ts');
       expect(Object.keys(c)).to.deep.eq(['IdentityAddressVerifier', 'IdentityRegistrar', 'IdentityStore', 'PasswordCredentialStore']);
       expect(c.IdentityAddressVerifier.base).to.eq(null);
-      expect(shape(c.IdentityAddressVerifier.members)).to.deep.eq([{ name: 'markVerified', modifiers: ['abstract'], optional: false, params: ['id', 'at'] }]);
+      expect(shape(c.IdentityAddressVerifier.members)).to.deep.eq([{ name: 'markVerified', modifiers: ['abstract'], optional: false, params: ['id', 'at', 'address'] }]);
       expect(c.IdentityRegistrar.base).to.eq(null);
       expect(shape(c.IdentityRegistrar.members)).to.deep.eq([{ name: 'register', modifiers: ['abstract'], optional: false, params: ['data', 'ctx'] }]);
       expect(c.IdentityStore.base).to.eq(null);

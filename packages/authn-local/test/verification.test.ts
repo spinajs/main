@@ -11,9 +11,9 @@ import { LOGIN, RecordingDispatcher, ctx, setup } from './mail/support.js';
 const VERIFY_URL = 'https://app.example.com/verify';
 
 class RecordingVerifier extends IdentityAddressVerifier {
-  public readonly calls: { id: IdentityRef; at: Date }[] = [];
-  public async markVerified(id: IdentityRef, at: Date): Promise<void> {
-    this.calls.push({ id, at });
+  public readonly calls: { id: IdentityRef; at: Date; address?: string }[] = [];
+  public async markVerified(id: IdentityRef, at: Date, address?: string): Promise<void> {
+    this.calls.push({ id, at, address });
   }
 }
 
@@ -84,6 +84,30 @@ describe('LocalPasswordService address verification (FEAT-2)', function () {
     const audited = x.events.all().filter((e) => e.type === 'address.verify');
     expect(audited.map((e) => [e.outcome, e.identity])).to.deep.equal([['success', x.alice]]);
     expect(JSON.stringify(audited)).to.not.contain(mail.secret);
+  });
+
+  it('redeemVerification names the address the identity had before the redeem, so a later change is not marked', async () => {
+    const x = await verifying();
+    const mail = await requested(x);
+    const redeem = x.secrets.redeem.bind(x.secrets);
+    x.secrets.redeem = async (...args) => {
+      const redeemed = await redeem(...args);
+      x.identities.display = async () => ({ email: 'moved@example.com' });
+      return redeemed;
+    };
+
+    expect(await x.service.redeemVerification(mail.secret, ctx())).to.deep.equal({ status: 'verified' });
+    expect(x.verifier.calls.map((c) => c.address)).to.deep.equal([LOGIN]);
+  });
+
+  it('redeemVerification answers invalid for an identity that has no address any more', async () => {
+    const x = await verifying();
+    const mail = await requested(x);
+    x.identities.display = async () => ({});
+
+    expect(await x.service.redeemVerification(mail.secret, ctx())).to.deep.equal({ status: 'invalid' });
+    expect(x.verifier.calls).to.have.length(0);
+    expect(x.events.all().find((e) => e.type === 'address.verify')).to.include({ outcome: 'failure', reason: 'no_address' });
   });
 
   it('throttles redeems on the client ip before parsing the secret, and shares an IPv6 /64', async () => {

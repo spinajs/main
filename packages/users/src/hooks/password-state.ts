@@ -28,8 +28,8 @@ const SET: readonly (readonly [ActionName, string])[] = [
  *   `'!expired'` marker never counts.
  * - On a redeem, an identity still marked `user:invite:pending` becomes active, loses the marker and `UserChanged` and
  *   `UserActivated` are emitted (no mail: the owner is on the page that did it), also when a reset link completed the
- *   invite. An invite redeem, or one that activated the account, sets `EmailVerifiedAt` unless set: the secret was
- *   mailed to that address.
+ *   invite. An invite redeem, or one that activated the account, sets `EmailVerifiedAt` unless set, while the account
+ *   still has the address the secret was mailed to.
  *
  * Its statements run as SYSTEM: the redeemer may be anonymous. Failures are logged by class and never thrown: the
  * password was stored already.
@@ -56,7 +56,7 @@ export class UserPasswordStateHook extends ActionHook {
 
     const activated = (await this.guarded(ctx.action, id, 'Could not activate its invited account on ${action} of user ${userId}: ${errorClass}', () => this.activateInvited(id))) === true;
     if (redeem.purpose === 'invite' || activated) {
-      await this.guarded(ctx.action, id, 'Could not record its verified address on ${action} of user ${userId}: ${errorClass}', () => runAsSystem('password-state', () => recordAddressVerifiedAt(id.id, at)));
+      await this.guarded(ctx.action, id, 'Could not record its verified address on ${action} of user ${userId}: ${errorClass}', () => runAsSystem('password-state', () => recordAddressVerifiedAt(id.id, at, redeem.address)));
     }
   }
 

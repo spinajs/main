@@ -79,6 +79,17 @@ describe('users: the verified address (FEAT-2)', function () {
     expect((await storedUser(ref.id)).EmailVerifiedAt?.toMillis()).to.eq(AT.getTime());
   });
 
+  it('markVerified marks only the address it is told: another one, also in other letter case, stays unverified', async () => {
+    const { ref, user } = await seedUser({ login: 'verified-bound' });
+    const verifier = new UserAddressVerifier();
+    await verifier.markVerified(ref, AT, 'other@seed.test');
+    await verifier.markVerified(ref, AT, user.Email.toUpperCase());
+    expect((await storedUser(ref.id)).EmailVerifiedAt).to.not.be.ok;
+
+    await verifier.markVerified(ref, AT, user.Email);
+    expect((await storedUser(ref.id)).EmailVerifiedAt?.toMillis()).to.eq(AT.getTime());
+  });
+
   it('markVerified of an unknown or non-user identity changes nothing and does not throw', async () => {
     const verifier = new UserAddressVerifier();
     await verifier.markVerified({ type: 'user', id: '00000000-0000-4000-8000-000000000000' }, AT);
