@@ -4,7 +4,7 @@ import chaiAsPromised from 'chai-as-promised';
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { join } from 'node:path';
-import { Readable } from 'node:stream';
+import { PassThrough, Readable } from 'node:stream';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { DI } from '@spinajs/di';
@@ -196,6 +196,29 @@ describe('fsOneDrive write operations', function () {
     source.destroy(new Error('connection lost'));
     const [err] = await failed;
     expect(err).to.have.property('message', 'connection lost');
+    expect(graph().items.has('partial.txt')).to.be.false;
+  });
+
+  it('writeStream fails and stores nothing when its source closes before its end', async () => {
+    const before = readdirSync(SANDBOX);
+    const source = new PassThrough();
+    const stream = await (await od()).writeStream('partial.txt', source);
+    const failed = once(stream, 'error');
+    source.write('half');
+    source.destroy();
+    const [err] = await failed;
+    expect((err as NodeJS.ErrnoException).code).to.equal('ERR_STREAM_PREMATURE_CLOSE');
+    await waitFor(() => readdirSync(SANDBOX).every((name) => before.includes(name)));
+    expect(graph().items.has('partial.txt')).to.be.false;
+  });
+
+  it('writeStream fails with an IOFail when its source emits an error that is not an Error', async () => {
+    const source = new PassThrough();
+    const stream = await (await od()).writeStream('partial.txt', source);
+    const failed = once(stream, 'error');
+    source.emit('error', 'disk gone');
+    const [err] = await failed;
+    expect(err).to.be.instanceOf(IOFail);
     expect(graph().items.has('partial.txt')).to.be.false;
   });
 
