@@ -1,7 +1,7 @@
 import { expect } from 'chai';
 import 'mocha';
 
-import { GraphClient, encodeSharingUrl } from '../src/index.js';
+import { GraphClient, GraphError, encodeSharingUrl } from '../src/index.js';
 import { FakeGraphTokenSource, FakeGraphTransport } from '../src/testing/index.js';
 
 const BASE = 'https://graph.microsoft.com/v1.0';
@@ -39,15 +39,15 @@ describe('msgraph: GraphShares', () => {
   it('resolves a site list URL by host and path, then the list by its URL name', async () => {
     const s = setup();
     s.t.on('GET', `${BASE}/sites/contoso.sharepoint.com:/sites/Sales`, () => ({ json: { id: SITE_ID } }));
-    s.t.on('GET', `${BASE}/sites/${encodeURIComponent(SITE_ID)}/lists/Customer%20Leads`, () => ({ json: { id: 'l2', name: 'Customer Leads' } }));
-    expect(await s.shares.resolve('https://contoso.sharepoint.com/sites/Sales/Lists/Customer%20Leads/AllItems.aspx')).to.deep.eq({ kind: 'list', siteId: SITE_ID, listId: 'l2', name: 'Customer Leads' });
+    s.t.on('GET', `${BASE}/sites/${encodeURIComponent(SITE_ID)}/lists/Customer%20Leads`, () => ({ json: { id: 'l2', name: 'Customer Leads', webUrl: 'https://contoso.sharepoint.com/sites/Sales/Lists/Customer%20Leads' } }));
+    expect(await s.shares.resolve('https://contoso.sharepoint.com/sites/Sales/Lists/Customer%20Leads/AllItems.aspx')).to.deep.eq({ kind: 'list', siteId: SITE_ID, listId: 'l2', name: 'Customer Leads', webUrl: 'https://contoso.sharepoint.com/sites/Sales/Lists/Customer%20Leads' });
     expect(s.tokens.asked.every((a) => a[0] === 'Sites.Read.All')).to.eq(true);
   });
 
   it('resolves a personal (OneDrive) site list URL the same way', async () => {
     const s = setup();
     s.t.on('GET', `${BASE}/sites/contoso-my.sharepoint.com:/personal/jan_contoso_com`, () => ({ json: { id: SITE_ID } }));
-    s.t.on('GET', `${BASE}/sites/${encodeURIComponent(SITE_ID)}/lists/Tasks`, () => ({ json: { id: 'l3', name: 'Tasks' } }));
+    s.t.on('GET', `${BASE}/sites/${encodeURIComponent(SITE_ID)}/lists/Tasks`, () => ({ json: { id: 'l3', name: 'Tasks', webUrl: 'https://contoso-my.sharepoint.com/personal/jan_contoso_com/Lists/Tasks' } }));
     expect((await s.shares.resolve('https://contoso-my.sharepoint.com/personal/jan_contoso_com/Lists/Tasks/AllItems.aspx')).kind).to.eq('list');
   });
 
@@ -86,10 +86,10 @@ describe('msgraph: GraphShares refuses or re-checks what would resolve to anothe
     return 'nothing thrown';
   }
 
-  it('resolves a site URL to the site', async () => {
+  it('resolves the address of a site, its pages and its home page to the site', async () => {
     const s = setup();
     s.t.on('GET', `${BASE}/sites/contoso.sharepoint.com:/sites/Sales`, () => ({ json: { id: SITE_ID } }));
-    for (const url of [SALES, `${SALES}/`, `${SALES}/SitePages/Home.aspx`]) expect(await s.shares.resolve(url)).to.deep.eq({ kind: 'site', siteId: SITE_ID });
+    for (const url of [SALES, `${SALES}/`, `${SALES}/SitePages/Home.aspx`, `${SALES}/sitepages/Forms/ByAuthor.aspx`, `${SALES}/default.aspx`, 'https://contoso.sharepoint.com/Sites/Sales/Default.aspx?web=1']) expect(await s.shares.resolve(url), url).to.deep.eq({ kind: 'site', siteId: SITE_ID });
   });
 
   it('takes the list at the URL, not another list whose title is the URL name, and reads every page for it', async () => {
@@ -116,9 +116,9 @@ describe('msgraph: GraphShares refuses or re-checks what would resolve to anothe
     expect(await refusal(s.shares.resolve(`${SALES}/Lists/Leads`))).to.eq('GraphNotFound');
   });
 
-  it('refuses names that would leave their place in the Graph URL, other host forms and subsite lists before calling Graph', async () => {
+  it('refuses names that would leave their place in the Graph URL, and other host forms before calling Graph', async () => {
     const s = setup();
-    const urls = [`${SALES}%2F..%2FOther/Lists/Leads`, `${SALES}:/Lists/Leads`, `${SALES}%3A/Lists/Leads`, `${SALES}/Lists/a%2Fb`, `${SALES}/Lists/Leads%3A`, `${SALES}/Lists/%zz`, `${SALES}/Sub/Lists/Leads/AllItems.aspx`, 'https://user:secret@contoso.sharepoint.com/:x:/s/Finance/EbXyz123', 'https://contoso.sharepoint.com:8443/sites/Sales', 'https://contoso.sharepoint.com,a,b/sites/Sales', 'https://localhost/sites/Sales', 'https://contoso.sharepoint.com/Lists/Leads/AllItems.aspx'];
+    const urls = [`${SALES}%2F..%2FOther/Lists/Leads`, `${SALES}:/Lists/Leads`, `${SALES}%3A/Lists/Leads`, `${SALES}/Lists/a%2Fb`, `${SALES}/Lists/Leads%3A`, `${SALES}/Lists/%zz`, 'https://user:secret@contoso.sharepoint.com/:x:/s/Finance/EbXyz123', 'https://contoso.sharepoint.com:8443/sites/Sales', 'https://contoso.sharepoint.com,a,b/sites/Sales', 'https://localhost/sites/Sales', 'https://contoso.sharepoint.com/Lists/Leads/AllItems.aspx'];
     for (const url of urls) expect(await refusal(s.shares.resolve(url)), url).to.eq('InvalidArgument');
     expect(s.t.requests).to.have.length(0);
     expect(s.tokens.asked).to.have.length(0);
@@ -129,5 +129,72 @@ describe('msgraph: GraphShares refuses or re-checks what would resolve to anothe
     const url = 'https://contoso.sharepoint.com/:x:/s/Finance/EbXyz123';
     s.t.on('GET', `${BASE}/shares/${encodeSharingUrl(url)}/driveItem`, () => ({ json: { id: 'i1', name: 'Budget.xlsx' } }));
     expect(await s.shares.resolve(`  HTTPS://contoso.sharepoint.com\\:x:/s/Finance/EbXyz123\n`)).to.deep.eq({ kind: 'driveItem', driveId: '', item: { id: 'i1', name: 'Budget.xlsx' } });
+  });
+
+  it('does not trust a list found by title when Graph names no webUrl', async () => {
+    const s = setup();
+    s.t.on('GET', `${BASE}/sites/contoso.sharepoint.com:/sites/Sales`, () => ({ json: { id: SITE_ID } }));
+    s.t.on('GET', `${LISTS}/Leads`, () => ({ json: { id: 'other', name: 'Leads' } }));
+    s.t.on('GET', LISTS, () => ({ json: { value: [{ id: 'l5', name: 'Prospects', webUrl: `${SALES}/Lists/Leads` }] } }));
+    expect(await s.shares.resolve(`${SALES}/Lists/Leads`)).to.deep.eq({ kind: 'list', siteId: SITE_ID, listId: 'l5', name: 'Prospects', webUrl: `${SALES}/Lists/Leads` });
+    expect(new URL(s.t.requests[1].url).searchParams.get('$select')).to.eq('id,name,webUrl');
+
+    s.t.on('GET', LISTS, () => ({ json: { value: [] } }));
+    expect(await refusal(s.shares.resolve(`${SALES}/Lists/Leads`))).to.eq('GraphNotFound');
+  });
+
+  it('refuses a subsite, a library and any other path below a site, and says what to paste instead', async () => {
+    const s = setup();
+    const paths = ['Sub', 'Sub/default.aspx', 'Sub/SitePages/Home.aspx', 'Sub/Lists/Leads/AllItems.aspx', 'Sub/L%69sts/Leads', 'Shared%20Documents/Forms/AllItems.aspx', 'Shared%20Documents/Lists/a.docx', 'SitePages', 'Lists', '/Lists/Leads', '_layouts/15/viewlsts.aspx', 'default.aspx/x'];
+    for (const path of paths) {
+      const err = await s.shares.resolve(`${SALES}/${path}`).then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect((err as Error | null)?.name, path).to.eq('InvalidArgument');
+      expect((err as Error).message, path).to.contain('address of the site itself').and.contain('sharing link');
+    }
+    expect(s.t.requests).to.have.length(0);
+  });
+
+  it('compares names decoded and without case', async () => {
+    const s = setup();
+    s.t.on('GET', `${BASE}/sites/contoso.sharepoint.com:/sites/Sales`, () => ({ json: { id: SITE_ID } }));
+    s.t.on('GET', LISTS, () => ({ json: { value: [{ id: 'l6', name: 'City', webUrl: `${SALES}/Lists/Łódź` }] } }));
+    expect(await s.shares.resolve(`${SALES}/L%69sts/łódź/AllItems.aspx`)).to.include({ kind: 'list', listId: 'l6' });
+  });
+
+  it('stops at its page cap and follows only links of the lists of the site', async () => {
+    const s = setup();
+    s.t.on('GET', `${BASE}/sites/contoso.sharepoint.com:/sites/Sales`, () => ({ json: { id: SITE_ID } }));
+    s.t.on('GET', LISTS, (req) => (s.t.requests.length > 200 ? new Error('no cap') : { json: { value: [], '@odata.nextLink': req.url } }));
+    const err = await s.shares.resolve(`${SALES}/Lists/Leads`).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(err).to.be.instanceOf(GraphError);
+    expect((err as GraphError).details).to.deep.eq({ graph_code: 'listSearchIncomplete', graph_status: 500 });
+    expect(s.t.requests).to.have.length(52);
+
+    const other = setup();
+    other.t.on('GET', `${BASE}/sites/contoso.sharepoint.com:/sites/Sales`, () => ({ json: { id: SITE_ID } }));
+    other.t.on('GET', LISTS, () => ({ json: { value: [], '@odata.nextLink': `${BASE}/me/messages` } }));
+    expect(await refusal(other.shares.resolve(`${SALES}/Lists/Leads`))).to.eq('InvalidArgument');
+    expect(other.t.requests).to.have.length(3);
+  });
+
+  it('answers a site address that Graph calls a bad request as InvalidArgument, other failures unchanged', async () => {
+    const s = setup();
+    const site = `${BASE}/sites/files.example:/sites/Sales`;
+    s.t.on('GET', site, () => ({ status: 400, json: { error: { code: 'invalidRequest' } } }));
+    expect(await refusal(s.shares.resolve('https://files.example/sites/Sales'))).to.eq('InvalidArgument');
+    s.t.on('GET', site, () => ({ status: 500, json: { error: { code: 'generalException' } } }));
+    expect(await refusal(s.shares.resolve('https://files.example/sites/Sales'))).to.eq('GraphError');
+  });
+
+  it('counts the length of the URL it sends', async () => {
+    const s = setup();
+    expect(await refusal(s.shares.resolve(`https://contoso.sharepoint.com/:x:/s/${'ł'.repeat(400)}`))).to.eq('InvalidArgument');
+    expect(s.t.requests).to.have.length(0);
   });
 });
