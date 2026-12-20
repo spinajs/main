@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto';
-import { AUDIT_WIDTHS, DEFAULT_TRAIL, auditHash } from '@spinajs/audit';
+import { AUDIT_WIDTHS, AuditConfigError, DEFAULT_TRAIL, auditHash, hasHashSecret, trailConfig } from '@spinajs/audit';
 import type { AuditInput, AuditKind, AuditOutcome, AuditSubject, TrailConfig } from '@spinajs/audit';
+import { Configuration } from '@spinajs/configuration';
+import { DI } from '@spinajs/di';
+import type { IContainer } from '@spinajs/di';
 import { Forbidden } from '@spinajs/exceptions';
 import type { FsAccess, FsActionContext, FsTarget } from '@spinajs/fs';
 
@@ -54,6 +57,19 @@ const errorName = (error: unknown): string => (error instanceof Error ? error.co
 function subjectOf(provider: string, path: string, hashed: boolean): AuditSubject {
   const key = `${provider}:${hashed ? auditHash(path) : path}`;
   return { type: 'fs', id: key.length > AUDIT_WIDTHS.subject_id ? createHash('sha256').update(key).digest('hex') : key };
+}
+
+/** The subject the file events of `path` on `provider` are stored under, for `audit().trail(name).of()` and `forget()`. */
+export function fsAuditSubject(provider: string, path: string, container: IContainer = DI.RootContainer): AuditSubject {
+  const rule = fsAuditRules(container.get(Configuration)?.get<unknown>(['audit', 'fs'])).get(provider);
+  if (rule === undefined) throw new AuditConfigError(`audit-fs: provider ${JSON.stringify(provider)} is not listed in audit.fs.providers`);
+  const trail = trailConfig(rule.trail, container);
+  const form = fsPathForm(trail);
+  if (form === 'hidden') throw new AuditConfigError(`audit-fs: trail ${JSON.stringify(trail.name)} masks or omits data.path; its file events have no subject`);
+  if (form === 'hashed' && !hasHashSecret(container)) {
+    throw new AuditConfigError(`audit-fs: trail ${JSON.stringify(trail.name)} hashes data.path without audit.hashKey.secret; a key that is random per process cannot find the events`);
+  }
+  return subjectOf(provider, path, form === 'hashed');
 }
 
 export function fsAuditEvent(ctx: FsActionContext, target: FsTarget, access: readonly FsAccess[], outcome: AuditOutcome, form: FsPathForm, error?: unknown, ms?: number): AuditInput {
