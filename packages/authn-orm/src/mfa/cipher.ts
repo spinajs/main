@@ -127,6 +127,7 @@ export class CipherKeyRing {
 
 export function keyRingFrom(options: CipherKeyOptions | undefined, configPath: string): CipherKeyRing {
   if (typeof options?.secret !== 'string' || options.secret.length === 0) throw new InvalidOption(`${configPath}.secret is not set`);
+  if (options.previous !== undefined && !Array.isArray(options.previous)) throw new InvalidOption(`${configPath}.previous must be a list of keys`);
   const read = (value: string, at: string): MfaKey => {
     try {
       return mfaKeyFrom(value);

@@ -3,6 +3,7 @@ import { expect } from 'chai';
 import 'mocha';
 
 import { CipherKeyRing, keyRingFrom, mfaKeyFrom } from '../src/mfa/cipher.js';
+import type { CipherKeyOptions } from '../src/mfa/cipher.js';
 
 const K1 = '1'.repeat(64);
 const K2 = '2'.repeat(64);
@@ -51,7 +52,29 @@ describe('CipherKeyRing', () => {
   });
 
   it('is a class whose key material stays out of JSON', () => {
-    const ring = new CipherKeyRing(mfaKeyFrom(K1));
-    expect(JSON.stringify(ring)).not.to.contain('1111');
+    const ring = new CipherKeyRing(mfaKeyFrom(K1), [mfaKeyFrom(K2)]);
+    expect(JSON.parse(JSON.stringify(ring))).to.deep.eq({ keyIds: [mfaKeyFrom(K1).keyId, mfaKeyFrom(K2).keyId] });
+  });
+
+  it('refuses a previous that is not a list, naming the config path', () => {
+    // A config file or env overlay gives one string where a list belongs.
+    const options: CipherKeyOptions = JSON.parse(`{ "secret": "${K1}", "previous": "${K2}" }`);
+    expect(() => keyRingFrom(options, PATH)).to.throw(InvalidOption, `${PATH}.previous must be a list of keys`);
+  });
+
+  it('keeps the current key in charge when previous repeats it', () => {
+    const ring = keyRingFrom({ secret: K1, previous: [K2, K1] }, PATH);
+    const { enc, keyId } = ring.encrypt('user:alice', 'p', 'x');
+    expect(ring.current.keyId).to.eq(mfaKeyFrom(K1).keyId);
+    expect(keyId).to.eq(mfaKeyFrom(K1).keyId);
+    expect(ring.decrypt('user:alice', 'p', enc, keyId)).to.eq('x');
+  });
+
+  it('names authn.mfa.encryptionKey in the unknown-key message by default', () => {
+    const other = new CipherKeyRing(mfaKeyFrom(K2)).encrypt('user:alice', 'p', 'x');
+    expect(() => new CipherKeyRing(mfaKeyFrom(K1)).decrypt('user:alice', 'p', other.enc, other.keyId)).to.throw(
+      InvalidArgument,
+      'authn.mfa.encryptionKey.previous',
+    );
   });
 });

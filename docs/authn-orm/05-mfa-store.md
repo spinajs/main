@@ -157,7 +157,7 @@ The package also exports the AES-256-GCM cipher a step uses before it calls the 
 | Export | Meaning |
 | --- | --- |
 | `CipherKeyOptions` | `{ secret, previous? }`: the current key and the keys still accepted for reading, each in a form `mfaKeyFrom` reads. |
-| `keyRingFrom(options, configPath)` | The ring. A missing `secret` throws `InvalidOption` "`<configPath>.secret` is not set"; a malformed key throws `InvalidOption` naming `<configPath>.secret` or `<configPath>.previous[<i>]`, never the value. |
+| `keyRingFrom(options, configPath)` | The ring. A missing `secret` throws `InvalidOption` "`<configPath>.secret` is not set"; a malformed key throws `InvalidOption` naming `<configPath>.secret` or `<configPath>.previous[<i>]`, never the value; a `previous` that is not a list throws `InvalidOption` "`<configPath>.previous` must be a list of keys". |
 | `new CipherKeyRing(current, previous?, configPath?)` | The same from `MfaKey`s; `configPath` defaults to `authn.mfa.encryptionKey`. |
 | `ring.encrypt(identity, purpose, plain)` | `{ enc, keyId }`: `encryptMfaSecret` under the current key and that key's id. Store both. |
 | `ring.decrypt(identity, purpose, enc, keyId)` | The plain text. An unknown `keyId` throws `InvalidArgument` telling to add the key to `<configPath>.previous`; otherwise as `decryptMfaSecret`. |
