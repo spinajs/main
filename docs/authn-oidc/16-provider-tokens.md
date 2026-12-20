@@ -73,6 +73,8 @@ export default { authn: { oidc } };
 - **An admin consent proof asks for and captures nothing of `access`.** Leg 2 of an admin consent (`mode: 'admin-consent-proof'`) only proves an administrator's role. It asks for `openid profile` alone, ignores `extraScopes` and `consent`, and `complete()` leaves `capture.tokens` unset: those tokens are the administrator's, not the app user's.
 - **The provider decides what it grants.** `scope` in the captured set is the provider's answer. A provider that sends no `scope` grants what was asked for (RFC 6749 §5.1), and the set then has no `scope`.
 - **A malformed refresh token fails the login.** A `refresh_token` that is not a non-empty string of at most 16384 characters fails the token exchange. A malformed `expires_in` is left out. A string of digits counts as a number, since some providers send one.
+- **A generic `issuer` provider with `access` always asks for `offline_access`.** `access` has no member that changes the offline strategy, so an IdP that refuses the `offline_access` scope cannot take an `access` block.
+- **GitHub's `scope` is comma-separated.** GitHub answers `repo,gist` where RFC 6749 uses spaces, so a GitHub capture carries one `scope` entry, `'repo,gist'`. A comma is allowed inside a scope token, so the answer is not split on commas.
 - **Google issues a refresh token on the first consent only.** A later login answers none, so ask with `consent: true` when you need a new one.
 
 ## Related

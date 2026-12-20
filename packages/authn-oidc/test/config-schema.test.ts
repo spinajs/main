@@ -59,7 +59,7 @@ describe('authn.oidc through its own schema', function () {
     });
 
     it('fills every default of a provider, equal to the fixture the build tests use', async () => {
-      const raw = { providers: { corp: generic() }, redirects: { success: '/app' } };
+      const raw = { providers: { corp: generic(), m365: generic({ access: { scopes: ['Files.Read'] } }) }, redirects: { success: '/app' } };
       const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { oidc: raw } } });
       expect(configuration.get('authn.oidc')).to.deep.eq(withSchemaDefaults(raw));
       expect(configuration.get('authn.oidc.providers.corp.algorithms')).to.deep.eq([...OIDC_SIGNING_ALGORITHMS]);
@@ -298,6 +298,13 @@ describe('authn.oidc through its own schema', function () {
       for (const clockSkewSeconds of [undefined, Number.NaN, '30', 1e9, -1, 1.5]) {
         expect(() => buildOidcOptions(unchecked({ clockSkewSeconds }), 'production'), String(clockSkewSeconds)).to.throw(InvalidOption, 'authn.oidc.providers.corp.clockSkewSeconds');
       }
+    });
+
+    it('refuses access lists that are not lists, naming the key', () => {
+      for (const incrementalScopes of ['abc', 42]) {
+        expect(() => buildOidcOptions(unchecked({ access: { scopes: ['x'], incrementalScopes } }), 'production'), String(incrementalScopes)).to.throw(InvalidOption, 'authn.oidc.providers.corp.access.incrementalScopes');
+      }
+      expect(() => buildOidcOptions(unchecked({ access: { scopes: 'abc' } }), 'production')).to.throw(InvalidOption, 'authn.oidc.providers.corp.access.scopes');
     });
 
     it('turns a provider linking switch on only for true', () => {

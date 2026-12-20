@@ -171,6 +171,7 @@ function buildProvider(name: string, provider: ConfiguredProvider, env: string |
   if (subjectScope === 'tid' && !scopes.includes('profile')) fail(`${at}.scopes must include profile: the subject reads oid, which Entra sends only with it`);
 
   if (provider.access && !Array.isArray(provider.access.scopes)) fail(`${at}.access.scopes must be a list of scopes`);
+  if (provider.access?.incrementalScopes !== undefined && !Array.isArray(provider.access.incrementalScopes)) fail(`${at}.access.incrementalScopes must be a list of scopes`);
   const offline: OidcOfflineStrategy = preset?.offline ?? OFFLINE_ACCESS;
   const access: OidcAccessOptions | null = provider.access
     ? { scopes: [...provider.access.scopes], incrementalScopes: [...(provider.access.incrementalScopes ?? [])], offline }
@@ -178,7 +179,7 @@ function buildProvider(name: string, provider: ConfiguredProvider, env: string |
   // An Entra access token is for one resource, and a refresh asks for access.scopes with the scope it wants.
   if (access !== null && presetId === 'entra') {
     const resources = new Set([...access.scopes, ...access.incrementalScopes].map(entraResourceOf).filter((r): r is string => r !== null));
-    if (resources.size > 1) fail(`${at}.access names scopes of more than one resource (${[...resources].join(', ')}): an Entra access token is for one resource`);
+    if (resources.size > 1) fail(`${at}.access names scopes of more than one resource: an Entra access token is for one resource`);
   }
   const loginScopes = access === null ? scopes : [...new Set([...scopes, ...access.scopes, ...[offlineScopeOf(offline)].filter((x): x is string => x !== null)])];
 

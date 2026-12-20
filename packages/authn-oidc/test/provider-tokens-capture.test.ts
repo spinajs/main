@@ -7,6 +7,7 @@ import { OidcProvider } from '../src/provider.js';
 import type { OidcTokenCapture } from '../src/provider.js';
 import { offlineScopeOf } from '../src/contracts.js';
 import { entraResourceOf } from '../src/entra.js';
+import { CapturedTokenSet } from '../src/token/captured.js';
 import { sessionBindingOf } from '../src/flow/cookie.js';
 import { readOidcOptions } from './support/oidc-config.js';
 import { A, ORGS, issuerOf, orgIdp } from './support/entra-orgs.js';
@@ -64,6 +65,25 @@ describe('authn-oidc: provider access and token capture', () => {
     expect(inspect(capture, { depth: 5 })).not.to.contain(t.set.refreshToken!);
   });
 
+  it('a captured set keeps its tokens out of a spread, Object.entries, structuredClone and an own-property walk', () => {
+    const t = new CapturedTokenSet({ accessToken: 'secret-access', refreshToken: 'secret-refresh' }, 'user-1');
+    const leaks = (v: unknown) => JSON.stringify(v).includes('secret-');
+    expect(t.set.refreshToken).to.eq('secret-refresh');
+    expect({
+      spread: leaks({ ...t }),
+      entries: leaks(Object.entries(t)),
+      structuredClone: leaks(structuredClone({ tokens: t })),
+      ownProperties: leaks(Object.fromEntries(Object.getOwnPropertyNames(t).map((k) => [k, Reflect.get(t, k)]))),
+    }).to.deep.eq({ spread: false, entries: false, structuredClone: false, ownProperties: false });
+  });
+
+  it('google without access asks for no offline access', async () => {
+    const p = await providerWith(new FakeIdp('https://accounts.google.com'), { preset: 'google' });
+    const login = new URL((await p.begin({ redirectUri: REDIRECT, mode: 'login', now: new Date() })).location).searchParams;
+    expect(login.get('access_type')).to.eq(null);
+    expect(login.get('include_granted_scopes')).to.eq(null);
+  });
+
   it('google asks for access_type=offline and include_granted_scopes, and prompt=consent only when told', async () => {
     const idp = new FakeIdp('https://accounts.google.com');
     const p = await providerWith(idp, { preset: 'google', access: { scopes: ['https://www.googleapis.com/auth/drive.file'] } });
@@ -81,7 +101,10 @@ describe('authn-oidc: provider access and token capture', () => {
 
   it('an entra provider refuses access scopes of two resources, and takes Graph scopes in both spellings', () => {
     const entra = (access: Record<string, unknown>) => readOidcOptions({ providers: { corp: { preset: 'entra', tenant: '8f1d0000-0000-4000-8000-000000000001', clientId: 'c', clientSecret: { secret: 's' }, access } } }, 'production');
-    expect(() => entra({ scopes: ['Files.ReadWrite', 'api://8f1d0000-0000-4000-8000-0000000000aa/orders.read'] })).to.throw(/more than one resource/);
+    expect(() => entra({ scopes: ['Files.ReadWrite', 'api://8f1d0000-0000-4000-8000-0000000000aa/orders.read'] }))
+      .to.throw(/more than one resource/)
+      .with.property('message')
+      .that.does.not.contain('api://');
     expect(() => entra({ scopes: ['Files.ReadWrite'], incrementalScopes: ['https://outlook.office.com/IMAP.AccessAsUser.All'] })).to.throw(/more than one resource/);
     expect(entra({ scopes: ['Files.ReadWrite', 'https://graph.microsoft.com/Mail.Send'], incrementalScopes: ['Sites.Read.All'] }).providers.get('corp')!.access!.scopes).to.have.length(2);
   });
