@@ -35,11 +35,18 @@ export interface CalendarEvent {
 }
 
 /** An offset could contradict `timeZone`, and Graph does not document which of the two wins. */
-function checkTime(time: EventTime): void {
-  if (typeof time?.dateTime !== 'string' || !LOCAL_TIME.test(time.dateTime) || Number.isNaN(Date.parse(`${time.dateTime}Z`))) {
+function checkedTime(time: EventTime): EventTime {
+  if (typeof time?.dateTime !== 'string' || !LOCAL_TIME.test(time.dateTime) || !isOnCalendar(time.dateTime)) {
     throw new InvalidArgument('msgraph: an event time needs a local dateTime such as 2026-12-21T10:00:00, without Z or an offset');
   }
   if (typeof time.timeZone !== 'string' || time.timeZone.trim() === '') throw new InvalidArgument('msgraph: an event time needs a timeZone');
+  return { dateTime: time.dateTime, timeZone: time.timeZone };
+}
+
+/** Date.parse rolls 02-30 and 24:00 over into the next day, so the minutes are compared. */
+function isOnCalendar(dateTime: string): boolean {
+  const at = Date.parse(`${dateTime}Z`);
+  return !Number.isNaN(at) && new Date(at).toISOString().slice(0, 16) === dateTime.slice(0, 16);
 }
 
 export class GraphCalendar {
@@ -61,9 +68,10 @@ export class GraphCalendar {
   }
 
   public async create(e: NewEvent): Promise<CalendarEvent> {
-    checkTime(e.start);
-    checkTime(e.end);
-    if (e.attendees) checkedAddresses(e.attendees, 0);
+    const start = checkedTime(e.start);
+    const end = checkedTime(e.end);
+    const attendees = e.attendees ?? null;
+    if (attendees !== null) checkedAddresses(attendees, 0);
     const body = e.body ? checkedBody(e.body) : undefined;
     return this.c.json<CalendarEvent>({
       method: 'POST',
@@ -71,11 +79,11 @@ export class GraphCalendar {
       scopes: GRAPH_SCOPES.calendarWrite,
       json: {
         subject: e.subject,
-        start: e.start,
-        end: e.end,
+        start,
+        end,
         ...(body ? { body } : {}),
         ...(e.location ? { location: { displayName: e.location } } : {}),
-        ...(e.attendees ? { attendees: e.attendees.map((address) => ({ emailAddress: { address }, type: 'required' })) } : {}),
+        ...(attendees !== null ? { attendees: attendees.map((address) => ({ emailAddress: { address }, type: 'required' })) } : {}),
       },
     });
   }

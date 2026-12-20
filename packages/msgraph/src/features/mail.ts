@@ -31,7 +31,7 @@ export function checkedBody(body: MailBody): MailBody {
 }
 
 export function checkedAddresses(all: readonly string[], min = 1): void {
-  if (all.length < min || all.length > RECIPIENTS_MAX || !all.every((a) => typeof a === 'string' && ADDRESS.test(a))) {
+  if (!Array.isArray(all) || all.length < min || all.length > RECIPIENTS_MAX || !all.every((a) => typeof a === 'string' && ADDRESS.test(a))) {
     throw new InvalidArgument(`msgraph: ${min} to ${RECIPIENTS_MAX} valid addresses are needed`);
   }
 }
@@ -40,8 +40,11 @@ export class GraphMail {
   constructor(protected readonly c: GraphClient) {}
 
   public async send(m: OutgoingMail): Promise<void> {
+    const lists = [m.to, m.cc ?? [], m.bcc ?? []];
+    if (!lists.every((list) => Array.isArray(list))) throw new InvalidArgument('msgraph: to, cc and bcc are arrays of addresses');
     if (m.to.length === 0) throw new InvalidArgument('msgraph: a mail needs at least one recipient in to');
-    checkedAddresses([...m.to, ...(m.cc ?? []), ...(m.bcc ?? [])]);
+    checkedAddresses(lists.flat());
+    if (typeof m.subject !== 'string') throw new InvalidArgument('msgraph: a mail needs a subject');
     await this.c.send({
       method: 'POST',
       path: '/me/sendMail',

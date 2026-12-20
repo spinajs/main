@@ -116,7 +116,7 @@ describe('msgraph: mail and calendar', () => {
     const t = new FakeGraphTransport();
     const cal = new GraphClient({ transport: t, tokens: new FakeGraphTokenSource() }).calendar;
     const good = { dateTime: '2026-12-21T10:00:00', timeZone: 'Europe/Warsaw' };
-    const bad = ['2026-12-21T10:00:00Z', '2026-12-21T10:00:00+01:00', '2026-12-21T10:00:00-0800', '2026-12-21', '10:00', '2026-13-41T10:00:00', 'tomorrow', ''].map((dateTime) => ({ dateTime, timeZone: 'UTC' }));
+    const bad = ['2026-12-21T10:00:00Z', '2026-12-21T10:00:00+01:00', '2026-12-21T10:00:00-0800', '2026-12-21', '10:00', '2026-13-41T10:00:00', '2026-02-30T10:00:00', '2026-04-31T10:00:00', '2025-02-29T10:00', '2026-12-21T24:00:00', 'tomorrow', ''].map((dateTime) => ({ dateTime, timeZone: 'UTC' }));
     for (const time of [...bad, { ...good, timeZone: '' }, { ...good, timeZone: ' ' }]) {
       expect((await rejection(cal.create({ subject: 's', start: time, end: good }))).name, `start ${JSON.stringify(time)}`).to.eq('InvalidArgument');
       expect((await rejection(cal.create({ subject: 's', start: good, end: time }))).name, `end ${JSON.stringify(time)}`).to.eq('InvalidArgument');
@@ -129,10 +129,36 @@ describe('msgraph: mail and calendar', () => {
 
   it('sends a local time with or without seconds and fractions, with a Windows or an IANA zone, as given', async () => {
     const t = new FakeGraphTransport().on('POST', `${BASE}/me/events`, () => ({ status: 201, json: { id: 'e3' } }));
-    const start = { dateTime: '2026-12-21T10:00', timeZone: 'Central European Standard Time' };
-    const end = { dateTime: '2026-12-21T11:00:00.0000000', timeZone: 'Europe/Warsaw' };
+    const start = { dateTime: '2028-02-29T00:00', timeZone: 'Central European Standard Time' };
+    const end = { dateTime: '2028-02-29T23:59:59.9999999', timeZone: 'Europe/Warsaw' };
     await new GraphClient({ transport: t, tokens: new FakeGraphTokenSource() }).calendar.create({ subject: 's', start, end });
     expect(t.jsonOf(0)).to.deep.eq({ subject: 's', start, end });
+  });
+
+  it('sends only dateTime and timeZone of an event time', async () => {
+    const t = new FakeGraphTransport().on('POST', `${BASE}/me/events`, () => ({ status: 201, json: { id: 'e4' } }));
+    const start = { dateTime: '2026-12-21T10:00:00', timeZone: 'UTC' };
+    const end = { dateTime: '2026-12-21T11:00:00', timeZone: 'UTC' };
+    const event = { subject: 's', start: { ...start, extra: 1 }, end: { ...end, extra: 1 } };
+    await new GraphClient({ transport: t, tokens: new FakeGraphTokenSource() }).calendar.create(event);
+    expect(t.jsonOf(0)).to.deep.eq({ subject: 's', start, end });
+  });
+
+  it('refuses address lists that are not arrays and a mail without a subject', async () => {
+    const t = new FakeGraphTransport();
+    const c = new GraphClient({ transport: t, tokens: new FakeGraphTokenSource() });
+    const body = { contentType: 'text', content: 'c' };
+    const to = ['a@contoso.com'];
+    for (const mail of [{ subject: 's', body }, { to: 'a@contoso.com', subject: 's', body }, { to: null, subject: 's', body }, { to, cc: 5, subject: 's', body }, { to, bcc: { length: 0 }, subject: 's', body }, { to, body }, { to, subject: 5, body }]) {
+      const untyped: OutgoingMail = JSON.parse(JSON.stringify(mail));
+      expect((await rejection(c.mail.send(untyped))).name, JSON.stringify(mail)).to.eq('InvalidArgument');
+    }
+    const time = { dateTime: '2026-12-21T10:00:00', timeZone: 'UTC' };
+    for (const attendees of ['a@contoso.com', '', 5, 0, { length: 0 }]) {
+      const untyped: NewEvent = JSON.parse(JSON.stringify({ subject: 's', start: time, end: time, attendees }));
+      expect((await rejection(c.calendar.create(untyped))).name, JSON.stringify(attendees)).to.eq('InvalidArgument');
+    }
+    expect(t.requests).to.have.length(0);
   });
 
   describe('next link of the calendar view', () => {
