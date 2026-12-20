@@ -3,12 +3,12 @@ import { DateTime } from 'luxon';
 import _ from 'lodash';
 import { DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
-import { createQuery, DeleteQueryBuilder, InsertQueryBuilder, UpdateQueryBuilder } from './builders.js';
+import { createQuery, DeleteQueryBuilder, InsertQueryBuilder, RawQuery, UpdateQueryBuilder } from './builders.js';
 import type { QueryBuilder } from './builders.js';
 import { columnToDb, hydratedKey } from './column-values.js';
 import { extractModelDescriptor } from './descriptor.js';
 import { junctionRow, settleJunction } from './junction-rows.js';
-import { rowHooks } from './model-hook-runner.js';
+import { rowHooks, settleUpdate } from './model-hook-runner.js';
 import { modelDriver } from './model-driver.js';
 import type { OrmDriver } from './driver.js';
 import { ORM_CONNECTION } from './tokens.js';
@@ -18,6 +18,7 @@ import type { ISaveOptions, ISaveResult } from './interfaces.js';
 import type { ModelBase } from './model.js';
 import { assertAssignedKeys, generateClientSideKeys, pkColumns, pkGeneration, setPkValue, whereAnyPk, wherePk } from './primary-keys.js';
 import { assertUpdateKey, insertValues, missingKeyColumns, updateValues } from './relation-keys.js';
+import { quoterOf } from './quoting.js';
 import type { ISortedPlan } from './subject-sorter.js';
 import { settleVersion, startVersion, versionLock, whereVersion, withVersion } from './versioning.js';
 import type { IJunctionDelta, IOrphanDelta, IPendingForeignKey, Subject } from './subject.js';
@@ -149,38 +150,37 @@ export class SubjectExecutor {
       assertUpdateKey(subject.Descriptor, subject.Model);
 
       const hooks = rowHooks('update', 'unit-of-work', this.driverOf(subject.Model.constructor), [subject.Model]);
-      let heldChange = false;
+      let heldChange: string | undefined;
       if (hooks !== undefined) {
         await hooks.before();
         const held = hooks.heldColumns(subject.Model);
-        heldChange = held.size > 0;
+        [heldChange] = held;
         // A column a hook changed is written too.
         payload = this.updatePayload(subject, held);
       }
 
       const lock = versionLock(subject.Model);
-      const heldOnly = payload !== null && subject.ChangedColumns.length === 0;
-      const values = payload === null || heldOnly ? {} : withVersion(lock, payload);
-      if (Object.keys(values).length !== 0) {
+      const values = payload === null ? {} : withVersion(lock, payload);
+      const empty = Object.keys(values).length === 0;
+      if (!empty || heldChange !== undefined) {
         const { query } = this.query(subject.Model.constructor, UpdateQueryBuilder);
+        // A statement that changes nothing still asks the query middlewares whether the caller may write this row.
+        const kept = empty ? heldChange : undefined;
+        if (kept !== undefined) {
+          Reflect.set(values, kept, RawQuery.create(quoterOf(query).quote(kept)));
+        }
         query.Context.instanceWrite = true;
         const update = query.update(values);
-        query.Context.writeHints = modelWriteHints(subject.Model, subject.ChangedColumns);
+        query.Context.writeHints = modelWriteHints(subject.Model, kept === undefined ? subject.ChangedColumns : []);
         wherePk(update, subject.Descriptor, subject.Model.PrimaryKeyValue);
         whereVersion(lock, update);
-        settleVersion(lock, await update, subject.Model);
+        const updateResult = await update;
+        settleVersion(lock, updateResult, subject.Model);
 
-        subject.Model.takeSnapshot();
-
-        result.Updated += 1;
-      } else if (heldOnly) {
-        // Only held columns changed: the hooks that hold them write them.
-        subject.Model.takeSnapshot();
-        result.Updated += 1;
-      } else if (heldChange) {
-        // What is left is a relation key no statement writes: it stays a change.
-        hooks?.settleHeld(subject.Model);
-        result.Updated += 1;
+        const written = settleUpdate(hooks, subject.Model, updateResult, kept !== undefined && subject.ChangedColumns.length !== 0);
+        if (written || heldChange === undefined) {
+          result.Updated += 1;
+        }
       }
 
       await hooks?.after();
@@ -227,7 +227,7 @@ export class SubjectExecutor {
 
     subject.ChangedColumns = changed;
 
-    return updateValues(subject.Model, changed);
+    return changed.length === 0 ? {} : updateValues(subject.Model, changed);
   }
 
   /**

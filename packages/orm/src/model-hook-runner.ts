@@ -82,6 +82,12 @@ export class RowHooks {
   /** What the snapshot of each instance held for its changed held columns before the write. */
   private readonly heldBaselines = new Map<ModelBase, ReadonlyMap<string, unknown>>();
 
+  /** The hooks that named a held column of each instance. */
+  private readonly holders = new Map<ModelBase, ReadonlySet<ModelHook>>();
+
+  /** The instances whose statement wrote no row. */
+  private readonly unwritten = new Set<ModelBase>();
+
   constructor(
     private readonly operation: ModelRowOperation,
     private readonly rows: readonly HookedRow[],
@@ -97,21 +103,22 @@ export class RowHooks {
     try {
       await this.run(EVENTS[this.operation][1]);
     } catch (err) {
-      this.restoreHeld();
+      for (const instance of this.heldBaselines.keys()) this.restoreHeld(instance);
       throw err;
     }
   }
 
-  /** The changed columns the hooks of `instance` hold out of its row statement. Ask before the write takes its snapshot. */
+  /** The changed columns the hooks of `instance` hold out of its row statement, without its key and version. Ask before the write takes its snapshot. */
   public heldColumns(instance: ModelBase): ReadonlySet<string> {
     const named = this.namedColumns(instance);
     if (named.size === 0) return named;
 
     const baseline = instance.Snapshot?.Columns;
+    const unheld = new Set([...(instance.ModelDescriptor?.PrimaryKey ?? []), instance.ModelDescriptor?.VersionColumn]);
     const changed = instance
       .changeSet()
       .map((c) => c.Column)
-      .filter((column) => named.has(column));
+      .filter((column) => named.has(column) && !unheld.has(column));
     // A default of a model never loaded is no change the caller made: a retry must not store it.
     const defaulted = new Set(baseline === undefined ? instance.defaultedColumns() : []);
     this.heldBaselines.set(instance, new Map(changed.filter((column) => !defaulted.has(column)).map((column) => [column, baseline?.get(column)])));
@@ -119,7 +126,7 @@ export class RowHooks {
     return new Set(changed);
   }
 
-  /** The held columns of `instance` count as stored although its row got no statement; another unwritten change stays one. */
+  /** Only the held columns of `instance` count as stored: another change its statement did not write stays one. */
   public settleHeld(instance: ModelBase): void {
     for (const column of this.heldBaselines.get(instance)?.keys() ?? []) {
       const converter = instance.ModelDescriptor?.Columns.find((c) => c.Name === column)?.Converter;
@@ -127,22 +134,40 @@ export class RowHooks {
     }
   }
 
-  // The row is written and its snapshot taken, but a hook may not have stored its column: it stays a change, so a retry stores it.
-  private restoreHeld(): void {
-    for (const [instance, baseline] of this.heldBaselines) {
-      for (const [column, value] of baseline) instance.Snapshot?.Columns.set(column, value);
-    }
+  /**
+   * Whether the statement of `instance` wrote its row. When it did not (no such row, or a tenancy or authorization
+   * scope left it out), the hooks that hold a column of it do not run after the write and the held columns stay changes.
+   */
+  public confirmHeld(instance: ModelBase, result: unknown): boolean {
+    // not sql-helpers' rowsAffected: that module imports the builders, and this one is imported by model.ts
+    const affected = (result as { RowsAffected?: unknown } | null | undefined)?.RowsAffected;
+    if (typeof affected === 'number' && affected > 0) return true;
+
+    this.unwritten.add(instance);
+    this.restoreHeld(instance);
+    return false;
+  }
+
+  // The snapshot is taken, but no hook stored the column for sure: it stays a change, so a retry stores it.
+  private restoreHeld(instance: ModelBase): void {
+    for (const [column, value] of this.heldBaselines.get(instance) ?? []) instance.Snapshot?.Columns.set(column, value);
   }
 
   private namedColumns(instance: ModelBase): ReadonlySet<string> {
     const held = new Set<string>();
+    const holders = new Set<ModelHook>();
     for (const row of this.rows) {
       if (row.target.instance !== instance) continue;
       const ctx: ModelRowContext = { ...row.target, event: 'beforeUpdate' };
       for (const participant of row.participants) {
-        for (const column of participant.hook?.heldColumns?.(ctx) ?? []) held.add(column);
+        if (participant.hook === undefined) continue;
+        for (const column of participant.hook.heldColumns?.(ctx) ?? []) {
+          held.add(column);
+          holders.add(participant.hook);
+        }
       }
     }
+    this.holders.set(instance, holders);
     return held;
   }
 
@@ -150,7 +175,11 @@ export class RowHooks {
   private async run(event: ModelRowEvent): Promise<void> {
     for (const row of this.rows) {
       const ctx: ModelRowContext = { ...row.target, event };
-      for (const participant of row.participants) await call(participant, event, ctx);
+      const skipped = event === 'afterUpdate' && this.unwritten.has(ctx.instance) ? this.holders.get(ctx.instance) : undefined;
+      for (const participant of row.participants) {
+        if (participant.hook !== undefined && skipped?.has(participant.hook)) continue;
+        await call(participant, event, ctx);
+      }
     }
   }
 }
@@ -185,6 +214,16 @@ export async function withRowHooks<R>(hooks: RowHooks | undefined, driver: OrmDr
   };
   // Never a savepoint: inside the caller's transaction the hooks share it as it is.
   return hooks.transactional && driver.Transactions.Current === undefined ? await driver.transaction(run) : await run();
+}
+
+/**
+ * The baseline of `instance` after its UPDATE, and whether that wrote the row as far as held columns need to know.
+ * `unwritten` says the statement left out a change that is not held: a relation key set to undefined stays one.
+ */
+export function settleUpdate(hooks: RowHooks | undefined, instance: ModelBase, result: unknown, unwritten: boolean): boolean {
+  if (unwritten) hooks?.settleHeld(instance);
+  else instance.takeSnapshot();
+  return hooks?.confirmHeld(instance, result) ?? true;
 }
 
 const BULK_EVENTS: readonly ModelHookEvent[] = ['beforeBulk', 'afterBulk'];

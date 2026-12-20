@@ -1,6 +1,6 @@
 import { DI } from '@spinajs/di';
-import { AfterUpdate, Archived, BelongsTo, Connection, Model, ModelBase, ModelHook, ModelHooks, Primary, QueryContext, UpdatedAt, Version } from '@spinajs/orm';
-import type { ModelRowContext, SingleRelation } from '@spinajs/orm';
+import { AfterUpdate, Archived, BelongsTo, Connection, Model, ModelBase, ModelHook, ModelHooks, OptimisticLockError, Primary, QueryContext, QueryMiddleware, UpdatedAt, UpdateQueryBuilder, Version } from '@spinajs/orm';
+import type { ModelRowContext, QueryBuilder, SingleRelation } from '@spinajs/orm';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { DateTime } from 'luxon';
@@ -21,6 +21,26 @@ const FAIL: { in?: 'store' | 'app hook' } = {};
 
 function failIn(place: 'store' | 'app hook'): void {
   if (FAIL.in === place) throw new Error(`refused in ${place}`);
+}
+
+/** The row every UPDATE is narrowed to while `id` is set, as a tenancy or authorization middleware narrows it. */
+const SCOPE: { id?: number; asked: number } = { asked: 0 };
+
+class NarrowsUpdates extends QueryMiddleware {
+  public afterQueryCreation(query: QueryBuilder): void {
+    if (SCOPE.id === undefined || !(query instanceof UpdateQueryBuilder)) return;
+    SCOPE.asked++;
+    query.where('Id', SCOPE.id);
+  }
+}
+
+/** The update hooks that ran and hold no column. */
+const OTHERS: string[] = [];
+
+class WatchesUpdates extends ModelHook {
+  public afterUpdate(ctx: ModelRowContext): void {
+    OTHERS.push(`hook of ${String(ctx.instance.PrimaryKeyValue)}`);
+  }
 }
 
 /** Stores a changed `Note` elsewhere: here in `SAVED`. */
@@ -46,7 +66,7 @@ class NoteStore extends ModelHook {
   }
 }
 
-@ModelHooks(NoteStore)
+@ModelHooks(NoteStore, WatchesUpdates)
 @Connection('sqlite')
 @Model('held_item')
 class HeldItem extends ModelBase<HeldItem> {
@@ -59,6 +79,7 @@ class HeldItem extends ModelBase<HeldItem> {
 
   @AfterUpdate()
   public check(): void {
+    OTHERS.push('method');
     failIn('app hook');
   }
 }
@@ -112,6 +133,57 @@ class HeldVersioned extends ModelBase<HeldVersioned> {
   }
 }
 
+@ModelHooks(NoteStore)
+@Connection('sqlite')
+@Model('scoped_plain')
+class ScopedPlain extends ModelBase<ScopedPlain> {
+  @Primary()
+  public Id: number;
+
+  public Sku: string;
+
+  public Note: string | null;
+
+  @Archived()
+  public ArchivedAt: DateTime;
+}
+
+@ModelHooks(NoteStore)
+@Connection('sqlite')
+@Model('scoped_versioned')
+class ScopedVersioned extends ModelBase<ScopedVersioned> {
+  @Primary()
+  public Id: number;
+
+  public Sku: string;
+
+  public Note: string | null;
+
+  @Archived()
+  public ArchivedAt: DateTime;
+
+  @Version()
+  public Ver: number;
+}
+
+@ModelHooks(NoteStore)
+@Connection('sqlite')
+@Model('scoped_stamped')
+class ScopedStamped extends ModelBase<ScopedStamped> {
+  @Primary()
+  public Id: number;
+
+  public Sku: string;
+
+  public Note: string | null;
+
+  @Archived()
+  public ArchivedAt: DateTime;
+
+  @UpdatedAt()
+  public UpdatedAt: DateTime;
+}
+
 function connection(): SqliteOrmDriver {
   const driver = db().Connections.get('sqlite');
   if (!(driver instanceof SqliteOrmDriver)) {
@@ -135,30 +207,41 @@ describe('ModelHook.heldColumns()', function () {
   this.timeout(30000);
 
   before(async () => {
+    DI.register(NarrowsUpdates).as(QueryMiddleware);
     registerUowConnection();
     await bootUow();
     await connection().executeOnDb('CREATE TABLE held_item (Id INTEGER PRIMARY KEY, Sku TEXT, Note TEXT)', [], QueryContext.Schema);
     await connection().executeOnDb('CREATE TABLE held_stamped (Id INTEGER PRIMARY KEY, Note TEXT, UpdatedAt TEXT)', [], QueryContext.Schema);
     await connection().executeOnDb('CREATE TABLE held_versioned (Id INTEGER PRIMARY KEY, Note TEXT, Ver INTEGER NOT NULL, ArchivedAt TEXT)', [], QueryContext.Schema);
     await connection().executeOnDb('CREATE TABLE held_owned (Id INTEGER PRIMARY KEY, Note TEXT, owner_id INTEGER)', [], QueryContext.Schema);
+    await connection().executeOnDb('CREATE TABLE scoped_plain (Id INTEGER PRIMARY KEY, Sku TEXT, Note TEXT, ArchivedAt TEXT)', [], QueryContext.Schema);
+    await connection().executeOnDb('CREATE TABLE scoped_versioned (Id INTEGER PRIMARY KEY, Sku TEXT, Note TEXT, ArchivedAt TEXT, Ver INTEGER NOT NULL)', [], QueryContext.Schema);
+    await connection().executeOnDb('CREATE TABLE scoped_stamped (Id INTEGER PRIMARY KEY, Sku TEXT, Note TEXT, ArchivedAt TEXT, UpdatedAt TEXT)', [], QueryContext.Schema);
     await db().reloadTableInfo();
   });
 
   beforeEach(async () => {
-    for (const table of ['held_item', 'held_stamped', 'held_versioned', 'held_owned']) {
+    for (const table of ['held_item', 'held_stamped', 'held_versioned', 'held_owned', 'scoped_plain', 'scoped_versioned', 'scoped_stamped']) {
       await connection().executeOnDb(`DELETE FROM ${table}`, [], QueryContext.Delete);
     }
     await connection().executeOnDb("INSERT INTO held_item VALUES (1, 'a', 'stored')", [], QueryContext.Insert);
     await connection().executeOnDb("INSERT INTO held_stamped VALUES (1, 'stored', '2020-01-01T00:00:00.000Z')", [], QueryContext.Insert);
     await connection().executeOnDb("INSERT INTO held_versioned VALUES (1, 'stored', 1, NULL)", [], QueryContext.Insert);
     await connection().executeOnDb("INSERT INTO held_owned VALUES (1, 'stored', 1)", [], QueryContext.Insert);
+    await connection().executeOnDb("INSERT INTO scoped_plain VALUES (1, 'a', 'stored', NULL)", [], QueryContext.Insert);
+    await connection().executeOnDb("INSERT INTO scoped_versioned VALUES (1, 'a', 'stored', NULL, 1)", [], QueryContext.Insert);
+    await connection().executeOnDb("INSERT INTO scoped_stamped VALUES (1, 'a', 'stored', NULL, '2020-01-01T00:00:00.000Z')", [], QueryContext.Insert);
     SAVED.length = 0;
+    OTHERS.length = 0;
     FAIL.in = undefined;
+    SCOPE.id = undefined;
+    SCOPE.asked = 0;
     CALLS.before = 0;
     CALLS.after = 0;
   });
 
   after(() => {
+    SCOPE.id = undefined;
     DI.clearCache();
   });
 
@@ -176,16 +259,17 @@ describe('ModelHook.heldColumns()', function () {
     expect(item.IsDirty).to.eq(false);
   });
 
-  it('sends no UPDATE for a held-only change, runs the hooks once and resolves RowsAffected 1', async () => {
+  it('sends an UPDATE that changes nothing for a held-only change and runs the hooks once', async () => {
     const item = await HeldItem.where('Id', 1).first();
     item.Note = 'kept elsewhere';
 
     let result: unknown;
     const updates = await updatesOf('held_item', async () => (result = await item.update()));
 
-    expect(updates).to.deep.equal([]);
+    expect(updates).to.deep.equal(['UPDATE `held_item` SET `Note` = `Note` WHERE `Id` = ?']);
+    expect(await rows('held_item')).to.deep.equal([{ Id: 1, Sku: 'a', Note: 'stored' }]);
     expect(CALLS).to.deep.equal({ before: 1, after: 1 });
-    expect(result).to.deep.equal({ RowsAffected: 1, LastInsertId: 0 });
+    expect(result).to.deep.include({ RowsAffected: 1 });
     expect(item.IsDirty).to.eq(false);
   });
 
@@ -227,27 +311,28 @@ describe('ModelHook.heldColumns()', function () {
     expect(item.IsDirty).to.eq(false);
   });
 
-  it('save() sends no UPDATE for a held-only change and counts the row as updated', async () => {
+  it('save() sends an UPDATE that changes nothing for a held-only change and counts the row as updated', async () => {
     const item = await HeldItem.where('Id', 1).first();
     item.Note = 'kept elsewhere';
 
     let updated = 0;
     const updates = await updatesOf('held_item', async () => (updated = (await item.save()).Updated));
 
-    expect(updates).to.deep.equal([]);
+    expect(updates).to.deep.equal(['UPDATE `held_item` SET `Note` = `Note` WHERE `Id` = ?']);
     expect(updated).to.eq(1);
     expect(CALLS).to.deep.equal({ before: 1, after: 1 });
     expect(item.IsDirty).to.eq(false);
   });
 
   for (const write of ['update', 'save'] as const) {
-    it(`${write}() of a held-only change does not move @Version`, async () => {
+    it(`${write}() of a held-only change moves @Version alone`, async () => {
       const item = await HeldVersioned.where('Id', 1).first();
       item.Note = 'kept elsewhere';
 
       // eslint-disable-next-line security/detect-object-injection
-      expect(await updatesOf('held_versioned', () => item[write]())).to.deep.equal([]);
-      expect(item.Ver).to.eq(1);
+      expect(await updatesOf('held_versioned', () => item[write]())).to.deep.equal(['UPDATE `held_versioned` SET `Ver` = ? WHERE `Id` = ? AND `Ver` = ?']);
+      expect(item.Ver).to.eq(2);
+      expect(await rows('held_versioned')).to.deep.equal([{ Id: 1, Note: 'stored', Ver: 2, ArchivedAt: null }]);
     });
   }
 
@@ -269,11 +354,11 @@ describe('ModelHook.heldColumns()', function () {
       item.owner_id = undefined;
 
       const updates = await updatesOf('held_owned', async () => {
-        if (write === 'update') expect(await item.update()).to.deep.equal({ RowsAffected: 1, LastInsertId: 0 });
+        if (write === 'update') expect(await item.update()).to.deep.include({ RowsAffected: 1 });
         else expect((await item.save()).Updated).to.eq(1);
       });
 
-      expect(updates).to.deep.equal([]);
+      expect(updates).to.deep.equal(['UPDATE `held_owned` SET `Note` = `Note` WHERE `Id` = ?']);
       expect(SAVED).to.deep.equal([{ Id: 1, Note: 'kept elsewhere' }]);
       expect(item.changeSet().map((c) => c.Column)).to.deep.equal(['owner_id']);
     });
@@ -326,6 +411,138 @@ describe('ModelHook.heldColumns()', function () {
         expect(item.changeSet()).to.deep.equal([{ Column: 'Note', OldValue: 'stored', NewValue: 'kept elsewhere' }]);
         expect(await rows('held_item')).to.deep.equal([{ Id: 1, Sku: 'b', Note: 'stored' }]);
       });
+    });
+  }
+
+  describe('when a middleware narrows the UPDATE', () => {
+    /** Runs the write; a versioned model answers a row it may not write with an error. */
+    async function affected(item: ScopedPlain | ScopedVersioned | ScopedStamped, write: 'update' | 'save' | 'archive'): Promise<number | string> {
+      try {
+        if (write === 'save') return (await item.save()).Updated;
+        return (write === 'update' ? await item.update() : await item.archive()).RowsAffected;
+      } catch (err) {
+        return err instanceof OptimisticLockError ? 'OptimisticLockError' : String(err);
+      }
+    }
+
+    for (const model of [ScopedPlain, ScopedVersioned, ScopedStamped]) {
+      for (const write of ['update', 'save', 'archive'] as const) {
+        for (const mixed of [false, true]) {
+          const load = async (): Promise<ScopedPlain | ScopedVersioned | ScopedStamped> => {
+            const item: ScopedPlain | ScopedVersioned | ScopedStamped = model === ScopedPlain ? await ScopedPlain.where('Id', 1).first() : model === ScopedVersioned ? await ScopedVersioned.where('Id', 1).first() : await ScopedStamped.where('Id', 1).first();
+            item.Note = 'kept elsewhere';
+            if (mixed) item.Sku = 'b';
+            return item;
+          };
+          const change = mixed ? 'a held and a plain change' : 'a held-only change';
+
+          it(`${write}() of ${change} of ${model.name} is stored for a row in scope`, async () => {
+            const item = await load();
+            SCOPE.id = 1;
+
+            expect(await affected(item, write)).to.eq(1);
+
+            expect(SCOPE.asked).to.eq(1);
+            expect(SAVED).to.deep.equal([{ Id: 1, Note: 'kept elsewhere' }]);
+            expect(item.IsDirty).to.eq(false);
+          });
+
+          it(`${write}() of ${change} of ${model.name} is not stored for a row out of scope, and a retry asks again`, async () => {
+            const item = await load();
+            const table = item.ModelDescriptor!.TableName;
+            const before = await rows(table);
+            SCOPE.id = 2;
+
+            expect(await affected(item, write)).to.eq(model === ScopedVersioned ? 'OptimisticLockError' : 0);
+
+            expect(SCOPE.asked).to.eq(1);
+            expect(CALLS).to.deep.equal({ before: 1, after: 0 });
+            expect(await rows(table)).to.deep.equal(before);
+            expect(item.changeSet().map((c) => c.Column)).to.include('Note');
+
+            SCOPE.id = 1;
+            expect(await affected(item, write)).to.eq(1);
+
+            expect(SAVED).to.deep.equal([{ Id: 1, Note: 'kept elsewhere' }]);
+            expect(item.IsDirty).to.eq(false);
+          });
+        }
+      }
+    }
+
+    for (const write of ['update', 'archive'] as const) {
+      it(`${write}() of a model never loaded stores nothing for a row out of scope`, async () => {
+        const item = new ScopedPlain({ Id: 1, Note: 'kept elsewhere' });
+        SCOPE.id = 2;
+
+        expect(await affected(item, write)).to.eq(0);
+
+        expect(SAVED).to.deep.equal([]);
+        expect(item.changeSet().map((c) => c.Column)).to.deep.equal(['Note']);
+      });
+    }
+
+    it('a relation key set to undefined and the held column both stay a change for a row out of scope', async () => {
+      const item = await HeldOwned.where('Id', 1).first();
+      item.Note = 'kept elsewhere';
+      item.owner_id = undefined;
+      SCOPE.id = 2;
+
+      expect(await item.update()).to.deep.include({ RowsAffected: 0 });
+
+      expect(SAVED).to.deep.equal([]);
+      expect(item.changeSet().map((c) => c.Column)).to.deep.equal(['Note', 'owner_id']);
+    });
+
+    it('the after hooks that hold no column still run for a row out of scope', async () => {
+      const item = await HeldItem.where('Id', 1).first();
+      item.Note = 'kept elsewhere';
+      SCOPE.id = 2;
+
+      await item.update();
+
+      expect(OTHERS).to.have.members(['method', 'hook of 1']);
+      expect(CALLS.after).to.eq(0);
+    });
+  });
+
+  it('stores nothing for a key that names no row', async () => {
+    const item = new HeldItem({ Id: 99, Note: 'kept elsewhere' });
+
+    expect(await item.update()).to.deep.include({ RowsAffected: 0 });
+
+    expect(SAVED).to.deep.equal([]);
+  });
+
+  it('refuses a held-only change of a row whose version has moved', async () => {
+    const stale = await HeldVersioned.where('Id', 1).first();
+    const current = await HeldVersioned.where('Id', 1).first();
+    current.Note = 'first';
+    await current.update();
+    stale.Note = 'second';
+
+    await expect(stale.update()).to.be.rejectedWith(OptimisticLockError);
+
+    expect(SAVED).to.deep.equal([{ Id: 1, Note: 'first' }]);
+    expect(stale.IsDirty).to.eq(true);
+  });
+
+  for (const write of ['update', 'save'] as const) {
+    it(`${write}() stores nothing when the driver reports no row count`, async () => {
+      const item = await HeldItem.where('Id', 1).first();
+      item.Note = 'kept elsewhere';
+      const stub = sinon.stub(SqliteOrmDriver.prototype, 'executeOnDb');
+      stub.callThrough();
+      stub.withArgs(sinon.match(/^UPDATE/)).resolves({ RowsAffected: 'unknown' });
+      try {
+        // eslint-disable-next-line security/detect-object-injection
+        await item[write]();
+      } finally {
+        stub.restore();
+      }
+
+      expect(SAVED).to.deep.equal([]);
+      expect(item.changeSet().map((c) => c.Column)).to.deep.equal(['Note']);
     });
   }
 

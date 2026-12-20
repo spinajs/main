@@ -25,7 +25,7 @@ import { registerModelBase } from './model-registry.js';
 import { columnToDb, hydratedKey, hydratedValue } from './column-values.js';
 import { assertUpdateKey, effectiveForeignKeys, insertValues, missingKeyColumns, updateValues, writeBackRelationKeys } from './relation-keys.js';
 import { columnRestore, guardRelationKeys } from './write-guards.js';
-import { rowHooks, withRowHooks } from './model-hook-runner.js';
+import { rowHooks, settleUpdate, withRowHooks } from './model-hook-runner.js';
 import type { RowHooks } from './model-hook-runner.js';
 import { modelDriver } from './model-driver.js';
 
@@ -904,6 +904,7 @@ export class ModelBase<M = unknown> implements IModelBase {
     // The written columns are in the database now - that is the baseline for the next update().
     this.writeBackRelationKeys();
     this.takeSnapshot();
+    hooks?.confirmHeld(this, result);
 
     return result;
   }
@@ -965,7 +966,7 @@ export class ModelBase<M = unknown> implements IModelBase {
 
     const held = hooks?.heldColumns(this);
     const changed = held === undefined ? pending : pending.filter((c) => !held.has(c));
-    const heldChange = changed.length < pending.length;
+    const [heldChange] = held ?? [];
 
     const updatedAt = this.ModelDescriptor!.Timestamps.UpdatedAt;
     const restoreStamp = updatedAt ? columnRestore([this], [updatedAt]) : undefined;
@@ -976,25 +977,23 @@ export class ModelBase<M = unknown> implements IModelBase {
       }
     }
 
-    if (changed.length === 0) {
-      // Only held columns changed: the hooks that hold them write them.
-      this.takeSnapshot();
-      return { RowsAffected: 1, LastInsertId: 0 };
-    }
-
     // A relation-managed key set to undefined is written by neither toSql() nor updateValues(): nothing to write.
-    const values = withVersion(lock, updateValues(this, changed));
-    if (Object.keys(values).length === 0) {
-      if (!heldChange) return result;
-      hooks?.settleHeld(this);
-      return { RowsAffected: 1, LastInsertId: 0 };
+    const values = withVersion(lock, changed.length === 0 ? {} : updateValues(this, changed));
+    const empty = Object.keys(values).length === 0;
+    if (empty && heldChange === undefined) {
+      return result;
     }
 
     const { query } = this.createUpdateQuery();
+    // A statement that changes nothing still asks the query middlewares whether the caller may write this row.
+    const kept = empty ? heldChange : undefined;
+    if (kept !== undefined) {
+      Reflect.set(values, kept, RawQuery.create(quoterOf(query).quote(kept)));
+    }
     query.Context.instanceWrite = true;
     guardRelationKeys(query, [this], 'update', restoreStamp);
     query.update(values);
-    query.Context.writeHints = modelWriteHints(this, changed);
+    query.Context.writeHints = modelWriteHints(this, kept === undefined ? changed : []);
     wherePk(query, this.ModelDescriptor!, this.PrimaryKeyValue);
     whereVersion(lock, query);
 
@@ -1002,7 +1001,7 @@ export class ModelBase<M = unknown> implements IModelBase {
     settleVersion(lock, updateResult, this);
 
     this.writeBackRelationKeys();
-    this.takeSnapshot();
+    settleUpdate(hooks, this, updateResult, kept !== undefined && changed.length !== 0);
 
     return updateResult;
   }
