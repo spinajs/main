@@ -207,5 +207,15 @@ describe('activity evidence sections', function () {
       (e: unknown) => e,
     );
     expect(denials instanceof Error ? denials.message : '').to.contain('section denials could not read its log').and.contain('--all-tenants <reason>');
+
+    // Each trail section asks for every scope itself: collectEvidence above already fails on the denials section.
+    for (const source of [new PersonalReadsSource(), new DeletionsSource(), new SecuritySource()]) {
+      const failed = await inTenant('acme', (): Promise<unknown> => source.collect(manifest, window, all)).then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      expect(failed, source.id).to.be.instanceOf(InvalidOperation);
+      expect(failed instanceof Error ? failed.message : '', source.id).to.contain(`section ${source.id} could not read its log`).and.contain('--all-tenants <reason>');
+    }
   });
 });
