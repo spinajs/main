@@ -165,8 +165,9 @@ Every hook runs inside the call's AsyncLocalStorage context, `onFinish` included
 - Events and connect or disconnect hooks never run socket middlewares; the decorator applies to commands only.
 
 ```ts sample
+import { Authenticated } from '@spinajs/authn-http/socket';
 import { NewInstance } from '@spinajs/di';
-import { BaseSocketController, Command, ISocketReplyContext, STAGE_ORDER, SocketController, SocketMiddleware, UseSocketMiddleware } from '@spinajs/http-socket';
+import { BaseSocketController, Command, ISocketReplyContext, STAGE_ORDER, SocketController, SocketMiddleware, SocketPolicy, UseSocketMiddleware } from '@spinajs/http-socket';
 
 /** Wraps a successful result in an envelope that names the API version. */
 @NewInstance()
@@ -185,6 +186,7 @@ export class Envelope extends SocketMiddleware {
 }
 
 @SocketController('catalog')
+@SocketPolicy(Authenticated)
 @UseSocketMiddleware(Envelope, 1)
 export class CatalogSocket extends BaseSocketController {
   @Command('list')
