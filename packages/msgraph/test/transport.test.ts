@@ -2,6 +2,7 @@ import { expect } from 'chai';
 import 'mocha';
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
+import { gzipSync } from 'node:zlib';
 
 import { FetchGraphTransport, GraphError, GraphTooLarge } from '../src/index.js';
 import { FakeGraphTransport } from '../src/testing/index.js';
@@ -42,7 +43,13 @@ describe('msgraph: FetchGraphTransport', () => {
         res.write(Buffer.alloc(40));
         res.end(Buffer.alloc(40));
       } else if (req.url === '/content') res.writeHead(302, { location: `${storage.url}/blob` }).end();
-      else if (req.url === '/echo') {
+      else if (req.url === '/stall') {
+        res.writeHead(200, { 'content-length': '100' });
+        res.write(Buffer.alloc(10));
+      } else if (req.url === '/gzip') {
+        const zipped = gzipSync(Buffer.alloc(1000));
+        res.writeHead(200, { 'content-encoding': 'gzip', 'content-length': String(zipped.byteLength) }).end(zipped);
+      } else if (req.url === '/echo') {
         const chunks: Buffer[] = [];
         req.on('data', (c: Buffer) => chunks.push(c));
         req.on('end', () => res.writeHead(200).end(Buffer.concat(chunks)));
@@ -81,6 +88,19 @@ describe('msgraph: FetchGraphTransport', () => {
     const err = (await rejection(t.send({ method: 'GET', url: `${graph.url}/silent`, headers: {}, timeoutMs: 50 }))) as GraphError;
     expect(err).to.be.instanceOf(GraphError);
     expect(err.details).to.deep.eq({ graph_code: 'timeout', graph_status: 504 });
+  });
+
+  it('reports a timeout while the body is arriving as GraphError 504', async () => {
+    const err = (await rejection(t.send({ method: 'GET', url: `${graph.url}/stall`, headers: {}, timeoutMs: 200 }))) as GraphError;
+    expect(err).to.be.instanceOf(GraphError);
+    expect(err.details).to.deep.eq({ graph_code: 'timeout', graph_status: 504 });
+  });
+
+  it('refuses a compressed answer that is under the cap on the wire and over it once decoded', async () => {
+    const err = (await rejection(t.send({ method: 'GET', url: `${graph.url}/gzip`, headers: {}, maxBytes: 500 }))) as GraphTooLarge;
+    expect(err).to.be.instanceOf(GraphTooLarge);
+    expect(err.details).to.deep.eq({ max_bytes: 500 });
+    expect((await t.send({ method: 'GET', url: `${graph.url}/gzip`, headers: {}, maxBytes: 1000 })).body.byteLength).to.eq(1000);
   });
 
   it('sends exactly the bytes of a byte body that is a view into a larger buffer', async () => {

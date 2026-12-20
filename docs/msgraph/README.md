@@ -34,11 +34,13 @@ export default {
 };
 ```
 
+The keys are read by the Graph client. This version does not ship the client, so nothing reads them yet: the schema validates them, and `FetchGraphTransport` applies only the `maxBytes` and `timeoutMs` of each request.
+
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `msgraph.provider` | `null` | The name of the `authn.oidc` provider whose stored tokens call Graph (`^[a-z0-9_-]{1,59}$`). The Graph client needs it set. |
 | `msgraph.baseUrl` | `https://graph.microsoft.com/v1.0` | The Graph root; must start with `https://`. |
-| `msgraph.retry.maxAttempts` | `3` | Sends of one request when Graph throttles or is unavailable, 1 to 5. |
+| `msgraph.retry.maxAttempts` | `3` | Sends of one request, 1 to 5: on 429 for every method, on 503 or 504 only for `GET`, `PUT` and `DELETE`. A `POST` or `PATCH` that Graph answers 503 or 504 is not sent again: Graph may have done the work, and a second send could mail twice or create a second item. |
 | `msgraph.retry.maxWaitMs` | `60000` | The longest wait for a `Retry-After`, 0 to 300 000. |
 | `msgraph.timeoutMs` | `60000` | One request, the body included, 1 000 to 600 000. Over it the request ends in `GraphError` 502 with `details: { graph_code: 'timeout', graph_status: 504 }`. |
 | `msgraph.files.maxBytes` | `26214400` (25 MiB) | The largest body held in memory, in either direction, 1 to 1 073 741 824. A larger answer, request body, download or upload is refused with `GraphTooLarge`, which answers **413** with `details: { max_bytes }`. |

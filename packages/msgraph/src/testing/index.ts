@@ -28,7 +28,7 @@ export class FakeGraphTransport extends GraphTransport {
   }
 
   jsonOf(i: number): unknown {
-    const b = this.requests[i].body;
+    const b = this.requests.at(i)?.body;
     return JSON.parse(typeof b === 'string' ? b : Buffer.from(b ?? new Uint8Array()).toString('utf8'));
   }
 }
