@@ -10,11 +10,11 @@ import type { Principal } from '@spinajs/authz';
 import { BasePolicy, IdempotencyScopePart } from '@spinajs/http';
 import { Command, Payload, Signal, SocketController, SocketPolicy, UseSocketMiddleware } from '../src/decorators.js';
 import type { ISocketPolicyRequest } from '../src/policies.js';
-import { ELSEWHERE_RETRY_AFTER_MS, IdempotencyRecord, IdempotencyStore, MemoryIdempotencyStore, SocketIdempotency } from '../src/idempotency.js';
-import { IdempotencyStore as LeasedStore, MemoryIdempotencyStore as LeasedMemoryStore, idempotencyKey } from '@spinajs/idempotency';
-import type { IdempotencyClaim, IdempotencyClaimOptions } from '@spinajs/idempotency';
+import { SocketIdempotency } from '../src/idempotency.js';
+import { IdempotencyStore, MemoryIdempotencyStore, idempotencyKey } from '@spinajs/idempotency';
+import type { IdempotencyClaim, IdempotencyClaimOptions, StoredReply } from '@spinajs/idempotency';
 import { STAGE_ORDER, SocketMiddleware, SocketPrincipalSource } from '../src/interfaces.js';
-import type { IdempotentReply, ISocketCallStorage, ISocketHandshake, ISocketReplyContext } from '../src/interfaces.js';
+import type { ISocketCallStorage, ISocketHandshake, ISocketReplyContext } from '../src/interfaces.js';
 import type { SocketConnection } from '../src/connection.js';
 import { ITestServer, command, delay, errorOf, open, resultOf, startServer, waitFor } from './harness.js';
 
@@ -192,15 +192,15 @@ DI.register(IdemNarrowedSource).as(SocketPrincipalSource);
 export class IdemCountingStore extends MemoryIdempotencyStore {
   public static claims = 0;
 
-  public async claim(key: string): Promise<IdempotencyRecord | null> {
+  public async claim(key: string, opts: IdempotencyClaimOptions): Promise<IdempotencyClaim> {
     IdemCountingStore.claims++;
-    return super.claim(key);
+    return super.claim(key, opts);
   }
 }
 
 /** Records the keys it is asked to claim: the scoped key the store holds. */
-@Injectable(LeasedStore)
-export class IdemKeyRecordingStore extends LeasedMemoryStore {
+@Injectable(IdempotencyStore)
+export class IdemKeyRecordingStore extends MemoryIdempotencyStore {
   public static keys: string[] = [];
 
   public async claim(key: string, opts: IdempotencyClaimOptions): Promise<IdempotencyClaim> {
@@ -215,18 +215,18 @@ export class IdemFailingStore extends MemoryIdempotencyStore {
   public static failComplete = false;
   public static failRelease = false;
 
-  public async complete(key: string, reply: IdempotentReply, ttlMs: number): Promise<void> {
+  public async complete(key: string, token: string, reply: StoredReply, ttlMs: number, now: number): Promise<boolean> {
     if (IdemFailingStore.failComplete) {
       throw new Error('store unreachable');
     }
-    return super.complete(key, reply, ttlMs);
+    return super.complete(key, token, reply, ttlMs, now);
   }
 
-  public async release(key: string): Promise<void> {
+  public async release(key: string, token: string): Promise<void> {
     if (IdemFailingStore.failRelease) {
       throw new Error('store unreachable');
     }
-    return super.release(key);
+    return super.release(key, token);
   }
 }
 
@@ -509,18 +509,6 @@ describe('socket idempotent commands', function () {
     expect(idemOuterKeys).to.deep.equal([idemStoreKeys[0], undefined, idemStoreKeys[1], undefined]);
   });
 
-  it("leaves the call store without a key on a 3.x store, whose key holds the client's text", async () => {
-    await t.close();
-    t = await startServer({ http: { socket: { idempotency: { service: 'IdemCountingStore' } } } });
-    idemStoreKeys.length = 0;
-    const s = await connect('idem-store-key-legacy', 'good');
-
-    await command(s, 'idem.storeKey', { tag: 'skl' }, { idempotencyKey: 'order-2026-12-15-jan' });
-
-    expect(idemRuns.get('skl')).to.equal(1);
-    expect(idemStoreKeys).to.deep.equal([undefined]);
-  });
-
   it('uses the store class named in http.socket.idempotency.service', async () => {
     await t.close();
     t = await startServer({ http: { socket: { idempotency: { service: 'IdemCountingStore' } } } });
@@ -537,8 +525,8 @@ describe('socket idempotent commands', function () {
 export class IdemReleaseHookStore extends MemoryIdempotencyStore {
   public onRelease: (() => void) | null = null;
 
-  public async release(key: string): Promise<void> {
-    await super.release(key);
+  public async release(key: string, token: string): Promise<void> {
+    await super.release(key, token);
     const hook = this.onRelease;
     this.onRelease = null;
     hook?.();
@@ -559,10 +547,9 @@ describe('SocketIdempotency', () => {
 
   type Claim = { claim: { settle(o: unknown): Promise<unknown> } };
 
-  it("scopes a restricted principal's keys by its authority and keeps an unrestricted principal's 4.0 and 3.x keys", () => {
+  it("scopes a restricted principal's keys by its authority and keeps an unrestricted principal's 4.0 keys", () => {
     const conn = (principal: Principal) => ({ principal, clientId: 'c1' }) as unknown as SocketConnection;
-    const leased = idempotency(new LeasedMemoryStore() as unknown as IdempotencyStore);
-    const legacy = idempotency(new MemoryIdempotencyStore());
+    const idem = idempotency(new MemoryIdempotencyStore());
 
     const full = conn(IDEM_USER);
     const restricted = [
@@ -571,12 +558,9 @@ describe('SocketIdempotency', () => {
       { ...IDEM_USER, onBehalfOf: { ...IDEM_USER, id: 'idem-u2' } },
     ].map(conn);
 
-    for (const idem of [leased, legacy]) {
-      const scopes = [full, ...restricted].map((c) => idem.scope(c, 'k'));
-      expect(new Set(scopes).size).to.equal(scopes.length);
-    }
-    expect(legacy.scope(full, 'k')).to.equal('user%3Aidem-u1:c1:k');
-    expect(leased.scope(full, 'k')).to.equal(idempotencyKey({ namespace: 'socket', principal: JSON.stringify(['user:idem-u1', 'c1']) }, 'k'));
+    const scopes = [full, ...restricted].map((c) => idem.scope(c, 'k'));
+    expect(new Set(scopes).size).to.equal(scopes.length);
+    expect(idem.scope(full, 'k')).to.equal(idempotencyKey({ namespace: 'socket', principal: JSON.stringify(['user:idem-u1', 'c1']) }, 'k'));
   });
 
   it("adds the registered IdempotencyScopePart parts of the connection's context, and keeps the keys of a context without any", () => {
@@ -588,15 +572,12 @@ describe('SocketIdempotency', () => {
     }
     const withParts = <T extends object>(idem: T) => Object.defineProperty(idem, 'ScopeParts', { value: [new ZonePart()] });
     const conn = (context: Record<string, unknown>) => ({ principal: IDEM_USER, clientId: 'c1', context }) as unknown as SocketConnection;
-    const leased = withParts(idempotency(new LeasedMemoryStore() as unknown as IdempotencyStore));
-    const legacy = withParts(idempotency(new MemoryIdempotencyStore()));
+    const leased = withParts(idempotency(new MemoryIdempotencyStore()));
     const principal = JSON.stringify(['user:idem-u1', 'c1']);
 
     expect(leased.scope(conn({ Zone: 'z1' }), 'k')).to.equal(idempotencyKey({ namespace: 'socket', principal, parts: ['zone:z1'] }, 'k'));
     expect(leased.scope(conn({ Zone: 'z1' }), 'k')).to.not.equal(leased.scope(conn({ Zone: 'z2' }), 'k'));
     expect(leased.scope(conn({}), 'k')).to.equal(idempotencyKey({ namespace: 'socket', principal }, 'k'));
-    expect(legacy.scope(conn({ Zone: 'z1' }), 'k')).to.equal('user%3Aidem-u1:c1:k:zone%3Az1');
-    expect(legacy.scope(conn({}), 'k')).to.equal('user%3Aidem-u1:c1:k');
   });
   const live = () => new AbortController().signal;
 
@@ -620,17 +601,18 @@ describe('SocketIdempotency', () => {
     expect(await joined).to.deep.equal({ reply: { ok: true, result: 'second' } });
   });
 
-  it('answers a retryable unavailable when another instance runs the key', async () => {
+  it('answers a retryable unavailable, after the rest of the lease, when another instance runs the key', async () => {
     const store = new IdemClaimCountingStore();
     const idem = idempotency(store);
-    await store.claim('k');
+    await store.claim('k', { leaseMs: 30_000, now: Date.now() });
 
     const error = await idem.begin('k', 'idem.elsewhere', live()).then(
       () => null,
       (err: SocketException) => err,
     );
 
-    expect(error).to.include({ code: 'unavailable', retryable: true, retryAfterMs: ELSEWHERE_RETRY_AFTER_MS });
+    expect(error).to.include({ code: 'unavailable', retryable: true });
+    expect(error!.retryAfterMs).to.be.within(1, 30_000);
     // the second look rules out a local run that finished while the store answered
     expect(store.claims).to.equal(3);
   });
@@ -644,6 +626,8 @@ describe('SocketIdempotency', () => {
     const second = await idem.begin('k', 'idem.stale', live());
 
     expect(second).to.have.property('claim');
+    // an unsettled claim keeps renewing its lease
+    await (second as Claim).claim.settle({ result: 'second' });
   });
 
   it('lets a joiner give up at its own abort while the run goes on', async () => {
@@ -668,7 +652,7 @@ describe('SocketIdempotency', () => {
 
     expect(await owner.claim.settle({ result: 'r' })).to.deep.equal({ ok: true, result: 'r' });
     expect(await joiner).to.deep.equal({ reply: { ok: true, result: 'r' } });
-    expect(await store.get('k')).to.equal(null);
+    expect(await store.peek('k', Date.now())).to.equal(undefined);
     expect(logged).to.have.length(1);
   });
 
@@ -682,7 +666,9 @@ describe('SocketIdempotency', () => {
     }
 
     expect(await owner.claim.settle({ result: stream() })).to.equal(null);
-    expect(await joiner).to.have.property('claim');
+    const joined = await joiner;
+    expect(joined).to.have.property('claim');
+    await (joined as Claim).claim.settle({ result: 'joined' });
   });
 
   async function* aStream() {
@@ -722,16 +708,16 @@ describe('SocketIdempotency', () => {
     controller.abort(new SocketException('unavailable', 'connection closed'));
 
     expect(await owner.claim.settle({ error: new Error('wrapped', { cause: controller.signal.reason }) })).to.equal(null);
-    expect(await store.get('k')).to.equal(null);
+    expect(await store.peek('k', Date.now())).to.equal(undefined);
   });
 });
 
 export class IdemClaimCountingStore extends MemoryIdempotencyStore {
   public claims = 0;
 
-  public async claim(key: string): Promise<IdempotencyRecord | null> {
+  public async claim(key: string, opts: IdempotencyClaimOptions): Promise<IdempotencyClaim> {
     this.claims++;
-    return super.claim(key);
+    return super.claim(key, opts);
   }
 }
 
@@ -739,12 +725,12 @@ export class IdemClaimCountingStore extends MemoryIdempotencyStore {
 export class IdemStaleClaimStore extends MemoryIdempotencyStore {
   public beforeAnswer: (() => Promise<unknown>) | null = null;
 
-  public async claim(key: string): Promise<IdempotencyRecord | null> {
-    const record = await super.claim(key);
+  public async claim(key: string, opts: IdempotencyClaimOptions): Promise<IdempotencyClaim> {
+    const claim = await super.claim(key, opts);
     const hook = this.beforeAnswer;
     this.beforeAnswer = null;
     await hook?.();
-    return record;
+    return claim;
   }
 }
 
@@ -755,7 +741,7 @@ export class IdemBrokenReleaseStore extends MemoryIdempotencyStore {
 }
 
 export class IdemBrokenCompleteStore extends MemoryIdempotencyStore {
-  public async complete(): Promise<void> {
+  public async complete(): Promise<boolean> {
     throw new Error('store unreachable');
   }
 }
