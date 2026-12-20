@@ -85,8 +85,8 @@ export class RowHooks {
   /** The hooks that named a held column of each instance. */
   private readonly holders = new Map<ModelBase, ReadonlySet<ModelHook>>();
 
-  /** The instances whose statement wrote no row. */
-  private readonly unwritten = new Set<ModelBase>();
+  /** The instances whose statement wrote their row. */
+  private readonly written = new Set<ModelBase>();
 
   constructor(
     private readonly operation: ModelRowOperation,
@@ -141,9 +141,11 @@ export class RowHooks {
   public confirmHeld(instance: ModelBase, result: unknown): boolean {
     // not sql-helpers' rowsAffected: that module imports the builders, and this one is imported by model.ts
     const affected = (result as { RowsAffected?: unknown } | null | undefined)?.RowsAffected;
-    if (typeof affected === 'number' && affected > 0) return true;
+    if (typeof affected === 'number' && affected > 0) {
+      this.written.add(instance);
+      return true;
+    }
 
-    this.unwritten.add(instance);
     this.restoreHeld(instance);
     return false;
   }
@@ -175,7 +177,7 @@ export class RowHooks {
   private async run(event: ModelRowEvent): Promise<void> {
     for (const row of this.rows) {
       const ctx: ModelRowContext = { ...row.target, event };
-      const skipped = event === 'afterUpdate' && this.unwritten.has(ctx.instance) ? this.holders.get(ctx.instance) : undefined;
+      const skipped = event === 'afterUpdate' && !this.written.has(ctx.instance) ? this.holders.get(ctx.instance) : undefined;
       for (const participant of row.participants) {
         if (participant.hook !== undefined && skipped?.has(participant.hook)) continue;
         await call(participant, event, ctx);

@@ -960,11 +960,12 @@ export class ModelBase<M = unknown> implements IModelBase {
     const lock = versionLock(this);
     // Read again after the before-update hooks: a column they changed is written too.
     const pending = this.pendingColumns();
+    // Asked before the return: without a statement the hooks that hold a column must not run after the write.
+    const held = hooks?.heldColumns(this);
     if (pending.length === 0) {
       return result;
     }
 
-    const held = hooks?.heldColumns(this);
     const changed = held === undefined ? pending : pending.filter((c) => !held.has(c));
     const [heldChange] = held ?? [];
 

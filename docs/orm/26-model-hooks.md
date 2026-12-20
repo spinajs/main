@@ -43,7 +43,7 @@ A static method or a non-finite `order` throws `InvalidArgument` at declaration;
 
 - A before hook may change any field of the instance; the write takes the change. A before-insert hook runs before the key checks and before the NOT NULL check of the conversion, so it can fill a required column.
 - `@UpdatedAt`, `@Version` and generated keys are set after the before hooks; a value a hook writes there is replaced.
-- `update()` with nothing changed runs no hook and no statement. Columns a before-update hook changes are written too. Hooks come in pairs: when the before hooks ran and none threw, the after hooks run, also when a before-update hook undid every change and no statement was sent. (`save()` of a model with `@UpdatedAt` still writes that column then.)
+- `update()` with nothing changed runs no hook and no statement. Columns a before-update hook changes are written too. Hooks come in pairs: when the before hooks ran and none threw, the after hooks run, also when a before-update hook undid every change and no statement was sent. The exception is a hook that [holds a column](#columns-a-hook-stores-itself) of the row: its `afterUpdate` runs only when a statement wrote the row. (`save()` of a model with `@UpdatedAt` still writes that column then.)
 - A column a hook names in `heldColumns(ctx)` is left out of the row's UPDATE in `update()`, `archive()` and `save()`, and still counts as a change: the update hooks run and `@UpdatedAt` is stamped. When nothing else is left to write, the statement still goes out: it moves `@Version`, or else sets one held column to itself (``UPDATE `article` SET `Notes` = `Notes` WHERE `Id` = ?``). When the statement wrote no row, the hooks that hold a column of it get no `afterUpdate`, the held columns still count as changed, and `save()` does not count the row in `Updated`. `archive()` always writes its archived-at column. An insert writes held columns to the row.
 - After hooks run when the statement ran, also when it matched no row: the key names none, or a query middleware (tenancy, authorization) narrowed the statement to other rows. Only the hooks that hold a column of an update are left out then. A hook that writes somewhere else for the row must hold its column, or check in its own write that the caller may write the row.
 - A throw in a before hook aborts the write; nothing is written. A throw in an after hook is rethrown; inside a transaction the write rolls back with it, outside one the row stays.
@@ -118,6 +118,9 @@ export class ArticleNote extends ModelBase<ArticleNote> {
 
 /** Writes a changed `Notes` to `article_note`; the `article` row keeps what it was inserted with. */
 export class NotesInSideTable extends ModelHook {
+  // last of the before hooks, so it notes what the others made of `Notes`
+  public order = Number.MAX_SAFE_INTEGER;
+
   public heldColumns(): readonly string[] {
     return ['Notes'];
   }
@@ -158,13 +161,16 @@ export class Article extends ModelBase<Article> {
 ```
 
 - `heldColumns(ctx)` is asked once per write, after the before-update hooks and before the statement, of a hook that has `beforeUpdate` or `afterUpdate`. It may answer differently per row: read `ctx.instance`.
+- Give the hook the highest `order` when it notes the change in `beforeUpdate`: a hook that runs after it can still set the column, and that value would not be stored.
 - Read `changeSet()` in `beforeUpdate`: the instance reads clean once the row is written, so in `afterUpdate` it is empty.
 - When an after hook throws, the changed held columns count as changed again, and the columns the row took stay clean: repeating `update()`, `archive()` or `save()` runs the hooks for them once more. A hook may be asked to store a value it already stored, so make the store repeatable, for example an upsert.
 - When the write succeeds and a transaction around it rolls back later, the held columns read clean like the others, although neither the row nor the hook's store kept them: `refresh()` the instance before you write it again.
 - Store the column in `afterUpdate`, not in `beforeUpdate`. Whether the caller may write the row is known only once the UPDATE ran: a query middleware (tenancy, authorization) may narrow it to no row, the key may name none, or the version may have moved. `beforeUpdate` runs before all of that, so a store there keeps the value of a refused write.
 - When the UPDATE wrote no row, or the driver reports no row count, `afterUpdate` of every hook that named a column for the row is skipped. `update()` and `archive()` resolve the driver's result (`RowsAffected: 0`), a `@Version` model throws `OptimisticLockError`, and the held columns still count as changed, so a repeated write asks again.
 - A write in which only held columns changed costs one UPDATE that changes no value, and moves `@Version` when the model has one, so a stale copy is refused as for any other change.
-- A relation key set to `undefined` is never written. Next to a changed held column the statement goes out as for a held-only change, and the key still counts as a change afterwards.
+- With MySQL and `Options: { flags: '-FOUND_ROWS' }` the driver counts changed rows, not matched ones: a write that sets a held column to itself reports 0 and is not stored.
+- A held foreign key to a tenant model as the only change is refused by `tenancy-orm` with `InvalidOperation` when the model has neither `@Version` nor `@UpdatedAt`: the key set to itself is raw SQL, which its foreign-key check cannot read.
+- A relation key set to `undefined` is never written. Next to a changed held column the statement goes out as for a held-only change. The key still counts as a change afterwards when the statement set the held column to itself; with `@Version` or `@UpdatedAt` it reads clean, as after any other write.
 - Only rows written through an instance are covered. `Model.update(data)` and the other [bulk writes](#bulk-hooks) write the column to the row.
 
 ## Bulk hooks

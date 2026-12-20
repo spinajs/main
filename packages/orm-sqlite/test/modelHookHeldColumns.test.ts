@@ -37,7 +37,16 @@ class NarrowsUpdates extends QueryMiddleware {
 /** The update hooks that ran and hold no column. */
 const OTHERS: string[] = [];
 
+/** Whether a hook that runs after the holder's puts `Note` back before the write. */
+const UNDO = { on: false };
+
 class WatchesUpdates extends ModelHook {
+  public order = 200;
+
+  public beforeUpdate(ctx: ModelRowContext): void {
+    if (UNDO.on) Reflect.set(ctx.instance, 'Note', 'stored');
+  }
+
   public afterUpdate(ctx: ModelRowContext): void {
     OTHERS.push(`hook of ${String(ctx.instance.PrimaryKeyValue)}`);
   }
@@ -234,6 +243,7 @@ describe('ModelHook.heldColumns()', function () {
     SAVED.length = 0;
     OTHERS.length = 0;
     FAIL.in = undefined;
+    UNDO.on = false;
     SCOPE.id = undefined;
     SCOPE.asked = 0;
     CALLS.before = 0;
@@ -493,6 +503,25 @@ describe('ModelHook.heldColumns()', function () {
       expect(SAVED).to.deep.equal([]);
       expect(item.changeSet().map((c) => c.Column)).to.deep.equal(['Note', 'owner_id']);
     });
+
+    for (const write of ['update', 'save'] as const) {
+      for (const own of [true, false]) {
+        it(`${write}() stores nothing when a later hook undoes the change of a row ${own ? 'in scope' : 'out of scope'}`, async () => {
+          const item = await HeldItem.where('Id', 1).first();
+          item.Note = 'kept elsewhere';
+          UNDO.on = true;
+          SCOPE.id = own ? 1 : 2;
+
+          // eslint-disable-next-line security/detect-object-injection
+          expect(await updatesOf('held_item', () => item[write]())).to.deep.equal([]);
+
+          expect(SAVED).to.deep.equal([]);
+          expect(CALLS).to.deep.equal({ before: 1, after: 0 });
+          expect(OTHERS).to.have.members(['method', 'hook of 1']);
+          expect(item.IsDirty).to.eq(false);
+        });
+      }
+    }
 
     it('the after hooks that hold no column still run for a row out of scope', async () => {
       const item = await HeldItem.where('Id', 1).first();
