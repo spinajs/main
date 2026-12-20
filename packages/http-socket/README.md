@@ -332,7 +332,7 @@ The 3.0 authn-http policies `Authenticated`, `NotLoggedPolicy`, `NoTokenAuthPoli
 | `rate` | `{ perSecond: 50, burst: 100 }` | token bucket per connection |
 | `ordering.abortGraceMs` | `30_000` | how long an aborted `ordered` command keeps its queue place |
 | `hooks.connectTimeoutMs` | `10_000` | how long commands wait for connect hooks |
-| `idempotency` | `{ service: 'MemoryIdempotencyStore', ttlMs: 600_000, maxEntries: 100_000 }` | the `IdempotencyStore` class (by name) and how long and how many completed keys it keeps |
+| `idempotency` | `{ service: 'MemoryIdempotencyStore', ttlMs: 600_000, maxEntries: 100_000 }` | the `IdempotencyStore` class of `@spinajs/idempotency` (by name) and how long and how many completed keys it keeps |
 | `drainMs` | `5_000` | how long running commands and streams get to finish at shutdown |
 | `shutdownRetryAfterMs` | `5_000` | the `retryAfterMs` of `sys.shutdown` and of the `unavailable` refusals during a drain |
 | `streams.maxCredits` | `64` | largest credit window per stream |
@@ -351,7 +351,7 @@ The 3.0 authn-http policies `Authenticated`, `NotLoggedPolicy`, `NoTokenAuthPoli
 - The ordering stage (550) runs a command with `after` only once the store holds its predecessor as completed. Otherwise it answers a retryable `unavailable` with `details.after`.
 - An `idempotencyKey` on a command that is not `idempotent` answers `failed_precondition`; an `after` without a key answers `invalid_argument`; an `after` on an `idempotent` command that is not `ordered: 'client'` is checked the same way, without a queue place.
 - Exactly-once needs a handler that rolls back when its signal aborts, for every abort reason (disconnect, cancel, deadline, shutdown), or that never throws the abort after it has committed. A handler that commits and then throws the abort reason, or another retryable error, releases its key, so a resend runs it again. Only the shutdown deadline marks the outcome as unknown and keeps the key. Check the signal before you commit, and make the commit the last step.
-- `MemoryIdempotencyStore` is per process. A store shared by several instances has to make `claim` atomic and expire the running claims of a dead instance; see `IdempotencyStore`.
+- `MemoryIdempotencyStore` is per process. Several instances share `OrmIdempotencyStore`, or a store of your own that extends `IdempotencyStore` of `@spinajs/idempotency`.
 
 **Shutdown.** `dispose()` (and the host's `http.server.closing`) refuses new handshakes and commands with `unavailable`, sends `sys.shutdown { retryAfterMs }`, lets running commands and streams finish for `drainMs`, answers the rest with `unavailable`, disconnects the local sockets, waits for the disconnect hooks and closes. Set `http.shutdownTimeout` above `drainMs` + 3 s; startup warns when it is not. Polling clients do not drain, because `@spinajs/http` stops listening before it emits `http.server.closing`.
 
