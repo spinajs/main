@@ -47,6 +47,7 @@ export async function accessDomain(name: string): Promise<AccessDomain> {
 /** Sign-ins with a person at a session. An allow list: a method not named here (jwt, an app's own) fails closed. */
 export const INTERACTIVE_METHODS: ReadonlySet<string> = new Set(['password', 'oidc', 'ldap', 'saml']);
 
+/** True for the facts of a sign-in with a person at a session; a token, a key, an unknown method or missing facts are not one. */
 export function signedInInteractively(facts: unknown): facts is AuthnFacts {
   return typeof facts === 'object' && facts !== null && INTERACTIVE_METHODS.has((facts as AuthnFacts).method);
 }

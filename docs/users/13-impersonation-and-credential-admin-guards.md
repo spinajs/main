@@ -148,9 +148,24 @@ DI.register(NoMfaResetRule).as(ActionHook);
 
 Do both before anything resolves `Hooks`: the runner reads the registered hooks once.
 
+### A guard of your own: `signedInInteractively`
+
+A guard or rule that does not extend the shipped ones asks `signedInInteractively(facts)` whether the actor signed in with a person at a session. It must not copy the method list: the list grows with the package.
+
+```ts sample
+import type { Principal } from '@spinajs/authz';
+import { signedInInteractively } from '@spinajs/users';
+
+/** A person at a session who is not acting as somebody else. */
+export function actsForThemselves(actor: Principal): boolean {
+  const facts = actor.authn;
+  return actor.type === 'user' && actor.authenticated === true && signedInInteractively(facts) && !facts.impersonator;
+}
+```
+
 ## Important behaviour
 
-- A sign-in by token (`jwt`, API token) or an application's own method fails closed: only `password`, `oidc`, `ldap` and `saml` count as interactive.
+- A sign-in by token (`jwt`, API token) or an application's own method fails closed: only `password`, `oidc`, `ldap` and `saml` count as interactive. `signedInInteractively(facts)`, exported from the package root, is that test.
 - An impersonating session can neither impersonate further nor administer credentials.
 - `protected_role` looks at roles held at **any** scope, so a role granted only inside one project still protects the account.
 - The escalation rule is strict: an actor with exactly the target's rights may not act on it. Two admins cannot impersonate each other unless one holds more.
