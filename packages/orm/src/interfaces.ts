@@ -307,7 +307,7 @@ export interface IPoolOptions {
   Min?: number;
 
   /**
-   * Maximum concurrent connections. Default 10. Overrides the deprecated PoolLimit.
+   * Maximum concurrent connections. Default 10.
    *
    * SQLite: writes always serialize on one handle — SQLite serializes writers at the file level,
    * so extra writer handles only produce SQLITE_BUSY. `Max` sizes a pool of READ-ONLY handles
@@ -335,13 +335,6 @@ export type ModelColumnSource = 'database' | 'manifest';
  * Configuration options to set in configuration file and used in OrmDriver
  */
 export interface IDriverOptions {
-  /**
-   * Max connections limit.
-   *
-   * @deprecated use `Pool.Max`. Still honoured when `Pool.Max` is absent.
-   */
-  PoolLimit?: number;
-
   /**
    * Connection pool sizing and timeouts.
    */
