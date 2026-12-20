@@ -1,7 +1,8 @@
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import { NonRetryableError } from '@spinajs/durable';
-import { Workflow, WorkflowDefinition, WorkflowService, type WorkflowContext } from '../../src/index.js';
+import { scopedWorkflowDriver, SignalAuthorizer, Workflow, WorkflowDefinition, WorkflowService, type WorkflowContext } from '../../src/index.js';
+import { TestSignalAuthorizer } from '../support/authorizer.js';
 import { engine } from '../support/engine.js';
 import { disposeTestEnv } from '../support/env.js';
 import { eventsOf, instance, pick, seedEvent, seedInstance, seedStep, stepsOf, T0 } from '../support/rows.js';
@@ -18,6 +19,13 @@ export class ItSvc extends WorkflowDefinition<null, string> {
 export class ItWait extends WorkflowDefinition<null, unknown> {
   public async run(ctx: WorkflowContext<null>): Promise<unknown> {
     return (await ctx.waitForEvent('go'))?.payload;
+  }
+}
+
+@Workflow('it-permitted')
+export class ItPermitted extends WorkflowDefinition<null, unknown> {
+  public async run(ctx: WorkflowContext<null>): Promise<unknown> {
+    return (await ctx.waitForEvent('approved', { permission: 'p' }))?.payload;
   }
 }
 
@@ -78,7 +86,7 @@ for (const target of REAL_DB_TARGETS) {
       await (await engine()).tick();
       expect((await instance('w')).Status).to.equal('waiting');
       expect(await service.signal('w', 'go', 1, { dedupKey: 'k' })).to.deep.equal({ accepted: true });
-      expect(await service.signal('w', 'go', 2, { dedupKey: 'k' })).to.deep.equal({ accepted: false });
+      expect(await service.signal('w', 'go', 2, { dedupKey: 'k' })).to.deep.equal({ accepted: false, reason: 'duplicate' });
       // exact collation: a key that differs in case only is another key
       expect(await service.signal('w', 'go', 3, { dedupKey: 'K' })).to.deep.equal({ accepted: true });
       expect(pick(await instance('w'), 'Status', 'WaitingFor')).to.deep.equal({ Status: 'running', WaitingFor: null });
@@ -88,6 +96,24 @@ for (const target of REAL_DB_TARGETS) {
         [1, 'consumed', 'wait:go#1'],
         [3, 'pending', null],
       ]);
+    });
+
+    it("a failed query of the signal authorizer leaves the caller's transaction usable", async () => {
+      await bootRealDb(target, { register: () => DI.register(TestSignalAuthorizer).as(SignalAuthorizer) });
+      const service = await DI.resolve(WorkflowService);
+      await service.start('it-permitted', null, { id: 'p' });
+      await (await engine()).tick();
+      const driver = scopedWorkflowDriver();
+      TestSignalAuthorizer.decide = async () => {
+        await driver.select().from('no_such_table');
+        return true;
+      };
+      try {
+        expect(await driver.transaction(() => service.signal('p', 'approved', 1, { principal: 'boss' }))).to.deep.equal({ accepted: true });
+      } finally {
+        TestSignalAuthorizer.reset();
+      }
+      expect((await eventsOf('p')).map((e) => e.State)).to.deep.equal(['pending']);
     });
 
     it('a * park wakes through signal() and through the signalled scan only for names with a pending wait', async () => {

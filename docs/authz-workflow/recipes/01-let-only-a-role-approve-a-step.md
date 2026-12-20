@@ -1,6 +1,6 @@
 # Let only a role approve a workflow step
 
-A workflow stops at an approval and waits for a signal. Anyone allowed to call the signal route could send it, so the wait itself asks for a permission: `@spinajs/authz-workflow` checks the principal that signed the signal with `@spinajs/authz` and lets the wait consume it only when the check allows. A signal from anyone else is marked `rejected` and the workflow keeps waiting.
+A workflow stops at an approval and waits for a signal. Anyone allowed to call the signal route could send it, so the wait itself asks for a permission: `@spinajs/authz-workflow` checks the principal that signed the signal with `@spinajs/authz` and lets the wait consume it only when the check allows. A signal from anyone else is refused and the workflow keeps waiting.
 
 ## When to use
 
@@ -79,20 +79,19 @@ export class PurchaseOrderWorkflow extends WorkflowDefinition<PurchaseOrder, Out
 }
 ```
 
-5. Send the signal. Over HTTP, `POST /workflow/instances/:id/signals/decision` with `{ "payload": { "ok": true } }` stamps the signed-in caller. From your own code, stamp the caller with `signalPrincipal()` and check the permission first, so a user who may not approve gets a 403 now instead of a silent rejection later.
+5. Send the signal. Over HTTP, `POST /workflow/instances/:id/signals/decision` with `{ "payload": { "ok": true } }` stamps the signed-in caller. From your own code, stamp the caller with `signalPrincipal()`. When the instance already waits, `signal()` checks the signer at once and answers `reason: 'forbidden'` without storing the signal; the HTTP route answers 403. A signal sent before the wait is reached is not checked yet: if your code sends one, check with `authz().assert()` first.
 
 ```ts sample
 import { DI } from '@spinajs/di';
 import { authz } from '@spinajs/authz';
+import { Forbidden } from '@spinajs/exceptions';
 import { WorkflowService } from '@spinajs/workflow';
 import { signalPrincipal } from '@spinajs/workflow-http';
 
-export async function decideOrder(instanceId: string, orderId: string, ok: boolean, note?: string): Promise<boolean> {
-  const me = authz().current();
-  await authz().assert(me, 'order:approve', { type: 'order', id: orderId });
-
+export async function decideOrder(instanceId: string, ok: boolean, note?: string): Promise<boolean> {
   const workflows = await DI.resolve(WorkflowService);
-  const { accepted } = await workflows.signal(instanceId, 'decision', { ok, note }, { principal: signalPrincipal(me) });
+  const { accepted, reason } = await workflows.signal(instanceId, 'decision', { ok, note }, { principal: signalPrincipal(authz().current()) });
+  if (reason === 'forbidden') throw new Forbidden('you may not approve this order');
   return accepted;
 }
 ```
@@ -108,8 +107,12 @@ sequenceDiagram
   participant A as AuthzSignalAuthorizer
   participant Z as AuthzService
   U->>S: signal(id, 'decision', payload, principal)
+  opt the wait is already pending
+    S->>A: authorize(principal, permission, resource)
+    A-->>S: false: answer forbidden, store nothing
+  end
   S->>T: store as pending
-  S-->>U: accepted (stored, not yet checked)
+  S-->>U: accepted (stored)
   W->>T: oldest pending 'decision'
   W->>A: authorize(principal, permission, resource)
   A->>A: SignalPrincipalFactory.principalOf(type:id)
@@ -119,7 +122,7 @@ sequenceDiagram
   W->>T: mark consumed, or rejected and try the next one
 ```
 
-1. `WorkflowService.signal()` stores the signal with its `principal` (a `type:id` key) and answers `{ accepted: true }`. Nothing is checked yet.
+1. `WorkflowService.signal()` stores the signal with its `principal` (a `type:id` key) and answers `{ accepted: true }`. When a permissioned wait of that name is already pending, it asks the authorizer first: a signer it refuses gets `{ accepted: false, reason: 'forbidden' }` and nothing is stored.
 2. When the wait runs, it takes the oldest pending signal of its name and calls `SignalAuthorizer.authorize()` with the stamp, the permission and the resource the first run recorded.
 3. `AuthzSignalAuthorizer` rebuilds a principal from the stamp through `SignalPrincipalFactory` and asks the domain `authz.workflow.domain` (default `root`).
 4. An unconditional allow lets the wait consume the signal. Anything else, a conditional allow included, marks it `rejected`, and the wait goes on to the next pending signal or keeps waiting.
@@ -136,11 +139,11 @@ The full list of rules is on the [package page](../README.md). The wait itself i
 
 ## Pitfalls
 
-- **`accepted: true` is not an approval.** It only means the signal was stored. The check runs when the wait consumes it, so a denied signer learns nothing from the response. Check with `authz().assert()` before signalling, as in step 5.
+- **`accepted: true` is not an approval.** It means the signal was stored, and, when the wait was already pending, that the signer was allowed at that moment. The wait decides when it consumes it.
 - **A wait without an `id` passes only global grants.** A role scoped to one org, or a grant limited to owned rows, is a conditional allow there and is rejected. Name the instance with `resource: { type, id }`.
 - **Row conditions never pass.** A grant such as `{ permission: 'order:approve', relation: 'owner' }` gives a conditional allow, and no row is loaded to settle it, so the signal is rejected. Grant approvers a plain permission.
-- **Forgetting the import keeps everything rejected.** With only `DenyAllSignalAuthorizer` registered, every signal of a permissioned wait is rejected; workflow doctor `WF002` warns about it.
-- **An undeclared permission throws.** The check fails, the signal stays pending and every activation asks again. Declare the permission in `authz.permissions`.
+- **Forgetting the import keeps everything rejected.** With only `DenyAllSignalAuthorizer` registered, every signal of a permissioned wait is refused; workflow doctor `WF002` warns about it.
+- **An undeclared permission throws.** The check fails, the signal is stored and every activation asks again. Declare the permission in `authz.permissions`.
 - **Do not stamp `principalKey(me)` by hand.** A scoped token, a delegation or an impersonation would be checked later with the full identity. `signalPrincipal()` refuses those credentials, as the HTTP route does.
 - **The stamp is trusted by default.** A user deactivated after signing still passes; see [Check the signer again when the signal is consumed](03-check-the-signer-when-the-signal-is-consumed.md).
 

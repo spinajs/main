@@ -74,10 +74,10 @@ DI.register(EmployeeSignalPrincipals).as(SignalPrincipalFactory);
 
 ## How it works
 
-1. `AuthzSignalAuthorizer` parses the signal's stamp and calls `SignalPrincipalFactory.principalOf()` each time a permissioned wait looks at the signal.
+1. `AuthzSignalAuthorizer` parses the signal's stamp and calls `SignalPrincipalFactory.principalOf()` each time a permissioned wait looks at the signal. `signal()` asks it as well when the wait is already pending, so the signer is read when the signal is sent and read again when it is consumed. The check at consumption is the one that counts.
 2. The principal it returns is checked against the wait's permission and resource in the domain `authz.workflow.domain`.
-3. `UNATTENDED` is nobody: unless a model grants it something, the check denies, the signal is marked `rejected` and the wait keeps waiting.
-4. A throw from the factory decides nothing. The engine keeps the signal pending and asks again on the next activation.
+3. `UNATTENDED` is nobody: unless a model grants it something, the check denies. At consumption the signal is marked `rejected` and the wait keeps waiting; at send time the sender gets `reason: 'forbidden'` and the signal is not stored.
+4. A throw from the factory decides nothing. At send time the signal is stored; at consumption the engine keeps it pending and asks again on the next activation.
 
 `StampedSignalPrincipalFactory`, the default, maps `system` to `SYSTEM`, `unattended` to `UNATTENDED`, and builds any other stamp as an authenticated principal (an `anonymous` stamp as an unauthenticated one) with no attributes. It warns once that it trusts the stamp.
 
