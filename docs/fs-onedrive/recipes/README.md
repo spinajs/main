@@ -1,6 +1,6 @@
 # fs-onedrive recipes
 
-Tasks specific to the OneDrive / SharePoint provider: connecting a drive with an app registration, and moving large files in and out of it. `fsOneDrive` reads and writes files; `copy`, `move`, `rename` and `rm` reject with `MethodNotImplemented` until a subclass implements them. For named providers, temp files, middlewares and the rest of the `fs` contract, see the [`@spinajs/fs` recipes](../../fs/recipes/README.md).
+Tasks specific to the OneDrive / SharePoint provider: connecting a drive with an app registration, and moving large files in and out of it. For named providers, temp files, middlewares and the rest of the `fs` contract, see the [`@spinajs/fs` recipes](../../fs/recipes/README.md).
 
 | Recipe | Use it when |
 | --- | --- |

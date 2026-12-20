@@ -31,18 +31,11 @@ describe('fsOneDrive', () => {
     }
   });
 
-  it('rejects the operations not implemented yet with MethodNotImplemented', async () => {
+  it('rejects the operations OneDrive cannot offer with MethodNotImplemented', async () => {
     const od = new fsOneDrive({ tenantId: 't', clientId: 'c', clientSecret: 's', name: 'onedrive-unit', drive: 'd', debug: false });
-    const calls: Array<() => Promise<unknown>> = [
-      () => od.rm('a.txt'),
-      () => od.copy('a.txt', 'b.txt'),
-      () => od.move('a.txt', 'b.txt'),
-      () => od.rename('a.txt', 'b.txt'),
-      () => od.signedUrl('a.txt'),
-    ];
-
-    for (const call of calls) {
-      await expect(Promise.resolve().then(call)).to.be.rejectedWith(MethodNotImplemented);
-    }
+    expect(() => od.tmppath()).to.throw(MethodNotImplemented);
+    expect(() => od.resolvePath('a.txt')).to.throw(MethodNotImplemented);
+    await expect(od.signedUrl('a.txt')).to.be.rejectedWith(MethodNotImplemented);
+    await expect(od.getSignedUrl('a.txt')).to.be.rejectedWith(MethodNotImplemented);
   });
 });

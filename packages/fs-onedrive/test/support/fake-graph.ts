@@ -42,6 +42,11 @@ export class FakeGraph {
   public pageSize = 200;
   protected readonly sessions = new Map<string, UploadSession>();
   public readonly cancelledSessions: string[] = [];
+  protected readonly operations = new Map<string, { status: string; code?: string }[]>();
+  /** When set, a completed monitor answers 303 to the new item instead of a status body. */
+  public monitorRedirects = false;
+  /** When set, a copy Graph accepted ends as failed with this error code. */
+  public copyError?: string;
   protected readonly failures: { match: (r: RecordedRequest) => boolean; status: number; code: string }[] = [];
   protected readonly lostAnswers: ((r: RecordedRequest) => boolean)[] = [];
   protected lastId = 0;
@@ -127,6 +132,8 @@ export class FakeGraph {
         return this.download(r);
       case UPLOAD_HOST:
         return this.uploadFragment(r);
+      case MONITOR_HOST:
+        return this.monitor(r);
       default:
         return this.graph(r);
     }
@@ -159,6 +166,12 @@ export class FakeGraph {
         return this.createSession(r, path);
       case 'POST children':
         return this.createChild(r, path);
+      case 'DELETE item':
+        return this.deleteItem(path);
+      case 'PATCH item':
+        return this.moveItem(r, path);
+      case 'POST copy':
+        return this.copyItem(r, path);
       default:
         return this.error(405, `${r.method} is not routed`);
     }
@@ -256,6 +269,68 @@ export class FakeGraph {
     if (this.items.has(path)) return this.error(409, 'nameAlreadyExists');
     this.items.set(path, this.newItem(true));
     return this.json(201, this.toJson(path, this.items.get(path)!));
+  }
+
+  protected subtree(path: string): string[] {
+    return [...this.items.keys()].filter((k) => k === path || k.startsWith(`${path}/`));
+  }
+
+  protected pathOfId(id: string | undefined): string | undefined {
+    return [...this.items].find(([, item]) => item.id === id)?.[0];
+  }
+
+  protected deleteItem(path: string): Response {
+    if (!this.items.has(path)) return this.error(404, 'itemNotFound');
+    for (const key of this.subtree(path)) this.items.delete(key);
+    return new Response(null, { status: 204 });
+  }
+
+  protected moveItem(r: RecordedRequest, path: string): Response {
+    const body = JSON.parse(r.body.toString()) as { name: string; parentReference?: { id: string } };
+    const parent = body.parentReference ? this.pathOfId(body.parentReference.id) : this.parentOf(path);
+    if (!this.items.has(path) || parent === undefined) return this.error(404, 'itemNotFound');
+    const target = parent ? `${parent}/${body.name}` : body.name;
+    // The item itself under another case is no conflict.
+    if (this.items.has(this.find(target)) && this.find(target) !== path) return this.error(409, 'nameAlreadyExists');
+    for (const key of this.subtree(path)) {
+      const item = this.items.get(key)!;
+      this.items.delete(key);
+      this.items.set(target + key.slice(path.length), item);
+    }
+    return this.json(200, this.toJson(target, this.items.get(target)!));
+  }
+
+  protected copyItem(r: RecordedRequest, path: string): Response {
+    const body = JSON.parse(r.body.toString()) as { name: string; parentReference: { driveId: string; id: string } };
+    const parent = this.pathOfId(body.parentReference.id);
+    if (!this.items.has(path) || parent === undefined) return this.error(404, 'itemNotFound');
+    const target = parent ? `${parent}/${body.name}` : body.name;
+    const replace = r.url.searchParams.get('@microsoft.graph.conflictBehavior') === 'replace';
+    const id = `op-${++this.lastId}`;
+
+    const existing = this.items.get(target);
+    if (this.copyError) {
+      this.operations.set(id, [{ status: 'inProgress' }, { status: 'failed', code: this.copyError }]);
+    } else if (existing && (!replace || existing.folder)) {
+      this.operations.set(id, [{ status: 'inProgress' }, { status: 'failed', code: 'nameAlreadyExists' }]);
+    } else {
+      if (existing) this.deleteItem(target);
+      for (const key of this.subtree(path)) {
+        this.items.set(target + key.slice(path.length), { ...this.items.get(key)!, id: `item-${++this.lastId}` });
+      }
+      this.operations.set(id, [{ status: 'inProgress' }, { status: 'completed' }]);
+    }
+    return new Response(null, { status: 202, headers: { Location: `https://${MONITOR_HOST}/${id}` } });
+  }
+
+  protected monitor(r: RecordedRequest): Response {
+    const steps = this.operations.get(r.url.pathname.slice(1));
+    if (!steps?.length) return this.error(404, 'itemNotFound');
+    const step = steps.length > 1 ? steps.shift()! : steps[0];
+    if (step.status === 'completed' && this.monitorRedirects) {
+      return new Response(null, { status: 303, headers: { Location: 'https://graph.microsoft.com/v1.0/drives/drive-1/items/x' } });
+    }
+    return this.json(200, { status: step.status, ...(step.code ? { error: { code: step.code, message: step.code } } : {}) });
   }
 
   /** OneDrive keeps the case of a name but ignores it in lookups. */
