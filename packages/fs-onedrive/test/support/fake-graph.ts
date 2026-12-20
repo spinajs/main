@@ -31,6 +31,8 @@ const ITEM_ROUTE = /^\/v1\.0\/drives\/([^/]+)(?:\/(root)(?::\/([^:]*):)?(?:\/([A
 export class FakeGraph {
   public readonly requests: RecordedRequest[] = [];
   public readonly items = new Map<string, FakeItem>();
+  /** Children per list page; further pages follow through @odata.nextLink. */
+  public pageSize = 200;
   protected readonly failures: { match: (r: RecordedRequest) => boolean; status: number; code: string }[] = [];
   protected lastId = 0;
 
@@ -90,7 +92,7 @@ export class FakeGraph {
   }
 
   protected route(r: RecordedRequest): Response {
-    return this.graph(r);
+    return r.url.host === DOWNLOAD_HOST ? this.download(r) : this.graph(r);
   }
 
   protected graph(r: RecordedRequest): Response {
@@ -110,9 +112,40 @@ export class FakeGraph {
     switch (route) {
       case 'GET item':
         return this.getItem(path);
+      case 'GET children':
+        return this.listChildren(r, path);
+      case 'GET content':
+        return this.redirectToContent(path);
       default:
         return this.error(405, `${r.method} is not routed`);
     }
+  }
+
+  protected listChildren(r: RecordedRequest, path: string): Response {
+    const item = this.items.get(path);
+    if (!item) return this.error(404, 'itemNotFound');
+    if (!item.folder) return this.json(200, { value: [] });
+
+    const names = this.children(path);
+    const offset = Number(r.url.searchParams.get('$skiptoken') ?? 0);
+    const page = names.slice(offset, offset + this.pageSize);
+    const next = offset + this.pageSize < names.length ? `${r.url.origin}${r.url.pathname}?$skiptoken=${offset + this.pageSize}` : undefined;
+    return this.json(200, {
+      value: page.map((child) => this.toJson(child, this.items.get(child)!)),
+      ...(next ? { '@odata.nextLink': next } : {}),
+    });
+  }
+
+  protected redirectToContent(path: string): Response {
+    const item = this.items.get(path);
+    if (!item || item.folder) return this.error(404, 'itemNotFound');
+    return new Response(null, { status: 302, headers: { Location: `https://${DOWNLOAD_HOST}/${item.id}` } });
+  }
+
+  protected download(r: RecordedRequest): Response {
+    const id = r.url.pathname.slice(1);
+    const item = [...this.items.values()].find((i) => i.id === id);
+    return item ? new Response(item.content, { status: 200 }) : this.error(404, 'itemNotFound');
   }
 
   /** OneDrive keeps the case of a name but ignores it in lookups. */

@@ -13,7 +13,7 @@ Point a named `fs` provider at one drive: a SharePoint document library shared b
 - Packages: `@spinajs/fs-onedrive`, `@spinajs/fs`, `@spinajs/di`
 - An Entra ID app registration with a client secret. Give it Microsoft Graph **application** permissions with admin consent: `Files.ReadWrite.All` reaches every user's OneDrive and every library; `Sites.Selected` reaches only the sites an admin grants to the app. `fsOneDrive` always requests the `https://graph.microsoft.com/.default` scope, so these permissions alone decide what it can reach.
 - The drive id of the library (Graph `GET /sites/{site-id}/drive` returns it), or the id or user principal name of the user whose OneDrive you use.
-- A temp provider named `fs-temp` if your subclass stages files in `TempFs` (recipe [02](02-large-files-without-writestream.md) does).
+- A temp provider named `fs-temp`: `download()`, `metadata()`, `zip()` and `unzip()` stage files there.
 
 ## Steps
 
@@ -97,7 +97,7 @@ const config = {
 export default config;
 ```
 
-4. Import the subclass module before `fsService` resolves, then ask for a drive by name. `fsGraphDrive` implements no file operation yet, so every call still rejects with `MethodNotImplemented`; add the operations you call as shown in [Extending the provider](../02-extending-the-provider.md#onedrive-provider-implement-file-operations) and in recipe [02](02-large-files-without-writestream.md).
+4. Import the subclass module before `fsService` resolves, then ask for a drive by name. Reading works: `list()`, `read()`, `readStream()` and the other read operations are inherited from `fsOneDrive`. Writing still rejects with `MethodNotImplemented`; add the write operations you call as shown in [Extending the provider](../02-extending-the-provider.md#onedrive-provider-implement-write-operations) and in recipe [02](02-large-files-without-writestream.md).
 
 ```ts sample
 import { DI } from '@spinajs/di';
@@ -133,11 +133,11 @@ The configuration keys, the boot flow and the members a subclass can use are in 
 - **Building item paths from `drive` by hand.** `driveRoot()` and `itemPath()` are inherited. Override `driveRoot()`, as `fsGraphDrive` does, to use `/users/{user}/drive`; `itemPath()` follows it.
 - **Forgetting the decorators on the subclass.** Without `@Injectable('fs')` boot fails with `ResolveException: Type fsGraphDrive not registered`. Without `@PerInstanceCheck()` the two entries above share one instance and one set of options.
 - **Secrets in committed files.** Never write a tenant id, client id or secret into a config file in the repository; the entries above only read the environment.
-- **`fs-temp` is looked up on first use.** A subclass that stages files in `TempFs` without an `fs-temp` provider fails with `ResolveException` at that call, not at boot.
+- **`fs-temp` is looked up on first use.** Without an `fs-temp` provider, `download()` and the other operations that stage files fail with `ResolveException` at that call, not at boot.
 
 ## See also
 
 - [OneDrive provider](../01-onedrive-provider.md)
 - [Extending the provider](../02-extending-the-provider.md)
-- [Implement large-file uploads and streamed reads in a OneDrive subclass](02-large-files-without-writestream.md)
+- [Implement large-file uploads in a OneDrive subclass](02-large-files-without-writestream.md)
 - [Store files by purpose with named providers](../../fs/recipes/01-named-providers.md)

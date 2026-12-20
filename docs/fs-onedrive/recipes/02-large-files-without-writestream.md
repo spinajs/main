@@ -1,6 +1,6 @@
-# Implement large-file uploads and streamed reads in a OneDrive subclass
+# Implement large-file uploads in a OneDrive subclass
 
-`fsOneDrive` ships **no** file operations: `read()`, `write()`, `upload()`, `writeStream()` and every other `fs` method reject with `MethodNotImplemented`. You write them yourself in a subclass that calls Microsoft Graph through the authenticated `Client` the base class builds. This recipe implements `exists()`, `upload()` for files of any size, `readStream()` and `download()`.
+`fsOneDrive` reads files but does not write them: `upload()`, `write()`, `writeStream()` and every other method that changes the drive reject with `MethodNotImplemented`. You write them yourself in a subclass that calls Microsoft Graph through the authenticated `Client` the base class builds. This recipe implements `upload()` for files of any size and uses the inherited `readStream()` and `download()` to read them back.
 
 It leaves out `writeStream()`: Graph has no writable stream, only a single `PUT` or chunks through an upload session. Code written for `fsNative` or `fsS3` that pipes a body into `writeStream()` stages the stream in `fs-temp` instead and hands the file to `upload()`.
 
@@ -18,20 +18,17 @@ It leaves out `writeStream()`: Graph has no writable stream, only a single `PUT`
 
 ## Steps
 
-1. Subclass `fsOneDrive` and implement the hooks behind `exists()`, `upload()`, `readStream()` and `download()`. Every other operation keeps rejecting with `MethodNotImplemented`.
+1. Subclass `fsOneDrive` and implement the hook behind `upload()`. The read operations are inherited; the other write operations keep rejecting with `MethodNotImplemented`.
 
 ```ts sample
 import { createReadStream } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
-import { basename, extname } from 'node:path';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
-import type { ReadableStream } from 'node:stream/web';
+import { basename } from 'node:path';
 import { Injectable, PerInstanceCheck } from '@spinajs/di';
 import { ResourceDuplicated } from '@spinajs/exceptions';
 import { IFsUploadOptions } from '@spinajs/fs';
 import { fsOneDrive } from '@spinajs/fs-onedrive';
-import { GraphError, LargeFileUploadTask, ResponseType, StreamUpload } from '@microsoft/microsoft-graph-client';
+import { LargeFileUploadTask, StreamUpload } from '@microsoft/microsoft-graph-client';
 
 // Graph limits the size of a single PUT; larger files go through an upload session.
 const SINGLE_PUT_LIMIT = 4 * 1024 * 1024;
@@ -39,18 +36,6 @@ const SINGLE_PUT_LIMIT = 4 * 1024 * 1024;
 @Injectable('fs')
 @PerInstanceCheck()
 export class fsOneDriveTransfer extends fsOneDrive {
-  protected async doExists(path: string): Promise<boolean> {
-    try {
-      await this.Client.api(this.itemPath(path)).select('id').get();
-      return true;
-    } catch (err) {
-      if (err instanceof GraphError && err.statusCode === 404) {
-        return false;
-      }
-      throw err;
-    }
-  }
-
   protected async doUpload(srcPath: string, destPath: string, options?: IFsUploadOptions): Promise<void> {
     if (options?.exclusive && (await this.doExists(destPath))) {
       throw new ResourceDuplicated(`${destPath} already exists in ${this.Name}`);
@@ -67,19 +52,6 @@ export class fsOneDriveTransfer extends fsOneDrive {
     });
     const file = new StreamUpload(createReadStream(srcPath), basename(destPath), size);
     await new LargeFileUploadTask(this.Client, file, session).upload();
-  }
-
-  protected async doReadStream(path: string, encoding?: BufferEncoding): Promise<NodeJS.ReadableStream> {
-    // The Graph client calls the global fetch, so the body is a web stream, not a Node stream.
-    const body: ReadableStream<Uint8Array> = await this.Client.api(`${this.itemPath(path)}/content`).responseType(ResponseType.STREAM).get();
-    const stream = Readable.fromWeb(body);
-    return encoding ? stream.setEncoding(encoding) : stream;
-  }
-
-  protected async doDownload(path: string): Promise<string> {
-    const local = this.tmpname(extname(path));
-    await pipeline(await this.doReadStream(path), await this.TempFs.writeStream(local));
-    return this.TempFs.resolvePath(local);
   }
 }
 ```
@@ -149,12 +121,12 @@ sequenceDiagram
   C->>T: rm(staged)
 ```
 
-- `upload()` and `readStream()` are public methods of `fs`. They normalise the path, run the registered [middlewares](../../fs/07-middlewares.md), then call your `doUpload()` and `doReadStream()`. The subclass never overrides a public method: the base constructor throws `InvalidOperation` if it does.
+- `upload()` and `readStream()` are public methods of `fs`. They normalise the path, run the registered [middlewares](../../fs/07-middlewares.md), then call your `doUpload()` and the inherited `doReadStream()`. The subclass never overrides a public method: the base constructor throws `InvalidOperation` if it does.
 - `LargeFileUploadTask.createUploadSession()` posts to `createUploadSession` and returns the session URL. `LargeFileUploadTask.upload()` reads the file through `StreamUpload` one range at a time and sends each range to that URL, so memory use stays at one range.
 - `conflictBehavior: 'fail'` makes Graph refuse to overwrite an item that appeared after the `exists` check. The single `PUT` has no such guard.
-- `doDownload()` stages the file under a `tmpname()` in `TempFs` (the `fs-temp` provider, looked up on first use) and returns its local path.
+- `download()` stages the file under a `tmpname()` in `TempFs` (the `fs-temp` provider, looked up on first use) and returns its local path.
 
-The members a subclass can use (`Client`, `Options`, `TempFs`, `Logger`) are listed in [OneDrive provider](../01-onedrive-provider.md#services-and-extension-points). Reading, writing, listing, `mkdir` and `rm` hooks are in [Extending the provider](../02-extending-the-provider.md#onedrive-provider-implement-file-operations).
+The members a subclass can use (`Client`, `Options`, `TempFs`, `Logger`) are listed in [OneDrive provider](../01-onedrive-provider.md#services-and-extension-points). The `write`, `mkdir` and `rm` hooks are in [Extending the provider](../02-extending-the-provider.md#onedrive-provider-implement-write-operations).
 
 ## Variations
 
@@ -168,7 +140,7 @@ const task = new LargeFileUploadTask(this.Client, file, session, {
 });
 ```
 
-- **Small content from memory.** For JSON or CSV built in code, implement `doWrite()` with a single `PUT`, as in [Extending the provider](../02-extending-the-provider.md#onedrive-provider-implement-file-operations), and call `write()` instead of staging a file.
+- **Small content from memory.** For JSON or CSV built in code, implement `doWrite()` with a single `PUT`, as in [Extending the provider](../02-extending-the-provider.md#onedrive-provider-implement-write-operations), and call `write()` instead of staging a file.
 - **Cap and hash the body while staging.** Put `ByteLimitStream` and `DigestStream` from `@spinajs/fs` between the body and the temp write stream: see [Store an upload with a size cap, a checksum and a type check](../../fs/recipes/02-store-an-upload.md).
 - **A per-user OneDrive.** Override `driveRoot()` to return `/users/{user}/drive`, as in [recipe 01](01-connect-a-drive.md); `itemPath()` builds on it.
 
@@ -176,7 +148,6 @@ const task = new LargeFileUploadTask(this.Client, file, session, {
 
 - **Calling `writeStream()` anyway.** It rejects with `MethodNotImplemented` until a subclass implements `doWriteStream()`. Shared code that accepts any provider should stage and `upload()` for every provider, or catch `MethodNotImplemented`.
 - **`exclusive` on small files is a check, then a write.** Two uploads of the same key at the same moment can both pass the check, and the second `PUT` overwrites the first. Use keys that cannot collide (ids, `tmpname()`) when that matters.
-- **Treating the stream as a Node stream without converting it.** `ResponseType.STREAM` returns the fetch body. `Readable.fromWeb()` makes it a Node stream for `pipeline()` and `setEncoding()`.
 - **Leaving downloads behind.** `download()` copies the whole file into `fs-temp`. Remove it when done, and turn on the temp provider's cleanup for the files a crash leaves.
 - **Building item paths with `encodeURI()`.** It leaves `#` and `?` as they are, so the request for `Invoice #12.pdf` loses everything from `#` on. Use the inherited `itemPath()`, which encodes each segment, and pass plain paths to `upload()`.
 

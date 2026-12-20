@@ -1,12 +1,19 @@
+import { extname } from 'node:path';
+import { PassThrough, Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import type { ReadableStream } from 'node:stream/web';
+import { DateTime } from 'luxon';
 import { ClientSecretCredential } from '@azure/identity';
-import { Client, ClientOptions } from '@microsoft/microsoft-graph-client';
+import { Client, ClientOptions, ResponseType } from '@microsoft/microsoft-graph-client';
 
-import { Injectable, PerInstanceCheck } from '@spinajs/di';
+import { Autoinject, DI, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
-import { fs, FileSystem, IFsUploadOptions, IStat, IWriteStreamOptions, IZipResult } from '@spinajs/fs';
+import { fs, FileHasher, FileInfoService, FileSystem, IFileInfo, IFsUploadOptions, IStat, IWriteStreamOptions, IZipResult } from '@spinajs/fs';
 import { Config } from '@spinajs/configuration';
-import { InvalidArgument, MethodNotImplemented } from '@spinajs/exceptions';
-import { PassThrough } from 'stream';
+import { InvalidArgument, IOFail, MethodNotImplemented } from '@spinajs/exceptions';
+import { IDriveItem, IDriveItemPage, isGraphStatus, STAT_FIELDS } from './graph.js';
+
+export * from './graph.js';
 
 export interface IOnedriveConfig {
   tenantId: string;
@@ -26,10 +33,8 @@ export interface IOnedriveEndpoints {
 /**
  * OneDrive filesystem provider.
  *
- * NOTE: this provider is a work in progress. Authentication / client bootstrap
- * is implemented, but the actual file operations are not yet available and will
- * throw `MethodNotImplemented` until finished. It is intentionally explicit so
- * callers get a clear error instead of silent `undefined` results.
+ * NOTE: this provider is a work in progress. It reads files; the operations that change the drive throw
+ * `MethodNotImplemented` until finished, so callers get a clear error instead of silent `undefined` results.
  */
 @Injectable('fs')
 @PerInstanceCheck()
@@ -45,6 +50,9 @@ export class fsOneDrive extends fs {
    */
   @FileSystem('fs-temp')
   protected TempFs: fs;
+
+  @Autoinject()
+  protected FileInfo: FileInfoService;
 
   protected OneDriveCredentials: ClientSecretCredential;
   protected Client: Client;
@@ -108,24 +116,161 @@ export class fsOneDrive extends fs {
     return path ? `${root}:/${path.split('/').map(encodeURIComponent).join('/')}:` : root;
   }
 
+  /** The item at `path`, or undefined when Graph answers 404. */
+  protected async getItem(path: string, select: string): Promise<IDriveItem | undefined> {
+    try {
+      const item: IDriveItem = await this.Client.api(this.itemPath(path)).select(select).get();
+      return item;
+    } catch (err) {
+      if (isGraphStatus(err, 404)) {
+        return undefined;
+      }
+      throw this.ioError(err, `Cannot read ${path}`);
+    }
+  }
+
+  /** A provider without a drive is a configuration mistake, so its InvalidArgument is not turned into an IOFail. */
+  protected ioError(err: unknown, message: string): Error {
+    return err instanceof InvalidArgument ? err : new IOFail(`${message} in onedrive ${this.Name}`, err);
+  }
+
   private notImplemented(method: string): never {
     throw new MethodNotImplemented(`fs onedrive provider does not implement '${method}' yet`);
   }
 
-  protected async doDownload(_path: string): Promise<string> {
-    return this.notImplemented('download');
+  protected async doExists(path: string): Promise<boolean> {
+    return (await this.getItem(path, 'id')) !== undefined;
+  }
+
+  protected async doDirExists(path: string): Promise<boolean> {
+    return (await this.getItem(path, 'id,folder'))?.folder !== undefined;
+  }
+
+  protected async doIsDir(path: string): Promise<boolean> {
+    return this.doDirExists(path);
+  }
+
+  protected async doHasEntries(path: string): Promise<boolean> {
+    return ((await this.getItem(path, 'id,folder'))?.folder?.childCount ?? 0) > 0;
+  }
+
+  protected async doStat(path: string): Promise<IStat> {
+    const item = await this.getItem(path, STAT_FIELDS);
+    if (!item) {
+      throw new IOFail(`Cannot stat ${path}, it does not exist in onedrive ${this.Name}`);
+    }
+
+    return {
+      IsDirectory: item.folder !== undefined,
+      IsFile: item.file !== undefined,
+      Size: item.size,
+      CreationTime: item.createdDateTime ? DateTime.fromISO(item.createdDateTime) : undefined,
+      ModifiedTime: item.lastModifiedDateTime ? DateTime.fromISO(item.lastModifiedDateTime) : undefined,
+      AccessTime: undefined,
+      // cTag changes with the content only; eTag also changes on a rename.
+      Version: item.cTag,
+      AdditionalData: item,
+    };
+  }
+
+  protected async doList(path: string): Promise<string[]> {
+    const names: string[] = [];
+    try {
+      let page: IDriveItemPage = await this.Client.api(`${this.itemPath(path)}/children`).select('name').get();
+      names.push(...page.value.map((x) => x.name));
+      while (page['@odata.nextLink']) {
+        page = await this.Client.api(page['@odata.nextLink']).get();
+        names.push(...page.value.map((x) => x.name));
+      }
+    } catch (err) {
+      throw this.ioError(err, `Cannot list ${path}`);
+    }
+    return names;
+  }
+
+  protected async doRead(path: string, encoding?: BufferEncoding): Promise<string | Buffer> {
+    let body: ArrayBuffer;
+    try {
+      body = await this.Client.api(`${this.itemPath(path)}/content`).responseType(ResponseType.ARRAYBUFFER).get();
+    } catch (err) {
+      throw this.ioError(err, `Cannot read ${path}`);
+    }
+    const data = Buffer.from(body);
+    return encoding ? data.toString(encoding) : data;
+  }
+
+  protected async doReadStream(path: string, encoding?: BufferEncoding): Promise<NodeJS.ReadableStream> {
+    let body: ReadableStream<Uint8Array>;
+    try {
+      // The client calls the global fetch, so the body is a web stream.
+      body = await this.Client.api(`${this.itemPath(path)}/content`).responseType(ResponseType.STREAM).get();
+    } catch (err) {
+      throw this.ioError(err, `Cannot read ${path}`);
+    }
+    const stream = Readable.fromWeb(body);
+    return encoding ? stream.setEncoding(encoding) : stream;
+  }
+
+  protected async doDownload(path: string): Promise<string> {
+    const local = this.TempFs.tmppath(extname(path));
+    try {
+      await pipeline(await this.doReadStream(path), await this.TempFs.writeStream(local));
+    } catch (err) {
+      await this.TempFs.rm(local).catch(() => undefined);
+      throw err instanceof IOFail ? err : this.ioError(err, `Cannot download ${path}`);
+    }
+    return local;
+  }
+
+  protected async doHash(path: string, algo?: string): Promise<string> {
+    return DI.resolve<FileHasher>(FileHasher, [algo]).hashStream(await this.doReadStream(path));
+  }
+
+  protected async doMetadata(path: string): Promise<IFileInfo> {
+    const local = await this.doDownload(path);
+    try {
+      return await this.FileInfo.getInfo(local);
+    } finally {
+      await this.TempFs.rm(local);
+    }
+  }
+
+  protected async doZip(sources: string | (string | string[])[], dstFs: fs, dstFile: string): Promise<IZipResult> {
+    const paths = Array.isArray(sources) ? sources : [sources];
+    const downloaded: [string, string][] = [];
+
+    try {
+      for (const entry of paths) {
+        const remote = Array.isArray(entry) ? entry[0] : entry;
+        downloaded.push([await this.doDownload(remote), Array.isArray(entry) ? entry[1] : entry]);
+      }
+      return await this.TempFs.zip(downloaded, dstFs, dstFile);
+    } finally {
+      for (const [local] of downloaded) {
+        await this.TempFs.rm(local).catch(() => undefined);
+      }
+    }
+  }
+
+  protected async doUnzip(srcPath: string, destPath: string, dstFs: fs): Promise<string> {
+    const local = await this.doDownload(srcPath);
+    try {
+      return await this.TempFs.unzip(local, destPath, dstFs);
+    } finally {
+      await this.TempFs.rm(local).catch(() => undefined);
+    }
+  }
+
+  protected zipDestination(): fs {
+    return this.TempFs;
+  }
+
+  protected unzipDestination(): fs {
+    return this.TempFs;
   }
 
   protected async doUpload(_srcPath: string, _destPath: string, _options?: IFsUploadOptions): Promise<void> {
     return this.notImplemented('upload');
-  }
-
-  protected async doRead(_path: string, _encoding?: BufferEncoding): Promise<string | Buffer> {
-    return this.notImplemented('read');
-  }
-
-  protected async doReadStream(_path: string, _encoding?: BufferEncoding): Promise<NodeJS.ReadableStream> {
-    return this.notImplemented('readStream');
   }
 
   protected async doWrite(_path: string, _data: string | Uint8Array, _encoding?: BufferEncoding): Promise<void> {
@@ -138,14 +283,6 @@ export class fsOneDrive extends fs {
 
   protected async doAppend(_path: string, _data: string | Uint8Array, _encoding?: BufferEncoding): Promise<void> {
     return this.notImplemented('append');
-  }
-
-  protected async doExists(_path: string): Promise<boolean> {
-    return this.notImplemented('exists');
-  }
-
-  protected async doDirExists(_path: string): Promise<boolean> {
-    return this.notImplemented('dirExists');
   }
 
   protected async doCopy(_path: string, _dest: string, _dstFs?: fs): Promise<void> {
@@ -168,31 +305,11 @@ export class fsOneDrive extends fs {
     return this.notImplemented('mkdir');
   }
 
-  protected async doStat(_path: string): Promise<IStat> {
-    return this.notImplemented('stat');
-  }
-
-  protected async doIsDir(_path: string): Promise<boolean> {
-    return this.notImplemented('isDir');
-  }
-
-  protected async doList(_path: string): Promise<string[]> {
-    return this.notImplemented('list');
-  }
-
   public tmppath(): string {
-    return this.notImplemented('tmppath');
-  }
-
-  protected async doZip(_sources: string | (string | string[])[], _dstFs: fs, _dstFile: string): Promise<IZipResult> {
-    return this.notImplemented('zip');
-  }
-
-  protected async doUnzip(_srcPath: string, _destPath: string, _dstFs: fs): Promise<string> {
-    return this.notImplemented('unzip');
+    throw new MethodNotImplemented(`fs onedrive ${this.Name} has no local temp paths, use the fs-temp provider`);
   }
 
   public resolvePath(_path: string): string {
-    return this.notImplemented('resolvePath');
+    throw new MethodNotImplemented(`fs onedrive ${this.Name} has no local paths`);
   }
 }
