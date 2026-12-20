@@ -100,7 +100,7 @@ corp: {
 
 - Leave `subject` at the default `sub` unless the IdP documents another immutable id (GitHub's `id`).
 - Map `groups` to the claim your IdP really sends, and check `claims.groups !== undefined` in hooks before you sync.
-- Use `requiredClaims` for tenant and domain pinning (`hd`, `tid`), not hooks: it fails before the core touches any identity.
+- Use `requiredClaims` for domain pinning (`hd`), not hooks: it fails before the core touches any identity. The `entra` preset already admits only its directory (`OidcIssuerTenants`), so it needs no `tid` entry.
 
 ## Patterns and antipatterns
 

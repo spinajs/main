@@ -110,7 +110,7 @@ The flow cookie is read from the raw `Cookie` header (`@Header('cookie')`, cappe
 ## Best practices
 
 - Run with an explicit app env in every deployment, so the https rule and the `__Host-` cookie apply where they should.
-- Pin the tenant or domain with `requiredClaims` for multi-tenant IdPs (`hd`, `tid`).
+- Pin the domain with `requiredClaims` for a Google Workspace provider (`hd`). The `entra` preset already admits only its directory (`OidcIssuerTenants`), so it needs no `tid` entry.
 - Keep `authn.linking.*` off unless you need it, and turn on per-provider switches only for IdPs that verify emails.
 
 ## Related

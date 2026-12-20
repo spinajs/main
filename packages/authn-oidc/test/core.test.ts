@@ -1,6 +1,9 @@
 /** The strategy under N1's real StrategyRegistry and DefaultAuthnService (merged after the lane started). */
 import 'mocha';
 import { expect } from 'chai';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { DI } from '@spinajs/di';
 import type { Class, IContainer } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
@@ -258,5 +261,42 @@ describe('authn-oidc under the core service', function () {
     expect(await a.allows('corp', TENANT)).to.eq(true);
     expect(await b.allows('corp', TENANT)).to.eq(false);
     expect(await b.allows('corp', OTHER)).to.eq(true);
+  });
+
+  // For entra a foreign tid already fails the issuer check before K1 is asked, so only "admits its own" fails when a
+  // container's OidcProviders gets another container's OidcIssuerTenants.
+  it("the strategies of each container's OidcProviders ask the OidcIssuerTenants of that container", async () => {
+    const TENANT = '72f988bf-86f1-41af-91ab-2d7cd011db47';
+    const OTHER = '00000000-0000-4000-8000-000000000000';
+    const OID = '00000000-0000-0000-66f3-3332eca7ea81';
+    const discovery = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'discovery', 'entra.json'), 'utf8');
+    const boot = async (tenant: string) => {
+      const doc = JSON.parse(discovery.replaceAll(TENANT, tenant)) as Record<string, unknown>;
+      const idp = new FakeIdp(doc.issuer as string);
+      idp.keys.push(...(await FakeIdp.withSharedKeys()).keys);
+      idp.discovery = doc;
+      const links = new MemoryLinkStore();
+      const child = DI.RootContainer.child();
+      opened.push(child);
+      child.register(AUTHN_OIDC_CONFIGURATION_SCHEMA).asValue('__configurationSchema__');
+      child.register(configurationOf({ authn: { oidc: { providers: { corp: { preset: 'entra', tenant, clientId: FAKE_CLIENT_ID, clientSecret: { secret: FAKE_CLIENT_SECRET } } } } } })).as(Configuration);
+      await child.resolve(Configuration);
+      bind(child, OidcHttpClient, 'KitIdp', idp);
+      bind(child, NonceStore, 'KitNonces', new MemoryNonceStore());
+      bind(child, IdentityLinkStore, 'KitIdentityLinkStore', links);
+      const strategy = (await child.resolve(OidcProviders)).strategy('corp');
+      await links.link({ type: 'user', id: `user-of-${tenant}` }, { provider: 'oidc:corp', subject: `${tenant}:${OID}` });
+      return async (tid: string) => {
+        const { flow, location } = await strategy.provider.begin({ redirectUri: `${ORIGIN}/auth/oidc/corp/callback`, mode: 'login', now: new Date() });
+        const query = idp.authorize(location, { claims: { sub: 'p-1', oid: OID, tid } });
+        return strategy.verify({ kind: 'external', provider: 'oidc:corp', payload: { flow: encodeFlow(flow), query } }, ctx());
+      };
+    };
+    const a = await boot(TENANT);
+    const b = await boot(OTHER);
+    expect((await a(TENANT)).ok).to.eq(true);
+    expect((await b(OTHER)).ok).to.eq(true);
+    expect((await a(OTHER)).ok).to.eq(false);
+    expect((await b(TENANT)).ok).to.eq(false);
   });
 });

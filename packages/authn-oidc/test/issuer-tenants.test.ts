@@ -6,7 +6,9 @@ import { fileURLToPath } from 'node:url';
 import { Configuration } from '@spinajs/configuration';
 import { HTTP_CONFIGURATION_SCHEMA } from '@spinajs/http';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
+import { AUTHN_FAILURE_BODY } from '@spinajs/authn/contracts';
 import type { Credentials } from '@spinajs/authn/contracts';
+import { AuthenticationFailed } from '@spinajs/exceptions';
 
 import { AUTHN_OIDC_CONFIGURATION_SCHEMA, ConfigOidcIssuerTenants, OidcIssuerTenants, admitsTenantOf, configuredTenantsOf } from '../src/index.js';
 import { encodeFlow, sessionBindingOf } from '../src/flow/cookie.js';
@@ -18,6 +20,7 @@ const TENANT = '72f988bf-86f1-41af-91ab-2d7cd011db47';
 const OID = '00000000-0000-0000-66f3-3332eca7ea81';
 const ENTRA = { preset: 'entra', tenant: TENANT };
 const SECRET = { secret: FAKE_CLIENT_SECRET };
+const CALLBACK = 'https://app.example.test/auth/oidc/corp/callback';
 
 async function entraIdp(): Promise<FakeIdp> {
   const doc = JSON.parse(readFileSync(join(DIR, 'entra.json'), 'utf8')) as Record<string, unknown>;
@@ -135,16 +138,47 @@ describe('authn-oidc: OidcIssuerTenants (K1)', function () {
     const tenants = new Recorded(false);
     const w = await world({ idp: await entraIdp(), provider: ENTRA, tenants });
     const hash = sessionBindingOf('raw-session-id');
-    const { flow, location } = await w.provider.begin({ redirectUri: 'https://app.example.test/auth/oidc/corp/callback', mode: 'link', sessionHash: hash, now: new Date() });
+    const { flow, location } = await w.provider.begin({ redirectUri: CALLBACK, mode: 'link', sessionHash: hash, now: new Date() });
     const query = w.idp.authorize(location, { claims: { sub: 'p-1', oid: OID, tid: TENANT } });
     const credentials: Credentials = { kind: 'external', provider: 'oidc:corp', payload: { flow: encodeFlow(flow), query } };
-    let failed = false;
+    let error: unknown = null;
     try {
       await w.strategy.verifyLink(credentials, hash, { ...w.ctx(), purpose: 'link' });
-    } catch {
-      failed = true;
+    } catch (e) {
+      error = e;
     }
-    expect(failed).to.eq(true);
+    expect(error).to.be.instanceOf(AuthenticationFailed);
     expect(tenants.asked).to.deep.eq([['corp', TENANT]]);
+  });
+
+  it('a re-authentication of a refused tenant is the uniform failure', async () => {
+    const reauth = async (tenants?: OidcIssuerTenants) => {
+      const w = await world({ idp: await entraIdp(), provider: ENTRA, tenants });
+      const alice = w.identities.add({ login: 'alice@example.test' });
+      await w.links.link(alice, { provider: 'oidc:corp', subject: `${TENANT}:${OID}` });
+      const session = await w.sessions.issue(alice, { method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: new Date() });
+      const { flow, location } = await w.provider.begin({ redirectUri: CALLBACK, mode: 'reauth', sessionHash: sessionBindingOf(session.id), now: new Date() });
+      const query = w.idp.authorize(location, { claims: { sub: 'p-1', oid: OID, tid: TENANT } });
+      const credentials: Credentials = { kind: 'external', provider: 'oidc:corp', payload: { flow: encodeFlow(flow), query } };
+      return w.strategy.verify(credentials, { ...w.ctx(), purpose: 'reauth', session });
+    };
+    expect((await reauth()).ok).to.eq(true);
+    const refused = new Recorded(false);
+    expect(await reauth(refused)).to.deep.eq({ ok: false, reason: 'invalid_credentials' });
+    expect(refused.asked).to.deep.eq([['corp', TENANT]]);
+  });
+
+  it('an OidcIssuerTenants that throws is the uniform login failure', async () => {
+    class Unavailable extends OidcIssuerTenants {
+      async allows(): Promise<boolean> {
+        throw new Error('directory service unavailable');
+      }
+    }
+    const w = await world({ idp: await entraIdp(), provider: ENTRA, tenants: new Unavailable() });
+    const alice = w.identities.add({ login: 'alice@example.test' });
+    await w.links.link(alice, { provider: 'oidc:corp', subject: `${TENANT}:${OID}` });
+    const { done } = await w.roundTrip({ claims: { sub: 'p-1', oid: OID, tid: TENANT } });
+    expect(done).to.deep.include({ status: 401, body: AUTHN_FAILURE_BODY });
+    expect(w.hook.calls).to.have.length(0);
   });
 });
