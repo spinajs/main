@@ -3,21 +3,10 @@ import type { ResourceRef } from '@spinajs/authz';
 import type { OrmDriver } from '@spinajs/orm';
 
 import { selectFrom } from '../records.js';
+import { groupIds } from './group-ids.js';
 import { locksRows } from './lock.js';
 import { AncestorRecord } from './record.js';
 import type { AncestorRow } from './table.js';
-
-/** Ids of the refs that have one, by type. */
-export function groupIds(refs: readonly ResourceRef[]): Map<string, string[]> {
-  const out = new Map<string, string[]>();
-  for (const r of refs) {
-    if (r.id === undefined || r.id === null) continue;
-    const ids = out.get(r.type) ?? [];
-    if (!ids.includes(String(r.id))) ids.push(String(r.id));
-    out.set(r.type, ids);
-  }
-  return out;
-}
 
 export const byDepth = (a: AncestorRow, b: AncestorRow): number => a.depth - b.depth || (a.ancestor_type < b.ancestor_type ? -1 : a.ancestor_type > b.ancestor_type ? 1 : 0) || (a.ancestor_id < b.ancestor_id ? -1 : a.ancestor_id > b.ancestor_id ? 1 : 0);
 
