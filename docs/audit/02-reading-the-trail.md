@@ -41,7 +41,7 @@ export async function page(after: number) {
 
 ## Newest first, page by page
 
-With `order: 'desc'` a read answers the newest events. `beforeSeq` continues below them: pass the `seq` of the last event of a page to get the next one, until a page is shorter than `limit`. No event comes twice, whatever is recorded meanwhile. One can be missing: `seq` is given at the insert and the event becomes visible at the commit, so a transaction that commits late can add an event with a lower `seq` than a page already read, and a loop that has passed it does not show it. Paging with `afterSeq` has the same limit.
+With `order: 'desc'` a read answers the newest events. `beforeSeq` continues below them: pass the `seq` of the last event of a page to get the next one, until a page is shorter than `limit`. No event comes twice, whatever is recorded meanwhile. One can be missing: `seq` is given at the insert and the event becomes visible at the commit, so a transaction that commits late can add an event with a lower `seq` than events already read. A loop that has passed that `seq` does not show it. Paging with `afterSeq` has the same limit.
 
 ```ts sample
 import { audit } from '@spinajs/audit';
