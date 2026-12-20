@@ -10,7 +10,7 @@ import { Client, ClientOptions, GraphError, ResponseType } from '@microsoft/micr
 
 import { Autoinject, DI, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
-import { fs, FileHasher, FileInfoService, FileSystem, fsWrapper, IFileInfo, IFsUploadOptions, IStat, IWriteStreamOptions, IZipResult } from '@spinajs/fs';
+import { fs, FileHasher, FileInfoService, FileSystem, IFileInfo, IFsUploadOptions, IStat, IWriteStreamOptions, IZipResult } from '@spinajs/fs';
 import { Config } from '@spinajs/configuration';
 import { InvalidArgument, IOFail, MethodNotImplemented, ResourceDuplicated } from '@spinajs/exceptions';
 import { IDriveItem, IDriveItemPage, isDriveItem, isGraphStatus, STAT_FIELDS } from './graph.js';
@@ -747,14 +747,12 @@ export class fsOneDrive extends fs {
     return source;
   }
 
-  /** Another provider entry, or a wrapper around this one, can lead to the item that is copied. */
+  /**
+   * Another provider entry or a wrapper can lead to the item that is copied. Only its stat tells: a wrapper may map
+   * paths, and one such as fsTenant picks the provider per call, so its Backend need not be the provider it uses.
+   */
   protected async isSameItem(source: IDriveItem, dest: string, dstFs: fs): Promise<boolean> {
-    let backend: fs | undefined = dstFs;
-    while (backend instanceof fsWrapper) {
-      backend = backend.Backend;
-    }
-    // dstFs is asked, not its backend: a wrapper may map paths.
-    if (!(backend instanceof fsOneDrive) || !(await dstFs.exists(dest))) {
+    if (!(await dstFs.exists(dest))) {
       return false;
     }
     const { AdditionalData: existing } = await dstFs.stat(dest);

@@ -314,6 +314,15 @@ describe('fsOneDrive copy, move, rename and rm', function () {
     expect(graph().content('a.txt')).to.equal('x');
   });
 
+  it('copy and move through a wrapper whose backend is another provider refuse the same item before uploading', async () => {
+    graph().addFile('a.txt', 'x');
+    const drive = await od();
+    await expect(drive.move('a.txt', 'a.txt', getFs('dedicated'))).to.be.rejectedWith(IOFail, 'same item');
+    await expect(drive.copy('a.txt', 'a.txt', getFs('dedicated'))).to.be.rejectedWith(IOFail, 'same item');
+    expect(graph().content('a.txt')).to.equal('x');
+    expect(graph().requests.filter((r) => r.method !== 'GET')).to.have.length(0);
+  });
+
   it('move between two providers of one drive works for another path', async () => {
     graph().addFile('a.txt', 'x');
     await (await od()).move('a.txt', 'b.txt', await fast());
