@@ -67,6 +67,7 @@ The satellite packages take these from `@spinajs/authn/contracts` instead of kee
 | `IdentityLinkStore` | External subjects of an identity | `DbIdentityLinkStore` (authn-orm) | [Account linking](10-account-linking.md) |
 | `SecretStore` | Single-use secrets: reset, invite, key challenge | `DbSecretStore` (authn-orm) | [`@spinajs/authn-orm`](../authn-orm/README.md) |
 | `NonceStore` | Single-use values until they expire: an OIDC `state` | `MemoryNonceStore` (core, `@spinajs/authn/nonces`, not registered); `DbNonceStore` (authn-orm) | [Nonce store](../authn-orm/04-nonce-store.md) |
+| `OidcIssuerTenants` | Which directory tenants may sign in; asked by `@spinajs/authn-oidc` for every Entra login | `ConfigOidcIssuerTenants` (authn-oidc, the default) | [Directory tenants](#directory-tenants-oidcissuertenants) |
 | `MfaEnrolmentService` | The owner's enrolment in one MFA step and its admin reset, behind the `/user/mfa` routes | `TotpService` (authn-totp) | [`@spinajs/authn-totp`](../authn-totp/README.md) |
 | `PasswordService` | Change, reset, invite, expire a password | `LocalPasswordService` (authn-local) | [`@spinajs/authn-local`](../authn-local/README.md) |
 | `TokenService` | API and agent tokens | `DbTokenService` (authn-token) | [`@spinajs/authn-token`](../authn-token/README.md) |
@@ -79,6 +80,29 @@ The satellite packages take these from `@spinajs/authn/contracts` instead of kee
 The contract files describe the obligations of each method. Read them before you implement one: for example `SessionIssuer.revoke` resolves `true` only for the call that ended the session.
 
 An action hook's refusal is part of some results: `PasswordRefusal` and `PasswordSetResult` have `{ status: 'refused', code }`, and `KeyRegisterResult` has `{ ok: false, code: 'refused', refusal }`. A caller of `PasswordService` or `KeyRegistry` handles that member; see [Action hooks](14-action-hooks.md#refused-results-in-the-contracts).
+
+### Directory tenants (OidcIssuerTenants)
+
+`allows(provider, tid)` answers whether the Microsoft Entra directory `tid` (a lower-case tenant GUID) may sign in through the provider named `provider` in `authn.oidc.providers`. `@spinajs/authn-oidc` asks it after it has validated the provider's token and before the core sees the subject. A `false` answer is the uniform login failure, the same answer as every other refused login. It is asked at login, link and re-authentication only, never per request, so removing a tenant does not end the sessions that exist: when you block a directory, revoke its sessions with the session API.
+
+`tenantOfIssuer(template, claims, refused?)` gives the tenant of a token from a multi-tenant issuer: the token's own `tid`, when its `iss` is the template with that tid in place of `{tenantid}` (`TENANT_ISSUER_PLACEHOLDER`) and the tid is not in `refused`; otherwise `null`. `isTenantId` accepts a lower-case GUID only.
+
+```ts sample
+import { OidcIssuerTenants, tenantOfIssuer } from '@spinajs/authn/contracts';
+
+export class ListedTenants extends OidcIssuerTenants {
+  constructor(private readonly listed: ReadonlySet<string>) {
+    super();
+  }
+
+  async allows(_provider: string, tid: string): Promise<boolean> {
+    return this.listed.has(tid);
+  }
+}
+
+const tid = tenantOfIssuer('https://login.microsoftonline.com/{tenantid}/v2.0', { iss: 'https://login.microsoftonline.com/72f988bf-86f1-41af-91ab-2d7cd011db47/v2.0', tid: '72f988bf-86f1-41af-91ab-2d7cd011db47' });
+console.log(tid);
+```
 
 ## Package set per app type
 
