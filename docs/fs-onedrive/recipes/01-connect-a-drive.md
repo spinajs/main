@@ -11,9 +11,9 @@ Point a named `fs` provider at one drive: a SharePoint document library shared b
 ## What you need
 
 - Packages: `@spinajs/fs-onedrive`, `@spinajs/fs`, `@spinajs/di`
-- An Entra ID app registration with a client secret. Give it Microsoft Graph **application** permissions with admin consent: `Files.ReadWrite.All` reaches every user's OneDrive and every library; `Sites.Selected` reaches only the sites an admin grants to the app. `fsOneDrive` always requests the `https://graph.microsoft.com/.default` scope, so these permissions alone decide what it can reach.
+- An Entra ID app registration with a client secret. Give it Microsoft Graph **application** permissions with admin consent: `Files.ReadWrite.All` reaches every user's OneDrive and every library; `Sites.ReadWrite.All` is needed next to it for upload sessions (files above `simpleUploadLimit`, `exclusive` uploads and `append()`); `Sites.Selected` reaches only the sites an admin grants to the app. `fsOneDrive` always requests the `https://graph.microsoft.com/.default` scope, so these permissions alone decide what it can reach.
 - The drive id of the library (Graph `GET /sites/{site-id}/drive` returns it), or the id or user principal name of the user whose OneDrive you use.
-- A temp provider named `fs-temp`: `download()`, `metadata()`, `zip()` and `unzip()` stage files there.
+- A temp provider named `fs-temp`: `writeStream()`, `append()`, `download()`, `metadata()`, `zip()` and `unzip()` stage files there.
 
 ## Steps
 
@@ -97,7 +97,7 @@ const config = {
 export default config;
 ```
 
-4. Import the subclass module before `fsService` resolves, then ask for a drive by name. Reading works: `list()`, `read()`, `readStream()` and the other read operations are inherited from `fsOneDrive`. Writing still rejects with `MethodNotImplemented`; add the write operations you call as shown in [Extending the provider](../02-extending-the-provider.md#onedrive-provider-implement-write-operations) and in recipe [02](02-large-files-without-writestream.md).
+4. Import the subclass module before `fsService` resolves, then ask for a drive by name. Reading and writing are inherited from `fsOneDrive`; `copy()`, `move()`, `rename()` and `rm()` still reject with `MethodNotImplemented`. For files too large for memory see recipe [02](02-large-files.md).
 
 ```ts sample
 import { DI } from '@spinajs/di';
@@ -139,5 +139,5 @@ The configuration keys, the boot flow and the members a subclass can use are in 
 
 - [OneDrive provider](../01-onedrive-provider.md)
 - [Extending the provider](../02-extending-the-provider.md)
-- [Implement large-file uploads in a OneDrive subclass](02-large-files-without-writestream.md)
+- [Upload large files and stream them back](02-large-files.md)
 - [Store files by purpose with named providers](../../fs/recipes/01-named-providers.md)

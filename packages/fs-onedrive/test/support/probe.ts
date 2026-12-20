@@ -18,3 +18,10 @@ export class fsOneDriveProbe extends fsOneDrive {
 export class fsOneDriveUsGovProbe extends fsOneDriveProbe {
   protected static readonly GRAPH_SCOPE: string = 'https://graph.microsoft.us/.default';
 }
+
+/** Waits a millisecond where the provider waits a second. */
+@Injectable('fs')
+@PerInstanceCheck()
+export class fsOneDriveFastProbe extends fsOneDriveProbe {
+  protected readonly RetryDelay: number = 1;
+}

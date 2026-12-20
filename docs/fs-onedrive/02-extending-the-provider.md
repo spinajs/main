@@ -1,8 +1,8 @@
 # Extending the provider
 
-`fsOneDrive` handles configuration, credentials, the Graph client and the read operations. Subclass it to add the write operations your app needs, or to point the client at another Graph cloud, and select the subclass with the `service` key of the provider entry.
+`fsOneDrive` handles configuration, credentials, the Graph client and the file operations. Subclass it to address another drive root, to change how an operation works, or to point the client at another Graph cloud, and select the subclass with the `service` key of the provider entry.
 
-Use this when you need to change OneDrive or SharePoint files today. The read hooks are inherited; the write hooks you do not override keep throwing `MethodNotImplemented`.
+Use this when the inherited behaviour does not fit. The hooks of `copy`, `move`, `rename` and `rm` throw `MethodNotImplemented` until you implement them; the others are inherited.
 
 ## How it works
 
@@ -36,51 +36,61 @@ What a subclass can override:
 
 | Member | Override to |
 | --- | --- |
-| `doWrite`, `doWriteStream`, `doAppend`, `doUpload` | Store file content through `/drives/{drive}/root:/{path}:/content`. Not implemented in the base class. `doUpload` and `doWriteStream` receive `options.exclusive` |
-| `doMkdir`, `doRm`, `doRename`, `doCopy`, `doMove` | Manage items. Not implemented in the base class |
-| `doRead`, `doReadStream`, `doDownload`, `doExists`, `doDirExists`, `doIsDir`, `doHasEntries`, `doStat`, `doList`, `doHash`, `doMetadata`, `doZip`, `doUnzip` | Implemented; override one to change its behaviour |
+| `doWrite`, `doWriteStream`, `doAppend`, `doUpload`, `doMkdir`, `doRead`, `doReadStream`, `doDownload`, `doExists`, `doDirExists`, `doIsDir`, `doHasEntries`, `doStat`, `doList`, `doHash`, `doMetadata`, `doZip`, `doUnzip` | Implemented; override one to change its behaviour |
+| `doRm`, `doRename`, `doCopy`, `doMove` | Manage items. Not implemented in the base class |
 | `doSignedUrl` | Optional; return a sharing link. Without it `signedUrl()` throws `MethodNotImplemented` |
 | `driveRoot` | Address another drive root, such as `/users/{id}/drive`; `itemPath()` builds on it |
 | `resolve` | Change how the Graph client or credential is built |
 
-### OneDrive provider: implement write operations
+### Change how an operation works
 
-Override the hooks of the operations you call; the public methods are final, and the base constructor throws `InvalidOperation` for a subclass that overrides one. The class below adds writing, folder creation and deletion to the inherited read operations. Import its module before `fsService` resolves, so `@Injectable('fs')` has run.
+Override the hook of the operation; the public methods are final, and the base constructor throws `InvalidOperation` for a subclass that overrides one. Import the module of the subclass before `fsService` resolves, so `@Injectable('fs')` has run.
+
+`driveRoot()` decides which drive every operation addresses. This subclass uses the OneDrive of one user:
 
 ```ts sample
-import { basename } from 'node:path';
+import { Injectable, PerInstanceCheck } from '@spinajs/di';
+import { fsOneDrive, IOnedriveConfig } from '@spinajs/fs-onedrive';
+
+export interface IUserDriveConfig extends IOnedriveConfig {
+  /** Object id or user principal name. */
+  user: string;
+}
+
+@Injectable('fs')
+@PerInstanceCheck()
+export class fsUserDrive extends fsOneDrive {
+  constructor(public Options: IUserDriveConfig) {
+    super(Options);
+  }
+
+  protected driveRoot(): string {
+    return `/users/${encodeURIComponent(this.Options.user)}/drive`;
+  }
+}
+```
+
+A `doX` hook changes one operation. Call `super` to keep what the base class does:
+
+```ts sample
 import { Injectable, PerInstanceCheck } from '@spinajs/di';
 import { fsOneDrive } from '@spinajs/fs-onedrive';
 
 @Injectable('fs')
 @PerInstanceCheck()
-export class fsOneDriveFiles extends fsOneDrive {
-  // Graph accepts a single PUT up to 4 MB; larger files need an upload session.
+export class fsLoggedDrive extends fsOneDrive {
   protected async doWrite(path: string, data: string | Uint8Array, encoding?: BufferEncoding): Promise<void> {
-    const body = typeof data === 'string' ? Buffer.from(data, encoding) : Buffer.from(data);
-    await this.Client.api(`${this.itemPath(path)}/content`).put(body);
-  }
-
-  protected async doMkdir(path: string): Promise<void> {
-    const parent = path.replace(/\/+$/, '').split('/').slice(0, -1).join('/');
-    await this.Client.api(`${this.itemPath(parent)}/children`).post({
-      name: basename(path),
-      folder: {},
-      '@microsoft.graph.conflictBehavior': 'replace',
-    });
-  }
-
-  protected async doRm(path: string): Promise<void> {
-    await this.Client.api(this.itemPath(path)).delete();
+    await super.doWrite(path, data, encoding);
+    this.Logger.info(`Stored ${path} in ${this.Name}`);
   }
 }
 ```
 
-Select it in the provider entry:
+Select the subclass in the provider entry:
 
 ```ts
 {
-  service: 'fsOneDriveFiles',
+  service: 'fsLoggedDrive',
   name: 'sharepoint-documents',
   provider: 'fs-temp',
   tenantId: process.env.AZURE_TENANT_ID,
@@ -149,7 +159,7 @@ export class fsOneDriveGov extends fsOneDrive {
 }
 ```
 
-The entry sets `service: 'fsOneDriveGov'` and `graphUrl: 'https://graph.microsoft.us/'`. Add the write operations of the section above to the same subclass to write files in that cloud.
+The entry sets `service: 'fsOneDriveGov'` and `graphUrl: 'https://graph.microsoft.us/'`. The file operations use the replaced client.
 
 ## Important behaviour
 
@@ -161,7 +171,7 @@ The entry sets `service: 'fsOneDriveGov'` and `graphUrl: 'https://graph.microsof
 
 ## Best practices
 
-- Implement the hooks your callers use and leave the rest to the base class: a call to a missing hook fails loudly with `MethodNotImplemented`.
+- Override only the hooks whose behaviour you change, and call `super` for the rest.
 - Build Graph paths with `itemPath()` (`/drives/{drive}/root:/{path}:`, every segment encoded) so one class serves several drives, one provider entry per drive.
 - Look items up with `getItem()`: it returns `undefined` for a Graph `404` and rejects with `IOFail` for every other error.
 - Stage local files in `TempFs`, so the temp cleanup strategy of `@spinajs/fs` removes them.
@@ -169,15 +179,15 @@ The entry sets `service: 'fsOneDriveGov'` and `graphUrl: 'https://graph.microsof
 ## Patterns and antipatterns
 
 ```ts
-// Don't: the subclass is never registered, fsService cannot find 'fsOneDriveFiles'
-export class fsOneDriveFiles extends fsOneDrive {
+// Don't: the subclass is never registered, fsService cannot find 'fsLoggedDrive'
+export class fsLoggedDrive extends fsOneDrive {
   protected async doWrite(path: string, data: string | Uint8Array) { /* ... */ }
 }
 
 // Do: register the subclass under the fs key
 @Injectable('fs')
 @PerInstanceCheck()
-export class fsOneDriveFiles extends fsOneDrive {
+export class fsLoggedDrive extends fsOneDrive {
   protected async doWrite(path: string, data: string | Uint8Array) { /* ... */ }
 }
 ```
@@ -197,19 +207,19 @@ public async resolve() {
 
 ## Examples
 
-### Archive monthly invoices to a SharePoint library
+### Archive monthly invoices without overwriting
 
 ```ts sample
 import { Injectable, PerInstanceCheck } from '@spinajs/di';
-import { fs, FileSystem } from '@spinajs/fs';
+import { fs, FileSystem, IFsUploadOptions } from '@spinajs/fs';
 import { fsOneDrive } from '@spinajs/fs-onedrive';
 
+// Every upload to the archive is exclusive: an invoice already there rejects with ResourceDuplicated.
 @Injectable('fs')
 @PerInstanceCheck()
 export class fsOneDriveArchive extends fsOneDrive {
-  protected async doWrite(path: string, data: string | Uint8Array, encoding?: BufferEncoding): Promise<void> {
-    const body = typeof data === 'string' ? Buffer.from(data, encoding) : Buffer.from(data);
-    await this.Client.api(`${this.itemPath(path)}/content`).put(body);
+  protected async doUpload(srcPath: string, destPath: string, options?: IFsUploadOptions): Promise<void> {
+    await super.doUpload(srcPath, destPath, { ...options, exclusive: true });
   }
 }
 
@@ -223,8 +233,7 @@ export class InvoiceArchiver {
 
   public async archive(month: string, invoiceFiles: string[]): Promise<void> {
     for (const file of invoiceFiles) {
-      const pdf = await this.Local.read(`invoices/${month}/${file}`);
-      await this.Archive.write(`Invoices/${month}/${file}`, pdf as Buffer);
+      await this.Archive.upload(this.Local.resolvePath(`invoices/${month}/${file}`), `Invoices/${month}/${file}`);
     }
   }
 }
@@ -234,4 +243,4 @@ export class InvoiceArchiver {
 
 - [OneDrive provider](01-onedrive-provider.md): configuration keys and the boot flow the subclass inherits.
 - [`@spinajs/fs`](../fs/README.md): the full `fs` contract, `fsService`, [`FsMiddleware`](../fs/07-middlewares.md) and the temp provider.
-- [`@spinajs/fs-s3`](../fs-s3/README.md): a complete remote provider to model the write operations on.
+- [`@spinajs/fs-s3`](../fs-s3/README.md): a complete remote provider to model the remaining operations on.
