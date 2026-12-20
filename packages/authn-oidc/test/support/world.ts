@@ -7,6 +7,7 @@ import type { ActionPattern, BeforeContext } from '@spinajs/hooks';
 import { EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeIdentityStore, MemoryLinkStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, throttleParams } from '@spinajs/authn-testing';
 
 import { readOidcOptions } from './oidc-config.js';
+import type { OidcHttpClient } from '../../src/http/client.js';
 import { OidcProvider } from '../../src/provider.js';
 import { OidcStrategy } from '../../src/strategy.js';
 import { OidcLogin } from '../../src/login.js';
@@ -107,6 +108,8 @@ export interface WorldOptions {
   readonly provider?: Record<string, unknown>;
   readonly linking?: { jit: boolean; byVerifiedEmail: boolean };
   readonly idp?: FakeIdp;
+  /** What the provider sends its requests through; default: the fake IdP itself. */
+  readonly http?: OidcHttpClient;
   readonly name?: string;
   readonly throttle?: Record<string, unknown>;
   readonly tenants?: OidcIssuerTenants | null;
@@ -128,7 +131,7 @@ export async function world(o: WorldOptions = {}) {
   const name = o.name ?? 'corp';
   const options = readOidcOptions({ providers: { [name]: { ...(o.provider?.preset ? {} : { issuer: idp.issuer }), clientId: FAKE_CLIENT_ID, clientSecret: { secret: FAKE_CLIENT_SECRET }, ...o.provider } } }, ENV).providers.get(name)!;
   const nonces = new MemoryNonceStore();
-  const provider = new OidcProvider(options, idp, nonces, false);
+  const provider = new OidcProvider(options, o.http ?? idp, nonces, false);
   const linking = o.linking ?? { jit: false, byVerifiedEmail: false };
   const identities = new FakeIdentityStore({ jit: linking.jit });
   const links = new MemoryLinkStore();

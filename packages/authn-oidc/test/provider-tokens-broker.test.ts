@@ -15,12 +15,13 @@ import { OidcProvider } from '../src/provider.js';
 import { ConsentRequired, ProviderAccessToken, ProviderTokenBroker, ProviderTokens, ProviderTokensRefused, principalIdentity } from '../src/tokens/index.js';
 import { readOidcOptions } from './support/oidc-config.js';
 import { FAKE_CLIENT_ID, FAKE_CLIENT_SECRET, FAKE_ISSUER, FakeIdp } from './support/fake-idp.js';
+import { LoopbackOidcHttpClient, closedOrigin } from './support/loopback-idp.js';
 
 const TENANT = '0b7e7c6d-5a4b-4c3d-8e2f-1a0b9c8d7e6f';
 const ALICE: IdentityRef = { type: 'user', id: 'alice' };
 const HOUR = 3600_000;
 
-async function setup(preset: 'entra' | 'google' = 'entra') {
+async function setup(preset: 'entra' | 'google' = 'entra', http?: OidcHttpClient) {
   const issuer = preset === 'entra' ? `https://login.microsoftonline.com/${TENANT}/v2.0` : 'https://accounts.google.com';
   const idp = new FakeIdp(issuer);
   const provider = preset === 'entra' ? { preset, tenant: TENANT } : { preset };
@@ -35,7 +36,7 @@ async function setup(preset: 'entra' | 'google' = 'entra') {
     providers: new Map([['corp', new OidcProvider(options, idp, new MemoryNonceStore(), false)]]),
     store,
     links,
-    http: idp,
+    http: http ?? idp,
     audit,
     consentUrl: (p, s) => `https://app.example.test/auth/oidc/${p}/consent?scopes=${encodeURIComponent(s.join(' '))}`,
     now: () => now,
@@ -262,6 +263,21 @@ describe('authn-oidc: ProviderTokenBroker', () => {
     const err = await rejection(s.broker.accessToken(ALICE, 'corp'));
     expect(err).not.to.be.instanceOf(ConsentRequired);
     expect((await s.store.get(ALICE, 'corp'))!.refreshToken).to.eq('rt-1');
+  });
+
+  it('a refused connection is UnexpectedServerError without the credentials, keeps the record and revokes nothing', async () => {
+    const s = await setup('entra', new LoopbackOidcHttpClient(await closedOrigin()));
+    await s.seed({ accessToken: null, accessTokenExpiresAt: null });
+    const err = await rejection(s.broker.accessToken(ALICE, 'corp'));
+    expect(err).to.be.instanceOf(UnexpectedServerError);
+    if (!(err instanceof UnexpectedServerError)) return;
+    expect(err.message).to.eq('authn-oidc: the request to the provider failed (ECONNREFUSED)');
+    const shown = inspect(err, { depth: 9, showHidden: true });
+    for (const hidden of ['rt-1', FAKE_CLIENT_SECRET, '127.0.0.1']) expect(shown).not.to.contain(hidden);
+    const rec = (await s.store.get(ALICE, 'corp'))!;
+    expect([rec.refreshToken, rec.revokedAt]).to.deep.eq(['rt-1', null]);
+    await s.audit.settled();
+    expect(s.events.ofType('provider-token.revoke')).to.have.length(0);
   });
 
   it('another refusal keeps the record and names a registered error code only, never other provider text', async () => {
