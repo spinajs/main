@@ -6,6 +6,6 @@
 
 Behaviour that changes for a model whose table has a composite unique index, as on PostgreSQL and SQL Server:
 
-- the static `Model.insert({ Id, ... }, InsertOrUpdate)` conflicts on that index when the row carries all its columns, not on `Id`;
+- the static `Model.insert({ Id, ... }, InsertOrUpdate)` conflicts on that index when the row carries all its columns, not on `Id`. With a unique index on `(A, B)`, `Model.insert({ Id: 1, A, B: 'new' }, InsertOrUpdate)` for an `Id` that exists used to update that row and now fails with `UNIQUE constraint failed: <table>.Id`;
 - `getOrNew()` also filters by the columns of the index;
 - `@PersonalData` of `@spinajs/privacy` refuses, at load, a constant erased value on a column of the index.
