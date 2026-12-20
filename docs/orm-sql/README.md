@@ -20,7 +20,7 @@ npm install @spinajs/orm-sql
 | [Identifier and literal quoting](04-identifier-and-literal-quoting.md) | `IdentifierQuoter` and `LiteralQuoter` per dialect, `BacktickIdentifierQuoter`, `SqlLiteralQuoter`, escaping helpers |
 | [Value converters and default values](05-value-converters-and-defaults.md) | UTC datetime, time, boolean and set conversion; `IsoDatetimeValueConverter`; `SqlDefaultValueBuilder` for column defaults |
 | [View compiler hooks](06-view-compiler-hooks.md) | `SqlCreateViewQueryCompiler` and the per-clause hooks a driver overrides |
-| [Adding a new SQL dialect](07-adding-a-sql-dialect.md) | A new driver package on top of `SqlDriver`, from an empty class to a working connection: error mapping, feature flags, bind limits, `NowExpression` |
+| [Adding a new SQL dialect](07-adding-a-sql-dialect.md) | A new driver package on top of `SqlDriver`, from an empty class to a working connection: error mapping, feature flags, bind limits, the clock query builder |
 | [Extending an existing dialect](08-extending-an-existing-dialect.md) | Subclass a shipped driver, swap one compiler or statement, select it per connection |
 | [Injecting your own builders](09-injecting-your-own-builders.md) | Replace `SelectQueryBuilder` and the other builders through DI, and keep your class across `clone()` |
 

@@ -1,6 +1,6 @@
 import { Autoinject, Container, IContainer, Inject, NewInstance } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { IdentifierQuoter, IDriverOptions, InSetStatement, IQueryStatement, IQueryStatementResult, NowExpression, LIKE_ESCAPE_CHARACTER, OrmDriver, SET_DELIMITER } from '@spinajs/orm';
+import { IdentifierQuoter, IDriverOptions, InSetStatement, IQueryStatement, IQueryStatementResult, LIKE_ESCAPE_CHARACTER, OrmDriver, SET_DELIMITER } from '@spinajs/orm';
 import { _columnWrap, SqlInStatement, SqlJoinStatement, SqlLiteralQuoter, SqlStartsWithStatement, SqlTextWrapper, SqlWhereStatement } from '@spinajs/orm-sql';
 
 /**
@@ -157,12 +157,6 @@ export class MsSqlWhereStatement extends SqlWhereStatement {
   }
 }
 
-export class MsSqlNowExpression extends NowExpression {
-  public sql(): string {
-    return 'SYSDATETIMEOFFSET()';
-  }
-}
-
 /** NVARCHAR keeps non-latin ids intact; 4000 is the longest NVARCHAR that is not MAX. */
 @NewInstance()
 export class MsSqlTextWrapper extends SqlTextWrapper {
@@ -170,3 +164,9 @@ export class MsSqlTextWrapper extends SqlTextWrapper {
     return 'NVARCHAR(4000)';
   }
 }
+
+/** A column of the first row of a result set. */
+export const firstRowValue = (set: unknown, column: string): unknown => {
+  const row: unknown = Array.isArray(set) ? set[0] : undefined;
+  return typeof row === 'object' && row !== null ? Reflect.get(row, column) : undefined;
+};

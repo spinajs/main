@@ -55,7 +55,7 @@ describe('PGlite migration lock', function () {
 
     expect(executed.map((m) => m.constructor.name)).to.deep.equal(['PgliteLockTable_2026_11_19_00_00_00']);
     expect(await driver.Container.resolve(MigrationLock, [driver])).to.be.instanceOf(TableMigrationLock);
-    expect(await driver.tableInfo('pgl_lock_item')).to.not.equal(null);
+    expect(await driver.schema().tableInfo('pgl_lock_item')).to.not.equal(null);
   });
 
   it('leaves the session lock to a postgres driver of the same process, resolved before or after a PGlite driver', async () => {

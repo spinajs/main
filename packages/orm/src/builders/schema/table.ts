@@ -1,9 +1,11 @@
 import { Container, Inject, NewInstance } from '@spinajs/di';
+import { NotSupported } from '@spinajs/exceptions';
 import { ColumnType, QueryMethod } from '../../enums.js';
 import { TruncateTableQueryCompiler, TableQueryCompiler, AlterTableQueryCompiler, QueryContext, TableExistsCompiler, DropTableCompiler, TableCloneQueryCompiler } from '../../interfaces.js';
 import type { ICompilerOutput } from '../../interfaces.js';
 import type { OrmDriver } from '../../driver.js';
 import type { SchemaTouch } from '../../schema-touches.js';
+import { TableKeyOperations } from '../../table-key-operations.js';
 import { QueryBuilder } from '../base.js';
 import { foldSelect } from '../internal.js';
 import { SelectQueryBuilder } from '../select.js';
@@ -75,6 +77,9 @@ export class AlterTableQueryBuilder extends QueryBuilder {
 
   public DroppedColumns: string[];
 
+  /** The column lists of the unique keys `dropUnique()` drops, in call order. */
+  public DroppedUniques: string[][];
+
   public get Columns() {
     return this._columns;
   }
@@ -87,6 +92,7 @@ export class AlterTableQueryBuilder extends QueryBuilder {
     this.QueryContext = QueryContext.Schema;
     this._columns = [];
     this.DroppedColumns = [];
+    this.DroppedUniques = [];
   }
 
   public int: (name: string) => AlterColumnQueryBuilder;
@@ -134,11 +140,47 @@ export class AlterTableQueryBuilder extends QueryBuilder {
     this.DroppedColumns.push(column);
   }
 
+  /**
+   * Drops every unique key over exactly `columns`, in that order, whatever name the database gave it; the primary key
+   * and partial indexes never match, and with no match the execution throws `OrmException`. Executed by the driver's
+   * `TableKeyOperations`, in an `alterTable()` that changes nothing else.
+   */
+  public dropUnique(columns: string[]): void {
+    this.DroppedUniques.push([...columns]);
+  }
+
   protected schemaTouches(): SchemaTouch {
     return this.NewTableName === undefined ? [this.Table] : [this.Table, this.NewTableName];
   }
 
+  // Each engine finds the keys in its catalog and picks the statements that drop them, so there is no SQL to compile.
+  protected async _executeOnDriver(): Promise<unknown> {
+    if (this.DroppedUniques.length === 0) {
+      return await super._executeOnDriver();
+    }
+
+    this.refuseMixedChanges();
+    if (!this._container.hasRegistered(TableKeyOperations)) {
+      throw new NotSupported(`driver ${this._driver.constructor.name} cannot drop a unique key`);
+    }
+
+    const keys = this._container.resolve(TableKeyOperations, [this._driver]);
+    for (const columns of this.DroppedUniques) {
+      await keys.dropUnique(this.Table, columns);
+    }
+  }
+
+  private refuseMixedChanges(): void {
+    if (this._columns.length > 0 || this.DroppedColumns.length > 0 || this.NewTableName !== undefined) {
+      throw new NotSupported(`a unique key of ${this.Table} is dropped by statements the driver picks: drop a unique key in an alterTable() of its own`);
+    }
+  }
+
   public toDB(): ICompilerOutput[] {
+    if (this.DroppedUniques.length > 0) {
+      throw new NotSupported(`a unique key of ${this.Table} is dropped by statements the driver picks after reading its catalog, which no compiled statement expresses: execute the alterTable() instead`);
+    }
+
     return this._container.resolve<AlterTableQueryCompiler>(AlterTableQueryCompiler, [this]).compile();
   }
 }

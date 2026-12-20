@@ -10,7 +10,6 @@ import { principalCacheId, principalRef } from '../support/misc.js';
 import type { Engine, Parties, Checked, Run } from '../types.js';
 import type { CheckInput } from '../../contracts/service.js';
 import type { Pipeline } from '../run.js';
-import { pipeline } from './index.js';
 
 /** Throws AuthzConfigError for a malformed actor and for a chain deeper than the budget or with a cycle (B08). */
 export function delegationOf(engine: Engine, principal: Principal, actor: unknown, budget: number): Delegation {
@@ -40,5 +39,5 @@ export function ceilingOf(d: Delegation, def: PermissionDef, ref: ResourceRef, a
 export function* delegateCheck(engine: Engine, delegate: Principal, hopsUsed: number, def: PermissionDef, ref: ResourceRef, subject: unknown, env: unknown, run: Run): Pipeline<Checked> {
   const input: { -readonly [K in keyof CheckInput]: CheckInput[K] } = { principal: delegate, permission: def.name };
   if (env !== undefined) input.env = env as Readonly<Record<string, unknown>>;
-  return yield* pipeline(engine, input, { ...run, depth: run.depth + 1, delegationBudget: run.delegationBudget - hopsUsed }, { ref, subject });
+  return yield* engine.pipeline(engine, input, { ...run, depth: run.depth + 1, delegationBudget: run.delegationBudget - hopsUsed }, { ref, subject });
 }

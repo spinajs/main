@@ -2,13 +2,13 @@
 
 `driver.transaction(cb)` on a SQLite connection runs `BEGIN TRANSACTION`, the callback and `COMMIT` on the writer handle. Nested calls become real SQLite savepoints. The only isolation level is `SERIALIZABLE`.
 
-The lifecycle (commit on resolve, rollback on throw, savepoints, `afterCommit`) belongs to `OrmDriver` and is described in [Transactions](../orm/08-transactions.md). This page covers what the SQLite primitives do.
+The lifecycle (commit on resolve, rollback on throw, savepoints, `afterCommit`) belongs to the driver's `Transactions` service (`SqliteTransactions`) and is described in [Transactions](../orm/08-transactions.md). This page covers what the SQLite primitives do.
 
 ## How it works
 
 1. `OrmDriver.transaction(cb, options?)` checks `options.isolation` against `SupportedIsolationLevels` (`['SERIALIZABLE']`). Any other level throws `OrmException('isolation level <level> not supported by driver orm-driver-sqlite')` before anything is sent.
-2. Outermost call: `supportedFeatures().concurrentTransactions` is `false`, so `OrmDriver.transaction()` first waits for the previous outermost transaction of this connection. `SqliteOrmDriver._begin()` then closes the writer gate, waits for outside statements already sent to the writer to finish (`sqlite3` runs the statements of one handle in parallel, so one of them could otherwise run after `BEGIN`), sends `beginStatement()` (`BEGIN TRANSACTION`) on the writer handle and returns `{ depth: 0 }`. There is no per-transaction connection to carry.
-3. The callback runs inside `TransactionStorage`. While it is in scope, `handleFor()` sends every statement, `SELECT`s included, to the writer. A statement issued with no transaction in scope that needs the writer handle — every write, and every read when there is no read pool — waits at the gate.
+2. Outermost call: `supportedFeatures().concurrentTransactions` is `false`, so `driver.Transactions.run()` (what `transaction()` forwards to) first waits for the previous outermost transaction of this connection. `SqliteOrmDriver._begin()` then closes the writer gate, waits for outside statements already sent to the writer to finish (`sqlite3` runs the statements of one handle in parallel, so one of them could otherwise run after `BEGIN`), sends `beginStatement()` (`BEGIN TRANSACTION`) on the writer handle and returns `{ depth: 0 }`. There is no per-transaction connection to carry.
+3. The callback runs inside the `AsyncLocalStorage` of `driver.Transactions`. While it is in scope, `handleFor()` sends every statement, `SELECT`s included, to the writer. A statement issued with no transaction in scope that needs the writer handle — every write, and every read when there is no read pool — waits at the gate.
 4. Nested call: `_savepoint()` sends `SAVEPOINT <name>`; success sends `RELEASE <name>`, a throw sends `ROLLBACK TO <name>`. Names (`sp_1`, `sp_2`, ...) are quoted with `escapeIdentifier()`, never bound.
 5. The callback resolves: `_commit()` sends `COMMIT`. It throws: `_rollback()` sends `ROLLBACK`; a rollback failure is swallowed and the original error is rethrown.
 6. `_dispose()` opens the gate: statements held from other async paths run now, before the `afterCommit` callbacks and before the next queued transaction begins.
@@ -64,7 +64,7 @@ Use it with `Driver: 'orm-driver-sqlite-immediate'`.
 - Code inside a transaction must not wait for such a held statement, or for another outermost transaction of the same connection: both wait for this transaction to end, so the callback never resolves.
 - `SELECT`s inside a transaction always use the writer, so they see the transaction's own uncommitted writes.
 - `BEGIN` is `DEFERRED`. A transaction holds no lock until its first statement that needs one.
-- `driver.lockTableShared(t)` sends `DELETE FROM <t> WHERE 0`: a write that deletes nothing but takes the database's `RESERVED` lock, which keeps every other writer, in this process or another, out until the transaction ends. The lock covers the whole file, not only `t`. Outside a transaction it throws `InvalidOperation`. See [Shared table lock](../orm/08-transactions.md#shared-table-lock).
+- `driver.Transactions.lockTableShared(t)` sends `DELETE FROM <t> WHERE 0`: a write that deletes nothing but takes the database's `RESERVED` lock, which keeps every other writer, in this process or another, out until the transaction ends. The lock covers the whole file, not only `t`. Outside a transaction it throws `InvalidOperation`. See [Shared table lock](../orm/08-transactions.md#shared-table-lock).
 - `SupportedIsolationLevels` is `['SERIALIZABLE']`: `sqlite3` outside shared-cache mode serializes access to the file. Other levels are rejected, not ignored.
 - DDL is transactional in SQLite: `CREATE TABLE` and `ALTER TABLE` inside a rolled-back transaction are undone.
 - A failed `Transaction` statement is mapped like any other: `OrmException` with the `sqlite3` error in `inner`, or `ConstraintViolation` for a constraint checked at `COMMIT` (see [Connection and driver](01-connection.md#errors)).
@@ -120,7 +120,7 @@ export async function placeOrder(orderId: number, cartId: number) {
       try {
         await driver.transaction(async () => driver.insert().into('order_audit').values({ OrderId: orderId, Event: 'placed' }));
       } catch {
-        await driver.afterCommit(() => console.warn(`order ${orderId} placed without an audit row`));
+        await driver.Transactions.afterCommit(() => console.warn(`order ${orderId} placed without an audit row`));
       }
     },
     { isolation: 'SERIALIZABLE' },

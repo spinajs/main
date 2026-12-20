@@ -14,7 +14,7 @@ import { settleWithin } from '../run.js';
 import { deepFreeze, describeError } from '../vote.js';
 import { hostFor } from '../context/host.js';
 import { settleMemos } from '../context/memo.js';
-import { relation } from '../context/request.js';
+import { relation } from '../context/relation.js';
 import { ceilingOf } from '../pipeline/delegate.js';
 import { admits, contextCacheKey, earliest, principalCacheId } from '../support/misc.js';
 import { logAt } from '../support/plumbing.js';

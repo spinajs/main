@@ -8,8 +8,8 @@ import { join } from 'node:path';
 import { CONFIGURATION_PROPERTY } from '@spinajs/configuration-common';
 import { DI, NewInstance } from '@spinajs/di';
 import { InternalLogger } from '@spinajs/internal-logger';
-import { IColumnDescriptor, OrmDriver, QueryContext } from '@spinajs/orm';
-import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
+import { CatalogReader, IColumnDescriptor, OrmDriver, QueryContext } from '@spinajs/orm';
+import { SqliteCatalogReader, SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { testHost } from '@spinajs/authz-testing';
 import '@spinajs/log';
 
@@ -47,9 +47,17 @@ const PG_DRIVER = 'orm-driver-sqlite-attach-load-pg';
 
 /** Reads the connection's own Database as its default schema in tableInfo(), as postgres does; tableExists() takes it as a schema name. */
 @NewInstance()
+class PostgresMappingCatalog extends SqliteCatalogReader {
+  public tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
+    return super.tableInfo(name, schema === this.driver.Options.Database ? undefined : schema);
+  }
+}
+
+@NewInstance()
 class PostgresMappingDriver extends AttachingDriver {
-  public async tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
-    return super.tableInfo(name, schema === this.Options.Database ? undefined : schema);
+  public resolve(): void {
+    super.resolve();
+    this.Container.register(PostgresMappingCatalog).as(CatalogReader);
   }
 }
 

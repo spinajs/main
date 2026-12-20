@@ -33,6 +33,27 @@ describe('history encoding', () => {
     expect(historyEntryOf(spec(), { id: '1', before: { id: 1, at: null }, after: { id: 1, at: new Date(NaN) } })).to.deep.eq({ id: '1', op: 'update', data: { before: { at: null }, after: { id: 1, at: { $invalidDate: true } }, changed: ['at'] } });
   });
 
+  // pg reads a timestamp 'infinity' as a number; canonical JSON would write it as null (an expiry of none).
+  it('writes a non-finite number as a marker that is no value, not as null, and tells the signs apart', () => {
+    expect(toHistoryValue(Number.POSITIVE_INFINITY)).to.deep.eq({ $nonFinite: 'Infinity' });
+    expect(toHistoryValue(Number.NEGATIVE_INFINITY)).to.deep.eq({ $nonFinite: '-Infinity' });
+    expect(toHistoryValue(Number.NaN)).to.deep.eq({ $nonFinite: 'NaN' });
+    expect(historyEntryOf(spec(), { id: '1', before: { id: 1, at: Number.NEGATIVE_INFINITY }, after: { id: 1, at: Number.NEGATIVE_INFINITY } })).to.eq(undefined);
+    expect(historyEntryOf(spec(), { id: '1', before: { id: 1, at: Number.POSITIVE_INFINITY }, after: { id: 1, at: Number.NEGATIVE_INFINITY } })).to.deep.eq({ id: '1', op: 'update', data: { before: { at: { $nonFinite: 'Infinity' } }, after: { id: 1, at: { $nonFinite: '-Infinity' } }, changed: ['at'] } });
+    expect(historyEntryOf(spec(), { id: '1', before: { id: 1, at: null }, after: { id: 1, at: Number.POSITIVE_INFINITY } })?.data.changed).to.deep.eq(['at']);
+  });
+
+  // pg hands a timestamp[] or float8[] over as an array of numbers and a point as { x, y }; canonical JSON would write null inside.
+  it('applies the markers inside an array and a plain object, and leaves a value without such a member as it is', () => {
+    expect(toHistoryValue([Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 1])).to.deep.eq([{ $nonFinite: 'Infinity' }, { $nonFinite: '-Infinity' }, 1]);
+    expect(toHistoryValue([new Date(NaN), new Date('2026-11-06T10:00:00.000Z'), [5n]])).to.deep.eq([{ $invalidDate: true }, '2026-11-06T10:00:00.000Z', ['5']]);
+    expect(toHistoryValue({ x: Number.POSITIVE_INFINITY, y: 1 })).to.deep.eq({ x: { $nonFinite: 'Infinity' }, y: 1 });
+    const body = { b: [1, { d: 'ł', c: 2 }], a: null };
+    expect(toHistoryValue(body)).to.equal(body);
+    expect(historyEntryOf(spec(), { id: '1', before: { id: 1, at: [Number.POSITIVE_INFINITY] }, after: { id: 1, at: [Number.POSITIVE_INFINITY] } })).to.eq(undefined);
+    expect(historyEntryOf(spec(), { id: '1', before: { id: 1, at: [Number.POSITIVE_INFINITY] }, after: { id: 1, at: [Number.NEGATIVE_INFINITY] } })?.data).to.deep.eq({ before: { at: [{ $nonFinite: 'Infinity' }] }, after: { id: 1, at: [{ $nonFinite: '-Infinity' }] }, changed: ['at'] });
+  });
+
   it('records an insert as its row and a delete as the row it removed', () => {
     expect(historyEntryOf(spec(), { id: '1', before: undefined, after: { id: 1, status: 'draft' } })).to.deep.eq({ id: '1', op: 'insert', data: { after: { id: 1, status: 'draft' } } });
     expect(historyEntryOf(spec(), { id: '1', before: { id: 1, status: 'paid' }, after: undefined })).to.deep.eq({ id: '1', op: 'delete', data: { before: { id: 1, status: 'paid' } } });

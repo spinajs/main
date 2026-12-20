@@ -3,7 +3,8 @@
     "ts"
   ],
   "spec": [
-    "test/*.test.ts"
+    "test/*.test.ts",
+    "test/cli/*.test.ts"
   ],
   "node-option": [
     "experimental-specifier-resolution=node",

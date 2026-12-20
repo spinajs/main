@@ -112,6 +112,29 @@ export class Ref extends ModelBase<Ref> {
   public folder_id!: string | null;
 }
 
+/** Two classes of one type on one table: replay reads one model per table and refuses both. */
+@Connection(AUTHZ_CONNECTION)
+@Model('rpc_twin')
+@AccessResource('twin')
+export class Twin extends ModelBase<Twin> {
+  @Primary({ generated: 'assigned' })
+  public id!: string;
+
+  @Parent('folder')
+  public folder_id!: string | null;
+}
+
+@Connection(AUTHZ_CONNECTION)
+@Model('rpc_twin')
+@AccessResource('twin')
+export class TwinView extends ModelBase<TwinView> {
+  @Primary({ generated: 'assigned' })
+  public id!: string;
+
+  @Parent('folder')
+  public folder_id!: string | null;
+}
+
 /** A resource the app tracks whose entity another model holds for replay: replay-orm refuses to declare it. */
 @Connection(AUTHZ_CONNECTION)
 @Model('rpc_clash')

@@ -114,7 +114,7 @@ describe('MySQL transaction rolled back by a deadlock (live server)', function (
 
     const victim = settle(
       driver.transaction(async () => {
-        await driver.afterCommit(() => {
+        await driver.Transactions.afterCommit(() => {
           ran.push('victim');
         });
         victimThread = await threadOf();
@@ -129,7 +129,7 @@ describe('MySQL transaction rolled back by a deadlock (live server)', function (
     );
     const other = settle(
       survivor(() => victimThread, victimHolds.opened, otherHolds.open, () =>
-        driver.afterCommit(() => {
+        driver.Transactions.afterCommit(() => {
           ran.push('other');
         }),
       ),

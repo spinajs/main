@@ -1,23 +1,26 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { PostgresSqlExpressions } from './expressions.js';
+import { PostgresClockQueryCompiler } from './clock.js';
 import { Injectable, NewInstance } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { SessionSettingsQueryCompiler, QueryContext, OrmDriver, IColumnDescriptor, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, IdentifierQuoter, InStatement, OnDuplicateQueryCompiler, ColumnQueryCompiler, AlterColumnQueryCompiler, AlterTableQueryCompiler, RawQuery, LimitQueryCompiler, TruncateTableQueryCompiler, DefaultValueBuilder, InsertQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, TableAliasCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, DatetimeValueConverter, JsonValueConverter, NowExpression, JoinStatement, DateTimeWrapper, SqlExpressions, IndexQueryCompiler, LiveForeignKey, LiveIndex, groupIndexColumns, SqlDialect, MigrationLock, SchemaOperations, TransactionAborted, TableCloneQueryCompiler, CreatePolicyCompiler, DropPolicyCompiler, RowSecurityCompiler, SessionSettingStatement, RoleMembershipStatement, PolicyExistsStatement } from '@spinajs/orm';
+import { SessionSettingsQueryCompiler, QueryContext, OrmDriver, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, IdentifierQuoter, InStatement, OnDuplicateQueryCompiler, ColumnQueryCompiler, AlterColumnQueryCompiler, AlterTableQueryCompiler, LimitQueryCompiler, TruncateTableQueryCompiler, DefaultValueBuilder, InsertQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, TableAliasCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, DatetimeValueConverter, JsonValueConverter, ClockQueryCompiler, JoinStatement, DateTimeWrapper, SqlExpressions, IndexQueryCompiler, SqlDialect, MigrationLock, SchemaOperations, TableKeyOperations, Transactions, TransactionAborted, TableCloneQueryCompiler, CreatePolicyCompiler, DropPolicyCompiler, RowSecurityCompiler, SessionSettingStatement, RoleMembershipStatement, PolicyExistsStatement, CatalogReader } from '@spinajs/orm';
+import { PostgresTransactions } from './transactions.js';
 import { POSTGRES_SQL_DIALECT } from './sql-dialect.js';
 export { POSTGRES_SQL_DIALECT } from './sql-dialect.js';
 import { SqlDriver, SqlTruncateTableQueryCompiler, SqlAlterTableQueryCompiler, SqlDropDatabaseQueryCompiler, UnsupportedEventQueryCompiler, UnsupportedDropEventQueryCompiler } from '@spinajs/orm-sql';
 import pg from 'pg';
 import Cursor from 'pg-cursor';
 import { PostgresTableExistsCompiler, PostgresSchemaExistsCompiler, PostgresTablesInCompiler, PostgresLimitQueryCompiler, PostgresOnDuplicateQueryCompiler, PostgresInsertQueryCompiler, PostgresColumnQueryCompiler, PostgresAlterColumnQueryCompiler, PostgresCreateDatabaseQueryCompiler, PostgresDefaultValueBuilder, PostgresTableAliasCompiler, PostgresCreateViewCompiler, PostgresCreatePolicyCompiler, PostgresDropPolicyCompiler, PostgresRowSecurityCompiler, PostgresIndexQueryCompiler, PostgresSessionSettingsCompiler, PostgresTableCloneQueryCompiler } from './compilers.js';
-import { DoubleQuoteIdentifierQuoter, pgEscapeIdentifier, PostgresInStatement, PostgresSessionSettingStatement, PostgresRoleMembershipStatement, PostgresPolicyExistsStatement, PostgresLiteralQuoter, PostgresNowExpression, PostgresJoinStatement, PostgresDateTimeWrapper, searchPathSql } from './statements.js';
+import { DoubleQuoteIdentifierQuoter, pgEscapeIdentifier, PostgresInStatement, PostgresSessionSettingStatement, PostgresRoleMembershipStatement, PostgresPolicyExistsStatement, PostgresLiteralQuoter, PostgresJoinStatement, PostgresDateTimeWrapper, searchPathSql } from './statements.js';
 import { hasSearchPathList, searchPathOf, type IPostgresDriverOptions } from './search-path.js';
 import { mapPostgresError } from './errors.js';
-import { ITableColumnInfo, IConstraintInfo } from './types.js';
 import { PostgresDatetimeValueConverter, PostgresJsonValueConverter } from './converters.js';
 import { normalizePostgresPlan } from './explain.js';
 import type { IDriverOptions, QueryPlan } from '@spinajs/orm';
 import { PostgresMigrationLock } from './migration-lock.js';
 import { PostgresSchemaOperations } from './schema-operations.js';
+import { PostgresTableKeyOperations } from './table-key-operations.js';
+import { PostgresCatalogReader } from './catalog-reader.js';
 import { CancellableClient, sendCancelRequest } from './cancel.js';
 
 export * from './compilers.js';
@@ -29,6 +32,10 @@ export * from './converters.js';
 export * from './explain.js';
 export * from './migration-lock.js';
 export * from './schema-operations.js';
+export * from './table-key-operations.js';
+export * from './catalog-reader.js';
+export * from './transactions.js';
+export { PostgresClockQueryCompiler } from './clock.js';
 
 export interface IPostgresTransactionContext extends ITransactionContext {
   connection: pg.PoolClient;
@@ -92,6 +99,9 @@ const parseTimestamptz = defaultParser(pg.types.builtins.TIMESTAMPTZ, 'text');
 const parseDate = defaultParser(pg.types.builtins.DATE, 'text');
 const TIMESTAMP_OID: number = pg.types.builtins.TIMESTAMP;
 const DATE_OID: number = pg.types.builtins.DATE;
+const TIMESTAMP_ARRAY_OID = 1115;
+const DATE_ARRAY_OID = 1182;
+const parseTextArray = defaultParser(1009, 'text');
 
 /**
  * Parses `timestamp` (without time zone) as UTC: the datetime converter writes UTC into such a
@@ -114,7 +124,16 @@ export function parseUtcDate(value: string): unknown {
   return value.endsWith(' BC') ? parseUtcTimestamp(`${value.slice(0, -3)} 00:00:00 BC`) : parseUtcTimestamp(`${value} 00:00:00`);
 }
 
-/** The pool's type parsers: `timestamp` and `date` as UTC, the rest as pg reads them ( `timestamptz` text carries its offset ). */
+// pg-types parses the elements of a timestamp[] and a date[] with its own scalar parsers, in the process zone.
+function eachElement(parse: (value: string) => unknown): (value: string) => unknown {
+  const element = (v: unknown): unknown => (Array.isArray(v) ? v.map(element) : typeof v === 'string' ? parse(v) : v);
+  return (value) => element(parseTextArray(value));
+}
+
+const parseUtcTimestampArray = eachElement(parseUtcTimestamp);
+const parseUtcDateArray = eachElement(parseUtcDate);
+
+/** The pool's type parsers: `timestamp` and `date` as UTC, also as array elements; the rest as pg reads them ( `timestamptz` text carries its offset ). */
 export function utcTypeParser(oid: number, format?: string): (value: string) => unknown {
   if (format !== 'binary' && oid === TIMESTAMP_OID) {
     return parseUtcTimestamp;
@@ -124,60 +143,19 @@ export function utcTypeParser(oid: number, format?: string): (value: string) => 
     return parseUtcDate;
   }
 
+  if (format !== 'binary' && oid === TIMESTAMP_ARRAY_OID) {
+    return parseUtcTimestampArray;
+  }
+
+  if (format !== 'binary' && oid === DATE_ARRAY_OID) {
+    return parseUtcDateArray;
+  }
+
   return defaultParser(oid, format);
 }
 
 // Per pool, not the global pg.types: that registry is shared with every other pg user in the process.
 const UTC_TYPES = { getTypeParser: utcTypeParser } as unknown as pg.CustomTypesConfig;
-
-const QUOTED_LITERAL_DEFAULT = /^'((?:[^']|'')*)'::[a-z0-9_ ."]+$/i;
-const NUMERIC_LITERAL_DEFAULT = /^\(?-?\d+(\.\d+)?\)?$/;
-
-/**
- * `column_default` is SQL text, and a new model copies `DefaultValue` into its properties.
- * Scalar literals become values of the column type (int8/numeric stay strings, as node-postgres
- * reads them); anything else is an expression only the server can evaluate, so it stays a
- * RawQuery and the insert leaves the column to the server default.
- */
-export function parseColumnDefault(raw: string | null | undefined, udtName: string): unknown {
-  if (raw === null || raw === undefined || /^NULL(::.+)?$/i.test(raw)) {
-    return null;
-  }
-
-  const quoted = QUOTED_LITERAL_DEFAULT.exec(raw);
-  const text = quoted ? quoted[1].replace(/''/g, "'") : NUMERIC_LITERAL_DEFAULT.test(raw) ? raw.replace(/[()]/g, '') : /^(true|false)$/i.test(raw) ? raw.toLowerCase() : undefined;
-
-  return text === undefined ? RawQuery.create(raw) : typedLiteralDefault(text, udtName, raw);
-}
-
-function typedLiteralDefault(text: string, udtName: string, raw: string): unknown {
-  switch (udtName) {
-    case 'varchar':
-    case 'bpchar':
-    case 'text':
-    case 'int8':
-    case 'numeric':
-      return text;
-    case 'int2':
-    case 'int4':
-    case 'float4':
-    case 'float8':
-      return Number(text);
-    case 'bool':
-      return text === 'true' || text === 't';
-    default:
-      return RawQuery.create(raw);
-  }
-}
-
-// pg_constraint.confdeltype / confupdtype
-const PG_REFERENTIAL_ACTIONS: ReadonlyMap<string, string> = new Map([
-  ['a', 'NO ACTION'],
-  ['r', 'RESTRICT'],
-  ['c', 'CASCADE'],
-  ['n', 'SET NULL'],
-  ['d', 'SET DEFAULT'],
-]);
 
 export class PostgresServerResponseMapper extends ServerResponseMapper {
   public read(data: any, pkNames?: string[]) {
@@ -235,20 +213,20 @@ export class PostgresOrmDriver extends SqlDriver {
   };
 
   public executeOnDb(stmt: string, params: any[], context: QueryContext): Promise<any> {
-    // Reads and writes are both retried: `withReconnect` only re-runs on transport
+    // Reads and writes are both retried: `Lifecycle.withReconnect` only re-runs on transport
     // failures, where the statement provably never reached the server.
     const bound = this.toDriverParams(params);
-    return this.withSessionSettings(() => this.withReconnect(() => this._executeOnDbOnce(stmt, bound, context)));
+    return this.Transactions.withSessionSettings(() => this.Lifecycle.withReconnect(() => this._executeOnDbOnce(stmt, bound, context)));
   }
 
   public async explain(sql: string, bindings: unknown[], rawSql = true): Promise<QueryPlan> {
     return normalizePostgresPlan(await this.runExplain('EXPLAIN (FORMAT JSON)', sql, bindings, rawSql));
   }
 
-  protected isRetryableError(err: unknown): boolean {
+  public isRetryableError(err: unknown): boolean {
     // Inside a transaction the connection carried uncommitted state. Reconnecting and
     // replaying one statement would silently apply it OUTSIDE the transaction.
-    if (this.CurrentTransaction) {
+    if (this.Transactions.Current) {
       return false;
     }
 
@@ -301,7 +279,7 @@ export class PostgresOrmDriver extends SqlDriver {
 
     // The context comes from the base driver; only this driver's `_begin` ever populates
     // it, and it always puts a PoolClient in. An ended transaction's context is none.
-    const txContext = this.CurrentTransaction as IPostgresTransactionContext | undefined;
+    const txContext = this.Transactions.Current as IPostgresTransactionContext | undefined;
 
     try {
       let result: pg.QueryResult;
@@ -354,7 +332,7 @@ export class PostgresOrmDriver extends SqlDriver {
     const mapError = (err: unknown) => mapPostgresError(err, { Host: this.Options.Host, User: this.Options.User, Name: this.Options.Name }, stmt, params);
     // pg hands its own parsers to a cursor that has none, but only through an internal; the pool's parsers read timestamp as UTC
     const cursor = new Cursor<unknown>(toDriverStatement(stmt, bound), bound, { types: UTC_TYPES });
-    const client = await this.withReconnect(async () => {
+    const client = await this.Lifecycle.withReconnect(async () => {
       try {
         return await this.acquireClient();
       } catch (err) {
@@ -424,7 +402,7 @@ export class PostgresOrmDriver extends SqlDriver {
       return undefined;
     }
 
-    return sendCancelRequest(client.host, client.port, key, this.resolvedPoolOptions().AcquireTimeout).then((err) => {
+    return sendCancelRequest(client.host, client.port, key, this.Lifecycle.resolvedPoolOptions().AcquireTimeout).then((err) => {
       if (err) {
         this.Log?.debug({ error: err, connection: this.Options.Name }, 'could not cancel an abandoned statement on ${connection}');
       }
@@ -435,13 +413,13 @@ export class PostgresOrmDriver extends SqlDriver {
   /** Taking the client explicitly, instead of letting `Pool.query` do it out of sight, is what makes `orm_pool_acquire_seconds` a real number. */
   private async acquireClient(): Promise<pg.PoolClient> {
     if (!this.Pool) {
-      // A failed reconnect leaves no pool; 08003 ( connection does not exist ) lets withReconnect retry.
+      // A failed reconnect leaves no pool; 08003 ( connection does not exist ) lets Lifecycle.withReconnect retry.
       throw Object.assign(new Error('postgres pool is not connected'), { code: '08003' });
     }
 
     const acquireStart = process.hrtime.bigint();
     const client = await this.Pool.connect();
-    this.observeAcquireSeconds(Number(process.hrtime.bigint() - acquireStart) / 1e9);
+    this.Lifecycle.observeAcquireSeconds(Number(process.hrtime.bigint() - acquireStart) / 1e9);
     return client;
   }
 
@@ -456,6 +434,10 @@ export class PostgresOrmDriver extends SqlDriver {
       nativeJson: true,
       // pg-cursor submits to a real pg client; PGlite's pool adapter is not one, and PgliteOrmDriver brings its own cursor
       streaming: this.Pool instanceof pg.Pool,
+      upsertGuard: true,
+      sessionSettings: true,
+      tableIndexes: true,
+      tableForeignKeys: true,
     };
   }
 
@@ -497,7 +479,7 @@ export class PostgresOrmDriver extends SqlDriver {
     this.Container.register(PostgresLiteralQuoter).as(LiteralQuoter);
     this.Container.register(PostgresDatetimeValueConverter).as(DatetimeValueConverter);
     this.Container.register(PostgresJsonValueConverter).as(JsonValueConverter);
-    this.Container.register(PostgresNowExpression).as(NowExpression);
+    this.Container.register(PostgresClockQueryCompiler).as(ClockQueryCompiler);
     this.Container.register(PostgresJoinStatement).as(JoinStatement);
     this.Container.register(PostgresDateTimeWrapper).as(DateTimeWrapper);
 
@@ -515,6 +497,9 @@ export class PostgresOrmDriver extends SqlDriver {
 
     this.Container.register(PostgresMigrationLock).as(MigrationLock);
     this.Container.register(PostgresSchemaOperations).as(SchemaOperations);
+    this.Container.register(PostgresTableKeyOperations).as(TableKeyOperations);
+    this.Container.register(PostgresCatalogReader).as(CatalogReader);
+    this.Container.register(PostgresTransactions).as(Transactions);
   }
 
   /** pg.Pool publishes its bookkeeping — no private-field spelunking needed here. */
@@ -528,7 +513,7 @@ export class PostgresOrmDriver extends SqlDriver {
 
   public async ping(): Promise<boolean> {
     try {
-      // deliberately bypasses `withReconnect` — a health probe that reconnects on its own
+      // deliberately bypasses `Lifecycle.withReconnect` — a health probe that reconnects on its own
       // would turn one dead connection into a reconnect storm on every tick.
       await this._executeOnDbOnce('SELECT 1', [], QueryContext.Select);
       return true;
@@ -538,7 +523,7 @@ export class PostgresOrmDriver extends SqlDriver {
   }
 
   protected poolConfig(): pg.PoolConfig {
-    const pool = this.resolvedPoolOptions();
+    const pool = this.Lifecycle.resolvedPoolOptions();
 
     return {
       host: this.Options.Host,
@@ -598,7 +583,7 @@ export class PostgresOrmDriver extends SqlDriver {
       const client = await this.Pool.connect();
       client.release();
 
-      this.setState(ConnectionState.Connected);
+      this.Lifecycle.setState(ConnectionState.Connected);
       return this;
     } catch (err) {
       await this.Pool.end().catch(() => undefined);
@@ -635,8 +620,8 @@ export class PostgresOrmDriver extends SqlDriver {
   }
 
   public async disconnect(): Promise<OrmDriver> {
-    this.stopHealthCheck();
-    this.setState(ConnectionState.Disconnected);
+    this.Lifecycle.stopHealthCheck();
+    this.Lifecycle.setState(ConnectionState.Disconnected);
 
     if (this.Pool) {
       await this.Pool.end();
@@ -644,11 +629,6 @@ export class PostgresOrmDriver extends SqlDriver {
     }
 
     return this;
-  }
-
-  public async lockTableShared(table: string): Promise<void> {
-    this.assertInTransaction('lockTableShared');
-    await this.schema().raw(`LOCK TABLE ${this.Container.resolve(IdentifierQuoter).quoteQualified(table)} IN SHARE MODE`);
   }
 
   public schemas(): string[] {
@@ -664,154 +644,6 @@ export class PostgresOrmDriver extends SqlDriver {
     const extra: unknown = options.Options;
     const path: IPostgresDriverOptions = { Schema: [...schemas] };
     return { ...options, Options: { ...(extra !== null && typeof extra === 'object' ? extra : {}), ...path } };
-  }
-
-  public async tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
-    const dbSchema = await this.tableSchema(name, schema);
-
-    // ORDER BY ordinal_position is not decoration: column order is part of what a table
-    // descriptor means, and without it postgres is free to return rows in any order.
-    const tblInfo = (await this.executeOnDb(
-      `SELECT column_name, data_type, udt_name, is_nullable, column_default, is_identity, character_maximum_length
-       FROM information_schema.columns
-       WHERE table_name = ? AND table_schema = ?
-       ORDER BY ordinal_position`,
-      [name, dbSchema],
-      QueryContext.Select,
-    )) as ITableColumnInfo[];
-
-    if (!tblInfo || !Array.isArray(tblInfo) || tblInfo.length === 0) {
-      return null as any;
-    }
-
-    const constraints = (await this.executeOnDb(
-      `SELECT tc.constraint_name, kcu.column_name, tc.constraint_type
-       FROM information_schema.table_constraints tc
-       JOIN information_schema.key_column_usage kcu
-         ON kcu.constraint_name = tc.constraint_name AND kcu.table_schema = tc.table_schema AND kcu.table_name = tc.table_name
-       WHERE tc.table_name = ? AND tc.table_schema = ?`,
-      [name, dbSchema],
-      QueryContext.Select,
-    )) as IConstraintInfo[];
-
-    // The unique indexes ON CONFLICT can infer, a UNIQUE constraint's included: valid, not deferrable, no predicate, no
-    // expression. Only the key columns: INCLUDE columns follow them in indkey and are not part of the target.
-    // indnullsnotdistinct is PostgreSQL 15+; read through to_jsonb, an older server has no such key and the query still runs.
-    const targets = (await this.executeOnDb(
-      `SELECT i.relname AS index_name, a.attname AS column_name, (to_jsonb(ix) ->> 'indnullsnotdistinct')::boolean IS TRUE AS nulls_not_distinct
-       FROM pg_index ix
-       JOIN pg_class t ON t.oid = ix.indrelid
-       JOIN pg_namespace ns ON ns.oid = t.relnamespace
-       JOIN pg_class i ON i.oid = ix.indexrelid
-       JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY ((ix.indkey::int2[])[0:ix.indnkeyatts - 1])
-       WHERE ix.indisunique AND NOT ix.indisprimary AND ix.indisvalid AND ix.indimmediate AND ix.indpred IS NULL AND ix.indexprs IS NULL
-         AND t.relname = ? AND ns.nspname = ?`,
-      [name, dbSchema],
-      QueryContext.Select,
-    )) as Array<{ index_name: string; column_name: string; nulls_not_distinct: boolean }>;
-
-    return tblInfo.map((r: ITableColumnInfo) => {
-      const isPrimary = constraints.find((c) => c.constraint_type === 'PRIMARY KEY' && c.column_name === r.column_name) !== undefined;
-      const isUnique = constraints.some((c) => c.constraint_type === 'UNIQUE' && c.column_name === r.column_name);
-      const uniqueConstraints = targets.filter((t) => t.column_name === r.column_name).map((t) => t.index_name);
-      const nullsNotDistinct = targets.filter((t) => t.column_name === r.column_name && t.nulls_not_distinct).map((t) => t.index_name);
-
-      return {
-        // udt_name is the concrete type ( int4, varchar, numeric ); data_type spells the
-        // standard name ( "character varying" ) that nothing downstream recognises.
-        Type: r.udt_name,
-        // null for every type but bounded character types; -1 is what the other drivers report for "no length"
-        MaxLength: r.character_maximum_length ?? -1,
-        Comment: '',
-        DefaultValue: parseColumnDefault(r.column_default, r.udt_name),
-        NativeType: r.udt_name,
-        Unsigned: false,
-        Nullable: r.is_nullable === 'YES',
-        PrimaryKey: isPrimary,
-        Uuid: false,
-        Ignore: false,
-        IsForeignKey: false,
-        Virtual: false,
-        ForeignKeyDescription: null as any,
-        // identity is postgres 10+; nextval() in the default is the legacy SERIAL spelling
-        AutoIncrement: r.is_identity === 'YES' || (r.column_default ?? '').startsWith('nextval('),
-        Name: r.column_name,
-        Aggregate: false,
-        Converter: null as any,
-        Schema: dbSchema,
-        // A primary key IS a unique constraint.
-        Unique: isUnique || isPrimary,
-        ...(isUnique || uniqueConstraints.length > 0 ? { UniqueConstraints: uniqueConstraints } : {}),
-        ...(nullsNotDistinct.length > 0 ? { NullsNotDistinct: nullsNotDistinct } : {}),
-      };
-    });
-  }
-
-  /**
-   * The schema a table lookup reads. Callers written against mysql semantics ( orm's model bootstrap among them ) pass
-   * `Options.Database` as the schema, where database and schema are the same word. In postgres they are not: this
-   * connection IS the database, so our own database name means "the default scope", not a schema called so. Without
-   * this every model descriptor came back empty and inserts failed with "invalid column count".
-   */
-  protected schemaOf(schema?: string): string {
-    const requested = schema && schema !== this.Options.Database ? schema : undefined;
-    return requested ?? searchPathOf(this.Options)?.[0] ?? 'public';
-  }
-
-  /**
-   * The schema an unqualified `name` resolves to here. With a list as search path that is the first schema of the
-   * path that has the table; the session resolves it, so the answer is the one a statement gets.
-   */
-  protected async tableSchema(name: string, schema?: string): Promise<string> {
-    const fixed = this.schemaOf(schema);
-    if (!hasSearchPathList(this.Options) || (schema !== undefined && schema !== '' && schema !== this.Options.Database)) {
-      return fixed;
-    }
-
-    const rows = (await this.executeOnDb('SELECT n.nspname AS schema FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.oid = to_regclass(quote_ident(?))', [name], QueryContext.Select)) as Array<{ schema: string }>;
-    return rows[0]?.schema ?? fixed;
-  }
-
-  public async tableIndexes(name: string, schema?: string): Promise<LiveIndex[]> {
-    const dbSchema = await this.tableSchema(name, schema);
-    // An expression column of an index has attnum 0 and no pg_attribute row: it comes back with a null column.
-    const rows = (await this.executeOnDb(
-      `SELECT i.relname AS name, a.attname AS col, ix.indisunique AS is_unique, ix.indisprimary AS is_primary,
-         (to_jsonb(ix) ->> 'indnullsnotdistinct')::boolean IS TRUE AS nulls_not_distinct
-       FROM pg_index ix
-       JOIN pg_class t ON t.oid = ix.indrelid
-       JOIN pg_namespace ns ON ns.oid = t.relnamespace
-       JOIN pg_class i ON i.oid = ix.indexrelid
-       CROSS JOIN LATERAL unnest(ix.indkey::int2[]) WITH ORDINALITY AS k(attnum, ord)
-       LEFT JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = k.attnum AND k.attnum > 0
-       WHERE t.relname = ? AND ns.nspname = ?
-       ORDER BY i.relname, k.ord`,
-      [name, dbSchema],
-      QueryContext.Select,
-    )) as Array<{ name: string; col: string | null; is_unique: boolean; is_primary: boolean; nulls_not_distinct: boolean }>;
-
-    return groupIndexColumns(rows.map((r) => ({ name: r.name, column: r.col, unique: r.is_unique, primary: r.is_primary, nullsNotDistinct: r.nulls_not_distinct })));
-  }
-
-  public async tableForeignKeys(name: string, schema?: string): Promise<LiveForeignKey[]> {
-    const dbSchema = await this.tableSchema(name, schema);
-    // pg_constraint pairs the columns of a composite key by position; information_schema cannot.
-    const rows = (await this.executeOnDb(
-      `SELECT c.conname AS name, a.attname AS col, rt.relname AS ref_table, ra.attname AS ref_col, c.confdeltype AS on_delete, c.confupdtype AS on_update
-       FROM pg_constraint c
-       JOIN pg_class t ON t.oid = c.conrelid
-       JOIN pg_namespace ns ON ns.oid = t.relnamespace
-       JOIN pg_class rt ON rt.oid = c.confrelid
-       CROSS JOIN LATERAL unnest(c.conkey, c.confkey) WITH ORDINALITY AS k(attnum, refnum, ord)
-       JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.attnum
-       JOIN pg_attribute ra ON ra.attrelid = c.confrelid AND ra.attnum = k.refnum
-       WHERE c.contype = 'f' AND t.relname = ? AND ns.nspname = ?
-       ORDER BY c.conname, k.ord`,
-      [name, dbSchema],
-      QueryContext.Select,
-    )) as Array<{ name: string; col: string; ref_table: string; ref_col: string; on_delete: string; on_update: string }>;
-
-    return rows.map((r) => ({ name: r.name, column: r.col, table: r.ref_table, references: r.ref_col, onDelete: PG_REFERENTIAL_ACTIONS.get(r.on_delete), onUpdate: PG_REFERENTIAL_ACTIONS.get(r.on_update) }));
   }
 
   /**

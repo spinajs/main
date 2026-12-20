@@ -86,7 +86,7 @@ function record(): IRan[] {
     driver.execute = async (builder: Builder<unknown>) => {
       const compiled = builder.toDB();
       const out = Array.isArray(compiled) ? compiled[0] : compiled;
-      ran.push({ on: name, sql: String(out?.expression ?? ''), inTransaction: driver.CurrentTransaction !== undefined });
+      ran.push({ on: name, sql: String(out?.expression ?? ''), inTransaction: driver.Transactions.Current !== undefined });
       const result: unknown = await original(builder);
       return result;
     };

@@ -2,7 +2,7 @@ import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import sinon from 'sinon';
-import { QueryContext } from '@spinajs/orm';
+import { QueryContext, SchemaQueryBuilder } from '@spinajs/orm';
 import { TenantUnavailable, runInTenant } from '@spinajs/tenancy';
 
 import { TenantLifecycle, TenantModel } from '../../src/index.js';
@@ -100,7 +100,7 @@ describe('a tenant connection opens only on the schema marked for its row', func
     const read = async (): Promise<number> => (await runInTenant('acme', async () => await LcpDocument.all())).length;
     await read();
     const statements = sinon.spy(placed.base, 'executeOnDb');
-    const tables = sinon.spy(placed.base, 'tablesIn');
+    const tables = sinon.spy(SchemaQueryBuilder.prototype, 'tablesIn');
     const rowReads = (): number => statements.getCalls().filter((call) => /\bfrom\s+"?tenants"?/i.test(String(call.args[0]))).length;
     const schemaReads = (): number => tables.getCalls().filter((call) => call.args[0] === 't_acme').length;
     try {

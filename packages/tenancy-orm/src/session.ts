@@ -1,22 +1,12 @@
 import { DI, Injectable } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
-import { ConnectionSessionSettings, Orm, sqlDialectOf } from '@spinajs/orm';
+import { ConnectionSessionSettings, Orm } from '@spinajs/orm';
 import type { OrmDriver, QueryBuilder, SessionSettings } from '@spinajs/orm';
 import { tenantScope } from '@spinajs/tenancy';
 import type { TenantScope } from '@spinajs/tenancy';
 
 import { TENANT_RLS_SETTINGS } from './rls.js';
 import { carriesTenantSettings, scopeKey } from './transaction.js';
-
-/** The SQL grammar of `driver`'s dialect (`Sqlite`, `MySQL`, `TransactSQL`, `PostgresQL`), when its class declares one. */
-export function grammarOf(driver: OrmDriver): string | undefined {
-  return sqlDialectOf(driver.constructor as abstract new (...args: never[]) => unknown)?.grammar;
-}
-
-/** PostgreSQL and PGlite: the dialects with transaction-local settings and row level security. */
-export function speaksPostgres(driver: OrmDriver): boolean {
-  return grammarOf(driver) === 'PostgresQL';
-}
 
 /** A read replica holds its primary's tables and policies, and model selects run on it; the models name the primary. */
 function primaryOf(driver: OrmDriver): OrmDriver {
@@ -30,7 +20,7 @@ function primaryOf(driver: OrmDriver): OrmDriver {
 /** Whether statements on `driver` tell the database the tenant of their scope. */
 export function sendsTenantSettings(driver: OrmDriver): boolean {
   const primary = primaryOf(driver);
-  return carriesTenantSettings(primary) && speaksPostgres(primary);
+  return carriesTenantSettings(primary) && primary.supportedFeatures().sessionSettings === true;
 }
 
 /**

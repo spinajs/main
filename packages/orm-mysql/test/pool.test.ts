@@ -7,8 +7,9 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import * as mysql from 'mysql2';
 import ssh2 from 'ssh2';
-import { ConnectionState } from '@spinajs/orm';
-import { MySqlOrmDriver, MySqlSSHOrmDriver } from '../src/index.js';
+import { DI } from '@spinajs/di';
+import { CatalogReader, ConnectionState } from '@spinajs/orm';
+import { MySqlCatalogReader, MySqlOrmDriver, MySqlSSHOrmDriver } from '../src/index.js';
 
 const expect = chai.expect;
 const { Server: SSHServer, utils: sshUtils } = ssh2;
@@ -16,7 +17,7 @@ chai.use(chaiAsPromised);
 
 class ProbeDriver extends MySqlOrmDriver {
   public probe() {
-    return this.resolvedPoolOptions();
+    return this.Lifecycle.resolvedPoolOptions();
   }
 }
 
@@ -130,7 +131,7 @@ async function fakeMySqlServer() {
 }
 
 const silenced = <T>(driver: T): T => {
-  (driver as any).Log = { info: () => undefined, warn: () => undefined, trace: () => undefined };
+  (driver as any).Log = { info: () => undefined, warn: () => undefined, debug: () => undefined, trace: () => undefined };
   return driver;
 };
 
@@ -159,7 +160,7 @@ describe('connect', function () {
 
     expect(server.clients[0].clientHelloReply.charsetNumber).to.equal(8);
     expect(server.clients[0].clientHelloReply.connectAttributes.app).to.equal('shop');
-    expect(driver.State).to.equal(ConnectionState.Connected);
+    expect(driver.Lifecycle.State).to.equal(ConnectionState.Connected);
   });
 
   it('ends the replaced pool once its borrowed connection is back', async () => {
@@ -218,7 +219,7 @@ describe('connect', function () {
       b.release();
 
       expect(server.clients.length).to.equal(2);
-      expect(driver.State).to.equal(ConnectionState.Connected);
+      expect(driver.Lifecycle.State).to.equal(ConnectionState.Connected);
 
       const dedicated = await driver.openDedicatedConnection();
       await dedicated.query('SELECT 1');
@@ -270,6 +271,9 @@ describe('tableInfo', () => {
     constructor(private canned: (stmt: string) => any[]) {
       super({ Driver: 'orm-driver-mysql', Name: 'x', Database: 'shop' } as any);
       silenced(this);
+      // built with new, not resolved: the schema builder needs a container holding the catalog reader
+      this.Container = DI.child();
+      this.Container.register(MySqlCatalogReader).as(CatalogReader);
     }
 
     public executeOnDb(stmt: string): Promise<any> {
@@ -281,7 +285,7 @@ describe('tableInfo', () => {
   it('returns null for a table that does not exist', async () => {
     const d = new CannedDriver(() => []);
 
-    expect(await d.tableInfo('missing')).to.equal(null);
+    expect(await d.schema().tableInfo('missing')).to.equal(null);
   });
 
   it('reads the indexes of the table in the requested schema', async () => {
@@ -292,7 +296,7 @@ describe('tableInfo', () => {
       return [{ Key_name: 'PRIMARY', Column_name: 'Id', Non_unique: 0 }];
     });
 
-    const [id] = await d.tableInfo('orders', 'archive');
+    const [id] = await d.schema().tableInfo('orders', 'archive');
 
     expect(d.statements[2]).to.equal('SHOW INDEXES FROM `orders` FROM `archive`');
     expect(id.PrimaryKey).to.equal(true);

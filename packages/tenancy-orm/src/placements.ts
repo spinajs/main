@@ -93,7 +93,7 @@ export class TenantConnectionRouter extends ConnectionRouter {
 
     const name = placementName(own.Options.Name, scope.tenant.id);
     // BET7-I-R2: a transaction the caller opened on the base connection does not cover a statement that runs on the tenant's
-    if (own.CurrentTransaction !== undefined) {
+    if (own.Transactions.Current !== undefined) {
       throw new InvalidOperation(
         `tenancy-orm: a transaction is open on connection ${own.Options.Name}, and inside tenant "${scope.tenant.id}" its statements run on ${name}: they would commit apart. Open the transaction inside the tenant scope (Model.transaction(), ormConnection(name).transaction())`,
       );
@@ -204,7 +204,7 @@ export class TenantConnectionRouter extends ConnectionRouter {
       throw new InvalidOperation(`tenancy-orm: the schema "${schema}" of tenant "${tenant}" is a shared schema of connection ${base}, so it holds no table of its own; give the tenant a schema of its own`);
     }
     // a connection skips a schema of its lookup list that does not exist, and the tenant would run on the shared ones alone
-    if (!(await own.schemaExists(schema))) {
+    if (!(await own.schema().schemaExists(schema))) {
       throw new InvalidOperation(`tenancy-orm: the schema "${schema}" of tenant "${tenant}" does not exist, so the connection of its schema cannot be opened; provision the tenant's schema first`);
     }
 
@@ -212,7 +212,7 @@ export class TenantConnectionRouter extends ConnectionRouter {
     const orm = DI.get(Orm);
     if (orm) {
       const bases = new Set([base]);
-      const tables = await own.tablesIn(schema);
+      const tables = await own.schema().tablesIn(schema);
       await assertTenantSchemaOpen(orm, own, row, schema, tables);
       await assertPlacementCurrent(orm, bases, row);
       requirePlacedTablesOf(orm, base, schema, tables);

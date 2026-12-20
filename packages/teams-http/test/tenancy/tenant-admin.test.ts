@@ -3,6 +3,8 @@ import { expect } from 'chai';
 
 import { GLOBAL } from '@spinajs/authz';
 import type { ResourceRef } from '@spinajs/authz';
+import { DI } from '@spinajs/di';
+import { TENANT_MODEL } from '@spinajs/tenancy-orm';
 import '@spinajs/tenancy-http/admin';
 
 import { as, grantAt, send, uniq } from '../support/client.js';
@@ -44,6 +46,26 @@ describe('the tenant admin routes of tenancy-http', function () {
     expect((await as(reader).get('/tenants/acme')).body).to.have.property('settings');
   });
 
+  it('lets who reads every tenant read any one of them, with its settings, without being its member', async () => {
+    const reader = uniq('global-reader');
+    await grantAt(reader, 'test.tenant-reader', GLOBAL);
+    const one = await as(reader).get('/tenants/acme');
+    expect(one.status, JSON.stringify(one.body)).to.eq(200);
+    expect(one.body).to.include({ id: 'acme' }).and.to.have.property('settings');
+    expect((await as(operator).get('/tenants/acme')).status).to.eq(200);
+    expect((await as(uniq('nobody')).get('/tenants/acme')).status).to.eq(403);
+  });
+
+  it('lets who reads one tenant read that tenant only, without its settings', async () => {
+    const auditor = uniq('auditor');
+    await grantAt(auditor, 'test.tenant-auditor', ACME);
+    const one = await as(auditor).get('/tenants/acme');
+    expect(one.status, JSON.stringify(one.body)).to.eq(200);
+    expect(one.body).to.include({ id: 'acme' }).and.to.not.have.property('settings');
+    expect((await as(auditor).get('/tenants/globex')).status).to.eq(403);
+    expect((await as(auditor).get('/tenants')).status).to.eq(403);
+  });
+
   it('refuses a tenant admin every platform route, also for its own tenant', async () => {
     const admin = as(acmeAdmin);
     expect((await admin.get('/tenants')).status).to.eq(403);
@@ -77,6 +99,38 @@ describe('the tenant admin routes of tenancy-http', function () {
     expect((await op.post('/tenants/acme/resume')).status).to.eq(409);
     expect((await op.post('/tenants/no-such-tenant/suspend', { reason: 'x' })).status).to.eq(404);
     expect((await as(acmeMember).get('/tenants/acme')).status).to.eq(200);
+  });
+
+  it('answers a lifecycle refusal of the state of the tenant with 409, a problem document like a duplicate id', async () => {
+    const op = as(operator);
+    const id = uniq('gone');
+    expect((await op.post('/tenants', { id })).status).to.eq(201);
+    await DI.resolve(TENANT_MODEL).update({ state: 'deleted' }).where('id', id);
+    const res = await op.post('/tenants', { id });
+    expect(res.status, JSON.stringify(res.body)).to.eq(409);
+    expect(res.body).to.include({ status: 409, title: 'Tenant State Conflict' });
+    expect(res.body).to.have.property('detail').that.includes('only a provisioning that did not finish');
+  });
+
+  it('drives a tenant created over HTTP through migrate, suspend and resume', async () => {
+    const op = as(operator);
+    const id = uniq('created');
+    expect((await op.post('/tenants', { id })).status).to.eq(201);
+    const migrated = await op.post(`/tenants/${id}/migrate`);
+    expect(migrated.status, JSON.stringify(migrated.body)).to.eq(200);
+    expect(migrated.body).to.include({ tenant: id, status: 'skipped' });
+    const suspended = await op.post(`/tenants/${id}/suspend`, { reason: 'x' });
+    expect(suspended.status, JSON.stringify(suspended.body)).to.eq(200);
+    expect(suspended.body).to.include({ id, state: 'suspended' });
+    const whileSuspended = await op.get(`/tenants/${id}`);
+    expect(whileSuspended.status, JSON.stringify(whileSuspended.body)).to.eq(200);
+    expect(whileSuspended.body).to.include({ id, state: 'suspended' });
+    const resumed = await op.post(`/tenants/${id}/resume`);
+    expect(resumed.status, JSON.stringify(resumed.body)).to.eq(200);
+    expect(resumed.body).to.include({ id, state: 'active' });
+    const afterResume = await op.get(`/tenants/${id}`);
+    expect(afterResume.status, JSON.stringify(afterResume.body)).to.eq(200);
+    expect(afterResume.body).to.include({ id, state: 'active' });
   });
 
   it('answers a body or query its schema refuses with 400, before the lifecycle runs', async () => {

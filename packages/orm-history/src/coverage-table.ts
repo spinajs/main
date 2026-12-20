@@ -42,7 +42,7 @@ function columnsOf(stored: unknown): CoverageColumns | undefined {
 
 /** Typed loosely: the MSSQL driver answers null for a missing table. */
 export async function holdsCoverageTable(driver: OrmDriver): Promise<boolean> {
-  const columns: unknown = await driver.tableInfo(HISTORY_COVERAGE_TABLE);
+  const columns: unknown = await driver.schema().tableInfo(HISTORY_COVERAGE_TABLE);
   return Array.isArray(columns) && columns.length > 0;
 }
 

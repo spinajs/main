@@ -40,7 +40,7 @@ export class DecisionsPolicy extends BasePolicy {
   }
 }
 
-/** Retry-After of a replay refused because `authz.replay.concurrency` replays run already. */
+/** Retry-After of a replay refused because `replay.domains.authz.concurrency` replays run already. */
 const BUSY_RETRY_SECONDS = 5;
 
 /**
@@ -75,7 +75,7 @@ export class DecisionsController extends BaseController {
   public async explain(@AccessDomain() domain: string, @CurrentPrincipal() principal: Principal, @DecisionIdParam() id: string, @RequestSignal() signal: AbortSignal | undefined, @DecisionsFormatQuery() format?: string) {
     let report: ReplayReport | undefined;
     try {
-      // Never inside a transaction: DbDecisionReplay refuses to replay in one.
+      // Never inside a transaction: the DecisionReplay refuses to replay in one.
       report = await this.Replay.replay(id, signal === undefined ? {} : { signal });
     } catch (e) {
       if (e instanceof ReplayBusy) return new TooManyRequests({ error: 'replay_busy', message: e.message }, { retryAfterSeconds: BUSY_RETRY_SECONDS });

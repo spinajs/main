@@ -146,7 +146,7 @@ describe('write capture on mysql (integration)', function () {
   });
 
   it('lists a composite unique index as it is, and marks a functional and a prefix one inexact', async () => {
-    const index = async (table: string, name: string) => (await driver().tableIndexes!(table)).find((i) => i.name === name);
+    const index = async (table: string, name: string) => (await driver().schema().tableIndexes(table)).find((i) => i.name === name);
 
     expect(await index('cap_pair', 'cap_pair_slug')).to.deep.eq({ name: 'cap_pair_slug', columns: ['Tenant', 'Slug'], unique: true, primary: false });
     expect((await index('cap_lower', 'cap_lower_email'))?.inexact).to.eq(true);

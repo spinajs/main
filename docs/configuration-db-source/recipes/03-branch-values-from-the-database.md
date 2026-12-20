@@ -17,7 +17,7 @@ A row of the `configuration` table belongs to the shared configuration or to one
 
 1. Register a branch resolver. The one below reads the region from an `AsyncLocalStorage` scope.
 2. Insert a row with the same `Slug` as the shared option and `Scope` set to the branch name. The exposed-option sync writes shared rows only, so branch rows are yours to write.
-3. Reload the configuration, or mark the option `watch: true` so the poll applies the row.
+3. Reload the configuration. Set the branch row's `Watch` column too, so the poll applies its later changes: the poll follows each row's own `Watch`, not the option's `watch` flag.
 4. Run the work inside the branch. The `@Config` property reads the branch value there and the shared value everywhere else.
 
 ```ts sample
@@ -58,6 +58,7 @@ export async function setRegionSender(region: string, address: string): Promise<
     Value: address,
     Type: 'string',
     Group: 'invoices',
+    Watch: true,
     Exposed: true,
   });
 
@@ -92,7 +93,7 @@ flowchart LR
 
 1. `ConfiguratioDbSource` sets a shared row at its `Slug` and a branch row under `$branches.<Scope>.<Slug>`. The configuration checks branch values against the same schemas as shared ones, once per load.
 2. A read of a root that a branch sets asks the resolvers for the active branches and lays their values over the shared tree.
-3. The watch poll reads every row of a watched slug, whatever its `Scope`, and writes a branch row with `Configuration.setBranch()`. A branch row of an unwatched slug changes with a reload.
+3. The watch poll reads every row whose `Watch` column is set, whatever its `Scope`, and writes a branch row with `Configuration.setBranch()`. A branch row without `Watch` changes with a reload.
 
 See [Rows of a branch](../01-database-source.md#rows-of-a-branch).
 

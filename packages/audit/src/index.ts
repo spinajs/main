@@ -4,7 +4,7 @@ export * from './context.js';
 export { DataSubjectResolver, dataSubjectOf } from './data-subject.js';
 export * from './schema.js';
 export * from './trails.js';
-export { MASKED, auditHash } from './mask.js';
+export { MASKED, auditHash, hasHashSecret } from './mask.js';
 export * from './hash.js';
 export { ERASURE, isErasureRecord } from './erasure.js';
 export * from './seal.js';

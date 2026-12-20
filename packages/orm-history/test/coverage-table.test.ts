@@ -38,7 +38,7 @@ describe('the history_coverage table', function () {
       });
 
       it('has the key columns, the instant and the column lists, and is told from a missing table', async () => {
-        const columns = await db.driver(dialect).tableInfo(HISTORY_COVERAGE_TABLE);
+        const columns = await db.driver(dialect).schema().tableInfo(HISTORY_COVERAGE_TABLE);
         expect(columns.map((c) => c.Name).sort()).to.deep.eq(['columns', 'connection', 'entity', 'id', 'since', 'trail']);
         expect(await holdsCoverageTable(db.driver(dialect))).to.eq(true);
         await db.dropCoverage(dialect);

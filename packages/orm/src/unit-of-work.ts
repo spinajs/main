@@ -77,7 +77,7 @@ export class UnitOfWork {
    * the transaction ( decision D7 ).
    */
   protected static identityMapFor(driver: OrmDriver): IIdentityMap {
-    const ctx = driver.CurrentTransaction;
+    const ctx = driver.Transactions.Current;
 
     if (!ctx) {
       return new IdentityMap();

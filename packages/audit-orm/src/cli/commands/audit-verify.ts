@@ -91,7 +91,7 @@ async function sourcesOf(name: string): Promise<Sources> {
   for (const driver of distinctConnections()) {
     const name = driver.Options.Name;
     try {
-      if ((await trailTableOn(driver, trail.table)) === 'trail') held.push(name);
+      if ((await trailTableOn(driver.schema(), trail.table)) === 'trail') held.push(name);
     } catch (e) {
       failed.push(`connection ${name}: ${messageOf(e)}`);
     }

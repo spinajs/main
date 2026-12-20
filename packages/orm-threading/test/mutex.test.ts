@@ -22,6 +22,11 @@ function dir(path: string) {
 }
 
 export class ConnectionConf extends FrameworkConfiguration {
+  // The tests are written against no package config; the file sources would load every installed @spinajs package's.
+  protected loadSources(): void {
+    this.Sources = [];
+  }
+
   public async resolve(): Promise<void> {
     await super.resolve();
 
@@ -274,7 +279,7 @@ describe('orm-threading', function () {
   describe('schema and clock', () => {
     it('Should create the LockedUntil column', async () => {
       const orm = await DI.resolve(Orm);
-      const columns = await orm.Connections.get('sqlite')!.tableInfo('__mutex__');
+      const columns = await orm.Connections.get('sqlite')!.schema().tableInfo('__mutex__');
 
       expect(columns.map((c) => c.Name)).to.include('LockedUntil');
     });

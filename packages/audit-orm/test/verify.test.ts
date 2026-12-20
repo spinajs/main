@@ -10,6 +10,7 @@ import { rowDigest } from '../src/seal/seals.js';
 import { archiveEvents } from '../src/ship/archive-sink.js';
 import { TestDb } from './support/db.js';
 import { config, event, setTrail, tableRows } from './support/events.js';
+import { confinedToAcme, inTenant } from './support/scope.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -91,6 +92,33 @@ describe('audit verification', function () {
         await db.drop(dialect, TABLE);
         await new AuditSealTableMigration().down(db.driver(dialect));
       }
+    });
+
+    it('verifies the trail on its own connection, then on every other connection that holds its table', async () => {
+      await db.driver('pglite').update().in(TABLE).update({ actor: 'user:intruder' }).where('seq', 1);
+
+      const verdicts: unknown[] = [];
+      for await (const { connection, report } of audit().trail('sealed').verifyEach()) verdicts.push([connection, report.connection, report.intact, report.tampered?.reason]);
+
+      expect(verdicts).to.deep.eq([
+        [undefined, db.connectionName('sqlite'), 2, undefined],
+        [db.connectionName('pglite'), db.connectionName('pglite'), 0, 'seal'],
+      ]);
+    });
+
+    it('names a connection it cannot look at, and verifies nothing', async () => {
+      const pglite = db.driver('pglite');
+      Reflect.set(pglite, 'tableInfo', () => Promise.reject(new Error('catalog refused')));
+      const verdicts: unknown[] = [];
+      try {
+        const walk = async (): Promise<void> => {
+          for await (const { connection } of audit().trail('sealed').verifyEach()) verdicts.push(connection);
+        };
+        await expect(walk()).to.be.rejectedWith(AuditWriteFailed, `audit: a verification on trail "sealed" could not look for table ${TABLE} on connection "${pglite.Options.Name}", so nothing was verified: catalog refused`);
+      } finally {
+        Reflect.deleteProperty(pglite, 'tableInfo');
+      }
+      expect(verdicts).to.deep.eq([]);
     });
 
     it('finds the erasure record on every connection a subject was forgotten on', async () => {
@@ -234,6 +262,50 @@ describe('audit verification', function () {
         await edit(2, { data: '' });
         await sealNow();
         expect(await verify()).to.deep.include({ redacted: 2, tampered: undefined, unexplainedRedactions: [2] });
+      });
+
+      it("does not explain another tenant's blanked row by an erasure recorded inside a tenant", async () => {
+        const subject = { type: 'contract', id: 'c1' };
+        await append(event(1, { subject, tenant: 'acme' }), event(2, { subject, tenant: 'globex' }), event(3, { dataSubject: 'users:42', tenant: 'acme' }), event(4, { dataSubject: 'users:42', tenant: 'globex' }));
+        await sealNow();
+        await inTenant('acme', () =>
+          confinedToAcme(async () => {
+            expect(await audit().trail('sealed').forget(subject)).to.eq(1);
+            expect(await audit().trail('sealed').forgetDataSubject('users:42')).to.eq(1);
+          }),
+        );
+        expect((await tableRows(driver(), TABLE)).filter((r) => r.action === 'erasure').map((r) => r.tenant)).to.deep.eq(['acme', 'acme']);
+        await edit(2, { data: '' });
+        await edit(4, { data: '' });
+        await sealNow();
+        expect(await verify()).to.deep.include({ redacted: 4, tampered: undefined, unexplainedRedactions: [2, 4] });
+      });
+
+      it('does not explain a blanked row written across tenants or with no scope by an erasure recorded inside a tenant', async () => {
+        const subject = { type: 'contract', id: 'c1' };
+        await append(event(1, { subject, tenant: 'acme' }), event(2, { subject, tenant: '*' }), event(3, { subject }), event(4, { dataSubject: 'users:42', tenant: 'acme' }), event(5, { dataSubject: 'users:42', tenant: '*' }), event(6, { dataSubject: 'users:42' }));
+        await sealNow();
+        await inTenant('acme', () =>
+          confinedToAcme(async () => {
+            expect(await audit().trail('sealed').forget(subject)).to.eq(1);
+            expect(await audit().trail('sealed').forgetDataSubject('users:42')).to.eq(1);
+          }),
+        );
+        for (const seq of [2, 3, 5, 6]) await edit(seq, { data: '' });
+        await sealNow();
+        expect(await verify()).to.deep.include({ redacted: 6, tampered: undefined, unexplainedRedactions: [2, 3, 5, 6] });
+      });
+
+      it('explains the blanked rows of every tenant by an erasure recorded without a tenant or across tenants', async () => {
+        const subject = { type: 'contract', id: 'c1' };
+        await append(event(1, { subject, tenant: 'acme' }), event(2, { subject, tenant: 'globex' }), event(3, { dataSubject: 'users:42', tenant: 'acme' }), event(4, { dataSubject: 'users:42', tenant: 'globex' }));
+        await sealNow();
+        expect(await audit().trail('sealed').forget(subject)).to.eq(2);
+        await edit(3, { data: '' });
+        await edit(4, { data: '' });
+        await append(event(5, { action: 'erasure', subject: { type: 'data_subject', id: 'users:42' }, dataSubject: 'users:42', tenant: '*', data: { redacted: 2 } }));
+        await sealNow();
+        expect(await verify()).to.deep.include({ redacted: 4, tampered: undefined, unexplainedRedactions: [] });
       });
 
       it('counts an erasure record only where it is sealed, or fresh in the tail', async () => {

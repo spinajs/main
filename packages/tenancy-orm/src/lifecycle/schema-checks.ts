@@ -11,7 +11,7 @@ export function checkTenantSchema(schema: string, bases: readonly OrmDriver[]): 
   if (bases.length === 0) throw new InvalidArgument(`tenancy-orm: no schema-mode connection can judge the schema name "${schema}"`, 'placement');
   for (const base of bases) {
     if (isolationSchemasOf(base).includes(schema)) throw new InvalidArgument(`tenancy-orm: "${schema}" is the shared schema of connection ${base.Options.Name}`, 'placement');
-    const refusal = askSchemaDriver(base, () => base.schemaNameRefusal(schema));
+    const refusal = askSchemaDriver(base, () => base.schema().schemaNameRefusal(schema));
     if (refusal !== undefined) throw new InvalidArgument(`tenancy-orm: "${schema}" is not a schema name a tenant can have on connection ${base.Options.Name} (${refusal})`, 'placement');
   }
 }
@@ -34,7 +34,7 @@ export function placedTablesOf(orm: Orm, base: OrmDriver): string[] {
  * `schema` when the caller has just read them.
  */
 export async function sharedCopiesIn(orm: Orm, base: OrmDriver, schema: string, present?: ReadonlySet<string>): Promise<string[]> {
-  const tablesIn = (s: string): Promise<ReadonlySet<string>> => askSchemaDriverAsync(base, () => base.tablesIn(s));
+  const tablesIn = (s: string): Promise<ReadonlySet<string>> => askSchemaDriverAsync(base, () => base.schema().tablesIn(s));
   const shared = new Set((await Promise.all(isolationSchemasOf(base).map(tablesIn))).flatMap((tables) => [...tables]));
   const expected = new Set(placedTablesOf(orm, base));
   const bookkeeping = base.Options.Migration?.Table ?? MIGRATION_TABLE_NAME;

@@ -2,7 +2,7 @@ import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 
 import { AUDIT_WIDTHS } from './contracts.js';
-import type { AuditFilter, AuditPage, AuditPinnedHead, AuditQuery, AuditReader, AuditSubject, AuditTrail, AuditVerifyReport, StoredAuditEvent, TrailConfig } from './contracts.js';
+import type { AuditFilter, AuditPage, AuditPinnedHead, AuditQuery, AuditReader, AuditSubject, AuditTrail, AuditVerification, AuditVerifyReport, StoredAuditEvent, TrailConfig } from './contracts.js';
 import type { RecordErasure } from './erasure.js';
 import { AuditConfigError, AuditNotSupported } from './errors.js';
 import { quoted } from './guards.js';
@@ -72,6 +72,16 @@ export class StoreAuditTrail implements AuditTrail {
     return listAudit(this.config, 'since', {}, { ...query, afterSeq: Math.max(seq, query?.afterSeq ?? seq) }, this.container);
   }
 
+  async *sinceEach(seq: number, query: AuditQuery = {}): AsyncGenerator<AuditPage> {
+    const afterSeq = Math.max(seq, query.afterSeq ?? seq);
+    if (afterSeq > 0 && query.source === undefined) {
+      throw new AuditConfigError(`audit: afterSeq is a position on one connection, and sinceEach reads trail ${quoted(this.config.name)} on every connection its reader walks; pass query.source to resume one of them`);
+    }
+    const limit = pageLimit(query);
+    const reader = await readerOf(this.config, 'sinceEach', this.container);
+    yield* reader.listEach(this.config, { ...query, afterSeq, order: 'asc', limit });
+  }
+
   async forget(subject: AuditSubject, source?: string): Promise<number> {
     const reader = await readerOf(this.config, 'forget', this.container);
     let total = 0;
@@ -122,10 +132,24 @@ export class StoreAuditTrail implements AuditTrail {
   }
 
   async verify(source?: string, pinned?: AuditPinnedHead): Promise<AuditVerifyReport> {
+    const reader = await this.verifier('verify');
+    if (!reader.verify) throw this.cannotVerify(reader);
+    return reader.verify(this.config, source, pinned);
+  }
+
+  async *verifyEach(): AsyncGenerator<AuditVerification> {
+    const reader = await this.verifier('verifyEach');
+    if (!reader.verify) throw this.cannotVerify(reader);
+    yield* reader.verifyEach(this.config);
+  }
+
+  private async verifier(operation: string): Promise<AuditReader> {
     const { name, integrity } = this.config;
     if (integrity !== 'sealed') throw new AuditNotSupported(`audit: trail ${quoted(name)} is not sealed, so it has nothing to verify (audit.trails.${name}.integrity)`);
-    const reader = await readerOf(this.config, 'verify', this.container);
-    if (!reader.verify) throw new AuditNotSupported(`audit: the reader ${reader.constructor.name} of trail ${quoted(name)} cannot verify seals`);
-    return reader.verify(this.config, source, pinned);
+    return readerOf(this.config, operation, this.container);
+  }
+
+  private cannotVerify(reader: AuditReader): AuditNotSupported {
+    return new AuditNotSupported(`audit: the reader ${reader.constructor.name} of trail ${quoted(this.config.name)} cannot verify seals`);
   }
 }

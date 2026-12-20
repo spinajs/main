@@ -1,4 +1,5 @@
 import { NewInstance } from '@spinajs/di';
+import { InvalidArgument } from '@spinajs/exceptions';
 import type { IContainer } from '@spinajs/di';
 import _ from 'lodash';
 import type { ICompilerOutput } from '../interfaces.js';
@@ -16,6 +17,8 @@ export class OnDuplicateQueryBuilder {
   protected _container: IContainer;
 
   protected _returning: string[];
+
+  protected _guard?: string;
 
   constructor(container: IContainer, insertQueryBuilder: QueryBuilder, column?: string | string[], returning?: string[]) {
     this._parent = insertQueryBuilder;
@@ -44,6 +47,22 @@ export class OnDuplicateQueryBuilder {
   public update(columns: Array<string | RawQuery>) {
     this._columnsToUpdate = columns;
     return this;
+  }
+
+  /**
+   * Updates a conflicting row only when its `column` holds the value the insert writes there; any other row keeps every
+   * column. `column` itself is never assigned.
+   */
+  public whenSame(column: string): this {
+    if (column === '') {
+      throw new InvalidArgument('whenSame() needs a column name');
+    }
+    this._guard = column;
+    return this;
+  }
+
+  public getGuard(): string | undefined {
+    return this._guard;
   }
 
   public execute(): Promise<any> {

@@ -1,5 +1,5 @@
 import { AuditConfigError, AuditNotSupported, AuditReader, AuditStore, AuditWriteFailed } from '@spinajs/audit';
-import type { AuditAppend, AuditFilter, AuditPinnedHead, AuditRedaction, AuditSubject, AuditSubjectsRedaction, AuditVerifyReport, StoredAuditEvent, TrailConfig } from '@spinajs/audit';
+import type { AuditAppend, AuditFilter, AuditPage, AuditPinnedHead, AuditRedaction, AuditSubject, AuditSubjectsRedaction, AuditVerifyReport, StoredAuditEvent, TrailConfig } from '@spinajs/audit';
 import { DI, Injectable } from '@spinajs/di';
 import { Log } from '@spinajs/log-common';
 import type { OrmDriver } from '@spinajs/orm';
@@ -22,6 +22,10 @@ export class ShippedAuditReader extends AuditReader {
 
   list(trail: TrailConfig, filter: AuditFilter): Promise<readonly StoredAuditEvent[]> {
     return this.shipped.list(trail, filter);
+  }
+
+  override listEach(trail: TrailConfig, filter: AuditFilter): AsyncGenerator<AuditPage> {
+    return this.shipped.listEach(trail, filter);
   }
 
   /** A `source` that is no connection here names a shipping application's connection: only the destination holds its events. */

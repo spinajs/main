@@ -16,11 +16,12 @@ export const INTROSPECTION_CASES = [
     seed: EMPTY,
     order: 'ordered',
     run: async ({ driver }) => {
-      const indexesOf = driver.tableIndexes?.bind(driver);
-      const keysOf = driver.tableForeignKeys?.bind(driver);
-      if (!indexesOf || !keysOf) {
+      const features = driver.supportedFeatures();
+      if (features.tableIndexes !== true || features.tableForeignKeys !== true) {
         return 'unsupported';
       }
+      const indexesOf = (table: string) => driver.schema().tableIndexes(table);
+      const keysOf = (table: string) => driver.schema().tableForeignKeys(table);
 
       await driver.index().name('ix_posts_user_views').table('cf_posts').columns(['UserId', 'Views']);
       await driver.index().unique().name('uq_tags_name').table('cf_tags').columns(['Name']);

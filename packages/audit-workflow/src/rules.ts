@@ -1,4 +1,5 @@
 import type { AuditInput, AuditOutcome } from '@spinajs/audit';
+import { WORKFLOW_ENGINE_REASONS } from '@spinajs/workflow';
 import type { SerializedError, WorkflowLifecycleEvent } from '@spinajs/workflow';
 
 import { WORKFLOW_AUDIT_EVENTS } from './schema.js';
@@ -32,7 +33,11 @@ export function workflowAuditRules(section: unknown): WorkflowAuditRules | undef
   };
 }
 
-const errorOf = (error: SerializedError | null): Record<string, unknown> => (error === null ? {} : { error: { name: error.name, message: error.message } });
+// The message is left out: it can quote the data the step worked on, and a trail may be kept for years with no data subject to erase it by.
+const errorOf = (error: SerializedError | null): Record<string, unknown> => (error === null ? {} : { error: { name: error.name, ...(error.step === undefined ? {} : { step: error.step }) } });
+
+// A cancel() caller's own words are left out for the same reason as an error's message (GV19A-Q1).
+const reasonOf = (reason: string): string => (WORKFLOW_ENGINE_REASONS.has(reason) ? reason : 'cancelled');
 
 function outcomeOf(event: WorkflowLifecycleEvent): AuditOutcome {
   switch (event.type) {
@@ -56,7 +61,7 @@ function detailsOf(event: WorkflowLifecycleEvent): Record<string, unknown> {
     case 'step.compensated':
       return { step: event.step, status: event.status };
     case 'instance.finished':
-      return { status: event.status, ...(event.reason === null ? {} : { reason: event.reason }) };
+      return { status: event.status, ...(event.reason === null ? {} : { reason: reasonOf(event.reason) }) };
     default:
       return {};
   }

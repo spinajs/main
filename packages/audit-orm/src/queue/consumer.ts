@@ -7,7 +7,7 @@ import type { OrmDriver, SelectQueryBuilder } from '@spinajs/orm';
 import { QueueService } from '@spinajs/queue';
 
 import { isTableTrail } from '../own-tables.js';
-import { DATA_SUBJECT_TYPE, REDACTED_DATA, SCOPE_COLUMN, auditConnection, blankIds, erasureRecords, exceptErasureRecords, ofDataSubject, ofSubject, rowsOf } from '../rows.js';
+import { DATA_SUBJECT_TYPE, REDACTED_DATA, SCOPE_COLUMN, auditConnection, blankIds, erasedTenant, erasureRecords, exceptErasureRecords, ofDataSubject, ofSubject, rowsOf } from '../rows.js';
 import { archiveDriver } from '../ship/archive.js';
 import { ArchiveAuditSink } from '../ship/archive-sink.js';
 import { OutboxAuditStore } from '../ship/outbox-store.js';
@@ -89,9 +89,6 @@ function fromWire(e: unknown, index: number): AuditEvent {
     throw err;
   }
 }
-
-/** The tenant whose events an erasure record covers; none (every tenant's) when `forget` ran with no scope or across tenants (`'*'`, as AmbientAuditContext stamps it). */
-const erasedTenant = (tenant: unknown): string | undefined => (typeof tenant === 'string' && tenant !== '' && tenant !== '*' ? tenant : undefined);
 
 const keyOf = (type: unknown, id: unknown, tenant: string | undefined): string => JSON.stringify([type, id, tenant ?? null]);
 const personKeyOf = (dataSubject: string, tenant: string | undefined): string => JSON.stringify([dataSubject, tenant ?? null]);

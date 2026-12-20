@@ -81,7 +81,7 @@ describe('TenantConnectionRouter', function () {
       expect(await rowsOn(driver, 'SELECT current_schema() AS s')).to.deep.equal([{ s: 't_acme' }]);
       expect(await rowsOn(driver, 'SELECT "Name" FROM td5_users')).to.deep.equal([{ Name: 'ann' }]);
       expect(await rowsOn(driver, 'SELECT count(*)::int AS n FROM td5_invoices')).to.deep.equal([{ n: 0 }]);
-      expect(driver.State).to.equal(ConnectionState.Connected);
+      expect(driver.Lifecycle.State).to.equal(ConnectionState.Connected);
     });
   });
 

@@ -2,7 +2,14 @@ import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import { Orm } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
-import { RunModel, runsOf, scheduleKey, ScheduleModel, Scheduler_2026_11_26_00_00_00 } from '../../src/index.js';
+import {
+  RunModel,
+  runsOf,
+  scheduleKey,
+  ScheduleModel,
+  Scheduler_2026_11_26_00_00_00,
+  Scheduler_2026_12_16_00_00_00,
+} from '../../src/index.js';
 import { queuedRun } from '../support/fixtures.js';
 import { bootRealDb, REAL_DB_TARGETS } from './real-db.js';
 
@@ -38,7 +45,11 @@ for (const target of REAL_DB_TARGETS) {
   (target.enabled ? describe : describe.skip)(`schedule rows per tenant (${target.name})`, function () {
     this.timeout(60_000);
 
-    beforeEach(() => bootRealDb(target));
+    beforeEach(async () => {
+      await bootRealDb(target);
+      // its index on __scheduler_run.Tenant goes first, as a rollback of both would take it
+      await new Scheduler_2026_12_16_00_00_00().down(driver());
+    });
 
     it('rebuilds a table of the old shape and keeps its row, BIGINT and boolean columns included', async () => {
       const migration = new Scheduler_2026_11_26_00_00_00();
@@ -107,7 +118,7 @@ for (const target of REAL_DB_TARGETS) {
 
       const rows = await driver().select<Array<Record<string, unknown>>>().from('__scheduler');
       expect(rows.map((r) => r.Name)).to.deep.eq(['close-day']);
-      expect((await driver().tableInfo('__scheduler_run')).map((c) => c.Name)).to.not.include('Tenant');
+      expect((await driver().schema().tableInfo('__scheduler_run')).map((c) => c.Name)).to.not.include('Tenant');
     });
   });
 }
