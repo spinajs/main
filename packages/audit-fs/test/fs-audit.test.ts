@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import '@spinajs/log';
-import { AuditContext, AuditWriteFailed, audit } from '@spinajs/audit';
+import { AuditContext, AuditWriteFailed, audit, auditHash } from '@spinajs/audit';
 import type { StoredAuditEvent } from '@spinajs/audit';
 import { MemoryAuditStore, TestAuditContext } from '@spinajs/audit/testing';
 import { Injectable, PerInstanceCheck } from '@spinajs/di';
@@ -19,15 +19,33 @@ import type { TestApp } from '@spinajs/testing';
 import '../src/index.js';
 
 const root = join(tmpdir(), `spinajs-audit-fs-${process.pid}`);
-const NATIVE = ['archive', 'uploads', 'plain', 'strict-fs', 'browsable'];
+const NATIVE = ['archive', 'uploads', 'plain', 'strict-fs', 'browsable', 'contracts', 'private', 'starred'];
 const SILENT = { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] };
 
 const AUDIT = {
   // One try on `strict`: a store failure reaches the caller at once and cannot be consumed by a deferred flush of `files`.
-  trails: { files: { store: 'MemoryAuditStore', onFailure: 'continue' }, strict: { store: 'MemoryAuditStore', onFailure: 'reject', retry: { attempts: 1 } } },
+  trails: {
+    files: { store: 'MemoryAuditStore', onFailure: 'continue' },
+    strict: { store: 'MemoryAuditStore', onFailure: 'reject', retry: { attempts: 1 } },
+    hashed: { store: 'MemoryAuditStore', onFailure: 'reject', hash: ['data.path'] },
+    masked: { store: 'MemoryAuditStore', onFailure: 'reject', mask: ['data.path'] },
+    starred: { store: 'MemoryAuditStore', onFailure: 'reject', omit: ['data.*'] },
+  },
+  hashKey: { secret: 'audit-fs-test-secret-of-32-chars-or-more' },
   fs: {
     trail: 'files',
-    providers: { archive: {}, uploads: { access: ['read', 'write', 'delete', 'share'] }, tmp: {}, 'tmp-archive': {}, 'strict-fs': { trail: 'strict' }, browsable: { access: ['read', 'stat', 'list'] }, signed: {} },
+    providers: {
+      archive: {},
+      uploads: { access: ['read', 'write', 'delete', 'share'] },
+      tmp: {},
+      'tmp-archive': {},
+      'strict-fs': { trail: 'strict' },
+      browsable: { access: ['read', 'stat', 'list'] },
+      signed: {},
+      contracts: { trail: 'hashed' },
+      private: { trail: 'masked' },
+      starred: { trail: 'starred' },
+    },
   },
 };
 
@@ -312,6 +330,34 @@ describe('FsAuditMiddleware', function () {
     const late = await recorded();
     expect(late.map(shape)).to.deep.equal([expected('data', 'fs.write', 'uploads:stamped-late.txt')]);
     expect(dataOf(late[0])).to.not.have.property('error');
+  });
+
+  it('records a hashed path under a subject with the same hash, the path nowhere in clear', async () => {
+    await getFs('contracts').read('a.txt');
+
+    const [event] = MemoryAuditStore.events('hashed');
+    expect(event.subject).to.deep.equal({ type: 'fs', id: `contracts:${auditHash('a.txt')}` });
+    expect(dataOf(event).path).to.equal(auditHash('a.txt'));
+    expect(dataOf(event)).to.not.have.property('subjectOmitted');
+    expect(JSON.stringify(event)).to.not.include('a.txt');
+  });
+
+  it('records a masked path with no subject and says so', async () => {
+    await getFs('private').read('a.txt');
+
+    const [event] = MemoryAuditStore.events('masked');
+    expect(event.subject).to.equal(undefined);
+    expect(dataOf(event).path).to.equal('***');
+    expect(dataOf(event).subjectOmitted).to.equal(true);
+    expect(JSON.stringify(event)).to.not.include('a.txt');
+  });
+
+  it('records no subject on a trail that omits every data field', async () => {
+    await getFs('starred').read('a.txt');
+
+    const [event] = MemoryAuditStore.events('starred');
+    expect(event.subject).to.equal(undefined);
+    expect(JSON.stringify(event)).to.not.include('a.txt');
   });
 });
 

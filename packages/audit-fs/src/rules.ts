@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { AUDIT_WIDTHS, DEFAULT_TRAIL } from '@spinajs/audit';
-import type { AuditInput, AuditKind, AuditOutcome, TrailConfig } from '@spinajs/audit';
+import { AUDIT_WIDTHS, DEFAULT_TRAIL, auditHash } from '@spinajs/audit';
+import type { AuditInput, AuditKind, AuditOutcome, AuditSubject, TrailConfig } from '@spinajs/audit';
 import { Forbidden } from '@spinajs/exceptions';
 import type { FsAccess, FsActionContext, FsTarget } from '@spinajs/fs';
 
@@ -51,18 +51,25 @@ export function fsPathForm(trail: Pick<TrailConfig, 'omit' | 'mask' | 'hash'>): 
 
 const errorName = (error: unknown): string => (error instanceof Error ? error.constructor.name : typeof error);
 
-export function fsAuditEvent(ctx: FsActionContext, target: FsTarget, access: readonly FsAccess[], outcome: AuditOutcome, error?: unknown, ms?: number): AuditInput {
-  const key = `${target.fs.Name}:${target.path}`;
+function subjectOf(provider: string, path: string, hashed: boolean): AuditSubject {
+  const key = `${provider}:${hashed ? auditHash(path) : path}`;
+  return { type: 'fs', id: key.length > AUDIT_WIDTHS.subject_id ? createHash('sha256').update(key).digest('hex') : key };
+}
+
+export function fsAuditEvent(ctx: FsActionContext, target: FsTarget, access: readonly FsAccess[], outcome: AuditOutcome, form: FsPathForm, error?: unknown, ms?: number): AuditInput {
+  const subject = form === 'hidden' ? undefined : subjectOf(target.fs.Name, target.path, form === 'hashed');
   return {
     kind: kindOf(access),
     action: `fs.${ctx.action}`,
-    subject: { type: 'fs', id: key.length > AUDIT_WIDTHS.subject_id ? createHash('sha256').update(key).digest('hex') : key },
+    ...(subject === undefined ? {} : { subject }),
     outcome,
     data: {
       fs: target.fs.Name,
       path: target.path,
       role: target.role,
       access,
+      // Tells a reader of the trail why `of()` does not find this event.
+      ...(subject === undefined ? { subjectOmitted: true } : {}),
       ...(ms === undefined ? {} : { ms }),
       ...(error === undefined ? {} : { error: errorName(error) }),
     },
