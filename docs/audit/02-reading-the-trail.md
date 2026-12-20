@@ -41,7 +41,7 @@ export async function page(after: number) {
 
 ## Newest first, page by page
 
-With `order: 'desc'` a read answers the newest events. `beforeSeq` continues below them: pass the `seq` of the last event of a page to get the next one, until a page is shorter than `limit`. An event recorded meanwhile has a higher `seq`, so it moves no page and no event comes twice.
+With `order: 'desc'` a read answers the newest events. `beforeSeq` continues below them: pass the `seq` of the last event of a page to get the next one, until a page is shorter than `limit`. No event comes twice, whatever is recorded meanwhile. One can be missing: `seq` is given at the insert and the event becomes visible at the commit, so a transaction that commits late can add an event with a lower `seq` than a page already read, and a loop that has passed it does not show it. Paging with `afterSeq` has the same limit.
 
 ```ts sample
 import { audit } from '@spinajs/audit';
@@ -60,7 +60,7 @@ export async function* newestFirst(person: string): AsyncGenerator<readonly Stor
 }
 ```
 
-`beforeSeq` is a position on one connection, like `afterSeq`. `of`, `byActor`, `byTrace`, `since` and `about` read one connection and take it as it is; `sinceEach` and `aboutEach` walk every connection and refuse it with `AuditConfigError` unless `query.source` names one. They still read oldest first, so there it is the upper end of the walk.
+`beforeSeq` is a position on one connection, like `afterSeq`. `of`, `byActor`, `byTrace`, `since` and `about` read one connection and take it as it is; `sinceEach` and `aboutEach` walk every connection and refuse it with `AuditConfigError` unless `query.source` names one. They still read oldest first, so there it is the upper end of the walk. The trail does not check that `beforeSeq` is a number it can use: a cursor that comes from a request must be validated as a whole number by the caller.
 
 A custom reader that ignores `beforeSeq` would answer the same page again, so every one of these reads checks what it gets and throws `AuditNotSupported` instead ([An `AuditReader`](10-custom-stores-and-sinks.md#an-auditreader)).
 
