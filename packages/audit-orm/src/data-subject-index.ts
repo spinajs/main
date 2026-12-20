@@ -15,7 +15,7 @@ export class AuditDataSubjectIndexMigration extends OrmMigration {
   public async up(connection: OrmDriver): Promise<void> {
     const name = this.table();
     const index = `${name}_data_subject`;
-    if (connection.tableIndexes && (await connection.tableIndexes(name)).some((i) => i.name === index)) return;
+    if (connection.supportedFeatures().tableIndexes === true && (await connection.schema().tableIndexes(name)).some((i) => i.name === index)) return;
     await connection.index().table(name).name(index).columns(['data_subject', 'seq']);
   }
 
