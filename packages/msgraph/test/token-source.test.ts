@@ -71,6 +71,55 @@ describe('msgraph: token sources', () => {
     expect(refreshed).to.eq(1);
   });
 
+  it('delegated forget tries again after a drop that failed, without a token() call in between', async () => {
+    const down = new Error('store down');
+    const dropped: (number | null)[] = [];
+    const tokens = {
+      ...providerTokens(),
+      dropAccessToken: async (_identity: IdentityRef, _provider: string, token: ProviderAccessToken) => {
+        dropped.push(token.version);
+        if (dropped.length === 1) throw down;
+      },
+    };
+    const src = new DelegatedGraphTokenSource(tokens, ALICE, 'corp');
+    await src.token(['Files.Read']);
+    // Refused in parallel: one drop, and both hear that it failed.
+    expect(await Promise.allSettled([src.forget(), src.forget()])).to.deep.eq([
+      { status: 'rejected', reason: down },
+      { status: 'rejected', reason: down },
+    ]);
+    expect(dropped).to.deep.eq([1]);
+    await src.forget();
+    await src.forget();
+    expect(dropped).to.deep.eq([1, 1]);
+  });
+
+  it('a drop that fails late does not displace the running drop of a newer token', async () => {
+    const dropped: (number | null)[] = [];
+    const settle: ((err?: Error) => void)[] = [];
+    const tokens = {
+      ...providerTokens(),
+      dropAccessToken: (_identity: IdentityRef, _provider: string, token: ProviderAccessToken) => {
+        dropped.push(token.version);
+        return new Promise<void>((resolve, reject) => settle.push((err) => (err ? reject(err) : resolve())));
+      },
+    };
+    const src = new DelegatedGraphTokenSource(tokens, ALICE, 'corp');
+    await src.token(['Files.Read']);
+    const first = src.forget();
+    await src.token(['Files.Read']);
+    const second = src.forget();
+    settle[0](new Error('store down'));
+    expect((await Promise.allSettled([first]))[0].status).to.eq('rejected');
+    let done = false;
+    const third = src.forget().then(() => (done = true));
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(dropped).to.deep.eq([1, 2]);
+    expect(done).to.eq(false);
+    settle[1]();
+    await Promise.all([second, third]);
+  });
+
   it('delegated refusal is ConsentRequired with the consent URL for the scopes', () => {
     const err = new DelegatedGraphTokenSource(providerTokens(), ALICE, 'corp').refusal(['Mail.Send']);
     expect(err).to.be.instanceOf(ConsentRequired);
