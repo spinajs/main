@@ -89,7 +89,7 @@ row they reach: above the limit the call is refused with `WriteCaptureLimitExcee
 const report = await new AuthzDecisionReplay().replay(decisionId);
 ```
 
-It is not the registered `DecisionReplay` yet: `DbDecisionReplay` of `@spinajs/authz-orm/replay` serves the route and the command until the dual run of both stacks.
+Importing the package registers it as the `DecisionReplay`: see [Switching decision replay to the trail](#switching-decision-replay-to-the-trail).
 
 A replay stopped at `timeoutMs` is reported `unreplayable` with the missing input `timeout`. Its `reads` are empty and its `limits.changes` and `limits.keys` are 0: the report is rebuilt after the stop and does not say what had been read. Rows the replay cannot read where it runs (a tenant model outside its tenant) are reported the same way, with the missing input `state`.
 
@@ -221,3 +221,40 @@ The subpath also registers the row part of `fs_acl` (kind `acl`): a replay reads
 Every replay then scans the `fs_acl` changes since the decision, whatever its resource (owner stamping writes one per created file); raise `replay.maxChanges` (or `replay.domains.authz.maxChanges`) if older decisions run into `history-budget`.
 
 File ACL rows are not per tenant: one tenant's row answers for the same path in every tenant, and the events of every tenant are one entity of the trail, with the application's paths. A provider whose paths are per scope (`ScopedPaths`, such as a tenant provider of `@spinajs/tenancy/fs`) is refused for file ACLs, so `fs_acl` holds no row for it.
+
+## Switching decision replay to the trail
+
+Importing the package registers `AuthzDecisionReplay` as the `DecisionReplay` of `@spinajs/authz`, so the route `GET /authz/decisions/:id/explain` replays from the `authz-state` trail. It is registered after lane L's `DbDecisionReplay` of `@spinajs/authz-orm/replay` whatever the order of the imports.
+
+Import the package and the subpaths of the stores you use in **every process that writes authz state or `@AccessResource` rows**, workers and job runners included. A process without them writes changes the trail never sees while the coverage another process recorded says the history is complete, and a replay then takes such a change for the state at the decision. The list below makes that a failure for the store tables. For the tables of `@AccessResource` models set `authz.orm.requireHistory: true` in the configuration every process shares: `@spinajs/authz-orm` then refuses a resource write that no history observer took.
+
+```ts
+import '@spinajs/authz-replay';          // decision recordings, policy artifacts, relation columns, scope attributes
+import '@spinajs/authz-replay/rebac';    // tuples
+import '@spinajs/authz-replay/rbac';     // assignments, stored rules
+import '@spinajs/authz-replay/abac';     // stored policies
+import '@spinajs/authz-replay/fs';       // file ACLs, with @spinajs/authz-fs
+
+export default {
+  db: {
+    // a process that loads this config without the imports above fails on its first write to one of these tables
+    WriteCapture: { Required: ['authz_rebac_tuple', 'authz_assignment', 'authz_rule', 'authz_policy', 'fs_acl', 'authz_scope_attribute'] },
+  },
+  replay: { domains: { authz: { maxChanges: 50000, concurrency: 2 } } },
+};
+```
+
+List only the tables of the subpaths the process imports: `authz_rebac_tuple` with `/rebac`, `authz_assignment` and `authz_rule` with `/rbac`, `authz_policy` with `/abac`, `fs_acl` with `/fs`, `authz_scope_attribute` with the index. The tables of `@AccessResource` models are tracked by column, not in full, and never belong on the list; neither do `authz_subject_membership` and `authz_rule_subject`, which are not tracked.
+
+Write the list **once, in one configuration source**. It is an ordinary array: a later source (an environment file, a package's own configuration) replaces it whole, it does not add to it. The store subpaths' own sections above name their tables; this is the list to copy. A misspelt section (`db.WriteCaptur`) is not refused by anything: check once that the list is in force by starting a process with this configuration and without the imports and writing to one of the tables; it must fail with `WriteCaptureRequired`.
+
+Keep `authz-state` a table trail: no `omit`, `mask` or `hash` paths over the event payload and no shipping store. With either, the trail vouches for nothing and every replay is `unreplayable`.
+
+What differs from lane L's replay:
+
+- The limits are `replay.domains.authz.*` (over `replay.*`); `authz.replay.*` is no longer read by the route. The busy message still names `authz.replay.concurrency`. Move `clockSkewMs` and `commitLagMs` before you deploy this version if you raised them: they set the window in which a change counts as ambiguous, and the defaults (1 s and 5 s) are narrower than a raised value, so a change your window called ambiguous would be read as known.
+- The trail answers `unreplayable` in some cases where lane L answered: a row whose `expires_at` is no datetime, a forgotten row among the rows a read considers, a resource model that is `@Tenant` where its rows cannot be read in the scope of the replay.
+- A read's `seq` is the trail's, `limits.changes` counts trail events, and the instant in a coverage reason is when the trail's coverage began or moved.
+- A scope attribute read is keyed by the row `id` (`scopeAttributeId`), not by the changelog's hash.
+- A replay that runs past `timeoutMs` reports no reads; a change the history holds without an image (after `forget`) is a gap.
+- `spinajs authz:replay` still replays with lane L: a CLI process loads only command files, and that command belongs to `@spinajs/authz-orm`.

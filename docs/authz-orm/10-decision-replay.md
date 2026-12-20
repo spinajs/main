@@ -19,7 +19,7 @@ export default {
 };
 ```
 
-Importing `@spinajs/authz-orm/replay` registers `DbDecisionReplay` as the `DecisionReplay` of `@spinajs/authz`, and the history contributors of ORM relation columns and of `DbScopeAttributeStore` leaves. `@spinajs/authz-rbac` and `@spinajs/authz-rebac` register the contributors of assignments and tuples, `@spinajs/authz-rbac` and `@spinajs/authz-abac` the splicers of DB-stored rules and policies. Register `DbDecisionLog` as the `DecisionLog` so decisions are written to `authz_decision_log`.
+Importing `@spinajs/authz-orm/replay` registers `DbDecisionReplay` as the `DecisionReplay` of `@spinajs/authz` (in a process that also imports `@spinajs/authz-replay`, its `AuthzDecisionReplay` is registered after it and serves the route: [Switching decision replay to the trail](../../packages/authz-replay/README.md#switching-decision-replay-to-the-trail)), and the history contributors of ORM relation columns and of `DbScopeAttributeStore` leaves. `@spinajs/authz-rbac` and `@spinajs/authz-rebac` register the contributors of assignments and tuples, `@spinajs/authz-rbac` and `@spinajs/authz-abac` the splicers of DB-stored rules and policies. Register `DbDecisionLog` as the `DecisionLog` so decisions are written to `authz_decision_log`.
 
 ## How a replay works
 
