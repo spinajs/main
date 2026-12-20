@@ -15,6 +15,8 @@ export interface RecordedRequest {
 export interface FakeItem {
   id: string;
   folder: boolean;
+  /** An item that is neither a file nor a folder, such as a OneNote notebook. */
+  package?: boolean;
   content: Buffer<ArrayBuffer>;
   version: number;
   created: string;
@@ -30,6 +32,9 @@ interface UploadSession {
 
 // /v1.0/drives/{drive}[/root[:/{encoded path}:][/{action}]]
 const ITEM_ROUTE = /^\/v1\.0\/drives\/([^/]+)(?:\/(root)(?::\/([^:]*):)?(?:\/([A-Za-z]+))?)?$/;
+
+// /v1.0/drives/{drive}/items/{id}
+const ID_ROUTE = /^\/v1\.0\/drives\/([^/]+)\/items\/([^/]+)$/;
 
 /**
  * An in-memory drive behind a stub of the global fetch. Graph requests are routed by path on any host that is not one
@@ -70,6 +75,11 @@ export class FakeGraph {
   public addFolder(path: string): void {
     this.ensureParents(path);
     this.items.set(path, this.newItem(true));
+  }
+
+  public addPackage(path: string): void {
+    this.ensureParents(path);
+    this.items.set(path, { ...this.newItem(false), package: true });
   }
 
   public content(path: string): string | undefined {
@@ -140,6 +150,11 @@ export class FakeGraph {
   }
 
   protected graph(r: RecordedRequest): Response {
+    const byId = ID_ROUTE.exec(r.url.pathname);
+    if (byId && byId[1] === DRIVE_ID) {
+      const path = this.pathOfId(byId[2]);
+      return path === undefined ? this.error(404, 'itemNotFound') : this.itemRoute(r, `${r.method} item`, path);
+    }
     const match = ITEM_ROUTE.exec(r.url.pathname);
     if (!match || match[1] !== DRIVE_ID) {
       return this.error(400, 'invalidRequest');
@@ -167,7 +182,7 @@ export class FakeGraph {
       case 'POST children':
         return this.createChild(r, path);
       case 'DELETE item':
-        return this.deleteItem(path);
+        return this.deleteItem(r, path);
       case 'PATCH item':
         return this.moveItem(r, path);
       case 'POST copy':
@@ -279,10 +294,16 @@ export class FakeGraph {
     return [...this.items].find(([, item]) => item.id === id)?.[0];
   }
 
-  protected deleteItem(path: string): Response {
+  protected deleteItem(r: RecordedRequest, path: string): Response {
     if (!this.items.has(path)) return this.error(404, 'itemNotFound');
-    for (const key of this.subtree(path)) this.items.delete(key);
+    const ifMatch = r.headers.get('If-Match');
+    if (ifMatch && ifMatch !== this.eTag(path)) return this.error(412, 'resourceModified');
+    this.removeTree(path);
     return new Response(null, { status: 204 });
+  }
+
+  protected removeTree(path: string): void {
+    for (const key of this.subtree(path)) this.items.delete(key);
   }
 
   protected moveItem(r: RecordedRequest, path: string): Response {
@@ -314,7 +335,7 @@ export class FakeGraph {
     } else if (existing && (!replace || existing.folder)) {
       this.operations.set(id, [{ status: 'inProgress' }, { status: 'failed', code: 'nameAlreadyExists' }]);
     } else {
-      if (existing) this.deleteItem(target);
+      if (existing) this.removeTree(target);
       for (const key of this.subtree(path)) {
         this.items.set(target + key.slice(path.length), { ...this.items.get(key)!, id: `item-${++this.lastId}` });
       }
@@ -354,9 +375,14 @@ export class FakeGraph {
       createdDateTime: item.created,
       lastModifiedDateTime: item.modified,
       parentReference: path === '' ? { driveId: DRIVE_ID } : { driveId: DRIVE_ID, id: this.items.get(parent)?.id },
-      ...(item.folder ? { folder: { childCount: this.children(path).length } } : { file: { mimeType: 'application/octet-stream' } }),
+      ...this.facet(path, item),
       ...(path === '' ? { root: {} } : {}),
     };
+  }
+
+  protected facet(path: string, item: FakeItem): object {
+    if (item.package) return { package: { type: 'oneNote' } };
+    return item.folder ? { folder: { childCount: this.children(path).length } } : { file: { mimeType: 'application/octet-stream' } };
   }
 
   protected children(path: string): string[] {

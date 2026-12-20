@@ -137,9 +137,9 @@ Members a subclass can use:
 
 | Method | Behaviour |
 | --- | --- |
-| `copy` | Asks Graph to copy the item and waits until the copy is done, up to 10 minutes. Creates the parent folders and replaces an existing file. A missing source, a folder in the way, or the source itself as destination rejects with `IOFail` |
-| `move`, `rename` | Changes the parent and the name of the item. Creates the parent folders and replaces an existing file, never a folder. A missing source or a folder in the way rejects with `IOFail` and leaves the destination as it was. A rename that changes only the case of a name works |
-| `copy`, `move` to another provider | Downloads the file to `fs-temp`, uploads it to the other provider and removes the copy; `move` then removes the source |
+| `copy` | Asks Graph to copy the item and waits until the copy is done, up to 10 minutes. Creates the parent folders and replaces an existing file. A missing source, an item in the way that is not a file (a folder, a OneNote notebook), or the source itself as destination rejects with `IOFail` |
+| `move`, `rename` | Changes the parent and the name of the item. Creates the parent folders and replaces an existing file, never a folder or another kind of item. A missing source or such an item in the way rejects with `IOFail` and leaves the destination as it was. A rename that changes only the case of a name works |
+| `copy`, `move` to another provider | Downloads the file to `fs-temp`, uploads it to the other provider and removes the copy; `move` then removes the source, unless it changed meanwhile: then `move` rejects with `IOFail` and both files stay. When the other provider leads to the same item, also through a wrapper or under another case of the name, both reject with `IOFail` before they upload |
 | `rm` | Deletes a file, or a folder with everything in it. A missing item is fine. The drive root (`''`) is refused with `InvalidArgument` |
 
 ### Not supported
@@ -183,7 +183,7 @@ sequenceDiagram
 
 - `writeStream()` emits `'close'` once the file is stored and `'error'` when the write failed, also after `'finish'`. Wait for `'close'` or `'error'`. A stream you end with `destroy()` without an error stores nothing and emits neither of them.
 - `append()` is guarded only until its upload session is created. A change made while the bytes are sent is overwritten, so of several appends that run at the same time some can be lost although all of them resolve. Let one process append at a time when every line counts.
-- `move()` onto an existing file is not atomic. The file in the way is renamed aside first, then the source is moved, then the old file is deleted; when the move fails, it gets its name back. For a moment the destination does not exist, and a process killed there leaves the old content in the same folder under a `<uuid><ext>` name.
+- `move()` onto an existing file is not atomic. The file in the way is renamed aside first, then the source is moved, then the old file is deleted; for a moment the destination does not exist. A request whose answer was lost is sent again up to 3 times. When the move fails, the old file gets its name back. Two cases leave it in the same folder under a `<uuid><ext>` name: Graph cannot be reached for the restore either, which is logged as an error with that name, or the process is killed in between.
 - `list()` returns the names of the children, not full paths, like `fsNative`.
 - A missing item makes `exists()`, `dirExists()`, `isDir()` and `hasEntries()` return `false`. Every other failed Graph call rejects with `IOFail`.
 - The temp provider name `fs-temp` is hard-coded and resolved lazily on first `TempFs` access; a missing provider throws `ResolveException` then, not at boot.

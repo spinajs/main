@@ -15,6 +15,8 @@ export interface IDriveItem {
   parentReference?: { driveId?: string; id?: string; path?: string };
 }
 
+export const isDriveItem = (value: unknown): value is IDriveItem => typeof value === 'object' && value !== null && 'id' in value && typeof value.id === 'string';
+
 export interface IDriveItemPage {
   value: IDriveItem[];
   '@odata.nextLink'?: string;
