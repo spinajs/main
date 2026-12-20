@@ -1,11 +1,11 @@
 import { ClientSecretCredential } from '@azure/identity';
-import { Client } from '@microsoft/microsoft-graph-client';
+import { Client, ClientOptions } from '@microsoft/microsoft-graph-client';
 
 import { Injectable, PerInstanceCheck } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
 import { fs, FileSystem, IFsUploadOptions, IStat, IWriteStreamOptions, IZipResult } from '@spinajs/fs';
 import { Config } from '@spinajs/configuration';
-import { MethodNotImplemented } from '@spinajs/exceptions';
+import { InvalidArgument, MethodNotImplemented } from '@spinajs/exceptions';
 import { PassThrough } from 'stream';
 
 export interface IOnedriveConfig {
@@ -13,7 +13,7 @@ export interface IOnedriveConfig {
   clientId: string;
   clientSecret: string;
   name: string;
-  /** Graph drive id. Not read by `fsOneDrive`; reserved for subclasses that build drive paths. */
+  /** Graph drive id; items are addressed under `/drives/{drive}`. A subclass that overrides `driveRoot()` may leave it empty. */
   drive: string;
   debug: boolean;
 }
@@ -50,9 +50,9 @@ export class fsOneDrive extends fs {
   protected Client: Client;
 
   /**
-   * Graph scope used when requesting access tokens.
+   * Graph scope used when requesting access tokens. Typed `string` so a subclass can redeclare it for a national cloud.
    */
-  protected static readonly GRAPH_SCOPE = 'https://graph.microsoft.com/.default';
+  protected static readonly GRAPH_SCOPE: string = 'https://graph.microsoft.com/.default';
 
   /**
    * Name of provider. We can have multiple providers of the same type but with different options.
@@ -75,14 +75,37 @@ export class fsOneDrive extends fs {
 
     this.Client = Client.initWithMiddleware({
       debugLogging: this.Options.debug,
-      baseUrl: this.Config?.graph_endpoint ? new URL('v1.0', this.Config.graph_endpoint).href : undefined,
       authProvider: {
         getAccessToken: async () => {
           const token = await this.OneDriveCredentials.getToken((this.constructor as typeof fsOneDrive).GRAPH_SCOPE);
           return token?.token ?? '';
         },
       },
+      ...this.graphHost(),
     });
+  }
+
+  /**
+   * The client appends the API version to `baseUrl` itself, copies an `undefined` option over its default, and attaches
+   * the token only to the Graph hosts it knows and to `customHosts`.
+   */
+  protected graphHost(): Pick<ClientOptions, 'baseUrl' | 'customHosts'> {
+    const endpoint = this.Config?.graph_endpoint;
+    return endpoint ? { baseUrl: endpoint, customHosts: new Set([new URL(endpoint).hostname]) } : {};
+  }
+
+  /** Graph path of the drive. Override for another root, such as `/users/{id}/drive`. */
+  protected driveRoot(): string {
+    if (!this.Options.drive) {
+      throw new InvalidArgument(`fs onedrive ${this.Name} has no drive configured`, 'drive');
+    }
+    return `/drives/${encodeURIComponent(this.Options.drive)}`;
+  }
+
+  /** Graph path of the item at a normalised fs path ('' is the drive root); OneDrive names may hold '#' and '?'. */
+  protected itemPath(path: string): string {
+    const root = `${this.driveRoot()}/root`;
+    return path ? `${root}:/${path.split('/').map(encodeURIComponent).join('/')}:` : root;
   }
 
   private notImplemented(method: string): never {

@@ -10,7 +10,7 @@ It is a work in progress: the connection is built at boot, but every file operat
 2. `DI.resolve(fsOneDrive, [entry])` creates the instance with the whole provider entry as `Options`. `@PerInstanceCheck()` returns the existing instance when one with the same `name` exists.
 3. `fsOneDrive.resolve()` runs:
    1. creates `OneDriveCredentials`, a `ClientSecretCredential` from `tenantId`, `clientId` and `clientSecret`, with `fs.onedrive.aad_endpoint` as authority host;
-   2. creates `Client` with `Client.initWithMiddleware()`, with `debugLogging` set from `debug`, the base URL taken from `fs.onedrive.graph_endpoint` (plus `v1.0`) and an auth provider that requests a token for `GRAPH_SCOPE` (`https://graph.microsoft.com/.default`, read from the instance's class, so a subclass can override it) on every Graph call.
+   2. creates `Client` with `Client.initWithMiddleware()`, with `debugLogging` set from `debug`, `fs.onedrive.graph_endpoint` as base URL (the client adds `v1.0`) and an auth provider that requests a token for `GRAPH_SCOPE` (`https://graph.microsoft.com/.default`, read from the instance's class, so a subclass can redeclare it) on every Graph call. The token is sent to the `graph_endpoint` host, also when it is not a Microsoft Graph host.
 
    `TempFs` is not set in `resolve()`: it is looked up lazily from `fs-temp` when first used.
 4. `fsService` publishes the instance itself under its `name`. Nothing wraps it.
@@ -49,11 +49,11 @@ Each OneDrive provider is one entry in `fs.providers`. `IOnedriveConfig` types t
 | `fs.providers[].tenantId` | `string` | none | Entra ID tenant id or domain | Tenant of the app registration; required |
 | `fs.providers[].clientId` | `string` | none | application (client) id | App registration id; required |
 | `fs.providers[].clientSecret` | `string` | none | client secret value | App registration secret; required |
-| `fs.providers[].drive` | `string` | none | Graph drive id | Stored in `Options.drive`; `fsOneDrive` does not read it, subclasses use it to build drive paths |
+| `fs.providers[].drive` | `string` | none | Graph drive id | `driveRoot()` builds `/drives/{drive}` from it. Required unless a subclass overrides `driveRoot()` |
 | `fs.providers[].debug` | `boolean` | `undefined` (off) | `true`, `false` | Passed as `debugLogging` to the Graph client |
 | `fs.providers[].provider` | `string` | none | `'fs-temp'` | Not read by `fsOneDrive`; `fsService` creates the named provider first. Optional: `TempFs` is resolved lazily |
 | `fs.onedrive.aad_endpoint` | `string` | `'https://login.microsoftonline.com/'` | URL | Authority host of the credential |
-| `fs.onedrive.graph_endpoint` | `string` | `'https://graph.microsoft.com/'` | URL | Graph host; the client base URL is this plus `v1.0`. The token scope stays `GRAPH_SCOPE` |
+| `fs.onedrive.graph_endpoint` | `string` | `'https://graph.microsoft.com/'` | URL | Graph host; requests go to this URL plus `v1.0`, and the token is sent to its host. The token scope stays `GRAPH_SCOPE` |
 
 Subclasses that use `TempFs` need a temp provider named exactly `fs-temp`. The name is hard-coded, but it is resolved on first use, so config order does not matter.
 
@@ -77,7 +77,7 @@ export default {
 };
 ```
 
-The provider always requests the `https://graph.microsoft.com/.default` scope, so the Graph application permissions granted to the app registration decide which drives it can reach.
+The provider requests the `https://graph.microsoft.com/.default` scope unless a subclass redeclares `GRAPH_SCOPE`, so the Graph application permissions granted to the app registration decide which drives it can reach.
 
 ## Services and extension points
 
@@ -96,7 +96,9 @@ Members a subclass can use:
 | `OneDriveCredentials` | `ClientSecretCredential` | Credential behind `Client` |
 | `TempFs` | `fs` | The `fs-temp` provider, for staging downloads |
 | `Logger` | `Log` | Logger named `fs-onedrive` |
-| `fsOneDrive.GRAPH_SCOPE` | `string` | `'https://graph.microsoft.com/.default'` |
+| `driveRoot()` | `string` | Graph path of the drive, `/drives/{drive}`; throws `InvalidArgument` when `drive` is empty |
+| `itemPath(path)` | `string` | Graph path of an item, `/drives/{drive}/root:/{path}:`; encodes each segment, so `#` and `?` stay in the name |
+| `fsOneDrive.GRAPH_SCOPE` | `string` | `'https://graph.microsoft.com/.default'`; a subclass redeclares it to request another scope |
 
 ## Important behaviour
 
