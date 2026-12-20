@@ -1,0 +1,113 @@
+# Ship config from a third-party package
+
+Your package `@acme/billing` brings default settings that every app using it should load. The configuration finds config files of `@spinajs/*` packages on its own, but not of a package with another name. Register the package's config dir from a `Bootstrapper`, and the configuration loads it as a package dir: below the app's files, with or without a manifest.
+
+## When to use
+
+- A package outside the `@spinajs` scope ships defaults, permissions, roles or command dirs in `lib/config/`.
+- Every app that installs the package should get them without listing a path.
+- The package may sit anywhere: hoisted, nested in `node_modules`, or a workspace member.
+
+## What you need
+
+- Packages: `@spinajs/configuration`, `@spinajs/di`
+- A package built as an ES module, with its config files compiled to `lib/config/`.
+
+## Steps
+
+1. Put the package's config files in `src/config/`, built to `lib/config/`. They have the shape of any config file:
+
+```ts sample title="src/config/billing.ts"
+const billing = {
+  billing: {
+    currency: 'EUR',
+    invoiceDueDays: 14,
+    paymentMethods: ['card', 'transfer'],
+  },
+};
+
+export default billing;
+```
+
+2. Add a bootstrapper that registers the built config dir. Compute the path from the module URL, so it holds wherever the package is installed:
+
+```ts
+// src/bootstrap.ts, built to lib/bootstrap.js next to lib/config/
+import { fileURLToPath } from 'node:url';
+import { Bootstrapper, Injectable } from '@spinajs/di';
+import { registerPackageConfigDir } from '@spinajs/configuration';
+
+@Injectable(Bootstrapper)
+export class BillingConfigBootstrapper extends Bootstrapper {
+  public bootstrap(): void {
+    registerPackageConfigDir({ package: '@acme/billing', dir: fileURLToPath(new URL('./config', import.meta.url)) });
+  }
+}
+```
+
+3. Export it from the package entry, so importing the package registers the bootstrapper:
+
+```ts
+// src/index.ts
+export * from './bootstrap.js';
+```
+
+4. In the app, import the package at the top of the entry, before the first bootstrapper pass, then resolve the configuration:
+
+```ts
+// src/index.ts of the app
+import '@acme/billing';
+import { Bootstrapper, DI } from '@spinajs/di';
+import { Configuration } from '@spinajs/configuration';
+
+for (const b of DI.resolve(Array.ofType(Bootstrapper))) {
+  await b.bootstrap();
+}
+
+const configuration = await DI.resolve(Configuration);
+console.log(configuration.get('billing.currency')); // EUR
+```
+
+An app that needs another value sets it in its own config file, `config/billing.js` with `{ billing: { currency: 'PLN' } }`. App files always win over package files.
+
+## How it works
+
+```mermaid
+sequenceDiagram
+  participant E as App entry
+  participant B as BillingConfigBootstrapper
+  participant R as registerPackageConfigDir
+  participant C as Configuration
+  E->>E: import '@acme/billing' (registers the bootstrapper)
+  E->>B: bootstrap()
+  B->>R: { package: '@acme/billing', dir: '<package>/lib/config' }
+  E->>C: DI.resolve(Configuration)
+  C->>C: read @spinajs package dirs, then registered dirs, then app dirs
+  C-->>E: merged configuration
+```
+
+- The registered dir joins the package layer, after the `@spinajs` dirs, in registration order (row 3 of [Search directories](../03-config-files.md#search-directories)). Its arrays concatenate with other packages' arrays.
+- A dir that does not exist is skipped. A `branches/` folder in it is an ordinary folder, as in any package dir.
+- With a manifest, the files the manifest lists for `@acme/billing` (`packages[].configFiles`) load from under the registered dir. A package the manifest does not list with `configFiles` has its dir globbed. See [With a manifest](../03-config-files.md#with-a-manifest).
+- A reload (`configuration.load()`) reads the registered dirs again.
+
+## Variations
+
+- **Schema and dir in one bootstrapper.** Register the package's configuration schema in the same `bootstrap()`, next to the dir. See [Who runs bootstrappers](../../di/10-service-lifecycle.md#who-runs-bootstrappers).
+- **Register at module import.** A top-level `registerPackageConfigDir()` call in a module the package entry imports works the same, as long as the app imports the package before the configuration loads.
+- **Commands.** A `system.dirs.cli` entry in the registered dir's config adds the package's commands to a `Cli` the app runs from its own entry. The `spinajs` bin does not load registered dirs; see [Command discovery](../../cli/05-command-discovery.md#ship-commands-from-your-own-package).
+- **Tests.** `registeredPackageConfigDirs()` lists the registrations in order. `resetPackageConfigDirs()` is a test seam: it forgets every registration and that the configuration has loaded, so the next test boots fresh.
+
+## Pitfalls
+
+- **Registered too late.** A new registration after the configuration has loaded throws `InvalidOperation`: `... after the configuration has loaded, so its config files would not be read: import @acme/billing in the app's entry before the bootstrappers run`. This happens when only a config file or a module loaded after the boot imports the package.
+- **Relative `dir`.** `dir` must be an absolute path. Build it from `import.meta.url`, not from the working directory.
+- **One dir per package.** Registering `@acme/billing` again with the same `dir` does nothing; with another `dir` it throws `InvalidOperation`.
+- **Arrays replace in the app.** An app file that sets `billing.paymentMethods` replaces the package's array, unless the path is a composed array such as `system.dirs.*`. See [Arrays](../01-configuration-service.md#arrays).
+- **The `spinajs` bin.** It imports no app module before its first bootstrapper pass, so the registered dir does not load there. A bootstrapper that comes in with `system.cli.imports` throws `InvalidOperation` and stops the bin.
+
+## See also
+
+- [Config files: packages outside the `@spinajs` scope](../03-config-files.md#packages-outside-the-spinajs-scope)
+- [Service lifecycle: who runs bootstrappers](../../di/10-service-lifecycle.md#who-runs-bootstrappers)
+- [Give your module a validated config section](01-validated-config-section.md)

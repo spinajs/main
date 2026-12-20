@@ -1,6 +1,6 @@
 # configuration recipes
 
-Task-first guides to `@spinajs/configuration`: validated config sections, per-environment files, secrets, remote sources, implementations picked in config, runtime changes, test configurations and per-region branches.
+Task-first guides to `@spinajs/configuration`: validated config sections, per-environment files, secrets, remote sources, implementations picked in config, runtime changes, test configurations, per-region branches and config shipped by a third-party package.
 
 | Recipe | Use it when |
 | --- | --- |
@@ -12,3 +12,4 @@ Task-first guides to `@spinajs/configuration`: validated config sections, per-en
 | [Change settings at runtime safely](06-change-settings-at-runtime.md) | An admin screen or script edits settings while the app runs |
 | [Give each test its own configuration](07-test-with-in-memory-config.md) | Tests need their own values, independent of files and of each other |
 | [Serve region-specific values with branches](08-region-values-with-branches.md) | A request or job reads values of its region, brand or market over the shared ones |
+| [Ship config from a third-party package](09-ship-config-from-a-third-party-package.md) | A package outside the `@spinajs` scope brings defaults, permissions or command dirs that every app should load |
