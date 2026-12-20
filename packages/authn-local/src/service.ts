@@ -36,7 +36,7 @@ import type { AuditLog } from './audit.js';
 import type { PasswordChangeOutput, PasswordResetOutput } from './hooks.js';
 import { AUTHN_LOCAL_DEFAULTS } from './defaults.js';
 import { DeferredWork } from './deferred.js';
-import { EmailCodes } from './email-code/codes.js';
+import { EMAIL_CODE_PURPOSE, EmailCodes } from './email-code/codes.js';
 import { EXPIRED_PASSWORD_MARKER, PasswordHasher } from './hasher.js';
 import { PasswordMailer } from './mailer.js';
 import { AuthnMailDispatcher } from './mail/contracts.js';
@@ -666,7 +666,7 @@ export class LocalPasswordService extends PasswordService {
 
   /**
    * Issues the secret, resolves the address and sends through the PasswordMailer at once. False when there is no mailer, no
-   * address, or the request is older than its ttl.
+   * address, the address changed meanwhile, or the request is older than its ttl.
    */
   public async deliver(request: AuthnMailRequest): Promise<boolean> {
     const { identity: id, purpose, ttlSeconds } = request;
@@ -687,8 +687,21 @@ export class LocalPasswordService extends PasswordService {
       this.log().warn(log, 'The ${purpose} mail for ${identityType} ${identityId} was not sent: the identity has no email address');
       return false;
     }
-    await mailer.send({ identity: id, purpose, to, ...(await this.issueFor(id, purpose, ttlSeconds)), ttlSeconds, ...(request.lang ? { lang: request.lang } : {}) });
+    const issued = await this.issueFor(id, purpose, ttlSeconds);
+    // A change of the address voids the secrets issued before it; this one may have been issued after it, for the old address.
+    if (issued.secret && (await (await this.identities()).display(id)).email !== to.email) {
+      await this.spend(id, purpose, issued.secret);
+      this.log().warn(log, 'The ${purpose} mail for ${identityType} ${identityId} is dropped: the address changed while it was prepared');
+      return false;
+    }
+    await mailer.send({ identity: id, purpose, to, ...issued, ttlSeconds, ...(request.lang ? { lang: request.lang } : {}) });
     return true;
+  }
+
+  /** Redeems a secret nobody was mailed. Issuing another would void it too, but also a newer one, mailed to the new address. */
+  protected async spend(id: IdentityRef, purpose: AuthnMailPurpose, secret: string): Promise<void> {
+    const raw = purpose === 'verify' ? (parseVerifySecret(secret)?.raw ?? '') : secret;
+    await (await this.secrets()).redeem(id, purpose === 'code' ? EMAIL_CODE_PURPOSE : purpose, raw);
   }
 
   /** The secret to mail for `purpose` with the page that redeems it; a code has no page, an account-exists mail no secret. */
