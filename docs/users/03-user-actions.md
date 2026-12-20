@@ -1,6 +1,6 @@
 # User actions
 
-Functions that change account state: create, activate, deactivate, ban, unban, delete, restore, expire a password. Each one runs its [action hooks](04-action-hooks.md), writes the row, ends sessions and tokens where the account may no longer act and emits its [event](06-user-events.md); `UserLifecycleMailHook` then sends its [mail](05-lifecycle-mails.md). Call these instead of writing `User` fields yourself.
+Functions that change account state: create, activate, deactivate, ban, unban, delete, restore, expire a password. Each one runs its [action hooks](04-action-hooks.md), writes the row, ends sessions and tokens and removes stored provider tokens where the account may no longer act, and emits its [event](06-user-events.md); `UserLifecycleMailHook` then sends its [mail](05-lifecycle-mails.md). Call these instead of writing `User` fields yourself.
 
 Every action that takes `identifier` accepts a numeric id, a UUID, an email, a login, or a `User` instance.
 
@@ -32,11 +32,11 @@ Each of these runs its own checks, then its [action hook](04-action-hooks.md) (`
 | Action | Steps | Event, mail |
 | --- | --- | --- |
 | `activate(identifier)` | Drop `user:invite:pending`; on an inactive account `IsActive = true` | `UserChanged`, `UserActivated`; mail `activated`. On an already active account only the marker goes: no hook, no event, no mail |
-| `deactivate(identifier, actor = SYSTEM)` | Drop `user:invite:pending`, write `IsActive = false` unconditionally, `revokeUserSessions`, `revokeUserTokens` | `UserChanged`, `UserDeactivated`; mail `deactivated` |
-| `ban(identifier, reason = 'NO_REASON', duration = 86400, actor = SYSTEM)` | Refuse with `UserIsBanned` when `IsBanned`; write the four `user:ban:*` keys (duration in seconds, both values as a hook left them); revoke sessions and tokens | `UserMetadataChange`, `UserBanned`; mail `banned` |
+| `deactivate(identifier, actor = SYSTEM)` | Drop `user:invite:pending`, write `IsActive = false` unconditionally, `revokeUserSessions`, `revokeUserTokens`, `revokeUserProviderTokens` | `UserChanged`, `UserDeactivated`; mail `deactivated` |
+| `ban(identifier, reason = 'NO_REASON', duration = 86400, actor = SYSTEM)` | Refuse with `UserIsBanned` when `IsBanned`; write the four `user:ban:*` keys (duration in seconds, both values as a hook left them); revoke sessions and tokens, remove provider tokens | `UserMetadataChange`, `UserBanned`; mail `banned` |
 | `unban(identifier)` | Refuse with `UserIsBanned` when `user:ban:is_banned` is not set; delete the four `user:ban:*` keys | `UserUnbanned`; mail `unbanned` |
-| `deleteUser(identifier, actor = SYSTEM)` | Soft delete (`destroy()`), revoke sessions and tokens | `UserDeleted`; mail `deleted` |
-| `restoreUser(identifier, actor = SYSTEM)` | Finds the user among the deleted ones too; refuse with `InvalidArgument` when `DeletedAt` is not set; clear `DeletedAt`. `IsActive` stays as it was, and the sessions and tokens the deletion ended stay ended | `UserChanged`, `UserRestored`; mail `restored` |
+| `deleteUser(identifier, actor = SYSTEM)` | Soft delete (`destroy()`), revoke sessions and tokens, remove provider tokens | `UserDeleted`; mail `deleted` |
+| `restoreUser(identifier, actor = SYSTEM)` | Finds the user among the deleted ones too; refuse with `InvalidArgument` when `DeletedAt` is not set; clear `DeletedAt`. `IsActive` stays as it was, and the sessions and tokens the deletion ended stay ended, and the provider tokens it removed stay removed | `UserChanged`, `UserRestored`; mail `restored` |
 | `expirePassword(identifier, actor = SYSTEM)` | `PasswordService.expire(user:<Uuid>, { cause: 'admin', actor })`: stores `'!expired'`, ends authn sessions and, under `authn.local.reset.revokeTokens`, API tokens. The account stays active. | `UserPasswordExpired` (through [`QueueAuthnEventListener`](08-authn-event-sinks.md)); mail `passwordExpired` |
 | `notifyPasswordWillExpire(identifier, expiresAt?)` | Nothing changes | mail `passwordWillExpire` with `ExpiresAt` in the model |
 | `updateUser(user, data?)` | `updateModel(user, data)`; a `Login` or `Email` a hook changed must be free. A new `Email` first voids the verify, reset and invite links and the email code mailed to the old address, and clears `EmailVerifiedAt` unless `data` sets it | `UserChanged`; mail `emailChanged` to the old address when `Email` changed |
@@ -45,6 +45,8 @@ Each of these runs its own checks, then its [action hook](04-action-hooks.md) (`
 `actor` of `deactivate`, `ban`, `deleteUser` and `restoreUser` is who runs the action, and its hooks see it as an `ActorView`. users-http's admin routes pass the caller, so its `AccountDisableHook` applies the account guard. The CLI, and any caller that names no actor, runs as SYSTEM, which that hook does not judge.
 
 `revokeUserSessions(user)` calls `SessionIssuer.revokeAll(user:<Uuid>, { includeImpersonations: true })` and `revokeUserTokens(user)` calls `TokenService.revokeAllFor(user:<Uuid>, ...)`, each only when the service is registered. Both accept a `User` or a numeric id (soft-deleted rows included) and let errors propagate.
+
+`revokeUserProviderTokens(user, reason)` does the same for the OAuth tokens an external provider issued to the user (Microsoft Graph, Google APIs): it deletes every row of `user:<Uuid>` from the registered `ProviderTokenStore`, for example authn-orm's [provider token store](../authn-orm/08-provider-token-store.md), and publishes one `provider-token.remove` audit event with `reason` (`'users.ban'`, `'users.deactivate'` or `'users.delete'`) when any row went. Only the stored rows go: the grant at the provider is **not** revoked, so a refresh token that leaked earlier stays valid there. For Entra, an administrator revokes the user's sessions in the directory.
 
 ## Helper API
 
@@ -113,6 +115,7 @@ The actions are plain functions; they extend through the services they resolve.
 | Role grants | `AuthzService.admin()` of the root domain | authz's `DefaultAuthzAdmin` | | Configure through authz; pass the calling principal as `actor` so its guard runs. |
 | Session revocation | `SessionIssuer`, resolved when registered | authn-session's issuer | none: no sessions to end | Register a `SessionIssuer`. |
 | Token revocation | `TokenService`, resolved when registered | authn-token's service | none: no tokens to end | Register a `TokenService`. |
+| Provider token removal | `ProviderTokenStore`, resolved when registered; audited through `AuthnAudit` | authn-orm's `DbProviderTokenStore` | none: no provider tokens to remove | Register a `ProviderTokenStore`. |
 | Model class | `RBAC_USER_MODEL` | `User` | your subclass | See [Custom user model](02-custom-user-model.md). |
 | Action hooks | `ActionHook` list, read when `Hooks` resolves | `UserLifecycleMailHook`, `UserPasswordStateHook` | your hooks | See [Action hooks](04-action-hooks.md). |
 
@@ -121,7 +124,7 @@ The actions are plain functions; they extend through the services they resolve.
 Build an action from the exported pieces so it keeps the events, mails and revocations of the shipped ones. This one suspends an account for fraud review: ban plus deactivate in one call.
 
 ```ts sample
-import { ban, deactivate, getUser, revokeUserSessions, revokeUserTokens } from '@spinajs/users';
+import { ban, deactivate, getUser, revokeUserProviderTokens, revokeUserSessions, revokeUserTokens } from '@spinajs/users';
 import type { User } from '@spinajs/users';
 
 export async function suspendForFraudReview(identifier: string, caseId: string): Promise<User> {
@@ -134,6 +137,7 @@ export async function suspendForFraudReview(identifier: string, caseId: string):
     // The ban or deactivation is stored before revocation runs; finish it so no session survives.
     await revokeUserSessions(user);
     await revokeUserTokens(user);
+    await revokeUserProviderTokens(user, 'users.ban');
     throw err;
   }
 }
@@ -144,7 +148,7 @@ export async function suspendForFraudReview(identifier: string, caseId: string):
 - `create()` makes the account **inactive** (`IsActive = false`), with or without a password. Activate it with `activate()`, a `users.create` [hook](04-action-hooks.md#activate-accounts-from-a-trusted-domain), or the invite redeem (which activates invite-pending accounts, see [the password state](07-identity-and-password-stores.md#the-password-state)).
 - `create()` sends no users mail for an invited account; authn-local's `PasswordMailer` sends the invite at once, never through the queue.
 - `create()` as `SYSTEM` skips `AuthzAdmin`'s guard. A caller acting for a user must pass that user's principal as `actor`, or it can grant roles above its own.
-- A revocation failure in `ban`, `deactivate` or `deleteUser` throws **after** the state change is stored. Call `revokeUserSessions` and `revokeUserTokens` again to finish.
+- A revocation failure in `ban`, `deactivate` or `deleteUser` throws **after** the state change is stored. The steps run in the order sessions, tokens, provider tokens, and the first failure skips the rest, the event and the mail. Call `revokeUserSessions`, `revokeUserTokens` and `revokeUserProviderTokens` to finish.
 - `activate()` on an already active account only drops `user:invite:pending`: no event, no mail.
 - `ban()` refuses a banned user only while the ban runs; an expired ban can be replaced. `unban()` refuses when the flag is absent, even if an old ban expired.
 - `updateUser()` with a new `Email` leaves the account with an unproven address: `EmailVerifiedAt` is `null`, also when you assigned `user.Email` before the call. Set `EmailVerifiedAt` in the same `data` only when you know the owner proved the new address. Otherwise call `PasswordService.requestVerification()` to have it proven; `PATCH /users/:uuid` of users-http does that for you.
@@ -154,7 +158,7 @@ export async function suspendForFraudReview(identifier: string, caseId: string):
 - A pending change ends when the password is set or reset, when an administrator expires it, and on `ban()`, `deactivate()`, `deleteUser()` or a direct change of `Email`. Its link then answers as an expired one.
 - After you fix the address of an invited account, call `PasswordService.invite()` again: the link mailed to the old address is void.
 - `deleteUser()` is a soft delete. The login and email stay taken: `assertUserUnique()` counts soft-deleted rows.
-- `revokeUserTokens()` names the ambient principal as the audit actor; an unattended or anonymous caller is named as nobody.
+- `revokeUserTokens()` and `revokeUserProviderTokens()` name the ambient principal as the audit actor; an unattended or anonymous caller is named as nobody.
 
 ## Best practices
 
@@ -224,4 +228,4 @@ export async function renameUser(uuid: string, login: string): Promise<void> {
 - [Lifecycle mails](05-lifecycle-mails.md): what each action sends.
 - [User events](06-user-events.md): what each action emits.
 - [Default roles](12-default-roles.md): the roles `create()` grants by default.
-- [`@spinajs/authn`](../authn/README.md): `PasswordService`, `SessionIssuer`, `TokenService`.
+- [`@spinajs/authn`](../authn/README.md): `PasswordService`, `SessionIssuer`, `TokenService`, `ProviderTokenStore`.
