@@ -1,8 +1,8 @@
 import { userModel } from '../model-token.js';
 import { USER_COMMON_METADATA } from '../models/User.js';
 import type { User } from '../models/User.js';
+import { UserMetadata } from '../models/UserMetadata.js';
 import { runAsSystem } from '../system.js';
-import { exactlyEquals, raw, usersDriver } from './sql.js';
 
 const KEY = USER_COMMON_METADATA.USER_EMAIL_PENDING;
 
@@ -35,13 +35,9 @@ export async function storePendingEmail(u: User, email: string | null): Promise<
 /** @internal Puts `previous` back in one statement, only while the row still holds what this request stored: a ban or a reset in between deleted it. */
 export async function restorePendingEmail(u: User, stored: string, previous: string | null): Promise<void> {
   await runAsSystem('email-change', async () => {
-    const driver = usersDriver();
-    await driver
-      .update()
-      .in('users_metadata')
-      .update({ Value: previous ?? NOTHING_PENDING })
+    await UserMetadata.update({ Value: previous ?? NOTHING_PENDING })
       .where('user_id', u.Id)
       .where('Key', KEY)
-      .where(raw(exactlyEquals(driver, 'Value', stored)));
+      .whereExactly('Value', stored);
   });
 }

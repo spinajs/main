@@ -22,7 +22,7 @@ import type { AuthnContext, PrincipalRef } from '@spinajs/authn/contracts';
 import { EMAIL_CODE_PURPOSE } from '@spinajs/authn-local';
 import type { Principal } from '@spinajs/authz';
 import { SYSTEM, currentPrincipal } from '@spinajs/authz';
-import { USERS_TABLE, clearAddressVerifiedAt, foldedLogin, usersDriver, usersMatchingLogin } from './identity/sql.js';
+import { clearAddressVerifiedAt, foldedLogin, usersMatchingLogin } from './identity/sql.js';
 import { NOTHING_PENDING, pendingEmailOf, restorePendingEmail, storePendingEmail, userWithMetadata } from './identity/pending-email.js';
 import { runAsSystem } from './system.js';
 import { hookCopy } from '@spinajs/authn/hooks';
@@ -562,7 +562,7 @@ async function deactivateNow(u: User): Promise<User> {
 
   // Written even when the loaded row already reads false (the ORM skips a clean field): a redeem may have
   // activated the row since it was loaded.
-  await usersDriver().update().in(USERS_TABLE).update({ IsActive: false }).where('Uuid', u.Uuid);
+  await User.update({ IsActive: false }).where('Uuid', u.Uuid);
   u.IsActive = false;
   await ev(new UserChanged(u));
 

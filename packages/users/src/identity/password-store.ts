@@ -5,7 +5,8 @@ import { PasswordCredentialStore } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 
 import { runAsSystem } from '../system.js';
-import { USERS_TABLE, exactlyEquals, holdsNoPassword, isNoPassword, raw, rowsAffected, usersDriver } from './sql.js';
+import { NO_PASSWORD } from '../models/User.js';
+import { USERS_TABLE, isNoPassword, rowsAffected, usersDriver } from './sql.js';
 
 const isUser = (id: IdentityRef | undefined): id is IdentityRef => id?.type === 'user' && typeof id.id === 'string';
 
@@ -37,7 +38,7 @@ export class UserPasswordStore extends PasswordCredentialStore {
 
   /**
    * One statement, never a read followed by a write. `expected` undefined: unconditional, answers true. `null`: only
-   * over a stored no-password state. A string: only over exactly that value (see `exactlyEquals` for the collations).
+   * over a stored no-password state. A string: only over exactly that value (`whereExactly`: a column collation may ignore case).
    */
   public async set(id: IdentityRef, hash: string, expected?: string | null): Promise<boolean> {
     if (!isUser(id)) {
@@ -66,7 +67,19 @@ export class UserPasswordStore extends PasswordCredentialStore {
     }
 
     if (expected === null) {
-      return rowsAffected(await this.update(driver, id, hash).where(raw(holdsNoPassword(driver, 'Password')))) === 1;
+      // The stored values `isNoPassword` answers true for.
+      const written = await this.update(driver, id, hash).whereAny(
+        function () {
+          this.whereNull('Password');
+        },
+        function () {
+          this.whereExactly('Password', '');
+        },
+        function () {
+          this.whereExactly('Password', NO_PASSWORD);
+        },
+      );
+      return rowsAffected(written) === 1;
     }
 
     // Writing the stored value again changes nothing, and MySQL without CLIENT_FOUND_ROWS would report 0 rows for
@@ -78,11 +91,11 @@ export class UserPasswordStore extends PasswordCredentialStore {
         .from(USERS_TABLE)
         .columns(['Uuid'])
         .where('Uuid', id.id)
-        .where(raw(exactlyEquals(driver, 'Password', expected)))) as unknown[];
+        .whereExactly('Password', expected)) as unknown[];
       return matched.length === 1;
     }
 
-    return rowsAffected(await this.update(driver, id, hash).where(raw(exactlyEquals(driver, 'Password', expected)))) === 1;
+    return rowsAffected(await this.update(driver, id, hash).whereExactly('Password', expected)) === 1;
   }
 
   protected update(driver: OrmDriver, id: IdentityRef, hash: string) {
