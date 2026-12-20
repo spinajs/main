@@ -6,7 +6,7 @@ Replace the user model class that users, authz and users-http query with your ow
 
 1. `RbacBootstrapper.bootstrap()` stores `User` in the root DI cache under `RBAC_USER_MODEL` (`'RbacUserModel'`), but only when nothing is cached under that key yet.
 2. Your code stores its subclass with `DI.register(AppUser).asValue(RBAC_USER_MODEL, true)`. The `true` replaces any earlier value, so the order against the bootstrapper does not matter.
-3. `userModel()` returns `DI.get(USER_MODEL)`, or `User` when the key is empty. `USER_MODEL` is the typed token of the same key: to read the registered class with its type, `DI.get(USER_MODEL)`; `userModel()` does that and falls back to `User`.
+3. `userModel()` returns `DI.get(USER_MODEL)`, or `User` when the key is empty. `USER_MODEL` is the typed token of the same key, so `DI.get(USER_MODEL)` is typed `typeof User` without a type argument.
 4. Every lookup that must honour the application model calls `userModel()`. Lookups that must see every row, whatever the application's scoping, use the base `User` (see the table below).
 5. The static getters (`getByLogin`, `getByEmail`, `getByUuid`, `getByAnything`) build their query from the receiving class, so `AppUser.getByEmail()` uses `AppUser`'s scopes and hooks.
 
