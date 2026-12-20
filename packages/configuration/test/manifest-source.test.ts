@@ -16,6 +16,7 @@ import { BaseFileSource, JsFileSource } from '../src/sources.js';
 import { FrameworkConfiguration } from '../src/configuration.js';
 import { ManifestConfigurationSource } from '../src/manifest-source.js';
 import { bootedManifestOf, effectiveManifestOf, manifestOf, manifestSettingsOf, registerManifestSettings } from '../src/manifest-runtime.js';
+import { registerPackageConfigDir, resetPackageConfigDirs } from '../src/package-config-dirs.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -407,6 +408,51 @@ describe('ManifestConfigurationSource', () => {
       setup({ '@spinajs/present': '0.0.0', '@spinajs/absent': '0.0.0' });
       const { config } = await start({ SPINAJS_MANIFEST_MODE: 'prefer', APP_ENV: 'test' });
       expect(config.get('present.loaded')).to.equal(true);
+    });
+  });
+
+  describe('with registered package config dirs', () => {
+    let ws: string;
+
+    // Outside the @spinajs scope and outside any node_modules.
+    const vendorConfigDir = (name: string, files: Record<string, string>) => {
+      const dir = join(ws, 'vendor', name, 'lib', 'config');
+      write(join(ws, 'vendor', name, 'package.json'), { name: `@acme/${name}`, version: '0.0.0', type: 'module' });
+      for (const [file, content] of Object.entries(files)) write(join(dir, file), content);
+      return dir;
+    };
+
+    beforeEach(() => {
+      resetPackageConfigDirs();
+      ws = realpathSync(mkdtempSync(join(tmpdir(), 'spinajs-registered-ws-')));
+      const app = join(ws, 'app');
+      write(join(app, 'package.json'), { name: 'app', version: '0.0.0', type: 'module' });
+      const manifest = JSON.parse(JSON.stringify(readFixtureManifest())) as Manifest;
+      manifest.app = { name: 'app', version: '0.0.0', root: '/nonexistent/build-machine/app', outDir: 'lib' };
+      manifest.packages = [{ name: '@acme/listed', version: '0.0.0', entry: 'lib/index.js', fragment: 'lib/manifest.fragment.json', outDir: 'lib', configFiles: ['config/listed.js'] }];
+      manifest.hash = hashManifest(manifest);
+      write(join(app, 'app.manifest.json'), manifest);
+      cwd.returns(app);
+    });
+
+    afterEach(() => {
+      rmSync(ws, { recursive: true, force: true });
+      resetPackageConfigDirs();
+    });
+
+    it("manifest mode loads a registered package's files from the manifest's configFiles when listed, else globs its dir", async () => {
+      registerPackageConfigDir({
+        package: '@acme/listed',
+        dir: vendorConfigDir('listed', { 'listed.js': 'export default { listed: { loaded: true } };', 'unlisted.js': 'export default { listed: { unlisted: true } };' }),
+      });
+      registerPackageConfigDir({ package: '@acme/globbed', dir: vendorConfigDir('globbed', { 'globbed.js': 'export default { globbed: { loaded: true } };' }) });
+
+      const { config } = await start({ SPINAJS_MANIFEST_MODE: 'require', APP_ENV: 'test' });
+
+      expect(config.get('listed.loaded')).to.equal(true);
+      expect(config.get('listed.unlisted'), 'a file the manifest does not list').to.equal(undefined);
+      expect(config.get('globbed.loaded')).to.equal(true);
+      expect(packageDirGlobs()).to.have.length(0);
     });
   });
 

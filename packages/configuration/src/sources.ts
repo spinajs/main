@@ -11,6 +11,7 @@ import { listConfigFiles } from './config-files.js';
 import { activeManifestOf, manifestPackageConfigFiles, manifestSettingsOf, projectConfigDirs } from './manifest-runtime.js';
 import { BRANCHES_KEY, Configuration, ConfigurationSource, IConfigLike, normalizeEnvironment } from '@spinajs/configuration-common';
 import { InvalidConfiguration } from './exception.js';
+import { registeredPackageConfigDirs } from './package-config-dirs.js';
 
 /** A config file to load. `concat` marks a package's file, `replace` an app's; see `ConfigLayers`. */
 export interface ConfigFile {
@@ -94,7 +95,8 @@ export abstract class BaseFileSource extends ConfigurationSource {
 
   /**
    * `node_modules/@spinajs/*\/lib/config` of every ancestor up to the workspace root, nearest first, plus the
-   * WORKSPACE_ROOT_PATH one. Computed on first use instead of in the constructor, so it never runs with a manifest.
+   * WORKSPACE_ROOT_PATH one, then the dirs of `registerPackageConfigDir` in registration order. Computed on first use
+   * instead of in the constructor, so it never runs with a manifest.
    *
    * Every ancestor with a node_modules is searched, mirroring how Node resolves: an app at <root>/packages/<app>
    * has its dependencies hoisted to <root>/node_modules, two levels up.
@@ -108,7 +110,7 @@ export abstract class BaseFileSource extends ConfigurationSource {
         this.packageDirs.push(normalize(join(resolve(process.env.WORKSPACE_ROOT_PATH), packageGlob)));
       }
     }
-    return this.packageDirs;
+    return [...this.packageDirs, ...registeredPackageConfigDirs().map((e) => e.dir)];
   }
 
   /** Every dir globbed without a manifest, in merge order. Assignable by subclasses that own their dirs. */

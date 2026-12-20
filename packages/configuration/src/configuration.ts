@@ -41,6 +41,7 @@ import { mapObject, mergeConfig, mergeInto, pickObjects, pickString } from './ut
 import config, { buildEnvironmentFlags } from './config/configuration.js';
 import { isLayeredSource, type ConfigLayers } from './sources.js';
 import { checkPendingProperties, MANIFEST_SETTINGS, preloadPropertyTypes } from './manifest-runtime.js';
+import { PACKAGE_CONFIG_DIRS } from './package-config-dirs.js';
 import { declaredKeysAt, droppedKeys, keysAt, nearestKey } from './dropped-keys.js';
 import { branchedValue, flattenBranch, splitValues, stackValues, valuesUnder, type BranchedValue, type BranchValues, type ValueTree } from './branches.js';
 
@@ -804,6 +805,7 @@ export class FrameworkConfiguration extends Configuration {
     } finally {
       this.Loading = false;
     }
+    PACKAGE_CONFIG_DIRS.loaded = true;
     this.PendingBranches = branches;
     // resolve() attaches the branches of the first load itself, once the tree is checked.
     if (this.ValidationSchemas === undefined) return;
