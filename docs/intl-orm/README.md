@@ -16,7 +16,7 @@ Install a dialect driver as well, eg. `@spinajs/orm-sqlite`.
 
 | Feature | What it does |
 | --- | --- |
-| [Translatable models](01-translatable-models.md) | Marks columns with `@Translate()` and loads or saves their values per language with the `Translatable` base model |
+| [Translatable models](01-translatable-models.md) | Marks columns with `@Translate()` and the model with `@Translatable()`, which loads and saves their values per language |
 | [Query translation](02-query-translation.md) | Adds `translate(lang)` to every select builder, a prototype extension that translates the whole result set |
 | [Translation relation](03-translation-relation.md) | `IntlModelRelation` and `IntlModelMiddleware`, the overridable relation behind `translate(lang)` |
 | [Automatic translation](04-automatic-translation.md) | `IntlQueryMiddleware`, a `QueryMiddleware` that translates selects of models with `@Translate()` columns or relations to the request language |
@@ -26,12 +26,16 @@ Install a dialect driver as well, eg. `@spinajs/orm-sqlite`.
 ## Quick start
 
 ```ts sample
-import { Connection, Model, Primary } from '@spinajs/orm';
+import { Connection, Model, ModelBase, Primary } from '@spinajs/orm';
 import { Translatable, Translate } from '@spinajs/intl-orm';
+import type { TranslatableRow } from '@spinajs/intl-orm';
 
+export interface Product extends TranslatableRow {}
+
+@Translatable()
 @Connection('default')
 @Model('products')
-export class Product extends Translatable {
+export class Product extends ModelBase<Product> {
   @Primary()
   public Id: number;
 
