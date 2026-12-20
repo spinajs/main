@@ -59,11 +59,11 @@ describe('mssql introspection of another database (live server)', function () {
     return connection;
   };
   const columns = async (table: string, catalog?: string) => {
-    const info = await driver().tableInfo(table, catalog);
+    const info = await driver().schema().tableInfo(table, catalog);
     return info === null ? null : info.map((c) => [c.Name, c.PrimaryKey, c.Unique, c.AutoIncrement, String(c.Schema)]);
   };
-  const indexes = async (table: string, catalog?: string) => (await driver().tableIndexes!(table, catalog)).map((i) => [i.columns, i.unique, i.primary]);
-  const keys = async (table: string, catalog?: string) => (await driver().tableForeignKeys!(table, catalog)).map((k) => [k.name, k.column, k.table, k.references]);
+  const indexes = async (table: string, catalog?: string) => (await driver().schema().tableIndexes(table, catalog)).map((i) => [i.columns, i.unique, i.primary]);
+  const keys = async (table: string, catalog?: string) => (await driver().schema().tableForeignKeys(table, catalog)).map((k) => [k.name, k.column, k.table, k.references]);
 
   before(async function () {
     try {

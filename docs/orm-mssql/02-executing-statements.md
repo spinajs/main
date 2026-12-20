@@ -6,7 +6,7 @@
 
 1. `SqlDriver.execute(builder)` compiles the builder and calls `executeOnDb(expression, bindings, builder.QueryContext)`. See [`SqlDriver`](../orm-sql/01-sql-driver.md).
 2. `executeOnDb()` removes every backtick from the statement text: `stmt.replaceAll('`', '')`.
-3. It takes a new request. Inside `driver.transaction()`, `this.TransactionStorage.getStore()` holds an `IMsSqlTransactionContext` and the request comes from its `transaction.request()`. Otherwise it comes from the pool: `this._connectionPool.request()`.
+3. It takes a new request. Inside `driver.transaction()`, `this.Transactions.Ambient` holds an `IMsSqlTransactionContext` and the request comes from its `transaction.request()`. Otherwise it comes from the pool: `this._connectionPool.request()`.
 4. `toNamedParameters(stmt, params.length)` replaces the first `params.length` `?` placeholders with `@p0`, `@p1`, ... in order, skipping any `?` inside a `'...'` or `"..."` literal or a `[...]` identifier.
 5. `SqlDriver.toDriverParams(params)` converts every `Date` and luxon `DateTime` parameter with the connection's `DatetimeValueConverter` (`IsoDatetimeValueConverter`), so a raw statement binds the same ISO 8601 UTC text a model writes. Other values pass unchanged.
 6. Each value is bound with `req.input('p<i>', value)`. `mssql` infers the SQL type from the JavaScript value.
@@ -41,7 +41,7 @@ The `mssql` error is `inner` on every mapped error. `UniqueViolation` extends `R
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Statement transport | `MsSqlOrmDriver.executeOnDb(stmt, params, context)` (public) | a new `mssql` request per statement, from the pool or from the transaction | | Override in a driver subclass. Call `super.executeOnDb()` to keep the behaviour, or re-implement it with `toNamedParameters()` and `IMsSqlTransactionContext`. |
-| Retry policy | `isRetryableError(err)` (protected, from `OrmDriver`) | `isRetryableErrorCode()`: network codes such as `ECONNRESET`; none of the `mssql` codes | | Override to add `ESOCKET` / `ECONNCLOSED`, and wrap `executeOnDb()` in `this.withReconnect(...)`. |
+| Retry policy | `isRetryableError(err)` (public engine hook of the driver) | `isRetryableErrorCode()`: network codes such as `ECONNRESET`; none of the `mssql` codes | | Override to add `ESOCKET` / `ECONNCLOSED`, and wrap `executeOnDb()` in `this.Lifecycle.withReconnect(...)`. |
 | Placeholder rewriting | `toNamedParameters(stmt, count)`, exported function | | | Call it from your own `executeOnDb()`. |
 | Error mapping | `mapMsSqlError(err, driver, query, bindings)`, exported function | | | Call it from your own `executeOnDb()` to throw the same error classes. |
 
@@ -102,7 +102,7 @@ export class SlowQueryLoggingMsSqlDriver extends MsSqlOrmDriver {
 
 - Pass values as bindings (`where('Name', name)`, `new RawQuery(sql, [name])`); never write them into the statement text.
 - When you call `executeOnDb()` directly, write `?` placeholders and pass the bindings; the driver renames them.
-- Read `this.TransactionStorage.getStore()` in an `executeOnDb()` override, so statements inside `driver.transaction()` stay on the transaction.
+- Read `this.Transactions.Ambient` in an `executeOnDb()` override, so statements inside `driver.transaction()` stay on the transaction.
 
 ## Patterns and antipatterns
 
@@ -163,7 +163,7 @@ export async function revenueByMonth(year: number): Promise<Array<{ Month: numbe
 
 ### Retry statements after a dropped connection
 
-`withReconnect()` (from `OrmDriver`) retries an operation when `isRetryableError()` returns `true`, calling `connect()` between attempts. The `mssql` package reports a dropped socket as `ESOCKET` or `ECONNCLOSED`, codes the default list does not contain. Never retry inside a transaction: the retried statement would run outside it.
+`this.Lifecycle.withReconnect()` (the driver's `ConnectionLifecycle`) retries an operation when `isRetryableError()` returns `true`, calling `connect()` between attempts. The `mssql` package reports a dropped socket as `ESOCKET` or `ECONNCLOSED`, codes the default list does not contain. Never retry inside a transaction: the retried statement would run outside it.
 
 The stock `connect()` opens a new pool without closing the previous one, so this subclass closes it first.
 
@@ -193,11 +193,11 @@ export class ResilientMsSqlDriver extends MsSqlOrmDriver {
   }
 
   public async executeOnDb(stmt: string, params: any[], context: QueryContext): Promise<any> {
-    return this.withReconnect(() => super.executeOnDb(stmt, params, context));
+    return this.Lifecycle.withReconnect(() => super.executeOnDb(stmt, params, context));
   }
 
-  protected isRetryableError(err: unknown): boolean {
-    if (this.TransactionStorage.getStore()) {
+  public isRetryableError(err: unknown): boolean {
+    if (this.Transactions.Ambient) {
       return false;
     }
 

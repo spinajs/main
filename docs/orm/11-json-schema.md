@@ -4,7 +4,7 @@ The ORM builds two JSON schemas for every model from its reflected columns: a re
 
 ## How it works
 
-1. `Orm.resolve()` calls `reloadTableInfo()`. For every model with a known connection it reads the table columns with `OrmDriver.tableInfo()` and merges them into the descriptor.
+1. `Orm.resolve()` calls `reloadTableInfo()`. For every model with a known connection it reads the table columns with `driver.schema().tableInfo()` and merges them into the descriptor.
 2. `reloadTableInfo()` then calls `buildModelJsonSchema(descriptor)` and stores the result on `descriptor.Schema`. It calls `buildModelJsonSchema(descriptor, 'response')` and stores that on `descriptor.ResponseSchema`.
 3. `buildModelJsonSchema()` walks `descriptor.Columns`. It skips columns without a name and `@Ignore()` columns. In the response flavour it also skips `@Hidden()` properties; in the request flavour it skips `@Guarded()` columns. Each remaining column becomes one property (see the mapping below).
 4. In the request flavour, every column that is neither nullable nor auto-increment is listed in `required`. The response flavour never has `required`.
@@ -19,7 +19,7 @@ sequenceDiagram
   participant Build as buildModelJsonSchema
   participant Provider as ModelSchemaProvider
   participant Swagger as http-swagger OpenApiBuilder
-  Orm->>Driver: tableInfo(table)
+  Orm->>Driver: schema().tableInfo(table)
   Driver-->>Orm: columns
   Orm->>Build: (descriptor)
   Build-->>Orm: descriptor.Schema

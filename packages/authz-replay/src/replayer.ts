@@ -22,7 +22,7 @@ const authzDriver = (): OrmDriver => modelDriver(PolicyVersionRecord);
 
 /** Under REPEATABLE READ the history would be read from the transaction's snapshot while the stores' current rows stay fresh. */
 export function refuseInTransaction(): void {
-  if (authzDriver().CurrentTransaction !== undefined) throw new ReplayInTransaction();
+  if (authzDriver().Transactions.Current !== undefined) throw new ReplayInTransaction();
 }
 
 // Lane L's rule (changeLogPrecisionMs) on the authz connection: the instants inside row images come from its store columns.

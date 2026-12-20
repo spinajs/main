@@ -2,7 +2,7 @@ import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import { Orm } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
-import { RunModel, ScheduleModel, Scheduler_2026_11_26_00_00_00 } from '../src/index.js';
+import { RunModel, ScheduleModel, Scheduler_2026_11_26_00_00_00, Scheduler_2026_12_16_00_00_00 } from '../src/index.js';
 import { bootTestEnv } from './support/env.js';
 import { queuedRun } from './support/fixtures.js';
 
@@ -14,9 +14,9 @@ const driver = (): OrmDriver => {
   return found;
 };
 
-const columnsOf = async (table: string): Promise<string[]> => (await driver().tableInfo(table)).map((c) => c.Name);
+const columnsOf = async (table: string): Promise<string[]> => (await driver().schema().tableInfo(table)).map((c) => c.Name);
 const keyOf = async (table: string): Promise<string[]> =>
-  (await driver().tableInfo(table)).filter((c) => c.PrimaryKey).map((c) => c.Name);
+  (await driver().schema().tableInfo(table)).filter((c) => c.PrimaryKey).map((c) => c.Name);
 
 const scheduleRow = (name: string, tenant?: string): Promise<ScheduleModel> =>
   ScheduleModel.create({
@@ -63,7 +63,11 @@ async function oldShapeWithRow(migration: Scheduler_2026_11_26_00_00_00): Promis
 }
 
 describe('Scheduler_2026_11_26_00_00_00: one schedule row per tenant', () => {
-  beforeEach(() => bootTestEnv());
+  beforeEach(async () => {
+    await bootTestEnv();
+    // its index on __scheduler_run.Tenant goes first, as a rollback of both would take it
+    await new Scheduler_2026_12_16_00_00_00().down(driver());
+  });
 
   it('keys __scheduler by Name and Tenant and gives __scheduler_run a nullable Tenant', async () => {
     expect(await keyOf('__scheduler')).to.have.members(['Name', 'Tenant']);

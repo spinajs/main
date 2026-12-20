@@ -120,7 +120,7 @@ export class PassphraseSshMySqlDriver extends MySqlSSHOrmDriver {
 
     this.SshClient = client;
     this.replacePool(pool, () => previous?.end());
-    this.setState(ConnectionState.Connected);
+    this.Lifecycle.setState(ConnectionState.Connected);
 
     return this;
   }
@@ -148,7 +148,7 @@ export class PassphraseSshMySqlDriver extends MySqlSSHOrmDriver {
 ## Important behaviour
 
 - Every pooled connection has its own SSH channel, so `Pool.Max` works as on a direct connection.
-- A reconnect (`withReconnect()` or the health probe) opens a new SSH client and pool; the previous client is ended once the previous pool has ended.
+- A reconnect (`Lifecycle.withReconnect()` or the health probe) opens a new SSH client and pool; the previous client is ended once the previous pool has ended.
 - `resolve()` checks the key file at boot. A missing key fails `Orm` startup, not the first query.
 - Only key authentication is wired: no password, passphrase or SSH agent.
 - `Password` is sent to MySQL inside the tunnel; the SSH key never reaches MySQL.

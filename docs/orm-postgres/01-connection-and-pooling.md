@@ -6,18 +6,18 @@
 
 1. **Resolve.** `Orm.createConnections()` resolves the class registered under the entry's `Driver` string, `orm-driver-postgres`, with the entry as the constructor argument. The DI container then calls `PostgresOrmDriver.resolve()`, which runs `OrmDriver.resolve()` and `SqlDriver.resolve()` and registers the PostgreSQL dialect in the driver's own child container (see [Extending the driver](06-extending-the-driver.md#what-the-driver-registers)).
 2. **Connect.** `Orm` calls `PostgresOrmDriver.connect()`:
-   1. `connect()` creates `new pg.Pool(this.poolConfig())`. `poolConfig()` merges `Pool.*` over the defaults with `resolvedPoolOptions()` and returns `{ host, user, password, port, database, max, min, idleTimeoutMillis, connectionTimeoutMillis, options, types, Client }`: `options` carries `-c TimeZone=UTC`, `types` parses `timestamp` and `date` as UTC, and `Client` is a `pg.Client` subclass that keeps its backend's cancel key (see [Important behaviour](#important-behaviour)).
+   1. `connect()` creates `new pg.Pool(this.poolConfig())`. `poolConfig()` merges `Pool.*` over the defaults with `Lifecycle.resolvedPoolOptions()` and returns `{ host, user, password, port, database, max, min, idleTimeoutMillis, connectionTimeoutMillis, options, types, Client }`: `options` carries `-c TimeZone=UTC`, `types` parses `timestamp` and `date` as UTC, and `Client` is a `pg.Client` subclass that keeps its backend's cancel key (see [Important behaviour](#important-behaviour)).
    2. It adds an `error` listener to the pool that logs `postgres pool connection error for <Name>` at `warn`. Without it, an idle client dying between checkouts would crash the process.
    3. It adds a `connect` listener that gives every new pooled client an `error` listener of its own, so a checked-out client whose socket dies does not crash the process (the statement in flight rejects instead), and, when `Options.Schema` is set, runs `SET search_path` to the schema, or the listed schemas in order, on it.
    4. It takes one client and releases it, which verifies the server address and credentials.
    5. It sets the state to `Connected`. On any error it ends the pool, sets `Pool` to `null` and re-throws; `Orm` wraps the error in `OrmException('Failed to connect to database for connection <Name> ...')`.
 3. **Execute.** Every statement goes through `PostgresOrmDriver.executeOnDb(stmt, params, context)`:
-   1. The inherited `toDriverParams()` writes `Date` and luxon `DateTime` bindings through the connection's `DatetimeValueConverter` (ISO 8601 in UTC); other values pass as given. `withReconnect()` wraps the attempt; see [Retries](#retries).
+   1. The inherited `toDriverParams()` writes `Date` and luxon `DateTime` bindings through the connection's `DatetimeValueConverter` (ISO 8601 in UTC); other values pass as given. `Lifecycle.withReconnect()` wraps the attempt; see [Retries](#retries).
    2. `_executeOnDbOnce()` rewrites `?` placeholders to `$1..$n` with `toDriverStatement()` (see [Quoting and parameters](05-quoting-and-parameters.md)).
    3. Inside a transaction it runs on the transaction's client. Outside, it takes a client with `Pool.connect()`, records the wait in the `orm_pool_acquire_seconds` histogram, runs the query and releases the client.
    4. It shapes the result by `QueryContext`: `{ RowsAffected }` for `Update` and `Delete`; `{ RowsAffected, LastInsertId: 0, Returning: rows }` for `Insert`, `Upsert` and `InsertReturning`; the row array for everything else.
    5. A failure goes through `mapPostgresError(err, { Host, User, Name }, stmt, params)`, which picks the error class by SQLSTATE; see [Errors](#errors). The `pg` error, with its SQLSTATE `code`, is the `inner` error.
-4. **Probe.** `Orm` starts the health check after connecting. Each tick calls `ping()`, which runs `SELECT 1` once, without `withReconnect()`, and resolves `true` or `false`.
+4. **Probe.** `Orm` starts the health check after connecting. Each tick calls `ping()`, which runs `SELECT 1` once, without `Lifecycle.withReconnect()`, and resolves `true` or `false`.
 5. **Disconnect.** `disconnect()` stops the health check, sets the state to `Disconnected`, ends the pool and sets `Pool` to `null`.
 
 ```mermaid
@@ -32,7 +32,7 @@ sequenceDiagram
   D->>P: new pg.Pool(options)
   D->>P: connect() and release(): verify the link
   D->>S: SET search_path to the schema, or the listed schemas in order (when Options.Schema is set)
-  Orm->>D: startHealthCheck()
+  Orm->>D: Lifecycle.startHealthCheck()
   Orm->>D: execute(builder)
   D->>P: connect() (acquire, timed)
   P->>S: query($1..$n, params)
@@ -51,7 +51,7 @@ sequenceDiagram
 | `db.Connections[].User` | `string` | `pg` default | | Role name, passed as `user`. |
 | `db.Connections[].Password` | `string` | `pg` default | | Password, passed as `password`. |
 | `db.Connections[].Database` | `string` | `pg` default | | Database the pool connects to. Not used to qualify table names; see [Table references](03-queries-and-inserts.md#table-references). |
-| `db.Connections[].Options.Schema` | `string \| string[]` | unset | a schema name, or several in lookup order | Sets `search_path` on every pooled client. One name is also the schema `tableInfo()` reads and the qualifier of a joined table. With a list, `tableInfo()`, `tableIndexes()` and `tableForeignKeys()` read the first schema of the list that has the table, and no table is qualified: the path resolves it. Unset: `search_path` is the server default and `tableInfo()` reads `public`. |
+| `db.Connections[].Options.Schema` | `string \| string[]` | unset | a schema name, or several in lookup order | Sets `search_path` on every pooled client. One name is also the schema `schema().tableInfo()` reads and the qualifier of a joined table. With a list, `tableInfo()`, `tableIndexes()` and `tableForeignKeys()` read the first schema of the list that has the table, and no table is qualified: the path resolves it. Unset: `search_path` is the server default and `tableInfo()` reads `public`. |
 | `db.Connections[].Options.CancelAbandonedStatements` | `boolean` | `true` | `true`, `false` | `false`: a statement outside a transaction that got no answer from the server (`pg`'s `query_timeout`) is not cancelled on the server; see [Important behaviour](#important-behaviour). |
 | `db.Connections[].Pool.Max` | `number` | `10` | `>= 1` | Passed as `max`. |
 | `db.Connections[].Pool.Min` | `number` | `0` | `>= 0` | Passed as `min`. |
@@ -95,12 +95,12 @@ this.Config = _.merge(this.Config, {
 | `poolConfig()` | protected method of the driver | the `pg.PoolConfig` built from the keys above, with `options` and `types` | | Override in a subclass and spread `super.poolConfig()` to add `pg.Pool` options, e.g. TLS. See [Connect over TLS](06-extending-the-driver.md#connect-over-tls-with-a-private-ca). |
 | `connect()` | method of the driver | creates the pool from `poolConfig()`, verifies it, pins `search_path` | | Override only to change the connect sequence itself. |
 | `mapPostgresError(err, driver, query, bindings)` | exported function, called by `_executeOnDbOnce()` | SQLSTATE `23xxx` to `UniqueViolation` / `ConstraintViolation`, else `OrmException` | | Call it from an `executeOnDb()` override that sends statements itself. |
-| `isRetryableError(err)` | protected method of the driver | base transport codes plus PostgreSQL connection SQLSTATEs | | Override to retry more codes; keep the in-transaction guard. See [Retry when the server is out of connections](06-extending-the-driver.md#retry-when-the-server-is-out-of-connections). |
+| `isRetryableError(err)` | public engine hook of the driver | base transport codes plus PostgreSQL connection SQLSTATEs | | Override to retry more codes; keep the in-transaction guard. See [Retry when the server is out of connections](06-extending-the-driver.md#retry-when-the-server-is-out-of-connections). |
 | `poolMetrics()` | method of the driver | `pg.Pool` counters | | Override only for a pool that is not `pg.Pool`. |
 
 ## Retries
 
-`executeOnDb()` runs every statement, reads and writes alike, through `withReconnect()`. It re-runs a statement only when `isRetryableError()` says the transport died before the statement reached the server.
+`executeOnDb()` runs every statement, reads and writes alike, through `Lifecycle.withReconnect()`. It re-runs a statement only when `isRetryableError()` says the transport died before the statement reached the server.
 
 `PostgresOrmDriver.isRetryableError(err)`:
 
@@ -115,7 +115,7 @@ this.Config = _.merge(this.Config, {
 | `57P02` | Crash shutdown. |
 | `57P03` | Cannot connect now (server starting or shutting down). |
 
-Between attempts `withReconnect()` waits with exponential backoff and calls `connect()`.
+Between attempts `Lifecycle.withReconnect()` waits with exponential backoff and calls `connect()`.
 
 ## Pool metrics
 
@@ -169,7 +169,7 @@ WHERE l.locktype = 'advisory' AND l.objsubid = 2;
 - With a list as `Options.Schema`, a new client whose `SET search_path` fails is ended instead of used: on the server's default path a statement would read other schemas than the list names. With one name the failure is logged and the client is used, as before.
 - A schema named in a list is not created and need not exist: PostgreSQL skips a missing schema of the path silently.
 - `ping()` takes a client from the pool. With every client checked out, a probe waits up to `Pool.AcquireTimeout` and then reports the connection unhealthy.
-- Every reconnect, from `withReconnect()` or from a failed health probe, calls `connect()`, which first ends the previous pool and then creates a new `pg.Pool`. When the new pool cannot connect, `Pool` is `null` until the next successful reconnect; statements in that window fail with a retryable error (code `08003`), so `withReconnect()` keeps trying.
+- Every reconnect, from `Lifecycle.withReconnect()` or from a failed health probe, calls `connect()`, which first ends the previous pool and then creates a new `pg.Pool`. When the new pool cannot connect, `Pool` is `null` until the next successful reconnect; statements in that window fail with a retryable error (code `08003`), so `Lifecycle.withReconnect()` keeps trying.
 - `pg` returns `NUMERIC`, `DECIMAL` and `BIGINT` values, `COUNT(*)` included, as strings. `ResponseSchemaTypes` declares this for JSON Schema generation; see [Queries and inserts](03-queries-and-inserts.md#response-types).
 - Every pooled session runs with `TimeZone=UTC`, so `now()`, `date_trunc()` and the text of a `timestamptz` are UTC. The pool passes `pg` its own `options`, which makes `pg` ignore the `PGOPTIONS` environment variable, so the driver puts `PGOPTIONS` in front: `PGOPTIONS='-c statement_timeout=5000'` gives `options: '-c statement_timeout=5000 -c TimeZone=UTC'`. `-c TimeZone=UTC` comes last and wins over a `TimeZone` in `PGOPTIONS`.
 - Bound a statement's run time on the server: `PGOPTIONS='-c statement_timeout=5000'` or `ALTER ROLE <user> SET statement_timeout = '5s'`. `pg`'s `query_timeout` only stops waiting: the server goes on running the statement, and a write it makes still commits although the caller got an error. Outside a transaction the driver destroys a client whose statement got no answer from the server (such a timeout), so the next statement does not queue behind it, and sends the server a cancel request for that statement (PostgreSQL's CancelRequest with the backend's process id and secret key, on a short connection of its own, to the client's host and port), so its backend stops and a write it was making rolls back. The same holds for a stream whose read fails without a server answer. The cancel is best effort and not awaited: it waits at most `Pool.AcquireTimeout` for the server (5 s when that is 0), a failure is logged at `debug`, and the caller still gets the timeout. When the server sent no usable cancel key, the first statement abandoned on such a client logs one `warn` per process (`abandoned statements on <Name> will not be cancelled on the server: <reason>`) and nothing is sent. `Options.CancelAbandonedStatements: false` turns it off.
@@ -180,7 +180,7 @@ WHERE l.locktype = 'advisory' AND l.objsubid = 2;
 ## Best practices
 
 - Size `Pool.Max` against the server's `max_connections`; every process opens its own pool per connection entry.
-- Set `Options.Schema` when the tables live outside `public`. Unqualified table names, `tableExists()` and `tableInfo()` then all look in the same schema.
+- Set `Options.Schema` when the tables live outside `public`. Unqualified table names, `schema().tableExists()` and `schema().tableInfo()` then all look in the same schema.
 - Configure TLS and session options through `PGSSLMODE` and `PGOPTIONS`, which `pg` reads when it opens a connection, or through a [driver subclass](06-extending-the-driver.md#connect-over-tls-with-a-private-ca) when you need certificates.
 - Route query logs by the logger `orm-driver-<Name>`; see [`SqlDriver`](../orm-sql/01-sql-driver.md#configuration).
 
@@ -250,7 +250,7 @@ export async function postgresReadiness(): Promise<{ ready: boolean; waiting: nu
   const pool = driver.poolMetrics();
 
   return {
-    ready: driver.State === ConnectionState.Connected && pool.Waiting === 0,
+    ready: driver.Lifecycle.State === ConnectionState.Connected && pool.Waiting === 0,
     waiting: pool.Waiting,
     inUse: pool.InUse,
     size: pool.Size,

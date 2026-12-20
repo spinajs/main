@@ -118,7 +118,7 @@ You have a `products` table and want typed reads and writes without hand-written
 
 ## How it works
 
-- `@Model('products')` registers the class; `Orm.resolve()` reads the table's columns with the driver's `tableInfo()` and merges them with the decorated ones. A column you do not declare as a property is still hydrated and written.
+- `@Model('products')` registers the class; `Orm.resolve()` reads the table's columns with `driver.schema().tableInfo()` and merges them with the decorated ones. A column you do not declare as a property is still hydrated and written.
 - `where()`, `query()` and `select()` return a lazy builder; `await` runs it and hydrates rows into `Product` instances. `getOrFail()` throws `OrmNotFoundException`, which [`@spinajs/orm-http`](../../orm-http/README.md) answers with 404.
 - Every loaded model keeps a snapshot of what it read. `update()` and `save()` write only the columns that differ, and stamp `@UpdatedAt` when something changed.
 - `@SoftDelete()` turns `destroy()` into an `UPDATE` and adds `DeletedAt IS NULL` to every select of the model.

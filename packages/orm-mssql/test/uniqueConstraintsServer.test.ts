@@ -133,7 +133,7 @@ describe('mssql unique constraints (live server)', function () {
   });
 
   it('names the unique indexes that hold each column, by key columns only', async () => {
-    const columns = await connection().tableInfo('uq_reflect');
+    const columns = await connection().schema().tableInfo('uq_reflect');
     const constraints = Object.fromEntries(columns.map((c) => [c.Name, c.UniqueConstraints ? [...c.UniqueConstraints].sort() : c.UniqueConstraints]));
 
     // E: a filtered index; F and G: disabled; D: an INCLUDE column; Id: the key only

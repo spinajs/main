@@ -4,7 +4,7 @@ import { UserSession } from '@spinajs/authn-session';
 import { bootStore, disposeStore, sessionConnection } from './support.js';
 
 async function columns(connection: OrmDriver): Promise<Map<string, { Nullable: boolean }>> {
-  return new Map((await connection.tableInfo('user_sessions')).map((c) => [c.Name, c]));
+  return new Map((await connection.schema().tableInfo('user_sessions')).map((c) => [c.Name, c]));
 }
 
 async function indexes(connection: OrmDriver): Promise<string[]> {

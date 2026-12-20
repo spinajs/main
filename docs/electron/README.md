@@ -32,7 +32,7 @@ The package has three pieces, each for one Electron process.
 | [Preload script](02-preload-script.md) | The `window.ipc.__spinaJsIpcBridge` contract between renderer and main, and how to replace it with a restricted one. |
 | [Renderer service proxies](03-renderer-services.md) | `ElectronRendererConfiguration`, `ElectronRendererIntl`, `Templates` and `EmailService`, and how to write your own proxy. |
 | [Renderer logging](04-renderer-logging.md) | The renderer `Log` factory and `ElectronRendererLogger`, which forward log calls to main-process loggers. |
-| [Renderer ORM bridge](05-renderer-orm.md) | `ElectronRendererOrm` and `RendererOrmDriverBridge`, which forward raw statements and `tableInfo()` to main connections. |
+| [Renderer ORM bridge](05-renderer-orm.md) | `ElectronRendererOrm` and `RendererOrmDriverBridge`, which forward raw statements over `callOnOrmConnection` and schema reads (`schemaExists`, `tablesIn`, `tableInfo`) over `callOnOrmSchema` to main connections. |
 | [Electron path variables](06-electron-path-variables.md) | The `${electron-path:<name>}` config variable backed by `app.getPath()`. |
 
 ## Recipes

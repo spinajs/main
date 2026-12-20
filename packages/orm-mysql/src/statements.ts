@@ -1,5 +1,5 @@
 import { Autoinject, Container, IContainer, Inject, NewInstance } from '@spinajs/di';
-import { IdentifierQuoter, InSetStatement, IQueryStatement, IQueryStatementResult, NowExpression } from '@spinajs/orm';
+import { IdentifierQuoter, InSetStatement, IQueryStatement, IQueryStatementResult } from '@spinajs/orm';
 import { _columnWrap, SqlLiteralQuoter, SqlTextWrapper } from '@spinajs/orm-sql';
 import * as mysql from 'mysql2';
 
@@ -52,23 +52,6 @@ export class MySqlLiteralQuoter extends SqlLiteralQuoter {
   // mysql reads a backslash inside a literal as an escape, so doubling quotes alone is not enough
   protected quoteString(value: string): string {
     return mysql.escape(value);
-  }
-}
-
-/**
- * Now in a `TimeZone: 'UTC'` connection. A column default cannot call UTC_TIMESTAMP, so `default().dateTime()`
- * stays CURRENT_TIMESTAMP(3), which is the same instant in the UTC session the driver opens.
- */
-export class MySqlNowExpression extends NowExpression {
-  public sql(): string {
-    return 'UTC_TIMESTAMP(3)';
-  }
-}
-
-/** Now as the session wall clock, the clock datetimes are written in when the connection is not pinned to UTC. */
-export class MySqlSessionNowExpression extends NowExpression {
-  public sql(): string {
-    return 'NOW(3)';
   }
 }
 

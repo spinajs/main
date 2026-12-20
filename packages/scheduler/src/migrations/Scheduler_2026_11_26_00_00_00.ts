@@ -31,7 +31,7 @@ function scheduleColumns(t: TableQueryBuilder): void {
 
 async function hasColumn(connection: OrmDriver, table: string, column: string): Promise<boolean> {
   if (!(await connection.schema().tableExists(table))) return false;
-  return (await connection.tableInfo(table)).some((c) => c.Name === column);
+  return (await connection.schema().tableInfo(table)).some((c) => c.Name === column);
 }
 
 /**

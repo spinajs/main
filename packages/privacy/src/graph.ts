@@ -58,19 +58,23 @@ export const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 
 
 const keyOf = (e: GraphEdge): string => `${e.from}.${e.column}>${e.to}.${e.toColumn}`;
 
+/** One edge per key, sorted: a key declared from both sides is one edge, and a direct relation wins over a junction's. */
+export function uniqueEdges(found: Iterable<GraphEdge>): GraphEdge[] {
+  const edges = new Map<string, GraphEdge>();
+  for (const e of found) {
+    const known = edges.get(keyOf(e));
+    if (!known || (known.via !== undefined && e.via === undefined)) edges.set(keyOf(e), e);
+  }
+  return [...edges.values()].sort((a, b) => byText(keyOf(a), keyOf(b)));
+}
+
 /** The relation graph of `models` and of every model their relations name, from `IModelDescriptor.Relations`. */
 export function graphFromOrm(models: readonly ModelBaseClass[]): RelationGraph {
   const nodes: Nodes = new Map();
-  const edges = new Map<string, GraphEdge>();
+  const edges: GraphEdge[] = [];
   for (const model of models) {
     const d = descriptorOf(model, nodes, String(model.name));
-    for (const r of d.Relations.values()) {
-      for (const e of edgesOf(d, r, nodes)) {
-        const known = edges.get(keyOf(e));
-        // A key declared from both sides is one edge; a direct relation wins over a junction's.
-        if (!known || (known.via !== undefined && e.via === undefined)) edges.set(keyOf(e), e);
-      }
-    }
+    for (const r of d.Relations.values()) edges.push(...edgesOf(d, r, nodes));
   }
-  return { models: nodes, edges: [...edges.values()].sort((a, b) => byText(keyOf(a), keyOf(b))) };
+  return { models: nodes, edges: uniqueEdges(edges) };
 }

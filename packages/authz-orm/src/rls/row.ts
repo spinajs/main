@@ -15,7 +15,7 @@ export function rlsRow(driver: OrmDriver, t: RlsTable): RlsRow {
       return r === undefined ? undefined : Object.freeze({ column: r.column, ...(r.typeColumn !== undefined ? { typeColumn: r.typeColumn } : {}) });
     },
     ancestorTable: t.ancestorTable,
-    now: () => driver.now(),
+    now: () => driver.clock().now(),
     from: (table: string, alias: string) => driver.select<unknown>().from(table, alias),
     subjectKeyIn: (where, column) => {
       where.whereInSessionList(column, RLS_SETTINGS.subjectKeys);

@@ -31,11 +31,28 @@ export interface ErasureReport {
   readonly steps: readonly ErasureStepReport[];
   /** Filled from the listeners that erase audit payloads. */
   readonly audit?: AuditErasureOutcome;
+  /** The per-tenant route: each visited tenant's part, run inside that tenant; `steps` then holds the global part. */
+  readonly tenants?: Readonly<Record<string, ErasureReport>>;
+  /** The per-tenant route: the tenants it did not visit, with their state. */
+  readonly notVisited?: readonly TenantNotVisited[];
+  /** A tenant part that failed with something other than ErasureFailed: the error's text. */
+  readonly error?: string;
+}
+
+export interface TenantNotVisited {
+  readonly tenant: string;
+  readonly state: string;
 }
 
 export type PrivacyEvent =
   | { readonly type: 'exported'; readonly subject: string; readonly rows: number }
-  | { readonly type: 'erased'; readonly subject: string; readonly report: ErasureReport }
+  | {
+      readonly type: 'erased';
+      readonly subject: string;
+      readonly report: ErasureReport;
+      /** False for the committed part of a failed erasure that has not reached the subject: the person's rows remain. */
+      readonly subjectErased: boolean;
+    }
   | { readonly type: 'retained'; readonly model: string; readonly table: string; readonly keys: readonly string[] };
 
 export type PrivacyListenerResult = void | { readonly audit?: AuditErasureOutcome };

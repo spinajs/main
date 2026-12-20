@@ -23,8 +23,8 @@ class ShippedArchiveMigration extends AuditArchiveTableMigration {
 }
 
 async function indexColumns(driver: OrmDriver, table: string, name: string): Promise<string[] | undefined> {
-  if (!driver.tableIndexes) throw new Error(`driver ${driver.Options.Name} cannot list indexes`);
-  return (await driver.tableIndexes(table)).find((i) => i.name === name)?.columns;
+  if (driver.supportedFeatures().tableIndexes !== true) throw new Error(`driver ${driver.Options.Name} cannot list indexes`);
+  return (await driver.schema().tableIndexes(table)).find((i) => i.name === name)?.columns;
 }
 
 describe('audit-orm migrations: the subject type feed index', function () {

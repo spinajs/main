@@ -36,19 +36,19 @@ describe('the recordings and artifacts of authz', function () {
 
   it('creates the trail table on the authz connection, and history_coverage only where orm-history does not', async () => {
     const sqlite = driverOf(orm, 'sqlite');
-    expect(await sqlite.tableInfo('authz_state_history', sqlite.Options.Database)).to.not.equal(null);
-    expect(await sqlite.tableInfo('history_coverage', sqlite.Options.Database)).to.not.equal(null);
+    expect(await sqlite.schema().tableInfo('authz_state_history', sqlite.Options.Database)).to.not.equal(null);
+    expect(await sqlite.schema().tableInfo('history_coverage', sqlite.Options.Database)).to.not.equal(null);
     const spare = driverOf(orm, 'spare');
-    expect(await spare.tableInfo('history_coverage', spare.Options.Database)).to.equal(null);
+    expect(await spare.schema().tableInfo('history_coverage', spare.Options.Database)).to.equal(null);
     await new AuthzStateCoverage_2026_11_25_01_00_01().up(spare);
-    expect(await spare.tableInfo('history_coverage', spare.Options.Database)).to.not.equal(null);
+    expect(await spare.schema().tableInfo('history_coverage', spare.Options.Database)).to.not.equal(null);
     // A connection that holds the table already (an application's own coverage migration) is left as it is.
     await new AuthzStateCoverage_2026_11_25_01_00_01().up(spare);
     // down leaves orm-history's table on the default connection alone
     await new AuthzStateCoverage_2026_11_25_01_00_01().down(sqlite);
-    expect(await sqlite.tableInfo('history_coverage', sqlite.Options.Database)).to.not.equal(null);
+    expect(await sqlite.schema().tableInfo('history_coverage', sqlite.Options.Database)).to.not.equal(null);
     await new AuthzStateCoverage_2026_11_25_01_00_01().down(spare);
-    expect(await spare.tableInfo('history_coverage', spare.Options.Database)).to.equal(null);
+    expect(await spare.schema().tableInfo('history_coverage', spare.Options.Database)).to.equal(null);
   });
 
   it('loads a logged decision as a recording of the authz domain, and nothing for an id it does not hold', async () => {
@@ -119,8 +119,8 @@ describe('the authz-state migrations on an authz connection that is not the defa
     const { orm } = await migrateTestDatabase(app().container);
     const spare = driverOf(orm, 'spare');
     const sqlite = driverOf(orm, 'sqlite');
-    expect(await spare.tableInfo('authz_state_history', spare.Options.Database)).to.not.equal(null);
-    expect(await spare.tableInfo('history_coverage', spare.Options.Database)).to.not.equal(null);
-    expect(await sqlite.tableInfo('authz_state_history', sqlite.Options.Database)).to.equal(null);
+    expect(await spare.schema().tableInfo('authz_state_history', spare.Options.Database)).to.not.equal(null);
+    expect(await spare.schema().tableInfo('history_coverage', spare.Options.Database)).to.not.equal(null);
+    expect(await sqlite.schema().tableInfo('authz_state_history', sqlite.Options.Database)).to.equal(null);
   });
 });

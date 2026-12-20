@@ -10,12 +10,11 @@ import '../src/bootstrap.js';
 import { ConnectionRouter } from '../src/connection-router.js';
 import { Connection, Model, Primary } from '../src/decorators.js';
 import { extractModelDescriptor } from '../src/descriptor.js';
-import type { OrmDriver } from '../src/driver.js';
 import { OrmException } from '../src/exceptions.js';
 import type { IColumnDescriptor } from '../src/interfaces.js';
 import { ModelBase, updateModelDescriptor } from '../src/model.js';
 import { Orm } from '../src/orm.js';
-import { ormApp } from './misc.js';
+import { FakeSqliteDriver, ormApp } from './misc.js';
 
 const expect = chai.expect;
 chai.use(chaiAsPromised);
@@ -50,9 +49,9 @@ function orm(): Orm {
   return found;
 }
 
-function sqlite(): OrmDriver {
+function sqlite(): FakeSqliteDriver {
   const driver = orm().Connections.get('sqlite');
-  if (!driver) throw new Error('no connection sqlite');
+  if (!(driver instanceof FakeSqliteDriver)) throw new Error('no connection sqlite');
   return driver;
 }
 
