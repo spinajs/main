@@ -23,7 +23,7 @@ Add one ORM driver, for example `@spinajs/orm-sqlite` or `@spinajs/orm-postgres`
 | [MFA store](05-mfa-store.md) | `DbMfaStore`, `DbMfaEnrolments`, the MFA cipher and `CipherKeyRing`, the same cipher over a rotating key: encrypted MFA secrets, replay-safe time steps and recovery codes in `authn_mfa` and `authn_recovery_code` |
 | [Login history](06-audit-sink.md) | No store here: a login history is a table trail of `@spinajs/audit-authn`; an existing `authn_audit` table |
 | [Provider token store](08-provider-token-store.md) | `DbProviderTokenStore`: the OAuth refresh and access tokens of an identity's provider link in `authn_provider_token`, encrypted under a rotating key, with compare-and-set writes for concurrent refreshes |
-| [Models and schema](07-models-and-schema.md) | The seven models, their tables and columns, the migration, the `default` connection, identity keys, datetimes and driver support |
+| [Models and schema](07-models-and-schema.md) | The seven models, their tables and columns, the migrations, the `default` connection, identity keys, datetimes and driver support |
 
 ## Recipes
 
@@ -82,7 +82,7 @@ export async function issueResetSecret(userUuid: string): Promise<string> {
 }
 ```
 
-Importing `@spinajs/authn-orm` registers the stores, the seven models and the migrations `AuthnInitial_2026_10_02_00_00_00` and `AuthnProviderToken_2026_12_19_00_00_00`. `db.DefaultConnection` creates the `default` connection the models and the migration use. `npx spinajs migrate-up` creates the tables; resolving the `Orm`, also through a store, runs no migration. With `authn.throttle.service` unset, the authn core picks `DbAuthnThrottle`, the only registered throttle besides `MemoryAuthnThrottle`.
+Importing `@spinajs/authn-orm` registers the stores, the seven models and the migrations `AuthnInitial_2026_10_02_00_00_00` and `AuthnProviderToken_2026_12_19_00_00_00`. `db.DefaultConnection` creates the `default` connection the models and the migrations use. `npx spinajs migrate-up` creates the tables; resolving the `Orm`, also through a store, runs no migration. With `authn.throttle.service` unset, the authn core picks `DbAuthnThrottle`, the only registered throttle besides `MemoryAuthnThrottle`.
 
 ## Supported databases
 

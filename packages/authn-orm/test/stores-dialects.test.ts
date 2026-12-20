@@ -1,7 +1,7 @@
 /** Compiles the claim, compare-and-set and purge queries of the task 3 stores for MySQL and MSSQL: no server needed. */
 import { FakeClock } from '@spinajs/authn-testing';
 import type { IdentityRef } from '@spinajs/authn/contracts';
-import { ResourceDuplicated, UnexpectedServerError } from '@spinajs/exceptions';
+import { InvalidOperation, ResourceDuplicated, UnexpectedServerError } from '@spinajs/exceptions';
 import '@spinajs/log';
 import { QueryContext } from '@spinajs/orm';
 import { mapMsSqlError } from '@spinajs/orm-mssql';
@@ -11,7 +11,7 @@ import 'mocha';
 
 import { createHash } from 'node:crypto';
 
-import { DbIdentityLinkStore, DbMfaStore, DbNonceStore, DbSecretStore } from '../src/index.js';
+import { DbIdentityLinkStore, DbMfaStore, DbNonceStore, DbProviderTokenStore, DbSecretStore } from '../src/index.js';
 import { sql } from './support/fake-drivers.js';
 import { bootFakeOrm } from './support/fake-orm.js';
 import type { FakeOrm } from './support/fake-orm.js';
@@ -38,6 +38,11 @@ const DIALECTS = [
     confirmExact: 'UPDATE `authn_mfa` SET `confirmed_at` = ? WHERE `identity` = ? AND `step` = ? AND `confirmed_at` IS NULL AND `secret_hash` = ?',
     confirmedSteps: 'SELECT `identity`,`step`,`confirmed_at` FROM `authn_mfa` WHERE `identity` = ? AND `confirmed_at` IS NOT NULL',
     confirmedStepNames: 'SELECT `step`,`confirmed_at` FROM `authn_mfa` WHERE `confirmed_at` IS NOT NULL',
+    tokenSaveIf: 'UPDATE `authn_provider_token` SET `subject` = ?,`access_enc` = ?,`access_expires_at` = ?,`refresh_enc` = ?,`key_id` = ?,`scopes` = ?,`revoked_at` = ?,`revoked_reason` = ?,`version` = ?,`updated_at` = ? WHERE `identity` = ? AND `provider` = ? AND `version` = ?',
+    tokenRevoke: 'UPDATE `authn_provider_token` SET `access_enc` = ?,`access_expires_at` = ?,`refresh_enc` = ?,`revoked_at` = ?,`revoked_reason` = ?,`version` = ?,`updated_at` = ? WHERE `identity` = ? AND `provider` = ? AND `version` = ?',
+    tokenDropAccess: 'UPDATE `authn_provider_token` SET `access_enc` = ?,`access_expires_at` = ?,`version` = ?,`updated_at` = ? WHERE `identity` = ? AND `provider` = ? AND `version` = ?',
+    tokenRemoveOne: 'DELETE FROM `authn_provider_token` WHERE `identity` = ? AND `provider` = ?',
+    tokenRemoveAll: 'DELETE FROM `authn_provider_token` WHERE `identity` = ?',
   },
   {
     name: 'mssql',
@@ -55,6 +60,11 @@ const DIALECTS = [
     confirmExact: 'UPDATE [authn_mfa] SET [confirmed_at] = ? WHERE [identity] = ? AND [step] = ? AND [confirmed_at] IS NULL AND [secret_hash] = ?',
     confirmedSteps: 'SELECT [identity],[step],[confirmed_at] FROM [authn_mfa] WHERE [identity] = ? AND [confirmed_at] IS NOT NULL',
     confirmedStepNames: 'SELECT [step],[confirmed_at] FROM [authn_mfa] WHERE [confirmed_at] IS NOT NULL',
+    tokenSaveIf: 'UPDATE [authn_provider_token] SET [subject] = ?,[access_enc] = ?,[access_expires_at] = ?,[refresh_enc] = ?,[key_id] = ?,[scopes] = ?,[revoked_at] = ?,[revoked_reason] = ?,[version] = ?,[updated_at] = ? WHERE [identity] = ? AND [provider] = ? AND [version] = ?',
+    tokenRevoke: 'UPDATE [authn_provider_token] SET [access_enc] = ?,[access_expires_at] = ?,[refresh_enc] = ?,[revoked_at] = ?,[revoked_reason] = ?,[version] = ?,[updated_at] = ? WHERE [identity] = ? AND [provider] = ? AND [version] = ?',
+    tokenDropAccess: 'UPDATE [authn_provider_token] SET [access_enc] = ?,[access_expires_at] = ?,[version] = ?,[updated_at] = ? WHERE [identity] = ? AND [provider] = ? AND [version] = ?',
+    tokenRemoveOne: 'DELETE FROM [authn_provider_token] WHERE [identity] = ? AND [provider] = ?',
+    tokenRemoveAll: 'DELETE FROM [authn_provider_token] WHERE [identity] = ?',
   },
 ] as const;
 
@@ -310,6 +320,65 @@ for (const d of DIALECTS) {
         err = e;
       }
       expect(err).to.be.instanceOf(ResourceDuplicated);
+    });
+  });
+
+  describe(`DbProviderTokenStore SQL on ${d.name} (compiled, no server)`, function () {
+    this.timeout(30000);
+
+    let orm: FakeOrm;
+
+    before(async () => {
+      orm = await bootFakeOrm(d.name, { authn: { providerTokens: { encryptionKey: { secret: '7'.repeat(64) } } } });
+    });
+
+    after(async () => {
+      await orm?.dispose();
+    });
+
+    beforeEach(() => {
+      orm.driver.executed = [];
+      orm.driver.respond = () => [];
+    });
+
+    const key = `user:${ALICE.id}`;
+    const write = { identity: ALICE, provider: 'corp', subject: 's', accessToken: 'at', accessTokenExpiresAt: null, refreshToken: 'rt', scopes: ['files.read'] };
+
+    it('saveIf, markRevoked and dropAccessToken are one update guarded by the version; remove is one delete', async () => {
+      const driver = orm.driver;
+      driver.respond = () => ({ RowsAffected: 1 });
+      const store = await orm.container.resolve(DbProviderTokenStore);
+
+      expect((await store.saveIf(write, 7))?.version).to.eq(8);
+      expect(await store.markRevoked(ALICE, 'corp', 'invalid_grant', 8)).to.eq(true);
+      expect(await store.dropAccessToken(ALICE, 'corp', 9)).to.eq(true);
+      expect(await store.remove(ALICE, 'corp')).to.eq(1);
+      expect(await store.remove(ALICE)).to.eq(1);
+
+      expect(driver.executed.map(sql)).to.deep.eq([d.tokenSaveIf, d.tokenRevoke, d.tokenDropAccess, d.tokenRemoveOne, d.tokenRemoveAll]);
+      expect(driver.executed.map((e) => e.params.slice(-3))).to.deep.eq([
+        [key, 'corp', 7],
+        [key, 'corp', 8],
+        [key, 'corp', 9],
+        [key, 'corp'],
+        [key],
+      ]);
+    });
+
+    it('save refuses a row whose key differs only in letter case, without an insert', async () => {
+      const driver = orm.driver;
+      driver.respond = () => [{ identity: key, provider: 'CORP', subject: 's', access_enc: null, access_expires_at: null, refresh_enc: null, key_id: 'k', scopes: '', revoked_at: null, revoked_reason: null, version: 3, updated_at: NOW_TEXT }];
+      const store = await orm.container.resolve(DbProviderTokenStore);
+
+      let err: unknown;
+      try {
+        await store.save(write);
+      } catch (e) {
+        err = e;
+      }
+      expect(err).to.be.instanceOf(InvalidOperation);
+      expect((err as Error).message).to.contain('only in letter case');
+      expect(driver.executed.map((e) => e.context)).to.deep.eq([QueryContext.Select]);
     });
   });
 }

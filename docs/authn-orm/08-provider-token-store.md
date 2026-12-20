@@ -93,10 +93,10 @@ A revoked row, and a row nobody uses, stays in the table, with its subject and s
 ## Important behaviour
 
 - `get` returns a frozen record. It reads the row with one `SELECT` and decrypts in Node.
-- `save` and `saveIf` return what they wrote without reading the row back.
-- A provider name is 1 to 64 characters and must not contain `|`, which separates identity and purpose in the cipher's additional data; any method throws `InvalidArgument` for such a name before it touches the table. A subject over 255 characters and a reason over 64 throw `InvalidArgument` too.
-- A scope must be non-empty and hold no white space, since the column joins scopes with a space; such a scope throws `InvalidArgument`.
-- On MySQL and MSSQL the default collations ignore case. `get` checks identity and provider exactly in Node, but the writes match by the collation; give the key columns a binary collation there.
+- `save` and `saveIf` return what they wrote without reading the row back, with the dates at millisecond precision. On MySQL (whole seconds) and MSSQL (about 3 ms) a later `get` can read a slightly different `updatedAt` and `accessTokenExpiresAt`; compare versions, not dates.
+- The store holds the input rules of the `ProviderTokenStore` contract (see [`@spinajs/authn`](../authn/02-contracts-and-packages.md#stored-provider-tokens)) and refuses anything else with `InvalidArgument` before it touches the table: a provider of 1 to 64 characters without `|`, which separates identity and purpose in the cipher's additional data (every method); a subject of 1 to 255 characters; tokens that are `null` or non-empty; scopes that are non-empty and hold no white space, since the column joins them with a space; a `markRevoked` reason of 1 to 64 characters. The messages name the store, never the cipher.
+- On MySQL and MSSQL the default collations ignore case. `get` checks identity and provider exactly in Node, but `saveIf`, `markRevoked`, `dropAccessToken` and `remove` match by the collation; give the key columns a binary collation there. `save` finds a row whose identity or provider differs from its own only in letter case and throws `InvalidOperation` saying so, instead of retrying an insert the primary key refuses.
+- `save` inside your own `transaction()` on PostgreSQL: when a parallel call inserts the same new row first, the insert fails, which aborts your transaction, and the retry fails with "current transaction is aborted". The error reaches you and your transaction rolls back. This race happens only on the first save of a row; outside a transaction the retry reads and updates the other call's row.
 
 ## Services and extension points
 

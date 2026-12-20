@@ -5,7 +5,7 @@ import type { IdentityRef, ProviderTokenRecord, ProviderTokenWrite } from '@spin
 import '@spinajs/authn/register-schema';
 import { Config } from '@spinajs/configuration';
 import { Autoinject, Injectable, PerChildInstance } from '@spinajs/di';
-import { InvalidArgument, UnexpectedServerError } from '@spinajs/exceptions';
+import { InvalidArgument, InvalidOperation, UnexpectedServerError } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
 import { Orm, UniqueViolation } from '@spinajs/orm';
 
@@ -72,7 +72,13 @@ export class DbProviderTokenStore extends ProviderTokenStore {
     const provider = providerName(r.provider);
     const [fields, now] = this.columnsOf(key, provider, r);
     for (let i = 0; i < MAX_TRIES; i++) {
-      const current = await this.row(key, provider);
+      const rows = await this.rows(key, provider);
+      const current = rows.find((x) => x.identity === key && x.provider === provider);
+      // Only a case-blind collation (MySQL, MSSQL defaults) returns a row whose key is not this one; its primary key
+      // blocks the insert, so retrying cannot succeed.
+      if (!current && rows.length > 0) {
+        throw new InvalidOperation('DbProviderTokenStore.save: a row whose identity or provider differs from this one only in letter case exists; the database compares the key columns without case, give them a binary collation');
+      }
       if (!current) {
         const version = randomInt(1, FIRST_VERSION_MAX + 1);
         try {
@@ -162,8 +168,12 @@ export class DbProviderTokenStore extends ProviderTokenStore {
     return RowsAffected === 1;
   }
 
+  private rows(key: string, provider: string) {
+    return AuthnProviderToken.query().columns([...COLUMNS]).where('identity', key).where('provider', provider);
+  }
+
   private async row(key: string, provider: string) {
-    const rows = await AuthnProviderToken.query().columns([...COLUMNS]).where('identity', key).where('provider', provider);
+    const rows = await this.rows(key, provider);
     // MySQL and MSSQL default collations ignore case: match exactly here.
     return rows.find((x) => x.identity === key && x.provider === provider);
   }
@@ -171,6 +181,9 @@ export class DbProviderTokenStore extends ProviderTokenStore {
   /** The columns a save writes, and the time it writes as `updated_at`. */
   private columnsOf(key: string, provider: string, r: ProviderTokenWrite): [Partial<AuthnProviderToken>, Date] {
     checkedText(r.subject, 255, 'DbProviderTokenStore: subject');
+    // Checked here so that the cipher's own refusal, which names its MFA arguments, never reaches a caller.
+    if (r.accessToken !== null) checkedText(r.accessToken, Number.MAX_SAFE_INTEGER, 'DbProviderTokenStore: accessToken');
+    if (r.refreshToken !== null) checkedText(r.refreshToken, Number.MAX_SAFE_INTEGER, 'DbProviderTokenStore: refreshToken');
     const scopes = scopeList(r.scopes);
     const expiresMs = r.accessTokenExpiresAt ? checkedMs(r.accessTokenExpiresAt, 'DbProviderTokenStore: accessTokenExpiresAt') : null;
     const ring = this.ring;

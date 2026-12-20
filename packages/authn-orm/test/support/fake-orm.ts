@@ -72,8 +72,11 @@ export interface FakeOrm {
   dispose(): Promise<void>;
 }
 
-/** Boots an Orm on a recording driver; `executed` starts empty after the boot. */
-export async function bootFakeOrm(dialect: keyof typeof FAKE_DIALECTS): Promise<FakeOrm> {
+/**
+ * Boots an Orm on a recording driver; `executed` starts empty after the boot. Each member of a top-level section of
+ * `sections` (e.g. `{ authn: { providerTokens: … } }`) replaces that member of the configuration.
+ */
+export async function bootFakeOrm(dialect: keyof typeof FAKE_DIALECTS, sections: Record<string, Record<string, unknown>> = {}): Promise<FakeOrm> {
   DI.setESMModuleSupport();
   const driverName = `orm-driver-fake-${dialect}`;
   const connection = { Name: `n4-fake-${dialect}`, Driver: driverName };
@@ -82,6 +85,9 @@ export async function bootFakeOrm(dialect: keyof typeof FAKE_DIALECTS): Promise<
     public async resolve(): Promise<void> {
       await super.resolve();
       const config = this.Config;
+      for (const [name, members] of Object.entries(sections)) {
+        config[name] = { ...(config[name] as object), ...members };
+      }
       // the recording driver keeps no tracking table: the boot must not ask it about the migrations this process registers
       config.db = { ...(config.db as object), DefaultConnection: connection.Name, MigrationCheck: 'off', Connections: [connection] };
     }

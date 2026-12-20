@@ -150,7 +150,7 @@ Index `authn_recovery_code_owner`: `identity`.
 - A store call made inside your own `transaction()` on the `default` driver joins that transaction and rolls back with it, as every model statement does. See [`@spinajs/orm` Transactions](../orm/08-transactions.md).
 - Time comes from Node: `ctx.now`, or `Date` at call time. Every claim, expiry and compare-and-set compares in SQL against a bound value; SQL `now()` is never used.
 - Datetimes are written as UTC, as ISO-8601 text on SQLite. A `Date` outside the years 1000 to 9999 throws `InvalidArgument` before any statement, because SQLite compares those columns as text.
-- With `db.StrictTableCheck` on (the default), importing the package makes all seven tables required on the `default` connection, whether the app uses every store or not. An app that upgrades runs `npx spinajs migrate-up` once to create `authn_provider_token`.
+- With `db.StrictTableCheck` on (the default), importing the package makes all seven tables required on the `default` connection, whether the app uses every store or not. An app that upgrades runs `npx spinajs migrate-up` once to create `authn_provider_token`; until then, with `db.MigrationCheck` at `'fail'` (the default), `Orm.resolve()` refuses to start.
 - Secrets are never stored in clear: single-use secrets and recovery codes as SHA-256, MFA secrets and provider tokens as cipher text, throttle keys as an HMAC under `authn.audit.hashKey.secret`.
 
 ### Drivers and known gaps

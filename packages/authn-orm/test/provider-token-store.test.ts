@@ -156,12 +156,32 @@ for (const kind of DB_KINDS) {
 
     it('refuses a provider name with "|", which would make the cipher purpose ambiguous', async () => {
       const store = db.container.resolve(DbProviderTokenStore);
-      for (const run of [() => store.save({ ...write, provider: 'a|b' }), () => store.get(ALICE, 'a|b'), () => store.markRevoked(ALICE, 'a|b', 'x', 1)]) {
+      const calls = [
+        () => store.save({ ...write, provider: 'a|b' }),
+        () => store.saveIf({ ...write, provider: 'a|b' }, 1),
+        () => store.get(ALICE, 'a|b'),
+        () => store.remove(ALICE, 'a|b'),
+        () => store.markRevoked(ALICE, 'a|b', 'x', 1),
+        () => store.dropAccessToken(ALICE, 'a|b', 1),
+      ];
+      for (const run of calls) {
         const err = await errorOf(run);
         expect(err).to.be.instanceOf(InvalidArgument);
         expect((err as Error).message).to.contain('DbProviderTokenStore: provider must not contain "|"');
       }
       expect(await rawQuery(db.driver, 'SELECT * FROM authn_provider_token')).to.have.length(0);
+    });
+
+    it('refuses an empty token in its own name, never in the words of the MFA cipher', async () => {
+      const store = db.container.resolve(DbProviderTokenStore);
+      for (const [field, over] of [['accessToken', { accessToken: '' }], ['refreshToken', { refreshToken: '' }]] as const) {
+        for (const run of [() => store.save({ ...write, ...over }), () => store.saveIf({ ...write, ...over }, 1)]) {
+          const err = await errorOf(run);
+          expect(err).to.be.instanceOf(InvalidArgument);
+          expect((err as Error).message).to.contain(`DbProviderTokenStore: ${field}`);
+          expect((err as Error).message).not.to.match(/plain|step/);
+        }
+      }
     });
 
     it('refuses a scope that is empty or holds white space', async () => {
