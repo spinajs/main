@@ -18,7 +18,7 @@
 
 ```mermaid
 sequenceDiagram
-  participant HTTP as IntHttpMiddleware (@spinajs/intl-http)
+  participant HTTP as IntlHttpMiddleware (@spinajs/intl-http)
   participant ALS as AsyncLocalStorage store
   participant Ctrl as Controller action
   participant Q as SelectQueryBuilder
@@ -188,4 +188,4 @@ export async function buildEnglishFeed(): Promise<string[]> {
 - [Query translation](02-query-translation.md): the `translate()` call this middleware makes.
 - [Query builder](../orm/05-query-builder.md#query-middleware-hooks): `QueryMiddleware` hooks and ordering.
 - [Multiple implementations](../di/06-multiple-implementations.md): `Array.ofType`, `DI.unregister()` and list resolution.
-- `@spinajs/intl-http`: `IntHttpMiddleware` fills `language` in the request store.
+- `@spinajs/intl-http`: `IntlHttpMiddleware` fills `language` in the request store.
