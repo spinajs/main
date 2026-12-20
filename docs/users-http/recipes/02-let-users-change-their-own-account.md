@@ -35,8 +35,9 @@ export default config;
 
 2. Read the account. `GET /user` answers the caller's record cut to the fields the `user` role reads (`Email`, `Login`). The uuid the update route needs is the principal id in `GET /user/access`.
 3. Save the display name with `POST /user/metadata` (an upsert by `Key`). The `user` role holds `user.metadata:*` on its own entries, so this works without new grants.
-4. Change the email or login with `PATCH /users/<own uuid>`. Ask for the current password in the form and send it as `reauthPassword`: an identity change needs a login within `authn.freshAuth.maxAgeSeconds` (default 300 s) or the password.
-5. Map the answers to the form: `400` is an invalid or reserved value, `409` names the field already in use in `parameter`, `401` is a wrong password.
+4. Change the email or login with `PATCH /users/<own uuid>`. A login changes at once. A new email is only asked for: the answer is `{ EmailPending }`, the new address gets a link, and the account keeps its current email until that link is opened. Ask for the current password in the form and send it as `reauthPassword`: an identity change needs a login within `authn.freshAuth.maxAgeSeconds` (default 300 s) or the password.
+5. Map the answers to the form: `400` is an invalid or reserved value, `409` is a login already in use, `401` is a wrong password, `429` means too many email change requests (`Retry-After` has the seconds).
+6. Serve the page at `authn.local.verify.url`. It reads the secret from the link and sends `POST /auth/verify { secret }`: that moves the account to the new address. It is the page that already confirms addresses, so you may have it.
 
 ```ts sample
 type Api = (path: string, init?: RequestInit) => Promise<Response>;
@@ -48,7 +49,7 @@ export interface MyAccount {
   displayName: string | null;
 }
 
-export type SaveResult = { ok: true } | { ok: false; field?: 'Email' | 'Login' | 'password'; reason: string };
+export type SaveResult = { ok: true; emailPending?: string } | { ok: false; field?: 'Email' | 'Login' | 'password'; reason: string };
 
 const json = (method: string, body: object): RequestInit => ({ method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
@@ -69,23 +70,25 @@ export async function saveDisplayName(api: Api, displayName: string): Promise<bo
 export async function changeIdentity(api: Api, uuid: string, change: { Email?: string; Login?: string }, password: string): Promise<SaveResult> {
   const res = await api(`/users/${uuid}`, json('PATCH', { ...change, reauthPassword: password }));
   if (res.ok) {
-    return { ok: true };
+    // An own new email comes back as pending; a login change alone has no body.
+    const { EmailPending } = (await res.json().catch(() => ({}))) as { EmailPending?: string };
+    return EmailPending ? { ok: true, emailPending: EmailPending } : { ok: true };
   }
 
   const body = (await res.json().catch(() => ({}))) as {
     error?: string;
     code?: string;
     message?: string;
-    parameter?: Array<{ instancePath?: string; params?: { field?: string } }>;
   };
 
   switch (res.status) {
     case 401:
       return { ok: false, field: 'password', reason: 'wrong password' };
-    case 409: {
-      const field = body.parameter?.[0]?.params?.field;
-      return { ok: false, field: field === 'Login' ? 'Login' : 'Email', reason: 'already in use' };
-    }
+    case 409:
+      // Only a login: a taken email is never reported to the caller.
+      return { ok: false, field: 'Login', reason: 'already in use' };
+    case 429:
+      return { ok: false, field: 'Email', reason: `too many requests, try again in ${res.headers.get('retry-after') ?? '60'} s` };
     case 400:
       return { ok: false, reason: body.message ?? 'invalid value' };
     default:
@@ -101,35 +104,41 @@ sequenceDiagram
   participant A as @Access
   participant U as Users controller
   participant F as FreshAuth
-  participant H as users.update hooks
+  participant H as users' action hooks
+  participant M as New mailbox
   B->>A: PATCH /users/:uuid { Email, reauthPassword }
   A->>A: users:update on type users, residual self
   A->>U: call
   U->>U: load the row, decide users:update on it
   U->>F: fresh authentication (recent login or password)
-  U->>U: assertUserUnique (409 when taken)
-  U->>H: updateUser(target, { Login, Email })
-  U-->>B: 200
+  U->>H: requestEmailChange(target, Email): users.email.change
+  U->>M: confirmation link
+  U->>H: updateUser(target, { Login }): users.update
+  U-->>B: 200 { EmailPending }
+  M->>B: the user opens the link
+  B->>U: POST /auth/verify { secret } (authn-http)
+  Note over U: Email moves, already verified
 ```
 
 ## How it works
 
 - `@Access('users:update')` admits the conditional grant at the type with the residual `self`. The handler loads the addressed row as `SYSTEM` and decides `users:update` on it as the caller: another user's uuid answers `403`. See [Setup and access](../01-setup-and-access.md#how-it-works).
 - A changed `Email` or `Login` asks authn-http's `FreshAuth` inside the handler. On the caller's own account the credential admin rule is not asked; it is asked only when an administrator changes another account.
-- `updateUser()` of `@spinajs/users` writes the row, so the `users.update` [action hooks](../../users/04-action-hooks.md) run and `UserChanged` is emitted. A hook refusal answers `403 { error: 'action_refused', code }` and nothing is written.
+- `requestEmailChange()` of `@spinajs/users` keeps the new address pending and runs the `users.email.change` hooks; [User administration](../06-user-administration.md#own-email-change-waits-for-confirmation) has the details. `updateUser()` writes the login, so the `users.update` [action hooks](../../users/04-action-hooks.md) run and `UserChanged` is emitted. A hook refusal answers `403 { error: 'action_refused', code }` and nothing is written.
 - The metadata routes limit every query to the caller's rows and decide `user.metadata:<action>` per entry; reserved keys answer `400` on write. See [User metadata routes](../04-user-metadata-routes.md).
 
 ## Variations
 
-- **Refuse disposable addresses.** users' `EmailDomainHook` checks `users.update` when `Email` changes (`users.emailDomains.apply.emailChange`, on by default) once `emailVerification.enabled` is true. The route answers `403` with the hook's `code`: [Email domains](../../users/19-email-domains.md).
-- **Your own rule on the change.** A `users.update` hook can refuse a domain, a login pattern or a change too soon after the last one: [Add your own rules to account actions](../../users/recipes/05-add-rules-to-account-actions.md).
+- **Refuse disposable addresses.** users' `EmailDomainHook` checks `users.email.change` (`users.emailDomains.apply.emailChange`, on by default) once `emailVerification.enabled` is true. The route answers `403` with the hook's `code`: [Email domains](../../users/19-email-domains.md).
+- **Your own rule on the change.** A `users.email.change` hook can refuse an address or a change too soon after the last one, a `users.update` hook a login pattern: [Add your own rules to account actions](../../users/recipes/05-add-rules-to-account-actions.md).
+- **Show the pending address.** The answer of the change carries it. `GET /user` does not, and the metadata routes hide the key, so keep it in the page's state or store your own note of it.
 - **More profile values.** Any key outside the reserved prefixes works the same way: `user:phone`, `app:theme`. Use your own prefix for application keys.
 - **Return the display name from `GET /user`.** Override `UserController.refresh()`: [Controller overrides](../10-controller-overrides.md#usercontroller-answer-get-user-in-your-applications-shape).
 - **Let users end their own sessions.** authn-http serves `GET /user/sessions` and `DELETE /user/sessions/:handle`: [Session management routes](../../authn-http/09-session-management-routes.md).
 
 ## Pitfalls
 
-- **The new address is not proven before the change.** The route stores it at once, clears the verified mark, voids the links mailed to the old address and tells the old address. It mails the new address a verify link only when the old one was verified or `authn.login.requireVerifiedAddress` is on. A password reset then goes to the new address, which is why fresh authentication is required. Add a `users.update` hook when the address must be proven first.
+- **The address changes only after confirmation.** Until the link is opened, the login mails and password resets go to the current address. A password change or reset cancels the pending change. A taken address looks the same to the caller, so write "we mailed a link if the address can be used", not "your email was changed".
 - **The grant also reaches `Role`.** `PATCH /users/:uuid` accepts `Role` from the same caller. `AuthzAdmin` decides it as the caller, so a user without `authz:assignments.manage` gets `403` and nothing changes. Do not give the `user` role assignment rights.
 - **No self-service account closure here.** Even a `self` grant on `users:delete` does not let a user delete their own account: the credential admin rule refuses the caller's own account on `DELETE /users/:uuid`.
 - **API tokens cannot change the identity.** `FreshAuth` answers `403 session_required` to a token, key or signature caller; the change needs a browser session.
