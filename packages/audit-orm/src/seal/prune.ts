@@ -4,7 +4,7 @@ import { SEAL_PAGE_SIZE, sealsAfter } from './seals.js';
 import { AUDIT_SEAL_TABLE } from './table.js';
 
 // Inside a transaction the caller holds open, the work commits with it: a savepoint of ours there could interleave with the caller's.
-const ownTransaction = <R>(driver: OrmDriver, work: () => Promise<R>): Promise<R> => (driver.CurrentTransaction !== undefined ? work() : driver.transaction(work));
+const ownTransaction = <R>(driver: OrmDriver, work: () => Promise<R>): Promise<R> => (driver.Transactions.Current !== undefined ? work() : driver.transaction(work));
 
 /**
  * Retention on a sealed table: removes the events of every seal sealed before `before`, in chain order, and marks

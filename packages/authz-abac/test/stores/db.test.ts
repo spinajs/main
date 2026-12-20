@@ -61,7 +61,7 @@ for (const kind of DB_KINDS) {
     };
 
     it('creates authz_policy with the design columns, actor_types and priority, and its scope index', async () => {
-      const columns = (await db.driver.tableInfo(AUTHZ_POLICY_TABLE)).map((c) => [c.Name, c.Nullable, c.PrimaryKey]);
+      const columns = (await db.driver.schema().tableInfo(AUTHZ_POLICY_TABLE)).map((c) => [c.Name, c.Nullable, c.PrimaryKey]);
       expect(columns).to.deep.equal([
         ['id', false, true],
         ['effect', false, false],

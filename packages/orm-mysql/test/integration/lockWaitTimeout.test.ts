@@ -51,9 +51,13 @@ class ObservedMySqlDriver extends MySqlOrmDriver {
     return this.Pool;
   }
 
-  protected setState(state: ConnectionState): void {
-    super.setState(state);
-    this.states.push(state);
+  public resolve(): void {
+    super.resolve();
+    const setState = this.Lifecycle.setState.bind(this.Lifecycle);
+    this.Lifecycle.setState = (state: ConnectionState): void => {
+      setState(state);
+      this.states.push(state);
+    };
   }
 }
 
@@ -127,7 +131,7 @@ describe('mysql lock wait timeout outside a transaction (integration)', function
     expect(elapsed).to.be.at.least(900);
     expect(waiter.CurrentPool).to.equal(pool);
     expect(waiter.states).to.deep.equal([]);
-    expect(waiter.State).to.equal(ConnectionState.Connected);
+    expect(waiter.Lifecycle.State).to.equal(ConnectionState.Connected);
     expect(await waiter.executeOnDb('SELECT @@SESSION.innodb_lock_wait_timeout AS Timeout', [], QueryContext.Select)).to.deep.equal([{ Timeout: 1 }]);
   });
 });

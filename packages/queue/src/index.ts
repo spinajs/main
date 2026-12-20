@@ -135,7 +135,7 @@ export class DefaultQueueService extends QueueService {
       const target = await this.Outbox.enlistOn(event);
       if (target) {
         markOutboxCreate(span, event);
-        await target.driver.afterCommit(() => this.Relay?.nudge(target.connection));
+        await target.driver.Transactions.afterCommit(() => this.Relay?.nudge(target.connection));
         return;
       }
 

@@ -12,7 +12,7 @@ const driver = (): OrmDriver => {
 };
 
 const columnsOf = async (table: string, name: string): Promise<string[] | undefined> =>
-  ((await driver().tableIndexes?.(table)) ?? []).find((i) => i.name === name)?.columns;
+  (await driver().schema().tableIndexes(table)).find((i) => i.name === name)?.columns;
 
 for (const target of REAL_DB_TARGETS) {
   (target.enabled ? describe : describe.skip)(`indexes led by the tenant (${target.name})`, function () {

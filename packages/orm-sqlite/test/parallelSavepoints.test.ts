@@ -75,7 +75,7 @@ describe('sqlite savepoints started together inside one transaction', function (
       const savepoint = driver()
         .transaction(async () => {
           await insert('inside');
-          await driver().afterCommit(() => {
+          await driver().Transactions.afterCommit(() => {
             ran.push('inside');
           });
           opened();
@@ -85,7 +85,7 @@ describe('sqlite savepoints started together inside one transaction', function (
         .catch(() => undefined);
       await savepointOpen;
       // the beside write's own after-work (a cache drop, a publish) is queued while the savepoint is open
-      await driver().afterCommit(() => {
+      await driver().Transactions.afterCommit(() => {
         ran.push('beside');
       });
       fail();

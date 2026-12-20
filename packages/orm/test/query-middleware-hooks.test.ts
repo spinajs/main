@@ -28,7 +28,7 @@ let failAfter = false;
 let driver: FakeSqliteDriver;
 
 const record = (what: string): void => {
-  CALLS.push({ what, tx: driver.CurrentTransaction });
+  CALLS.push({ what, tx: driver.Transactions.Current });
 };
 const sequence = (): string[] => CALLS.map((c) => c.what);
 
@@ -167,7 +167,7 @@ describe('Query middleware afterQueryExecution and transactional', () => {
     expect(s.rollback.called).to.equal(false);
     expect(CALLS[0].tx).to.not.equal(undefined);
     expect(CALLS.every((c) => c.tx === CALLS[0].tx)).to.equal(true);
-    expect(driver.CurrentTransaction).to.equal(undefined);
+    expect(driver.Transactions.Current).to.equal(undefined);
     expect(ASKED).to.have.length(1);
     expect(ASKED[0].QueryContext).to.equal(QueryContext.Delete);
     expect(RESULTS[0]).to.equal(ROWS);
@@ -200,7 +200,7 @@ describe('Query middleware afterQueryExecution and transactional', () => {
     const seen: { outer?: ITransactionContext } = {};
 
     await driver.transaction(async () => {
-      seen.outer = driver.CurrentTransaction;
+      seen.outer = driver.Transactions.Current;
       await RawModel.destroy(1);
     });
 

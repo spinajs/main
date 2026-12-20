@@ -191,7 +191,7 @@ An escape is matched by its file, its model and its reason, not by its line: mov
 
 ### Authz
 
-The `authz` section compares the manifest `authz` sections: entry-point access, access resources, `spinajs-authz-ignore` comments and the policy hash. An entry point is keyed `<kind> <id>` (`socket-command notes.add`). Its access is printed with its OR/AND structure: `(note:read AND note:write) OR (note:audit)`, an access policy's options object after its permissions (`(note:read {"allowAnonymous":true})`). `Public` and `AllowAnonymous` are open declarations, not guards.
+The `authz` section compares the manifest `authz` sections: entry-point access, access resources, `spinajs-authz-ignore` comments and the policy hash. An entry point is keyed `<kind> <id>` (`socket-command notes.add`). Its access is printed with its OR/AND structure: `(note:read AND note:write) OR (note:audit)`, an access policy's options object after its permissions (`(note:read {"allowAnonymous":true})`). `Public` and `AllowAnonymous` are open declarations, not guards. `isOpenAccess(groups)` of `@spinajs/manifest` applies the same reading to one entry point: it is open with no group, or with one group of open declarations alone; an empty group is ignored, as the route builder drops it.
 
 | Row | Breaking | Widening |
 | --- | --- | --- |

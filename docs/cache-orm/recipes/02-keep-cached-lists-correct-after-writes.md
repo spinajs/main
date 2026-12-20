@@ -81,7 +81,7 @@ A query middleware of the package runs after every write. It derives the tags fr
 
 Every `row:` and `part:` entry also carries `bulk:<table>`, and every other cached read carries `any:<table>`. So a narrow write drops the lists that are not partitioned (`any:`) and keeps the other partitions; a blind write drops everything of the table.
 
-Inside a transaction the bumps are queued with the driver's `afterCommit()` and applied when the outermost transaction commits, before `transaction()` returns. A rollback drops them, and so does the rollback of a savepoint they were queued in. A failing cache is counted (`cache.error`, `op: 'publish'`) and never fails the write. Full table and rules: [Invalidation](../02-invalidation.md).
+Inside a transaction the bumps are queued with the driver's `Transactions.afterCommit()` and applied when the outermost transaction commits, before `transaction()` returns. A rollback drops them, and so does the rollback of a savepoint they were queued in. A failing cache is counted (`cache.error`, `op: 'publish'`) and never fails the write. Full table and rules: [Invalidation](../02-invalidation.md).
 
 ## Variations
 
@@ -93,7 +93,7 @@ Inside a transaction the bumps are queued with the driver's `afterCommit()` and 
 
 - **A partitioned model and a write by key.** On a model with `partitionBy`, `Invoice.update({...}).where('Id', 7)` and `Invoice.destroy(7)` do not know the row's `customer_id`, so they drop the whole table. Load the row and call `update()` or `destroy()` on it when the table is hot.
 - **Rows loaded without their partition columns.** A model loaded by a select that left out `customer_id` and then updated has no partition value to name, and its write is blind. Load the partition columns of rows you are going to write.
-- **`afterCommit()` callbacks run in order.** A cached read in a callback you queued before the write runs before the write's bumps and may get the old entry. Queue it after the write, or call `onPrimary()` on it: a select on the primary never uses the cache.
+- **`Transactions.afterCommit()` callbacks run in order.** A cached read in a callback you queued before the write runs before the write's bumps and may get the old entry. Queue it after the write, or call `onPrimary()` on it: a select on the primary never uses the cache.
 - **Writes outside the ORM are invisible.** Raw SQL, triggers, cascades of a foreign key and other applications bump nothing. Name them yourself: [Invalidate the cache after raw SQL or an outside write](03-invalidate-after-raw-sql.md).
 
 ## See also

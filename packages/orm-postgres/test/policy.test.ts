@@ -216,4 +216,23 @@ describe('postgres row level security policies', function () {
     // a JavaScript caller can assign any string to the public field
     expect(() => policy((p) => { p.where('a', 1).Command = 'ALL USING (true) --' as PolicyCommand; })).to.throw(InvalidArgument, /policy command/);
   });
+
+  it('refuses WITH CHECK on a SELECT or DELETE policy', () => {
+    for (const command of ['SELECT', 'DELETE'] as const) {
+      expect(() => policy((p) => { p.for(command).where('a', 1).withCheck(true); })).to.throw(InvalidArgument, `policy docs_read on docs: a FOR ${command} policy has no WITH CHECK`);
+      expect(() =>
+        policy((p) => {
+          p.for(command)
+            .where('a', 1)
+            .withCheck(function () {
+              this.where('b', 2);
+            });
+        }),
+      ).to.throw(InvalidArgument, /no WITH CHECK/);
+    }
+  });
+
+  it('refuses USING conditions on an INSERT policy', () => {
+    expect(() => policy((p) => { p.for('INSERT').where('a', 1).withCheck(true); })).to.throw(InvalidArgument, /policy docs_read on docs: a FOR INSERT policy has no USING clause/);
+  });
 });

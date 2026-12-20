@@ -507,7 +507,7 @@ for (const kind of DB_KINDS) {
 
       it('compares an expiry the database stamped with the bound clock', async () => {
         const a = await inTx((tx) => store.assign({ subject: alice, role: 'editor', scope: P1, expiresAt: AFTER }, root, tx));
-        await rawQuery(db.driver, `UPDATE authz_assignment SET expires_at = ${db.driver.now().Query} WHERE id = ?`, [a.id], QueryContext.Update);
+        await rawQuery(db.driver, `UPDATE authz_assignment SET expires_at = ${db.driver.clock().now().Query} WHERE id = ?`, [a.id], QueryContext.Update);
 
         await inZone('Asia/Kolkata', async () => {
           const stamped = (await store.byId(a.id))!.expiresAt!.getTime();

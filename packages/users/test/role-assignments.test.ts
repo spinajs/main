@@ -94,7 +94,7 @@ describe('roles as GLOBAL assignments (H13)', function () {
 
   describe('users table', () => {
     it('has no Role column', async () => {
-      const columns = await User.query().Driver.tableInfo('users');
+      const columns = await User.query().Driver.schema().tableInfo('users');
 
       expect(columns?.map((c) => c.Name)).to.not.include('Role');
     });

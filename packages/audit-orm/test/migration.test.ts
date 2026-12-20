@@ -22,9 +22,16 @@ class ShippedArchiveMigration extends AuditArchiveTableMigration {
   }
 }
 
+// What docs/audit/06-shipping.md gives for an archive created before AuditArchiveTableMigration made the index.
+class ShippedArchiveDataSubjectMigration extends AuditDataSubjectIndexMigration {
+  protected override table(): string {
+    return 'audit_shipped';
+  }
+}
+
 async function indexColumns(driver: OrmDriver, table: string, name: string): Promise<string[] | undefined> {
-  if (!driver.tableIndexes) throw new Error(`driver ${driver.Options.Name} cannot list indexes`);
-  return (await driver.tableIndexes(table)).find((i) => i.name === name)?.columns;
+  if (driver.supportedFeatures().tableIndexes !== true) throw new Error(`driver ${driver.Options.Name} cannot list indexes`);
+  return (await driver.schema().tableIndexes(table)).find((i) => i.name === name)?.columns;
 }
 
 describe('audit-orm migrations: the subject type feed index', function () {
@@ -77,6 +84,18 @@ describe('audit-orm migrations: the subject type feed index', function () {
         expect(await indexColumns(driver(), 'audit_billing', 'audit_billing_data_subject')).to.eq(undefined);
         expect(await indexColumns(driver(), 'audit_billing', 'audit_billing_type_seq')).to.deep.eq(['subject_type', 'seq']);
         await trail.down(driver());
+      });
+
+      it('gives a new archive table <table>_data_subject; the index migration of an existing archive then adds nothing', async () => {
+        const archive = new ShippedArchiveMigration();
+        const index = new ShippedArchiveDataSubjectMigration();
+        await archive.down(driver());
+        await archive.up(driver());
+        expect(await indexColumns(driver(), 'audit_shipped', 'audit_shipped_data_subject')).to.deep.eq(['data_subject', 'seq']);
+
+        await index.up(driver());
+        expect(await indexColumns(driver(), 'audit_shipped', 'audit_shipped_data_subject')).to.deep.eq(['data_subject', 'seq']);
+        await archive.down(driver());
       });
     });
   }

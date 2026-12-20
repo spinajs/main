@@ -74,7 +74,7 @@ In the backend, search spans by `spina.authz.decision_id` and log records by the
 
 ## How it works
 
-1. With `authz.decisionLog.mode` other than `off` and a `DecisionLog` registered, each authz domain gets a decision log tap when it boots. Without a `DecisionLog` there is no tap, and the trace context is not used either.
+1. With `authz.decisionLog.mode` other than `off` and a `DecisionLog` registered, each authz domain gets a decision log tap when it boots. Without a `DecisionLog` there is no decision log tap, and the trace context is not used: a `DecisionTap` of the application's own still gives each decision an id, but only the decision log tap reads `OtelDecisionTraceContext`.
 2. For each decision the mode selects, the tap takes the trace and span id from `OtelDecisionTraceContext.current()`, builds the record, and calls `annotate(id)`, which sets `spina.authz.decision_id` on the active span. A decision the mode skips is not annotated.
 3. Records are buffered and written in batches (`authz.decisionLog.batch.size`, default 100, or every `batch.flushMs`, default 1000 ms). A failed write is logged and dropped; it never fails the check.
 4. `OtelDecisionLog.write()` emits one log record per decision: severity `WARN` for a denial, `INFO` for an allow, body `authz decision deny <permission> on <resource>`, and the attributes below.
@@ -101,7 +101,7 @@ import { OTLPLogExporter } from '@opentelemetry/exporter-logs-otlp-http';
 decisionLogs.addLogRecordProcessor(new BatchLogRecordProcessor(new OTLPLogExporter({ url: 'http://otel-collector:4318/v1/logs' })));
 ```
 
-- **Only the span attribute.** You still need a `DecisionLog`, because no tap exists without one. Register your own `DecisionLog` subclass that keeps records elsewhere, and keep `OtelDecisionTraceContext`.
+- **Only the span attribute.** You still need a `DecisionLog`, because only its decision log tap sets the attribute; a `DecisionTap` of your own does not. Register your own `DecisionLog` subclass that keeps records elsewhere, and keep `OtelDecisionTraceContext`.
 - **Every decision.** `mode: 'all'` logs allows too. Expect one record per check: on a busy API prefer `'sampled'`, which always logs denials and the `allowSampleRate` share of allows.
 
 ## Pitfalls

@@ -46,6 +46,7 @@ describe('static evidence sections', () => {
 
   it('access-matrix: an IR that is not a valid policy IR is refused', () => {
     expect(() => manifestPolicy('{"version":1}')).to.throw(InvalidArgument, 'not a policy IR');
+    expect(() => manifestPolicy(JSON.stringify({ ...twoRoleIR(), policyHash: 'deadbeef' }))).to.throw(InvalidArgument, 'not a policy IR');
     const ir = twoRoleIR();
     ir.permissions['invoice:read'] = { type: 'invoice', relation: 'missing', list: true, source: { origin: 'config:authz' } };
     expect(() => manifestPolicy(JSON.stringify(ir))).to.throw(InvalidArgument, 'invalid');
@@ -78,6 +79,21 @@ describe('static evidence sections', () => {
     ]);
     expect(rows[0].system).to.equal('unattended');
     expect(rows[1].access).to.deep.equal([[{ type: 'Public', options: ['load balancer probe'] }]]);
+  });
+
+  it('entry-points: an empty access group opens nothing, since the route builder drops it', () => {
+    const rows = entryPointRows(
+      authzSection({
+        entryPoints: [
+          { kind: 'route', id: 'GET /guarded', access: [[], [{ type: 'AccessPolicy', options: ['invoice:read'] }]], source: src() },
+          { kind: 'route', id: 'GET /empty', access: [[]], source: src() },
+        ],
+      }),
+    );
+    expect(rows.map((r) => [r.id, r.public, r.anonymous])).to.deep.equal([
+      ['GET /empty', true, true],
+      ['GET /guarded', false, false],
+    ]);
   });
 
   it('data-map: equals dataMap(manifest), and is omitted with a note when nothing is personal', async () => {

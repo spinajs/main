@@ -94,11 +94,11 @@ describe('workflow instances and steps in the audit trail', function () {
     expect(events[0].data).to.deep.equal({ workflow: 'awf-fail', version: 1, status: 'failed', reason: 'error' });
   });
 
-  it('records a signal and a cancel with their callers, and the cancelled end with its reason', async () => {
+  it("records a signal and a cancel with their callers, and the cancelled end without the caller's text", async () => {
     const { id } = await service.start('awf-wait', null);
     await (await engine()).tick();
     await as('8', () => service.signal(id, 'other', null));
-    await as('9', () => service.cancel(id, 'stop'));
+    await as('9', () => service.cancel(id, 'asked by ann@example.com'));
     await (await engine()).tick();
 
     const events = (await recorded()).slice(1);
@@ -108,6 +108,6 @@ describe('workflow instances and steps in the audit trail', function () {
       ['workflow.instance.finished', 'ok', principalKey(UNATTENDED)],
     ]);
     expect(events[0].data).to.deep.equal({ workflow: 'awf-wait', version: 1, signal: 'other' });
-    expect(events[2].data).to.deep.equal({ workflow: 'awf-wait', version: 1, status: 'cancelled', reason: 'stop' });
+    expect(events[2].data).to.deep.equal({ workflow: 'awf-wait', version: 1, status: 'cancelled', reason: 'cancelled' });
   });
 });

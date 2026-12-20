@@ -44,6 +44,12 @@ export interface IIpcRendererBridge {
      * @param args method args
      */
     callOnOrmConnection(connection: string, method: string, ...args: any[]): Promise<any>;
+
+    /**
+     * Calls an asynchronous method of the schema builder of an Orm connection in the main process:
+     * `connection.schema()[method](...args)`.
+     */
+    callOnOrmSchema<T>(connection: string, method: string, ...args: unknown[]): Promise<T>;
 }
 
 export interface IpcRenderer {

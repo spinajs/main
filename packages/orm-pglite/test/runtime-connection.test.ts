@@ -47,14 +47,14 @@ describe('a PGlite connection added at run time', function () {
   });
 
   it('is registered closed and opens on its first statement, in its own schema', async () => {
-    expect(late.State).to.equal(ConnectionState.Disconnected);
+    expect(late.Lifecycle.State).to.equal(ConnectionState.Disconnected);
     expect(await schemaOf(late)).to.deep.equal([{ s: 'rt_late' }]);
-    expect(late.State).to.equal(ConnectionState.Connected);
+    expect(late.Lifecycle.State).to.equal(ConnectionState.Connected);
   });
 
   it('closes when idle and opens again for the next statement', async () => {
     expect(await orm.closeIdleConnections(Date.now() + 5000)).to.deep.equal(['late']);
-    expect(late.State).to.equal(ConnectionState.Disconnected);
+    expect(late.Lifecycle.State).to.equal(ConnectionState.Disconnected);
     expect(await schemaOf(late)).to.deep.equal([{ s: 'rt_late' }]);
   });
 
@@ -70,7 +70,7 @@ describe('a PGlite connection added at run time', function () {
     const rows = late.executeStream(late.select().from('rt_rows'), { batchSize: 1 })[Symbol.asyncIterator]();
     await rows.next();
 
-    expect(late.Idle).to.equal(false);
+    expect(late.Lifecycle.Idle).to.equal(false);
     expect(await orm.closeIdleConnections(Date.now() + 5000)).to.deep.equal([]);
 
     await rows.return?.(undefined);

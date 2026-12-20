@@ -174,7 +174,7 @@ describe('the scheduler loop and the context that woke it', () => {
     if (!driver) throw new Error('no sqlite connection');
     const inTransaction: boolean[] = [];
     sinon.stub(Observe.prototype, 'execute').callsFake(() => {
-      inTransaction.push(driver.CurrentTransaction !== undefined);
+      inTransaction.push(driver.Transactions.Current !== undefined);
       return Promise.resolve(null);
     });
     const s = await DI.resolve(Scheduler, [{ replicaId: 'r1', autoStart: false }]);

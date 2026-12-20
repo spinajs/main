@@ -23,7 +23,7 @@ the ones queued inside it. Outside a transaction they apply when the statement r
 counted (`cache.error`, `op: 'publish'`) and never fails the write, with one exception: with `DbTagBus`,
 an invalidation that cannot be appended to the tag log inside the write's transaction fails it ([The tag log](03-tag-log.md)).
 
-`afterCommit` callbacks run in the order they were queued, outside the transaction. A cached read in a callback you
+`Transactions.afterCommit()` callbacks run in the order they were queued, outside the transaction. A cached read in a callback you
 queued before the write runs before the write's bumps and may get the old entry: queue it after the write, or call
 `onPrimary()` on it.
 

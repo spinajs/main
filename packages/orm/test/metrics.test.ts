@@ -7,7 +7,7 @@ import { Metrics } from '@spinajs/telemetry-common';
 import { ORM_METRIC_POOL_SIZE, ORM_METRIC_POOL_IN_USE, ORM_METRIC_POOL_WAITING, ORM_METRIC_CONNECTION_STATE, ORM_METRIC_ACQUIRE_SECONDS } from '../src/metrics.js';
 import { ConnectionState } from '../src/resilience.js';
 import { OrmDriver } from '../src/driver.js';
-import { IColumnDescriptor, ISupportedFeature, ITransactionContext, ITransactionOptions } from '../src/interfaces.js';
+import { ISupportedFeature, ITransactionContext, ITransactionOptions } from '../src/interfaces.js';
 import { Builder } from '../src/builders.js';
 
 /**
@@ -20,7 +20,6 @@ class BareDriver extends OrmDriver {
   public async connect(): Promise<OrmDriver> { return this; }
   public async disconnect(): Promise<OrmDriver> { return this; }
   public supportedFeatures(): ISupportedFeature { return { events: false, insertReturning: false }; }
-  public tableInfo(_n: string): Promise<IColumnDescriptor[]> { return Promise.resolve([]); }
 
   protected async _begin(_o?: ITransactionOptions): Promise<ITransactionContext> { return { depth: 0 }; }
   protected async _commit(_c: ITransactionContext): Promise<void> { /* no-op */ }
@@ -33,7 +32,7 @@ class BareDriver extends OrmDriver {
 
 class MetricDriver extends BareDriver {
   public poolMetrics() { return { Size: 4, InUse: 1, Waiting: 2 }; }
-  public forceState(s: ConnectionState) { this.setState(s); }
+  public forceState(s: ConnectionState) { this.Lifecycle.setState(s); }
 }
 
 function stub<T extends OrmDriver>(d: T): T {
@@ -58,7 +57,7 @@ describe('pool metrics', () => {
     const m = metrics();
     const d = stub(new MetricDriver({ Driver: 'fake', Name: 'conn-a' } as any));
 
-    d.publishPoolMetrics();
+    d.Lifecycle.publishPoolMetrics();
 
     const out = await m.render();
     expect(out).to.contain(`${ORM_METRIC_POOL_SIZE}{connection="conn-a"} 4`);
@@ -71,11 +70,11 @@ describe('pool metrics', () => {
     const d = stub(new MetricDriver({ Driver: 'fake', Name: 'conn-b' } as any));
 
     d.forceState(ConnectionState.Connected);
-    d.publishPoolMetrics();
+    d.Lifecycle.publishPoolMetrics();
     expect(await m.render()).to.contain(`${ORM_METRIC_CONNECTION_STATE}{connection="conn-b"} 1`);
 
     d.forceState(ConnectionState.Degraded);
-    d.publishPoolMetrics();
+    d.Lifecycle.publishPoolMetrics();
     expect(await m.render()).to.contain(`${ORM_METRIC_CONNECTION_STATE}{connection="conn-b"} 0`);
   });
 
@@ -83,8 +82,8 @@ describe('pool metrics', () => {
     const m = metrics();
     const d = stub(new MetricDriver({ Driver: 'fake', Name: 'conn-c' } as any));
 
-    d.observeAcquireSeconds(0.25);
-    d.observeAcquireSeconds(0.75);
+    d.Lifecycle.observeAcquireSeconds(0.25);
+    d.Lifecycle.observeAcquireSeconds(0.75);
 
     const out = await m.render();
     expect(out).to.contain(`${ORM_METRIC_ACQUIRE_SECONDS}_count{connection="conn-c"} 2`);
@@ -94,8 +93,22 @@ describe('pool metrics', () => {
   it('publishing never throws, even for a driver built outside DI', () => {
     const d = new MetricDriver({ Driver: 'fake', Name: 'conn-d' } as any);
 
-    expect(() => d.publishPoolMetrics()).to.not.throw();
-    expect(() => d.observeAcquireSeconds(1)).to.not.throw();
+    expect(() => d.Lifecycle.publishPoolMetrics()).to.not.throw();
+    expect(() => d.Lifecycle.observeAcquireSeconds(1)).to.not.throw();
+  });
+
+  it('the lifecycle publishes the pool of its driver and its own state', async () => {
+    const m = metrics();
+    const d = stub(new MetricDriver({ Driver: 'fake', Name: 'conn-e' } as any));
+
+    d.Lifecycle.setState(ConnectionState.Connected);
+    d.Lifecycle.publishPoolMetrics();
+    d.Lifecycle.observeAcquireSeconds(0.5);
+
+    const out = await m.render();
+    expect(out).to.contain(`${ORM_METRIC_POOL_SIZE}{connection="conn-e"} 4`);
+    expect(out).to.contain(`${ORM_METRIC_CONNECTION_STATE}{connection="conn-e"} 1`);
+    expect(out).to.contain(`${ORM_METRIC_ACQUIRE_SECONDS}_count{connection="conn-e"} 1`);
   });
 
   it('the base driver reports an empty pool by default', () => {

@@ -52,6 +52,6 @@ export function requireModelConnection(model: typeof ModelBase, driver: OrmDrive
 export function requireModelTransaction(model: typeof ModelBase, value: unknown): OrmDriver {
   if (!(value instanceof OrmDriver)) throw new NotAnOrmDriver(`${model.name}: expected the OrmDriver of an open transaction, got ${describe(value)}`);
   const driver: OrmDriver = value;
-  if (driver.CurrentTransaction === undefined) throw new TransactionRequired(`${model.name}: needs a transaction open on connection "${driver.Options.Name}", and none is in scope`);
+  if (driver.Transactions.Current === undefined) throw new TransactionRequired(`${model.name}: needs a transaction open on connection "${driver.Options.Name}", and none is in scope`);
   return sameConnection(model, driver, 'the transaction');
 }

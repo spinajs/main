@@ -7,13 +7,14 @@ import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { CaptureReadScope, DeleteQueryBuilder, Orm, QueryMiddleware, SelectQueryBuilder, UpdateQueryBuilder, WriteObserver } from '@spinajs/orm';
 import type { CaptureInterest, CapturedWrite, ModelBaseClass, OrmDriver, QueryBuilder } from '@spinajs/orm';
+import { getScheduleDeclarations } from '@spinajs/scheduler';
 import { runAcrossTenants, runInTenant } from '@spinajs/tenancy';
 
 import { NoPersonalDataScope, PersonalDataScope, PrivacyConfigError, PrivacyListener, RetentionFailed, applyRetention } from '../src/index.js';
 import type { PrivacyEvent, RetentionResult } from '../src/index.js';
 import { PRIVACY_RETENTION_SCHEDULE, PrivacyRetentionTask } from '../src/scheduler.js';
 import { NewsletterLink, NewsletterTag, RemoteTag } from './models/erase.js';
-import { CallLog, Contact } from './models/retention.js';
+import { CallLog, Contact, RemoteSubscriptionNote, SubscriberTag, Subscription, SubscriptionNote } from './models/retention.js';
 import { Newsletter } from './models/shop.js';
 import { boot, shutdown } from './support/db.js';
 import { TestPersonalDataScope } from './support/scope.js';
@@ -104,15 +105,28 @@ describe('retention of global personal models', function () {
   });
 });
 
-let concurrent: { readonly model: string; readonly onRead?: true; readonly write: () => Promise<unknown> } | undefined;
+let concurrent: { readonly model: string; readonly onRead?: true | 'in-transaction'; readonly write: () => Promise<unknown> } | undefined;
 
-/** Stands in for another writer: runs once, just before retention's first write (or `onRead`, read) of the model. */
+/**
+ * Stands in for another writer: runs once, just before retention's first write (or `onRead`, read) of the model;
+ * `'in-transaction'`: its first read inside a transaction on any connection, after the plan-time reads.
+ */
 class ConcurrentWriter extends QueryMiddleware {
   public async beforeQueryExecution(query: QueryBuilder): Promise<void> {
     const run = concurrent;
     if (!run || query.Model?.name !== run.model || !(run.onRead ? query instanceof SelectQueryBuilder : query instanceof UpdateQueryBuilder || query instanceof DeleteQueryBuilder)) return;
+    if (run.onRead === 'in-transaction' && ![...(await DI.resolve(Orm)).Connections.values()].some((d) => d.CurrentTransaction !== undefined)) return;
     concurrent = undefined;
     await run.write();
+  }
+}
+
+const locks: (string | undefined)[] = [];
+
+/** Records the row lock of each read of Subscription inside a transaction. */
+class RowLocks extends QueryMiddleware {
+  public async beforeQueryExecution(query: QueryBuilder): Promise<void> {
+    if (query instanceof SelectQueryBuilder && query.Model?.name === 'Subscription' && (await sqlite()).CurrentTransaction !== undefined) locks.push(query.RowLock ?? 'none');
   }
 }
 
@@ -269,6 +283,27 @@ describe('retention of particular rows, and racing another writer', function () 
     expect(await row('newsletter_tags', 1)).to.include({ NewsletterId: 20 });
   });
 
+  it('counts and tells only the rows it deleted, not one another writer deleted after the keys were read', async () => {
+    const retained: string[][] = [];
+    class Retained extends PrivacyListener {
+      public on(event: PrivacyEvent): Promise<void> {
+        if (event.type === 'retained') retained.push([...event.keys]);
+        return Promise.resolve();
+      }
+    }
+    concurrent = { model: 'RemoteTag', onRead: true, write: async () => await (await sqlite()).del().from('newsletters').where('Id', 21) };
+    await boot({
+      extra: [NewsletterTag, RemoteTag],
+      register: (c: IContainer) => {
+        c.register(ConcurrentWriter).as(QueryMiddleware);
+        c.register(Retained).as(PrivacyListener);
+      },
+    });
+    await seed({ newsletters: [20, 21].map((Id) => ({ Id, UserId: Id, Email: `${Id}@example.com`, SubscribedAt: ago(366) })) });
+    expect(await retain()).to.deep.eq({ blanked: {}, deleted: { Newsletter: 1 }, failed: {} });
+    expect(retained).to.deep.eq([['20']]);
+  });
+
   it('deletes the other rows when a row without references was refreshed after the keys were read', async () => {
     concurrent = { model: 'NewsletterTag', write: async () => await (await sqlite()).update().in('newsletters').update({ SubscribedAt: NOW.toISOString() }).where('Id', 21) };
     await boot({ extra: NewsletterTag, register: (c: IContainer) => c.register(ConcurrentWriter).as(QueryMiddleware) });
@@ -286,6 +321,68 @@ describe('retention of particular rows, and racing another writer', function () 
     await seed({ subscriptions: [{ Id: 1, Email: 'Ann@Example.com', CreatedAt: ago(366) }], subscription_notes: [{ Id: 1, SubscriptionEmail: 'ann@example.com' }] });
     expect((await failure(retain())).result.failed.Subscription).to.match(/rows 1 were refreshed after their references were read; rolled back/);
     expect(await row('subscription_notes', 1)).to.include({ SubscriptionEmail: 'ann@example.com' });
+  });
+
+  it('nulls a reference to the non-key value a row holds when the transaction reads it, not the planned one', async () => {
+    concurrent = {
+      model: 'Subscription',
+      onRead: 'in-transaction',
+      write: async () => {
+        await (await sqlite()).update().in('subscriptions').update({ Email: 'new@example.com' }).where('Id', 1);
+        await (await sqlite()).insert().into('subscription_notes').values([{ Id: 2, SubscriptionEmail: 'new@example.com' }]);
+      },
+    };
+    await boot({ extra: [Subscription, SubscriptionNote], register: (c: IContainer) => c.register(ConcurrentWriter).as(QueryMiddleware) });
+    await seed({ subscriptions: [{ Id: 1, Email: 'old@example.com', CreatedAt: ago(366) }], subscription_notes: [{ Id: 1, SubscriptionEmail: 'old@example.com' }] });
+    expect(await retain()).to.deep.eq({ blanked: {}, deleted: { Subscription: 1 }, failed: {} });
+    expect(await row('subscription_notes', 2)).to.include({ SubscriptionEmail: null });
+    // No longer the deleted row's value: another row may hold it now.
+    expect(await row('subscription_notes', 1)).to.include({ SubscriptionEmail: 'old@example.com' });
+  });
+
+  it('nulls a reference on another connection to the non-key value read just before its nullify', async () => {
+    concurrent = {
+      model: 'Subscription',
+      onRead: 'in-transaction',
+      write: async () => {
+        await (await sqlite()).update().in('subscriptions').update({ Email: 'new@example.com' }).where('Id', 1);
+        await (await DI.resolve(Orm)).Connections.get('remote')?.insert().into('remote_subscription_notes').values([{ Id: 2, SubscriptionEmail: 'new@example.com' }]);
+      },
+    };
+    await boot({ extra: [Subscription, RemoteSubscriptionNote], register: (c: IContainer) => c.register(ConcurrentWriter).as(QueryMiddleware) });
+    await seed({ subscriptions: [{ Id: 1, Email: 'old@example.com', CreatedAt: ago(366) }] });
+    const remote = (await DI.resolve(Orm)).Connections.get('remote');
+    await remote?.insert().into('remote_subscription_notes').values([{ Id: 1, SubscriptionEmail: 'old@example.com' }]);
+    expect(await retain()).to.deep.eq({ blanked: {}, deleted: { Subscription: 1 }, failed: {} });
+    const notes = await remote?.select<Row[]>().from('remote_subscription_notes').orderBy('Id');
+    expect(notes?.map((n) => n.SubscriptionEmail)).to.deep.eq(['old@example.com', null]);
+  });
+
+  it('fails the model when a reference on another connection holds the non-key value the transaction reads after its nullify', async () => {
+    concurrent = {
+      model: 'RemoteSubscriptionNote',
+      write: async () => {
+        await (await sqlite()).update().in('subscriptions').update({ Email: 'new@example.com' }).where('Id', 1);
+        await (await DI.resolve(Orm)).Connections.get('remote')?.insert().into('remote_subscription_notes').values([{ Id: 2, SubscriptionEmail: 'new@example.com' }]);
+      },
+    };
+    await boot({ extra: [Subscription, RemoteSubscriptionNote], register: (c: IContainer) => c.register(ConcurrentWriter).as(QueryMiddleware) });
+    await seed({ subscriptions: [{ Id: 1, Email: 'old@example.com', CreatedAt: ago(366) }] });
+    const remote = (await DI.resolve(Orm)).Connections.get('remote');
+    await remote?.insert().into('remote_subscription_notes').values([{ Id: 1, SubscriptionEmail: 'old@example.com' }]);
+    const err = await retain().catch((e: unknown) => e);
+    expect(err).to.be.instanceOf(RetentionFailed);
+    expect((err as RetentionFailed).result.failed.Subscription).to.match(/RemoteSubscriptionNote rows 2 still referencing deleted Subscription rows/);
+    expect(await row('subscriptions', 1)).to.include({ Email: 'new@example.com' });
+  });
+
+  it("locks the rows it reads inside the delete's transaction, so a change of their values waits for the delete", async () => {
+    locks.length = 0;
+    await boot({ extra: [Subscription, SubscriptionNote], register: (c: IContainer) => c.register(RowLocks).as(QueryMiddleware) });
+    await seed({ subscriptions: [{ Id: 1, Email: 'old@example.com', CreatedAt: ago(366) }], subscription_notes: [{ Id: 1, SubscriptionEmail: 'old@example.com' }] });
+    expect(await retain()).to.deep.eq({ blanked: {}, deleted: { Subscription: 1 }, failed: {} });
+    // The first read is the one the nullify and the delete act on; the later ones only check the outcome.
+    expect(locks[0]).to.eq('update');
   });
 
   it('fails the model when a row referencing a deleted row was written after the keys were read', async () => {

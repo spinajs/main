@@ -17,6 +17,8 @@ import type { ResolvedSimulationOptions } from './simulate.js';
 const SILENT_LOGGER = {
   targets: [{ name: 'Empty', type: 'BlackHoleTarget', layout: '{message}' }],
   rules: [{ name: '*', level: 'error', target: 'Empty' }],
+  // the booted app's process handlers see every rejection the harness traps; a dead replica's SimCrash must not end the run
+  exitOnUncaught: false,
 };
 
 export interface SimBootOptions {

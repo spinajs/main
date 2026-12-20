@@ -126,7 +126,7 @@ export async function shipOpenOrders() {
 
 - **Check the pool after boot.** `orm.Connections.get('main')!.poolMetrics().Size` is the writer plus the read handles that opened. A handle that fails to open is skipped with a `warn` log, so a value below `Pool.Max` means some reads share fewer handles.
 - **Reads that must see the writer.** `ATTACH`, `TEMP` tables and per-connection pragmas sent with `schema().raw()` apply to the writer only. Run them and the reads that need them in one `driver.transaction()`, or override `usesWriter()`; see [Handle routing](../02-read-pool.md#handle-routing-custom-implementation).
-- **Lock the database in a transaction.** `driver.lockTableShared('orders')` inside a transaction takes SQLite's `RESERVED` lock on the whole file, keeping other writers in every process out until the transaction ends.
+- **Lock the database in a transaction.** `driver.Transactions.lockTableShared('orders')` inside a transaction takes SQLite's `RESERVED` lock on the whole file, keeping other writers in every process out until the transaction ends.
 
 ## Pitfalls
 
@@ -139,7 +139,7 @@ export async function shipOpenOrders() {
 ## See also
 
 - [Read handle pool](../02-read-pool.md)
-- [Transactions](../03-transactions.md): `beginStatement()`, the writer gate, `lockTableShared()`
+- [Transactions](../03-transactions.md): `beginStatement()`, the writer gate, `Transactions.lockTableShared()`
 - [Connection and driver](../01-connection.md#sqliteormdriver-custom-implementation): overridable members of `SqliteOrmDriver`
 - [Streams](../../orm/20-streams.md)
 - [Observability and resilience](../../orm/13-observability-and-resilience.md): health probe and pool metrics

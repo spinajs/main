@@ -63,7 +63,7 @@ export async function boot(options: BootOptions = {}): Promise<PersonalDataRegis
     },
   });
   // Mounted inside the app: its dispose restores the root registrations, which drops the model again.
-  const tables = new Map([...REFUSED_TABLES, ...GRAPH_MODELS, ...TENANT_MODELS, ...ERASE_MODELS, ...KEY_MODELS, ...RETENTION_MODELS, ...RETENTION_REMOTE_MODELS]);
+  const tables = new Map([...REFUSED_TABLES, ...GRAPH_MODELS, ...TENANT_MODELS, ...ERASE_MODELS, ...KEY_MODELS, ...RETENTION_MODELS, ...RETENTION_REMOTE_MODELS, ...AUDIT_MODELS]);
   for (const model of [options.extra ?? []].flat()) {
     applyDecorator(Connection(THIRD_MODELS.has(model) ? 'third' : REMOTE_MODELS.has(model) || RETENTION_REMOTE_MODELS.has(model) ? 'remote' : 'sqlite'), model);
     applyDecorator(Model(tables.get(model) ?? ''), model);

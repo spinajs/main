@@ -49,8 +49,8 @@ only the database knows. The driver package of the connection is all schema mode
 | --- | --- |
 | `schemas()` | the schemas the base connection reads, in order |
 | `optionsForSchemas(schemas, options)` | the options of a connection that reads `schemas`, in that order |
-| `schemaExists(schema)` | whether the tenant's schema exists, before the tenant connection opens |
-| `tablesIn(schema)` | the tables of a schema: the tenant's must hold every schema-mode table, a shared one none of them |
+| `schema().schemaExists(schema)` | whether the tenant's schema exists, before the tenant connection opens |
+| `schema().tablesIn(schema)` | the tables of a schema: the tenant's must hold every schema-mode table, a shared one none of them |
 
 | Driver | `schemas()` | `optionsForSchemas()` |
 | --- | --- | --- |

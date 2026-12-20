@@ -48,7 +48,7 @@ The optional `inTransaction(): boolean` answers: does a `forSubjects` read made 
   - **The rollback window stays open.** A grant written and read inside a transaction that then rolls back still allows that subject's later requests, for up to `authz.rbac.cache.assignmentsTtlSeconds` (60 s by default).
   - Implementing the member closes it.
 
-`DbAssignmentStore` answers from its driver (`CurrentTransaction !== undefined`). A store over the ORM answers the same way:
+`DbAssignmentStore` answers from its driver (`Transactions.Current !== undefined`). A store over the ORM answers the same way:
 
 ```ts sample
 import { AssignmentStore } from '@spinajs/authz-rbac';
@@ -58,7 +58,7 @@ export abstract class OrmBackedAssignmentStore extends AssignmentStore {
   protected abstract driver(): OrmDriver;
 
   inTransaction(): boolean {
-    return this.driver().CurrentTransaction !== undefined;
+    return this.driver().Transactions.Current !== undefined;
   }
 }
 ```

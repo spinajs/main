@@ -8,7 +8,7 @@ import { classesOf, entryOf, registeredTypes, withTableParents } from '../regist
 import type { ModelClass } from '../registry.js';
 import type { Link } from './closure.js';
 import { locksRows } from './lock.js';
-import { groupIds } from './read.js';
+import { groupIds } from './group-ids.js';
 import { AncestorRecord } from './record.js';
 import { AUTHZ_RESOURCE_LOCK_TABLE } from './table.js';
 import type { AncestorRow } from './table.js';

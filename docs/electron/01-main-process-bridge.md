@@ -11,6 +11,7 @@ Importing `@spinajs/electron` in the main process registers three `ipcMain` chan
 | `__spinajsIpcBridge:call` | `ipcMain.handle` | `callService(method, service, resolveArgs, ...args)` | `call(method, service, resolveArgs, ...args)` |
 | `__spinajsIpcBridge:callSync` | `ipcMain.on` | `callServiceSync(event, method, service, ...args)` | `callSync(method, service, ...args)` |
 | `__spinajsIpcBridge:callOnOrmConnection` | `ipcMain.handle` | `callOnOrmConnection(connection, method, ...args)` | `callOnOrmConnection(connection, method, ...args)` |
+| `__spinajsIpcBridge:callOnOrmSchema` | `ipcMain.handle` | `callOnOrmSchema(connection, method, ...args)` | `callOnOrmSchema(connection, method, ...args)` |
 
 ### Async service call (`call`)
 
@@ -58,6 +59,16 @@ sequenceDiagram
   M-->>P: html
   P-->>R: html
 ```
+
+### Schema builder call (`callOnOrmSchema`)
+
+1. The renderer calls `callOnOrmSchema(connection, method, ...args)`; the renderer ORM bridge does it for `driver.schema().schemaExists()`, `tablesIn()` and `tableInfo()`.
+2. `callOnOrmSchema()` runs as `SYSTEM` and finds the connection as `callOnOrmConnection()` does.
+3. It runs `connection.schema()[method](...args)` on that connection and sends the result back. Only a method that returns a promise is called: `schemaExists`, `tablesIn`, `tableExists`, `tableInfo`, `schemaComment`.
+4. Errors:
+   - `Orm` not resolved yet, or no connection under that name: the call rejects, with the same errors as `callOnOrmConnection()`.
+   - A member that does not exist or returns no promise (a method that returns a builder, such as `dropTable`): the call rejects with `callOnOrmSchema() failed, method: <method>, connection: <connection>: <method> is not an asynchronous method of the schema builder`. The builder is not awaited, so its statement never runs.
+   - The method rejects: the call rejects with a new `Error` (`callOnOrmSchema() failed, method: <method>, connection: <connection>`) whose `cause` is the original error.
 
 ## Configuration
 

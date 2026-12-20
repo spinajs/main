@@ -78,6 +78,10 @@ registerDataSubject(User);
 registerPersonalData(User, 'Email', { category: 'contact', erasedValue: 'unique' });
 ```
 
+Call each once per class, with the class. The build reads which model a call marks only from its first argument, so a
+call inside a loop over classes is missing from the manifest and the data map, and `spinajs build` warns with
+[`PRV001`](../compiler/diagnostics/PRV001.md).
+
 ## Erased values
 
 - `null` (the default) needs a nullable column.

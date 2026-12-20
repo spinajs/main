@@ -859,7 +859,7 @@ export class DbTokenService extends TokenService {
     this.cache.evict(change);
     // In a caller's transaction a validation before the commit reads the old row and caches it again, here and
     // elsewhere: the eviction is repeated, and the change published, once the row is committed.
-    await modelDriver(AccessToken).afterCommit(() => this.announce(change));
+    await modelDriver(AccessToken).Transactions.afterCommit(() => this.announce(change));
   }
 
   private async announce(change: CredentialChange): Promise<void> {

@@ -83,7 +83,7 @@ class Guard extends ModelHook {
     const origin = ctx.relation === undefined ? '' : `:${ctx.relation.owner.name}.${ctx.relation.relation}`;
     CALLS.push(`bulk:before:${ctx.operation}:${ctx.model.name}${origin}`);
     BULK.add(ctx.query);
-    TRANSACTIONS.push(ctx.driver.CurrentTransaction);
+    TRANSACTIONS.push(ctx.driver.Transactions.Current);
     if (refuse === ctx.operation) throw new Error(`${ctx.operation} refused`);
 
     const write = writeStatementOf(ctx.query);
@@ -99,7 +99,7 @@ class Guard extends ModelHook {
     CALLS.push(`bulk:after:${ctx.operation}:${ctx.model.name}`);
     RESULTS.push(result);
     // Use case 5: an event that waits for the commit.
-    await ctx.driver.afterCommit(() => {
+    await ctx.driver.Transactions.afterCommit(() => {
       EVENTS.push(`changed:${ctx.model.name}`);
     });
     if (failAfter) throw new Error('afterBulk failed');
@@ -329,7 +329,7 @@ describe('model bulk hooks (sqlite)', function () {
     let callers: ITransactionContext | undefined;
 
     await BulkItem.transaction(async (trx) => {
-      callers = trx.CurrentTransaction;
+      callers = trx.Transactions.Current;
       await BulkItem.update({ Sku: 'y' }).where('Id', '>', 0);
     });
 

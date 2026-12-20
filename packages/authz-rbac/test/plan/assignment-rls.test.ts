@@ -114,7 +114,7 @@ describe('rbac.assignment in a row level security policy (postgres)', function (
   }
 
   async function builder(a: RbacAssignmentPlanArgs, relations: Relations = { owner: { column: 'owner_id' } }): Promise<number[]> {
-    const row: PlanRow = { type: 'task', id: Wrapper.Text('id'), relation: relationsOf(relations), ancestorTable: ANCESTOR, now: () => db.driver.now(), from: (table, alias) => db.driver.select<unknown>().from(table, alias) };
+    const row: PlanRow = { type: 'task', id: Wrapper.Text('id'), relation: relationsOf(relations), ancestorTable: ANCESTOR, now: () => db.driver.clock().now(), from: (table, alias) => db.driver.select<unknown>().from(table, alias) };
     const rows = await db.driver
       .select()
       .select('id')

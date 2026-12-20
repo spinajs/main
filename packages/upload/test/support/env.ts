@@ -38,7 +38,7 @@ async function open(): Promise<UploadEnv> {
   const { orm } = await migrateTestDatabase();
   const driver = orm.Connections.get('default');
   if (!driver) throw new Error('upload test db: no connection default');
-  CaptureQueueClient.Probe = () => driver.CurrentTransaction !== undefined;
+  CaptureQueueClient.Probe = () => driver.Transactions.Current !== undefined;
   return { orm, driver, store: await DI.resolve(UploadStore), service: await DI.resolve(UploadService) };
 }
 

@@ -59,13 +59,13 @@ describe('authz-orm cli discovery', function () {
     for (const d of dirs) expect(d.split(/[\\/]/).slice(-5)).to.deep.equal(['@spinajs', 'authz-orm', 'lib', 'cli', 'commands']);
   });
 
-  it('finds exactly the six commands: the first export of every built file is a command', () => {
+  it('finds exactly the five commands: the first export of every built file is a command', () => {
     const dir = join(PKG_ROOT, 'lib', 'cli', 'commands');
     expect(existsSync(dir)).to.equal(true);
     const stdout = execFileSync(process.execPath, ['--input-type=module', '-e', FIRST_EXPORTS, dir], { cwd: PKG_ROOT, encoding: 'utf8' });
     const commands = JSON.parse(stdout.trim().split('\n').pop()!) as Record<string, string | null>;
     for (const [f, nameAndArgs] of Object.entries(commands)) expect(nameAndArgs, f).to.be.a('string');
-    expect(Object.values(commands).map((n) => n!.split(' ')[0]).sort()).to.deep.equal(['authz:ancestors-rebuild', 'authz:ancestors-verify', 'authz:audit-unattended', 'authz:compile', 'authz:replay', 'authz:rls']);
+    expect(Object.values(commands).map((n) => n!.split(' ')[0]).sort()).to.deep.equal(['authz:ancestors-rebuild', 'authz:ancestors-verify', 'authz:audit-unattended', 'authz:compile', 'authz:rls']);
   });
 
   // Every spinajs run imports these files, and migrate-up then checks a table for each model they register.
@@ -85,10 +85,6 @@ describe('authz-orm cli discovery', function () {
     it('authz:ancestors-rebuild and authz:ancestors-verify: AncestorRecord', () => {
       expect(modelsAtOrmBoot('ancestors-rebuild.js', 'AncestorsRebuildCommand', [undefined, {}])).to.include('AncestorRecord');
       expect(modelsAtOrmBoot('ancestors-verify.js', 'AncestorsVerifyCommand', [])).to.include('AncestorRecord');
-    });
-
-    it('authz:replay: the decision log, changelog, horizon, policy version and scope attribute records', () => {
-      expect(modelsAtOrmBoot('replay.js', 'ReplayCommand', ['0190a4b2-0000-7000-8000-000000000000', {}])).to.include.members(['AuthzDecisionLogEntry', 'ChangeLogRecord', 'HorizonRecord', 'LostRecord', 'PolicyVersionRecord', 'ScopeAttributeRecord', 'ScopeAttributeVersionRecord']);
     });
 
     it('authz:compile: PolicyVersionRecord with --record only', () => {
