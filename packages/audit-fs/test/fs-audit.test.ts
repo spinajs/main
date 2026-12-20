@@ -45,6 +45,7 @@ const AUDIT = {
       contracts: { trail: 'hashed' },
       private: { trail: 'masked' },
       starred: { trail: 'starred' },
+      retired: {},
     },
   },
 };
@@ -367,6 +368,24 @@ describe('FsAuditMiddleware', function () {
     expect(fsAuditSubject('archive', 'a.txt')).to.deep.equal({ type: 'fs', id: 'archive:a.txt' });
     const events = await audit().trail('hashed').of(fsAuditSubject('contracts', 'a.txt'));
     expect(events.map((e) => e.action)).to.deep.equal(['fs.read']);
+  });
+
+  it('finds the events of a file by every form of its path that the fs reads as that file', async () => {
+    mkdirSync(join(root, 'contracts', 'dir'), { recursive: true });
+    seed('contracts', 'dir/secret.txt');
+    await getFs('contracts').read('./dir//secret.txt');
+    await getFs('archive').read('./a.txt');
+
+    for (const path of ['./dir//secret.txt', '/dir/secret.txt', 'dir\\secret.txt', join(root, 'contracts', 'dir', 'secret.txt')]) {
+      const events = await audit().trail('hashed').of(fsAuditSubject('contracts', path));
+      expect(events.map((e) => e.action), path).to.deep.equal(['fs.read']);
+    }
+    await audit().flush();
+    expect(await audit().trail('files').of(fsAuditSubject('archive', './a.txt'))).to.have.length(1);
+  });
+
+  it('names the subject of a listed provider that is not published by the path under its root', () => {
+    expect(fsAuditSubject('retired', './dir//a.txt')).to.deep.equal({ type: 'fs', id: 'retired:dir/a.txt' });
   });
 
   it('refuses to name a subject for a hidden path or an unlisted provider', () => {

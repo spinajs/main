@@ -80,7 +80,8 @@ error, but the file was written, so the trail says it was.
 
 ## Providers on top of other providers
 
-The event names the provider the application used and the path it passed: a read through a temporary provider `tmp`
+The event names the provider the application used and the path under that provider's root, as `@spinajs/fs` normalises
+it: `./docs//a.pdf` and `/docs/a.pdf` are both recorded as `docs/a.pdf`. A read through a temporary provider `tmp`
 is recorded as `tmp:<path>`, and the read it makes on its backend is not recorded again. A tenant provider's path is
 the tenant's own path: `uploads:a.txt` of tenant `acme` and `uploads:a.txt` of tenant `globex` are two files with one
 subject. The event's `tenant` tells them apart (next section). A backend used by its own name is recorded only when
@@ -135,7 +136,10 @@ or `omit`; the subject follows, so the path is readable in neither field.
 | `mask` | `***` | none, `data.subjectOmitted: true` (`***` on a trail that masks `data.*`) |
 | `omit` | absent | none, `data.subjectOmitted: true` (absent on a trail that omits `data.*`) |
 
-`omit` and `mask` win over `hash`.
+Name the path in one list only, as either `data.path` or `data.*`. The lists are applied one after another, so a path in
+both `mask` and `hash` is stored as the hash of `***`, the same for every file, and `hash: ['data.path', 'data.*']`
+hashes it twice, so `data.path` no longer equals the hash in the subject. A path that `omit` or `mask` reaches never gets
+a subject, whatever `hash` says.
 
 - **`hash`**: every event of one file still shares a subject, so `of()` finds them. Set `audit.hashKey.secret` (at
   least 32 characters): without it the key is random per process, and the events of one file get a new subject id after
@@ -167,14 +171,18 @@ export async function contractHistory(path: string) {
 }
 ```
 
+It normalises the path as the file action did, so `./docs//a.pdf` finds the events of `docs/a.pdf`, and throws
+`InvalidArgument` for a path outside the provider's root. An absolute path inside the provider's base path is understood
+only while the provider is configured in `fs.providers`; for a provider that is gone, pass the path under its root.
+
 It throws `AuditConfigError` for a provider `audit.fs.providers` does not list, for a trail that masks or omits the
 path, and for a trail that hashes it without `audit.hashKey.secret`.
 
 Events stored before the trail listed `data.path` hold the path in clear in `subject.id` and `data.path`. Events of an
 earlier version of this package hold it in `subject.id` even when the trail listed `data.path`. Nothing rewrites them:
 they leave with the trail's `retentionDays`, and `forget()` blanks `data` but never `subject`. To read
-one file across the switch, ask for both subjects: `{ type: 'fs', id: 'contracts:<path>' }` for the old events and
-`fsAuditSubject('contracts', path)` for the new ones.
+one file across the switch, ask for both subjects: `{ type: 'fs', id: 'contracts:<path>' }` (the normalised path) for the
+old events and `fsAuditSubject('contracts', path)` for the new ones.
 
 The provider name stays in clear in the subject, even on a trail that hides `data.fs`.
 

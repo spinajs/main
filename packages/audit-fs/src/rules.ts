@@ -3,8 +3,8 @@ import { AUDIT_WIDTHS, AuditConfigError, DEFAULT_TRAIL, auditHash, hasHashSecret
 import type { AuditInput, AuditKind, AuditOutcome, AuditSubject, TrailConfig } from '@spinajs/audit';
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
 import { Forbidden } from '@spinajs/exceptions';
+import { normalizeFsPath, publishedFs } from '@spinajs/fs';
 import type { FsAccess, FsActionContext, FsTarget } from '@spinajs/fs';
 
 const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -60,16 +60,16 @@ function subjectOf(provider: string, path: string, hashed: boolean): AuditSubjec
 }
 
 /** The subject the file events of `path` on `provider` are stored under, for `audit().trail(name).of()` and `forget()`. */
-export function fsAuditSubject(provider: string, path: string, container: IContainer = DI.RootContainer): AuditSubject {
-  const rule = fsAuditRules(container.get(Configuration)?.get<unknown>(['audit', 'fs'])).get(provider);
+export function fsAuditSubject(provider: string, path: string): AuditSubject {
+  const rule = fsAuditRules(DI.get(Configuration)?.get<unknown>(['audit', 'fs'])).get(provider);
   if (rule === undefined) throw new AuditConfigError(`audit-fs: provider ${JSON.stringify(provider)} is not listed in audit.fs.providers`);
-  const trail = trailConfig(rule.trail, container);
+  const trail = trailConfig(rule.trail);
   const form = fsPathForm(trail);
   if (form === 'hidden') throw new AuditConfigError(`audit-fs: trail ${JSON.stringify(trail.name)} masks or omits data.path; its file events have no subject`);
-  if (form === 'hashed' && !hasHashSecret(container)) {
+  if (form === 'hashed' && !hasHashSecret()) {
     throw new AuditConfigError(`audit-fs: trail ${JSON.stringify(trail.name)} hashes data.path without audit.hashKey.secret; a key that is random per process cannot find the events`);
   }
-  return subjectOf(provider, path, form === 'hashed');
+  return subjectOf(provider, normalizeFsPath(path, publishedFs(provider)?.BasePath), form === 'hashed');
 }
 
 export function fsAuditEvent(ctx: FsActionContext, target: FsTarget, access: readonly FsAccess[], outcome: AuditOutcome, form: FsPathForm, error?: unknown, ms?: number): AuditInput {
