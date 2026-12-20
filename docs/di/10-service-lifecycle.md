@@ -81,7 +81,7 @@ export class BillingBootstrapper extends Bootstrapper {
 The two differ when the bootstrapper runs late, after `Configuration`:
 
 - `registerConfigurationSchema()` validates the schema against the resolved `Configuration` at once and throws on a refused value.
-- `registerPackageConfigDir()` throws `InvalidOperation` for a package not registered yet: the config files were already read. Import the package in the entry before the first pass. See [Packages outside the `@spinajs` scope](../configuration/03-config-files.md#packages-outside-the-spinajs-scope).
+- `registerPackageConfigDir()` throws `InvalidOperation` for a package not registered yet: the config files were already read. Import the package in the entry before the first pass. See [Packages outside the `@spinajs` scope](../configuration/03-config-files.md#packages-outside-the-spinajs-scope). The `spinajs` bin has no such entry, so a registered dir never loads under it; see [Important behaviour](../configuration/03-config-files.md#important-behaviour) of the config files page.
 
 In a build without decorator metadata, a bootstrapper runs before anything can read the manifest, so an `@Autoinject()` property with no type on it throws `ResolveException`, as on any class resolved before `Configuration`. Pass the type to the decorator, `@Autoinject(Dep)`. That holds for a single class only: a list resolved here gets one instance, and the check after `Configuration` fails a `require` boot or logs a named error in `prefer`. State the list instead, `@Autoinject(Array.ofType(Dep))`. See [Building without decorator metadata](../manifest/README.md#building-without-decorator-metadata).
 

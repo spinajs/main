@@ -57,19 +57,27 @@ export class BillingConfigBootstrapper extends Bootstrapper {
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `package` | `string` | npm name of the registering package. Named in error messages, and matched against the manifest's `packages[].name`. |
-| `dir` | `string` | Absolute path of the package's built config dir. Compute it from the module URL, as above, so it holds wherever the package is installed. |
+| `dir` | `string` | Absolute path of the package's built config dir. Compute it from the module URL, as above, so it holds wherever the package is installed. A path that is not absolute throws `InvalidArgument`. |
 
 A registered dir is a package dir (row 3 of [Search directories](#search-directories)):
 
 - It merges after the `@spinajs` dirs, in registration order. Its arrays concatenate with the other packages' arrays, and every app file wins over it.
 - It has no branch folders: a `branches/` folder in it is an ordinary shared folder.
 - A dir that does not exist is skipped, like any search directory.
-- Registering the same `package` with the same `dir` again does nothing. The same `package` with another `dir` throws `InvalidOperation`.
-- A reload (`configuration.load()`) reads the registered dirs again.
+- A reload (`configuration.load()`) throws nothing by itself and reads the registered dirs again.
 
-A new registration after the configuration has loaded throws `InvalidOperation`: `Package @acme/billing registers its config dir ... after the configuration has loaded, so its config files would not be read: import @acme/billing in the app's entry before the bootstrappers run`. A bootstrapper runs in the first pass only when its module is already imported, so import the package at the top of the app's entry.
+A new package is accepted only until the first configuration load of the process begins. In check order:
 
-`registeredPackageConfigDirs()` returns the registrations in registration order.
+| Call | Result |
+| --- | --- |
+| A `dir` that is not absolute | `InvalidArgument`, at any time |
+| The same `package` with the same `dir` again | Nothing happens, at any time |
+| The same `package` with another `dir` | `InvalidOperation`, at any time |
+| A new `package` before the first `FrameworkConfiguration.load()` begins | Accepted |
+| A new `package` while the first load runs: a config file imports the package, and the package registers at module import | `InvalidOperation` `... while the configuration loads ...`. That config file fails to load, so `DI.resolve(Configuration)` rejects with `InvalidConfiguration` `Cannot load configuration file <file>: ...`, whose `cause` is the `InvalidOperation`. The boot stops; nothing is read partly. |
+| A new `package` after the first load ended, whether it succeeded or not: a bootstrapper of the second pass, a module imported later | `InvalidOperation` `Package @acme/billing registers its config dir ... after the configuration has loaded, so its config files would not be read: import @acme/billing in the app's entry before the bootstrappers run` |
+
+A bootstrapper runs in the first pass only when its module is already imported, so import the package at the top of the app's entry. `registeredPackageConfigDirs()` returns the registrations in registration order.
 
 ## Branch folders
 
@@ -92,11 +100,11 @@ A file directly in `branches/` or `branches/<kind>/`, or a folder name that make
 
 In a build without decorator metadata, `Configuration.resolve()` also imports the classes that `manifest.classProperties` names, before it returns (see [Building without decorator metadata](../manifest/README.md#building-without-decorator-metadata)).
 
-When the effective `system.manifest.mode` is `prefer` or `require` and a manifest is loaded (see [the manifest runtime](../manifest/README.md#runtime)), rows 1 and 2 are replaced by the config files the manifest lists for each `@spinajs/*` package (`packages[].configFiles`), at the same position and in the same order the glob gives: packages installed in a nearer `node_modules` first, then by name. Every other row, the deduplication and the merge are unchanged, so the result is the configuration the `node_modules` walk gives.
+When the effective `system.manifest.mode` is `prefer` or `require` and a manifest is loaded (see [the manifest runtime](../manifest/README.md#runtime)), rows 1 and 2 are replaced by the config files the manifest lists for each `@spinajs/*` package (`packages[].configFiles`), at the same position and in the same order the glob gives: packages installed in a nearer `node_modules` first, then by name. Every other row except row 3 (below), the deduplication and the merge are unchanged, so the result is the configuration the `node_modules` walk gives.
 
 Registered package dirs (row 3) follow the `@spinajs/*` files, in registration order, whether or not the manifest lists the package:
 
-- When the manifest lists a package of that `package` name with `configFiles`, those files load, read from under the registered dir: `config/billing.js` is `<dir>/billing.js`. A listed file that is not there is skipped.
+- When the manifest lists a package of that `package` name with `configFiles`, those files load, read from under the registered dir: `config/billing.js` is `<dir>/billing.js`. A listed file that is not there is skipped, and so is one whose real path lies outside the registered dir (a `..` segment, or a link that points elsewhere).
 - Otherwise the registered dir is globbed, as without a manifest. This needs `glob` installed, also in `require` mode.
 
 The compiler lists every package of the app's installed dependency closure, transitive dependencies included (see [the fragment contract](../compiler/README.md#the-fragment-contract)). The two modes still differ in these cases:
@@ -239,7 +247,7 @@ void main();
 - `WORKSPACE_ROOT_PATH` is detected once per source construction and written to `process.env`. In a workspace, without it, package configs build paths under the app package that do not exist.
 - The ancestor walk (row 1 and the `WORKSPACE_ROOT_PATH` detection) stops at the workspace root, but an explicit `WORKSPACE_ROOT_PATH` is searched wherever it points (row 2). In a nested checkout, leave it unset or point it at the inner checkout, or the outer packages load again.
 - A project with neither `workspaces` nor `pnpm-workspace.yaml` walks up to the filesystem root. Inside another project's tree it loads that project's `@spinajs` package configs; add a `pnpm-workspace.yaml` or a `workspaces` entry to stop the walk.
-- The `spinajs` bin imports no module of the app before its first bootstrapper pass, so a package outside the `@spinajs` scope cannot register its config dir in time there. A bootstrapper that comes in with a `system.cli.imports` module or a config file runs after the configuration loaded, so its registration throws `InvalidOperation` and stops the bin. See [Command discovery](../cli/05-command-discovery.md#ship-commands-from-your-own-package).
+- The `spinajs` bin imports no module of the app before its first bootstrapper pass, so a registered dir never loads there. A package outside the `@spinajs` scope gets none of its config values under the bin: no defaults, no permissions, no `system.dirs.cli`. When the package, or a module that imports it, is listed in `system.cli.imports` or imported by a config file, the registration comes too late and the bin exits with `-1` on the `InvalidOperation`. The bin has no way around this. See [Command discovery](../cli/05-command-discovery.md#ship-commands-from-your-own-package).
 - The sources are singletons: the constructor arguments (`app`, paths, `Env`) are read when a source is first resolved in a container.
 - A `.js` config module runs as code at boot. Keep it free of side effects other than building the object; put setup in a [`configure()` hook](01-configuration-service.md#configure-hooks). Do not import app modules from a config file so that the `spinajs` bin sees them (an ORM driver, models): list them in [`system.cli.imports`](../cli/01-running-the-cli.md#configuration).
 

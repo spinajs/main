@@ -163,7 +163,7 @@ An array is a value, like a scalar: the app's array replaces the one a package c
 
 The config files merge in two layers, and packages sit strictly below the app:
 
-1. **Packages.** Every package config file (`node_modules/@spinajs/*/lib/config`, or the manifest's `configFiles`), in every format, common files then environment files. Arrays concatenate, so a package JSON file adds to what a package JS file set.
+1. **Packages.** Every package config file (`node_modules/@spinajs/*/lib/config`, or the manifest's `configFiles`, then the [registered package dirs](03-config-files.md#packages-outside-the-spinajs-scope)), in every format, common files then environment files. Arrays concatenate, so a package JSON file adds to what a package JS file set.
    Every `__configuration__` DI value comes first in this layer, so an app value beats it, for scalars too. Without a file source these values merge first, below every source.
 2. **App.** Every other search directory (see [Config files](03-config-files.md#search-directories)), `src/config` included, common files then environment files. Arrays replace, so an environment file of the app replaces an array its common file set, and no package file can override the app, in any format or pass.
 

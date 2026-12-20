@@ -74,7 +74,7 @@ const config = {
 export default config;
 ```
 
-3. `@spinajs/configuration` loads `node_modules/@spinajs/*/lib/config` by itself. A package outside the `@spinajs` scope is not searched; the app adds its folder in its own config instead. `system.dirs.*` arrays concatenate, so the app's own folders and those of other packages stay.
+3. `@spinajs/configuration` loads `node_modules/@spinajs/*/lib/config` by itself. A package outside the `@spinajs` scope is not searched. It can [register its config dir](../../configuration/03-config-files.md#packages-outside-the-spinajs-scope) for an app's own entry, but the `spinajs` bin never loads a registered dir (see [Command discovery](../05-command-discovery.md#ship-commands-from-your-own-package)). For the bin, the app adds the package's command folder in its own config. That makes the commands visible; the package's other config values still do not load. `system.dirs.*` arrays concatenate, so the app's own folders and those of other packages stay.
 
 ```ts sample
 import { join, resolve } from 'path';

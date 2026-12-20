@@ -70,10 +70,13 @@ const billing = {
 export default billing;
 ```
 
-This mirrors `src/config/cli.ts` of this package and `src/config/orm-cli.ts` of `@spinajs/orm-cli`.
+This mirrors `src/config/cli.ts` of this package and `src/config/orm-cli.ts` of `@spinajs/orm-cli`. A package that registers its config dir computes the entry from its own module URL instead, so it holds wherever the package is installed: `fileURLToPath(new URL('../cli', import.meta.url))` in `lib/config/billing.js` is `lib/cli`.
 
 > [!WARNING]
-> Under the `spinajs` bin, a registered dir does not load. The bin imports no module of the app before its first bootstrapper pass, and a bootstrapper that comes in with a `system.cli.imports` module or a config file runs after the configuration loaded: its `registerPackageConfigDir()` throws `InvalidOperation` and the bin exits with `-1`. For the bin, list the package's command dir in the app's own `system.dirs.cli`, as in [Application commands next to package commands](#application-commands-next-to-package-commands); `system.dirs.*` arrays concatenate in the app layer too.
+> Under the `spinajs` bin, a registered dir does not load: the bin imports no module of the app before its first bootstrapper pass. This has two consequences:
+>
+> - The package's config files are not read, so its commands get none of its config values: no defaults, no permissions. Listing the package's command dir in the app's own `system.dirs.cli`, as in [Application commands next to package commands](#application-commands-next-to-package-commands), makes the commands visible and nothing more.
+> - When the package, or a module that imports it, is listed in `system.cli.imports` or imported by a config file, its registration comes after the configuration loaded and throws `InvalidOperation`. The bin exits with `-1`, and nothing inside the bin avoids it.
 
 ## Important behaviour
 

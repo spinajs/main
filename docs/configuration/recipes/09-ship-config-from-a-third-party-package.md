@@ -22,7 +22,7 @@ const billing = {
   billing: {
     currency: 'EUR',
     invoiceDueDays: 14,
-    paymentMethods: ['card', 'transfer'],
+    reminderDays: [7, 14],
   },
 };
 
@@ -88,23 +88,28 @@ sequenceDiagram
 
 - The registered dir joins the package layer, after the `@spinajs` dirs, in registration order (row 3 of [Search directories](../03-config-files.md#search-directories)). Its arrays concatenate with other packages' arrays.
 - A dir that does not exist is skipped. A `branches/` folder in it is an ordinary folder, as in any package dir.
-- With a manifest, the files the manifest lists for `@acme/billing` (`packages[].configFiles`) load from under the registered dir. A package the manifest does not list with `configFiles` has its dir globbed. See [With a manifest](../03-config-files.md#with-a-manifest).
-- A reload (`configuration.load()`) reads the registered dirs again.
+- With a manifest, the files the manifest lists for `@acme/billing` (`packages[].configFiles`) load from under the registered dir; a listed file whose real path lies outside that dir is skipped. A package the manifest does not list with `configFiles` has its dir globbed. See [With a manifest](../03-config-files.md#with-a-manifest).
+- A reload (`configuration.load()`) throws nothing by itself and reads the registered dirs again.
 
 ## Variations
 
 - **Schema and dir in one bootstrapper.** Register the package's configuration schema in the same `bootstrap()`, next to the dir. See [Who runs bootstrappers](../../di/10-service-lifecycle.md#who-runs-bootstrappers).
-- **Register at module import.** A top-level `registerPackageConfigDir()` call in a module the package entry imports works the same, as long as the app imports the package before the configuration loads.
-- **Commands.** A `system.dirs.cli` entry in the registered dir's config adds the package's commands to a `Cli` the app runs from its own entry. The `spinajs` bin does not load registered dirs; see [Command discovery](../../cli/05-command-discovery.md#ship-commands-from-your-own-package).
+- **Register at module import.** A top-level `registerPackageConfigDir()` call in a module the package entry imports works when the app imports the package before the configuration starts to load, as in step 4. When a config file imports the package, the call runs during the load and fails the boot (see [Pitfalls](#pitfalls)). The bootstrapper form fails the same way when it comes in late, so neither form loses config silently.
+- **Commands.** A `system.dirs.cli` entry in the registered dir's config adds the package's commands to a `Cli` the app runs from its own entry. Compute it from the config file's module URL: `fileURLToPath(new URL('../cli', import.meta.url))`. The `spinajs` bin does not load registered dirs; see [Pitfalls](#pitfalls).
 - **Tests.** `registeredPackageConfigDirs()` lists the registrations in order. `resetPackageConfigDirs()` is a test seam: it forgets every registration and that the configuration has loaded, so the next test boots fresh.
 
 ## Pitfalls
 
-- **Registered too late.** A new registration after the configuration has loaded throws `InvalidOperation`: `... after the configuration has loaded, so its config files would not be read: import @acme/billing in the app's entry before the bootstrappers run`. This happens when only a config file or a module loaded after the boot imports the package.
-- **Relative `dir`.** `dir` must be an absolute path. Build it from `import.meta.url`, not from the working directory.
+- **Registered too late.** A new package is accepted only until the first configuration load begins. What happens otherwise depends on the form:
+  - Registration at module import, and a config file imports the package: the call throws `InvalidOperation` (`... while the configuration loads ...`), that config file fails to load, and `DI.resolve(Configuration)` rejects with `InvalidConfiguration` `Cannot load configuration file <file>: ...`, whose `cause` is the `InvalidOperation`.
+  - A bootstrapper whose module only a config file or a later module imports: it runs in the second pass and throws `InvalidOperation` `... after the configuration has loaded, so its config files would not be read: import @acme/billing in the app's entry before the bootstrappers run`.
+  - In both cases the fix is step 4: import the package at the top of the app's entry.
+- **Relative `dir`.** A `dir` that is not absolute throws `InvalidArgument`. Build it from `import.meta.url`, not from the working directory.
 - **One dir per package.** Registering `@acme/billing` again with the same `dir` does nothing; with another `dir` it throws `InvalidOperation`.
-- **Arrays replace in the app.** An app file that sets `billing.paymentMethods` replaces the package's array, unless the path is a composed array such as `system.dirs.*`. See [Arrays](../01-configuration-service.md#arrays).
-- **The `spinajs` bin.** It imports no app module before its first bootstrapper pass, so the registered dir does not load there. A bootstrapper that comes in with `system.cli.imports` throws `InvalidOperation` and stops the bin.
+- **Arrays replace in the app.** An app file that sets `billing.reminderDays` replaces the package's array, unless the path is a composed array such as `system.dirs.*`. See [Arrays](../01-configuration-service.md#arrays).
+- **The `spinajs` bin.** It imports no app module before its first bootstrapper pass, so the registered dir never loads there:
+  - The package's commands run without its config values: no defaults, no permissions. Listing its command dir in the app's own `system.dirs.cli` makes the commands visible and nothing more.
+  - When the package, or a module that imports it, is listed in `system.cli.imports` or imported by a config file, the registration comes too late and the bin exits with `-1` on the `InvalidOperation`. Nothing inside the bin avoids it.
 
 ## See also
 
