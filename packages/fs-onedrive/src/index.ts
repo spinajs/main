@@ -1,6 +1,6 @@
 import { open } from 'node:fs/promises';
 import { basename, extname, posix } from 'node:path';
-import { PassThrough, Readable } from 'node:stream';
+import { finished as whenEnded, PassThrough, Readable } from 'node:stream';
 import { finished, pipeline } from 'node:stream/promises';
 import type { ReadableStream } from 'node:stream/web';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -495,8 +495,12 @@ export class fsOneDrive extends fs {
 
     const removeStaged = () =>
       this.TempFs.rm(staged).catch((err: unknown) => this.Logger.warn({ error: err, staged }, 'Cannot remove the staged file ${staged}'));
-    const onSourceError = (err: unknown) => pass.destroy(err instanceof Error ? err : new IOFail(String(err)));
-    rStream?.on('error', onSourceError);
+    // pipe() forwards neither a source error nor a source that closes before its end; the upload would wait forever
+    const unwatchSource =
+      rStream &&
+      whenEnded(rStream, { writable: false }, (err) => {
+        if (err) pass.destroy(err instanceof Error ? err : new IOFail(String(err)));
+      });
 
     const complete = async (): Promise<void> => {
       try {
@@ -508,7 +512,7 @@ export class fsOneDrive extends fs {
         return;
       }
       await removeStaged();
-      rStream?.off('error', onSourceError);
+      unwatchSource?.();
       pass.destroy();
       pass.emit('close');
     };

@@ -181,7 +181,7 @@ sequenceDiagram
 
 ## Important behaviour
 
-- `writeStream()` emits `'close'` once the file is stored and `'error'` when the write failed, also after `'finish'`. Wait for `'close'` or `'error'`. A stream you end with `destroy()` without an error stores nothing and emits neither of them.
+- `writeStream()` emits `'close'` once the file is stored and `'error'` when the write failed, also after `'finish'`. Wait for `'close'` or `'error'`. A stream you end with `destroy()` without an error stores nothing and emits neither of them. With a source, `writeStream(path, source)` emits `'error'` and stores nothing when the source fails or closes before its end; a source error that is not an `Error` becomes an `IOFail`.
 - `append()` is guarded only until its upload session is created. A change made while the bytes are sent is overwritten, so of several appends that run at the same time some can be lost although all of them resolve. Let one process append at a time when every line counts.
 - `move()` onto an existing file is not atomic. The file in the way is renamed aside first, then the source is moved, then the old file is deleted; for a moment the destination does not exist. A request whose answer was lost is sent again up to 3 times.
 - When the file in the way is changed, renamed or moved before it is renamed aside, `move()` rejects with `IOFail` and changes nothing. When another app moves it away later, for example into an archive folder, it stays there and is not deleted.
