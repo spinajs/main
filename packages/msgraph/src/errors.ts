@@ -1,9 +1,15 @@
 import { CodedHttpException } from '@spinajs/exceptions';
 
+/** The codes of a transport, not of Graph: nobody answered, so nobody refused. */
+const TRANSPORT_FAILURES: ReadonlyMap<string, string> = new Map([
+  ['timeout', 'Microsoft 365 did not answer in time'],
+  ['connectionFailed', 'the connection to Microsoft 365 failed'],
+]);
+
 /** Graph's own error text is never copied into an answer: it can name paths and people. */
 export class GraphError extends CodedHttpException<'graph_error', { graph_code: string; graph_status: number }> {
   constructor(graphStatus: number, graphCode: string, cause?: unknown) {
-    super(502, 'graph_error', 'Microsoft Graph refused the request', { graph_code: graphCode, graph_status: graphStatus }, cause);
+    super(502, 'graph_error', TRANSPORT_FAILURES.get(graphCode) ?? 'Microsoft Graph refused the request', { graph_code: graphCode, graph_status: graphStatus }, cause);
   }
 }
 

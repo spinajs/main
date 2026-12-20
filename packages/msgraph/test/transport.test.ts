@@ -95,6 +95,7 @@ describe('msgraph: FetchGraphTransport', () => {
     const err = (await rejection(t.send({ method: 'GET', url: `${graph.url}/silent`, headers: {}, timeoutMs: 50 }))) as GraphError;
     expect(err).to.be.instanceOf(GraphError);
     expect(err.details).to.deep.eq({ graph_code: 'timeout', graph_status: 504 });
+    expect(err.message).to.eq('Microsoft 365 did not answer in time');
   });
 
   it('reports a timeout while the body is arriving as GraphError 504', async () => {
@@ -136,7 +137,7 @@ describe('msgraph: FetchGraphTransport over a broken connection', () => {
   let hits: string[] = [];
   let http: { server: Server; url: string };
   let tcp: TcpServer;
-  let notHttp: string;
+  let malformed: string;
   let closed: string;
 
   before(async () => {
@@ -150,8 +151,13 @@ describe('msgraph: FetchGraphTransport over a broken connection', () => {
         res.write(Buffer.alloc(10), () => setTimeout(() => req.socket.destroy(), 20));
       } else res.writeHead(204).end();
     });
-    tcp = createTcpServer((socket) => void socket.on('error', () => undefined).on('data', () => socket.end('not HTTP\r\n\r\n')));
-    notHttp = `http://${await hostOf(tcp)}`;
+    tcp = createTcpServer((socket) => {
+      socket.on('error', () => undefined).on('data', (head: Buffer) => {
+        const chunked = head.toString('latin1').startsWith('GET /chunk-size');
+        socket.end(`${chunked ? 'HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\nzz' : 'not HTTP'}\r\n{"access_token":"secret"}\r\n\r\n`);
+      });
+    });
+    malformed = `http://${await hostOf(tcp)}`;
     const gone = createTcpServer();
     closed = `http://${await hostOf(gone)}`;
     await new Promise((resolve) => gone.close(resolve));
@@ -172,23 +178,31 @@ describe('msgraph: FetchGraphTransport over a broken connection', () => {
     ['a failed TLS handshake', () => `${http.url.replace('http:', 'https:')}/up`],
     ['a connection closed before the answer', () => `${http.url}/closed`],
     ['a connection reset before the answer', () => `${http.url}/reset`],
-    ['a connection that does not speak HTTP', () => `${notHttp}/up`],
+    ['a connection that does not speak HTTP', () => `${malformed}/up`],
+    ['an answer with a malformed chunk', () => `${malformed}/chunk-size`],
     ['a connection that breaks in a body of known length', () => `${http.url}/body`],
     ['a connection that breaks in a chunked body', () => `${http.url}/body-chunked`],
   ];
   for (const [what, url] of broken) {
-    it(`reports ${what} as GraphError connectionFailed with the cause and without the URL`, async () => {
+    it(`reports ${what} as GraphError connectionFailed with a cause of name and code only`, async () => {
       const err = (await rejection(t.send({ method: 'GET', url: url() + SECRET, headers: {} }))) as GraphError;
       expect(err).to.be.instanceOf(GraphError);
       expect(err.status).to.eq(502);
       expect(err.details).to.deep.eq({ graph_code: 'connectionFailed', graph_status: 502 });
-      expect(err.cause).to.be.instanceOf(TypeError);
-      expect((err.cause as TypeError).cause).to.be.instanceOf(Error);
+      expect(err.message).to.eq('the connection to Microsoft 365 failed');
+      const cause = err.cause as Error & { code?: string };
+      expect(cause).to.be.instanceOf(Error);
+      expect(cause.code ?? cause.name).to.match(/^(E[A-Z]+|UND_ERR_SOCKET|ERR_SSL_[A-Z_]+|HTTPParserError|HPE_[A-Z_]+)$/);
+      expect(Object.getOwnPropertyNames(cause).filter((p) => !['name', 'code', 'message', 'stack'].includes(p))).to.deep.eq([]);
       expect(JSON.stringify(err)).not.to.match(/127\.0\.0\.1|cause|secret/);
-      expect(err.message).not.to.match(/127\.0\.0\.1|secret/);
-      expect(inspect(err, { depth: 9, showHidden: true })).not.to.contain('secret');
+      expect(inspect(err, { depth: 9, showHidden: true })).not.to.match(/127\.0\.0\.1|secret/);
     });
   }
+
+  it('says that Graph refused only when Graph answered', () => {
+    expect(new GraphError(400, 'invalidRequest').message).to.eq('Microsoft Graph refused the request');
+    expect(new GraphError(400, 'constructor').message).to.eq('Microsoft Graph refused the request');
+  });
 
   it('leaves the mistakes of the caller as they are', async () => {
     const url = `${http.url}/ok`;

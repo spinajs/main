@@ -28,9 +28,10 @@ export interface GraphHttpResponse {
 export abstract class GraphTransport {
   /**
    * An exchange that fails without a whole answer rejects with a GraphError, so that callers check one class:
-   * `new GraphError(504, 'timeout')` after `timeoutMs`, `new GraphError(502, 'connectionFailed', err)` for a connection
-   * that cannot be made or breaks. GraphClient passes every rejection on as it is: only the transport knows which
-   * errors of its HTTP library mean the connection and which a mistake in the request.
+   * `new GraphError(504, 'timeout')` after `timeoutMs`, `new GraphError(502, 'connectionFailed', cause)` for a
+   * connection that cannot be made or breaks. The cause must hold no URL and no bytes of the answer, which may carry a
+   * token. GraphClient passes every rejection on as it is: only the transport knows which errors of its HTTP library
+   * mean the connection and which a mistake in the request.
    */
   abstract send(r: GraphHttpRequest): Promise<GraphHttpResponse>;
 }
@@ -51,19 +52,24 @@ export class FetchGraphTransport extends GraphTransport {
       return { status: res.status, headers, body: await capped(res, r.maxBytes ?? MAX_BYTES) };
     } catch (err) {
       if (err instanceof Error && err.name === 'TimeoutError') throw new GraphError(504, 'timeout');
-      if (isConnectionFailure(err)) throw new GraphError(502, 'connectionFailed', err);
+      const cause = connectionFailure(err);
+      if (cause !== null) throw new GraphError(502, 'connectionFailed', cause);
       throw err;
     }
   }
 }
 
-/** fetch throws a TypeError for a broken connection as for a mistake of the caller; only the cause tells them apart. */
-function isConnectionFailure(err: unknown): boolean {
-  if (!(err instanceof TypeError) || !(err.cause instanceof Error)) return false;
+/**
+ * fetch throws a TypeError for a broken connection as for a mistake of the caller; only the cause tells them apart.
+ * The answer is a copy with the name and the code alone: undici's HTTPParserError holds raw bytes of the answer.
+ */
+function connectionFailure(err: unknown): Error | null {
+  if (!(err instanceof TypeError) || !(err.cause instanceof Error)) return null;
   const { cause } = err;
+  const code = 'code' in cause && typeof cause.code === 'string' ? cause.code : undefined;
   // An answer that is not HTTP is the one failure of a connection without a code.
-  if (cause.name === 'HTTPParserError') return true;
-  return 'code' in cause && typeof cause.code === 'string' && !CALLER_MISTAKES.has(cause.code);
+  if (code === undefined ? cause.name !== 'HTTPParserError' : CALLER_MISTAKES.has(code)) return null;
+  return Object.assign(new Error(code ?? cause.name), { name: cause.name }, code !== undefined ? { code } : {});
 }
 
 /** fetch's BodyInit takes only an ArrayBuffer-backed view; the same bytes are viewed again, a shared buffer is copied. */
