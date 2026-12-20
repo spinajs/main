@@ -48,7 +48,7 @@ It is also off when a CI variable is set (`CI`, `GITHUB_ACTIONS`, `GITLAB_CI`, `
 
 ## Seeing what would be sent
 
-`SPINAJS_USAGE_DEBUG=1` prints the event to stderr instead of sending it.
+`SPINAJS_USAGE_DEBUG=1` prints the event to stderr instead of sending it. Until a run that can send has shown the notice, a debug run prints the notice too, but does not record it: the first real send still shows it. Debug runs ignore the 24-hour limit, so every start prints the event, and they never update `lastSent`.
 
 ## Behaviour
 
