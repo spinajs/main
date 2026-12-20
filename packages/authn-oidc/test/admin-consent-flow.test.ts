@@ -11,6 +11,8 @@ import { world } from './support/world.js';
 const GLOBAL_ADMIN = '62e90394-69f5-4237-9190-012177145e10';
 const REDIRECT = 'https://app.example.test/auth/oidc/corp/admin-consent/callback';
 const HASH = sessionBindingOf('raw-session-id');
+const SCOPES = ['https://graph.microsoft.com/.default'];
+const tokenUrlOf = (tid: string): string => `https://login.microsoftonline.com/${tid}/oauth2/v2.0/token`;
 
 // `orgIdp` publishes keys that name their issuer by default: the proof leg validates its ID token under the tenant issuer rule (Task 4).
 async function orgWorld(provider: Record<string, unknown> = ORGS, keyIssuer?: string) {
@@ -18,9 +20,16 @@ async function orgWorld(provider: Record<string, unknown> = ORGS, keyIssuer?: st
 }
 
 async function consentFlow(w: Awaited<ReturnType<typeof orgWorld>>) {
-  const { flow, location } = await w.provider.beginAdminConsent({ redirectUri: REDIRECT, returnTo: '/settings', sessionHash: HASH, scopes: ['https://graph.microsoft.com/.default'], now: new Date() });
+  const { flow, location } = await w.provider.beginAdminConsent({ redirectUri: REDIRECT, returnTo: '/settings', sessionHash: HASH, scopes: SCOPES, now: new Date() });
   return { flow, location: new URL(location) };
 }
+
+// The message of the refusal, so each test fails when the check it names is gone and another one throws instead.
+const refusal = (p: Promise<unknown>): Promise<string | null> =>
+  p.then(
+    () => null,
+    (e: Error) => e.message,
+  );
 
 describe('authn-oidc: admin consent primitives', function () {
   this.timeout(20000);
@@ -78,11 +87,11 @@ describe('authn-oidc: admin consent primitives', function () {
       expect(flow).to.deep.include({ m: 'admin-consent', h: HASH, r: '/settings', u: REDIRECT });
     });
 
-    it('a single-tenant provider cannot start an admin consent', async () => {
+    it('a single-tenant provider cannot start or answer an admin consent', async () => {
       const w = await orgWorld({ preset: 'entra', tenant: A });
-      let failed = false;
-      await w.provider.beginAdminConsent({ redirectUri: REDIRECT, sessionHash: HASH, scopes: ['https://graph.microsoft.com/.default'], now: new Date() }).catch(() => (failed = true));
-      expect(failed).to.eq(true);
+      expect(await refusal(w.provider.beginAdminConsent({ redirectUri: REDIRECT, sessionHash: HASH, scopes: SCOPES, now: new Date() }))).to.match(/admin consent needs a multi-tenant provider$/);
+      const flow = newFlow({ provider: 'corp', redirectUri: REDIRECT, mode: 'admin-consent', sessionHash: HASH, now: new Date() });
+      expect(await refusal(w.provider.adminConsentAnswer(flow, { admin_consent: 'True', tenant: A, state: flowSecrets(flow).state }, new Date()))).to.match(/admin consent refused: needs a multi-tenant provider$/);
     });
 
     it('answers the claimed tenant, lower-cased, once', async () => {
@@ -90,42 +99,35 @@ describe('authn-oidc: admin consent primitives', function () {
       const { flow } = await consentFlow(w);
       const state = flowSecrets(flow).state;
       expect(await w.provider.adminConsentAnswer(flow, { admin_consent: 'True', tenant: B.toUpperCase(), state }, new Date())).to.eq(B);
-      let replay = false;
-      await w.provider.adminConsentAnswer(flow, { admin_consent: 'True', tenant: B, state }, new Date()).catch(() => (replay = true));
-      expect(replay).to.eq(true);
+      expect(await refusal(w.provider.adminConsentAnswer(flow, { admin_consent: 'True', tenant: B, state }, new Date()))).to.match(/refused: state already used$/);
     });
 
-    for (const [what, query] of [
-      ['an error', { admin_consent: 'True', tenant: A, error: 'access_denied' }],
-      ['no admin_consent', { tenant: A }],
-      ['the consumer tenant', { admin_consent: 'True', tenant: ENTRA_CONSUMER_TENANT }],
-      ['a tenant that is not a GUID', { admin_consent: 'True', tenant: 'contoso.com' }],
+    for (const [what, query, reason] of [
+      ['an error', { admin_consent: 'True', tenant: A, error: 'access_denied' }, /refused: the provider answered an error$/],
+      ['no admin_consent', { tenant: A }, /refused: consent not granted$/],
+      ['the consumer tenant', { admin_consent: 'True', tenant: ENTRA_CONSUMER_TENANT }, /refused: tenant$/],
+      ['a tenant that is not a GUID', { admin_consent: 'True', tenant: 'contoso.com' }, /refused: tenant$/],
     ] as const) {
       it(`refuses ${what}`, async () => {
         const w = await orgWorld();
         const { flow } = await consentFlow(w);
-        let failed = false;
-        await w.provider.adminConsentAnswer(flow, { ...query, state: flowSecrets(flow).state }, new Date()).catch(() => (failed = true));
-        expect(failed).to.eq(true);
+        expect(await refusal(w.provider.adminConsentAnswer(flow, { ...query, state: flowSecrets(flow).state }, new Date()))).to.match(reason);
       });
     }
 
     it('refuses a wrong state and a flow of another mode', async () => {
       const w = await orgWorld();
       const { flow } = await consentFlow(w);
-      let wrongState = false;
-      await w.provider.adminConsentAnswer(flow, { admin_consent: 'True', tenant: A, state: 'x' }, new Date()).catch(() => (wrongState = true));
+      expect(await refusal(w.provider.adminConsentAnswer(flow, { admin_consent: 'True', tenant: A, state: 'x' }, new Date()))).to.match(/refused: state$/);
       const login = (await w.provider.begin({ redirectUri: REDIRECT, mode: 'login', now: new Date() })).flow;
-      let wrongMode = false;
-      await w.provider.adminConsentAnswer(login, { admin_consent: 'True', tenant: A, state: flowSecrets(login).state }, new Date()).catch(() => (wrongMode = true));
-      expect([wrongState, wrongMode]).to.deep.eq([true, true]);
+      expect(await refusal(w.provider.adminConsentAnswer(login, { admin_consent: 'True', tenant: A, state: flowSecrets(login).state }, new Date()))).to.match(/refused: not an admin consent flow$/);
     });
   });
 
   describe('leg 2: the proof sign-in at the claimed tenant', () => {
     async function proof(w: Awaited<ReturnType<typeof orgWorld>>, claimed: string, claims: Record<string, unknown>) {
       const { flow, location } = await w.provider.begin({ redirectUri: REDIRECT, mode: 'admin-consent-proof', sessionHash: HASH, tenant: claimed, returnTo: '/settings', now: new Date() });
-      w.idp.extraTokenUrls.add(`https://login.microsoftonline.com/${claimed}/oauth2/v2.0/token`);
+      w.idp.extraTokenUrls.add(tokenUrlOf(claimed));
       const query = w.idp.authorize(location, { claims }, { authorizationEndpoint: `https://login.microsoftonline.com/${claimed}/oauth2/v2.0/authorize` });
       return { flow, location: new URL(location), query };
     }
@@ -139,38 +141,47 @@ describe('authn-oidc: admin consent primitives', function () {
       expect(location.searchParams.get('nonce')).to.not.eq(null);
       const external = await w.provider.complete(flow, query, new Date());
       expect(external.subject).to.eq(`${B}:o`);
-      expect(w.idp.count(`https://login.microsoftonline.com/${B}/oauth2/v2.0/token`)).to.eq(1);
+      expect(w.idp.count(tokenUrlOf(B))).to.eq(1);
+    });
+
+    it('begin refuses an admin consent mode, a single-tenant provider, a missing or non-GUID tenant and a missing session binding', async () => {
+      const w = await orgWorld();
+      const now = new Date();
+      const begin = (input: { tenant?: string; sessionHash?: string }) => refusal(w.provider.begin({ redirectUri: REDIRECT, mode: 'admin-consent-proof', now, ...input }));
+      expect(await refusal(w.provider.begin({ redirectUri: REDIRECT, mode: 'admin-consent', sessionHash: HASH, now }))).to.match(/an admin consent starts with beginAdminConsent$/);
+      expect(await begin({ sessionHash: HASH })).to.match(/an admin consent proof needs a tenant id$/);
+      expect(await begin({ sessionHash: HASH, tenant: 'contoso.com' })).to.match(/an admin consent proof needs a tenant id$/);
+      expect(await begin({ sessionHash: HASH, tenant: A.toUpperCase() })).to.match(/an admin consent proof needs a tenant id$/);
+      expect(await begin({ tenant: A })).to.match(/an admin consent proof needs the session binding$/);
+      const single = await orgWorld({ preset: 'entra', tenant: A });
+      expect(await refusal(single.provider.begin({ redirectUri: REDIRECT, mode: 'admin-consent-proof', sessionHash: HASH, tenant: A, now }))).to.match(/an admin consent proof needs a multi-tenant provider$/);
     });
 
     it('refuses an ID token of another tenant than the claimed one', async () => {
       const w = await orgWorld();
       const { flow, query } = await proof(w, B, { sub: 'p', oid: 'o', tid: A, iss: issuerOf(A) });
-      let failed = false;
-      await w.provider.complete(flow, query, new Date()).catch(() => (failed = true));
-      expect(failed).to.eq(true);
+      expect(await refusal(w.provider.complete(flow, query, new Date()))).to.match(/callback refused: the tenant is not the consented one$/);
     });
 
     it('refuses a proof signed by a key whose issuer names another tenant', async () => {
       const w = await orgWorld(undefined, issuerOf(A));
       const { flow, query } = await proof(w, B, { sub: 'p', oid: 'o', tid: B, iss: issuerOf(B), wids: [GLOBAL_ADMIN] });
-      let failed = false;
-      await w.provider.complete(flow, query, new Date()).catch(() => (failed = true));
-      expect(failed).to.eq(true);
+      expect(await refusal(w.provider.complete(flow, query, new Date()))).to.match(/signing key issuer$/);
     });
 
     it('a proof flow never logs in through the login callback', async () => {
       const w = await orgWorld();
       const { flow, query } = await proof(w, A, { sub: 'p', oid: 'o', tid: A, iss: issuerOf(A) });
       const credentials: Credentials = { kind: 'external', provider: 'oidc:corp', payload: { flow: encodeFlow(flow), query } };
-      expect(await w.strategy.verify(credentials, w.ctx())).to.deep.include({ ok: false });
+      expect(await w.strategy.verify(credentials, w.ctx())).to.deep.eq({ ok: false, reason: 'invalid_credentials' });
+      expect(w.idp.count(tokenUrlOf(A))).to.eq(0);
     });
 
     it('complete refuses a leg-1 flow', async () => {
       const w = await orgWorld();
       const { flow } = await consentFlow(w);
-      let failed = false;
-      await w.provider.complete(flow, { code: 'c', state: flowSecrets(flow).state }, new Date()).catch(() => (failed = true));
-      expect(failed).to.eq(true);
+      expect(await refusal(w.provider.complete(flow, { code: 'c', state: flowSecrets(flow).state }, new Date()))).to.match(/callback refused: an admin consent answer carries no code$/);
+      expect(w.idp.count(w.idp.tokenUrl)).to.eq(0);
     });
   });
 });
