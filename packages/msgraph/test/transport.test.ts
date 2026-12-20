@@ -2,10 +2,13 @@ import { expect } from 'chai';
 import 'mocha';
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
+import { createServer as createTcpServer } from 'node:net';
+import type { Server as TcpServer } from 'node:net';
+import { inspect } from 'node:util';
 import { gzipSync } from 'node:zlib';
 
-import { FetchGraphTransport, GraphError, GraphTooLarge } from '../src/index.js';
-import { FakeGraphTransport } from '../src/testing/index.js';
+import { FetchGraphTransport, GraphClient, GraphError, GraphTooLarge } from '../src/index.js';
+import { FakeGraphTokenSource, FakeGraphTransport } from '../src/testing/index.js';
 
 async function rejection(p: Promise<unknown>): Promise<unknown> {
   try {
@@ -16,12 +19,16 @@ async function rejection(p: Promise<unknown>): Promise<unknown> {
   throw new Error('expected a rejection');
 }
 
-async function listen(handler: (req: IncomingMessage, res: ServerResponse) => void): Promise<{ server: Server; url: string }> {
-  const server = createServer(handler);
+async function hostOf(server: TcpServer): Promise<string> {
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
   if (address === null || typeof address === 'string') throw new Error('the test server has no port');
-  return { server, url: `http://127.0.0.1:${address.port}` };
+  return `127.0.0.1:${address.port}`;
+}
+
+async function listen(handler: (req: IncomingMessage, res: ServerResponse) => void): Promise<{ server: Server; url: string }> {
+  const server = createServer(handler);
+  return { server, url: `http://${await hostOf(server)}` };
 }
 
 describe('msgraph: FetchGraphTransport', () => {
@@ -120,6 +127,96 @@ describe('msgraph: FetchGraphTransport', () => {
     const res = await t.send({ method: 'GET', url: `${graph.url}/content`, headers: { authorization: 'Bearer graph-token' } });
     expect(Buffer.from(res.body).toString('utf8')).to.eq('file');
     expect(seen).to.deep.eq([undefined]);
+  });
+});
+
+describe('msgraph: FetchGraphTransport over a broken connection', () => {
+  const t = new FetchGraphTransport();
+  const SECRET = '?sig=secret';
+  let hits: string[] = [];
+  let http: { server: Server; url: string };
+  let tcp: TcpServer;
+  let notHttp: string;
+  let closed: string;
+
+  before(async () => {
+    http = await listen((req, res) => {
+      hits.push(String(req.method));
+      if (req.url?.startsWith('/closed')) req.socket.destroy();
+      else if (req.url?.startsWith('/reset')) req.socket.resetAndDestroy();
+      else if (req.url?.startsWith('/body')) {
+        if (!req.url.startsWith('/body-chunked')) res.setHeader('content-length', '100');
+        res.writeHead(200);
+        res.write(Buffer.alloc(10), () => setTimeout(() => req.socket.destroy(), 20));
+      } else res.writeHead(204).end();
+    });
+    tcp = createTcpServer((socket) => void socket.on('error', () => undefined).on('data', () => socket.end('not HTTP\r\n\r\n')));
+    notHttp = `http://${await hostOf(tcp)}`;
+    const gone = createTcpServer();
+    closed = `http://${await hostOf(gone)}`;
+    await new Promise((resolve) => gone.close(resolve));
+  });
+
+  beforeEach(() => {
+    hits = [];
+  });
+
+  after(() => {
+    http.server.closeAllConnections();
+    http.server.close();
+    tcp.close();
+  });
+
+  const broken: [string, () => string][] = [
+    ['a refused connection', () => `${closed}/up`],
+    ['a failed TLS handshake', () => `${http.url.replace('http:', 'https:')}/up`],
+    ['a connection closed before the answer', () => `${http.url}/closed`],
+    ['a connection reset before the answer', () => `${http.url}/reset`],
+    ['a connection that does not speak HTTP', () => `${notHttp}/up`],
+    ['a connection that breaks in a body of known length', () => `${http.url}/body`],
+    ['a connection that breaks in a chunked body', () => `${http.url}/body-chunked`],
+  ];
+  for (const [what, url] of broken) {
+    it(`reports ${what} as GraphError connectionFailed with the cause and without the URL`, async () => {
+      const err = (await rejection(t.send({ method: 'GET', url: url() + SECRET, headers: {} }))) as GraphError;
+      expect(err).to.be.instanceOf(GraphError);
+      expect(err.status).to.eq(502);
+      expect(err.details).to.deep.eq({ graph_code: 'connectionFailed', graph_status: 502 });
+      expect(err.cause).to.be.instanceOf(TypeError);
+      expect((err.cause as TypeError).cause).to.be.instanceOf(Error);
+      expect(JSON.stringify(err)).not.to.match(/127\.0\.0\.1|cause|secret/);
+      expect(err.message).not.to.match(/127\.0\.0\.1|secret/);
+      expect(inspect(err, { depth: 9, showHidden: true })).not.to.contain('secret');
+    });
+  }
+
+  it('leaves the mistakes of the caller as they are', async () => {
+    const url = `${http.url}/ok`;
+    const mistakes = [
+      { url, headers: { a: 'x\ny' } },
+      { url, headers: { a: '\u0142' } },
+      { url, headers: { 'content-length': '5' }, method: 'PUT', body: 'abc' },
+      { url, headers: { 'transfer-encoding': 'gzip' } },
+      { url, headers: { expect: '100-continue' } },
+      { url: 'no url', headers: {} },
+      { url: 'foo://graph.example/me', headers: {} },
+    ] as const;
+    for (const r of mistakes) {
+      const err = await rejection(t.send({ method: 'GET', ...r }));
+      expect(err, JSON.stringify(r)).to.be.instanceOf(TypeError);
+    }
+  });
+
+  it('a request of the client reaches the server once, whatever the method', async () => {
+    const c = new GraphClient({ transport: t, tokens: new FakeGraphTokenSource(), baseUrl: http.url, sleep: async () => undefined });
+    for (const path of ['/closed', '/body']) {
+      for (const r of [{ method: 'GET' }, { method: 'POST', json: {} }, { method: 'PUT', body: new Uint8Array(1), once: true }] as const) {
+        hits = [];
+        const err = (await rejection(c.send({ path, scopes: [], ...r }))) as GraphError;
+        expect(err.details, r.method).to.deep.eq({ graph_code: 'connectionFailed', graph_status: 502 });
+        expect(hits).to.deep.eq([r.method]);
+      }
+    }
   });
 });
 

@@ -26,11 +26,19 @@ export interface GraphHttpResponse {
 
 /** The HTTP port of the Graph client; tests replace it with FakeGraphTransport. */
 export abstract class GraphTransport {
+  /**
+   * An exchange that fails without a whole answer rejects with a GraphError, so that callers check one class:
+   * `new GraphError(504, 'timeout')` after `timeoutMs`, `new GraphError(502, 'connectionFailed', err)` for a connection
+   * that cannot be made or breaks. GraphClient passes every rejection on as it is: only the transport knows which
+   * errors of its HTTP library mean the connection and which a mistake in the request.
+   */
   abstract send(r: GraphHttpRequest): Promise<GraphHttpResponse>;
 }
 
 const MAX_BYTES = 26_214_400;
 const TIMEOUT_MS = 60_000;
+/** Codes fetch also gives as the cause of 'fetch failed', for a request that it does not send. */
+const CALLER_MISTAKES: ReadonlySet<unknown> = new Set(['ERR_INVALID_URL', 'UND_ERR_INVALID_ARG', 'UND_ERR_NOT_SUPPORTED', 'UND_ERR_REQ_CONTENT_LENGTH_MISMATCH']);
 
 @Injectable(GraphTransport)
 export class FetchGraphTransport extends GraphTransport {
@@ -43,9 +51,19 @@ export class FetchGraphTransport extends GraphTransport {
       return { status: res.status, headers, body: await capped(res, r.maxBytes ?? MAX_BYTES) };
     } catch (err) {
       if (err instanceof Error && err.name === 'TimeoutError') throw new GraphError(504, 'timeout');
+      if (isConnectionFailure(err)) throw new GraphError(502, 'connectionFailed', err);
       throw err;
     }
   }
+}
+
+/** fetch throws a TypeError for a broken connection as for a mistake of the caller; only the cause tells them apart. */
+function isConnectionFailure(err: unknown): boolean {
+  if (!(err instanceof TypeError) || !(err.cause instanceof Error)) return false;
+  const { cause } = err;
+  // An answer that is not HTTP is the one failure of a connection without a code.
+  if (cause.name === 'HTTPParserError') return true;
+  return 'code' in cause && typeof cause.code === 'string' && !CALLER_MISTAKES.has(cause.code);
 }
 
 /** fetch's BodyInit takes only an ArrayBuffer-backed view; the same bytes are viewed again, a shared buffer is copied. */

@@ -90,9 +90,9 @@ An upload request that gets no answer at all is not sent again either, `replace`
 | 503 or 504, not sent again | `GraphError`, `details.graph_status` 503 or 504 |
 | 503 or 504 until the attempts ran out (`replace`) | `GraphThrottled` |
 | a timeout | `GraphError`, `graph_code: 'timeout'`, `graph_status` 504 |
-| a dropped connection | the `TypeError` of `fetch`, **not** a `GraphError` |
+| the connection cannot be made or breaks | `GraphError`, `graph_code: 'connectionFailed'`, `graph_status` 502 |
 
-A caller that checks only for `GraphError` misses the last case, so treat any error of `upload()` that is not a clear refusal (`InvalidArgument`, `GraphTooLarge`, `GraphForbidden`, `graph_code: 'nameAlreadyExists'`) as "the file may exist". Read it with `item(drive, path)` before anything else: an item with the `size` of your data, changed just now, is most likely the upload. With `rename` the file may have another name, so look at `children()` of the folder. Upload again only when it is not there, or with `replace`.
+Treat any error of `upload()` that is not a clear refusal (`InvalidArgument`, `GraphTooLarge`, `GraphForbidden`, `graph_code: 'nameAlreadyExists'`) as "the file may exist". Read it with `item(drive, path)` before anything else: an item with the `size` of your data, changed just now, is most likely the upload. With `rename` the file may have another name, so look at `children()` of the folder. Upload again only when it is not there, or with `replace`.
 
 429 is sent again for every upload: it says that Graph did not take the request.
 

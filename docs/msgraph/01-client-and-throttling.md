@@ -62,7 +62,7 @@ A token goes only to `msgraph.baseUrl`: a request with `auth` left on whose URL,
 
 - The wait is `Retry-After` (whole seconds or an HTTP date). Without it, or with any other value, the client backs off 1 s, 2 s, 4 s and so on.
 - A `DELETE` that Graph answered 503 or 504 may have worked. When it is sent again and Graph then answers 404, the item is gone: `send()` answers 204 with an empty body. A 404 in any other case is `GraphNotFound`.
-- A send that gets no answer (a timeout, a dropped connection) is not repeated, whatever the method.
+- A send that gets no whole answer (a timeout, a connection that cannot be made or breaks) is not repeated, whatever the method. It fails with `GraphError`, `graph_code` `timeout` or `connectionFailed`.
 - `msgraph.retry.maxAttempts` (default 3) counts the sends of one request; a 401 retry does not use one up.
 - A wait over `msgraph.retry.maxWaitMs` (default 60 s), or the last attempt, ends in `GraphThrottled`: 503 with `details: { retry_after_seconds }`. A route passes that on, so its own caller knows when to try again.
 
@@ -89,12 +89,15 @@ A second 401, or a refresh that the provider refuses, ends in `ConsentRequired`:
 | 403 | `GraphForbidden`, `details: { graph_code }` | 403 |
 | 404 | `GraphNotFound` | 404 |
 | 429, 503, 504 after the retries | `GraphThrottled`, `details: { retry_after_seconds }` | 503 |
-| a timeout | `GraphError`, `graph_code: 'timeout'`, `graph_status: 504` | 502 |
+| nothing within `msgraph.timeoutMs` | `GraphError`, `graph_code: 'timeout'`, `graph_status: 504` | 502 |
+| nothing, or half an answer: DNS or TLS failed, the connection was refused or broke | `GraphError`, `graph_code: 'connectionFailed'`, `graph_status: 502` | 502 |
 | a body that is not JSON, read with `json()` | `UnexpectedServerError` | 500 |
 | any other status from 400 | `GraphError`, `details: { graph_code, graph_status }` | 502 |
 | a body over `msgraph.files.maxBytes` | `GraphTooLarge`, `details: { max_bytes }` | 413 |
 
 `graph_code` is Graph's `error.code` when it is a plain word of up to 64 letters, digits, `_`, `.` or `-`, else `unknown`. Graph's `error.message`, and any body that is not JSON, never reach an error.
+
+`timeout` and `connectionFailed` come from the [transport](README.md#transport), and their `graph_status` is not an answer of Graph: after either one Graph may have done the work. The error of `fetch` is the `cause` of a `connectionFailed`, for a log; it never reaches the HTTP answer. A request that `fetch` refuses to send, for example for an invalid header, stays the `TypeError` it is.
 
 ## Size cap and timeout
 

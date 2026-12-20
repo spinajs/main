@@ -2,8 +2,8 @@ import { CodedHttpException } from '@spinajs/exceptions';
 
 /** Graph's own error text is never copied into an answer: it can name paths and people. */
 export class GraphError extends CodedHttpException<'graph_error', { graph_code: string; graph_status: number }> {
-  constructor(graphStatus: number, graphCode: string) {
-    super(502, 'graph_error', 'Microsoft Graph refused the request', { graph_code: graphCode, graph_status: graphStatus });
+  constructor(graphStatus: number, graphCode: string, cause?: unknown) {
+    super(502, 'graph_error', 'Microsoft Graph refused the request', { graph_code: graphCode, graph_status: graphStatus }, cause);
   }
 }
 
