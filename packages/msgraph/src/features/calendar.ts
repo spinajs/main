@@ -1,6 +1,7 @@
 import { InvalidArgument } from '@spinajs/exceptions';
 
 import type { GraphClient, GraphPage } from '../client.js';
+import { pageSize } from '../paging.js';
 import { GRAPH_SCOPES } from '../scopes.js';
 import { checkedAddresses, checkedBody } from './mail.js';
 import type { MailBody } from './mail.js';
@@ -61,7 +62,7 @@ export class GraphCalendar {
             method: 'GET',
             path: VIEW,
             scopes: GRAPH_SCOPES.calendarRead,
-            query: { startDateTime: start.toISOString(), endDateTime: end.toISOString(), ...(page.top ? { $top: String(Math.min(Math.max(Math.trunc(page.top), 1), 999)) } : {}) },
+            query: { startDateTime: start.toISOString(), endDateTime: end.toISOString(), ...(page.top ? { $top: pageSize(page.top) } : {}) },
           },
     );
     return { items: res.value, next: res['@odata.nextLink'] ?? null };
