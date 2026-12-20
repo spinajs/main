@@ -2,7 +2,7 @@ import * as chai from 'chai';
 import 'mocha';
 
 import { DecisionAudit } from '@spinajs/authz';
-import type { HostLog, Principal, Trace } from '@spinajs/authz';
+import type { AuthzLog, Principal, Trace } from '@spinajs/authz';
 import { renderTemplate } from '@spinajs/log-common';
 import { RecordingAudit, StaticModel, testHost } from '@spinajs/authz-testing';
 import { DI } from '@spinajs/di';
@@ -24,11 +24,11 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{1
 
 const alice: Principal = { type: 'user', id: 'alice', authenticated: true, source: 'test', attributes: {} };
 
-/** A HostLog that keeps its lines. */
+/** A log that keeps its lines. */
 const recordingLog = () => {
   const lines: { level: string; message: string }[] = [];
   const at = (level: string) => (fields: unknown, template?: unknown) => void lines.push({ level, message: typeof fields === 'string' ? fields : renderTemplate(template as string, fields as Record<string, unknown>) });
-  const log: HostLog = { error: at('error'), warn: at('warn'), info: at('info'), debug: at('debug') };
+  const log: Pick<AuthzLog, 'error' | 'warn' | 'info' | 'debug'> = { error: at('error'), warn: at('warn'), info: at('info'), debug: at('debug') };
   return { log, lines };
 };
 
