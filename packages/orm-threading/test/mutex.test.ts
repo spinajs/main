@@ -75,6 +75,7 @@ describe('orm-threading', function () {
   });
 
   afterEach(async () => {
+    sinon.restore();
     DI.clearCache();
   });
 
@@ -291,10 +292,12 @@ describe('orm-threading', function () {
       expect(Math.abs(now - Date.now())).to.be.lessThan(2000);
     });
 
-    it('Should fall back to the app clock for an unknown driver', async () => {
-      const now = await dbNowMs({ Options: { Driver: 'orm-driver-unknown' } } as any);
+    it('Should read the clock of the connection, whatever its driver is called', async () => {
+      const orm = await DI.resolve(Orm);
+      const driver = orm.Connections.get('sqlite')!;
+      sinon.stub(driver, 'clock').returns({ epochMillis: () => Promise.resolve(1234) } as unknown as ReturnType<typeof driver.clock>);
 
-      expect(Math.abs(now - Date.now())).to.be.lessThan(50);
+      expect(await dbNowMs(driver)).to.eq(1234);
     });
   });
   describe('default holder', () => {
