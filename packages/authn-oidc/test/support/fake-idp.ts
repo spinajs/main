@@ -85,6 +85,10 @@ export class FakeIdp extends OidcHttpClient {
   public readonly accessTokens = new Map<string, Readonly<Record<string, unknown>>>();
   /** More token endpoints served like tokenUrl (an Entra tenant's own /<tid>/oauth2/v2.0/token). */
   public readonly extraTokenUrls = new Set<string>();
+  /** Non-null: the code grant also answers a refresh token and this scope. */
+  public grantScope: string | null = null;
+  /** Live refresh tokens and the scope each grants; a refresh grant rotates them. */
+  public readonly refreshTokens = new Map<string, { scope: string }>();
 
   protected readonly routes = new Map<string, FakeHandler>();
   protected readonly gates = new Map<string, Promise<void>>();
@@ -312,6 +316,11 @@ export class FakeIdp extends OidcHttpClient {
     const answer: Record<string, unknown> = { access_token: accessToken, token_type: 'Bearer', expires_in: 300 };
     if (this.idTokens) {
       answer.id_token = await this.idToken(issued, accessToken);
+    }
+    if (this.grantScope !== null) {
+      const refresh = b64url(randomBytes(32));
+      this.refreshTokens.set(refresh, { scope: this.grantScope });
+      Object.assign(answer, { refresh_token: refresh, scope: this.grantScope });
     }
     return { status: 200, json: answer };
   }

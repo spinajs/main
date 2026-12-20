@@ -10,7 +10,7 @@ import { ActionHook } from '@spinajs/hooks';
 import type { ActionPattern, BeforeContext } from '@spinajs/hooks';
 
 import { OIDC_PRESET_IDS, OIDC_SIGNING_ALGORITHMS } from '../src/contracts.js';
-import type { OidcAppPath, OidcAuthorizationParams, OidcClaimPath, OidcClaimsMapping, OidcClientConfig, OidcConfig, OidcEndpoints, OidcEntraTenantId, OidcExternalSubject, OidcMappedClaims, OidcPreset, OidcPresetId, OidcProviderConfig, OidcProviderSource, OidcRateLimitSetting, OidcReservedParam, OidcSecretRef, OidcSigningAlgorithm, OidcStrategyName, OidcTenantIssuer, OidcTokenEndpointAuth } from '../src/contracts.js';
+import type { OidcAppPath, OidcAuthorizationParams, OidcClaimPath, OidcClaimsMapping, OidcClientConfig, OidcConfig, OidcEndpoints, OidcEntraTenantId, OidcExternalSubject, OidcMappedClaims, OidcOfflineStrategy, OidcPreset, OidcPresetId, OidcProviderConfig, OidcProviderSource, OidcRateLimitSetting, OidcReservedParam, OidcSecretRef, OidcSigningAlgorithm, OidcStrategyName, OidcTenantIssuer, OidcTokenEndpointAuth } from '../src/contracts.js';
 import * as contracts from '../src/contracts.js';
 import * as index from '../src/index.js';
 import type { OidcSigningKey } from '../src/index.js';
@@ -42,6 +42,7 @@ const INDEX_VALUES = [
   'ConfigOidcIssuerTenants', 'OidcIssuerTenants', 'TENANT_ISSUER_PLACEHOLDER', 'admitsTenantOf', 'configuredTenantsOf', 'isTenantId', 'tenantOfIssuer',
   'ENTRA_CONSUMER_TENANT', 'ENTRA_ORGANIZATIONS', 'ENTRA_ORGANIZATIONS_ISSUER', 'keyIssuerAllows', 'resolveDiscovery', 'resolveTenantIssuer',
   'AUTHN_OIDC_DIRECTORY_CONSENTED', 'ENTRA_ADMIN_CONSENT_ROLES', 'entraAdminConsentEndpoint', 'entraTenantEndpoint', 'isEntraDirectoryAdmin',
+  'CapturedTokenSet', 'OFFLINE_ACCESS', 'clientAuth', 'entraResourceOf', 'offlineScopeOf', 'optionalMembers',
 ].sort();
 
 const secret: OidcSecretRef = { secret: 'env://OIDC_CORP_SECRET' };
@@ -85,8 +86,8 @@ class GroupSync extends ActionHook<'authn.login.identified'> {
 
 describe('authn-oidc contracts', () => {
   describe('runtime', () => {
-    it('the contracts export only the preset ids and the signing algorithms as values, and the index re-exports them', () => {
-      expect(Object.keys(contracts).sort()).to.deep.eq(['OIDC_PRESET_IDS', 'OIDC_SIGNING_ALGORITHMS']);
+    it('the contracts export only the preset ids, the signing algorithms and the offline access helpers as values, and the index re-exports them', () => {
+      expect(Object.keys(contracts).sort()).to.deep.eq(['OFFLINE_ACCESS', 'OIDC_PRESET_IDS', 'OIDC_SIGNING_ALGORITHMS', 'offlineScopeOf']);
       expect(index.OIDC_PRESET_IDS).to.eq(OIDC_PRESET_IDS);
       // The package's runtime surface, pinned so an export cannot appear unnoticed.
       expect(Object.keys(index).sort()).to.deep.eq(INDEX_VALUES);
@@ -381,6 +382,7 @@ describe('authn-oidc contracts', () => {
           readonly authorizationParams?: OidcAuthorizationParams;
           readonly linking?: { readonly jit?: boolean; readonly byVerifiedEmail?: boolean };
           readonly logout?: { readonly storeIdToken?: boolean; readonly postLogoutRedirectUri?: string };
+          readonly access?: { readonly scopes: readonly string[]; readonly incrementalScopes?: readonly string[] };
         }
       >(true);
     });
@@ -400,12 +402,13 @@ describe('authn-oidc contracts', () => {
           readonly claims: OidcClaimsMapping;
           readonly tokenEndpointAuth: OidcTokenEndpointAuth;
           readonly subjectScope?: 'tid';
+          readonly offline: OidcOfflineStrategy;
         } & ({ readonly idToken: true; readonly issuer: string; readonly issuerAliases?: readonly string[]; readonly endpoints?: never } | { readonly idToken: false; readonly issuer?: never; readonly issuerAliases?: never; readonly endpoints: OidcEndpoints })
       >(true);
-      const google: OidcPreset = { id: 'google', idToken: true, issuer: 'https://accounts.google.com', issuerAliases: ['accounts.google.com'], scopes: ['openid'], claims: { subject: 'sub', email: 'email', emailVerified: 'email_verified', name: 'name', groups: null }, tokenEndpointAuth: 'client_secret_basic' };
+      const google: OidcPreset = { id: 'google', idToken: true, issuer: 'https://accounts.google.com', issuerAliases: ['accounts.google.com'], scopes: ['openid'], claims: { subject: 'sub', email: 'email', emailVerified: 'email_verified', name: 'name', groups: null }, tokenEndpointAuth: 'client_secret_basic', offline: 'access-type' };
       expect(google.issuerAliases).to.deep.eq(['accounts.google.com']);
       const claims: OidcClaimsMapping = { subject: 'sub', email: 'email', emailVerified: 'email_verified', name: 'name', groups: null };
-      const entra: OidcPreset = { id: 'entra', idToken: true, issuer: 'https://login.microsoftonline.com/{tenant}/v2.0', scopes: ['openid', 'email', 'profile'], claims, tokenEndpointAuth: 'client_secret_basic' };
+      const entra: OidcPreset = { id: 'entra', idToken: true, issuer: 'https://login.microsoftonline.com/{tenant}/v2.0', scopes: ['openid', 'email', 'profile'], claims, tokenEndpointAuth: 'client_secret_basic', offline: { scope: 'offline_access' } };
       const github: OidcPreset = {
         id: 'github',
         idToken: false,
@@ -413,11 +416,12 @@ describe('authn-oidc contracts', () => {
         scopes: ['read:user', 'user:email'],
         claims: { ...claims, subject: 'id', emailVerified: null },
         tokenEndpointAuth: 'client_secret_post',
+        offline: 'none',
       };
       // @ts-expect-error an ID-token preset names its issuer
-      const noIssuer: OidcPreset = { id: 'google', idToken: true, scopes: [], claims, tokenEndpointAuth: 'client_secret_basic' };
+      const noIssuer: OidcPreset = { id: 'google', idToken: true, scopes: [], claims, tokenEndpointAuth: 'client_secret_basic', offline: 'none' };
       // @ts-expect-error an OAuth2-only preset has no discovery, so it lists its endpoints
-      const noEndpoints: OidcPreset = { id: 'github', idToken: false, scopes: [], claims, tokenEndpointAuth: 'client_secret_post' };
+      const noEndpoints: OidcPreset = { id: 'github', idToken: false, scopes: [], claims, tokenEndpointAuth: 'client_secret_post', offline: 'none' };
       expect([entra, github, noIssuer, noEndpoints]).to.have.length(4);
     });
 

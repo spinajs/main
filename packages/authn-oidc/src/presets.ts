@@ -1,5 +1,6 @@
 import { InvalidArgument } from '@spinajs/exceptions';
 import { TENANT_ISSUER_PLACEHOLDER } from '@spinajs/authn/contracts';
+import { OFFLINE_ACCESS } from './contracts.js';
 import type { OidcClaimsMapping, OidcEndpoints, OidcPreset, OidcPresetId, OidcProviderSource, OidcTenantIssuer } from './contracts.js';
 import { deepFreeze } from './support.js';
 
@@ -27,6 +28,7 @@ export const OIDC_PRESETS: Readonly<Record<OidcPresetId, OidcPreset>> = deepFree
     scopes: OIDC_SCOPES,
     claims: { ...DEFAULT_CLAIMS, groups: null },
     tokenEndpointAuth: 'client_secret_basic',
+    offline: 'access-type',
   },
   entra: {
     id: 'entra',
@@ -37,6 +39,7 @@ export const OIDC_PRESETS: Readonly<Record<OidcPresetId, OidcPreset>> = deepFree
     claims: { ...DEFAULT_CLAIMS, subject: 'oid', emailVerified: null },
     subjectScope: 'tid',
     tokenEndpointAuth: 'client_secret_basic',
+    offline: OFFLINE_ACCESS,
   },
   keycloak: {
     id: 'keycloak',
@@ -45,6 +48,7 @@ export const OIDC_PRESETS: Readonly<Record<OidcPresetId, OidcPreset>> = deepFree
     scopes: OIDC_SCOPES,
     claims: DEFAULT_CLAIMS,
     tokenEndpointAuth: 'client_secret_basic',
+    offline: OFFLINE_ACCESS,
   },
   auth0: {
     id: 'auth0',
@@ -54,6 +58,7 @@ export const OIDC_PRESETS: Readonly<Record<OidcPresetId, OidcPreset>> = deepFree
     // Auth0 sends groups only through a namespaced custom claim the app names.
     claims: { ...DEFAULT_CLAIMS, groups: null },
     tokenEndpointAuth: 'client_secret_basic',
+    offline: OFFLINE_ACCESS,
   },
   okta: {
     id: 'okta',
@@ -62,6 +67,7 @@ export const OIDC_PRESETS: Readonly<Record<OidcPresetId, OidcPreset>> = deepFree
     scopes: OIDC_SCOPES,
     claims: DEFAULT_CLAIMS,
     tokenEndpointAuth: 'client_secret_basic',
+    offline: OFFLINE_ACCESS,
   },
   github: {
     id: 'github',
@@ -70,6 +76,7 @@ export const OIDC_PRESETS: Readonly<Record<OidcPresetId, OidcPreset>> = deepFree
     scopes: ['read:user', 'user:email'],
     claims: { subject: 'id', email: 'email', emailVerified: null, name: 'name', groups: null },
     tokenEndpointAuth: 'client_secret_post',
+    offline: 'none',
   },
 } satisfies Record<OidcPresetId, OidcPreset>);
 

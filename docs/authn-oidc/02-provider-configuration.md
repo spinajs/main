@@ -101,15 +101,25 @@ export default {
 };
 ```
 
+### `authn.oidc.providers.<name>`: access
+
+| Key | Type | Default | Allowed values | Meaning |
+| --- | --- | --- | --- | --- |
+| `…<name>.access.scopes` | string[] | none; required in an `access` block | unique RFC 6749 scope tokens, at most 30 | API scopes the app wants beyond login, such as `Files.ReadWrite`. A login asks for them, plus the preset's offline access (the scope `offline_access`, or Google's `access_type=offline`). |
+| `…<name>.access.incrementalScopes` | string[] | `[]` | unique RFC 6749 scope tokens, at most 30 | Scopes the app asks for later, through a consent of their own. A login never asks for them. |
+
+Without `access`, a login asks for no offline access and captures no token set. See [Provider tokens](16-provider-tokens.md) for the offline strategy of each preset and what the callback captures.
+
 ## Boot checks
 
 The schema refuses, when the configuration validates:
 
-- an unknown key under `authn.oidc`, under a provider, under `claims`, `clientSecret`, `linking` or `logout`;
+- an unknown key under `authn.oidc`, under a provider, under `claims`, `clientSecret`, `linking`, `logout` or `access`;
 - a provider name outside `^[a-z0-9_-]{1,59}$`;
 - a provider with neither `issuer` nor `preset`, a missing required preset key, or a source key of another preset;
 - an `entra` `tenant` that is neither a GUID nor `'organizations'`, a `tenants` entry that is not a GUID, a `tenants` list without `tenant: 'organizations'`, a `realm` or `authorizationServer` that is not one path segment, a `domain` or `host` that is not a host name;
 - an `authorizationParams` key from `OIDC_RESERVED_PARAMS`, a `scopes` entry that is not a scope token, an `algorithms` entry outside the list;
+- an `access` block without `scopes`, and an `access.scopes` or `access.incrementalScopes` list with an entry that is not a scope token, a duplicate or more than 30 entries;
 - a `redirects` path that is not app-relative.
 
 `buildOidcOptions()` refuses, when `OidcProviders` resolves:
@@ -119,7 +129,9 @@ The schema refuses, when the configuration validates:
 - a `claims.subject` whose last path segment is `email`, `upn`, `preferred_username`, `login` or `name` (any case);
 - a `clockSkewSeconds` that is not an integer from 0 to 300;
 - a `requiredClaims` number that is `NaN` or infinite;
-- an `entra` `tenant` that is the tenant of personal Microsoft accounts (`9188040d-6c67-4c5b-b112-36a304b66dad`): the preset signs in work or school accounts only.
+- an `entra` `tenant` that is the tenant of personal Microsoft accounts (`9188040d-6c67-4c5b-b112-36a304b66dad`): the preset signs in work or school accounts only;
+- an `access.scopes` that is not a list;
+- an `entra` provider whose `access` names scopes of more than one resource (a bare permission such as `Files.Read` is Microsoft Graph's): an Entra access token is for one resource.
 
 In development and test, `http` URLs pass both checks. An unset env counts as production.
 

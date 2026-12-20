@@ -32,6 +32,16 @@ export function entraAdminConsentEndpoint(authorization: string): string {
   return `${url.origin}/${ENTRA_ORGANIZATIONS}/v2.0/adminconsent`;
 }
 
+const GRAPH_RESOURCE = 'https://graph.microsoft.com';
+const NO_RESOURCE = new Set(['openid', 'profile', 'email', 'offline_access']);
+
+/** The resource an Entra scope belongs to: a bare permission is Microsoft Graph's, `<resource>/<permission>` names its own. */
+export function entraResourceOf(scope: string): string | null {
+  if (NO_RESOURCE.has(scope)) return null;
+  const cut = scope.lastIndexOf('/');
+  return cut < 0 ? GRAPH_RESOURCE : scope.slice(0, cut);
+}
+
 /**
  * A member of tenant `tid` (not a guest: Entra sets idp to the home issuer for one) whose ID token lists one of `roles` in
  * `wids`, which Entra sends only when the app manifest asks for directory roles.

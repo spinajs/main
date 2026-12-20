@@ -24,6 +24,16 @@ A preset fills in the issuer (or the fixed endpoints), the scopes, the claims ma
 
 The default mapping, used by a generic `issuer` provider and as the base of every OIDC preset: `subject: 'sub'`, `email: 'email'`, `emailVerified: 'email_verified'`, `name: 'name'`, `groups: 'groups'` (`DEFAULT_CLAIMS`).
 
+How each preset gets a refresh token (`OidcPreset.offline`), used only by a provider with an [`access` block](16-provider-tokens.md):
+
+| Preset | `offline` | What a login with `access` asks for |
+| --- | --- | --- |
+| `google` | `'access-type'` | `access_type=offline` and `include_granted_scopes=true` |
+| `entra`, `keycloak`, `auth0`, `okta` | `OFFLINE_ACCESS` (`{ scope: 'offline_access' }`) | the scope `offline_access` |
+| `github` | `'none'` | nothing more: GitHub OAuth app tokens do not expire |
+
+A generic `issuer` provider gets `OFFLINE_ACCESS`.
+
 GitHub endpoints:
 
 | Endpoint | `github.com` | GitHub Enterprise Server `host` |
