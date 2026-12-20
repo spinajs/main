@@ -51,6 +51,7 @@ Each of these runs its own checks, then its [action hook](04-action-hooks.md) (`
 | `getUser(identifier)` | The user through `userModel()`, `Metadata` populated; a `User` instance is returned as is. Rejects when not found. |
 | `getUserUnsafe(identifier)` | Same through `UserBase`: reads any row, no authz scoping. |
 | `getUsersByRole(roles)` | Users holding any of the roles as a live GLOBAL assignment (`AssignmentStore.holders`); subject sets not expanded, soft-deleted users excluded. Throws `AuthzConfigError` when no `AssignmentStore` is registered. |
+| `globalRoleHoldersQuery(driver, roles)` | A subquery of the uuids of the users holding any of the roles as a live GLOBAL assignment, for `whereIn('Uuid', ...)` or `whereNotIn('Uuid', ...)` inside a query, such as a nested `where` callback where no model scope applies. It reads `authz_assignment` on `driver`, so assignments kept on another connection are missed; `getUsersByRole()` asks the store instead. |
 | `setUserMeta(user, key, value)` / `setUserMeta(user, [{ key, value }])` | Runs `users.metadata.set`, writes metadata, refuses reserved keys and globs (also those a hook adds), emits `UserMetadataChange`. `Metadata` must be populated. |
 | `getUserMeta(user, key)` | The value; throws `MetadataNotPopulated` or `MetadataNotFound`. |
 | `sendUserEmail(user, template, model?, to?)` | Queues a lifecycle mail to the user's `Email`, or to `to`; see [Lifecycle mails](05-lifecycle-mails.md). |

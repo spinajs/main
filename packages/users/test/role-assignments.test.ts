@@ -14,7 +14,7 @@ import { AUTHZ_ASSIGNMENT_TABLE, subjectFromColumns, subjectKeyOf } from '@spina
 import { v4 as uuidv4 } from 'uuid';
 import { join, normalize, resolve } from 'path';
 
-import { User, rootAuthzAdmin } from '../src/index.js';
+import { User, globalRoleHoldersQuery, rootAuthzAdmin } from '../src/index.js';
 import { create, getUsersByRole } from '../src/actions.js';
 import { TestConfiguration } from './common.test.js';
 import { TEST_USER_UUID } from './migration/rbac.migration.js';
@@ -262,6 +262,20 @@ describe('roles as GLOBAL assignments (H13)', function () {
       await u.insert();
 
       expect(await u.globalRoles()).to.deep.eq([]);
+    });
+  });
+
+  describe('globalRoleHoldersQuery', () => {
+    it('selects the users holding a role at GLOBAL now', async () => {
+      const { User: holder } = await create({ Email: 'h@spinajs.pl', Login: 'holder', Password: 'passw0rd123' }, ['editor']);
+      const { User: expired } = await create({ Email: 'e@spinajs.pl', Login: 'expired', Password: 'passw0rd123' }, ['user']);
+      await insertAssignmentRow({ subject_type: 'user', subject_id: expired.Uuid, role: 'editor', scope_type: GLOBAL.type, expires_at: new Date(Date.now() - 60_000) });
+
+      const found = await User.query().whereIn('Uuid', globalRoleHoldersQuery(User.query().Driver, ['editor']));
+
+      const uuids = found.map((u) => u.Uuid);
+      expect(uuids).to.include(holder.Uuid);
+      expect(uuids).to.not.include(expired.Uuid);
     });
   });
 });

@@ -7,13 +7,12 @@ import { BaseController, BasePath, Body, Del, Get, Ok, Param, Patch, Post, Query
 import type { Request } from '@spinajs/http';
 import { InvalidArgument, ResourceDuplicated } from '@spinajs/exceptions';
 import { LikeLiteral, SortOrder, SqlOperator } from '@spinajs/orm';
-import type { ISelectQueryBuilder, RelationName } from '@spinajs/orm';
+import type { RelationName } from '@spinajs/orm';
 import { Filter, FilterableOperators, IColumnFilter, IFilterEntry, IFilterRequest, Include, isFilterGroup, PaginationDTO, Sort } from '@spinajs/orm-http';
-import { assertLoginNotReserved, assertUserUnique, create, deleteUser, roleList, updateUser, User, UserAlreadyExists, UserCreatedIncomplete, userModel, voidMailedSecrets } from '@spinajs/users';
-import { AuthzService, GLOBAL, ROLE_NAME_MAX_LENGTH, ROLE_NAME_PATTERN, SYSTEM } from '@spinajs/authz';
+import { assertLoginNotReserved, assertUserUnique, create, deleteUser, globalRoleHoldersQuery, roleList, updateUser, User, UserAlreadyExists, UserCreatedIncomplete, userModel, voidMailedSecrets } from '@spinajs/users';
+import { AuthzService, ROLE_NAME_MAX_LENGTH, ROLE_NAME_PATTERN, SYSTEM } from '@spinajs/authz';
 import type { AuthzCommand, Principal } from '@spinajs/authz';
 import { Access, CurrentPrincipal } from '@spinajs/authz-http';
-import { AUTHZ_ASSIGNMENT_TABLE } from '@spinajs/authz-rbac';
 import { Schema } from '@spinajs/validation';
 
 import { UsersRateLimit } from '../../../rate-limits.js';
@@ -189,22 +188,14 @@ const USER_FILTER: IColumnFilter<User>[] = [
     column: 'Role',
     operators: ['eq', 'neq', 'in-set', 'nin-set'],
     query: (operator: FilterableOperators, value: any) => {
-      const roles: unknown[] = Array.isArray(value) ? value : [value];
+      const given: unknown[] = Array.isArray(value) ? value : [value];
+      const roles = given.filter((r): r is string => typeof r === 'string' && r.trim() !== '');
       // `null` or '' would be searched as a role of that name, which nobody holds: `neq` then lists every user.
-      if (roles.length === 0 || roles.some((r) => typeof r !== 'string' || r.trim() === '')) {
+      if (roles.length === 0 || roles.length !== given.length) {
         throw new InvalidArgument(`Operator '${operator}' for column 'Role' takes one or more role names`, 'Role');
       }
 
-      const holders = userModel()
-        .query()
-        .Driver.select()
-        .from(AUTHZ_ASSIGNMENT_TABLE)
-        .columns(['subject_id'])
-        .where({ subject_type: 'user', subject_role: '', scope_type: GLOBAL.type, scope_id: '' })
-        .whereIn('role', roles)
-        .where(function () {
-          this.whereNull('expires_at').orWhere('expires_at', '>', new Date());
-        }) as unknown as ISelectQueryBuilder<unknown>;
+      const holders = globalRoleHoldersQuery(userModel().query().Driver, roles);
 
       return function () {
         if (operator === 'neq' || operator === 'nin-set') {
