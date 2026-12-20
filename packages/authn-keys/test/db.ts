@@ -36,7 +36,6 @@ let booted: Promise<Orm> | null = null;
 export function bootSqlite(): Promise<Orm> {
   booted ??= (async () => {
     void AuthnKeys_2026_10_02_00_00_00;
-    DI.setESMModuleSupport();
     DI.register(KeysDbConfiguration).as(Configuration);
     DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
     for (const b of await DI.resolve(Array.ofType(Bootstrapper))) {

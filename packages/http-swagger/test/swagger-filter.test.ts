@@ -23,7 +23,6 @@ describe('Swagger filter envelope from orm model descriptor', function () {
 
   before(async () => {
     DI.clearCache();
-    DI.setESMModuleSupport();
     DI.register(TestConfiguration).as(Configuration);
 
     const bootstrapper = DI.resolve(FsBootsrapper);

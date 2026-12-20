@@ -31,7 +31,6 @@ describe('DtoSchemaProvider', function () {
   before(() => {
     // NOTE: don't clearCache here — `@Schema` populates the '__schemas__' map in the
     // container cache at import time, and clearing it would wipe those registrations.
-    DI.setESMModuleSupport();
 
     provider = new DtoSchemaProvider();
     (provider as any).Validator = fakeValidator;

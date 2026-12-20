@@ -21,7 +21,6 @@ describe('Swagger @BasePath placeholders of an inherited controller (spec §11.1
 
   before(async () => {
     DI.clearCache();
-    DI.setESMModuleSupport();
     DI.register(TestConfiguration).as(Configuration);
 
     DI.resolve(FsBootsrapper).bootstrap();

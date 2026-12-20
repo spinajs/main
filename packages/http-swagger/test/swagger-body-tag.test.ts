@@ -16,7 +16,6 @@ describe('Swagger @body tag', function () {
 
   before(async () => {
     DI.clearCache();
-    DI.setESMModuleSupport();
     DI.register(TestConfiguration).as(Configuration);
 
     DI.resolve(FsBootsrapper).bootstrap();

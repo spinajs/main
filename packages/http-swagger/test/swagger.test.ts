@@ -15,7 +15,6 @@ describe('Swagger API', function () {
     try {
 
       DI.clearCache();
-      DI.setESMModuleSupport();
       DI.register(TestConfiguration).as(Configuration);
 
       const bootstrapper = DI.resolve(FsBootsrapper);

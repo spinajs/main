@@ -29,7 +29,6 @@ describe('Swagger: orm-http list parameters and response', function () {
 
   before(async () => {
     DI.clearCache();
-    DI.setESMModuleSupport();
     DI.register(TestConfiguration).as(Configuration);
 
     const bootstrapper = DI.resolve(FsBootsrapper);

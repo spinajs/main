@@ -70,7 +70,6 @@ describe('GET /.well-known/jwks.json', function () {
   const keys = [leakyKey('EdDSA', 'k1'), leakyKey('ES256', 'k2')];
 
   before(async () => {
-    DI.setESMModuleSupport();
     restoreHttpErrorMap();
 
     DI.unregister(JwksRouteConfiguration);

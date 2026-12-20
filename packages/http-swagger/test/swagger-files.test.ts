@@ -30,7 +30,6 @@ describe('Swagger file uploads and downloads', function () {
 
   before(async () => {
     DI.clearCache();
-    DI.setESMModuleSupport();
     DI.register(TestConfiguration).as(Configuration);
 
     const bootstrapper = DI.resolve(FsBootsrapper);

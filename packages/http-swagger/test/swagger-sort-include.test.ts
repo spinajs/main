@@ -14,7 +14,6 @@ describe('Swagger @Sort and @Include parameters', function () {
 
   before(async () => {
     DI.clearCache();
-    DI.setESMModuleSupport();
     DI.register(TestConfiguration).as(Configuration);
 
     const bootstrapper = DI.resolve(FsBootsrapper);
