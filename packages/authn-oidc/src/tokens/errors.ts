@@ -2,12 +2,15 @@ import { CodedHttpException } from '@spinajs/exceptions';
 
 import type { OidcGrantRefused } from '../token/refresh.js';
 
-/** AADSTS65001: the user or admin has not consented. */
-const CONSENT_CODES = new Set([65001]);
+/**
+ * Entra sends these under `invalid_grant` although the grant still lives: AADSTS65001 (no consent), AADSTS50076 (MFA
+ * step-up), AADSTS50079 (MFA registration required).
+ */
+const INTERACTION_CODES = new Set([65001, 50076, 50079]);
 
-/** The provider says the user must act in a browser (consent, MFA, conditional access). */
+/** The provider says the user must act in a browser (consent, MFA step-up); the stored grant is not revoked. */
 export function consentNeeded(err: OidcGrantRefused): boolean {
-  return err.error === 'interaction_required' || err.error === 'consent_required' || err.errorCodes.some((c) => CONSENT_CODES.has(c));
+  return err.error === 'interaction_required' || err.error === 'consent_required' || err.errorCodes.some((c) => INTERACTION_CODES.has(c));
 }
 
 export interface ConsentRequiredDetails {

@@ -182,15 +182,23 @@ import type { Principal } from '@spinajs/authn';
 import { ProviderTokens, principalIdentity } from '@spinajs/authn-oidc';
 import { DI } from '@spinajs/di';
 
+const FILES = 'https://graph.microsoft.com/v1.0/me/drive/root/children';
+
 export async function listFiles(principal: Principal): Promise<unknown> {
   const tokens = await DI.resolve(ProviderTokens);
   const identity = principalIdentity(principal);
-  const token = await tokens.accessToken(identity, 'm365', ['Files.ReadWrite'], { action: 'files.list' });
-  const res = await fetch('https://graph.microsoft.com/v1.0/me/drive/root/children', { headers: { authorization: `Bearer ${token.token}` } });
+  const call = async () => {
+    const token = await tokens.accessToken(identity, 'm365', ['Files.ReadWrite'], { action: 'files.list' });
+    return { token, res: await fetch(FILES, { headers: { authorization: `Bearer ${token.token}` } }) };
+  };
+  let { token, res } = await call();
   if (res.status === 401) {
-    // Consent or sessions were revoked at the provider: the next accessToken refreshes instead of answering this token.
+    // Consent or sessions were revoked at the provider: the next accessToken refreshes instead of answering this token,
+    // and a refused refresh throws ConsentRequired.
     await tokens.dropAccessToken(identity, 'm365', token);
+    ({ token, res } = await call());
   }
+  if (!res.ok) throw new Error(`Graph answered HTTP ${res.status}`);
   return res.json();
 }
 ```
@@ -198,7 +206,7 @@ export async function listFiles(principal: Principal): Promise<unknown> {
 | Member | What it does |
 | --- | --- |
 | `accessToken(identity, provider, scopes?, opts?)` | A `ProviderAccessToken` that covers `scopes` (default `access.scopes`). A scope outside `access.scopes` and `access.incrementalScopes` is an `InvalidArgument`. `opts.action` goes into the `use` event. |
-| `dropAccessToken(identity, provider, token)` | Forgets the stored access token `token` came from, so the next call refreshes. Nothing happens when the row changed since `token` was read. |
+| `dropAccessToken(identity, provider, token)` | Forgets the stored access token `token` came from, so the next call refreshes. Nothing happens when the row changed since `token` was read, or when `token` is of another provider. |
 | `remove(identity, provider?, reason, actor?)` | Deletes the rows (every provider without `provider`), audits `provider-token.remove` with `reason`, and answers how many went. |
 | `consentUrl(provider, scopes)` | `/auth/oidc/<provider>/consent?scopes=<scopes>`, absolute with `authn.http.publicOrigin`. |
 
@@ -221,12 +229,12 @@ Granted scopes are compared with `missingScopes`, so Entra's answer of `https://
 | --- | --- |
 | 200 | stores the set if the row still has the version it read; when another writer came first, it reads again and uses what is stored |
 | 200 with fewer scopes than asked | stores the set, then throws `ConsentRequired` naming the missing scopes |
-| `interaction_required`, `consent_required`, AADSTS65001 | throws `ConsentRequired`; the row stays as it was |
+| `interaction_required`, `consent_required`, and Entra's AADSTS65001 (no consent), AADSTS50076 (MFA step-up) and AADSTS50079 (MFA registration), which arrive as `invalid_grant` | throws `ConsentRequired`; the row stays as it was, with its refresh token, and nothing is revoked |
 | `invalid_grant`, row unchanged | revokes the row, audits `provider-token.revoke`, throws `ConsentRequired` |
 | `invalid_grant`, row changed meanwhile | revokes nothing, reads again and uses the newer row |
-| another `error`, a 5xx, a transport failure | throws `UnexpectedServerError`, naming a registered OAuth error code at most; the row stays |
+| another `error`, a 5xx, a transport failure | throws `UnexpectedServerError`, naming a registered OAuth error code at most and Entra's integer `error_codes`; the row stays |
 
-Entra's MFA step-up answers (AADSTS50076, AADSTS50079) arrive as `invalid_grant` and revoke the row like any dead refresh token. The user then grants access again once.
+`InvalidOption` from `accessToken` means the store cannot work: with `DbProviderTokenStore`, `authn.providerTokens.encryptionKey.secret` is not configured.
 
 ### ConsentRequired
 

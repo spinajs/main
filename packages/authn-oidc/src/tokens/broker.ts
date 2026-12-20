@@ -68,10 +68,11 @@ export class ProviderTokenBroker {
   /**
    * The resource answered 401 to `token` (consent or sessions revoked at the provider): forgets that access token, so
    * the next `accessToken` refreshes and a refused refresh becomes ConsentRequired. Nothing happens when the row has
-   * moved on since the token was read.
+   * moved on since the token was read, or when `token` is of another provider.
    */
   public async dropAccessToken(identity: IdentityRef, providerName: string, token: ProviderAccessToken): Promise<void> {
     const provider = this.providerOf(providerName);
+    if (token.provider !== providerName) return;
     if (token.version !== null) await this.d.store.dropAccessToken(identity, provider.name, token.version);
   }
 
@@ -178,8 +179,9 @@ export class ProviderTokenBroker {
         await this.d.audit.publishIn({ now: this.now() }, { type: 'provider-token.revoke', outcome: 'success', identity, reason: 'invalid_grant', data: { provider: provider.name } });
         throw this.consent(provider.name, wanted);
       }
-      // The refusal itself is not attached: its message carries the provider's text.
-      throw new UnexpectedServerError(`authn-oidc: the ${provider.name} token endpoint refused a refresh: ${REGISTERED_ERRORS.has(err.error) ? err.error : 'an unregistered error'}`);
+      // The refusal itself is not attached: its message carries the provider's text. Entra's integer codes carry none.
+      const codes = err.errorCodes.filter((c) => Number.isInteger(c));
+      throw new UnexpectedServerError(`authn-oidc: the ${provider.name} token endpoint refused a refresh: ${REGISTERED_ERRORS.has(err.error) ? err.error : 'an unregistered error'}${codes.length > 0 ? ` (codes ${codes.join(', ')})` : ''}`);
     }
   }
 

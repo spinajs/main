@@ -12,7 +12,7 @@ import { UnexpectedServerError } from '@spinajs/exceptions';
 import { OidcHttpClient } from '../src/http/client.js';
 import { AUTHN_OIDC_CONFIGURATION_SCHEMA } from '../src/options/schema.js';
 import { OidcProvider } from '../src/provider.js';
-import { ConsentRequired, ProviderTokenBroker, ProviderTokens, ProviderTokensRefused, principalIdentity } from '../src/tokens/index.js';
+import { ConsentRequired, ProviderAccessToken, ProviderTokenBroker, ProviderTokens, ProviderTokensRefused, principalIdentity } from '../src/tokens/index.js';
 import { readOidcOptions } from './support/oidc-config.js';
 import { FAKE_CLIENT_ID, FAKE_CLIENT_SECRET, FAKE_ISSUER, FakeIdp } from './support/fake-idp.js';
 
@@ -199,6 +199,13 @@ describe('authn-oidc: ProviderTokenBroker', () => {
     expect(rec.refreshToken).to.eq('rt-1');
   });
 
+  it('dropAccessToken of a token issued for another provider drops nothing', async () => {
+    const s = await setup();
+    const seeded = await s.seed();
+    await s.broker.dropAccessToken(ALICE, 'corp', new ProviderAccessToken('at-other', 'drive', [], null, seeded.version));
+    expect((await s.store.get(ALICE, 'corp'))!.accessToken).to.eq('at-1');
+  });
+
   it('dropAccessToken forgets the access token the resource refused, so the next call refreshes', async () => {
     const s = await setup();
     await s.seed();
@@ -235,7 +242,7 @@ describe('authn-oidc: ProviderTokenBroker', () => {
   });
 
   it('AADSTS65001 and interaction_required ask for consent and leave the record alone', async () => {
-    for (const body of [{ error: 'invalid_grant', error_codes: [65001] }, { error: 'interaction_required' }]) {
+    for (const body of [{ error: 'invalid_grant', error_codes: [65001] }, { error: 'invalid_grant', error_codes: [50076] }, { error: 'invalid_grant', error_codes: [50079] }, { error: 'interaction_required' }]) {
       const s = await setup();
       await s.seed({ accessToken: null, accessTokenExpiresAt: null });
       s.idp.refreshError = body;
@@ -243,6 +250,8 @@ describe('authn-oidc: ProviderTokenBroker', () => {
       const rec = (await s.store.get(ALICE, 'corp'))!;
       expect(rec.revokedAt).to.eq(null);
       expect(rec.refreshToken).to.eq('rt-1');
+      await s.audit.settled();
+      expect(s.events.ofType('provider-token.revoke')).to.have.length(0);
     }
   });
 
@@ -267,6 +276,15 @@ describe('authn-oidc: ProviderTokenBroker', () => {
       expect(inspect(err, { depth: 5 })).not.to.contain('tenant_says_no');
       expect((await s.store.get(ALICE, 'corp'))!.refreshToken).to.eq('rt-1');
     }
+  });
+
+  it('a refusal names the integer error codes of Entra, and no other member of the answer', async () => {
+    const s = await setup();
+    await s.seed({ accessToken: null, accessTokenExpiresAt: null });
+    s.idp.refreshError = { error: 'invalid_client', error_codes: [7000215, '7000216', 1.5, 'rt-1'] };
+    const err = await rejection(s.broker.accessToken(ALICE, 'corp'));
+    expect(err).to.be.instanceOf(UnexpectedServerError);
+    expect((err as Error).message).to.eq('authn-oidc: the corp token endpoint refused a refresh: invalid_client (codes 7000215)');
   });
 
   it('no record, or a revoked one, is ConsentRequired naming the wanted scopes', async () => {
@@ -371,14 +389,15 @@ describe('authn-oidc: ProviderTokens in a child container', function () {
   });
 
   /** OIDC, its store, links and audit live in the child only, as in an app that boots authn per child container. */
-  async function child(access: boolean, publicOrigin?: string) {
+  async function child(o: { access?: boolean; link?: boolean; provider?: string; publicOrigin?: string } = {}) {
+    const name = o.provider ?? 'corp';
     const store = new MemoryProviderTokenStore();
     const links = new MemoryLinkStore();
     const c = DI.RootContainer.child();
     opened.push(c);
     for (const schema of [AUTHN_CONFIGURATION_SCHEMA, AUTHN_OIDC_CONFIGURATION_SCHEMA]) c.register(schema).asValue('__configurationSchema__');
-    const corp = { issuer: FAKE_ISSUER, clientId: FAKE_CLIENT_ID, clientSecret: { secret: FAKE_CLIENT_SECRET }, ...(access ? { access: { scopes: ['Files.ReadWrite'] } } : {}) };
-    c.register(configurationOf({ authn: { linking: { jit: false, byVerifiedEmail: false }, oidc: { providers: { corp } }, ...(publicOrigin ? { http: { publicOrigin } } : {}) } })).as(Configuration);
+    const provider = { issuer: FAKE_ISSUER, clientId: FAKE_CLIENT_ID, clientSecret: { secret: FAKE_CLIENT_SECRET }, ...(o.access === false ? {} : { access: { scopes: ['Files.ReadWrite'] } }) };
+    c.register(configurationOf({ authn: { linking: { jit: false, byVerifiedEmail: false }, oidc: { providers: { [name]: provider } }, ...(o.publicOrigin ? { http: { publicOrigin: o.publicOrigin } } : {}) } })).as(Configuration);
     await c.resolve(Configuration);
     bind(c, IdentityStore, 'KitIdentityStore', new FakeIdentityStore());
     bind(c, IdentityLinkStore, 'KitIdentityLinkStore', links);
@@ -386,30 +405,38 @@ describe('authn-oidc: ProviderTokens in a child container', function () {
     bind(c, OidcHttpClient, 'KitIdp', new FakeIdp());
     bind(c, NonceStore, 'KitNonces', new MemoryNonceStore());
     bind(c, ProviderTokenStore, 'KitProviderTokens', store);
-    await links.link(ALICE, { provider: 'oidc:corp', subject: 'sub-1' });
-    return { c, store };
+    if (o.link !== false) await links.link(ALICE, { provider: `oidc:${name}`, subject: 'sub-1' });
+    const row = { identity: ALICE, provider: 'corp', subject: 'sub-1', accessToken: 'at-1', accessTokenExpiresAt: new Date(Date.now() + HOUR), refreshToken: 'rt-1', scopes: ['Files.ReadWrite'] };
+    return { c, store, seed: () => store.save(row) };
   }
 
   it('reads OidcProviders, the store and the links of the container that resolves it', async () => {
-    const a = await child(true);
-    const b = await child(true);
-    await a.store.save({ identity: ALICE, provider: 'corp', subject: 'sub-1', accessToken: 'at-a', accessTokenExpiresAt: new Date(Date.now() + HOUR), refreshToken: 'rt-a', scopes: ['Files.ReadWrite'] });
+    // a: linked, with a row. b: the same row, no link. d: no provider named corp.
+    const a = await child();
+    const b = await child({ link: false });
+    const d = await child({ provider: 'drive' });
+    await a.seed();
+    await b.seed();
+    await d.seed();
     const inA = await a.c.resolve(ProviderTokens);
     const inB = await b.c.resolve(ProviderTokens);
     expect(inA).not.to.eq(inB);
-    expect((await inA.accessToken(ALICE, 'corp')).token).to.eq('at-a');
+    expect((await inA.accessToken(ALICE, 'corp')).token).to.eq('at-1');
     const err = (await rejection(inB.accessToken(ALICE, 'corp'))) as ConsentRequired;
     expect(err).to.be.instanceOf(ConsentRequired);
     expect(err.consentUrl).to.eq('/auth/oidc/corp/consent?scopes=Files.ReadWrite');
+    expect(await b.store.get(ALICE, 'corp')).to.eq(null);
+    expect((await a.store.get(ALICE, 'corp'))!.accessToken).to.eq('at-1');
+    expect(((await rejection((await d.c.resolve(ProviderTokens)).accessToken(ALICE, 'corp'))) as Error).name).to.eq('InvalidArgument');
   });
 
   it('builds an absolute consent URL with authn.http.publicOrigin', async () => {
-    const { c } = await child(true, 'https://app.example.test');
+    const { c } = await child({ publicOrigin: 'https://app.example.test' });
     expect((await c.resolve(ProviderTokens)).consentUrl('corp', ['Files.ReadWrite', 'Sites.Read.All'])).to.eq('https://app.example.test/auth/oidc/corp/consent?scopes=Files.ReadWrite%20Sites.Read.All');
   });
 
   it('without a provider that has an access block, every token call is an InvalidOperation', async () => {
-    const { c } = await child(false);
+    const { c } = await child({ access: false });
     const tokens = await c.resolve(ProviderTokens);
     expect(((await rejection(tokens.accessToken(ALICE, 'corp'))) as Error).name).to.eq('InvalidOperation');
   });
