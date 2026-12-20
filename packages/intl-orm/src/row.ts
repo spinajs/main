@@ -1,0 +1,117 @@
+import { Injectable } from '@spinajs/di';
+import { InvalidOperation } from '@spinajs/exceptions';
+import { defaultLanguage, guessLanguage } from '@spinajs/intl';
+import { extendModel, extractModelDescriptor, InsertBehaviour, ModelHook, updateModelDescriptor } from '@spinajs/orm';
+import type { ModelBase, ModelBaseClass, ModelHookTarget, ModelMembers, ModelRowContext } from '@spinajs/orm';
+import { IntlResource } from './models/IntlResource.js';
+
+/** The interface a translatable model's rows take: `export interface Product extends TranslatableRow {}` above the class. */
+export interface TranslatableRow {
+  /** Loads this row's translations in `lang` (else the request's language) into its translated columns, and holds that language. */
+  translate(lang?: string): Promise<void>;
+  /** Holds `lang` without loading anything: the next `update()`, `archive()` or `save()` saves the translated columns in it. */
+  setLanguage(lang: string): void;
+  /** The language the row holds and saves into, set by `translate()` and `setLanguage()`. Not a column. */
+  TranslationLanguage?: string;
+}
+
+interface TranslationState extends TranslatableRow {
+  /** Set by the before-update hook, written and cleared by the after-update hook. */
+  PendingTranslations?: ReadonlyMap<string, unknown>;
+}
+
+const marked = (model: unknown): boolean => extractModelDescriptor(model)?.RowTranslation === true;
+
+export function isTranslatableRow(row: ModelBase): row is ModelBase & TranslationState {
+  return marked(row.constructor);
+}
+
+function stateOf(row: ModelBase): ModelBase & TranslationState {
+  if (!isTranslatableRow(row)) throw new InvalidOperation(`${row.constructor.name} is not marked @Translatable()`);
+  return row;
+}
+
+const TRANSLATE: ModelMembers = {
+  async onRow(this: ModelBase, lang?: string): Promise<void> {
+    const row = stateOf(this);
+    const selected = guessLanguage(lang);
+    const translations = await IntlResource.where({ ResourceId: row.PrimaryKeyValue, Resource: row.constructor.name, Lang: selected });
+    for (const t of translations) Reflect.set(row, t.Column, t.Value);
+    row.TranslationLanguage = selected;
+  },
+};
+
+const SET_LANGUAGE: ModelMembers = {
+  onRow(this: ModelBase, lang: string): void {
+    stateOf(this).TranslationLanguage = lang;
+  },
+};
+
+/** `@Translatable()` for a model of another package. Its members are not typed then. */
+export function registerTranslatable(model: ModelBaseClass): void {
+  updateModelDescriptor(model, (descriptor) => {
+    descriptor.RowTranslation = true;
+  });
+  extendModel(model, 'translate', TRANSLATE);
+  extendModel(model, 'setLanguage', SET_LANGUAGE);
+}
+
+/**
+ * Gives a model's rows `translate(lang?)` and `setLanguage(lang)`, and saves its `@Translate()` columns per language.
+ * The class declares the typing; the signature refuses one that does not.
+ */
+export function Translatable(): <M extends ModelBaseClass<ModelBase & TranslatableRow>>(target: M) => void {
+  return (target) => registerTranslatable(target);
+}
+
+/** The language an update of `row` saves translations in; undefined for the default language. */
+function writeLanguage(row: ModelBase & TranslationState): string | undefined {
+  const lang = guessLanguage(row.TranslationLanguage);
+  return lang && lang !== defaultLanguage() ? lang : undefined;
+}
+
+const translatedColumns = (row: ModelBase): string[] => [...new Set((row.ModelDescriptor?.Columns ?? []).filter((c) => c.Translate).map((c) => c.Name))];
+
+/** Saves the translated columns of a marked row to `intl_resources` when the row is written in a non-default language. */
+@Injectable(ModelHook, { when: (model: ModelHookTarget) => marked(model) })
+export class TranslationHook extends ModelHook {
+  // Last on both sides of the write: a before-update hook's edit of a translated column is saved as the translation.
+  public order = Number.MAX_SAFE_INTEGER;
+
+  public heldColumns(ctx: ModelRowContext): readonly string[] {
+    const row = ctx.instance;
+    return isTranslatableRow(row) && writeLanguage(row) !== undefined ? translatedColumns(row) : [];
+  }
+
+  public beforeUpdate(ctx: ModelRowContext): void {
+    const row = ctx.instance;
+    if (!isTranslatableRow(row)) return;
+    row.PendingTranslations = undefined;
+    const lang = writeLanguage(row);
+    if (lang === undefined) return;
+
+    row.TranslationLanguage = lang;
+    const columns = translatedColumns(row);
+    const defaulted = row.defaultedColumns();
+    // A model never loaded reports every column as changed: a translated column the caller never set (undefined, or
+    // still the constructor's default) has no translation to save, and writing it would put NULL over the stored one.
+    const saved =
+      row.Snapshot === null
+        ? columns.filter((c) => Reflect.get(row, c) !== undefined && !defaulted.includes(c))
+        : row
+            .changeSet()
+            .map((c) => c.Column)
+            .filter((c) => columns.includes(c));
+    row.PendingTranslations = new Map(saved.map((c): [string, unknown] => [c, Reflect.get(row, c)]));
+  }
+
+  public async afterUpdate(ctx: ModelRowContext): Promise<void> {
+    const row = ctx.instance;
+    if (!isTranslatableRow(row) || row.PendingTranslations === undefined) return;
+    const pending = row.PendingTranslations;
+    row.PendingTranslations = undefined;
+    for (const [column, value] of pending) {
+      await new IntlResource({ ResourceId: row.PrimaryKeyValue, Resource: row.constructor.name, Column: column, Lang: row.TranslationLanguage, Value: value }).insert(InsertBehaviour.InsertOrUpdate);
+    }
+  }
+}

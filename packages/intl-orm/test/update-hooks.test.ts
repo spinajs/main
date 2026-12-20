@@ -11,7 +11,7 @@ import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 
 import { TestConfiguration } from './common.js';
 import { IntlResource } from '../src/index.js';
-import { HookedArticle, StampedArticle, updateHookCalls, VersionedArticle } from './models/HookedArticle.js';
+import { HookedArticle, hookedTitle, StampedArticle, updateHookCalls, VersionedArticle } from './models/HookedArticle.js';
 import './migrations/Test_2022_06_28_01_13_00.js';
 import './migrations/UpdateHooks_2026_12_08_00_00_00.js';
 
@@ -33,7 +33,7 @@ async function translationsOf(resource: string, id: number) {
   return Object.fromEntries(rows.map((r) => [`${r.Lang}.${r.Column}`, r.Value]));
 }
 
-describe('Translatable.update() in a non-default language', function () {
+describe('update() of a @Translatable() model in a non-default language', function () {
   this.timeout(60 * 1000);
 
   before(() => {
@@ -45,6 +45,7 @@ describe('Translatable.update() in a non-default language', function () {
     await migrateTestDatabase();
     updateHookCalls.before = 0;
     updateHookCalls.after = 0;
+    hookedTitle.value = undefined;
   });
 
   afterEach(() => {
@@ -67,7 +68,7 @@ describe('Translatable.update() in a non-default language', function () {
     expect(article.IsDirty).to.eq(false);
   });
 
-  it('a translation-only update of a model without @UpdatedAt sends no UPDATE and runs no hook', async () => {
+  it('a translation-only update of a model without @UpdatedAt sends no UPDATE and runs the update hooks once', async () => {
     const article = await HookedArticle.where('Id', 1).first();
     article.setLanguage('en_GB');
     article.Title = 'title';
@@ -76,9 +77,36 @@ describe('Translatable.update() in a non-default language', function () {
     const updates = await updatesOf('hooked_article', async () => (result = await article.update()));
 
     expect(updates).to.deep.eq([]);
-    expect(updateHookCalls).to.deep.eq({ before: 0, after: 0 });
+    expect(updateHookCalls).to.deep.eq({ before: 1, after: 1 });
     expect(result).to.deep.eq({ RowsAffected: 1, LastInsertId: 0 });
     expect(await translationsOf('HookedArticle', 1)).to.deep.eq({ 'en_GB.Title': 'title' });
+  });
+
+  it("a before-update hook's edit of a translated column is saved as the translation", async () => {
+    const article = await HookedArticle.where('Id', 1).first();
+    article.setLanguage('en_GB');
+    article.Title = 'title';
+    hookedTitle.value = 'hooked';
+
+    await article.update();
+
+    expect(await translationsOf('HookedArticle', 1)).to.deep.eq({ 'en_GB.Title': 'hooked' });
+    expect((await HookedArticle.where('Id', 1).first()).Title).to.eq('tytul');
+  });
+
+  it('save() stores the translation and keeps the default text of the row', async () => {
+    const article = await HookedArticle.where('Id', 1).first();
+    article.setLanguage('en_GB');
+    article.Title = 'title';
+    article.Body = 'body';
+
+    await article.save();
+
+    const row = await HookedArticle.where('Id', 1).first();
+    expect(row.Title).to.eq('tytul');
+    expect(row.Body).to.eq('body');
+    expect(await translationsOf('HookedArticle', 1)).to.deep.eq({ 'en_GB.Title': 'title' });
+    expect(updateHookCalls).to.deep.eq({ before: 1, after: 1 });
   });
 
   it('a translation-only update of a model with @UpdatedAt writes UpdatedAt alone and runs the hook once', async () => {
