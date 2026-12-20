@@ -34,6 +34,8 @@ interface VerifyReport {
 
 interface Verdict {
   readonly trail: string;
+  /** Set for a connection other than the trail's own that holds the trail's table; its seals are a chain of their own. */
+  readonly connection?: string;
   readonly sealed: true;
   readonly verified: true;
   readonly tampered: boolean;
@@ -48,8 +50,9 @@ export type TrailIntegrity =
   | (Verdict & { readonly intact: number; readonly redacted: number; readonly unsealed: number; readonly keylessHead: boolean; readonly staleUnsealed: number; readonly unexplainedRedactions: number; readonly earlyPrunes: number; readonly report: VerifyReport });
 
 /**
- * Whether the audit log is whole: `verify()` of every sealed trail, run now over the whole chain, not only the window.
- * The chain spans every tenant, so with scope `current` only the verdicts are published, not the counts and the report.
+ * Whether the audit log is whole: `verifyEach()` of every sealed trail, run now over the whole chain of every connection
+ * that holds its table, not only the window; one verdict per trail and connection. The chain spans every tenant, so with
+ * scope `current` only the verdicts are published, not the counts and the report.
  */
 @Injectable(EvidenceSource)
 export class IntegritySource extends EvidenceSource {
@@ -67,6 +70,7 @@ export class IntegritySource extends EvidenceSource {
         rows.push({ trail: name, sealed: false });
         continue;
       }
+      let verified = 0;
       try {
         const report: VerifyReport = await trail.verify();
         const verdict: Verdict = { trail: name, sealed: true, verified: true, tampered: report.tampered !== undefined, complete: report.tampered === undefined && report.unverifiable === undefined };
@@ -76,8 +80,8 @@ export class IntegritySource extends EvidenceSource {
             : { ...verdict, intact: report.intact, redacted: report.redacted, unsealed: report.unsealed, keylessHead: report.keylessHead, staleUnsealed: report.staleUnsealed, unexplainedRedactions: report.unexplainedRedactions.length, earlyPrunes: report.earlyPrunes.length, report },
         );
       } catch (e) {
-        // No reader, a reader that cannot verify, or a store that is not registered.
-        if (!(e instanceof audit.AuditNotSupported || e instanceof audit.AuditConfigError)) throw e;
+        // No reader, a reader that cannot verify, or a store that is not registered. Any failure after a verdict fails the bundle.
+        if (verified > 0 || !(e instanceof audit.AuditNotSupported || e instanceof audit.AuditConfigError)) throw e;
         rows.push({ trail: name, sealed: true, verified: false, reason: e.message });
       }
     }

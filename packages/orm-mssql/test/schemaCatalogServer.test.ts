@@ -93,24 +93,24 @@ describe('mssql schemaExists() and tablesIn() (live server)', function () {
   });
 
   it('finds an existing schema', async () => {
-    expect(await driver().schemaExists(SCHEMA)).to.equal(true);
-    expect(await driver().schemaExists('dbo')).to.equal(true);
+    expect(await driver().schema().schemaExists(SCHEMA)).to.equal(true);
+    expect(await driver().schema().schemaExists('dbo')).to.equal(true);
   });
 
   it('does not find an unknown schema', async () => {
-    expect(await driver().schemaExists('no_such_schema')).to.equal(false);
+    expect(await driver().schema().schemaExists('no_such_schema')).to.equal(false);
   });
 
   it('lists the tables and views of a schema, without its indexes and sequences', async () => {
-    expect([...(await driver().tablesIn(SCHEMA))].sort()).to.deep.equal(['catalog_t', 'catalog_v']);
+    expect([...(await driver().schema().tablesIn(SCHEMA))].sort()).to.deep.equal(['catalog_t', 'catalog_v']);
   });
 
   it("lists the database user's default schema without a schema", async () => {
-    expect([...(await driver().tablesIn())]).to.deep.equal(['catalog_default_t']);
+    expect([...(await driver().schema().tablesIn())]).to.deep.equal(['catalog_default_t']);
   });
 
   it('lists nothing for an unknown schema', async () => {
-    expect((await driver().tablesIn('no_such_schema')).size).to.equal(0);
+    expect((await driver().schema().tablesIn('no_such_schema')).size).to.equal(0);
   });
 
   it('reads the tables in one statement', async () => {
@@ -123,7 +123,7 @@ describe('mssql schemaExists() and tablesIn() (live server)', function () {
     };
 
     try {
-      await connection.tablesIn(SCHEMA);
+      await connection.schema().tablesIn(SCHEMA);
     } finally {
       connection.executeOnDb = executeOnDb;
     }

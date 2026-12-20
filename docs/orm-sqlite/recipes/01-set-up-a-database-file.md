@@ -132,7 +132,7 @@ npx spinajs migrate-up
 
 ## Pitfalls
 
-- **The driver is not imported.** `Orm` throws `ORM connection driver orm-driver-sqlite not registerd`. Import `@spinajs/orm-sqlite` in the boot module.
+- **The driver is not imported.** `Orm` throws `ORM connection driver orm-driver-sqlite not registered`. Import `@spinajs/orm-sqlite` in the boot module.
 - **The directory is missing.** `connect()` rejects with `SQLITE_CANTOPEN`, wrapped in `OrmException('Failed to connect to database for connection main ...')`. Create it with `mkdirSync(dir, { recursive: true })` first.
 - **Foreign keys off.** Without `ForeignKeys: true`, `ON DELETE CASCADE` does nothing and orphan rows are accepted. Rows stored before you turned it on are not checked.
 - **Server keys.** `Host`, `Port`, `User`, `Password` and `Pool.Min` are ignored. `Database`, when set, prefixes every model query with that schema name, so leave it unset unless it is `main` or an attached database.

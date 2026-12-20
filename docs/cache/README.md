@@ -39,6 +39,11 @@ Options: `ttl` (milliseconds or `'5m'`, above 0), `swr`, `tags`. `cache.maxTtl` 
 and every `ttl` is then shortened by a random fraction of itself up to `cache.ttlJitter` (default 0.1, at most 0.5),
 so that entries written together do not all end together. `ttlJitter: 0` keeps every `ttl` as given.
 
+**Transactions.** The cache knows no ORM transaction. Called inside one, `wrap`, `get` and `lookup` can answer a
+value from before the transaction's own writes, and a miss there stores what the transaction sees, also rows a
+rollback then removes. Inside a transaction, read the database instead, as the query cache does
+([Reads, Transactions](../cache-orm/01-reads.md#transactions)).
+
 **Stale-while-revalidate.** Between `ttl` and `ttl + swr`, `wrap` returns the stale value at once and one refresh
 runs in the background; it reads the tag versions before it computes and stores under them. A failed refresh is
 logged with `op: 'refresh'` and keeps the stale value until the window ends; the next stale read starts another. An

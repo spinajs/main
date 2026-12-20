@@ -9,6 +9,10 @@ const _ipc = {
             return ipcRenderer.invoke("__spinajsIpcBridge:callOnOrmConnection", connection, ...args);
         },
 
+        callOnOrmSchema: (connection: string, ...args: unknown[]) => {
+            return ipcRenderer.invoke("__spinajsIpcBridge:callOnOrmSchema", connection, ...args);
+        },
+
         call: (method: string, service: string, ...args: any[]) => {
             return ipcRenderer.invoke("__spinajsIpcBridge:call", method, service, ...args);
         },

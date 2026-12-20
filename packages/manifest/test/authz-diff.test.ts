@@ -1,6 +1,6 @@
 import { expect } from 'chai';
 import 'mocha';
-import { diffAuthz, diffManifest, failsOn, renderMarkdown } from '../src/index.js';
+import { diffAuthz, diffManifest, failsOn, isOpenAccess, renderMarkdown } from '../src/index.js';
 import type { AuthzPermissionInput, AuthzSection, Manifest, ManifestDiff, PermissionChangeRow, PolicyRef } from '../src/index.js';
 import { manifestWith, src } from './support.js';
 
@@ -13,6 +13,30 @@ const entry = (kind: Entry['kind'], id: string, groups: PolicyRef[][]): Entry =>
 const command = (groups: PolicyRef[][]): Manifest => withAuthz({ entryPoints: [entry('socket-command', 'notes.add', groups)] });
 const route = (groups: PolicyRef[][]): Manifest => withAuthz({ entryPoints: [entry('route', 'GET /notes', groups)] });
 const summary = (base: Manifest, head: Manifest) => diffAuthz(base, head).map((c) => [c.kind, c.id, c.breaking, c.widening ?? false, c.detail]);
+
+describe('isOpenAccess', () => {
+  const open = (type: string): PolicyRef => ({ type });
+
+  it('is open with no group, or with one group of open declarations alone: groups are alternatives', () => {
+    expect(isOpenAccess([])).to.equal(true);
+    expect(isOpenAccess([[open('Public')]])).to.equal(true);
+    expect(isOpenAccess([[open('AllowAnonymous')]])).to.equal(true);
+    expect(isOpenAccess([[open('Public'), open('AllowAnonymous')]])).to.equal(true);
+    expect(isOpenAccess([...access('notes:read'), [open('AllowAnonymous')]])).to.equal(true);
+  });
+
+  it('is guarded when every group requires something, an open declaration beside a requirement included', () => {
+    expect(isOpenAccess(access('notes:read'))).to.equal(false);
+    expect(isOpenAccess([[open('Public'), ...access('notes:read')[0]]])).to.equal(false);
+    expect(isOpenAccess([...access('notes:read'), [open('RateLimit')]])).to.equal(false);
+    expect(isOpenAccess(access({ allowAnonymous: true }))).to.equal(false);
+  });
+
+  it('ignores an empty group, which the route builder drops', () => {
+    expect(isOpenAccess([[]])).to.equal(true);
+    expect(isOpenAccess([[], ...access('notes:read')])).to.equal(false);
+  });
+});
 
 describe('diffAuthz', () => {
   it('keeps the OR/AND structure of entry access and flags newly guarded entries as breaking', () => {

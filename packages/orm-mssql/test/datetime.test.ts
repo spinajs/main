@@ -6,11 +6,11 @@ import { DateTime } from 'luxon';
 
 import '@spinajs/log';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
-import { DI } from '@spinajs/di';
+import { DI, NewInstance } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { Connection, DateTime as DateTimeColumn, ICompilerOutput, IColumnDescriptor, Model, ModelBase, Orm, OrmDriver, Primary, _prepareColumnDesc } from '@spinajs/orm';
+import { Connection, DateTime as DateTimeColumn, ICompilerOutput, CatalogReader, IColumnDescriptor, Model, ModelBase, Orm, OrmDriver, Primary, _prepareColumnDesc } from '@spinajs/orm';
 
-import { MsSqlOrmDriver } from '../src/index.js';
+import { MsSqlCatalogReader, MsSqlOrmDriver } from '../src/index.js';
 import { mergeArrays } from './util.js';
 
 const expect = chai.expect;
@@ -32,12 +32,30 @@ class FakeMsSqlDriver extends MsSqlOrmDriver {
     return this;
   }
 
-  public async tableInfo(): Promise<IColumnDescriptor[]> {
+  public async tableInfo(_name?: string, _schema?: string): Promise<IColumnDescriptor[]> {
     return [_prepareColumnDesc({ Name: 'Id', Type: 'int', NativeType: 'int', PrimaryKey: true, AutoIncrement: true }), _prepareColumnDesc({ Name: 'At', Type: 'datetime2', NativeType: 'datetime2', Nullable: true })];
+  }
+
+  public resolve(): void {
+    super.resolve();
+    this.Container.register(FakeMsSqlCatalog).as(CatalogReader);
+  }
+}
+
+/** Answers schema().tableInfo() from the fake's own tableInfo(). */
+@NewInstance()
+class FakeMsSqlCatalog extends MsSqlCatalogReader<FakeMsSqlDriver> {
+  public tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
+    return this.driver.tableInfo(name, schema);
   }
 }
 
 class DatetimeConnectionConf extends FrameworkConfiguration {
+  // The tests are written against no package config; the file sources would load every installed @spinajs package's.
+  protected loadSources(): void {
+    this.Sources = [];
+  }
+
   public async resolve(): Promise<void> {
     await super.resolve();
 

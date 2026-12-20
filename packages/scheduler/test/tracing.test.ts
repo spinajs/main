@@ -126,7 +126,7 @@ describe('scheduler spans', () => {
   it('adds the attempt column in up and drops it in down', async () => {
     const driver = DI.get(Orm)?.Connections.get('sqlite');
     if (!driver) throw new Error('the sqlite connection is not booted');
-    const columns = async () => (await driver.tableInfo('__scheduler_run_attempt')).map((c) => c.Name);
+    const columns = async () => (await driver.schema().tableInfo('__scheduler_run_attempt')).map((c) => c.Name);
 
     expect(await columns()).to.include('TraceParent');
     await DI.resolve(Scheduler_2026_11_16_00_00_00).down(driver);

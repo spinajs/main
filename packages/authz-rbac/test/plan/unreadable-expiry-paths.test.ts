@@ -121,7 +121,7 @@ for (const { kind, low, high } of DIALECTS) {
         return vote.permitWhen === TRUE && vote.denyWhen === FALSE ? 'may edit' : 'may not edit';
       });
 
-    const row: PlanRow = { type: 'file', id: Wrapper.Text('id'), relation: () => undefined, ancestorTable: ANCESTOR, now: () => db.driver.now(), from: (table, alias) => db.driver.select<unknown>().from(table, alias) };
+    const row: PlanRow = { type: 'file', id: Wrapper.Text('id'), relation: () => undefined, ancestorTable: ANCESTOR, now: () => db.driver.clock().now(), from: (table, alias) => db.driver.select<unknown>().from(table, alias) };
     const each = (terms: readonly PlanTerm[], where: IWhereBuilder<unknown>) => {
       for (const t of terms) {
         where.orWhere(function () {

@@ -1451,7 +1451,7 @@ function _startInsertRows(rows: readonly object[], description: IModelDescriptor
  */
 async function _beforeStaticInsert(hooks: RowHooks | undefined, driver: OrmDriver): Promise<boolean> {
   if (hooks === undefined) return true;
-  if (hooks.transactional && driver.CurrentTransaction === undefined) return false;
+  if (hooks.transactional && driver.Transactions.Current === undefined) return false;
   await hooks.before();
   return true;
 }

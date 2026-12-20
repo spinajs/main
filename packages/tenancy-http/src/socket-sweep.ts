@@ -77,7 +77,13 @@ export class TenantSocketSweep extends AsyncService {
   private async afterChange(tenant: string | undefined): Promise<void> {
     const registry = await tenantRegistry(this.Container);
     registry.invalidate(tenant);
-    if (tenant === undefined) return this.sweep();
+    if (tenant === undefined) {
+      // A pass in flight may have read some tenants before this change: wait for it, then check every tenant again.
+      await this.sweeping?.catch(() => undefined);
+      // dispose() unsubscribes first: a change that waited across it starts no pass on a disposed hub.
+      if (this.stopListening === undefined) return;
+      return this.sweep();
+    }
     const sockets = this.socketsByTenant().get(tenant);
     if (sockets === undefined) return;
     const active = await registry.get(tenant).then(isActive, (error: unknown) => {

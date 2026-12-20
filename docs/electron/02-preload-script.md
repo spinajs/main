@@ -5,7 +5,7 @@ The preload script exposes `window.ipc.__spinaJsIpcBridge` to the renderer. Ever
 ## How it works
 
 1. Electron runs the script set in `webPreferences.preload` before the page loads.
-2. The script builds an object with three functions and calls `contextBridge.exposeInMainWorld('ipc', _ipc)`.
+2. The script builds an object with four functions and calls `contextBridge.exposeInMainWorld('ipc', _ipc)`.
 3. The page sees it as `window.ipc.__spinaJsIpcBridge`, typed by `IpcRenderer` and `IIpcRendererBridge` from the renderer entry.
 4. Each function forwards to one main-process channel, see [Main process IPC bridge](01-main-process-bridge.md#how-it-works):
 
@@ -14,6 +14,7 @@ The preload script exposes `window.ipc.__spinaJsIpcBridge` to the renderer. Ever
 | `call(method, service, resolveArgs, ...args)` | `ipcRenderer.invoke('__spinajsIpcBridge:call', ...)` | `Promise` of the method result. |
 | `callSync(method, service, ...args)` | `ipcRenderer.sendSync('__spinajsIpcBridge:callSync', ...)` | The method result. Throws when main answers with an `Error`. |
 | `callOnOrmConnection(connection, method, ...args)` | `ipcRenderer.invoke('__spinajsIpcBridge:callOnOrmConnection', ...)` | `Promise` of the driver method result. |
+| `callOnOrmSchema(connection, method, ...args)` | `ipcRenderer.invoke('__spinajsIpcBridge:callOnOrmSchema', ...)` | `Promise` of the result of `connection.schema()[method](...args)`: the renderer ORM bridge asks `schemaExists`, `tablesIn` and `tableInfo` through it. |
 
 ### The `window.ipc` contract
 
@@ -24,6 +25,7 @@ export interface IIpcRendererBridge {
   call<T>(method: string, service: string, resovleArgs: any[], ...args: any[]): Promise<T>;
   callSync<T>(method: string, service: string, ...args: any[]): T;
   callOnOrmConnection(connection: string, method: string, ...args: any[]): Promise<any>;
+  callOnOrmSchema<T>(connection: string, method: string, ...args: unknown[]): Promise<T>;
 }
 
 export interface IpcRenderer {
@@ -55,7 +57,7 @@ Write your own preload when you need to:
 
 The shipped file is not reachable through the package `exports` map, and it is an ES module with a `.js` extension. Electron loads an ES module preload only from a `.mjs` file in a non-sandboxed window (Electron 28 and later). Writing your own preload avoids both limits.
 
-A page with this preload can call only the listed services, methods and connections. Calls outside the list throw in the renderer and never reach the main process.
+A page with this preload can call only the listed services, methods and connections: it reads the columns of a table of the `default` connection (`driver.schema().tableInfo()`) and runs no raw statement. Calls outside the list throw in the renderer and never reach the main process.
 
 ```ts sample
 import { contextBridge, ipcRenderer } from 'electron';
@@ -69,6 +71,10 @@ const allowedServices: Record<string, readonly string[]> = {
 };
 
 const allowedOrmCalls: Record<string, readonly string[]> = {
+  default: [],
+};
+
+const allowedOrmSchemaCalls: Record<string, readonly string[]> = {
   default: ['tableInfo'],
 };
 
@@ -97,6 +103,11 @@ contextBridge.exposeInMainWorld('ipc', {
     callOnOrmConnection: (connection: string, method: string, ...args: unknown[]) => {
       assertAllowed(allowedOrmCalls, connection, method);
       return ipcRenderer.invoke('__spinajsIpcBridge:callOnOrmConnection', connection, method, ...args);
+    },
+
+    callOnOrmSchema: (connection: string, method: string, ...args: unknown[]) => {
+      assertAllowed(allowedOrmSchemaCalls, connection, method);
+      return ipcRenderer.invoke('__spinajsIpcBridge:callOnOrmSchema', connection, method, ...args);
     },
   },
 });
@@ -128,8 +139,8 @@ A sandboxed preload can import only `electron` and a few Node built-ins, so bund
 ## Important behaviour
 
 - **`contextIsolation` must be on.** `contextBridge.exposeInMainWorld()` throws when it is off, and `window.ipc` is then never set.
-- **The renderer never gets `ipcRenderer`.** Only the three functions cross the context bridge. A filter in the preload cannot be bypassed from page scripts.
-- **Sync errors are thrown, async errors reject.** `callSync` throws an `Error` it receives. `call` and `callOnOrmConnection` return the rejected `invoke()` promise, see [error shapes](01-main-process-bridge.md#important-behaviour).
+- **The renderer never gets `ipcRenderer`.** Only the four functions cross the context bridge. A filter in the preload cannot be bypassed from page scripts.
+- **Sync errors are thrown, async errors reject.** `callSync` throws an `Error` it receives. `call`, `callOnOrmConnection` and `callOnOrmSchema` return the rejected `invoke()` promise, see [error shapes](01-main-process-bridge.md#important-behaviour).
 - **Errors lose their class.** Errors crossing IPC arrive as plain `Error` objects; custom subclasses and extra fields do not survive.
 
 ## Best practices
@@ -145,7 +156,7 @@ A sandboxed preload can import only `electron` and a few Node built-ins, so bund
 contextBridge.exposeInMainWorld('ipcRenderer', ipcRenderer);
 
 // Do: expose only the bridge functions, filtered.
-contextBridge.exposeInMainWorld('ipc', { __spinaJsIpcBridge: { call, callSync, callOnOrmConnection } });
+contextBridge.exposeInMainWorld('ipc', { __spinaJsIpcBridge: { call, callSync, callOnOrmConnection, callOnOrmSchema } });
 ```
 
 ## Related

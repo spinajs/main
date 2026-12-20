@@ -4,7 +4,6 @@ import { ISOLATION_OPERATION_KINDS, tenantIsolation } from '@spinajs/testing-orm
 import type { IsolationOperationKind, TenantIsolationReport } from '@spinajs/testing-orm/tenancy';
 
 import { generateTenantRls, tenantRlsTables } from '../src/index.js';
-import { Folder, Invoice, InvoiceLine, InvoiceTag } from './support/models.js';
 import { ISOLATION_ORDER, bootMysql, bootPglite, bootPostgres, bootSqlite, isolationModels, isolationRows } from './support/isolation.js';
 import type { Booted } from './support/isolation.js';
 import { actingAs, bootPostgresRlsApp, bootRlsApp } from './support/rls-app.js';
@@ -12,9 +11,6 @@ import type { RlsApp } from './support/rls-app.js';
 import { RlsInvoice, RlsMemo, declareRlsModels } from './support/rls-models.js';
 import type { TestTenantModels } from './support/tenant-models.js';
 
-const TO_ONE_POPULATE = /^NotSupported: tenancy-orm: select on tenant table \S+ of \w+ populates the to-one relation /;
-// Folder.Children is a @Recursive() has-many: the recursive part is not filtered by tenant until v4-td-03f-recursive-tenant.
-const RECURSIVE_POPULATE = /^NotSupported: tenancy-orm: select on tenant table folder of Folder is a recursive query/;
 const TENANT_COLUMN_WRITE = /^InvalidOperation: tenancy-orm: update of \w+ writes the tenant column tenant_id; a row never changes its tenant$/;
 const RECURSIVE_BELONGS_TO = /^NotSupported: @Recursive\(\) is supported on a has-many relation only/;
 
@@ -24,10 +20,10 @@ const ALLOWED_REFUSALS: ReadonlyMap<IsolationOperationKind, readonly RegExp[]> =
   ['insert-foreign-tenant', [/^TenantMismatch: tenancy-orm: insert into /]],
   // Until v4-td-03c-row-mode-writes.
   ['upsert', [/^NotSupported: tenancy-orm: insert into /]],
-  // A populated to-one relation, until v4-td-03a-to-one-join-tenant; by design, Invoice.Tags through a junction whose
-  // tenant column Tag cannot show; and the test model Folder.Parent is a @Recursive() belongs-to, which the ORM refuses.
-  ['populate', [TO_ONE_POPULATE, RECURSIVE_POPULATE, /^NotSupported: tenancy-orm: select on invoice_tag goes through model Tag/, RECURSIVE_BELONGS_TO]],
-  ['populate-nested', [TO_ONE_POPULATE, RECURSIVE_POPULATE, RECURSIVE_BELONGS_TO]],
+  // By design, Invoice.Tags through a junction whose tenant column Tag cannot show; and the test model Folder.Parent is
+  // a @Recursive() belongs-to, which the ORM refuses.
+  ['populate', [/^NotSupported: tenancy-orm: select on invoice_tag goes through model Tag/, RECURSIVE_BELONGS_TO]],
+  ['populate-nested', [RECURSIVE_BELONGS_TO]],
   // By design (keepTenantColumn): a row never changes its tenant.
   ['update-tenant', [TENANT_COLUMN_WRITE]],
   ['model-less-update-tenant', [TENANT_COLUMN_WRITE]],
@@ -84,9 +80,9 @@ for (const [name, boot] of BOOTS) {
       expect([...report.refused.keys()]).to.include.members(['update-tenant', 'model-less-update-tenant']);
     });
 
-    it('no whereExist() in one tenant tells a related row of another apart, Tag left out until #1940', async () => {
+    it('no whereExist() in one tenant tells a related row of another apart', async () => {
       if (app === undefined) throw new Error('the suite did not boot');
-      const report = await tenantIsolation({ orm: app.orm, tenants: ['t1', 't2'], models: isolationModels([Invoice, InvoiceLine, InvoiceTag, Folder]), rows: isolationRows, operations: ['where-exist'], numRuns: RUNS, ...SEED });
+      const report = await tenantIsolation({ orm: app.orm, tenants: ['t1', 't2'], models: isolationModels(ISOLATION_ORDER), rows: isolationRows, operations: ['where-exist'], numRuns: RUNS, ...SEED });
       expectAllowed(report);
       expect([...report.ran.keys()]).to.deep.eq(['where-exist']);
     });
@@ -117,6 +113,7 @@ for (const [name, boot] of RLS_BOOTS) {
       rls = await boot(declareRlsModels);
       if (rls === undefined) return this.skip();
       const policies = generateTenantRls(
+        rls.driver,
         tenantRlsTables().filter((t) => t.connection === 'rls'),
         { bypassRole: rls.appRole },
       );

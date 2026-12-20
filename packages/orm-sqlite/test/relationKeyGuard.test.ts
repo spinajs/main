@@ -191,7 +191,7 @@ describe('sqlite: the belongs-to key check runs as the first middleware of a mod
     }
     expect(BEFORE).to.deep.eq([]);
     expect(await rowsOf('uow_order_item')).to.have.length(1);
-    expect(sqlite().CurrentTransaction).to.eq(undefined);
+    expect(sqlite().Transactions.Current).to.eq(undefined);
   });
 
   it('an owner keyed after the statement was built is still refused: the statement carries no key', async () => {

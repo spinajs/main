@@ -1,5 +1,23 @@
-import { Builder, IColumnDescriptor, ISupportedFeature, ITransactionContext, ITransactionOptions, Orm, OrmDriver, OrmMigrationGuard, QueryContext } from '@spinajs/orm';
-import { Injectable } from '@spinajs/di';
+import { Builder, IColumnDescriptor, ISupportedFeature, ITransactionContext, ITransactionOptions, Orm, OrmDriver, OrmMigrationGuard, QueryContext, SchemaQueryBuilder } from '@spinajs/orm';
+import { Container, Inject, Injectable, NewInstance } from '@spinajs/di';
+
+/** The renderer has no connection: the schema questions it can ask go to the main process. */
+@NewInstance()
+@Inject(Container)
+export class RendererSchemaQueryBuilder extends SchemaQueryBuilder {
+  public schemaExists(name: string): Promise<boolean> {
+    return window.ipc.__spinaJsIpcBridge.callOnOrmSchema<boolean>(this.driver.Options.Name, 'schemaExists', name);
+  }
+
+  // IPC copies a Set with the structured clone algorithm
+  public tablesIn(name?: string): Promise<ReadonlySet<string>> {
+    return window.ipc.__spinaJsIpcBridge.callOnOrmSchema<ReadonlySet<string>>(this.driver.Options.Name, 'tablesIn', name);
+  }
+
+  public tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
+    return window.ipc.__spinaJsIpcBridge.callOnOrmSchema<IColumnDescriptor[]>(this.driver.Options.Name, 'tableInfo', name, schema);
+  }
+}
 
 export class RendererOrmDriverBridge extends OrmDriver {
   public supportedFeatures(): ISupportedFeature {
@@ -24,15 +42,10 @@ export class RendererOrmDriverBridge extends OrmDriver {
   disconnect(): Promise<OrmDriver> {
     return Promise.resolve(this as OrmDriver);
   }
-  tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
-    return window.ipc.__spinaJsIpcBridge.callOnOrmConnection(this.Options.Name, 'tableInfo', name, schema);
-  }
-  schemaExists(schema: string): Promise<boolean> {
-    return window.ipc.__spinaJsIpcBridge.callOnOrmConnection(this.Options.Name, 'schemaExists', schema);
-  }
-  // IPC copies a Set with the structured clone algorithm
-  tablesIn(schema?: string): Promise<ReadonlySet<string>> {
-    return window.ipc.__spinaJsIpcBridge.callOnOrmConnection(this.Options.Name, 'tablesIn', schema);
+
+  public resolve(): void {
+    super.resolve();
+    this.Container.register(RendererSchemaQueryBuilder).as(SchemaQueryBuilder);
   }
 
   // Transactions cannot be driven from the renderer: this bridge forwards one statement at a

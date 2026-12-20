@@ -33,6 +33,10 @@
       "types": "./lib/sessions.d.ts",
       "import": "./lib/sessions.js"
     },
+    "./tokens": {
+      "types": "./lib/tokens.d.ts",
+      "import": "./lib/tokens.js"
+    },
     "./idempotency": {
       "types": "./lib/idempotency.d.ts",
       "import": "./lib/idempotency.js"
@@ -81,6 +85,7 @@
     "@spinajs/util": "3.0.23"
   },
   "peerDependencies": {
+    "@spinajs/authn": "3.0.23",
     "@spinajs/authn-session": "3.0.23",
     "@spinajs/cli": "3.0.23",
     "@spinajs/fs": "3.0.23",
@@ -90,6 +95,9 @@
     "@spinajs/idempotency": "3.0.23"
   },
   "peerDependenciesMeta": {
+    "@spinajs/authn": {
+      "optional": true
+    },
     "@spinajs/authn-session": {
       "optional": true
     },
@@ -113,6 +121,7 @@
     }
   },
   "devDependencies": {
+    "@spinajs/authn": "3.0.23",
     "@spinajs/authn-session": "3.0.23",
     "@spinajs/fs": "3.0.23",
     "@spinajs/authz": "3.0.23",

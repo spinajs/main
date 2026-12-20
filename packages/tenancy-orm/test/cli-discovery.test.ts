@@ -83,7 +83,7 @@ describe('tenancy-orm cli discovery', function () {
     expect(existsSync(dir)).to.eq(true);
     const stdout = execFileSync(process.execPath, ['--input-type=module', '-e', FIRST_EXPORTS, dir], { cwd: PKG_ROOT, encoding: 'utf8' });
     const commands = JSON.parse(stdout.trim().split('\n').pop() ?? '{}') as Record<string, string | null>;
-    expect(Object.values(commands).map((n) => n?.split(' ')[0])).to.have.members(['tenant:create', 'tenant:delete', 'tenant:export', 'tenant:list', 'tenant:migrate', 'tenant:resume', 'tenant:rls', 'tenant:suspend']);
+    expect(Object.values(commands).map((n) => n?.split(' ')[0])).to.have.members(['tenant:create', 'tenant:delete', 'tenant:export', 'tenant:list', 'tenant:migrate', 'tenant:migrate-resolve', 'tenant:resume', 'tenant:rls', 'tenant:suspend']);
   });
 
   /** Runs the command in a process of its own over the PGlite database `data`, and returns the file it wrote to `out`. */
@@ -103,7 +103,7 @@ describe('tenancy-orm cli discovery', function () {
     try {
       const { stdout, file } = runCli(out, ':memory:');
       expect(stdout).to.include(`wrote ${file}`).and.include('cli_invoice: restrictive policy on tenant_id, bypass role app');
-      expect(readFileSync(file, 'utf8')).to.include('@Migration("pg")').and.include('ALTER TABLE \\"cli_invoice\\" FORCE ROW LEVEL SECURITY');
+      expect(readFileSync(file, 'utf8')).to.include('@Migration("pg")').and.include('ALTER TABLE \\"cli_invoice\\" ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY');
     } finally {
       rmSync(out, { recursive: true, force: true });
     }

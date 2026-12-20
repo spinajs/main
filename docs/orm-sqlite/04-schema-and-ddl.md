@@ -51,7 +51,7 @@ The driver container resolves these converters for model columns, `where()` valu
 - The fixed width keeps text order equal to time order, so `orderBy('CreatedAt')` and `where('CreatedAt', '>', date)` compare instants correctly, whatever the process time zone.
 - `Date` and `DateTime` bindings of raw SQL (`executeOnDb()`, `RawQuery` bindings) are converted the same way by `SqlDriver.toDriverParams()`.
 - `toJSON()` writes datetimes as ISO 8601 in UTC and booleans as `true` / `false`.
-- Text written by hand in another format (`2026-10-19 12:00:00`) still reads back, but compares as text against the stored ISO form. Write instants through the converter or `driver.now()`.
+- Text written by hand in another format (`2026-10-19 12:00:00`) still reads back, but compares as text against the stored ISO form. Write instants through the converter or `driver.clock().now()`.
 - A `DATETIME`, `TIMESTAMP` or `DATE` column whose property has no `@DateTime()` gets no converter. SQLite then stores any text, number, `Infinity` or `[object Object]` it is given, and reads it back as stored; see [A datetime column without `@DateTime()`](../orm/04-converters-and-hydration.md#a-datetime-column-without-datetime).
 
 The converters themselves are described in [Value converters and default values](../orm-sql/05-value-converters-and-defaults.md).
@@ -73,7 +73,7 @@ Emitted in this order, each only when set: `UNSIGNED`, `COLLATE '<x>'`, `NOT NUL
 | `.default().value('draft')` | `DEFAULT 'draft'` (trimmed, `'` doubled: `value("it's")` gives `DEFAULT 'it''s'`) |
 | `.default().value(0)` | `DEFAULT 0` |
 | `.default().date()` | `DEFAULT ((strftime('%Y-%m-%d', 'now')))`: the UTC date |
-| `.default().dateTime()` | `DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`: UTC ISO-8601 with milliseconds, the same text the datetime converter writes and `driver.now()` returns |
+| `.default().dateTime()` | `DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`: UTC ISO-8601 with milliseconds, the same text the datetime converter writes and `driver.clock().now()` returns |
 | `.default().raw(RawQuery.create('...'))` | `DEFAULT (...)`; the raw query's bindings are ignored |
 
 `.default()` returns the `DefaultValueBuilder`, and its methods return the base `ColumnQueryBuilder`: chain `default()` last.
@@ -104,8 +104,21 @@ SQLite has no `ALTER COLUMN`. `SqliteOrmDriver.execute()` runs an `alterTable()`
 3. With `PRAGMA foreign_keys` on, it throws `NotSupported` when another table has a foreign key to this one: dropping the table would delete or reject the referencing rows. See [Change a referenced table](#change-a-referenced-table-with-foreign-keys-enforced).
 4. Each modified column's definition is replaced by the compiled `ColumnQueryCompiler` body plus the clauses of the old definition the builder does not restate: `PRIMARY KEY` unless `primaryKey()`, `UNIQUE` unless `unique()`, `COLLATE` unless `collation()`, `CHECK` unless the new body has one, and every `REFERENCES`. A column the table lacks throws `OrmException`; a generated column throws `NotSupported`.
 5. It creates `<table>__rebuild` with the new definitions and the old table constraints, copies every row with `INSERT INTO ... SELECT`, drops the old table, renames the new one, and re-creates the table's indexes and triggers from their stored SQL.
+6. When the rename fails because a view, or a trigger of another table, names the table, the transaction (a savepoint inside a caller's transaction) rolls back and the table is as it was. The driver then throws `NotSupported` naming those views and triggers, with SQLite's error as its cause: drop them first and create them again after. When none names the table, SQLite's own error is thrown unchanged. Nothing is refused up front, so a view that holds the table name only inside a string literal never blocks a rebuild.
+
+Steps 2 to 6 are `driver.rebuildTable(table, transform)`, public: `transform` receives the definitions of the `CREATE TABLE` body and returns the new ones.
 
 Type, nullability and default come from the builder alone, as with MySQL's `MODIFY`: restate `notNull()` and `default()` or they are dropped. Compiled on its own (`builder.toDB()`), a modify throws `NotSupported`, because no single statement expresses the rebuild.
+
+### Drop a unique key
+
+`alterTable(table, (t) => t.dropUnique(columns))` drops every unique key over exactly `columns`, in that order ([schema builder](../orm/09-schema-builder.md#drop-a-unique-key-the-database-named)); `SqliteTableKeyOperations` reads `PRAGMA index_list`, in one transaction:
+
+- An index of origin `c` (`CREATE UNIQUE INDEX`) is dropped with `DROP INDEX`.
+- An index of origin `u` (a column `UNIQUE` or a table `UNIQUE (...)`) has no index SQLite lets you drop: the table is rebuilt without the clause, as `.modify()` rebuilds it, with the same refusals.
+- A partial index (`partial = 1`) and the primary key never match. With no match it throws `OrmException` and changes nothing.
+
+On a table another table references, with `PRAGMA foreign_keys` on, run it inside `driver.Transactions.schemaChange()`; see [Change a referenced table](#change-a-referenced-table-with-foreign-keys-enforced).
 
 ### Other DDL
 
@@ -113,7 +126,7 @@ Type, nullability and default come from the builder alone, as with MySQL's `MODI
 | --- | --- | --- | --- |
 | `driver.truncate(t)`, `Model.truncate()` | `TruncateTableQueryCompiler` | `SqliteTruncateTableQueryCompiler` | `DELETE FROM t`; the `AUTOINCREMENT` counter is **not** reset |
 | `schema().tableExists(t, schema?)` | `TableExistsCompiler` | `SqliteTableExistsCompiler` | `SELECT name FROM sqlite_master WHERE type='table' AND name=? LIMIT 1`; with `schema`, `` FROM `<schema>`.sqlite_master ``, and a `schema` that is not attached answers `false` |
-| `driver.lockTableShared(t)` | none, a driver method | `SqliteOrmDriver.lockTableShared()` | `DELETE FROM t WHERE 0` inside the transaction: takes the database's `RESERVED` lock; see [Shared table lock](../orm/08-transactions.md#shared-table-lock) |
+| `driver.Transactions.lockTableShared(t)` | none, a `Transactions` method | `SqliteTransactions.lockTableShared()` | `DELETE FROM t WHERE 0` inside the transaction: takes the database's `RESERVED` lock; see [Shared table lock](../orm/08-transactions.md#shared-table-lock) |
 | `schema().createView(v, cb)` | `CreateViewCompiler` | `SqliteCreateViewCompiler` | `CREATE [TEMP] VIEW [IF NOT EXISTS] ...`; `orReplace()`, `algorithm()`, `security()`, `checkOption()` throw `MethodNotImplemented` |
 | `schema().createDatabase(d)` | `CreateDatabaseCompiler` | `SqliteCreateDatabaseQueryCompiler` | throws `NotSupported('sqlite does not support CREATE DATABASE, ...')` |
 | `schema().dropDatabase(d)` | `DropDatabaseCompiler` | `SqliteDropDatabaseQueryCompiler` | throws `NotSupported('sqlite does not support DROP DATABASE, delete the database file instead')` |
@@ -123,7 +136,7 @@ Type, nullability and default come from the builder alone, as with MySQL's `MODI
 
 `tableIndexes()` reads `PRAGMA index_list`/`index_info`. An `INTEGER PRIMARY KEY` is the rowid and has no index of its own, so it is reported as an index named `PRIMARY`. An expression part is left out of the index's columns and marks it `inexact`. `tableForeignKeys()` reads `PRAGMA foreign_key_list`; sqlite keeps no constraint names, so they are reported as `fk_<table>_<id>`.
 
-A schema is an attached database here. `schemaExists(schema)` is true for `temp` and a name `pragma_database_list` lists, ignoring case (`SqliteSchemaExistsCompiler`). `tablesIn(schema?)` reads the tables, views and virtual tables of that database from `pragma_table_list`, without the internal `sqlite_` tables (`SqliteTablesInCompiler`, one statement); it reads `main` when no schema is given and is empty for a database that is not attached. `pragma_table_list` needs SQLite 3.37; the bundled `sqlite3` 5.1.7 ships 3.44.2.
+A schema is an attached database here. `driver.schema().schemaExists(schema)` is true for `temp` and a name `pragma_database_list` lists, ignoring case (`SqliteSchemaExistsCompiler`). `tablesIn(schema?)` reads the tables, views and virtual tables of that database from `pragma_table_list`, without the internal `sqlite_` tables (`SqliteTablesInCompiler`, one statement); it reads `main` when no schema is given and is empty for a database that is not attached. `pragma_table_list` needs SQLite 3.37; the bundled `sqlite3` 5.1.7 ships 3.44.2.
 
 ## Configuration
 
@@ -131,7 +144,7 @@ A schema is an attached database here. `schemaExists(schema)` is true for `temp`
 
 ## Schema
 
-The driver creates no tables. It reads SQLite's catalogue: `sqlite_master` for `tableExists()`, and `PRAGMA table_info`, `index_list`, `index_info`, `foreign_key_list` for `tableInfo()` (see [Connection and driver](01-connection.md#table-reflection)).
+The driver creates no tables. It reads SQLite's catalogue: `sqlite_master` for `tableExists()`, and `PRAGMA table_info`, `index_list`, `index_info`, `foreign_key_list` for `schema().tableInfo()`, `tableIndexes()` and `tableForeignKeys()` (see [Connection and driver](01-connection.md#table-reflection)).
 
 ## Services and extension points
 
@@ -143,6 +156,7 @@ All registered by `SqliteOrmDriver.resolve()` in the connection's child containe
 | `ADD COLUMN` body | `SqliteAddColumnCompiler` (class token), new instance; resolved by `SqliteAlterColumnQueryCompiler._columnDefinition()` | `SqliteAddColumnCompiler` (exported) | | Register a subclass `.as(SqliteAddColumnCompiler)`. |
 | Column alteration | `AlterColumnQueryCompiler`, new instance | `SqliteAlterColumnQueryCompiler` (exported) | `SqlAlterColumnQueryCompiler` | Subclass; override `_add()`, `_rename()`, `_columnDefinition()`; return `null` to emit nothing. `_modify()` throws `NotSupported` and is reached only by compiling a modify on its own. |
 | Column modify | `SqliteOrmDriver.execute()`, protected `modifyByRebuild(builder)` | table rebuild | | Override `modifyByRebuild()` in a driver subclass. |
+| Unique keys | `TableKeyOperations`, new instance, resolved with `[driver]` by `alterTable()` with a `dropUnique()` | `SqliteTableKeyOperations` (exported) | | Subclass; register it `.as(TableKeyOperations)`. |
 | Index | `IndexQueryCompiler`, new instance | `SqliteIndexQueryCompiler` (exported) | `SqlIndexQueryCompiler` (`DROP INDEX ... ON t`) | Subclass; override `compile()` or `_drop()`. |
 | Table alteration | `AlterTableQueryCompiler`, new instance | `SqlAlterTableQueryCompiler` from `@spinajs/orm-sql` | | Subclass `SqlAlterTableQueryCompiler`. |
 | `CREATE TABLE` | `TableQueryCompiler`, new instance | `SqliteTableQueryCompiler` (exported) | `SqlTableQueryCompiler` | Subclass; override `compile()`, `_columns()`, `_foreignKeys()`, `_primaryKeys()`, `_table()`. |
@@ -495,36 +509,36 @@ A subclass that sends the pragma after `super.connect()` keeps working, but leav
 
 ### Change a referenced table with foreign keys enforced
 
-`.modify()` refuses a table another table references while the pragma is on. Switch it off around the change, outside any transaction, and check the keys before switching it back on:
+`.modify()` and an `alterTable()` with `dropUnique()` refuse a table another table references while the pragma is on. Run the change in `connection.Transactions.schemaChange()`, outside any transaction:
 
 ```ts sample
-import { Migration, OrmMigration, QueryContext } from '@spinajs/orm';
-import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
+import { Migration, OrmDriver, OrmMigration } from '@spinajs/orm';
 
 @Migration('main')
 export class CustomersWidenName_2026_11_14_10_00_00 extends OrmMigration {
   // the pragma is ignored inside a transaction; needed under Mode PerMigration or PerRun
   public transaction = false;
 
-  public async up(connection: SqliteOrmDriver): Promise<void> {
-    await connection.executeOnDb('PRAGMA foreign_keys = OFF', [], QueryContext.Schema);
-    try {
+  public async up(connection: OrmDriver): Promise<void> {
+    await connection.Transactions.schemaChange(async () => {
       await connection.schema().alterTable('customers', (table) => {
         table.string('Name', 200).notNull().modify();
       });
-
-      const violations = (await connection.executeOnDb('PRAGMA foreign_key_check', [], QueryContext.Select)) as unknown[];
-      if (violations.length > 0) {
-        throw new Error('customers rebuild left rows with broken foreign keys');
-      }
-    } finally {
-      await connection.executeOnDb('PRAGMA foreign_keys = ON', [], QueryContext.Schema);
-    }
+    });
   }
 
   public async down(): Promise<void> {}
 }
 ```
+
+`Transactions.schemaChange(run)` on SQLite (`SqliteTransactions`):
+
+- Outside a transaction, with the pragma on, it runs `run` through `SqliteOrmDriver.transactionWithoutForeignKeys()`. The pragma goes off right before `BEGIN` and back on before the connection takes its next statement, both within the transaction's own turn: no other transaction or statement on the connection runs with foreign keys off. If the pragma still reads on after the OFF (the connection's one handle is inside a transaction another caller opened), it throws `NotSupported` and `run` never starts.
+- It checks `PRAGMA foreign_key_check` before the commit. A row left without its parent throws `OrmException` naming the first rows, and the transaction rolls back. The pragma is back on afterwards, whatever `run` did.
+- Inside a transaction it throws `NotSupported` while the pragma is on, and runs `run` as a savepoint while it is off.
+- On a connection that does not enforce foreign keys it is a plain transaction, and the pragma stays off.
+
+On the other engines it is a plain `transaction(run)`, so the same migration runs everywhere. The hand-written form, `PRAGMA foreign_keys = OFF`, the change, `PRAGMA foreign_key_check` and `PRAGMA foreign_keys = ON` from a migration with `transaction = false`, still works, but without that guarantee: a transaction or a statement queued on the connection between the OFF and the ON runs with foreign keys off, and its orphan rows commit after your check.
 
 ## Related
 

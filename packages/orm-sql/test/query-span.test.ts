@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import { SpanKind, SpanStatusCode } from '@opentelemetry/api';
 import { DI } from '@spinajs/di';
 import { Builder, executedStatements, fingerprint, QueryBuilder, QueryContext, setStatementRecording } from '@spinajs/orm';
-import type { IColumnDescriptor, ICompilerOutput, ISupportedFeature, ITransactionContext, OrmDriver } from '@spinajs/orm';
+import type { ICompilerOutput, ISupportedFeature, ITransactionContext, OrmDriver } from '@spinajs/orm';
 import { withSpan } from '@spinajs/tracing';
 import { resetTracing, useInMemorySpans } from '@spinajs/tracing/testing';
 import type { InMemorySpans } from '@spinajs/tracing/testing';
@@ -28,9 +28,6 @@ class EchoDriver extends SqlDriver {
   }
   public supportedFeatures(): ISupportedFeature {
     return { events: false, insertReturning: false };
-  }
-  public tableInfo(): Promise<IColumnDescriptor[]> {
-    return Promise.resolve([]);
   }
   protected _begin(): Promise<ITransactionContext> {
     return Promise.resolve({ depth: 0 });

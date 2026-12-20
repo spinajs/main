@@ -25,7 +25,7 @@ export class OrderOwner extends DataSubjectResolver {
 }
 ```
 
-`@spinajs/privacy/audit` registers a resolver built from the `@DataSubject` and `@PersonalData` marks of the models; write your own only for events no model describes.
+`@spinajs/privacy/audit` registers a resolver built from the `@DataSubject` and `@PersonalData` marks of the models, and forgets the person on every trail when they are erased ([Privacy: audit trail](../privacy/08-audit.md)); write your own only for events no model describes.
 
 What a resolver must know:
 
@@ -103,7 +103,7 @@ An `omit`, `mask` or `hash` given on one `record()` call is not known to the tra
 
 `verify` accepts a data-subject erasure record as the explanation of the payloads it blanked ([Integrity and verification](07-integrity-and-verification.md#erasure-records)).
 
-The migration `AuditEventDataSubject_2026_12_15_00_00_00` adds the index `audit_event_data_subject (data_subject, seq)` to the default `audit_event` table. A trail table of your own, the `history` trail's `orm_history` included, needs the same index next to the `AuditTrailTableMigration` subclass that creates it:
+The migration `AuditEventDataSubject_2026_12_15_00_00_00` adds the index `audit_event_data_subject (data_subject, seq)` to the default `audit_event` table. A trail table of your own, the `history` trail's `orm_history` included, needs the same index next to the `AuditTrailTableMigration` subclass that creates it (an archive gets it from `AuditArchiveTableMigration`, see [Shipping](06-shipping.md#reading-an-archive)):
 
 ```ts sample
 import { AuditDataSubjectIndexMigration } from '@spinajs/audit-orm';

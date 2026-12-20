@@ -62,7 +62,7 @@ Every operation runs on one of the models, with keys of A's rows and of B's rows
 model: the first that is not the key, the tenant column, a foreign key (its own belongs-to key, or one a has-many
 or junction of another listed model names on it), a soft-delete, archive or version column, nor
 part of a unique index, ignored, virtual or an aggregate. The unique indexes are read from the database where the driver
-can (`driver.tableIndexes()`), else from the columns' unique flag. Its value is taken from a row of the table that holds a non-null value no
+can (`driver.schema().tableIndexes()`, where the driver's `tableIndexes` flag is set), else from the columns' unique flag. Its value is taken from a row of the table that holds a non-null value no
 targeted row of B holds, so no generator per column type is needed and a leaking update always changes B's row; with
 no such column or value the update is skipped. An insert copies a row of A whose foreign keys (its belongs-to keys and
 the keys a has-many of another listed model names on it) are empty or name rows of A that still exist: a copied key

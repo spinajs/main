@@ -129,7 +129,7 @@ export class AncestorObserver extends WriteObserver {
     const work = this.workOf(statement);
     if (!work) return;
     const { query } = statement;
-    if (work.transactional && query.Driver.CurrentTransaction === undefined) {
+    if (work.transactional && query.Driver.Transactions.Current === undefined) {
       throw new AuthzConfigError(`authz-orm: a ${work.kind} of ${nameOf(work.model)} (resource '${work.entry.type}') must run in a transaction so authz_resource_ancestor changes with it, and none could be opened on connection ${JSON.stringify(query.Driver.Options.Name)}`);
     }
     requireConnection(AncestorRecord, query.Driver, `authz-orm: a ${work.kind} of ${nameOf(work.model)} (resource '${work.entry.type}')`);
@@ -211,7 +211,7 @@ export class AncestorObserver extends WriteObserver {
     await lockRows(driver, keys, 'update');
     await lockRows(driver, parents, 'share');
     // Outside a transaction a lock ends with its statement: the observer then locks again.
-    if (driver.CurrentTransaction === undefined) return;
+    if (driver.Transactions.Current === undefined) return;
     for (const k of keys) work.held.exclusive.add(resourceKey(k));
     for (const k of parents) work.held.shared.add(resourceKey(k));
     await lockChain(driver, [...parents, ...(work.upsert ? keys : [])], work.held);

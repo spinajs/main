@@ -1,7 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import '@spinajs/log';
-import { ERASURE } from '@spinajs/audit';
+import { AuditNotSupported, AuditWriteFailed, ERASURE } from '@spinajs/audit';
 import { MemoryAuditStore } from '@spinajs/audit/testing';
 import { DecisionLogReader } from '@spinajs/authz';
 import { DI } from '@spinajs/di';
@@ -11,7 +11,7 @@ import type { TestApp } from '@spinajs/testing';
 
 import { DeletionsSource, DenialsSource, IntegritySource, PersonalReadsSource, SecuritySource, collectEvidence } from '../src/index.js';
 import type { EvidenceOptions } from '../src/index.js';
-import { MemoryDecisionLog, REPORT, REPORTS, decision, event, inTenant, seed } from './fixtures/logs.js';
+import { MemoryDecisionLog, REPORT, REPORTS, SPREAD_ORDERS, decision, event, inTenant, seed } from './fixtures/logs.js';
 import { manifestWith } from './fixtures/manifest.js';
 import { auditModule, eachPage, notInstalled } from '../src/sections/trails.js';
 
@@ -26,6 +26,7 @@ const TRAILS = {
   security: { store: 'ScopedAuditStore' },
   sealed: { store: 'ScopedAuditStore', integrity: 'sealed' },
   stopped: { store: 'ScopedAuditStore', integrity: 'sealed' },
+  spread: { store: 'ScopedAuditStore', integrity: 'sealed' },
   orphan: { store: 'NoSuchStore', integrity: 'sealed' },
   unverifiable: { store: 'MemoryAuditStore', integrity: 'sealed' },
   logged: { store: 'LogAuditStore' },
@@ -102,6 +103,37 @@ describe('activity evidence sections', function () {
     ]);
   });
 
+  it('reads every connection that holds a trail table: events and erasure records written elsewhere are counted, and their refs name the connection', async () => {
+    // Written elsewhere first, so at the same time the other connection's seq is the lower one.
+    await seedElsewhere('default', [
+      event({ kind: 'read', action: 'patient.read', subject: { type: 'patients', id: '2' }, at: new Date('2026-11-14T10:00:00Z') }),
+      event({ kind: 'read', action: 'patient.read', subject: { type: 'patients', id: '3' } }),
+      event({ kind: 'data', action: 'delete', subject: { type: 'orders', id: '7' } }),
+      event({ ...ERASURE, subject: { type: 'orders', id: '7' }, data: { redacted: 3 } }),
+    ]);
+    await seed('default', [
+      event({ kind: 'read', action: 'patient.read', subject: { type: 'patients', id: '1' } }),
+      event({ ...ERASURE, subject: { type: 'orders', id: '8' }, data: { redacted: 1 }, at: new Date('2026-11-16T10:00:00Z') }),
+    ]);
+
+    const reads = (await new PersonalReadsSource().collect(manifest, window, all))!.data;
+    expect(reads.total).to.equal(3);
+    expect(reads.first.map((e) => [e.subject?.id, e.connection])).to.deep.equal([
+      ['2', ELSEWHERE],
+      ['1', undefined],
+      ['3', ELSEWHERE],
+    ]);
+    expect(reads.first[1]).to.not.have.property('connection');
+
+    const deletions = (await new DeletionsSource().collect(manifest, window, all))!.data;
+    expect(deletions.deletes).to.deep.equal([{ subjectType: 'orders', count: 1 }]);
+    // The own connection is walked first; the list is by time, so the earlier erasure written elsewhere leads.
+    expect(deletions.subjectErasures.map((e) => [e.trail, e.connection, e.subjectType, e.redacted])).to.deep.equal([
+      ['default', ELSEWHERE, 'orders', 3],
+      ['default', undefined, 'orders', 1],
+    ]);
+  });
+
   it('optional @spinajs/audit: only a missing @spinajs/audit itself means not installed', () => {
     const missing = (message: string) => Object.assign(new Error(message), { code: 'ERR_MODULE_NOT_FOUND' });
     expect(notInstalled(missing("Cannot find package '@spinajs/audit' imported from /app/node_modules/@spinajs/compliance/lib/sections/trails.js"))).to.equal(true);
@@ -135,6 +167,39 @@ describe('activity evidence sections', function () {
     expect(orphan && 'reason' in orphan ? orphan.reason : '').to.contain('no AuditStore is registered');
     expect(data.find((r) => r.trail === 'default')).to.deep.equal({ trail: 'default', sealed: false });
     expect((await collectEvidence(manifest, window)).sections.map((s) => s.id)).to.include('integrity');
+  });
+
+  it('integrity: verifies a sealed trail on every connection that holds its table, one row per connection', async () => {
+    const rows = (await new IntegritySource().collect(manifest, window, all))!.data.filter((r) => r.trail === 'spread');
+
+    expect(rows).to.have.length(2);
+    expect(rows[0]).to.deep.include({ trail: 'spread', verified: true, tampered: false }).and.not.have.property('connection');
+    expect(rows[1]).to.deep.include({ trail: 'spread', connection: 'orders', sealed: true, verified: true, tampered: true, complete: false, intact: 1, report: SPREAD_ORDERS });
+    const current = await inTenant('acme', () => new IntegritySource().collect(manifest, window, { scope: 'current' }));
+    expect(current!.data.filter((r) => r.trail === 'spread')[1]).to.deep.equal({ trail: 'spread', connection: 'orders', sealed: true, verified: true, tampered: true, complete: false });
+  });
+
+  it('integrity: a trail whose walk fails before or after its first verdict fails the bundle', async () => {
+    for (const [trail, error, message] of [
+      ['cut', AuditNotSupported, 'audit: connection orders cannot be verified'],
+      ['walled', AuditWriteFailed, 'could not look for table audit_walled on connection "orders"'],
+    ] as const) {
+      await app?.dispose();
+      app = await createTestApp({ bootstrap: false, config: { audit: { trails: { ...TRAILS, [trail]: { store: 'ScopedAuditStore', integrity: 'sealed' } } } } });
+      const failure: unknown = await new IntegritySource().collect(manifest, window, all).then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      expect(failure).to.be.instanceOf(error).and.have.property('message').that.contains(message);
+    }
+  });
+
+  it('integrity: a trail whose reader verifies no connection is reported not verified', async () => {
+    await app?.dispose();
+    app = await createTestApp({ bootstrap: false, config: { audit: { trails: { ...TRAILS, hollow: { store: 'ScopedAuditStore', integrity: 'sealed' } } } } });
+    const rows = (await new IntegritySource().collect(manifest, window, all))!.data.filter((r) => r.trail === 'hollow');
+
+    expect(rows).to.deep.equal([{ trail: 'hollow', sealed: true, verified: false, reason: 'audit: the reader of trail "hollow" verified no connection' }]);
   });
 
   it('denials: the decision log summary and the first denied records; no reader omits the section with a note', async () => {
@@ -176,5 +241,15 @@ describe('activity evidence sections', function () {
       (e: unknown) => e,
     );
     expect(denials instanceof Error ? denials.message : '').to.contain('section denials could not read its log').and.contain('--all-tenants <reason>');
+
+    // Each trail section asks for every scope itself: collectEvidence above already fails on the denials section.
+    for (const source of [new PersonalReadsSource(), new DeletionsSource(), new SecuritySource()]) {
+      const failed = await inTenant('acme', (): Promise<unknown> => source.collect(manifest, window, all)).then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      expect(failed, source.id).to.be.instanceOf(InvalidOperation);
+      expect(failed instanceof Error ? failed.message : '', source.id).to.contain(`section ${source.id} could not read its log`).and.contain('--all-tenants <reason>');
+    }
   });
 });

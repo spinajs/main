@@ -26,7 +26,7 @@ Full documentation: [`docs/configuration-http`](../../docs/configuration-http/RE
 | ------ | ---------------------- | ---------------------- | ----------------------------------------------- |
 | GET    | `/configuration`       | `configuration:read`   | List all entries (optional `?group=` filter)    |
 | GET    | `/configuration/:slug` | `configuration:read`   | Get a single entry by slug                      |
-| PATCH  | `/configuration/:slug` | `configuration:update` | Update an entry's `Value` (+ `Default`/`Watch`) |
+| PATCH  | `/configuration/:slug` | `configuration:update` | Update an entry's `Value` (+ `Default`/`Watch`, which also need `configuration:manage`) |
 
 Every route is guarded by `@Access` (`@spinajs/authz-http`): 401 without a principal, 403 without the
 permission. The checks are type-level. Row limits come from the ORM: the package registers `DbConfig` as the
@@ -64,8 +64,12 @@ updates of that entry fail with a 500 and the error is logged.
 The [`@spinajs/validation`](../validation) options apply to the incoming
 value: with `useDefaults` the schema's defaults are written into object /
 array values before they are stored (so they are fixed at write time),
-`coerceTypes` coerces values, and with `removeAdditional` unknown properties
-are stripped instead of rejected.
+and with `removeAdditional` unknown properties are stripped instead of rejected.
+The validator never converts a value: it must already have the entry's JSON
+type (a JSON number for `number`), otherwise the update answers 400, whatever
+`coerceTypes` says. A `boolean` entry also takes the strings `"true"` and
+`"false"` (the form a `GET` returns), `"1"` and `"0"`; the stored form is
+`"true"` or `"false"`.
 
 ## File uploads
 
@@ -103,8 +107,9 @@ already exists on the provider is refused.
 
 ## Permissions
 
-The package declares `configuration:read` and `configuration:update` (both with field sets) and the
-role `admin.configuration`, which holds both. It is not assignable; `admin` extends it. No other role
+The package declares `configuration:read` and `configuration:update` (both with field sets),
+`configuration:manage` (needed to change `Default` or `Watch`) and the role `admin.configuration`, which
+holds all three. It is not assignable; `admin` extends it. No other role
 gets access, because values can hold secrets.
 
 All routes use `fields: 'filter'`: a grant with `fields.read` hides the other fields (for example

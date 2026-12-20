@@ -1,9 +1,13 @@
 import { Container, Inject, NewInstance } from '@spinajs/di';
+import { NotSupported } from '@spinajs/exceptions';
 import { QueryMethod } from '../../enums.js';
-import { RawSchemaQueryCompiler } from '../../interfaces.js';
-import type { ICompilerOutput } from '../../interfaces.js';
+import { RawSchemaQueryCompiler, SchemaExistsCompiler, TablesInCompiler } from '../../interfaces.js';
+import type { ICompilerOutput, IColumnDescriptor } from '../../interfaces.js';
+import type { LiveForeignKey, LiveIndex } from '../../introspection.js';
+import { CatalogReader } from '../../catalog-reader.js';
 import type { OrmDriver } from '../../driver.js';
 import type { SchemaTouch } from '../../schema-touches.js';
+import type { ISchemaDrop } from '../../schema-operations.js';
 import { RawQuery } from '../raw.js';
 import { QueryBuilder } from '../base.js';
 import { TableQueryBuilder, CloneTableQueryBuilder, AlterTableQueryBuilder, DropTableQueryBuilder, TableExistsQueryBuilder } from './table.js';
@@ -12,6 +16,8 @@ import { CreatePolicyQueryBuilder, DropPolicyQueryBuilder } from './policy.js';
 import { RowSecurityQueryBuilder } from './row-security.js';
 import { CreateDatabaseQueryBuilder, DropDatabaseQueryBuilder } from './database.js';
 import { EventQueryBuilder, DropEventQueryBuilder } from './event.js';
+import { SchemaExistsQueryBuilder, TablesInQueryBuilder } from './catalog.js';
+import { CreateSchemaQueryBuilder, DropSchemaQueryBuilder, SchemaCommentQueryBuilder, schemaOperationsOf } from './schema-builders.js';
 
 @NewInstance()
 @Inject(Container)
@@ -105,6 +111,73 @@ export class SchemaQueryBuilder {
     return exists !== null && exists.length === 1;
   }
 
+  /** The table's columns, or null when it does not exist (the declared type stays non-null). */
+  public async tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
+    return await this.catalog().tableInfo(name, schema);
+  }
+
+  /** The table's indexes, primary key included, sorted by name. Refused where `supportedFeatures().tableIndexes` is not true. */
+  public async tableIndexes(name: string, schema?: string): Promise<LiveIndex[]> {
+    return await this.catalog().tableIndexes(name, schema);
+  }
+
+  /** The table's foreign keys, one entry per column. Refused where `supportedFeatures().tableForeignKeys` is not true. */
+  public async tableForeignKeys(name: string, schema?: string): Promise<LiveForeignKey[]> {
+    return await this.catalog().tableForeignKeys(name, schema);
+  }
+
+  /** Whether the connection that runs migrations enforces foreign keys. Refused where `supportedFeatures().foreignKeyEnforcement` is not true. */
+  public async foreignKeysEnforced(): Promise<boolean> {
+    return await this.catalog().foreignKeysEnforced();
+  }
+
+  /** Whether the schema exists on this connection; on MySQL a schema is a database, on SQLite an attached database. */
+  public async schemaExists(name: string): Promise<boolean> {
+    if (!this.container.hasRegistered(SchemaExistsCompiler)) {
+      throw new NotSupported(`driver ${this.driver.constructor.name} cannot tell whether a schema exists`);
+    }
+
+    const rows: unknown = await new SchemaExistsQueryBuilder(this.container, this.driver, name);
+    return Array.isArray(rows) && rows.length > 0;
+  }
+
+  /** Names of the tables and views in the schema, read in one statement; the connection's default schema when none is given. Empty when the schema does not exist. */
+  public async tablesIn(name?: string): Promise<ReadonlySet<string>> {
+    if (!this.container.hasRegistered(TablesInCompiler)) {
+      throw new NotSupported(`driver ${this.driver.constructor.name} cannot list the tables of a schema`);
+    }
+
+    const rows: unknown = await new TablesInQueryBuilder(this.container, this.driver, name);
+    return new Set(Array.isArray(rows) ? rows.flatMap((row: { name?: unknown } | null) => (typeof row?.name === 'string' ? [row.name] : [])) : []);
+  }
+
+  /** The comment of the schema; null: it has none; undefined: it does not exist. */
+  public async schemaComment(name: string): Promise<string | null | undefined> {
+    return await new SchemaCommentQueryBuilder(this.container, this.driver, name);
+  }
+
+  // `unknown`, not `void`: `(s) => s.comment(text)` returns the builder, a thenable, which a void callback must not return.
+  public createSchema(name: string, callback?: (schema: CreateSchemaQueryBuilder) => unknown): CreateSchemaQueryBuilder {
+    const builder = new CreateSchemaQueryBuilder(this.container, this.driver, name);
+    callback?.call(this, builder);
+
+    return builder;
+  }
+
+  public dropSchema(name: string, drop: ISchemaDrop): DropSchemaQueryBuilder {
+    return new DropSchemaQueryBuilder(this.container, this.driver, name, drop);
+  }
+
+  /** The statement that gives the schema `comment`, for an operator to run by hand. */
+  public schemaCommentStatement(name: string, comment: string): string {
+    return schemaOperationsOf(this.container, this.driver).commentStatement(name, comment);
+  }
+
+  /** Why the name cannot be a schema of its own on this database (a system schema, or a name it cannot take); undefined when it can. */
+  public schemaNameRefusal(name: string): string | undefined {
+    return schemaOperationsOf(this.container, this.driver).nameRefusal(name);
+  }
+
   public createEvent(name: string, callback: (event: EventQueryBuilder) => void) {
     const builder = new EventQueryBuilder(this.container, this.driver, name);
     callback.call(this, builder);
@@ -128,6 +201,12 @@ export class SchemaQueryBuilder {
       return new RawSchemaQueryBuilder(this.container, this.driver, query.Query, query.Bindings);
     }
     return new RawSchemaQueryBuilder(this.container, this.driver, query, bindings);
+  }
+
+  // No query builder per read: catalog reads bypass the query middlewares, as the driver's readers did (Orm boot reads
+  // every model's table; write capture reads indexes from inside an upsert's middleware chain).
+  private catalog(): CatalogReader {
+    return this.container.resolve<CatalogReader>(CatalogReader, [this.driver]);
   }
 }
 

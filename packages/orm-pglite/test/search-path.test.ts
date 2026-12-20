@@ -138,9 +138,9 @@ describe('a PGlite connection with a list of schemas', function () {
   });
 
   it('reads the columns and indexes of a table through the path', async () => {
-    expect((await listed.tableInfo('sp_invoices')).map((c) => c.Name)).to.include('Total');
-    expect((await listed.tableInfo('sp_users')).map((c) => c.Name)).to.include('Name');
-    expect(await listed.tableIndexes('sp_users')).to.have.length.greaterThan(0);
+    expect((await listed.schema().tableInfo('sp_invoices')).map((c) => c.Name)).to.include('Total');
+    expect((await listed.schema().tableInfo('sp_users')).map((c) => c.Name)).to.include('Name');
+    expect(await listed.schema().tableIndexes('sp_users')).to.have.length.greaterThan(0);
   });
 
   it('qualifies a joined table on a one-schema connection, as before', () => {

@@ -124,6 +124,13 @@ describe('tenant:delete in a real spinajs process', function () {
     expect(await stateOf('acme')).to.eq('suspended');
   });
 
+  it('passes --rolled-back of tenant:migrate-resolve through to the lifecycle, which refuses a tenant without a schema', () => {
+    write('none', false);
+    const run = spinajs('tenant:migrate-resolve', 'acme', 'Invoice_2026_12_05_00_00_00', '--rolled-back');
+    expect(run.status, run.stdout).to.not.eq(0);
+    expect(`${run.stdout}${run.stderr}`).to.include('tenant "acme" has no schema of its own').and.not.include('give exactly one of');
+  });
+
   it('refuses the deletion of a tenant with no list when the CLI lacks a bridge the installation has, and removes nothing (READ-H-4)', async () => {
     write('none', false);
     const run = deletion();

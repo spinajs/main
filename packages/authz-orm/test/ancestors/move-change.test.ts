@@ -99,7 +99,7 @@ describe('a move under another parent', function () {
         Project = (await db.define({ name: 'Project', columns: { org_id: 'TEXT' }, decorate: (c, p) => { AccessResource('project')(c); Parent('org')(p, 'org_id'); } }, dialect)) as M;
         Task = (await db.define({ name: 'Task', columns: { id: 'INTEGER', project_id: 'TEXT' }, decorate: (c, p) => { AccessResource('task')(c); Parent('project')(p, 'project_id'); } }, dialect)) as M;
         service = await (await testHost.domains()).service('root');
-        bus.subscribe((change) => published.push({ change, inTx: driver.CurrentTransaction !== undefined }));
+        bus.subscribe((change) => published.push({ change, inTx: driver.Transactions.Current !== undefined }));
         await Org.insert([{ id: 'o1', region_id: 'r1' }, { id: 'o2', region_id: 'r2' }]);
         await Project.insert([{ id: 'p1', org_id: 'o1' }, { id: 'p2', org_id: 'o1' }, { id: 'p3', org_id: 'o2' }]);
         await Task.insert([{ id: 1, project_id: 'p1' }, { id: 2, project_id: 'p2' }]);

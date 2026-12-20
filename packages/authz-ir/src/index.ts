@@ -2,6 +2,7 @@ export * from './ir.js';
 export * from './canonical.js';
 export * from './schema.js';
 export * from './validate.js';
+export * from './parse.js';
 export * from './eval/explain.js';
 export * from './eval/caveats.js';
 export * from './eval/check.js';

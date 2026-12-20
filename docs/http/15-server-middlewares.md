@@ -48,6 +48,7 @@ Only a middleware the chain entered gets `onAfter` and `onFinish`: its `onBefore
 | `RequestDeadline` | -0.3 | yes | onBefore, onFinish | `http.deadline.*` | `req.storage.signal` and `deadline`; 504 when nothing was sent by the deadline; see [Request deadlines](29-request-deadlines.md). |
 | `Compression` | 0 | yes | handler | `http.compression.*` | gzip/brotli via `compression`; `@NoCompression()` keeps it off a route ([route middlewares](14-route-middlewares.md#nocompression)). |
  `RequestId` | 1 | as `RequestIdMiddleware` | onBefore | | `req.storage.requestId`, `x-request-id` and `traceparent` headers. |
+| `MalformedPathMiddleware` | 1 | no | onBefore | | Answers a path with malformed percent-encoding (`/files/%ZZ`) with `BadRequest` (400). Mounted after `RequestId`, so the refusal carries `x-request-id`. It runs before `RealIp` and every `Order` 2 middleware (`ResponseTime`, `AccessLog`, `ServerTiming`, `SlowRequestWarning`, `PerfRollup`), so the refusal gets no real IP, no `x-response-time` or `Server-Timing` header, no access-log line and no slow-request or perf-rollup entry. |
 | `RealIp` | 1 | yes | onBefore | `http.trustProxy` | `req.storage.realIp`; see [Client IP](17-client-ip-and-trust-proxy.md). `@spinajs/authn-http` replaces it with `AuthnRealIp`. |
 | `ResponseTime` | 2 | yes | onBefore, onAfter | | `x-response-time` header, `req.storage.responseTime`. |
 | `AccessLog` | 2 | yes | onBefore, onFinish | `http.accessLog.enabled` | One log line per request on `http.access`, aborted ones included: a streamed reply the client closed is logged with its status and `aborted: true`. |
@@ -61,7 +62,7 @@ Only a middleware the chain entered gets `onAfter` and `onFinish`: its `onBefore
 | `BodyLimits` | 3.4 | yes | handler | `http.bodyLimits` | Per-path body limits; see [Body size limits](04-route-arguments.md#body-size-limits). |
 | `JsonBodyParser`, `UrlencodedBodyParser`, `TextBodyParser` | 3.5 | yes | handler | `http.bodyParsers.{json,urlencoded,text}` | `req.body`, `req.rawBody` for JSON. |
 | `CsrfGuard` | 4 | yes | onBefore | `http.csrf.*` | Refuses cross-origin unsafe browser requests; see [CSRF guard](23-csrf-guard.md). Off when a subclass such as `CsrfOriginGuard` is registered. |
-| `StaticFiles` | `http.static.order` (4.5) | yes | handler | `http.Static`, `http.static.*` | Serves the `http.Static` directories with `express.static`; off when `http.static.enabled` is `false` or no directory exists. See [Static files](01-http-server.md#static-files). |
+| `StaticFiles` | `http.static.order` (4.5) | yes | handler | `http.Static`, `http.static.*` | Serves the `http.Static` directories with `express.static`; off when `http.static.enabled` is `false` or no enabled entry's directory exists. See [Static files](01-http-server.md#static-files). |
 | `RequestStorage` | -2 | yes | | | Deprecated and not registered: `HttpServer` creates `req.storage` itself. Removed in the next major. |
 
 The request id and timing middlewares are on [Request storage and tracing](19-request-storage-and-tracing.md).
@@ -100,7 +101,7 @@ Members of `ServerMiddleware`:
 
 | Member | Meaning |
 | --- | --- |
-| `Order: number` | Set in the constructor. Lower runs earlier; its `onAfter` and `onFinish` run later. |
+| `Order: number` | Set in the constructor; `0` when not set. Lower runs earlier; its `onAfter` and `onFinish` run later. |
 | `isEnabled(): boolean` | Called once at mount; `true` by default. |
 | `handler?(): express.RequestHandler \| null` | A third-party handler mounted in place of `onBefore`/`onAround`. |
 | `resolve()` | `AsyncService` hook, awaited before `HttpServer` mounts the middleware; read and validate configuration here. |
