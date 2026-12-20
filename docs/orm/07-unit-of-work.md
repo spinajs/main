@@ -58,7 +58,7 @@ sequenceDiagram
 | Phase | Method | What it writes |
 | --- | --- | --- |
 | Inserts | `SubjectExecutor.runInserts()` | One `INSERT` per model, in sorted order. Pending foreign keys are read from their targets just before each statement. |
-| Updates | `SubjectExecutor.runUpdates()` | One `UPDATE ... WHERE <pk>` per model with a non-empty diff, primary key columns excluded. A changed column set to `undefined` is written NULL, on SQLite too, and so is a changed column of a kept link's junction row. A model whose only change is a relation-managed foreign key set to `undefined` while its relation holds no target gets no statement and does not count in `Updated`. Deferred self-references are written here. |
+| Updates | `SubjectExecutor.runUpdates()` | One `UPDATE ... WHERE <pk>` per model with a non-empty diff, primary key columns excluded. A changed column set to `undefined` is written NULL, on SQLite too, and so is a changed column of a kept link's junction row. A model whose only change is a relation-managed foreign key set to `undefined` while its relation holds no target gets no statement and does not count in `Updated`. Deferred self-references are written here. A column a hook stores itself ([`heldColumns()`](26-model-hooks.md#columns-a-hook-stores-itself)) stays out of the statement; a row that changed nothing else gets none. |
 | Junctions | `SubjectExecutor.runJunctions()` | Per many-to-many delta: junction `INSERT`s first, then junction `DELETE`s scoped to the owner. |
 | Orphans | `SubjectExecutor.runOrphans()` | `nullify` and `soft-delete` as `UPDATE`s first, then `delete` as `DELETE`s. |
 
@@ -73,7 +73,7 @@ Every inserted or updated model gets `takeSnapshot()` right after its statement,
 | Field | Counts |
 | --- | --- |
 | `Inserted` | Model `INSERT`s. |
-| `Updated` | Model `UPDATE`s, including deferred self-reference updates, plus rows nullified by the `nullify` orphan policy. |
+| `Updated` | Model `UPDATE`s, including deferred self-reference updates, plus rows nullified by the `nullify` orphan policy, plus rows whose only changes are columns a hook [stores itself](26-model-hooks.md#columns-a-hook-stores-itself). |
 | `Deleted` | Rows hard-deleted by the `delete` orphan policy. |
 | `SoftDeleted` | Rows stamped by the `soft-delete` orphan policy, or by `delete` on a `@SoftDelete` model. |
 | `JunctionInserted` | Junction rows inserted. |

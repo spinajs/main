@@ -93,6 +93,19 @@ export class RowHooks {
     await this.run(EVENTS[this.operation][1]);
   }
 
+  /** The columns the hooks of `instance` hold out of its row statement. */
+  public heldColumns(instance: ModelBase): ReadonlySet<string> {
+    const held = new Set<string>();
+    for (const row of this.rows) {
+      if (row.target.instance !== instance) continue;
+      const ctx: ModelRowContext = { ...row.target, event: 'beforeUpdate' };
+      for (const participant of row.participants) {
+        for (const column of participant.hook?.heldColumns?.(ctx) ?? []) held.add(column);
+      }
+    }
+    return held;
+  }
+
   // Row after row, hook after hook: a hook may write inside the caller's transaction, so hooks never run in parallel.
   private async run(event: ModelRowEvent): Promise<void> {
     for (const row of this.rows) {

@@ -152,11 +152,12 @@ export class SubjectExecutor {
       if (hooks !== undefined) {
         await hooks.before();
         // A column a hook changed is written too.
-        payload = this.updatePayload(subject);
+        payload = this.updatePayload(subject, hooks.heldColumns(subject.Model));
       }
 
       const lock = versionLock(subject.Model);
-      const values = payload === null ? {} : withVersion(lock, payload);
+      const heldOnly = payload !== null && subject.ChangedColumns.length === 0;
+      const values = payload === null || heldOnly ? {} : withVersion(lock, payload);
       if (Object.keys(values).length !== 0) {
         const { query } = this.query(subject.Model.constructor, UpdateQueryBuilder);
         query.Context.instanceWrite = true;
@@ -168,6 +169,10 @@ export class SubjectExecutor {
 
         subject.Model.takeSnapshot();
 
+        result.Updated += 1;
+      } else if (heldOnly) {
+        // Only held columns changed: the hooks that hold them write them.
+        subject.Model.takeSnapshot();
         result.Updated += 1;
       }
 
@@ -182,8 +187,9 @@ export class SubjectExecutor {
    * whose key column differs from its snapshot for any other reason, a silent identity change.
    *
    * @param subject - an update subject, or an insert subject with deferred foreign keys
+   * @param held - columns a hook stores itself, left out of the payload
    */
-  protected updatePayload(subject: Subject): Record<string, unknown> | null {
+  protected updatePayload(subject: Subject, held?: ReadonlySet<string>): Record<string, unknown> | null {
     // Resolve every foreign key onto the model first, so the diff below sees them. The join
     // column is read, not `PrimaryKeyValue` — a relation decides its foreign key from
     // `Relation.PrimaryKey`, and writing the numeric key here would baseline a value the
@@ -196,12 +202,13 @@ export class SubjectExecutor {
     }
 
     const keyColumns = pkColumns(subject.Descriptor);
-    const changed = subject.Model.changeSet()
+    const pending = subject.Model.changeSet()
       .map((c) => c.Column)
       .filter((c) => !keyColumns.includes(c) && c !== subject.Descriptor.VersionColumn);
-    if (changed.length === 0) {
+    if (pending.length === 0) {
       return null;
     }
+    const changed = held === undefined ? pending : pending.filter((c) => !held.has(c));
 
     const updatedAt = subject.Descriptor.Timestamps?.UpdatedAt;
     if (updatedAt) {

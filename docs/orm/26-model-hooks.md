@@ -35,7 +35,7 @@ A static method or a non-finite `order` throws `InvalidArgument` at declaration;
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `ModelHook` | `ModelHook` (list), the class's lifetime (a singleton unless it says otherwise) | none | your subclasses | `@Injectable(ModelHook)` on a subclass; `@Injectable(ModelHook, { when })` or `appliesTo(model)` to target models ([Hooks for some models](#hooks-for-some-models)), `order` to place it, `transactional(operation, model)` to ask for a transaction |
+| `ModelHook` | `ModelHook` (list), the class's lifetime (a singleton unless it says otherwise) | none | your subclasses | `@Injectable(ModelHook)` on a subclass; `@Injectable(ModelHook, { when })` or `appliesTo(model)` to target models ([Hooks for some models](#hooks-for-some-models)), `order` to place it, `transactional(operation, model)` to ask for a transaction, `heldColumns(ctx)` to keep columns the hook stores itself out of the row's UPDATE ([Columns a hook stores itself](#columns-a-hook-stores-itself)) |
 
 `ModelRowContext` holds `event`, `operation`, `source`, `model` (the concrete class), `instance`, `driver` (the connection of the statement; `ctx.driver.Transactions.afterCommit(fn)` runs `fn` after the commit) and `behaviour` (the `InsertBehaviour` of an insert).
 
@@ -44,6 +44,7 @@ A static method or a non-finite `order` throws `InvalidArgument` at declaration;
 - A before hook may change any field of the instance; the write takes the change. A before-insert hook runs before the key checks and before the NOT NULL check of the conversion, so it can fill a required column.
 - `@UpdatedAt`, `@Version` and generated keys are set after the before hooks; a value a hook writes there is replaced.
 - `update()` with nothing changed runs no hook and no statement. Columns a before-update hook changes are written too. Hooks come in pairs: when the before hooks ran and none threw, the after hooks run, also when a before-update hook undid every change and no statement was sent. (`save()` of a model with `@UpdatedAt` still writes that column then.)
+- A column a hook names in `heldColumns(ctx)` is left out of the row's UPDATE in `update()`, `archive()` and `save()`, and still counts as a change: the update hooks run and `@UpdatedAt` is stamped. When nothing else is left to write, no statement is sent, `@Version` does not move, the instance reads clean afterwards, `update()` resolves `{ RowsAffected: 1, LastInsertId: 0 }` and `save()` counts the row in `Updated`. `archive()` always writes its archived-at column. An insert writes held columns to the row.
 - A throw in a before hook aborts the write; nothing is written. A throw in an after hook is rethrown; inside a transaction the write rolls back with it, outside one the row stays.
 - A throw rolls back the database, not the instance: after a rolled-back `insert()`, `update()`, `archive()`, `destroy()` or `Model.insert()` the instance keeps the key and the snapshot the write gave it, and a before hook's changes stay on it; re-read it (`refresh()`) before you write it again. A rolled-back `save()` puts back the keys, versions and snapshots its models had, and the column values of the models it had loaded; a before hook's change to a new model stays.
 - A before hook must not write its own instance again (`this.update()`, `this.save()`, `this.insert()`): that write runs the same hook, without end. `update()` ends in `RangeError: Maximum call stack size exceeded`; `save()` opens one savepoint per level and does not end. Change the instance and let the running write send it.
@@ -96,6 +97,58 @@ export class InvoiceNumbers extends ModelHook {
 - A condition that throws fails the write or the select before any hook runs.
 - A hook attached to a model with `@ModelHooks()` runs for that model whatever its registration's `when` or `appliesTo` answers. When the registration accepts the model, the hook runs once, at its registered position.
 - A hook registered through a factory or marked `@NewInstance()` is built again for each model of a write or a select.
+
+## Columns a hook stores itself
+
+A hook that keeps a column somewhere else, for example in a side table or an encrypted store, names it in `heldColumns(ctx)`. The row statement of `update()`, `archive()` and `save()` leaves the column out, and the hook writes it.
+
+```ts sample
+import { Connection, InsertBehaviour, Model, ModelBase, ModelHook, ModelHooks, Primary } from '@spinajs/orm';
+import type { ModelRowContext } from '@spinajs/orm';
+
+@Connection('default')
+@Model('article_note')
+export class ArticleNote extends ModelBase<ArticleNote> {
+  @Primary({ generated: 'assigned' })
+  public ArticleId: number;
+
+  public Text: string | null;
+}
+
+/** Writes a changed `Notes` to `article_note`; the `article` row keeps what it was inserted with. */
+export class NotesInSideTable extends ModelHook {
+  public heldColumns(): readonly string[] {
+    return ['Notes'];
+  }
+
+  // the note and the row are written together or not at all
+  public transactional(): boolean {
+    return true;
+  }
+
+  public async beforeUpdate(ctx: ModelRowContext): Promise<void> {
+    const article = ctx.instance;
+    if (!(article instanceof Article) || !article.changeSet().some((c) => c.Column === 'Notes')) return;
+    await new ArticleNote({ ArticleId: article.Id, Text: article.Notes }).insert(InsertBehaviour.InsertOrUpdate);
+  }
+}
+
+@ModelHooks(NotesInSideTable)
+@Connection('default')
+@Model('article')
+export class Article extends ModelBase<Article> {
+  @Primary()
+  public Id: number;
+
+  public Title: string;
+
+  public Notes: string | null;
+}
+```
+
+- `heldColumns(ctx)` is asked once per write, after the before-update hooks and before the statement, of a hook that has `beforeUpdate` or `afterUpdate`. It may answer differently per row: read `ctx.instance`.
+- Read `changeSet()` in `beforeUpdate`: the instance reads clean once the row is written, so in `afterUpdate` it is empty.
+- Only rows written through an instance are covered. `Model.update(data)` and the other [bulk writes](#bulk-hooks) write the column to the row.
 
 ## Bulk hooks
 
