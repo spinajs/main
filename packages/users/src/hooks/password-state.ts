@@ -9,9 +9,10 @@ import type { PasswordExpireInput, PasswordResetOutput } from '@spinajs/authn-lo
 import { UserActivated } from '../events/UserActivated.js';
 import { UserChanged } from '../events/UserPropertyChanged.js';
 import { USER_COMMON_METADATA, User } from '../models/User.js';
+import type { UserMetadataBase } from '../models/UserMetadata.js';
 import { runAsSystem } from '../system.js';
 import { storePendingEmail, userWithMetadata } from '../identity/pending-email.js';
-import { USERS_TABLE, invitePending, raw, recordAddressVerifiedAt, recordPasswordSetAt, rowsAffected, usersDriver } from '../identity/sql.js';
+import { recordAddressVerifiedAt, recordPasswordSetAt, rowsAffected } from '../identity/sql.js';
 
 /** The status each action answers when it really set a password. */
 // A list, not a Map: a `.get()` beside these names reads as an authn.* config lookup to authn's schema-reach test.
@@ -89,13 +90,11 @@ export class UserPasswordStateHook extends ActionHook {
    */
   protected async activateInvited(id: IdentityRef): Promise<boolean> {
     const u = await runAsSystem('password-state', async () => {
-      const driver = usersDriver();
-      const updated = await driver
-        .update()
-        .in(USERS_TABLE)
-        .update({ IsActive: true })
+      const updated = await User.update({ IsActive: true })
         .where('Uuid', id.id)
-        .where(raw(invitePending(driver)));
+        .whereExist<UserMetadataBase>('Metadata', function () {
+          this.where('Key', USER_COMMON_METADATA.USER_INVITE_PENDING).where('Type', 'boolean').where('Value', 'true');
+        });
       if (rowsAffected(updated) !== 1) {
         return undefined;
       }

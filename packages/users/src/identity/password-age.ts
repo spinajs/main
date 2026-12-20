@@ -4,7 +4,7 @@ import { PasswordAgeSource } from '@spinajs/authn-local';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 
 import { runAsSystem } from '../system.js';
-import { USERS_TABLE, holdsPassword, quoted, raw, usersDriver } from './sql.js';
+import { USERS_TABLE, usersDriver } from './sql.js';
 
 /**
  * Ages from `users.PasswordSetAt`, which `UserPasswordStateHook` writes after a real password set.
@@ -24,14 +24,20 @@ export class UserPasswordAgeSource extends PasswordAgeSource {
   public async passwordsSetBefore(cutoff: Date): Promise<readonly IdentityRef[]> {
     const rows = (await runAsSystem('password-age', async () => {
       const driver = this.Deps?.driver ?? usersDriver();
-      const setAt = quoted(driver, 'PasswordSetAt');
       return driver
         .select()
         .from(USERS_TABLE)
         .columns(['Uuid'])
-        .where(raw({ sql: `(${setAt} IS NULL OR ${setAt} < ?)`, bindings: [cutoff] }))
+        .where(function () {
+          this.whereNull('PasswordSetAt').orWhere('PasswordSetAt', '<', cutoff);
+        })
         .whereNull('DeletedAt')
-        .where(raw(holdsPassword(driver, 'Password')));
+        .whereNotNull('Password')
+        .where('Password', '<>', '')
+        .whereNot(function () {
+          // A marker, such as authn-local's '!expired'.
+          this.where('Password', 'like', '!%');
+        });
     })) as { Uuid: unknown }[];
 
     return rows.map((r) => ({ type: 'user', id: String(r.Uuid) }));
