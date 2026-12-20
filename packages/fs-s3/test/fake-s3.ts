@@ -3,7 +3,7 @@ import { Readable } from 'stream';
 import { CopyObjectCommand, DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client, S3ServiceException } from '@aws-sdk/client-s3';
 import { fsNative } from '@spinajs/fs';
 
-import { fsS3 } from './../src/index.js';
+import { fsS3, IS3Config } from './../src/index.js';
 import { quiet } from './backends.js';
 
 interface StoredObject {
@@ -16,6 +16,8 @@ interface StoredObject {
 export class FakeS3 {
   public readonly buckets = new Map<string, Map<string, StoredObject>>();
   public readonly sent: string[] = [];
+  /** The IfMatch of every DeleteObject, undefined for an unconditional one. */
+  public readonly deleteConditions: (string | undefined)[] = [];
   /** AWS and MinIO refuse a CopyObject onto itself; some S3-compatible stores accept it. */
   public acceptsSelfCopy = false;
   /** Runs once after a GetObject or CopyObject read the source, as another writer would. */
@@ -63,6 +65,7 @@ export class FakeS3 {
       return {};
     }
     if (command instanceof DeleteObjectCommand) {
+      this.deleteConditions.push(command.input.IfMatch);
       const objects = this.buckets.get(command.input.Bucket!);
       const current = objects?.get(command.input.Key!);
       if (command.input.IfMatch !== undefined) {
@@ -91,12 +94,12 @@ export class FakeS3 {
 }
 
 /** An fsS3 on `bucket` of the fake, with its temp files in `sandbox`. */
-export function fakeProvider(s3: FakeS3, sandbox: string, name: string, bucket = 'files'): fsS3 {
+export function fakeProvider(s3: FakeS3, sandbox: string, name: string, bucket = 'files', options: Partial<IS3Config> = {}): fsS3 {
   const client = new S3Client({ region: 'us-east-1', credentials: { accessKeyId: 'unit', secretAccessKey: 'unit' } });
   Object.defineProperty(client, 'send', { value: (command: unknown) => s3.send(command) });
   const temp = new fsNative({ name: 'temp', basePath: sandbox });
   Object.defineProperty(temp, 'Logger', { value: quiet });
-  const p = new fsS3({ name, bucket });
+  const p = new fsS3({ ...options, name, bucket });
   Object.defineProperty(p, 'S3', { value: client });
   Object.defineProperty(p, 'Logger', { value: quiet });
   Object.defineProperty(p, 'TempFs', { value: temp });

@@ -632,11 +632,11 @@ export class fsS3 extends fs {
    */
   protected async doMove(oldPath: string, newPath: string, dstFs?: fs): Promise<void> {
     // The ETag is read before the copy, so a version written during the transfer fails the delete instead of being lost
-    const { Version } = await this.doStat(oldPath);
+    const version = this.Options.conditionalDelete === false ? undefined : await this.currentVersion(oldPath);
     await this.copy(oldPath, newPath, dstFs);
     try {
       // copy took one key; rm would also remove the keys under oldPath/, which were not copied
-      await this.deleteKey(oldPath, Version);
+      await this.deleteKey(oldPath, version);
     } catch (err) {
       if (conditionFailed(err)) {
         throw new IOFail(`Cannot move ${oldPath} to ${newPath}: it changed in bucket ${this.Options.bucket} during the copy, so it was not deleted`, err);
@@ -645,6 +645,18 @@ export class fsS3 extends fs {
       if (!(err instanceof S3ServiceException && err.$metadata?.httpStatusCode === 404)) {
         throw err;
       }
+    }
+  }
+
+  /** Undefined for a missing key: the copy that follows then rejects with the error a move of it always had. */
+  private async currentVersion(key: string): Promise<string | undefined> {
+    try {
+      return (await this.doStat(key)).Version;
+    } catch (err) {
+      if (err instanceof Error && err.name === 'NotFound') {
+        return undefined;
+      }
+      throw err;
     }
   }
 
