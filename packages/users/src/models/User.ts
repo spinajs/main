@@ -1,6 +1,6 @@
 import { DateTime } from 'luxon';
-import { _update, ModelBase, Primary, Connection, Model, CreatedAt, SoftDelete, HasMany, Hidden, DateTime as DT, QueryScope, Sortable, ISelectQueryBuilder, MetadataRelation, RawQuery, IDehydrateOptions, ModelDataWithRelationData } from '@spinajs/orm';
-import { UserMetadata, UserMetadataBase } from './UserMetadata.js';
+import { _update, ModelBase, Primary, Connection, Model, CreatedAt, SoftDelete, HasMany, Hidden, DateTime as DT, QueryScope, Sortable, ISelectQueryBuilder, MetadataRelation, IDehydrateOptions, ModelDataWithRelationData } from '@spinajs/orm';
+import { UserMetadataBase } from './UserMetadata.js';
 import { v4 as uuidv4 } from 'uuid';
 import { _check_arg, _gt, _non_nil, _is_email, _non_empty, _trim, _is_number, _or, _is_string, _to_int, _default, _is_uuid, _max_length, _min_length, _is_object } from '@spinajs/util';
 import _ from 'lodash';
@@ -32,13 +32,10 @@ export class UserQueryScopes implements QueryScope {
 
   public async checkIsBanned(this: ISelectQueryBuilder<User[]> & UserQueryScopes) {
     const banned = await this.clearColumns()
-      .whereExist(
-        UserMetadata.query().where(function () {
-          this.where('Key', USER_COMMON_METADATA.USER_BAN_IS_BANNED);
-          this.where('Value', 'true');
-          this.where(new RawQuery('user_id = Id'));
-        }),
-      )
+      .whereExist<UserMetadataBase>('Metadata', function () {
+        this.where('Key', USER_COMMON_METADATA.USER_BAN_IS_BANNED);
+        this.where('Value', 'true');
+      })
       .selectCount();
 
     return banned > 0;
