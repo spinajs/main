@@ -97,7 +97,7 @@ function merged(a: AuditErasureOutcome | undefined, b: AuditErasureOutcome): Aud
 
 /** The connections the listeners write on when told `erased` (`PrivacyListener.writesOn`). */
 export async function listenerConnections(): Promise<OrmDriver[]> {
-  const listeners = (await DI.resolve(Array.ofType(PrivacyListener))) ?? [];
+  const listeners: PrivacyListener[] = (await DI.resolve(Array.ofType(PrivacyListener))) ?? [];
   return listeners.flatMap((l) => [...(l.writesOn?.() ?? [])]);
 }
 
