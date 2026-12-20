@@ -8,4 +8,6 @@ export * from './ids.js';
 export { drivePath } from './paths.js';
 export type { DriveRef } from './paths.js';
 export * from './features/files.js';
+export * from './features/shares.js';
+export * from './features/lists.js';
 export * from './msgraph.js';

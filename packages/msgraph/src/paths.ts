@@ -12,6 +12,16 @@ function driveRoot(drive: DriveRef): string {
   return drive.kind === 'me' ? '/me/drive' : `/drives/${graphId(drive.driveId, 'driveId')}`;
 }
 
+function isName(segment: string): boolean {
+  return segment !== '' && segment !== '.' && segment !== '..' && segment.length <= 255 && !RESERVED.test(segment) && segment.isWellFormed();
+}
+
+/** One site or list name of a URL, percent-encoded; refuses what a drive path refuses in a segment, and a '/'. */
+export function encodedSegment(name: string): string {
+  if (!isName(name) || name.includes('/')) throw new InvalidArgument('msgraph: not a valid site or list name');
+  return encodeURIComponent(name);
+}
+
 /** The segments of a drive path; refuses empty, '.' and '..' segments, so a path never leaves the drive root. */
 function segmentsOf(path: string): string[] {
   let start = 0;
@@ -20,7 +30,7 @@ function segmentsOf(path: string): string[] {
   while (end > start && path.charAt(end - 1) === '/') end--;
   if (start === end) return [];
   const parts = path.slice(start, end).split('/');
-  if (parts.some((p) => p === '' || p === '.' || p === '..' || p.length > 255 || RESERVED.test(p) || !p.isWellFormed())) throw new InvalidArgument('msgraph: not a valid drive path');
+  if (!parts.every(isName)) throw new InvalidArgument('msgraph: not a valid drive path');
   return parts;
 }
 

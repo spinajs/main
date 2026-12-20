@@ -4,6 +4,8 @@ import { errorCode } from './error-code.js';
 import type { GraphErrorBody } from './error-code.js';
 import { GraphError, GraphForbidden, GraphNotFound, GraphThrottled, GraphTooLarge } from './errors.js';
 import { GraphFiles } from './features/files.js';
+import { GraphLists } from './features/lists.js';
+import { GraphShares } from './features/shares.js';
 import type { GraphTokenSource } from './token-source.js';
 import type { GraphHttpResponse, GraphMethod, GraphTransport } from './transport.js';
 import { hasCredentials, trimSlashes } from './url.js';
@@ -52,6 +54,8 @@ export class GraphClient {
   public readonly maxBytes: number;
   protected readonly base: URL;
   protected filesFeature?: GraphFiles;
+  protected sharesFeature?: GraphShares;
+  protected listsFeature?: GraphLists;
 
   constructor(protected readonly o: GraphClientOptions) {
     this.base = new URL(`${trimSlashes(o.baseUrl ?? 'https://graph.microsoft.com/v1.0')}/`);
@@ -61,6 +65,14 @@ export class GraphClient {
 
   public get files(): GraphFiles {
     return (this.filesFeature ??= new GraphFiles(this));
+  }
+
+  public get shares(): GraphShares {
+    return (this.sharesFeature ??= new GraphShares(this));
+  }
+
+  public get lists(): GraphLists {
+    return (this.listsFeature ??= new GraphLists(this));
   }
 
   public async json<T>(r: GraphRequest): Promise<T> {
