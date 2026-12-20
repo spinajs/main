@@ -38,6 +38,7 @@ const INDEX_VALUES = [
   'exchangeCode', 'fetchUserinfo', 'flowCookie', 'flowCookieName', 'flowIsLive', 'flowSecrets', 'hasRequiredClaims', 'mapClaims', 'newFlow', 'providerNamesOf',
   'rawClaims', 'readClaim', 'registerOidcStrategies', 'requestOrigin', 'resolveEndpoints', 'resolveIssuer', 'resolveIssuerTenant', 'sessionBindingOf', 'sha256hex',
   'stateClaim', 'tidOf', 'validateIdToken', 'buildOidcOptions', 'AUTHN_OIDC_RATE_LIMITS', 'AUTHN_OIDC_RATE_LIMITED_ROUTES', 'AUTHN_OIDC_SESSION_RATE_LIMITS', 'OidcRateLimit', 'OidcSessionRateLimit', 'OidcThrottledResponse', 'isNavigation', 'oidcFailure', 'oidcThrottled',
+  'ConfigOidcIssuerTenants', 'OidcIssuerTenants', 'TENANT_ISSUER_PLACEHOLDER', 'admitsTenantOf', 'configuredTenantsOf', 'isTenantId', 'tenantOfIssuer',
 ].sort();
 
 const secret: OidcSecretRef = { secret: 'env://OIDC_CORP_SECRET' };

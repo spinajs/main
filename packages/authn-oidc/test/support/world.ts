@@ -17,6 +17,8 @@ import { OidcAccountLinks } from '../../src/links.js';
 import type { OidcLinkResult } from '../../src/links.js';
 import { FAKE_CLIENT_ID, FAKE_CLIENT_SECRET, FakeIdp } from './fake-idp.js';
 import type { FakeLogin } from './fake-idp.js';
+import { OidcIssuerTenants, configuredTenantsOf } from '../../src/tenants.js';
+import type { OidcProviderSource } from '../../src/contracts.js';
 
 export const ORIGIN = 'https://app.example.test';
 export const ENV = 'production';
@@ -72,12 +74,26 @@ export class FakeAccountLinks extends OidcAccountLinks {
   }
 }
 
+/** OidcIssuerTenants over the world's own provider source, as ConfigOidcIssuerTenants reads authn.oidc. */
+export class ConfiguredTenants extends OidcIssuerTenants {
+  public readonly asked: [string, string][] = [];
+  constructor(private readonly sources: ReadonlyMap<string, OidcProviderSource>) {
+    super();
+  }
+  async allows(provider: string, tid: string): Promise<boolean> {
+    this.asked.push([provider, tid]);
+    const source = this.sources.get(provider);
+    return source !== undefined && (configuredTenantsOf(source)?.includes(tid) ?? false);
+  }
+}
+
 export interface WorldOptions {
   readonly provider?: Record<string, unknown>;
   readonly linking?: { jit: boolean; byVerifiedEmail: boolean };
   readonly idp?: FakeIdp;
   readonly name?: string;
   readonly throttle?: Record<string, unknown>;
+  readonly tenants?: OidcIssuerTenants | null;
 }
 
 /** One provider over a fake IdP, with the kit's fake AuthnService (which runs the recording hook through the hooks runner), stores. */
@@ -90,7 +106,8 @@ export async function world(o: WorldOptions = {}) {
   const linking = o.linking ?? { jit: false, byVerifiedEmail: false };
   const identities = new FakeIdentityStore({ jit: linking.jit });
   const links = new MemoryLinkStore();
-  const strategy = new OidcStrategy({ provider, links, identities, linking });
+  const tenants = o.tenants === undefined ? new ConfiguredTenants(new Map([[name, options.source]])) : o.tenants;
+  const strategy = new OidcStrategy({ provider, links, identities, linking, tenants });
   const sessions = new MemorySessionIssuer();
   const events = new RecordingEventListener();
   const hook = new RecordingHook();
@@ -133,5 +150,5 @@ export async function world(o: WorldOptions = {}) {
     return { begun, query, done, flow: flowOf(begun) };
   }
 
-  return { idp, name, options, nonces, provider, identities, links, strategy, sessions, events, service, hook, linker, login, logged, ctx, request, flowOf, roundTrip };
+  return { idp, name, options, nonces, provider, identities, links, strategy, tenants, sessions, events, service, hook, linker, login, logged, ctx, request, flowOf, roundTrip };
 }

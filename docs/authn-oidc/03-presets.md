@@ -48,12 +48,15 @@ providers: {
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Preset table | none; the frozen constant `OIDC_PRESETS` | six presets | a generic `issuer` provider | The table is frozen and not configurable. For an IdP without a preset, use `issuer` with your own `claims`, `scopes` and `tokenEndpointAuth`. |
+| `OidcIssuerTenants` | `OidcIssuerTenants`; one per container | `ConfigOidcIssuerTenants`: the tenant of each `entra` provider in `authn.oidc.providers` | your own subclass, for example tenants listed in a database | `@Injectable(OidcIssuerTenants)` on your subclass, or `DI.register(X).as(OidcIssuerTenants)`. |
 
 ## Important behaviour
 
 - **Entra: one tenant, by GUID.** A domain, `common`, `organizations` or `consumers` would not match the `iss` of the tenant's tokens. Multi-tenant Entra is not supported.
 - **Entra: subject is `<tid>:<oid>`.** `oid` identifies the user in the tenant and in Microsoft Graph. `sub` is pairwise per application. The tenant prefix keeps two directories' users apart. Boot refuses a scope list without `profile`.
 - **Entra, single tenant: the token's `tid` must be the configured tenant.** A token whose `iss` is right but whose `tid` names another directory is refused before any `OidcIssuerTenants` service is asked.
+- **Entra: directory tenants are asked of `OidcIssuerTenants`.** Every login of a provider with directory tenants (the `entra` preset, `directoryTenants: true`) asks `OidcIssuerTenants.allows(provider, tid)` after the ID token is validated. Other providers are never asked, whatever their subject format. The default `ConfigOidcIssuerTenants` admits the configured tenant. A `false` answer is the uniform login failure.
+- **Entra: guests sign in like members.** A guest (B2B) account of the configured tenant carries that tenant's `tid` and is admitted like a member; nothing reads `idp` at login.
 - **Entra: email never verified.** Entra's `email` claim is mutable and unverified (nOAuth), so the preset maps no `emailVerified`. Matching by verified email never fires for Entra.
 - **GitHub: email never verified, userinfo always on.** The subject is the numeric `id` from userinfo, so `userinfo` takes only `true`. No GitHub login links by verified email.
 - **GitHub: no ID token checks.** It has no ID token, no nonce and no RFC 9207 `iss`; a callback that carries `iss` fails. Its identity comes from the userinfo answer over the access token.
@@ -64,7 +67,6 @@ providers: {
 ## Best practices
 
 - With `google`, set `requiredClaims: { hd: '<your domain>' }`; without it any Google account can sign in.
-- With `entra`, add `requiredClaims: { tid: '<tenant id>' }` as a second guard next to the issuer check.
 - With `github`, rely on links or JIT, never on email matching: the preset never marks an email verified.
 
 ## Patterns and antipatterns

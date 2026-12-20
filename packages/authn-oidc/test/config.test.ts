@@ -80,6 +80,7 @@ describe('authn-oidc config', () => {
         scopes: ['openid', 'email', 'profile'],
         claims: { subject: 'sub', email: 'email', emailVerified: 'email_verified', name: 'name', groups: 'groups' },
         subjectScope: null,
+        directoryTenants: false,
         algorithms: [...OIDC_SIGNING_ALGORITHMS],
         clockSkewSeconds: 30,
         userinfo: 'auto',

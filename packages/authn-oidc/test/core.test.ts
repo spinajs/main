@@ -17,6 +17,7 @@ import { OidcProviders, registerOidcStrategies } from '../src/providers.js';
 import { OidcLogin } from '../src/login.js';
 import { CoreOidcAccountLinks, OidcAccountLinks } from '../src/links.js';
 import { OidcController } from '../src/controllers/OidcController.js';
+import { ConfigOidcIssuerTenants, OidcIssuerTenants } from '../src/tenants.js';
 import { FAKE_CLIENT_ID, FAKE_CLIENT_SECRET, FAKE_ISSUER, FakeIdp } from './support/fake-idp.js';
 
 const ORIGIN = 'https://app.example.test';
@@ -237,5 +238,25 @@ describe('authn-oidc under the core service', function () {
     expect((await c.links.find('oidc:corp', 'kc-9'))?.identity).to.deep.eq(alice);
     expect((await login.unlink('corp', req())).status).to.eq(403);
     expect(await c.links.find('oidc:corp', 'kc-9')).to.not.eq(null);
+  });
+
+  it('ConfigOidcIssuerTenants is one per container and reads the authn.oidc of its own container', async () => {
+    const TENANT = '72f988bf-86f1-41af-91ab-2d7cd011db47';
+    const OTHER = '00000000-0000-4000-8000-000000000000';
+    const boot = async (tenant: string): Promise<IContainer> => {
+      const child = DI.RootContainer.child();
+      opened.push(child);
+      child.register(AUTHN_OIDC_CONFIGURATION_SCHEMA).asValue('__configurationSchema__');
+      child.register(configurationOf({ authn: { oidc: { providers: { corp: { preset: 'entra', tenant, clientId: FAKE_CLIENT_ID, clientSecret: { secret: FAKE_CLIENT_SECRET } } } } } })).as(Configuration);
+      await child.resolve(Configuration);
+      return child;
+    };
+    const a = await (await boot(TENANT)).resolve(OidcIssuerTenants);
+    const b = await (await boot(OTHER)).resolve(OidcIssuerTenants);
+    expect(a).to.be.instanceOf(ConfigOidcIssuerTenants);
+    expect(a).to.not.eq(b);
+    expect(await a.allows('corp', TENANT)).to.eq(true);
+    expect(await b.allows('corp', TENANT)).to.eq(false);
+    expect(await b.allows('corp', OTHER)).to.eq(true);
   });
 });

@@ -1,6 +1,6 @@
 import { AuthenticationStrategy } from '@spinajs/authn/contracts';
 import { asciiLower } from '@spinajs/util';
-import type { AuthnContext, Credentials, ExternalSubject, IdentityLinkStore, IdentityStore, StrategyOutcome, ThrottleKey } from '@spinajs/authn/contracts';
+import type { AuthnContext, Credentials, ExternalSubject, IdentityLinkStore, IdentityStore, OidcIssuerTenants, StrategyOutcome, ThrottleKey } from '@spinajs/authn/contracts';
 import { AuthenticationFailed } from '@spinajs/exceptions';
 
 import type { OidcExternalSubject, OidcStrategyName } from './contracts.js';
@@ -8,6 +8,7 @@ import { decodeFlow, sessionBindingOf } from './flow/cookie.js';
 import type { OidcFlow } from './flow/cookie.js';
 import type { OidcCallbackQuery, OidcProvider, OidcTokenCapture } from './provider.js';
 import { isPlainObject } from './support.js';
+import { admitsTenantOf } from './tenants.js';
 
 /** What the callback route passes as `Credentials.payload` of kind 'external'. */
 export interface OidcCallbackPayload {
@@ -25,6 +26,8 @@ export interface OidcStrategyDeps {
   readonly identities?: IdentityStore | null;
   /** The global authn.linking switches the core applies (default off). */
   readonly linking?: { readonly jit: boolean; readonly byVerifiedEmail: boolean };
+  /** K1: asked for every provider with directory tenants (OidcProviderOptions.directoryTenants); without it such a provider refuses. */
+  readonly tenants?: OidcIssuerTenants | null;
 }
 
 const QUERY_KEYS = ['code', 'state', 'iss', 'error'] as const;
@@ -92,6 +95,7 @@ export class OidcStrategy extends AuthenticationStrategy {
     let external: OidcExternalSubject;
     try {
       external = await this.deps.provider.complete(input.flow, input.query, ctx.now, input.capture);
+      if (!(await this.admitsTenant(external))) return FAILED;
     } catch {
       return FAILED;
     }
@@ -121,7 +125,9 @@ export class OidcStrategy extends AuthenticationStrategy {
     if (input === null || input.flow === null || input.flow.m !== 'link' || input.flow.h !== sessionHash) {
       throw new AuthenticationFailed('authn-oidc: not a link callback of this session');
     }
-    return this.deps.provider.complete(input.flow, input.query, ctx.now);
+    const external = await this.deps.provider.complete(input.flow, input.query, ctx.now);
+    if (!(await this.admitsTenant(external))) throw new AuthenticationFailed('authn-oidc: the directory tenant is not admitted');
+    return external;
   }
 
   protected callbackOf(c: Credentials): { flow: OidcFlow | null; query: OidcCallbackQuery; capture?: OidcTokenCapture } | null {
@@ -135,6 +141,10 @@ export class OidcStrategy extends AuthenticationStrategy {
     } catch {
       return null;
     }
+  }
+
+  protected admitsTenant(external: OidcExternalSubject): Promise<boolean> {
+    return admitsTenantOf(this.deps.tenants, this.deps.provider.options, external);
   }
 
   /**

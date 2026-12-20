@@ -18,7 +18,8 @@ The layers, from the outside in:
 | --- | --- | --- | --- | --- |
 | Route logic | none; `new OidcLogin(deps)` | `OidcLogin` | your own controller over it | Build it with `OidcProviders.strategies()`, `AuthnService`, `SessionIssuer`, the redirects, the env, a session cookie function and a callback path function. |
 | Provider runtime | none; `new OidcProvider(options, http, states, relaxed)` | `OidcProvider` | none | `states` is any `OidcStateStore` (`claim(key, expiresAt, now)`); `NonceStore` fits. Build one per provider and keep it: the caches live in it. |
-| Strategy | none; `new OidcStrategy(deps)` | `OidcStrategy` | none | `OidcStrategyDeps`: `provider`, `links`, optional `identities` and global `linking`. |
+| Strategy | none; `new OidcStrategy(deps)` | `OidcStrategy` | none | `OidcStrategyDeps`: `provider`, `links`, optional `identities`, global `linking` and `tenants`. A provider with directory tenants refuses every login without `tenants`. |
+| Directory tenants (K1) | `OidcIssuerTenants`; one per container | `ConfigOidcIssuerTenants`: the tenant of each `entra` provider in `authn.oidc.providers` | your own subclass | `DI.register(X).as(OidcIssuerTenants)` or `@Injectable(OidcIssuerTenants)`; `OidcProviders` passes it to every strategy. |
 
 ## Exports by feature
 
@@ -29,6 +30,7 @@ The layers, from the outside in:
 | Claims | `OidcClaimPath`, `OidcClaimsMapping`, `OidcMappedClaims`, `OidcExternalSubject`, `readClaim`, `rawClaims`, `mapClaims`, `hasRequiredClaims`, `MAX_SUBJECT_LENGTH`, `MAX_EMAIL_LENGTH` ([Claims mapping](04-claims-mapping.md)) |
 | Registration | `OidcBootstrapper`, `OidcProviders`, `registerOidcStrategies`, `providerNamesOf`, `OidcStrategyName` |
 | Strategy | `OidcStrategy`, `OidcStrategyDeps`, `OidcCallbackPayload` |
+| Directory tenants | `OidcIssuerTenants`, `ConfigOidcIssuerTenants`, `admitsTenantOf` (the rule the strategy applies to a validated subject), `configuredTenantsOf` (the tenants a provider's own configuration admits), `isTenantId`, `tenantOfIssuer`, `TENANT_ISSUER_PLACEHOLDER` ([Presets](03-presets.md)) |
 | Provider runtime | `OidcProvider`, `OidcStateStore`, `OidcEndpointSet`, `OidcCallbackQuery` |
 | Routes | `OidcLogin`, `OidcLoginDeps`, `OidcRequest`, `OidcAnswer`, `requestOrigin`, `checkedRequestOrigin`, `OIDC_ORIGIN_HEADER_MAX`, `OriginFacts` |
 | Flow cookie | `OidcFlow`, `OidcFlowSecrets`, `FlowCookie`, `newFlow`, `flowSecrets`, `encodeFlow`, `decodeFlow`, `flowIsLive`, `stateClaim`, `flowCookie`, `clearFlowCookie`, `flowCookieName`, `sessionBindingOf`, `sha256hex`, `codeChallengeOf`, `appPathOrNull`, `OIDC_FLOW_TTL_SECONDS`, `OIDC_FLOW_FUTURE_SKEW_SECONDS`, `OIDC_FLOW_COOKIE_BASE_NAME`, `OIDC_FLOW_COOKIE_MAX_LENGTH` |
@@ -119,6 +121,25 @@ provider
 ```
 
 The `github` preset has fixed endpoints, so `begin()` makes no network call.
+
+### Admit the directory tenants your app lists
+
+```ts sample
+import { DI } from '@spinajs/di';
+import { OidcIssuerTenants } from '@spinajs/authn-oidc';
+
+class ListedTenants extends OidcIssuerTenants {
+  private readonly admitted = new Set(['72f988bf-86f1-41af-91ab-2d7cd011db47']);
+
+  public async allows(provider: string, tid: string): Promise<boolean> {
+    return provider === 'corp' && this.admitted.has(tid);
+  }
+}
+
+DI.register(ListedTenants).as(OidcIssuerTenants);
+```
+
+`tid` is always a lower-case GUID. A `false` answer is the uniform login failure.
 
 ## Related
 
