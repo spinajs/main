@@ -72,10 +72,7 @@ export async function assignGlobalRoles(uuid: string, roles: readonly string[], 
 
 /** Roles `user:<uuid>` holds at GLOBAL now; subject sets are not expanded. */
 export async function globalRolesOf(uuid: string): Promise<string[]> {
-  const store = await assignmentStore();
-  const rows = await store.forSubjects([userRef(uuid)], new Date());
-
-  return [...new Set(rows.filter((a) => a.scope.type === GLOBAL.type).map((a) => a.role))];
+  return [...(await (await assignmentStore()).rolesAt(userRef(uuid), GLOBAL, new Date()))];
 }
 
 /** Uuids of the users that hold any of `roles` at GLOBAL now; subject sets are not expanded. */
