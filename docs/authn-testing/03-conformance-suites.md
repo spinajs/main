@@ -1,6 +1,6 @@
 # Conformance suites
 
-Mocha suites that check your own implementation of an authn contract: an `AuthenticationStrategy`, an `IdentityStore` with its `PasswordCredentialStore`, a `SessionIssuer`, a `SecretStore`, an `IdentityLinkStore` or an `AuthnThrottle`. Run them in the test suite of the package that ships the implementation.
+Mocha suites that check your own implementation of an authn contract: an `AuthenticationStrategy`, an `IdentityStore` with its `PasswordCredentialStore`, a `SessionIssuer`, a `SecretStore`, an `IdentityLinkStore`, an `AuthnThrottle` or a `ProviderTokenStore`. Run them in the test suite of the package that ships the implementation.
 
 | Suite | Checks | Your factory returns |
 | --- | --- | --- |
@@ -14,8 +14,9 @@ Mocha suites that check your own implementation of an authn contract: an `Authen
 | `runKeyStoreConformance` | The `KeyStore` of `@spinajs/authn-keys` | `KeyStorePort` |
 | `runMfaStoreConformance` | The `MfaSecretStore` of `@spinajs/authn-totp` | `MfaStorePort` |
 | `runTokenServiceConformance` | `TokenService` | `TokenServiceUnderTest` |
+| `runProviderTokenStoreConformance` | `ProviderTokenStore` | The store |
 
-The last four rows are the [direct store runners](#direct-store-and-service-runners), which take a plain factory and need no harness.
+The last five rows are the [direct store runners](#direct-store-and-service-runners), which take a plain factory and need no harness.
 
 ## How it works
 
@@ -99,7 +100,7 @@ Apply `ctx.config` in your factory. The store cases set these keys:
 
 ## Direct store and service runners
 
-`runNonceStoreConformance`, `runKeyStoreConformance`, `runMfaStoreConformance` and `runTokenServiceConformance` share one signature:
+`runNonceStoreConformance`, `runKeyStoreConformance`, `runMfaStoreConformance`, `runTokenServiceConformance` and `runProviderTokenStoreConformance` share one signature:
 
 ```ts
 runNonceStoreConformance(name: string, make: () => Promise<NonceStore>, opts?: ConformanceOptions): void
@@ -115,6 +116,15 @@ runNonceStoreConformance(name: string, make: () => Promise<NonceStore>, opts?: C
 | `runKeyStoreConformance` | `insert` then `get` round-trips every field; an unknown `kid` is `null`; a taken `kid` or thumbprint is `duplicate`; of 10 parallel inserts one wins; `revoke` keeps the key readable with `revokedAt` and listed; a second `revoke` is `already` and keeps the first time; `revoke` by another owner, another owner type or of an unknown `kid` is `none`; of 10 parallel revokes one wins; `touch` sets `lastUsedAt` only; `listByOwner` never returns another owner's key |
 | `runMfaStoreConformance` | `put` stores the cipher text verbatim and unconfirmed; `put` replaces an unconfirmed step but never a confirmed one; `confirm` is `true` once and honours `expectedSecretEnc`; `acceptStep` is `true` once per time step, `false` for the same or a lower one, `true` for the next, and one of 10 parallel calls wins; steps and identities are independent; a recovery code is single use, bound to its identity, and one of 10 parallel redeems wins; `replaceRecoveryCodes` voids the old set and refuses repeated or empty codes; `removeRecoveryCodes` leaves none |
 | `runTokenServiceConformance` | `create` returns the plaintext once and `list` never holds it; `validate` accepts the plaintext, fails with `invalid_credentials` for an unknown token, `revoked` after `revoke` and `expired` after expiry; `revoke` by another owner is `false` (no IDOR); `revokeAllFor` returns the count of live tokens and invalidates them, agent tokens included; `create` refuses a missing expiry or one not after now with `invalid_expiry`; `rotate` returns a new plaintext for the same token, ends the old one at once or after `graceSeconds` (and at the token's own expiry or revoke), keeps only one old secret in grace, is owner-bound (`not_found`) and refuses a bad grace; `update` narrows roles to a subset (`invalid_scope` for an added role, an empty list or an agent token), moves the expiry earlier only (`invalid_expiry`), renames, and is owner-bound; a cached validation sees a rotation or an update at once |
+| `runProviderTokenStoreConformance` | `save` then `get` round-trips both tokens, the expiry, the scopes and the subject; null tokens and an empty scope list round-trip; rows are keyed by identity and provider; `save` replaces the row, raises the version and clears a revocation; `saveIf` writes only while the version matches, is `null` on a removed row and creates nothing, and one of 10 parallel calls on one version wins; `markRevoked` drops both tokens and keeps the reason; `markRevoked` and `dropAccessToken` on a replaced version change nothing and are `false`, as is `markRevoked` on a missing row; `dropAccessToken` drops the access token and its expiry and keeps the rest; `remove` with a provider removes that row, without one every row of the identity, and returns the count |
+
+`runProviderTokenStoreConformance` reads the tokens back through `get`, so a store that encrypts them must decrypt on read. The cases compare a version only with one the store returned, or by order: a later write has a higher version. `MemoryProviderTokenStore` passes the suite; run it against your own store the same way:
+
+```ts sample
+import { MemoryProviderTokenStore, runProviderTokenStoreConformance } from '@spinajs/authn-testing';
+
+runProviderTokenStoreConformance('MemoryProviderTokenStore', async () => new MemoryProviderTokenStore());
+```
 
 `runMfaStoreConformance` also checks that the storage holds no raw recovery code. Give the store a `dump(id)` that returns everything it holds for the identity as text (raw SQL for a database store); without it that case passes without checking.
 
