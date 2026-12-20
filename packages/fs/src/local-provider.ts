@@ -11,7 +11,7 @@ import type { Archiver } from 'archiver';
 import type { File, Open } from 'unzipper';
 import type {} from './typings/unzipper.js';
 import { cp, FileHandle } from 'fs/promises';
-import { PassThrough, Readable, Writable } from 'node:stream';
+import { finished, PassThrough, Readable, Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { toArray } from '@spinajs/util';
 import { getFs } from './helpers.js';
@@ -332,9 +332,11 @@ export class fsNative<T extends IFsLocalOptions> extends fs {
     // NodeJS.ReadableStream ( PassThrough, http/s3 bodies etc. ), instanceof would
     // silently skip those and stall the caller
     if (rStream) {
-      // pipe() does NOT forward errors - without this, a failing source leaves the
-      // write stream open forever and the caller waiting for 'close' hangs
-      rStream.on('error', (err) => stream.destroy(err instanceof Error ? err : new IOFail(String(err))));
+      // pipe() forwards neither a source error nor a source that closes before its end -
+      // without this the write stream stays open and the caller waiting for 'close' hangs
+      finished(rStream, { writable: false }, (err) => {
+        if (err) stream.destroy(err instanceof Error ? err : new IOFail(String(err)));
+      });
       rStream.pipe(stream);
     }
 
