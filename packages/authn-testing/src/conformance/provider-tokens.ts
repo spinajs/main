@@ -22,7 +22,7 @@ const write = (over: Partial<ProviderTokenWrite> = {}): ProviderTokenWrite => ({
 /** Each case gets an empty store from `make`. */
 export function runProviderTokenStoreConformance(name: string, make: () => Promise<ProviderTokenStore>, opts: ConformanceOptions = {}): void {
   conformanceSuite(name, make, opts, false, (kase) => {
-    kase('save then get returns both tokens, expiry, scopes and version 1', async (store) => {
+    kase('save then get returns both tokens, expiry, scopes, subject and the saved version', async (store) => {
       const saved = await store.save(write());
       const got = await store.get(ALICE, 'corp');
       assert.ok(got);
@@ -32,6 +32,7 @@ export function runProviderTokenStoreConformance(name: string, make: () => Promi
       assert.deepStrictEqual([...got.scopes], ['files.readwrite', 'mail.send']);
       assert.strictEqual(got.subject, 'tid-1:oid-1');
       assert.strictEqual(got.revokedAt, null);
+      assert.ok(got.updatedAt instanceof Date);
       assert.strictEqual(saved.version, got.version);
     });
 
@@ -54,21 +55,28 @@ export function runProviderTokenStoreConformance(name: string, make: () => Promi
 
     kase('save replaces the row, raises the version and clears a revocation', async (store) => {
       const first = await store.save(write());
+      const firstRead = await store.get(ALICE, 'corp');
+      assert.ok(firstRead);
       assert.strictEqual(await store.markRevoked(ALICE, 'corp', 'invalid_grant', first.version), true);
       const second = await store.save(write({ refreshToken: 'rotated' }));
       assert.ok(second.version > first.version);
       const got = await store.get(ALICE, 'corp');
-      assert.strictEqual(got?.refreshToken, 'rotated');
-      assert.strictEqual(got?.revokedAt, null);
-      assert.strictEqual(got?.revokedReason, null);
+      assert.ok(got);
+      assert.ok(got.updatedAt.getTime() >= firstRead.updatedAt.getTime());
+      assert.strictEqual(got.refreshToken, 'rotated');
+      assert.strictEqual(got.revokedAt, null);
+      assert.strictEqual(got.revokedReason, null);
     });
 
     kase('saveIf writes only while the version matches', async (store) => {
       const v1 = await store.save(write());
       const v2 = await store.saveIf(write({ refreshToken: 'r2' }), v1.version);
       assert.ok(v2);
+      assert.ok(v2.version > v1.version);
       assert.strictEqual(await store.saveIf(write({ refreshToken: 'r3' }), v1.version), null);
-      assert.strictEqual((await store.get(ALICE, 'corp'))?.refreshToken, 'r2');
+      const got = await store.get(ALICE, 'corp');
+      assert.strictEqual(got?.refreshToken, 'r2');
+      assert.strictEqual(got?.version, v2.version);
     });
 
     kase('saveIf on a removed row is null and creates nothing', async (store) => {
@@ -76,6 +84,20 @@ export function runProviderTokenStoreConformance(name: string, make: () => Promi
       await store.remove(ALICE, 'corp');
       assert.strictEqual(await store.saveIf(write(), v1.version), null);
       assert.strictEqual(await store.get(ALICE, 'corp'), null);
+    });
+
+    kase('a version read before remove matches no conditional write on the row a later save creates', async (store) => {
+      const stale = (await store.save(write())).version;
+      await store.remove(ALICE, 'corp');
+      const fresh = await store.save(write({ accessToken: 'fresh-access', refreshToken: 'fresh-refresh' }));
+      assert.strictEqual(await store.saveIf(write({ refreshToken: 'stale-refresh' }), stale), null);
+      assert.strictEqual(await store.markRevoked(ALICE, 'corp', 'invalid_grant', stale), false);
+      assert.strictEqual(await store.dropAccessToken(ALICE, 'corp', stale), false);
+      const got = await store.get(ALICE, 'corp');
+      assert.strictEqual(got?.accessToken, 'fresh-access');
+      assert.strictEqual(got?.refreshToken, 'fresh-refresh');
+      assert.strictEqual(got?.revokedAt, null);
+      assert.strictEqual(got?.version, fresh.version);
     });
 
     kase('of 10 parallel saveIf calls on one version exactly one wins', async (store) => {
@@ -125,9 +147,16 @@ export function runProviderTokenStoreConformance(name: string, make: () => Promi
 
     kase('dropAccessToken on a version another writer replaced changes nothing', async (store) => {
       const v1 = await store.save(write());
-      await store.save(write({ accessToken: 'newer-access' }));
+      const v2 = await store.save(write({ accessToken: 'newer-access' }));
       assert.strictEqual(await store.dropAccessToken(ALICE, 'corp', v1.version), false);
-      assert.strictEqual((await store.get(ALICE, 'corp'))?.accessToken, 'newer-access');
+      const got = await store.get(ALICE, 'corp');
+      assert.strictEqual(got?.accessToken, 'newer-access');
+      assert.strictEqual(got?.version, v2.version);
+    });
+
+    kase('dropAccessToken on a missing row is false', async (store) => {
+      assert.strictEqual(await store.dropAccessToken(ALICE, 'corp', 1), false);
+      assert.strictEqual(await store.get(ALICE, 'corp'), null);
     });
 
     kase('remove with a provider removes that row; without one, every row of the identity', async (store) => {

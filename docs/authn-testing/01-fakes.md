@@ -73,8 +73,9 @@ Only `Date` is faked. Timers, `performance.now()` and `process.hrtime` stay real
 
 ### `MemoryProviderTokenStore`
 
-- One frozen row per `(identity, provider)`. `save` writes version 1 for a new row and the stored version plus one otherwise, and clears a revocation.
-- `saveIf`, `markRevoked` and `dropAccessToken` write only while the row still has the version you pass, and raise it by one.
+- One frozen row per `(identity, provider)`. `save` inserts or replaces the row and clears a revocation.
+- `saveIf`, `markRevoked` and `dropAccessToken` write only while the row still has the version you pass.
+- Every write takes the next number of one counter the store keeps, so a version never repeats, also for a row saved after a `remove`.
 - `rows` is a copy of the stored rows, keyed `<type>:<id>|<provider>`. `now` (default `() => new Date()`) stamps `updatedAt` and `revokedAt`; replace it to pin the time.
 - It keeps the tokens unencrypted: it stands in for a store in tests and is never a production store.
 
