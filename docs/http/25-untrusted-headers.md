@@ -77,7 +77,6 @@ In the Status column, **Fixed** names the change; **Safe** cites the code that m
 | authn-oidc | `src/logout-extension.ts:102` | `Host`, `X-Forwarded-Proto`, `X-Forwarded-Host` | The origin of the post-logout redirect. | Host header injection. | **Fixed** ([decision 1](#decisions)): a provider with `redirectUri` takes its origin and reads no header; else as the row above. Without a valid origin the provider's logout URL has no `post_logout_redirect_uri`, so the provider ends its session and shows its own page. |
 | authz-http | `src/principals/service-source.ts:38` | the configured service header | A service token. | Timing; size. | Safe: 1 to 1024 characters by schema, compared as digests with `timingSafeEqual`; a repeat is a joined wrong token. |
 | authz-http | `src/principals/link-source.ts:76`, `src/principals/link-source.ts:77` | the configured link header or cookie | A share-link token. | Size. | Safe: a string validated to at most 512 characters before the resolver sees it. |
-| telemetry | `src/policies/TelemetryTokenPolicy.ts:55`, `src/policies/TelemetryTokenPolicy.ts:82` | `x-metrics-token`, `Authorization` | The metrics token. | Timing; a repeat, where Node keeps the first `Authorization` and joins `x-metrics-token`. | **Fixed** (repeat): both are read with `strictHeader`, sent once and at most 4096 characters, else absent. Compared as SHA-256 digests with `timingSafeEqual` and never logged. `Bearer ` is matched case-sensitively, so a lower-case scheme is refused. |
 | users-http | `src/admin/controllers/Users/Security.ts:252` | `User-Agent` | An audit event. | Size in storage. | Safe: as the authn-http `User-Agent` row. |
 
 ### Other packages
@@ -118,7 +117,7 @@ The first audit left five questions that needed a decision beyond a strict parse
 - Read a header you add with `strictHeader(req, name, { maxLength, pattern })`, and give a `@Header()` argument `{ maxLength, pattern }`, or `{ once: true }`.
 - Treat `undefined` from `strictHeader` like a malformed value of your grammar, not like an absent header, when absence has a meaning of its own.
 - Never repeat a header value back unless it matched a strict grammar; prefer a fixed message.
-- Compare tokens as digests with `timingSafeEqual`, as `ServicePrincipalSource` and `TelemetryTokenPolicy` do.
+- Compare tokens as digests with `timingSafeEqual`, as `ServicePrincipalSource` does.
 
 ## Related
 
