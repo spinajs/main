@@ -141,6 +141,9 @@ describe('Model.audit() and row.audit()', function () {
     expect(actions(await AuditBook.audit('reads').since(1, { source: 'sqlite' }))).to.deep.eq(['third']);
     await expect(AuditBook.audit('reads').since(1)).to.be.rejectedWith(AuditConfigError, 'audit: afterSeq is a position on one connection, and Model.audit().since reads trail "reads" on "books" and "sqlite"; pass query.source to page one of them');
 
+    await expect(AuditBook.audit('reads').of('b1', { order: 'desc', beforeSeq: 2 })).to.be.rejectedWith(AuditConfigError, 'audit: beforeSeq is a position on one connection, and Model.audit().of reads trail "reads" on "books" and "sqlite"; pass query.source to page one of them');
+    expect(actions(await AuditBook.audit('reads').of('b1', { order: 'desc', beforeSeq: 2, source: 'sqlite' }))).to.deep.eq(['first']);
+
     // books has no audit_acts: it contributes nothing instead of failing.
     expect(actions(await AuditBook.audit('acts').of('b1'))).to.deep.eq(['acted']);
   });
