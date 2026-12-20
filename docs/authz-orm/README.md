@@ -22,7 +22,6 @@ The import registers `OrmResourceAdapter`, `AuthzOrmContributor`, the write obse
 | `@spinajs/authz-orm/plan` | `PlanTermCompiler`, `PlanRow` and the relation ops; loads nothing else of the adapter. |
 | `@spinajs/authz-orm/audit` | `DbDecisionAudit`, `AuthzAuditEntry` and the `authz_audit` migration. |
 | `@spinajs/authz-orm/scope-attributes` | `DbScopeAttributeStore`, its records and migration. |
-| `@spinajs/authz-orm/replay` | `DbDecisionReplay`, the history contributors and the `authz.replay` schema. |
 
 ## Features
 
@@ -38,7 +37,7 @@ The import registers `OrmResourceAdapter`, `AuthzOrmContributor`, the write obse
 | [Database audit](08-database-audit.md) | `DbDecisionAudit` writes the audit trail to `authz_audit`. |
 | [Policy versions](09-policy-versions.md) | The policy hash decision records cite, its `authz_policy_version` row, `authz.changelog.policyVersion` and `spinajs authz:compile`. |
 | [The admin-write guard](../authz-verify/05-admin-write-guard.md) | `AssertionWriteGuard` and `authz.verify.*` (`guardAdminWrites`, `assertions`, `onUndecided`, `bound`, `timeoutMs`): admin batches that change the policy are judged against the app's assertions before they are applied. Needs the optional peer `@spinajs/authz-verify`. |
-| [Decision replay](10-decision-replay.md) | `@spinajs/authz-orm/replay` and `spinajs authz:replay`: a logged decision replayed at its instant, `faithful`, `divergent` or `unreplayable`. |
+| [Decision replay](10-decision-replay.md) | `spinajs authz:replay` and the `DecisionReplay` of `@spinajs/authz-replay`: a logged decision replayed at its instant, `faithful`, `divergent` or `unreplayable`. |
 
 New to the package: read [Declaring access resources](04-access-resources.md), then [Single-object checks](05-single-object-checks.md) and [Access lists](01-access-lists.md).
 

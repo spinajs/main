@@ -1,8 +1,6 @@
 import { DecisionReplay, PolicyHashSource, ReplayBusy, ReplayInTransaction, parseResourceKey } from '@spinajs/authz';
 import type { ReplayOptions, ReplayReport, ResourceRef } from '@spinajs/authz';
 import { decisionLogRow, readDecisionRecord } from '@spinajs/authz-orm/audit';
-// Evaluated before this module, so lane L's DbDecisionReplay is registered first and this class last, in any import order.
-import '@spinajs/authz-orm/replay';
 import { DI, Injectable, Singleton } from '@spinajs/di';
 import { REPLAY_MAX_CHANGES_LIMIT, ReplayBusy as DomainReplayBusy, ReplayService, replayLimits } from '@spinajs/replay';
 import type { ReplayReport as DomainReport } from '@spinajs/replay';

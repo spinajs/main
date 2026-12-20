@@ -2,24 +2,31 @@
 
 A logged decision can be replayed: the authz state and the policy are rebuilt as they were at the decision's instant, the decision is evaluated again with the reference evaluator of `@spinajs/authz-ir`, and the answer says whether the log can be trusted for it. Support uses it to answer "why was I denied yesterday?" after the data has moved on.
 
-Replay needs the [database decision log](08-database-audit.md#authz_decision_log), the authz changelog (`authz_change_log`) and the [policy versions](09-policy-versions.md). It is reached through `spinajs authz:replay <id>` or, in an app with `@spinajs/authz-http`, `GET /authz/decisions/:id/explain` ([Explain](../authz-http/09-explain.md#the-decisions-route)).
+Replay needs the [database decision log](08-database-audit.md#authz_decision_log), the history of authz state (the audit trail `authz-state`, which `@spinajs/authz-replay` records) and the [policy versions](09-policy-versions.md). It is reached through `spinajs authz:replay <id>` or, in an app with `@spinajs/authz-http`, `GET /authz/decisions/:id/explain` ([Explain](../authz-http/09-explain.md#the-decisions-route)).
 
 ## Setup
 
 ```ts
-import '@spinajs/authz-orm/replay';
+import '@spinajs/authz-replay';          // logged decisions, policy versions, relation columns of @AccessResource models
+import '@spinajs/authz-replay/rebac';    // tuples            (only the stores the app uses)
+import '@spinajs/authz-replay/rbac';     // assignments, stored rules
+import '@spinajs/authz-replay/abac';     // stored policies
 
 export default {
-  db: { Aliases: { 'authz-audit': 'default' } },
+  db: {
+    Aliases: { 'authz-audit': 'default' },
+    WriteCapture: { Required: ['authz_rebac_tuple', 'authz_assignment', 'authz_rule', 'authz_policy', 'authz_scope_attribute'] },
+  },
+  audit: { trails: { 'authz-state': { table: 'authz_state_history', retentionDays: 400 } } },
   authz: {
     decisionLog: { mode: 'all' },
     changelog: { policyVersion: 'record' },
-    replay: { maxChanges: 50000, concurrency: 2 },
   },
+  replay: { domains: { authz: { maxChanges: 50000, concurrency: 2 } } },
 };
 ```
 
-Importing `@spinajs/authz-orm/replay` registers `DbDecisionReplay` as the `DecisionReplay` of `@spinajs/authz` (in a process that also imports `@spinajs/authz-replay`, its `AuthzDecisionReplay` is registered after it and serves the route: [Switching decision replay to the trail](../../packages/authz-replay/README.md#switching-decision-replay-to-the-trail)), and the history contributors of ORM relation columns and of `DbScopeAttributeStore` leaves. `@spinajs/authz-rbac` and `@spinajs/authz-rebac` register the contributors of assignments and tuples, `@spinajs/authz-rbac` and `@spinajs/authz-abac` the splicers of DB-stored rules and policies. Register `DbDecisionLog` as the `DecisionLog` so decisions are written to `authz_decision_log`.
+Importing `@spinajs/authz-replay` registers its `DecisionReplay` as the `DecisionReplay` of `@spinajs/authz`; each subpath records the rows of one store's tables on the `authz-state` trail, and `db.WriteCapture.Required` makes a process that writes those tables without the import fail instead of writing unseen. Register `DbDecisionLog` as the `DecisionLog` so decisions are written to `authz_decision_log`.
 
 ## How a replay works
 
@@ -82,7 +89,7 @@ tree:
 
 ## Configuration
 
-| Key `authz.replay.` | Default | Over the limit |
+| Key `replay.domains.authz.` (default: the same key under `replay.`) | Default | Over the limit |
 | --- | --- | --- |
 | `maxChanges` | 50,000 (at most 500,000) | `unreplayable`, `history-budget` |
 | `maxKeys` | 5,000 | `unreplayable`, `history-budget` |
@@ -96,8 +103,8 @@ A replay scans about 0.5 KB per change, so the default scan peaks near 25 MB.
 
 ## Important behaviour
 
-- **Never inside a transaction.** `DbDecisionReplay` refuses to run inside a transaction open on the authz connection (`ReplayInTransaction`, an `AuthzConfigError`): the changelog would be read from the transaction's snapshot while the stores' rows stay fresh.
-- **Primary only.** Every read goes to the primary; a lagging replica would pair a stale row with a fresh changelog.
+- **Never inside a transaction.** The `DecisionReplay` of `@spinajs/authz-replay` refuses to run inside a transaction open on the authz connection (`ReplayInTransaction`, an `AuthzConfigError`): the history would be read from the transaction's snapshot while the stores' rows stay fresh.
+- **Primary only.** Every read goes to the primary; a lagging replica would pair a stale row with a fresh history.
 - **Inside a tenant scope.** With `@spinajs/tenancy-orm` installed, `readDecisionRecord`, and every replay read of a log row, sees only the records logged in that tenant: another tenant's record, one logged across all tenants (`tenant` `'*'`) and one logged with no scope answer as an unknown id. Read those with no tenant scope or inside `runAcrossTenants(reason)`. A replay may still be refused (`NotSupported`) by a history read that answers a state.
 - **Policy versions are required.** A record whose hash has no row is `unreplayable` with `{ input: 'policy_version', key: <hash> }`; `spinajs authz:compile --record` stores it.
 
