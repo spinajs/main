@@ -55,7 +55,7 @@ export async function eventsBetween(graph: GraphClient, start: Date, end: Date):
 - `start` must lie before `end`, else `InvalidArgument`. Both are sent as UTC instants.
 - The `start` and `end` of an event come back in UTC (`timeZone: 'UTC'`), whatever zone the event was created in. Convert them for display.
 - `top` is the page size, held between 1 and 999.
-- `next` is accepted only for the calendar view of the signed-in user: a link to mail, files or another user's calendar is `InvalidArgument`. It carries its own time range and page size, so `start`, `end` and `top` do not change what a `next` page holds.
+- `next` is accepted only for the view of the signed-in user's default calendar (`/me/calendarView` or `/me/calendar/calendarView`): a link to mail, files, another of their calendars or another user's calendar is `InvalidArgument`. It carries its own time range and page size, so `start`, `end` and `top` do not change what a `next` page holds.
 
 ## Creating an event
 
@@ -73,9 +73,9 @@ export async function planReview(graph: GraphClient, attendee: string): Promise<
 }
 ```
 
-- `dateTime` is the wall-clock time in `timeZone`. Write it without `Z` or an offset. To pass a `Date`, use its UTC form without the `Z` together with `timeZone: 'UTC'`.
+- `dateTime` is the wall-clock time in `timeZone`. A `dateTime` with `Z` or an offset, or without both a date and a time, and an empty `timeZone` are `InvalidArgument` before anything is sent. To pass a `Date`, use its UTC form without the `Z` together with `timeZone: 'UTC'`.
 - `timeZone` is a Windows name (`Central European Standard Time`) or one of the IANA names Graph lists (`Europe/Warsaw`). See [dateTimeTimeZone](https://learn.microsoft.com/en-us/graph/api/resources/datetimetimezone).
-- The package passes `start` and `end` to Graph as they are: it checks neither the zone name nor the order of the two.
+- The package checks neither the zone name nor that `end` lies after `start`: Graph decides.
 - `attendees` holds up to 100 addresses, all added as required. Exchange sends each of them an invitation; this cannot be turned off.
 - `body` follows the rules of a mail body.
 

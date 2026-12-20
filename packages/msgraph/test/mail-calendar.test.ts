@@ -111,4 +111,52 @@ describe('msgraph: mail and calendar', () => {
       expect(t.requests).to.have.length(2);
     }
   });
+
+  it('refuses an event time with an offset, without a date and time, or without a zone, for start and end', async () => {
+    const t = new FakeGraphTransport();
+    const cal = new GraphClient({ transport: t, tokens: new FakeGraphTokenSource() }).calendar;
+    const good = { dateTime: '2026-12-21T10:00:00', timeZone: 'Europe/Warsaw' };
+    const bad = ['2026-12-21T10:00:00Z', '2026-12-21T10:00:00+01:00', '2026-12-21T10:00:00-0800', '2026-12-21', '10:00', '2026-13-41T10:00:00', 'tomorrow', ''].map((dateTime) => ({ dateTime, timeZone: 'UTC' }));
+    for (const time of [...bad, { ...good, timeZone: '' }, { ...good, timeZone: ' ' }]) {
+      expect((await rejection(cal.create({ subject: 's', start: time, end: good }))).name, `start ${JSON.stringify(time)}`).to.eq('InvalidArgument');
+      expect((await rejection(cal.create({ subject: 's', start: good, end: time }))).name, `end ${JSON.stringify(time)}`).to.eq('InvalidArgument');
+    }
+    // Untyped input, as a caller outside the HTTP routes may pass it.
+    const incomplete: NewEvent = JSON.parse('{"subject":"s","start":{"dateTime":"2026-12-21T10:00:00"}}');
+    expect((await rejection(cal.create(incomplete))).name).to.eq('InvalidArgument');
+    expect(t.requests).to.have.length(0);
+  });
+
+  it('sends a local time with or without seconds and fractions, with a Windows or an IANA zone, as given', async () => {
+    const t = new FakeGraphTransport().on('POST', `${BASE}/me/events`, () => ({ status: 201, json: { id: 'e3' } }));
+    const start = { dateTime: '2026-12-21T10:00', timeZone: 'Central European Standard Time' };
+    const end = { dateTime: '2026-12-21T11:00:00.0000000', timeZone: 'Europe/Warsaw' };
+    await new GraphClient({ transport: t, tokens: new FakeGraphTokenSource() }).calendar.create({ subject: 's', start, end });
+    expect(t.jsonOf(0)).to.deep.eq({ subject: 's', start, end });
+  });
+
+  describe('next link of the calendar view', () => {
+    const follow = (next: string) => {
+      const t = new FakeGraphTransport().on('GET', `${BASE}/*`, () => ({ json: { value: [{ id: 'e9' }] } }));
+      const view = new GraphClient({ transport: t, tokens: new FakeGraphTokenSource() }).calendar.view(new Date('2026-12-21T00:00:00Z'), new Date('2026-12-22T00:00:00Z'), { next });
+      return { t, view };
+    };
+
+    for (const path of ['/me/calendarView', '/me/calendar/calendarView']) {
+      it(`follows ${path}`, async () => {
+        const next = `${BASE}${path}?$skip=10`;
+        const { t, view } = follow(next);
+        expect((await view).items[0].id).to.eq('e9');
+        expect(t.requests[0].url).to.eq(next);
+      });
+    }
+
+    it('refuses the view of another calendar, and the second path on another host or API version', async () => {
+      for (const next of [`${BASE}/me/calendars/c1/calendarView?$skip=10`, 'https://evil.example/v1.0/me/calendar/calendarView?$skip=10', 'https://graph.microsoft.com/beta/me/calendar/calendarView?$skip=10']) {
+        const { t, view } = follow(next);
+        expect((await rejection(view)).name, next).to.eq('InvalidArgument');
+        expect(t.requests).to.have.length(0);
+      }
+    });
+  });
 });
