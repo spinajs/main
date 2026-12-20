@@ -20,7 +20,7 @@ export const OIDC_SEGMENT_PATTERN = '^[A-Za-z0-9_-][A-Za-z0-9._-]*$';
 /** RFC 6749 §3.3 scope-token. */
 const SCOPE_TOKEN_PATTERN = '^[\\x21\\x23-\\x5B\\x5D-\\x7E]+$';
 
-const SOURCE_KEYS = ['issuer', 'tenant', 'baseUrl', 'realm', 'domain', 'authorizationServer', 'host'] as const;
+const SOURCE_KEYS = ['issuer', 'tenant', 'tenants', 'baseUrl', 'realm', 'domain', 'authorizationServer', 'host'] as const;
 
 const claimPath = { anyOf: [{ type: 'string', minLength: 1 }, { type: 'array', minItems: 1, items: { type: 'string', minLength: 1 } }] };
 // const null first: with coerceTypes, the string branch would turn null into ''.
@@ -37,7 +37,7 @@ const branch = (preset: string, then: Record<string, unknown>) => ({
 });
 
 const PROVIDER_MEMBERS = [
-  'preset', 'issuer', 'tenant', 'baseUrl', 'realm', 'domain', 'authorizationServer', 'host', 'clientId', 'clientSecret', 'tokenEndpointAuth',
+  'preset', 'issuer', 'tenant', 'tenants', 'baseUrl', 'realm', 'domain', 'authorizationServer', 'host', 'clientId', 'clientSecret', 'tokenEndpointAuth',
   'redirectUri', 'scopes', 'claims', 'algorithms', 'clockSkewSeconds', 'userinfo', 'requiredClaims', 'authorizationParams', 'linking', 'logout',
 ];
 
@@ -49,7 +49,8 @@ export const AUTHN_OIDC_PROVIDER_SCHEMA = {
   properties: {
     preset: { type: 'string', enum: [...OIDC_PRESET_IDS] },
     issuer: { type: 'string', minLength: 1 },
-    tenant: { type: 'string', pattern: OIDC_ENTRA_TENANT_PATTERN },
+    tenant: { anyOf: [{ const: 'organizations' }, { type: 'string', pattern: OIDC_ENTRA_TENANT_PATTERN }] },
+    tenants: { type: 'array', uniqueItems: true, maxItems: 1000, items: { type: 'string', pattern: OIDC_ENTRA_TENANT_PATTERN } },
     baseUrl: { type: 'string', minLength: 1 },
     realm: { type: 'string', pattern: OIDC_SEGMENT_PATTERN },
     domain: { type: 'string', pattern: OIDC_HOST_PATTERN },
@@ -100,7 +101,12 @@ export const AUTHN_OIDC_PROVIDER_SCHEMA = {
       then: { type: 'object', required: ['issuer'], properties: only('issuer') },
     },
     branch('google', { properties: only() }),
-    branch('entra', { required: ['tenant'], properties: only('tenant') }),
+    branch('entra', {
+      required: ['tenant'],
+      properties: only('tenant', 'tenants'),
+      if: { type: 'object', properties: { tenant: { const: 'organizations' } }, required: ['tenant'] },
+      else: { type: 'object', properties: { tenants: false } },
+    }),
     branch('keycloak', { required: ['baseUrl', 'realm'], properties: only('baseUrl', 'realm') }),
     branch('auth0', { required: ['domain'], properties: only('domain') }),
     branch('okta', { required: ['domain'], properties: only('domain', 'authorizationServer') }),

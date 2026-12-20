@@ -105,7 +105,7 @@ See [Claims mapping](../04-claims-mapping.md) for each member's rules and [Login
 ## Variations
 
 - **Auth0 groups.** Auth0 sends them only in a namespaced claim: `claims: { groups: 'https://example.com/groups' }`.
-- **Entra or Google.** Pin the Google domain with `requiredClaims: { hd: 'example.com' }`. The `entra` preset already admits only its directory (`OidcIssuerTenants`), so it needs no `tid` entry. The `google` preset maps no `groups`.
+- **Entra or Google.** Pin the Google domain with `requiredClaims: { hd: 'example.com' }`. The `entra` preset already admits only its directories, so it needs no `tid` entry: a single-tenant provider its one tenant, an `organizations` provider the tenants `OidcIssuerTenants` admits. The `google` preset maps no `groups`.
 - **A claim the mapping does not cover.** Read it from `claims.raw`, for example `external.claims.raw.department`, and check its type: `raw` is `unknown` per claim.
 - **Profile fields.** Keep the display name in step from `claims.name` in the same `after` hook; [Login hooks](../07-login-hooks.md#keep-the-display-name-in-step-with-the-idp) has the example.
 - **Only some providers.** Compare `external.provider` with `'oidc:corp'` instead of the `oidc:` prefix.

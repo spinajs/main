@@ -26,9 +26,17 @@ interface Entry {
   /** Null when the published key is refused: a kid naming it must fail without a refresh. */
   readonly jwk: JWK | null;
   readonly alg?: string;
+  /** The entry's `issuer` member: a key set shared by many tenants names who each key may sign for. */
+  readonly issuer?: string;
 }
 
 export type JwksUriSource = string | ((now: number) => Promise<string>);
+
+/** A verification key and the issuer its JWKS entry names, when it names one. */
+export interface OidcSigningKey {
+  readonly key: CryptoKey;
+  readonly issuer?: string;
+}
 
 const isAlgorithm = (alg: unknown): alg is OidcSigningAlgorithm => typeof alg === 'string' && (OIDC_SIGNING_ALGORITHMS as readonly string[]).includes(alg);
 
@@ -77,6 +85,11 @@ export class OidcJwks {
 
   /** The verification key for a JWS header; throws when none fits. */
   public async key(header: { readonly alg: string; readonly kid?: string }, now: number = Date.now()): Promise<CryptoKey> {
+    return (await this.signer(header, now)).key;
+  }
+
+  /** As `key`, with the issuer the key's JWKS entry names: a multi-tenant issuer checks it against the token's iss. */
+  public async signer(header: { readonly alg: string; readonly kid?: string }, now: number = Date.now()): Promise<OidcSigningKey> {
     const alg = header.alg;
     if (!isAlgorithm(alg)) {
       throw new AuthenticationFailed('authn-oidc: the token algorithm is not allowed');
@@ -109,7 +122,7 @@ export class OidcJwks {
         if (this.imported.get(cacheKey) === importing) this.imported.delete(cacheKey);
       });
     }
-    return key;
+    return { key: await key, ...(found.issuer !== undefined ? { issuer: found.issuer } : {}) };
   }
 
   protected find(alg: OidcSigningAlgorithm, kid: string | undefined): Entry | 'missing' | 'refused' {
@@ -168,7 +181,7 @@ export class OidcJwks {
       const kid = typeof k.kid === 'string' ? k.kid : undefined;
       const jwk = publicJwkOf(k);
       if (!jwk && kid === undefined) continue;
-      entries.push({ ...(kid !== undefined ? { kid } : {}), jwk, ...(k.alg !== undefined ? { alg: String(k.alg) } : {}) });
+      entries.push({ ...(kid !== undefined ? { kid } : {}), jwk, ...(k.alg !== undefined ? { alg: String(k.alg) } : {}), ...(typeof k.issuer === 'string' ? { issuer: k.issuer } : {}) });
     }
     return Object.freeze(entries);
   }

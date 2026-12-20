@@ -63,7 +63,7 @@ export class OidcProvider {
     relaxed: boolean,
   ) {
     const issuer = options.issuer;
-    this.discovery = issuer === null ? null : new OidcDiscovery(issuer, http, relaxed);
+    this.discovery = issuer === null ? null : new OidcDiscovery(issuer, http, relaxed, options.discovery ?? issuer);
     const discovery = this.discovery;
     this.jwks = discovery === null ? null : new OidcJwks((now) => discovery.metadata(now).then((d) => d.jwks_uri), http, relaxed);
   }
@@ -126,7 +126,8 @@ export class OidcProvider {
 
     const endpoints = await this.endpoints(now);
     const issuer = this.options.issuer;
-    if (query.iss !== undefined && (issuer === null || query.iss !== issuer)) refuse('iss');
+    const tenantIssuer = this.options.tenantIssuer;
+    if (query.iss !== undefined && tenantIssuer === null && (issuer === null || query.iss !== issuer)) refuse('iss');
     if (query.iss === undefined && endpoints.issParameter) refuse('iss missing');
 
     const tokens = await exchangeCode(this.http, {
@@ -147,6 +148,7 @@ export class OidcProvider {
             issuer: issuer!,
             issuerAliases: this.options.issuerAliases,
             issuerTenant: this.options.issuerTenant,
+            tenantIssuer,
             clientId: this.options.clientId,
             algorithms: this.options.algorithms,
             clockSkewSeconds: this.options.clockSkewSeconds,
@@ -156,6 +158,8 @@ export class OidcProvider {
             ...(flow.m === 'reauth' ? { authenticatedSince: flow.t } : {}),
           });
     if (flow.m === 'reauth' && idClaims === null) refuse('a re-authentication needs an ID token');
+    // A multi-tenant RFC 9207 iss names the tenant, which only the validated ID token vouches for.
+    if (tenantIssuer !== null && query.iss !== undefined && (idClaims === null || query.iss !== idClaims.iss)) refuse('iss');
 
     const wantsUserinfo = this.options.userinfo === true || (this.options.userinfo === 'auto' && endpoints.userinfo !== undefined);
     let userinfo: Readonly<Record<string, unknown>> | null = null;

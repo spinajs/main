@@ -19,14 +19,14 @@ The layers, from the outside in:
 | Route logic | none; `new OidcLogin(deps)` | `OidcLogin` | your own controller over it | Build it with `OidcProviders.strategies()`, `AuthnService`, `SessionIssuer`, the redirects, the env, a session cookie function and a callback path function. |
 | Provider runtime | none; `new OidcProvider(options, http, states, relaxed)` | `OidcProvider` | none | `states` is any `OidcStateStore` (`claim(key, expiresAt, now)`); `NonceStore` fits. Build one per provider and keep it: the caches live in it. |
 | Strategy | none; `new OidcStrategy(deps)` | `OidcStrategy` | none | `OidcStrategyDeps`: `provider`, `links`, optional `identities`, global `linking` and `tenants`. A provider with directory tenants refuses every login without `tenants`. |
-| Directory tenants (K1) | `OidcIssuerTenants`; one per container | `ConfigOidcIssuerTenants`: the tenant of each `entra` provider in `authn.oidc.providers` | your own subclass | `DI.register(X).as(OidcIssuerTenants)` or `@Injectable(OidcIssuerTenants)`; `OidcProviders` passes it to every strategy. |
+| Directory tenants (K1) | `OidcIssuerTenants`; one per container | `ConfigOidcIssuerTenants`: the tenant of each single-tenant `entra` provider in `authn.oidc.providers`, and the `tenants` of each `organizations` provider | your own subclass | `DI.register(X).as(OidcIssuerTenants)` or `@Injectable(OidcIssuerTenants)`; `OidcProviders` passes it to every strategy. |
 
 ## Exports by feature
 
 | Feature | Exports |
 | --- | --- |
 | Configuration | `OidcConfig`, `OidcProviderConfig`, `OidcClientConfig`, `OidcProviderSource`, `OidcSecretRef`, `OidcTokenEndpointAuth`, `OidcAuthorizationParams`, `OidcReservedParam`, `OidcAppPath`, `OidcEntraTenantId`, `ConfiguredOidc`, `ConfiguredProvider`, `OidcOptions`, `OidcProviderOptions`, `BuildOidcOptionsExtra`, `buildOidcOptions`, `AUTHN_OIDC_CONFIGURATION_SCHEMA`, `AUTHN_OIDC_PROVIDER_SCHEMA`, `OIDC_RESERVED_PARAMS`, `OIDC_PROVIDER_NAME_PATTERN`, `OIDC_APP_PATH_PATTERN`, `OIDC_ENTRA_TENANT_PATTERN`, `OIDC_HOST_PATTERN`, `OIDC_SEGMENT_PATTERN` ([Provider configuration](02-provider-configuration.md)) |
-| Presets | `OidcPresetId`, `OIDC_PRESET_IDS`, `OidcPreset`, `OidcEndpoints`, `OIDC_PRESETS`, `DEFAULT_CLAIMS`, `resolveIssuer`, `resolveEndpoints` ([Presets](03-presets.md)) |
+| Presets | `OidcPresetId`, `OIDC_PRESET_IDS`, `OidcPreset`, `OidcEndpoints`, `OIDC_PRESETS`, `DEFAULT_CLAIMS`, `resolveIssuer`, `resolveEndpoints`, `resolveDiscovery`, `resolveTenantIssuer`, `OidcTenantIssuer`, `ENTRA_ORGANIZATIONS`, `ENTRA_ORGANIZATIONS_ISSUER`, `ENTRA_CONSUMER_TENANT` ([Presets](03-presets.md)) |
 | Claims | `OidcClaimPath`, `OidcClaimsMapping`, `OidcMappedClaims`, `OidcExternalSubject`, `readClaim`, `rawClaims`, `mapClaims`, `hasRequiredClaims`, `MAX_SUBJECT_LENGTH`, `MAX_EMAIL_LENGTH` ([Claims mapping](04-claims-mapping.md)) |
 | Registration | `OidcBootstrapper`, `OidcProviders`, `registerOidcStrategies`, `providerNamesOf`, `OidcStrategyName` |
 | Strategy | `OidcStrategy`, `OidcStrategyDeps`, `OidcCallbackPayload` |
@@ -35,9 +35,18 @@ The layers, from the outside in:
 | Routes | `OidcLogin`, `OidcLoginDeps`, `OidcRequest`, `OidcAnswer`, `requestOrigin`, `checkedRequestOrigin`, `OIDC_ORIGIN_HEADER_MAX`, `OriginFacts` |
 | Flow cookie | `OidcFlow`, `OidcFlowSecrets`, `FlowCookie`, `newFlow`, `flowSecrets`, `encodeFlow`, `decodeFlow`, `flowIsLive`, `stateClaim`, `flowCookie`, `clearFlowCookie`, `flowCookieName`, `sessionBindingOf`, `sha256hex`, `codeChallengeOf`, `appPathOrNull`, `OIDC_FLOW_TTL_SECONDS`, `OIDC_FLOW_FUTURE_SKEW_SECONDS`, `OIDC_FLOW_COOKIE_BASE_NAME`, `OIDC_FLOW_COOKIE_MAX_LENGTH` |
 | Authorization request | `authorizationUrl`, `AuthorizationRequest` |
-| Tokens | `exchangeCode`, `CodeExchange`, `OidcTokenSet`, `validateIdToken`, `IdTokenRules`, `IdTokenClaims`, `atHashOf`, `fetchUserinfo`, `OidcSigningAlgorithm`, `OIDC_SIGNING_ALGORITHMS` ([Security guarantees](09-security.md)) |
-| HTTP, discovery, keys | `OidcHttpClient`, `FetchOidcHttpClient`, `OidcHttpHeaders`, `OidcHttpResponse`, `OIDC_HTTP_TIMEOUT_MS`, `OIDC_HTTP_MAX_BODY_BYTES`, `OidcDiscovery`, `OidcProviderMetadata`, `discoveryUrlOf`, `DISCOVERY_MAX_AGE_MS`, `DISCOVERY_RETRY_MS`, `OidcJwks`, `JwksUriSource`, `JWKS_MAX_AGE_MS`, `JWKS_REFRESH_MS` ([Provider HTTP client](08-http-client.md)) |
+| Tokens | `exchangeCode`, `CodeExchange`, `OidcTokenSet`, `validateIdToken`, `IdTokenRules`, `IdTokenClaims`, `keyIssuerAllows`, `atHashOf`, `fetchUserinfo`, `OidcSigningAlgorithm`, `OIDC_SIGNING_ALGORITHMS` ([Security guarantees](09-security.md)) |
+| HTTP, discovery, keys | `OidcHttpClient`, `FetchOidcHttpClient`, `OidcHttpHeaders`, `OidcHttpResponse`, `OIDC_HTTP_TIMEOUT_MS`, `OIDC_HTTP_MAX_BODY_BYTES`, `OidcDiscovery`, `OidcProviderMetadata`, `discoveryUrlOf`, `DISCOVERY_MAX_AGE_MS`, `DISCOVERY_RETRY_MS`, `OidcJwks`, `OidcSigningKey`, `JwksUriSource`, `JWKS_MAX_AGE_MS`, `JWKS_REFRESH_MS` ([Provider HTTP client](08-http-client.md)) |
 | Account linking | `OidcAccountLinks`, `CoreOidcAccountLinks`, `OidcLinkResult` ([Account linking](06-account-linking.md)) |
+
+### Keys shared by many Entra tenants
+
+| Export | What it gives |
+| --- | --- |
+| `OidcJwks.signer(header, now)` | The verification key for a JWS header and the `issuer` member of its JWKS entry, when the entry has one (`OidcSigningKey`). `OidcJwks.key()` gives the key alone. |
+| `keyIssuerAllows(keyIssuer, iss, tid)` | Microsoft's signing-key issuer rule: `true` when `keyIssuer`, with `{tenantid}` replaced by `tid`, equals `iss`; `false` for a key that names no issuer. |
+
+A strategy that verifies caller-presented Entra tokens against the shared organizations key set must call both: `signer()` for the key and its issuer, then `keyIssuerAllows()` with the token's `iss` and `tid`.
 
 ### Serving the routes from your own controller
 

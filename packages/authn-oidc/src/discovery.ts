@@ -30,11 +30,15 @@ export class OidcDiscovery {
   protected failedAt: number | undefined;
   protected inflight: Promise<OidcProviderMetadata> | undefined;
 
-  /** @param relaxed - http endpoints allowed (development and test) */
+  /**
+   * @param relaxed - http endpoints allowed (development and test)
+   * @param location - where the document is fetched, when that is not the issuer (Entra organizations)
+   */
   constructor(
     public readonly issuer: string,
     protected readonly http: OidcHttpClient,
     protected readonly relaxed: boolean,
+    public readonly location: string = issuer,
   ) {}
 
   public async metadata(now: number = Date.now()): Promise<OidcProviderMetadata> {
@@ -72,9 +76,9 @@ export class OidcDiscovery {
   }
 
   protected async fetch(): Promise<OidcProviderMetadata> {
-    const { status, json } = await this.http.getJson(discoveryUrlOf(this.issuer));
+    const { status, json } = await this.http.getJson(discoveryUrlOf(this.location));
     if (status !== 200 || !isPlainObject(json)) {
-      throw new UnexpectedServerError(`authn-oidc: discovery of ${this.issuer} answered HTTP ${status} without a JSON object`);
+      throw new UnexpectedServerError(`authn-oidc: discovery of ${this.location} answered HTTP ${status} without a JSON object`);
     }
     return this.validate(json);
   }

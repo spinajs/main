@@ -6,6 +6,7 @@ import { OidcIssuerTenants } from '@spinajs/authn/contracts';
 import type { OidcExternalSubject, OidcProviderConfig, OidcProviderSource } from './contracts.js';
 import type { OidcProviderOptions } from './options/options.js';
 import { tidOf } from './claims.js';
+import { ENTRA_ORGANIZATIONS } from './presets.js';
 
 export { OidcIssuerTenants, TENANT_ISSUER_PLACEHOLDER, isTenantId, tenantOfIssuer } from '@spinajs/authn/contracts';
 
@@ -22,6 +23,7 @@ export async function admitsTenantOf(tenants: OidcIssuerTenants | null | undefin
 /** The directory tenants a provider's own configuration admits; null for a provider without directory tenants. */
 export function configuredTenantsOf(source: OidcProviderSource): readonly string[] | null {
   if (source.preset !== 'entra') return null;
+  if (source.tenant === ENTRA_ORGANIZATIONS) return (source.tenants ?? []).map(asciiLower);
   return [asciiLower(source.tenant)];
 }
 
