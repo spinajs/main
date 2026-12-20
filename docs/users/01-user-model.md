@@ -36,6 +36,7 @@
 
 | Method | Returns |
 | --- | --- |
+| `canAct()` | `boolean`: whether the account may act, that is it is not soft deleted, `IsActive` and not `IsBanned`. A deleted or inactive user answers `false` at once; an active one read without `populate('Metadata')` throws `MetadataNotPopulated`, because the ban lives in the metadata and the user would pass as not banned. |
 | `globalRoles()` | `Promise<string[]>`: the roles assigned to `user:<Uuid>` itself at GLOBAL now, each once. Expired assignments, assignments at another scope and roles held through a subject set are left out. Read from the authz-rbac `AssignmentStore` on every call; without one registered it throws `AuthzConfigError`. |
 
 ### Static getters
@@ -171,6 +172,7 @@ export class HideInternalUserMetadata extends Bootstrapper {
 - Read users through `userModel()` (or `getUser()`), not `User` directly, so an application's model subclass applies.
 - Write ban, invite and reset state only through the actions; the metadata API refuses reserved keys.
 - Populate `Metadata` before reading `IsBanned`: `User.query().where(...).populate('Metadata')`.
+- Ask `user.canAct()` whether an account may act instead of combining `DeletedAt`, `IsActive` and `IsBanned` yourself. The principal factories of the queue and workflow integrations, `UserAccountStatusSource` and users-http's account guard all use it.
 
 ## Patterns and antipatterns
 

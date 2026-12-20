@@ -43,5 +43,5 @@ export class UserAccountStatusSource extends AccountStatusSource {
 }
 
 function inService(u: User): boolean {
-  return !u.DeletedAt && Boolean(u.IsActive) && !u.IsBanned && u.Metadata[USER_COMMON_METADATA.USER_INVITE_PENDING] !== true && u.Password !== EXPIRED_PASSWORD_MARKER;
+  return u.canAct() && u.Metadata[USER_COMMON_METADATA.USER_INVITE_PENDING] !== true && u.Password !== EXPIRED_PASSWORD_MARKER;
 }
