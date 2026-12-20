@@ -269,7 +269,7 @@ export default {
 };
 ```
 
-or for a process with `SPINAJS_USAGE_DISABLED=1` or `DO_NOT_TRACK=1`. It is already off in CI, when `APP_ENV` is `test`, or `NODE_ENV` is `test` and `APP_ENV` is unset, and inside test runners. Details: [docs/usage](../usage/README.md).
+or for a process with `SPINAJS_USAGE_DISABLED=1` or `DO_NOT_TRACK=1`. It is already off in CI, when the app environment is `test` (`--env test`, `APP_ENV=test`, or `NODE_ENV=test` with neither of the others set), and inside test runners. Details: [docs/usage](../usage/README.md).
 
 ## Related
 
