@@ -149,10 +149,13 @@ export class SubjectExecutor {
       assertUpdateKey(subject.Descriptor, subject.Model);
 
       const hooks = rowHooks('update', 'unit-of-work', this.driverOf(subject.Model.constructor), [subject.Model]);
+      let heldChange = false;
       if (hooks !== undefined) {
         await hooks.before();
+        const held = hooks.heldColumns(subject.Model);
+        heldChange = held.size > 0;
         // A column a hook changed is written too.
-        payload = this.updatePayload(subject, hooks.heldColumns(subject.Model));
+        payload = this.updatePayload(subject, held);
       }
 
       const lock = versionLock(subject.Model);
@@ -173,6 +176,10 @@ export class SubjectExecutor {
       } else if (heldOnly) {
         // Only held columns changed: the hooks that hold them write them.
         subject.Model.takeSnapshot();
+        result.Updated += 1;
+      } else if (heldChange) {
+        // What is left is a relation key no statement writes: it stays a change.
+        hooks?.settleHeld(subject.Model);
         result.Updated += 1;
       }
 

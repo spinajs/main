@@ -10,6 +10,7 @@ import { ModelHook } from './model-hooks.js';
 import type { ModelBulkContext, ModelBulkOperation, ModelHookEvent, ModelHookSource, ModelHookTarget, ModelRowContext, ModelRowEvent, ModelRowHook, ModelRowOperation } from './model-hooks.js';
 import { hasDeclaredHooks, hookTypesOf, methodHooksOf } from './model-hook-registry.js';
 import type { MethodHook } from './model-hook-registry.js';
+import { snapshotValue } from './snapshot.js';
 
 const EVENTS: Readonly<Record<ModelRowOperation, readonly [ModelRowEvent | undefined, ModelRowEvent]>> = {
   insert: ['beforeInsert', 'afterInsert'],
@@ -78,6 +79,9 @@ async function call(participant: Participant, event: ModelRowEvent, ctx: ModelRo
 }
 
 export class RowHooks {
+  /** What the snapshot of each instance held for its changed held columns before the write. */
+  private readonly heldBaselines = new Map<ModelBase, ReadonlyMap<string, unknown>>();
+
   constructor(
     private readonly operation: ModelRowOperation,
     private readonly rows: readonly HookedRow[],
@@ -90,11 +94,47 @@ export class RowHooks {
   }
 
   public async after(): Promise<void> {
-    await this.run(EVENTS[this.operation][1]);
+    try {
+      await this.run(EVENTS[this.operation][1]);
+    } catch (err) {
+      this.restoreHeld();
+      throw err;
+    }
   }
 
-  /** The columns the hooks of `instance` hold out of its row statement. */
+  /** The changed columns the hooks of `instance` hold out of its row statement. Ask before the write takes its snapshot. */
   public heldColumns(instance: ModelBase): ReadonlySet<string> {
+    const named = this.namedColumns(instance);
+    if (named.size === 0) return named;
+
+    const baseline = instance.Snapshot?.Columns;
+    const changed = instance
+      .changeSet()
+      .map((c) => c.Column)
+      .filter((column) => named.has(column));
+    // A default of a model never loaded is no change the caller made: a retry must not store it.
+    const defaulted = new Set(baseline === undefined ? instance.defaultedColumns() : []);
+    this.heldBaselines.set(instance, new Map(changed.filter((column) => !defaulted.has(column)).map((column) => [column, baseline?.get(column)])));
+
+    return new Set(changed);
+  }
+
+  /** The held columns of `instance` count as stored although its row got no statement; another unwritten change stays one. */
+  public settleHeld(instance: ModelBase): void {
+    for (const column of this.heldBaselines.get(instance)?.keys() ?? []) {
+      const converter = instance.ModelDescriptor?.Columns.find((c) => c.Name === column)?.Converter;
+      instance.Snapshot?.Columns.set(column, snapshotValue(Reflect.get(instance, column), converter));
+    }
+  }
+
+  // The row is written and its snapshot taken, but a hook may not have stored its column: it stays a change, so a retry stores it.
+  private restoreHeld(): void {
+    for (const [instance, baseline] of this.heldBaselines) {
+      for (const [column, value] of baseline) instance.Snapshot?.Columns.set(column, value);
+    }
+  }
+
+  private namedColumns(instance: ModelBase): ReadonlySet<string> {
     const held = new Set<string>();
     for (const row of this.rows) {
       if (row.target.instance !== instance) continue;

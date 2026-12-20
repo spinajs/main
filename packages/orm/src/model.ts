@@ -965,6 +965,7 @@ export class ModelBase<M = unknown> implements IModelBase {
 
     const held = hooks?.heldColumns(this);
     const changed = held === undefined ? pending : pending.filter((c) => !held.has(c));
+    const heldChange = changed.length < pending.length;
 
     const updatedAt = this.ModelDescriptor!.Timestamps.UpdatedAt;
     const restoreStamp = updatedAt ? columnRestore([this], [updatedAt]) : undefined;
@@ -984,7 +985,9 @@ export class ModelBase<M = unknown> implements IModelBase {
     // A relation-managed key set to undefined is written by neither toSql() nor updateValues(): nothing to write.
     const values = withVersion(lock, updateValues(this, changed));
     if (Object.keys(values).length === 0) {
-      return result;
+      if (!heldChange) return result;
+      hooks?.settleHeld(this);
+      return { RowsAffected: 1, LastInsertId: 0 };
     }
 
     const { query } = this.createUpdateQuery();
