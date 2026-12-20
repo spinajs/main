@@ -22,7 +22,7 @@ Nothing is recorded until `audit.fs.providers` lists a provider.
 
 | Page | What it covers |
 | --- | --- |
-| [File actions](01-file-actions.md) | What is recorded and when, the configuration, the event, the outcomes, the failure mode of each trail, the limits. |
+| [File actions](01-file-actions.md) | What is recorded and when, the configuration, the event, the outcomes, the failure mode of each trail, personal paths, the limits. |
 
 Task-first guides: [Recipes](recipes/README.md).
 
