@@ -1,19 +1,27 @@
+import { open } from 'node:fs/promises';
 import { extname } from 'node:path';
 import { PassThrough, Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
+import { finished, pipeline } from 'node:stream/promises';
 import type { ReadableStream } from 'node:stream/web';
+import { setTimeout as delay } from 'node:timers/promises';
 import { DateTime } from 'luxon';
 import { ClientSecretCredential } from '@azure/identity';
-import { Client, ClientOptions, ResponseType } from '@microsoft/microsoft-graph-client';
+import { Client, ClientOptions, GraphError, ResponseType } from '@microsoft/microsoft-graph-client';
 
 import { Autoinject, DI, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
 import { fs, FileHasher, FileInfoService, FileSystem, IFileInfo, IFsUploadOptions, IStat, IWriteStreamOptions, IZipResult } from '@spinajs/fs';
 import { Config } from '@spinajs/configuration';
-import { InvalidArgument, IOFail, MethodNotImplemented } from '@spinajs/exceptions';
+import { InvalidArgument, IOFail, MethodNotImplemented, ResourceDuplicated } from '@spinajs/exceptions';
 import { IDriveItem, IDriveItemPage, isGraphStatus, STAT_FIELDS } from './graph.js';
+import { bufferSource, checkUploadSizes, DEFAULT_FRAGMENT_SIZE, DEFAULT_SIMPLE_UPLOAD_LIMIT, fileSource, IUploadSource } from './upload-session.js';
 
 export * from './graph.js';
+
+/** As the Graph client retries its own requests, plus the 5xx codes Graph asks to retry for an upload range. */
+const RETRY_STATUSES = [429, 500, 502, 503, 504];
+const MAX_RETRIES = 3;
+const MAX_RETRY_AFTER = 180;
 
 export interface IOnedriveConfig {
   tenantId: string;
@@ -23,6 +31,10 @@ export interface IOnedriveConfig {
   /** Graph drive id; items are addressed under `/drives/{drive}`. A subclass that overrides `driveRoot()` may leave it empty. */
   drive: string;
   debug: boolean;
+  /** Largest file stored with one PUT; larger files go through an upload session. Default 4 MiB, at most 250 MB. */
+  simpleUploadLimit?: number;
+  /** Bytes per upload session request: a multiple of 320 KiB below 60 MiB. Default 10 MiB. */
+  uploadFragmentSize?: number;
 }
 
 export interface IOnedriveEndpoints {
@@ -33,8 +45,8 @@ export interface IOnedriveEndpoints {
 /**
  * OneDrive filesystem provider.
  *
- * NOTE: this provider is a work in progress. It reads files; the operations that change the drive throw
- * `MethodNotImplemented` until finished, so callers get a clear error instead of silent `undefined` results.
+ * NOTE: this provider is a work in progress. It reads and writes files; `copy`, `move`, `rename` and `rm`
+ * throw `MethodNotImplemented` until finished, so callers get a clear error instead of silent `undefined` results.
  */
 @Injectable('fs')
 @PerInstanceCheck()
@@ -70,12 +82,22 @@ export class fsOneDrive extends fs {
     return this.Options.name;
   }
 
+  protected get FragmentSize(): number {
+    return this.Options.uploadFragmentSize ?? DEFAULT_FRAGMENT_SIZE;
+  }
+
+  protected get SimpleUploadLimit(): number {
+    return this.Options.simpleUploadLimit ?? DEFAULT_SIMPLE_UPLOAD_LIMIT;
+  }
+
   constructor(public Options: IOnedriveConfig) {
     super();
   }
 
   public async resolve() {
     await super.resolve();
+
+    checkUploadSizes(this.Name, this.FragmentSize, this.SimpleUploadLimit);
 
     this.OneDriveCredentials = new ClientSecretCredential(this.Options.tenantId, this.Options.clientId, this.Options.clientSecret, {
       authorityHost: this.Config?.aad_endpoint,
@@ -269,20 +291,206 @@ export class fsOneDrive extends fs {
     return this.TempFs;
   }
 
-  protected async doUpload(_srcPath: string, _destPath: string, _options?: IFsUploadOptions): Promise<void> {
-    return this.notImplemented('upload');
+  protected async doWrite(path: string, data: string | Uint8Array, encoding?: BufferEncoding): Promise<void> {
+    const body = typeof data === 'string' ? Buffer.from(data, encoding ?? 'utf8') : Buffer.from(data);
+    await this.store(path, bufferSource(body), false);
   }
 
-  protected async doWrite(_path: string, _data: string | Uint8Array, _encoding?: BufferEncoding): Promise<void> {
-    return this.notImplemented('write');
+  protected async doUpload(srcPath: string, destPath: string, options?: IFsUploadOptions): Promise<void> {
+    await this.uploadFile(srcPath, destPath, options?.exclusive === true);
   }
 
-  protected async doWriteStream(_path: string, _readStream: NodeJS.ReadableStream | undefined, _options: IWriteStreamOptions): Promise<PassThrough> {
-    return this.notImplemented('writeStream');
+  protected async uploadFile(srcPath: string, destPath: string, exclusive: boolean, ifMatch?: string): Promise<void> {
+    let handle;
+    try {
+      handle = await open(srcPath, 'r');
+    } catch (err) {
+      throw new IOFail(`file ${srcPath} does not exists`, err);
+    }
+
+    try {
+      const { size } = await handle.stat();
+      await this.store(destPath, fileSource(handle, size), exclusive, ifMatch);
+    } finally {
+      await handle.close();
+    }
   }
 
-  protected async doAppend(_path: string, _data: string | Uint8Array, _encoding?: BufferEncoding): Promise<void> {
-    return this.notImplemented('append');
+  /**
+   * One PUT for small overwrites; an upload session for large files, for exclusive writes (conflictBehavior 'fail' is
+   * atomic only there) and for guarded writes (If-Match is documented only there).
+   */
+  protected async store(path: string, source: IUploadSource, exclusive: boolean, ifMatch?: string): Promise<void> {
+    if (source.size === 0) {
+      // An upload session cannot carry zero bytes.
+      if (exclusive && (await this.doExists(path))) {
+        throw new ResourceDuplicated(`Cannot write ${path}, it already exists in onedrive ${this.Name}`);
+      }
+      await this.putContent(path, Buffer.alloc(0));
+      return;
+    }
+
+    if (!exclusive && !ifMatch && source.size <= this.SimpleUploadLimit) {
+      await this.putContent(path, await source.read(0, source.size));
+      return;
+    }
+
+    await this.uploadSession(path, source, exclusive, ifMatch);
+  }
+
+  protected async putContent(path: string, body: Buffer<ArrayBuffer>): Promise<void> {
+    try {
+      await this.Client.api(`${this.itemPath(path)}/content`).header('Content-Type', 'application/octet-stream').put(body);
+    } catch (err) {
+      throw this.ioError(err, `Cannot write ${path}`);
+    }
+  }
+
+  protected async uploadSession(path: string, source: IUploadSource, exclusive: boolean, ifMatch?: string): Promise<void> {
+    const request = this.Client.api(`${this.itemPath(path)}/createUploadSession`);
+    if (ifMatch) {
+      request.header('If-Match', ifMatch);
+    }
+
+    let uploadUrl: string;
+    try {
+      const session: { uploadUrl: string } = await request.post({ item: { '@microsoft.graph.conflictBehavior': exclusive ? 'fail' : 'replace' } });
+      uploadUrl = session.uploadUrl;
+    } catch (err) {
+      throw this.writeError(err instanceof GraphError ? err.statusCode : undefined, path, exclusive, err);
+    }
+
+    try {
+      for (let offset = 0; offset < source.size; offset += this.FragmentSize) {
+        const chunk = await source.read(offset, Math.min(this.FragmentSize, source.size - offset));
+        const response = await this.fetchPreauthenticated(uploadUrl, {
+          method: 'PUT',
+          headers: { 'Content-Range': `bytes ${offset}-${offset + chunk.length - 1}/${source.size}` },
+          body: chunk,
+        });
+        if (!response.ok) {
+          throw this.writeError(response.status, path, exclusive, await response.text());
+        }
+      }
+    } catch (err) {
+      await fetch(uploadUrl, { method: 'DELETE' }).catch(() => undefined);
+      throw err instanceof ResourceDuplicated || err instanceof IOFail ? err : this.ioError(err, `Cannot upload ${path}`);
+    }
+  }
+
+  /**
+   * Upload and monitor URLs are pre-authenticated and may answer 401 when a bearer token comes along, so the Graph
+   * client is not used. Graph ignores the bytes of a failed range, so the same request can be sent again.
+   */
+  protected async fetchPreauthenticated(url: string, init?: RequestInit): Promise<Response> {
+    for (let attempt = 0; ; attempt++) {
+      const last = attempt === MAX_RETRIES;
+      let retryAfter = 0;
+      try {
+        const response = await fetch(url, init);
+        if (last || !RETRY_STATUSES.includes(response.status)) {
+          return response;
+        }
+        retryAfter = Number(response.headers.get('Retry-After'));
+        await response.body?.cancel();
+      } catch (err) {
+        if (last) {
+          throw err;
+        }
+      }
+      await delay(retryAfter > 0 ? Math.min(retryAfter, MAX_RETRY_AFTER) * 1000 : 1000 * 2 ** attempt);
+    }
+  }
+
+  protected writeError(status: number | undefined, path: string, exclusive: boolean, cause: unknown): Error {
+    // With 'replace' a 409 means a folder is in the way, not a refused overwrite.
+    if (status === 409 && exclusive) {
+      return new ResourceDuplicated(`Cannot write ${path}, it already exists in onedrive ${this.Name}`, cause);
+    }
+    if (status === 412) {
+      return new IOFail(`Cannot write ${path}, it changed while it was written in onedrive ${this.Name}`, cause);
+    }
+    return this.ioError(cause, `Cannot write ${path}`);
+  }
+
+  /**
+   * Graph has no writable stream and needs the total size before the first fragment, so the body is staged in fs-temp
+   * and uploaded on end. Emits 'close' once the item is stored, 'error' otherwise: wait for one of them, not 'finish'.
+   */
+  protected async doWriteStream(path: string, rStream: NodeJS.ReadableStream | undefined, options: IWriteStreamOptions): Promise<PassThrough> {
+    const staged = this.TempFs.tmppath(extname(path));
+    const local = await this.TempFs.writeStream(staged);
+    // Not auto-destroyed and no automatic 'close': 'close' must mean "stored", not "staged".
+    const pass = new PassThrough({
+      emitClose: false,
+      autoDestroy: false,
+      defaultEncoding: options.encoding,
+      // Not an 'error' listener: destroy() without an error emits nothing and would leave the staged file open.
+      destroy: (err, done) => {
+        local.destroy(err ?? undefined);
+        done(err);
+      },
+    });
+
+    const removeStaged = () =>
+      this.TempFs.rm(staged).catch((err: unknown) => this.Logger.warn({ error: err, staged }, 'Cannot remove the staged file ${staged}'));
+    const onSourceError = (err: unknown) => pass.destroy(err instanceof Error ? err : new IOFail(String(err)));
+    rStream?.on('error', onSourceError);
+
+    const complete = async (): Promise<void> => {
+      try {
+        await finished(local);
+        await this.uploadFile(this.TempFs.resolvePath(staged), path, options.exclusive === true);
+      } catch (err) {
+        await removeStaged();
+        pass.destroy(err instanceof ResourceDuplicated ? err : this.ioError(err, `Cannot write stream to ${path}`));
+        return;
+      }
+      await removeStaged();
+      rStream?.off('error', onSourceError);
+      pass.destroy();
+      pass.emit('close');
+    };
+    void complete();
+
+    pass.pipe(local);
+    rStream?.pipe(pass);
+    return pass;
+  }
+
+  protected async doAppend(path: string, data: string | Uint8Array, encoding?: BufferEncoding): Promise<void> {
+    const item = await this.getItem(path, 'id,eTag,file');
+    if (!item) {
+      await this.doWrite(path, data, encoding);
+      return;
+    }
+    if (!item.file) {
+      throw new IOFail(`Cannot append to ${path}, it is a folder in onedrive ${this.Name}`);
+    }
+
+    const local = await this.doDownload(path);
+    try {
+      await this.TempFs.append(local, data, encoding);
+      // Graph compares the eTag when the session is created, so a write that landed since the read above fails the append.
+      await this.uploadFile(this.TempFs.resolvePath(local), path, false, item.eTag);
+    } finally {
+      await this.TempFs.rm(local);
+    }
+  }
+
+  protected async doMkdir(path: string): Promise<void> {
+    let parent = '';
+    for (const segment of path.split('/').filter(Boolean)) {
+      const current = parent ? `${parent}/${segment}` : segment;
+      try {
+        await this.Client.api(`${this.itemPath(parent)}/children`).post({ name: segment, folder: {}, '@microsoft.graph.conflictBehavior': 'fail' });
+      } catch (err) {
+        if (!isGraphStatus(err, 409) || !(await this.doIsDir(current))) {
+          throw this.ioError(err, `Cannot create directory ${current}`);
+        }
+      }
+      parent = current;
+    }
   }
 
   protected async doCopy(_path: string, _dest: string, _dstFs?: fs): Promise<void> {
@@ -299,10 +507,6 @@ export class fsOneDrive extends fs {
 
   protected async doRm(_path: string): Promise<void> {
     return this.notImplemented('rm');
-  }
-
-  protected async doMkdir(_path: string): Promise<void> {
-    return this.notImplemented('mkdir');
   }
 
   public tmppath(): string {
