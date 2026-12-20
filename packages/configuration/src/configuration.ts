@@ -795,6 +795,7 @@ export class FrameworkConfiguration extends Configuration {
     const previous = this.Config;
     let branches: Map<string, unknown>;
     this.Loading = true;
+    if (PACKAGE_CONFIG_DIRS.phase === 'open') PACKAGE_CONFIG_DIRS.phase = 'loading';
     try {
       branches = await this.loadTree();
       // resolve() checks the first load itself.
@@ -804,8 +805,8 @@ export class FrameworkConfiguration extends Configuration {
       throw e;
     } finally {
       this.Loading = false;
+      PACKAGE_CONFIG_DIRS.phase = 'loaded';
     }
-    PACKAGE_CONFIG_DIRS.loaded = true;
     this.PendingBranches = branches;
     // resolve() attaches the branches of the first load itself, once the tree is checked.
     if (this.ValidationSchemas === undefined) return;

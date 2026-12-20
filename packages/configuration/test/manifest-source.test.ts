@@ -454,6 +454,26 @@ describe('ManifestConfigurationSource', () => {
       expect(config.get('globbed.loaded')).to.equal(true);
       expect(packageDirGlobs()).to.have.length(0);
     });
+
+    it('a listed file that resolves outside the registered dir is not read', async () => {
+      const outside = join(ws, 'outside');
+      write(join(outside, 'package.json'), { name: 'outside', version: '0.0.0', type: 'module' });
+      write(join(outside, 'escaped.js'),'export default { listed: { escaped: true } };');
+      const dir = vendorConfigDir('listed', { 'listed.js': 'export default { listed: { loaded: true } };' });
+      // a junction needs no elevation on Windows
+      symlinkSync(outside, join(dir, 'linked'), 'junction');
+      const manifestFile = join(ws, 'app', 'app.manifest.json');
+      const manifest = JSON.parse(readFileSync(manifestFile, 'utf8')) as Manifest;
+      manifest.packages[0].configFiles = ['config/listed.js', 'config/linked/escaped.js'];
+      manifest.hash = hashManifest(manifest);
+      write(manifestFile, manifest);
+      registerPackageConfigDir({ package: '@acme/listed', dir });
+
+      const { config } = await start({ SPINAJS_MANIFEST_MODE: 'require', APP_ENV: 'test' });
+
+      expect(config.get('listed.loaded')).to.equal(true);
+      expect(config.get('listed.escaped')).to.equal(undefined);
+    });
   });
 
   describe('in a linked workspace', () => {

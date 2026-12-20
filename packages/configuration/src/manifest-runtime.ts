@@ -1,5 +1,5 @@
-import { existsSync } from 'node:fs';
-import { dirname, join, normalize, relative, resolve, sep } from 'node:path';
+import { existsSync, realpathSync } from 'node:fs';
+import { dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 import { pendingProperties, PROPERTY_TYPE_RESOLVER, ResolveException, token } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { InternalLogger } from '@spinajs/internal-logger';
@@ -299,12 +299,19 @@ export function manifestPackageConfigFiles(manifest: Manifest, pattern: string, 
 
 // Located through the registered dir, not the manifest: the package may sit outside any node_modules.
 function registeredConfigFiles(manifest: Manifest, { package: name, dir }: PackageConfigDir, pattern: string): string[] {
-  const files = manifest.packages.find((p) => p.name === name)?.configFiles ?? builtConfigFiles(dir, pattern);
-  return files
+  const listed = manifest.packages.find((p) => p.name === name)?.configFiles;
+  const files = (listed ?? builtConfigFiles(dir, pattern))
     .filter((file) => file.startsWith('config/') && matchesInAnyDir(file.slice('config/'.length), pattern))
     .sort((a, b) => a.localeCompare(b, 'en'))
     .map((file) => join(dir, file.slice('config/'.length)))
     .filter((file) => existsSync(file));
+  return listed ? files.filter((file) => liesInside(dir, file)) : files;
+}
+
+// Compared as real paths: a link inside the dir can point anywhere.
+function liesInside(dir: string, file: string): boolean {
+  const rel = relative(realpathSync(dir), realpathSync(file));
+  return rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 }
 
 // A fragment older than `configFiles`: its one config dir is globbed, as without a manifest.

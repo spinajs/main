@@ -4,11 +4,13 @@ import sinon from 'sinon';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, normalize } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { Bootstrapper, DI, IContainer } from '@spinajs/di';
 import { Configuration, ConfigurationSource } from '@spinajs/configuration-common';
-import { InvalidOperation } from '@spinajs/exceptions';
+import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 
 import { FrameworkConfiguration } from '../src/configuration.js';
+import { InvalidConfiguration } from '../src/exception.js';
 import { ManifestConfigurationSource } from '../src/manifest-source.js';
 import { projectConfigDirs } from '../src/manifest-runtime.js';
 import { BaseFileSource, JsFileSource, JsonFileSource } from '../src/sources.js';
@@ -141,6 +143,37 @@ describe('registered package config dirs', () => {
 
     // A second bootstrap pass registers what it registered before: nothing would go missing.
     expect(() => registerPackageConfigDir({ package: '@acme/early', dir: early })).to.not.throw();
+  });
+
+  it('registering from inside the load fails the load with the error', async () => {
+    // The same module instance the configuration reads its registry from: the test runs on the sources.
+    const registry = new URL('../src/package-config-dirs.ts', import.meta.url).href;
+    const pkg = join(root, 'vendor', 'billing');
+    write(join(pkg, 'package.json'), { name: '@acme/billing', version: '0.0.0', type: 'module' });
+    write(join(pkg, 'lib', 'config', 'billing.js'), 'export default { billing: { loaded: true } };');
+    write(
+      join(pkg, 'lib', 'index.js'),
+      `import { fileURLToPath } from 'node:url';\nimport { registerPackageConfigDir } from '${registry}';\nregisterPackageConfigDir({ package: '@acme/billing', dir: fileURLToPath(new URL('./config', import.meta.url)) });\n`,
+    );
+    write(join(app, 'package.json'), { name: 'app', version: '0.0.0', type: 'module' });
+    write(join(app, 'lib', 'config', 'app.js'), `import '${pathToFileURL(join(pkg, 'lib', 'index.js')).href}';\nexport default { app: { loaded: true } };`);
+
+    let error: unknown;
+    try {
+      await boot();
+    } catch (e) {
+      error = e;
+    }
+
+    expect(error).to.be.instanceOf(InvalidConfiguration);
+    expect((error as InvalidConfiguration).message).to.match(/@acme\/billing .* while the configuration loads/);
+    expect((error as InvalidConfiguration).cause).to.be.instanceOf(InvalidOperation);
+    expect(registeredPackageConfigDirs()).to.have.length(0);
+  });
+
+  it('a relative dir is refused with InvalidArgument', () => {
+    expect(() => registerPackageConfigDir({ package: '@acme/billing', dir: 'lib/config' })).to.throw(InvalidArgument, /@acme\/billing.*lib\/config.*absolute/);
+    expect(registeredPackageConfigDirs()).to.have.length(0);
   });
 
   it('a non-existent dir is skipped like any missing dir', async () => {
