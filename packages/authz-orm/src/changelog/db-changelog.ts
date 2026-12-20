@@ -35,7 +35,7 @@ function columnsCovered(type: ResourceType): boolean {
 async function tableMissing(record: typeof LostRecord, table: string): Promise<boolean> {
   try {
     const driver = recordDriver(record);
-    return (await driver.tableInfo(table, driver.Options.Database)) === null;
+    return (await driver.schema().tableInfo(table, driver.Options.Database)) === null;
   } catch {
     return false;
   }
@@ -119,7 +119,7 @@ export class DbChangeLog extends ChangeLog {
     if (entries.length === 0) return;
     entries.forEach(checkEntry);
     const driver = recordDriver(ChangeLogRecord);
-    if (driver.CurrentTransaction === undefined) {
+    if (driver.Transactions.Current === undefined) {
       throw new AuthzConfigError(`DbChangeLog.append: a change is written in the transaction of the write it records, and none is in scope on connection ${JSON.stringify(driver.Options.Name)}`);
     }
     const now = new Date();
@@ -182,7 +182,7 @@ export class DbChangeLog extends ChangeLog {
    */
   async lost(kind: ChangeKind, resourceType?: ResourceType, reason?: string): Promise<void> {
     const driver = recordDriver(LostRecord);
-    const tx = driver.CurrentTransaction;
+    const tx = driver.Transactions.Current;
     const type = horizonType(kind, resourceType);
     if (tx === undefined) return this.mark(kind, type, reason);
     const marks = this.marks.get(tx) ?? new Map<string, Mark>();
@@ -195,7 +195,7 @@ export class DbChangeLog extends ChangeLog {
     // Overlapping calls then write a marker each; coverage reads the latest one.
     const sentinel = (): void => undefined;
     const mark: Mark = { sentinel, written: false };
-    const queued = driver.afterCommit(sentinel);
+    const queued = driver.Transactions.afterCommit(sentinel);
     const done = (async () => {
       await this.mark(kind, type, reason);
       mark.written = true;

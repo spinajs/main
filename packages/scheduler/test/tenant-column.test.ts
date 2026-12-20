@@ -14,9 +14,9 @@ const driver = (): OrmDriver => {
   return found;
 };
 
-const columnsOf = async (table: string): Promise<string[]> => (await driver().tableInfo(table)).map((c) => c.Name);
+const columnsOf = async (table: string): Promise<string[]> => (await driver().schema().tableInfo(table)).map((c) => c.Name);
 const keyOf = async (table: string): Promise<string[]> =>
-  (await driver().tableInfo(table)).filter((c) => c.PrimaryKey).map((c) => c.Name);
+  (await driver().schema().tableInfo(table)).filter((c) => c.PrimaryKey).map((c) => c.Name);
 
 const scheduleRow = (name: string, tenant?: string): Promise<ScheduleModel> =>
   ScheduleModel.create({

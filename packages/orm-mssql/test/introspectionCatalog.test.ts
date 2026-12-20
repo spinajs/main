@@ -74,9 +74,9 @@ describe('mssql introspection of a catalog (statements)', () => {
 
   const readAll = async (catalog?: string) => {
     driver.statements = [];
-    const info = await driver.tableInfo('t', catalog);
-    const indexes = await driver.tableIndexes('t', catalog);
-    const keys = await driver.tableForeignKeys('t', catalog);
+    const info = await driver.schema().tableInfo('t', catalog);
+    const indexes = await driver.schema().tableIndexes('t', catalog);
+    const keys = await driver.schema().tableForeignKeys('t', catalog);
     return { info, indexes, keys, statements: driver.statements };
   };
 
@@ -152,7 +152,7 @@ describe('mssql introspection of a catalog (statements)', () => {
 
   it('refuses another database whose name holds a backtick, which the driver strips from every statement', async () => {
     driver.statements = [];
-    for (const read of [() => driver.tableInfo('t', 'a`b'), () => driver.tableIndexes('t', 'a`b'), () => driver.tableForeignKeys('t', 'a`b')]) {
+    for (const read of [() => driver.schema().tableInfo('t', 'a`b'), () => driver.schema().tableIndexes('t', 'a`b'), () => driver.schema().tableForeignKeys('t', 'a`b')]) {
       const error: unknown = await read().then(
         () => undefined,
         (e: unknown) => e,

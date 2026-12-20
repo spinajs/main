@@ -103,6 +103,37 @@ describe('activity evidence sections', function () {
     ]);
   });
 
+  it('reads every connection that holds a trail table: events and erasure records written elsewhere are counted, and their refs name the connection', async () => {
+    // Written elsewhere first, so at the same time the other connection's seq is the lower one.
+    await seedElsewhere('default', [
+      event({ kind: 'read', action: 'patient.read', subject: { type: 'patients', id: '2' }, at: new Date('2026-11-14T10:00:00Z') }),
+      event({ kind: 'read', action: 'patient.read', subject: { type: 'patients', id: '3' } }),
+      event({ kind: 'data', action: 'delete', subject: { type: 'orders', id: '7' } }),
+      event({ ...ERASURE, subject: { type: 'orders', id: '7' }, data: { redacted: 3 } }),
+    ]);
+    await seed('default', [
+      event({ kind: 'read', action: 'patient.read', subject: { type: 'patients', id: '1' } }),
+      event({ ...ERASURE, subject: { type: 'orders', id: '8' }, data: { redacted: 1 }, at: new Date('2026-11-16T10:00:00Z') }),
+    ]);
+
+    const reads = (await new PersonalReadsSource().collect(manifest, window, all))!.data;
+    expect(reads.total).to.equal(3);
+    expect(reads.first.map((e) => [e.subject?.id, e.connection])).to.deep.equal([
+      ['2', ELSEWHERE],
+      ['1', undefined],
+      ['3', ELSEWHERE],
+    ]);
+    expect(reads.first[1]).to.not.have.property('connection');
+
+    const deletions = (await new DeletionsSource().collect(manifest, window, all))!.data;
+    expect(deletions.deletes).to.deep.equal([{ subjectType: 'orders', count: 1 }]);
+    // The own connection is walked first; the list is by time, so the earlier erasure written elsewhere leads.
+    expect(deletions.subjectErasures.map((e) => [e.trail, e.connection, e.subjectType, e.redacted])).to.deep.equal([
+      ['default', ELSEWHERE, 'orders', 3],
+      ['default', undefined, 'orders', 1],
+    ]);
+  });
+
   it('optional @spinajs/audit: only a missing @spinajs/audit itself means not installed', () => {
     const missing = (message: string) => Object.assign(new Error(message), { code: 'ERR_MODULE_NOT_FOUND' });
     expect(notInstalled(missing("Cannot find package '@spinajs/audit' imported from /app/node_modules/@spinajs/compliance/lib/sections/trails.js"))).to.equal(true);
@@ -210,5 +241,15 @@ describe('activity evidence sections', function () {
       (e: unknown) => e,
     );
     expect(denials instanceof Error ? denials.message : '').to.contain('section denials could not read its log').and.contain('--all-tenants <reason>');
+
+    // Each trail section asks for every scope itself: collectEvidence above already fails on the denials section.
+    for (const source of [new PersonalReadsSource(), new DeletionsSource(), new SecuritySource()]) {
+      const failed = await inTenant('acme', (): Promise<unknown> => source.collect(manifest, window, all)).then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      expect(failed, source.id).to.be.instanceOf(InvalidOperation);
+      expect(failed instanceof Error ? failed.message : '', source.id).to.contain(`section ${source.id} could not read its log`).and.contain('--all-tenants <reason>');
+    }
   });
 });

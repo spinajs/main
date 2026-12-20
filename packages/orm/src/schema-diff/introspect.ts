@@ -8,7 +8,7 @@ export interface LiveSchema {
   columns: Map<string, IColumnDescriptor[]>;
   extras: LiveExtras;
   dialect: SqlDialectProfile | undefined;
-  /** Undefined when the driver has no `foreignKeysEnforced()`. */
+  /** Undefined when the driver cannot tell (`supportedFeatures().foreignKeyEnforcement`). */
   foreignKeysEnforced?: boolean;
 }
 
@@ -17,21 +17,22 @@ export async function introspectSchema(driver: OrmDriver, tables: readonly strin
   const columns = new Map<string, IColumnDescriptor[]>();
   const extras: LiveExtras = new Map();
   const schema = driver.Options.Database;
+  const features = driver.supportedFeatures();
   // spinajs-orm-ignore ORM102: the driver reads the schema of one table per call; a one-off CLI diff, no batch API to use
   for (const name of tables) {
     // drivers answer null for a missing table, whatever the signature says
-    const found = (await driver.tableInfo(name, schema)) as IColumnDescriptor[] | null;
+    const found = (await driver.schema().tableInfo(name, schema)) as IColumnDescriptor[] | null;
     if (!found) continue;
     columns.set(name, found);
     const probe = driver.select<unknown[]>().from(name);
     if (schema) probe.database(schema);
     const rows = await probe.take(1);
     extras.set(name, {
-      indexes: driver.tableIndexes ? await driver.tableIndexes(name, schema) : undefined,
-      foreignKeys: driver.tableForeignKeys ? await driver.tableForeignKeys(name, schema) : undefined,
+      indexes: features.tableIndexes === true ? await driver.schema().tableIndexes(name, schema) : undefined,
+      foreignKeys: features.tableForeignKeys === true ? await driver.schema().tableForeignKeys(name, schema) : undefined,
       hasRows: rows.length > 0,
     });
   }
-  const foreignKeysEnforced = driver.foreignKeysEnforced ? await driver.foreignKeysEnforced() : undefined;
+  const foreignKeysEnforced = features.foreignKeyEnforcement === true ? await driver.schema().foreignKeysEnforced() : undefined;
   return { columns, extras, dialect: sqlDialectOf(driver.constructor as abstract new (...args: never[]) => unknown), foreignKeysEnforced };
 }

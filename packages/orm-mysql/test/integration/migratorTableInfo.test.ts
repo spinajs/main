@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import * as sinon from 'sinon';
 import '@spinajs/log';
 
-import { MySqlOrmDriver } from '../../src/index.js';
+import { MySqlCatalogReader, MySqlOrmDriver } from '../../src/index.js';
 
 const SERVER = {
   Host: process.env.ORM_TEST_MYSQL_HOST ?? '127.0.0.1',
@@ -22,6 +22,11 @@ const CONNECTION = 'mysql-mti';
 let database = '';
 
 class MigratorTableInfoMySqlConf extends FrameworkConfiguration {
+  // The tests are written against no package config; the file sources would load every installed @spinajs package's.
+  protected loadSources(): void {
+    this.Sources = [];
+  }
+
   public async resolve(): Promise<void> {
     await super.resolve();
 
@@ -129,7 +134,7 @@ describe('MySQL integration - OrmMigrator table info re-read', function () {
 
   afterEach(async () => {
     for (const driver of connects.thisValues as MySqlOrmDriver[]) {
-      driver.stopHealthCheck();
+      driver.Lifecycle.stopHealthCheck();
       await driver.disconnect();
     }
 
@@ -143,7 +148,7 @@ describe('MySQL integration - OrmMigrator table info re-read', function () {
     await migrator.migrate({ name: schema.create.name });
     expect(names(schema.Post)).to.have.members(['Id', 'Title']);
 
-    const tableInfo = sinon.spy(MySqlOrmDriver.prototype, 'tableInfo');
+    const tableInfo = sinon.spy(MySqlCatalogReader.prototype, 'tableInfo');
     await migrator.migrate();
 
     const reads = tableInfo.getCalls().map((c) => c.args[0]);

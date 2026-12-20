@@ -4,8 +4,10 @@ import 'mocha';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { audit, trailConfig } from '@spinajs/audit';
 import type { AuditPage } from '@spinajs/audit';
-import type { AuditEvent, AuditInput, TrailConfig } from '@spinajs/audit';
+import type { AuditEvent, AuditInput, AuditQuery, TrailConfig } from '@spinajs/audit';
 import { DI } from '@spinajs/di';
+import { PostgresCatalogReader } from '@spinajs/orm-postgres';
+import sinon from 'sinon';
 import { QueryMiddleware, SelectQueryBuilder, UpdateQueryBuilder } from '@spinajs/orm';
 import type { OrmDriver, QueryBuilder } from '@spinajs/orm';
 import { TableAuditReader, auditEventColumns, insertRows, rowsOf, storedColumns } from '../src/index.js';
@@ -249,7 +251,65 @@ describe('TableAuditReader', function () {
         await db.drop(other, table);
       }
     });
+
+    it(`reads a window on every connection with sinceEach, page by page, sqlite and ${other}`, async function () {
+      if (!db.has(other)) this.skip();
+      const trail = trailOf('sqlite');
+      const table = tableOf('sqlite');
+      const update = (n: number): AuditInput => ({ kind: 'data', action: 'update', subject: patient, data: { n }, at: day(n) });
+      await db.migrate('sqlite', table);
+      await db.migrate(other, table);
+      try {
+        await audit().record([update(1), update(2), { kind: 'read', action: 'patient.read', subject: patient, at: day(2) }], { trail });
+        await audit().record([update(3), update(4), update(5), update(9)], { trail, connection: db.connectionName(other) });
+        const pages: AuditPage[] = [];
+        for await (const page of audit().trail(trail).sinceEach(0, { kinds: ['data'], to: day(5), limit: 2, allScopes: true })) pages.push(page);
+        expect(pages.map((p) => [p.connection, p.events.map((e) => e.data)])).to.deep.eq([
+          [undefined, [{ n: 1 }, { n: 2 }]],
+          [db.connectionName(other), [{ n: 3 }, { n: 4 }]],
+          [db.connectionName(other), [{ n: 5 }]],
+        ]);
+      } finally {
+        await db.drop('sqlite', table);
+        await db.drop(other, table);
+      }
+    });
   }
+
+  it('sinceEach confines every connection to the scope, every scope with allScopes, and resumes one connection by source', async function () {
+    if (!db.has('pglite')) this.skip();
+    const trail = trailOf('sqlite');
+    const table = tableOf('sqlite');
+    const pg = db.connectionName('pglite');
+    const ev = (n: number): AuditInput => ({ kind: 'data', action: 'update', subject: patient, data: { n }, at: day(n) });
+    await db.migrate('sqlite', table);
+    await db.migrate('pglite', table);
+    try {
+      await inTenant('acme', () => audit().record(ev(1), { trail }));
+      await inTenant('globex', () => audit().record(ev(2), { trail }));
+      await inTenant('acme', () => audit().record([ev(3), ev(4)], { trail, connection: pg }));
+      await inTenant('globex', () => audit().record(ev(5), { trail, connection: pg }));
+      const read = async (seq: number, q: AuditQuery): Promise<unknown[]> => {
+        const out: unknown[] = [];
+        for await (const page of audit().trail(trail).sinceEach(seq, q)) out.push([page.connection, page.events.map((e) => [e.tenant, e.data])]);
+        return out;
+      };
+      await confinedToAcme(async () => {
+        expect(await read(0, {})).to.deep.eq([
+          [undefined, [['acme', { n: 1 }]]],
+          [pg, [['acme', { n: 3 }], ['acme', { n: 4 }]]],
+        ]);
+        expect(await read(0, { allScopes: true })).to.deep.eq([
+          [undefined, [['acme', { n: 1 }], ['globex', { n: 2 }]]],
+          [pg, [['acme', { n: 3 }], ['acme', { n: 4 }], ['globex', { n: 5 }]]],
+        ]);
+      });
+      expect(await read(1, { source: pg })).to.deep.eq([[pg, [['acme', { n: 4 }], ['globex', { n: 5 }]]]]);
+    } finally {
+      await db.drop('sqlite', table);
+      await db.drop('pglite', table);
+    }
+  });
 
   it('names a connection it cannot look at, and erases nothing', async function () {
     if (!db.has('pglite')) this.skip();
@@ -257,20 +317,21 @@ describe('TableAuditReader', function () {
     const table = tableOf('sqlite');
     await db.migrate('sqlite', table);
     const pglite = db.driver('pglite');
+    let refused: sinon.SinonStub | undefined;
     try {
       await audit().record({ kind: 'data', action: 'update', subject: patient, data: { n: 1 }, at: day(1) }, { trail });
-      Reflect.set(pglite, 'tableInfo', () => Promise.reject(new Error('catalog refused')));
+      refused = sinon.stub(PostgresCatalogReader.prototype, 'tableInfo').rejects(new Error('catalog refused'));
       await expect(audit().trail(trail).forget(patient)).to.be.rejectedWith(`audit: forget on trail "${trail}" could not look for table ${table} on connection "${pglite.Options.Name}", so nothing was erased: catalog refused`);
       expect((await db.rows('sqlite', table)).map((r) => r.data)).to.deep.eq(['{"n":1}']);
     } finally {
-      Reflect.deleteProperty(pglite, 'tableInfo');
+      refused?.restore();
       await db.drop('sqlite', table);
     }
   });
 
   it('reads a missing table as none, also from a driver that answers null for it (MSSQL)', async () => {
     expect(await trailTableOn({ tableInfo: () => Promise.resolve(null) }, 'audit_missing')).to.eq('none');
-    expect(await trailTableOn(db.driver('sqlite'), 'audit_missing')).to.eq('none');
+    expect(await trailTableOn(db.driver('sqlite').schema(), 'audit_missing')).to.eq('none');
   });
 
   it('reads only the events of one data subject', async () => {

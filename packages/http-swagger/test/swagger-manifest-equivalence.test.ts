@@ -67,7 +67,10 @@ describe('swagger: cache vs manifest documentation', function () {
     return out;
   }
 
-  const methodTags = (docs: Docs) => Object.fromEntries([...docs].map(([c, d]) => [c.name, Object.fromEntries(Object.entries(d.methods).map(([m, doc]) => [m, doc.tags ?? null]))]));
+  // The cache documents every method of the class (SwaggerController's resolve() too), the manifest only the routes.
+  const isRoute = (c: ClassInfo<BaseController>, method: string) => c.instance?.Descriptor.Routes.has(method) === true;
+  const methodTags = (docs: Docs) =>
+    Object.fromEntries([...docs].map(([c, d]) => [c.name, Object.fromEntries(Object.entries(d.methods).filter(([m]) => isRoute(c, m)).map(([m, doc]) => [m, doc.tags ?? null]))]));
 
   before(async () => {
     const fragment = await analyzePackage({ tsconfig: resolve(process.cwd(), 'tsconfig.json'), packageRoot: process.cwd(), schemaDerivation: false });

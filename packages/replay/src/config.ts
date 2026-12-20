@@ -54,7 +54,7 @@ export const REPLAY_CONFIGURATION_SCHEMA = {
   $id: 'spinajs/replay.configuration.schema.json',
   $configurationModule: 'replay',
   description: 'Replay limits (replay.*), overridden per domain (replay.domains.<domain>.*)',
-  // No defaults under domains: there they would hide replay.*. The file sources tag every root section with __file__.
+  // No defaults under domains: there they would hide replay.*. A tree built by hand may still tag the section with __file__.
   ...closed({ ...limitSchemas(REPLAY_DEFAULTS), domains: { type: 'object', propertyNames: { pattern: '^[A-Za-z][A-Za-z0-9_-]{0,63}$' }, additionalProperties: closed(limitSchemas()) } }, ['__file__']),
 };
 

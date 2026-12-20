@@ -1,9 +1,9 @@
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
+import * as sinon from 'sinon';
 import { OrmConnectionRemoved } from '../src/exceptions.js';
 import type { IDriverOptions } from '../src/interfaces.js';
-import type { SessionSettings } from '../src/session-settings.js';
 import { LazyDriver } from './lazyDriver.js';
 
 const expect = chai.expect;
@@ -12,19 +12,9 @@ chai.use(chaiAsPromised);
 const nothing = (): Promise<void> => Promise.resolve();
 const nextTurn = (): Promise<void> => new Promise<void>((resolve) => setImmediate(resolve));
 
-/** Counts the session-settings reads an outermost transaction makes before its first await. */
-class SettingsCounter extends LazyDriver {
-  public asked = 0;
-
-  protected sessionSettings(): Promise<SessionSettings | undefined> {
-    this.asked++;
-    return super.sessionSettings();
-  }
-}
-
 function lazy(prepare?: (options: IDriverOptions) => Promise<IDriverOptions>): LazyDriver {
   const driver = new LazyDriver({ Name: 'lazy', Driver: 'sqlite' });
-  driver.deferConnect(prepare);
+  driver.Lifecycle.deferConnect(prepare);
   return driver;
 }
 
@@ -34,15 +24,15 @@ describe('a deferred connection', () => {
 
     expect(await driver.statement(() => Promise.resolve(1))).to.equal(1);
     await driver.transaction(nothing);
-    expect(await driver.closeIfIdle(0, Date.now() + 5000)).to.equal(false);
+    expect(await driver.Lifecycle.closeIfIdle(0, Date.now() + 5000)).to.equal(false);
     expect(driver.events).to.deep.equal([]);
-    expect(driver.Idle).to.equal(true);
-    expect(driver.Deferred).to.equal(false);
+    expect(driver.Lifecycle.Idle).to.equal(true);
+    expect(driver.Lifecycle.Deferred).to.equal(false);
   });
 
   it('opens once, before its first statements', async () => {
     const driver = lazy();
-    expect(driver.Deferred).to.equal(true);
+    expect(driver.Lifecycle.Deferred).to.equal(true);
     const run = (): Promise<void> =>
       driver.statement(() => {
         driver.events.push('statement');
@@ -92,9 +82,9 @@ describe('a deferred connection', () => {
     const driver = lazy();
     await driver.statement(nothing);
 
-    expect(await driver.closeIfIdle(1000)).to.equal(false);
-    expect(await driver.closeIfIdle(1000, Date.now() + 5000)).to.equal(true);
-    expect(await driver.closeIfIdle(1000, Date.now() + 5000)).to.equal(false);
+    expect(await driver.Lifecycle.closeIfIdle(1000)).to.equal(false);
+    expect(await driver.Lifecycle.closeIfIdle(1000, Date.now() + 5000)).to.equal(true);
+    expect(await driver.Lifecycle.closeIfIdle(1000, Date.now() + 5000)).to.equal(false);
     await driver.statement(nothing);
     expect(driver.events).to.deep.equal(['connect', 'disconnect', 'connect']);
   });
@@ -108,19 +98,19 @@ describe('a deferred connection', () => {
 
     const running = driver.transaction(() => gate);
     await nextTurn();
-    expect(driver.Idle).to.equal(false);
-    expect(await driver.closeIfIdle(0, Date.now() + 5000)).to.equal(false);
+    expect(driver.Lifecycle.Idle).to.equal(false);
+    expect(await driver.Lifecycle.closeIfIdle(0, Date.now() + 5000)).to.equal(false);
 
     release();
     await running;
-    expect(driver.Idle).to.equal(true);
-    expect(driver.LastUse).to.be.greaterThan(0);
+    expect(driver.Lifecycle.Idle).to.equal(true);
+    expect(driver.Lifecycle.LastUse).to.be.greaterThan(0);
   });
 
   it('refuses statements and transactions once retired', async () => {
     const driver = lazy();
     await driver.statement(nothing);
-    await driver.retire();
+    await driver.Lifecycle.retire();
 
     await expect(driver.statement(nothing)).to.be.rejectedWith(OrmConnectionRemoved, 'connection lazy was removed');
     await expect(driver.transaction(nothing)).to.be.rejectedWith(OrmConnectionRemoved);
@@ -148,7 +138,7 @@ describe('a deferred connection', () => {
       return Promise.resolve();
     });
 
-    await driver.retire();
+    await driver.Lifecycle.retire();
     await expect(waiting).to.be.rejectedWith(OrmConnectionRemoved);
     expect(ran).to.equal(false);
   });
@@ -165,21 +155,23 @@ describe('a deferred connection', () => {
     });
     await nextTurn();
 
-    const retiring = driver.retire();
+    const retiring = driver.Lifecycle.retire();
     release();
     await expect(running).to.be.rejectedWith(OrmConnectionRemoved);
     await retiring;
   });
 
   it('starts an outermost transaction in the same turn once open, as a boot connection does', async () => {
-    const boot = new SettingsCounter({ Name: 'boot', Driver: 'sqlite' });
-    const opened = new SettingsCounter({ Name: 'lazy', Driver: 'sqlite' });
-    opened.deferConnect();
+    const boot = new LazyDriver({ Name: 'boot', Driver: 'sqlite' });
+    const opened = new LazyDriver({ Name: 'lazy', Driver: 'sqlite' });
+    opened.Lifecycle.deferConnect();
     await opened.statement(nothing);
 
     for (const driver of [boot, opened]) {
+      // the session-settings reads an outermost transaction makes before its first await
+      const asked = sinon.spy(driver.Transactions, 'sessionSettings');
       const running = driver.transaction(nothing);
-      expect(driver.asked, driver.Options.Name).to.equal(1);
+      expect(asked.callCount, driver.Options.Name).to.equal(1);
       await running;
     }
   });
@@ -196,7 +188,7 @@ describe('a deferred connection', () => {
     // canStreamNatively() opens without counting as use, so the idle close may run while that open is pending
     const asking = driver.canStreamNatively();
     await nextTurn();
-    const closing = driver.closeIfIdle(0, Date.now() + 5000);
+    const closing = driver.Lifecycle.closeIfIdle(0, Date.now() + 5000);
     finish();
     expect(await closing).to.equal(true);
     await asking;

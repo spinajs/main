@@ -42,7 +42,7 @@ describe('Sqlite - composite primary keys', function () {
   });
 
   it('creates a table with a composite PRIMARY KEY constraint', async () => {
-    const info = await db().Connections.get('sqlite')!.tableInfo('composite_key_model');
+    const info = await db().Connections.get('sqlite')!.schema().tableInfo('composite_key_model');
     const pkCols = info!.filter((c) => c.PrimaryKey).map((c) => c.Name);
 
     expect(pkCols).to.deep.equal(['TenantId', 'Code']);

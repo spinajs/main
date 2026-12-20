@@ -34,7 +34,7 @@ Entering the scope the transaction already has is no change.
 | Function | What it does |
 | --- | --- |
 | `carriesTenantSettings(driver)` | `true` when a tenant model with `rls: true` is on the connection `driver` |
-| `sendsTenantSettings(driver)` | `carriesTenantSettings` and PostgreSQL or PGlite, for `driver` or the primary of a read replica |
+| `sendsTenantSettings(driver)` | `carriesTenantSettings` and a connection whose driver sends session settings (`supportedFeatures().sessionSettings`: PostgreSQL and PGlite), for `driver` or the primary of a read replica |
 | `TenantSessionSettings` | A `ConnectionSessionSettings` that sends `spina.tenant` and `spina.tenant_all` where `sendsTenantSettings` holds; nothing outside a scope |
 | `stopTransactionScopeGuard()` | Removes the check of step 1, for a tool that must run without it. The check of step 2 still holds for model statements; raw SQL inside the transaction keeps the tenant the transaction began with, because the database was told that tenant at `BEGIN` |
 

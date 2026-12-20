@@ -4,12 +4,11 @@ import 'mocha';
 
 import { AuthzConfigError, GLOBAL, PermissionRegistryImpl, TRUE, changeLog } from '@spinajs/authz';
 import type { PrincipalRef, ResourceRef } from '@spinajs/authz';
-import { StoreUnreadable } from '@spinajs/authz-ir';
 import { FakeScopeResolver, fakeEvaluationContext, fakeModelInitContext, userPrincipal } from '@spinajs/authz-testing';
 import { QueryContext } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 
-import { AssignmentHistoryContributor, DbAssignmentStore, MemoryRoleStore, RbacModel, RuleSplicer, subjectFromColumns, subjectKeyOf } from '../../src/index.js';
+import { DbAssignmentStore, MemoryRoleStore, RbacModel, subjectFromColumns, subjectKeyOf } from '../../src/index.js';
 import type { LadderDef, RoleDef } from '../../src/index.js';
 import type { Assignment, AssignmentSubject } from '../../src/contracts.js';
 import { membershipEdges } from '../../src/admin/membership.js';
@@ -19,7 +18,7 @@ import { expiryTime } from '../../src/model/assignments.js';
 import { linkPrincipalOf } from '../../src/model/links/principal.js';
 import { DbLinkStore } from '../../src/stores/db-link-store.js';
 import { DbMembershipStore } from '../../src/stores/db-membership-store.js';
-import { DB_RULE_STORE_NAME, DbRuleStore } from '../../src/stores/db-rule-store.js';
+import { DbRuleStore } from '../../src/stores/db-rule-store.js';
 import { bootDb, rawQuery } from '../support/db.js';
 import type { TestDb } from '../support/db.js';
 
@@ -141,20 +140,6 @@ for (const { kind, unreadable, also } of DIALECTS) {
       expect(items).to.have.length(1);
       expect(Number.isNaN(items[0].expiresAt!.getTime())).to.equal(true);
       expect(linkPrincipalOf(items[0], 'l1').ceiling?.resources).to.deep.equal([]);
-    });
-
-    it('gives replay the invalid expiry of such an assignment and rule, not "never expires"', async () => {
-      const paul: PrincipalRef = { type: 'user', id: 'paul' };
-      await insertUnreadable('authz_assignment', assignment('pa1', paul));
-      await insertUnreadable('authz_rule', { id: 'rp', kind: 'cap', scope_type: 'project', scope_id: 'p5', definition: JSON.stringify({ ladder: 'project', maxRole: 'editor', assignments: { scopeTypes: ['file'] } }), created_at: '2026-09-30 08:15:30' });
-      const invalid = (image: unknown) => expect(image).to.have.property('expiresAt').that.satisfies((d: unknown) => d instanceof Date && Number.isNaN(d.getTime()));
-      const contributor = new AssignmentHistoryContributor();
-      const current = (await contributor.current({ type: 'project', id: 'p1' }, 'role__editor')).find((i) => i.key === 'pa1');
-      invalid(current?.image);
-      invalid((await contributor.currentReverse(paul, 'role__editor', 'project')).find((i) => i.key === 'pa1')?.image);
-      // The key is a gap at any instant: a grant is not live and a deny not lifted on a guess.
-      expect(() => contributor.subjectAt(current?.image, AT)).to.throw(StoreUnreadable);
-      invalid((await new RuleSplicer().current(DB_RULE_STORE_NAME)).find((i) => i.key === 'rp')?.image);
     });
 
     it('counts a paged list without the flag column, and flags the rows of the page', async () => {

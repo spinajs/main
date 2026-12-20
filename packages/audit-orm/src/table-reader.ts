@@ -182,7 +182,7 @@ export class TableAuditReader extends AuditReader {
 
   private async holdsTable(driver: OrmDriver, trail: TrailConfig, purpose: WalkPurpose): Promise<boolean> {
     try {
-      return (await trailTableOn(driver, this.table(trail))) === 'trail';
+      return (await trailTableOn(driver.schema(), this.table(trail))) === 'trail';
     } catch (err) {
       const why = err instanceof Error ? err.message : String(err);
       const [what, done] = WALKS[purpose];

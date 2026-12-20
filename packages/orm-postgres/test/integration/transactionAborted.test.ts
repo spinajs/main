@@ -35,7 +35,7 @@ describe('postgres integration - a transaction aborted by a caught statement err
       .transaction(async () => {
         pid = await backend();
         await PgTxUser.create({ Name: 'lost' });
-        await suite.driver.afterCommit(() => {
+        await suite.driver.Transactions.afterCommit(() => {
           ran.push('afterCommit');
         });
         await suite.raw('SELECT * FROM "no_such_table"').catch(() => undefined);
@@ -57,11 +57,11 @@ describe('postgres integration - a transaction aborted by a caught statement err
     expect(await backend()).to.equal(pid);
     const [{ txid }] = await suite.raw<{ txid: string | null }[]>('SELECT txid_current_if_assigned() AS txid');
     expect(txid).to.equal(null);
-    expect(suite.driver.CurrentTransaction).to.equal(undefined);
+    expect(suite.driver.Transactions.Current).to.equal(undefined);
 
     await suite.driver.transaction(async () => {
       await PgTxUser.create({ Name: 'next' });
-      await suite.driver.afterCommit(() => {
+      await suite.driver.Transactions.afterCommit(() => {
         ran.push('next');
       });
     });
@@ -75,12 +75,12 @@ describe('postgres integration - a transaction aborted by a caught statement err
 
     await suite.driver.transaction(async () => {
       await PgTxUser.create({ Name: 'outer' });
-      await suite.driver.afterCommit(() => {
+      await suite.driver.Transactions.afterCommit(() => {
         ran.push('outer');
       });
       await suite.driver
         .transaction(async () => {
-          await suite.driver.afterCommit(() => {
+          await suite.driver.Transactions.afterCommit(() => {
             ran.push('inner');
           });
           await suite.raw('SELECT * FROM "no_such_table"');
@@ -120,7 +120,7 @@ describe('postgres integration - a transaction aborted by a caught statement err
 
     const result = await suite.driver.transaction(async () => {
       await PgTxUser.create({ Name: 'kept' });
-      await suite.driver.afterCommit(() => {
+      await suite.driver.Transactions.afterCommit(() => {
         ran.push('afterCommit');
       });
       return 'the-value';

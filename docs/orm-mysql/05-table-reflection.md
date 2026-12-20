@@ -1,10 +1,10 @@
 # Table reflection
 
-`MySqlOrmDriver.tableInfo()` reads a table's columns from `INFORMATION_SCHEMA`, so models get their column list, primary key, defaults and JSON schemas from the live database. `MySqlTableExistsCompiler` answers "does this table exist" for migrations and `createTableIfAbsent`. `parseColumnDefault()` and `ResponseSchemaTypes` keep the reflected types honest.
+`driver.schema().tableInfo()` reads a table's columns from `INFORMATION_SCHEMA` through the connection's `MySqlCatalogReader`, so models get their column list, primary key, defaults and JSON schemas from the live database. `MySqlTableExistsCompiler` answers "does this table exist" for migrations and `createTableIfAbsent`. `parseColumnDefault()` and `ResponseSchemaTypes` keep the reflected types honest.
 
 ## How it works
 
-### `tableInfo(name, schema?)`
+### `schema().tableInfo(name, schema?)`
 
 `Orm` calls it for every model at boot (`reloadTableInfo()`, with `Options.Database`), and the migration service calls it on its tracking table.
 
@@ -32,7 +32,7 @@
 
 `tableIndexes()` reads `INFORMATION_SCHEMA.STATISTICS` (the primary key is the index named `PRIMARY`; functional parts are left out and, like prefix parts (`SUB_PART`), mark the index `inexact`) and `tableForeignKeys()` reads `KEY_COLUMN_USAGE` with `REFERENTIAL_CONSTRAINTS`. MySQL creates an index for every foreign key column, so it reports indexes the other dialects do not.
 
-A schema is a database here. `schemaExists(schema)` reads `INFORMATION_SCHEMA.SCHEMATA` (`MySqlSchemaExistsCompiler`); `tablesIn(schema?)` reads the tables and views of `INFORMATION_SCHEMA.TABLES` (`MySqlTablesInCompiler`), in `DATABASE()` when no schema is given: the connection's database, or the one a `USE` selected; empty when none is selected.
+A schema is a database here. `driver.schema().schemaExists(schema)` reads `INFORMATION_SCHEMA.SCHEMATA` (`MySqlSchemaExistsCompiler`); `tablesIn(schema?)` reads the tables and views of `INFORMATION_SCHEMA.TABLES` (`MySqlTablesInCompiler`), in `DATABASE()` when no schema is given: the connection's database, or the one a `USE` selected; empty when none is selected.
 
 ### `parseColumnDefault(raw, dataType)`
 
@@ -60,31 +60,30 @@ Everything else returns `raw` unchanged: `null`, `undefined`, string defaults, e
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `db.Connections[].Database` | `string` | | | Default schema of `tableInfo()`. Required for reflection. |
+| `db.Connections[].Database` | `string` | | | Default schema of `schema().tableInfo()`. Required for reflection. |
 
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Table reflection | `tableInfo(name, schema?)` on the driver (public) | `MySqlOrmDriver.tableInfo()` | | Override in a driver subclass; call `super.tableInfo()` and enrich the descriptors. |
-| Default parsing | `parseColumnDefault(raw, dataType)` (exported function) | numeric literals only | | Call it from your own `tableInfo()`; it has no registration. |
+| Table reflection | `CatalogReader`, `@NewInstance()`, resolved with `[driver]` by `schema().tableInfo()`, `tableIndexes()` and `tableForeignKeys()`; registered in `MySqlOrmDriver.resolve()` | `MySqlCatalogReader` | | Subclass it, call `super.tableInfo()` and enrich the descriptors; register it `.as(CatalogReader)` in a driver subclass's `resolve()`, after `super.resolve()`. |
+| Default parsing | `parseColumnDefault(raw, dataType)` (exported function) | numeric literals only | | Call it from your own reader's `tableInfo()`; it has no registration. |
 | Response schema types | `ResponseSchemaTypes` (public, readonly, on the driver) | `decimal`, `newdecimal`, `numeric` as strings | | Redeclare the property in a driver subclass. |
 | Table-exists probe | `TableExistsCompiler`; `@NewInstance()`, constructor `(builder: TableExistsQueryBuilder)`; registered in `MySqlOrmDriver.resolve()` | `MySqlTableExistsCompiler` | | Implement `TableExistsCompiler.compile()` and register `.as(TableExistsCompiler)` after `super.resolve()`. |
 
 ### Table reflection: custom implementation
 
-`tableInfo()` leaves `Unsigned`, `MaxLength` and `Comment` empty. This subclass fills them from `COLUMN_TYPE`, `CHARACTER_MAXIMUM_LENGTH` and `COLUMN_COMMENT`, so admin screens built from model descriptors can show column lengths and comments. It keeps `NativeType` as `DATA_TYPE`, because value converters are looked up by it.
+The `tableInfo()` of `MySqlCatalogReader` leaves `Unsigned`, `MaxLength` and `Comment` empty. This reader subclass fills them from `COLUMN_TYPE`, `CHARACTER_MAXIMUM_LENGTH` and `COLUMN_COMMENT`, so admin screens built from model descriptors can show column lengths and comments. It keeps `NativeType` as `DATA_TYPE`, because value converters are looked up by it.
 
 ```ts sample
 import { Injectable, NewInstance } from '@spinajs/di';
-import { IColumnDescriptor, QueryContext } from '@spinajs/orm';
-import { MySqlOrmDriver } from '@spinajs/orm-mysql';
+import { CatalogReader, IColumnDescriptor, QueryContext } from '@spinajs/orm';
+import { MySqlCatalogReader, MySqlOrmDriver } from '@spinajs/orm-mysql';
 
 type ColumnDetails = { COLUMN_NAME: string; COLUMN_TYPE: string; CHARACTER_MAXIMUM_LENGTH: number | null; COLUMN_COMMENT: string };
 
-@Injectable('orm-driver-mysql')
 @NewInstance()
-export class DescribingMySqlDriver extends MySqlOrmDriver {
+export class DescribingMySqlCatalog extends MySqlCatalogReader {
   public async tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
     const columns = await super.tableInfo(name, schema);
 
@@ -92,9 +91,9 @@ export class DescribingMySqlDriver extends MySqlOrmDriver {
       return columns;
     }
 
-    const details = (await this.executeOnDb(
+    const details = (await this.driver.executeOnDb(
       'SELECT COLUMN_NAME, COLUMN_TYPE, CHARACTER_MAXIMUM_LENGTH, COLUMN_COMMENT FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = ? AND TABLE_SCHEMA = ?',
-      [name, schema ?? this.Options.Database],
+      [name, schema ?? this.driver.Options.Database],
       QueryContext.Select,
     )) as ColumnDetails[];
 
@@ -108,6 +107,15 @@ export class DescribingMySqlDriver extends MySqlOrmDriver {
     }
 
     return columns;
+  }
+}
+
+@Injectable('orm-driver-mysql')
+@NewInstance()
+export class DescribingMySqlDriver extends MySqlOrmDriver {
+  public resolve(): void {
+    super.resolve();
+    this.Container.register(DescribingMySqlCatalog).as(CatalogReader);
   }
 }
 ```
@@ -167,7 +175,7 @@ export class StrictMigrationsMySqlDriver extends MySqlOrmDriver {
 - A missing table returns `null`, as on SQLite, PostgreSQL and MSSQL. Whether a model whose table is missing fails `Orm.resolve()` is decided by `db.StrictTableCheck`, the same on every driver. See [Connections](../orm/01-connections.md).
 - `NativeType` is `DATA_TYPE`, so a `BOOLEAN` column reflects as `tinyint` and gets no boolean converter by type. Mark it `@Bool()`.
 - Every column of a multi-column unique index reflects as `Unique: true`, although each column alone is not unique.
-- Reflection issues three queries per table at boot and runs them through `withReconnect()`.
+- Reflection issues three queries per table at boot and runs them through `Lifecycle.withReconnect()`.
 - `ResponseSchemaTypes` is keyed by `IColumnDescriptor.Type`, the lower-case `DATA_TYPE`.
 
 ## Best practices
@@ -196,7 +204,7 @@ import { OrmDriver } from '@spinajs/orm';
 
 export async function nullableOrderColumns(): Promise<string[]> {
   const shop = DI.resolve<OrmDriver>('OrmConnection', ['shop'])!;
-  const columns = await shop.tableInfo('orders');
+  const columns = await shop.schema().tableInfo('orders');
 
   return (columns ?? []).filter((c) => c.Nullable).map((c) => c.Name);
 }

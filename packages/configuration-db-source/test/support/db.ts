@@ -5,7 +5,7 @@ import { Orm, OrmMigrationGuard, OrmMigrator } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { Configuration } from '@spinajs/configuration';
 
-import { DbConfig, DbConfigSourceBotstrapper } from '../../src/index.js';
+import { DbConfig, DbConfigSourceBotstrapper, DbConfigValueConverter, DbConfigWatcher } from '../../src/index.js';
 import { asSystem } from '../../src/system.js';
 
 type SetConfig = (path: readonly string[], value: unknown) => void;
@@ -18,13 +18,9 @@ export interface DbHandle {
   dispose(): Promise<void>;
 }
 
-/**
- * `migrateTestDatabase()`, then the Orm's resolve signal again: the tool Orm resolved before the `configuration` table
- * existed, so the bootstrapper's sweep skipped it, as it skips an application booted with Migration.Check 'warn' or 'off'.
- */
+/** `migrateTestDatabase()`; the `orm.migrated` signal of its run is what sweeps the exposed options of a bootstrapped bootstrapper. */
 export async function migrateAndSignal(): Promise<Orm> {
   const { orm } = await migrateTestDatabase();
-  DI.emit('di.resolved.Orm', DI.RootContainer, orm);
   return orm;
 }
 
@@ -39,18 +35,20 @@ export async function bootDb(setConfig: SetConfig, domain = 'root'): Promise<DbH
 
   const bootstrapper = new DbConfigSourceBotstrapper();
   bootstrapper.authzDomain = domain;
-  const watched = (bootstrapper as unknown as { watchedSlugs: Set<string> }).watchedSlugs;
+  (bootstrapper as unknown as { Converter: DbConfigValueConverter }).Converter = await DI.resolve(DbConfigValueConverter);
 
   return {
     async seed(rows) {
       for (const r of rows) {
         await asSystem(() => DbConfig.insert({ Slug: r.path, Value: r.value, Group: 'test', Type: 'string', Watch: true, Exposed: true }), domain);
-        watched.add(r.path);
       }
     },
     poll: () => bootstrapper.refreshWatched(),
     value: (path) => config.get(path),
     async dispose() {
+      // a poll by hand resolves a root watcher while the Orm is cached; it must not carry over into the next file
+      await DI.get(DbConfigWatcher)?.dispose();
+      DI.uncache(DbConfigWatcher);
       orm.dispose();
       DI.uncache(OrmMigrator);
       DI.uncache(OrmMigrationGuard);

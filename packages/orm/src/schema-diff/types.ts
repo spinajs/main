@@ -41,9 +41,9 @@ export type SchemaChange =
   | { kind: 'unmanaged'; table: string; detail: { column: string; nullable: boolean; hasDefault: boolean }; destructive: false; reason?: string };
 
 export interface LiveTableExtras {
-  /** Undefined when the driver has no `tableIndexes()`. */
+  /** Undefined when the driver cannot read them (`supportedFeatures().tableIndexes`). */
   indexes?: LiveIndex[];
-  /** Undefined when the driver has no `tableForeignKeys()`. */
+  /** Undefined when the driver cannot read them (`supportedFeatures().tableForeignKeys`). */
   foreignKeys?: LiveForeignKey[];
   hasRows?: boolean;
 }

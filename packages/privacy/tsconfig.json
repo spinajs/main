@@ -7,5 +7,8 @@
     "moduleResolution": "node16"
   },
   "include": ["src/**/*", "test/**/*"],
-  "references": [{ "path": "../audit/tsconfig.json" }, { "path": "../audit-orm/tsconfig.json" }, { "path": "../configuration/tsconfig.json" }, { "path": "../di/tsconfig.json" }, { "path": "../durable/tsconfig.json" }, { "path": "../exceptions/tsconfig.json" }, { "path": "../log-common/tsconfig.json" }, { "path": "../orm/tsconfig.json" }, { "path": "../scheduler/tsconfig.json" }, { "path": "../log/tsconfig.json" }, { "path": "../orm-history/tsconfig.json" }, { "path": "../orm-sqlite/tsconfig.json" }, { "path": "../tenancy/tsconfig.json" }, { "path": "../tenancy-orm/tsconfig.json" }, { "path": "../testing/tsconfig.json" }]
+  "references": [{ "path": "../audit/tsconfig.json" }, { "path": "../audit-orm/tsconfig.json" }, { "path": "../configuration/tsconfig.json" }, { "path": "../di/tsconfig.json" }, { "path": "../durable/tsconfig.json" }, { "path": "../exceptions/tsconfig.json" }, { "path": "../log-common/tsconfig.json" }, { "path": "../orm/tsconfig.json" }, { "path": "../scheduler/tsconfig.json" }, { "path": "../log/tsconfig.json" }, { "path": "../orm-history/tsconfig.json" }, { "path": "../orm-pglite/tsconfig.json" }, { "path": "../orm-sqlite/tsconfig.json" }, { "path": "../tenancy/tsconfig.json" }, { "path": "../tenancy-orm/tsconfig.json" }, { "path": "../testing/tsconfig.json" }, { "path": "../testing-orm/tsconfig.json" }],
+  "exclude": ["test/fixtures/**"]
 }
+
+

@@ -104,6 +104,18 @@ WHEN NOT MATCHED THEN INSERT ([Email],[Name]) VALUES (?,?); SELECT SCOPE_IDENTIT
 
    With an empty update list (`update([])`, or `insert(InsertBehaviour.InsertOrUpdate)` of a model with only key columns) the `MERGE` has no `WHEN MATCHED` branch: a conflicting row is kept as it is.
 
+   With `whenSame('owner_id')` the guard column joins the source, unless it is a conflict column, and each assignment compares the stored row with it under a plain `WHEN MATCHED`. `owner_id` itself is not assigned. The bindings are the conflict values, the guard value, then the update values:
+
+```sql
+MERGE INTO [invoice_line] WITH (HOLDLOCK) AS target
+USING (SELECT ? AS [Id], ? AS [owner_id]) AS source
+ON (target.[Id] = source.[Id])
+WHEN MATCHED THEN UPDATE SET [sku] = CASE WHEN target.[owner_id] = source.[owner_id] THEN ? ELSE target.[sku] END
+WHEN NOT MATCHED THEN INSERT ([Id],[sku],[owner_id]) VALUES (?,?,?)
+```
+
+   A row of another owner is "updated" to its own values, so it still comes back through `OUTPUT` and the model learns its key. `WHEN MATCHED AND <guard>` would skip the row and report no key. See [Guarded upserts](../orm/05-query-builder.md#guarded-upserts).
+
 4. The upsert of a model compiles to [the keys batch](#the-keys-batch) with the `OUTPUT` clause after the `MERGE`, and `executeOnDb()` returns the same object as for an insert: `RowsAffected` is the `MERGE`'s own count (`1` for a row inserted or updated), `InsertedKeys` the key of that row. An upsert without a model keeps `; SELECT SCOPE_IDENTITY() as ID;` and `executeOnDb()` returns the `[{ ID }]` rows; `MsSqlServerResponseMapper.read()` reports their count as `RowsAffected` and the last row's `ID` as `LastInsertId`, `0` when it is `NULL`.
 5. An upsert takes one row: an upsert of several rows is not supported yet. `MsSqlOnDuplicateQueryCompiler.compile()` throws `NotSupported('mssql upsert takes one row per statement, …')` before the `MERGE` is sent, also when `MaxBindings` / `MaxInsertRows` would split the insert into statements of one row: the `MERGE` matches and inserts a single source row. Upsert one row per call, inside one `transaction()` when the rows belong together:
 

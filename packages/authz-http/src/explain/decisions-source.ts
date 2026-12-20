@@ -16,7 +16,7 @@ export class DecisionsControllerSource extends ControllerSource {
 
   public async getControllers(): Promise<ClassInfo<BaseController>[]> {
     if (this.Enabled !== true) return [];
-    if (!DI.check(DecisionReplay)) throw new AuthzConfigError('authz.http.decisionsRoute.enabled is true, but no DecisionReplay is registered; import @spinajs/authz-orm/replay');
+    if (!DI.check(DecisionReplay)) throw new AuthzConfigError('authz.http.decisionsRoute.enabled is true, but no DecisionReplay is registered; import @spinajs/authz-replay');
 
     const ci = new ClassInfo<BaseController>();
     ci.name = DecisionsController.name;

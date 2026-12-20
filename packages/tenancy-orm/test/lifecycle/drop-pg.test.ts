@@ -12,6 +12,8 @@ import { DEPENDENTS, EXTENSION_DEPENDENTS, T1, dropCases } from './support/drop-
 chai.use(chaiAsPromised);
 const expect = chai.expect;
 
+const BUSY = { status: 'busy', hint: 'a session idle in a transaction shows in pg_stat_activity' };
+
 class QuickLock extends SchemaTenantProvisioner {
   protected override readonly lockTimeoutMs = 500;
 }
@@ -40,7 +42,7 @@ describe('dropping a tenant schema on PostgreSQL: what depends on it from outsid
     try {
       await holder.transaction(async () => {
         await holder.executeOnDb('SELECT count(*) FROM t_acme.lcp_document', [], QueryContext.Select);
-        expect(await new QuickLock().drop(pg.base, 't_acme', 'acme', T1)).to.deep.eq({ status: 'busy' });
+        expect(await new QuickLock().drop(pg.base, 't_acme', 'acme', T1)).to.deep.eq(BUSY);
       });
       expect(await provisioner.owner(pg.base, 't_acme')).to.deep.eq({ tenant: 'acme', token: T1, deleted: false });
       expect(await sql('SELECT title FROM t_acme.lcp_document', QueryContext.Select)).to.deep.eq([{ title: 'acme contract' }]);
@@ -59,7 +61,7 @@ describe('dropping a tenant schema on PostgreSQL: what depends on it from outsid
     try {
       await holder.transaction(async () => {
         await holder.executeOnDb(`SELECT nextval('t_acme.counter')`, [], QueryContext.Select);
-        expect(await new QuickLock().drop(pg.base, 't_acme', 'acme', T1)).to.deep.eq({ status: 'busy' });
+        expect(await new QuickLock().drop(pg.base, 't_acme', 'acme', T1)).to.deep.eq(BUSY);
       });
       expect(await provisioner.owner(pg.base, 't_acme')).to.deep.eq({ tenant: 'acme', token: T1, deleted: false });
       expect(await sql('SELECT title FROM t_acme.lcp_document', QueryContext.Select)).to.deep.eq([{ title: 'acme contract' }]);

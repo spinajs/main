@@ -71,7 +71,7 @@ describe('mysql lockTableShared (integration)', function () {
 
     try {
       await driver.transaction(async () => {
-        await driver.lockTableShared('lock_t');
+        await driver.Transactions.lockTableShared('lock_t');
 
         const [rows] = await other.query('SELECT COUNT(*) AS n FROM lock_t');
         expect((rows as { n: number }[])[0].n).to.eq(2);

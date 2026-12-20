@@ -2,7 +2,8 @@ import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { InvalidArgument, InvalidOperation, NotSupported } from '@spinajs/exceptions';
-import { ormConnection } from '@spinajs/orm';
+import { Container, Inject, NewInstance } from '@spinajs/di';
+import { SchemaQueryBuilder, ormConnection } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 import { TenantUnavailable } from '@spinajs/tenancy';
 
@@ -101,17 +102,26 @@ describe('schema mode asks the driver of the connection', function () {
       const second = ormConnection('sqlite');
       const schemas = second.schemas.bind(second);
       const optionsForSchemas = second.optionsForSchemas.bind(second);
-      const schemaNameRefusal = second.schemaNameRefusal.bind(second);
       second.schemas = () => ['main'];
       second.optionsForSchemas = () => second.Options;
-      second.schemaNameRefusal = (schema) => (schema === 't_mixed' ? 'refused by the second base' : undefined);
+      // Stays registered on the second base for the rest of the file and answers as the base class once refusing is off.
+      let refusing = true;
+      @NewInstance()
+      @Inject(Container)
+      class RefusingSchema extends SchemaQueryBuilder {
+        public schemaNameRefusal(schema: string): string | undefined {
+          if (!refusing) return super.schemaNameRefusal(schema);
+          return schema === 't_mixed' ? 'refused by the second base' : undefined;
+        }
+      }
+      second.Container.register(RefusingSchema).as(SchemaQueryBuilder);
       try {
         checkTenantSchema('t_other', [ormConnection('pc'), second]);
         expect(() => checkTenantSchema('t_mixed', [ormConnection('pc'), second])).to.throw(InvalidArgument, 'on connection sqlite (refused by the second base)');
       } finally {
         second.schemas = schemas;
         second.optionsForSchemas = optionsForSchemas;
-        second.schemaNameRefusal = schemaNameRefusal;
+        refusing = false;
       }
     });
 

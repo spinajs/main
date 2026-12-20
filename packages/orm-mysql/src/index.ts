@@ -1,20 +1,24 @@
 /* eslint-disable promise/no-promise-in-callback */
-import { MySqlSessionSqlExpressions, MySqlSqlExpressions } from './expressions.js';
+import { MySqlSqlExpressions } from './expressions.js';
+import { MySqlClockQueryCompiler, MySqlSessionClockQueryCompiler } from './clock.js';
 import { Injectable, NewInstance } from '@spinajs/di';
 // No LogLevel import: master moved per-query timing out of every driver and into a single
 // `Perf.measure('orm.query', ...)` around SqlDriver.execute, so duplicating it here would
 // emit the same query twice. QueryBuilder / TransactionCallback / ITransaction are gone with
 // the old `{ commit, rollback }` transaction shape this branch replaced. ConnectionState /
 // IPoolMetrics are orm-infra's connection-resilience + pool-telemetry work.
-import { QueryContext, OrmDriver, IColumnDescriptor, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, OrmException, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, InSetStatement, IdentifierQuoter, OnDuplicateQueryCompiler, ColumnQueryCompiler, SelectQueryCompiler, AlterColumnQueryCompiler, AlterTableQueryCompiler, TableCloneQueryCompiler, LimitQueryCompiler, TruncateTableQueryCompiler, DefaultValueBuilder, DropEventQueryCompiler, EventQueryCompiler, CreateViewCompiler, LiteralQuoter, InsertQueryCompiler, NowExpression, TextWrapper, SqlExpressions, LiveForeignKey, LiveIndex, groupIndexColumns, referentialRule, SqlDialect, MigrationLock, DatetimeValueConverter, TransactionAborted } from '@spinajs/orm';
+import { QueryContext, OrmDriver, TableExistsCompiler, SchemaExistsCompiler, TablesInCompiler, OrmException, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, InSetStatement, IdentifierQuoter, OnDuplicateQueryCompiler, ColumnQueryCompiler, SelectQueryCompiler, AlterColumnQueryCompiler, AlterTableQueryCompiler, TableCloneQueryCompiler, LimitQueryCompiler, TruncateTableQueryCompiler, DefaultValueBuilder, DropEventQueryCompiler, EventQueryCompiler, CreateViewCompiler, LiteralQuoter, InsertQueryCompiler, ClockQueryCompiler, TextWrapper, SqlExpressions, SqlDialect, MigrationLock, TableKeyOperations, Transactions, DatetimeValueConverter, TransactionAborted, CatalogReader } from '@spinajs/orm';
+import { MySqlTransactions } from './transactions.js';
 import { MYSQL_SQL_DIALECT } from './sql-dialect.js';
 import { BacktickIdentifierQuoter, SqlAlterColumnQueryCompiler, SqlAlterTableQueryCompiler, SqlDefaultValueBuilder, SqlDropEventQueryCompiler, SqlEventQueryCompiler, SqlLimitQueryCompiler, SqlOnDuplicateQueryCompiler, SqlTableCloneQueryCompiler, SqlTruncateTableQueryCompiler, escapeIdentifier, SqlDriver, RowQueue } from '@spinajs/orm-sql';
 import * as mysql from 'mysql2';
 import { ConnectionOptions, OkPacket, PoolConnection, PoolOptions } from 'mysql2';
 import type { Connection as PromiseConnection } from 'mysql2/promise';
 import { MySqlMigrationLock } from './migration-lock.js';
+import { MySqlTableKeyOperations } from './table-key-operations.js';
+import { MySqlCatalogReader } from './catalog-reader.js';
 import { MySqlColumnQueryCompiler, MySqlCreateViewCompiler, MySqlInsertQueryCompiler, MySqlSelectQueryCompiler, MySqlTableExistsCompiler, MySqlSchemaExistsCompiler, MySqlTablesInCompiler } from './compilers.js';
-import { MySqlInSetStatement, MySqlLiteralQuoter, MySqlNowExpression, MySqlSessionNowExpression, MySqlTextWrapper } from './statements.js';
+import { MySqlInSetStatement, MySqlLiteralQuoter, MySqlTextWrapper } from './statements.js';
 import { MySqlDatetimeValueConverter } from './converters.js';
 import { IMySqlSessionZone, mySqlSessionZone } from './time-zone.js';
 import { mapMySqlError } from './errors.js';
@@ -23,7 +27,6 @@ import type { InsertQueryBuilder, QueryPlan } from '@spinajs/orm';
 import { mysqlInsertedKeys, reportedAutoIncrementStep, TRACK_AUTO_INCREMENT_STEP } from './inserted-keys.js';
 
 export * from './errors.js';
-import { IIndexInfo, ITableColumnInfo, ITableTypeInfo } from './types.js';
 import { Client as SSHClient } from 'ssh2';
 import fs from 'fs';
 import { Duplex, PassThrough } from 'stream';
@@ -36,6 +39,10 @@ export * from './time-zone.js';
 export * from './expressions.js';
 export * from './explain.js';
 export * from './migration-lock.js';
+export * from './table-key-operations.js';
+export * from './catalog-reader.js';
+export * from './transactions.js';
+export { MySqlClockQueryCompiler, MySqlSessionClockQueryCompiler } from './clock.js';
 
 export interface IMySqlTransactionContext extends ITransactionContext {
   connection: PoolConnection;
@@ -46,16 +53,6 @@ export interface IMySqlTransactionContext extends ITransactionContext {
   /** COMMIT or ROLLBACK answered OK: the session holds no open transaction, so autocommit can be restored. */
   ended?: boolean;
 }
-
-/**
- * Numeric column types whose DEFAULT is a plain literal, so it can be read back as a number.
- *
- * DECIMAL and NUMERIC are deliberately absent: mysql2 hands their VALUES back as strings
- * ( `decimalNumbers` off - above 2^53 a float loses exactly the precision DECIMAL exists to keep ),
- * so parsing only their DEFAULT would make an unset column a number while every column read from a
- * row stays text - a rarer and worse inconsistency than the one this fixes.
- */
-const MYSQL_NUMERIC_DEFAULT_TYPES = new Set(['tinyint', 'smallint', 'mediumint', 'int', 'integer', 'bigint', 'float', 'double']);
 
 // A non-utf8mb4 database keeps the session as it is: a latin1 collation_connection would make the literals latin1.
 const SET_SESSION_COLLATION = "SET collation_connection = IF(@@character_set_database = 'utf8mb4', @@collation_database, @@collation_connection)";
@@ -68,37 +65,6 @@ const ER_LOCK_WAIT_TIMEOUT = 1205;
 
 function errnoOf(err: unknown): unknown {
   return typeof err === 'object' && err !== null && 'errno' in err ? err.errno : undefined;
-}
-
-/**
- * A column's DEFAULT, as the type of the column it belongs to.
- *
- * `INFORMATION_SCHEMA.COLUMNS.COLUMN_DEFAULT` is itself a TEXT column, so MySQL reports the default
- * of `kickback FLOAT NOT NULL DEFAULT 0` as the string `'0'`, exactly like it reports the default of
- * a VARCHAR. `ModelBase.setDefaults()` copies that value straight onto a new model, and nothing
- * downstream re-types it: a column with a value converter is rescued on the way out ( `@Bool()` ),
- * one without is not. A freshly constructed model therefore answered `kickback: "0"` where its own
- * published schema - built from the column TYPE, which is right - says `number`, and a generated
- * client rejected the 201 whose row had been written perfectly well.
- *
- * Only literal defaults are converted. MySQL also reports EXPRESSIONS here ( `CURRENT_TIMESTAMP`,
- * `uuid()`, and in 8.0 any parenthesised expression ), which are not values in any type and are
- * passed through untouched, as before.
- */
-export function parseColumnDefault(raw: string | null | undefined, dataType: string): any {
-  if (raw === null || raw === undefined) {
-    return raw;
-  }
-
-  if (!MYSQL_NUMERIC_DEFAULT_TYPES.has(dataType?.toLowerCase())) {
-    return raw;
-  }
-
-  // `Number('')` is 0 and `Number('CURRENT_TIMESTAMP')` is NaN - neither is a default anyone wrote,
-  // so both keep the raw text rather than inventing a number for it
-  const parsed = Number(raw);
-
-  return raw.trim() !== '' && Number.isFinite(parsed) ? parsed : raw;
 }
 
 export class MysqlServerResponseMapper extends ServerResponseMapper {
@@ -131,7 +97,7 @@ export class MySqlOrmDriver extends SqlDriver {
 
   private _sessionZone?: IMySqlSessionZone;
   // `_executionId` went with the per-driver query timing master centralised.
-  // `TransactionStorage` is no longer declared here either — it moved up to OrmDriver so
+  // `TransactionStorage` is no longer declared here either — it moved to the `Transactions` service so
   // ambient-connection propagation is part of the contract rather than a MySQL detail.
 
   /**
@@ -161,10 +127,10 @@ export class MySqlOrmDriver extends SqlDriver {
   };
 
   public executeOnDb(stmt: string, params: any[], context: QueryContext): Promise<any> {
-    // Reads and writes are both retried: `withReconnect` only re-runs on transport failures,
+    // Reads and writes are both retried: `Lifecycle.withReconnect` only re-runs on transport failures,
     // where the statement provably never reached the server.
     const bound = this.toDriverParams(params);
-    return this.withSessionSettings(() => this.withReconnect(() => this._executeOnDbOnce(stmt, bound, context)));
+    return this.Transactions.withSessionSettings(() => this.Lifecycle.withReconnect(() => this._executeOnDbOnce(stmt, bound, context)));
   }
 
   public async explain(sql: string, bindings: unknown[], rawSql = true): Promise<QueryPlan> {
@@ -174,10 +140,10 @@ export class MySqlOrmDriver extends SqlDriver {
   /**
    * True when the error means the transport died rather than the statement being wrong.
    */
-  protected isRetryableError(err: unknown): boolean {
+  public isRetryableError(err: unknown): boolean {
     // Inside a transaction the connection carried uncommitted state. Reconnecting and replaying
     // one statement would silently apply it OUTSIDE the transaction, so the error must surface.
-    if (this.CurrentTransaction) {
+    if (this.Transactions.Current) {
       return false;
     }
 
@@ -207,7 +173,7 @@ export class MySqlOrmDriver extends SqlDriver {
     // The context comes from the base driver, so `connection` is typed loosely there; only
     // this driver's `_begin` ever populates it, and it always puts a PoolConnection in.
     // An ended transaction's context is none: its connection is back in the pool.
-    const txContext = this.CurrentTransaction as IMySqlTransactionContext | undefined;
+    const txContext = this.Transactions.Current as IMySqlTransactionContext | undefined;
 
     return new Promise((resolve, reject) => {
       const fail = (err: unknown) =>
@@ -336,7 +302,7 @@ export class MySqlOrmDriver extends SqlDriver {
     const acquireStart = process.hrtime.bigint();
     return new Promise((resolve, reject) => {
       this.acquire((err, connection) => {
-        this.observeAcquireSeconds(Number(process.hrtime.bigint() - acquireStart) / 1e9);
+        this.Lifecycle.observeAcquireSeconds(Number(process.hrtime.bigint() - acquireStart) / 1e9);
         if (err || !connection) {
           reject(err ?? new Error(`mysql pool of ${this.Options.Name} returned no connection`));
           return;
@@ -347,7 +313,7 @@ export class MySqlOrmDriver extends SqlDriver {
   }
 
   public supportedFeatures(): ISupportedFeature {
-    return { events: true, insertReturning: false, nativeJson: true, concurrentTransactions: true, streaming: true };
+    return { events: true, insertReturning: false, nativeJson: true, concurrentTransactions: true, streaming: true, upsertGuard: true, tableIndexes: true, tableForeignKeys: true };
   }
 
   /** The zone of this connection's datetimes, from its `TimeZone` option. */
@@ -382,8 +348,11 @@ export class MySqlOrmDriver extends SqlDriver {
      * `CURRENT_DATE()`; MySQL is the database that understands all of it.
      */
     this.Container.register(BacktickIdentifierQuoter).as(IdentifierQuoter);
-    this.Container.register(zone.Wall === 'utc' ? MySqlSqlExpressions : MySqlSessionSqlExpressions).as(SqlExpressions);
+    this.Container.register(MySqlSqlExpressions).as(SqlExpressions);
     this.Container.register(SqlOnDuplicateQueryCompiler).as(OnDuplicateQueryCompiler);
+    this.Container.register(MySqlTableKeyOperations).as(TableKeyOperations);
+    this.Container.register(MySqlCatalogReader).as(CatalogReader);
+    this.Container.register(MySqlTransactions).as(Transactions);
     this.Container.register(MySqlColumnQueryCompiler).as(ColumnQueryCompiler);
     this.Container.register(SqlAlterColumnQueryCompiler).as(AlterColumnQueryCompiler);
     this.Container.register(SqlAlterTableQueryCompiler).as(AlterTableQueryCompiler);
@@ -391,7 +360,7 @@ export class MySqlOrmDriver extends SqlDriver {
     this.Container.register(SqlLimitQueryCompiler).as(LimitQueryCompiler);
     this.Container.register(SqlTruncateTableQueryCompiler).as(TruncateTableQueryCompiler);
     this.Container.register(SqlDefaultValueBuilder).as(DefaultValueBuilder);
-    this.Container.register(zone.Wall === 'utc' ? MySqlNowExpression : MySqlSessionNowExpression).as(NowExpression);
+    this.Container.register(zone.Wall === 'utc' ? MySqlClockQueryCompiler : MySqlSessionClockQueryCompiler).as(ClockQueryCompiler);
     this.Container.register(SqlDropEventQueryCompiler).as(DropEventQueryCompiler);
     this.Container.register(SqlEventQueryCompiler).as(EventQueryCompiler);
 
@@ -423,7 +392,7 @@ export class MySqlOrmDriver extends SqlDriver {
 
   public async ping(): Promise<boolean> {
     try {
-      // deliberately bypasses `withReconnect` — a health probe that reconnects on its own
+      // deliberately bypasses `Lifecycle.withReconnect` — a health probe that reconnects on its own
       // would turn one dead connection into a reconnect storm on every tick.
       await this._executeOnDbOnce('SELECT 1', [], QueryContext.Select);
       return true;
@@ -438,7 +407,7 @@ export class MySqlOrmDriver extends SqlDriver {
    * writes and reads DATETIME and TIMESTAMP in, taken from `TimeZone`.
    */
   protected poolConfig(): PoolOptions {
-    const pool = this.resolvedPoolOptions();
+    const pool = this.Lifecycle.resolvedPoolOptions();
 
     return {
       ...(this.Options.Options ?? {}),
@@ -668,14 +637,14 @@ export class MySqlOrmDriver extends SqlDriver {
     const pool = await this.openPool(this.poolConfig());
 
     this.replacePool(pool);
-    this.setState(ConnectionState.Connected);
+    this.Lifecycle.setState(ConnectionState.Connected);
 
     return this;
   }
 
   public disconnect(): Promise<OrmDriver> {
-    this.stopHealthCheck();
-    this.setState(ConnectionState.Disconnected);
+    this.Lifecycle.stopHealthCheck();
+    this.Lifecycle.setState(ConnectionState.Disconnected);
 
     return new Promise((resolve, reject) => {
       if (!this.Pool) {
@@ -692,115 +661,6 @@ export class MySqlOrmDriver extends SqlDriver {
         }
       });
     });
-  }
-
-  /**
-   * `LOCK TABLES` would commit the open transaction, so this is a locking read of every row: its next-key
-   * locks keep writers out until commit under REPEATABLE READ (the InnoDB default). Exclusive, because
-   * InnoDB may count through a secondary index and puts shared locks on that index only, where an update
-   * of an unindexed column never looks; exclusive locks also reach the clustered records. Plain reads are
-   * not locking reads and go on.
-   */
-  public async lockTableShared(table: string): Promise<void> {
-    this.assertInTransaction('lockTableShared');
-    await this.schema().raw(`SELECT COUNT(*) FROM ${this.Container.resolve(IdentifierQuoter).quoteQualified(table)} FOR UPDATE`);
-  }
-
-  public async tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
-    const dbSchema = schema ?? this.Options.Database;
-
-    if (!dbSchema) {
-      throw new OrmException(`Cannot read table info for '${name}': no schema/database configured for this connection ( pass a schema or set Options.Database )`);
-    }
-
-    // backtick-quote an identifier, escaping embedded backticks by doubling them
-    const escapeId = (id: string) => '`' + String(id).replace(/`/g, '``') + '`';
-
-    // ORDER BY ORDINAL_POSITION is not decoration. Without it MySQL is free to return the rows
-    // in any order — and does: the same table came back as (Code, TenantId) in one run and
-    // (TenantId, Code) in the next. Column order is part of what a table descriptor means, so
-    // it has to be the table's own order, not whatever the optimizer produced this time.
-    const tblInfo = (await this.executeOnDb(`SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME=? AND TABLE_SCHEMA=? ORDER BY ORDINAL_POSITION`, [name, dbSchema], QueryContext.Select)) as ITableColumnInfo;
-    const isView = (await this.executeOnDb(`SHOW FULL TABLES FROM ${escapeId(dbSchema)} WHERE ${escapeId(`Tables_in_${dbSchema}`)}=?`, [name], QueryContext.Select)) as ITableTypeInfo[];
-    let indexInfo: IIndexInfo[] = [];
-
-    if (!isView || isView.length === 0) {
-      this.Log.trace({ schema: dbSchema, table: name }, 'Table ${schema}.${table} does not exist.');
-      return null as any;
-    }
-
-    if (!tblInfo || !Array.isArray(tblInfo) || tblInfo.length === 0) {
-      this.Log.trace({ schema: dbSchema, table: name }, 'Table ${schema}.${table} does not have any columns.');
-      return null as any;
-    }
-
-    if (isView && isView[0].Table_type === 'VIEW') {
-      this.Log.trace({ schema: dbSchema, table: name }, 'Table ${schema}.${table} is a VIEW and dont have indexes set.');
-    } else {
-      indexInfo = (await this.executeOnDb(`SHOW INDEXES FROM ${escapeId(name)} FROM ${escapeId(dbSchema)}`, [], QueryContext.Select)) as IIndexInfo[];
-    }
-
-    return tblInfo.map((r: ITableColumnInfo) => {
-      const isPrimary = indexInfo.find((c) => c.Key_name === 'PRIMARY' && c.Column_name === r.COLUMN_NAME) !== undefined;
-      const sUnique = indexInfo.find((c) => c.Non_unique === 0 && c.Column_name === r.COLUMN_NAME) !== undefined;
-      return {
-        Type: r.DATA_TYPE,
-        MaxLength: -1,
-        Comment: '',
-        DefaultValue: parseColumnDefault(r.COLUMN_DEFAULT, r.DATA_TYPE),
-        NativeType: r.DATA_TYPE,
-        Unsigned: false,
-        Nullable: r.IS_NULLABLE === 'YES',
-        PrimaryKey: isPrimary,
-        Uuid: false,
-        Ignore: false,
-        IsForeignKey: false,
-        Virtual: false,
-        ForeignKeyDescription: null as any,
-        AutoIncrement: r.EXTRA.includes('auto_increment'),
-        Name: r.COLUMN_NAME,
-        Aggregate: false,
-        Converter: null as any,
-        Schema: schema ? schema : this.Options.Database,
-        Unique: sUnique,
-      };
-    });
-  }
-
-  public async tableIndexes(name: string, schema?: string): Promise<LiveIndex[]> {
-    const rows = (await this.executeOnDb(
-      `SELECT INDEX_NAME AS name, COLUMN_NAME AS col, NON_UNIQUE AS non_unique, SUB_PART AS sub_part
-       FROM INFORMATION_SCHEMA.STATISTICS
-       WHERE TABLE_NAME = ? AND TABLE_SCHEMA = ?
-       ORDER BY INDEX_NAME, SEQ_IN_INDEX`,
-      [name, this.introspectedSchema(schema)],
-      QueryContext.Select,
-    )) as Array<{ name: string; col: string | null; non_unique: number | string; sub_part: number | string | null }>;
-
-    // A functional index part has no column name; SUB_PART is the length of a prefix part.
-    return groupIndexColumns(rows.map((r) => ({ name: r.name, column: r.col, unique: Number(r.non_unique) === 0, primary: r.name === 'PRIMARY', prefix: r.sub_part !== null })));
-  }
-
-  public async tableForeignKeys(name: string, schema?: string): Promise<LiveForeignKey[]> {
-    const rows = (await this.executeOnDb(
-      `SELECT k.CONSTRAINT_NAME AS name, k.COLUMN_NAME AS col, k.REFERENCED_TABLE_NAME AS ref_table, k.REFERENCED_COLUMN_NAME AS ref_col, r.DELETE_RULE AS on_delete, r.UPDATE_RULE AS on_update
-       FROM INFORMATION_SCHEMA.KEY_COLUMN_USAGE k
-       JOIN INFORMATION_SCHEMA.REFERENTIAL_CONSTRAINTS r ON r.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA AND r.CONSTRAINT_NAME = k.CONSTRAINT_NAME
-       WHERE k.TABLE_NAME = ? AND k.TABLE_SCHEMA = ? AND k.REFERENCED_TABLE_NAME IS NOT NULL
-       ORDER BY k.CONSTRAINT_NAME, k.ORDINAL_POSITION`,
-      [name, this.introspectedSchema(schema)],
-      QueryContext.Select,
-    )) as Array<{ name: string; col: string; ref_table: string; ref_col: string; on_delete: string; on_update: string }>;
-
-    return rows.map((r) => ({ name: r.name, column: r.col, table: r.ref_table, references: r.ref_col, onDelete: referentialRule(r.on_delete), onUpdate: referentialRule(r.on_update) }));
-  }
-
-  private introspectedSchema(schema?: string): string {
-    const dbSchema = schema ?? this.Options.Database;
-    if (!dbSchema) {
-      throw new OrmException('Cannot read indexes or foreign keys: no schema/database configured for this connection ( pass a schema or set Options.Database )');
-    }
-    return dbSchema;
   }
 
   /**
@@ -1005,7 +865,7 @@ export class MySqlSSHOrmDriver extends MySqlOrmDriver {
         previousClient.end();
       }
     });
-    this.setState(ConnectionState.Connected);
+    this.Lifecycle.setState(ConnectionState.Connected);
 
     return this;
   }

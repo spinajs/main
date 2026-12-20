@@ -8,6 +8,7 @@
 | `of(subject, query?)` | Events about one `{ type, id }`. |
 | `byTrace(traceId, query?)` | Events of one request; the id must be 32 lowercase hex digits. |
 | `since(seq, query?)` | Events after a `seq`, for a consumer that pages through the trail. |
+| `sinceEach(seq, query?)` | Every page of events after a `seq`, on every connection that holds the trail's table (only `query.source` when given). |
 | `forget(subject, source?)` | See [Erasure](08-erasure.md). |
 | `verify(source?, pinned?)` | See [Integrity and verification](07-integrity-and-verification.md). |
 | `verifyEach()` | `{ connection, report }` per connection that holds the trail's table, the trail's own first (`connection` undefined); see [Integrity and verification](07-integrity-and-verification.md). |
@@ -46,6 +47,18 @@ A read returns `StoredAuditEvent`s: the `AuditEvent` plus `seq`, its position in
 ## Events on several connections
 
 A transactional event is written on the connection of the audited write, a confirmed or deferred one on the trail's `connection` (or the `connection` the write named). One trail can therefore have a table on several connections, each with its own `seq`. A read covers one of them: `query.source`, else the trail's connection. Pass `source` to read the events written transactionally on another connection; `seq` and `afterSeq` are positions on that connection only.
+
+`sinceEach(seq, query?)` reads all of them: it walks the trail's own connection, then every other connection that holds the trail's table, page by page (with `query.source`, that connection only) (`AuditReader.listEach`, as `aboutEach` and `forget` do). Each page is `{ connection, events }`, `connection` undefined for the trail's own. Events come oldest first on each connection (`query.order` is ignored); connections are not merged by time. A position belongs to one connection, so a `seq` or `afterSeq` above 0 is refused with `AuditConfigError` unless `query.source` names the connection to resume. A connection whose catalog cannot be read fails the walk instead of being left out.
+
+```ts sample
+import { audit } from '@spinajs/audit';
+
+export async function countWritesSince(from: Date): Promise<number> {
+  let count = 0;
+  for await (const page of audit().trail().sinceEach(0, { kinds: ['data'], from, limit: 1000 })) count += page.events.length;
+  return count;
+}
+```
 
 For a shipping trail, `source` selects the connection whose buffer held the event; see [Shipping](06-shipping.md#reading-an-archive).
 
@@ -110,10 +123,10 @@ Thrown when the trail cannot answer from this application: its store has no read
 
 ## Inside a tenant scope
 
-A trail table holds the events of every tenant; each records the tenant it was written in (`tenant`). With `@spinajs/tenancy-orm` installed, every read of a table trail (`of`, `since`, `byActor`, `byTrace`, `Model.audit()`, `row.audit()`, `auditOf()`) inside a tenant scope answers only the events written in that tenant. Events written across all tenants (`tenant` `*`) or with no scope are read only with no scope or inside `runAcrossTenants(reason)`. A read asked with `allScopes: true` throws `NotSupported` inside a tenant scope. `verify` is neither confined nor refused: it returns a report, not events.
+A trail table holds the events of every tenant; each records the tenant it was written in (`tenant`). With `@spinajs/tenancy-orm` installed, every read of a table trail (`of`, `since`, `sinceEach`, `byActor`, `byTrace`, `Model.audit()`, `row.audit()`, `auditOf()`) inside a tenant scope answers only the events written in that tenant. Events written across all tenants (`tenant` `*`) or with no scope are read only with no scope or inside `runAcrossTenants(reason)`. A read asked with `allScopes: true` throws `NotSupported` inside a tenant scope. `verify` is neither confined nor refused: it returns a report, not events.
 
 ## Limits
 
 - Reads apply no authorization scoping. Whoever may call `audit().trail()`, `Model.audit()`, `row.audit()` or `auditOf()` reads every event of the trail: the application decides who may.
-- Events of one trail on several connections are not one ordered stream; `seq` orders one connection only.
+- Events of one trail on several connections are not one ordered stream; `seq` orders one connection only. `sinceEach` reads them all, one connection after another.
 - A read of a shipping trail sees an event once it was shipped: events still in the buffer are not merged in.

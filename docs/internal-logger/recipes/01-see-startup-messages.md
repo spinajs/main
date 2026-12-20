@@ -106,7 +106,7 @@ sequenceDiagram
 
 ## Pitfalls
 
-- **`process.exit()` in the failure path.** The exit dump runs on `beforeExit`, which an explicit exit, a signal or an uncaught exception skip. The stock `spinajs` CLI calls `process.exit(-1)` after a failed boot, so there you get the error message but not the buffered entries.
+- **`process.exit()` in the failure path.** The exit dump runs on `beforeExit`, which an explicit exit, a signal or an uncaught exception skip. The stock `spinajs` CLI calls `process.exit(-1)` after a failed boot, so there you get the error message but not the buffered entries. A boot the schema check refuses is the exception: it calls `InternalLogger.flush()` before the resolve rejects, so its buffered entries, the violations included, are printed anyway.
 - **Skipping the bootstrappers.** Without `InternalLogger.bootstrap()` nothing flushes and nothing prints on exit: the startup messages are lost silently.
 - **No `@spinajs/log` import.** Entries logged after `Configuration` resolves have no `__log__` logger to go to. They stay buffered and appear only in the exit dump.
 - **Rules match the name exactly as logged.** The "error loading configuration file" errors and the "Configuration for ... not exists" warning use the lower-case `configuration` logger. Add `{ name: 'configuration', ... }` next to the `Configuration` rule to see them too.

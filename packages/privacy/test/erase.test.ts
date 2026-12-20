@@ -586,7 +586,16 @@ describe('erase refusals', function () {
 
   it('refuses a blocked plan', async () => {
     await boot({ extra: [NewsletterTag, NewsletterLink] });
-    await expect(eraseUser(42)).to.be.rejectedWith(PrivacyConfigError, /blocked by NewsletterLink\.NewsletterId \(references-deleted-rows\)/);
+    const err: unknown = await eraseUser(42).catch((e: unknown) => e);
+    expect(err).to.be.instanceOf(PrivacyConfigError);
+    expect((err as Error).message).to.match(/blocked by NewsletterLink\.NewsletterId \(references-deleted-rows\)/).and.not.match(/were not read/);
+  });
+
+  it('does not blame a late column read for the unknown nullability of a model that is not placed', async () => {
+    await boot({ tables: false, extra: [NewsletterTag, NewsletterLink] });
+    const err: unknown = await eraseUser(42).catch((e: unknown) => e);
+    expect(err).to.be.instanceOf(PrivacyConfigError);
+    expect((err as Error).message).to.match(/\(unknown-nullability\)/).and.not.match(/were not read/);
   });
 
   it('refuses an unreachable personal model unless allowed; another subject type does not refuse', async () => {

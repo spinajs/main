@@ -8,7 +8,7 @@ import { NotSupported } from '@spinajs/exceptions';
 
 import { OrmDriver } from '../src/driver.js';
 import { Builder, SessionSettingsQueryBuilder } from '../src/builders.js';
-import { ICompilerOutput, IColumnDescriptor, ISupportedFeature, ITransactionContext, SessionSettingsQueryCompiler } from '../src/interfaces.js';
+import { ICompilerOutput, ISupportedFeature, ITransactionContext, SessionSettingsQueryCompiler } from '../src/interfaces.js';
 import { ConnectionSessionSettings } from '../src/session-settings.js';
 
 const expect = chai.expect;
@@ -56,8 +56,8 @@ class SettingsDriver extends OrmDriver {
 
   /** Stands in for a driver's executeOnDb. */
   public statement(): Promise<string> {
-    return this.withSessionSettings(async () => {
-      log.push(this.CurrentTransaction === undefined ? 'statement' : 'statement in transaction');
+    return this.Transactions.withSessionSettings(async () => {
+      log.push(this.Transactions.Current === undefined ? 'statement' : 'statement in transaction');
       return 'done';
     });
   }
@@ -76,10 +76,6 @@ class SettingsDriver extends OrmDriver {
 
   public supportedFeatures(): ISupportedFeature {
     return { events: false, insertReturning: false };
-  }
-
-  public async tableInfo(): Promise<IColumnDescriptor[]> {
-    return [];
   }
 
   protected async _begin(): Promise<ITransactionContext> {
@@ -161,7 +157,7 @@ class RefusingAfterEndDriver extends SettingsDriver {
   private live: ITransactionContext | undefined;
 
   public override statement(): Promise<string> {
-    return this.withSessionSettings(async () => {
+    return this.Transactions.withSessionSettings(async () => {
       this.refuseEnded();
       return 'done';
     });
@@ -182,7 +178,7 @@ class RefusingAfterEndDriver extends SettingsDriver {
   }
 
   private refuseEnded(): void {
-    const ctx = this.TransactionStorage.getStore();
+    const ctx = this.Transactions.Ambient;
     if (ctx !== undefined && ctx !== this.live) throw new Error('Transaction has not begun');
   }
 }

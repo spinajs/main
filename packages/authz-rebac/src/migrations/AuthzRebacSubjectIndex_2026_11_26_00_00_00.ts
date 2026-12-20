@@ -23,7 +23,7 @@ export class AuthzRebacSubjectIndex_2026_11_26_00_00_00 extends OrmMigration {
 }
 
 async function hasIndex(connection: OrmDriver): Promise<boolean> {
-  return (await connection.tableIndexes?.(TABLE))?.some((i) => i.name === INDEX) ?? false;
+  return connection.supportedFeatures().tableIndexes === true ? (await connection.schema().tableIndexes(TABLE)).some((i) => i.name === INDEX) : false;
 }
 
 /**

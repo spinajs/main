@@ -67,7 +67,7 @@ upsert on a key, not a plain insert).
 When the application has a model declared `@Tenant({ isolation: 'schema' })`, every new tenant gets a schema:
 `t_<id>` for an id of `a-z`, `0-9` and `_`, otherwise `th_` and a name with a hash of the id (PostgreSQL names are at
 most 63 bytes). Pass `placement: { kind: 'schema', schema: 'customer_acme' }` to choose it; it must be a name the
-driver of every schema-mode connection accepts (`schemaNameRefusal()`; on PostgreSQL `a-z`, `0-9` and `_`, not starting
+driver of every schema-mode connection accepts (`schema().schemaNameRefusal()`; on PostgreSQL `a-z`, `0-9` and `_`, not starting
 with a digit, at most 63 bytes, not `pg_*`, `public` or `information_schema`), no other tenant uses and no schema of the database has yet. A
 driver without schema operations refuses every name with `TEN006`. The data of a migration marked `PerPlacement` is not
 seeded per tenant: write a `TenantSeeder`.
@@ -78,7 +78,7 @@ with a schema that carries this row's mark, and `migrate()` runs only in such a 
 that another tenant's row names, or that another installation on the same database made for a tenant with the same id,
 is never adopted or migrated. A copy of this installation's own tenant table restored together with its schemas
 carries the same tokens, so it is the same tenant. A schema created by hand has no mark: `migrate(id)` writes a token on
-the row and stops with the `COMMENT ON SCHEMA` statement that marks it; a human runs it after checking the schema is
+the row and stops with the statement, written by the driver, that marks it; a human runs it after checking the schema is
 the tenant's.
 
 A `PerPlacement` migration must not create a table that also exists in the shared schema (the outbox's `queue_outbox`,
@@ -88,9 +88,10 @@ Provisioning and `migrate()` refuse such a schema and name the table.
 ## Dropping a tenant's schema
 
 `TenantProvisioner.drop()` drops a tenant's schema only when it carries this row's mark, and only when dropping it
-drops or changes nothing outside the schema. `SchemaTenantProvisioner` reads the mark with the connection's
-`OrmDriver.schemaComment()` and drops through `dropSchema()`; a driver without these refuses with `NotSupported`
-(`TEN006`). `DROP SCHEMA ... CASCADE` drops every object of the schema and, with each
+drops or changes nothing outside the schema. It answers `foreign` with the mark of another row, and `unmarked` with
+the tables of a schema without a mark; a deletion stops at both. `SchemaTenantProvisioner` reads the mark with the
+connection's `schema().schemaComment()` and drops through `schema().dropSchema()`; a driver without these refuses with
+`NotSupported` (`TEN006`). `DROP SCHEMA ... CASCADE` drops every object of the schema and, with each
 of them, every object that depends on one, in whatever schema it lives. So before it drops anything, `drop()` reads
 from the catalog everything the `DROP` would take, of any kind, and answers `blocked` with each object named when one
 of them is outside the schema. For example: a view or materialized view over a tenant table (a cross-tenant report),

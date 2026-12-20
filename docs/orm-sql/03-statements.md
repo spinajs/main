@@ -59,7 +59,7 @@ Constructor arguments of each token are listed in [Architecture](../orm/12-archi
 `build()` does, in order:
 
 1. A column that names a relation of the model becomes the relation's `ForeignKey`.
-2. A `RawQuery` value (`driver.now()`, for one) is written in place of the `?` after the wrapped or quoted column, and its bindings become the statement's; no converter runs.
+2. A `RawQuery` value (`driver.clock().now()`, for one) is written in place of the `?` after the wrapped or quoted column, and its bindings become the statement's; no converter runs.
 3. The `between` and `not between` operators, in any case, go to the protected `buildRange(column)`: it emits `<column> [NOT] BETWEEN ? AND ?` over the wrapped or quoted column and binds the two members of the value. Each member is converted as in steps 6 and 7, also for a `Wrap` column, where only the by-class converter applies. The core `where()` has already refused a value that is not a pair; see [Query builder](../orm/05-query-builder.md).
 4. A `Wrap` column is resolved as `container.resolve(wrap.Wrapper, [column, builder.TableAlias])` and its `wrap()` is the column expression. The value is bound unconverted.
 5. Otherwise the column is quoted and alias-prefixed with `_columnWrap()`. An aggregate column (`IsAggregate`) is not prefixed; it goes to `HAVING`.

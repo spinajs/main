@@ -7,7 +7,7 @@ A value converter turns one column's database value into a JS value and back: a 
 ### Attaching converters at boot
 
 1. A converter decorator (`@DateTime()`, `@Json()`, ...) records `{ Class, Options }` in the model descriptor's `Converters` map, keyed by property name.
-2. `Orm.resolve()` calls `reloadTableInfo()`, which reads every model's columns with `driver.tableInfo()`.
+2. `Orm.resolve()` calls `reloadTableInfo()`, which reads every model's columns with `driver.schema().tableInfo()`.
 3. For each `Converters` entry whose column exists in the table, `Orm` checks `connection.Container.hasRegistered()` for the class and then for each of its base classes. When one is registered, it resolves the declared class and stores the instance in `column.Converter`. A subclass of a shipped converter therefore runs without its own registration.
 4. A column still without a converter gets one from the `__orm_db_value_converters__` map, looked up by its lowercased native type.
 5. The resolved instance stays on the column descriptor and is shared by every instance of the model.
@@ -224,7 +224,7 @@ Attach a converter to every column of one native type:
 import { DI } from '@spinajs/di';
 import { JsonValueConverter } from '@spinajs/orm';
 
-// keys are matched against the lowercased native type reported by tableInfo()
+// keys are matched against the lowercased native type reported by schema().tableInfo()
 DI.register(JsonValueConverter).asMapValue('__orm_db_value_converters__', 'json');
 ```
 

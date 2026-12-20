@@ -14,7 +14,7 @@ const driver = (): OrmDriver => {
 };
 
 const columnsOf = async (table: string, name: string): Promise<string[] | undefined> =>
-  ((await driver().tableIndexes?.(table)) ?? []).find((i) => i.name === name)?.columns;
+  (await driver().schema().tableIndexes(table)).find((i) => i.name === name)?.columns;
 
 const flatten = (node: PlanNode): PlanNode[] => [node, ...node.children.flatMap(flatten)];
 
@@ -53,7 +53,7 @@ describe('Scheduler_2026_12_16_00_00_00: indexes led by the tenant', function ()
     const blind = new Proxy(driver(), {
       get: (target, property): unknown => {
         const value: unknown = Reflect.get(target, property, target);
-        return property === 'tableIndexes' ? undefined : value;
+        return property === 'supportedFeatures' ? () => ({ ...target.supportedFeatures(), tableIndexes: false }) : value;
       },
     });
     const migration = new Scheduler_2026_12_16_00_00_00();

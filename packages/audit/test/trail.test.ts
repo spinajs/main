@@ -7,7 +7,7 @@ import { DI } from '@spinajs/di';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import { AuditConfigError, AuditNotSupported, AuditStore, audit, isErasureRecord } from '../src/index.js';
-import type { AuditPinnedHead, AuditReader, AuditRedaction, AuditSubject, AuditVerifyReport, TrailConfig } from '../src/index.js';
+import type { AuditPage, AuditPinnedHead, AuditReader, AuditRedaction, AuditSubject, AuditVerifyReport, TrailConfig } from '../src/index.js';
 import { MemoryAuditReader, MemoryAuditStore } from '../src/testing.js';
 
 chai.use(chaiAsPromised);
@@ -99,6 +99,22 @@ describe('audit().trail', function () {
     expect((await trail.since(first[1].seq)).map((e) => e.seq)).to.deep.eq([3]);
     await expect(trail.since(0, { limit: 0 })).to.be.rejectedWith(AuditConfigError, 'audit: limit must be an integer from 1 to 1000');
     await expect(trail.byTrace('nope')).to.be.rejectedWith(AuditConfigError, 'audit: "nope" is not a trace id');
+  });
+
+  it('sinceEach walks every page of every connection the reader reads, oldest first, and needs a source to resume', async () => {
+    const trail = audit().trail();
+    const pages: AuditPage[] = [];
+    for await (const page of trail.sinceEach(0, { limit: 2, order: 'desc' })) pages.push(page);
+    expect(pages.map((p) => [p.connection, p.events.map((e) => e.seq)])).to.deep.eq([
+      [undefined, [1, 2]],
+      [undefined, [3]],
+    ]);
+    const narrowed: AuditPage[] = [];
+    for await (const page of trail.sinceEach(1, { kinds: ['data'], source: 'orders' })) narrowed.push(page);
+    expect(narrowed.map((p) => [p.connection, p.events.map((e) => e.seq)])).to.deep.eq([['orders', [3]]]);
+    await expect(trail.sinceEach(1).next()).to.be.rejectedWith(AuditConfigError, 'audit: afterSeq is a position on one connection, and sinceEach reads trail "default" on every connection its reader walks; pass query.source to resume one of them');
+    await expect(trail.sinceEach(0, { afterSeq: 2 }).next()).to.be.rejectedWith(AuditConfigError, 'audit: afterSeq is a position on one connection');
+    await expect(trail.sinceEach(0, { limit: 0 }).next()).to.be.rejectedWith(AuditConfigError, 'audit: limit must be an integer from 1 to 1000');
   });
 
   it('reads newest first on request and narrows any read to one subject type', async () => {

@@ -196,7 +196,7 @@ describe('a composite UNIQUE constraint on PGlite', function () {
   });
 
   it('tableInfo() keeps every column of a UNIQUE constraint Unique and names the constraints that hold it', async () => {
-    const columns = (await driver.tableInfo('pgl_cu_member')).map((c) => [c.Name, c.Unique, c.UniqueConstraints]);
+    const columns = (await driver.schema().tableInfo('pgl_cu_member')).map((c) => [c.Name, c.Unique, c.UniqueConstraints]);
 
     expect(columns).to.deep.eq([
       ['Id', true, undefined],
@@ -271,7 +271,7 @@ describe('a composite UNIQUE constraint on PGlite', function () {
     await new PglCuDeferred({ Email: 'm@x.io', Name: 'first' }).insert(InsertBehaviour.InsertOrUpdate);
 
     expect(await rows('pgl_cu_deferred')).to.deep.eq([{ Id: 1, Email: 'm@x.io', Name: 'first' }]);
-    expect((await driver.tableInfo('pgl_cu_deferred')).map((c) => [c.Name, c.Unique, c.UniqueConstraints])).to.deep.eq([
+    expect((await driver.schema().tableInfo('pgl_cu_deferred')).map((c) => [c.Name, c.Unique, c.UniqueConstraints])).to.deep.eq([
       ['Id', true, undefined],
       ['Email', true, []],
       ['Name', false, undefined],
@@ -287,7 +287,7 @@ describe('a composite UNIQUE constraint on PGlite', function () {
   });
 
   it("tableInfo() does not take another table's constraint of the same name", async () => {
-    const ref = (await driver.tableInfo('pgl_cu_named')).find((c) => c.Name === 'Ref');
+    const ref = (await driver.schema().tableInfo('pgl_cu_named')).find((c) => c.Name === 'Ref');
 
     expect([ref?.Unique, ref?.UniqueConstraints]).to.deep.eq([false, undefined]);
   });
@@ -349,7 +349,7 @@ describe('a composite UNIQUE constraint on PGlite', function () {
   });
 
   it('tableInfo() names the UNIQUE NULLS NOT DISTINCT constraints of a column', async () => {
-    const columns = (await driver.tableInfo('pgl_cu_nulls')).map((c) => [c.Name, c.UniqueConstraints, c.NullsNotDistinct]);
+    const columns = (await driver.schema().tableInfo('pgl_cu_nulls')).map((c) => [c.Name, c.UniqueConstraints, c.NullsNotDistinct]);
 
     expect(columns).to.deep.eq([
       ['Id', undefined, undefined],

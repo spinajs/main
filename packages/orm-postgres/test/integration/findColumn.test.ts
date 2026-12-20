@@ -22,7 +22,7 @@ describe('postgres findColumn (integration)', function () {
   });
 
   it('finds a mixed-case column by a lower-case name, spelled so that it works quoted', async () => {
-    const role = findColumn(await pgdb!.driver.tableInfo('pg_fc_users'), 'role');
+    const role = findColumn(await pgdb!.driver.schema().tableInfo('pg_fc_users'), 'role');
 
     expect(role?.Name).to.eq('Role');
     await pgdb!.driver.insert().into('pg_fc_users').values({ Id: 1, [role!.Name]: 'admin' });

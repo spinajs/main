@@ -155,7 +155,7 @@ export class OrmQueryResultCache extends QueryResultCache {
 
   protected async read(query: SelectQueryBuilder, compiled: ICompilerOutput, plan: StatementPlan): Promise<unknown[] | ResultCacheMiss | undefined> {
     recentBumps.watch(await DI.resolve(CacheService));
-    const key = statementKey(String(query.Driver.Options.Name), compiled, await query.Driver.sessionSettingsInScope());
+    const key = statementKey(String(query.Driver.Options.Name), compiled, await query.Driver.Transactions.sessionSettings());
     const found = await cache(plan.cache).lookup<unknown[]>(key, plan.options);
     if (found.hit) {
       // A copy taken now: the refresh starts after the caller has the rows and may have changed the builder.
