@@ -530,6 +530,28 @@ describe('OrmDriver savepoints take turns', () => {
     expect(pick()).to.equal(replica);
   });
 
+  it('runs a statement issued while the COMMIT is in flight only once the transaction ended, except on a driver that keeps ended work on it', async () => {
+    for (const [d, expected] of [
+      [new LevelTxDriver(), ['begin', 'commit', 'dispose', 'late:start', 'late:end']],
+      [new KeepsEndedDriver(), ['begin', 'commit', 'late:start', 'late:end', 'dispose']],
+    ] as const) {
+      let release: () => void = () => undefined;
+      d.commitGate = new Promise<void>((resolve) => (release = resolve));
+      let late: () => Promise<void> = () => Promise.resolve();
+      const outer = d.transaction(async () => {
+        late = AsyncResource.bind(() => d.statement('late'));
+      });
+      while (!d.calls.includes('commit')) await tick();
+      const ran = late();
+      await tick();
+      await tick();
+      release();
+      await Promise.all([outer, ran]);
+
+      expect(d.calls, d.constructor.name).to.deep.equal(expected);
+    }
+  });
+
   it('holds no native cursor for a select issued while the COMMIT is in flight', async () => {
     const d = new StreamingDriver();
     let release: () => void = () => undefined;
