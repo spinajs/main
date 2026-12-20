@@ -5,11 +5,13 @@ import { DateTime } from 'luxon';
 
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
+import { renderTemplate } from '@spinajs/log';
 import { SortOrder } from '@spinajs/orm';
 import { DefaultQueueService } from '@spinajs/queue';
 import { Ok } from '@spinajs/http';
 import { FreshAuth } from '@spinajs/authn-http';
-import { ScriptedActionHook } from '@spinajs/authn-testing';
+import { SecretStore } from '@spinajs/authn/contracts';
+import { MemorySecretStore, ScriptedActionHook } from '@spinajs/authn-testing';
 import { Forbidden, InvalidArgument } from '@spinajs/exceptions';
 import { PaginationDTO, IFilterRequest, FilterableLogicalOperators } from '@spinajs/orm-http';
 import type { Sort } from '@spinajs/orm-http';
@@ -639,6 +641,43 @@ describe('Admin user controllers', function () {
 
         expect(await patch({ Email: 'moved@spinajs.pl' })).to.be.instanceOf(Ok);
         expect((await byUuid(USER_UUID)).Email).to.eq('moved@spinajs.pl');
+      });
+
+      it('logs a throttled verify link with the wait, and not the address', async () => {
+        await verify();
+        sinon.stub(TestPasswordService.prototype, 'requestVerification').resolves({ status: 'throttled', retryAfterSeconds: 42 });
+        const warn = sinon.stub((usersController as unknown as { Log: { warn: (fields: Record<string, unknown>, template: string) => void } }).Log, 'warn');
+
+        expect(await patch({ Email: 'moved@spinajs.pl' })).to.be.instanceOf(Ok);
+
+        expect(warn.callCount).to.eq(1);
+        const [fields, template] = warn.args[0];
+        const logged = renderTemplate(template, fields);
+        expect(logged).to.contain(USER_UUID).and.to.contain('42');
+        expect(JSON.stringify(warn.args[0])).to.not.contain('@spinajs.pl');
+      });
+
+      it('that is put back voids the secrets mailed to the new address meanwhile', async () => {
+        DI.register(MemorySecretStore).as(SecretStore);
+        try {
+          const ref = { type: 'user', id: USER_UUID };
+          const secrets = await DI.resolve<SecretStore>(SecretStore);
+          const authz = await rootAdmin();
+          const execute = authz.execute.bind(authz);
+          let mailed = '';
+          sinon.stub(authz, 'execute').callsFake(async (actor, commands, opts) => {
+            if (opts?.dryRun) return execute(actor, commands, opts);
+            mailed = await secrets.issue(ref, 'reset', 600);
+            throw new Error('role store down');
+          });
+
+          await expect(patch({ Email: 'moved@spinajs.pl', Role: ['user', 'guest'] })).to.be.rejectedWith('role store down');
+
+          expect(mailed).to.not.eq('');
+          expect(await secrets.redeem(ref, 'reset', mailed)).to.eq(false);
+        } finally {
+          DI.unregister(MemorySecretStore);
+        }
       });
 
       it('is put back, the verified mark included, when the role batch fails after the row was written', async () => {

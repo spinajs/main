@@ -54,6 +54,7 @@ Each of these runs its own checks, then its [action hook](04-action-hooks.md) (`
 | `setUserMeta(user, key, value)` / `setUserMeta(user, [{ key, value }])` | Runs `users.metadata.set`, writes metadata, refuses reserved keys and globs (also those a hook adds), emits `UserMetadataChange`. `Metadata` must be populated. |
 | `getUserMeta(user, key)` | The value; throws `MetadataNotPopulated` or `MetadataNotFound`. |
 | `sendUserEmail(user, template, model?, to?)` | Queues a lifecycle mail to the user's `Email`, or to `to`; see [Lifecycle mails](05-lifecycle-mails.md). |
+| `voidMailedSecrets(user)` | Makes every link and code mailed to the account (verify, reset, invite, email code) useless. `updateUser()` calls it when `Email` changes; call it after the write when your code puts an `Email` back without `updateUser()`. |
 | `userView(user)` | The user's columns as plain data, the password hash left out, Luxon dates as `Date`s: what hooks get. |
 | `actorView(principal)` | The principal's `type`, `id`, `authenticated`, `source` and `attributes`, without its `identity`: the `actor` hooks get. |
 | `roleList(role?)` | One name or a list, trimmed, blanks dropped, de-duplicated, order kept. |
@@ -141,6 +142,7 @@ export async function suspendForFraudReview(identifier: string, caseId: string):
 - `activate()` on an already active account only drops `user:invite:pending`: no event, no mail.
 - `ban()` refuses a banned user only while the ban runs; an expired ban can be replaced. `unban()` refuses when the flag is absent, even if an old ban expired.
 - `updateUser()` with a new `Email` leaves the account with an unproven address: `EmailVerifiedAt` is `null`, also when you assigned `user.Email` before the call. Set `EmailVerifiedAt` in the same `data` only when you know the owner proved the new address. Otherwise call `PasswordService.requestVerification()` to have it proven; `PATCH /users/:uuid` of users-http does that for you.
+- Change `Email` only with `updateUser()`. An `Email` you assign on the model and write through another action, for example `activate(user)`, or with `user.update()` skips all of this: the old links stay open, the verified mark stays and the old address is not told.
 - After you fix the address of an invited account, call `PasswordService.invite()` again: the link mailed to the old address is void.
 - `deleteUser()` is a soft delete. The login and email stay taken: `assertUserUnique()` counts soft-deleted rows.
 - `revokeUserTokens()` names the ambient principal as the audit actor; an unattended or anonymous caller is named as nobody.

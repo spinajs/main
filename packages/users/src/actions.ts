@@ -225,7 +225,7 @@ export async function updateUser(u: User, data?: Partial<User>): Promise<User> {
     'users.update',
     () => ({ user: { ...userView(u), Email: from }, data: { ...(data ?? {}) } }),
     async (changed) => {
-      const patch = changed.data ? await hookedUpdate(u, changed.data, data) : data;
+      const patch = changed.data ? withoutForeignMark(await hookedUpdate(u, changed.data, data), data) : data;
       return (patch?.Email ?? u.Email) === from ? saveUser(u, patch) : saveMovedUser(u, patch);
     },
     { mutable: ['data'], output: userView },
@@ -238,12 +238,20 @@ function storedEmail(u: User): string {
   return typeof old === 'string' ? old : u.Email;
 }
 
+/** `patch` without the caller's `EmailVerifiedAt` when a hook set another `Email` than the one it proves. */
+function withoutForeignMark(patch: Partial<User>, own: Partial<User> | undefined): Partial<User> {
+  const foreign = patch.Email !== own?.Email && patch.EmailVerifiedAt === own?.EmailVerifiedAt;
+  return foreign ? _.omit(patch, 'EmailVerifiedAt') : patch;
+}
+
 async function saveMovedUser(u: User, patch?: Partial<User>): Promise<User> {
-  // Before the write: if that fails, the user asks for a new link, and no old one stays open.
+  // Before the write, so a failure leaves no old link open, and after it for a secret issued in between, which was
+  // mailed to the old address.
   await voidMailedSecrets(u);
   const proven = !!patch?.EmailVerifiedAt;
   await updateModel(u, proven ? patch : { ...patch, EmailVerifiedAt: null });
   if (!proven) await clearAddressVerifiedAt(u.Uuid);
+  await voidMailedSecrets(u);
   await ev(new UserChanged(u));
   return u;
 }
@@ -251,11 +259,16 @@ async function saveMovedUser(u: User, patch?: Partial<User>): Promise<User> {
 /** The purposes authn-local mails secrets for. */
 const MAILED_SECRETS = ['verify', 'reset', 'invite', EMAIL_CODE_PURPOSE];
 
-/** `SecretStore` has no revoke, but issuing replaces the older secret of a purpose; nobody gets the new one. */
-async function voidMailedSecrets(u: User): Promise<void> {
+/**
+ * Makes every link and code mailed to `user:<Uuid>` (verify, reset, invite, email code) useless. {@link updateUser} does
+ * it when `Email` changes; code that writes `Email` another way calls it after the write. Without a `SecretStore` there
+ * are no secrets.
+ */
+export async function voidMailedSecrets(u: User): Promise<void> {
   if (!DI.RootContainer.hasRegistered(SecretStore)) return;
 
   const secrets = await DI.resolve<SecretStore>(SecretStore);
+  // There is no revoke, but issuing replaces the older secret of a purpose; nobody gets the new one.
   for (const purpose of MAILED_SECRETS) {
     await secrets.issue(userRef(u.Uuid), purpose, 1);
   }

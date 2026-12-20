@@ -8,7 +8,7 @@ import { InvalidArgument, ResourceDuplicated } from '@spinajs/exceptions';
 import { LikeLiteral, SortOrder, SqlOperator } from '@spinajs/orm';
 import type { ISelectQueryBuilder, RelationName } from '@spinajs/orm';
 import { Filter, FilterableOperators, IColumnFilter, IFilterEntry, IFilterRequest, Include, isFilterGroup, PaginationDTO, Sort } from '@spinajs/orm-http';
-import { assertLoginNotReserved, assertUserUnique, create, deleteUser, roleList, updateUser, User, UserAlreadyExists, UserCreatedIncomplete, userModel } from '@spinajs/users';
+import { assertLoginNotReserved, assertUserUnique, create, deleteUser, roleList, updateUser, User, UserAlreadyExists, UserCreatedIncomplete, userModel, voidMailedSecrets } from '@spinajs/users';
 import { AuthzService, GLOBAL, ROLE_NAME_MAX_LENGTH, ROLE_NAME_PATTERN, SYSTEM } from '@spinajs/authz';
 import type { AuthzCommand, Principal } from '@spinajs/authz';
 import { Access, CurrentPrincipal } from '@spinajs/authz-http';
@@ -557,10 +557,12 @@ export class Users extends BaseController {
       await executeAsActor(by, commands, { reason: 'users-http:update' });
     } catch (err) {
       // The identity row and the role batch share no transaction: put the row back when the batch fails.
+      const moved = target.Email !== previous.Email;
       target.Login = previous.Login;
       target.Email = previous.Email;
       target.EmailVerifiedAt = previous.EmailVerifiedAt;
       await target.update();
+      if (moved) await voidMailedSecrets(target);
       throw err;
     }
 
@@ -571,13 +573,16 @@ export class Users extends BaseController {
 
   /**
    * A signed-out user cannot ask for a verify link, so a new address whose verified mark matters gets one here. A failure
-   * is only logged: the change is stored.
+   * or a throttled request is only logged: the change is stored.
    */
   private async askToVerify(target: User, wasVerified: boolean): Promise<void> {
     if (!wasVerified && this.RequireVerifiedAddress !== true) return;
 
     try {
-      await this.Passwords?.requestVerification?.({ type: 'user', id: target.Uuid }, { now: new Date(), purpose: 'request' });
+      const asked = await this.Passwords?.requestVerification?.({ type: 'user', id: target.Uuid }, { now: new Date(), purpose: 'request' });
+      if (asked?.status === 'throttled') {
+        this.Log.warn({ userUuid: target.Uuid, retryAfterSeconds: asked.retryAfterSeconds }, 'The verify mail of user ${userUuid} was not sent: too many requests, try again in ${retryAfterSeconds} s');
+      }
     } catch (err) {
       this.Log.warn({ userUuid: target.Uuid, errorClass: err instanceof Error ? err.constructor.name : typeof err }, 'The verify mail of user ${userUuid} was not requested: ${errorClass}');
     }

@@ -64,7 +64,7 @@ Each of `pagination`, `order` and `filter` is one JSON-encoded query argument: `
 7. `assertUserUnique()` checks a changed login or email (`409`).
 8. `updateUser()` of `@spinajs/users` writes `Login` and `Email`, so the `users.update` [action hooks](../users/04-action-hooks.md) run. A refusal answers `403` `{ error: 'action_refused', code }` and nothing is written, roles included; a login or email a hook changed is checked again (`409` when taken).
 9. The batch runs for real. When it fails, the row gets its previous `Login`, `Email` and verified mark (`EmailVerifiedAt`) back.
-10. When `Email` changed and the old address was verified, or `authn.login.requireVerifiedAddress` is on, `PasswordService.requestVerification()` mails the new address a verify link. A failure is logged; the change stays.
+10. When `Email` changed and the old address was verified, or `authn.login.requireVerifiedAddress` is on, `PasswordService.requestVerification()` mails the new address a verify link. A failure is logged; the change stays. The request is throttled per account: a second change within a minute, for example to correct a typo, mails no link. The answer is still `200`, and the `users-http` log has a warning with the uuid and the wait. Ask for the link again later, or let the user do it with `POST /auth/verify/request`.
 
 ```mermaid
 sequenceDiagram
@@ -134,7 +134,7 @@ For every role of authz-rbac's `RoleStore` whose `assignable` is not `false`, it
 - A conditional `users:<action>` grant (for example `self`) works on `GET /users/:uuid`, `GET /users/byLogin/:login`, `PATCH /users/:uuid` and `DELETE /users/:uuid`, decided on the row. The list, create and restore refuse it.
 - Every row is read as `SYSTEM`; the list runs its query and count as `SYSTEM` after `requireEveryUser()`.
 - `Role` **replaces** the GLOBAL roles. Roles at other scopes are not touched. A list with the current roles plus one adds that one.
-- The update is not one transaction: the row is written first, then the role batch. The dry run before them catches every refusal `AuthzAdmin` can give in advance; if the batch still fails, the login, the email and its verified mark are written back to their previous values and the error is returned. What the write already did is not undone: the links mailed to the address before stay void, and the `emailChanged` mail was sent.
+- The update is not one transaction: the row is written first, then the role batch. The dry run before them catches every refusal `AuthzAdmin` can give in advance; if the batch still fails, the login, the email and its verified mark are written back to their previous values and the error is returned. Secrets mailed to the new address meanwhile are void. What the write already did is not undone: the links mailed to the address before stay void, and the `emailChanged` mail was sent.
 - A role-only change, and an `Email` or `Login` sent unchanged, need only `users:update`.
 - An `Email` or `Login` change of the caller's own account needs fresh authentication but not the credential admin rule (users' rule refuses one's own account).
 - A changed `Email` is unverified until its owner proves it: `updateUser()` clears `EmailVerifiedAt` and voids the verify, reset and invite links and the email code mailed to the old address. The old address gets the [`emailChanged` mail](../users/05-lifecycle-mails.md). Send the invite again after you fix the address of an invited account.
