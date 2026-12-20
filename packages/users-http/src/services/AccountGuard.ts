@@ -102,7 +102,7 @@ export class AccountStanding {
    * not make the last administrator look out of service.
    */
   protected async privilegedNow(user: User, permission: Permission): Promise<boolean> {
-    return usable(user) && (await this.privileged(await this.principalOf(user), permission));
+    return user.canAct() && (await this.privileged(await this.principalOf(user), permission));
   }
 
   protected async hasWitness(target: User, permission: Permission): Promise<boolean> {
@@ -159,7 +159,7 @@ export class AccountStanding {
         continue;
       }
       const rows = await this.asSystem(async () => (await userModel().query().whereIn('Uuid', ids).populate('Metadata')) as User[]);
-      const row = rows.find(usable);
+      const row = rows.find((u) => u.canAct());
       if (row) {
         return row;
       }
@@ -246,8 +246,4 @@ export class DefaultAccountGuard extends AccountGuard {
 
 function isSelf(actor: PrincipalRef, uuid: string): boolean {
   return actor.type === 'user' && actor.id === uuid;
-}
-
-function usable(user: User): boolean {
-  return !user.DeletedAt && user.IsActive === true && !user.IsBanned;
 }
