@@ -99,6 +99,16 @@ export const AUTHN_CONFIGURATION_SCHEMA = {
         },
       ],
     },
+    providerTokens: {
+      type: 'object',
+      default: {},
+      properties: {
+        encryptionKey: secretRefSchema('AES-256-GCM key for stored OAuth provider tokens (authn-orm DbProviderTokenStore); required when a provider has an access block.', {
+          secret: { type: ['string', 'null'], pattern: MFA_KEY_PATTERN, description: '32 bytes as 64 hex characters, base64 or base64url.' },
+          previous: { type: 'array', items: { type: 'string', pattern: MFA_KEY_PATTERN }, description: 'Earlier keys, so rows written under them still decrypt after a rotation.' },
+        }),
+      },
+    },
     throttle: {
       type: 'object',
       default: {},

@@ -28,6 +28,7 @@ Keys of the core. The full table of each feature is on its page.
 | `authn.mfa.policy.forceForRoles` | `string[]` | `[]` | | [MFA](04-mfa-policy-and-steps.md#configuration) |
 | `authn.mfa.steps` | `{ name, service }[]` | `[]` | Unique names, not `recovery` | [MFA](04-mfa-policy-and-steps.md#configuration) |
 | `authn.mfa.encryptionKey.secret`, `.previous` | `string \| null`, `string[]` | unset | 32 bytes as hex, base64 or base64url | [MFA](04-mfa-policy-and-steps.md#configuration) |
+| `authn.providerTokens.encryptionKey.secret`, `.previous` | `string \| null`, `string[]` | unset | 32 bytes as hex, base64 or base64url | AES-256-GCM key of the stored OAuth provider tokens; required when a provider has an access block. `previous` keeps rows written under earlier keys readable after a rotation. [Stored provider tokens](02-contracts-and-packages.md#stored-provider-tokens) |
 | `authn.throttle.*` | object | see page | | [Throttling](05-throttling.md#configuration) |
 | `authn.audit.*` | object | see page | | [Audit events](06-audit-events.md#configuration) |
 | `authn.freshAuth.maxAgeSeconds` | `integer` | `300` | ≥ 1 | [Fresh authentication](09-fresh-authentication.md#configuration) |
@@ -90,7 +91,7 @@ A subtree is checked and gets its defaults only while its package is loaded, so 
 | `http.cookie.secret` | Missing or empty, or the public default `@spinajs/http` ships (`AUTHN_PUBLIC_COOKIE_SECRET`). Not a string is always an error |
 | `authn.mfa.encryptionKey.secret` | Missing while a listed MFA step has `storesSecrets: true`, or the steps cannot be resolved to tell |
 
-Messages name keys, never values. Set secrets (`authn.mfa.encryptionKey`, `authn.local.pepper.secret`, `authn.audit.hashKey.secret`, `http.cookie.secret`) from secret references, never inline.
+Messages name keys, never values. Set secrets (`authn.mfa.encryptionKey`, `authn.providerTokens.encryptionKey`, `authn.local.pepper.secret`, `authn.audit.hashKey.secret`, `http.cookie.secret`) from secret references, never inline.
 
 ## App env
 
