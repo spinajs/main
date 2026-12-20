@@ -15,8 +15,8 @@ export function usersDriver(): OrmDriver {
   return User.query().Driver;
 }
 
-/** authn-local's `normalizeLogin`, which keys the login throttle. */
-const normalized = (login: string) => login.normalize('NFKC').trim().toLowerCase();
+/** @internal authn-local's `normalizeLogin`, which keys the login throttle. */
+export const foldedLogin = (login: string) => login.normalize('NFKC').trim().toLowerCase();
 
 /**
  * @internal Every user, soft-deleted ones included, whose Email or Login equals `login` as typed (trimmed) or, lower-cased
@@ -25,7 +25,7 @@ const normalized = (login: string) => login.normalize('NFKC').trim().toLowerCase
  */
 export async function usersMatchingLogin(login: string): Promise<User[]> {
   const typed = login.trim();
-  const wanted = [...new Set([typed.toLowerCase(), normalized(login)])];
+  const wanted = [...new Set([typed.toLowerCase(), foldedLogin(login)])];
   const driver = usersDriver();
   const marks = wanted.map(() => '?').join(', ');
   const email = quoted(driver, 'Email');

@@ -4,12 +4,13 @@ import { ev } from '@spinajs/queue';
 import { ActionHook } from '@spinajs/hooks';
 import type { ActionName, ActionPattern, AfterContext } from '@spinajs/hooks';
 import type { AuthnContext, IdentityRef } from '@spinajs/authn/contracts';
-import type { PasswordResetOutput } from '@spinajs/authn-local';
+import type { PasswordExpireInput, PasswordResetOutput } from '@spinajs/authn-local';
 
 import { UserActivated } from '../events/UserActivated.js';
 import { UserChanged } from '../events/UserPropertyChanged.js';
 import { USER_COMMON_METADATA, User } from '../models/User.js';
 import { runAsSystem } from '../system.js';
+import { storePendingEmail, userWithMetadata } from '../identity/pending-email.js';
 import { USERS_TABLE, invitePending, raw, recordAddressVerifiedAt, recordPasswordSetAt, rowsAffected, usersDriver } from '../identity/sql.js';
 
 /** The status each action answers when it really set a password. */
@@ -19,6 +20,8 @@ const SET: readonly (readonly [ActionName, string])[] = [
   ['authn.password.set', 'set'],
   ['authn.password.reset.redeem', 'reset'],
 ];
+
+const EXPIRE: ActionName = 'authn.password.expire';
 
 /**
  * Keeps the users row in step with authn-local's password flows, as an after hook:
@@ -30,18 +33,22 @@ const SET: readonly (readonly [ActionName, string])[] = [
  *   `UserActivated` are emitted (no mail: the owner is on the page that did it), also when a reset link completed the
  *   invite. An invite redeem, or one that activated the account, sets `EmailVerifiedAt` unless set, while the account
  *   still has the address the secret was mailed to.
+ * - A password set by any of them, and an expiry by an administrator, ends a pending email change (`user:email:pending`):
+ *   whoever asked for it may have held a stolen session. An `aged` expiry keeps it.
  *
  * Its statements run as SYSTEM: the redeemer may be anonymous. Failures are logged by class and never thrown: the
  * password was stored already.
  */
 @Injectable(ActionHook)
 export class UserPasswordStateHook extends ActionHook {
-  readonly actions: readonly ActionPattern[] = SET.map(([action]) => action);
+  readonly actions: readonly ActionPattern[] = [...SET.map(([action]) => action), EXPIRE];
 
   @Logger('users')
   protected Log: Log;
 
   public async after(ctx: AfterContext<ActionName>): Promise<void> {
+    if (ctx.action === EXPIRE) return this.afterExpiry(ctx.input as PasswordExpireInput);
+
     const output = ctx.output as { readonly status?: string } | undefined;
     if (output?.status === undefined || output.status !== SET.find(([action]) => action === ctx.action)?.[1]) return;
 
@@ -52,12 +59,24 @@ export class UserPasswordStateHook extends ActionHook {
     const at = new Date(input.ctx.now);
 
     await this.guarded(ctx.action, id, 'Could not record when its password was set on ${action} of user ${userId}: ${errorClass}', () => this.recordPasswordSet(id, at));
+    await this.endEmailChange(ctx.action, id);
     if (!redeem) return;
 
     const activated = (await this.guarded(ctx.action, id, 'Could not activate its invited account on ${action} of user ${userId}: ${errorClass}', () => this.activateInvited(id))) === true;
     if (redeem.purpose === 'invite' || activated) {
       await this.guarded(ctx.action, id, 'Could not record its verified address on ${action} of user ${userId}: ${errorClass}', () => runAsSystem('password-state', () => recordAddressVerifiedAt(id.id, at, redeem.address)));
     }
+  }
+
+  private async afterExpiry({ id, opts }: PasswordExpireInput): Promise<void> {
+    if (opts.cause === 'admin' && id?.type === 'user') await this.endEmailChange(EXPIRE, id);
+  }
+
+  private async endEmailChange(action: string, id: IdentityRef): Promise<void> {
+    await this.guarded(action, id, 'Could not end its pending email change on ${action} of user ${userId}: ${errorClass}', async () => {
+      const u = await userWithMetadata(id.id);
+      if (u) await storePendingEmail(u, null);
+    });
   }
 
   protected async recordPasswordSet(id: IdentityRef, at: Date): Promise<void> {
