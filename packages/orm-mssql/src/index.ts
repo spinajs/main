@@ -1,15 +1,15 @@
 import { MsSqlSqlExpressions } from './expressions.js';
+import { MsSqlSqlExpressions } from './expressions.js';
 import { MsSqlClockQueryCompiler } from './clock.js';
-import { DatetimeValueConverter, DefaultValueBuilder, ClockQueryCompiler, DeleteQueryCompiler, SelectQueryCompiler, TableAliasCompiler, OnDuplicateQueryCompiler, OrderByQueryCompiler, TableQueryCompiler, ColumnQueryCompiler, InsertQueryCompiler, QueryContext, OrmDriver, TableExistsCompiler, LimitQueryCompiler, IDriverOptions, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, InSetStatement, InStatement, StartsWithStatement, IdentifierQuoter, TruncateTableQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, TextWrapper, ServerResponseMapper, DbServerResponse, AlterTableQueryCompiler, AlterColumnQueryCompiler, SqlExpressions, SqlDialect, MigrationLock, TableKeyOperations, Transactions, DefaultMigrationService, WhereStatement, JoinStatement, TableCloneQueryCompiler, SchemaExistsCompiler, TablesInCompiler, CatalogReader } from '@spinajs/orm';
+import { DatetimeValueConverter, DefaultValueBuilder, ClockQueryCompiler, DeleteQueryCompiler, SelectQueryCompiler, TableAliasCompiler, OnDuplicateQueryCompiler, OrderByQueryCompiler, TableQueryCompiler, ColumnQueryCompiler, InsertQueryCompiler, QueryContext, OrmDriver, TableExistsCompiler, LimitQueryCompiler, IDriverOptions, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, InSetStatement, InStatement, StartsWithStatement, IdentifierQuoter, TruncateTableQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, TextWrapper, ServerResponseMapper, DbServerResponse, AlterTableQueryCompiler, AlterColumnQueryCompiler, SqlExpressions, SqlDialect, MigrationLock, TableKeyOperations, Transactions, DefaultMigrationService, WhereStatement, JoinStatement, TableCloneQueryCompiler, SchemaExistsCompiler, TablesInCompiler, CatalogReader, IndexQueryCompiler } from '@spinajs/orm';
 import { MsSqlTransactions } from './transactions.js';
 import type { InsertQueryBuilder } from '@spinajs/orm';
 import { MSSQL_SQL_DIALECT } from './sql-dialect.js';
 export { MSSQL_SQL_DIALECT } from './sql-dialect.js';
 import { Injectable, NewInstance } from '@spinajs/di';
-
 import { IsoDatetimeValueConverter, SqlDriver, SqlTruncateTableQueryCompiler, UnsupportedEventQueryCompiler, UnsupportedDropEventQueryCompiler, RowQueue } from '@spinajs/orm-sql';
 import mssql from 'mssql';
-import { MsSqlTableExistsCompiler, MsSqlLimitCompiler, MsSqlOrderByCompiler, MsSqlTableQueryCompiler, MsSqlColumnQueryCompiler, MsSqlDefaultValueBuilder, MsSqlInsertQueryCompiler, MsSqlDeleteQueryCompiler, MsSqlSelectQueryCompiler, MsSqlTableAliasCompiler, MsSqlOnDuplicateQueryCompiler, MsSqlCreateDatabaseQueryCompiler, MsSqlDropDatabaseQueryCompiler, MsSqlCreateViewCompiler, MsSqlAlterTableQueryCompiler, MsSqlAlterColumnQueryCompiler, MsSqlTableCloneQueryCompiler, MsSqlSchemaExistsCompiler, MsSqlTablesInCompiler } from './compilers.js';
+import { MsSqlTableExistsCompiler, MsSqlLimitCompiler, MsSqlOrderByCompiler, MsSqlTableQueryCompiler, MsSqlColumnQueryCompiler, MsSqlDefaultValueBuilder, MsSqlInsertQueryCompiler, MsSqlDeleteQueryCompiler, MsSqlSelectQueryCompiler, MsSqlTableAliasCompiler, MsSqlOnDuplicateQueryCompiler, MsSqlCreateDatabaseQueryCompiler, MsSqlDropDatabaseQueryCompiler, MsSqlCreateViewCompiler, MsSqlAlterTableQueryCompiler, MsSqlAlterColumnQueryCompiler, MsSqlTableCloneQueryCompiler, MsSqlSchemaExistsCompiler, MsSqlTablesInCompiler, MsSqlIndexQueryCompiler } from './compilers.js';
 import { BracketIdentifierQuoter, MsSqlInSetStatement, MsSqlInStatement, MsSqlJoinStatement, MsSqlLiteralQuoter, MsSqlStartsWithStatement, MsSqlTextWrapper, MsSqlWhereStatement, msSqlEscapeIdentifier, connectionSchema, firstRowValue } from './statements.js';
 import { mapMsSqlError } from './errors.js';
 import { MsSqlMigrationLock } from './migration-lock.js';
@@ -301,6 +301,7 @@ export class MsSqlOrmDriver extends SqlDriver {
     this.Container.register(MsSqlSelectQueryCompiler).as(SelectQueryCompiler);
     this.Container.register(MsSqlServerResponseMapper).as(ServerResponseMapper);
     this.Container.register(MsSqlTableAliasCompiler).as(TableAliasCompiler);
+    this.Container.register(MsSqlIndexQueryCompiler).as(IndexQueryCompiler);
     this.Container.register(IsoDatetimeValueConverter).as(DatetimeValueConverter);
     this.Container.register(MsSqlOnDuplicateQueryCompiler).as(OnDuplicateQueryCompiler);
     this.Container.register(MsSqlTableKeyOperations).as(TableKeyOperations);

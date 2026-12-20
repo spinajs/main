@@ -2,7 +2,7 @@ import { Autoinject, Container, IContainer, Inject, NewInstance } from '@spinajs
 import { MethodNotImplemented, NotSupported } from '@spinajs/exceptions';
 import { TableExistsCompiler, TableExistsQueryBuilder, ICompilerOutput, ColumnQueryCompiler, ForeignKeyQueryCompiler, ColumnQueryBuilder, TableAliasCompiler, IQueryBuilder, ColumnStatement, RawQuery, InsertQueryBuilder, OrmException, IdentifierQuoter, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, CreateViewQueryBuilder, IOrderByBuilder, IWithRecursiveBuilder, AlterColumnQueryBuilder, AlterColumnQueryCompiler, ColumnAlterationType, TableCloneQueryCompiler, CloneTableQueryBuilder, SelectQueryBuilder, SchemaExistsCompiler, SchemaExistsQueryBuilder, TablesInCompiler, TablesInQueryBuilder } from '@spinajs/orm';
 import type { IColumnDescriptor } from '@spinajs/orm';
-import { SqlColumnQueryCompiler, SqlDeleteQueryCompiler, SqlSelectQueryCompiler, SqlInsertQueryCompiler, SqlLimitQueryCompiler, SqlOrderByQueryCompiler, SqlTableQueryCompiler, SqlOnDuplicateQueryCompiler, assertCharsetName, SqlCreateViewQueryCompiler, SqlDefaultValueBuilder, SqlAlterTableQueryCompiler, SqlAlterColumnQueryCompiler } from '@spinajs/orm-sql';
+import { SqlColumnQueryCompiler, SqlDeleteQueryCompiler, SqlSelectQueryCompiler, SqlInsertQueryCompiler, SqlLimitQueryCompiler, SqlOrderByQueryCompiler, SqlTableQueryCompiler, SqlOnDuplicateQueryCompiler, assertCharsetName, SqlCreateViewQueryCompiler, SqlDefaultValueBuilder, SqlAlterTableQueryCompiler, SqlAlterColumnQueryCompiler, SqlIndexQueryCompiler } from '@spinajs/orm-sql';
 import _ from 'lodash';
 import { MSSQL_NOW_SQL } from './clock.js';
 import { connectionSchema, msSqlTableName, otherCatalog, schemaPredicate } from './statements.js';
@@ -512,6 +512,29 @@ export class MsSqlTableAliasCompiler implements TableAliasCompiler {
     }
 
     return table;
+  }
+}
+
+/** The table is named in the connection's `Options.Schema`, the schema every other statement of the driver reads it from. */
+@NewInstance()
+export class MsSqlIndexQueryCompiler extends SqlIndexQueryCompiler {
+  public compile(): ICompilerOutput {
+    if (this._builder.Drop) {
+      return { bindings: [], expression: this._drop() };
+    }
+
+    return {
+      bindings: [],
+      expression: `CREATE ${this._builder.Unique ? 'UNIQUE ' : ''}INDEX ${this.Quoter.quote(this._builder.Name)} ON ${this._table()} (${this._builder.Columns.map((c) => this.Quoter.quote(c)).join(',')})${this._nullsNotDistinct()};`,
+    };
+  }
+
+  protected _drop(): string {
+    return `DROP INDEX ${this.Quoter.quote(this._builder.Name)} ON ${this._table()}`;
+  }
+
+  protected _table(): string {
+    return msSqlTableName(this.Quoter, this._builder.Table, undefined, connectionSchema(this._builder.Driver.Options));
   }
 }
 
