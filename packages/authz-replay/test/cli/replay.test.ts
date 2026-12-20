@@ -1,15 +1,10 @@
-import * as chai from 'chai';
+import { expect } from 'chai';
 import 'mocha';
-import sinon from 'sinon';
 import { DecisionReplay, ReplayBusy, ReplayInTransaction } from '@spinajs/authz';
 import type { ReplayOptions, ReplayReport } from '@spinajs/authz';
 import { DI } from '@spinajs/di';
 
-import { ReplayCommand } from '../../src/cli/commands/replay.js';
-// execute() imports it on its first run; loaded here, or the first test spends its timeout compiling it
-import '../../src/replay/index.js';
-
-const expect = chai.expect;
+import { AuthzReplayCommand } from '../../src/cli/commands/replay.js';
 
 const ID = '019a8e2c-6c1e-7a51-9f3e-2b1c4d5e6f70';
 
@@ -38,46 +33,59 @@ class StubReplay extends DecisionReplay {
   }
 }
 
+/** The command without its ORM boot, its output kept in `lines`. */
+class TestCommand extends AuthzReplayCommand {
+  public readonly lines: string[] = [];
+
+  protected override prepare(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  protected override out(line = ''): void {
+    this.lines.push(line);
+  }
+
+  protected override fail(message: string): void {
+    this.lines.push(`FAIL ${message}`);
+    process.exitCode = 1;
+  }
+}
+
 describe('authz:replay', () => {
-  const out: string[] = [];
   let replay: StubReplay;
+  let out: string[];
 
   beforeEach(() => {
-    out.length = 0;
     replay = new StubReplay();
+    out = [];
   });
   afterEach(() => {
-    sinon.restore();
     process.exitCode = undefined;
   });
 
-  const run = async (opts: Record<string, unknown> = {}, id = ID) => {
-    const cmd = Object.assign(new ReplayCommand(), { Container: DI.RootContainer, Replay: replay, RetryMs: 1 });
-    sinon.stub(cmd as unknown as { prepare(): Promise<void> }, 'prepare').resolves();
-    sinon.stub(cmd as unknown as { out(l: string): void }, 'out').callsFake((l: string) => void out.push(l));
-    sinon.stub(cmd as unknown as { fail(l: string): void }, 'fail').callsFake((l: string) => {
-      out.push(`FAIL ${l}`);
-      process.exitCode = 1;
-    });
+  const run = async (opts: Record<string, unknown> = {}, id = ID): Promise<void> => {
+    const cmd = Object.assign(new TestCommand(), { Container: DI.RootContainer, Replay: replay, RetryMs: 1 });
     await cmd.execute(id, opts);
+    out.push(...cmd.lines);
   };
-  const failed = (text: string) => out.some((l) => l.startsWith('FAIL') && l.includes(text));
+  const failed = (text: string): boolean => out.some((l) => l.startsWith('FAIL') && l.includes(text));
 
   it('text: the verdict, the outcome, the evidence and the tree, indented', async () => {
     await run();
     expect(out[0]).to.equal('faithful (evidence: outcome)');
     expect(out).to.include(`decision ${ID} at 2026-11-17T10:00:00.000Z in root: user:alice doc:read doc:1`);
     expect(out).to.include('outcome recorded allow, replayed allow');
+    expect(out).to.include('policy ' + 'a'.repeat(64) + ' (current); 3 changes scanned, 1 keys');
     expect(out).to.include('  doc:1#doc:read = allow (union)');
     expect(out).to.include('    doc:1#parent = allow (stored)');
     expect(process.exitCode).to.equal(undefined);
   });
 
   it('text: lists what is missing and what diverged', async () => {
-    replay.answers.push(async () => report({ replay: 'unreplayable', evidence: undefined, missing: [{ input: 'column', key: 'column:doc', reason: 'the column history starts nowhere' }], divergence: [{ part: 'outcome', recorded: 'allow', replayed: 'deny' }] }));
+    replay.answers.push(async () => report({ replay: 'unreplayable', evidence: undefined, missing: [{ input: 'column', key: 'column:doc', reason: 'the column history starts nowhere (not covered)' }], divergence: [{ part: 'outcome', recorded: 'allow', replayed: 'deny' }] }));
     await run({ failOn: 'never' });
     expect(out[0]).to.equal('unreplayable');
-    expect(out).to.include('  column column:doc: the column history starts nowhere');
+    expect(out).to.include('  column column:doc: the column history starts nowhere (not covered)');
     expect(out).to.include('  outcome: recorded allow, replayed deny');
   });
 
@@ -138,5 +146,13 @@ describe('authz:replay', () => {
     await run();
     expect(replay.options).to.have.length(2);
     expect(out[0]).to.equal('faithful (evidence: outcome)');
+  });
+
+  it('prints any other refusal of the replay once and exits 1, without asking again', async () => {
+    replay.answers.push(async () => Promise.reject(new Error('replay.domains.authz.maxChange is not a replay setting')));
+    await run();
+    expect(failed('replay.domains.authz.maxChange is not a replay setting')).to.equal(true);
+    expect(replay.options).to.have.length(1);
+    expect(process.exitCode).to.equal(1);
   });
 });
