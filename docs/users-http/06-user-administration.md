@@ -136,7 +136,7 @@ For every role of authz-rbac's `RoleStore` whose `assignable` is not `false`, it
 - A role-only change, and an `Email` or `Login` sent unchanged, need only `users:update`.
 - An `Email` or `Login` change of the caller's own account needs fresh authentication but not the credential admin rule (users' rule refuses one's own account).
 - `Metadata` is not accepted on `PATCH`; use the [metadata routes](04-user-metadata-routes.md).
-- `PATCH /users/:uuid` writes `Login` and `Email` through `updateUser()`, so the `users.update` [action hooks](../users/04-action-hooks.md) run on it (step 8), on a role-only change too. `POST /users` runs `users.create`, `DELETE /users/:uuid` runs `users.delete`, and `PATCH /users/:uuid/restore` runs `users.update`.
+- What `PATCH /users/:uuid` writes goes through `updateUser()`, so the `users.update` [action hooks](../users/04-action-hooks.md) run on it (step 8), on a role-only change too. `POST /users` runs `users.create`, `DELETE /users/:uuid` runs `users.delete`, and `PATCH /users/:uuid/restore` runs `users.update`.
 - Only the route's own action maps to `403 action_refused`. A refusal of an action it runs inside it is answered as that error is.
 - The `Role` filter reads `authz_assignment` on the users model's connection; assignments kept on another connection are missed. `Role` is not sortable.
 - The list always joins the `user:niceName` metadata value.
