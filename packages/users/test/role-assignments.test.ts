@@ -247,4 +247,21 @@ describe('roles as GLOBAL assignments (H13)', function () {
       expect(await getUsersByRole(['editor'])).to.deep.eq([]);
     });
   });
+
+  describe('User.globalRoles', () => {
+    it('lists the live GLOBAL roles of the user itself, each once', async () => {
+      const { User: u } = await create({ Email: 'roles@spinajs.pl', Login: 'roles', Password: 'passw0rd123' }, ['user', 'editor']);
+      await insertAssignmentRow({ subject_type: 'user', subject_id: u.Uuid, role: 'admin', scope_type: GLOBAL.type, expires_at: new Date(Date.now() - 60_000) });
+      await insertAssignmentRow({ subject_type: 'user', subject_id: u.Uuid, role: 'admin', scope_type: 'project', scope_id: 'p1' });
+
+      expect(await u.globalRoles()).to.have.members(['user', 'editor']).and.have.lengthOf(2);
+    });
+
+    it('is empty for a user without roles', async () => {
+      const u = new User({ Email: 'bare@spinajs.pl', Login: 'bare', Password: 'x', IsActive: true });
+      await u.insert();
+
+      expect(await u.globalRoles()).to.deep.eq([]);
+    });
+  });
 });
