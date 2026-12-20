@@ -25,7 +25,7 @@
 | `CreatedAt` | `DateTime` | `@CreatedAt()`. |
 | `RegisteredAt` | `DateTime` | `@DateTime()`. Set by `create()`. |
 | `PasswordSetAt` | `DateTime` | `@DateTime()`, `@Hidden()`. When the current password was set; written by [`UserPasswordStateHook`](07-identity-and-password-stores.md#the-password-state). |
-| `EmailVerifiedAt` | `DateTime` | `@DateTime()`. When the address was verified (a verify link or an invite redeem); written by `UserAddressVerifier` and [`UserPasswordStateHook`](07-identity-and-password-stores.md#the-password-state). |
+| `EmailVerifiedAt` | `DateTime \| null` | `@DateTime()`. When the address in `Email` was verified (a verify link or an invite redeem); `null`: not verified. Written by `UserAddressVerifier` and [`UserPasswordStateHook`](07-identity-and-password-stores.md#the-password-state); cleared by `updateUser()` when `Email` changes, unless the same update sets it. |
 | `DeletedAt` | `DateTime` | `@SoftDelete()`. Normal reads skip soft-deleted rows; add `.withDeleted()` to see them. |
 | `LastLoginAt` | `DateTime` | `@DateTime()`. No package in this monorepo writes it; see [Authentication event listeners](08-authn-event-sinks.md#custom-listener-stamp-the-last-login-time). |
 | `IsActive` | `boolean` | Account passed registration. Independent of a ban. |
@@ -72,13 +72,14 @@ Available on `User.query()`, `User.where(...)`, `User.update(...)` and `User.des
 | `user:2fa:token` | `USER_2FA_TOKEN` | nothing in this monorepo; reserved |
 | `user:pwd:reset`, `user:pwd_reset:*` | `USER_PWD_RESET*` | nothing in this monorepo; reserved (reset secrets live in authn's secret store) |
 | `user:invite:pending` | `USER_INVITE_PENDING` | `create()` without a password; removed on invite redeem, `activate()` and `deactivate()` |
+| `user:email:pending` | `USER_EMAIL_PENDING` | `requestEmailChange()`, empty when another account holds the address; removed when the change is confirmed, and by a password change or reset, an admin password expiry, `ban()`, `deactivate()`, `deleteUser()` and an `updateUser()` that changes `Email` |
 | `user:login:attempts`, `user:login:locked_until` | `USER_LOGIN_ATTEMPTS`, `USER_LOGIN_LOCKED_UNTIL` | nothing in this monorepo; reserved (authn's throttle keeps login state) |
 
 ### Reserved keys, logins and markers
 
 | Export | Value | Meaning |
 | --- | --- | --- |
-| `USER_RESERVED_METADATA_PREFIXES` | `'2fa:'`, `'user:2fa:'`, `'user:pwd_reset:'`, `'user:pwd:'`, `'user:login:'`, `'user:ban:'`, `'user:invite:'` | Account security state. The generic metadata API neither writes nor shows a key under them. |
+| `USER_RESERVED_METADATA_PREFIXES` | `'2fa:'`, `'user:2fa:'`, `'user:pwd_reset:'`, `'user:pwd:'`, `'user:login:'`, `'user:ban:'`, `'user:invite:'`, `'user:email:'` | Account security state. The generic metadata API neither writes nor shows a key under them. |
 | `isReservedMetadataKey(key)` | function | Folds the key (NFKD, accents and invisible characters removed, trimmed, lower-cased) and checks the prefixes, so `2FA:Token` and `２fa:token` count. |
 | `USER_SECURITY_METADATA_KEYS` | the exact `USER_COMMON_METADATA` security keys | Added to `UserMetadataBase._hiddenKeys` at bootstrap. |
 | `NO_PASSWORD` | `'!none'` | `users.Password` of an account without a password. |
@@ -152,6 +153,7 @@ export class HideInternalUserMetadata extends Bootstrapper {
 ## Important behaviour
 
 - `whereAnything('123')` looks up `Id = 123`, never a login `123`. A login or UUID that only starts with digits goes to the `Uuid` / `Email` / `Login` branch.
+- An unverified address (`EmailVerifiedAt` is `null`) gets no login code by email, and no login at all under `authn.login.requireVerifiedAddress`.
 - `isActiveUser()` and `checkIsActive()` ignore bans; `checkIsBanned()` ignores the ban duration. Read `user.IsBanned` for the duration-aware answer.
 - An expired ban leaves `user:ban:is_banned` stored until `unban()` removes it. `IsBanned` is `false` for it and `ban()` accepts a new ban.
 - `dehydrateWithRelations()` also hides `2fa:enabled` (it is under a reserved prefix). MFA status comes from authn's MFA routes.

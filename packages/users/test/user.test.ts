@@ -11,7 +11,7 @@ import { TestConfiguration } from './common.test.js';
 import { DateTime } from 'luxon';
 
 import './migration/rbac.migration.js';
-import { TEST_USER_UUID, TEST_USER_UUID_2 } from './migration/rbac.migration.js';
+import { TEST_USER_UUID, TEST_USER_UUID_2, TEST_USER_UUID_3 } from './migration/rbac.migration.js';
 import { testHasher } from './support/hasher.js';
 
 chai.use(chaiAsPromised);
@@ -46,6 +46,12 @@ describe('User model tests', function () {
     it('isActiveUser query scope should work', async () => {
       const user = await User.query().isActiveUser().first();
       expect(user).to.be.not.null;
+    });
+
+    it('checkIsBanned answers for the matched user only', async () => {
+      // The migration bans the TEST_USER_UUID_3 account and no other.
+      expect(await User.query().whereUuid(TEST_USER_UUID_3).checkIsBanned()).to.eq(true);
+      expect(await User.query().whereUuid(TEST_USER_UUID).checkIsBanned()).to.eq(false);
     });
 
     it('whereEmail query scope should work', async () => {
