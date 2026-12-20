@@ -5,7 +5,7 @@ import { DI } from '@spinajs/di';
 import { Configuration, MANIFEST, MANIFEST_SETTINGS, registerManifest, registerManifestSettings } from '@spinajs/configuration';
 import { loadRuntimeManifest, type ManifestMode } from '@spinajs/manifest';
 import { Controllers } from '@spinajs/http';
-import { FsBootsrapper, fsService } from '@spinajs/fs';
+import { FsBootstrapper, fsService } from '@spinajs/fs';
 import { TestConfiguration } from './common.js';
 import { SwaggerService } from '../src/swagger-service.js';
 import '../src/index.js';
@@ -45,7 +45,7 @@ async function boot(manifest: Switch | undefined, prefix?: string, configured?: 
   decide(undefined);
   DI.setESMModuleSupport();
   DI.register(configWith(prefix, configured)).as(Configuration);
-  DI.resolve(FsBootsrapper).bootstrap();
+  DI.resolve(FsBootstrapper).bootstrap();
   await DI.resolve(Configuration);
   await DI.resolve(fsService);
   await DI.resolve(Controllers);

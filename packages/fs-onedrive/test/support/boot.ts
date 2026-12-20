@@ -6,7 +6,7 @@ import sinon from 'sinon';
 import { ClientSecretCredential } from '@azure/identity';
 import { DI } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
-import { FsBootsrapper, fsService } from '@spinajs/fs';
+import { FsBootstrapper, fsService } from '@spinajs/fs';
 import '../../src/index.js';
 import './probe.js';
 import { DRIVE_ID, FakeGraph } from './fake-graph.js';
@@ -58,7 +58,7 @@ let booted: Promise<unknown> | undefined;
 /** Boots DI once per mocha process: every test file shares the providers. */
 export function boot(): Promise<unknown> {
   booted ??= (async () => {
-    DI.resolve(FsBootsrapper).bootstrap();
+    DI.resolve(FsBootstrapper).bootstrap();
     DI.register(TestConfiguration).as(Configuration);
     await DI.resolve(Configuration);
     await DI.resolve(fsService);

@@ -5,7 +5,7 @@ import { Configuration } from '@spinajs/configuration';
 import { Controllers, HttpServer } from '@spinajs/http';
 import { TestConfiguration, req } from './common.js';
 import '../src/index.js';
-import { FsBootsrapper, fsService } from '@spinajs/fs';
+import { FsBootstrapper, fsService } from '@spinajs/fs';
 
 /**
  * Regression coverage for the filter envelope built from an orm model descriptor.
@@ -26,7 +26,7 @@ describe('Swagger filter envelope from orm model descriptor', function () {
     DI.setESMModuleSupport();
     DI.register(TestConfiguration).as(Configuration);
 
-    const bootstrapper = DI.resolve(FsBootsrapper);
+    const bootstrapper = DI.resolve(FsBootstrapper);
     bootstrapper.bootstrap();
     await DI.resolve(Configuration);
     await DI.resolve(fsService);
