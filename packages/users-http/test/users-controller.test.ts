@@ -812,7 +812,7 @@ describe('Admin user controllers', function () {
       expect((await byUuid(INACTIVE_UUID)).DeletedAt).to.not.be.ok;
 
       await usersController.removeUser(await admin(), INACTIVE_UUID, NO_REQUEST);
-      await refused('users.update', async () => usersController.restoreUser(await admin(), INACTIVE_UUID));
+      await refused('users.restore', async () => usersController.restoreUser(await admin(), INACTIVE_UUID));
       expect((await User.query().withDeleted().where('Uuid', INACTIVE_UUID).firstOrFail()).DeletedAt).to.be.ok;
     });
   });

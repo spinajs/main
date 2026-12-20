@@ -49,7 +49,7 @@ Each of `pagination`, `order` and `filter` is one JSON-encoded query argument: `
 3. `create()` of `@spinajs/users` creates the account **inactive** and without a password, grants the roles at GLOBAL through `AuthzAdmin` as the caller, and sends the owner an invite through authn's `PasswordService`. One refused role refuses the request; nothing is created.
 4. `UserAlreadyExists` becomes `409` with `parameter: [{ instancePath: '/Email', keyword: 'duplicate', ... }]` naming the clashing fields.
 5. `UserCreatedIncomplete` (a step after the role grants failed): the account exists, so the answer is still `200` with the account and `Incomplete: { resendInvite }`.
-6. A refusal by a `users.create` [action hook](../users/04-action-hooks.md) answers `403` `{ error: 'action_refused', code }` (`hook_error` for a hook that failed); nothing is created. `PATCH /users/:uuid` and `PATCH /users/:uuid/restore` (`users.update`) and `DELETE /users/:uuid` (`users.delete`) answer their own refusals the same way; a refused `PATCH /users/:uuid` changes nothing, roles included.
+6. A refusal by a `users.create` [action hook](../users/04-action-hooks.md) answers `403` `{ error: 'action_refused', code }` (`hook_error` for a hook that failed); nothing is created. `PATCH /users/:uuid` (`users.update`), `PATCH /users/:uuid/restore` (`users.restore`) and `DELETE /users/:uuid` (`users.delete`) answer their own refusals the same way; a refused `PATCH /users/:uuid` changes nothing, roles included.
 
 ### Update: `PATCH /users/:uuid`
 
@@ -89,7 +89,7 @@ sequenceDiagram
 ### Delete and restore
 
 1. `DELETE /users/:uuid`: `userActor()`, fresh authentication, `userRowFor(users:delete)`, then `withCredentialAdmin(..., 'sessions')` runs `deleteUser(target, caller)` of `@spinajs/users` as its effect. The `users.delete` action asks `AccountDisableHook` first ([Account guard](08-account-guard.md)); then `DeletedAt` is stamped and every session of the account ends.
-2. `PATCH /users/:uuid/restore`: `everyUserRow(users:delete)` reads the row including deleted ones; not deleted answers `400`; else `updateUser()` clears `DeletedAt`, so the `users.update` hooks run. `IsActive` is not changed: restoring is not activating.
+2. `PATCH /users/:uuid/restore`: `userActor()`, `everyUserRow(users:delete)` reads the row including deleted ones, then `restoreUser(target, caller)` of `@spinajs/users`: not deleted answers `400`; else the `users.restore` hooks run, `DeletedAt` is cleared and `UserRestored` is emitted. `IsActive` is not changed: restoring is not activating. The sessions and tokens the deletion ended stay ended.
 
 ### Assignable roles: `GET /users/roles`
 

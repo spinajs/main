@@ -52,7 +52,7 @@ export class UserQueryScopes implements QueryScope {
 
   public notDeleted(this: ISelectQueryBuilder<User[]> & UserQueryScopes) {
     return this.where({
-      DeletedAt: null as any,
+      DeletedAt: null,
     });
   }
 
@@ -62,7 +62,7 @@ export class UserQueryScopes implements QueryScope {
   public isActiveUser(this: ISelectQueryBuilder<User[]> & UserQueryScopes) {
     return this.where({
       IsActive: true,
-      DeletedAt: null as any,
+      DeletedAt: null,
     });
   }
 
@@ -299,9 +299,9 @@ export class UserBase extends ModelBase<UserBase> {
   /**
    * User deletion date
    */
-  @SoftDelete()
+  @SoftDelete({ nullable: true })
   @Sortable()
-  public DeletedAt!: DateTime;
+  public DeletedAt!: DateTime | null;
 
   @DT()
   @Sortable()

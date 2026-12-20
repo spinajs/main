@@ -71,7 +71,7 @@ export interface UsersUserInput {
   readonly user: UserView;
 }
 
-/** `users.deactivate`, `users.delete`: `actor` is SYSTEM unless the caller names one. */
+/** `users.deactivate`, `users.delete`, `users.restore`: `actor` is SYSTEM unless the caller names one. */
 export interface UsersDisableInput {
   readonly user: UserView;
   readonly actor: ActorView;
@@ -105,6 +105,7 @@ declare module '@spinajs/hooks' {
     'users.ban': { input: UsersBanInput; output: UserView };
     'users.unban': { input: UsersUserInput; output: UserView };
     'users.delete': { input: UsersDisableInput; output: void };
+    'users.restore': { input: UsersDisableInput; output: UserView };
     'users.metadata.set': { input: UsersMetadataSetInput; output: UserView };
     'users.password.expire': { input: UsersPasswordExpireInput; output: void };
   }
