@@ -38,8 +38,17 @@ function requirementText(groups: PolicyRef[][]): string {
 /** The route builder drops empty groups before the gate sees them. */
 const live = (groups: PolicyRef[][]): PolicyRef[][] => groups.filter((g) => g.length > 0);
 
-/** Groups are alternatives, as `createPolicyGate` reads them: one group of open declarations alone lets everyone in. */
-const guarded = (groups: PolicyRef[][]): boolean => live(groups).length > 0 && live(groups).every((g) => g.some((r) => !OPEN_DECLARATIONS.has(r.type)));
+/**
+ * Whether entry access lets everyone in. Groups are alternatives, as `createPolicyGate` reads them: no group, or one group
+ * of open declarations (`Public`, `AllowAnonymous`) alone, opens the entry; an empty group is dropped, as the route builder
+ * drops it.
+ */
+export function isOpenAccess(groups: readonly (readonly PolicyRef[])[]): boolean {
+  const required = groups.filter((g) => g.length > 0);
+  return required.length === 0 || required.some((g) => g.every((r) => OPEN_DECLARATIONS.has(r.type)));
+}
+
+const guarded = (groups: PolicyRef[][]): boolean => !isOpenAccess(groups);
 const allowsAnonymous = (groups: PolicyRef[][]): boolean => !guarded(groups) || groups.some((g) => g.some((r) => (r.options ?? []).some((o) => isRecord(o) && o.allowAnonymous === true)));
 
 /** What one option of an access policy requires: a permission, or its options object without `allowAnonymous`, which is not a requirement. */
