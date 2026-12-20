@@ -121,6 +121,53 @@ The hook registers itself when the app imports `@spinajs/authn-oidc` or its cont
 
 The hook finds the providers only in the container that resolved `OidcProviders`. When the hooks runner resolves in the root container and OIDC lives in a child container, the hook stores nothing, and `OidcLogin` stores the set after the login result: a later `after` hook of `authn.login.identified` does not see it yet.
 
+## Refreshing
+
+`refreshTokens(http, grant)` sends the refresh grant of RFC 6749 §6 to the provider's token endpoint: `grant_type=refresh_token`, the refresh token, and `scope` when `grant.scopes` is not empty. The client authenticates as in the code exchange (`client_secret_basic` or `client_secret_post`). The answer is an `OidcTokenSet` read like the code grant's: the access token, and `refreshToken`, `expiresIn` and `scope` when the provider sends them.
+
+```ts sample
+import { OidcGrantRefused, refreshTokens } from '@spinajs/authn-oidc';
+import type { OidcHttpClient, OidcTokenSet } from '@spinajs/authn-oidc';
+
+export async function refreshOnce(http: OidcHttpClient, refreshToken: string, clientSecret: string): Promise<OidcTokenSet | null> {
+  try {
+    return await refreshTokens(http, {
+      endpoint: 'https://login.microsoftonline.com/3f2b6a1c-8d4e-4b7a-9c21-5e6f7a8b9c0d/oauth2/v2.0/token',
+      clientId: '00000000-0000-0000-0000-0000000000aa',
+      clientSecret,
+      auth: 'client_secret_post',
+      refreshToken,
+      scopes: ['Files.ReadWrite', 'offline_access'],
+    });
+  } catch (err) {
+    // The user must sign in or consent again.
+    if (err instanceof OidcGrantRefused) return null;
+    throw err;
+  }
+}
+```
+
+| Preset | What a refresh can ask for | Refresh token after a refresh |
+| --- | --- | --- |
+| `entra` | scopes of the one resource the token is for, also ones the user consented to after login | a new one on every refresh; store it |
+| `google` | at most the scopes of the grant | usually none: keep the stored one |
+| `keycloak`, `auth0`, `okta`, a generic `issuer` | at most the scopes of the grant | a new one when the provider rotates refresh tokens; store it |
+| `github` | nothing: OAuth app tokens do not expire and come without a refresh token | none |
+
+When the answer carries a `refresh_token`, it replaces the stored one. A provider that rotates with reuse detection refuses the old one from then on.
+
+### Which answers mean what
+
+| Answer of the token endpoint | Thrown | Meaning |
+| --- | --- | --- |
+| HTTP 400 or 401 with an `error` code | `OidcGrantRefused` (`error`, `errorCodes`) | the provider refused the grant |
+| `invalid_grant` | `OidcGrantRefused` | the refresh token is dead: expired, revoked or used before |
+| `interaction_required`, `consent_required`, or Entra's `error_codes` holding 65001 (AADSTS65001) | `OidcGrantRefused` | the token still lives, but the user must consent to the scopes again |
+| any other status, a body that is not an object, an answer without a Bearer access token, a malformed refresh token | `UnexpectedServerError` | the provider failed; try again later |
+| a transport failure | the error of the `OidcHttpClient` | the provider could not be reached |
+
+`grantRefusalOf(status, json)` makes that first decision: it answers an `OidcGrantRefused` for a 400 or 401 whose `error` is 1 to 64 printable ASCII characters, and null for anything else. `errorCodes` keeps the integer entries of Entra's `error_codes`. Neither the error nor its message holds the provider's `error_description` or `error_uri`, which can echo the request, nor the refresh token or the client secret.
+
 ## Important behaviour
 
 - **An admin consent proof asks for and captures nothing of `access`.** Leg 2 of an admin consent (`mode: 'admin-consent-proof'`) only proves an administrator's role. It asks for `openid profile` alone, ignores `extraScopes` and `consent`, and `complete()` leaves `capture.tokens` unset: those tokens are the administrator's, not the app user's.
