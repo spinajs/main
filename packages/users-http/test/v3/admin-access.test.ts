@@ -256,7 +256,11 @@ describe('users-http v3: admin user routes on @Access', function () {
 
       const res = await client.patch(`/users/${selfEditor.Uuid}`, { Email: 'self-editor-new@spinajs.test' });
       expect(res.status, res.text).to.eq(200);
-      expect((await stored(selfEditor.Uuid)).Email).to.eq('self-editor-new@spinajs.test');
+      expect(res.body).to.deep.eq({ EmailPending: 'self-editor-new@spinajs.test' });
+
+      const renamed = await client.patch(`/users/${selfEditor.Uuid}`, { Login: 'self-editor-new' });
+      expect(renamed.status, renamed.text).to.eq(200);
+      expect((await stored(selfEditor.Uuid)).Login).to.eq('self-editor-new');
     });
 
     it('may not activate or unban anyone, itself included: those need an unconditional grant', async () => {

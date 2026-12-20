@@ -22,8 +22,8 @@ export default defineConfig(
     files: ['**/*.ts'],
     languageOptions: { parser: tseslint.parser, parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname } },
   },
-  authz.configs.recommended,
-  // or: { plugins: { '@spinajs/authz': authz }, rules: { '@spinajs/authz/require-accessible': ['error', { resources: ['User'] }] } },
+  { ...authz.configs.recommended, files: ['**/*.ts'] }, // unscoped, it would lint this .mjs file without types and throw
+  // or: { files: ['**/*.ts'], plugins: { '@spinajs/authz': authz }, rules: { '@spinajs/authz/require-accessible': ['error', { resources: ['Team'] }] } },
 );
 ```
 
@@ -59,9 +59,10 @@ the decorator or the class is imported or renamed.
 
 ### Options
 
-- `resources: string[]`: class names to treat as access resources. Decorators do not survive into `.d.ts`
-  files, so models a package ships compiled (`User` from `@spinajs/users`, `JobModel` from
-  `@spinajs/authz-queue`) are only found when listed here.
+- `resources: string[]`: class names to treat as access resources. The rule finds a model by its decorator, so
+  a model a package ships compiled (decorators do not survive into `.d.ts`: `Team` and `Group` from
+  `@spinajs/teams`) and a model made a resource with `registerAccessResource()` (`JobModel` from
+  `@spinajs/queue`, registered by `@spinajs/authz-queue`) are only found when listed here.
 
 ### What it misses
 
@@ -88,7 +89,7 @@ A guard on a base class is not seen: repeat it on the subclass or list your wrap
 A socket command or event (`@Command`, `@OnEvent`) must have `@SocketAccess`, `@SocketPolicy` or
 `@SocketPolicyGroup` on it or on its class: under `http.socket.access.default: 'deny'` the server refuses it
 (`no_policy`). In `configs.recommended` as an error. Like `require-access`, a guard on a base class is not seen;
-`spinajs doctor` (AUTHZ003) follows inheritance.
+`spinajs doctor` (AUTHZ003) follows inheritance. Details: [docs](../../docs/eslint-plugin-authz/06-require-socket-access.md).
 
 ### Options
 
@@ -99,6 +100,7 @@ A socket command or event (`@Command`, `@OnEvent`) must have `@SocketAccess`, `@
 A queue job (a class with `@Job(...)` or one that extends `QueueJob`, not abstract) must declare the permissions
 it needs with `@Job({ access })`, or say why it needs none with `@SystemTask(reason)`. `runAs: 'system'` alone
 does not count. In `configs.recommended` as a warning in 4.x (`spinajs doctor` AUTHZ004 / AUTHZ009 warn too).
+Details: [docs](../../docs/eslint-plugin-authz/07-require-handler-access.md).
 
 ## `no-raw-request`
 

@@ -78,13 +78,14 @@ Available on `User.query()`, `User.where(...)`, `User.update(...)` and `User.des
 | `user:2fa:token` | `USER_2FA_TOKEN` | nothing in this monorepo; reserved |
 | `user:pwd:reset`, `user:pwd_reset:*` | `USER_PWD_RESET*` | nothing in this monorepo; reserved (reset secrets live in authn's secret store) |
 | `user:invite:pending` | `USER_INVITE_PENDING` | `create()` without a password; removed on invite redeem, `activate()` and `deactivate()` |
+| `user:email:pending` | `USER_EMAIL_PENDING` | `requestEmailChange()`, empty when another account holds the address; removed when the change is confirmed, and by a password change or reset, an admin password expiry, `ban()`, `deactivate()`, `deleteUser()` and an `updateUser()` that changes `Email` |
 | `user:login:attempts`, `user:login:locked_until` | `USER_LOGIN_ATTEMPTS`, `USER_LOGIN_LOCKED_UNTIL` | nothing in this monorepo; reserved (authn's throttle keeps login state) |
 
 ### Reserved keys, logins and markers
 
 | Export | Value | Meaning |
 | --- | --- | --- |
-| `USER_RESERVED_METADATA_PREFIXES` | `'2fa:'`, `'user:2fa:'`, `'user:pwd_reset:'`, `'user:pwd:'`, `'user:login:'`, `'user:ban:'`, `'user:invite:'` | Account security state. The generic metadata API neither writes nor shows a key under them. |
+| `USER_RESERVED_METADATA_PREFIXES` | `'2fa:'`, `'user:2fa:'`, `'user:pwd_reset:'`, `'user:pwd:'`, `'user:login:'`, `'user:ban:'`, `'user:invite:'`, `'user:email:'` | Account security state. The generic metadata API neither writes nor shows a key under them. |
 | `isReservedMetadataKey(key)` | function | Folds the key (NFKD, accents and invisible characters removed, trimmed, lower-cased) and checks the prefixes, so `2FA:Token` and `２fa:token` count. |
 | `USER_SECURITY_METADATA_KEYS` | the exact `USER_COMMON_METADATA` security keys | Added to `UserMetadataBase._hiddenKeys` at bootstrap. |
 | `NO_PASSWORD` | `'!none'` | `users.Password` of an account without a password. |

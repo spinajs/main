@@ -307,6 +307,9 @@ describe('sqlite transaction serialisation with a COMMIT in flight', function ()
     DI.register(HeldCommitSqlite).as('orm-driver-sqlite');
   });
 
+  // a suite left with this driver hangs at its first COMMIT
+  after(() => DI.unregister('orm-driver-sqlite', HeldCommitSqlite));
+
   beforeEach(async () => {
     await DI.resolve(Orm);
     await driver()
