@@ -645,7 +645,17 @@ export class fsS3 extends fs {
     if (!(dstFs instanceof fsWrapper) || !(await dstFs.exists(dest))) {
       return false;
     }
-    const [source, target] = await Promise.all([this.doStat(path), dstFs.stat(dest)]);
+    let source: IStat;
+    try {
+      source = await this.doStat(path);
+    } catch (err) {
+      // A missing source is not the destination; the download then rejects with the error a copy of it always had
+      if (err instanceof Error && err.name === 'NotFound') {
+        return false;
+      }
+      throw err;
+    }
+    const target = await dstFs.stat(dest);
     return source.Version === target.Version && source.Size === target.Size && source.ModifiedTime?.toMillis() === target.ModifiedTime?.toMillis();
   }
 

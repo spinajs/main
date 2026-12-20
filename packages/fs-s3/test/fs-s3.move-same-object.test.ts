@@ -163,4 +163,16 @@ describe('fs s3 copy and move onto the same object (no server)', function () {
     expect(s3.keys('files')).to.deep.equal(['b.txt']);
     expect(content('files', 'b.txt')).to.equal('only copy');
   });
+
+  it('rejects a move of a missing key through a wrapper with the NoSuchKey error of the download', async () => {
+    s3.put('files', 'b.txt', Buffer.from('older'));
+
+    const err = await provider('files')
+      .move('missing.txt', 'b.txt', new PassThroughFs(provider('archive')))
+      .then(() => expect.fail('the move resolved'), (e: unknown) => e);
+
+    expect(err).to.not.be.instanceOf(IOFail);
+    expect(err).to.include({ name: 'NoSuchKey', message: 'NoSuchKey' });
+    expect(content('files', 'b.txt')).to.equal('older');
+  });
 });
