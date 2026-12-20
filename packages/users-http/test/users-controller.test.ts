@@ -21,12 +21,13 @@ import { Users } from '../src/admin/controllers/Users/Users.js';
 import { Security } from '../src/admin/controllers/Users/Security.js';
 import { Profile } from '../src/admin/controllers/Users/Profile.js';
 
-import { globalRolesOf } from './support/authz-host.js';
+import { globalRolesOf, rootAdmin } from './support/authz-host.js';
 import { testHasher } from './support/hasher.js';
 import { ADMIN2_UUID, ADMIN_UUID, INACTIVE_UUID, USER_UUID, bootAdminWorld, byUuid, registerAdminWorld, signedInPrincipalOf } from './support/admin-world.js';
 import { ownedCache } from './support/owned-cache.js';
 import { NO_REQUEST, passLifecycleGates } from './support/lifecycle-gates.js';
 import { withHook } from './support/hooks.js';
+import { TestPasswordService, passwordCalls, resetPasswordCalls } from './support/password-service.js';
 
 /**
  * Integration tests for the admin user-management controllers.
@@ -592,6 +593,71 @@ describe('Admin user controllers', function () {
 
       const adminUser = await byUuid(ADMIN_UUID);
       expect(adminUser.Login).to.eq('admin');
+    });
+
+    describe('a changed e-mail', () => {
+      const VERIFIED_AT = DateTime.fromISO('2026-10-21T09:15:00Z');
+
+      beforeEach(resetPasswordCalls);
+
+      const verify = async () => {
+        const u = await byUuid(USER_UUID);
+        u.EmailVerifiedAt = VERIFIED_AT;
+        await u.update();
+      };
+      const patch = async (data: Parameters<Users['updateUser']>[2]) => usersController.updateUser(await admin(), USER_UUID, data, NO_REQUEST);
+      const asked = () => passwordCalls.filter((c) => c.method === 'requestVerification').map((c) => c.id);
+
+      it('is unverified, and its new address is mailed a verify link when the old one was verified', async () => {
+        await verify();
+        await patch({ Email: 'moved@spinajs.pl' });
+
+        expect((await byUuid(USER_UUID)).EmailVerifiedAt).to.not.be.ok;
+        expect(asked()).to.deep.eq([{ type: 'user', id: USER_UUID }]);
+      });
+
+      it('of a never verified account asks for a verify link only when logins need a verified address', async () => {
+        await patch({ Email: 'moved@spinajs.pl' });
+        expect(asked()).to.deep.eq([]);
+
+        DI.get(Configuration)!.set('authn.login.requireVerifiedAddress', true);
+        await patch({ Email: 'moved-again@spinajs.pl' });
+        expect(asked()).to.deep.eq([{ type: 'user', id: USER_UUID }]);
+      });
+
+      it('is what asks for the verify link: a login or role change never does', async () => {
+        await verify();
+        await patch({ Login: 'renamed', Email: 'user@spinajs.pl', Role: ['user', 'guest'] });
+
+        expect(asked()).to.deep.eq([]);
+        expect((await byUuid(USER_UUID)).EmailVerifiedAt?.toMillis()).to.eq(VERIFIED_AT.toMillis());
+      });
+
+      it('stays stored when the verify link cannot be requested', async () => {
+        await verify();
+        sinon.stub(TestPasswordService.prototype, 'requestVerification').rejects(new Error('mail down'));
+
+        expect(await patch({ Email: 'moved@spinajs.pl' })).to.be.instanceOf(Ok);
+        expect((await byUuid(USER_UUID)).Email).to.eq('moved@spinajs.pl');
+      });
+
+      it('is put back, the verified mark included, when the role batch fails after the row was written', async () => {
+        await verify();
+        const authz = await rootAdmin();
+        const execute = authz.execute.bind(authz);
+        sinon.stub(authz, 'execute').callsFake(async (actor, commands, opts) => {
+          if (opts?.dryRun) return execute(actor, commands, opts);
+          throw new Error('role store down');
+        });
+
+        await expect(patch({ Login: 'renamed', Email: 'moved@spinajs.pl', Role: ['user', 'guest'] })).to.be.rejectedWith('role store down');
+
+        const now = await byUuid(USER_UUID);
+        expect(now.Login).to.eq('user');
+        expect(now.Email).to.eq('user@spinajs.pl');
+        expect(now.EmailVerifiedAt?.toMillis()).to.eq(VERIFIED_AT.toMillis());
+        expect(asked()).to.deep.eq([]);
+      });
     });
 
     describe('users.update hooks', () => {

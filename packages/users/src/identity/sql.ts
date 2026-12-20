@@ -96,6 +96,11 @@ export async function recordAddressVerifiedAt(uuid: string, at: Date): Promise<v
     .where(raw({ sql: `${quoted(driver, 'EmailVerifiedAt')} IS NULL`, bindings: [] }));
 }
 
+/** @internal Written even when the loaded row reads null (the ORM skips a clean field): the address may have been verified since. */
+export async function clearAddressVerifiedAt(uuid: string): Promise<void> {
+  await usersDriver().update().in(USERS_TABLE).update({ EmailVerifiedAt: null }).where('Uuid', uuid);
+}
+
 /** @internal Stamps `users.PasswordSetAt` forward only, so writes that arrive out of order never move it back. */
 export async function recordPasswordSetAt(uuid: string, at: Date): Promise<void> {
   const driver = usersDriver();

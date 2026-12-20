@@ -1,4 +1,7 @@
+import { PasswordService } from '@spinajs/authn/contracts';
+import { Config } from '@spinajs/configuration';
 import { Autoinject, DI } from '@spinajs/di';
+import { Log, Logger } from '@spinajs/log';
 import { BaseController, BasePath, Body, Del, Get, Ok, Param, Patch, Post, Query, Req } from '@spinajs/http';
 import type { Request } from '@spinajs/http';
 import { InvalidArgument, ResourceDuplicated } from '@spinajs/exceptions';
@@ -259,6 +262,15 @@ export class Users extends BaseController {
   @Autoinject(AccountGuard)
   protected AccountGuard: AccountGuard;
 
+  @Autoinject(PasswordService, { optional: true })
+  protected Passwords: PasswordService | undefined;
+
+  @Config('authn.login.requireVerifiedAddress', { defaultValue: false })
+  protected RequireVerifiedAddress: boolean;
+
+  @Logger('users-http')
+  protected Log: Log;
+
   /**
    * List users (admin)
    * Returns a paginated, sortable, filterable list of all users. Supports optional inclusion
@@ -470,6 +482,8 @@ export class Users extends BaseController {
    * field `reauthPassword`): the password reset goes to that address. On another account the update
    * runs as authn's `authn.admin.credentials` action (action `password-reset`; users'
    * AuthzCredentialAdminRule: `users:credentials`, the target covered, no protected role).
+   * A new `Email` is unverified and the links mailed to the old address stop working; the old address is told. The new
+   * one is mailed a verify link when the old one was verified or `authn.login.requireVerifiedAddress` is on.
    * @security cookieAuth
    * @param user User UUID path parameter
    * @response 200 User updated successfully
@@ -536,7 +550,7 @@ export class Users extends BaseController {
       await this.asDuplicateResponse(() => assertUserUnique(data.Login !== target.Login ? data.Login : undefined, data.Email !== target.Email ? data.Email : undefined, target.Id));
     }
 
-    const previous = { Login: target.Login, Email: target.Email };
+    const previous = { Login: target.Login, Email: target.Email, EmailVerifiedAt: target.EmailVerifiedAt };
     await this.asDuplicateResponse(() => asActionRefusal(['users.update'], () => updateUser(target, { Login: data.Login ?? target.Login, Email: data.Email ?? target.Email })));
 
     try {
@@ -545,8 +559,27 @@ export class Users extends BaseController {
       // The identity row and the role batch share no transaction: put the row back when the batch fails.
       target.Login = previous.Login;
       target.Email = previous.Email;
+      target.EmailVerifiedAt = previous.EmailVerifiedAt;
       await target.update();
       throw err;
+    }
+
+    if (target.Email !== previous.Email) {
+      await this.askToVerify(target, !!previous.EmailVerifiedAt);
+    }
+  }
+
+  /**
+   * A signed-out user cannot ask for a verify link, so a new address whose verified mark matters gets one here. A failure
+   * is only logged: the change is stored.
+   */
+  private async askToVerify(target: User, wasVerified: boolean): Promise<void> {
+    if (!wasVerified && this.RequireVerifiedAddress !== true) return;
+
+    try {
+      await this.Passwords?.requestVerification?.({ type: 'user', id: target.Uuid }, { now: new Date(), purpose: 'request' });
+    } catch (err) {
+      this.Log.warn({ userUuid: target.Uuid, errorClass: err instanceof Error ? err.constructor.name : typeof err }, 'The verify mail of user ${userUuid} was not requested: ${errorClass}');
     }
   }
 

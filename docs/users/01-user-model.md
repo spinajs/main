@@ -25,7 +25,7 @@
 | `CreatedAt` | `DateTime` | `@CreatedAt()`. |
 | `RegisteredAt` | `DateTime` | `@DateTime()`. Set by `create()`. |
 | `PasswordSetAt` | `DateTime` | `@DateTime()`, `@Hidden()`. When the current password was set; written by [`UserPasswordStateHook`](07-identity-and-password-stores.md#the-password-state). |
-| `EmailVerifiedAt` | `DateTime` | `@DateTime()`. When the address was verified (a verify link or an invite redeem); written by `UserAddressVerifier` and [`UserPasswordStateHook`](07-identity-and-password-stores.md#the-password-state). |
+| `EmailVerifiedAt` | `DateTime \| null` | `@DateTime()`. When the address in `Email` was verified (a verify link or an invite redeem); `null`: not verified. Written by `UserAddressVerifier` and [`UserPasswordStateHook`](07-identity-and-password-stores.md#the-password-state); cleared by `updateUser()` when `Email` changes, unless the same update sets it. |
 | `DeletedAt` | `DateTime` | `@SoftDelete()`. Normal reads skip soft-deleted rows; add `.withDeleted()` to see them. |
 | `LastLoginAt` | `DateTime` | `@DateTime()`. No package in this monorepo writes it; see [Authentication event listeners](08-authn-event-sinks.md#custom-listener-stamp-the-last-login-time). |
 | `IsActive` | `boolean` | Account passed registration. Independent of a ban. |
@@ -152,6 +152,7 @@ export class HideInternalUserMetadata extends Bootstrapper {
 ## Important behaviour
 
 - `whereAnything('123')` looks up `Id = 123`, never a login `123`. A login or UUID that only starts with digits goes to the `Uuid` / `Email` / `Login` branch.
+- An unverified address (`EmailVerifiedAt` is `null`) gets no login code by email, and no login at all under `authn.login.requireVerifiedAddress`.
 - `isActiveUser()` and `checkIsActive()` ignore bans; `checkIsBanned()` ignores the ban duration. Read `user.IsBanned` for the duration-aware answer.
 - An expired ban leaves `user:ban:is_banned` stored until `unban()` removes it. `IsBanned` is `false` for it and `ban()` accepts a new ban.
 - `dehydrateWithRelations()` also hides `2fa:enabled` (it is under a reserved prefix). MFA status comes from authn's MFA routes.
