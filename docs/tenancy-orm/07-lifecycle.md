@@ -157,8 +157,10 @@ command for that tenant: `spinajs tenant:migrate-resolve <id> <name> --applied |
 
 A tenant connection opens only when the tenant is not `deleting` or `deleted`, its schema carries this row's mark, and
 the schema holds no copy of a table of the shared schema. Otherwise the statement fails with `TenantUnavailable`
-(reason `inactive`) naming what is wrong. The check runs once per open of the connection, on the base connection: a
-read of the tenant row, of the schema's comment and of the tables of the shared schemas and of the tenant's.
+(reason `inactive`) naming what is wrong. The check runs once per open of the connection, on the base connection: one
+read of the tenant row, past the registry cache, then of the schema's comment and of the tables of the shared schemas
+and of the tenant's. Nothing of it is kept for the next open, so a state, mark or migration change made meanwhile is
+seen there.
 
 With `tenancy.migrations.onPending: 'reject'` (the default) a tenant whose schema misses a `PerPlacement` migration of
 the running code is refused the same way, until `migrate-up --tenant <id>` or `--all-tenants` migrated it. Run the

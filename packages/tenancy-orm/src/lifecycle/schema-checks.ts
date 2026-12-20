@@ -30,12 +30,13 @@ export function placedTablesOf(orm: Orm, base: OrmDriver): string[] {
 /**
  * Tables of `schema` that shadow a shared table of `base`: the tenant connection's path names the tenant schema first,
  * so a copy of a shared table there (`queue_outbox`) would take the tenant's rows away from everything that reads the
- * shared one. The schema-mode tables and the migration bookkeeping are expected there.
+ * shared one. The schema-mode tables and the migration bookkeeping are expected there. `present`: the tables of
+ * `schema` when the caller has just read them.
  */
-export async function sharedCopiesIn(orm: Orm, base: OrmDriver, schema: string): Promise<string[]> {
+export async function sharedCopiesIn(orm: Orm, base: OrmDriver, schema: string, present?: ReadonlySet<string>): Promise<string[]> {
   const tablesIn = (s: string): Promise<ReadonlySet<string>> => askSchemaDriverAsync(base, () => base.schema().tablesIn(s));
   const shared = new Set((await Promise.all(isolationSchemasOf(base).map(tablesIn))).flatMap((tables) => [...tables]));
   const expected = new Set(placedTablesOf(orm, base));
   const bookkeeping = base.Options.Migration?.Table ?? MIGRATION_TABLE_NAME;
-  return [...(await tablesIn(schema))].filter((name) => shared.has(name) && !expected.has(name) && name !== bookkeeping && !name.startsWith(`${bookkeeping}_`)).sort();
+  return [...(present ?? (await tablesIn(schema)))].filter((name) => shared.has(name) && !expected.has(name) && name !== bookkeeping && !name.startsWith(`${bookkeeping}_`)).sort();
 }
