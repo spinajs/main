@@ -271,9 +271,9 @@ describe('authn-oidc: ProviderTokenBroker', () => {
     const err = await rejection(s.broker.accessToken(ALICE, 'corp'));
     expect(err).to.be.instanceOf(UnexpectedServerError);
     if (!(err instanceof UnexpectedServerError)) return;
-    expect(err.message).to.eq('authn-oidc: the request to the provider failed (ECONNREFUSED)');
+    expect(err.message).to.eq('authn-oidc: the request to 127.0.0.1 failed (ECONNREFUSED)');
     const shown = inspect(err, { depth: 9, showHidden: true });
-    for (const hidden of ['rt-1', FAKE_CLIENT_SECRET, '127.0.0.1']) expect(shown).not.to.contain(hidden);
+    for (const hidden of ['rt-1', FAKE_CLIENT_SECRET, '127.0.0.1:']) expect(shown).not.to.contain(hidden);
     const rec = (await s.store.get(ALICE, 'corp'))!;
     expect([rec.refreshToken, rec.revokedAt]).to.deep.eq(['rt-1', null]);
     await s.audit.settled();

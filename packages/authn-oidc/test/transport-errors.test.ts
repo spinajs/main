@@ -6,7 +6,7 @@ import { inspect } from 'node:util';
 import { UnexpectedServerError } from '@spinajs/exceptions';
 
 import { OidcDiscovery } from '../src/discovery.js';
-import { FetchOidcHttpClient } from '../src/http/client.js';
+import { FetchOidcHttpClient, OIDC_HTTP_MAX_BODY_BYTES } from '../src/http/client.js';
 import { FakeIdp } from './support/fake-idp.js';
 import { LoopbackOidcHttpClient, closedOrigin, originOf, serveIdp } from './support/loopback-idp.js';
 import { world } from './support/world.js';
@@ -44,6 +44,7 @@ describe('authn-oidc transport errors', () => {
           const answer = ANSWERS[head.toString('latin1').split(/[ ?]/)[1]];
           if (answer === null) socket.resetAndDestroy();
           else if (answer !== undefined) socket.end(answer);
+          else if (head.includes('/stall')) socket.write(`${JSON_HEAD}content-length: 1000\r\n\r\n${TOKEN}`);
           // '/silent' is never answered.
         });
       });
@@ -62,7 +63,7 @@ describe('authn-oidc transport errors', () => {
       expect(inner).to.be.instanceOf(Error);
       expect(inner.code ?? inner.name).to.match(cause);
       expect(Object.getOwnPropertyNames(inner).filter((p) => !['name', 'code', 'message', 'stack'].includes(p))).to.deep.eq([]);
-      expect(inspect(err, { depth: 9, showHidden: true })).not.to.match(/secret|127\.0\.0\.1/);
+      expect(inspect(err, { depth: 9, showHidden: true })).not.to.match(/secret|127\.0\.0\.1[:/]/);
     }
 
     const broken: [string, () => string, RegExp][] = [
@@ -76,19 +77,51 @@ describe('authn-oidc transport errors', () => {
       it(`reports ${what} without the URL, the request or the answer`, async () => {
         const target = `${url()}?key=secret`;
         for (const send of [() => client.getJson(target, { authorization: 'Bearer secret' }), () => client.postForm(target, { refresh_token: 'secret' })]) {
-          expectClean(await rejection(send()), 'OidcRequestFailed', /^authn-oidc: the request to the provider failed \([A-Za-z_]+\)$/, cause);
+          expectClean(await rejection(send()), 'OidcRequestFailed', /^authn-oidc: the request to 127\.0\.0\.1 failed \([A-Za-z_]+\)$/, cause);
         }
       });
     }
 
-    it('reports a timeout under a name of its own', async () => {
-      const real = AbortSignal.timeout.bind(AbortSignal);
-      AbortSignal.timeout = () => real(50);
+    for (const [when, path] of [
+      ['before the answer', '/silent'],
+      ['while the body arrives', '/stall'],
+    ]) {
+      it(`reports a timeout ${when} under a name of its own`, async () => {
+        const real = AbortSignal.timeout.bind(AbortSignal);
+        AbortSignal.timeout = () => real(200);
+        try {
+          expectClean(await rejection(client.getJson(`${origin}${path}?key=secret`)), 'OidcRequestTimeout', /^authn-oidc: 127\.0\.0\.1 did not answer within 5000 ms$/, /^TimeoutError$/);
+        } finally {
+          AbortSignal.timeout = real;
+        }
+      });
+    }
+
+    it('keeps its own error when cancelling a refused answer fails', async () => {
+      const real = globalThis.fetch;
+      const refused: [RegExp, ResponseInit][] = [
+        [/answered a redirect/, { status: 302 }],
+        [/without a JSON content type/, { headers: { 'content-type': 'text/html' } }],
+        [/is too large/, { headers: { 'content-type': 'application/json' } }],
+      ];
       try {
-        expectClean(await rejection(client.getJson(`${origin}/silent?key=secret`)), 'OidcRequestTimeout', /^authn-oidc: the provider did not answer within 5000 ms$/, /^TimeoutError$/);
+        for (const [message, init] of refused) {
+          const body = new ReadableStream<Uint8Array>({
+            start: (c) => c.enqueue(new Uint8Array(OIDC_HTTP_MAX_BODY_BYTES + 1)),
+            cancel: () => Promise.reject(new TypeError('terminated: secret')),
+          });
+          globalThis.fetch = async () => new Response(body, init);
+          const err = await rejection(client.getJson(origin));
+          expect(err).to.be.instanceOf(UnexpectedServerError).and.have.property('message').that.matches(message);
+        }
       } finally {
-        AbortSignal.timeout = real;
+        globalThis.fetch = real;
       }
+    });
+
+    it('does not quote the credentials of a URL', async () => {
+      const url = `${origin.replace('//', '//user:secret@')}/token`;
+      expectClean(await rejection(client.getJson(url)), 'OidcRequestFailed', /^authn-oidc: the request to 127\.0\.0\.1 failed \(TypeError\)$/, /^TypeError$/);
     });
 
     it('does not quote a header that fetch refuses, which can be the access token of the provider', async () => {
