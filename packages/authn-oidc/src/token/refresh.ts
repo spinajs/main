@@ -2,7 +2,7 @@ import { UnexpectedServerError } from '@spinajs/exceptions';
 import type { OidcTokenEndpointAuth } from '../contracts.js';
 import type { OidcHttpClient } from '../http/client.js';
 import { isNonEmptyString, isPlainObject } from '../support.js';
-import { clientAuth, optionalMembers } from './exchange.js';
+import { MAX_TOKEN_LENGTH, clientAuth, optionalMembers } from './exchange.js';
 import type { OidcTokenSet } from './exchange.js';
 
 export interface RefreshGrant {
@@ -26,7 +26,6 @@ export class OidcGrantRefused extends Error {
 }
 
 const ERROR_CODE = /^[\x20-\x7e]{1,64}$/;
-const MAX_TOKEN_LENGTH = 16_384;
 
 /** `error_description` is left out: it can echo request data. */
 export function grantRefusalOf(status: number, json: unknown): OidcGrantRefused | null {
@@ -35,13 +34,19 @@ export function grantRefusalOf(status: number, json: unknown): OidcGrantRefused 
   return new OidcGrantRefused(json.error, codes);
 }
 
+/** `error` holds a credential of the grant, or a part of one. */
+function echoesCredential(error: string, g: RefreshGrant): boolean {
+  return [g.refreshToken, g.clientSecret].some((c) => c.length > 0 && (error.includes(c) || c.includes(error)));
+}
+
 /** RFC 6749 §6. Entra rotates the refresh token on every use; the caller stores the new one. */
 export async function refreshTokens(http: OidcHttpClient, g: RefreshGrant): Promise<OidcTokenSet> {
   const form: Record<string, string> = { grant_type: 'refresh_token', refresh_token: g.refreshToken, ...(g.scopes && g.scopes.length > 0 ? { scope: g.scopes.join(' ') } : {}) };
   const headers = clientAuth(g, form);
   const { status, json } = await http.postForm(g.endpoint, form, headers);
   const refused = grantRefusalOf(status, json);
-  if (refused) throw refused;
+  // An endpoint or a gateway may echo the request into `error`, which the refusal's message carries.
+  if (refused && !echoesCredential(refused.error, g)) throw refused;
   if (status !== 200 || !isPlainObject(json)) throw new UnexpectedServerError(`authn-oidc: the token endpoint answered HTTP ${status} to a refresh`);
   const { access_token: accessToken, token_type: tokenType } = json;
   if (typeof tokenType !== 'string' || tokenType.toLowerCase() !== 'bearer' || !isNonEmptyString(accessToken) || accessToken.length > MAX_TOKEN_LENGTH) {

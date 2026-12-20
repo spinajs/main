@@ -44,7 +44,7 @@ const INDEX_VALUES = [
   'AUTHN_OIDC_DIRECTORY_CONSENTED', 'ENTRA_ADMIN_CONSENT_ROLES', 'entraAdminConsentEndpoint', 'entraTenantEndpoint', 'isEntraDirectoryAdmin',
   'CapturedTokenSet', 'OFFLINE_ACCESS', 'clientAuth', 'entraResourceOf', 'offlineScopeOf', 'optionalMembers',
   'PROVIDER_TOKEN_KEEP_ORDER', 'ProviderTokenKeeper', 'ProviderTokenLoginHook', 'missingScopes', 'normaliseScopes', 'widensOnRefresh',
-  'OidcGrantRefused', 'grantRefusalOf', 'refreshTokens',
+  'MAX_TOKEN_LENGTH', 'OidcGrantRefused', 'grantRefusalOf', 'refreshTokens',
 ].sort();
 
 const secret: OidcSecretRef = { secret: 'env://OIDC_CORP_SECRET' };

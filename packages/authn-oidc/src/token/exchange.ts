@@ -24,7 +24,7 @@ export interface OidcTokenSet {
   readonly scope?: readonly string[];
 }
 
-const MAX_TOKEN_LENGTH = 16_384;
+export const MAX_TOKEN_LENGTH = 16_384;
 
 /** RFC 6749 §2.3.1: id and secret are form-urlencoded before the Basic encoding. */
 const formEncode = (s: string): string => new URLSearchParams({ v: s }).toString().slice(2);

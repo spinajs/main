@@ -14,8 +14,8 @@ async function thrown(p: Promise<unknown>): Promise<Error> {
   try {
     await p;
   } catch (e) {
-    expect(e).to.be.instanceOf(Error);
-    return e as Error;
+    if (e instanceof Error) return e;
+    return expect.fail('expected an Error');
   }
   return expect.fail('expected a rejection');
 }
@@ -93,14 +93,16 @@ describe('authn-oidc: refresh grant', () => {
   });
 
   it('neither the refresh token nor the client secret reaches a thrown error, whatever the provider echoes', async () => {
-    const token = 'rt-do-not-print-0123456789';
+    const token = `rt-do-not-print-${'0123456789abcdef'.repeat(6)}`;
     const echo = `refresh_token=${token}&client_secret=${FAKE_CLIENT_SECRET}`;
+    const echoedError = [FAKE_CLIENT_SECRET, `bad ${FAKE_CLIENT_SECRET}`, token.slice(0, 64), token.slice(16, 40)];
     const answers = [
       { status: 400, json: { error: 'invalid_grant', error_description: echo, error_codes: [70008], error_uri: echo } },
       { status: 401, json: { error: 'invalid_client', error_description: echo } },
       { status: 400, json: { error: echo.repeat(4), error_description: echo } },
       { status: 500, json: { error: 'server_error', error_description: echo } },
       { status: 200, json: { access_token: 'a', token_type: 'Bearer', refresh_token: 7, error_description: echo } },
+      ...echoedError.flatMap((error) => [400, 401].map((status) => ({ status, json: { error, error_codes: [65001] } }))),
     ];
     for (const answer of answers) {
       for (const auth of ['client_secret_basic', 'client_secret_post'] as const) {
@@ -108,8 +110,12 @@ describe('authn-oidc: refresh grant', () => {
         idp.on(idp.tokenUrl, () => answer);
         const err = await thrown(refreshTokens(idp, { ...grant(idp, token), auth }));
         for (const text of [err.message, String(err), err.stack ?? '', JSON.stringify(err), inspect(err, { depth: 5 })]) {
-          expect(text).not.to.contain(token);
+          expect(text).not.to.contain(token.slice(16, 40));
           expect(text).not.to.contain(FAKE_CLIENT_SECRET);
+        }
+        if (echoedError.includes(String(answer.json.error))) {
+          expect(err).not.to.be.instanceOf(OidcGrantRefused);
+          expect(err).to.be.instanceOf(UnexpectedServerError);
         }
       }
     }

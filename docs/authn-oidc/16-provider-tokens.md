@@ -129,6 +129,8 @@ The hook finds the providers only in the container that resolved `OidcProviders`
 import { OidcGrantRefused, refreshTokens } from '@spinajs/authn-oidc';
 import type { OidcHttpClient, OidcTokenSet } from '@spinajs/authn-oidc';
 
+const CONSENT_ERRORS = new Set(['interaction_required', 'consent_required']);
+
 export async function refreshOnce(http: OidcHttpClient, refreshToken: string, clientSecret: string): Promise<OidcTokenSet | null> {
   try {
     return await refreshTokens(http, {
@@ -140,8 +142,9 @@ export async function refreshOnce(http: OidcHttpClient, refreshToken: string, cl
       scopes: ['Files.ReadWrite', 'offline_access'],
     });
   } catch (err) {
-    // The user must sign in or consent again.
-    if (err instanceof OidcGrantRefused) return null;
+    // The user must consent again, or the refresh token is dead. Anything else, such as a 401 invalid_client for an
+    // expired client secret, is the operator's problem: rethrow it.
+    if (err instanceof OidcGrantRefused && (err.error === 'invalid_grant' || CONSENT_ERRORS.has(err.error) || err.errorCodes.includes(65001))) return null;
     throw err;
   }
 }
@@ -160,13 +163,15 @@ When the answer carries a `refresh_token`, it replaces the stored one. A provide
 
 | Answer of the token endpoint | Thrown | Meaning |
 | --- | --- | --- |
-| HTTP 400 or 401 with an `error` code | `OidcGrantRefused` (`error`, `errorCodes`) | the provider refused the grant |
-| `invalid_grant` | `OidcGrantRefused` | the refresh token is dead: expired, revoked or used before |
-| `interaction_required`, `consent_required`, or Entra's `error_codes` holding 65001 (AADSTS65001) | `OidcGrantRefused` | the token still lives, but the user must consent to the scopes again |
+| HTTP 400 or 401 with an `error` code | `OidcGrantRefused` (`error`, `errorCodes`) | the provider refused the grant; read the rows below in order |
+| `interaction_required`, `consent_required`, or Entra's `error_codes` holding 65001 (AADSTS65001) | `OidcGrantRefused` | the token still lives, but the user must consent to the scopes again. Check these first: Entra sends AADSTS65001 with `error: invalid_grant` |
+| `invalid_grant` without a consent code | `OidcGrantRefused` | the refresh token is dead: expired, revoked or used before |
+| `invalid_client` | `OidcGrantRefused` | the client secret or client id is wrong or expired; no user can fix it |
+| an `error` that holds the grant's refresh token or client secret, or a part of one | `UnexpectedServerError` | the endpoint echoed a credential; the error names the HTTP status only |
 | any other status, a body that is not an object, an answer without a Bearer access token, a malformed refresh token | `UnexpectedServerError` | the provider failed; try again later |
 | a transport failure | the error of the `OidcHttpClient` | the provider could not be reached |
 
-`grantRefusalOf(status, json)` makes that first decision: it answers an `OidcGrantRefused` for a 400 or 401 whose `error` is 1 to 64 printable ASCII characters, and null for anything else. `errorCodes` keeps the integer entries of Entra's `error_codes`. Neither the error nor its message holds the provider's `error_description` or `error_uri`, which can echo the request, nor the refresh token or the client secret.
+`grantRefusalOf(status, json)` makes that first decision: it answers an `OidcGrantRefused` for a 400 or 401 whose `error` is 1 to 64 printable ASCII characters, and null for anything else. `errorCodes` keeps the integer entries of Entra's `error_codes`. Neither the error nor its message holds the provider's `error_description` or `error_uri`, which can echo the request. `refreshTokens` also refuses to throw an `OidcGrantRefused` whose `error` contains the grant's refresh token or client secret, or is contained in either of them (a cut-off echo). It throws `UnexpectedServerError` with the status instead, so neither credential reaches an exception message.
 
 ## Important behaviour
 
