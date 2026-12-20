@@ -3,6 +3,7 @@ import { Orm, OrmDriver } from '@spinajs/orm';
 import { PasswordAgeSource } from '@spinajs/authn-local';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 
+import { userRef } from '../role-assignments.js';
 import { runAsSystem } from '../system.js';
 import { USERS_TABLE, holdsPassword, quoted, raw, usersDriver } from './sql.js';
 
@@ -34,6 +35,6 @@ export class UserPasswordAgeSource extends PasswordAgeSource {
         .where(raw(holdsPassword(driver, 'Password')));
     })) as { Uuid: unknown }[];
 
-    return rows.map((r) => ({ type: 'user', id: String(r.Uuid) }));
+    return rows.map((r) => userRef(String(r.Uuid)));
   }
 }

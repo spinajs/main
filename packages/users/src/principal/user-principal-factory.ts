@@ -6,6 +6,7 @@ import { InvalidArgument, ResourceNotFound } from '@spinajs/exceptions';
 import { UserIsBanned, UserNotActive } from '../exceptions.js';
 import { loadUser } from '../load-user.js';
 import { UserBase } from '../models/User.js';
+import { userRef } from '../role-assignments.js';
 import type { User } from '../models/User.js';
 import { PrincipalAttributeProvider } from './attribute-provider.js';
 
@@ -52,7 +53,7 @@ export class UserPrincipalFactory extends PrincipalFactory {
     if (subject instanceof UserBase) {
       const opts = (factsOrOpts ?? {}) as UserPrincipalOptions;
       // A ban lives in the metadata; a record read without it would pass as not banned.
-      const user = subject.Metadata?.Populated === true || subject.DeletedAt ? subject : await this.load({ type: 'user', id: subject.Uuid });
+      const user = subject.Metadata?.Populated === true || subject.DeletedAt ? subject : await this.load(userRef(subject.Uuid));
       return this.build(user, { source: opts.source ?? IDENTITY_PRINCIPAL_SOURCE, ...(opts.ceiling ? { ceiling: opts.ceiling } : {}) }, undefined);
     }
 

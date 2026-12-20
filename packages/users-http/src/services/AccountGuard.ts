@@ -5,7 +5,7 @@ import { Config } from '@spinajs/configuration';
 import { Autoinject, DI, Injectable } from '@spinajs/di';
 import { Forbidden, ResourceNotFound } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
-import { User, UserPrincipalFactory, loadUser, runAsSystem, userModel } from '@spinajs/users';
+import { User, UserPrincipalFactory, loadUser, runAsSystem, userModel, userRef } from '@spinajs/users';
 
 import { configuredRoleNames } from './user-roles.js';
 
@@ -175,7 +175,7 @@ export class AccountStanding {
       return undefined;
     }
 
-    const refs: PrincipalRef[] = uuids.map((id) => ({ type: 'user', id }));
+    const refs: PrincipalRef[] = uuids.map((id) => userRef(id));
     try {
       const source = (await DI.resolve(AccountStatusSource)) as AccountStatusSource;
       const answers: unknown = await source.inService(refs);
