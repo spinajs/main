@@ -596,8 +596,8 @@ structured payloads explicitly per call). Inside an HTTP request the context is
 **Trace correlation** — the http `RequestId` middleware continues an inbound W3C
 `traceparent` (or starts a new trace) and seeds `traceId`/`spanId` into the
 context, so every log line across services shares a trace id (and they surface as
-top-level fields on OTLP records). Helpers `parseTraceparent`,
-`formatTraceparent`, and `newTraceContext` are exported for custom propagation.
+top-level fields on OTLP records). For custom propagation use `extractTraceContext`,
+`injectTraceContext` and `traceparentOf` of `@spinajs/tracing`.
 
 ## File archiving
 
