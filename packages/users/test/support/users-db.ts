@@ -56,7 +56,6 @@ const USERS_HOST_KEYS = [
   'NonDbPropertyHydrator',
   'OneToManyRelationHydrator',
   'OneToOneRelationHydrator',
-  'JunctionModelPropertyHydrator',
   'Orm',
   'OrmMigrator',
   'OrmMigrationGuard',
