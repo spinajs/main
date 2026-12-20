@@ -283,6 +283,27 @@ describe('retention of particular rows, and racing another writer', function () 
     expect(await row('newsletter_tags', 1)).to.include({ NewsletterId: 20 });
   });
 
+  it('counts and tells only the rows it deleted, not one another writer deleted after the keys were read', async () => {
+    const retained: string[][] = [];
+    class Retained extends PrivacyListener {
+      public on(event: PrivacyEvent): Promise<void> {
+        if (event.type === 'retained') retained.push([...event.keys]);
+        return Promise.resolve();
+      }
+    }
+    concurrent = { model: 'RemoteTag', onRead: true, write: async () => await (await sqlite()).del().from('newsletters').where('Id', 21) };
+    await boot({
+      extra: [NewsletterTag, RemoteTag],
+      register: (c: IContainer) => {
+        c.register(ConcurrentWriter).as(QueryMiddleware);
+        c.register(Retained).as(PrivacyListener);
+      },
+    });
+    await seed({ newsletters: [20, 21].map((Id) => ({ Id, UserId: Id, Email: `${Id}@example.com`, SubscribedAt: ago(366) })) });
+    expect(await retain()).to.deep.eq({ blanked: {}, deleted: { Newsletter: 1 }, failed: {} });
+    expect(retained).to.deep.eq([['20']]);
+  });
+
   it('deletes the other rows when a row without references was refreshed after the keys were read', async () => {
     concurrent = { model: 'NewsletterTag', write: async () => await (await sqlite()).update().in('newsletters').update({ SubscribedAt: NOW.toISOString() }).where('Id', 21) };
     await boot({ extra: NewsletterTag, register: (c: IContainer) => c.register(ConcurrentWriter).as(QueryMiddleware) });
