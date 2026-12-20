@@ -329,7 +329,7 @@ for (const d of DIALECTS) {
     let orm: FakeOrm;
 
     before(async () => {
-      orm = await bootFakeOrm(d.name, { authn: { providerTokens: { encryptionKey: { secret: '7'.repeat(64) } } } });
+      orm = await bootFakeOrm(d.name, { providerTokens: { encryptionKey: { secret: '7'.repeat(64) } } });
     });
 
     after(async () => {
@@ -377,7 +377,7 @@ for (const d of DIALECTS) {
         err = e;
       }
       expect(err).to.be.instanceOf(InvalidOperation);
-      expect((err as Error).message).to.contain('only in letter case');
+      expect((err as Error).message).to.contain('the database collation treats as equal to this one');
       expect(driver.executed.map((e) => e.context)).to.deep.eq([QueryContext.Select]);
     });
   });

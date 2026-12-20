@@ -24,7 +24,11 @@ export interface ProviderTokenRecord {
   readonly revokedAt: Date | null;
   readonly revokedReason: string | null;
   readonly updatedAt: Date;
-  /** Raised by every write; `saveIf` compares it. Never repeats for an identity and provider, also after `remove`. */
+  /**
+   * Raised by every write; `saveIf` compares it. Does not repeat for an identity and provider, also after `remove`. A
+   * store that cannot keep a counter across removal (DbProviderTokenStore) starts a new row at a random value, which
+   * makes a repeat improbable (about 2^-30) instead of impossible.
+   */
   readonly version: number;
 }
 
@@ -48,8 +52,8 @@ export abstract class ProviderTokenStore {
   abstract remove(identity: IdentityRef, provider?: string): Promise<number>;
   /**
    * Keeps the row (so a use can say why) but drops both tokens, only while the row still has `version`; `reason` is 1 to
-   * 64 characters. False when
-   * another writer came first or the row is gone: the caller read a stale row and must read again.
+   * 64 characters. False when another writer came first or the row is gone: the caller read a stale row and must read
+   * again.
    */
   abstract markRevoked(identity: IdentityRef, provider: string, reason: string, version: number): Promise<boolean>;
   /** Drops the access token and its expiry, only while the row still has `version`; the refresh token stays. False as for `markRevoked`. */

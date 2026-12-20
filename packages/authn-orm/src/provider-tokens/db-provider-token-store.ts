@@ -74,10 +74,10 @@ export class DbProviderTokenStore extends ProviderTokenStore {
     for (let i = 0; i < MAX_TRIES; i++) {
       const rows = await this.rows(key, provider);
       const current = rows.find((x) => x.identity === key && x.provider === provider);
-      // Only a case-blind collation (MySQL, MSSQL defaults) returns a row whose key is not this one; its primary key
-      // blocks the insert, so retrying cannot succeed.
+      // Only a collation that equates different keys (case, accents, trailing spaces on MySQL and MSSQL) returns a row
+      // whose key is not this one; its primary key blocks the insert, so retrying cannot succeed.
       if (!current && rows.length > 0) {
-        throw new InvalidOperation('DbProviderTokenStore.save: a row whose identity or provider differs from this one only in letter case exists; the database compares the key columns without case, give them a binary collation');
+        throw new InvalidOperation('DbProviderTokenStore.save: a row whose identity or provider the database collation treats as equal to this one (letter case, accents, trailing spaces) exists; give the key columns a binary collation');
       }
       if (!current) {
         const version = randomInt(1, FIRST_VERSION_MAX + 1);

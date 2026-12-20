@@ -159,6 +159,7 @@ Index `authn_recovery_code_owner`: `identity`.
 - PostgreSQL: node-postgres reads `timestamp` as local time, so a value in the local spring DST gap reads back one hour late. No store decides on such a read.
 - MySQL and MSSQL: `datetime` is coarser, so the throttle's undo may miss (more throttling) and a sub-second `baseDelayMs` is not supported.
 - MySQL and MSSQL: the default collations ignore case. Every read checks identity, step, purpose, provider and subject exactly in Node, but writes keyed by identity follow the collation. Give the identity columns a binary collation on these drivers.
+- MSSQL: the stores count a length in Unicode code points, `nvarchar` in UTF-16 units, so a value of the full length with characters outside the Basic Multilingual Plane (emoji, for example) can exceed its column there.
 
 ## Best practices
 
