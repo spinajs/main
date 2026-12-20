@@ -5,7 +5,11 @@ import { Group, Team, TeamInvitation, TeamInvitationUse } from '@spinajs/teams';
 import '../authz/index.js';
 import { registerTenantModel } from '../decorators.js';
 
-for (const model of [Team, Group, TeamInvitation, TeamInvitationUse]) registerTenantModel(model);
+// One call per class: the build reads the model only from a call that names it (TEN016).
+registerTenantModel(Team);
+registerTenantModel(Group);
+registerTenantModel(TeamInvitation);
+registerTenantModel(TeamInvitationUse);
 
 // Registers TenantTeamRootScope as the TeamRootScope of @spinajs/teams.
 export { TenantTeamRootScope } from './root-scope.js';
