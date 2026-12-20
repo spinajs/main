@@ -227,24 +227,22 @@ export class fsS3 extends fs {
    */
   protected async doDownload(path: string): Promise<string> {
     const tmpName = this.TempFs.tmppath(extname(path));
-    const wStream = await this.TempFs.writeStream(tmpName);
+    const { Body: body } = await this.S3.send(new GetObjectCommand({ Bucket: this.Options.bucket, Key: path }));
 
-    const command = new GetObjectCommand({
-      Bucket: this.Options.bucket,
-      Key: path,
-    });
+    if (!(body instanceof Readable)) {
+      throw new IOFail(`Cannot download file ${path}, empty response`);
+    }
 
-    const result = await this.S3.send(command);
+    try {
+      await pipeline(body, await this.TempFs.writeStream(tmpName));
+    } catch (err) {
+      // writeStream() itself may have failed, before the pipeline owned the body
+      body.destroy();
+      await this.TempFs.rm(tmpName).catch((error: unknown) => this.Logger.warn({ error, tmpName }, 'Cannot remove the partial download ${tmpName}'));
+      throw new IOFail(`Cannot download file ${path}, bucket ${this.Options.bucket}`, err);
+    }
 
-    return new Promise((resolve, reject) => {
-      if (result.Body instanceof Readable) {
-        result.Body.pipe(wStream)
-          .on('error', (err: Error) => reject(err))
-          .on('close', () => resolve(tmpName));
-      } else {
-        reject(new IOFail(`Cannot download file ${path}, empty response`));
-      }
-    });
+    return tmpName;
   }
 
   /**

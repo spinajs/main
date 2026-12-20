@@ -1,0 +1,88 @@
+import 'mocha';
+import { createReadStream, mkdtempSync, readdirSync, rmSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { PassThrough, Readable } from 'stream';
+import { expect } from 'chai';
+import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { IOFail } from '@spinajs/exceptions';
+import { fsNative } from '@spinajs/fs';
+
+import './common.js';
+import { fsS3 } from './../src/index.js';
+import { quiet } from './backends.js';
+
+const RESET = new Error('connection reset');
+
+/** Sends a chunk, then fails as a dropped connection does. */
+function droppedBody(): Readable {
+  return Readable.from(
+    (async function* () {
+      yield Buffer.from('partial');
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      throw RESET;
+    })(),
+    { objectMode: false },
+  );
+}
+
+describe('fs s3 stream errors (no server)', function () {
+  this.timeout(5000);
+
+  let sandbox: string;
+  beforeEach(() => {
+    sandbox = mkdtempSync(join(tmpdir(), 'spinajs-fs-s3-streams-'));
+  });
+  afterEach(() => rmSync(sandbox, { recursive: true, force: true }));
+
+  function provider(reply: (command: unknown) => unknown, tempDir = sandbox): fsS3 {
+    const client = new S3Client({ region: 'us-west-1', endpoint: 'http://localhost:1', forcePathStyle: true, credentials: { accessKeyId: 'test', secretAccessKey: 'test' } });
+    Object.defineProperty(client, 'send', { value: async (command: unknown) => reply(command) });
+    const temp = new fsNative({ name: 'temp', basePath: tempDir });
+    Object.defineProperty(temp, 'Logger', { value: quiet });
+    const s3 = new fsS3({ name: 's3-streams', bucket: 'b' });
+    Object.defineProperty(s3, 'S3', { value: client });
+    Object.defineProperty(s3, 'Logger', { value: quiet });
+    Object.defineProperty(s3, 'TempFs', { value: temp });
+    return s3;
+  }
+
+  const answers = (body: unknown) => (command: unknown) => (command instanceof GetObjectCommand ? { Body: body } : {});
+
+  describe('download', () => {
+    it('returns the local copy', async () => {
+      const local = await provider(answers(Readable.from(['he', 'llo'], { objectMode: false }))).download('a.txt');
+
+      const chunks: Buffer[] = [];
+      for await (const chunk of createReadStream(local)) chunks.push(chunk as Buffer);
+      expect(Buffer.concat(chunks).toString()).to.equal('hello');
+    });
+
+    it('rejects with the error of a body that breaks off, and leaves no temp file', async () => {
+      const err: unknown = await provider(answers(droppedBody())).download('a.txt').catch((e: unknown) => e);
+
+      expect(err).to.be.instanceOf(IOFail);
+      expect((err as IOFail).inner).to.equal(RESET);
+      expect(readdirSync(sandbox)).to.deep.equal([]);
+    });
+
+    it('leaves no temp file when S3 refuses the request', async () => {
+      const missing = new Error('NoSuchKey');
+      const s3 = provider(() => {
+        throw missing;
+      });
+
+      expect(await s3.download('a.txt').catch((e: unknown) => e)).to.equal(missing);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(readdirSync(sandbox)).to.deep.equal([]);
+    });
+
+    it('rejects and destroys the body when the temp file cannot be written', async () => {
+      const body = new PassThrough();
+      body.write('x');
+
+      await expect(provider(answers(body), join(sandbox, 'missing')).download('a.txt')).to.be.rejectedWith(IOFail);
+      expect(body.destroyed).to.be.true;
+    });
+  });
+});
