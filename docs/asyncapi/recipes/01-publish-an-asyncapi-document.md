@@ -10,7 +10,7 @@ Write socket commands, socket events and queue messages as you normally do, then
 
 ## What you need
 
-- Packages: `@spinajs/asyncapi`, `@spinajs/cli` and `@spinajs/compiler` as dev dependencies; `@spinajs/http-socket` and `@spinajs/queue` in the app.
+- Packages: `@spinajs/asyncapi`, `@spinajs/cli` and `@spinajs/compiler` as dev dependencies; `@spinajs/http-socket`, `@spinajs/authn-http` and `@spinajs/queue` in the app.
 - Socket controllers in a folder listed in `system.dirs.socketControllers` ([Socket configuration](../../http-socket/15-configuration.md)).
 - A compiled app: `spinajs build` reads `lib/config`, not `src/config`.
 
@@ -24,7 +24,8 @@ npm install --save-dev @spinajs/asyncapi @spinajs/cli @spinajs/compiler
 
 ```ts sample
 // src/socket/notes.ts
-import { BaseSocketController, Command, OnEvent, Payload, SocketController } from '@spinajs/http-socket';
+import { Authenticated } from '@spinajs/authn-http/socket';
+import { BaseSocketController, Command, OnEvent, Payload, SocketController, SocketPolicy } from '@spinajs/http-socket';
 
 export interface Note {
   id: string;
@@ -38,6 +39,7 @@ export interface AddNote {
 }
 
 @SocketController('notes')
+@SocketPolicy(Authenticated)
 export class NotesSocket extends BaseSocketController {
   @Command('add', { idempotent: true, timeoutMs: 5000 })
   public async add(@Payload() payload: AddNote): Promise<Note> {
