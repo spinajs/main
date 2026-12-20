@@ -642,9 +642,16 @@ export class fsS3 extends fs {
         throw new IOFail(`Cannot move ${oldPath} to ${newPath}: it changed in bucket ${this.Options.bucket} during the copy, so it was not deleted`, err);
       }
       // With If-Match, S3 answers 404 for a key someone else removed after the copy: the move is done
-      if (!(err instanceof S3ServiceException && err.$metadata?.httpStatusCode === 404)) {
-        throw err;
+      if (err instanceof S3ServiceException && err.$metadata?.httpStatusCode === 404) {
+        return;
       }
+      if (version !== undefined) {
+        throw new IOFail(
+          `Cannot move ${oldPath} to ${newPath}: ${newPath} was written, but bucket ${this.Options.bucket} refused the conditional delete of ${oldPath}, which is kept. A store without conditional deletes needs conditionalDelete: false`,
+          err,
+        );
+      }
+      throw err;
     }
   }
 

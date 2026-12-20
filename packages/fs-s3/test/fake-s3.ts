@@ -22,6 +22,8 @@ export class FakeS3 {
   public acceptsSelfCopy = false;
   /** Runs once after a GetObject or CopyObject read the source, as another writer would. */
   public afterRead?: () => void;
+  /** A store that does not implement conditional deletes and refuses the header. */
+  public refusesConditionalDelete = false;
 
   public keys(bucket: string): string[] {
     return [...(this.buckets.get(bucket)?.keys() ?? [])];
@@ -69,6 +71,7 @@ export class FakeS3 {
       const objects = this.buckets.get(command.input.Bucket!);
       const current = objects?.get(command.input.Key!);
       if (command.input.IfMatch !== undefined) {
+        if (this.refusesConditionalDelete) throw new S3ServiceException({ name: 'NotImplemented', $fault: 'server', $metadata: { httpStatusCode: 501 } });
         if (!current) throw new S3ServiceException({ name: 'NoSuchKey', $fault: 'client', $metadata: { httpStatusCode: 404 } });
         if (command.input.IfMatch !== '*' && command.input.IfMatch !== current.etag) {
           throw new S3ServiceException({ name: 'PreconditionFailed', $fault: 'client', $metadata: { httpStatusCode: 412 } });

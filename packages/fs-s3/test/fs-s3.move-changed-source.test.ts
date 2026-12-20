@@ -100,6 +100,15 @@ describe('fs s3 move of a source written during the transfer (no server)', funct
     expect(s3.keys('files')).to.deep.equal(['b.txt']);
   });
 
+  it('wraps the error of a store that refuses the conditional delete in IOFail, keeping the source', async () => {
+    s3.refusesConditionalDelete = true;
+
+    await expect(provider('files').move('a.txt', 'b.txt')).to.be.rejectedWith(IOFail, 'conditionalDelete: false');
+
+    expect(s3.content('files', 'a.txt')).to.equal('first version');
+    expect(s3.content('files', 'b.txt')).to.equal('first version');
+  });
+
   it('still moves an unchanged source', async () => {
     await provider('files').move('a.txt', 'a.txt', provider('archive', 'archive'));
 
