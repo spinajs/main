@@ -59,7 +59,7 @@ export class UserSignalPrincipalFactory extends SignalPrincipalFactory {
 
     // The application's user model may be an @AccessResource; the principal of the signal is not known yet.
     const user = (await runAsSystem('workflow-signal', () => userModel().query().whereUuid(ref.id).populate('Metadata').first())) as User | undefined;
-    if (!user || user.DeletedAt || !user.IsActive || user.IsBanned) {
+    if (!user?.canAct()) {
       return UNATTENDED;
     }
 

@@ -2,6 +2,7 @@ import { DateTime } from 'luxon';
 import { _update, ModelBase, Primary, Connection, Model, CreatedAt, SoftDelete, HasMany, Hidden, DateTime as DT, QueryScope, Sortable, ISelectQueryBuilder, MetadataRelation, IDehydrateOptions, ModelDataWithRelationData } from '@spinajs/orm';
 import { UserMetadataBase } from './UserMetadata.js';
 import { globalRolesOf } from '../role-assignments.js';
+import { MetadataNotPopulated } from '../exceptions.js';
 import { v4 as uuidv4 } from 'uuid';
 import { _check_arg, _gt, _non_nil, _is_email, _non_empty, _trim, _is_number, _or, _is_string, _to_int, _default, _is_uuid, _max_length, _min_length, _is_object } from '@spinajs/util';
 import _ from 'lodash';
@@ -345,6 +346,22 @@ export class UserBase extends ModelBase<UserBase> {
 
     // ban is still active only until start + duration (seconds) elapses
     return startDt.plus({ seconds: Number(duration) }) > DateTime.now();
+  }
+
+  /**
+   * Whether the account may act: not deleted, active and not banned.
+   * @throws MetadataNotPopulated for an active user read without `Metadata`: it would pass as not banned
+   */
+  public canAct(): boolean {
+    if (this.DeletedAt || !this.IsActive) {
+      return false;
+    }
+
+    if (this.Metadata?.Populated !== true) {
+      throw new MetadataNotPopulated('User metadata not loaded', { user: this.Uuid });
+    }
+
+    return !this.IsBanned;
   }
 
   /** Roles assigned to this user itself at GLOBAL now; subject sets are not expanded. Read on every call. */
