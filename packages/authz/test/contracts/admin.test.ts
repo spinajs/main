@@ -98,16 +98,35 @@ describe('AuthzAdmin', () => {
   });
 
   describe('executeOrThrow', () => {
+    let received: Parameters<AuthzAdmin['execute']>[] = [];
     const answering = (results: readonly AuthzCommandResult[]): AuthzAdmin =>
       new (class extends Fake {
-        override async execute(): Promise<readonly AuthzCommandResult[]> {
+        override async execute(...args: Parameters<AuthzAdmin['execute']>): Promise<readonly AuthzCommandResult[]> {
+          received.push(args);
           return results;
         }
       })();
     const ok: AuthzCommandResult = { ok: true, kind: 'scope.forget', affected: 1 };
 
+    beforeEach(() => {
+      received = [];
+    });
+
     it('returns the results when every command passed', async () => {
       expect(await answering([ok]).executeOrThrow(SYSTEM, [])).to.deep.eq([ok]);
+    });
+
+    it('passes the actor, commands and options to execute unchanged', async () => {
+      const commands: AuthzCommand[] = [{ kind: 'scope.forget', scope }];
+      const opts: AuthzAdminOptions = { reason: 'r', idempotencyKey: 'k', dryRun: true, consistency: true };
+
+      await answering([ok]).executeOrThrow(SYSTEM, commands, opts);
+
+      expect(received).to.have.length(1);
+      const [actor, sent, options] = received[0];
+      expect(actor).to.eq(SYSTEM);
+      expect(sent).to.eq(commands);
+      expect(options).to.eq(opts);
     });
 
     it('throws the first failure with its code, message and field', async () => {
