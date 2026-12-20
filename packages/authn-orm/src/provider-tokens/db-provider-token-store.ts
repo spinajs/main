@@ -71,6 +71,7 @@ export class DbProviderTokenStore extends ProviderTokenStore {
     const key = identityKey(r.identity);
     const provider = providerName(r.provider);
     const [fields, now] = this.columnsOf(key, provider, r);
+    // spinajs-orm-ignore ORM102: a bounded retry of one conditional write, each try reads the row once
     for (let i = 0; i < MAX_TRIES; i++) {
       const rows = await this.rows(key, provider);
       const current = rows.find((x) => x.identity === key && x.provider === provider);
