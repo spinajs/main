@@ -37,7 +37,7 @@ The checks run in the order of the [login flow](01-login-flow.md). Any failed ch
 2. The header `alg` is in the provider's `algorithms`, and so in `OIDC_SIGNING_ALGORITHMS`: asymmetric only, never `none`, never HMAC. A `crit` header is refused.
 3. `OidcJwks.signer()` finds exactly one key of the provider that fits the algorithm, and `jose` verifies the signature with that algorithm only.
 4. The payload is a JSON object in valid UTF-8.
-5. `iss` equals the issuer, or an alias of the preset (Google's `accounts.google.com`) (Entra organizations: the template filled with the token's own `tid`, never the consumer tenant).
+5. `iss` equals the issuer, or an alias of the preset (Google's `accounts.google.com`); for Entra organizations, the template filled with the token's own `tid`, never the consumer tenant.
 6. **Signing-key issuer (Entra organizations).** The organizations JWKS is shared by every tenant, and each key names in `issuer` who it may sign for. A token is refused unless that member, with `{tenantid}` replaced by the token's `tid`, equals `iss`; a key without the member is refused (`keyIssuerAllows()`). Microsoft: "Applications using the v2.0 tenant-independent metadata need to validate the signing key issuer." ([Validate the signing key issuer](https://learn.microsoft.com/en-us/entra/identity-platform/access-tokens#validate-the-signing-key-issuer)).
 7. `aud` holds the client id and no other audience.
 8. `azp` equals the client id when present, and is required when `aud` has several values.

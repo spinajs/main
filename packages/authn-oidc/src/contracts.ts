@@ -59,7 +59,7 @@ export type OidcAppPath = `/${string}`;
 /** A Microsoft Entra tenant id (a GUID); N10's schema checks the full pattern. */
 export type OidcEntraTenantId = `${string}-${string}-${string}-${string}-${string}`;
 
-/** A multi-tenant issuer: each token's iss is `template` with its own tid in place of '{tenantid}'; `refused` tids never sign in. */
+/** A multi-tenant issuer: each token's iss is `template` with its own tid in place of `{tenantid}`; `refused` tids never sign in. */
 export interface OidcTenantIssuer {
   readonly template: string;
   readonly refused: readonly string[];

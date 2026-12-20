@@ -115,8 +115,11 @@ function checkUrls(at: string, raw: Record<string, unknown>, relaxed: boolean): 
   }
 }
 
+// The options are deep-frozen in place, so an array is copied to leave the configuration's own tree as it was.
+const copied = (v: unknown): unknown => (Array.isArray(v) ? [...v] : v);
+
 function sourceOf(raw: Record<string, unknown>): OidcProviderSource {
-  return Object.fromEntries(SOURCE_KEYS.filter((k) => raw[k] !== undefined).map((k) => [k, raw[k]])) as unknown as OidcProviderSource;
+  return Object.fromEntries(SOURCE_KEYS.filter((k) => raw[k] !== undefined).map((k) => [k, copied(raw[k])])) as unknown as OidcProviderSource;
 }
 
 function buildProvider(name: string, provider: ConfiguredProvider, env: string | undefined, extra: BuildOidcOptionsExtra): OidcProviderOptions {

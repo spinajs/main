@@ -54,7 +54,7 @@ const sameText = (a: string, b: string): boolean => {
 
 /**
  * Microsoft's signing-key issuer rule for a key set shared by many tenants: a key signs for `iss` only when the issuer its
- * JWKS entry names, with '{tenantid}' replaced by the token's tid, equals `iss`. A key that names no issuer signs for nobody.
+ * JWKS entry names, with `{tenantid}` replaced by the token's tid, equals `iss`. A key that names no issuer signs for nobody.
  */
 export function keyIssuerAllows(keyIssuer: string | undefined, iss: string, tid: string): boolean {
   return keyIssuer !== undefined && keyIssuer.split(TENANT_ISSUER_PLACEHOLDER).join(tid) === iss;

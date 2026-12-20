@@ -178,6 +178,13 @@ describe('authn-oidc config', () => {
       expect(p.source).to.deep.eq({ preset: 'entra', tenant: 'organizations', tenants: [TENANT] });
     });
 
+    it('entra organizations leaves the configured tenants array unfrozen', () => {
+      const tenants = [TENANT];
+      const p = one(client({ preset: 'entra', tenant: 'organizations', tenants }));
+      expect(Object.isFrozen(tenants)).to.eq(false);
+      expect(p.source).to.deep.include({ tenants: [TENANT] });
+    });
+
     it('keycloak resolves {baseUrl}/realms/{realm}, trimming the trailing slash', () => {
       expect(one(client({ preset: 'keycloak', baseUrl: 'https://kc.example.test', realm: 'corp' })).issuer).to.eq('https://kc.example.test/realms/corp');
       expect(one(client({ preset: 'keycloak', baseUrl: 'https://kc.example.test/', realm: 'corp' })).issuer).to.eq('https://kc.example.test/realms/corp');

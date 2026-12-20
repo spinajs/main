@@ -9,7 +9,7 @@ import { flowCookieName } from '../src/flow/cookie.js';
 import { A, B, DOC, LOCATION, OID, ORGS, issuerOf, orgIdp } from './support/entra-orgs.js';
 import { readOidcOptions } from './support/oidc-config.js';
 import { recordingLog } from './support/recording-log.js';
-import { FAKE_CLIENT_ID, FAKE_CLIENT_SECRET } from './support/fake-idp.js';
+import { FAKE_CLIENT_ID, FAKE_CLIENT_SECRET, FakeIdp } from './support/fake-idp.js';
 import { ENV, world } from './support/world.js';
 import type { WorldOptions } from './support/world.js';
 
@@ -122,5 +122,18 @@ describe('authn-oidc: Entra organizations', function () {
 
   it('refuses the personal-accounts tenant as a single tenant at boot', () => {
     expect(() => options({ preset: 'entra', tenant: ENTRA_CONSUMER_TENANT })).to.throw('authn.oidc.providers.corp.tenant');
+  });
+
+  it('refuses the personal-accounts tenant written in upper case', () => {
+    expect(() => options({ preset: 'entra', tenant: ENTRA_CONSUMER_TENANT.toUpperCase() })).to.throw('authn.oidc.providers.corp.tenant');
+  });
+
+  it('a single-tenant provider ignores a key issuer that names another tenant', async () => {
+    const idp = new FakeIdp(issuerOf(A));
+    idp.keys.push(...(await FakeIdp.withSharedKeys()).keys);
+    idp.jwks = { keys: idp.keys.map((k) => ({ ...k.publicJwk, issuer: issuerOf(B) })) };
+    const w = await world({ idp, provider: { preset: 'entra', tenant: A } });
+    await w.links.link(w.identities.add({ login: 'alice@example.test' }), { provider: 'oidc:corp', subject: `${A}:${OID}` });
+    expect((await w.roundTrip(loginOf(A))).done.status).to.eq(303);
   });
 });
