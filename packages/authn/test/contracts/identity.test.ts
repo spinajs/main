@@ -139,11 +139,16 @@ describe('identity store and account link contracts', () => {
   });
 
   describe('source shape (member names, modifiers, parameter names)', () => {
-    it('IdentityAddressVerifier, IdentityRegistrar, IdentityStore and PasswordCredentialStore', () => {
+    it('IdentityAddressVerifier, IdentityAddressChange, IdentityRegistrar, IdentityStore and PasswordCredentialStore', () => {
       const c = classMembers('identity.ts');
-      expect(Object.keys(c)).to.deep.eq(['IdentityAddressVerifier', 'IdentityRegistrar', 'IdentityStore', 'PasswordCredentialStore']);
+      expect(Object.keys(c)).to.deep.eq(['IdentityAddressVerifier', 'IdentityAddressChange', 'IdentityRegistrar', 'IdentityStore', 'PasswordCredentialStore']);
       expect(c.IdentityAddressVerifier.base).to.eq(null);
       expect(shape(c.IdentityAddressVerifier.members)).to.deep.eq([{ name: 'markVerified', modifiers: ['abstract'], optional: false, params: ['id', 'at', 'address'] }]);
+      expect(c.IdentityAddressChange.base).to.eq(null);
+      expect(shape(c.IdentityAddressChange.members)).to.deep.eq([
+        { name: 'pending', modifiers: ['abstract'], optional: false, params: ['id'] },
+        { name: 'confirm', modifiers: ['abstract'], optional: false, params: ['id', 'address', 'at'] },
+      ]);
       expect(c.IdentityRegistrar.base).to.eq(null);
       expect(shape(c.IdentityRegistrar.members)).to.deep.eq([{ name: 'register', modifiers: ['abstract'], optional: false, params: ['data', 'ctx'] }]);
       expect(c.IdentityStore.base).to.eq(null);
