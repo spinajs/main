@@ -1615,11 +1615,6 @@ export interface IJoinBuilder {
 }
 
 export interface IBuilder<T> extends PromiseLike<T> {
-  /** @deprecated since 4.0: use `attachMiddleware()`. */
-  middleware(middleware: IQueryMiddleware<T>): this;
-  /** @deprecated since 4.0: use `attachMiddleware()`. */
-  middleware(middleware: IQueryMiddleware): this;
-
   /** The middlewares attached to this builder, in attach order. */
   readonly Middlewares: readonly IQueryMiddleware[];
 
@@ -2078,9 +2073,6 @@ export interface IQueryMiddleware<T = unknown> {
    */
   onJoin?(join: IQueryJoin): void;
 }
-
-/** @deprecated since 4.0: use `IQueryMiddleware`, every hook of which is optional. */
-export type IBuilderMiddleware<T = unknown[]> = IQueryMiddleware<T>;
 
 /**
  * The DI token of registered query middlewares, and a base class for them. See `IQueryMiddleware`.
