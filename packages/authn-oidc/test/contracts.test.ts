@@ -36,8 +36,8 @@ const INDEX_VALUES = [
   'OIDC_SIGNING_ALGORITHMS', 'OidcAccountLinks', 'OidcBootstrapper', 'OidcDiscovery', 'OidcHttpClient', 'OidcJwks', 'OidcLogin', 'OidcLogoutExtension', 'OidcProvider', 'OidcProviders',
   'OidcStrategy', 'appPathOrNull', 'atHashOf', 'authorizationUrl', 'checkedRequestOrigin', 'clearFlowCookie', 'codeChallengeOf', 'decodeFlow', 'discoveryUrlOf', 'encodeFlow',
   'exchangeCode', 'fetchUserinfo', 'flowCookie', 'flowCookieName', 'flowIsLive', 'flowSecrets', 'hasRequiredClaims', 'mapClaims', 'newFlow', 'providerNamesOf',
-  'rawClaims', 'readClaim', 'registerOidcStrategies', 'requestOrigin', 'resolveEndpoints', 'resolveIssuer', 'sessionBindingOf', 'sha256hex',
-  'stateClaim', 'validateIdToken', 'buildOidcOptions', 'AUTHN_OIDC_RATE_LIMITS', 'AUTHN_OIDC_RATE_LIMITED_ROUTES', 'AUTHN_OIDC_SESSION_RATE_LIMITS', 'OidcRateLimit', 'OidcSessionRateLimit', 'OidcThrottledResponse', 'isNavigation', 'oidcFailure', 'oidcThrottled',
+  'rawClaims', 'readClaim', 'registerOidcStrategies', 'requestOrigin', 'resolveEndpoints', 'resolveIssuer', 'resolveIssuerTenant', 'sessionBindingOf', 'sha256hex',
+  'stateClaim', 'tidOf', 'validateIdToken', 'buildOidcOptions', 'AUTHN_OIDC_RATE_LIMITS', 'AUTHN_OIDC_RATE_LIMITED_ROUTES', 'AUTHN_OIDC_SESSION_RATE_LIMITS', 'OidcRateLimit', 'OidcSessionRateLimit', 'OidcThrottledResponse', 'isNavigation', 'oidcFailure', 'oidcThrottled',
 ].sort();
 
 const secret: OidcSecretRef = { secret: 'env://OIDC_CORP_SECRET' };
@@ -387,6 +387,7 @@ describe('authn-oidc contracts', () => {
           readonly scopes: readonly string[];
           readonly claims: OidcClaimsMapping;
           readonly tokenEndpointAuth: OidcTokenEndpointAuth;
+          readonly subjectScope?: 'tid';
         } & ({ readonly idToken: true; readonly issuer: string; readonly issuerAliases?: readonly string[]; readonly endpoints?: never } | { readonly idToken: false; readonly issuer?: never; readonly issuerAliases?: never; readonly endpoints: OidcEndpoints })
       >(true);
       const google: OidcPreset = { id: 'google', idToken: true, issuer: 'https://accounts.google.com', issuerAliases: ['accounts.google.com'], scopes: ['openid'], claims: { subject: 'sub', email: 'email', emailVerified: 'email_verified', name: 'name', groups: null }, tokenEndpointAuth: 'client_secret_basic' };

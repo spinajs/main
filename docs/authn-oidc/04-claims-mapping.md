@@ -7,7 +7,7 @@ The claims mapping turns the IdP's claims into the `OidcExternalSubject` that th
 1. `OidcProvider.complete()` has the validated ID token claims (none for plain OAuth2) and, when fetched, the userinfo claims.
 2. `rawClaims(idToken, userinfo)` merges them: the ID token's claims, then the userinfo claims the ID token lacks. The ID token wins a conflict.
 3. `hasRequiredClaims(raw, requiredClaims)` checks that each required claim is an own top-level member of the merged claims and equals the configured value (`===`). A miss fails the login.
-4. `mapClaims(provider, mapping, raw, sources)` reads each mapped member with `readClaim()` and builds the subject. A missing or unusable subject fails the login.
+4. `mapClaims(provider, mapping, raw, sources, subjectScope)` reads each mapped member with `readClaim()` and builds the subject. A missing or unusable subject fails the login. With `subjectScope: 'tid'` the subject is [scoped by tenant](#subject-scoped-by-tenant).
 
 ### Reading a claim, `readClaim(claims, path)`
 
@@ -41,11 +41,26 @@ interface OidcExternalSubject {
 }
 ```
 
+### Subject scoped by tenant
+
+A preset with `subjectScope: 'tid'` (the `entra` preset) stores `<tid>:<subject>`: the `tid` claim, a colon, then the mapped subject. Its IdP's subject is unique only within one directory tenant.
+
+- `tid` must be a lower-case GUID; a missing, upper-case or malformed `tid` fails the login.
+- The joined subject must fit 255 characters, the width of the stored subject; a longer one fails the login.
+- `tidOf(raw)` reads the tid: the `tid` claim when it is a lower-case GUID, else `null`.
+
+```ts sample
+import { tidOf } from '@spinajs/authn-oidc';
+
+console.log(tidOf({ tid: '72f988bf-86f1-41af-91ab-2d7cd011db47' })); // 72f988bf-86f1-41af-91ab-2d7cd011db47
+console.log(tidOf({ tid: '72F988BF-86F1-41AF-91AB-2D7CD011DB47' })); // null
+```
+
 ## Configuration
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `authn.oidc.providers.<name>.claims.subject` | string or string[] | `'sub'` (`github`: `'id'`) | a claim path; never `null` | The immutable subject. Its last segment may not be `email`, `upn`, `preferred_username`, `login` or `name`. |
+| `authn.oidc.providers.<name>.claims.subject` | string or string[] | `'sub'` (`entra`: `'oid'`, `github`: `'id'`) | a claim path; never `null` | The immutable subject. Its last segment may not be `email`, `upn`, `preferred_username`, `login` or `name`. |
 | `authn.oidc.providers.<name>.claims.email` | string, string[] or `null` | `'email'` | a claim path, or `null` for not mapped | The email. |
 | `authn.oidc.providers.<name>.claims.emailVerified` | string, string[] or `null` | `'email_verified'` (`entra`, `github`: `null`) | a claim path, or `null` | The verified flag of the email. |
 | `authn.oidc.providers.<name>.claims.name` | string, string[] or `null` | `'name'` | a claim path, or `null` | The display name. |
@@ -70,7 +85,7 @@ corp: {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Mapping functions | none; exported functions | `readClaim`, `rawClaims`, `mapClaims`, `hasRequiredClaims` | none | Not replaceable. To act on more claims, read `external.claims.raw` in an [`authn.login.identified` hook](07-login-hooks.md). |
+| Mapping functions | none; exported functions | `readClaim`, `rawClaims`, `mapClaims`, `tidOf`, `hasRequiredClaims` | none | Not replaceable. To act on more claims, read `external.claims.raw` in an [`authn.login.identified` hook](07-login-hooks.md). |
 
 ## Important behaviour
 

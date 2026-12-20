@@ -16,7 +16,7 @@ A preset fills in the issuer (or the fixed endpoints), the scopes, the claims ma
 | Preset | Extra keys | Issuer | Scopes | Mapping differences | Token endpoint auth |
 | --- | --- | --- | --- | --- | --- |
 | `google` | none | `https://accounts.google.com`; `iss` may also be `accounts.google.com` | `openid email profile` | `groups` not mapped | `client_secret_basic` |
-| `entra` | `tenant` (GUID, required) | `https://login.microsoftonline.com/<tenant>/v2.0` (tenant lower-cased) | `openid email profile` | `emailVerified` not mapped | `client_secret_basic` |
+| `entra` | `tenant` (GUID, required) | `https://login.microsoftonline.com/<tenant>/v2.0` (tenant lower-cased) | `openid email profile`; `profile` is required: it brings `oid` | subject `<tid>:<oid>`; `emailVerified` not mapped | `client_secret_basic` |
 | `keycloak` | `baseUrl`, `realm` (required) | `<baseUrl>/realms/<realm>` (trailing `/` of `baseUrl` removed) | `openid email profile` | none | `client_secret_basic` |
 | `auth0` | `domain` (required) | `https://<domain>/` | `openid email profile` | `groups` not mapped | `client_secret_basic` |
 | `okta` | `domain` (required), `authorizationServer` (default `'default'`) | `https://<domain>/oauth2/<authorizationServer>`; with `authorizationServer: null`, `https://<domain>` | `openid email profile` | none | `client_secret_basic` |
@@ -52,6 +52,8 @@ providers: {
 ## Important behaviour
 
 - **Entra: one tenant, by GUID.** A domain, `common`, `organizations` or `consumers` would not match the `iss` of the tenant's tokens. Multi-tenant Entra is not supported.
+- **Entra: subject is `<tid>:<oid>`.** `oid` identifies the user in the tenant and in Microsoft Graph. `sub` is pairwise per application. The tenant prefix keeps two directories' users apart. Boot refuses a scope list without `profile`.
+- **Entra, single tenant: the token's `tid` must be the configured tenant.** A token whose `iss` is right but whose `tid` names another directory is refused before any `OidcIssuerTenants` service is asked.
 - **Entra: email never verified.** Entra's `email` claim is mutable and unverified (nOAuth), so the preset maps no `emailVerified`. Matching by verified email never fires for Entra.
 - **GitHub: email never verified, userinfo always on.** The subject is the numeric `id` from userinfo, so `userinfo` takes only `true`. No GitHub login links by verified email.
 - **GitHub: no ID token checks.** It has no ID token, no nonce and no RFC 9207 `iss`; a callback that carries `iss` fails. Its identity comes from the userinfo answer over the access token.

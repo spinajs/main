@@ -2,7 +2,7 @@ import type { Log } from '@spinajs/log';
 import { InvalidOption } from '@spinajs/exceptions';
 
 import type { OidcAppPath, OidcAuthorizationParams, OidcClaimPath, OidcClaimsMapping, OidcEndpoints, OidcPresetId, OidcProviderConfig, OidcProviderSource, OidcSecretRef, OidcSigningAlgorithm, OidcStrategyName, OidcTokenEndpointAuth } from '../contracts.js';
-import { DEFAULT_CLAIMS, OIDC_PRESETS, resolveEndpoints, resolveIssuer } from '../presets.js';
+import { DEFAULT_CLAIMS, OIDC_PRESETS, resolveEndpoints, resolveIssuer, resolveIssuerTenant } from '../presets.js';
 import { checkedUrl, deepFreeze, isRelaxedEnv } from '../support.js';
 import { OIDC_APP_PATH_PATTERN } from './schema.js';
 
@@ -17,6 +17,8 @@ export interface OidcProviderOptions {
   /** null for plain OAuth2. */
   readonly issuer: string | null;
   readonly issuerAliases: readonly string[];
+  /** The directory tenant the issuer names (single-tenant Entra), lower case; the ID token's tid must equal it. null: no such rule. */
+  readonly issuerTenant: string | null;
   /** Fixed endpoints of plain OAuth2; null when discovery finds them. */
   readonly endpoints: OidcEndpoints | null;
   readonly clientId: string;
@@ -26,6 +28,8 @@ export interface OidcProviderOptions {
   readonly redirectUri: string | null;
   readonly scopes: readonly string[];
   readonly claims: OidcClaimsMapping;
+  /** 'tid': the subject is `<tid>:<claims.subject>` (OidcPreset.subjectScope). */
+  readonly subjectScope: 'tid' | null;
   readonly algorithms: readonly OidcSigningAlgorithm[];
   readonly clockSkewSeconds: number;
   /** 'auto': fetch when the provider has a userinfo endpoint. */
@@ -134,6 +138,8 @@ function buildProvider(name: string, provider: ConfiguredProvider, env: string |
 
   const configuredScopes = provider.scopes ?? preset?.scopes ?? ['openid', 'email', 'profile'];
   const scopes = idToken && !configuredScopes.includes('openid') ? ['openid', ...configuredScopes] : [...configuredScopes];
+  const subjectScope = preset?.subjectScope ?? null;
+  if (subjectScope === 'tid' && !scopes.includes('profile')) fail(`${at}.scopes must include profile: the subject reads oid, which Entra sends only with it`);
 
   // Floor (see buildOidcOptions): the strategy reads these switches as truthy, so only true may turn one on.
   const linking = { jit: provider.linking?.jit === true, byVerifiedEmail: provider.linking?.byVerifiedEmail === true };
@@ -154,6 +160,7 @@ function buildProvider(name: string, provider: ConfiguredProvider, env: string |
     idToken,
     issuer: idToken ? resolveIssuer(source) : null,
     issuerAliases: preset?.issuerAliases ? [...preset.issuerAliases] : [],
+    issuerTenant: idToken ? resolveIssuerTenant(source) : null,
     endpoints: idToken ? null : { ...resolveEndpoints(source) },
     clientId: provider.clientId,
     clientSecret: redacted(provider.clientSecret.secret),
@@ -161,6 +168,7 @@ function buildProvider(name: string, provider: ConfiguredProvider, env: string |
     redirectUri: provider.redirectUri ?? null,
     scopes,
     claims,
+    subjectScope,
     algorithms: [...provider.algorithms],
     clockSkewSeconds: skew,
     // The subject of a plain OAuth2 provider comes from userinfo, so it is always on.

@@ -10,6 +10,8 @@ import { isPlainObject } from '../support.js';
 export interface IdTokenRules {
   readonly issuer: string;
   readonly issuerAliases: readonly string[];
+  /** Single-tenant Entra: the token's tid must be this tenant, the one `issuer` names. */
+  readonly issuerTenant?: string | null;
   readonly clientId: string;
   /** A subset of OIDC_SIGNING_ALGORITHMS: never none, never HMAC. */
   readonly algorithms: readonly OidcSigningAlgorithm[];
@@ -73,6 +75,7 @@ export async function validateIdToken(token: string, jwks: OidcJwks, r: IdTokenR
   const c = claims;
 
   if (typeof c.iss !== 'string' || !(c.iss === r.issuer || r.issuerAliases.includes(c.iss))) refuse('iss');
+  if (typeof r.issuerTenant === 'string' && c.tid !== r.issuerTenant) refuse('tid');
 
   const aud = c.aud;
   const audiences = typeof aud === 'string' ? [aud] : Array.isArray(aud) ? aud : [];
