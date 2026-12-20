@@ -315,6 +315,33 @@ describe('erase with a failing required listener', function () {
     expect(told).to.deep.eq([]);
   });
 
+  it("refuses a report whose subject step holds another person's key, or no keys, and tells no one", async () => {
+    down = true;
+    const err: unknown = await eraseUser(42).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    if (!(err instanceof ErasureFailed)) throw new Error('expected ErasureFailed');
+    down = false;
+    told.length = 0;
+    // users:10: order 10 is a committed step whose keys hold '10', but it is not the subject's step.
+    for (const [subject, message] of [
+      ['users:43', /report of users:43 did not write the row 43/],
+      ['users:10', /report of users:10 did not write the row 10/],
+    ] as const) {
+      await expect(privacy().forgetAudit({ ...err.report, subject })).to.be.rejectedWith(PrivacyConfigError, message);
+    }
+    const own = err.report.steps.find((s) => s.model === 'User');
+    if (!own) throw new Error('no User step');
+    const split = { ...err.report, subject: 'users:43', steps: [...err.report.steps, { ...own, keys: ['43'], committed: false }] };
+    await expect(privacy().forgetAudit(split)).to.be.rejectedWith(PrivacyConfigError, /did not write the row 43/);
+    const keyless = { ...err.report, steps: err.report.steps.map((s) => (s.model === 'User' ? { ...s, keys: undefined } : s)) };
+    await expect(privacy().forgetAudit(keyless)).to.be.rejectedWith(PrivacyConfigError, /did not write the row 42/);
+    expect(told).to.deep.eq([]);
+    await privacy().forgetAudit(err.report);
+    expect(told.map((e) => e.type)).to.deep.eq(['erased']);
+  });
+
   it('refuses a report without a subject step, and one of an unknown subject type, and tells no one', async () => {
     down = false;
     told.length = 0;
@@ -354,6 +381,10 @@ describe('replay for a subject whose model keeps its row', function () {
     expect(told.map((e) => e.type)).to.deep.eq(['erased']);
     const partial = { ...audited.report, steps: [...audited.report.steps, { ...audited.report.steps[0], model: 'RemoteNote', table: 'remote_notes', committed: false }] };
     await expect(privacy().forgetAudit(partial)).to.be.rejectedWith(PrivacyConfigError, /rerun the erasure/);
+    // Nothing written: every step committed holds for no steps at all.
+    for (const steps of [[], [{ ...audited.report.steps[0], action: 'shared' as const, committed: false }]]) {
+      await expect(privacy().forgetAudit({ ...audited.report, steps })).to.be.rejectedWith(PrivacyConfigError, /rerun the erasure/);
+    }
 
     const driver = await sqlite();
     await driver.schema().raw("CREATE TRIGGER notes_locked BEFORE UPDATE ON customer_notes BEGIN SELECT RAISE(ABORT, 'notes locked'); END");

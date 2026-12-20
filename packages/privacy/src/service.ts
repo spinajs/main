@@ -50,6 +50,17 @@ function refuseOtherScope(report: ErasureReport): void {
 
 const committed = (report: ErasureReport): boolean => report.steps.some((s) => s.committed);
 
+/**
+ * The key of `report.subject` in its subject's written step: an edited or hand-written report may name one person and
+ * carry another's step. A subject model without personal columns writes no step of its own, so it has no key to hold.
+ */
+function subjectKeyed(registry: PersonalDataRegistry, report: ErasureReport): { readonly keyed: boolean; readonly id: string } {
+  const spec = registry.subject(report.subject.split(':')[0]);
+  const id = report.subject.slice(spec.type.length + 1);
+  if (registry.personal(spec.model) === undefined) return { keyed: true, id };
+  return { keyed: report.steps.some((s) => s.model === spec.id && (s.action === 'blank' || s.action === 'delete') && s.committed && s.keys?.includes(id) === true), id };
+}
+
 export function personalModelsOf(registry: PersonalDataRegistry): PersonalModels {
   return {
     subjects: new Set(registry.subjects().map((s) => s.id)),
@@ -124,8 +135,13 @@ export class DefaultPrivacyService extends PrivacyService {
     const { tenants, notVisited, ...global } = report;
     // The subject's step is in the global part: checked here, before any tenant part is replayed.
     if (global.dryRun) throw new PrivacyConfigError(`privacy: the report of ${report.subject} is a dry run; rerun the erasure without dryRun instead of replaying it`);
-    if (!subjectErased(await DI.resolve(PersonalDataRegistry), global)) {
+    const registry = await DI.resolve(PersonalDataRegistry);
+    if (!subjectErased(registry, global)) {
       throw new PrivacyConfigError(`privacy: the subject's step in the report of ${report.subject} did not commit, so the subject's rows still exist; rerun the erasure instead of replaying it`);
+    }
+    const { keyed, id } = subjectKeyed(registry, global);
+    if (!keyed) {
+      throw new PrivacyConfigError(`privacy: the subject's step in the report of ${report.subject} did not write the row ${id}; replay the report erase() returned for ${report.subject}, erased with the key as stored`);
     }
     if (tenants === undefined) return this.replay(report);
 
