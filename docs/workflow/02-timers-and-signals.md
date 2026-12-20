@@ -22,7 +22,7 @@ resolves `undefined` once the timeout passed. Names cannot contain `#` or `*`.
 | `reason` | When |
 | --- | --- |
 | `ended` | the instance has finished |
-| `duplicate` | the instance already has a signal with this `dedupKey` |
+| `duplicate` | the instance already has a signal with this `dedupKey`, also when the pending wait would refuse its signer now |
 | `forbidden` | the [permissioned wait](#permissioned-waits) that is pending refused the signer |
 
 A wait that loses a `Promise.race` stays pending and consumes later signals of its name. Do not race a wait whose name

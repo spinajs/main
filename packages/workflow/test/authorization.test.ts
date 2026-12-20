@@ -25,6 +25,15 @@ export class AuPlain extends WorkflowDefinition<null, string | null> {
   }
 }
 
+@Workflow('au-stages')
+export class AuStages extends WorkflowDefinition<null, string> {
+  public async run(ctx: WorkflowContext<null>): Promise<string> {
+    await ctx.waitForEvent('approved', { permission: 'stage:one' });
+    await ctx.waitForEvent('approved', { permission: 'stage:two' });
+    return 'done';
+  }
+}
+
 @Workflow('au-dated')
 export class AuDated extends WorkflowDefinition<null, string | null> {
   public async run(ctx: WorkflowContext<null>): Promise<string | null> {
@@ -161,6 +170,21 @@ describe('permissioned signals (D7)', () => {
     expect(TestSignalAuthorizer.calls).to.deep.equal([]);
     await r1.tick();
     expect((await eventsOf(id)).map((e) => e.State)).to.deep.equal(['rejected']);
+  });
+
+  it('a resend of a stored signal is a duplicate, also when the wait pending by then refuses its signer', async () => {
+    TestSignalAuthorizer.decide = (_principal, permission) => permission === 'stage:one';
+    const { id } = await service.start('au-stages', null);
+    await r1.tick();
+    expect(await service.signal(id, 'approved', 1, { principal: 'first', dedupKey: 'k' })).to.deep.equal({ accepted: true });
+    await r1.tick();
+    expect((await stepsOf(id)).map((s) => [s.Key, s.Status])).to.deep.equal([
+      ['wait:approved#1', 'succeeded'],
+      ['wait:approved#2', 'pending'],
+    ]);
+    expect(await service.signal(id, 'approved', 1, { principal: 'first', dedupKey: 'k' })).to.deep.equal({ accepted: false, reason: 'duplicate' });
+    expect(await service.signal(id, 'approved', 1, { principal: 'first', dedupKey: 'other' })).to.deep.equal({ accepted: false, reason: 'forbidden' });
+    expect((await eventsOf(id)).map((e) => [e.DedupKey, e.State])).to.deep.equal([['k', 'consumed']]);
   });
 
   it('an authorizer that fails at send time decides nothing: the signal is stored', async () => {

@@ -206,7 +206,11 @@ export class DefaultWorkflowService extends WorkflowService {
     // resolves the Orm and checks the alias; the transaction belongs to the caller's scope
     await workflowDriver();
     const driver = scopedWorkflowDriver();
-    if (await this.signerRefused(driver, instanceId, name, principal)) return { accepted: false, reason: 'forbidden' };
+    if (await this.signerRefused(driver, instanceId, name, principal)) {
+      // a resend stays harmless when the wait it was stored for is over and a later one of the name refuses its signer
+      const resent = opts.dedupKey !== undefined && (await WorkflowEventModel.where({ InstanceId: instanceId, DedupKey: opts.dedupKey }).onPrimary().first()) !== undefined;
+      return { accepted: false, reason: resent ? 'duplicate' : 'forbidden' };
+    }
     return driver.transaction(async (): Promise<SignalResult> => {
       const row = await this.lockedInstance(instanceId);
       if (!row) throw new WorkflowNotFound(instanceId);
@@ -227,7 +231,8 @@ export class DefaultWorkflowService extends WorkflowService {
           }),
         );
       } catch (err) {
-        if (opts.dedupKey !== undefined && (await WorkflowEventModel.where({ InstanceId: instanceId, DedupKey: opts.dedupKey }).onPrimary().first())) return { accepted: false, reason: 'duplicate' };
+        // a locking read: the snapshot of the caller's transaction can predate the commit of the signal that holds the key
+        if (opts.dedupKey !== undefined && (await WorkflowEventModel.where({ InstanceId: instanceId, DedupKey: opts.dedupKey }).forShare().first())) return { accepted: false, reason: 'duplicate' };
         throw err;
       }
       const wake = { Status: 'running' as const, WakeAt: null, WaitingFor: null, UpdatedAt: now };

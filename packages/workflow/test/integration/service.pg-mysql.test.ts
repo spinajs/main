@@ -5,7 +5,7 @@ import { scopedWorkflowDriver, SignalAuthorizer, Workflow, WorkflowDefinition, W
 import { TestSignalAuthorizer } from '../support/authorizer.js';
 import { engine } from '../support/engine.js';
 import { disposeTestEnv } from '../support/env.js';
-import { eventsOf, instance, pick, seedEvent, seedInstance, seedStep, stepsOf, T0 } from '../support/rows.js';
+import { deferred, eventsOf, instance, pick, seedEvent, seedInstance, seedStep, stepsOf, T0 } from '../support/rows.js';
 import { bootRealDb, REAL_DB_TARGETS } from './real-db.js';
 
 @Workflow('it-svc')
@@ -110,6 +110,38 @@ for (const target of REAL_DB_TARGETS) {
       };
       try {
         expect(await driver.transaction(() => service.signal('p', 'approved', 1, { principal: 'boss' }))).to.deep.equal({ accepted: true });
+      } finally {
+        TestSignalAuthorizer.reset();
+      }
+      expect((await eventsOf('p')).map((e) => e.State)).to.deep.equal(['pending']);
+    });
+
+    it("two callers' transactions that signal with one dedupKey: the second is a duplicate, not a unique violation", async () => {
+      await bootRealDb(target, { register: () => DI.register(TestSignalAuthorizer).as(SignalAuthorizer) });
+      const service = await DI.resolve(WorkflowService);
+      await service.start('it-permitted', null, { id: 'p' });
+      await (await engine()).tick();
+      const driver = scopedWorkflowDriver();
+      const firstStored = deferred();
+      const secondAsked = deferred();
+      let asked = 0;
+      TestSignalAuthorizer.decide = () => {
+        // the second transaction has read by now, so at REPEATABLE READ its snapshot predates the first one's commit
+        if (++asked === 2) secondAsked.resolve();
+        return true;
+      };
+      const signal = () => service.signal('p', 'approved', 1, { principal: 'boss', dedupKey: 'k' });
+      try {
+        const results = await Promise.all([
+          driver.transaction(async () => {
+            const result = await signal();
+            firstStored.resolve();
+            await secondAsked.promise;
+            return result;
+          }),
+          firstStored.promise.then(() => driver.transaction(signal)),
+        ]);
+        expect(results).to.deep.equal([{ accepted: true }, { accepted: false, reason: 'duplicate' }]);
       } finally {
         TestSignalAuthorizer.reset();
       }
