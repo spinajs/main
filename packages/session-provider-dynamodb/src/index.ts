@@ -3,9 +3,9 @@ import { DynamoDBClient, GetItemCommand, PutItemCommand, DeleteItemCommand, Upda
 import type { AttributeValue, DynamoDBClientConfig } from '@aws-sdk/client-dynamodb';
 import { DateTime } from 'luxon';
 
-import { SessionProvider, UserSession, encodeSessionData, decodeSessionData } from '@spinajs/authn-session';
+import { SessionProvider, UserSession, belongsTo, encodeSessionData, decodeSessionData, refFromKey } from '@spinajs/authn-session';
 import type { ISession } from '@spinajs/authn-session';
-import { parsePrincipalKey, principalKey } from '@spinajs/authn/contracts';
+import { principalKey } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { Injectable } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
@@ -22,15 +22,8 @@ interface IScanInput {
   ExpressionAttributeValues?: AttributeMap;
 }
 
-const sameRef = (a: IdentityRef | undefined, b: IdentityRef) => !!a && a.type === b.type && a.id === b.id;
-
-const belongsTo = (s: ISession, subject: IdentityRef, includeImpersonations?: boolean) => sameRef(s.Subject, subject) || (includeImpersonations === true && sameRef(s.Impersonator, subject));
-
-/** Inverse of principalKey; undefined for any text principalKey never writes, which a revocation's equality could not match. */
-const refOf = (key: unknown): IdentityRef | undefined => (typeof key === 'string' ? parsePrincipalKey(key) : undefined);
-
 function unreadableRevocationAttribute(item: AttributeMap): 'ImpersonatorId' | 'ExternalKey' | 'Tenant' | undefined {
-  if (item.ImpersonatorId !== undefined && !refOf(item.ImpersonatorId.S)?.id) {
+  if (item.ImpersonatorId !== undefined && !refFromKey(item.ImpersonatorId.S)?.id) {
     return 'ImpersonatorId';
   }
   if (item.ExternalKey !== undefined && typeof item.ExternalKey.S !== 'string') {
@@ -421,7 +414,7 @@ export class DynamoDbSessionProvider extends SessionProvider {
    * item cannot make a revokeAll throw.
    */
   protected toSession(item: AttributeMap, lenient = false): ISession | null {
-    const subject = refOf(item.Subject?.S);
+    const subject = refFromKey(item.Subject?.S);
     if (!subject?.id) {
       return null;
     }
@@ -441,7 +434,7 @@ export class DynamoDbSessionProvider extends SessionProvider {
     return new UserSession({
       SessionId: item.SessionId.S!,
       Subject: subject,
-      Impersonator: refOf(item.ImpersonatorId?.S),
+      Impersonator: refFromKey(item.ImpersonatorId?.S),
       State: item.State?.S === 'active' ? 'active' : 'pending',
       Creation: DateTime.fromISO(item.Creation?.S ?? ''),
       Expiration: this.expirationOf(item, subject),

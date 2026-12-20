@@ -18,7 +18,7 @@ The rules every store keeps (the issuer's guarantees depend on them):
 | `save(session)` | Upsert. Call `applyInitialExpiration()` only when `session.Expiration === undefined`; otherwise persist `Expiration` verbatim |
 | `touch(session)` | Update-only: when the stored row is gone or expired, write nothing and answer `false`. Otherwise call `applyRenewedExpiration()`, write `Expiration` and `Data`, and answer whether the expiration changed. A compare-and-set or conditional write closes the race with a parallel delete |
 | `delete(sessionId)` | One atomic operation; `true` only for the call that removed the row |
-| `deleteBySubject(subject, opts)` | Match `Subject` (and `Impersonator` with `includeImpersonations: true`) by `type` and `id`; skip the `except` key; answer the number of live rows deleted |
+| `deleteBySubject(subject, opts)` | Match with `belongsTo(session, subject, opts.includeImpersonations)`: `Subject` (and `Impersonator` with `includeImpersonations: true`) by `type` and `id`; skip the `except` key; answer the number of live rows deleted |
 | `listBySubject(subject, opts)` | The same matching; live rows only |
 | `deleteByExternalKey(externalKey)` | Delete every row whose `ExternalKey` equals it (back-channel logout); answer the number of live rows deleted. Persist `ExternalKey` in `save` and give it back in `restore` |
 | `deleteByTenant(tenant)` | Not abstract: the base class rejects with `NotSupported`, which stops `DefaultSessionIssuer.revokeTenant`. Override it to delete every row whose `Tenant` equals it and answer the number of live rows deleted. Reject a `tenant` that is not text with `InvalidArgument`: a `null` handed to a query builder selects every row bound to no tenant. Persist `Tenant` in `save` and give it back in `restore` |
@@ -47,6 +47,7 @@ authn: {
 | Session store | `SessionProvider`, singleton, selected by `authn.session.service` | `MemorySessionStore` | `DbSessionStore`, `RedisSessionStore`, `DynamoDbSessionProvider` | `@Injectable(SessionProvider)` on your class, imported before the issuer is first resolved; name it in config |
 | Row class | `UserSession`, `@NewInstance()` | `UserSession` | any object of the `ISession` shape | Build the rows `restore` returns with `new UserSession(partial)` |
 | Data codec | functions `encodeSessionData`, `decodeSessionData` | | | Use them as they are; see [Session data codec](06-session-data-codec.md) |
+| Owner matching | functions `belongsTo`, `refMatches`, `refFromKey` | | | Use them as they are, so every store revokes the same sessions. `belongsTo(session, subject, includeImpersonations?)` is the rule of `deleteBySubject` and `listBySubject`; `refMatches(a, b)` compares one ref and is `false` for a missing one; `refFromKey(key)` reads a ref stored as `principalKey` text and gives `undefined` for anything else |
 
 ### `SessionProvider`: custom implementation
 
@@ -56,7 +57,7 @@ A store over a key-value service. `KvClient` stands for your platform's client; 
 import { DateTime } from 'luxon';
 import { Autoinject, Injectable } from '@spinajs/di';
 import type { IdentityRef } from '@spinajs/authn/contracts';
-import { SessionProvider, UserSession, decodeSessionData, encodeSessionData } from '@spinajs/authn-session';
+import { SessionProvider, UserSession, belongsTo, decodeSessionData, encodeSessionData } from '@spinajs/authn-session';
 import type { ISession } from '@spinajs/authn-session';
 
 /** The client of your key-value service. */
@@ -82,7 +83,6 @@ interface StoredRow {
 }
 
 const PREFIX = 'session:';
-const same = (a: IdentityRef | undefined, b: IdentityRef) => !!a && a.type === b.type && a.id === b.id;
 
 @Injectable(SessionProvider)
 export class KvSessionStore extends SessionProvider {
@@ -131,7 +131,7 @@ export class KvSessionStore extends SessionProvider {
     for (const key of await this.Kv.keys(PREFIX)) {
       const raw = await this.Kv.get(key);
       const session = raw === null ? null : this.live(raw);
-      if (session && (same(session.Subject, subject) || (opts?.includeImpersonations === true && same(session.Impersonator, subject)))) {
+      if (session && belongsTo(session, subject, opts?.includeImpersonations)) {
         out.push(session);
       }
     }
