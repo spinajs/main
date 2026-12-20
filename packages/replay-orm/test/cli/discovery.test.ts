@@ -53,4 +53,12 @@ describe('replay-orm cli discovery', function () {
     if (!isCommandMap(commands)) throw new Error(`unexpected output: ${stdout}`);
     expect(Object.values(commands)).to.deep.equal(['replay']);
   });
+
+  // Under a manifest the Cli lists only the commands of the fragments `spinajs build` took, and it takes none without the field.
+  it('declares its manifest fragment, which lists replay', () => {
+    const pkg: unknown = JSON.parse(readFileSync(join(PKG_ROOT, 'package.json'), 'utf8'));
+    expect(pkg).to.have.nested.property('spinajs.manifest', 'lib/manifest.fragment.json');
+    const fragment: unknown = JSON.parse(readFileSync(join(PKG_ROOT, 'lib', 'manifest.fragment.json'), 'utf8'));
+    expect(fragment).to.have.nested.property('commands[0].name', 'replay');
+  });
 });
