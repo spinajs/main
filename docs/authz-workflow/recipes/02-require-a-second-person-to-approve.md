@@ -77,7 +77,7 @@ export async function requestPayout(payoutId: string, amount: number): Promise<s
 
 ## How it works
 
-- The wait checks `payout:approve` when it consumes a signal ([recipe 1](01-let-only-a-role-approve-a-step.md#how-it-works)). A signer without the permission is marked `rejected` and never reaches the workflow code.
+- The wait checks `payout:approve` when it consumes a signal ([recipe 1](01-let-only-a-role-approve-a-step.md#how-it-works)). The signal of a signer without the permission is refused or marked `rejected`, and never reaches the workflow code.
 - A signer with the permission is consumed and returned with its `principal`. The comparison with `requestedBy` runs in the workflow, so the requester's own approval is consumed and ignored.
 - Every `waitForEvent('decision')` in the loop gets its own journal key (`wait:decision#1`, `#2`, ...), so a replay hands each round the signal it consumed the first time ([Journal keys](../../workflow/01-steps-and-replay.md#journal-keys-and-fan-outs)).
 - `ctx.now()` returns the same value on every replay, so the deadline does not move when the instance wakes up again.

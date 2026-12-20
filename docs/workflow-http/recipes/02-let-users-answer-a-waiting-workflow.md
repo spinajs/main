@@ -79,13 +79,13 @@ import '@spinajs/authz-workflow';
 import '@spinajs/users/workflow';
 ```
 
-4. Send the answer from the UI. The body is optional and takes `payload` (any JSON) and `dedupKey`. A second signal with the same `dedupKey` answers `accepted: false` and is not stored.
+4. Send the answer from the UI. The body is optional and takes `payload` (any JSON) and `dedupKey`. A second signal with the same `dedupKey` answers `accepted: false` with `reason: "duplicate"` and is not stored. When the instance already waits, a caller without `expense:approve` gets 403.
 
 ```sh
 curl -i -X POST localhost:3000/workflow/instances/expense-EX-311/signals/decision \
   -H 'content-type: application/json' -b session.txt \
   -d '{ "payload": { "approved": true, "note": "within budget" }, "dedupKey": "EX-311-decision" }'
-# 202 { "accepted": true }
+# 202 { "accepted": true }, or 403 when the waiting step refuses the signer
 ```
 
 5. Check what is waiting. `GET /workflow/instances/:id` lists signals not yet consumed in `pendingEvents`, with their name and signer but never their payload:
@@ -112,8 +112,9 @@ sequenceDiagram
   C->>C: @Access workflow:signal
   C->>C: signalPrincipal() stamps user:id, refuses restricted credentials
   C->>S: signal(id, decision, payload, principal, dedupKey)
-  S-->>C: accepted true, instance woken
-  C-->>U: 202
+  S->>A: authorize, when the wait is pending
+  S-->>C: accepted true, instance woken, or forbidden
+  C-->>U: 202, or 403 when refused
   E->>E: run() replays to waitForEvent decision
   E->>A: authorize(user:id, expense:approve, expense EX-311)
   A-->>E: allow, the wait returns the signal
@@ -122,8 +123,8 @@ sequenceDiagram
 
 1. `@Access('workflow:signal')` checks the route. It does not know the workflow's own permission.
 2. `signalPrincipal()` turns the request's principal into `type:id` (`principalKey`). The stamp holds the identity only, so a credential with less authority than its identity is refused with 403: a scoped token (ceiling), a delegation, an impersonation, a share link, a principal with companions. `system`, `unattended` and `anonymous` principals are refused too.
-3. `WorkflowService.signal()` stores the signal. It answers `accepted: false` when the instance has ended or the `dedupKey` was used, 404 when the instance does not exist.
-4. The engine runs the wait. `AuthzSignalAuthorizer` checks the stamped principal for `expense:approve` on `expense:EX-311` at that moment, not when the signal was sent. A denied signal is marked `rejected`, and the wait keeps waiting for the next one.
+3. `WorkflowService.signal()` asks `AuthzSignalAuthorizer` first when the wait is already pending; a signer it refuses gets 403 and nothing is stored. Otherwise it stores the signal. It answers `accepted: false` with a `reason` when the instance has ended (`ended`) or the `dedupKey` was used (`duplicate`), 404 when the instance does not exist.
+4. The engine runs the wait. `AuthzSignalAuthorizer` checks the stamped principal for `expense:approve` on `expense:EX-311` again at that moment; this check is the one that counts. A denied signal is marked `rejected`, and the wait keeps waiting for the next one.
 
 Details: [Permissioned waits](../../workflow/02-timers-and-signals.md#permissioned-waits) and the [`@spinajs/authz-workflow` README](../../authz-workflow/README.md).
 
@@ -136,8 +137,8 @@ Details: [Permissioned waits](../../workflow/02-timers-and-signals.md#permission
 
 ## Pitfalls
 
-- **202 does not mean approved.** The route accepts any signal from a holder of `workflow:signal`; a caller without `expense:approve` gets 202 too, and the wait rejects the signal later. Ask before you show the button, for example with the [client access API](../../authz-http/07-client-access-api.md).
-- **No `@spinajs/authz-workflow`, no answer.** The default `DenyAllSignalAuthorizer` rejects every signal of a permissioned wait, so the instance waits until its timeout. Doctor `WF002` warns about it.
+- **202 does not mean approved.** A caller without `expense:approve` gets 403 only when the instance already waits. A signal sent earlier gets 202 and is rejected when the wait consumes it, and so is a signal whose signer loses the permission before that. Ask before you show the button, for example with the [client access API](../../authz-http/07-client-access-api.md).
+- **No `@spinajs/authz-workflow`, no answer.** The default `DenyAllSignalAuthorizer` refuses every signal of a permissioned wait, so callers get 403 and the instance waits until its timeout. Doctor `WF002` warns about it.
 - **An undeclared permission keeps signals pending.** A wait permission missing from `authz.permissions` makes the check throw, and a throwing authorizer decides nothing: the signal stays pending.
 - **API tokens restricted to a scope cannot sign.** A token with a ceiling, an impersonating admin or a share link gets 403 from this route, even with `workflow:signal`. Sign in as the user.
 - **Signal names cannot contain `#` or `*`**; the route answers 400.
