@@ -943,7 +943,7 @@ export class ModelBase<M = unknown> implements IModelBase {
   }
 
   /** The changed columns but the key and the version column: what update() writes. */
-  protected pendingColumns(): string[] {
+  private pendingColumns(): string[] {
     const lock = versionLock(this);
     const keyColumns = this.ModelDescriptor!.PrimaryKey ?? [];
     return this.changeSet()
