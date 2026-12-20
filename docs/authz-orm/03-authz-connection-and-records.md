@@ -88,6 +88,7 @@ Same migration, record `ScopeAttributeVersionRecord`. One row (`id` 1), seeded b
 | `readAncestors(refs)` | exported function | | | Reads the rows of each ref as resource, keyed by `resourceKey`, nearest first. One statement per resource type. |
 | `checkResourceConnections(orm)` | exported function, run by `AuthzOrmContributor` | | | Call it in a test to assert the connection rule. |
 | `scopeAttributeId(scopeType, scopeId, path)` | exported function | | | The `id` of a leaf row of `authz_scope_attribute`; pass `''` as `scopeId` for `$global`. |
+| `recordDriver(record)`, `requireTransaction(record, tx, where)`, `requireConnection(record, driver, where)`, `selectFrom(record)` | exported from `@spinajs/authz-orm/records`, which registers none of authz-orm's models, observers or middlewares | | | The driver, transaction or query of a record on the `authz` connection; the ORM's connection errors become the `AuthzConfigError` messages under [Important behaviour](#important-behaviour). The authz-rbac stores use them, and `@spinajs/authz-rbac` re-exports `recordDriver` and `requireTransaction`. |
 
 ### Register the database scope attribute store
 

@@ -19,7 +19,7 @@ export const PARAM_KINDS: Record<string, string> = {
   QueryField: 'QueryFieldRouteArgs', ParamField: 'ParamFieldRouteArgs', Query: 'FromQuery', Body: 'FromBody', Param: 'FromParams',
   Header: 'FromHeader', File: 'FromFile', Files: 'FromFile', CsvFile: 'FromCSV', JsonFile: 'FromJSONFile', Form: 'FromForm',
   FormField: 'FromFormField', Ip: 'IpRouteArgs', RequestId: 'RequestIdRouteArgs', UserAgent: 'UserAgentRouteArgs', Referer: 'RefererRouteArgs',
-  RawBody: 'RawBodyRouteArgs', FromXml: 'FromXmlRouteArgs', PKey: 'FromParams', Uuid: 'FromParams', Req: 'ArgAsRequest', Res: 'ArgAsResponse', Model: 'FromModel',
+  RawBody: 'RawBodyRouteArgs', FromXml: 'FromXmlRouteArgs', PKey: 'FromParams', Uuid: 'FromParams', Req: 'ArgAsRequest', Res: 'ArgAsResponse',
   FromModel: 'FromDbModel', AsModel: 'AsDbModel', Cookie: 'FromCookie', RequestStream: 'RequestStreamArg', ContentDigest: 'ContentDigestArg',
 };
 const ROUTE_METHODS: Record<string, RouteEntry['method']> = { Get: 'get', Post: 'post', Put: 'put', Patch: 'patch', Del: 'delete', Head: 'head' };
@@ -39,7 +39,7 @@ const HTTP = '@spinajs/http';
 const WIRE_FIRST_ARG = new Set(['Header', 'PKey', 'Uuid']);
 // `@PKey(type?)` / `@Uuid(type?)` register under the ParameterType given as their first argument.
 const TYPED_BY_FIRST_ARG = new Set(['PKey', 'Uuid']);
-const OPTIONS_ARG_INDEX: Record<string, number> = { Query: 1, Param: 1, Header: 2, FormField: 1, Body: 0, File: 0, Files: 0, Form: 0, JsonFile: 0, CsvFile: 0, FromXml: 0, Model: 0, FromModel: 0, AsModel: 0, RequestStream: 0, ContentDigest: 0 };
+const OPTIONS_ARG_INDEX: Record<string, number> = { Query: 1, Param: 1, Header: 2, FormField: 1, Body: 0, File: 0, Files: 0, Form: 0, JsonFile: 0, CsvFile: 0, FromXml: 0, FromModel: 0, AsModel: 0, RequestStream: 0, ContentDigest: 0 };
 
 function isRequired(p: ts.ParameterDeclaration, type: ts.Type): boolean {
   if (p.questionToken || p.initializer) return false;

@@ -151,7 +151,6 @@ const CLI_PROCESS = `
   const { readdirSync } = await import('node:fs');
   const { join } = await import('node:path');
   const { pathToFileURL } = await import('node:url');
-  DI.setESMModuleSupport();
   await import('@spinajs/orm-sqlite');
   const values = JSON.parse(process.env.N8A_CHECK_CONFIG_VALUES);
   class CliProcessConfiguration extends FrameworkConfiguration {

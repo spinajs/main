@@ -8,7 +8,7 @@ import { DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration, InvalidConfiguration } from '@spinajs/configuration';
 import { IOFail } from '@spinajs/exceptions';
-import { FsBootsrapper, fsService, getFs } from '@spinajs/fs';
+import { FsBootstrapper, fsService, getFs } from '@spinajs/fs';
 import { Templates } from '@spinajs/templates';
 import { MjmlRenderer } from '@spinajs/templates-mjml';
 import { EmailSenderSmtp } from '@spinajs/email-smtp-transport';
@@ -139,7 +139,7 @@ describe('EmailPasswordMailer MJML templates (MAIL-1, D14)', function () {
 
   before(async () => {
     DI.clearCache();
-    DI.resolve(FsBootsrapper).bootstrap();
+    DI.resolve(FsBootstrapper).bootstrap();
     DI.register(TemplatesConfiguration).as(Configuration);
     await DI.resolve(Configuration);
     await DI.resolve(fsService);

@@ -7,9 +7,6 @@ import { InternalLogger } from '@spinajs/internal-logger';
 import type { IConfigLike } from '@spinajs/configuration-common';
 import { InvalidConfiguration } from './exception.js';
 
-// pure helpers live in util-common ( browser-safe ); re-export for compat
-export { merge, mergeArrays, mergeConfig, mergeInto, mapObject, pickString, pickObjects, type ArrayMerge } from './util-common.js';
-
 /**
  * Hack to inform ts that jasmine var is declared to skip syntax error
  */
@@ -63,13 +60,6 @@ export function findBasePath(path: string): string | null {
   }
 
   return findBasePath(resolve(path, '..'));
-}
-
-export function filterDirs(dir: string) {
-  if (fs.existsSync(dir)) {
-    return true;
-  }
-  return false;
 }
 
 type SchemaIds = { $id?: string; $configurationModule: string };

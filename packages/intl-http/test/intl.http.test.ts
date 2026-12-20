@@ -22,7 +22,6 @@ describe('http & controller tests', function () {
   const middlewareSandbox = sinon.createSandbox();
 
   before(async () => {
-    DI.setESMModuleSupport();
     DI.register(TestConfiguration).as(Configuration);
 
     const bootstrappers = await DI.resolve(Array.ofType(Bootstrapper));

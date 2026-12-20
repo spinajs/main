@@ -19,7 +19,6 @@ const CLI_PROCESS = `
   const { Orm, MigrationTransactionMode, PendingMigrationsException } = await import('@spinajs/orm');
   const { migrateTestDatabase } = await import('@spinajs/orm/testing');
   const { SqliteOrmDriver } = await import('@spinajs/orm-sqlite');
-  DI.setESMModuleSupport();
   class CliProcessConfiguration extends FrameworkConfiguration {
     constructor() { super(); this.Env = 'development'; }
     loadSources() { this.Sources = []; }

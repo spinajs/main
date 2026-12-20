@@ -41,7 +41,6 @@ describe('PATCH /configuration/:slug needs configuration:manage to change Defaul
   );
 
   before(async () => {
-    DI.setESMModuleSupport();
     DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
     unregisterSource = registerHeaderSource();
     // Registered and listed in authz.models before the boot: the root service reads its models list once.

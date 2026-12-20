@@ -85,7 +85,6 @@ describe('Commands', function () {
 
   beforeEach(async () => {
     DI.clearCache();
-    DI.setESMModuleSupport();
     await createTestApp({ configuration: ConnectionConf, register: withManifest(ownListing, 'off'), bootstrap: false });
   });
 

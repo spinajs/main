@@ -10,7 +10,7 @@ The `mutex_*` helpers from `@spinajs/threading` need a backend, and nothing regi
 
 ## What you need
 
-- Packages: `@spinajs/orm-threading`, `@spinajs/threading`, `@spinajs/orm` and a driver (SQLite, MySQL or PostgreSQL read the database clock; other drivers fall back to the app clock).
+- Packages: `@spinajs/orm-threading`, `@spinajs/threading`, `@spinajs/orm` and a driver. The expiry uses the clock of the database (`driver.clock().epochMillis()`). A driver that does not implement it throws `NotSupported`.
 - A connection every instance reaches, set as `db.DefaultConnection`. See [Connections](../../orm/01-connections.md).
 - `Configuration` and `Orm` resolved before the first lock. In a SpinaJS app the bootstrap does this.
 
