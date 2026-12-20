@@ -2,7 +2,7 @@ import { l1Key, memo } from '../context.js';
 import { versionVector } from '../cache-key.js';
 import { thrownError } from '../vote.js';
 import { compileTable } from '../support/setup.js';
-import { logAt } from '../support/plumbing.js';
+import { logAt } from '../support/log.js';
 import { nextGeneration } from '../types.js';
 import type { Engine } from '../types.js';
 
