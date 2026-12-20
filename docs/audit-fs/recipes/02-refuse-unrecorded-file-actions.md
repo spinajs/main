@@ -64,6 +64,7 @@ export class AuditRestricted_2026_12_13_00_00_00 extends AuditTrailTableMigratio
 
 ```ts sample
 import { audit, AuditWriteFailed } from '@spinajs/audit';
+import { fsAuditSubject } from '@spinajs/audit-fs';
 import { Injectable } from '@spinajs/di';
 import { FileSystem, fs } from '@spinajs/fs';
 
@@ -84,7 +85,7 @@ export class ContractService {
   }
 
   public async refusedAttempts(path: string) {
-    const events = await audit().trail('restricted').of({ type: 'fs', id: `contracts:${path}` }, { order: 'desc', limit: 200 });
+    const events = await audit().trail('restricted').of(fsAuditSubject('contracts', path), { order: 'desc', limit: 200 });
     return events.filter((e) => e.outcome !== 'ok').map((e) => ({ at: e.at, actor: e.actor, action: e.action, outcome: e.outcome }));
   }
 }
@@ -126,7 +127,7 @@ See [Failure mode per trail](../01-file-actions.md#failure-mode-per-trail) and t
 - **Assuming a write did not happen.** A `write`, `rm` or `copy` whose event could not be stored has already been done when `AuditWriteFailed` arrives. Check the file before you retry a non-idempotent action.
 - **Expecting every refused attempt on record.** A `denied` or `failed` event that cannot be stored is dropped: the caller gets the action's own error, and the audit error is logged at `warn` through the `fs` logger.
 - **A pool of one connection.** On Postgres, MySQL and MSSQL the confirmed write takes its own connection, so it waits for a caller's open transaction when the pool has one. On sqlite and PGlite it joins an open transaction and rolls back with it. See [A confirmed write inside a transaction](../../audit/01-trails-and-guarantees.md#a-confirmed-write-inside-a-transaction).
-- **Hiding a personal path with `hash: ['data.path']`.** It hashes `data.path` only. The subject id `contracts:<path>` keeps the path readable, and masking paths cannot reach `subject`. Name sensitive files by an id (`2026/8812.pdf`), not by a person's name.
+- **Hashing the path without `audit.hashKey.secret`.** With `hash: ['data.path']` on the trail the subject then changes with every restart, and `of()` misses older events. Events stored before `data.path` was listed keep the path in clear. Where you can, name sensitive files by an id (`2026/8812.pdf`), not by a person's name. See [Personal paths](../01-file-actions.md#personal-paths).
 - **Every action on the provider is slower.** Each one waits for a database write. Keep the rejecting trail to the providers that need it.
 
 ## See also

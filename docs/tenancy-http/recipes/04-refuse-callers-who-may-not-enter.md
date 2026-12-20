@@ -99,7 +99,7 @@ Over HTTP, each refused case answers 404 with `{ status: 404, code: 'tenant.unav
 3. For a principal that came from a session, `TenantMiddleware` also checks the tenant the session is bound to (`principal.authn.tenant`). A session bound to another tenant, to all tenants or to none is refused as `'forbidden'`.
 4. `admit()` wraps every refusal, and a request that names no tenant, in `TenantRefused` with the status from `tenancy.http.unknownTenant`; the reason stays in `inner`. A registry or rule failure is not a refusal: it is thrown as itself and answered 500.
 
-Detail: [The refusal](../02-tenant-middleware.md#the-refusal) and [Sessions bound to a tenant](../02-tenant-middleware.md#sessions-bound-to-a-tenant).
+Detail: [The refusal](../02-tenant-middleware.md#the-refusal) and [Sessions and API tokens bound to a tenant](../02-tenant-middleware.md#sessions-and-api-tokens-bound-to-a-tenant).
 
 ## Variations
 
@@ -110,7 +110,7 @@ Detail: [The refusal](../02-tenant-middleware.md#the-refusal) and [Sessions boun
 ## Pitfalls
 
 - **No principal, no check.** Without `@spinajs/authz-http`, or with `authz.principals.anonymous.enabled: false`, an unauthenticated request carries no principal, and `admitTenant` admits it to every active tenant a host or path names. Install authz-http, or require authentication on those routes.
-- **Signing in outside the tenant.** A session issued on a `@NoTenant()` route (a login at `app.example.com`) is bound to no tenant and is refused on every tenant route. Sign users in on the tenant's host, or bind the session with a tenant switcher (see [Sessions bound to a tenant](../02-tenant-middleware.md#sessions-bound-to-a-tenant)).
+- **Signing in outside the tenant.** A session issued on a `@NoTenant()` route (a login at `app.example.com`) is bound to no tenant and is refused on every tenant route. Sign users in on the tenant's host, or bind the session with a tenant switcher (see [Sessions and API tokens bound to a tenant](../02-tenant-middleware.md#sessions-and-api-tokens-bound-to-a-tenant)).
 - **Telling the client why.** Do not throw your own error with the reason from `admit()`: a different answer for "not a member" than for "does not exist" tells a caller which tenants exist.
 - **Checking membership in the action.** A tenant read from a header or parameter in the action skips the admission. Read `requireTenant()`; the middleware has already checked it.
 - **Registering the subclass too late.** `DI.register(...).as(TenantMiddleware)` must run before the controllers resolve, or the routes keep the shipped middleware.

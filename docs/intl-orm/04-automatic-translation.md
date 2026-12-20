@@ -93,7 +93,7 @@ export function useTranslatableOnlyMiddleware(): void {
 ## Important behaviour
 
 - Every select of a model with a `@Translate` column or a relation gets `translate()`; a model with neither is skipped (step 3.5). For a model without `@Translate` columns, `translate()` adds no `intl_resources` query and only translates the populated relations.
-- Inserts, updates and deletes are never translated. Saving in a language is [`Translatable.update()`](01-translatable-models.md)'s job.
+- Inserts, updates and deletes are never translated. Saving in a language is the job of [`@Translatable()`](01-translatable-models.md#saving-update-save-and-archive).
 - `guessLanguage()` reads `DI.get(AsyncLocalStorage)`, which returns only an instance that something already resolved. `@spinajs/http` controllers resolve it; standalone code calls `DI.resolve(AsyncLocalStorage)` before `store.run()`.
 - On a runtime without `AsyncLocalStorage` (browser, Electron renderer), the store check is skipped and `guessLanguage()` returns `intl.defaultLocale`, so nothing is translated.
 - The middleware is resolved from the root container and applies to every connection.
@@ -124,12 +124,16 @@ await query;
 ### Export base-language product names during an English request
 
 ```ts sample
-import { Connection, Model, Primary } from '@spinajs/orm';
+import { Connection, Model, ModelBase, Primary } from '@spinajs/orm';
 import { Translatable, Translate } from '@spinajs/intl-orm';
+import type { TranslatableRow } from '@spinajs/intl-orm';
 
+export interface Product extends TranslatableRow {}
+
+@Translatable()
 @Connection('default')
 @Model('products')
-export class Product extends Translatable {
+export class Product extends ModelBase<Product> {
   @Primary()
   public Id: number;
 
@@ -152,12 +156,16 @@ export async function exportProductNames(): Promise<string[]> {
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { DI } from '@spinajs/di';
 import { IIntlAsyncStorage } from '@spinajs/intl';
-import { Connection, Model, Primary } from '@spinajs/orm';
+import { Connection, Model, ModelBase, Primary } from '@spinajs/orm';
 import { Translatable, Translate } from '@spinajs/intl-orm';
+import type { TranslatableRow } from '@spinajs/intl-orm';
 
+export interface Product extends TranslatableRow {}
+
+@Translatable()
 @Connection('default')
 @Model('products')
-export class Product extends Translatable {
+export class Product extends ModelBase<Product> {
   @Primary()
   public Id: number;
 

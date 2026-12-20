@@ -22,10 +22,12 @@ import type { AuthnContext, PrincipalRef } from '@spinajs/authn/contracts';
 import { EMAIL_CODE_PURPOSE } from '@spinajs/authn-local';
 import type { Principal } from '@spinajs/authz';
 import { SYSTEM, currentPrincipal } from '@spinajs/authz';
-import { USERS_TABLE, clearAddressVerifiedAt, usersDriver, usersMatchingLogin } from './identity/sql.js';
+import { clearAddressVerifiedAt, foldedLogin, usersMatchingLogin } from './identity/sql.js';
+import { NOTHING_PENDING, pendingEmailOf, restorePendingEmail, storePendingEmail, userWithMetadata } from './identity/pending-email.js';
+import { runAsSystem } from './system.js';
 import { hookCopy } from '@spinajs/authn/hooks';
 import { actorView, ownValues, runUserAction, userView } from './hooks.js';
-import type { UserDraft, UsersCreateData } from './hooks.js';
+import type { EmailChangeResult, UserDraft, UsersCreateData } from './hooks.js';
 
 /**
  * ===============================================
@@ -178,7 +180,7 @@ interface IEmailTemplateCfg {
  *   `PasswordMailer`'s, which sends at once (SR-09).
  * @param to - the address to mail, the user's own by default
  */
-export async function sendUserEmail(u: User, cfgTemplate: 'created' | 'confirm' | 'deactivated' | 'activated' | 'deleted' | 'unbanned' | 'banned' | 'passwordWillExpire' | 'passwordExpired' | 'emailChanged', model?: (u: User) => Promise<{ [key: string]: unknown }> | { [key: string]: unknown }, to: string = u.Email): Promise<User> {
+export async function sendUserEmail(u: User, cfgTemplate: 'created' | 'confirm' | 'deactivated' | 'activated' | 'deleted' | 'unbanned' | 'banned' | 'passwordWillExpire' | 'passwordExpired' | 'emailChanged' | 'emailChangeRequested', model?: (u: User) => Promise<{ [key: string]: unknown }> | { [key: string]: unknown }, to: string = u.Email): Promise<User> {
   const extra = model ? await model(u) : undefined;
   const connection = cfg<string>('users.email.connection', 'default');
 
@@ -213,7 +215,7 @@ export async function sendUserEmail(u: User, cfgTemplate: 'created' | 'confirm' 
  * Persists partial changes to a user record and emits a {@link UserChanged} event.
  *
  * A new `Email` is unproven: it clears `EmailVerifiedAt`, unless `data` sets it, and voids the verify, reset and invite
- * links and the email code mailed to the old address.
+ * links and the email code mailed to the old address. It also ends a pending {@link requestEmailChange}.
  *
  * @param u - user to update
  * @param data - optional partial user fields to merge into the existing record
@@ -238,9 +240,9 @@ function storedEmail(u: User): string {
   return typeof old === 'string' ? old : u.Email;
 }
 
-/** `patch` without the caller's `EmailVerifiedAt` when a hook set another `Email` than the one it proves. */
+/** `patch` without the caller's `EmailVerifiedAt` when a hook set another `Email` than the one it proves. Other case or spacing is the same address. */
 function withoutForeignMark(patch: Partial<User>, own: Partial<User> | undefined): Partial<User> {
-  const foreign = patch.Email !== own?.Email && patch.EmailVerifiedAt === own?.EmailVerifiedAt;
+  const foreign = foldedLogin(patch.Email ?? '') !== foldedLogin(own?.Email ?? '') && patch.EmailVerifiedAt === own?.EmailVerifiedAt;
   return foreign ? _.omit(patch, 'EmailVerifiedAt') : patch;
 }
 
@@ -252,6 +254,7 @@ async function saveMovedUser(u: User, patch?: Partial<User>): Promise<User> {
   await updateModel(u, proven ? patch : { ...patch, EmailVerifiedAt: null });
   if (!proven) await clearAddressVerifiedAt(u.Uuid);
   await voidMailedSecrets(u);
+  await storePendingEmail(u, null);
   await ev(new UserChanged(u));
   return u;
 }
@@ -272,6 +275,52 @@ export async function voidMailedSecrets(u: User): Promise<void> {
   for (const purpose of MAILED_SECRETS) {
     await secrets.issue(userRef(u.Uuid), purpose, 1);
   }
+}
+
+/**
+ * Keeps `email` as the account's pending address and has authn-local mail it a confirmation link; `Email` changes only when
+ * that link is redeemed (POST /auth/verify). Runs the `users.email.change` hooks.
+ *
+ * An address another account holds gets the same answer and no link, and its holder is told (SR-04). A throttled request
+ * keeps what was pending before.
+ *
+ * @param identifier - numeric id, uuid / email / login string, or an existing {@link User} instance
+ * @param email - the address to move to
+ * @param actor - who asks, as the action's hooks see it; SYSTEM by default
+ */
+export async function requestEmailChange(identifier: number | string | User, email: string, actor: Principal = SYSTEM): Promise<EmailChangeResult> {
+  const u = await getUser(identifier);
+  const address = checkEmail(email);
+  if (address === u.Email) {
+    throw new InvalidArgument('The address is already the email of the account', 'email');
+  }
+  const passwords = await passwordService();
+  if (!passwords.requestAddressChange) {
+    throw new InvalidOption('users: requestEmailChange() needs a PasswordService with requestAddressChange (register @spinajs/authn-local)');
+  }
+  const request = passwords.requestAddressChange.bind(passwords);
+
+  return runUserAction(
+    'users.email.change',
+    () => ({ user: userView(u), email: address, actor: actorView(actor) }),
+    async () => {
+      const row = await userWithMetadata(u.Uuid);
+      if (!row) throw new InvalidArgument('The account does not exist or is deleted', 'identifier');
+      const previous = pendingEmailOf(row);
+      const holder = (await runAsSystem('email-change', () => usersMatchingLogin(address))).find((x) => x.Id !== row.Id);
+
+      const stored = holder ? NOTHING_PENDING : address;
+      await storePendingEmail(row, stored);
+      const result = await request(userRef(row.Uuid), actionContext());
+      if (result.status === 'throttled') {
+        await restorePendingEmail(row, stored, previous);
+        return result;
+      }
+      if (holder) await passwords.notifyAccountExists?.(userRef(holder.Uuid), actionContext());
+      return { status: 'pending', email: address } as const;
+    },
+    { mutable: [], output: (r) => r },
+  );
 }
 
 /** Columns a `users.update` hook may not set: the row's identity and its password hash. */
@@ -509,10 +558,11 @@ async function deactivateNow(u: User): Promise<User> {
   // deliberately turned off. Dropped before IsActive is written: the redeem
   // activates only while the marker exists, so it cannot undo this write.
   await u.Metadata.delete(USER_COMMON_METADATA.USER_INVITE_PENDING);
+  await storePendingEmail(u, null);
 
   // Written even when the loaded row already reads false (the ORM skips a clean field): a redeem may have
   // activated the row since it was loaded.
-  await usersDriver().update().in(USERS_TABLE).update({ IsActive: false }).where('Uuid', u.Uuid);
+  await User.update({ IsActive: false }).where('Uuid', u.Uuid);
   u.IsActive = false;
   await ev(new UserChanged(u));
 
@@ -690,7 +740,7 @@ async function discardInsertedUser(u: User, UserModel: typeof User): Promise<voi
 async function passwordService(): Promise<PasswordService> {
   // authn-local, which users imports, registers LocalPasswordService; this only fires in a container that lost it.
   if (!DI.RootContainer.hasRegistered(PasswordService)) {
-    throw new InvalidOption('users: create() needs a PasswordService (register @spinajs/authn-local) to set or invite a password');
+    throw new InvalidOption('users: this action needs a PasswordService (register @spinajs/authn-local)');
   }
 
   return (await DI.resolve(PasswordService)) as PasswordService;
@@ -920,6 +970,7 @@ export async function deleteUser(identifier: number | string | User, actor: Prin
     'users.delete',
     () => ({ user: userView(u), actor: actorView(actor) }),
     async () => {
+      await storePendingEmail(u, null);
       await u.destroy();
 
       // The account may no longer act: end its sessions and tokens now rather
@@ -995,6 +1046,9 @@ export async function ban(identifier: number | string | User, reason?: string, d
         { key: USER_COMMON_METADATA.USER_BAN_IS_BANNED, value: true },
         { key: USER_COMMON_METADATA.USER_BAN_START_DATE, value: DateTime.now() },
       ]);
+
+      // Otherwise its link would work again after an unban.
+      await storePendingEmail(u, null);
 
       // As for a deletion: end the sessions and tokens now, not at expiry.
       await revokeUserSessions(u);

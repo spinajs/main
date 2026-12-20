@@ -75,10 +75,10 @@ fs: {
 | Method | S3 call | Behaviour |
 | --- | --- | --- |
 | `write(path, data, encoding?)` | `Upload` (multipart) | Stores `hash` (SHA-256) and `md5` metadata. A string `data` is stored as bytes in `encoding` (default `utf8`). |
-| `writeStream(path, options?)`, `writeStream(path, source, options?)` | `Upload` with a `PassThrough` body: one `PutObject` up to 5 MiB, a multipart upload above | Returns the `PassThrough`. `options.contentType` becomes `ContentType`, `options.metadata` becomes `Metadata` (stored as given; S3 lower-cases the keys; the 2 KB metadata limit applies), `options.exclusive` sends `IfNoneMatch: '*'`. The stream emits `close` once the object is stored, and `error` when the upload fails (`ResourceDuplicated` for a refused exclusive write, else `IOFail`), also after `finish`. A source-stream error is forwarded; a destroyed stream stores nothing. Computes no `hash` metadata. See [Write stream options](../fs/02-file-operations.md#write-stream-options). |
+| `writeStream(path, options?)`, `writeStream(path, source, options?)` | `Upload` with a `PassThrough` body: one `PutObject` up to 5 MiB, a multipart upload above | Returns the `PassThrough`. `options.contentType` becomes `ContentType`, `options.metadata` becomes `Metadata` (stored as given; S3 lower-cases the keys; the 2 KB metadata limit applies), `options.exclusive` sends `IfNoneMatch: '*'`. The stream emits `close` once the object is stored, and `error` when the upload fails (`ResourceDuplicated` for a refused exclusive write, else `IOFail`), also after `finish`. A source that fails or closes before its end fails the stream; a destroyed stream stores nothing. Computes no `hash` metadata. See [Write stream options](../fs/02-file-operations.md#write-stream-options). |
 | `upload(srcPath, destPath?)` | `Upload` | `srcPath` must be an **absolute** local path. `destPath` defaults to `basename(srcPath)`. Sets `ContentType` to the detected `MimeType`. Stores file info and hashes; see [Object metadata](03-object-metadata.md). |
 | `read(path, encoding?)` | `GetObject` | Downloads to `fs-temp-s3`, reads, deletes the local copy. |
-| `readStream(path, encoding?)` | `GetObject` | Returns the response body. With `encoding`, pipes it through `iconv-lite` `decodeStream`. |
+| `readStream(path, encoding?)` | `GetObject` | Returns the response body. With `encoding`, returns it decoded by `iconv-lite`. A body that breaks off is an `error` event of the returned stream; destroying the returned stream closes the body. |
 | `download(path)` | `GetObject` | Writes to a `fs-temp-s3` temp path with the same extension and returns that local path. The caller deletes it. |
 | `append(path, data, encoding?)` | `GetObject` + `Upload` | Downloads, appends locally, uploads the whole file again. |
 | `exists(path)` | `HeadObject` | `false` on a `NotFound` error; any other error is rethrown. |
@@ -110,7 +110,7 @@ fs: {
 - **`stat()` has no creation or access time.** `CreationTime` and `AccessTime` are `undefined`.
 - **`stat().Version` is the ETag.** For multipart uploads it is not the content MD5; compare it only for equality.
 - **Exclusive writes are conditional writes.** `upload(src, dest, { exclusive: true })` and `writeStream(path, { exclusive: true })` send `IfNoneMatch: '*'` after every middleware's check. The 412 that S3 returns for an existing key, or the 409 for a concurrent conditional write that won, becomes `ResourceDuplicated`, and a refused multipart upload is aborted. The guarantee is only as strong as the backend: AWS S3 enforces it, a store without conditional writes overwrites, and LocalStack 3.8.1 lets two concurrent exclusive multipart writes of one key both succeed.
-- **Errors are AWS SDK errors.** A missing key on `read`, `stat` or `getMetadata` rejects with the SDK's `NotFound` or `NoSuchKey` error, not with an `@spinajs/exceptions` type.
+- **Errors are AWS SDK errors.** A missing key on `read`, `stat` or `getMetadata` rejects with the SDK's `NotFound` or `NoSuchKey` error, not with an `@spinajs/exceptions` type. A download that breaks off after S3 answered rejects with `IOFail`, the original error in `inner`.
 
 ## Best practices
 
