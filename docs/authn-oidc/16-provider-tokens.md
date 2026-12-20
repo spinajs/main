@@ -119,7 +119,8 @@ export class GroupSyncHook extends ActionHook<'authn.login.identified'> {
 
 The hook registers itself when the app imports `@spinajs/authn-oidc` or its controllers. `OidcLogin.callback` still saves the set after the login when no hook ran, so a service without a hooks runner keeps it too, without this ordering.
 
-## Important behaviour
+The hook finds the providers only in the container that resolved `OidcProviders`. When the hooks runner resolves in the root container and OIDC lives in a child container, the hook stores nothing, and `OidcLogin` stores the set after the login result: a later `after` hook of `authn.login.identified` does not see it yet.
+
 ## Important behaviour
 
 - **An admin consent proof asks for and captures nothing of `access`.** Leg 2 of an admin consent (`mode: 'admin-consent-proof'`) only proves an administrator's role. It asks for `openid profile` alone, ignores `extraScopes` and `consent`, and `complete()` leaves `capture.tokens` unset: those tokens are the administrator's, not the app user's.
@@ -129,7 +130,7 @@ The hook registers itself when the app imports `@spinajs/authn-oidc` or its cont
 - **GitHub's `scope` is comma-separated.** GitHub answers `repo,gist` where RFC 6749 uses spaces, so a GitHub capture carries one `scope` entry, `'repo,gist'`. A comma is allowed inside a scope token, so the answer is not split on commas.
 - **Google issues a refresh token on the first consent only.** A later login answers none, so ask with `consent: true` when you need a new one. A login without a refresh token keeps the stored one when the row belongs to the same subject and is not revoked.
 - **One row per identity and provider.** A second account of the same provider linked to the same identity replaces the first account's tokens when it signs in. Provider API calls then go to the account that signed in last.
-- **Scopes as granted.** The row keeps the `scope` the provider answered, split into scope tokens: GitHub's `repo,gist` stays one entry. Entra answers full resource URIs, often lower-cased, and leaves `offline_access` out; `missingScopes(preset, wanted, granted)` compares them after `normaliseScopes`. A provider that answers no `scope` gets the scopes the flow asked for, plus those of the stored row of the same subject.
+- **Scopes as granted.** The row keeps the `scope` the provider answered, split into scope tokens: GitHub's `repo,gist` stays one entry. Entra answers full resource URIs, often lower-cased, and leaves `offline_access` out; `missingScopes(preset, wanted, granted)` compares them after `normaliseScopes`. A provider that answers no `scope` gets the scopes the flow asked for. The scopes of the stored row are added only when its refresh token is carried over (no new refresh token, same subject), so a row never claims more than its refresh token was issued for.
 - **A store failure does not fail the flow.** The login, link or re-authentication succeeds, and the log says the tokens could not be stored, naming the provider and the error class only.
 - **An audit event a blocking listener refuses removes the set again.** A set without its `provider-token.store` record is not kept, and the log says so.
 - **Boot fails without a store.** A provider with an `access` block and no registered `ProviderTokenStore` fails `OidcProviders` at boot with `InvalidOption` naming `authn.oidc.providers.<name>.access`. Register `DbProviderTokenStore` of `@spinajs/authn-orm`.

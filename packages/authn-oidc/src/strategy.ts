@@ -98,8 +98,9 @@ export class OidcStrategy extends AuthenticationStrategy {
     let external: OidcExternalSubject;
     try {
       external = await this.deps.provider.complete(input.flow, input.query, ctx.now, input.capture);
-      if (!(await this.admitsTenant(external))) return FAILED;
+      // Before the tenant check: a refused login must not leave the set on the copy the authn.login after hooks receive.
       this.adoptCapture(input);
+      if (!(await this.admitsTenant(external))) return FAILED;
     } catch {
       return FAILED;
     }

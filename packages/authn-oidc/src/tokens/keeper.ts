@@ -32,14 +32,14 @@ export class ProviderTokenKeeper {
   public async keep(identity: IdentityRef, provider: OidcProvider, capture: OidcTokenCapture, ctx: AuthnContext, grant: ProviderTokenGrant, asked: readonly string[] = provider.options.scopes): Promise<boolean> {
     const captured = capture.tokens;
     if (!captured || provider.options.access === null) return false;
+    // Taken before the first await: a hook the runner abandons on timeout must not leave the set for OidcLogin's fallback.
+    delete capture.tokens;
     let scopes: readonly string[] | null;
     try {
       scopes = await this.save(identity, provider.name, captured, ctx, asked);
     } catch (err) {
       this.d.log?.warn({ provider: provider.name, errorName: errorName(err) }, 'authn-oidc: the ${provider} tokens could not be stored: ${errorName}');
       return false;
-    } finally {
-      delete capture.tokens;
     }
     return scopes !== null && (await this.audited(identity, provider.name, ctx, grant, scopes));
   }
@@ -54,8 +54,10 @@ export class ProviderTokenKeeper {
     const prev = await this.d.store.get(identity, provider);
     const sameSubject = prev !== null && prev.subject === subject && prev.revokedAt === null;
     // Google answers a refresh token only on the first grant (and after prompt=consent).
-    const refreshToken = set.refreshToken ?? (sameSubject ? prev.refreshToken : null);
-    const scopes = scopeTokens(set.scope ?? [...(sameSubject ? prev.scopes : []), ...asked]);
+    const carriedOver = set.refreshToken === undefined && sameSubject;
+    const refreshToken = set.refreshToken ?? (carriedOver ? prev.refreshToken : null);
+    // D-FL2-5: the row never claims more than its refresh token was issued for, so earlier scopes count only with the earlier token.
+    const scopes = scopeTokens(set.scope ?? (carriedOver ? [...prev.scopes, ...asked] : asked));
     await this.d.store.save({
       identity,
       provider,

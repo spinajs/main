@@ -110,6 +110,26 @@ describe('authn-oidc: keeping provider tokens', function () {
     expect(await run({ status: 'success', identity, facts: { method: 'oidc', strategy: 'oidc:corp', assurance: 'aal1', mfa: [] } })).to.eq(1);
   });
 
+  it("a login keeps only the held set of its own subject, never another login's", async () => {
+    const store = new MemoryProviderTokenStore();
+    const w = await world({ provider: ACCESS });
+    const ctx = w.request({}).ctx;
+    const keeper = new ProviderTokenKeeper({ store, audit: AuthnAudit.over([]), identities: KNOWN });
+    const alice: IdentityRef = { type: 'user', id: 'alice' };
+    const a = { tokens: new CapturedTokenSet({ accessToken: 'at-a', refreshToken: 'rt-a' }, 'sub-a') };
+    const b = { tokens: new CapturedTokenSet({ accessToken: 'at-b', refreshToken: 'rt-b' }, 'sub-b') };
+    const releases = [keeper.hold('corp', a), keeper.hold('corp', b)];
+    const input: AuthnLoginIdentifiedInput = { identity: alice, strategy: 'oidc:corp', method: 'oidc', external: { provider: 'oidc:corp', subject: 'sub-a' }, attributes: {}, ctx };
+    const output: AuthenticationResult = { status: 'success', identity: alice, facts: { method: 'oidc', strategy: 'oidc:corp', assurance: 'aal1', mfa: [] } };
+    await new ProviderTokenLoginHook(keeper, new Map([['corp', w.provider]])).after({ action: 'authn.login.identified', input, output, bag: new Map(), depth: 0 });
+    releases.forEach((release) => release());
+    expect(store.rows.size).to.eq(1);
+    const rec = await store.get(alice, 'corp');
+    expect(rec?.subject).to.eq('sub-a');
+    expect(rec?.accessToken).to.eq('at-a');
+    expect(b.tokens?.subject).to.eq('sub-b');
+  });
+
   it('a provider without access stores nothing', async () => {
     const store = new MemoryProviderTokenStore();
     const w = await world({ provider: { linking: { jit: true } }, linking: JIT, tokens: store });
@@ -129,6 +149,32 @@ describe('authn-oidc: keeping provider tokens', function () {
     const after = (await store.get(identity, 'corp'))!;
     expect(after.refreshToken).to.eq(first);
     expect(after.scopes).to.have.members(['openid', 'email', 'profile', 'Files.ReadWrite', 'offline_access']);
+  });
+
+  describe('a set without a scope answer (D-FL2-5)', () => {
+    const alice: IdentityRef = { type: 'user', id: 'alice' };
+    const asked = ['openid', 'Files.ReadWrite'];
+
+    async function keptAfterEarlierRow(set: { accessToken: string; refreshToken?: string }) {
+      const store = new MemoryProviderTokenStore();
+      const w = await world({ provider: ACCESS });
+      await store.save({ identity: alice, provider: 'corp', subject: 'sub-1', accessToken: 'at-0', accessTokenExpiresAt: null, refreshToken: 'rt-0', scopes: ['Mail.Send'] });
+      const keeper = new ProviderTokenKeeper({ store, audit: AuthnAudit.over([]), identities: KNOWN });
+      expect(await keeper.keep(alice, w.provider, { tokens: new CapturedTokenSet(set, 'sub-1') }, w.request({}).ctx, 'login', asked)).to.eq(true);
+      return (await store.get(alice, 'corp'))!;
+    }
+
+    it('keeps the earlier scopes when it carries the earlier refresh token over', async () => {
+      const rec = await keptAfterEarlierRow({ accessToken: 'at-1' });
+      expect(rec.refreshToken).to.eq('rt-0');
+      expect(rec.scopes).to.have.members(['Mail.Send', ...asked]);
+    });
+
+    it('records the asked scopes only when it brings a new refresh token', async () => {
+      const rec = await keptAfterEarlierRow({ accessToken: 'at-1', refreshToken: 'rt-1' });
+      expect(rec.refreshToken).to.eq('rt-1');
+      expect(rec.scopes).to.deep.eq(asked);
+    });
   });
 
   it("an mfa_required login keeps the set under the pending session's identity", async () => {
@@ -166,16 +212,39 @@ describe('authn-oidc: keeping provider tokens', function () {
 
   it('a store failure does not fail the login and logs no token', async () => {
     const store = new MemoryProviderTokenStore();
-    store.save = async () => {
+    const tokens: string[] = [];
+    store.save = async (r) => {
+      tokens.push(...[r.accessToken, r.refreshToken].filter((t) => t !== null));
       throw new Error('db down');
     };
     const w = await world({ provider: ACCESS, linking: JIT, tokens: store });
     w.idp.grantScope = 'openid Files.ReadWrite';
     const { done } = await w.roundTrip({ claims: { sub: 'user-1' } });
     expect(done.status).to.eq(303);
-    expect(w.logged.join('\n')).to.contain('could not be stored');
-    expect(w.logged.join('\n')).not.to.contain('db down');
+    const logged = w.logged.join('\n');
+    expect(logged).to.contain('could not be stored');
+    expect(logged).not.to.contain('db down');
+    expect(tokens).to.have.length(2);
+    for (const token of tokens) expect(logged).not.to.contain(token);
     expect(w.events.ofType('provider-token.store')).to.have.length(0);
+  });
+
+  it('a keeping hook the runner abandons on timeout stores the set once', async () => {
+    const store = new MemoryProviderTokenStore();
+    let saves = 0;
+    const save = store.save.bind(store);
+    store.save = async (r) => {
+      saves++;
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      return save(r);
+    };
+    const w = await world({ provider: ACCESS, linking: JIT, tokens: store, hookTimeoutMs: 100 });
+    w.idp.grantScope = 'openid Files.ReadWrite';
+    const { done } = await w.roundTrip({ claims: { sub: 'user-1' } });
+    expect(done.status).to.eq(303);
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(saves).to.eq(1);
+    expect(w.events.ofType('provider-token.store')).to.have.length(1);
   });
 
   it('a token set whose audit event a blocking listener refuses is not kept, and the log says why', async () => {
@@ -243,6 +312,29 @@ describe('authn-oidc: keeping provider tokens', function () {
     expect(done.status).to.eq(303);
     expect((await store.get(alice, 'corp'))?.subject).to.eq('kc-1');
     expect(w.events.ofType('provider-token.store').map((e) => e.data?.grant)).to.deep.eq(['reauth']);
+  });
+
+  it('a re-authentication whose session cannot be read back keeps nothing, and the log names only the error class', async () => {
+    const store = new MemoryProviderTokenStore();
+    const w = await world({ provider: ACCESS, tokens: store });
+    const alice = w.identities.add({ login: 'alice@example.test' });
+    await w.links.link(alice, { provider: 'oidc:corp', subject: 'kc-1' });
+    const session = await sessionOf(w, alice, 400);
+    w.idp.grantScope = 'openid Files.ReadWrite';
+    const begun = await w.login.beginReauth('corp', { ...w.request(), session });
+    const query = w.idp.authorize(begun.location!, { claims: { sub: 'kc-1' } });
+    const reissue = w.sessions.reissue.bind(w.sessions);
+    w.sessions.reissue = async (from, opts) => {
+      const next = await reissue(from, opts);
+      w.sessions.restore = async () => {
+        throw new Error('session db down');
+      };
+      return next;
+    };
+    const done = await w.login.callback('corp', { ...w.request(query, { [FLOW]: w.flowOf(begun) }), session });
+    expect(done.status).to.eq(303);
+    expect(store.rows.size).to.eq(0);
+    expect(w.logged.join('\n')).to.contain('the session could not be read').and.not.to.contain('session db down');
   });
 
   it('keeps the scopes Entra answers as granted, and missingScopes reads them', async () => {

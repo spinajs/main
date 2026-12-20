@@ -19,6 +19,8 @@ import { OidcLogin } from '../src/login.js';
 import type { OidcAnswer } from '../src/login.js';
 import '../src/tokens/login-hook.js';
 import { FAKE_CLIENT_ID, FAKE_CLIENT_SECRET, FAKE_ISSUER, FakeIdp } from './support/fake-idp.js';
+import type { FakeLogin } from './support/fake-idp.js';
+import { B, OID, ORGS, issuerOf, orgIdp } from './support/entra-orgs.js';
 
 const ORIGIN = 'https://app.example.test';
 const STRATEGY = 'oidc:corp';
@@ -47,8 +49,8 @@ function bind(child: IContainer, base: Class<unknown>, name: string, value: unkn
   child.register(factory).as(base);
 }
 
-async function container(o: { store?: MemoryProviderTokenStore; hooks?: readonly ActionHook[] }) {
-  const idp = await FakeIdp.withSharedKeys();
+async function container(o: { store?: MemoryProviderTokenStore; hooks?: readonly ActionHook[]; idp?: FakeIdp; provider?: Record<string, unknown> }) {
+  const idp = o.idp ?? (await FakeIdp.withSharedKeys());
   const identities = new FakeIdentityStore();
   const links = new MemoryLinkStore();
   const sessions = new MemorySessionIssuer();
@@ -60,7 +62,7 @@ async function container(o: { store?: MemoryProviderTokenStore; hooks?: readonly
         strategies: [{ name: STRATEGY, service: STRATEGY }],
         throttle: { service: 'MemoryAuthnThrottle' },
         linking: { jit: false, byVerifiedEmail: false },
-        oidc: { providers: { corp: { issuer: FAKE_ISSUER, clientId: FAKE_CLIENT_ID, clientSecret: { secret: FAKE_CLIENT_SECRET }, access: { scopes: ['Files.ReadWrite'] } } } },
+        oidc: { providers: { corp: { ...(o.provider ?? { issuer: FAKE_ISSUER }), clientId: FAKE_CLIENT_ID, clientSecret: { secret: FAKE_CLIENT_SECRET }, access: { scopes: ['Files.ReadWrite'] } } } },
       },
     }),
   ).as(Configuration);
@@ -92,7 +94,8 @@ describe('authn-oidc: provider tokens under the core service', function () {
   it('refuses to boot a provider with access when no ProviderTokenStore is registered', async () => {
     const c = await container({});
     opened.push(c.child);
-    // Importing @spinajs/authn-orm (another suite does) registers DbProviderTokenStore in the root container.
+    // Importing @spinajs/authn-orm (another suite does) registers DbProviderTokenStore in the root container, and a child
+    // container cannot hide a parent's registration.
     const rootStores = DI.RootContainer.getRegisteredTypes(ProviderTokenStore, false) ?? [];
     rootStores.forEach((t) => DI.unregister(ProviderTokenStore, t));
     let error: unknown;
@@ -104,11 +107,12 @@ describe('authn-oidc: provider tokens under the core service', function () {
       rootStores.forEach((t) => DI.register(t).as(ProviderTokenStore));
     }
     expect(error).to.be.instanceOf(InvalidOption);
-    expect((error as Error).message).to.contain('authn.oidc.providers.corp.access');
+    if (!(error instanceof InvalidOption)) return;
+    expect(error.message).to.contain('authn.oidc.providers.corp.access');
   });
 
   /** An OIDC login of `sub` through OidcLogin.callback, as the callback route runs it, with the keeper OidcProviders built. */
-  async function callback(c: Awaited<ReturnType<typeof container>>, sub: string): Promise<OidcAnswer> {
+  async function callback(c: Awaited<ReturnType<typeof container>>, sub: string, claims: FakeLogin['claims'] = {}): Promise<OidcAnswer> {
     const providers = await c.child.resolve(OidcProviders);
     expect(providers.tokenKeeper).to.not.eq(null);
     const login = new OidcLogin({
@@ -123,7 +127,7 @@ describe('authn-oidc: provider tokens under the core service', function () {
     });
     const ctx = () => ({ now: new Date(), purpose: 'login' as const, ip: '192.0.2.10' });
     const begun = await login.begin('corp', { origin: ORIGIN, cookies: {}, query: {}, navigation: false, ctx: ctx() });
-    const query = c.idp.authorize(begun.location!, { claims: { sub } });
+    const query = c.idp.authorize(begun.location!, { claims: { sub, ...claims } });
     return login.callback('corp', { origin: ORIGIN, cookies: { 'spinajs-oidc': begun.cookies[0].Value }, query, navigation: false, ctx: ctx() });
   }
 
@@ -162,4 +166,47 @@ describe('authn-oidc: provider tokens under the core service', function () {
     expect(seen).to.have.length(1);
     expect(seen[0]).to.be.a('string');
   });
+
+  it('with an authn.login hook too, the set is stored before the app after hooks run', async () => {
+    const store = new MemoryProviderTokenStore();
+    const seen: (string | null)[] = [];
+    class GroupsHook extends ActionHook<'authn.login.identified'> {
+      public readonly actions: readonly ActionPattern[] = ['authn.login.identified'];
+      public async after(ctx: AfterContext<'authn.login.identified'>): Promise<void> {
+        seen.push((await store.get(ctx.input.identity, 'corp'))?.accessToken ?? null);
+      }
+    }
+    const c = await container({ store, hooks: [new RecordingActionHook(['authn.login']), new GroupsHook()] });
+    await aliceIn(c);
+    expect((await callback(c, 'kc-1')).status).to.eq(303);
+    expect(seen).to.have.length(1);
+    expect(seen[0]).to.be.a('string');
+  });
+
+  it('a login the tenant check refuses leaves no set on the copy the authn.login after hooks get, and stores nothing', async () => {
+    const store = new MemoryProviderTokenStore();
+    const captures: unknown[] = [];
+    class LoginHook extends ActionHook<'authn.login'> {
+      public readonly actions: readonly ActionPattern[] = ['authn.login'];
+      public async after(ctx: AfterContext<'authn.login'>): Promise<void> {
+        captures.push(captureOf(ctx.input.credentials));
+      }
+    }
+    const c = await container({ store, hooks: [new LoginHook()], idp: await orgIdp(), provider: ORGS });
+    opened.push(c.child);
+    c.idp.grantScope = 'openid profile Files.ReadWrite';
+    expect((await callback(c, 'pairwise-1', { oid: OID, tid: B, iss: issuerOf(B) })).status).to.eq(401);
+    expect(captures).to.have.length(1);
+    const [capture] = captures;
+    expect(capture).to.be.an('object');
+    if (typeof capture !== 'object' || capture === null) return;
+    expect('tokens' in capture).to.eq(false);
+    expect(store.rows.size).to.eq(0);
+  });
 });
+
+function captureOf(credentials: unknown): unknown {
+  if (typeof credentials !== 'object' || credentials === null || !('payload' in credentials)) return undefined;
+  const { payload } = credentials;
+  return typeof payload === 'object' && payload !== null && 'capture' in payload ? payload.capture : undefined;
+}

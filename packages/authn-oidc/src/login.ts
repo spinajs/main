@@ -175,15 +175,16 @@ export class OidcLogin {
   protected async keepLoginTokens(result: Exclude<AuthenticationResult, { status: 'failure' }>, handle: SessionHandle, strategy: OidcStrategy, capture: OidcTokenCapture, ctx: AuthnContext): Promise<void> {
     if (!capture.tokens || !this.d.tokens) return;
     // v4's mfa_required carries only the pending handle: the identity is the pending session's.
-    const identity = result.status === 'success' ? result.identity : await this.holderOf(handle);
+    const identity = result.status === 'success' ? result.identity : await this.holderOf(handle, strategy.provider.name);
     if (identity) await this.d.tokens.keep(identity, strategy.provider, capture, ctx, 'login');
   }
 
   /** The identity of a session the flow issued or used; null when it cannot be read, and the flow succeeds without its tokens. */
-  protected async holderOf(handle: SessionHandle): Promise<IdentityRef | null> {
+  protected async holderOf(handle: SessionHandle, provider: string): Promise<IdentityRef | null> {
     try {
       return (await this.d.sessions.restore(handle.id))?.identity ?? null;
-    } catch {
+    } catch (err) {
+      this.d.log?.warn({ provider, errorName: errorName(err) }, 'authn-oidc: the ${provider} tokens were not stored, the session could not be read: ${errorName}');
       return null;
     }
   }
@@ -226,7 +227,7 @@ export class OidcLogin {
     }
     // The reissued session carries the login's ID token over; the newer one is the better id_token_hint.
     await this.keepIdToken(next, capture);
-    const holder = this.d.tokens ? await this.holderOf(next) : null;
+    const holder = this.d.tokens ? await this.holderOf(next, strategy.provider.name) : null;
     if (holder) await this.d.tokens?.keep(holder, strategy.provider, capture, ctx, 'reauth');
     return this.moveOn(req, flow.r ?? this.d.redirects.success, [clearFlowCookie(this.d.env), this.d.sessionCookie(next)]);
   }
@@ -275,7 +276,7 @@ export class OidcLogin {
       this.d.log?.warn({ strategy: strategy.name, errorName: errorName(err) }, 'authn-oidc: linking with ${strategy} failed: ${errorName}');
       return this.failure(req);
     }
-    const holder = this.d.tokens ? await this.holderOf(session) : null;
+    const holder = this.d.tokens ? await this.holderOf(session, strategy.provider.name) : null;
     if (holder) await this.d.tokens?.keep(holder, strategy.provider, capture, ctx, 'link');
     return this.moveOn(req, this.d.redirects.success, [clearFlowCookie(this.d.env)]);
   }

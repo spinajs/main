@@ -11,7 +11,7 @@ import { OidcProvider } from '../../src/provider.js';
 import { OidcStrategy } from '../../src/strategy.js';
 import { OidcLogin } from '../../src/login.js';
 import { recordingLog } from './recording-log.js';
-import { hooksOf } from './hooks.js';
+import { hooksWithin } from './hooks.js';
 import type { OidcAnswer, OidcRequest } from '../../src/login.js';
 import { flowCookieName } from '../../src/flow/cookie.js';
 import { OidcAccountLinks } from '../../src/links.js';
@@ -118,6 +118,8 @@ export interface WorldOptions {
   readonly identities?: Pick<IdentityStore, 'status'>;
   /** Steps every login must pass, so it answers mfa_required. */
   readonly mfa?: readonly string[];
+  /** The runner's bound per hook call; default 5000. */
+  readonly hookTimeoutMs?: number;
 }
 
 /** One provider over a fake IdP, with the kit's fake AuthnService (which runs the recording hook through the hooks runner), stores. */
@@ -151,7 +153,7 @@ export async function world(o: WorldOptions = {}) {
     sessions,
     listeners: [events],
     principals: new RecordingPrincipalFactory(),
-    hooks: await hooksOf(...keepHook, hook, ...(o.hooks ?? [])),
+    hooks: await hooksWithin(o.hookTimeoutMs ?? 5000, ...keepHook, hook, ...(o.hooks ?? [])),
   });
   const linker = new FakeAccountLinks(sessions, links);
   const login = new OidcLogin({
