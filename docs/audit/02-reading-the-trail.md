@@ -11,6 +11,7 @@
 | `sinceEach(seq, query?)` | Every page of events after a `seq`, on every connection that holds the trail's table (only `query.source` when given). |
 | `forget(subject, source?)` | See [Erasure](08-erasure.md). |
 | `verify(source?, pinned?)` | See [Integrity and verification](07-integrity-and-verification.md). |
+| `verifyEach()` | `{ connection, report }` per connection that holds the trail's table, the trail's own first (`connection` undefined); see [Integrity and verification](07-integrity-and-verification.md). |
 
 `AuditQuery` narrows a read:
 

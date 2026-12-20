@@ -134,6 +134,18 @@ describe('audit().trail', function () {
     await expect(audit().trail('logged').verify()).to.be.rejectedWith(AuditNotSupported, 'audit: trail "logged" (store LogAuditStore) cannot be read from this application (verify)');
   });
 
+  it("verifyEach: by default one verification, on the trail's own connection, refused as verify is", async () => {
+    const each = async (trail?: string): Promise<unknown[]> => {
+      const out: unknown[] = [];
+      for await (const { connection, report } of audit().trail(trail).verifyEach()) out.push([connection, report.trail]);
+      return out;
+    };
+    expect(await each('sealed')).to.deep.eq([[undefined, 'sealed']]);
+    await expect(each()).to.be.rejectedWith(AuditNotSupported, 'audit: trail "default" is not sealed, so it has nothing to verify');
+    await expect(each('unverifiable')).to.be.rejectedWith(AuditNotSupported, 'audit: the reader MemoryAuditReader of trail "unverifiable" cannot verify seals');
+    await expect(each('logged')).to.be.rejectedWith(AuditNotSupported, 'cannot be read from this application (verifyEach)');
+  });
+
   it('forgets a subject and records the erasure, on the source it was asked to redact', async () => {
     const trail = audit().trail();
     expect(await trail.forget(patient)).to.eq(2);

@@ -235,6 +235,12 @@ export interface AuditPage {
   readonly events: readonly StoredAuditEvent[];
 }
 
+/** The verification of one connection a trail's reader walks (`AuditReader.verifyEach`); `connection` undefined is the trail's own. */
+export interface AuditVerification {
+  readonly connection: string | undefined;
+  readonly report: AuditVerifyReport;
+}
+
 /** What `redactSubjects` blanked on one connection: the events blanked per subject id, for the ids that had any. */
 export interface AuditSubjectsRedaction {
   readonly connection: string | undefined;
@@ -290,6 +296,14 @@ export abstract class AuditReader {
   abstract prune(trail: TrailConfig, before: Date, source?: string): Promise<number>;
   /** Optional: recomputes the seals of the trail's table; a pinned head must be met on the chain. A reader that cannot leaves it out. */
   verify?(trail: TrailConfig, source?: string, pinned?: AuditPinnedHead): Promise<AuditVerifyReport>;
+  /**
+   * `verify` on every connection the reader reads, the trail's own first, as `listEach` walks them. By default `verify` on
+   * the trail's own connection; refused when the reader cannot verify.
+   */
+  async *verifyEach(trail: TrailConfig): AsyncGenerator<AuditVerification> {
+    if (!this.verify) throw new AuditNotSupported(`audit: the reader ${this.constructor.name} cannot verify seals`);
+    yield { connection: undefined, report: await this.verify(trail) };
+  }
 }
 
 export interface AuditBatch {
@@ -353,6 +367,8 @@ export interface AuditTrail {
   forgetSubjects(type: string, ids: readonly string[], source?: string): Promise<number>;
   /** Recomputes the seals of a sealed trail; throws AuditNotSupported when the trail is not sealed, has no reader, or its reader cannot verify. */
   verify(source?: string, pinned?: AuditPinnedHead): Promise<AuditVerifyReport>;
+  /** `verify` on every connection the trail's reader walks (`AuditReader.verifyEach`), the trail's own first; refused as `verify` is. */
+  verifyEach(): AsyncGenerator<AuditVerification>;
 }
 
 /** A Service, so that disposing the container writes out the deferred buffer. */

@@ -51,4 +51,4 @@ What a reader of the trail, and an operator of it, must not assume.
 - Instants are hashed as stored: changing the time zone handling of a connection under sealed data breaks every seal over it.
 - Verify assumes the default 60-second period of `audit.seal`; a slower schedule yields false SUSPECT results (a stale tail, erasure records in the tail that stop explaining too early), never a false TAMPERED.
 - Switching a trail from `sealed` to `none` and back lets plain retention delete rows inside sealed ranges; verification then reports `count`.
-- `verify()` checks one connection per call; `spinajs audit:verify` without `--source` checks every connection that holds the trail table.
+- `verify()` checks one connection per call; `verifyEach()` and `spinajs audit:verify` without `--source` check every connection that holds the trail table.
