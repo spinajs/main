@@ -95,9 +95,9 @@ A second 401, or a refresh that the provider refuses, ends in `ConsentRequired`:
 | any other status from 400 | `GraphError`, `details: { graph_code, graph_status }` | 502 |
 | a body over `msgraph.files.maxBytes` | `GraphTooLarge`, `details: { max_bytes }` | 413 |
 
-`graph_code` is Graph's `error.code` when it is a plain word of up to 64 letters, digits, `_`, `.` or `-`, else `unknown`. Graph's `error.message`, and any body that is not JSON, never reach an error.
+`graph_code` is Graph's `error.code` when it is a plain word of up to 64 letters, digits, `_`, `.` or `-`, and neither `timeout` nor `connectionFailed`, else `unknown`. Graph's `error.message`, and any body that is not JSON, never reach an error.
 
-`timeout` and `connectionFailed` come from the [transport](README.md#transport), and their `graph_status` is not an answer of Graph: after either one Graph may have done the work. The `cause` of a `connectionFailed` is for a log: an error with the name and the code of the failure (`ECONNREFUSED`, `ENOTFOUND`), without the URL or anything of the answer. It never reaches the HTTP answer. A request that `fetch` refuses to send, for example for an invalid header, stays the `TypeError` it is.
+`timeout` and `connectionFailed` come from the [transport](README.md#transport), and their `graph_status` is not an answer of Graph: after either one Graph may have done the work. The `cause` of a `connectionFailed` is for a log: an error with the name and the code of the failure (`ECONNREFUSED`, `ENOTFOUND`), without the URL or anything of the answer. It never reaches the HTTP answer. A request that `fetch` refuses to send, for example for an invalid header, is a `TypeError` that names the kind of mistake only, because the text of `fetch` can quote the token or the URL.
 
 The token is fetched before the request, and its endpoint can be unreachable too. A delegated client then fails with the `UnexpectedServerError` (500) of [`ProviderTokens`](../authn-oidc/16-provider-tokens.md), an [app-only](06-app-only.md) client with the same `GraphError` as above (502).
 

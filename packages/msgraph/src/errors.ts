@@ -1,10 +1,6 @@
 import { CodedHttpException } from '@spinajs/exceptions';
 
-/** The codes of a transport, not of Graph: nobody answered, so nobody refused. */
-const TRANSPORT_FAILURES: ReadonlyMap<string, string> = new Map([
-  ['timeout', 'Microsoft 365 did not answer in time'],
-  ['connectionFailed', 'the connection to Microsoft 365 failed'],
-]);
+import { TRANSPORT_FAILURES } from './error-code.js';
 
 /** Graph's own error text is never copied into an answer: it can name paths and people. */
 export class GraphError extends CodedHttpException<'graph_error', { graph_code: string; graph_status: number }> {

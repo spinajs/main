@@ -347,7 +347,7 @@ describe('msgraph: uploads that Graph may have finished', () => {
   });
 
   it("a failed copy carries Graph's error code and never its message", async () => {
-    for (const [error, code] of [[{ code: 'nameAlreadyExists', message: 'secret.txt' }, 'nameAlreadyExists'], [{ message: 'secret.txt' }, 'copyFailed'], [{ code: 'secret path/x' }, 'copyFailed']] as const) {
+    for (const [error, code] of [[{ code: 'nameAlreadyExists', message: 'secret.txt' }, 'nameAlreadyExists'], [{ message: 'secret.txt' }, 'copyFailed'], [{ code: 'secret path/x' }, 'copyFailed'], [{ code: 'timeout' }, 'copyFailed']] as const) {
       const s = setup();
       s.t.on('POST', `${BASE}/me/drive/root:/a.txt:/copy`, () => ({ status: 202, headers: { location: 'https://tenant.sharepoint.com/monitor/1' } }));
       s.t.on('GET', 'https://tenant.sharepoint.com/monitor/1', () => ({ status: 202, json: { status: 'failed', error } }));

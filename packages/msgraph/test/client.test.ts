@@ -171,6 +171,15 @@ describe('msgraph: GraphClient', () => {
     expect(((await rejection(c.send({ method: 'GET', path: '/c', scopes: [] }))) as GraphError).details).to.deep.eq({ graph_code: 'invalidRequest', graph_status: 400 });
   });
 
+  it("does not take an error code of Graph for the transport's timeout or connectionFailed", async () => {
+    for (const [status, code] of [[504, 'timeout'], [502, 'connectionFailed']] as const) {
+      const t = new FakeGraphTransport().on('POST', `${BASE}/x`, () => ({ status, json: { error: { code, message: 'm' } } }));
+      const err = (await rejection(client(t).c.send({ method: 'POST', path: '/x', scopes: [], json: {} }))) as GraphError;
+      expect(err.message).to.eq('Microsoft Graph refused the request');
+      expect(err.details).to.deep.eq({ graph_code: 'unknown', graph_status: status });
+    }
+  });
+
   it('sends no Authorization header when auth is false (upload session, copy monitor)', async () => {
     const t = new FakeGraphTransport().on('PUT', 'https://upload.example.sharepoint.com/session', () => ({ status: 202 }));
     await client(t).c.send({ method: 'PUT', path: 'https://upload.example.sharepoint.com/session', scopes: [], auth: false, body: new Uint8Array([1]) });

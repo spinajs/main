@@ -204,21 +204,25 @@ describe('msgraph: FetchGraphTransport over a broken connection', () => {
     expect(new GraphError(400, 'constructor').message).to.eq('Microsoft Graph refused the request');
   });
 
-  it('leaves the mistakes of the caller as they are', async () => {
-    const url = `${http.url}/ok`;
+  it('keeps a mistake of the caller a TypeError that names its kind and quotes neither header nor URL', async () => {
+    const url = `${http.url}/ok${SECRET}`;
+    const HEADER = 'msgraph: a request header is invalid';
     const mistakes = [
-      { url, headers: { a: 'x\ny' } },
-      { url, headers: { a: '\u0142' } },
-      { url, headers: { 'content-length': '5' }, method: 'PUT', body: 'abc' },
-      { url, headers: { 'transfer-encoding': 'gzip' } },
-      { url, headers: { expect: '100-continue' } },
-      { url: 'no url', headers: {} },
-      { url: 'foo://graph.example/me', headers: {} },
+      [{ url, headers: { authorization: 'Bearer secret\nx' } }, HEADER],
+      [{ url, headers: { authorization: 'Bearer secret\u0142' } }, HEADER],
+      [{ url, headers: { 'content-length': '5' }, method: 'PUT', body: 'abc' }, 'msgraph: fetch refused the request (UND_ERR_REQ_CONTENT_LENGTH_MISMATCH)'],
+      [{ url, headers: { 'transfer-encoding': 'gzip' } }, 'msgraph: fetch refused the request (UND_ERR_INVALID_ARG)'],
+      [{ url, headers: { expect: '100-continue' } }, 'msgraph: fetch refused the request (UND_ERR_NOT_SUPPORTED)'],
+      [{ url: `no url${SECRET}`, headers: {} }, 'msgraph: fetch refused the request (ERR_INVALID_URL)'],
+      [{ url: `http://user:secret@${new URL(url).host}/ok`, headers: {} }, 'msgraph: fetch refused the request'],
+      [{ url: `foo://graph.example/me${SECRET}`, headers: {} }, 'msgraph: fetch refused the request'],
     ] as const;
-    for (const r of mistakes) {
+    for (const [r, message] of mistakes) {
       const err = await rejection(t.send({ method: 'GET', ...r }));
-      expect(err, JSON.stringify(r)).to.be.instanceOf(TypeError);
+      expect(err, message).to.be.instanceOf(TypeError).and.have.property('message', message);
+      expect(inspect(err, { depth: 9, showHidden: true })).not.to.contain('secret');
     }
+    expect(hits).to.deep.eq([]);
   });
 
   it('a request of the client reaches the server once, whatever the method', async () => {
