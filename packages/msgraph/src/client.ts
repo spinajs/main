@@ -1,5 +1,7 @@
 import { InvalidArgument, UnexpectedServerError } from '@spinajs/exceptions';
 
+import { errorCode } from './error-code.js';
+import type { GraphErrorBody } from './error-code.js';
 import { GraphError, GraphForbidden, GraphNotFound, GraphThrottled, GraphTooLarge } from './errors.js';
 import { GraphFiles } from './features/files.js';
 import type { GraphTokenSource } from './token-source.js';
@@ -18,6 +20,8 @@ export interface GraphRequest {
   readonly headers?: Readonly<Record<string, string>>;
   /** False: no Authorization header (upload session PUTs, copy monitors); default true. */
   readonly auth?: boolean;
+  /** True: not sent again after 503 or 504, for a PUT or DELETE that must not happen twice; 429 is still retried. */
+  readonly once?: boolean;
 }
 
 export interface GraphClientOptions {
@@ -89,7 +93,7 @@ export class GraphClient {
         continue;
       }
       if (res.status === 404 && mayBeDeleted) return { status: 204, headers: {}, body: new Uint8Array() };
-      await this.waitToRetry(r.method, res, attempt);
+      await this.waitToRetry(r, res, attempt);
       // Graph may have deleted the item before it answered 503 or 504: a 404 from here on says it is gone.
       mayBeDeleted ||= r.method === 'DELETE' && UNAVAILABLE.has(res.status);
       attempt++;
@@ -97,8 +101,9 @@ export class GraphClient {
   }
 
   /** Throws the error of `res` unless it may be sent again; else waits as long as Graph asks. */
-  protected async waitToRetry(method: GraphMethod, res: GraphHttpResponse, attempt: number): Promise<void> {
-    if (res.status !== 429 && !(UNAVAILABLE.has(res.status) && REPEATABLE.has(method))) throw errorOf(res);
+  protected async waitToRetry(r: GraphRequest, res: GraphHttpResponse, attempt: number): Promise<void> {
+    const repeatable = REPEATABLE.has(r.method) && r.once !== true;
+    if (res.status !== 429 && !(UNAVAILABLE.has(res.status) && repeatable)) throw errorOf(res);
     const wait = retryAfterMs(res.headers['retry-after']) ?? 1000 * 2 ** (attempt - 1);
     if (attempt >= (this.o.maxAttempts ?? 3) || wait > (this.o.maxWaitMs ?? 60_000)) throw new GraphThrottled(Math.ceil(wait / 1000));
     await this.sleep(wait);
@@ -166,8 +171,7 @@ function retryAfterMs(value: string | undefined): number | null {
 function errorOf(res: GraphHttpResponse): Error {
   let code = 'unknown';
   try {
-    const parsed = JSON.parse(decoder.decode(res.body)) as { error?: { code?: unknown } } | null;
-    if (typeof parsed?.error?.code === 'string' && /^[A-Za-z0-9_.-]{1,64}$/.test(parsed.error.code)) code = parsed.error.code;
+    code = errorCode(JSON.parse(decoder.decode(res.body)) as GraphErrorBody | null) ?? code;
   } catch {
     // A body that is not JSON keeps the code 'unknown'.
   }

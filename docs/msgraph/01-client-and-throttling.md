@@ -46,6 +46,7 @@ A request names its own `scopes`: the client asks for a token of exactly those s
 | `body`, `contentType` | Raw bytes and their type, for file content. |
 | `headers` | More request headers. |
 | `auth` | `false` sends no `Authorization` header, for the pre-authenticated URLs of upload sessions and copy monitors. Default `true`. |
+| `once` | `true` sends a `PUT` or `DELETE` once when Graph answers 503 or 504, like a `POST`: for a write that must not happen twice. 429 and 401 are still retried. Default `false`. |
 
 `send()` answers the raw `GraphHttpResponse` of a status under 400; `json()` parses its body (`undefined` for an empty body).
 
@@ -56,11 +57,12 @@ A token goes only to `msgraph.baseUrl`: a request with `auth` left on whose URL,
 | Graph answers | The client |
 | --- | --- |
 | 429 | waits `Retry-After` (or backs off) and sends again, any method: Graph did not process the request |
-| 503, 504 | sends again only for `GET`, `PUT` and `DELETE`. A `POST` or `PATCH` is sent once and fails with `GraphError` (`graph_status` 503 or 504) |
+| 503, 504 | sends again only for `GET`, `PUT` and `DELETE`. A `POST` or `PATCH`, or a request with `once`, is sent once and fails with `GraphError` (`graph_status` 503 or 504) |
 | 401 | has the token source forget the token, takes a fresh one and sends once more, any method |
 
 - The wait is `Retry-After` (whole seconds or an HTTP date). Without it, or with any other value, the client backs off 1 s, 2 s, 4 s and so on.
 - A `DELETE` that Graph answered 503 or 504 may have worked. When it is sent again and Graph then answers 404, the item is gone: `send()` answers 204 with an empty body. A 404 in any other case is `GraphNotFound`.
+- A send that gets no answer (a timeout, a dropped connection) is not repeated, whatever the method.
 - `msgraph.retry.maxAttempts` (default 3) counts the sends of one request; a 401 retry does not use one up.
 - A wait over `msgraph.retry.maxWaitMs` (default 60 s), or the last attempt, ends in `GraphThrottled`: 503 with `details: { retry_after_seconds }`. A route passes that on, so its own caller knows when to try again.
 

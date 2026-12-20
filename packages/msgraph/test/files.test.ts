@@ -2,7 +2,9 @@ import { expect } from 'chai';
 import 'mocha';
 
 import { GraphClient, GraphNotFound, GraphTooLarge, type GraphError, SIMPLE_UPLOAD_MAX, UPLOAD_FRAGMENT, drivePath, graphId } from '../src/index.js';
+import type { GraphHttpRequest } from '../src/index.js';
 import { FakeGraphTokenSource, FakeGraphTransport } from '../src/testing/index.js';
+import type { FakeGraphAnswer } from '../src/testing/index.js';
 
 const BASE = 'https://graph.microsoft.com/v1.0';
 const ME = { kind: 'me' } as const;
@@ -202,5 +204,140 @@ describe('msgraph: ids, paths and refused transfers', () => {
     s.t.on('POST', `${BASE}/me/drive/root:/Docs/a.txt:/copy`, () => ({ status: 202 }));
     await s.files.copy(ME, 'Docs/a.txt', '/a.txt');
     expect(s.t.jsonOf(0)).to.deep.eq({ name: 'a.txt', parentReference: { path: '/drive/root:' } });
+  });
+});
+
+const SESSION = 'https://tenant.sharepoint.com/upload/1';
+
+/** An upload session as Microsoft documents it: 416 for bytes it has, the item after the last one. */
+class FakeUploadSession {
+  public readonly puts: string[] = [];
+  public stored = Buffer.alloc(0);
+  public files = 0;
+  /** Answers by the number of the PUT (from 1), sent instead of the session's own: after it stored the bytes, or 429 before. */
+  public readonly instead = new Map<number, number>();
+
+  constructor(
+    t: FakeGraphTransport,
+    protected readonly size: number,
+  ) {
+    t.on('POST', `${BASE}/me/drive/root:/big.bin:/createUploadSession`, () => ({ json: { uploadUrl: SESSION } }));
+    t.on('PUT', SESSION, (req) => this.put(req));
+    t.on('GET', SESSION, () => ({ json: { nextExpectedRanges: [`${this.stored.length}-`] } }));
+  }
+
+  protected put(req: GraphHttpRequest): FakeGraphAnswer {
+    const range = req.headers['content-range'];
+    this.puts.push(range.slice('bytes '.length, range.indexOf('/')));
+    const status = this.instead.get(this.puts.length);
+    if (status === 429) return { status };
+    if (this.files > 0) return { status: 404 };
+    if (Number(this.puts.at(-1)?.split('-')[0]) !== this.stored.length) return { status: 416, json: { error: { code: 'invalidRange', message: 'm' } } };
+    this.stored = Buffer.concat([this.stored, Buffer.from(req.body ?? '')]);
+    if (this.stored.length === this.size) this.files++;
+    if (status !== undefined) return { status };
+    return this.files > 0 ? { status: 201, json: { id: 'big', name: 'big.bin' } } : { status: 202, json: { nextExpectedRanges: [`${this.stored.length}-`] } };
+  }
+}
+
+const detailsOf = async (p: Promise<unknown>): Promise<unknown> => ((await rejection(p)) as GraphError).details;
+
+describe('msgraph: uploads that Graph may have finished', () => {
+  it('does not resend an upload with rename or fail that Graph answered 503 or 504', async () => {
+    for (const [conflict, status] of [['rename', 504], ['fail', 503], [undefined, 504]] as const) {
+      const s = setup();
+      let files = 0;
+      s.t.on('PUT', `${BASE}/me/drive/root:/a.txt:/content`, () => {
+        if (++files === 1) return { status };
+        return conflict === 'rename' ? { status: 201, json: { id: '2', name: 'a 1.txt' } } : { status: 409, json: { error: { code: 'nameAlreadyExists', message: 'm' } } };
+      });
+      expect(await detailsOf(s.files.upload(ME, 'a.txt', new Uint8Array(1), conflict))).to.deep.eq({ graph_code: 'unknown', graph_status: status });
+      expect(files).to.eq(1);
+    }
+  });
+
+  it('resends an upload with replace after 504, and any upload after 429', async () => {
+    for (const [conflict, status] of [['replace', 504], ['rename', 429], ['fail', 429]] as const) {
+      const s = setup();
+      let puts = 0;
+      s.t.on('PUT', `${BASE}/me/drive/root:/a.txt:/content`, () => (++puts === 1 ? { status } : { status: 201, json: { id: '1', name: 'a.txt' } }));
+      expect((await s.files.upload(ME, 'a.txt', new Uint8Array(1), conflict)).id).to.eq('1');
+      expect(puts).to.eq(2);
+    }
+  });
+
+  it('does not resend a request that got no answer', async () => {
+    const s = setup();
+    s.t.on('PUT', `${BASE}/me/drive/root:/a.txt:/content`, () => new TypeError('fetch failed'));
+    expect(await rejection(s.files.upload(ME, 'a.txt', new Uint8Array(1), 'replace'))).to.be.instanceOf(TypeError);
+    expect(s.t.requests).to.have.length(1);
+  });
+
+  it('goes on where the session stands when a resent fragment is answered 416', async () => {
+    const s = setup();
+    const data = Buffer.alloc(UPLOAD_FRAGMENT * 2 + 10, 'abcdefg');
+    const session = new FakeUploadSession(s.t, data.length);
+    session.instead.set(1, 504);
+    expect((await s.files.upload(ME, 'big.bin', data)).id).to.eq('big');
+    expect(session.puts).to.deep.eq([`0-${UPLOAD_FRAGMENT - 1}`, `0-${UPLOAD_FRAGMENT - 1}`, `${UPLOAD_FRAGMENT}-${UPLOAD_FRAGMENT * 2 - 1}`, `${UPLOAD_FRAGMENT * 2}-${data.length - 1}`]);
+    expect(session.stored.equals(data)).to.eq(true);
+    expect(s.t.requests.filter((r) => r.url === SESSION).every((r) => r.headers.authorization === undefined)).to.eq(true);
+    expect(s.tokens.asked).to.have.length(1);
+  });
+
+  it('does not resend the last fragment after 503 or 504, and does after 429', async () => {
+    const data = new Uint8Array(UPLOAD_FRAGMENT + 10);
+    for (const conflict of ['fail', 'replace'] as const) {
+      const s = setup();
+      const session = new FakeUploadSession(s.t, data.length);
+      session.instead.set(2, 504);
+      expect(await detailsOf(s.files.upload(ME, 'big.bin', data, conflict))).to.deep.eq({ graph_code: 'unknown', graph_status: 504 });
+      expect(session.puts).to.have.length(2);
+    }
+    const s = setup();
+    const session = new FakeUploadSession(s.t, data.length);
+    session.instead.set(2, 429);
+    expect((await s.files.upload(ME, 'big.bin', data)).id).to.eq('big');
+    expect(session.files).to.eq(1);
+  });
+
+  it('fails with the 416 when the session names no range to go on from, instead of looping', async () => {
+    const size = UPLOAD_FRAGMENT * 2;
+    const beyondSent = `${UPLOAD_FRAGMENT + 1}-`;
+    for (const nextExpectedRanges of [undefined, 'x', [], [7], ['x'], ['-5'], ['0-'], [beyondSent], [`${size}-`], ['1e3-'], [`100-${size}`], ['100-50']]) {
+      const s = setup();
+      s.t.on('POST', `${BASE}/me/drive/root:/big.bin:/createUploadSession`, () => ({ json: { uploadUrl: SESSION } }));
+      s.t.on('PUT', SESSION, () => ({ status: 416 }));
+      s.t.on('GET', SESSION, () => ({ json: { nextExpectedRanges } }));
+      expect(await detailsOf(s.files.upload(ME, 'big.bin', new Uint8Array(size))), JSON.stringify(nextExpectedRanges)).to.deep.eq({ graph_code: 'unknown', graph_status: 416 });
+      expect(s.t.requests.map((r) => r.method)).to.deep.eq(['POST', 'PUT', 'GET']);
+    }
+  });
+
+  it('does not quote an upload answer that is JSON but not an object', async () => {
+    for (const json of ['secret', 5, null]) {
+      const s = setup();
+      s.t.on('POST', `${BASE}/me/drive/root:/big.bin:/createUploadSession`, () => ({ json: { uploadUrl: SESSION } }));
+      s.t.on('PUT', SESSION, () => ({ status: 201, json }));
+      const err = await rejection(s.files.upload(ME, 'big.bin', new Uint8Array(SIMPLE_UPLOAD_MAX + 1)));
+      expect(err).to.have.property('name', 'UnexpectedServerError');
+      expect(String(err)).not.to.contain('secret');
+    }
+  });
+
+  it("a failed copy carries Graph's error code and never its message", async () => {
+    for (const [error, code] of [[{ code: 'nameAlreadyExists', message: 'secret.txt' }, 'nameAlreadyExists'], [{ message: 'secret.txt' }, 'copyFailed'], [{ code: 'secret path/x' }, 'copyFailed']] as const) {
+      const s = setup();
+      s.t.on('POST', `${BASE}/me/drive/root:/a.txt:/copy`, () => ({ status: 202, headers: { location: 'https://tenant.sharepoint.com/monitor/1' } }));
+      s.t.on('GET', 'https://tenant.sharepoint.com/monitor/1', () => ({ status: 202, json: { status: 'failed', error } }));
+      const err = (await rejection(s.files.copy(ME, 'a.txt', 'b.txt'))) as GraphError;
+      expect(err.details).to.deep.eq({ graph_code: code, graph_status: 500 });
+      expect(JSON.stringify(err)).not.to.contain('secret');
+    }
+  });
+
+  it('refuses a name with a lone surrogate as a path that is not valid', () => {
+    expect(() => drivePath(ME, 'a\ud800.txt')).to.throw('not a valid drive path');
+    expect(drivePath(ME, '\u{1f600}.txt')).to.eq('/me/drive/root:/%F0%9F%98%80.txt');
   });
 });

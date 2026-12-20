@@ -1,4 +1,8 @@
-import type { GraphClient, GraphPage } from '../client.js';
+import { UnexpectedServerError } from '@spinajs/exceptions';
+
+import type { GraphClient, GraphPage, GraphRequest } from '../client.js';
+import { errorCode } from '../error-code.js';
+import type { GraphErrorBody } from '../error-code.js';
 import { GraphError, GraphNotFound, GraphTooLarge } from '../errors.js';
 import { drivePath, parentAndName, parentReferencePath } from '../paths.js';
 import type { DriveRef } from '../paths.js';
@@ -17,6 +21,9 @@ export interface DriveItem {
   readonly webUrl?: string;
   readonly parentReference?: { readonly driveId?: string; readonly siteId?: string; readonly path?: string };
 }
+
+/** What an upload session answers: the item after the last fragment, else the ranges it still needs. */
+type SessionAnswer = DriveItem | { readonly nextExpectedRanges?: unknown };
 
 /** What an upload does when the name is taken. */
 export type ConflictBehavior = 'fail' | 'replace' | 'rename';
@@ -64,7 +71,9 @@ export class GraphFiles {
     // The client checks one request body; an upload session sends the data in fragments, so the total is checked here.
     if (data.byteLength > this.c.maxBytes) throw new GraphTooLarge(this.c.maxBytes);
     if (data.byteLength <= SIMPLE_UPLOAD_MAX) {
-      return this.c.json<DriveItem>({ method: 'PUT', path: itemPath(drive, path, '/content'), scopes: this.write(drive), query: { [CONFLICT]: conflict }, body: data, contentType: 'application/octet-stream' });
+      // Graph may have stored the file before it answered 503 or 504: sent again, 'rename' stores a second one and 'fail' conflicts with it.
+      const once = conflict !== 'replace';
+      return this.c.json<DriveItem>({ method: 'PUT', path: itemPath(drive, path, '/content'), scopes: this.write(drive), query: { [CONFLICT]: conflict }, body: data, contentType: 'application/octet-stream', once });
     }
     const session = await this.c.json<{ uploadUrl: string }>({ method: 'POST', path: itemPath(drive, path, '/createUploadSession'), scopes: this.write(drive), json: { item: { [CONFLICT]: conflict } } });
     return this.uploadFragments(session.uploadUrl, data);
@@ -91,9 +100,9 @@ export class GraphFiles {
     const monitor = res.headers.location;
     if (!monitor) return;
     for (let i = 0; i < COPY_POLLS; i++) {
-      const job = await this.c.json<{ status?: string } | undefined>({ method: 'GET', path: monitor, scopes: [], auth: false });
+      const job = await this.c.json<(GraphErrorBody & { status?: string }) | undefined>({ method: 'GET', path: monitor, scopes: [], auth: false });
       if (job?.status === 'completed') return;
-      if (job?.status === 'failed') throw new GraphError(500, 'copyFailed');
+      if (job?.status === 'failed') throw new GraphError(500, errorCode(job) ?? 'copyFailed');
       await this.c.sleep(Math.min(1000 * (i + 1), 5000));
     }
     throw new GraphError(504, 'copyTimeout');
@@ -110,15 +119,45 @@ export class GraphFiles {
   /** Sequential: Graph refuses parallel fragments of one session. Only the answer to the last fragment is the item. */
   protected async uploadFragments(uploadUrl: string, data: Uint8Array): Promise<DriveItem> {
     const size = data.byteLength;
-    let item: DriveItem | undefined;
-    for (let start = 0; start < size; start += UPLOAD_FRAGMENT) {
+    let start = 0;
+    let answer: SessionAnswer | undefined;
+    while (start < size) {
       const end = Math.min(start + UPLOAD_FRAGMENT, size);
-      const answer = await this.c.json<DriveItem | { nextExpectedRanges?: readonly string[] } | undefined>({ method: 'PUT', path: uploadUrl, scopes: [], auth: false, body: data.subarray(start, end), headers: { 'content-range': `bytes ${start}-${end - 1}/${size}` } });
-      item = answer !== undefined && 'id' in answer ? answer : undefined;
+      try {
+        // The last fragment creates the file, so it is not sent again once Graph may have done so.
+        answer = await this.session({ method: 'PUT', path: uploadUrl, body: data.subarray(start, end), headers: { 'content-range': `bytes ${start}-${end - 1}/${size}` }, once: end === size });
+        start = end;
+      } catch (err) {
+        if (!(err instanceof GraphError) || err.details?.graph_status !== 416) throw err;
+        // Graph has bytes of this fragment already, from a send that it answered 503 or 504.
+        const state = await this.session({ method: 'GET', path: uploadUrl });
+        const next = nextStart(state, size);
+        // Only forward, so that this ends, and never past what was sent.
+        if (next === undefined || next <= start || next > end) throw err;
+        start = next;
+      }
     }
-    if (item === undefined) throw new GraphError(500, 'uploadIncomplete');
-    return item;
+    if (answer === undefined || !('id' in answer)) throw new GraphError(500, 'uploadIncomplete');
+    return answer;
   }
+
+  /** A request to the pre-authenticated URL of an upload session. */
+  protected async session(r: Omit<GraphRequest, 'scopes' | 'auth'>): Promise<SessionAnswer | undefined> {
+    const answer = await this.c.json<SessionAnswer | null | undefined>({ ...r, scopes: [], auth: false });
+    if (answer === null || (answer !== undefined && typeof answer !== 'object')) throw new UnexpectedServerError('msgraph: Microsoft Graph answered an upload session with a body that is not an object');
+    return answer;
+  }
+}
+
+/** The first byte an upload session still needs; undefined when its answer names no range inside the file. */
+function nextStart(state: SessionAnswer | undefined, size: number): number | undefined {
+  const ranges: unknown = state !== undefined && 'nextExpectedRanges' in state ? state.nextExpectedRanges : undefined;
+  const first: unknown = Array.isArray(ranges) ? ranges[0] : undefined;
+  const range = typeof first === 'string' ? /^(\d{1,15})-(\d{1,15})?$/.exec(first) : null;
+  if (range === null) return undefined;
+  const start = Number(range[1]);
+  const last = range[2] === undefined ? size - 1 : Number(range[2]);
+  return start <= last && last < size ? start : undefined;
 }
 
 function top(n: number): string {

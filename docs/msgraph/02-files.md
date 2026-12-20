@@ -48,7 +48,7 @@ export async function archiveReport(principal: Principal, libraryId: string, rep
 | `move(drive, from, to)` | moves and renames inside one drive | `to` is the full new path, name included |
 | `copy(drive, from, to)` | copies inside one drive | waits for Graph, see [Copy](#copy) |
 
-With `rename`, Graph chooses another name when the given one is taken: read it from the answered item. `move` and `copy` send no conflict behaviour, so Graph's own default applies to a taken name.
+With `rename`, Graph chooses another name when the given one is taken: read it from the answered item. `move` and `copy` send no conflict behaviour, so Graph's own default applies to a taken name; for a copy that is to fail.
 
 ## Paths
 
@@ -58,6 +58,7 @@ These paths are refused with `InvalidArgument` (400) before anything is sent, so
 
 - an empty, `.` or `..` segment (`a//b`, `a/../b`);
 - a segment over 255 characters;
+- a segment that is not well-formed Unicode (a lone surrogate);
 - a segment with one of `\ * < > ? : |`, which no OneDrive or SharePoint name can hold. Graph reads `:` as the end of the path part of a URL.
 
 `drivePath(drive, path, suffix?)` builds the same checked path for a Graph call this package does not cover, for example `drivePath(drive, path, '/versions')`.
@@ -69,11 +70,28 @@ These paths are refused with `InvalidArgument` (400) before anything is sent, so
 | up to 4 MiB (`SIMPLE_UPLOAD_MAX`) | one `PUT` of the content |
 | more | an upload session: fragments of 5 MiB (`UPLOAD_FRAGMENT`, 16 x 320 KiB), one after another |
 
-The fragments go to the pre-authenticated URL that Graph answers for the session, on a SharePoint or OneDrive host, without the user's token. A fragment answered 503 or 504 is sent again like any `PUT`. When a fragment fails for good the upload rejects and the file is not created or replaced; Graph drops the unfinished session when it expires. An upload whose last fragment is not answered with the item ends in `GraphError` with `graph_code: 'uploadIncomplete'`.
+The fragments go to the pre-authenticated URL that Graph answers for the session, on a SharePoint or OneDrive host, without the user's token. When a fragment before the last one fails for good, the upload rejects and the file is not created or replaced; Graph drops the unfinished session when it expires. An upload whose last fragment is not answered with the item ends in `GraphError` with `graph_code: 'uploadIncomplete'`.
+
+### An upload that Graph may have finished
+
+Graph can store the file and still answer 503 or 504, so the data is sent again only where that does no harm:
+
+| Request | After 503 or 504 |
+| --- | --- |
+| one `PUT`, `replace` | sent again: the same content replaces itself |
+| one `PUT`, `fail` or `rename` | not sent again: `fail` would conflict with the file it has just stored, `rename` would store a second one |
+| a fragment before the last one | sent again. When Graph has those bytes already (416), the upload asks the session what it still needs and goes on from there |
+| the last fragment | not sent again: it is the one that creates the file |
+
+Where it is not sent again, `upload()` rejects with `GraphError` and `details.graph_status` 503 or 504. The same holds for every upload request that gets no answer at all, `replace` included: a timeout (`graph_code: 'timeout'`) or a dropped connection.
+
+**After such an error the file may exist.** Read it with `item(drive, path)` before anything else: an item with the `size` of your data, changed just now, is most likely the upload. With `rename` the file may have another name, so look at `children()` of the folder. Upload again only when it is not there, or with `replace`.
+
+429 is sent again for every upload: it says that Graph did not take the request.
 
 ## Copy
 
-Graph copies in the background and answers with a monitor URL. `copy()` asks it, without a token, until the copy is `completed`: 60 times at most, 1 to 5 seconds apart, about five minutes in all. A failed copy is `GraphError` with `graph_code: 'copyFailed'`; one that is not done by then is `copyTimeout`, and Graph may still finish it. If Graph answers no monitor URL, `copy()` returns at once.
+Graph copies in the background and answers with a monitor URL. `copy()` asks it, without a token, until the copy is `completed`: 60 times at most, 1 to 5 seconds apart, about five minutes in all. A failed copy is `GraphError` with Graph's own code, for example `graph_code: 'nameAlreadyExists'` for a taken name, or `copyFailed` when Graph names none; one that is not done by then is `copyTimeout`, and Graph may still finish it. If Graph answers no monitor URL, `copy()` returns at once.
 
 ## Paging
 

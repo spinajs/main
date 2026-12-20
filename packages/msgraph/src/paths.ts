@@ -20,7 +20,7 @@ function segmentsOf(path: string): string[] {
   while (end > start && path.charAt(end - 1) === '/') end--;
   if (start === end) return [];
   const parts = path.slice(start, end).split('/');
-  if (parts.some((p) => p === '' || p === '.' || p === '..' || p.length > 255 || RESERVED.test(p))) throw new InvalidArgument('msgraph: not a valid drive path');
+  if (parts.some((p) => p === '' || p === '.' || p === '..' || p.length > 255 || RESERVED.test(p) || !p.isWellFormed())) throw new InvalidArgument('msgraph: not a valid drive path');
   return parts;
 }
 
