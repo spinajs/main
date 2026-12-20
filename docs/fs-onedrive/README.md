@@ -2,7 +2,7 @@
 
 A Microsoft OneDrive / SharePoint file provider for `@spinajs/fs`. `fsOneDrive` authenticates against Microsoft Entra ID with a client secret and builds a Microsoft Graph client at boot.
 
-It does **not** perform file operations yet. Every `fs` method (`read`, `write`, `list`, `exists`, `download`, ...) throws `MethodNotImplemented`. Use it as a configured, authenticated base class and implement the operations you need in a subclass (see [Extending the provider](02-extending-the-provider.md)).
+It reads files: `exists`, `stat`, `list`, `read`, `readStream`, `download`, `hash`, `metadata`, `zip` and `unzip` work on the drive items of the configured drive. The operations that change the drive (`write`, `upload`, `writeStream`, `append`, `mkdir`, `rm`, `copy`, `move`, `rename`) still throw `MethodNotImplemented`; implement the ones you need in a subclass (see [Extending the provider](02-extending-the-provider.md)).
 
 ## Install
 
@@ -14,8 +14,8 @@ npm install @spinajs/fs-onedrive
 
 | Feature | What it does |
 | --- | --- |
-| [OneDrive provider](01-onedrive-provider.md) | `fsOneDrive`: provider configuration, the boot flow that creates the Graph client, and the current not-implemented surface |
-| [Extending the provider](02-extending-the-provider.md) | Subclass `fsOneDrive` to implement file operations through Graph, change the Graph endpoint or token, and select the subclass from config |
+| [OneDrive provider](01-onedrive-provider.md) | `fsOneDrive`: provider configuration, the boot flow that creates the Graph client, the read operations, and what is not implemented yet |
+| [Extending the provider](02-extending-the-provider.md) | Subclass `fsOneDrive` to implement the missing file operations through Graph, change the Graph endpoint or token, and select the subclass from config |
 
 Task-first guides: [Recipes](recipes/README.md).
 
@@ -27,7 +27,6 @@ Configure a OneDrive provider next to the temp provider it needs, then resolve i
 import '@spinajs/fs-onedrive';
 import { DI } from '@spinajs/di';
 import { fsService, getFs } from '@spinajs/fs';
-import { MethodNotImplemented } from '@spinajs/exceptions';
 
 // config/fs.ts
 export const config = {
@@ -50,24 +49,16 @@ export const config = {
   },
 };
 
-export async function checkOneDrive() {
+export async function readContract(name: string): Promise<Buffer> {
   await DI.resolve(fsService);
 
-  const drive = getFs('onedrive');
-
-  try {
-    await drive.list('/');
-  } catch (err) {
-    if (err instanceof MethodNotImplemented) {
-      // fsOneDrive ships no file operations; subclass it to add them.
-    }
-  }
+  return (await getFs('onedrive').read(`contracts/${name}`)) as Buffer;
 }
 ```
 
 ## Related packages
 
 - [`@spinajs/fs`](../fs/README.md): the `fs` base class, `fsService` that creates providers from `fs.providers`, `getFs()`, `@FileSystem()` and `FsMiddleware`.
-- [`@spinajs/fs-s3`](../fs-s3/README.md): a complete remote provider; read it as a reference when implementing operations in a subclass.
-- `@spinajs/exceptions`: `MethodNotImplemented`, thrown by every file operation.
+- [`@spinajs/fs-s3`](../fs-s3/README.md): a complete remote provider; read it as a reference when implementing write operations in a subclass.
+- `@spinajs/exceptions`: `IOFail`, thrown when a Graph call fails, and `MethodNotImplemented`, thrown by the operations that change the drive.
 - `@spinajs/configuration`: loads the provider entries from `fs.providers`.

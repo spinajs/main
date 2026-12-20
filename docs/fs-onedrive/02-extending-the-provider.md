@@ -1,8 +1,8 @@
 # Extending the provider
 
-`fsOneDrive` handles configuration, credentials and the Graph client; it implements no file operation. Subclass it to add the operations your app needs, or to point the client at another Graph cloud, and select the subclass with the `service` key of the provider entry.
+`fsOneDrive` handles configuration, credentials, the Graph client and the read operations. Subclass it to add the write operations your app needs, or to point the client at another Graph cloud, and select the subclass with the `service` key of the provider entry.
 
-Use this when you need OneDrive or SharePoint files today. The `doX` hooks you do not override keep throwing `MethodNotImplemented`.
+Use this when you need to change OneDrive or SharePoint files today. The read hooks are inherited; the write hooks you do not override keep throwing `MethodNotImplemented`.
 
 ## How it works
 
@@ -36,55 +36,29 @@ What a subclass can override:
 
 | Member | Override to |
 | --- | --- |
-| `doRead`, `doReadStream`, `doWrite`, `doWriteStream`, `doAppend` | Read and write file content through `/drives/{drive}/root:/{path}:/content` |
-| `doExists`, `doDirExists`, `doIsDir`, `doStat`, `doList` | Query item metadata and folder children |
-| `doMkdir`, `doRm`, `doRename`, `doCopy`, `doMove` | Manage items |
-| `doDownload`, `doUpload` | Move files between the local disk and the drive; `TempFs` is the staging area for `doDownload`. `doUpload` receives `options.exclusive` |
-| `resolvePath`, `tmppath`, `doZip`, `doUnzip` | Required by `hash()`, `metadata()` and the zip helpers of `@spinajs/fs` |
+| `doWrite`, `doWriteStream`, `doAppend`, `doUpload` | Store file content through `/drives/{drive}/root:/{path}:/content`. Not implemented in the base class. `doUpload` and `doWriteStream` receive `options.exclusive` |
+| `doMkdir`, `doRm`, `doRename`, `doCopy`, `doMove` | Manage items. Not implemented in the base class |
+| `doRead`, `doReadStream`, `doDownload`, `doExists`, `doDirExists`, `doIsDir`, `doHasEntries`, `doStat`, `doList`, `doHash`, `doMetadata`, `doZip`, `doUnzip` | Implemented; override one to change its behaviour |
 | `doSignedUrl` | Optional; return a sharing link. Without it `signedUrl()` throws `MethodNotImplemented` |
 | `driveRoot` | Address another drive root, such as `/users/{id}/drive`; `itemPath()` builds on it |
 | `resolve` | Change how the Graph client or credential is built |
 
-### OneDrive provider: implement file operations
+### OneDrive provider: implement write operations
 
-Override the hooks of the operations you call; the public methods are final, and the base constructor throws `InvalidOperation` for a subclass that overrides one. The class below implements reading, writing, listing, folder creation, deletion and download for one drive. Import its module before `fsService` resolves, so `@Injectable('fs')` has run.
+Override the hooks of the operations you call; the public methods are final, and the base constructor throws `InvalidOperation` for a subclass that overrides one. The class below adds writing, folder creation and deletion to the inherited read operations. Import its module before `fsService` resolves, so `@Injectable('fs')` has run.
 
 ```ts sample
-import { basename, extname } from 'node:path';
+import { basename } from 'node:path';
 import { Injectable, PerInstanceCheck } from '@spinajs/di';
 import { fsOneDrive } from '@spinajs/fs-onedrive';
-import { GraphError, ResponseType } from '@microsoft/microsoft-graph-client';
 
 @Injectable('fs')
 @PerInstanceCheck()
 export class fsOneDriveFiles extends fsOneDrive {
-  protected async doRead(path: string, encoding?: BufferEncoding): Promise<string | Buffer> {
-    const body: ArrayBuffer = await this.Client.api(`${this.itemPath(path)}/content`).responseType(ResponseType.ARRAYBUFFER).get();
-    const data = Buffer.from(body);
-    return encoding ? data.toString(encoding) : data;
-  }
-
   // Graph accepts a single PUT up to 4 MB; larger files need an upload session.
   protected async doWrite(path: string, data: string | Uint8Array, encoding?: BufferEncoding): Promise<void> {
     const body = typeof data === 'string' ? Buffer.from(data, encoding) : Buffer.from(data);
     await this.Client.api(`${this.itemPath(path)}/content`).put(body);
-  }
-
-  protected async doExists(path: string): Promise<boolean> {
-    try {
-      await this.Client.api(this.itemPath(path)).select('id').get();
-      return true;
-    } catch (err) {
-      if (err instanceof GraphError && err.statusCode === 404) {
-        return false;
-      }
-      throw err;
-    }
-  }
-
-  protected async doList(path: string): Promise<string[]> {
-    const page: { value: { name: string }[] } = await this.Client.api(`${this.itemPath(path)}/children`).select('name').get();
-    return page.value.map((x) => x.name);
   }
 
   protected async doMkdir(path: string): Promise<void> {
@@ -98,12 +72,6 @@ export class fsOneDriveFiles extends fsOneDrive {
 
   protected async doRm(path: string): Promise<void> {
     await this.Client.api(this.itemPath(path)).delete();
-  }
-
-  protected async doDownload(path: string): Promise<string> {
-    const local = this.tmpname(extname(path));
-    await this.TempFs.write(local, (await this.doRead(path)) as Buffer);
-    return this.TempFs.resolvePath(local);
   }
 }
 ```
@@ -181,14 +149,13 @@ export class fsOneDriveGov extends fsOneDrive {
 }
 ```
 
-The entry sets `service: 'fsOneDriveGov'` and `graphUrl: 'https://graph.microsoft.us/'`. Add the file operations of the section above to the same subclass to read and write files in that cloud.
+The entry sets `service: 'fsOneDriveGov'` and `graphUrl: 'https://graph.microsoft.us/'`. Add the write operations of the section above to the same subclass to write files in that cloud.
 
 ## Important behaviour
 
 - `fsService` matches `service` against `constructor.name`. A minifier that renames classes breaks the match; keep class names in production builds.
 - Each subclass needs its own `@Injectable('fs')`: it registers the class when the decorator runs, and is not inherited. Without it boot fails with `ResolveException: Type <service> not registered`.
 - Repeat `@PerInstanceCheck()` on the subclass. The container takes the lifetime from the nearest class with its own DI metadata, so a property decorator on the subclass (`@Logger()`, `@Autoinject()`, `@Config()`) resets it to singleton. Two entries with different `name`s then share one instance and one set of `Options`.
-- The inherited `hash()` and `metadata()` call `resolvePath()` and expect a local path. A subclass that leaves `resolvePath()` unimplemented keeps them throwing `MethodNotImplemented`.
 - `TempFs` is looked up lazily from `fs-temp`. An override of `resolve()` that skips `super.resolve()` leaves `Client` and `OneDriveCredentials` unset.
 - Middlewares apply to the subclass unchanged: access guards and auditing middlewares from `@spinajs/fs` run around its public methods. Calls your hooks make to other public methods of the same provider run inside the action frame and skip them.
 
@@ -196,22 +163,22 @@ The entry sets `service: 'fsOneDriveGov'` and `graphUrl: 'https://graph.microsof
 
 - Implement the hooks your callers use and leave the rest to the base class: a call to a missing hook fails loudly with `MethodNotImplemented`.
 - Build Graph paths with `itemPath()` (`/drives/{drive}/root:/{path}:`, every segment encoded) so one class serves several drives, one provider entry per drive.
-- Map Graph `404` (`GraphError.statusCode`) to `false` in `doExists()`, `doDirExists()` and `doIsDir()`, and rethrow every other error.
-- Stage downloads in `TempFs`, so the temp cleanup strategy of `@spinajs/fs` removes them.
+- Look items up with `getItem()`: it returns `undefined` for a Graph `404` and rejects with `IOFail` for every other error.
+- Stage local files in `TempFs`, so the temp cleanup strategy of `@spinajs/fs` removes them.
 
 ## Patterns and antipatterns
 
 ```ts
 // Don't: the subclass is never registered, fsService cannot find 'fsOneDriveFiles'
 export class fsOneDriveFiles extends fsOneDrive {
-  protected async doRead(path: string) { /* ... */ }
+  protected async doWrite(path: string, data: string | Uint8Array) { /* ... */ }
 }
 
 // Do: register the subclass under the fs key
 @Injectable('fs')
 @PerInstanceCheck()
 export class fsOneDriveFiles extends fsOneDrive {
-  protected async doRead(path: string) { /* ... */ }
+  protected async doWrite(path: string, data: string | Uint8Array) { /* ... */ }
 }
 ```
 
@@ -267,4 +234,4 @@ export class InvoiceArchiver {
 
 - [OneDrive provider](01-onedrive-provider.md): configuration keys and the boot flow the subclass inherits.
 - [`@spinajs/fs`](../fs/README.md): the full `fs` contract, `fsService`, [`FsMiddleware`](../fs/07-middlewares.md) and the temp provider.
-- [`@spinajs/fs-s3`](../fs-s3/README.md): a complete remote provider to model the remaining operations on.
+- [`@spinajs/fs-s3`](../fs-s3/README.md): a complete remote provider to model the write operations on.
