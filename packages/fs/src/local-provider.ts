@@ -11,7 +11,7 @@ import type { Archiver } from 'archiver';
 import type { File, Open } from 'unzipper';
 import type {} from './typings/unzipper.js';
 import { cp, FileHandle } from 'fs/promises';
-import { Readable } from 'node:stream';
+import { PassThrough, Readable, Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { toArray } from '@spinajs/util';
 import { getFs } from './helpers.js';
@@ -136,6 +136,17 @@ async function writeEntry(archive: string, entry: File, target: string, isDirect
     if (opened) await rm(target, { force: true }).catch(() => undefined);
     throw new IOFail(`Cannot unzip ${archive}: cannot write entry ${JSON.stringify(entry.path)}`, err);
   }
+}
+
+/** Pipes `source` into a stream of writeStream() and resolves on its 'close': a remote upload can still fail after 'finish'. */
+async function pipeToClose(source: Readable, target: Writable): Promise<void> {
+  const closed = new Promise<void>((resolve, reject) => {
+    target.on('error', reject);
+    target.once('close', () => resolve());
+  });
+  closed.catch(() => undefined);
+  await pipeline(source, target);
+  await closed;
 }
 
 /**
@@ -583,11 +594,13 @@ export class fsNative<T extends IFsLocalOptions> extends fs {
     const { default: archiver } = await loadArchiver();
     const wStream = await fs.writeStream(outFile);
     const archive = archiver('zip');
+    // Between the two, so a failed destination does not destroy the archive: that would leave the source being read open.
+    const body = new PassThrough();
 
-    // pipe archive data to the file
-    archive.pipe(wStream);
-
-    await this.addZipEntries(archive, paths);
+    let opened = false;
+    wStream.once('open', () => {
+      opened = true;
+    });
 
     archive.on('entry', (entry) => {
       this.Logger.trace(
@@ -608,28 +621,42 @@ export class fsNative<T extends IFsLocalOptions> extends fs {
       );
     });
 
-    return new Promise<IZipResult>((resolve, reject) => {
-      archive.on('warning', (err) => {
-        if (err.code === 'ENOENT') {
-          this.Logger.error({ error: err }, 'File not found ( archiving file )');
-          return;
-        }
+    const fail = (err: unknown) => body.destroy(err instanceof IOFail ? err : new IOFail('Archiving error', err));
 
-        reject(new IOFail('Archiving error', err));
-      });
+    archive.on('warning', (err) => {
+      if (err.code === 'ENOENT') {
+        this.Logger.error({ error: err }, 'File not found ( archiving file )');
+        return;
+      }
 
-      archive.on('error', (err) => {
-        reject(new IOFail('Archiving error', err));
-      });
-
-      wStream.on('close', () => {
-        resolve(this.buildZipResult(fs, outFile));
-      });
-
-      // finalize() also reports failures via its returned promise - catch it so a
-      // failure is not an unhandled rejection on top of the 'error' event
-      archive.finalize().catch((err) => reject(new IOFail('Archiving error', err)));
+      fail(err);
     });
+
+    archive.on('error', fail);
+    archive.pipe(body);
+
+    const stored = pipeToClose(body, wStream);
+    this.addZipEntries(archive, paths)
+      .then(() => archive.finalize())
+      .catch(fail);
+
+    try {
+      await stored;
+    } catch (err) {
+      archive.unpipe(body);
+      archive.abort();
+      // An aborted archiver still reads its current entry to the end and closes it only then.
+      archive.resume();
+
+      // Only a file stream emits 'open'. A store that never opened the target may still hold the previous archive there.
+      if (opened) {
+        await fs.rm(outFile).catch((error: unknown) => this.Logger.warn({ error, outFile }, 'Cannot remove the partial archive ${outFile}'));
+      }
+
+      throw err instanceof IOFail ? err : new IOFail(`Cannot write the archive ${outFile}, fs: ${fs.Name}`, err);
+    }
+
+    return this.buildZipResult(fs, outFile);
   }
 
   /**
