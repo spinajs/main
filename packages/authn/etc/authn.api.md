@@ -26,7 +26,7 @@ export interface AuthnEvent {
     /** Never passwords, tokens, secrets or raw session ids (A21). */
     readonly data?: Readonly<Record<string, unknown>>;
 }
-export type AuthnEventType = "login" | "logout" | "mfa.challenge" | "mfa.verify" | "mfa.enrol" | "mfa.disable" | "reauth" | "session.issue" | "session.rotate" | "session.revoke" | "session.expire" | "password.change" | "password.reset.request" | "password.reset" | "invite.redeem" | "token.create" | "token.use" | "token.revoke" | "token.rotate" | "token.update" | "key.register" | "key.use" | "key.revoke" | "identity.link" | "identity.unlink" | "impersonation.start" | "impersonation.end" | "impersonation.expire" | "throttle.block" | "passkey.register" | "passkey.remove" | "address.verify.request" | "address.verify" | "code.request" | "identity.register" | "role.switch" | "request.refuse";
+export type AuthnEventType = "login" | "logout" | "mfa.challenge" | "mfa.verify" | "mfa.enrol" | "mfa.disable" | "reauth" | "session.issue" | "session.rotate" | "session.revoke" | "session.expire" | "password.change" | "password.reset.request" | "password.reset" | "invite.redeem" | "token.create" | "token.use" | "token.revoke" | "token.rotate" | "token.update" | "key.register" | "key.use" | "key.revoke" | "identity.link" | "identity.unlink" | "impersonation.start" | "impersonation.end" | "impersonation.expire" | "throttle.block" | "passkey.register" | "passkey.remove" | "address.verify.request" | "address.verify" | "code.request" | "identity.register" | "role.switch" | "request.refuse" | "directory.consented";
 /**
  * Reacts to authentication events in the process that raised them: every registered listener gets every event (A21).
  * AuthnAudit calls the listeners concurrently, each bounded by `authn.audit.listenerTimeoutMs`. A listener that throws
@@ -404,6 +404,7 @@ export * from "./strategy.js";
 export * from "./service.js";
 export * from "./identity.js";
 export * from "./link.js";
+export * from "./issuer-tenants.js";
 export * from "./mfa.js";
 export * from "./secrets.js";
 export * from "./audit.js";
@@ -420,6 +421,34 @@ export * from "./failure.js";
 export * from "./nonce.js";
 export * from "./passkeys.js";
 export * from "./credential-bus.js";
+```
+
+## src/contracts/issuer-tenants.ts
+
+```ts
+/**
+ * Which directory tenants (Microsoft Entra `tid`) may sign in through an external provider. The OIDC strategy asks at
+ * login, link and re-authentication, after the provider's token is validated and before the core sees the subject;
+ * `false` is the uniform login failure. It is not asked per request: a tenant that stops being admitted keeps its
+ * sessions until whoever blocked it revokes them.
+ */
+export declare abstract class OidcIssuerTenants {
+    /** `provider`: the name in `authn.oidc.providers` (not the strategy name); `tid`: a lower-case tenant GUID. */
+    abstract allows(provider: string, tid: string): Promise<boolean>;
+}
+/** Where a multi-tenant issuer template names the tenant, as Microsoft's organizations discovery document writes it. */
+export declare const TENANT_ISSUER_PLACEHOLDER = "{tenantid}";
+/** Lower-case only: Entra writes tids lower-case in tid and iss, and a second spelling would be a second tenant key. */
+export declare const isTenantId: (v: unknown) => v is string;
+/**
+ * The tenant of a token from a multi-tenant issuer: its own `tid`, when its `iss` is `template` with that tid in place of
+ * the placeholder and the tid is not `refused`; else null.
+ */
+export declare function tenantOfIssuer(template: string, claims: Readonly<Record<string, unknown>>, refused?: readonly string[]): string | null;
+
+// values
+const TENANT_ISSUER_PLACEHOLDER = "{tenantid}";
+const TENANT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 ```
 
 ## src/contracts/jws.ts

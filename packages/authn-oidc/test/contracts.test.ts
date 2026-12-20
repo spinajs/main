@@ -41,6 +41,7 @@ const INDEX_VALUES = [
   'stateClaim', 'tidOf', 'validateIdToken', 'buildOidcOptions', 'AUTHN_OIDC_RATE_LIMITS', 'AUTHN_OIDC_RATE_LIMITED_ROUTES', 'AUTHN_OIDC_SESSION_RATE_LIMITS', 'OidcRateLimit', 'OidcSessionRateLimit', 'OidcThrottledResponse', 'isNavigation', 'oidcFailure', 'oidcThrottled',
   'ConfigOidcIssuerTenants', 'OidcIssuerTenants', 'TENANT_ISSUER_PLACEHOLDER', 'admitsTenantOf', 'configuredTenantsOf', 'isTenantId', 'tenantOfIssuer',
   'ENTRA_CONSUMER_TENANT', 'ENTRA_ORGANIZATIONS', 'ENTRA_ORGANIZATIONS_ISSUER', 'keyIssuerAllows', 'resolveDiscovery', 'resolveTenantIssuer',
+  'AUTHN_OIDC_DIRECTORY_CONSENTED', 'ENTRA_ADMIN_CONSENT_ROLES', 'entraAdminConsentEndpoint', 'entraTenantEndpoint', 'isEntraDirectoryAdmin',
 ].sort();
 
 const secret: OidcSecretRef = { secret: 'env://OIDC_CORP_SECRET' };

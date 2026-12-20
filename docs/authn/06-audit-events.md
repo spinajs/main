@@ -97,6 +97,9 @@ Event types (`AuthnEventType`):
 | Impersonation | `impersonation.start`, `impersonation.end`, `impersonation.expire` |
 | Email codes | `code.request` |
 | Refused by an action hook | `role.switch`, `request.refuse` |
+| Directories | `directory.consented` |
+
+`directory.consented` is published by `@spinajs/authn-oidc` when an administrator connected a Microsoft Entra directory; `identity` is the application identity that ran the flow, `data` is `{ provider, directory }`.
 
 The reasons the core writes are listed in [Authentication flow](01-authentication-flow.md#results-and-failure-reasons).
 
