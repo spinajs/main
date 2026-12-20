@@ -122,23 +122,23 @@ sequenceDiagram
 1. `WorkflowService.signal()` stores the signal with its `principal` (a `type:id` key) and answers `{ accepted: true }`. Nothing is checked yet.
 2. When the wait runs, it takes the oldest pending signal of its name and calls `SignalAuthorizer.authorize()` with the stamp, the permission and the resource the first run recorded.
 3. `AuthzSignalAuthorizer` rebuilds a principal from the stamp through `SignalPrincipalFactory` and asks the domain `authz.workflow.domain` (default `root`).
-4. A definite allow, or any allow on a type-level resource, lets the wait consume the signal. Anything else marks it `rejected`, and the wait goes on to the next pending signal or keeps waiting.
+4. An unconditional allow lets the wait consume the signal. Anything else, a conditional allow included, marks it `rejected`, and the wait goes on to the next pending signal or keeps waiting.
 5. A stamp that is missing or not `type:id`, a permission that is not `resource:action` and a resource that is not `{ type, id? }` are rejected without asking authz; the last two also log a warning.
 
 The full list of rules is on the [package page](../README.md). The wait itself is described in [Timers and signals](../../workflow/02-timers-and-signals.md#permissioned-waits).
 
 ## Variations
 
-- **Approvers per organisation**: give the role `scopeTypes: ['org']` and assign it with `-s org:7`. The engine must know that an order lies under its org: `@Parent` columns of `@spinajs/authz-orm` models or a resource adapter ([Authorize objects that live outside your database](../../authz/recipes/07-authorize-resources-outside-the-orm.md)). Keep the `id` in the wait's resource, or every org's approvers pass (see Pitfalls).
+- **Approvers per organisation**: give the role `scopeTypes: ['org']` and assign it with `-s org:7`. The engine must know that an order lies under its org: `@Parent` columns of `@spinajs/authz-orm` models or a resource adapter ([Authorize objects that live outside your database](../../authz/recipes/07-authorize-resources-outside-the-orm.md)). Keep the `id` in the wait's resource: without it no org's approvers pass (see Pitfalls).
 - **Automation signals as `SYSTEM`**: a job may call `signal(id, 'decision', payload, { principal: 'system:system' })`. The shipped principal factories turn a `system` stamp into the `SYSTEM` principal, which authz allows everything. `@spinajs/workflow-http` never writes one, so only your own code can.
-- **Wait without a resource**: `waitForEvent('decision', { permission: 'order:approve' })` checks the type `order` from the permission. Use it only when the role is held at `$global`.
+- **Wait without a resource**: `waitForEvent('decision', { permission: 'order:approve' })` checks the type `order` from the permission. Only a role held at `$global` passes; a role scoped to an org is rejected.
 - **Another domain**: set `authz.workflow.domain` to the domain whose models decide signals.
 
 ## Pitfalls
 
 - **`accepted: true` is not an approval.** It only means the signal was stored. The check runs when the wait consumes it, so a denied signer learns nothing from the response. Check with `authz().assert()` before signalling, as in step 5.
-- **A type-level wait lets conditional grants through.** Without an `id`, a role scoped to one org, or a grant limited to owned rows, counts as an allow for every instance. Name the instance with `resource: { type, id }`.
-- **Row conditions never pass with an `id`.** A grant such as `{ permission: 'order:approve', relation: 'owner' }` gives a conditional allow, and no row is loaded to settle it, so the signal is rejected. Grant approvers a plain permission.
+- **A wait without an `id` passes only global grants.** A role scoped to one org, or a grant limited to owned rows, is a conditional allow there and is rejected. Name the instance with `resource: { type, id }`.
+- **Row conditions never pass.** A grant such as `{ permission: 'order:approve', relation: 'owner' }` gives a conditional allow, and no row is loaded to settle it, so the signal is rejected. Grant approvers a plain permission.
 - **Forgetting the import keeps everything rejected.** With only `DenyAllSignalAuthorizer` registered, every signal of a permissioned wait is rejected; workflow doctor `WF002` warns about it.
 - **An undeclared permission throws.** The check fails, the signal stays pending and every activation asks again. Declare the permission in `authz.permissions`.
 - **Do not stamp `principalKey(me)` by hand.** A scoped token, a delegation or an impersonation would be checked later with the full identity. `signalPrincipal()` refuses those credentials, as the HTTP route does.

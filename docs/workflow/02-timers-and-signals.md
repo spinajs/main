@@ -38,9 +38,10 @@ export async function remind(ctx: WorkflowContext, send: (i: number) => Promise<
 `waitForEvent(name, { permission, resource? })` consumes a signal only when the `SignalAuthorizer` allows the
 signal's `principal`; a denied signal is marked `rejected` and skipped. The default `DenyAllSignalAuthorizer` rejects
 every permissioned signal (fail closed). Mount [`@spinajs/authz-workflow`](../authz-workflow/README.md) to decide with
-`@spinajs/authz`. `resource` must be `{ type, id? }`; without it the permission's resource type is checked. Signals
-sent through [`@spinajs/workflow-http`](../workflow-http/README.md) are stamped with the caller. The check runs when
-the wait consumes the signal, not when the signal is sent. With `@spinajs/users/workflow` imported, the signer is
-read again at that moment, so a user deactivated in between is rejected
+`@spinajs/authz`: `resource` must be `{ type, id? }`, without it the permission's resource type is checked, and only
+an unconditional allow passes, so a role held in one scope does not approve a wait without an `id`. Signals sent
+through [`@spinajs/workflow-http`](../workflow-http/README.md) are stamped with the caller. The check runs when the
+wait consumes the signal, not when the signal is sent. With `@spinajs/users/workflow` imported, the signer is read
+again at that moment, so a user deactivated in between is rejected
 ([docs](../users/20-signals-checked-as-signer.md)). Doctor `WF002` warns about a permissioned wait while only
 `DenyAllSignalAuthorizer` is registered.

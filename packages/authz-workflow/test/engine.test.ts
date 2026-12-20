@@ -15,7 +15,13 @@ export class AzApproval extends WorkflowDefinition<null, string> {
   }
 }
 
-const approvers = (): StaticModel => new StaticModel({ name: 'approvers', votes: (r) => (r.principal.id === 'approver' && r.permission === 'orders:approve' ? { permitWhen: TRUE } : {}) });
+const UNDER_ORG_7 = { op: 'under', scopes: [{ type: 'org', id: 'org-7' }] } as const;
+
+const approvers = (): StaticModel =>
+  new StaticModel({
+    name: 'approvers',
+    votes: (r) => (r.permission !== 'orders:approve' ? {} : r.principal.id === 'approver' ? { permitWhen: TRUE } : r.principal.id === 'regional' ? { permitWhen: UNDER_ORG_7 } : {}),
+  });
 
 describe('authz-workflow with the engine', function () {
   this.timeout(30_000);
@@ -52,6 +58,14 @@ describe('authz-workflow with the engine', function () {
     await service.signal(id, 'approved', { ok: true });
     await engine.tick();
     expect(await states(id)).to.deep.equal(['rejected', 'rejected']);
+    expect((await WorkflowInstanceModel.where('Id', id).first()).Status).to.equal('waiting');
+  });
+
+  it('a role held in one org does not approve a wait without a record id', async () => {
+    const { id } = await service.start('az-approval', null);
+    await service.signal(id, 'approved', { ok: true }, { principal: 'user:regional' });
+    await engine.tick();
+    expect(await states(id)).to.deep.equal(['rejected']);
     expect((await WorkflowInstanceModel.where('Id', id).first()).Status).to.equal('waiting');
   });
 });

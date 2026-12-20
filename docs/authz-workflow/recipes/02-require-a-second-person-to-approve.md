@@ -114,7 +114,7 @@ export async function twoApprovals(ctx: WorkflowContext<{ id: string; requestedB
 - **Never take `requestedBy` from the request body.** A caller of `POST /workflow/instances` sends any input it likes, so it could name someone else as the requester. Set it on the server from the signed-in principal, as `requestPayout` does.
 - **Compare stamps, not user ids.** `decision.principal` is a `type:id` key such as `user:42`. Build the requester's value with `signalPrincipal()` (or `principalKey()` from `@spinajs/principal`) so both sides have the same form.
 - **The four-eyes rule is not an authz rule.** `authz().can(requester, 'payout:approve', ...)` still says yes for a requester who holds the role. Hide the approve button in the UI by comparing with the requester too.
-- **A conditional grant cannot express "not the requester" here.** The authorizer rejects any conditional allow on a resource with an `id`, because no row is loaded.
+- **A conditional grant cannot express "not the requester" here.** The authorizer rejects every conditional allow, because no row is loaded.
 
 ## See also
 
