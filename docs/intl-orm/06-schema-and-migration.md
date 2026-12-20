@@ -39,7 +39,7 @@ One row per entity, column and language. Read and written by [Translatable model
 | `Lang` | `string(6)`, not null | Language, eg. `en_GB`. |
 | `Value` | `text` | Translated value. |
 
-Unique index `intl_resources_idx` on (`ResourceId`, `Resource`, `Column`, `Lang`). There is no primary key column; `IntlResource` declares no `@Primary()`.
+Unique index `intl_resources_idx` on (`ResourceId`, `Resource`, `Column`, `Lang`). The table has no primary key; `IntlResource` declares the four columns as a composite `@Primary({ generated: 'assigned' })`, which mirrors `intl_resources_idx` and is the conflict target of `InsertBehaviour.InsertOrUpdate`.
 
 ### `intl_translations`
 
