@@ -117,7 +117,7 @@ Members a subclass can use:
 | `list` | Names of the children of a folder, every page of them |
 | `hasEntries` | `true` when the folder has at least one child |
 | `read`, `readStream` | The content; with an encoding, strings instead of bytes |
-| `download` | Streams the content into `fs-temp` and returns the local path. The caller removes the file |
+| `download` | Streams the content into `fs-temp` and returns the local path. The caller removes the file. A failed download, also one whose temp file cannot be opened, rejects, closes the connection to Graph and leaves no local file |
 | `hash` | Hashes the content while it is streamed, without a local copy |
 | `metadata` | Downloads the file to `fs-temp`, reads it with `FileInfoService` and removes the copy |
 | `zip` | Downloads the sources to `fs-temp` and archives them there. The archive lands on `dstFs`, by default `fs-temp` |
