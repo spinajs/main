@@ -83,9 +83,16 @@ Graph can store the file and still answer 503 or 504, so the data is sent again 
 | a fragment before the last one | sent again. When Graph has those bytes already (416), the upload asks the session what it still needs and goes on from there |
 | the last fragment | not sent again: it is the one that creates the file |
 
-Where it is not sent again, `upload()` rejects with `GraphError` and `details.graph_status` 503 or 504. The same holds for every upload request that gets no answer at all, `replace` included: a timeout (`graph_code: 'timeout'`) or a dropped connection.
+An upload request that gets no answer at all is not sent again either, `replace` included. The file may exist after each of these rejections:
 
-**After such an error the file may exist.** Read it with `item(drive, path)` before anything else: an item with the `size` of your data, changed just now, is most likely the upload. With `rename` the file may have another name, so look at `children()` of the folder. Upload again only when it is not there, or with `replace`.
+| What happened | `upload()` rejects with |
+| --- | --- |
+| 503 or 504, not sent again | `GraphError`, `details.graph_status` 503 or 504 |
+| 503 or 504 until the attempts ran out (`replace`) | `GraphThrottled` |
+| a timeout | `GraphError`, `graph_code: 'timeout'`, `graph_status` 504 |
+| a dropped connection | the `TypeError` of `fetch`, **not** a `GraphError` |
+
+A caller that checks only for `GraphError` misses the last case, so treat any error of `upload()` that is not a clear refusal (`InvalidArgument`, `GraphTooLarge`, `GraphForbidden`, `graph_code: 'nameAlreadyExists'`) as "the file may exist". Read it with `item(drive, path)` before anything else: an item with the `size` of your data, changed just now, is most likely the upload. With `rename` the file may have another name, so look at `children()` of the folder. Upload again only when it is not there, or with `replace`.
 
 429 is sent again for every upload: it says that Graph did not take the request.
 

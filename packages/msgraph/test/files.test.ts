@@ -285,6 +285,25 @@ describe('msgraph: uploads that Graph may have finished', () => {
     expect(s.tokens.asked).to.have.length(1);
   });
 
+  it('resumes in the middle of a fragment with exactly the bytes that are missing', async () => {
+    const s = setup();
+    const data = Buffer.alloc(UPLOAD_FRAGMENT * 2 + 10_000);
+    for (let i = 0; i < data.length; i += 4) data.writeUInt32LE(i, i);
+    const from = UPLOAD_FRAGMENT + 1000;
+    s.t.on('POST', `${BASE}/me/drive/root:/big.bin:/createUploadSession`, () => ({ json: { uploadUrl: SESSION } }));
+    s.t.on('GET', SESSION, () => ({ json: { nextExpectedRanges: [`${from}-`] } }));
+    const answers: FakeGraphAnswer[] = [{ status: 202 }, { status: 504 }, { status: 416 }, { status: 202 }, { status: 201, json: { id: 'big', name: 'big.bin' } }];
+    let put = 0;
+    s.t.on('PUT', SESSION, () => answers[put++]);
+    expect((await s.files.upload(ME, 'big.bin', data)).id).to.eq('big');
+    expect(s.t.requests.map((r) => r.method)).to.deep.eq(['POST', 'PUT', 'PUT', 'PUT', 'GET', 'PUT', 'PUT']);
+    const [resumed, last] = s.t.requests.slice(-2);
+    expect(resumed.headers['content-range']).to.eq(`bytes ${from}-${from + UPLOAD_FRAGMENT - 1}/${data.length}`);
+    expect(data.subarray(from, from + UPLOAD_FRAGMENT).equals(Buffer.from(resumed.body ?? ''))).to.eq(true);
+    expect(last.headers['content-range']).to.eq(`bytes ${from + UPLOAD_FRAGMENT}-${data.length - 1}/${data.length}`);
+    expect(data.subarray(from + UPLOAD_FRAGMENT).equals(Buffer.from(last.body ?? ''))).to.eq(true);
+  });
+
   it('does not resend the last fragment after 503 or 504, and does after 429', async () => {
     const data = new Uint8Array(UPLOAD_FRAGMENT + 10);
     for (const conflict of ['fail', 'replace'] as const) {
