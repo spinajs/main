@@ -7748,11 +7748,6 @@
       "count": 3
     }
   },
-  "packages/telemetry/test/token-policy.test.ts": {
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
-    }
-  },
   "packages/templates-csv/src/index.ts": {
     "@typescript-eslint/no-unsafe-call": {
       "count": 1
