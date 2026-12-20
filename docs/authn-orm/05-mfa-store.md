@@ -139,7 +139,7 @@ DI.register(MinimumCodesMfaStore).as(DbMfaStore);
 
 ## The MFA cipher
 
-The package also exports the AES-256-GCM cipher a step uses before it calls the store. The same exports are at `@spinajs/authn-orm/cipher`, which loads no store, model or migration; `@spinajs/authn-totp` imports them from there.
+The package also exports the AES-256-GCM cipher a step uses before it calls the store. The same exports are at `@spinajs/authn-orm/cipher`, which loads no store, model or migration (it registers only the `@spinajs/authn` configuration schema, which owns `authn.mfa.encryptionKey`); `@spinajs/authn-totp` imports them from there.
 
 | Export | Meaning |
 | --- | --- |

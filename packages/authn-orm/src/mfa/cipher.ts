@@ -1,6 +1,8 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 
 import type { IdentityRef } from '@spinajs/authn/contracts';
+// CipherKeyRing defaults to authn.mfa.encryptionKey, a key of this schema.
+import '@spinajs/authn/register-schema';
 import { InvalidArgument, InvalidOption } from '@spinajs/exceptions';
 import { _check_arg, _is_string, _non_empty, _reg_match } from '@spinajs/util';
 
