@@ -5,6 +5,7 @@ import { tmpdir } from 'os';
 import { join, posix } from 'path';
 import { Writable } from 'stream';
 import { finished } from 'stream/promises';
+import { FileInfo, FileType } from 'basic-ftp';
 import { IOFail } from '@spinajs/exceptions';
 import { fs, fsNative, fsWrapper } from '@spinajs/fs';
 
@@ -19,6 +20,8 @@ class FtpServer {
   /** What LIST shows as the date of a file, default the epoch. */
   public readonly modified = new Map<string, Date>();
   public readonly dirs = new Set<string>(['/']);
+  /** A server without MLSD answers LIST, whose dates basic-ftp keeps only raw, to the minute. */
+  public listOnly = false;
   public readonly commands: string[] = [];
 }
 
@@ -48,7 +51,15 @@ class FakeFtp {
   public list() {
     const entries = [...this.server.files.entries()]
       .filter(([key]) => posix.dirname(key) === this.cwd)
-      .map(([key, body]) => ({ name: posix.basename(key), isFile: true, isDirectory: false, size: body.length, modifiedAt: this.server.modified.get(key) ?? new Date(0) }));
+      .map(([key, body]) => {
+        const info = new FileInfo(posix.basename(key));
+        const modified = this.server.modified.get(key) ?? new Date(0);
+        info.type = FileType.File;
+        info.size = body.length;
+        info.rawModifiedAt = this.server.listOnly ? modified.toISOString().slice(0, 16) : modified.toISOString();
+        info.modifiedAt = this.server.listOnly ? undefined : modified;
+        return info;
+      });
     return Promise.resolve(entries);
   }
 
@@ -161,6 +172,25 @@ describe('fsFTP – copy and move onto the same file', () => {
     await provider('one').move('a.txt', 'b.txt', provider('two'));
 
     expect([...server.files.keys()]).to.deep.equal(['/b.txt']);
+  });
+
+  it('refuses the same file through another account on a server that only answers LIST', async () => {
+    server.listOnly = true;
+
+    await expect(provider('one').move('a.txt', 'a.txt', provider('two', { user: 'other' }))).to.be.rejectedWith(IOFail, 'same file');
+
+    expect(server.files.get('/a.txt')?.toString()).to.equal('only copy');
+  });
+
+  it('still moves onto a file of the same size and another minute through another account on a server that only answers LIST', async () => {
+    server.listOnly = true;
+    server.dirs.add('/archive');
+    server.files.set('/archive/a.txt', Buffer.from('other one'));
+    server.modified.set('/archive/a.txt', new Date('2026-01-01T00:00:00Z'));
+
+    await provider('one').move('a.txt', 'archive/a.txt', provider('two', { user: 'other' }));
+
+    expect(server.files.get('/archive/a.txt')?.toString()).to.equal('only copy');
   });
 
   it('still moves onto a file of the same size and another date through another account', async () => {

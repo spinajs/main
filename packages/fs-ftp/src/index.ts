@@ -1,7 +1,7 @@
 import { Autoinject, DI, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
 import { fs, fsWrapper, IStat, IZipResult, FileSystem, FileInfoService, FileHasher, IFileInfo } from '@spinajs/fs';
-import { Client } from 'basic-ftp';
+import { Client, FileInfo } from 'basic-ftp';
 import path from 'path';
 import { errorMessage, IOFail, MethodNotImplemented, ResourceDuplicated } from '@spinajs/exceptions';
 import { DateTime } from 'luxon';
@@ -329,8 +329,15 @@ export class fsFTP extends fs {
     // One after the other: a wrapper around this provider shares its connection.
     const source = await this.stat(path);
     const target = await dstFs.stat(dest);
+    // basic-ftp fills modifiedAt only from MLSD; rawModifiedAt is always set (to the minute under LIST)
+    const raw = (s: IStat) => (s.AdditionalData instanceof FileInfo ? s.AdditionalData.rawModifiedAt : undefined);
     // doStat() answers null for a missing path
-    return source?.IsFile === true && source.Size === target.Size && source.ModifiedTime?.toISO() === target.ModifiedTime?.toISO();
+    return (
+      source?.IsFile === true &&
+      source.Size === target.Size &&
+      source.ModifiedTime?.toISO() === target.ModifiedTime?.toISO() &&
+      raw(source) === raw(target)
+    );
   }
 
   /**
