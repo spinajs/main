@@ -535,8 +535,7 @@ logger: {
 | `RateLimitFilter` | `limit`, `intervalSeconds` (both required), `key` (variable or list), `logger` (name globs), `where` (variable values), `level` / `maxLevel`, `maxKeys`, `reportSuppressed` | fixed-window rate limit on the entries it is scoped to; drops overflow per bucket and notes ` (N suppressed)` on the next kept entry. See [docs/log/09-filters.md](../../docs/log/09-filters.md#ratelimitfilter) |
 
 Filters run **after** the near-zero-cost level gate, so disabled levels never
-reach them. The legacy `logger.whenRepeated` option still works (mapped to a
-prepended `WhenRepeatedFilter`).
+reach them.
 
 The same filter list can also be attached **per target** (`targets[].filters`) to
 filter for one sink only — see [Targets](#targets-sinks). Per-target filters run
