@@ -75,34 +75,34 @@ describe('@Column, @Index and @Model options', () => {
       expect(extractModelDescriptor(PartialModel)!.ColumnsMode).to.equal(undefined);
     });
   });
+});
 
-  describe('@SoftDelete', () => {
-    it('takes a column typed DateTime | null marked nullable', () => {
-      class Restorable extends ModelBase {
-        @SoftDelete({ nullable: true })
+describe('@SoftDelete', () => {
+  it('takes a column typed DateTime | null marked nullable', () => {
+    class Restorable extends ModelBase {
+      @SoftDelete({ nullable: true })
+      public DeletedAt: DateTime | null;
+    }
+    expect(extractModelDescriptor(Restorable)!.SoftDelete.DeletedAt).to.equal('DeletedAt');
+  });
+
+  it('refuses a column typed DateTime | null without nullable', () => {
+    expect(() => {
+      class Unmarked extends ModelBase {
+        @SoftDelete()
         public DeletedAt: DateTime | null;
       }
-      expect(extractModelDescriptor(Restorable)!.SoftDelete.DeletedAt).to.equal('DeletedAt');
-    });
+      return Unmarked;
+    }).to.throw('must be DateTime type');
+  });
 
-    it('refuses a column typed DateTime | null without nullable', () => {
-      expect(() => {
-        class Unmarked extends ModelBase {
-          @SoftDelete()
-          public DeletedAt: DateTime | null;
-        }
-        return Unmarked;
-      }).to.throw('must be DateTime type');
-    });
-
-    it('refuses a column that is not a DateTime', () => {
-      expect(() => {
-        class Stringly extends ModelBase {
-          @SoftDelete()
-          public DeletedAt: string;
-        }
-        return Stringly;
-      }).to.throw('must be DateTime type');
-    });
+  it('refuses a column that is not a DateTime', () => {
+    expect(() => {
+      class Stringly extends ModelBase {
+        @SoftDelete()
+        public DeletedAt: string;
+      }
+      return Stringly;
+    }).to.throw('must be DateTime type');
   });
 });
