@@ -179,4 +179,28 @@ describe('msgraph: ids, paths and refused transfers', () => {
     status = 'inProgress';
     expect(((await rejection(s.files.copy(ME, 'a.txt', 'b.txt'))) as GraphError).details).to.deep.eq({ graph_code: 'copyTimeout', graph_status: 504 });
   });
+
+  it('upload refuses the drive root before any request', async () => {
+    const s = setup();
+    for (const size of [1, SIMPLE_UPLOAD_MAX + 1]) expect(await rejection(s.files.upload(ME, '/', new Uint8Array(size), 'replace'))).to.have.property('name', 'InvalidArgument');
+    expect(s.t.requests).to.have.length(0);
+  });
+
+  it('move refuses the drive root as the item or as its new path before any request, and takes it as the target folder', async () => {
+    const s = setup();
+    for (const [from, to] of [['/', 'x'], ['', 'x'], ['a.txt', '/']]) expect(await rejection(s.files.move(ME, from, to))).to.have.property('name', 'InvalidArgument');
+    expect(s.t.requests).to.have.length(0);
+    s.t.on('PATCH', `${BASE}/me/drive/root:/Docs/a.txt`, () => ({ json: { id: '1', name: 'a.txt' } }));
+    await s.files.move(ME, 'Docs/a.txt', '/a.txt');
+    expect(s.t.jsonOf(0)).to.deep.eq({ name: 'a.txt', parentReference: { path: '/drive/root:' } });
+  });
+
+  it('copy refuses the drive root as the item or as its new path before any request, and takes it as the target folder', async () => {
+    const s = setup();
+    for (const [from, to] of [['/', 'x'], ['', 'x'], ['a.txt', '/']]) expect(await rejection(s.files.copy(ME, from, to))).to.have.property('name', 'InvalidArgument');
+    expect(s.t.requests).to.have.length(0);
+    s.t.on('POST', `${BASE}/me/drive/root:/Docs/a.txt:/copy`, () => ({ status: 202 }));
+    await s.files.copy(ME, 'Docs/a.txt', '/a.txt');
+    expect(s.t.jsonOf(0)).to.deep.eq({ name: 'a.txt', parentReference: { path: '/drive/root:' } });
+  });
 });

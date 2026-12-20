@@ -64,9 +64,9 @@ export class GraphFiles {
     // The client checks one request body; an upload session sends the data in fragments, so the total is checked here.
     if (data.byteLength > this.c.maxBytes) throw new GraphTooLarge(this.c.maxBytes);
     if (data.byteLength <= SIMPLE_UPLOAD_MAX) {
-      return this.c.json<DriveItem>({ method: 'PUT', path: drivePath(drive, path, '/content'), scopes: this.write(drive), query: { [CONFLICT]: conflict }, body: data, contentType: 'application/octet-stream' });
+      return this.c.json<DriveItem>({ method: 'PUT', path: itemPath(drive, path, '/content'), scopes: this.write(drive), query: { [CONFLICT]: conflict }, body: data, contentType: 'application/octet-stream' });
     }
-    const session = await this.c.json<{ uploadUrl: string }>({ method: 'POST', path: drivePath(drive, path, '/createUploadSession'), scopes: this.write(drive), json: { item: { [CONFLICT]: conflict } } });
+    const session = await this.c.json<{ uploadUrl: string }>({ method: 'POST', path: itemPath(drive, path, '/createUploadSession'), scopes: this.write(drive), json: { item: { [CONFLICT]: conflict } } });
     return this.uploadFragments(session.uploadUrl, data);
   }
 
@@ -77,19 +77,17 @@ export class GraphFiles {
   }
 
   public async remove(drive: DriveRef, path: string): Promise<void> {
-    // Refuses the drive root.
-    parentAndName(path);
-    await this.c.send({ method: 'DELETE', path: drivePath(drive, path), scopes: this.write(drive) });
+    await this.c.send({ method: 'DELETE', path: itemPath(drive, path), scopes: this.write(drive) });
   }
 
   /** Moves or renames inside one drive. */
   public async move(drive: DriveRef, from: string, to: string): Promise<DriveItem> {
-    return this.c.json<DriveItem>({ method: 'PATCH', path: drivePath(drive, from), scopes: this.write(drive), json: target(drive, to) });
+    return this.c.json<DriveItem>({ method: 'PATCH', path: itemPath(drive, from), scopes: this.write(drive), json: target(drive, to) });
   }
 
   /** Copies inside one drive and waits until Graph reports the copy as completed. */
   public async copy(drive: DriveRef, from: string, to: string): Promise<void> {
-    const res = await this.c.send({ method: 'POST', path: drivePath(drive, from, '/copy'), scopes: this.write(drive), json: target(drive, to) });
+    const res = await this.c.send({ method: 'POST', path: itemPath(drive, from, '/copy'), scopes: this.write(drive), json: target(drive, to) });
     const monitor = res.headers.location;
     if (!monitor) return;
     for (let i = 0; i < COPY_POLLS; i++) {
@@ -125,6 +123,12 @@ export class GraphFiles {
 
 function top(n: number): string {
   return String(Math.min(Math.max(Math.trunc(n), 1), 999));
+}
+
+/** `drivePath` of a file or folder; refuses the drive root. */
+function itemPath(drive: DriveRef, path: string, suffix?: string): string {
+  parentAndName(path);
+  return drivePath(drive, path, suffix);
 }
 
 /** The new name and parent of a moved or copied item. */

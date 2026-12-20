@@ -44,7 +44,7 @@ export async function archiveReport(principal: Principal, libraryId: string, rep
 | `download(drive, path)` | the content as `Uint8Array` | `GraphNotFound` (404) for a missing file |
 | `upload(drive, path, data, conflict?)` | writes the file and answers the item | `conflict` is `fail` (default), `replace` or `rename` |
 | `mkdir(drive, path)` | creates one folder | the parent must exist; a taken name is refused |
-| `remove(drive, path)` | deletes a file, or a folder with everything in it; Graph moves them to the recycle bin | refuses the drive root |
+| `remove(drive, path)` | deletes a file, or a folder with everything in it; Graph moves them to the recycle bin | |
 | `move(drive, from, to)` | moves and renames inside one drive | `to` is the full new path, name included |
 | `copy(drive, from, to)` | copies inside one drive | waits for Graph, see [Copy](#copy) |
 
@@ -52,7 +52,7 @@ With `rename`, Graph chooses another name when the given one is taken: read it f
 
 ## Paths
 
-A path is relative to the drive root, with `/` between names: `Reports/Q1 2026.xlsx`. Leading and trailing slashes are ignored; `''` and `/` are the root. Pass names as the user sees them, not percent-encoded: every segment is encoded on its way into the URL, so `100% #1.txt` and even a folder called `%2e%2e` address exactly that name.
+A path is relative to the drive root, with `/` between names: `Reports/Q1 2026.xlsx`. Leading and trailing slashes are ignored; `''` and `/` are the root, which is a folder to list, to create in, and to move or copy into. `upload`, `mkdir`, `remove`, `move` and `copy` refuse the root as the item itself, source or new path, with `InvalidArgument` (400) before anything is sent. Pass names as the user sees them, not percent-encoded: every segment is encoded on its way into the URL, so `100% #1.txt` and even a folder called `%2e%2e` address exactly that name.
 
 These paths are refused with `InvalidArgument` (400) before anything is sent, so a path never leaves its drive or turns into another Graph call:
 
