@@ -1,6 +1,7 @@
 import { InvalidArgument, UnexpectedServerError } from '@spinajs/exceptions';
 
 import { GraphError, GraphForbidden, GraphNotFound, GraphThrottled, GraphTooLarge } from './errors.js';
+import { GraphFiles } from './features/files.js';
 import type { GraphTokenSource } from './token-source.js';
 import type { GraphHttpResponse, GraphMethod, GraphTransport } from './transport.js';
 import { hasCredentials, trimSlashes } from './url.js';
@@ -46,11 +47,16 @@ export class GraphClient {
   public readonly sleep: (ms: number) => Promise<void>;
   public readonly maxBytes: number;
   protected readonly base: URL;
+  protected filesFeature?: GraphFiles;
 
   constructor(protected readonly o: GraphClientOptions) {
     this.base = new URL(`${trimSlashes(o.baseUrl ?? 'https://graph.microsoft.com/v1.0')}/`);
     this.sleep = o.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     this.maxBytes = o.maxBytes ?? 26_214_400;
+  }
+
+  public get files(): GraphFiles {
+    return (this.filesFeature ??= new GraphFiles(this));
   }
 
   public async json<T>(r: GraphRequest): Promise<T> {

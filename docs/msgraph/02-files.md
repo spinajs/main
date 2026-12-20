@@ -1,0 +1,89 @@
+# OneDrive and SharePoint files
+
+`client.files` is a `GraphFiles`: it lists, reads, downloads, uploads, copies, moves and deletes files and folders by path, in the user's own OneDrive or in any other drive the user can open. It sends through [`GraphClient`](01-client-and-throttling.md), so its retries, its 401 rule, `consent_required` and its [error classes](README.md#errors) apply to every call.
+
+```ts sample
+import type { Principal } from '@spinajs/authn/contracts';
+import { DI } from '@spinajs/di';
+import { MsGraph } from '@spinajs/msgraph';
+import type { DriveItem, DriveRef } from '@spinajs/msgraph';
+
+export async function archiveReport(principal: Principal, libraryId: string, report: Uint8Array): Promise<string[]> {
+  const { files } = (await DI.resolve(MsGraph)).forPrincipal(principal, { action: 'files.archive' });
+  const library: DriveRef = { kind: 'drive', driveId: libraryId };
+
+  if ((await files.item(library, 'Archive')) === null) await files.mkdir(library, 'Archive');
+  await files.upload(library, 'Archive/Q1 2026.xlsx', report, 'rename');
+
+  const names: string[] = [];
+  let next: string | null | undefined;
+  do {
+    const page: { items: readonly DriveItem[]; next: string | null } = await files.children(library, 'Archive', next ? { next } : { top: 100 });
+    names.push(...page.items.map((i) => i.name));
+    next = page.next;
+  } while (next);
+  return names;
+}
+```
+
+## Drives and scopes
+
+| `DriveRef` | Drive | Reads ask for | Writes ask for |
+| --- | --- | --- | --- |
+| `{ kind: 'me' }` | the user's own OneDrive | `Files.Read` | `Files.ReadWrite` |
+| `{ kind: 'drive', driveId }` | any drive by id; a SharePoint document library is a drive | `Files.Read.All` | `Files.ReadWrite.All` |
+
+`driveId` must be a Graph id: 1 to 256 letters, digits and `! _ . , : @ = + -`, and not `.` or `..`. Anything else is `InvalidArgument` (400). `graphId(value, what)` is that check; it answers the id percent-encoded for a URL path, for your own Graph paths.
+
+## Operations
+
+| Method | Does | Note |
+| --- | --- | --- |
+| `children(drive, path, { top?, next? })` | one page of a folder: `{ items, next }` | `top` is 1 to 999 |
+| `item(drive, path)` | the item, or `null` when it does not exist or is not visible to the user | |
+| `download(drive, path)` | the content as `Uint8Array` | `GraphNotFound` (404) for a missing file |
+| `upload(drive, path, data, conflict?)` | writes the file and answers the item | `conflict` is `fail` (default), `replace` or `rename` |
+| `mkdir(drive, path)` | creates one folder | the parent must exist; a taken name is refused |
+| `remove(drive, path)` | deletes a file, or a folder with everything in it; Graph moves them to the recycle bin | refuses the drive root |
+| `move(drive, from, to)` | moves and renames inside one drive | `to` is the full new path, name included |
+| `copy(drive, from, to)` | copies inside one drive | waits for Graph, see [Copy](#copy) |
+
+With `rename`, Graph chooses another name when the given one is taken: read it from the answered item. `move` and `copy` send no conflict behaviour, so Graph's own default applies to a taken name.
+
+## Paths
+
+A path is relative to the drive root, with `/` between names: `Reports/Q1 2026.xlsx`. Leading and trailing slashes are ignored; `''` and `/` are the root. Pass names as the user sees them, not percent-encoded: every segment is encoded on its way into the URL, so `100% #1.txt` and even a folder called `%2e%2e` address exactly that name.
+
+These paths are refused with `InvalidArgument` (400) before anything is sent, so a path never leaves its drive or turns into another Graph call:
+
+- an empty, `.` or `..` segment (`a//b`, `a/../b`);
+- a segment over 255 characters;
+- a segment with one of `\ * < > ? : |`, which no OneDrive or SharePoint name can hold. Graph reads `:` as the end of the path part of a URL.
+
+`drivePath(drive, path, suffix?)` builds the same checked path for a Graph call this package does not cover, for example `drivePath(drive, path, '/versions')`.
+
+## Uploads
+
+| Size | Sent as |
+| --- | --- |
+| up to 4 MiB (`SIMPLE_UPLOAD_MAX`) | one `PUT` of the content |
+| more | an upload session: fragments of 5 MiB (`UPLOAD_FRAGMENT`, 16 x 320 KiB), one after another |
+
+The fragments go to the pre-authenticated URL that Graph answers for the session, on a SharePoint or OneDrive host, without the user's token. A fragment answered 503 or 504 is sent again like any `PUT`. When a fragment fails for good the upload rejects and the file is not created or replaced; Graph drops the unfinished session when it expires. An upload whose last fragment is not answered with the item ends in `GraphError` with `graph_code: 'uploadIncomplete'`.
+
+## Copy
+
+Graph copies in the background and answers with a monitor URL. `copy()` asks it, without a token, until the copy is `completed`: 60 times at most, 1 to 5 seconds apart, about five minutes in all. A failed copy is `GraphError` with `graph_code: 'copyFailed'`; one that is not done by then is `copyTimeout`, and Graph may still finish it. If Graph answers no monitor URL, `copy()` returns at once.
+
+## Paging
+
+`next` is the link of the previous page, `null` after the last one. Pass it back unchanged, with the same drive and path: it is accepted only for the same folder. A link to another folder, another drive or any other Graph collection is `InvalidArgument` (400), because the user's token could read that too. `top` is ignored with `next`; the link carries its own page size.
+
+## Size limit
+
+Files are held in memory. `msgraph.files.maxBytes` (25 MiB by default) bounds a download and an upload; a larger one is `GraphTooLarge` and answers **413** `graph_too_large` with `details: { max_bytes }`:
+
+- a download reads the item first and is refused by its `size`, before the content is asked for; the bytes are counted again while they arrive;
+- an upload is refused before any request, upload sessions included.
+
+Raising the limit raises the memory one request can take.
