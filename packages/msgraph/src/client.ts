@@ -2,8 +2,8 @@ import { InvalidArgument, UnexpectedServerError } from '@spinajs/exceptions';
 
 import { GraphError, GraphForbidden, GraphNotFound, GraphThrottled, GraphTooLarge } from './errors.js';
 import type { GraphTokenSource } from './token-source.js';
-import { trimSlashes } from './token-source.js';
 import type { GraphHttpResponse, GraphMethod, GraphTransport } from './transport.js';
+import { hasCredentials, trimSlashes } from './url.js';
 
 export interface GraphRequest {
   readonly method: GraphMethod;
@@ -38,6 +38,8 @@ export interface GraphPage<T> {
 const UNAVAILABLE = new Set([503, 504]);
 // POST and PATCH are left out: Graph may have done the work before it answered 503 or 504.
 const REPEATABLE: ReadonlySet<GraphMethod> = new Set<GraphMethod>(['GET', 'PUT', 'DELETE']);
+/** The form HTTP sends (IMF-fixdate); Date.parse alone also reads '1.5' and '-1' as dates. */
+const HTTP_DATE = /^[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT$/;
 const decoder = new TextDecoder();
 
 export class GraphClient {
@@ -67,6 +69,7 @@ export class GraphClient {
     const { headers, body } = this.payloadOf(r);
     let attempt = 1;
     let fresh = false;
+    let mayBeDeleted = false;
     for (;;) {
       const sent = r.auth !== false ? { ...headers, authorization: `Bearer ${await this.o.tokens.token(r.scopes)}` } : headers;
       const res = await this.o.transport.send({ method: r.method, url, headers: sent, maxBytes: this.maxBytes, timeoutMs: this.o.timeoutMs ?? 60_000, ...(body !== undefined ? { body } : {}) });
@@ -79,7 +82,10 @@ export class GraphClient {
         await this.o.tokens.forget();
         continue;
       }
+      if (res.status === 404 && mayBeDeleted) return { status: 204, headers: {}, body: new Uint8Array() };
       await this.waitToRetry(r.method, res, attempt);
+      // Graph may have deleted the item before it answered 503 or 504: a 404 from here on says it is gone.
+      mayBeDeleted ||= r.method === 'DELETE' && UNAVAILABLE.has(res.status);
       attempt++;
     }
   }
@@ -114,12 +120,13 @@ export class GraphClient {
     }
     const own = new URL(collection.startsWith('/') ? collection.slice(1) : collection, this.base);
     // URL parsing has already resolved dot segments, so the comparison cannot be walked around.
-    if (next.origin !== own.origin || !samePath(next.pathname, own.pathname)) throw new InvalidArgument('msgraph: next is not a page of this collection');
+    if (hasCredentials(next) || next.origin !== own.origin || !samePath(next.pathname, own.pathname)) throw new InvalidArgument('msgraph: next is not a page of this collection');
     return next.toString();
   }
 
   protected urlOf(r: GraphRequest): string {
     const url = r.path.startsWith('/') ? new URL(r.path.slice(1), this.base) : new URL(r.path, this.base);
+    if (hasCredentials(url)) throw new InvalidArgument('msgraph: a request URL must not carry credentials');
     // Checked on the parsed URL, not on how the path is written: 'http://', 'HTTPS://' or '../beta' would pass a
     // prefix test. Upload and monitor URLs (auth false) are pre-authenticated.
     if (r.auth !== false && (url.origin !== this.base.origin || !url.pathname.startsWith(this.base.pathname))) throw new InvalidArgument('msgraph: an authenticated request must go to Microsoft Graph');
@@ -145,8 +152,8 @@ function segments(pathname: string): string[] | null {
 
 function retryAfterMs(value: string | undefined): number | null {
   if (value === undefined) return null;
-  if (/^\d{1,6}$/.test(value)) return Number(value) * 1000;
-  const at = Date.parse(value);
+  if (/^\d{1,9}$/.test(value)) return Number(value) * 1000;
+  const at = HTTP_DATE.test(value) ? Date.parse(value) : NaN;
   return Number.isFinite(at) ? Math.max(0, at - Date.now()) : null;
 }
 

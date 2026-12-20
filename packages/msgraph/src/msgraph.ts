@@ -18,7 +18,7 @@ export interface MsGraphOptions {
   readonly files: { readonly maxBytes: number };
 }
 
-/** Entry point: a GraphClient acting as a user (delegated) or, behind an explicit switch, as the app. */
+/** Entry point: a GraphClient acting as a user (delegated) or as the application itself. */
 @PerChildInstance()
 export class MsGraph extends AsyncService {
   @Config('msgraph')
@@ -41,7 +41,7 @@ export class MsGraph extends AsyncService {
     return this.forUser(principalIdentity(principal), opts);
   }
 
-  /** App-only, for fs-onedrive's `mode: 'app'`; no HTTP route uses it (way C). */
+  /** App-only, for code that brings its own client secret; no HTTP route uses it: the permissions are tenant-wide. */
   public appOnly(o: ClientSecretOptions): GraphClient {
     return this.clientOf(new ClientSecretGraphTokenSource(this.Transport, o));
   }

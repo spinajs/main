@@ -56,7 +56,7 @@ Raising `msgraph.files.maxBytes` raises the memory one request may take.
 - it refuses an answer whose `Content-Length` is over the request's `maxBytes` before reading it, and counts the bytes again while they arrive, so an answer without a length, or with a wrong one, is cut off at the cap too (`GraphTooLarge`);
 - it ends a request after its `timeoutMs` (`GraphError`, `graph_code: 'timeout'`, `graph_status: 504`);
 - it answers header names in lower case;
-- it follows redirects, and does not carry `Authorization` to another origin: a download's redirect to a storage host never sees the Graph token.
+- it follows redirects unless the request says `redirect: 'manual'`, which answers the redirect itself, and does not carry `Authorization` to another origin: a download's redirect to a storage host never sees the Graph token.
 
 A request that names no `maxBytes` or `timeoutMs` gets 26 214 400 bytes and 60 000 ms.
 

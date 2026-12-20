@@ -86,6 +86,36 @@ describe('msgraph: GraphClient', () => {
     expect(slept).to.deep.eq([1000, 2000]);
   });
 
+  it('backs off as without Retry-After when the header is neither whole seconds nor an HTTP date', async () => {
+    for (const value of ['1.5', '-1', 'soon', '2020-01-01', '']) {
+      const t = new FakeGraphTransport().on('GET', `${BASE}/me`, () => ({ status: 429, headers: { 'retry-after': value } }));
+      const slept: number[] = [];
+      await rejection(client(t, slept).c.send({ method: 'GET', path: '/me', scopes: [] }));
+      expect(slept, value).to.deep.eq([1000, 2000]);
+    }
+    const date = new FakeGraphTransport().on('GET', `${BASE}/me`, () => ({ status: 429, headers: { 'retry-after': new Date(Date.now() + 600_000).toUTCString() } }));
+    const err = (await rejection(client(date).c.send({ method: 'GET', path: '/me', scopes: [] }))) as GraphThrottled;
+    expect(err.retryAfterSeconds).to.be.within(590, 600);
+  });
+
+  it('takes a 404 to a DELETE resent after 503 or 504 as done', async () => {
+    for (const status of [503, 504]) {
+      let n = 0;
+      const t = new FakeGraphTransport().on('DELETE', `${BASE}/x`, () => ({ status: ++n === 1 ? status : 404 }));
+      const res = await client(t).c.send({ method: 'DELETE', path: '/x', scopes: [] });
+      expect(res.status).to.eq(204);
+      expect(res.body).to.have.length(0);
+    }
+  });
+
+  it('keeps a 404 as GraphNotFound for a first DELETE, one resent after 429, and a resent GET', async () => {
+    for (const [method, first] of [['DELETE', 404], ['DELETE', 429], ['GET', 503]] as const) {
+      let n = 0;
+      const t = new FakeGraphTransport().on(method, `${BASE}/x`, () => ({ status: ++n === 1 ? first : 404 }));
+      expect(await rejection(client(t).c.send({ method, path: '/x', scopes: [] }))).to.be.instanceOf(GraphNotFound);
+    }
+  });
+
   it('on 401 has the token forgotten, takes a fresh one and sends once more, any method', async () => {
     let n = 0;
     const t = new FakeGraphTransport().on('POST', `${BASE}/me/sendMail`, () => (++n === 1 ? { status: 401, json: { error: { code: 'InvalidAuthenticationToken', message: 'm' } } } : { status: 202 }));
@@ -146,6 +176,19 @@ describe('msgraph: GraphClient', () => {
       expect(await rejection(c.send({ method: 'GET', path, scopes: [] }))).to.have.property('name', 'InvalidArgument');
     }
     expect(tokens.asked).to.deep.eq([]);
+    expect(t.requests).to.deep.eq([]);
+  });
+
+  it('refuses a URL that carries credentials', async () => {
+    const t = new FakeGraphTransport();
+    const { c } = client(t);
+    const own = 'https://u:p@graph.microsoft.com/v1.0/me/x';
+    for (const r of [{ path: own }, { path: 'https://u@upload.example.sharepoint.com/session', auth: false }]) {
+      const err = await rejection(c.send({ method: 'GET', scopes: [], ...r }));
+      expect(err).to.have.property('name', 'InvalidArgument');
+      expect(String(err)).not.to.contain('u:p');
+    }
+    expect(() => c.nextLink(own, '/me/x')).to.throw('not a page of this collection');
     expect(t.requests).to.deep.eq([]);
   });
 

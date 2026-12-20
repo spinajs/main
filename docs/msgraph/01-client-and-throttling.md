@@ -7,7 +7,7 @@
 `MsGraph` hands out clients. `forPrincipal()` acts as the signed-in user, with that user's own provider tokens from `ProviderTokens` of `@spinajs/authn-oidc`; `forUser()` does the same for an `IdentityRef` you already hold. Both need `msgraph.provider`, the `authn.oidc` provider whose tokens reach Graph; without it they throw `InvalidOption`.
 
 ```ts sample
-import type { Principal } from '@spinajs/authn/contracts';
+import type { IdentityRef } from '@spinajs/authn/contracts';
 import { DI } from '@spinajs/di';
 import { GRAPH_SCOPES, MsGraph } from '@spinajs/msgraph';
 
@@ -15,8 +15,8 @@ interface DriveItem {
   readonly name: string;
 }
 
-export async function rootFiles(principal: Principal): Promise<string[]> {
-  const graph = (await DI.resolve(MsGraph)).forPrincipal(principal, { action: 'files.list' });
+export async function rootFiles(identity: IdentityRef): Promise<string[]> {
+  const graph = (await DI.resolve(MsGraph)).forUser(identity, { action: 'files.list' });
   const names: string[] = [];
   const collection = '/me/drive/root/children';
   let path: string | null = collection;
@@ -30,9 +30,9 @@ export async function rootFiles(principal: Principal): Promise<string[]> {
 }
 ```
 
-- `forPrincipal()` refuses impersonation, services and anonymous callers with `ProviderTokensRefused` (403): Graph is called only as the user who is signed in.
+- On a request of a signed-in user take `forPrincipal(principal)`: it refuses impersonation, services and anonymous callers with `ProviderTokensRefused` (403). `forUser()` checks nothing about the caller, so it is for code that has already decided whose tokens to use, such as a job.
 - `action` names the operation; `ProviderTokens` copies it into its `provider-token.use` audit event.
-- Each client is bound to one identity. Take a new one per request; do not share one between users.
+- Each client is bound to one identity; do not share one between users. Requests of one user may run in parallel on one client: when Graph refuses their token together, they wait for the same refresh.
 
 A request names its own `scopes`: the client asks for a token of exactly those scopes, so a user who has not granted them gets `ConsentRequired` (409, `consent_required`, with `details.consent_url`) before anything is sent. `GRAPH_SCOPES` lists the scopes of each feature.
 
@@ -49,7 +49,7 @@ A request names its own `scopes`: the client asks for a token of exactly those s
 
 `send()` answers the raw `GraphHttpResponse` of a status under 400; `json()` parses its body (`undefined` for an empty body).
 
-A token goes only to `msgraph.baseUrl`: a request with `auth` left on whose URL, once parsed, has another origin or a path outside the base (another API version included) is refused with `InvalidArgument` before a token is asked for.
+A token goes only to `msgraph.baseUrl`: a request with `auth` left on whose URL, once parsed, has another origin or a path outside the base (another API version included) is refused with `InvalidArgument` before a token is asked for. So is a URL that carries a user name or a password, with `auth` on or off.
 
 ## Retries
 
@@ -59,7 +59,8 @@ A token goes only to `msgraph.baseUrl`: a request with `auth` left on whose URL,
 | 503, 504 | sends again only for `GET`, `PUT` and `DELETE`. A `POST` or `PATCH` is sent once and fails with `GraphError` (`graph_status` 503 or 504) |
 | 401 | has the token source forget the token, takes a fresh one and sends once more, any method |
 
-- The wait is `Retry-After` (seconds or an HTTP date). Without it the client backs off 1 s, 2 s, 4 s and so on.
+- The wait is `Retry-After` (whole seconds or an HTTP date). Without it, or with any other value, the client backs off 1 s, 2 s, 4 s and so on.
+- A `DELETE` that Graph answered 503 or 504 may have worked. When it is sent again and Graph then answers 404, the item is gone: `send()` answers 204 with an empty body. A 404 in any other case is `GraphNotFound`.
 - `msgraph.retry.maxAttempts` (default 3) counts the sends of one request; a 401 retry does not use one up.
 - A wait over `msgraph.retry.maxWaitMs` (default 60 s), or the last attempt, ends in `GraphThrottled`: 503 with `details: { retry_after_seconds }`. A route passes that on, so its own caller knows when to try again.
 
@@ -87,6 +88,7 @@ A second 401, or a refresh that the provider refuses, ends in `ConsentRequired`:
 | 404 | `GraphNotFound` | 404 |
 | 429, 503, 504 after the retries | `GraphThrottled`, `details: { retry_after_seconds }` | 503 |
 | a timeout | `GraphError`, `graph_code: 'timeout'`, `graph_status: 504` | 502 |
+| a body that is not JSON, read with `json()` | `UnexpectedServerError` | 500 |
 | any other status from 400 | `GraphError`, `details: { graph_code, graph_status }` | 502 |
 | a body over `msgraph.files.maxBytes` | `GraphTooLarge`, `details: { max_bytes }` | 413 |
 
@@ -101,6 +103,7 @@ Every body passes through memory, so `msgraph.files.maxBytes` (default 25 MiB) c
 Graph pages a collection with `@odata.nextLink`. `nextLink(url, collection)` returns the link to send as the next request's `path`, and only when it pages `collection`, the path the caller lists itself:
 
 - the link stays whole, as Microsoft's paging rule asks; its query is Graph's;
+- it carries no user name or password;
 - its origin must be the Graph base's, and its path must equal the collection's path segment by segment after percent-decoding (`b%21x` and `b!x` are the same segment, `root%2Fchildren` is not two);
 - anything else is `InvalidArgument` (`next is not a page of this collection`, or `next is not a URL`).
 

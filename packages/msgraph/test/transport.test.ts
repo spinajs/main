@@ -103,6 +103,13 @@ describe('msgraph: FetchGraphTransport', () => {
     expect((await t.send({ method: 'GET', url: `${graph.url}/gzip`, headers: {}, maxBytes: 1000 })).body.byteLength).to.eq(1000);
   });
 
+  it('answers a redirect itself when the request says manual', async () => {
+    const before = seen.length;
+    const res = await t.send({ method: 'GET', url: `${graph.url}/content`, headers: {}, redirect: 'manual' });
+    expect(res.status).to.eq(302);
+    expect(seen).to.have.length(before);
+  });
+
   it('sends exactly the bytes of a byte body that is a view into a larger buffer', async () => {
     const body = Buffer.from('xxpayloadxx').subarray(2, 9);
     const res = await t.send({ method: 'PUT', url: `${graph.url}/echo`, headers: {}, body });

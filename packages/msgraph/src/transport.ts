@@ -13,6 +13,8 @@ export interface GraphHttpRequest {
   readonly maxBytes?: number;
   /** For the whole exchange, the body included; default 60 000. */
   readonly timeoutMs?: number;
+  /** 'manual' answers a redirect itself instead of following it; default 'follow'. */
+  readonly redirect?: 'follow' | 'manual';
 }
 
 export interface GraphHttpResponse {
@@ -35,7 +37,7 @@ export class FetchGraphTransport extends GraphTransport {
   async send(r: GraphHttpRequest): Promise<GraphHttpResponse> {
     try {
       // fetch drops Authorization on a cross-origin redirect (a download's pre-authenticated URL).
-      const res = await fetch(r.url, { method: r.method, headers: r.headers, ...(r.body !== undefined ? { body: bodyInit(r.body) } : {}), redirect: 'follow', signal: AbortSignal.timeout(r.timeoutMs ?? TIMEOUT_MS) });
+      const res = await fetch(r.url, { method: r.method, headers: r.headers, ...(r.body !== undefined ? { body: bodyInit(r.body) } : {}), redirect: r.redirect ?? 'follow', signal: AbortSignal.timeout(r.timeoutMs ?? TIMEOUT_MS) });
       const headers: Record<string, string> = {};
       res.headers.forEach((v, k) => (headers[k.toLowerCase()] = v));
       return { status: res.status, headers, body: await capped(res, r.maxBytes ?? MAX_BYTES) };

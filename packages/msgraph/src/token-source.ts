@@ -1,9 +1,10 @@
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { ConsentRequired } from '@spinajs/authn-oidc';
 import type { ProviderAccessToken, ProviderTokens } from '@spinajs/authn-oidc';
-import { UnexpectedServerError } from '@spinajs/exceptions';
+import { InvalidOption, UnexpectedServerError } from '@spinajs/exceptions';
 
 import type { GraphTransport } from './transport.js';
+import { hasCredentials, trimSlashes } from './url.js';
 
 export abstract class GraphTokenSource {
   abstract token(scopes: readonly string[]): Promise<string>;
@@ -13,9 +14,10 @@ export abstract class GraphTokenSource {
   abstract refusal(scopes: readonly string[]): Error;
 }
 
-/** The user's own provider token (K4); a missing grant throws ConsentRequired naming `scopes`. */
+/** The user's own provider token; a missing grant throws ConsentRequired naming `scopes`. */
 export class DelegatedGraphTokenSource extends GraphTokenSource {
   protected last: ProviderAccessToken | null = null;
+  protected dropping: Promise<void> | null = null;
 
   constructor(
     protected readonly tokens: Pick<ProviderTokens, 'accessToken' | 'dropAccessToken' | 'consentUrl'>,
@@ -33,8 +35,13 @@ export class DelegatedGraphTokenSource extends GraphTokenSource {
 
   async forget(): Promise<void> {
     const last = this.last;
-    this.last = null;
-    if (last !== null) await this.tokens.dropAccessToken(this.identity, this.provider, last);
+    if (last !== null) {
+      this.last = null;
+      this.dropping = this.tokens.dropAccessToken(this.identity, this.provider, last);
+    }
+    // A parallel request refused with the same token waits for the drop that is running: before it is stored,
+    // token() would hand the same token out again.
+    await this.dropping;
   }
 
   refusal(scopes: readonly string[]): Error {
@@ -46,36 +53,45 @@ export interface ClientSecretOptions {
   readonly tenantId: string;
   readonly clientId: string;
   readonly clientSecret: string;
-  /** Default https://login.microsoftonline.com (national clouds differ). */
+  /** Where the token comes from; default https://login.microsoftonline.com. A national cloud needs `graphEndpoint` too. */
   readonly authority?: string;
+  /** Origin of the Graph the token is for; default https://graph.microsoft.com. */
+  readonly graphEndpoint?: string;
 }
 
-/** App-only (client credentials, `/.default`): tenant-wide application permissions; only behind an explicit switch (way C). */
+/** App-only (client credentials, `/.default`): the application's own, tenant-wide permissions. */
 export class ClientSecretGraphTokenSource extends GraphTokenSource {
-  protected cached: { token: string; expiresAt: number } | null = null;
+  // Private names keep the secret and the token out of inspect and JSON.stringify.
+  readonly #o: ClientSecretOptions;
+  readonly #authority: string;
+  readonly #scope: string;
+  #cached: { token: string; expiresAt: number } | null = null;
 
   constructor(
     protected readonly transport: GraphTransport,
-    protected readonly o: ClientSecretOptions,
+    o: ClientSecretOptions,
     protected readonly now: () => Date = () => new Date(),
   ) {
     super();
+    this.#o = o;
+    this.#authority = authorityOf(o.authority ?? 'https://login.microsoftonline.com');
+    this.#scope = `${graphOrigin(o.graphEndpoint ?? 'https://graph.microsoft.com')}/.default`;
   }
 
   async token(): Promise<string> {
     const now = this.now().getTime();
-    if (this.cached && this.cached.expiresAt - now > 300_000) return this.cached.token;
-    const authority = trimSlashes(this.o.authority ?? 'https://login.microsoftonline.com');
-    const form = new URLSearchParams({ grant_type: 'client_credentials', client_id: this.o.clientId, client_secret: this.o.clientSecret, scope: 'https://graph.microsoft.com/.default' });
-    const res = await this.transport.send({ method: 'POST', url: `${authority}/${encodeURIComponent(this.o.tenantId)}/oauth2/v2.0/token`, headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: form.toString() });
+    if (this.#cached && this.#cached.expiresAt - now > 300_000) return this.#cached.token;
+    const form = new URLSearchParams({ grant_type: 'client_credentials', client_id: this.#o.clientId, client_secret: this.#o.clientSecret, scope: this.#scope });
+    // A followed 307 or 308 would repeat the client secret to another address.
+    const res = await this.transport.send({ method: 'POST', redirect: 'manual', url: `${this.#authority}/${encodeURIComponent(this.#o.tenantId)}/oauth2/v2.0/token`, headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: form.toString() });
     const json = res.status === 200 ? parseTokenAnswer(res.body) : null;
     if (typeof json?.access_token !== 'string' || typeof json.expires_in !== 'number') throw new UnexpectedServerError(`msgraph: the client credentials grant answered HTTP ${res.status}`);
-    this.cached = { token: json.access_token, expiresAt: now + json.expires_in * 1000 };
+    this.#cached = { token: json.access_token, expiresAt: now + json.expires_in * 1000 };
     return json.access_token;
   }
 
   async forget(): Promise<void> {
-    this.cached = null;
+    this.#cached = null;
   }
 
   refusal(): Error {
@@ -92,9 +108,16 @@ function parseTokenAnswer(body: Uint8Array): { access_token?: unknown; expires_i
   }
 }
 
-/** A loop, as presets.ts does: a regex over a run of slashes backtracks. */
-export function trimSlashes(s: string): string {
-  let end = s.length;
-  while (end > 0 && s[end - 1] === '/') end--;
-  return s.slice(0, end);
+const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+function authorityOf(value: string): string {
+  const url = URL.canParse(value) ? new URL(value) : null;
+  if (url === null || hasCredentials(url) || !(url.protocol === 'https:' || (url.protocol === 'http:' && LOOPBACK.has(url.hostname)))) throw new InvalidOption('msgraph: authority must be an https URL (http only on loopback)');
+  return trimSlashes(value);
+}
+
+function graphOrigin(value: string): string {
+  const url = URL.canParse(value) ? new URL(value) : null;
+  if (url?.protocol !== 'https:' || url.href !== `${url.origin}/`) throw new InvalidOption('msgraph: graphEndpoint must be an https origin, such as https://graph.microsoft.com');
+  return url.origin;
 }
