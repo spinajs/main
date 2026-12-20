@@ -23,7 +23,7 @@ import { Users } from '../src/admin/controllers/Users/Users.js';
 import { Security } from '../src/admin/controllers/Users/Security.js';
 import { Profile } from '../src/admin/controllers/Users/Profile.js';
 
-import { globalRolesOf, rootAdmin } from './support/authz-host.js';
+import { globalAssignmentRoles, globalRolesOf, rootAdmin } from './support/authz-host.js';
 import { testHasher } from './support/hasher.js';
 import { ADMIN2_UUID, ADMIN_UUID, INACTIVE_UUID, USER_UUID, bootAdminWorld, byUuid, registerAdminWorld, signedInPrincipalOf } from './support/admin-world.js';
 import { ownedCache } from './support/owned-cache.js';
@@ -364,7 +364,7 @@ describe('Admin user controllers', function () {
     it('trims and de-duplicates the list', async () => {
       await usersController.addUser(await admin(), { Login: 'dedup', Email: 'dedup@spinajs.pl', Role: ['user', ' user ', 'guest'] } as any);
 
-      expect(await globalRolesOf((await User.query().whereLogin('dedup').firstOrFail()).Uuid)).to.have.members(['user', 'guest']);
+      expect(await globalAssignmentRoles((await User.query().whereLogin('dedup').firstOrFail()).Uuid)).to.have.members(['user', 'guest']);
     });
 
     // Regression, reported from production:
