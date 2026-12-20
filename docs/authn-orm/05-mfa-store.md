@@ -150,6 +150,30 @@ The package also exports the AES-256-GCM cipher a step uses before it calls the 
 
 `identity` is an `IdentityRef`, turned into `<type>:<id>` by `identityKey()`, or that key as a string. A step name containing `|` throws `InvalidArgument`.
 
+## Recovery code format
+
+The TOTP and WebAuthn steps write one shared set into `authn_recovery_code`, so both make and read codes with the same three functions. They are exported from the package and from `@spinajs/authn-orm/recovery-codes`, which loads no store, model or migration.
+
+| Export | Meaning |
+| --- | --- |
+| `newRecoveryCodeSet(count)` | `count` distinct codes, each 10 random bytes (80 bits) as 16 unpadded base32 characters (`A-Z`, `2-7`). This is the form stored and redeemed. |
+| `showRecoveryCode(code)` | The form shown to the owner: `XXXX-XXXX-XXXX-XXXX`. |
+| `normaliseRecoveryCode(input)` | The stored form of an entered code: upper case, dashes and ASCII whitespace removed. `null` for a non-string, for non-ASCII input (refused before upper-casing, so `ß` cannot become `SS`), and unless exactly 16 base32 characters remain. |
+
+```ts sample
+import { DbMfaStore } from '@spinajs/authn-orm';
+import { normaliseRecoveryCode } from '@spinajs/authn-orm/recovery-codes';
+import { DI } from '@spinajs/di';
+
+/** Spends a code the user typed, in any case and with or without dashes. */
+export async function spendRecoveryCode(userUuid: string, entered: string): Promise<boolean> {
+  const code = normaliseRecoveryCode(entered);
+  if (code === null) return false;
+  const mfa = await DI.resolve(DbMfaStore);
+  return await mfa.redeemRecoveryCode({ type: 'user', id: userUuid }, code);
+}
+```
+
 ## Important behaviour
 
 - `acceptStep` stops code replay in SQL: of parallel calls with one time step, one resolves `true`.
