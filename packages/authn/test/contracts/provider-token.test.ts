@@ -1,5 +1,8 @@
 import * as chai from 'chai';
 import 'mocha';
+import { spawnSync } from 'node:child_process';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { AuthnEventListener } from '../../src/contracts/audit.js';
 import type { AuthnEvent } from '../../src/contracts/audit.js';
@@ -12,6 +15,7 @@ import { removeProviderTokens } from '../../src/provider-tokens/remove.js';
 import * as root from '../../src/index.js';
 
 const expect = chai.expect;
+const PKG_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const ALICE: IdentityRef = { type: 'user', id: 'alice' };
 const CTX = { now: new Date('2026-12-19T10:00:00Z'), ip: '203.0.113.5', userAgent: 'ua' };
 
@@ -53,6 +57,22 @@ describe('provider token contract', () => {
     expect(contracts.ProviderTokenStore).to.eq(ProviderTokenStore);
     expect(root.ProviderTokenStore).to.eq(ProviderTokenStore);
     expect(root.removeProviderTokens).to.eq(removeProviderTokens);
+  });
+
+  it('@spinajs/authn/provider-tokens exports removeProviderTokens and registers nothing in DI (built package)', function () {
+    this.timeout(30000);
+    const body = `
+      const { DI } = await import('@spinajs/di');
+      const registered = () => [...DI.RootContainer.Registry.snapshotState().registry.keys()];
+      const before = registered();
+      const sub = await import('@spinajs/authn/provider-tokens');
+      console.log(JSON.stringify({ keys: Object.keys(sub), added: registered().filter((k) => !before.includes(k)) }));
+    `;
+    const env = { ...process.env };
+    delete env.NODE_OPTIONS;
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', body], { cwd: PKG_ROOT, encoding: 'utf8', env });
+    expect(r.status, r.stderr).to.eq(0);
+    expect(JSON.parse(r.stdout.trim().split(/\r?\n/).pop()!)).to.deep.eq({ keys: ['removeProviderTokens'], added: [] });
   });
 
   it('lists the seven provider-token event types', () => {

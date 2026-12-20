@@ -34,6 +34,7 @@ No `authn*` package imports `authz*` or `users*`. `@spinajs/authz` does not impo
 | `@spinajs/authn/store-throttle` | `StoreAuthnThrottle` | None |
 | `@spinajs/authn/nonces` | `MemoryNonceStore` | None |
 | `@spinajs/authn/audit` | `AuthnAudit`, `AuthnEventBody`, `AuthnAuditor` | None |
+| `@spinajs/authn/provider-tokens` | `removeProviderTokens`, `ProviderTokenRemoval` | None |
 | `@spinajs/authn/bus` | `InProcessCredentialChangeBus`, `credentialTag`, `identityTag`, `credentialChangeTags` | Registers `InProcessCredentialChangeBus` as the `CredentialChangeBus` |
 | `@spinajs/authn/hooks` | The authn action input types and their `HookActions` declaration, `runHookedAction`, `hookView`, `hookCopy`, `hookRefusalOf`, `HookRefusal`; see [Action hooks](14-action-hooks.md#running-an-action-from-another-package) | Loads `@spinajs/hooks`, which registers `DefaultHooks` as `Hooks` and the `hooks.*` schema |
 
@@ -105,7 +106,7 @@ Every store holds the same input rules and refuses anything else with `InvalidAr
 | each of `scopes` (`save`, `saveIf`) | An RFC 6749 section 3.3 scope-token: non-empty, no white space. Split a provider's `scope` answer on runs of white space and drop empty parts before you save it. |
 | `reason` (`markRevoked`) | 1 to 64 characters |
 
-Delete stored tokens through `removeProviderTokens`: it removes the rows and publishes one `provider-token.remove` event when any went, with `data: { provider, removed }` (`provider` is `'*'` for every provider) and never a token. Nothing is published when no row went.
+Delete stored tokens through `removeProviderTokens` (also at `@spinajs/authn/provider-tokens`, which registers nothing): it removes the rows and publishes one `provider-token.remove` event when any went, with `data: { provider, removed }` (`provider` is `'*'` for every provider) and never a token. Nothing is published when no row went.
 
 ```ts sample
 import { removeProviderTokens } from '@spinajs/authn';
