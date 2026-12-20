@@ -105,6 +105,12 @@ export class TestConfiguration extends FrameworkConfiguration {
             subject: 'Password expired',
           },
 
+          emailChanged: {
+            enabled: true,
+            template: './user-email-changed-template.pug',
+            subject: 'Your email address was changed',
+          },
+
           passwordWillExpire: {
             enabled: true,
             template: './user-password-will-expire-soon.pug',

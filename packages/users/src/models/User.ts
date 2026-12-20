@@ -292,8 +292,8 @@ export class UserBase extends ModelBase<UserBase> {
   public PasswordSetAt!: DateTime;
 
   /** When the owner proved the address `Email` reached them (a verify link or an invite); null: not verified. */
-  @DT()
-  public EmailVerifiedAt!: DateTime;
+  @DT({ nullable: true })
+  public EmailVerifiedAt!: DateTime | null;
 
   /**
    * User deletion date

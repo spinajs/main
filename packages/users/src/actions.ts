@@ -17,11 +17,12 @@ import { UserMetadataChange } from './events/UserMetadataChange.js';
 import { userModel } from './model-token.js';
 import { UserMetadataBase } from './models/UserMetadata.js';
 import { DEFAULT_ROLES_KEY, assignGlobalRoles, globalRoleHolders, userRef } from './role-assignments.js';
-import { PasswordService, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
+import { PasswordService, SecretStore, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
 import type { AuthnContext, PrincipalRef } from '@spinajs/authn/contracts';
+import { EMAIL_CODE_PURPOSE } from '@spinajs/authn-local';
 import type { Principal } from '@spinajs/authz';
 import { SYSTEM, currentPrincipal } from '@spinajs/authz';
-import { USERS_TABLE, usersDriver, usersMatchingLogin } from './identity/sql.js';
+import { USERS_TABLE, clearAddressVerifiedAt, usersDriver, usersMatchingLogin } from './identity/sql.js';
 import { hookCopy } from '@spinajs/authn/hooks';
 import { actorView, ownValues, runUserAction, userView } from './hooks.js';
 import type { UserDraft, UsersCreateData } from './hooks.js';
@@ -175,8 +176,9 @@ interface IEmailTemplateCfg {
  *   given as a function of the user. The mail is queued (`emailDeferred`), so the
  *   model must never carry a secret: reset and invite links are authn-local's
  *   `PasswordMailer`'s, which sends at once (SR-09).
+ * @param to - the address to mail, the user's own by default
  */
-export async function sendUserEmail(u: User, cfgTemplate: 'created' | 'confirm' | 'deactivated' | 'activated' | 'deleted' | 'unbanned' | 'banned' | 'passwordWillExpire' | 'passwordExpired', model?: (u: User) => Promise<{ [key: string]: unknown }> | { [key: string]: unknown }): Promise<User> {
+export async function sendUserEmail(u: User, cfgTemplate: 'created' | 'confirm' | 'deactivated' | 'activated' | 'deleted' | 'unbanned' | 'banned' | 'passwordWillExpire' | 'passwordExpired' | 'emailChanged', model?: (u: User) => Promise<{ [key: string]: unknown }> | { [key: string]: unknown }, to: string = u.Email): Promise<User> {
   const extra = model ? await model(u) : undefined;
   const connection = cfg<string>('users.email.connection', 'default');
 
@@ -192,7 +194,7 @@ export async function sendUserEmail(u: User, cfgTemplate: 'created' | 'confirm' 
 
   if (template.enabled) {
     await emailDeferred({
-      to: [u.Email],
+      to: [to],
       connection,
       model: { ...u.toJSON(), ...(extra ?? {}) },
       tag: `rbac-user-${cfgTemplate}`,
@@ -210,16 +212,66 @@ export async function sendUserEmail(u: User, cfgTemplate: 'created' | 'confirm' 
 /**
  * Persists partial changes to a user record and emits a {@link UserChanged} event.
  *
+ * A new `Email` is unproven: it clears `EmailVerifiedAt`, unless `data` sets it, and voids the verify, reset and invite
+ * links and the email code mailed to the old address.
+ *
  * @param u - user to update
  * @param data - optional partial user fields to merge into the existing record
  */
 export async function updateUser(u: User, data?: Partial<User>): Promise<User> {
+  const from = storedEmail(u);
+
   return runUserAction(
     'users.update',
-    () => ({ user: userView(u), data: { ...(data ?? {}) } }),
-    async (changed) => saveUser(u, changed.data ? await hookedUpdate(u, changed.data, data) : data),
+    () => ({ user: { ...userView(u), Email: from }, data: { ...(data ?? {}) } }),
+    async (changed) => {
+      const patch = changed.data ? withoutForeignMark(await hookedUpdate(u, changed.data, data), data) : data;
+      return (patch?.Email ?? u.Email) === from ? saveUser(u, patch) : saveMovedUser(u, patch);
+    },
     { mutable: ['data'], output: userView },
   );
+}
+
+/** The address the row holds, also when the caller assigned `u.Email` before the update. */
+function storedEmail(u: User): string {
+  const old = u.changeSet().find((c) => c.Column === 'Email')?.OldValue;
+  return typeof old === 'string' ? old : u.Email;
+}
+
+/** `patch` without the caller's `EmailVerifiedAt` when a hook set another `Email` than the one it proves. */
+function withoutForeignMark(patch: Partial<User>, own: Partial<User> | undefined): Partial<User> {
+  const foreign = patch.Email !== own?.Email && patch.EmailVerifiedAt === own?.EmailVerifiedAt;
+  return foreign ? _.omit(patch, 'EmailVerifiedAt') : patch;
+}
+
+async function saveMovedUser(u: User, patch?: Partial<User>): Promise<User> {
+  // Before the write, so a failure leaves no old link open, and after it for a secret issued in between, which was
+  // mailed to the old address.
+  await voidMailedSecrets(u);
+  const proven = !!patch?.EmailVerifiedAt;
+  await updateModel(u, proven ? patch : { ...patch, EmailVerifiedAt: null });
+  if (!proven) await clearAddressVerifiedAt(u.Uuid);
+  await voidMailedSecrets(u);
+  await ev(new UserChanged(u));
+  return u;
+}
+
+/** The purposes authn-local mails secrets for. */
+const MAILED_SECRETS = ['verify', 'reset', 'invite', EMAIL_CODE_PURPOSE];
+
+/**
+ * Makes every link and code mailed to `user:<Uuid>` (verify, reset, invite, email code) useless. {@link updateUser} does
+ * it when `Email` changes; code that writes `Email` another way calls it after the write. Without a `SecretStore` there
+ * are no secrets.
+ */
+export async function voidMailedSecrets(u: User): Promise<void> {
+  if (!DI.RootContainer.hasRegistered(SecretStore)) return;
+
+  const secrets = await DI.resolve<SecretStore>(SecretStore);
+  // There is no revoke, but issuing replaces the older secret of a purpose; nobody gets the new one.
+  for (const purpose of MAILED_SECRETS) {
+    await secrets.issue(userRef(u.Uuid), purpose, 1);
+  }
 }
 
 /** Columns a `users.update` hook may not set: the row's identity and its password hash. */

@@ -129,7 +129,7 @@ sequenceDiagram
 
 ## Pitfalls
 
-- **The new address is not verified.** The route stores it at once and sends it no confirmation. A password reset then goes to the new address, which is why fresh authentication is required. Add a `users.update` hook when the address must be proven first.
+- **The new address is not proven before the change.** The route stores it at once, clears the verified mark, voids the links mailed to the old address and tells the old address. It mails the new address a verify link only when the old one was verified or `authn.login.requireVerifiedAddress` is on. A password reset then goes to the new address, which is why fresh authentication is required. Add a `users.update` hook when the address must be proven first.
 - **The grant also reaches `Role`.** `PATCH /users/:uuid` accepts `Role` from the same caller. `AuthzAdmin` decides it as the caller, so a user without `authz:assignments.manage` gets `403` and nothing changes. Do not give the `user` role assignment rights.
 - **No self-service account closure here.** Even a `self` grant on `users:delete` does not let a user delete their own account: the credential admin rule refuses the caller's own account on `DELETE /users/:uuid`.
 - **API tokens cannot change the identity.** `FreshAuth` answers `403 session_required` to a token, key or signature caller; the change needs a browser session.

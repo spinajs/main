@@ -24,20 +24,30 @@ const MAILS: ReadonlyMap<string, LifecycleMail> = new Map<string, LifecycleMail>
 
 /**
  * Sends the lifecycle mail of a users action once it succeeded: `created` (a create with a password; an invited account
- * gets authn-local's invite instead), `activated`, `deactivated`, `banned`, `unbanned`, `deleted`, `passwordExpired`.
+ * gets authn-local's invite instead), `activated`, `deactivated`, `banned`, `unbanned`, `deleted`, `passwordExpired`, and
+ * `emailChanged` to the old address when an update changed `Email`.
  * A mail that fails (a template missing from `users.email`, a queue down) is logged and never fails the action.
  *
- * Registered by users. To replace one mail, extend it and override {@link UserLifecycleMailHook.send}; to send none,
- * `DI.unregister(UserLifecycleMailHook)` before the application boots.
+ * Registered by users. To replace one mail, extend it and override {@link UserLifecycleMailHook.send} or, for `emailChanged`,
+ * {@link UserLifecycleMailHook.sendAddressNotice}; to send none, `DI.unregister(UserLifecycleMailHook)` before the application boots.
  */
 @Injectable(ActionHook)
 export class UserLifecycleMailHook extends ActionHook {
-  readonly actions: readonly ActionPattern[] = [...MAILS.keys()] as ActionPattern[];
+  readonly actions: readonly ActionPattern[] = [...MAILS.keys(), 'users.update'] as ActionPattern[];
 
   @Logger('users')
   protected Log: Log;
 
   public async after(ctx: AfterContext<ActionName>): Promise<void> {
+    if (ctx.action === 'users.update') {
+      const before = (ctx.input as { user: UserView }).user;
+      const after = ctx.output as UserView;
+      if (before.Email !== after.Email) {
+        await this.mailGuarded(ctx.action, 'emailChanged', after.Uuid, (u) => this.sendAddressNotice(u, 'emailChanged', { OldEmail: before.Email, NewEmail: after.Email }, before.Email));
+      }
+      return;
+    }
+
     const mail = MAILS.get(ctx.action);
     if (!mail) return;
 
@@ -50,16 +60,21 @@ export class UserLifecycleMailHook extends ActionHook {
       uuid = (ctx.input as { user: UserView }).user.Uuid;
     }
 
+    await this.mailGuarded(ctx.action, mail, uuid, (u) => this.send(u, mail));
+  }
+
+  /** Runs `work` with the user of the mail. Whatever fails is logged: the action is done already. */
+  protected async mailGuarded(action: ActionName, mail: LifecycleMail, uuid: string, work: (u: User) => Promise<void>): Promise<void> {
     try {
       const u = await this.recipient(uuid);
       if (!u) {
-        this.Log.warn({ action: ctx.action, mail, userUuid: uuid }, 'The ${mail} mail of ${action} was not sent: user ${userUuid} not found');
+        this.Log.warn({ action, mail, userUuid: uuid }, 'The ${mail} mail of ${action} was not sent: user ${userUuid} not found');
         return;
       }
-      await this.send(u, mail);
+      await work(u);
     } catch (err) {
       // The class only: a driver or transport error can carry the address and the model.
-      this.Log.warn({ action: ctx.action, mail, errorClass: err instanceof Error ? err.constructor.name : typeof err }, 'The ${mail} mail of ${action} was not sent: ${errorClass}');
+      this.Log.warn({ action, mail, errorClass: err instanceof Error ? err.constructor.name : typeof err }, 'The ${mail} mail of ${action} was not sent: ${errorClass}');
     }
   }
 
@@ -73,5 +88,10 @@ export class UserLifecycleMailHook extends ActionHook {
 
   protected async send(u: User, mail: LifecycleMail): Promise<void> {
     await sendUserEmail(u, mail);
+  }
+
+  /** Apart from {@link send}, so a subclass that overrides `send(u, mail)` cannot redirect the notice to the new address. */
+  protected async sendAddressNotice(u: User, mail: 'emailChanged', model: Record<string, unknown>, to: string): Promise<void> {
+    await sendUserEmail(u, mail, () => model, to);
   }
 }

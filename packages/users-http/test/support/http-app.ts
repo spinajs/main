@@ -115,6 +115,7 @@ class UsersHttpAppConfiguration extends FrameworkConfiguration {
           banned: mail('./user-banned-email-template.pug'),
           unbanned: mail('./user-unbanned-email-template.pug'),
           passwordExpired: mail('./user-password-expired-template.pug'),
+          emailChanged: mail('./user-email-changed-template.pug'),
           passwordWillExpire: mail('./user-password-will-expire-soon.pug'),
         },
       },

@@ -9,7 +9,7 @@ import { ActionHook } from '@spinajs/hooks';
 import type { ActionName, AfterContext } from '@spinajs/hooks';
 
 import { User, UserLifecycleMailHook } from '../../src/index.js';
-import { activate, ban, create, deactivate, deleteUser, expirePassword, notifyPasswordWillExpire, unban } from '../../src/actions.js';
+import { activate, ban, create, deactivate, deleteUser, expirePassword, notifyPasswordWillExpire, unban, updateUser } from '../../src/actions.js';
 import { bootUsersDb, registerUsersTestHost, releaseUsersHost, storedUser } from '../support/users-db.js';
 import { freshHooks } from './support.js';
 
@@ -103,6 +103,54 @@ describe('UserLifecycleMailHook (HOOK-4, R1)', function () {
     await ban(u, 'spam', 60);
 
     expect((mails()[0] as unknown as { attachements: unknown }).attachements).to.deep.eq([{ provider: 'fs', path: '/tmp/logo.png', name: 'logo.png', cid: 'logo' }]);
+  });
+
+  it('an updateUser that changes Email mails emailChanged to the old address, with both addresses in the model', async () => {
+    const u = await made('mail-mover');
+    await updateUser(u, { Email: 'mail-mover-new@spinajs.pl' });
+
+    expect(mails()).to.have.lengthOf(1);
+    const [sent] = mails();
+    expect(sent.tag).to.eq('rbac-user-emailChanged');
+    expect(sent.to).to.deep.eq(['mail-mover@spinajs.pl']);
+    expect(sent.model).to.include({ OldEmail: 'mail-mover@spinajs.pl', NewEmail: 'mail-mover-new@spinajs.pl' });
+    expect(sent.model).to.not.have.property('Password');
+  });
+
+  it('an updateUser of a user whose Email the caller assigned before the call mails the address the row held', async () => {
+    const u = await made('mail-assigned');
+    u.Email = 'mail-assigned-new@spinajs.pl';
+    await updateUser(u);
+
+    expect(mails().map((m) => m.to)).to.deep.eq([['mail-assigned@spinajs.pl']]);
+  });
+
+  it('an updateUser that keeps Email mails nothing', async () => {
+    const u = await made('mail-stayer');
+    await updateUser(u, { Login: 'mail-stayer-2' });
+
+    expect(mails()).to.deep.eq([]);
+  });
+
+  it('a subclass that overrides send(user, mail) still mails emailChanged to the old address', async () => {
+    class TwoArgumentSend extends UserLifecycleMailHook {
+      protected async send(u: User, mail: Parameters<UserLifecycleMailHook['send']>[1]): Promise<void> {
+        await super.send(u, mail);
+      }
+    }
+    const u = await made('mail-subclass');
+    DI.unregister(UserLifecycleMailHook);
+    DI.register(TwoArgumentSend).as(ActionHook);
+    freshHooks();
+    try {
+      await updateUser(u, { Email: 'mail-subclass-new@spinajs.pl' });
+
+      expect(mails().map((m) => [m.tag, m.to])).to.deep.eq([['rbac-user-emailChanged', ['mail-subclass@spinajs.pl']]]);
+    } finally {
+      DI.unregister(TwoArgumentSend);
+      DI.register(UserLifecycleMailHook).as(ActionHook);
+      freshHooks();
+    }
   });
 
   it('activating an active account sends nothing', async () => {

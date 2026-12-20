@@ -50,7 +50,7 @@ The input and output types are exported from `@spinajs/users`: `UserView`, `User
 
 | Hook | Actions | What it does |
 | --- | --- | --- |
-| `UserLifecycleMailHook` | `users.create`, `.activate`, `.deactivate`, `.ban`, `.unban`, `.delete`, `.password.expire` (after) | Sends the [lifecycle mail](05-lifecycle-mails.md) of the action. On by default. |
+| `UserLifecycleMailHook` | `users.create`, `.update`, `.activate`, `.deactivate`, `.ban`, `.unban`, `.delete`, `.password.expire` (after) | Sends the [lifecycle mail](05-lifecycle-mails.md) of the action. On by default. |
 | `UserPasswordStateHook` | `authn.password.change`, `.set`, `.reset.redeem` (after) | Writes `PasswordSetAt` and activates an invited account. See [Identity and password stores](07-identity-and-password-stores.md#the-password-state). |
 
 Both are registered by users with `@Injectable(ActionHook)` on import of `@spinajs/users`. `Hooks` collects the `ActionHook` types when it resolves and resolves each hook once, on the first run of an action it matches; that instance serves every later run. Both log on the `users` log by error class and never throw.
@@ -61,7 +61,7 @@ Both are registered by users with `@Injectable(ActionHook)` on import of `@spina
 | --- | --- | --- | --- | --- |
 | Hook runner | `Hooks`, singleton | `DefaultHooks` (`@spinajs/hooks`) | | See [Declaring actions](../hooks/02-declaring-actions.md). |
 | Your hooks | `ActionHook` list, read when `Hooks` resolves | `UserLifecycleMailHook`, `UserPasswordStateHook` | any number | `@Injectable(ActionHook)` or `DI.register(MyHook).as(ActionHook)` before the app boots. |
-| Lifecycle mails | `ActionHook` list, `@Injectable(ActionHook)` on import; one instance, resolved on the first matching run | `UserLifecycleMailHook` | your subclass | Override the protected `send(user, mail)` to replace one mail, or `recipient(uuid)` to load the user another way; then `DI.unregister(UserLifecycleMailHook)` before boot. `DI.unregister(UserLifecycleMailHook)` alone sends no lifecycle mail at all. |
+| Lifecycle mails | `ActionHook` list, `@Injectable(ActionHook)` on import; one instance, resolved on the first matching run | `UserLifecycleMailHook` | your subclass | Override the protected `send(user, mail)` to replace one mail (`sendAddressNotice(user, mail, model, to)` for `emailChanged`), or `recipient(uuid)` to load the user another way; then `DI.unregister(UserLifecycleMailHook)` before boot. `DI.unregister(UserLifecycleMailHook)` alone sends no lifecycle mail at all. |
 | Password state | `ActionHook` list, `@Injectable(ActionHook)` on import; one instance, resolved on the first matching run | `UserPasswordStateHook` | your subclass | See [Identity and password stores](07-identity-and-password-stores.md#password-state-custom-implementation). |
 
 ### Activate accounts from a trusted domain

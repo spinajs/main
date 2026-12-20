@@ -1,6 +1,6 @@
 # Customize the account mails
 
-users mails the account owner after each lifecycle action: created, activated, deactivated, banned, unbanned, deleted, password expired. Point these mails at your mail connection and templates, turn off the ones you do not want, add data to one, and send the "password will expire" warning from a scheduled job.
+users mails the account owner after each lifecycle action: created, activated, deactivated, banned, unbanned, deleted, password expired, email address changed. Point these mails at your mail connection and templates, turn off the ones you do not want, add data to one, and send the "password will expire" warning from a scheduled job.
 
 ## When to use
 
@@ -86,6 +86,7 @@ See [Lifecycle mails](../05-lifecycle-mails.md) for every entry and its defaults
 
 - **No lifecycle mails at all.** `DI.unregister(UserLifecycleMailHook)` alone, before boot.
 - **Send a shipped entry yourself.** `users.email.confirm` is sent by no action; reuse it: `sendUserEmail(user, 'confirm', (u) => ({ ConfirmUrl: ... }))`.
+- **The address-changed mail.** `users.email.emailChanged` tells the old address that the account moved to a new one, with `OldEmail` and `NewEmail` in the model. To change how it is sent, override `sendAddressNotice(user, mail, model, to)`: it does not pass through `send()`, because it must not go to the user's current address.
 - **Branded images.** `users.email.<mail>.attachments` lists inline images your template references as `cid:logo`; see [Attachments](../../email/05-attachments.md).
 - **Invite and reset mails** are not lifecycle mails: they carry a secret and go through authn-local's `PasswordMailer` at once. Configure `email.password.*` or replace the mailer: [Password mails](../../email/08-password-mailer.md).
 
