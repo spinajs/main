@@ -9,7 +9,7 @@ import { InvalidArgument, ResourceDuplicated } from '@spinajs/exceptions';
 import { LikeLiteral, SortOrder, SqlOperator } from '@spinajs/orm';
 import type { RelationName } from '@spinajs/orm';
 import { Filter, FilterableOperators, IColumnFilter, IFilterEntry, IFilterRequest, Include, isFilterGroup, PaginationDTO, Sort } from '@spinajs/orm-http';
-import { assertLoginNotReserved, assertUserUnique, create, deleteUser, globalRoleHoldersQuery, requestEmailChange, roleList, updateUser, User, UserAlreadyExists, UserCreatedIncomplete, userModel, voidMailedSecrets } from '@spinajs/users';
+import { assertLoginNotReserved, assertUserUnique, create, deleteUser, globalRoleHoldersQuery, requestEmailChange, restoreUser, roleList, updateUser, User, UserAlreadyExists, UserCreatedIncomplete, userModel, voidMailedSecrets } from '@spinajs/users';
 import type { EmailChangeResult } from '@spinajs/users';
 import { AuthzService, ROLE_NAME_MAX_LENGTH, ROLE_NAME_PATTERN, SYSTEM } from '@spinajs/authz';
 import type { AuthzCommand, Principal } from '@spinajs/authz';
@@ -647,21 +647,18 @@ export class Users extends BaseController {
    * @response 200 User restored
    * @response 400 User is not deleted
    * @response 401 Unauthorized — no signed-in principal
-   * @response 403 Forbidden — no `users:delete` on every user, or a `users.update` hook refused it (`action_refused` with its `code`)
+   * @response 403 Forbidden — no `users:delete` on every user, the caller is not a signed-in user, or a `users.restore` hook refused it (`action_refused` with its `code`)
    * @response 404 User not found
    */
   @Patch(':uuid/restore')
   @UsersRateLimit('security')
   @Access('users:delete')
   public async restoreUser(@CurrentPrincipal() caller: Principal, @Param() uuid: string) {
+    const by = userActor(caller);
     // withDeleted: every model query filters soft-deleted rows out by default, and that is the one row this route exists for.
-    const user = await everyUserRow(caller, 'users:delete', () => userModel().query().withDeleted().where('Uuid', uuid).first());
+    const user = await everyUserRow(by, 'users:delete', () => userModel().query().withDeleted().where('Uuid', uuid).first());
 
-    if (!user.DeletedAt) {
-      throw new InvalidArgument(`User ${uuid} is not deleted`);
-    }
-
-    await asActionRefusal(['users.update'], () => updateUser(user, { DeletedAt: null as any }));
+    await asActionRefusal(['users.restore'], () => restoreUser(user, by));
 
     return new Ok();
   }
