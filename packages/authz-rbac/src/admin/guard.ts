@@ -459,6 +459,8 @@ export class DefaultAdminGuard extends AdminGuard {
    * a set, directly or by ending the membership of a set that holds it or lies in one that does. Roles below $global stay
    * with whoever manages their scope. Exempt: the actor's own rows, sets the actor is a member of, share links, and rows
    * the model ignores.
+   * Lifting a deny gives permissions back, so the actor's own deny rows are checked; ending a set membership is not, or a
+   * team could add a member it cannot remove.
    */
   private async removalCovers(call: Call, c: AuthzCommand, revoked: ReadonlySet<string>, ending: readonly Assignment[], touched: readonly Assignment[]): Promise<void> {
     const { actor, ctx, roles } = call;
@@ -473,8 +475,12 @@ export class DefaultAdminGuard extends AdminGuard {
     const isMember = async (set: AssignmentSubject): Promise<boolean> => (await (mine ??= this.setsOf(call, actor))).has(subjectKeyOf(set));
     // An expiry nobody can read has not passed.
     const ended = (a: Assignment): boolean => a.expiresAt != null && a.expiresAt.getTime() <= ctx.now.getTime();
-    const above = async (a: Assignment): Promise<boolean> => a.scope.type === GLOBAL.type && roles.ladderOf(a.role) === undefined && !ended(a) && honoured(roles, a) && !isDenyRoleDef(roles, a.role) && !(await covers(a.role));
-    const exempt = (a: Assignment): boolean => isLinkSubject(a.subject) || (!isSetSubject(a.subject) && principalKey(a.subject) === principalKey(actor));
+    const above = async (a: Assignment): Promise<boolean> => a.scope.type === GLOBAL.type && roles.ladderOf(a.role) === undefined && !ended(a) && honoured(roles, a) && !(await covers(a.role));
+    const denies = (a: Assignment): boolean => isDenyRoleDef(roles, a.role);
+    const until = 'expiresAt' in c ? readExpiry(c.expiresAt) : undefined;
+    const lifts = (a: Assignment): boolean => revoked.has(a.id) || (until != null && (a.expiresAt == null || until.getTime() < a.expiresAt.getTime()));
+    const own = (a: Assignment): boolean => !isSetSubject(a.subject) && principalKey(a.subject) === principalKey(actor);
+    const exempt = (a: Assignment): boolean => isLinkSubject(a.subject) || (denies(a) ? !lifts(a) : own(a));
     const refusal = (a: Assignment, which: string) => refuse('escalation', `${principalKey(actor)} may not ${revoked.has(a.id) ? 'revoke' : 'change'} ${quote(a.role)} at ${quote(a.scope)} (assignment ${quote(a.id)}): it does not hold every permission of ${which}`, idField(c));
     for (const a of touched) {
       if (!exempt(a) && (await above(a))) throw refusal(a, 'the role there');
@@ -482,7 +488,7 @@ export class DefaultAdminGuard extends AdminGuard {
     for (const a of ending) {
       if (exempt(a) || !(await this.joinsSets(call, a.subject))) continue;
       for (const held of await this.setRows(call, a.role, a.scope)) {
-        if ((await above(held)) && !(await isMember(held.subject))) throw refusal(a, `${quote(held.role)}, which the set holds at ${quote(held.scope)}`);
+        if (!denies(held) && (await above(held)) && !(await isMember(held.subject))) throw refusal(a, `${quote(held.role)}, which the set holds at ${quote(held.scope)}`);
       }
     }
   }
