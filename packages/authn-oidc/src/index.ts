@@ -13,6 +13,7 @@ export * from './token/userinfo.js';
 export * from './claims.js';
 export * from './provider.js';
 export * from './strategy.js';
+export * from './tenants.js';
 export * from './login.js';
 export { OidcRateLimit, OidcSessionRateLimit, OidcThrottledResponse, oidcThrottled } from './rate-limits.js';
 export type { AuthnOidcRateLimitName, AuthnOidcSessionRateLimitName } from './rate-limits.js';

@@ -65,6 +65,7 @@ The userinfo `sub` must then equal the ID token's.
 | The subject mapping never names a mutable claim (`email`, `upn`, `preferred_username`, `login`, `name`): nOAuth. | `buildOidcOptions()` |
 | A first login links by email only with both switches on, a boolean `true` verified flag from the same document as the email, and the identity's own stored email. | `OidcStrategy.gate()`, `mapClaims()`, `DefaultAuthnService` |
 | JIT needs both switches on. | `OidcStrategy.gate()`, `DefaultAuthnService` |
+| A provider with directory tenants (Entra) signs in only a `tid` that `OidcIssuerTenants` admits; without that service it refuses every login. | `OidcStrategy.admitsTenant()`, `admitsTenantOf()` |
 | Every failure answers like a wrong password (401 `E_AUTH_FAILED`, or 303 to `redirects.failure` with no reason). | `OidcLogin.failure()` |
 | The client secret prints as `[redacted]` in JSON and `util.inspect`; config errors name the key, never the value. | `buildOidcOptions()` |
 | Answers carry `Cache-Control: no-store`; the success page sends no referrer. | `OidcResponse`, `OidcLogin` |
@@ -92,6 +93,7 @@ The flow cookie is read from the raw `Cookie` header (`@Header('cookie')`, cappe
 
 - **Nothing here is configurable off.** The provider keys narrow the checks (`algorithms`, `clockSkewSeconds`, `requiredClaims`); none widens them.
 - **Development and test relax https and the cookie.** `http` URLs pass, and the flow cookie is `spinajs-oidc` without `Secure`. An unset env counts as production, so a staging host must set its env explicitly to get `http`.
+- **`OidcIssuerTenants` is asked at login, link and re-authentication only.** Removing a tenant from the configuration, or a service that starts answering `false`, stops the next sign-in of that directory and does not end its sessions. Revoke them (`SessionIssuer.revokeAll(identity)` for each identity of that directory) when a directory is blocked.
 - **The cookie has no server key.** It grants nothing without the IdP's code; a changed cookie yields a state the IdP never saw.
 - **Errors are `@spinajs/exceptions` classes.** A refused callback, ID token, token key or link callback, and a login without a usable subject, throw `AuthenticationFailed`. A provider that answers badly (HTTP status, content type, size, discovery document, JWKS, token or userinfo response) or failed recently throws `UnexpectedServerError`. A bad call argument (an unknown provider name, a non-finite time, a URL the client refuses to fetch) throws `InvalidArgument`. The login and link routes turn each into the one failure answer.
 
@@ -108,7 +110,7 @@ The flow cookie is read from the raw `Cookie` header (`@Header('cookie')`, cappe
 ## Best practices
 
 - Run with an explicit app env in every deployment, so the https rule and the `__Host-` cookie apply where they should.
-- Pin the tenant or domain with `requiredClaims` for multi-tenant IdPs (`hd`, `tid`).
+- Pin the domain with `requiredClaims` for a Google Workspace provider (`hd`). The `entra` preset already admits only its directory (`OidcIssuerTenants`), so it needs no `tid` entry.
 - Keep `authn.linking.*` off unless you need it, and turn on per-provider switches only for IdPs that verify emails.
 
 ## Related

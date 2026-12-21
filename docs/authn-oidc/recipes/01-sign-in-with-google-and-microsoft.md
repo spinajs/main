@@ -46,7 +46,7 @@ const oidc: OidcConfig = {
       tenant: '00000000-0000-0000-0000-000000000000',
       clientId: '11111111-1111-1111-1111-111111111111',
       clientSecret: { secret: 'env://OIDC_MICROSOFT_SECRET' },
-      requiredClaims: { tid: '00000000-0000-0000-0000-000000000000' },
+      // No requiredClaims.tid: the preset admits only this tenant's directory.
     },
   },
   redirects: { success: '/app', failure: '/login?sso=failed' },

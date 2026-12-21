@@ -30,6 +30,8 @@ export interface OidcProviderOptions {
   readonly claims: OidcClaimsMapping;
   /** 'tid': the subject is `<tid>:<claims.subject>` (OidcPreset.subjectScope). */
   readonly subjectScope: 'tid' | null;
+  /** The provider signs in users of directory tenants, which OidcIssuerTenants admits (Entra); independent of subjectScope. */
+  readonly directoryTenants: boolean;
   readonly algorithms: readonly OidcSigningAlgorithm[];
   readonly clockSkewSeconds: number;
   /** 'auto': fetch when the provider has a userinfo endpoint. */
@@ -169,6 +171,7 @@ function buildProvider(name: string, provider: ConfiguredProvider, env: string |
     scopes,
     claims,
     subjectScope,
+    directoryTenants: presetId === 'entra',
     algorithms: [...provider.algorithms],
     clockSkewSeconds: skew,
     // The subject of a plain OAuth2 provider comes from userinfo, so it is always on.

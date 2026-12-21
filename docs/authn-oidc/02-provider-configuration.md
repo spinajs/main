@@ -144,7 +144,7 @@ It only warns when a provider's `linking.<key>` is on and `authn.linking.<key>` 
 ## Best practices
 
 - Keep `clientSecret.secret` a reference (`env://…`, or a secret store protocol). The configuration resolves it; the config file never holds the value.
-- Set `requiredClaims` for a multi-domain IdP, such as Google's `hd` or Entra's `tid`, so only your organisation signs in.
+- Set `requiredClaims` for a multi-domain IdP, such as Google's `hd`, so only your organisation signs in. The `entra` preset already admits only its directory (`OidcIssuerTenants`), so it needs no `tid` entry.
 - Narrow `algorithms` to what your IdP signs with, such as `['RS256']`.
 
 ## Patterns and antipatterns
