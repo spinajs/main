@@ -123,7 +123,7 @@ describe('signals and waitForEvent', () => {
   it('a duplicate dedupKey is not accepted and not stored twice', async () => {
     const { id } = await service.start('sg-approve', null);
     expect(await service.signal(id, 'approved', 1, { dedupKey: 'k' })).to.deep.equal({ accepted: true });
-    expect(await service.signal(id, 'approved', 2, { dedupKey: 'k' })).to.deep.equal({ accepted: false });
+    expect(await service.signal(id, 'approved', 2, { dedupKey: 'k' })).to.deep.equal({ accepted: false, reason: 'duplicate' });
     expect((await eventsOf(id)).map((e) => e.Payload)).to.deep.equal([1]);
   });
 
@@ -131,7 +131,7 @@ describe('signals and waitForEvent', () => {
     const { id } = await service.start('sg-approve', null);
     await service.signal(id, 'approved', { ok: true });
     await r1.tick();
-    expect(await service.signal(id, 'approved', { ok: false })).to.deep.equal({ accepted: false });
+    expect(await service.signal(id, 'approved', { ok: false })).to.deep.equal({ accepted: false, reason: 'ended' });
     expect((await eventsOf(id)).length).to.equal(1);
     expect(await rejects(service.signal('nope', 'approved', null))).to.be.instanceOf(WorkflowNotFound);
   });

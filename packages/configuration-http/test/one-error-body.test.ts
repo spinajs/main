@@ -50,7 +50,6 @@ function describeRefusals(title: string, config: Record<string, unknown>) {
     );
 
     before(async () => {
-      DI.setESMModuleSupport();
       DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
       unregisterSource = registerHeaderSource();
       DI.register(model).as(AuthorizationModel);

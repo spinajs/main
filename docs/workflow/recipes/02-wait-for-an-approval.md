@@ -95,14 +95,15 @@ export class ExpenseSignalAuthorizer extends SignalAuthorizer {
 import { DI } from '@spinajs/di';
 import { WorkflowNotFound, WorkflowService } from '@spinajs/workflow';
 
-export async function decideExpense(expenseId: string, userId: string, approve: boolean, requestId: string): Promise<'accepted' | 'too-late' | 'unknown'> {
+export async function decideExpense(expenseId: string, userId: string, approve: boolean, requestId: string): Promise<'accepted' | 'too-late' | 'forbidden' | 'unknown'> {
   const workflows = await DI.resolve(WorkflowService);
   try {
-    const { accepted } = await workflows.signal(`expense:${expenseId}`, 'decision', { approve }, {
+    const { accepted, reason } = await workflows.signal(`expense:${expenseId}`, 'decision', { approve }, {
       principal: `user:${userId}`,
       dedupKey: requestId,
     });
-    return accepted ? 'accepted' : 'too-late';
+    if (accepted) return 'accepted';
+    return reason === 'forbidden' ? 'forbidden' : 'too-late';
   } catch (err) {
     if (err instanceof WorkflowNotFound) return 'unknown';
     throw err;
@@ -122,6 +123,8 @@ sequenceDiagram
   Eng->>Db: waitForEvent finds no signal
   Eng->>Db: park instance as waiting for decision
   App->>Svc: signal(id, decision, payload, principal)
+  Svc->>Auth: authorize, as the wait is pending
+  Auth-->>Svc: true
   Svc->>Db: insert pending event and set instance running
   Eng->>Db: claim instance, replay run, wait reads oldest pending decision
   Eng->>Auth: authorize(principal, permission, resource)
@@ -130,11 +133,11 @@ sequenceDiagram
 ```
 
 1. The first `waitForEvent` journals a pending wait with its timeout, permission and resource, and parks the instance as `waiting` with `WaitingFor = 'decision'` and a wake time at the timeout.
-2. `signal()` stores the event and, in the same transaction, wakes an instance that waits for that name. A signal that arrives before the wait is buffered and consumed later. A signal to an ended instance answers `{ accepted: false }`; one with a `dedupKey` the instance already has is not stored and answers the same.
+2. `signal()` stores the event and, in the same transaction, wakes an instance that waits for that name. A signal that arrives before the wait is buffered and consumed later. A signal it does not store answers `{ accepted: false, reason }`: `ended` for an ended instance, `duplicate` for a `dedupKey` the instance already has, `forbidden` for a signer the pending wait does not allow.
 3. The next activation replays `run`. The wait takes the oldest pending event of its name. For a permissioned wait it asks `SignalAuthorizer` first: a denied event is marked `rejected` and skipped, so a wrong signer cannot end the wait.
 4. When the timeout passes with no accepted event, the wait resolves `undefined` and the loop sends a reminder.
 
-The check runs when the wait consumes the signal, not when the signal is sent. See [Timers and signals](../02-timers-and-signals.md).
+When a wait of that name is already pending, `signal()` asks the authorizer at once and answers `reason: 'forbidden'` without storing a refused signal; a signal sent before the wait is reached is stored unchecked. Either way the wait checks again when it consumes the signal. See [Timers and signals](../02-timers-and-signals.md#permissioned-waits).
 
 ## Variations
 
@@ -145,11 +148,11 @@ The check runs when the wait consumes the signal, not when the signal is sent. S
 
 ## Pitfalls
 
-- **Permissioned waits with no authorizer.** Every signal is rejected and the wait runs into its timeout. Doctor `WF002` warns about this.
+- **Permissioned waits with no authorizer.** Every signal is refused and the wait runs into its timeout; a signal to a pending wait is answered `forbidden` at once. Doctor `WF002` warns about this.
 - **Racing a wait.** A wait that loses a `Promise.race` stays pending and consumes later signals of its name. Loop with a `timeout` instead, as above.
 - **Names.** Event names cannot contain `#` or `*`; `signal()` and `waitForEvent()` refuse them.
 - **Signals to a missing instance.** `signal()` throws `WorkflowNotFound`; it does not buffer for an instance that does not exist yet. Start the instance first.
-- **An authorizer that throws** decides nothing: the event stays pending and the next activation asks again.
+- **An authorizer that throws** decides nothing: the event is stored or stays pending, and the next activation asks again.
 
 ## See also
 

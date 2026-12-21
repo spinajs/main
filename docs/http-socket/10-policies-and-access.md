@@ -20,7 +20,7 @@ Socket commands and events are guarded the way http routes are. `@SocketPolicy` 
    4. each permission is checked with `AuthzService.check()` in the rule's `domain`; the first allow wins. A conditional allow on a resource with an id is checked again against the row the domain's `ResourceAdapter` loads, unless the rule says `conditional: 'action'`; no adapter that can load the type, or no row, is denied with `unknown_resource`. A type-level resource loads nothing and keeps its residual;
    5. a denial throws `AccessDenied` (answered `forbidden` with `permission`, `resource` and `reason`); the deciding rule's allow is stored in `storage.AuthzDecision`.
 5. `ArgumentsStage` runs the `ArgInputFilter`s; with `@spinajs/authz-http` loaded, the payload loses the fields the decision does not let the caller write.
-6. `AccessFieldsStage` (order 650), for a rule with `fields: 'filter'`, limits the result, or each stream chunk, to `decision.fields.read` minus the domain's `fields.neverRead`.
+6. `AccessFieldsStage` (order 650), for a rule with `fields: 'filter'` or `'filter-rows'`, limits the result, or each stream chunk, to `decision.fields.read` minus the domain's `fields.neverRead`.
 
 `ISocketPolicyRequest`, what a policy receives in place of the express request:
 
@@ -55,7 +55,7 @@ The `route` a policy gets has `Type: 'socket'`, `Path` set to the full name and 
 | `allowAnonymous` | boolean | `false` | Let an unauthenticated principal reach the engine |
 | `conditional` | `'load'` \| `'action'` | `'load'` | A conditional allow on a resource with an id: `'load'` settles it against the loaded row, as authz-http's `@Access` does; `'action'` runs the handler with the residual in `storage.AuthzDecision` |
 | `subject` | `'load'` \| `'none'` | none | Deprecated: `'load'` means `conditional: 'load'`; `'none'` changes nothing |
-| `fields` | `'filter'` \| `'none'` | `'none'` | `'filter'`: limit the result, or each chunk, to the readable fields |
+| `fields` | `'filter'` \| `'filter-rows'` \| `'none'` | `'none'` | `'filter'`: limit the result, or each chunk, to the readable fields. `'filter-rows'`: the same, and each row keeps the fields its own decision allows where `@spinajs/authz-orm` computed a field set per row (`.accessible()` under such a command does; [Access lists](../authz-orm/01-access-lists.md)) |
 | `unfilteredInput` | string (a reason) | none | The payload skips authz-http's input field filter |
 
 ## Services and extension points
@@ -196,7 +196,7 @@ export class WorkspaceSocket extends BaseSocketController {
 ## Best practices
 
 - Put the coarse rule on the class (`@SocketAccess('doc:read')`) and the precise one, with a `resource`, on each handler.
-- Use `fields: 'filter'` on every command that returns rows a field-level grant may restrict.
+- Use `fields: 'filter'` (or `'filter-rows'` for lists read through `.accessible()`) on every command that returns rows a field-level grant may restrict.
 - Prefer `fromPayload('id', 'doc')` over a hand-written extractor for payload ids: it refuses a missing id with `invalid_argument` naming the path.
 - Resolve `SocketServer` before `http.start()` so the boot checks see every socket rule.
 

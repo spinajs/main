@@ -141,7 +141,6 @@ describe('@Filterable on a property with no column (virtual filter column)', fun
   this.timeout(15000);
 
   before(async () => {
-    DI.setESMModuleSupport();
     DI.register(TestConfiguration).as(Configuration);
     DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
     for (const b of await DI.resolve(Array.ofType(Bootstrapper))) {

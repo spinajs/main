@@ -150,13 +150,15 @@ public async open(@Payload() req: { id: string }) {
 ### Answer a rate-limited upstream with a retry hint
 
 ```ts sample
-import { BaseSocketController, Command, Payload, SocketController, SocketException } from '@spinajs/http-socket';
+import { Authenticated } from '@spinajs/authn-http/socket';
+import { BaseSocketController, Command, Payload, SocketController, SocketException, SocketPolicy } from '@spinajs/http-socket';
 
 async function callGeocoder(address: string): Promise<{ lat: number; lon: number } | { retryAfterSeconds: number }> {
   return address.length > 0 ? { lat: 52.23, lon: 21.01 } : { retryAfterSeconds: 30 };
 }
 
 @SocketController('geo')
+@SocketPolicy(Authenticated)
 export class GeoSocket extends BaseSocketController {
   @Command('locate', { schema: { type: 'object', required: ['address'], properties: { address: { type: 'string' } } } })
   public async locate(@Payload() req: { address: string }) {

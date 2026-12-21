@@ -4,7 +4,7 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { DI } from '@spinajs/di';
 import { IOFail } from '@spinajs/exceptions';
-import { FsBootsrapper } from '@spinajs/fs';
+import { FsBootstrapper } from '@spinajs/fs';
 import { jobOptions } from '@spinajs/queue';
 
 import { BlackHoleEmailSender, EmailSend, IEmail } from '../src/index.js';
@@ -45,7 +45,7 @@ function fakeFilesystems() {
   before(() => {
     const root = DI.RootContainer;
     if (!root.hasRegistered(PROVIDER_FACTORY)) {
-      new FsBootsrapper().bootstrap();
+      new FsBootstrapper().bootstrap();
       ownsFactory = true;
     }
     ownsMap = !root.Cache.has(PROVIDER_MAP);

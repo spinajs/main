@@ -7,7 +7,7 @@ SQLite is the driver with `RETURNING` (`insertReturning: true`), so it reads gen
 1. **Build.** `driver.insert().into(table).values(rowOrRows)`, or a model insert, builds an `InsertQueryBuilder` with `QueryContext.Insert`.
    - `.orIgnore()` sets `Ignore`; `.orReplace()` sets `Replace`.
    - `.returning(columns)` sets `Returning` and switches to `QueryContext.InsertReturning`. It throws `NotSupported` on drivers without `insertReturning`; SQLite has it.
-   - `.onDuplicate(columns?)` switches to `QueryContext.Upsert` and returns an `OnDuplicateQueryBuilder`. Without `columns`, the conflict target is the model's columns flagged `Unique`. `.update(columns)` names the columns to overwrite.
+   - `.onDuplicate(columns?)` switches to `QueryContext.Upsert` and returns an `OnDuplicateQueryBuilder`. Without `columns`, the conflict target is the model's columns flagged `Unique`; a composite unique index is not among them, name its columns. `.update(columns)` names the columns to overwrite.
 2. **Compile.** `toDB()` resolves `InsertQueryCompiler`: `SqliteInsertQueryCompiler.compile()` joins `into()`, `columns()`, `values()`, `upsort()` and `returning()`:
    - `into()`: ``INSERT [OR IGNORE] [OR REPLACE] INTO [`database`.]`table` [as `alias`]``, through `TableAliasCompiler` like select, update and delete: `database(name)`, `into(table, name)` or the connection's `Database` qualifies the table with an attached database, and `setAlias()` adds the alias.
    - `columns()` / `values()`: an auto-increment primary key is left out when no row supplies it, else rendered `NULL` in the rows that do not; `null` renders `NULL`. SQLite has no `DEFAULT` inside `VALUES`, so `undefined` is handled per column:
@@ -232,6 +232,7 @@ export class TrimmingSqliteDriver extends SqliteOrmDriver {
 - A multi-row upsert updates each conflicting row with its own values (`excluded.col`).
 - `onDuplicate()` without `update()` emits `DO NOTHING`: a conflicting row is kept as it is and returns no `RETURNING` row.
 - `onDuplicate()` without a target conflicts on the model's `Unique` columns, or on its primary key when none is unique. An `INTEGER PRIMARY KEY` (the rowid alias) is never reported `Unique`, since SQLite gives it no index, so a model keyed by one conflicts on its key. With neither, it throws `OrmException('no unique or primary key columns defined in table <t>')`.
+- A model upsert (`insert(InsertBehaviour.InsertOrUpdate)`, instance or static) conflicts on one unique index as a whole, composite ones included: for `CREATE UNIQUE INDEX ... (Key, Lang)` a row with both conflicts on `(Key, Lang)`, a row with one of them on the primary key. The instance form takes the primary key first when the model carries it. A partial index and one with an expression part are never a target.
 - Conflict-target and `SET` column names are quoted with the `IdentifierQuoter`.
 - `orReplace()` deletes the conflicting row and inserts a new one: its other columns take defaults, and `ON DELETE` actions fire if foreign keys are enforced.
 - `orIgnore()` with `returning()` returns no row for a skipped insert.

@@ -6,6 +6,7 @@ import path from 'path';
 import { errorMessage, IOFail, MethodNotImplemented, ResourceDuplicated } from '@spinajs/exceptions';
 import { DateTime } from 'luxon';
 import { PassThrough, Readable } from 'stream';
+import { finished } from 'stream/promises';
 import type { IFsUploadOptions, IWriteStreamOptions } from '@spinajs/fs';
 
 export interface IFtpConfig {
@@ -127,11 +128,19 @@ export class fsFTP extends fs {
    */
   protected async doDownload(p: string): Promise<string> {
     const tmpName = this.TempFs.tmppath(path.extname(p));
-    const wStream = await this.TempFs.writeStream(tmpName);
 
     await this._restoreRootDir();
     await this._setWorkingDir(p);
-    await this.FtpClient.downloadTo(wStream, path.basename(p));
+
+    const wStream = await this.TempFs.writeStream(tmpName);
+    try {
+      await this.FtpClient.downloadTo(wStream, path.basename(p));
+    } catch (err) {
+      // the stream may still be opening the file: removed before that, it would come back
+      await finished(wStream.destroy()).catch(() => undefined);
+      await this.TempFs.rm(tmpName).catch((error: unknown) => this.Logger.warn({ error, tmpName }, 'Cannot remove the partial download ${tmpName}'));
+      throw err;
+    }
 
     this.Logger.debug({ path: p, tmpName }, 'Downloaded file ${path} to ${tmpName}');
 

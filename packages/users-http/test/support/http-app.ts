@@ -116,6 +116,7 @@ class UsersHttpAppConfiguration extends FrameworkConfiguration {
           unbanned: mail('./user-unbanned-email-template.pug'),
           passwordExpired: mail('./user-password-expired-template.pug'),
           emailChanged: mail('./user-email-changed-template.pug'),
+          emailChangeRequested: mail('./user-email-change-requested-template.pug'),
           passwordWillExpire: mail('./user-password-will-expire-soon.pug'),
         },
       },
@@ -244,7 +245,6 @@ export async function startUsersHttpApp(opts: UsersHttpAppOptions): Promise<User
   if (running) throw new Error('startUsersHttpApp: an app is already running; call stopUsersHttpApp() first');
   options = opts;
 
-  DI.setESMModuleSupport();
   DI.register(UsersHttpAppConfiguration).as(Configuration);
   DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
   registerAuthzHost();

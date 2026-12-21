@@ -72,7 +72,6 @@ describe('ClientIp (A05, SR-03)', function () {
   let socketAddress: string | null;
 
   before(async () => {
-    DI.setESMModuleSupport();
     restoreHttpErrorMap();
 
     DI.unregister(ClientIpConfiguration);

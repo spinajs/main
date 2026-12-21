@@ -81,6 +81,9 @@ export interface ISupportedFeature {
 
   /** `schema().foreignKeysEnforced()` tells whether the connection that runs migrations enforces foreign keys. Unset reads as false. */
   foreignKeyEnforcement?: boolean;
+
+  /** The datetime columns the ORM creates keep milliseconds. Unset reads as false: instants then compare to the second. */
+  millisecondDateTimes?: boolean;
 }
 
 export interface IRelation<R extends ModelBase<R>, O extends ModelBase<O>> extends Array<R> {
@@ -307,7 +310,7 @@ export interface IPoolOptions {
   Min?: number;
 
   /**
-   * Maximum concurrent connections. Default 10. Overrides the deprecated PoolLimit.
+   * Maximum concurrent connections. Default 10.
    *
    * SQLite: writes always serialize on one handle — SQLite serializes writers at the file level,
    * so extra writer handles only produce SQLITE_BUSY. `Max` sizes a pool of READ-ONLY handles
@@ -335,13 +338,6 @@ export type ModelColumnSource = 'database' | 'manifest';
  * Configuration options to set in configuration file and used in OrmDriver
  */
 export interface IDriverOptions {
-  /**
-   * Max connections limit.
-   *
-   * @deprecated use `Pool.Max`. Still honoured when `Pool.Max` is absent.
-   */
-  PoolLimit?: number;
-
   /**
    * Connection pool sizing and timeouts.
    */
@@ -1158,7 +1154,7 @@ export interface IColumnDescriptor {
 
   /**
    * The names of the unique indexes (a UNIQUE constraint's included) that hold the column and that an upsert can
-   * target, each as a whole: set, even empty, by a driver that reads them (PostgreSQL, SQL Server), and then it alone
+   * target, each as a whole: set, even empty, by a driver that reads them (PostgreSQL, SQL Server, SQLite), and then it alone
    * decides the column's conflict targets. Unset: a `Unique` column is a target of its own.
    */
   UniqueConstraints?: string[];
@@ -1615,11 +1611,6 @@ export interface IJoinBuilder {
 }
 
 export interface IBuilder<T> extends PromiseLike<T> {
-  /** @deprecated since 4.0: use `attachMiddleware()`. */
-  middleware(middleware: IQueryMiddleware<T>): this;
-  /** @deprecated since 4.0: use `attachMiddleware()`. */
-  middleware(middleware: IQueryMiddleware): this;
-
   /** The middlewares attached to this builder, in attach order. */
   readonly Middlewares: readonly IQueryMiddleware[];
 
@@ -1845,14 +1836,6 @@ export interface IJoinCompiler {
  *  Definitions of query compiler are needed for DI resolving
  * ==========================================================
  */
-/**
- * @deprecated Registered and resolved by nothing: a recursive query is compiled by the select compiler's `recursive()`
- * (extend the dialect's select compiler and register it as `SelectQueryCompiler`). Removed in 5.0.
- */
-@NewInstance()
-export abstract class RecursiveQueryCompiler implements IQueryCompiler {
-  public abstract compile(): ICompilerOutput;
-}
 @NewInstance()
 export abstract class SelectQueryCompiler implements IQueryCompiler {
   public abstract compile(): ICompilerOutput;
@@ -2007,15 +1990,6 @@ export abstract class OrderByQueryCompiler implements IQueryCompiler {
   public abstract compile(): ICompilerOutput;
 }
 
-/**
- * @deprecated Registered and resolved by nothing: `GROUP BY` is compiled by the select compiler's `group()`
- * (extend the dialect's select compiler and register it as `SelectQueryCompiler`). Removed in 5.0.
- */
-@NewInstance()
-export abstract class GroupByQueryCompiler implements IQueryCompiler {
-  public abstract compile(): ICompilerOutput;
-}
-
 @NewInstance()
 export abstract class RawSchemaQueryCompiler implements IQueryCompiler {
   public abstract compile(): ICompilerOutput;
@@ -2078,9 +2052,6 @@ export interface IQueryMiddleware<T = unknown> {
    */
   onJoin?(join: IQueryJoin): void;
 }
-
-/** @deprecated since 4.0: use `IQueryMiddleware`, every hook of which is optional. */
-export type IBuilderMiddleware<T = unknown[]> = IQueryMiddleware<T>;
 
 /**
  * The DI token of registered query middlewares, and a base class for them. See `IQueryMiddleware`.

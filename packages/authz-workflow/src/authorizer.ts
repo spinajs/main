@@ -1,13 +1,10 @@
 import { Config } from '@spinajs/configuration';
 import { Autoinject, Injectable } from '@spinajs/di';
-import { AuthzDomains, engineLog, isPermission, parsePermission } from '@spinajs/authz';
+import { AuthzDomains, definite, engineLog, isPermission, parsePermission } from '@spinajs/authz';
 import type { AuthzLog, Decision, Principal, ResourceRef } from '@spinajs/authz';
 import { parsePrincipalKey, type PrincipalRef } from '@spinajs/principal';
 import { SignalAuthorizer } from '@spinajs/workflow';
 import { SignalPrincipalFactory } from './principal.js';
-
-// A conditional allow on one row cannot be settled here, as no row is loaded: only a definite one, or a type-level one, passes.
-const passes = (d: Decision): boolean => d.allowed && (d.residual.op === 'true' || d.resource.id === undefined);
 
 function resourceOf(permission: string, resource: Record<string, unknown> | null | undefined): ResourceRef | undefined {
   if (resource === undefined) return { type: parsePermission(permission).resource };
@@ -20,7 +17,8 @@ function resourceOf(permission: string, resource: Record<string, unknown> | null
 
 /**
  * Decides a permissioned `waitForEvent` with `@spinajs/authz`, as the identity the signal was stamped with
- * (`principalKey`, written by workflow-http). Throwing is left to the engine: it keeps the event pending and asks again.
+ * (`principalKey`, written by workflow-http). Only an unconditional allow passes, with or without a resource id.
+ * Throwing is left to the engine: it keeps the event pending and asks again.
  */
 @Injectable(SignalAuthorizer)
 export class AuthzSignalAuthorizer extends SignalAuthorizer {
@@ -44,7 +42,8 @@ export class AuthzSignalAuthorizer extends SignalAuthorizer {
       this.refused(ctx);
       return false;
     }
-    return passes(await this.decide(await this.principalOf(ref), permission, target));
+    // No row is loaded here: a conditional allow (a role held in one scope, a row condition) would approve every instance.
+    return definite(await this.decide(await this.principalOf(ref), permission, target));
   }
 
   protected principalOf(ref: PrincipalRef): Promise<Principal> {

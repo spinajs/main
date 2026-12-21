@@ -74,7 +74,7 @@ interface AppPackageJson {
 | Base | `@spinajs/configuration`, `@spinajs/di`, `@spinajs/fs`, `@spinajs/http`, `@spinajs/log` | always |
 | ORM | `@spinajs/cli`, `@spinajs/orm`, `@spinajs/orm-cli` | `db` is not `none` |
 | Driver | `@spinajs/orm-sqlite`, `@spinajs/orm-postgres` or `@spinajs/orm-mysql` | `db` is `sqlite`, `postgres` or `mysql` |
-| Full | `@spinajs/authn`, `@spinajs/authn-http`, `@spinajs/authn-local`, `@spinajs/authn-orm`, `@spinajs/authn-session`, `@spinajs/authz`, `@spinajs/authz-http`, `@spinajs/authz-rbac`, `@spinajs/scheduler`, `@spinajs/session-provider-db`, `@spinajs/users` | `template` is `full` |
+| Full | `@spinajs/authn`, `@spinajs/authn-http`, `@spinajs/authn-local`, `@spinajs/authn-orm`, `@spinajs/authn-session`, `@spinajs/authz`, `@spinajs/authz-http`, `@spinajs/authz-rbac`, `@spinajs/scheduler`, `@spinajs/session-provider-db`, `@spinajs/users`, `@spinajs/util` | `template` is `full` |
 
 ## Development dependencies
 
@@ -94,6 +94,7 @@ interface AppPackageJson {
 - `scaffold()` passes `ownVersion()`. `create-spinajs` is released in one fixed version group with `@spinajs/*`, so its own version is the version of every framework package.
 - `ownVersion()` reads the `package.json` of the installed `create-spinajs` package on every call.
 - The third-party tools keep the ranges of the table above.
+- The repository test `test/pinned-versions.test.ts` fails when a pinned package is private, left out of the release (`.changeset/config.json` `ignore`) or at another version than `create-spinajs`.
 
 ## Important behaviour
 

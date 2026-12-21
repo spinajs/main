@@ -21,6 +21,7 @@ Hooks never get an ORM model. `user` is a `UserView`: the user's columns as plai
 | --- | --- | --- | --- | --- | --- |
 | `users.create` | `create()`, after its checks, before the insert | `data` (`Email`, `Login`, `Id?`, `Metadata?`; no password), `roles`, `user` (the unsaved `UserDraft`), `actor` | `user`, `data`, `roles` | email and login checks, reserved login, `Id` a positive integer, password policy and uniqueness for a changed email or login, `assertNoProtectedMetadata`, the default roles and the role dry run | `{ User, Invited }` |
 | `users.update` | `updateUser()` | `user`, `data` | `data` | `data` an object, a changed `Email` or `Login` a string and free; `Id`, `Uuid` and `Password` stay the caller's | `UserView` |
+| `users.email.change` | `requestEmailChange()`, before the address is kept | `user`, `email`, `actor` | none | | `EmailChangeResult`: `{ status: 'pending', email }` or `{ status: 'throttled', retryAfterSeconds }` |
 | `users.activate` | `activate()` of an inactive account | `user` | none | | `UserView` |
 | `users.deactivate` | `deactivate()` | `user`, `actor` | none | | `UserView` |
 | `users.ban` | `ban()`, after "already banned" | `user`, `reason`, `duration`, `actor` | `reason`, `duration` | the reason (string, at most 255) and the duration (seconds, above 0) | `UserView` |
@@ -31,7 +32,7 @@ Hooks never get an ORM model. `user` is a `UserView`: the user's columns as plai
 
 Every action is refusable and throws `ActionRefused` (`action`, `code`) when refused, or `ActionHookFailed` (`action`, `hook`, `reason`: `'error'`, `'timeout'` or `'depth'`) when a `before` hook threw, timed out or could not be resolved, or the run passed `hooks.maxDepth`. A value a hook changed that fails its check throws what the action's own check throws, for example `InvalidArgument` or `UserAlreadyExists`. [users-http](../users-http/README.md) answers a refusal of the route's own action with 403 `{ error: 'action_refused', code }` (`hook_error` for a failed hook).
 
-The input and output types are exported from `@spinajs/users`: `UserView`, `UserDraft`, `ActorView`, `UsersCreateData`, `UsersCreateInput`, `UsersCreateOutput`, `UsersUpdateInput`, `UsersUserInput`, `UsersDisableInput` (`users.deactivate`, `users.delete`), `UsersBanInput`, `UsersMetadataSetInput`, `UsersPasswordExpireInput`. `userView(user)` builds a `UserView` from a model, `actorView(principal)` an `ActorView`.
+The input and output types are exported from `@spinajs/users`: `UserView`, `UserDraft`, `ActorView`, `UsersCreateData`, `UsersCreateInput`, `UsersCreateOutput`, `UsersUpdateInput`, `UsersUserInput`, `UsersDisableInput` (`users.deactivate`, `users.delete`), `UsersBanInput`, `UsersMetadataSetInput`, `UsersPasswordExpireInput`, `UsersEmailChangeInput`, `EmailChangeResult`. `userView(user)` builds a `UserView` from a model, `actorView(principal)` an `ActorView`.
 
 ### `users.create` in detail
 
@@ -50,8 +51,8 @@ The input and output types are exported from `@spinajs/users`: `UserView`, `User
 
 | Hook | Actions | What it does |
 | --- | --- | --- |
-| `UserLifecycleMailHook` | `users.create`, `.update`, `.activate`, `.deactivate`, `.ban`, `.unban`, `.delete`, `.password.expire` (after) | Sends the [lifecycle mail](05-lifecycle-mails.md) of the action. On by default. |
-| `UserPasswordStateHook` | `authn.password.change`, `.set`, `.reset.redeem` (after) | Writes `PasswordSetAt` and activates an invited account. See [Identity and password stores](07-identity-and-password-stores.md#the-password-state). |
+| `UserLifecycleMailHook` | `users.create`, `.update`, `.email.change`, `.activate`, `.deactivate`, `.ban`, `.unban`, `.delete`, `.password.expire` (after) | Sends the [lifecycle mail](05-lifecycle-mails.md) of the action. On by default. |
+| `UserPasswordStateHook` | `authn.password.change`, `.set`, `.reset.redeem`, `.expire` (after) | Writes `PasswordSetAt`, activates an invited account and ends a pending email change. See [Identity and password stores](07-identity-and-password-stores.md#the-password-state). |
 
 Both are registered by users with `@Injectable(ActionHook)` on import of `@spinajs/users`. `Hooks` collects the `ActionHook` types when it resolves and resolves each hook once, on the first run of an action it matches; that instance serves every later run. Both log on the `users` log by error class and never throw.
 
@@ -61,7 +62,7 @@ Both are registered by users with `@Injectable(ActionHook)` on import of `@spina
 | --- | --- | --- | --- | --- |
 | Hook runner | `Hooks`, singleton | `DefaultHooks` (`@spinajs/hooks`) | | See [Declaring actions](../hooks/02-declaring-actions.md). |
 | Your hooks | `ActionHook` list, read when `Hooks` resolves | `UserLifecycleMailHook`, `UserPasswordStateHook` | any number | `@Injectable(ActionHook)` or `DI.register(MyHook).as(ActionHook)` before the app boots. |
-| Lifecycle mails | `ActionHook` list, `@Injectable(ActionHook)` on import; one instance, resolved on the first matching run | `UserLifecycleMailHook` | your subclass | Override the protected `send(user, mail)` to replace one mail (`sendAddressNotice(user, mail, model, to)` for `emailChanged`), or `recipient(uuid)` to load the user another way; then `DI.unregister(UserLifecycleMailHook)` before boot. `DI.unregister(UserLifecycleMailHook)` alone sends no lifecycle mail at all. |
+| Lifecycle mails | `ActionHook` list, `@Injectable(ActionHook)` on import; one instance, resolved on the first matching run | `UserLifecycleMailHook` | your subclass | Override the protected `send(user, mail)` to replace one mail (`sendAddressNotice(user, mail, model, to)` for `emailChanged` and `emailChangeRequested`), or `recipient(uuid)` to load the user another way; then `DI.unregister(UserLifecycleMailHook)` before boot. `DI.unregister(UserLifecycleMailHook)` alone sends no lifecycle mail at all. |
 | Password state | `ActionHook` list, `@Injectable(ActionHook)` on import; one instance, resolved on the first matching run | `UserPasswordStateHook` | your subclass | See [Identity and password stores](07-identity-and-password-stores.md#password-state-custom-implementation). |
 
 ### Activate accounts from a trusted domain
@@ -171,7 +172,8 @@ To send no lifecycle mail at all, call only `DI.unregister(UserLifecycleMailHook
 - **Security steps are not hookable.** Once a ban, a deactivation or a delete proceeds, its session and token revocation, its user events and its state writes run inline. A refusal can only come before them.
 - **A refused registration** (`POST /auth/register`) through a `users.create` hook reaches the route as the nested `ActionRefused`; the registrar spends the hash a taken address costs, and the route answers 202 as for any taken address.
 - **A refused activation during a registration** (`users.registration.activate: true`, a `users.activate` hook that refuses) leaves the created account inactive: the account exists, the registrar passes the refusal on, and the route answers it as a nested refusal, 202 with `identity.register` audited as failed. An administrator activates the account later.
-- **Where `users.update` runs.** Only `updateUser()` runs it; among the admin routes that is `PATCH /users/:uuid` of [users-http](../users-http/06-user-administration.md) (its `Login` and `Email`) and `PATCH /users/:uuid/restore`. The lifecycle actions write their own state without it, so `activate()` or `deactivate()` runs no `users.update` hook either.
+- **`users.email.change` and `users.update`.** The first runs when a change is asked for, the second when the link is redeemed, with the new `Email` in `data`. A hook that refuses the second makes the link answer as an invalid one, so a rule on email addresses belongs on both: on `users.email.change` the user gets the answer when asking. A hook may rewrite `Email` at the confirmation. In another case or spacing it stays verified. A really different address was never proven: the account moves there unverified and no verify link is sent, so with `authn.login.requireVerifiedAddress` the user cannot sign in until the address is verified.
+- **Where `users.update` runs.** Only `updateUser()` runs it; among the admin routes that is `PATCH /users/:uuid` of [users-http](../users-http/06-user-administration.md) (its `Login`, and the `Email` of another account; the caller's own new `Email` runs `users.email.change` there and `users.update` when the link is redeemed) and `PATCH /users/:uuid/restore`. The lifecycle actions write their own state without it, so `activate()` or `deactivate()` runs no `users.update` hook either.
 - **After hooks cannot fail an action.** Their errors are logged on the `hooks` log by class.
 - **Copies.** A `users.create` hook that changes nothing leaves `create()` with its own values, Luxon dates and metadata objects included.
 

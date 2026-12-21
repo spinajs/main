@@ -13,11 +13,10 @@ import { ServiceUnavailable } from './../responses.js';
 // response schemas resolvable by name in the generated OpenAPI document.
 import './../dto/index.js';
 
-// A slot naming a policy class (`PublicPolicy` for the probes, the deprecated
-// `TelemetryTokenPolicy`) needs that class registered, and only an import does
-// it: the directory scan mounts this controller without the package barrel. An
-// unregistered name fails the route's registration.
-import './../policies/TelemetryTokenPolicy.js';
+// A slot naming a policy class (`PublicPolicy` for the probes) needs that class
+// registered, and only an import does it: the directory scan mounts this
+// controller without the package barrel. An unregistered name fails the route's
+// registration.
 import './../policies/PublicPolicy.js';
 import { TelemetryAccess, TelemetryAccessPolicy } from './../policies/TelemetryAccessPolicy.js';
 
