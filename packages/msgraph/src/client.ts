@@ -8,6 +8,7 @@ import { GraphLists } from './features/lists.js';
 import { GraphShares } from './features/shares.js';
 import { GraphCalendar } from './features/calendar.js';
 import { GraphMail } from './features/mail.js';
+import { GraphTeams } from './features/teams.js';
 import type { GraphTokenSource } from './token-source.js';
 import type { GraphHttpResponse, GraphMethod, GraphTransport } from './transport.js';
 import { hasCredentials, trimSlashes } from './url.js';
@@ -60,6 +61,7 @@ export class GraphClient {
   protected listsFeature?: GraphLists;
   protected mailFeature?: GraphMail;
   protected calendarFeature?: GraphCalendar;
+  protected teamsFeature?: GraphTeams;
 
   constructor(protected readonly o: GraphClientOptions) {
     this.base = new URL(`${trimSlashes(o.baseUrl ?? 'https://graph.microsoft.com/v1.0')}/`);
@@ -85,6 +87,10 @@ export class GraphClient {
 
   public get calendar(): GraphCalendar {
     return (this.calendarFeature ??= new GraphCalendar(this));
+  }
+
+  public get teams(): GraphTeams {
+    return (this.teamsFeature ??= new GraphTeams(this));
   }
 
   public async json<T>(r: GraphRequest): Promise<T> {

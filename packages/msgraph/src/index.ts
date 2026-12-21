@@ -13,3 +13,4 @@ export * from './features/lists.js';
 export * from './msgraph.js';
 export * from './features/mail.js';
 export * from './features/calendar.js';
+export * from './features/teams.js';
