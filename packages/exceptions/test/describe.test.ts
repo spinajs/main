@@ -1,5 +1,5 @@
 import { expect } from 'chai';
-import { describeError, errorClassOf, errorMessage, InvalidOption, isErrorOf, toError } from '../src/index.js';
+import { describeError, errorClassOf, errorCode, errorMessage, InvalidOption, isCrash, isErrorOf, toError } from '../src/index.js';
 
 // A second copy of a class, as the cjs and the mjs build of one package each define it.
 const otherCopy = () => {
@@ -124,6 +124,40 @@ describe('error description helpers', () => {
 
     it('does not throw on an error whose getters throw', () => {
       expect(isErrorOf(throwing, InvalidOption)).to.eq(false);
+    });
+  });
+
+  describe('errorCode', () => {
+    it('gives a string code', () => {
+      expect(errorCode(Object.assign(new Error('x'), { code: 'ENOTFOUND' }))).to.eq('ENOTFOUND');
+      expect(errorCode({ code: 'E1' })).to.eq('E1');
+    });
+
+    it('gives undefined for a missing or non-string code and for non-objects', () => {
+      expect(errorCode(new Error('x'))).to.eq(undefined);
+      expect(errorCode({ code: 42 })).to.eq(undefined);
+      expect(errorCode(null)).to.eq(undefined);
+      expect(errorCode('ENOTFOUND')).to.eq(undefined);
+    });
+
+    it('does not throw on an error whose getters throw', () => {
+      expect(errorCode(throwing)).to.eq(undefined);
+    });
+  });
+
+  describe('isCrash', () => {
+    it('is true only for crash: true', () => {
+      expect(isCrash(Object.assign(new Error('x'), { crash: true }))).to.eq(true);
+      expect(isCrash({ crash: true })).to.eq(true);
+      expect(isCrash({ crash: 'true' })).to.eq(false);
+      expect(isCrash(new Error('x'))).to.eq(false);
+      expect(isCrash(null)).to.eq(false);
+      expect(isCrash(undefined)).to.eq(false);
+      expect(isCrash('crash')).to.eq(false);
+    });
+
+    it('does not throw on an error whose getters throw', () => {
+      expect(isCrash(throwing)).to.eq(false);
     });
   });
 });

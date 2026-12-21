@@ -74,3 +74,16 @@ export function isErrorOf<T extends Error>(err: unknown, errorClass: abstract ne
     return false;
   }, false);
 }
+
+/** The `code` of a thrown value when it is a string ( a Node system error's `ENOTFOUND`, say ), otherwise `undefined`. */
+export function errorCode(err: unknown): string | undefined {
+  if (typeof err !== 'object' || err === null) return undefined;
+  const code = safely<unknown>(() => Reflect.get(err, 'code'), undefined);
+  return typeof code === 'string' ? code : undefined;
+}
+
+/** The crash contract of the durable fault model: an error with `crash: true` stands for a dead process, which writes and settles nothing. */
+export function isCrash(err: unknown): err is { readonly crash: true } {
+  if ((typeof err !== 'object' && typeof err !== 'function') || err === null) return false;
+  return safely(() => Reflect.get(err, 'crash') === true, false);
+}

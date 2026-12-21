@@ -14,6 +14,8 @@ Helpers for arrays, `Map` caches, plain-data objects, and JSON that keeps `Map`,
 | `uniqueBy(arr, keyFn)` | Duplicates by `keyFn(item)` removed, first kept | Like lodash `uniqBy` |
 | `groupBy(arr, keyFn)` | `Map<K, T[]>`, keys in first-seen order | `keyFn(item, index)` |
 | `sortedUnique(items, compare?)` | A sorted copy without elements that compare equal to their predecessor | Takes any iterable. Default order is `<` / `>` (code units for strings); pass `compareCodePoints` for code-point order |
+| `arrayOrEmpty(v)` | `v` when it is an array, otherwise `[]` | Typed `readonly`; for a malformed or absent list that should contribute nothing |
+| `stringItems(v, fallback = [])` | The string elements of an array | Other elements are dropped; `fallback` when `v` is not an array |
 
 ### `Map` get-or-create
 
@@ -41,6 +43,7 @@ Helpers for arrays, `Map` caches, plain-data objects, and JSON that keeps `Map`,
 | `deepEqual(a, b, { maxWork = 10_000, maxDepth = 64 })` | Bounded structural equality of plain data; see [Important behaviour](#important-behaviour) |
 | `deepMerge(base, over, { arrays = 'replace' })` | A new object: strict plain objects merge recursively, `undefined` in `over` keeps the base value, anything else replaces. `arrays: 'concat'` appends `over` items to base items, as configuration files merge. Unsafe keys dropped; throws `TypeError` on a cycle |
 | `deepFreeze(v, { skipDates? })` | Freezes `v` and everything reachable through own enumerable properties, in place, and returns `v`. Buffers and typed arrays stay mutable; with `skipDates: true` Dates do too |
+| `omitUndefined(value)` | A shallow copy without the own keys whose value is `undefined`, so `'key' in copy` sees only what was set |
 | `frozenCopy(v, maxDepth = 16)` | A frozen deep copy of plain data. `Date`s are copied and their setters throw. Values nested deeper than `maxDepth` become `undefined` |
 
 ### JSON with `Map`, `Set` and `Date`
@@ -54,6 +57,9 @@ Helpers for arrays, `Map` caches, plain-data objects, and JSON that keeps `Map`,
 | `safeParse<T>(text, fallback)` | `jsonParse`, but returns `fallback` for invalid JSON or a non-string input |
 | `stableStringify(value)` | `JSON.stringify` with object keys sorted by code unit, so key order does not change the text; a stable input for a hash or cache key. A top-level `undefined` gives `'null'`; throws `TypeError` on a cycle or a `bigint` |
 | `jsonValue<T>(value)` | `value` as a JSON round trip gives it back, as a JSON column or body holds it: `toJSON` called, a Date as its ISO string, `undefined` keys dropped. Throws `TypeError` naming the path where JSON would change or refuse the value: `jsonValue({ mail: { retries: NaN } })` throws `jsonValue: NaN at mail.retries is not a JSON number`. Also a bigint, a cycle, and a top-level `undefined`, function or symbol |
+| `tryStringify(value)` | `JSON.stringify`, but `undefined` instead of an exception for a cycle or a BigInt |
+| `escapeJsonPointer(segment)` | One key as a JSON Pointer reference token (RFC 6901): `~` becomes `~0`, `/` becomes `~1` |
+| `unescapeJsonPointer(segment)` | The key a reference token names: `~1` becomes `/`, then `~0` becomes `~` |
 
 `ICustomDataType` is the tagged shape `{ dataType: string; value: any }`.
 

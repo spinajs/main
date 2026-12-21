@@ -31,6 +31,15 @@ Process-level helpers: promise-based waiting, graceful shutdown handlers, and ty
 | `envInt(name, default?)` | `default` or `undefined` | `Number(raw)` when it is an integer, otherwise `InvalidArgument` (`ENV_TYPE_MISMATCH`); `''` is treated as unset |
 | `envBool(name, default?)` | `default` or `undefined` | `true` for `true`, `1`, `yes`, `on`; `false` for `false`, `0`, `no`, `off`, `''` (trimmed, case-insensitive); anything else throws `InvalidArgument` (`ENV_TYPE_MISMATCH`) |
 
+### Package lib folders
+
+| Function | Behaviour |
+| --- | --- |
+| `packageLibDirs(pkg, path)` | The two places `path` under the compiled `lib/` of `@spinajs/<pkg>` is looked for: in `node_modules` of the workspace root (`WORKSPACE_ROOT_PATH`, else the working directory), then in the one of its parent folder, for a process started from an app or build folder. Absolute, normalised |
+| `packageLibDir(pkg, path)` | The first of them |
+
+A package uses these to list its migration, model, command or schema folders in its `config/` file.
+
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |

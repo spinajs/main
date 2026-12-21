@@ -232,6 +232,10 @@ or insert them one at a time.
   `null` for it, `hydrate()` throws `cannot hydrate model <name>, no model descriptor found`, and
   building a query throws `model <name> does not have model descriptor`.
 
+### Recognising a model class
+
+`isModelClass(value)` is `true` for a class that extends `ModelBase` and `false` for `ModelBase` itself, an instance, another class or any other value. It narrows to the abstract model class type, so a registry can accept `unknown` input and type it.
+
 ## Services and extension points
 
 The descriptor and key helpers are plain exported functions.

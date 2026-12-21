@@ -1,9 +1,9 @@
 # Error helpers
 
-Five functions for a caught value of unknown type: name it in a log without its message, describe it, turn it into an `Error`, and test its class across two copies of a package. None of them throws, whatever the value is (a Proxy, a throwing getter, `null`).
+Seven functions for a caught value of unknown type: name it in a log without its message, describe it, turn it into an `Error`, test its class across two copies of a package, and read its string code or its crash flag. None of them throws, whatever the value is (a Proxy, a throwing getter, `null`).
 
 ```ts
-import { describeError, errorClassOf, errorMessage, isErrorOf, toError } from '@spinajs/exceptions';
+import { describeError, errorClassOf, errorCode, errorMessage, isCrash, isErrorOf, toError } from '@spinajs/exceptions';
 ```
 
 ## Reference
@@ -15,6 +15,8 @@ import { describeError, errorClassOf, errorMessage, isErrorOf, toError } from '@
 | `describeError(err, { withClass? })` | `errorMessage(err)` prefixed by `errorClassOf(err)` for an `Error`: `TypeError: boom`, or `TypeError` alone for an empty message. `withClass: false` gives the message alone. A non-Error never gets a prefix. |
 | `toError(err)` | `err` itself when it is an `Error`; otherwise `new Error(errorMessage(err))`. The original value is not kept, not even as `cause`. |
 | `isErrorOf(err, Class)` | `true` when `err instanceof Class`, or when a class named like `Class` sits on `err`'s prototype chain. |
+| `errorCode(err)` | The `code` of an object when it is a string (`ENOTFOUND` of a Node system error), otherwise `undefined`; a throwing getter gives `undefined` |
+| `isCrash(err)` | `true` for an object or function with `crash: true`, the crash contract of the durable fault model: a dead process, which writes and settles nothing. Narrows to `{ readonly crash: true }` |
 
 ## Important behaviour
 

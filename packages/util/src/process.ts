@@ -1,3 +1,4 @@
+import { join, normalize, resolve as resolvePath } from 'node:path';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { TimeSpan, TimeSpanLike } from './timespan.js';
 
@@ -257,4 +258,21 @@ export function envBool(name: string, defaultValue?: boolean): boolean | undefin
   }
 
   throw new InvalidArgument(`Environment variable ${name} must be a boolean, got "${raw}"`, name, 'ENV_TYPE_MISMATCH');
+}
+
+/**
+ * Where `path` under the compiled `lib/` of `@spinajs/<pkg>` is looked for: in `node_modules` of the workspace root
+ * ( `WORKSPACE_ROOT_PATH`, else the working directory ), then in the one of its parent folder, for a process run from an app or build folder.
+ */
+export function packageLibDirs(pkg: string, path: string): string[] {
+  const root = process.env.WORKSPACE_ROOT_PATH ?? process.cwd();
+  return [
+    resolvePath(normalize(join(root, 'node_modules', '@spinajs', pkg, 'lib', path))),
+    resolvePath(normalize(join(root, '../', 'node_modules', '@spinajs', pkg, 'lib', path))),
+  ];
+}
+
+/** The first of {@link packageLibDirs}: `path` under `lib/` of `@spinajs/<pkg>` in the workspace root's `node_modules`. */
+export function packageLibDir(pkg: string, path: string): string {
+  return packageLibDirs(pkg, path)[0];
 }
