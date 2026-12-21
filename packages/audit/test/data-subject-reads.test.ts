@@ -6,7 +6,7 @@ import '@spinajs/log';
 import { DI } from '@spinajs/di';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import { AuditConfigError, AuditNotSupported, AuditReader, AuditStore, audit, auditHash, isErasureRecord, trailConfig } from '../src/index.js';
+import { AuditConfigError, AuditNotSupported, AuditReader, AuditStore, aboutUnavailable, audit, auditHash, isErasureRecord, trailConfig } from '../src/index.js';
 import type { AuditFilter, AuditInput, AuditPage, StoredAuditEvent, TrailConfig } from '../src/index.js';
 import { MemoryAuditReader, MemoryAuditStore } from '../src/testing.js';
 
@@ -98,6 +98,13 @@ class NoBeforeSeqStore extends MemoryAuditStore {
   }
 }
 
+// Fails for a reason of its own, as a store does whose reader cannot be built.
+class BrokenStore extends MemoryAuditStore {
+  override reader(): Promise<AuditReader | undefined> {
+    return Promise.reject(new Error('the reader cannot be built'));
+  }
+}
+
 const pagesOf = async (walk: AsyncGenerator<AuditPage>): Promise<AuditPage[]> => {
   const pages: AuditPage[] = [];
   for await (const page of walk) pages.push(page);
@@ -115,6 +122,9 @@ const TRAILS = {
   hashed: { store: 'MemoryAuditStore', hash: ['dataSubject'] },
   beforeseq: { store: 'MemoryAuditStore', hash: ['dataSubject'] },
   nobefore: { store: 'NoBeforeSeqStore' },
+  noreader: { store: 'LogAuditStore' },
+  nostore: { store: 'MissingStore' },
+  broken: { store: 'BrokenStore' },
 };
 
 const order = (id: string, dataSubject?: string): AuditInput => ({ kind: 'data', action: 'update', subject: { type: 'orders', id }, dataSubject, data: { after: { Note: `n${id}` } } });
@@ -134,6 +144,7 @@ describe('audit().trail data subjects', function () {
         container.register(UnfilteredStore).as(AuditStore);
         container.register(ListOnlyStore).as(AuditStore);
         container.register(NoBeforeSeqStore).as(AuditStore);
+        container.register(BrokenStore).as(AuditStore);
       },
     });
   };
@@ -399,6 +410,59 @@ describe('audit().trail data subjects', function () {
       await expect(pagesOf(trail.sinceEach(0, { beforeSeq: 2 }))).to.be.rejectedWith(AuditConfigError, /beforeSeq is a position on one connection/);
       const walks = [trail.aboutEach('user:7', { beforeSeq: 2, source: 'orders' }), trail.sinceEach(0, { beforeSeq: 2, source: 'orders' })];
       for (const pages of await Promise.all(walks.map(pagesOf))) expect(pages.map((p) => [p.connection, p.events.map((e) => e.seq)])).to.deep.eq([['orders', [1]]]);
+    });
+  });
+
+  describe('aboutUnavailable', () => {
+    it('names why a trail cannot be read by data subject', async () => {
+      await boot();
+      expect(await aboutUnavailable(trailConfig('hashed'))).to.match(/audit\.hashKey\.secret/);
+      expect(await aboutUnavailable(trailConfig('masked'))).to.match(/masks or omits/);
+      expect(await aboutUnavailable(trailConfig('omitted'))).to.match(/masks or omits/);
+      expect(await aboutUnavailable(trailConfig('noreader'))).to.match(/cannot be read from this application/);
+      expect(await aboutUnavailable(trailConfig('nostore'))).to.match(/no AuditStore is registered under that name/);
+    });
+
+    it('is undefined for a trail about() can read, and reads nothing', async () => {
+      await boot(SECRET);
+      expect(await aboutUnavailable(trailConfig('default'))).to.eq(undefined);
+      expect(await aboutUnavailable(trailConfig('hashed'))).to.eq(undefined);
+      expect(ListOnlyReader.reads).to.eq(0);
+      expect(await aboutUnavailable(trailConfig('listonly'))).to.eq(undefined);
+      expect(ListOnlyReader.reads).to.eq(0);
+    });
+
+    it('gives the answer about() gives on the same trail', async () => {
+      await boot();
+      for (const name of ['default', 'bare', 'hashed', 'masked', 'omitted', 'noreader', 'nostore']) {
+        const refusal = await audit().trail(name).about('users:42').then(
+          () => undefined,
+          (err: Error) => err.message,
+        );
+        expect(await aboutUnavailable(trailConfig(name)), name).to.eq(refusal);
+      }
+    });
+
+    it('lets any other failure through, as about() does', async () => {
+      await boot();
+      await expect(audit().trail('broken').about('users:42')).to.be.rejectedWith('the reader cannot be built');
+      await expect(aboutUnavailable(trailConfig('broken'))).to.be.rejectedWith('the reader cannot be built');
+    });
+
+    it('looks the hash secret and the store up in the container it is given', async () => {
+      class OwnStore extends MemoryAuditStore {}
+      app = await createTestApp({
+        scope: 'child',
+        bootstrap: false,
+        config: { logger: SILENT, audit: { hashKey: { secret: SECRET }, trails: { own: { store: 'OwnStore', hash: ['dataSubject'] } } } },
+        register: (container) => {
+          container.register(OwnStore).as(AuditStore);
+        },
+      });
+      const config = trailConfig('own', app.container);
+      expect(await aboutUnavailable(config, app.container)).to.eq(undefined);
+      expect(await aboutUnavailable(config)).to.match(/audit\.hashKey\.secret/);
+      expect(await aboutUnavailable({ ...config, hash: [] })).to.match(/names the store "OwnStore"/);
     });
   });
 });

@@ -25,7 +25,7 @@ Importing `@spinajs/audit-orm` registers `TableAuditStore`, `OutboxAuditStore`, 
 | Page | What it covers |
 | --- | --- |
 | [Trails and guarantees](01-trails-and-guarantees.md) | The event, the trail options, the built-in trails, the three write modes, failures, masking, retention. |
-| [Reading the trail](02-reading-the-trail.md) | `audit().trail(name)`, `auditOf()`, `@Auditable()` with `Model.audit()` and `row.audit()`, `StoredAuditEvent`, `source`. |
+| [Reading the trail](02-reading-the-trail.md) | `audit().trail(name)`, `auditOf()`, `@Auditable()` with `Model.audit()` and `row.audit()`, `StoredAuditEvent`, `source`, `aboutUnavailable()`. |
 | [Read auditing](03-read-auditing.md) | `@AuditReads()` and `registerAuditReads()`: `read` events per row or per statement, which selects are seen, failure. |
 | [Actions](04-actions.md) | `action` events: `Audit` of `@spinajs/audit-http`, `@Audited` jobs and events of `@spinajs/audit/queue`, business events. |
 | [Authentication events](05-authn.md) | `@spinajs/audit-authn`: `security` events of `@spinajs/authn`, the `security` trail, a rejecting trail. |

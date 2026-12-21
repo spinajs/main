@@ -11,4 +11,4 @@ export * from './seal.js';
 export * from './stores.js';
 export * from './audit.js';
 export * from './log-store.js';
-export { StoreAuditTrail, listAudit } from './trail.js';
+export { StoreAuditTrail, aboutUnavailable, listAudit } from './trail.js';
