@@ -47,7 +47,7 @@ async function main() {
 void main();
 ```
 
-2. Configure the login method, the stores, the cookie and the roles. Keep the cookie secret out of the file:
+2. Configure the login method, the stores, the cookie and the roles. Keep the secrets out of the file. `AUTHN_HASH_KEY` has 32 characters or more and keys the rows of `DbAuthnThrottle`; the app does not boot without it.
 
 ```ts
 // src/config/auth.ts
@@ -58,6 +58,7 @@ export default {
     strategies: [{ name: 'local', service: 'LocalPasswordStrategy' }],
     // one backoff for every instance of the app
     throttle: { service: 'DbAuthnThrottle' },
+    audit: { hashKey: { secret: process.env.AUTHN_HASH_KEY } },
     session: {
       service: 'DbSessionStore',
       cookie: { sameSite: 'lax' },
