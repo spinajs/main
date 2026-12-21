@@ -4,6 +4,13 @@ import type { Relation, SingleRelation } from './relation-objects.js';
 
 export type WhereFunction<T> = (this: IWhereBuilder<T>) => void;
 
+/** The query scopes `S` on a builder: their methods, and `QueryScopes`, through which its where groups get the same. */
+// Self-referencing on purpose: a group type that intersects `S` with a second marker costs a fifth more instantiations.
+export type Scoped<S> = S & { readonly QueryScopes: Scoped<S> };
+
+/** A where group callback; the group has the scopes `S` of the builder it is opened on. */
+export type ScopedWhereFunction<T, S> = (this: IWhereBuilder<T> & S) => void;
+
 export type Unbox<T> = T extends Array<infer U> ? U : T;
 
 export type UnboxRelation<T> = T extends Relation<infer U, any, any> ? U[] : T extends SingleRelation<infer Z> ? Z : never;

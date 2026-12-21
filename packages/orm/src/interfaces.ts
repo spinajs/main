@@ -4,7 +4,7 @@ import type { QueryBuilder } from './builders/base.js';
 import type { RawQuery } from './builders/raw.js';
 import type { SortOrder } from './enums.js';
 import type { ConcatExpression, IQueryStatement, OuterColumn, PolicyFilter, Wrap } from './statements.js';
-import type { ModelData, ModelDataWithRelationData, ModelDataWithRelationDataSearchable, PartialArray, PickRelations, Unbox, WhereFunction } from './types.js';
+import type { ModelData, ModelDataWithRelationData, ModelDataWithRelationDataSearchable, PartialArray, PickRelations, ScopedWhereFunction, Unbox, WhereFunction } from './types.js';
 import type { IOrmRelation } from './relations.js';
 import type { OrmDriver } from './driver.js';
 import type { BuilderContext } from './builder-context.js';
@@ -1397,18 +1397,21 @@ export interface IColumnsBuilder {
  * One branch of `whereAny()` / `whereAll()` / `whereNone()`: what `where()` takes as its only argument, except a `Lazy`,
  * which cannot be compiled inside a group yet.
  */
-export type WhereBranch<T> = boolean | WhereFunction<T> | RawQuery | Partial<ModelDataWithRelationDataSearchable<SourceRow<Unbox<T>>>>;
+export type WhereBranch<T, S = unknown> = boolean | ScopedWhereFunction<T, S> | RawQuery | Partial<ModelDataWithRelationDataSearchable<SourceRow<Unbox<T>>>>;
 
 export interface IWhereBuilder<T> {
   Statements: IQueryStatement[];
 
+  /** The scope object whose methods are bound to this builder, `undefined` when none is; the where groups opened on the builder get the same. */
+  readonly QueryScopes: unknown;
+
   /** False when every statement is a group with no condition inside, so the builder compiles to nothing. */
   hasCondition(): boolean;
 
-  when(condition: boolean, callback?: WhereFunction<T>, callbackElse?: WhereFunction<T>): this;
+  when(condition: boolean, callback?: ScopedWhereFunction<T, this['QueryScopes']>, callbackElse?: ScopedWhereFunction<T, this['QueryScopes']>): this;
 
   where(val: boolean): this;
-  where(func: WhereFunction<T>): this;
+  where(func: ScopedWhereFunction<T, this['QueryScopes']>): this;
   where(val: Partial<ModelDataWithRelationDataSearchable<SourceRow<Unbox<T>>>>): this;
   where(func: Lazy<void>): this;
   where<C extends WhereColumn<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>, operator: Op | SqlOperator, value: WhereValue<Unbox<T>, C>): this;
@@ -1417,7 +1420,7 @@ export interface IWhereBuilder<T> {
   where(column: WhereCatchAllColumn<Unbox<T>> | boolean | WhereFunction<T> | Lazy<void> | RawQuery | Partial<ModelDataWithRelationDataSearchable<SourceRow<Unbox<T>>>> | Wrap | null | undefined, operator?: WhereOperator<Op | SqlOperator>, value?: any): this;
 
   orWhere(val: boolean): this;
-  orWhere(func: WhereFunction<T>): this;
+  orWhere(func: ScopedWhereFunction<T, this['QueryScopes']>): this;
   orWhere(val: Partial<ModelDataWithRelationDataSearchable<SourceRow<Unbox<T>>>>): this;
   orWhere(func: Lazy<void>): this;
   orWhere<C extends WhereColumn<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>, operator: Op | SqlOperator, value: WhereValue<Unbox<T>, C>): this;
@@ -1426,7 +1429,7 @@ export interface IWhereBuilder<T> {
   orWhere(column: WhereCatchAllColumn<Unbox<T>> | boolean | WhereFunction<T> | RawQuery | Wrap | Partial<ModelDataWithRelationDataSearchable<SourceRow<Unbox<T>>>> | null | undefined, operator?: WhereOperator<Op | SqlOperator>, value?: any): this;
 
   andWhere(val: boolean): this;
-  andWhere(func: WhereFunction<T>): this;
+  andWhere(func: ScopedWhereFunction<T, this['QueryScopes']>): this;
   andWhere(val: Partial<ModelDataWithRelationDataSearchable<SourceRow<Unbox<T>>>>): this;
   andWhere(func: Lazy<void>): this;
   andWhere<C extends WhereColumn<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>, operator: Op | SqlOperator, value: WhereValue<Unbox<T>, C>): this;
@@ -1442,20 +1445,20 @@ export interface IWhereBuilder<T> {
   whereNot(column: DeclaredColumn<Unbox<T>>, val: unknown): this;
   whereNot<C extends ColumnRef<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>, val: unknown): this;
   /** `NOT ( ... )` over the group the callback builds; an empty group negates to no row. */
-  whereNot(condition: WhereFunction<T>): this;
+  whereNot(condition: ScopedWhereFunction<T, this['QueryScopes']>): this;
   /** `column != value`, or `NOT ( ... )` over the group the callback builds, ORed with what precedes. */
   orWhereNot(column: DeclaredColumn<Unbox<T>>, val: unknown): this;
   orWhereNot<C extends ColumnRef<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>, val: unknown): this;
-  orWhereNot(condition: WhereFunction<T>): this;
+  orWhereNot(condition: ScopedWhereFunction<T, this['QueryScopes']>): this;
   /** `( b1 OR b2 ... )`; with no branch it matches no row, and a branch without a condition makes it hold for every row. */
-  whereAny(...branches: WhereBranch<T>[]): this;
-  orWhereAny(...branches: WhereBranch<T>[]): this;
+  whereAny(...branches: WhereBranch<T, this['QueryScopes']>[]): this;
+  orWhereAny(...branches: WhereBranch<T, this['QueryScopes']>[]): this;
   /** `( b1 AND b2 ... )`; with no branch it adds no condition. */
-  whereAll(...branches: WhereBranch<T>[]): this;
-  orWhereAll(...branches: WhereBranch<T>[]): this;
+  whereAll(...branches: WhereBranch<T, this['QueryScopes']>[]): this;
+  orWhereAll(...branches: WhereBranch<T, this['QueryScopes']>[]): this;
   /** `NOT ( b1 OR b2 ... )`, no branch holds; with no branch it adds no condition. */
-  whereNone(...branches: WhereBranch<T>[]): this;
-  orWhereNone(...branches: WhereBranch<T>[]): this;
+  whereNone(...branches: WhereBranch<T, this['QueryScopes']>[]): this;
+  orWhereNone(...branches: WhereBranch<T, this['QueryScopes']>[]): this;
   whereIn(column: DeclaredColumn<Unbox<T>> | Wrap, val: unknown[] | ISelectQueryBuilder): this;
   whereIn<C extends ColumnRef<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C> | Wrap, val: unknown[] | ISelectQueryBuilder): this;
   whereNotIn(column: DeclaredColumn<Unbox<T>> | Wrap, val: unknown[] | ISelectQueryBuilder): this;
@@ -1501,7 +1504,7 @@ export interface IWhereBuilder<T> {
   whereReadableDatetime<C extends ColumnRef<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>): this;
 
   // join-scoped conditions - land in relation JOIN ON clause instead of parent WHERE
-  whereOnJoin(callback: WhereFunction<T>): this;
+  whereOnJoin(callback: ScopedWhereFunction<T, this['QueryScopes']>): this;
 
   clearWhere(): this;
 }
@@ -1685,7 +1688,7 @@ export interface ISelectQueryBuilder<T = unknown> extends ITypedColumnsBuilder<T
   avg(column: DeclaredColumn<Unbox<T>>, as?: string): this;
   avg<C extends ColumnRef<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>, as?: string): this;
   /** `condition` as the boolean column `alias` (`CASE WHEN ... THEN 1 ELSE 0 END`). */
-  selectCondition(alias: string, condition: WhereFunction<T>): this;
+  selectCondition(alias: string, condition: ScopedWhereFunction<T, this['QueryScopes']>): this;
   setAlias(alias: string): this;
   setTable(table: string, alias?: string): this;
   distinct(): this;
