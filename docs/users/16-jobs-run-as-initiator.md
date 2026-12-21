@@ -37,7 +37,7 @@ sequenceDiagram
   participant P as UserPrincipalFactory
   participant J as Job
   H->>F: principalOf({ type: 'user', id, ceiling })
-  F->>Z: runAs(SYSTEM): loadUser(id)
+  F->>Z: runAs(SYSTEM): loadUserAsSystem(id)
   alt gone, inactive or banned
     F-->>H: UNATTENDED
   else usable

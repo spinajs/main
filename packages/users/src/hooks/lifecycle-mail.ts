@@ -4,7 +4,7 @@ import { ActionHook } from '@spinajs/hooks';
 import type { ActionName, ActionPattern, AfterContext } from '@spinajs/hooks';
 
 import { sendUserEmail } from '../actions.js';
-import { loadUser } from '../load-user.js';
+import { loadUserAsSystem } from '../load-user-as-system.js';
 import type { User } from '../models/User.js';
 import type { EmailChangeResult, UserView, UsersCreateOutput } from '../hooks.js';
 
@@ -92,7 +92,7 @@ export class UserLifecycleMailHook extends ActionHook {
    * may not read the row through an `@AccessResource` user model, and the mail must not depend on that.
    */
   protected async recipient(uuid: string): Promise<User | undefined> {
-    return loadUser(uuid, 'lifecycle-mail', { withDeleted: true });
+    return loadUserAsSystem(uuid, 'lifecycle-mail', { withDeleted: true });
   }
 
   protected async send(u: User, mail: LifecycleMail): Promise<void> {

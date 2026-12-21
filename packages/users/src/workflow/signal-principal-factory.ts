@@ -5,7 +5,7 @@ import { PrincipalFactory } from '@spinajs/authn/contracts';
 import { Autoinject, Injectable } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log';
 
-import { loadUser } from '../load-user.js';
+import { loadUserAsSystem } from '../load-user-as-system.js';
 import { UserPrincipalFactory } from '../principal/user-principal-factory.js';
 import { isUserUuid } from '../user-uuid.js';
 
@@ -55,7 +55,7 @@ export class UserSignalPrincipalFactory extends SignalPrincipalFactory {
       return UNATTENDED;
     }
 
-    const user = await loadUser(ref.id, 'workflow-signal');
+    const user = await loadUserAsSystem(ref.id, 'workflow-signal');
     if (!user?.canAct()) {
       return UNATTENDED;
     }

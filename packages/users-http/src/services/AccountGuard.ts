@@ -5,7 +5,7 @@ import { Config } from '@spinajs/configuration';
 import { Autoinject, DI, Injectable } from '@spinajs/di';
 import { Forbidden, ResourceNotFound } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
-import { User, UserPrincipalFactory, loadUser, runAsSystem, userModel, userRef } from '@spinajs/users';
+import { User, UserPrincipalFactory, loadUserAsSystem, runAsSystem, userModel, userRef } from '@spinajs/users';
 
 import { configuredRoleNames } from './user-roles.js';
 
@@ -198,7 +198,7 @@ export class AccountStanding {
       return record;
     }
 
-    const user = await loadUser(record.Uuid, 'users-http-account-guard', { withDeleted: true });
+    const user = await loadUserAsSystem(record.Uuid, 'users-http-account-guard', { withDeleted: true });
     if (!user) {
       throw new ResourceNotFound('User not found');
     }

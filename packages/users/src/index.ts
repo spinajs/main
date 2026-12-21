@@ -23,7 +23,7 @@ export * from './actions.js';
 export { globalRoleHoldersQuery, rootAuthzAdmin, userRef } from './role-assignments.js';
 export * from './profile.js';
 export * from './model-token.js';
-export * from './load-user.js';
+export * from './load-user-as-system.js';
 export { runAsSystem } from './system.js';
 export { isUserUuid } from './user-uuid.js';
 export * from './cli/RbacCliCommand.js';

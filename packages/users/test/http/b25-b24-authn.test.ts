@@ -29,7 +29,7 @@ interface Account {
 
 /**
  * users' UserPrincipalFactory reading the row under its own SYSTEM reason. The world's principals are `user:alice` and
- * the like, not v4 uuids; users' factory finds those as well (`loadUser` matches the Uuid as text). Building the
+ * the like, not v4 uuids; users' factory finds those as well (`loadUserAsSystem` matches the Uuid as text). Building the
  * principal, the status refusals and the attribute providers stay users' own.
  */
 class WorldIdPrincipalFactory extends UserPrincipalFactory {

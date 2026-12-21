@@ -2,7 +2,7 @@ import { GLOBAL, ResourceAdapter } from '@spinajs/authz';
 import type { PermissionDef, ResourceRef } from '@spinajs/authz';
 import { Injectable } from '@spinajs/di';
 
-import { loadUser } from './load-user.js';
+import { loadUserAsSystem } from './load-user-as-system.js';
 import type { User } from './models/User.js';
 
 const USER = 'user';
@@ -76,6 +76,6 @@ export class UserResourceAdapter extends ResourceAdapter<User> {
   }
 
   protected async find(uuid: string, withMetadata: boolean): Promise<User | null> {
-    return (await loadUser(uuid, 'user-resource-adapter', { metadata: withMetadata })) ?? null;
+    return (await loadUserAsSystem(uuid, 'user-resource-adapter', { metadata: withMetadata })) ?? null;
   }
 }

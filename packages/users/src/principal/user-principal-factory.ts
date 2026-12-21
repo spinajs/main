@@ -4,7 +4,7 @@ import { Autoinject, Injectable } from '@spinajs/di';
 import { InvalidArgument, ResourceNotFound } from '@spinajs/exceptions';
 
 import { UserIsBanned, UserNotActive } from '../exceptions.js';
-import { loadUser } from '../load-user.js';
+import { loadUserAsSystem } from '../load-user-as-system.js';
 import { UserBase } from '../models/User.js';
 import { userRef } from '../role-assignments.js';
 import type { User } from '../models/User.js';
@@ -130,7 +130,7 @@ export class UserPrincipalFactory extends PrincipalFactory {
       throw new InvalidArgument(`UserPrincipalFactory builds user principals only, not ${JSON.stringify(id?.type)}`, 'id');
     }
 
-    const user = await loadUser(id.id, 'principal-factory');
+    const user = await loadUserAsSystem(id.id, 'principal-factory');
     if (!user) {
       throw new ResourceNotFound(`No user ${id.id}`);
     }

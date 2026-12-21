@@ -3,7 +3,7 @@ import type { Decision, Permission, Principal } from '@spinajs/authz';
 import { DI } from '@spinajs/di';
 import { Forbidden, ResourceNotFound } from '@spinajs/exceptions';
 import type { Request } from '@spinajs/http';
-import { loadUser } from '@spinajs/users';
+import { loadUserAsSystem } from '@spinajs/users';
 import type { User } from '@spinajs/users';
 
 /** One user's metadata as a request reaches it. */
@@ -67,7 +67,7 @@ export async function addressedMetadata(req: Request, uuid: string): Promise<Met
     throw new Forbidden(`${decision.permission} on another user's metadata needs an unconditional grant`);
   }
 
-  const user = await loadUser(uuid, 'user-metadata-owner', { metadata: false });
+  const user = await loadUserAsSystem(uuid, 'user-metadata-owner', { metadata: false });
   if (!user || user.DeletedAt) {
     throw new ResourceNotFound('User not found');
   }

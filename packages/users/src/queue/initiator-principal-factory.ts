@@ -5,7 +5,7 @@ import type { Ceiling, Principal } from '@spinajs/authz';
 import { PrincipalFactory } from '@spinajs/authn/contracts';
 import { Autoinject, Injectable } from '@spinajs/di';
 
-import { loadUser } from '../load-user.js';
+import { loadUserAsSystem } from '../load-user-as-system.js';
 import { UserPrincipalFactory } from '../principal/user-principal-factory.js';
 import { isUserUuid } from '../user-uuid.js';
 
@@ -54,7 +54,7 @@ export class UserInitiatorPrincipalFactory extends InitiatorPrincipalFactory {
       }
     }
 
-    const user = await loadUser(id, 'queue-initiator');
+    const user = await loadUserAsSystem(id, 'queue-initiator');
     if (!user?.canAct()) {
       return UNATTENDED;
     }

@@ -120,10 +120,10 @@ Methods of `AccountStanding`:
 | `hasWitness(target, permission)` | the role-by-role search above | search witnesses another way (a fixed list, a directory) |
 | `firstInService(uuids, answered)` | slices of 100, first usable row | change batching or the "usable" test |
 | `inService(uuids)` | asks the `AccountStatusSource`; `undefined` when missing or failing | answer from your own source |
-| `reload(record)` | `loadUser(Uuid, 'users-http-account-guard', { withDeleted: true })` (with metadata, as root `SYSTEM`), unless a `User` with populated metadata; `ResourceNotFound` when the row is gone | add relations your rules need |
+| `reload(record)` | `loadUserAsSystem(Uuid, 'users-http-account-guard', { withDeleted: true })` (with metadata, as root `SYSTEM`), unless a `User` with populated metadata; `ResourceNotFound` when the row is gone | add relations your rules need |
 | `privileged(principal, permission)` | `AuthzService.check` at GLOBAL, residual `true` | count conditional grants, or another resource |
 | `principalOf(user, roles?)` | `UserPrincipalFactory.principalOf(user, { ceiling })` | build principals differently |
-| `asSystem(work)` | `runAsSystem('users-http-account-guard', work)` | run the batch read of `firstInService` under another identity. `reload` does not go through it: it reads through `loadUser` as root `SYSTEM` |
+| `asSystem(work)` | `runAsSystem('users-http-account-guard', work)` | run the batch read of `firstInService` under another identity. `reload` does not go through it: it reads through `loadUserAsSystem` as root `SYSTEM` |
 
 Fields: `Guard` (`@Config('authz.admin.guard')`), `Log` (`@Logger('users-http')`), `Users` (`UserPrincipalFactory`).
 
@@ -135,7 +135,7 @@ This example keeps the default rules and adds one: accounts listed in `app.users
 import type { PrincipalRef } from '@spinajs/authz';
 import { Config } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import { User, loadUser } from '@spinajs/users';
+import { User, loadUserAsSystem } from '@spinajs/users';
 import { AccountStanding } from '@spinajs/users-http';
 import type { AccountDisableAction, AccountRefusal } from '@spinajs/users-http';
 
@@ -153,7 +153,7 @@ export class ProtectedLoginsStanding extends AccountStanding {
 
   protected async protectedRefusal(target: User | { readonly Uuid: string }, action: string): Promise<AccountRefusal | null> {
     // The hook hands over the user's uuid only.
-    const login = target instanceof User ? target.Login : (await loadUser(target.Uuid, 'protected-logins', { withDeleted: true, metadata: false }))?.Login;
+    const login = target instanceof User ? target.Login : (await loadUserAsSystem(target.Uuid, 'protected-logins', { withDeleted: true, metadata: false }))?.Login;
     // Either code makes the routes answer 403 with the message.
     return login && this.ProtectedLogins.includes(login) ? { code: 'last_holder', message: `Cannot ${action} ${login}: the account is protected` } : null;
   }

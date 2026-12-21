@@ -2,7 +2,7 @@ import { RelationResolver, requestScope } from '@spinajs/authz';
 import type { Principal, ResourceRef } from '@spinajs/authz';
 import { Injectable } from '@spinajs/di';
 
-import { loadUser } from './load-user.js';
+import { loadUserAsSystem } from './load-user-as-system.js';
 
 const USER_METADATA = 'user.metadata';
 
@@ -68,6 +68,6 @@ export class UserMetadataOwnerRelation extends RelationResolver {
 
   /** The users row of `uuid`, read as SYSTEM. */
   protected async userOf(uuid: string): Promise<{ Id?: unknown; DeletedAt?: unknown } | undefined> {
-    return loadUser(uuid, 'user-metadata-owner', { metadata: false });
+    return loadUserAsSystem(uuid, 'user-metadata-owner', { metadata: false });
   }
 }
