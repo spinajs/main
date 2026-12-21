@@ -1,6 +1,7 @@
 import { Resolver } from 'node:dns/promises';
 import { Config } from '@spinajs/configuration';
 import { Autoinject, Injectable } from '@spinajs/di';
+import { errorCode } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
 
 import { DomainVerifier, UNKNOWN } from '../contracts.js';
@@ -15,7 +16,6 @@ export interface MxResolver {
   resolve6(domain: string): Promise<string[]>;
 }
 
-const codeOf = (err: unknown) => (err as { code?: string } | null)?.code;
 const refuse = (reason: string): DomainVerdict => ({ result: 'refuse', reason });
 const RESOLVES: DomainVerdict = { result: 'unknown', reason: 'resolves' };
 const NEGATIVE = new Set(['domain_not_found', 'no_mail_host', 'disposable_mx']);
@@ -46,7 +46,7 @@ export class DnsVerifier extends DomainVerifier {
     try {
       mx = await this.Resolver.resolveMx(domain);
     } catch (err) {
-      const code = codeOf(err);
+      const code = errorCode(err);
       if (code === 'ENOTFOUND') return refuse('domain_not_found');
       if (code !== 'ENODATA') {
         this.logUnexpected(domain, err);
@@ -76,7 +76,7 @@ export class DnsVerifier extends DomainVerifier {
   }
 
   protected logUnexpected(domain: string, err: unknown): void {
-    const code = codeOf(err);
+    const code = errorCode(err);
     if (typeof code === 'string' && code.startsWith('E')) return;
     this.Log.warn({ domain, error: err instanceof Error ? err.message : String(err) }, 'DNS lookup for ${domain} failed unexpectedly: ${error}');
   }
@@ -88,7 +88,7 @@ export class DnsVerifier extends DomainVerifier {
         if ((await lookup()).length > 0) return RESOLVES;
       } catch (err) {
         // The MX lookup said the name exists, so ENOTFOUND here is a flaky resolver, not "no address".
-        if (codeOf(err) !== 'ENODATA') {
+        if (errorCode(err) !== 'ENODATA') {
           this.logUnexpected(domain, err);
           return UNKNOWN;
         }
