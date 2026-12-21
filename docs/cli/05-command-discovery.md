@@ -43,7 +43,7 @@ export default {
 
 ### Ship commands from your own package
 
-A package adds its commands with a config file compiled to `lib/config/`. `@spinajs/configuration` loads `node_modules/@spinajs/*/lib/config` automatically. A package outside the `@spinajs` scope registers its config dir with `registerPackageConfigDir()` from a bootstrapper (see [Packages outside the `@spinajs` scope](../configuration/03-config-files.md#packages-outside-the-spinajs-scope)); its `system.dirs.cli` entry then concatenates with the other packages' entries.
+A package adds its commands with a config file compiled to `lib/config/`. `@spinajs/configuration` loads `node_modules/@spinajs/*/lib/config` automatically. A package outside the `@spinajs` scope registers its config dir with `registerPackageConfigDir()` (see [Packages outside the `@spinajs` scope](../configuration/03-config-files.md#packages-outside-the-spinajs-scope)); its `system.dirs.cli` entry then concatenates with the other packages' entries.
 
 ```ts sample
 import { join, normalize, resolve } from 'path';
@@ -72,11 +72,7 @@ export default billing;
 
 This mirrors `src/config/cli.ts` of this package and `src/config/orm-cli.ts` of `@spinajs/orm-cli`. A package that registers its config dir computes the entry from its own module URL instead, so it holds wherever the package is installed: `fileURLToPath(new URL('../cli', import.meta.url))` in `lib/config/billing.js` is `lib/cli`.
 
-> [!WARNING]
-> Under the `spinajs` bin, a registered dir does not load: the bin imports no module of the app before its first bootstrapper pass. This has two consequences:
->
-> - The package's config files are not read, so its commands get none of its config values: no defaults, no permissions. Listing the package's command dir in the app's own `system.dirs.cli`, as in [Application commands next to package commands](#application-commands-next-to-package-commands), makes the commands visible and nothing more.
-> - When the package, or a module that imports it, is listed in `system.cli.imports` or imported by a config file, the registration is refused and the bin exits with `-1`. A bootstrapper fails with `InvalidOperation`; a registration at module import fails with `Cannot import <entry> ( system.cli.imports ): ...` or, for a config-file import, with `InvalidConfiguration` `Cannot load configuration file <file>: ...`, both carrying the `InvalidOperation` message. Nothing inside the bin avoids it.
+The bin has to import such a package. List a module that imports it in [`system.cli.imports`](01-running-the-cli.md#configuration); the bin then reloads the configuration, so the command finds the package's defaults and permissions as well. A package that a config file imports works the same way.
 
 ## Important behaviour
 

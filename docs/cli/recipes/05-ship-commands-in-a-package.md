@@ -74,23 +74,27 @@ const config = {
 export default config;
 ```
 
-3. `@spinajs/configuration` loads `node_modules/@spinajs/*/lib/config` by itself. A package outside the `@spinajs` scope is not searched. It can [register its config dir](../../configuration/03-config-files.md#packages-outside-the-spinajs-scope) for an app's own entry, but the `spinajs` bin never loads a registered dir (see [Command discovery](../05-command-discovery.md#ship-commands-from-your-own-package)). For the bin, the app adds the package's command folder in its own config. That makes the commands visible; the package's other config values still do not load. `system.dirs.*` arrays concatenate, so the app's own folders and those of other packages stay.
+3. `@spinajs/configuration` loads `node_modules/@spinajs/*/lib/config` by itself. A package outside the `@spinajs` scope is not searched: it [registers its config dir](../../configuration/recipes/09-ship-config-from-a-third-party-package.md) when it is imported, and the app names a module that imports it. The bin then loads the package's whole config: its command folder, defaults and permissions.
+
+```ts
+// src/cli-modules.ts of an app that installs @acme/billing
+import '@acme/billing';
+```
 
 ```ts sample
-import { join, resolve } from 'path';
-import { packageLibDirs } from '@spinajs/configuration';
-
-// src/config/cli.ts of an app that installs @acme/billing
+// src/config/cli.ts of the same app, built to lib/config/cli.js
 const config = {
   system: {
-    dirs: {
-      cli: [resolve(join(process.cwd(), 'lib', 'cli')), ...packageLibDirs('@acme/billing', 'cli')],
+    cli: {
+      imports: ['./lib/cli-modules.js'],
     },
   },
 };
 
 export default config;
 ```
+
+   Such a package computes its command folder from the config file's own URL, `fileURLToPath(new URL('../cli', import.meta.url))`, instead of `packageLibDirs()`, so it holds wherever the package is installed.
 
 4. Install the package in an app and check that the commands are found.
 

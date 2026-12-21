@@ -18,7 +18,8 @@
    5. merges what `onLoad()` returns (`null` in `FrameworkConfiguration`; subclasses override it);
    6. with an app (`RunApp`), appends `<AppBaseDir>/<RunApp>/<name>` to every `system.dirs.<name>` list (`applyAppDirs()`);
    7. resolves protocol strings with `loadProtocolVars()` (see [Config var protocols](05-config-var-protocols.md));
-   8. wraps each object that holds a `ConfigVar` in a proxy, so reading the key returns the var's value.
+   8. wraps each object that holds a `ConfigVar` in a proxy, so reading the key returns the var's value;
+   9. starts again at 1 when a package registered its config dir meanwhile, because a config file imported it. Each source then loads a second time, so `onConfigLoad()` hooks and custom sources must be repeatable (see [Packages outside the `@spinajs` scope](03-config-files.md#packages-outside-the-spinajs-scope)).
 6. **Validate.** `validate()` checks every registered schema in the container lineage, applies defaults and coercion, and throws one `InvalidConfiguration` listing every violation.
 7. **Configure.** `configure()` calls `configure()` on every top-level section that defines one, with `this` bound to the configuration.
 8. DI caches the instance. Every later `DI.resolve(Configuration)` in that container returns it.
@@ -51,12 +52,12 @@ sequenceDiagram
 
 | Method | Effect |
 | --- | --- |
-| `get<T>(path, defaultValue?)` | Returns the value at `path` (`'a.b.c'` or `['a', 'b', 'c']`), with lodash `_.get` semantics. `defaultValue` is returned only when the value is `undefined`. Throws `InvalidConfiguration` when `path` is inside a module a late schema refused. Inside a [configuration branch](11-configuration-branches.md) `get` answers the branch's values laid over the shared tree. |
+| `get<T>(path, defaultValue?)` | Returns the value at `path` (`'a.b.c'` or `['a', 'b', 'c']`), with lodash `_.get` semantics. `defaultValue` is returned only when the value is `undefined`. Throws `InvalidConfiguration` when `path` is inside a module a late schema refused, and `InvalidOperation` while a [registered package dir](#a-package-dir-registered-after-the-load) waits for `load()`. Inside a [configuration branch](11-configuration-branches.md) `get` answers the branch's values laid over the shared tree. |
 | `set(path, value)` | Replaces the value at `path`, creating missing objects. After boot, the modules a schema covers at, under or above `path` are validated first; a violation throws `InvalidConfiguration` and nothing changes (see [Runtime changes](06-schema-validation.md#runtime-changes)). |
 | `merge(path, value)` | Deep-merges `value` into the object at `path`; arrays are concatenated, also an array stored at `path` itself (`merge('http.middlewares', [mw])` appends `mw`). A no-op when nothing is stored at `path`. Validated like `set()`. |
 | `load()` | Rebuilds the tree from the sources, as in step 5. Values set with `set()` are lost. After boot, the new tree is validated and gets its schema defaults; a violation throws `InvalidConfiguration` and keeps the previous tree. |
 | `mergeSource(sourceClass)` | Resolves a source and adds it to the source list for later `load()` calls. See [Important behaviour](#important-behaviour). |
-| `RootConfig` | The whole tree. |
+| `RootConfig` | The whole tree. Throws `InvalidOperation` as `get()` does. |
 | `RunApp`, `AppBaseDir`, `Env` | The app name, the apps directory and the environment from the options or the command line. |
 | `validateModule(schema)` | Checks one schema against the loaded tree; used by [`registerConfigurationSchema`](06-schema-validation.md). |
 | `violationsAdded(path, value, over?)` | The violations that merging `value` at `path` would add to the modules a schema covers there, on the tree as it is now with `over` merged in. Changes nothing, and also works on the partial tree while a source loads; a source uses it to drop a value before it can fail the boot. An absent module is checked as `{}`. |
@@ -92,9 +93,33 @@ The options win over the command line. Command-line values must be separate toke
 | `app.version` | `string` | `'1.0.0'` | Application version. |
 | `process.env` | `object` | the process environment | Filled by `load()`, not by a file. |
 
+## A package dir registered after the load
+
+A package outside the `@spinajs` scope can register its config dir after the configuration loaded, for example from a lazily imported module. The tree then lacks the package's values, so `get()`, `RootConfig`, `set()` and `merge()` throw `InvalidOperation` naming the package, for every path. `load()` reads the dir, runs the [`configure()` hooks](#configure-hooks) again and ends that state. When it fails, reads keep throwing, and the message names the reason. For what this means in a running server, see [Import the package before the app serves](03-config-files.md#import-the-package-before-the-app-serves).
+
+`pendingPackageConfigDirs(container?)` names the packages that wait. An entry that imports packages late reloads when it is not empty:
+
+```ts sample
+import { DI } from '@spinajs/di';
+import { Configuration, pendingPackageConfigDirs } from '@spinajs/configuration';
+
+async function main() {
+  const configuration = await DI.resolve(Configuration);
+  // Modules imported here may belong to a package that registers its config dir.
+  if (pendingPackageConfigDirs().length > 0) await configuration.load();
+
+  console.log(configuration.get<string>('billing.currency'));
+}
+
+void main();
+```
+
+- A schema registered while a dir waits is checked by that `load()`, over the values of the dir.
+- A dir registered in the root container also stops reads of a child container's own `Configuration`, until that one loads again. A dir registered in a child container concerns the child's `Configuration` only.
+
 ## Configure hooks
 
-A top-level section may carry a `configure` function. It runs after validation, with `this` bound to the `Configuration`. Use it to set up third-party libraries from config, or to derive values.
+A top-level section may carry a `configure` function. It runs after validation, with `this` bound to the `Configuration`, and again after a `load()` that read a [package dir registered late](#a-package-dir-registered-after-the-load). Use it to set up third-party libraries from config, or to derive values.
 
 ```js
 // config/locale.js
@@ -127,7 +152,7 @@ Override these protected members of `FrameworkConfiguration`; all run inside `re
 | --- | --- | --- |
 | `onLoad(): unknown` | `load()`, after the sources | Merge values from code (tests, workers). |
 | `loadSources(): void` | `resolve()`, before `load()` | Choose the sources; set `this.Sources = []` to skip files. |
-| `configure(): void` | `resolve()`, after validation | Run extra setup; call `super.configure()` to keep section hooks. |
+| `configure(): void` | `resolve()`, after validation; a `load()` that reads a late package dir | Run extra setup; call `super.configure()` to keep section hooks. |
 | `initValidator(): void` | `resolve()`, first | Add Ajv keywords or formats to `this.Validator` after `super.initValidator()`. |
 
 ```ts sample
@@ -203,7 +228,7 @@ export default {
 };
 ```
 
-To add to a package's value array instead of replacing it, call `merge()`, for example in a [`configure()` hook](#configure-hooks): `this.merge('http.middlewares', [requestId])`. `load()` rebuilds the tree without running the hooks again.
+To add to a package's value array instead of replacing it, call `merge()`, for example in a [`configure()` hook](#configure-hooks): `this.merge('http.middlewares', [requestId])`. `load()` rebuilds the tree and runs the hooks again only when it reads a [package dir registered late](#a-package-dir-registered-after-the-load).
 
 `mergeConfig(target, source, 'concat' | 'replace')` is the merge itself and `isComposedConfigArray(path)` tells whether a path is composed, both exported for custom sources and tools.
 

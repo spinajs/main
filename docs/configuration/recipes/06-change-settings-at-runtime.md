@@ -110,7 +110,7 @@ See [Runtime changes](../06-schema-validation.md#runtime-changes).
 - **Copies in fields.** A service that copies a value into a field in its constructor or `resolve()` keeps the old value. Read through `@Config`, or `get()` at the moment of use.
 - **Config-selected services do not switch.** `@AutoinjectNamedService` resolved its implementation when the consumer was built; changing the name later does not swap it.
 - **References stay strings.** A `docker-secret://...` value written with `set()` is not resolved; protocols run only during `load()`.
-- **`configure()` hooks run once.** They run at boot, not after `set()` or `load()`.
+- **`configure()` hooks run once.** They run at boot, not after `set()` or `load()`. The exception is a `load()` that reads a [package dir registered late](../01-configuration-service.md#a-package-dir-registered-after-the-load).
 
 ## See also
 

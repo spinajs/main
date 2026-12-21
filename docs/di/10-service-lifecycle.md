@@ -60,28 +60,33 @@ await runPendingBootstrappers();
 
 The `spinajs` bin runs steps 1 and 2, the second pass after it also imported the [`system.cli.imports`](../cli/01-running-the-cli.md#configuration) modules. It runs no pass after it scans `system.dirs.cli` for commands, so a bootstrapper registered by a module that only a command file imports never runs in the CLI.
 
-Bootstrappers typically register configuration schemas, package config dirs, process handlers or DI overrides. A package ships one bootstrapper for its schema and its config dir:
+Bootstrappers typically register configuration schemas, package config dirs, process handlers or DI overrides. A package outside the `@spinajs` scope registers its config dir at import too, so an entry that imports it after the last pass still notices it. One bootstrapper covers the dir and the schema:
 
 ```ts
-// src/bootstrap.ts of @acme/billing, an ES module built to lib/bootstrap.js next to lib/config/
+// src/bootstrap.ts of @acme/billing, built to lib/bootstrap.js next to lib/config/
 import { fileURLToPath } from 'node:url';
 import { Bootstrapper, Injectable } from '@spinajs/di';
 import { registerConfigurationSchema, registerPackageConfigDir } from '@spinajs/configuration';
 import { BILLING_CONFIGURATION_SCHEMA } from './schema.js';
 
+const BILLING_CONFIG_DIR = { package: '@acme/billing', dir: fileURLToPath(new URL('../lib/config', import.meta.url)) };
+
+registerPackageConfigDir(BILLING_CONFIG_DIR);
+
 @Injectable(Bootstrapper)
 export class BillingBootstrapper extends Bootstrapper {
   public bootstrap(): void {
+    // The dir first: a schema registered while a dir waits for load() is checked over the values of that dir.
+    registerPackageConfigDir(BILLING_CONFIG_DIR);
     registerConfigurationSchema(BILLING_CONFIGURATION_SCHEMA);
-    registerPackageConfigDir({ package: '@acme/billing', dir: fileURLToPath(new URL('./config', import.meta.url)) });
   }
 }
 ```
 
-The two differ when the bootstrapper runs late, after `Configuration`:
+The two differ when they run late, after `Configuration`:
 
 - `registerConfigurationSchema()` validates the schema against the resolved `Configuration` at once and throws on a refused value.
-- `registerPackageConfigDir()` throws `InvalidOperation` for a package not registered yet: the config files were already read. Import the package in the entry before the first pass. See [Packages outside the `@spinajs` scope](../configuration/03-config-files.md#packages-outside-the-spinajs-scope). The `spinajs` bin has no such entry, so a registered dir never loads under it; see [Important behaviour](../configuration/03-config-files.md#important-behaviour) of the config files page.
+- `registerPackageConfigDir()` does not throw for its timing. Reads of the `Configuration` throw `InvalidOperation` until `await configuration.load()` read the dir. The `spinajs` bin makes that call itself; another entry makes it after its last import. See [Packages outside the `@spinajs` scope](../configuration/03-config-files.md#packages-outside-the-spinajs-scope).
 
 In a build without decorator metadata, a bootstrapper runs before anything can read the manifest, so an `@Autoinject()` property with no type on it throws `ResolveException`, as on any class resolved before `Configuration`. Pass the type to the decorator, `@Autoinject(Dep)`. That holds for a single class only: a list resolved here gets one instance, and the check after `Configuration` fails a `require` boot or logs a named error in `prefer`. State the list instead, `@Autoinject(Array.ofType(Dep))`. See [Building without decorator metadata](../manifest/README.md#building-without-decorator-metadata).
 

@@ -1,6 +1,6 @@
 # Ship config from a third-party package
 
-Your package `@acme/billing` brings default settings that every app using it should load. The configuration finds config files of `@spinajs/*` packages on its own, but not of a package with another name. Register the package's config dir from a `Bootstrapper`, and the configuration loads it as a package dir: below the app's files, with or without a manifest.
+Your package `@acme/billing` brings default settings that every app using it should load. The configuration finds config files of `@spinajs/*` packages on its own, but not of a package with another name. Register the package's config dir when the package is imported, and the configuration loads it as a package dir: below the app's files, with or without a manifest, in an app and under the `spinajs` bin.
 
 ## When to use
 
@@ -11,41 +11,57 @@ Your package `@acme/billing` brings default settings that every app using it sho
 ## What you need
 
 - Packages: `@spinajs/configuration`, `@spinajs/di`
-- A package built as an ES module, with its config files compiled to `lib/config/`.
+- A package outside the `@spinajs` scope, with its config files compiled to `lib/config/`. `@spinajs/*` packages are found without a registration, and registering one throws `InvalidOperation`.
 
 ## Steps
 
-1. Put the package's config files in `src/config/`, built to `lib/config/`. They have the shape of any config file:
+1. Put the package's config files in `src/config/`, built to `lib/config/`. They have the shape of any config file. Only the built files are read, so build the package before you run its tests. Paths in `system.dirs.*` are absolute; compute them from the file's own URL:
 
-```ts sample title="src/config/billing.ts"
+```ts
+// src/config/billing.ts
+import { fileURLToPath } from 'node:url';
+
 const billing = {
   billing: {
     currency: 'EUR',
     invoiceDueDays: 14,
     reminderDays: [7, 14],
   },
+  authz: {
+    permissions: { 'billing:read': { list: true }, 'billing:refund': {} },
+  },
+  system: {
+    // lib/cli, seen from lib/config/billing.js
+    dirs: { cli: [fileURLToPath(new URL('../cli', import.meta.url))] },
+  },
 };
 
 export default billing;
 ```
 
-2. Add a bootstrapper that registers the built config dir. Compute the path from the module URL, so it holds wherever the package is installed:
+2. Register the built config dir at import and from a bootstrapper. The path comes from the module URL, so it holds wherever the package is installed. `'../lib/config'` is the built dir from `src/bootstrap.ts` and from `lib/bootstrap.js` alike:
 
 ```ts
-// src/bootstrap.ts, built to lib/bootstrap.js next to lib/config/
+// src/bootstrap.ts
 import { fileURLToPath } from 'node:url';
 import { Bootstrapper, Injectable } from '@spinajs/di';
 import { registerPackageConfigDir } from '@spinajs/configuration';
 
+const BILLING_CONFIG_DIR = { package: '@acme/billing', dir: fileURLToPath(new URL('../lib/config', import.meta.url)) };
+
+// At import: an import that comes after the configuration loaded is noticed in every entry.
+registerPackageConfigDir(BILLING_CONFIG_DIR);
+
+// A module's top level runs once per process; the Bootstrapper registers again in a container that was cleared.
 @Injectable(Bootstrapper)
 export class BillingConfigBootstrapper extends Bootstrapper {
   public bootstrap(): void {
-    registerPackageConfigDir({ package: '@acme/billing', dir: fileURLToPath(new URL('./config', import.meta.url)) });
+    registerPackageConfigDir(BILLING_CONFIG_DIR);
   }
 }
 ```
 
-3. Export it from the package entry, so importing the package registers the bootstrapper:
+3. Export it from the package entry, so importing the package registers the dir:
 
 ```ts
 // src/index.ts
@@ -78,9 +94,9 @@ sequenceDiagram
   participant B as BillingConfigBootstrapper
   participant R as registerPackageConfigDir
   participant C as Configuration
-  E->>E: import '@acme/billing' (registers the bootstrapper)
+  E->>R: import '@acme/billing' registers '<package>/lib/config'
   E->>B: bootstrap()
-  B->>R: { package: '@acme/billing', dir: '<package>/lib/config' }
+  B->>R: the same registration, a no-op
   E->>C: DI.resolve(Configuration)
   C->>C: read @spinajs package dirs, then registered dirs, then app dirs
   C-->>E: merged configuration
@@ -88,29 +104,25 @@ sequenceDiagram
 
 - The registered dir joins the package layer, after the `@spinajs` dirs, in registration order (row 3 of [Search directories](../03-config-files.md#search-directories)). Its arrays concatenate with other packages' arrays.
 - A dir that does not exist is skipped. A `branches/` folder in it is an ordinary folder, as in any package dir.
-- With a manifest, the files the manifest lists for `@acme/billing` (`packages[].configFiles`) load from under the registered dir; a listed file whose real path lies outside that dir is skipped. A package the manifest does not list with `configFiles` has its dir globbed. See [With a manifest](../03-config-files.md#with-a-manifest).
-- A reload (`configuration.load()`) throws nothing by itself and reads the registered dirs again.
+- With a manifest, the files the manifest lists for `@acme/billing` (`packages[].configFiles`) load from under the registered dir; a listed file whose real path lies outside that dir is skipped. A package the manifest does not list has its dir globbed in `prefer` mode and fails the load in `require` mode. See [With a manifest](../03-config-files.md#with-a-manifest).
+- A config file that imports the package registers the dir while the configuration loads. The load then reads its sources once more, so nothing is read partly. An `onConfigLoad()` hook then runs twice on the same module object: it must not add to an array each time it runs.
+- Under the `spinajs` bin the package comes in through a config file or a module that `system.cli.imports` lists. The bin reloads the configuration after each module that registered a dir, before it runs the command. See [Running the CLI](../../cli/01-running-the-cli.md#how-it-works).
 
 ## Variations
 
-- **Schema and dir in one bootstrapper.** Register the package's configuration schema in the same `bootstrap()`, next to the dir. See [Who runs bootstrappers](../../di/10-service-lifecycle.md#who-runs-bootstrappers).
-- **Register at module import.** A top-level `registerPackageConfigDir()` call in a module the package entry imports works when the app imports the package before the configuration starts to load, as in step 4. When a config file imports the package, the call runs during the load and fails the boot (see [Pitfalls](#pitfalls)). A late bootstrapper throws only if a later bootstrapper pass still runs it. When its module is first imported after the last pass (only a controller, a lazily loaded module or a command file imports the package), it never runs, and the package's config is missing without an error. Import the package at the top of the entry, as in step 4.
-- **Commands.** A `system.dirs.cli` entry in the registered dir's config adds the package's commands to a `Cli` the app runs from its own entry. Compute it from the config file's module URL: `fileURLToPath(new URL('../cli', import.meta.url))`. The `spinajs` bin does not load registered dirs; see [Pitfalls](#pitfalls).
-- **Tests.** `registeredPackageConfigDirs()` lists the registrations in order. `resetPackageConfigDirs()` is a test seam: it forgets every registration and that the configuration has loaded, so the next test boots fresh.
+- **Schema and dir in one bootstrapper.** Register the package's configuration schema in the same `bootstrap()`, after the dir. While the dir waits for a reload, the schema is checked by that reload, over the package's own defaults. See [Who runs bootstrappers](../../di/10-service-lifecycle.md#who-runs-bootstrappers).
+- **A CommonJS package.** Compute the dir with `join(__dirname, '..', 'lib', 'config')`, and the command dir in the config file with `join(__dirname, '..', 'cli')`.
+- **An optional subpath.** A package registers one dir. A subpath such as `@acme/billing/tenancy` that needs its own settings registers them as a [`__configuration__` value](../04-custom-configuration-sources.md#the-__configuration__-value) in its module.
+- **An entry with a late import.** An entry that imports the package after `DI.resolve(Configuration)` calls `await configuration.load()` after the import, before it starts the server. That holds with or without a later bootstrapper pass, because the package registers at import.
+- **Tests.** Register in a child container, so tests do not see each other's registrations: `registerPackageConfigDir(entry, container)`. `registeredPackageConfigDirs(container)` lists what its `Configuration` reads.
 
 ## Pitfalls
 
-- **Registered too late.** A new package is accepted only until the first configuration load begins. What happens otherwise depends on the form:
-  - Registration at module import, and a config file imports the package: the call throws `InvalidOperation` (`... while the configuration loads ...`), that config file fails to load, and `DI.resolve(Configuration)` rejects with `InvalidConfiguration` `Cannot load configuration file <file>: ...`, whose `cause` is the `InvalidOperation`.
-  - A bootstrapper whose module only a config file or a later import step imports: when a later bootstrapper pass runs it, it throws `InvalidOperation` `... after the configuration has loaded, so its config files would not be read: import @acme/billing in the app's entry before the bootstrappers run`.
-  - A bootstrapper whose module is first imported after the last pass never runs: nothing throws, and the package's config is missing.
-  - In both cases the fix is step 4: import the package at the top of the app's entry.
+- **Reads throw after a late import.** `get()` throws `InvalidOperation` `Configuration was loaded before @acme/billing registered its config dir. ...` when the package is first imported after the load. Import it at the top of the entry, as in step 4. `await configuration.load()` after the last import also ends the state, but use it only before the app serves; see [Import the package before the app serves](../03-config-files.md#import-the-package-before-the-app-serves).
+- **Registered only from a bootstrapper.** When the package is first imported after the last bootstrapper pass, that bootstrapper never runs: nothing throws, and the package's config is missing. Register at import too, as in step 2.
 - **Relative `dir`.** A `dir` that is not absolute throws `InvalidArgument`. Build it from `import.meta.url`, not from the working directory.
 - **One dir per package.** Registering `@acme/billing` again with the same `dir` does nothing; with another `dir` it throws `InvalidOperation`.
 - **Arrays replace in the app.** An app file that sets `billing.reminderDays` replaces the package's array, unless the path is a composed array such as `system.dirs.*`. See [Arrays](../01-configuration-service.md#arrays).
-- **The `spinajs` bin.** It imports no app module before its first bootstrapper pass, so the registered dir never loads there:
-  - The package's commands run without its config values: no defaults, no permissions. Listing its command dir in the app's own `system.dirs.cli` makes the commands visible and nothing more.
-  - When the package, or a module that imports it, is listed in `system.cli.imports` or imported by a config file, the registration is refused and the bin exits with `-1`. A bootstrapper fails with the `InvalidOperation`. A registration at module import fails with `Cannot import <entry> ( system.cli.imports ): ...` or, for a config-file import, with `InvalidConfiguration` `Cannot load configuration file <file>: ...`; both carry the `InvalidOperation` message. Nothing inside the bin avoids it.
 
 ## See also
 
