@@ -1,4 +1,5 @@
 import type { ControllerEntry, MiddlewareRef, RouteEntry } from '@spinajs/manifest';
+import { isPlainObject } from '@spinajs/util';
 
 export interface CacheDeclarationKind {
   /** Route methods the middleware mounts on; on any other it never runs. */
@@ -32,14 +33,12 @@ export function effectiveCacheControl(c: ControllerEntry, r: RouteEntry): Middle
   return r.middlewares.find((m) => m.type === 'CacheControl') ?? c.middlewares.find((m) => m.type === 'CacheControl');
 }
 
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-
 /** The options object of a `CacheControl` reference, `{}` without one; undefined when the build could not read the arguments. */
 export function cacheControlOptions(ref: MiddlewareRef): Record<string, unknown> | undefined {
   if (ref.options === undefined) return undefined;
   const options = ref.options[1];
   if (options === undefined) return {};
-  return isRecord(options) ? options : undefined;
+  return isPlainObject(options) ? options : undefined;
 }
 
 export type ReplyKind = 'empty' | 'stream' | 'file';
@@ -82,7 +81,7 @@ export const RESPONSE_CACHE = 'ResponseCacheMiddleware';
 export function responseCacheOptions(ref: MiddlewareRef): Record<string, unknown> | undefined {
   if (ref.type !== RESPONSE_CACHE) return undefined;
   const options = ref.decoratorArgs?.[0];
-  return isRecord(options) ? options : undefined;
+  return isPlainObject(options) ? options : undefined;
 }
 
 /** The scope of the route's `@ResponseCache` when it keeps the reply for a tenant or for everyone. */

@@ -1,8 +1,7 @@
 import type { Diagnostic, Manifest, ModelSqlQuery, SqlDialectProfile } from '@spinajs/manifest';
 import { analyzeSql, GENERIC_SQL_DIALECT, isSqlStatement, resolveSqlDialect } from '../../sql/index.js';
 import { configAt, diagnostic, type DoctorContext, type DoctorRule } from '../rule.js';
-
-const asString = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined);
+import { asString } from '@spinajs/util';
 
 function configuredDriver(config: Record<string, unknown> | undefined, connection: string): string | undefined {
   const connections = configAt(config, 'db.Connections');

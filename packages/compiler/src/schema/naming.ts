@@ -8,7 +8,7 @@ export function sanitizeName(text: string): string {
   return text.replace(/[^A-Za-z0-9_]+/g, '_').replace(/^_+|_+$/g, '');
 }
 
-const inDefaultLib = (symbol: ts.Symbol): boolean => symbol.declarations?.[0]?.getSourceFile().hasNoDefaultLib === true;
+export const inDefaultLib = (symbol: ts.Symbol): boolean => symbol.declarations?.[0]?.getSourceFile().hasNoDefaultLib === true;
 
 function namingArguments(checker: ts.TypeChecker, type: ts.Type, viaAlias: boolean): readonly ts.Type[] {
   if (viaAlias) return type.aliasTypeArguments ?? [];
