@@ -104,7 +104,7 @@ The same conditions ("open tickets", "assigned to this agent", "created this wee
 
 ## How it works
 
-- A model static (`query()`, `where()`, `update()`, `destroy()`, ...) creates the builder and copies every method of the scope's class onto it, bound to the builder. The statics declare `T['_queryScopes']` in their return types, so scope calls type-check.
+- A model static (`query()`, `where()`, `update()`, `destroy()`, ...) creates the builder and copies every method of the scope's class and of its parent classes onto it, bound to the builder. The statics declare `T['_queryScopes']` in their return types, so scope calls type-check.
 - An extension is installed once on the builder class at `Orm.resolve()`. Every select builder then has the method: model queries, relation queries inside `populate()` callbacks, `driver.select()` and clones.
 - `@spinajs/orm-http` (`.filter()`), `@spinajs/intl-orm` (`.translate()`) and `@spinajs/authz-orm` (`.accessible()`) add their methods the same way.
 
@@ -119,7 +119,7 @@ Details: [Scopes and builder extensions](../16-scopes-and-builder-extensions.md)
 ## Pitfalls
 
 - Scope methods exist only on builders made by model statics. They are missing inside `populate()` and `whereExist()` callbacks, on `driver.select()` and on a `clone()`; repeat the condition there or use an extension.
-- Only methods declared on the scope instance's own class are bound. Inherited methods and arrow-function properties are not.
+- Only methods are bound, those of parent scope classes included. Arrow-function properties are not.
 - An extension method name the builder already has, or that two extensions add, fails `Orm.resolve()` with `ExtensionMethodCollision`.
 - State an extension keeps on the builder is lost on `clone()`, which the ORM uses for relation loads and stream pages. Keep it in a `WeakMap` and copy it in `onClone`.
 

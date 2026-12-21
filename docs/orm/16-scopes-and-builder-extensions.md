@@ -16,7 +16,7 @@ Add your own methods to query builders. A **scope** adds methods to the builders
 1. You write a class that implements `QueryScope` and assign an instance to `public static readonly _queryScopes` on the model.
 2. A model static (`query()`, `where()`, `update()`, `destroy()`, ...) calls `createQuery()` in `builders/create-query.ts`.
 3. `createQuery()` resolves the builder from the connection's container.
-4. For a `SelectQueryBuilder`, `UpdateQueryBuilder` or `DeleteQueryBuilder`, it copies every method of the scope's class onto the builder instance, bound to the builder. `InsertQueryBuilder` gets none: it has no `WHERE`.
+4. For a `SelectQueryBuilder`, `UpdateQueryBuilder` or `DeleteQueryBuilder`, it copies every method of the scope's class and of its parent classes onto the builder instance, bound to the builder. An overridden method is bound once, as the most derived class declares it; it may call `super`. `InsertQueryBuilder` gets none: it has no `WHERE`.
 5. You call the scope method on the builder. Inside it, `this` is the builder; return `this` to keep chaining.
 
 The model statics declare `T['_queryScopes']` in their return types, so scope methods type-check on `Invoice.where(...)`, `Invoice.update(...)` and `Invoice.destroy(...)`.
@@ -64,7 +64,7 @@ A query middleware finds the selects a statement embeds through its statements, 
 ## Important behaviour
 
 - Scope methods are bound only by `createQuery()`, so only builders made by model statics have them. They are **missing** on `driver.select()`, on the query inside a `populate()` or `whereExist()` callback, and on a `clone()`.
-- Only methods declared on the scope instance's own class are bound. Methods inherited from a parent scope class and arrow-function properties are **not**.
+- Methods inherited from a parent scope class are bound. Arrow-function properties are **not**.
 - Scope methods are copied per builder, on every model query. Keep the scope class small.
 - A query extension is global: its methods are on every builder of its class in the process, for every model and connection.
 - Extension methods exist from the first `Orm.resolve()` on. A method name that the builder already has, or that two extensions add to the same builder, fails `Orm.resolve()` with `ExtensionMethodCollision`.
@@ -100,17 +100,15 @@ await Customer.where('Id', 5).populate('Invoices', function () {
 ```
 
 ```ts
-// Don't: an inherited scope method is not bound; Invoice.query().active() is undefined
-class BaseScope implements QueryScope {
-  public active(this: IWhereBuilder<unknown>) { return this.where('Active', true); }
-}
-class InvoiceScope extends BaseScope {}
-
-// Do: declare the method on the class you assign to _queryScopes
+// Don't: an arrow-function property is not bound; Invoice.query().active() is undefined
 class InvoiceScope implements QueryScope {
-  public active<This extends InvoiceScope>(this: This): This {
-    (this as unknown as IWhereBuilder<unknown>).where('Active', true);
-    return this;
+  public active = () => this;
+}
+
+// Do: declare a method, here or on a parent scope class
+class InvoiceScope implements QueryScope {
+  public active<B extends IWhereBuilder<Invoice> & InvoiceScope>(this: B): B {
+    return this.where('Active', true);
   }
 }
 ```

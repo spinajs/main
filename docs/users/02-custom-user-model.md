@@ -27,7 +27,7 @@ It is a **class** token, not an instance factory: authz query enforcement keys o
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | User model class | `RBAC_USER_MODEL` (`'RbacUserModel'`), a value in the root cache, set by `RbacBootstrapper` | `User` | any subclass of `User` | `DI.register(AppUser).asValue(RBAC_USER_MODEL, true)` before the first user lookup. |
-| Query scopes | static `_queryScopes` on the model | `UserQueryScopes` | your subclass of `UserQueryScopes` | Assign it on your model; redeclare the inherited methods you call (see below). |
+| Query scopes | static `_queryScopes` on the model | `UserQueryScopes` | your subclass of `UserQueryScopes` | Assign it on your model (see below). |
 
 ### Register an application user model
 
@@ -66,7 +66,7 @@ export async function departmentOf(uuid: string): Promise<string> {
 
 ### Add query scopes
 
-The ORM binds only the methods declared on the scope object's **own** class; methods inherited from `UserQueryScopes` are not bound. Extend `UserQueryScopes`, redeclare every inherited scope you or users call (users calls `whereAnything` on `userModel()`), and add your own.
+Extend `UserQueryScopes`, add your own methods and assign an instance on your model. The inherited scopes stay available, also to users, which calls `whereAnything` on `userModel()`. An override may call `super`.
 
 ```ts sample
 import { DI } from '@spinajs/di';
@@ -74,27 +74,6 @@ import { Connection, ISelectQueryBuilder, Model } from '@spinajs/orm';
 import { RBAC_USER_MODEL, User, UserQueryScopes } from '@spinajs/users';
 
 export class AppUserQueryScopes extends UserQueryScopes {
-  // Redeclared: inherited scope methods are not bound to the builder.
-  public whereAnything(this: ISelectQueryBuilder<User[] | User> & UserQueryScopes, identifier: string | number) {
-    return super.whereAnything(identifier);
-  }
-
-  public whereUuid(this: ISelectQueryBuilder<User[]> & UserQueryScopes, uuid: string) {
-    return super.whereUuid(uuid);
-  }
-
-  public whereEmail(this: ISelectQueryBuilder<User[]> & UserQueryScopes, email: string) {
-    return super.whereEmail(email);
-  }
-
-  public whereLogin(this: ISelectQueryBuilder<User[]> & UserQueryScopes, login: string) {
-    return super.whereLogin(login);
-  }
-
-  public isActiveUser(this: ISelectQueryBuilder<User[]> & UserQueryScopes) {
-    return super.isActiveUser();
-  }
-
   public inDepartment(this: ISelectQueryBuilder<User[]> & AppUserQueryScopes, department: string) {
     return this.where('Department', department);
   }
@@ -132,18 +111,11 @@ export async function salesTeam(): Promise<AppUser[]> {
 ## Patterns and antipatterns
 
 ```ts
-// Don't: an inherited scope is not bound, so whereAnything is undefined on AppUser queries
-export class AppUserQueryScopes extends UserQueryScopes {
-  public inDepartment(this: ISelectQueryBuilder<User[]>, department: string) { return this.where('Department', department); }
-}
+// Don't: the inherited scopes return a UserQueryScopes builder, so TypeScript does not know inDepartment() after one
+await AppUser.query().isActiveUser().inDepartment('sales');
 
-// Do: redeclare the inherited scopes you need, delegating to super
-export class AppUserQueryScopes extends UserQueryScopes {
-  public whereAnything(this: ISelectQueryBuilder<User[] | User> & UserQueryScopes, identifier: string | number) {
-    return super.whereAnything(identifier);
-  }
-  public inDepartment(this: ISelectQueryBuilder<User[]>, department: string) { return this.where('Department', department); }
-}
+// Do: call your own scopes first
+await AppUser.query().inDepartment('sales').isActiveUser();
 ```
 
 ## Related
