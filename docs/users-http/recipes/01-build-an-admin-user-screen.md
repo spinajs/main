@@ -16,7 +16,7 @@ An admin screen needs a searchable, paged user list, a role picker, invites, rol
 
 ## Steps
 
-1. Give the administrators a role. `users:credentials` is what delete, deactivate, ban and the session routes ask through the credential admin rule; `authz:assignments.manage` lets the role change other users' roles, since role changes run through `AuthzAdmin` as the caller.
+1. Give the administrators a role. `users:credentials` is what delete, deactivate, ban and the session routes ask through the credential admin rule; `authz:assignments.manage` lets the role change other users' roles, since role changes run through `AuthzAdmin` as the caller. `user:read` and `user:update` are what users' `user` role holds on its own row; without them the credential admin rule answers `403 escalation` for every holder of `user`.
 
 ```ts sample
 const config = {
@@ -24,7 +24,7 @@ const config = {
     rbac: {
       roles: {
         'user-admin': {
-          grants: ['users:read', 'users:create', 'users:update', 'users:delete', 'users:credentials', 'authz:assignments.manage'],
+          grants: ['users:read', 'users:create', 'users:update', 'users:delete', 'users:credentials', 'user:read', 'user:update', 'authz:assignments.manage'],
         },
       },
     },

@@ -71,7 +71,6 @@ describe('one SessionIssuer.restore per authenticated cookie request (PERF-1)', 
   }
 
   before(async () => {
-    DI.setESMModuleSupport();
     restoreHttpErrorMap();
 
     DI.unregister(RestoreCountConfiguration);

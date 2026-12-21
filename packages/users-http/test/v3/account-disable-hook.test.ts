@@ -10,7 +10,7 @@ import type { Principal } from '@spinajs/authz';
 import type { User } from '@spinajs/users';
 import { ban, deactivate, deleteUser } from '@spinajs/users';
 
-import { ACCOUNT_DISABLE_HOOK_ORDER, AccountDisableHook, AccountGuard, DefaultAccountGuard } from '../../src/index.js';
+import { ACCOUNT_DISABLE_HOOK_ORDER, AccountDisableHook } from '../../src/index.js';
 import { unseedRoles, seedRoles } from '../support/authz-host.js';
 import { ADMIN2_UUID, ADMIN_UUID, byUuid, bootAdminWorld, principalOf, registerAdminWorld } from '../support/admin-world.js';
 import { ownedCache } from '../support/owned-cache.js';
@@ -107,14 +107,4 @@ describe('users-http v3: AccountDisableHook on the users lifecycle actions', fun
       });
     });
   }
-
-  it('AccountGuard no longer decides a disable: assertCanDisable is gone (D17), only the demotion is its own', () => {
-    expect('assertCanDisable' in DefaultAccountGuard.prototype).to.eq(false);
-    class OwnGuard extends AccountGuard {
-      async assertCanDemote(): Promise<void> {}
-      // @ts-expect-error the disable rule is AccountDisableHook's; an override would never be called
-      async assertCanDisable(): Promise<void> {}
-    }
-    expect(OwnGuard).to.be.a('function');
-  });
 });

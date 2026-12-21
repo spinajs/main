@@ -71,8 +71,8 @@ function usersRbacHarness(admin: boolean): BehaviourHarness {
 
       const roleDefs = _.mergeWith({}, roleConfig((rbac.roles ?? []) as readonly RoleDef[]), usersConfig.authz.rbac.roles, mergeArrays) as Record<string, { grants?: readonly unknown[] }>;
       // The world's superuser grants users' admin (B12.write), and AuthzAdmin's guard wants it to cover every permission
-      // admin.users' 'users:*' and 'user.metadata:*' expand to; the kit world does not know users' permissions.
-      if (admin && roleDefs.superuser) roleDefs.superuser = { ...roleDefs.superuser, grants: [...(roleDefs.superuser.grants ?? []), 'users:credentials', 'user.metadata:*'] };
+      // admin.users' grants expand to; the kit world does not know users' permissions.
+      if (admin && roleDefs.superuser) roleDefs.superuser = { ...roleDefs.superuser, grants: [...(roleDefs.superuser.grants ?? []), 'users:credentials', 'user:read', 'user:update', 'user.metadata:*'] };
       host.setConfig(['authz', 'rbac', 'roles'], roleDefs);
       if (rbac.ladders) host.setConfig(['authz', 'rbac', 'ladders'], ladderConfig(rbac.ladders as readonly LadderDef[]));
 

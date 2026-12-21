@@ -4,7 +4,7 @@ Filters drop or rewrite entries before they reach targets. A **logger-level** pi
 
 ## How it works
 
-1. `FrameworkLogger.resolve()` builds the logger pipeline: `logger.whenRepeated`, when set, becomes `{ type: 'WhenRepeatedFilter', ...whenRepeated }` in front of `logger.filters`. Each item resolves as `DI.resolve(item.type, [item])`.
+1. `FrameworkLogger.resolve()` builds the logger pipeline from `logger.filters`. Each item resolves as `DI.resolve(item.type, [item])`.
 2. For each target, `buildTargetDesc()` resolves the definition's `filters` the same way.
 3. A level method passes the level gate and builds the entry.
 4. `write()` runs the logger pipeline in order. Each filter's `apply(entry)` returns the entry (possibly changed) or `null`. `null` drops the entry for every target.
@@ -18,7 +18,6 @@ All shipped filters are `@NewInstance()`, so every logger, and every logger-targ
 | --- | --- | --- | --- | --- |
 | `logger.filters` | `ILogFilterOptions[]` | `[]` | `{ type, ...options }` | Logger-level pipeline, every logger. |
 | `logger.targets[].filters` | `ILogFilterOptions[]` | none | `{ type, ...options }` | Per-target pipeline. |
-| `logger.whenRepeated` | `{ timeout?, maxKeys? }` | off | | Deprecated shortcut for a leading `WhenRepeatedFilter`. |
 
 ### Shipped filters
 

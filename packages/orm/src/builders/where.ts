@@ -9,13 +9,14 @@ import { RelationType } from '../interfaces.js';
 import type { IWhereBuilder, ISelectQueryBuilder, IRelationDescriptor, WhereBranch } from '../interfaces.js';
 import { BetweenStatement, ExactlyStatement, ExistsQueryStatement, InQueryStatement, InSetStatement, InStatement, StartsWithStatement, RawQueryStatement, WhereQueryStatement, WhereStatement, Wrap, LazyQueryStatement, ColumnCompareStatement, SessionSettingStatement, ReadableDatetimeStatement, RoleMembershipStatement, PolicyExistsStatement } from '../statements.js';
 import type { ConcatExpression, IQueryStatement, OuterColumn, PolicyFilter } from '../statements.js';
-import type { ModelDataWithRelationDataSearchable, PickRelations, Unbox, WhereFunction } from '../types.js';
+import type { ModelDataWithRelationDataSearchable, PickRelations, ScopedWhereFunction, Unbox, WhereFunction } from '../types.js';
 import type { ModelBase } from '../model.js';
 import { Lazy, isNullOrWhitespace } from '@spinajs/util';
 import { ExistsRelationHandler } from '../existsRelationHandlers.js';
 import { RawQuery } from './raw.js';
 import type { QueryBuilder } from './base.js';
 import { isSelectQuery } from './internal.js';
+import { bindScopes } from './scopes.js';
 import { extractModelDescriptor } from '../descriptor.js';
 
 const OPERATORS: readonly string[] = Object.values(SqlOperator);
@@ -108,6 +109,8 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
 
   protected _tableAlias: string;
 
+  public readonly QueryScopes: unknown;
+
   // Initialised lazily: SelectQueryBuilder mixes these methods in, but not the fields.
   protected _adopted?: WeakSet<IQueryStatement>;
 
@@ -132,6 +135,7 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
     this._statements = [];
     this._model = parent.Model;
     this._parent = parent;
+    bindScopes(this, parent.QueryScopes);
   }
 
   public clone<P extends IWhereBuilder<any>>(_parent: P): WhereBuilder<T> {
@@ -219,15 +223,15 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
     return this;
   }
 
-  public where(column: string | boolean | WhereFunction<T> | Lazy<void> | RawQuery | Wrap | Partial<ModelDataWithRelationDataSearchable<Unbox<T>>> | PickRelations<T> | null | undefined, ...rest: unknown[]): this {
+  public where(column: string | boolean | ScopedWhereFunction<T, this['QueryScopes']> | Lazy<void> | RawQuery | Wrap | Partial<ModelDataWithRelationDataSearchable<Unbox<T>>> | PickRelations<T> | null | undefined, ...rest: unknown[]): this {
     return this.addCondition(WhereBoolean.AND, column, rest);
   }
 
-  public orWhere(column: string | boolean | WhereFunction<T> | Lazy<void> | RawQuery | Wrap | Partial<ModelDataWithRelationDataSearchable<Unbox<T>>> | null | undefined, ...rest: unknown[]): this {
+  public orWhere(column: string | boolean | ScopedWhereFunction<T, this['QueryScopes']> | Lazy<void> | RawQuery | Wrap | Partial<ModelDataWithRelationDataSearchable<Unbox<T>>> | null | undefined, ...rest: unknown[]): this {
     return this.addCondition(WhereBoolean.OR, column, rest);
   }
 
-  public andWhere(column: string | boolean | WhereFunction<T> | Lazy<void> | RawQuery | Wrap | Partial<ModelDataWithRelationDataSearchable<Unbox<T>>> | null | undefined, ...rest: unknown[]): this {
+  public andWhere(column: string | boolean | ScopedWhereFunction<T, this['QueryScopes']> | Lazy<void> | RawQuery | Wrap | Partial<ModelDataWithRelationDataSearchable<Unbox<T>>> | null | undefined, ...rest: unknown[]): this {
     return this.addCondition(WhereBoolean.AND, column, rest);
   }
 
@@ -243,7 +247,7 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
     return this.pushStatement(this.nullStatement(column, SqlOperator.NULL));
   }
 
-  public whereNot(column: string | WhereFunction<T>, val?: unknown): this {
+  public whereNot(column: string | ScopedWhereFunction<T, this['QueryScopes']>, val?: unknown): this {
     if (isWhereFunction<T>(column)) {
       return this.pushGroup(WhereBoolean.AND, column, true);
     }
@@ -251,7 +255,7 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
     return this.addCondition(WhereBoolean.AND, column, [SqlOperator.NOT, val]);
   }
 
-  public orWhereNot(column: string | WhereFunction<T>, val?: unknown): this {
+  public orWhereNot(column: string | ScopedWhereFunction<T, this['QueryScopes']>, val?: unknown): this {
     if (isWhereFunction<T>(column)) {
       return this.pushGroup(WhereBoolean.OR, column, true);
     }

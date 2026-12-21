@@ -5,14 +5,18 @@ import { DateTime } from 'luxon';
 
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
+import { renderTemplate } from '@spinajs/log';
 import { SortOrder } from '@spinajs/orm';
 import { DefaultQueueService } from '@spinajs/queue';
 import { Ok } from '@spinajs/http';
 import { FreshAuth } from '@spinajs/authn-http';
-import { ScriptedActionHook } from '@spinajs/authn-testing';
+import { SecretStore } from '@spinajs/authn/contracts';
+import { MemorySecretStore, ScriptedActionHook } from '@spinajs/authn-testing';
 import { Forbidden, InvalidArgument } from '@spinajs/exceptions';
 import { PaginationDTO, IFilterRequest, FilterableLogicalOperators } from '@spinajs/orm-http';
 import type { Sort } from '@spinajs/orm-http';
+import { GLOBAL, SYSTEM } from '@spinajs/authz';
+import type { Principal } from '@spinajs/authz';
 
 import { NO_PASSWORD, User, UserCreated, USER_COMMON_METADATA } from '@spinajs/users';
 import type { UserDraft } from '@spinajs/users';
@@ -21,12 +25,13 @@ import { Users } from '../src/admin/controllers/Users/Users.js';
 import { Security } from '../src/admin/controllers/Users/Security.js';
 import { Profile } from '../src/admin/controllers/Users/Profile.js';
 
-import { globalRolesOf } from './support/authz-host.js';
+import { globalAssignmentRoles, globalRolesOf, rootAdmin } from './support/authz-host.js';
 import { testHasher } from './support/hasher.js';
 import { ADMIN2_UUID, ADMIN_UUID, INACTIVE_UUID, USER_UUID, bootAdminWorld, byUuid, registerAdminWorld, signedInPrincipalOf } from './support/admin-world.js';
 import { ownedCache } from './support/owned-cache.js';
 import { NO_REQUEST, passLifecycleGates } from './support/lifecycle-gates.js';
 import { withHook } from './support/hooks.js';
+import { TestPasswordService, passwordCalls, resetPasswordCalls } from './support/password-service.js';
 
 /**
  * Integration tests for the admin user-management controllers.
@@ -361,7 +366,7 @@ describe('Admin user controllers', function () {
     it('trims and de-duplicates the list', async () => {
       await usersController.addUser(await admin(), { Login: 'dedup', Email: 'dedup@spinajs.pl', Role: ['user', ' user ', 'guest'] } as any);
 
-      expect(await globalRolesOf((await User.query().whereLogin('dedup').firstOrFail()).Uuid)).to.have.members(['user', 'guest']);
+      expect(await globalAssignmentRoles((await User.query().whereLogin('dedup').firstOrFail()).Uuid)).to.have.members(['user', 'guest']);
     });
 
     // Regression, reported from production:
@@ -594,6 +599,108 @@ describe('Admin user controllers', function () {
       expect(adminUser.Login).to.eq('admin');
     });
 
+    describe('a changed e-mail', () => {
+      const VERIFIED_AT = DateTime.fromISO('2026-10-21T09:15:00Z');
+
+      beforeEach(resetPasswordCalls);
+
+      const verify = async () => {
+        const u = await byUuid(USER_UUID);
+        u.EmailVerifiedAt = VERIFIED_AT;
+        await u.update();
+      };
+      const patch = async (data: Parameters<Users['updateUser']>[2]) => usersController.updateUser(await admin(), USER_UUID, data, NO_REQUEST);
+      const asked = () => passwordCalls.filter((c) => c.method === 'requestVerification').map((c) => c.id);
+
+      it('is unverified, and its new address is mailed a verify link when the old one was verified', async () => {
+        await verify();
+        await patch({ Email: 'moved@spinajs.pl' });
+
+        expect((await byUuid(USER_UUID)).EmailVerifiedAt).to.not.be.ok;
+        expect(asked()).to.deep.eq([{ type: 'user', id: USER_UUID }]);
+      });
+
+      it('of a never verified account asks for a verify link only when logins need a verified address', async () => {
+        await patch({ Email: 'moved@spinajs.pl' });
+        expect(asked()).to.deep.eq([]);
+
+        DI.get(Configuration)!.set('authn.login.requireVerifiedAddress', true);
+        await patch({ Email: 'moved-again@spinajs.pl' });
+        expect(asked()).to.deep.eq([{ type: 'user', id: USER_UUID }]);
+      });
+
+      it('is what asks for the verify link: a login or role change never does', async () => {
+        await verify();
+        await patch({ Login: 'renamed', Email: 'user@spinajs.pl', Role: ['user', 'guest'] });
+
+        expect(asked()).to.deep.eq([]);
+        expect((await byUuid(USER_UUID)).EmailVerifiedAt?.toMillis()).to.eq(VERIFIED_AT.toMillis());
+      });
+
+      it('stays stored when the verify link cannot be requested', async () => {
+        await verify();
+        sinon.stub(TestPasswordService.prototype, 'requestVerification').rejects(new Error('mail down'));
+
+        expect(await patch({ Email: 'moved@spinajs.pl' })).to.be.instanceOf(Ok);
+        expect((await byUuid(USER_UUID)).Email).to.eq('moved@spinajs.pl');
+      });
+
+      it('logs a throttled verify link with the wait, and not the address', async () => {
+        await verify();
+        sinon.stub(TestPasswordService.prototype, 'requestVerification').resolves({ status: 'throttled', retryAfterSeconds: 42 });
+        const warn = sinon.stub((usersController as unknown as { Log: { warn: (fields: Record<string, unknown>, template: string) => void } }).Log, 'warn');
+
+        expect(await patch({ Email: 'moved@spinajs.pl' })).to.be.instanceOf(Ok);
+
+        expect(warn.callCount).to.eq(1);
+        const [fields, template] = warn.args[0];
+        const logged = renderTemplate(template, fields);
+        expect(logged).to.contain(USER_UUID).and.to.contain('42');
+        expect(JSON.stringify(warn.args[0])).to.not.contain('@spinajs.pl');
+      });
+
+      it('that is put back voids the secrets mailed to the new address meanwhile', async () => {
+        DI.register(MemorySecretStore).as(SecretStore);
+        try {
+          const ref = { type: 'user', id: USER_UUID };
+          const secrets = await DI.resolve<SecretStore>(SecretStore);
+          const authz = await rootAdmin();
+          const execute = authz.execute.bind(authz);
+          let mailed = '';
+          sinon.stub(authz, 'execute').callsFake(async (actor, commands, opts) => {
+            if (opts?.dryRun) return execute(actor, commands, opts);
+            mailed = await secrets.issue(ref, 'reset', 600);
+            throw new Error('role store down');
+          });
+
+          await expect(patch({ Email: 'moved@spinajs.pl', Role: ['user', 'guest'] })).to.be.rejectedWith('role store down');
+
+          expect(mailed).to.not.eq('');
+          expect(await secrets.redeem(ref, 'reset', mailed)).to.eq(false);
+        } finally {
+          DI.unregister(MemorySecretStore);
+        }
+      });
+
+      it('is put back, the verified mark included, when the role batch fails after the row was written', async () => {
+        await verify();
+        const authz = await rootAdmin();
+        const execute = authz.execute.bind(authz);
+        sinon.stub(authz, 'execute').callsFake(async (actor, commands, opts) => {
+          if (opts?.dryRun) return execute(actor, commands, opts);
+          throw new Error('role store down');
+        });
+
+        await expect(patch({ Login: 'renamed', Email: 'moved@spinajs.pl', Role: ['user', 'guest'] })).to.be.rejectedWith('role store down');
+
+        const now = await byUuid(USER_UUID);
+        expect(now.Login).to.eq('user');
+        expect(now.Email).to.eq('user@spinajs.pl');
+        expect(now.EmailVerifiedAt?.toMillis()).to.eq(VERIFIED_AT.toMillis());
+        expect(asked()).to.deep.eq([]);
+      });
+    });
+
     describe('users.update hooks', () => {
       const patchLogin = (login: string) => {
         const hook = new ScriptedActionHook();
@@ -662,6 +769,34 @@ describe('Admin user controllers', function () {
       await expect(usersController.restoreUser(await admin(), '11111111-2222-4222-8222-333333333333')).to.be.rejectedWith(/not found/);
     });
 
+    it('restores for a service principal that holds users:delete on every user, and records it as the actor', async () => {
+      await usersController.removeUser(await admin(), INACTIVE_UUID, NO_REQUEST);
+      const service: Principal = { type: 'service', id: 'svc', authenticated: true, source: 'service', attributes: {} };
+      const [granted] = await (await rootAdmin()).execute(SYSTEM, [{ kind: 'assignment.grant', subject: { type: 'service', id: 'svc' }, role: 'clerk', scope: GLOBAL }], { reason: 'test seed' });
+      expect(granted.ok, 'the service holds users:delete').to.eq(true);
+      const seen = new ScriptedActionHook();
+
+      const result = await withHook(seen, () => usersController.restoreUser(service, INACTIVE_UUID));
+
+      expect(result).to.be.instanceOf(Ok);
+      expect((await byUuid(INACTIVE_UUID)).DeletedAt).to.be.null;
+      const [before] = seen.calls('users.restore');
+      expect((before.input as { actor: Principal }).actor).to.include({ type: 'service', id: 'svc' });
+    });
+
+    it('refuses to restore for a service without users:delete and a missing caller', async () => {
+      await usersController.removeUser(await admin(), INACTIVE_UUID, NO_REQUEST);
+      const callers: [string, Principal | undefined][] = [
+        ['a service without a grant', { type: 'service', id: 'svc', authenticated: true, source: 'service', attributes: {} }],
+        ['no caller', undefined],
+      ];
+
+      for (const [who, caller] of callers) {
+        await expect(usersController.restoreUser(caller as Principal, INACTIVE_UUID), who).to.be.rejectedWith(Forbidden);
+      }
+      expect((await User.query().withDeleted().where('Uuid', INACTIVE_UUID).firstOrFail()).DeletedAt).to.be.ok;
+    });
+
     it('refuses to delete the caller s own account', async () => {
       const actor = await admin();
 
@@ -707,7 +842,7 @@ describe('Admin user controllers', function () {
       expect((await byUuid(INACTIVE_UUID)).DeletedAt).to.not.be.ok;
 
       await usersController.removeUser(await admin(), INACTIVE_UUID, NO_REQUEST);
-      await refused('users.update', async () => usersController.restoreUser(await admin(), INACTIVE_UUID));
+      await refused('users.restore', async () => usersController.restoreUser(await admin(), INACTIVE_UUID));
       expect((await User.query().withDeleted().where('Uuid', INACTIVE_UUID).firstOrFail()).DeletedAt).to.be.ok;
     });
   });

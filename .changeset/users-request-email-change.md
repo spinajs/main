@@ -1,0 +1,5 @@
+---
+"@spinajs/users": patch
+---
+
+New action `requestEmailChange(user, email, actor?)`: the new address stays pending (`user:email:pending`) until a link mailed there is redeemed at `POST /auth/verify`, and only then does `Email` change, already verified. An address another account holds gets the same answer and no link, and its holder is told. A password change or reset, an admin password expiry, a ban, a deactivation, a deletion and a direct change of `Email` end a pending change. It runs the new `users.email.change` action hooks, and `EmailDomainHook` checks the address there. If your own `users.update` hook refuses some email changes, add the rule to `users.email.change` too: for a requested change `users.update` runs only when the link is redeemed, and a refusal there reaches the user as an invalid link. The current address gets the new lifecycle mail `users.email.emailChangeRequested` (on by default, template `user-email-change-requested-template.pug`: copy it into your template filesystem, or set `enabled: false`). Metadata keys under `user:email:` are now reserved.

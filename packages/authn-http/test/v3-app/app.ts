@@ -174,7 +174,6 @@ const savedEnv: Record<string, string | undefined> = {};
 async function wire(): Promise<void> {
   if (wired) return;
   wired = true;
-  DI.setESMModuleSupport();
   DI.register(V3AppConfiguration).as(Configuration);
   bind(IdentityStore, 'V3AppIdentityStore', () => current.identities);
   bind(PasswordCredentialStore, 'V3AppPasswordStore', () => current.passwords);

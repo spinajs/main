@@ -291,7 +291,6 @@ export async function startUsersHttpApp(opts: StartOptions = {}): Promise<UsersH
   if (app) throw new Error('startUsersHttpApp: the app is already running; call stopUsersHttpApp() first');
   const authnControllers = await authnHttpControllers();
 
-  DI.setESMModuleSupport();
   if (!DI.RootContainer.Registry.ownsRegistration('orm-driver-sqlite')) {
     DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
     rootUndo.push(() => {

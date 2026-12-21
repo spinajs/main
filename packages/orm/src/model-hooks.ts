@@ -67,6 +67,13 @@ export abstract class ModelHook {
   /** True puts the write and its hooks in one transaction when none is open; inside one they join it. */
   public transactional?(operation: ModelRowOperation, model: Class<ModelBase>): boolean;
 
+  /**
+   * Columns of this row the hook stores itself: the row statement of `update()`, `archive()` and `save()` leaves them
+   * out, and a change of one still runs the update hooks. Store them in `afterUpdate`: it is skipped for a hook that
+   * names a column when the statement wrote no row. Asked after the before-update hooks, of a hook that has an update event.
+   */
+  public heldColumns?(ctx: ModelRowContext): readonly string[];
+
   public beforeInsert?(ctx: ModelRowContext): void | Promise<void>;
   public afterInsert?(ctx: ModelRowContext): void | Promise<void>;
   public beforeUpdate?(ctx: ModelRowContext): void | Promise<void>;

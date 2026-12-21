@@ -5,12 +5,14 @@ import { IdempotencyLeaseLost, MemoryIdempotencyStore as LeasedMemoryStore, OrmI
 import type { StoredReply } from '@spinajs/idempotency';
 import { FakeClock } from '@spinajs/durable/testing';
 import { SocketException } from '@spinajs/http-socket-common';
-import { MemoryIdempotencyStore as LegacyMemoryStore, SocketIdempotency, outcomeUnknownAfter } from '../src/idempotency.js';
+import { SocketIdempotency, outcomeUnknownAfter } from '../src/idempotency.js';
 import { IdempotencyStage } from '../src/stages/idempotency.js';
 import type { ISocketCommandContext } from '../src/interfaces.js';
 import type { SocketConnection } from '../src/connection.js';
 
-type Claim = { claim: { start(): void; settle(outcome: unknown): Promise<unknown> } };
+type Claim = { claim: { settle(outcome: unknown): Promise<unknown> } };
+
+const handlerStarted = () => true;
 
 describe('SocketIdempotency on a leased store', () => {
   let warned: unknown[][];
@@ -47,8 +49,7 @@ describe('SocketIdempotency on a leased store', () => {
     const second = replica(store, clock);
 
     const controller = new AbortController();
-    const owner = (await first.begin('k', 'idem.commit', controller.signal)) as Claim;
-    owner.claim.start();
+    const owner = (await first.begin('k', 'idem.commit', controller.signal, handlerStarted)) as Claim;
     controller.abort(outcomeUnknownAfter(new SocketException('unavailable', 'shutting down')));
 
     expect(await owner.claim.settle({ error: controller.signal.reason })).to.equal(null);
@@ -67,8 +68,7 @@ describe('SocketIdempotency on a leased store', () => {
     const second = replica(store, clock, {});
 
     const controller = new AbortController();
-    const owner = (await first.begin('k', 'idem.commit', controller.signal)) as Claim;
-    owner.claim.start();
+    const owner = (await first.begin('k', 'idem.commit', controller.signal, handlerStarted)) as Claim;
     controller.abort(outcomeUnknownAfter(new SocketException('unavailable', 'shutting down')));
     await owner.claim.settle({ error: controller.signal.reason });
 
@@ -135,8 +135,7 @@ describe('SocketIdempotency on a leased store', () => {
   it('neither stores nor releases the key of a handler that crashed; another replica takes it over once the lease ends', async () => {
     const store = new LeasedMemoryStore();
     const clock = new FakeClock();
-    const owner = (await replica(store, clock).begin('k', 'idem.crash', live())) as Claim;
-    owner.claim.start();
+    const owner = (await replica(store, clock).begin('k', 'idem.crash', live(), handlerStarted)) as Claim;
     const died = crash();
 
     expect(await refusal(owner.claim.settle({ error: died }))).to.equal(died);
@@ -250,12 +249,5 @@ describe('SocketIdempotency on a leased store', () => {
 
     expect(refused).to.include({ code: 'failed_precondition' });
     expect(({} as { polluted?: unknown }).polluted).to.equal(undefined);
-  });
-
-  it('keeps the 3.x key format on a 3.x store', () => {
-    const idem = replica(new LegacyMemoryStore(), new FakeClock());
-    const connection = { principal: { type: 'user', id: '7:x', authenticated: true, source: 'test', attributes: {} }, clientId: 'c/1' } as unknown as SocketConnection;
-
-    expect(idem.scope(connection, 'k 1')).to.equal('user%3A7%3Ax:c%2F1:k%201');
   });
 });
