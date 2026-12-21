@@ -25,6 +25,7 @@ describe('users-http v3: the shipped admin role manages holders of the shipped u
 
   let app: UsersHttpApp;
   let admin: User;
+  let userAdmin: User;
   let audited: AuthnEvent[];
   let seq = 0;
 
@@ -33,8 +34,14 @@ describe('users-http v3: the shipped admin role manages holders of the shipped u
     app = await startUsersHttpApp({
       controllers: [Users, Security, AuthnCredentialAdminController, AuthnImpersonationController],
       config: { 'authn.strategies': REAUTH_STRATEGIES },
+      // docs/users-http/recipes/01, step 1.
+      roles: (shipped) => ({
+        ...shipped,
+        'user-admin': { grants: ['users:read', 'users:create', 'users:update', 'users:delete', 'users:credentials', 'user:read', 'user:update', 'user.metadata:*', 'authz:assignments.manage'] },
+      }),
     });
     admin = await app.seedUser({ login: 'shipped-admin', roles: ['admin'] });
+    userAdmin = await app.seedUser({ login: 'recipe-admin', roles: ['user-admin'] });
   });
 
   beforeEach(() => {
@@ -54,6 +61,35 @@ describe('users-http v3: the shipped admin role manages holders of the shipped u
   });
 
   const stored = (uuid: string) => User.query().withDeleted().where('Uuid', uuid).populate('Metadata').firstOrFail() as Promise<User>;
+
+  it('creates no account and changes no role: it does not hold authz:assignments.manage', async () => {
+    const client = await app.signIn(admin.Uuid);
+    const t = await app.seedUser({ login: `shipped-roles-${++seq}`, roles: ['user'] });
+
+    const created = await client.post('/users', { Login: 'by-shipped-admin', Email: 'by-shipped-admin@spinajs.test', Role: 'user' });
+    expect(created.status, created.text).to.eq(403);
+    expect(created.text).to.include('authz:assignments.manage');
+    expect(await User.query().whereLogin('by-shipped-admin').first()).to.not.exist;
+
+    const changed = await client.patch(`/users/${t.Uuid}`, { Role: ['guest'] });
+    expect(changed.status, changed.text).to.eq(403);
+    expect(await globalRolesOf(t.Uuid)).to.deep.eq(['user']);
+
+    expect((await client.get('/users/roles')).body).to.deep.eq([]);
+  });
+
+  it('the user-admin role of the recipe creates, changes and bans holders of user', async () => {
+    const client = await app.signIn(userAdmin.Uuid);
+
+    const created = await client.post('/users', { Login: 'by-user-admin', Email: 'by-user-admin@spinajs.test', Role: 'user' });
+    expect(created.status, created.text).to.eq(200);
+
+    const t = await app.seedUser({ login: `recipe-target-${++seq}`, roles: ['user'] });
+    const changed = await client.patch(`/users/${t.Uuid}`, { Role: ['guest', 'user'] });
+    expect(changed.status, changed.text).to.eq(200);
+    const banned = await client.post(`/users/security/ban/${t.Uuid}`, { reason: 'test' });
+    expect(banned.status, banned.text).to.eq(200);
+  });
 
   for (const role of ['user', 'guest']) {
     describe(`a holder of ${role}`, () => {

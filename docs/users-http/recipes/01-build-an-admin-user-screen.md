@@ -16,15 +16,16 @@ An admin screen needs a searchable, paged user list, a role picker, invites, rol
 
 ## Steps
 
-1. Give the administrators a role. `users:credentials` is what delete, deactivate, ban and the session routes ask through the credential admin rule; `authz:assignments.manage` lets the role change other users' roles, since role changes run through `AuthzAdmin` as the caller. `user:read` and `user:update` are what users' `user` role holds on its own row; without them the credential admin rule answers `403 escalation` for every holder of `user`.
+1. Give the administrators a role. `users:credentials` is what delete, deactivate, ban and the session routes ask through the credential admin rule; `authz:assignments.manage` lets the role change other users' roles, since role changes run through `AuthzAdmin` as the caller. `user:read`, `user:update` and `user.metadata:*` are what users' `user` role holds on its own rows; without all three the administrator cannot grant `user`, and the credential admin rule answers `403 escalation` for every holder of it. No package declares `authz:assignments.manage`, so your app does. The shipped `admin` role leaves it out on purpose; see [Shipped roles](../../users/11-authz-resources-and-relations.md#shipped-roles-authzrbacroles).
 
 ```ts sample
 const config = {
   authz: {
+    permissions: { 'authz:assignments.manage': {} },
     rbac: {
       roles: {
         'user-admin': {
-          grants: ['users:read', 'users:create', 'users:update', 'users:delete', 'users:credentials', 'user:read', 'user:update', 'authz:assignments.manage'],
+          grants: ['users:read', 'users:create', 'users:update', 'users:delete', 'users:credentials', 'user:read', 'user:update', 'user.metadata:*', 'authz:assignments.manage'],
         },
       },
     },

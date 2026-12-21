@@ -63,6 +63,7 @@ module.exports = {
     rbac: {
       roles: {
         // users:credentials is what the credential admin rule asks on delete, deactivate, ban and the session routes.
+        // To create accounts or change roles it also needs authz:assignments.manage, and every permission of the roles it grants: recipe 01.
         'user-admin': { grants: ['users:read', 'users:create', 'users:update', 'users:delete', 'users:credentials'] },
         'support': { grants: ['users:read'] },
       },
