@@ -150,7 +150,7 @@ export class fsOneDriveGov extends fsOneDrive {
   public async resolve() {
     await super.resolve();
 
-    this.OneDriveCredentials = new ClientSecretCredential(this.Options.tenantId, this.Options.clientId, this.Options.clientSecret, {
+    const credentials = new ClientSecretCredential(this.Options.tenantId, this.Options.clientId, this.Options.clientSecret, {
       authorityHost: AzureAuthorityHosts.AzureGovernment,
     });
 
@@ -160,7 +160,7 @@ export class fsOneDriveGov extends fsOneDrive {
       baseUrl: this.Options.graphUrl,
       debugLogging: this.Options.debug,
       authProvider: {
-        getAccessToken: async () => (await this.OneDriveCredentials.getToken(scope))?.token ?? '',
+        getAccessToken: async () => (await credentials.getToken(scope))?.token ?? '',
       },
     });
 
