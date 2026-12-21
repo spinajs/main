@@ -11,7 +11,7 @@ import { MfaSecretStore } from '../store/store.js';
 import type { MfaRecord } from '../store/store.js';
 import { identityKey } from '@spinajs/authn-orm/identity';
 import { TotpAlreadyEnrolled, TotpEnrolmentChanged, TotpInvalidCode, TotpNotBegun, TotpNotEnrolled, TotpRecoveryCodesNotIssued } from './errors.js';
-import { newRecoveryCodeSet, normaliseRecoveryCode, showRecoveryCode } from './recovery-codes.js';
+import { newRecoveryCodeSet, normaliseRecoveryCode, showRecoveryCode } from '@spinajs/authn-orm/recovery-codes';
 import type { TotpOptions } from './options.js';
 
 /** RFC 4226 recommends at least 160 bits. */

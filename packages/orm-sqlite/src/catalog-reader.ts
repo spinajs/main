@@ -43,6 +43,8 @@ export class SqliteCatalogReader<D extends SqliteOrmDriver = SqliteOrmDriver> ex
     // Unique columns into the conflict target, which must match one index exactly
     const indexes = await this.readIndexes(name, schema);
     const uIndices = indexes.filter((i) => i.unique === 1 && i.columns.length === 1).map((i) => i.columns[0]);
+    // The unique indexes an upsert's ON CONFLICT can name: not the key's, not partial, every part a column.
+    const targets = indexes.filter((i) => i.unique === 1 && i.origin !== 'pk' && i.partial === 0 && i.columns.every((c) => typeof c === 'string'));
 
     const foreignKeys = await this.readForeignKeys(name, schema);
 
@@ -57,6 +59,8 @@ export class SqliteCatalogReader<D extends SqliteOrmDriver = SqliteOrmDriver> ex
       const fk = foreignKeys.find((i) => i.from === r.name);
       const converter = converters.get(r.type.toLocaleLowerCase());
       const value = parseSqliteDefault(r.dflt_value);
+      const unique = uIndices.includes(r.name);
+      const uniqueConstraints = targets.filter((t) => t.columns.includes(r.name)).map((t) => t.name);
       return {
         Type: r.type,
         MaxLength: -1,
@@ -82,7 +86,8 @@ export class SqliteCatalogReader<D extends SqliteOrmDriver = SqliteOrmDriver> ex
         Name: r.name,
         Converter: null,
         Schema: schema ? schema : this.driver.Options.Database,
-        Unique: uIndices.includes(r.name),
+        Unique: unique,
+        ...(unique || uniqueConstraints.length > 0 ? { UniqueConstraints: uniqueConstraints } : {}),
       };
     });
   }

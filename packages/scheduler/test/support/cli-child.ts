@@ -39,7 +39,6 @@ class CliChildConf extends FrameworkConfiguration {
 }
 
 async function main() {
-  DI.setESMModuleSupport();
   DI.register(CliChildConf).as(Configuration);
   DI.register(() => ['node', 'spinajs', ...process.argv.slice(2)]).as('__cli_argv_provider__');
   const config = await DI.resolve(Configuration);

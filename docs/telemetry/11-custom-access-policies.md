@@ -41,7 +41,7 @@ export default {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Named slot policy | `BasePolicy` list, `@Injectable(BasePolicy)`; resolved by class name, synchronously, when the route registers; singleton unless the class says otherwise | `PublicPolicy` (probes), `TelemetryTokenPolicy` (deprecated) | your `BasePolicy` | Register it before the HTTP server registers routes, then put its class name in the slot |
+| Named slot policy | `BasePolicy` list, `@Injectable(BasePolicy)`; resolved by class name, synchronously, when the route registers; singleton unless the class says otherwise | `PublicPolicy` (probes) | your `BasePolicy` | Register it before the HTTP server registers routes, then put its class name in the slot |
 | Slot guard on your routes | `TelemetryAccessPolicy` via `@TelemetryAccess(slot)` | none | `@Policy()` from `@spinajs/http` | Configure the slot; `TelemetryAccessContributor` checks its permissions at domain boot like the built-in ones |
 
 ### `BasePolicy`: let only the cluster network reach the probes

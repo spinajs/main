@@ -39,9 +39,10 @@ sequenceDiagram
 
 ```ts sample
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { Authenticated } from '@spinajs/authn-http/socket';
 import { DI, Injectable } from '@spinajs/di';
 import type { Principal } from '@spinajs/authz';
-import { BaseSocketController, Command, Connection, SocketConnection, SocketConnectionContext, SocketController } from '@spinajs/http-socket';
+import { BaseSocketController, Command, Connection, SocketConnection, SocketConnectionContext, SocketController, SocketPolicy } from '@spinajs/http-socket';
 import type { ISocketCallStorage, ISocketHandshake } from '@spinajs/http-socket';
 
 const LOCALES = new Set(['en', 'pl', 'de']);
@@ -62,6 +63,7 @@ export function currentLocale(): string {
 }
 
 @SocketController('greeting')
+@SocketPolicy(Authenticated)
 export class GreetingSocket extends BaseSocketController {
   @Command('hello')
   public async hello(@Connection() conn: SocketConnection) {

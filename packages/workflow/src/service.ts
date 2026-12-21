@@ -4,7 +4,7 @@ import { InvalidArgument } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
 import { UniqueViolation, type OrmDriver } from '@spinajs/orm';
 import { v4 as uuidv4 } from 'uuid';
-import { isTerminal, type SerializedError, type StartOptions, type WorkflowInstanceDetail, type WorkflowInstanceView, type WorkflowStatus } from './contract.js';
+import { isTerminal, type SerializedError, type StartOptions, type StepMeta, type WorkflowInstanceDetail, type WorkflowInstanceView, type WorkflowStatus } from './contract.js';
 import { WorkflowIdConflict, WorkflowNotFound, WorkflowNotRetryable, WorkflowStartConflict } from './errors.js';
 import { missingVersions } from './health.js';
 import { eventNameProblem, identifierProblem } from './identifier.js';
@@ -14,6 +14,7 @@ import { WorkflowEventModel } from './models/WorkflowEventModel.js';
 import { WorkflowInstanceModel } from './models/WorkflowInstanceModel.js';
 import { WorkflowStepModel } from './models/WorkflowStepModel.js';
 import { WorkflowRegistry, type WorkflowDefinition } from './registry.js';
+import { SignalAuthorizer } from './signals.js';
 import { scopedWorkflowDriver, workflowDriver } from './sql.js';
 import { instanceRef, WorkflowTenancy } from './tenancy.js';
 import { currentTraceParent } from './tracing.js';
@@ -21,6 +22,13 @@ import { currentTraceParent } from './tracing.js';
 export interface SignalOptions {
   principal?: string;
   dedupKey?: string;
+}
+
+export interface SignalResult {
+  /** The signal was stored. */
+  accepted: boolean;
+  /** Why it was not: the instance has ended, the dedupKey was used, or the pending permissioned wait refused the signer. */
+  reason?: 'ended' | 'duplicate' | 'forbidden';
 }
 
 export interface ListFilter {
@@ -40,7 +48,7 @@ export interface MissingVersion {
 export abstract class WorkflowService {
   /** Idempotent on `opts.id`. */
   public abstract start<TInput>(workflow: string | Constructor<WorkflowDefinition<TInput>>, input: TInput, opts?: StartOptions): Promise<{ id: string; created: boolean }>;
-  public abstract signal(instanceId: string, name: string, payload: unknown, opts?: SignalOptions): Promise<{ accepted: boolean }>;
+  public abstract signal(instanceId: string, name: string, payload: unknown, opts?: SignalOptions): Promise<SignalResult>;
   public abstract cancel(instanceId: string, reason?: string): Promise<void>;
   /** failed → running from the failed step; compensation-failed → compensating from the failed compensation, keeping the failure it undoes. */
   public abstract retry(instanceId: string): Promise<void>;
@@ -185,8 +193,11 @@ export class DefaultWorkflowService extends WorkflowService {
     };
   }
 
-  /** D7: buffered until a wait consumes it; the conditional flip wakes an instance that waits for exactly this name. */
-  public async signal(instanceId: string, name: string, payload: unknown, opts: SignalOptions = {}): Promise<{ accepted: boolean }> {
+  /**
+   * D7: buffered until a wait consumes it; a wait of this name already pending with a permission checks the signer now as
+   * well, and checks it again when it consumes the signal. The conditional flip wakes an instance that waits for exactly this name.
+   */
+  public async signal(instanceId: string, name: string, payload: unknown, opts: SignalOptions = {}): Promise<SignalResult> {
     checkSignal(name, opts);
     const payloadText = jsonText(payload, 'signal payload');
     // an empty principal is no principal: the authorizer sees `undefined` either way
@@ -195,11 +206,16 @@ export class DefaultWorkflowService extends WorkflowService {
     // resolves the Orm and checks the alias; the transaction belongs to the caller's scope
     await workflowDriver();
     const driver = scopedWorkflowDriver();
-    return driver.transaction(async () => {
+    if (await this.signerRefused(driver, instanceId, name, principal)) {
+      // a resend stays harmless when the wait it was stored for is over and a later one of the name refuses its signer
+      const resent = opts.dedupKey !== undefined && (await WorkflowEventModel.where({ InstanceId: instanceId, DedupKey: opts.dedupKey }).onPrimary().first()) !== undefined;
+      return { accepted: false, reason: resent ? 'duplicate' : 'forbidden' };
+    }
+    return driver.transaction(async (): Promise<SignalResult> => {
       const row = await this.lockedInstance(instanceId);
       if (!row) throw new WorkflowNotFound(instanceId);
       this.tenancy().assertWritable(instanceRef(row), 'signal');
-      if (isTerminal(row.Status)) return { accepted: false };
+      if (isTerminal(row.Status)) return { accepted: false, reason: 'ended' };
       try {
         // a savepoint: on Postgres a failed INSERT would abort the whole transaction
         await driver.transaction(() =>
@@ -215,12 +231,13 @@ export class DefaultWorkflowService extends WorkflowService {
           }),
         );
       } catch (err) {
-        if (opts.dedupKey !== undefined && (await WorkflowEventModel.where({ InstanceId: instanceId, DedupKey: opts.dedupKey }).onPrimary().first())) return { accepted: false };
+        // a locking read: the snapshot of the caller's transaction can predate the commit of the signal that holds the key
+        if (opts.dedupKey !== undefined && (await WorkflowEventModel.where({ InstanceId: instanceId, DedupKey: opts.dedupKey }).forShare().first())) return { accepted: false, reason: 'duplicate' };
         throw err;
       }
       const wake = { Status: 'running' as const, WakeAt: null, WaitingFor: null, UpdatedAt: now };
       const r = await WorkflowInstanceModel.update(wake).where({ Id: instanceId, Status: 'waiting', WaitingFor: name });
-      if (r.RowsAffected === 0 && (await this.waitPending(instanceId, name))) await WorkflowInstanceModel.update(wake).where({ Id: instanceId, Status: 'waiting', WaitingFor: '*' });
+      if (r.RowsAffected === 0 && (await this.pendingWaits(instanceId, name)).length > 0) await WorkflowInstanceModel.update(wake).where({ Id: instanceId, Status: 'waiting', WaitingFor: '*' });
       await this.tellAfterCommit(driver, { type: 'instance.signalled', instance: instanceSnapshot(row), signal: name });
       return { accepted: true };
     });
@@ -288,9 +305,38 @@ export class DefaultWorkflowService extends WorkflowService {
   }
 
   /** `'*'` parks wait for several names; only a pending wait of this name may wake one (keys `wait:<name>#n`). */
-  protected async waitPending(instanceId: string, name: string): Promise<boolean> {
-    const row = await WorkflowStepModel.where({ InstanceId: instanceId, Kind: 'wait', Status: 'pending' }).where('Key', '>=', `wait:${name}#`).where('Key', '<', `wait:${name}$`).onPrimary().first();
-    return row !== undefined;
+  protected async pendingWaits(instanceId: string, name: string): Promise<StepMeta[]> {
+    const rows = await WorkflowStepModel.where({ InstanceId: instanceId, Kind: 'wait', Status: 'pending' }).where('Key', '>=', `wait:${name}#`).where('Key', '<', `wait:${name}$`).onPrimary();
+    return rows.map((r) => r.Meta ?? {});
+  }
+
+  /**
+   * Feedback for the signer only: the wait asks again when it consumes the signal, so an authorizer that fails here
+   * decides nothing. Asked before the signal's transaction: under its row lock a slow authorizer would hold back the
+   * heartbeat, and one that awaits another caller's read would never end on SQLite.
+   */
+  protected async signerRefused(driver: OrmDriver, instanceId: string, name: string, principal: string | null): Promise<boolean> {
+    const waits = await this.pendingWaits(instanceId, name);
+    if (waits.length === 0 || waits.some((m) => m.permission === undefined)) return false;
+    const row = await WorkflowInstanceModel.where('Id', instanceId).onPrimary().first();
+    if (!row || isTerminal(row.Status)) return false;
+    this.tenancy().assertWritable(instanceRef(row), 'signal');
+    const ask = async (): Promise<boolean> => {
+      const authorizer = await DI.resolve(SignalAuthorizer);
+      for (const { permission, resource } of waits) {
+        if (permission !== undefined && (await authorizer.authorize(principal ?? undefined, permission, resource, { instanceId, workflow: row.Workflow, event: name })) === true) return false;
+      }
+      return true;
+    };
+    // in the instance's tenant, as the wait asks
+    const asInActivation = (): Promise<boolean> => this.tenancy().aroundActivation(instanceRef(row), ask);
+    try {
+      // a savepoint in the caller's transaction: on Postgres a failed query of the authorizer would abort all of it
+      return await (driver.Transactions.Current === undefined ? asInActivation() : driver.transaction(asInActivation));
+    } catch (err) {
+      this.Log.warn(err instanceof Error ? err : new Error(String(err)), `workflow instance ${instanceId}: the signal authorizer failed for '${name}'; the signal is stored and checked when consumed`);
+      return false;
+    }
   }
 
   /** Locked until the signal commits, so it is ordered against the activation's fenced status write. */

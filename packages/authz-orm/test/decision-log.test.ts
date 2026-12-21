@@ -2,7 +2,7 @@ import * as chai from 'chai';
 import 'mocha';
 
 import { DecisionLog, DecisionLogTap, TRUE, inputsHashOf, resourceKey } from '@spinajs/authz';
-import type { DecisionRecord, HostLog, Principal } from '@spinajs/authz';
+import type { AuthzLog, DecisionRecord, Principal } from '@spinajs/authz';
 import { StaticModel, testHost } from '@spinajs/authz-testing';
 import { renderTemplate } from '@spinajs/log-common';
 import { DI } from '@spinajs/di';
@@ -24,7 +24,7 @@ type Row = Record<string, unknown> & { id: string; at: unknown; allowed: unknown
 const recordingLog = () => {
   const lines: { level: string; message: string }[] = [];
   const at = (level: string) => (fields: unknown, template?: unknown) => void lines.push({ level, message: typeof fields === 'string' ? fields : renderTemplate(template as string, fields as Record<string, unknown>) });
-  const log: HostLog = { error: at('error'), warn: at('warn'), info: at('info'), debug: at('debug') };
+  const log: Pick<AuthzLog, 'error' | 'warn' | 'info' | 'debug'> = { error: at('error'), warn: at('warn'), info: at('info'), debug: at('debug') };
   return { log, lines };
 };
 

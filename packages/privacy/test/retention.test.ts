@@ -115,7 +115,7 @@ class ConcurrentWriter extends QueryMiddleware {
   public async beforeQueryExecution(query: QueryBuilder): Promise<void> {
     const run = concurrent;
     if (!run || query.Model?.name !== run.model || !(run.onRead ? query instanceof SelectQueryBuilder : query instanceof UpdateQueryBuilder || query instanceof DeleteQueryBuilder)) return;
-    if (run.onRead === 'in-transaction' && ![...(await DI.resolve(Orm)).Connections.values()].some((d) => d.CurrentTransaction !== undefined)) return;
+    if (run.onRead === 'in-transaction' && ![...(await DI.resolve(Orm)).Connections.values()].some((d) => d.Transactions.Current !== undefined)) return;
     concurrent = undefined;
     await run.write();
   }
@@ -126,7 +126,7 @@ const locks: (string | undefined)[] = [];
 /** Records the row lock of each read of Subscription inside a transaction. */
 class RowLocks extends QueryMiddleware {
   public async beforeQueryExecution(query: QueryBuilder): Promise<void> {
-    if (query instanceof SelectQueryBuilder && query.Model?.name === 'Subscription' && (await sqlite()).CurrentTransaction !== undefined) locks.push(query.RowLock ?? 'none');
+    if (query instanceof SelectQueryBuilder && query.Model?.name === 'Subscription' && (await sqlite()).Transactions.Current !== undefined) locks.push(query.RowLock ?? 'none');
   }
 }
 

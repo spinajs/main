@@ -62,6 +62,7 @@ const CONFIGURATION_SCHEMA = {
         verify: PASSWORD_MAIL_PURPOSE,
         code: PASSWORD_MAIL_PURPOSE,
         'account-exists': PASSWORD_MAIL_PURPOSE,
+        'email-change': PASSWORD_MAIL_PURPOSE,
       },
     },
     connections: {

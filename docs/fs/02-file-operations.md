@@ -61,9 +61,10 @@ An exclusive refusal arrives differently per provider:
 
 - `fsNative` rejects the `writeStream()` promise with `ResourceDuplicated`. A source stream you passed is not read: drain or destroy it.
 - `fsS3` returns the stream and fails it later with an `'error'` (`ResourceDuplicated`), possibly after `'finish'`.
-- `fsFTP` and `fsOneDrive` reject every `writeStream()` with `MethodNotImplemented`.
+- `fsOneDrive` stages the body in `fs-temp`, uploads it on end and fails the stream later with an `'error'` (`ResourceDuplicated`), after `'finish'`.
+- `fsFTP` rejects every `writeStream()` with `MethodNotImplemented`.
 
-So wait for `'close'` (the data is stored and the middlewares' `after` hooks ran) or `'error'` on the returned stream. Do not wait for `'finish'`, or for `stream/promises` `pipeline()` alone: it resolves on the destination's `'finish'`, before an S3 object is stored.
+So wait for `'close'` (the data is stored and the middlewares' `after` hooks ran) or `'error'` on the returned stream. Do not wait for `'finish'`, or for `stream/promises` `pipeline()` alone: it resolves on the destination's `'finish'`, before an S3 object or a OneDrive file is stored.
 
 ```ts
 const out = await files.writeStream('reports/2026-10.csv', source, { exclusive: true, contentType: 'text/csv' });

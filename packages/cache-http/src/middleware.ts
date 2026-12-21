@@ -44,7 +44,6 @@ const BODY_ARGUMENTS: ReadonlySet<string> = new Set([
   ParameterType.FromJSONFile,
   ParameterType.FromXml,
   ParameterType.RawBody,
-  ParameterType.FromModel,
   'ContentDigestArg',
   'RequestStreamArg',
 ]);

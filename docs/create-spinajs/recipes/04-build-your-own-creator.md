@@ -51,7 +51,7 @@ async function createShopService(argv: string[]): Promise<number> {
   const asker = args.yes || !process.stdin.isTTY || isCi(process.env) ? undefined : readlineAsker();
   let options: CreateOptions;
   try {
-    // Only the api template ships its files; the pnpm default can still be overridden with --pm.
+    // Every service starts from the api template; the pnpm default can still be overridden with --pm.
     options = await resolveOptions({ ...args, template: 'api', pm: args.pm ?? 'pnpm' }, asker, process.env);
   } finally {
     asker?.close();

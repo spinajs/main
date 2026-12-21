@@ -88,7 +88,7 @@ module.exports = {
 | `GET /users`, `POST /users`, `PATCH /users/:uuid/restore`, activate, deactivate, ban, unban | `users:<action>` | `users` | nothing: `403` |
 | `GET /users/roles` | `users:read` | `users` | any `users:read` grant; the answer is about the caller |
 
-`@spinajs/users` ships the roles that hold them: `user` holds `user:read` (fields `Email`, `Login`) and the `user.metadata` permissions with relation `owner`; `admin.users` holds `users:*`, which covers `users:credentials`, and the metadata permissions unconditionally.
+`@spinajs/users` ships the roles that hold them: `user` holds `user:read` (fields `Email`, `Login`) and the `user.metadata` permissions with relation `owner`; `admin.users` holds `users:*`, which covers `users:credentials`, and `user:read`, `user:update` and the metadata permissions unconditionally. It needs `user:read` and `user:update` to act on a holder of `user` or `guest`: an actor must hold every right of the account it acts on (`403 escalation` otherwise).
 
 ## Important behaviour
 

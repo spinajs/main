@@ -7,6 +7,7 @@ import { resetTracing, useInMemorySpans } from '@spinajs/tracing/testing';
 import type { InMemorySpans } from '@spinajs/tracing/testing';
 import {
   NoWorkflowTenancy,
+  SignalAuthorizer,
   Workflow,
   Workflow_2026_11_26_00_00_00,
   WorkflowDefinition,
@@ -19,6 +20,7 @@ import {
   type WorkflowVisibility,
   type WorkflowWriteAction,
 } from '../src/index.js';
+import { TestSignalAuthorizer } from './support/authorizer.js';
 import { engine } from './support/engine.js';
 import { bootTestEnv, disposeTestEnv } from './support/env.js';
 import { instance, seedEvent, seedInstance } from './support/rows.js';
@@ -65,6 +67,14 @@ export class TnWait extends WorkflowDefinition<null, string> {
     seenIn.push(scope.getStore());
     await ctx.waitForEvent('go');
     seenIn.push(scope.getStore());
+    return 'done';
+  }
+}
+
+@Workflow('tn-permitted')
+export class TnPermitted extends WorkflowDefinition<null, string> {
+  public async run(ctx: WorkflowContext<null>): Promise<string> {
+    await ctx.waitForEvent('go', { permission: 'p' });
     return 'done';
   }
 }
@@ -184,6 +194,20 @@ describe('workflow instances and tenants', () => {
 
     expect((await scope.run(ALL, () => service.list({}))).map((v) => v.id)).to.have.members([acme, global]);
     expect((await scope.run(ALL, () => service.get(acme)))?.id).to.eq(acme);
+  });
+
+  it("checks a signer in the instance's tenant, whatever scope signals", async () => {
+    TestSignalAuthorizer.reset();
+    await bootTestEnv({ register: () => DI.register(TestSignalAuthorizer).as(SignalAuthorizer) });
+    service = await DI.resolve(WorkflowService);
+    r1 = await engine();
+    confining = true;
+    const { id } = await scope.run('acme', () => service.start('tn-permitted', null));
+    await r1.tick();
+    TestSignalAuthorizer.decide = () => scope.getStore() === 'acme';
+    expect(await scope.run(ALL, () => service.signal(id, 'go', null))).to.deep.eq({ accepted: true });
+    expect(TestSignalAuthorizer.calls).to.have.length(1);
+    TestSignalAuthorizer.reset();
   });
 
   it('adds the tenant column to instances of the old shape, which run with no tenant', async () => {

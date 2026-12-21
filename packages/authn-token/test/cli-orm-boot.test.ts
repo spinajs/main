@@ -46,7 +46,6 @@ describe('token cli commands boot the Orm', function () {
         dir = fs.mkdtempSync(path.join(os.tmpdir(), 'spinajs-token-cli-'));
         V3DbConfiguration.Filename = path.join(dir, 'token-cli.sqlite');
 
-        DI.setESMModuleSupport();
         uncacheOwn();
         DI.uncache(command);
 

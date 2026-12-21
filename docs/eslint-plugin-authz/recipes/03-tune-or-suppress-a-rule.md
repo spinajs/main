@@ -47,12 +47,12 @@ List it in `guardDecorators`. The built-in names stay; the list adds to them.
 },
 ```
 
-3. **List compiled access-resource models.** Decorators do not survive into `.d.ts` files. A model your app imports from a built package of your monorepo shows no `@AccessResource`, so its queries are not checked until you name the class.
+3. **List the access resources the rule cannot see.** It finds a model by its `@AccessResource` decorator. A model imported from a built package (a `.d.ts`) has lost it, and a model made a resource with `registerAccessResource()` never had one: `Team` and `Group` of `@spinajs/teams`, `JobModel` of `@spinajs/queue` (registered by `@spinajs/authz-queue`). Name such classes, and your own compiled models, in `resources`.
 
 ```js
 {
   files: ['src/**/*.ts'],
-  rules: { '@spinajs/authz/require-accessible': ['error', { resources: ['Invoice', 'Customer'] }] },
+  rules: { '@spinajs/authz/require-accessible': ['error', { resources: ['Team', 'Group', 'JobModel', 'Invoice'] }] },
 },
 ```
 

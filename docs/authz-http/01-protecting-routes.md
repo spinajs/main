@@ -27,7 +27,7 @@ Per request:
 5. It asks the `AuthzDomainResolver` for the domain, with `opts.domain` (default `root`) as the fallback ([Per-request domains](../authz/05-domains.md#per-request-domains)). A domain no live domain bears is a 403 with reason `unknown_domain`.
 6. It writes `req.storage.AuthzHttpRoute = { domain, unfilteredInput? }` for the input field filter, then resolves the `AuthzService` of the domain.
 7. It runs `opts.resource(req)` when set ([Resource extractors](02-resource-extractors.md)). A `null` or `undefined` result is a 400. An unloaded `fromModel` instance is turned into a ref by the domain's `ResourceAdapter`. Without an extractor the resource is the type-level ref of the permission, `{ type: 'invoice' }` for `invoice:read`.
-8. `AccessPolicy.decide()` calls `authz.check({ principal, permission, resource })` for each permission in order and stops at the first allow. A conditional allow on a resource with an id is settled against the loaded row, unless the rule says `conditional: 'action'` ([Conditional allows](#conditional-allows)).
+8. `AccessPolicy.decide()` calls `authz.check({ principal, permission, resource })` for each permission in order and stops at the first allow. A conditional allow on a resource with an id is settled against the loaded row, unless the rule says `conditional: 'action'` ([Conditional allows](#conditional-allows)). On `$global` a conditional allow is refused.
 9. A denial throws `AccessDenied` with the 403 body below; the first denial is reported. An allow from the route's own `@Access` (else the class's) goes to `req.storage.AuthzDecision`.
 10. The route runs when every scope (class and route) has one group that passed. The checks run in `req.storage`'s async store, so they share the per-request decision cache with the action's own `authz()` calls.
 
@@ -239,6 +239,7 @@ A conditional allow is "yes, if the row matches": `allowed: true` with a residua
 | --- | --- | --- |
 | One object (`{ type, id }`, `fromParam`, `fromModel` ...) | The first adapter of the domain that serves the type and has `load()` loads the row, and the permission is checked again with `subject: row`. The route runs with a `TRUE` residual, or answers 403 with the reason of that check. No such adapter, or no row: 403 `unknown_resource`. The row is loaded once, whatever the number of permissions. | The route runs; the residual stays in `req.storage.AuthzDecision`. |
 | Type level (no extractor, `{ type }`) | Nothing is loaded. The route runs; the residual stays in `req.storage.AuthzDecision` for `.accessible()` on the list query. | Same. |
+| `$global` (`typedExtractor(GLOBAL.type, () => GLOBAL)`) | Nothing is loaded, and no list applies a residual to `$global`: 403 `needs_subject`. Only an unconditional allow passes, so a relation grant or a `resource.*` condition held at `$global` does not open a platform route. | The route runs; the residual stays in `req.storage.AuthzDecision`. |
 
 In the `test` and `development` envs, authz-orm's runtime guard flags a primary-key load of an `@AccessResource` model while the route's decision is conditional: no check covered that row ([The runtime guard](../authz-orm/07-runtime-guard.md#single-object-loads)).
 
