@@ -1,4 +1,5 @@
 import { Injectable } from '@spinajs/di';
+import { numberOrNull } from '@spinajs/util';
 import { extractDecoratorPropertyDescriptor, IModelDescriptor, IValueConverterDescriptor, ValueConverter } from '@spinajs/orm';
 
 /**
@@ -8,10 +9,10 @@ import { extractDecoratorPropertyDescriptor, IModelDescriptor, IValueConverterDe
 @Injectable()
 export class Int8Converter extends ValueConverter {
   public toDB(value: unknown): number | null {
-    return value === null || value === undefined ? null : Number(value);
+    return numberOrNull(value);
   }
   public fromDB(value: unknown): number | null {
-    return value === null || value === undefined ? null : Number(value);
+    return numberOrNull(value);
   }
 }
 
@@ -51,6 +52,4 @@ export function jsonColumn(value: unknown): string | null {
   return value === null || value === undefined ? null : JSON.stringify(value);
 }
 
-export function defined<T extends object>(o: T): Partial<T> {
-  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
-}
+export { omitUndefined as defined } from '@spinajs/util';

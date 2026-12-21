@@ -31,7 +31,4 @@ export class ScheduleOverlap extends RunConflict {
   }
 }
 
-/** The crash contract: an error carrying `crash: true` stands for a dead process, after which nothing is written. */
-export function isCrashError(err: unknown): boolean {
-  return typeof err === 'object' && err !== null && (err as { crash?: unknown }).crash === true;
-}
+export { isCrash as isCrashError } from '@spinajs/exceptions';
