@@ -103,12 +103,6 @@ Methods a subclass overrides:
 | `ClockQueryCompiler` | `MsSqlClockQueryCompiler` (`now()`: `SYSDATETIMEOFFSET()`) | the base `ClockQueryCompiler`, which refuses `now()`, `ago()` and `epochMillis()` | [Query dialect](05-query-dialect.md) |
 | `DefaultMigrationService` | `MsSqlMigrationService` (exported; refuses a migration table outside `Options.Schema`). A connection's own `Migration.Service` is not replaced; extend `MsSqlMigrationService` instead of `DefaultMigrationService` to keep the refusal | `DefaultMigrationService` | [Connection and configuration](01-configuration.md) |
 
-Tokens the driver leaves **unregistered**, each a place to add your own:
-
-| Token | Effect while unregistered | Page |
-| --- | --- | --- |
-| `RecursiveQueryCompiler` | nothing: no select resolves it. A recursive query is compiled by `MsSqlSelectQueryCompiler.recursive()` | [Query dialect](05-query-dialect.md#recursive-queries) |
-
 ### A driver for tests: custom implementation
 
 Override the transport to compile T-SQL without a server. `executeOnDb()` returns no rows, and `connect()` does nothing, so `Orm` boots and builders compile with every MSSQL registration in place:

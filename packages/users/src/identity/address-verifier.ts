@@ -16,10 +16,10 @@ export class UserAddressVerifier extends IdentityAddressVerifier {
   @Autoinject(Orm)
   protected Orm: Orm;
 
-  public async markVerified(id: IdentityRef, at: Date): Promise<void> {
+  public async markVerified(id: IdentityRef, at: Date, address?: string): Promise<void> {
     if (id?.type !== 'user' || typeof id.id !== 'string') {
       return;
     }
-    await runAsSystem('address-verifier', () => recordAddressVerifiedAt(id.id, at));
+    await runAsSystem('address-verifier', () => recordAddressVerifiedAt(id.id, at, address));
   }
 }

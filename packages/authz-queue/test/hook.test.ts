@@ -281,14 +281,30 @@ describe('AuthzQueueHook and @Job({ access })', () => {
     expect((err as Error).message).to.equal('access_denied: job SendInvoice needs invoice:send on invoice:7 (no_access)');
   });
 
-  it('does not settle a conditional allow on one row, but accepts one on the type', async () => {
+  it('refuses a conditional allow, on a resource with or without an id', async () => {
     const hook = await built();
-    hook.grants['invoice:send'] = { allowed: true, residual: { op: 'eq' } as unknown as Decision['residual'] };
-    expect(await rejection(hook.aroundHandle(messageOf(SendInvoice, alice), async () => 'sent'))).to.be.instanceOf(JobAccessDenied);
+    const conditional: Partial<Decision> = { allowed: true, residual: { op: 'under', scopes: [{ type: 'org', id: 'org-7' }] }, reason: undefined };
+    hook.grants['invoice:send'] = conditional;
+    hook.grants['report:run'] = conditional;
 
-    hook.grants['report:run'] = { allowed: true, residual: { op: 'eq' } as unknown as Decision['residual'] };
-    expect(await hook.aroundHandle(messageOf(RunReport), async () => 'ran')).to.equal('ran');
+    const refused = async (message: IQueueMessage): Promise<string> => {
+      let ran = false;
+      const err = await rejection(hook.aroundHandle(message, async () => (ran = true)));
+      expect(ran).to.equal(false);
+      expect(err).to.be.instanceOf(JobAccessDenied);
+      expect(isPermanentJobFailure(err)).to.equal(true);
+      return err instanceof Error ? err.message : '';
+    };
+    expect(await refused(messageOf(SendInvoice, alice))).to.equal('access_denied: job SendInvoice needs invoice:send on invoice:7 (conditional)');
+    expect(await refused(messageOf(RunReport))).to.equal('access_denied: job RunReport needs report:run on report (conditional)');
     expect(hook.checked.at(-1)).to.deep.include({ permission: 'report:run', resource: { type: 'report' } });
+  });
+
+  it('a conditional allow does not stop the next permission from passing', async () => {
+    const hook = await built();
+    hook.grants['invoice:send'] = { allowed: true, residual: { op: 'under', scopes: [{ type: 'org', id: 'org-7' }] } };
+    hook.grants['invoice:admin'] = { allowed: true, residual: TRUE };
+    expect(await hook.aroundHandle(messageOf(SendInvoice, alice), async () => 'sent')).to.equal('sent');
   });
 
   it('checks an unattended job, which every check denies', async () => {

@@ -49,7 +49,6 @@ let booted: Promise<Configuration> | undefined;
  */
 export function bootConfiguration(): Promise<Configuration> {
   return (booted ??= (async () => {
-    DI.setESMModuleSupport();
     DI.register(UploadTestConfiguration).as(Configuration);
     for (const b of await DI.resolve<Bootstrapper>(Array.ofType(Bootstrapper))) await b.bootstrap();
     return DI.resolve(Configuration);

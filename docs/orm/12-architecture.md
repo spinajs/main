@@ -71,7 +71,6 @@ Every token is an abstract class with `compile(): ICompilerOutput` (or `ICompile
 | `OnDuplicateQueryCompiler` | the dialect's insert compiler, for an upsert | `ICompilerOutput` |
 | `ColumnQueryCompiler`, `ForeignKeyQueryCompiler` | the dialect's table compilers | `ICompilerOutput` |
 | `AlterColumnQueryCompiler` | the dialect's alter-table compiler | `ICompilerOutput` |
-| `RecursiveQueryCompiler`, `GroupByQueryCompiler` | deprecated (removed in 5.0), registered and resolved by nothing; the `@spinajs/orm-sql` select compiler mixes in `SqlWithRecursiveCompiler` and `SqlGroupByCompiler` directly | `ICompilerOutput` |
 | `JoinQueryCompiler` | declared; nothing in this repository registers or resolves it | |
 
 The per-clause interfaces `IColumnsCompiler`, `IWhereCompiler`, `IHavingCompiler`, `IJoinCompiler`, `ILimitCompiler`, `IGroupByCompiler` and `IRecursiveCompiler` describe the methods a dialect compiler mixes in. `ICompilerOutput.expression` and `bindings` are both nullable.
@@ -192,7 +191,7 @@ The catalog reads `schema().tableInfo()`, `tableIndexes()`, `tableForeignKeys()`
 
 - Registrations are per connection. `driver.Container.register(...)` changes only that connection; a registration in the root container is shadowed by any registration in a driver's child container.
 - Query middlewares are the exception: builders resolve them from the root container, so they apply to every connection.
-- The core resolves only the compilers listed against a builder's `toDB()`. Which sub-compilers run, and whether they are resolved or mixed in, is decided by the dialect's compilers. Replacing `RecursiveQueryCompiler` or `GroupByQueryCompiler` does not change a select compiled by `SqlSelectQueryCompiler`.
+- The core resolves only the compilers listed against a builder's `toDB()`. Which sub-compilers run, and whether they are resolved or mixed in, is decided by the dialect's compilers.
 - `toDB()` compiles without a database round trip and without running query middlewares. Statements created by `afterQueryCreation` are in the output; changes made in `beforeQueryExecution` are not.
 - The select compiler in `@spinajs/orm-sql` compiles populated relations first, then JOIN, then WHERE; both may change table aliases, so the column list is built after them.
 - A `LazyQueryStatement` or a sub-select statement builds a clone of its builder at compile time. Every statement implementation must implement `clone(parent?)` and rebind to `parent`; the abstract classes in `@spinajs/orm` have no `clone()` of their own.

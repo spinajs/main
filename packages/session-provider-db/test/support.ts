@@ -61,7 +61,6 @@ export async function bootStore(session: Record<string, unknown> = {}): Promise<
   await shutdown();
   if (!registered) {
     // The configuration loader reads every @spinajs package's config; without this it tries their CommonJS builds.
-    DI.setESMModuleSupport();
     DI.register(DbSessionTestConfiguration).as(Configuration);
     DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
     for (const b of await DI.resolve(Array.ofType(Bootstrapper))) {

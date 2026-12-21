@@ -37,9 +37,11 @@ model: `ScheduleModel.<method>(): the Orm has not installed the model methods of
 
 ## Permissions
 
-Every route carries one `@Access` of `@spinajs/authz-http`, checked on the type-level resource `scheduler`
-(`SCHEDULER_PERMISSIONS` of `@spinajs/scheduler`). A request without an authenticated principal gets 401, a
-principal without the permission 403.
+Every route carries one `@Access` of `@spinajs/authz-http`, checked at `$global` (`SCHEDULER_PERMISSIONS` of
+`@spinajs/scheduler`): one scheduler serves the whole authz domain, so a role holds these permissions only when it is
+assigned at the global scope. A role held in one org, or a token limited to one, gets 403. A request without an
+authenticated principal gets 401, a principal without the permission 403. A UI that asks `POST /user/access/checks`
+whether to show a scheduler action should ask on `$global`.
 
 | Tier | Permission | Routes |
 |---|---|---|
@@ -59,6 +61,12 @@ authz: {
   },
 }
 ```
+
+and assign it at the global scope, without `-s`: `npx spinajs authz:assign user:<id> scheduler-operator`.
+
+With `@spinajs/tenancy/scheduler` the schedule instances and runs of another tenant than the request's stay out of
+reach. A role held at `tenant:<id>` does not pass these checks, also not for that tenant's own schedules; a role
+assigned at the global scope passes them in every tenant the operator can enter.
 
 Every mutating call records the caller as `triggeredBy`: a user signed in with a session as `kind: 'user'`, a
 user's api token, or an agent token acting for a user, as `kind: 'token'` with that user's id, and a service

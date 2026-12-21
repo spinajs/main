@@ -59,12 +59,13 @@ npx spinajs authz:check-config --explain-role workflow.auditor
 
 - Each route carries one `@Access(...)` with one of the four permission constants (`WORKFLOW_READ`, `WORKFLOW_READ_PAYLOAD`, `WORKFLOW_SIGNAL`, `WORKFLOW_MANAGE`, exported by the package). No sign-in answers 401, a missing permission 403 ([Protecting routes](../../authz-http/01-protecting-routes.md)).
 - The summary routes build their answer with `summaryOf()` and `overviewOf()`. They copy the error fields by name, so a field added to an error later stays hidden. Signal payloads are returned by no route.
-- The checks carry no resource: a permission applies to every workflow. There is no permission per workflow.
+- The checks run at `$global`: a permission applies to every workflow, and a role passes only when it is assigned at the global scope (no `-s`). `workflow:signal` is checked on its type, so per-org approvers keep it in their scoped role. There is no permission per workflow.
+- In a multi-tenant app a role held at `tenant:<id>` does not pass the `$global` checks either. A role assigned at the global scope reaches the instances of every tenant the operator can enter.
 
 ## Variations
 
 - **A backend service starts workflows.** Give a fixed service principal its roles in config with `authz.rbac.serviceRoles`, for example `{ 'service:billing': ['workflow.operator'] }` ([Assigning roles](../../authz-rbac/04-assigning-roles.md)); how the service signs in is in [Principal sources](../../authz-http/04-principal-sources.md).
-- **Hide buttons in the UI.** `POST /user/access/checks` of `@spinajs/authz-http` tells the client which of the four permissions the caller holds ([Client access API](../../authz-http/07-client-access-api.md)).
+- **Hide buttons in the UI.** `POST /user/access/checks` of `@spinajs/authz-http` tells the client which of the four permissions the caller holds; ask on `$global`, and for `workflow:signal` on its type ([Client access API](../../authz-http/07-client-access-api.md)).
 - **Use the permission constants in your own code**, for example in a dashboard controller of your app that reuses the same rule:
 
 ```ts sample
@@ -93,7 +94,7 @@ export class WorkflowHealthController extends BaseController {
 - **`workflow:manage` does not include reading payloads.** An operator who must see the input to decide on a retry needs `workflow:read-payload` too.
 - **`workflow:read-payload` alone opens the payload route.** It does not need `workflow:read`, so a role with only `read-payload` reads full instances by id. Grant it on top of `workflow:read`, as `workflow.auditor` does.
 - **`admin.workflow` cannot be assigned.** Assign `admin`, or a role of your own that `extends` it.
-- **`workflow:signal` is not the last word.** A permissioned wait checks its own permission when it consumes the signal ([Let users answer a waiting workflow over HTTP](02-let-users-answer-a-waiting-workflow.md)).
+- **`workflow:signal` is not the last word.** A permissioned wait checks its own permission when the signal is sent, if it is already pending, and again when it consumes the signal ([Let users answer a waiting workflow over HTTP](02-let-users-answer-a-waiting-workflow.md)).
 
 ## See also
 

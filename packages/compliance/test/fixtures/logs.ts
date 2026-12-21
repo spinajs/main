@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { AuditNotSupported, AuditStore, AuditWriteFailed, trailConfig } from '@spinajs/audit';
-import type { AuditEvent, AuditFilter, AuditVerification, AuditVerifyReport, StoredAuditEvent, TrailConfig } from '@spinajs/audit';
+import type { AuditEvent, AuditFilter, AuditPage, AuditVerification, AuditVerifyReport, StoredAuditEvent, TrailConfig } from '@spinajs/audit';
 import { MemoryAuditReader, MemoryAuditStore } from '@spinajs/audit/testing';
 import { DecisionLogReader } from '@spinajs/authz';
 import type { DecisionLogQuery, DecisionLogSummary, DecisionRecord } from '@spinajs/authz';

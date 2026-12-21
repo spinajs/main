@@ -2,7 +2,9 @@ import type { Condition, DenyReason, FieldSet, Permission, PrincipalType, Resour
 import * as chai from 'chai';
 import 'mocha';
 
-import { AssignmentStore, LinkStore, MembershipStore, RoleStore, RuleStore, SubjectResolver } from '../src/index.js';
+import { GLOBAL } from '@spinajs/authz';
+
+import { AssignmentStore, LinkStore, MembershipStore, MemoryAssignmentStore, RoleStore, RuleStore, SubjectResolver } from '../src/index.js';
 import * as root from '../src/index.js';
 import type { Assignment, AssignmentSubject, GrantDef, ImpliedRole, LadderDef, LinkDef, ResourcePattern, RoleDef, RuleDef, SubjectKey, SubjectSelector } from '../src/index.js';
 import type { AuthzAdmin, AuthzAdminQuery, AuthzCommand, AuthzCommandOf, AuthzTx, Principal, PrincipalRef, ResourceRef } from '@spinajs/authz';
@@ -237,6 +239,7 @@ describe('authz-rbac pinned shapes', () => {
           forSubjects(subjects: readonly AssignmentSubject[], at: Date): Promise<readonly Assignment[]>;
           holders(role: string, scope: ResourceRef, at: Date): Promise<readonly AssignmentSubject[]>;
           byId(id: string): Promise<Assignment | null>;
+          rolesAt(subject: PrincipalRef, scope: ResourceRef, at: Date): Promise<readonly string[]>;
           inTransaction?(): boolean;
           assign?(a: Omit<Assignment, 'id' | 'source'>, actor: PrincipalRef, tx: AuthzTx): Promise<Assignment>;
           revoke?(id: string, actor: PrincipalRef, tx: AuthzTx): Promise<void>;
@@ -391,6 +394,38 @@ describe('authz-rbac admin commands (declared in AuthzCommandMap)', () => {
     // @ts-expect-error model is set by the engine
     const withModel: RuleDef = { ...base, reason: { code: 'x', model: 'rbac' } };
     expect([ok, noCode, badCode, badPriority, withModel]).to.have.length(5);
+  });
+});
+
+describe('AssignmentStore.rolesAt', () => {
+  const me: PrincipalRef = { type: 'user', id: 'u1' };
+  const row = (role: string, scope: ResourceRef, i: number, more: Partial<Assignment> = {}): Assignment => ({ id: `a${i}`, subject: me, role, scope, source: 'test', ...more });
+  const store = new MemoryAssignmentStore([row('admin', GLOBAL, 1), row('admin', GLOBAL, 2), row('editor', { type: 'team', id: 't1' }, 3), row('viewer', { type: 'team', id: 't2' }, 4)]);
+
+  it('lists the roles at exactly the scope, each once', async () => {
+    expect(await store.rolesAt(me, GLOBAL, new Date())).to.deep.eq(['admin']);
+    expect(await store.rolesAt(me, { type: 'team', id: 't1' }, new Date())).to.deep.eq(['editor']);
+    expect(await store.rolesAt(me, { type: 'team', id: 't9' }, new Date())).to.deep.eq([]);
+  });
+
+  it('counts only live rows of the subject itself', async () => {
+    const t1: ResourceRef = { type: 'team', id: 't1' };
+    const other = new MemoryAssignmentStore([
+      row('owner', GLOBAL, 1),
+      row('expired', GLOBAL, 2, { expiresAt: new Date(Date.now() - 60_000) }),
+      row('through-set', t1, 3, { subject: { set: { role: 'member', scope: t1 } } }),
+      row('someone-else', t1, 4, { subject: { type: 'user', id: 'u2' } }),
+    ]);
+    expect(await other.rolesAt(me, GLOBAL, new Date())).to.deep.eq(['owner']);
+    expect(await other.rolesAt(me, t1, new Date())).to.deep.eq([]);
+  });
+
+  it('matches the scope by resource key, as the engine and holders() do: an empty id is not an absent one', async () => {
+    const other = new MemoryAssignmentStore([row('empty-global', { type: '$global', id: '' }, 1), row('type-level', { type: 'team' }, 2), row('empty-team', { type: 'team', id: '' }, 3)]);
+    expect(await other.rolesAt(me, GLOBAL, new Date())).to.deep.eq([]);
+    expect(await other.holders('empty-global', GLOBAL, new Date())).to.deep.eq([]);
+    expect(await other.rolesAt(me, { type: 'team' }, new Date())).to.deep.eq(['type-level']);
+    expect(await other.rolesAt(me, { type: 'team', id: '' }, new Date())).to.deep.eq(['empty-team']);
   });
 });
 

@@ -240,6 +240,9 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
           "401": {
             "description": "The login failed (Retry-After when throttled)",
             "content": {
@@ -409,6 +412,9 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
           "429": {
             "description": "Too many attempts",
             "content": {
@@ -490,6 +496,9 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
           "429": {
             "description": "Too many attempts",
             "content": {
@@ -570,6 +579,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           },
           "429": {
             "description": "Too many attempts",
@@ -1037,6 +1049,9 @@
           "200": {
             "description": "Successful response"
           },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
           "404": {
             "description": "key_not_found",
             "content": {
@@ -1162,6 +1177,9 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
           "401": {
             "description": "The login failed (Retry-After when throttled)",
             "content": {
@@ -1229,6 +1247,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           },
           "401": {
             "description": "The login failed (Retry-After when throttled)",
@@ -1305,6 +1326,9 @@
           },
           "303": {
             "description": "The session ended; continue at the extension's redirect"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           },
           "401": {
             "description": "No session",
@@ -1390,6 +1414,9 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
           "401": {
             "description": "No session, or a wrong, missing or throttled code",
             "content": {
@@ -1467,6 +1494,9 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
           "401": {
             "description": "No session, or a wrong, used or throttled code",
             "content": {
@@ -1537,6 +1567,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           },
           "401": {
             "description": "No session, or a wrong, malformed or throttled code",
@@ -1614,6 +1647,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           }
         },
         "security": [
@@ -1695,6 +1731,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           },
           "401": {
             "description": "No session, or the inline password or code failed (the login failure body)",
@@ -1796,6 +1835,9 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
           "401": {
             "description": "No session, or the inline password or code failed (the login failure body)",
             "content": {
@@ -1891,6 +1933,9 @@
         "responses": {
           "200": {
             "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           },
           "401": {
             "description": "No session, or the inline password or code failed (the login failure body)",
@@ -1998,6 +2043,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           },
           "401": {
             "description": "No session, or the inline password or code failed (the login failure body)",
@@ -2142,6 +2190,9 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
           "401": {
             "description": "The login failed (Retry-After when throttled)",
             "content": {
@@ -2254,6 +2305,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           },
           "429": {
             "description": "Too many attempts",
@@ -2529,6 +2583,9 @@
         "responses": {
           "200": {
             "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           },
           "403": {
             "description": "action_refused (with `code`) when an `authn.passkey.revoke` hook refuses",
@@ -2856,6 +2913,9 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
           "401": {
             "description": "No session, or a wrong, malformed or throttled password",
             "content": {
@@ -3100,6 +3160,9 @@
           "200": {
             "description": "Successful response"
           },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
           "403": {
             "description": "action_refused (with `code`) when an `authn.sessions.revoke` hook refuses",
             "content": {
@@ -3151,6 +3214,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           }
         },
         "security": [],
@@ -3414,6 +3480,9 @@
         "responses": {
           "200": {
             "description": "Successful response"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           },
           "403": {
             "description": "action_refused (with `code`) when an `authn.token.revoke` hook refuses",
