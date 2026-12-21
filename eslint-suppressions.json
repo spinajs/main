@@ -4577,10 +4577,10 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-call": {
-      "count": 2
+      "count": 1
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 8
+      "count": 7
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 3
@@ -4589,40 +4589,12 @@
       "count": 1
     }
   },
-  "packages/intl-orm/src/model.ts": {
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 4
-    }
-  },
   "packages/intl-orm/test/intl-orm.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 6
     },
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 3
-    }
-  },
-  "packages/intl-orm/test/models/Owner.ts": {
-    "@typescript-eslint/no-empty-object-type": {
-      "count": 1
-    }
-  },
-  "packages/intl-orm/test/models/Owner2.ts": {
-    "@typescript-eslint/no-empty-object-type": {
-      "count": 1
-    }
-  },
-  "packages/intl-orm/test/models/Test.ts": {
-    "@typescript-eslint/no-empty-object-type": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-declaration-merging": {
-      "count": 2
-    }
-  },
-  "packages/intl-orm/test/models/Test2.ts": {
-    "@typescript-eslint/no-empty-object-type": {
-      "count": 1
     }
   },
   "packages/intl-orm/test/util.ts": {
@@ -7774,11 +7746,6 @@
   "packages/telemetry/test/support/telemetry-harness.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 3
-    }
-  },
-  "packages/telemetry/test/token-policy.test.ts": {
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
     }
   },
   "packages/templates-csv/src/index.ts": {

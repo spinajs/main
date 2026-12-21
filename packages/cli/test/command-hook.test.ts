@@ -89,7 +89,6 @@ describe('CliCommandHook', function () {
   this.timeout(20000);
 
   beforeEach(() => {
-    DI.setESMModuleSupport();
     seen.length = 0;
   });
 

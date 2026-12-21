@@ -13,7 +13,7 @@
 5. When the model has at least one `@Translate` column, it resolves an [`IntlModelRelation`](03-translation-relation.md) from the builder's container, calls its `execute()` and appends it to the builder's relations. A model without `@Translate` columns gets no `intl_resources` query.
 6. It returns the builder.
 7. When the query runs, the driver compiles it; `IntlModelRelation.compile()` adds an `IntlModelMiddleware` to the builder.
-8. After hydration, `IntlModelMiddleware.afterHydration()` reads `intl_resources` for the hydrated primary keys, the model name and `lang`, assigns each `Value` to its `Column` and calls `setLanguage(lang)` on each model.
+8. After hydration, `IntlModelMiddleware.afterHydration()` reads `intl_resources` for the hydrated primary keys, the model name and `lang`, assigns each `Value` to its `Column` and calls `setLanguage(lang)` on each model marked `@Translatable()`.
 
 ```mermaid
 sequenceDiagram
@@ -75,15 +75,15 @@ The general pattern, with its caveats, is in [Scopes and builder extensions](../
 - On a raw builder, or on the internal `intl_resources` query, `translate()` does nothing and returns the builder, so chaining still works but nothing is translated.
 - Only relations added before `translate()` are visited. Call `populate()` first.
 - The `intl_resources` query matches `ResourceId` with `===` against the first primary key column. A model whose key is not a number gets no values.
-- Every model in the result gets `setLanguage(lang)` when it has that method. A model with `@Translate` columns that does not extend `Translatable` gets its values but no `Language`.
+- Every row of a model marked `@Translatable()` gets `setLanguage(lang)`. A model with `@Translate` columns and no mark gets its values but holds no language, and its `update()` writes them to the base table.
 - A row without a translation keeps its base-table value. There is no fallback language.
 - The `intl_resources` query runs once per translated builder, after the main query; it is not a join.
 - A `clone()` of a translated select is translated too: it carries the translation relation, `translated` and `AllowTranslate`. A second `translate()` on the clone, or the automatic translation, adds nothing, and a clone of a query that opted out with `AllowTranslate = false` stays untranslated. The clone keeps the source's language; to read another language, clone before `translate()`.
 
 ## Best practices
 
-- Prefer `translate()` on the query over [`Translatable.translate()`](01-translatable-models.md) per entity: the query runs one `intl_resources` select for the whole result, the entity method one per entity.
-- Call `translate()` only on queries of models that extend `Translatable`.
+- Prefer `translate()` on the query over [`row.translate()`](01-translatable-models.md) per entity: the query runs one `intl_resources` select for the whole result, the entity method one per entity.
+- Call `translate()` only on queries of models marked `@Translatable()`.
 - Call `translate()` last in the chain, after `where()` and `populate()`, and before `first()` or `await`.
 
 ## Patterns and antipatterns
@@ -101,12 +101,16 @@ const product = await Product.where('Id', 1).translate('en_GB').first();
 ### List products in the shop language
 
 ```ts sample
-import { Connection, Model, Primary } from '@spinajs/orm';
+import { Connection, Model, ModelBase, Primary } from '@spinajs/orm';
 import { Translatable, Translate } from '@spinajs/intl-orm';
+import type { TranslatableRow } from '@spinajs/intl-orm';
 
+export interface Product extends TranslatableRow {}
+
+@Translatable()
 @Connection('default')
 @Model('products')
-export class Product extends Translatable {
+export class Product extends ModelBase<Product> {
   @Primary()
   public Id: number;
 
@@ -126,12 +130,16 @@ export async function activeProducts(lang: string): Promise<Product[]> {
 ### Translate entity by entity
 
 ```ts sample
-import { Connection, Model, Primary } from '@spinajs/orm';
+import { Connection, Model, ModelBase, Primary } from '@spinajs/orm';
 import { Translatable, Translate } from '@spinajs/intl-orm';
+import type { TranslatableRow } from '@spinajs/intl-orm';
 
+export interface Product extends TranslatableRow {}
+
+@Translatable()
 @Connection('default')
 @Model('products')
-export class Product extends Translatable {
+export class Product extends ModelBase<Product> {
   @Primary()
   public Id: number;
 

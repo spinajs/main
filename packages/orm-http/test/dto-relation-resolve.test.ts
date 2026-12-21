@@ -38,7 +38,6 @@ describe('DTO @Relation resolution (orm integration)', function () {
   this.timeout(15000);
 
   before(async () => {
-    DI.setESMModuleSupport();
     DI.register(TestConfiguration).as(Configuration);
     DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
     const bootstrappers = await DI.resolve(Array.ofType(Bootstrapper));

@@ -58,7 +58,7 @@ sequenceDiagram
 | Phase | Method | What it writes |
 | --- | --- | --- |
 | Inserts | `SubjectExecutor.runInserts()` | One `INSERT` per model, in sorted order. Pending foreign keys are read from their targets just before each statement. |
-| Updates | `SubjectExecutor.runUpdates()` | One `UPDATE ... WHERE <pk>` per model with a non-empty diff, primary key columns excluded. A changed column set to `undefined` is written NULL, on SQLite too, and so is a changed column of a kept link's junction row. A model whose only change is a relation-managed foreign key set to `undefined` while its relation holds no target gets no statement and does not count in `Updated`. Deferred self-references are written here. |
+| Updates | `SubjectExecutor.runUpdates()` | One `UPDATE ... WHERE <pk>` per model with a non-empty diff, primary key columns excluded. A changed column set to `undefined` is written NULL, on SQLite too, and so is a changed column of a kept link's junction row. A model whose only change is a relation-managed foreign key set to `undefined` while its relation holds no target gets no statement and does not count in `Updated`. Deferred self-references are written here. A column a hook stores itself ([`heldColumns()`](26-model-hooks.md#columns-a-hook-stores-itself)) stays out of the statement; a row that changed nothing else gets none. |
 | Junctions | `SubjectExecutor.runJunctions()` | Per many-to-many delta: junction `INSERT`s first, then junction `DELETE`s scoped to the owner. |
 | Orphans | `SubjectExecutor.runOrphans()` | `nullify` and `soft-delete` as `UPDATE`s first, then `delete` as `DELETE`s. |
 
@@ -73,7 +73,7 @@ Every inserted or updated model gets `takeSnapshot()` right after its statement,
 | Field | Counts |
 | --- | --- |
 | `Inserted` | Model `INSERT`s. |
-| `Updated` | Model `UPDATE`s, including deferred self-reference updates, plus rows nullified by the `nullify` orphan policy. |
+| `Updated` | Model `UPDATE`s, including deferred self-reference updates, plus rows nullified by the `nullify` orphan policy, plus rows whose only changes are columns a hook [stores itself](26-model-hooks.md#columns-a-hook-stores-itself). |
 | `Deleted` | Rows hard-deleted by the `delete` orphan policy. |
 | `SoftDeleted` | Rows stamped by the `soft-delete` orphan policy, or by `delete` on a `@SoftDelete` model. |
 | `JunctionInserted` | Junction rows inserted. |
@@ -164,7 +164,7 @@ The ORM takes a snapshot when a `SELECT` hydrates a model, after `insert()`, `up
 - **Self-referencing trees insert in one call.** A category and its new parent category insert parent first; when two new rows of one table point at each other, one foreign key is written by a follow-up `UPDATE`. A cycle across two tables throws `OrmCycleException`.
 - **`reload` is last-write-wins, not conflict detection.** A column you edited keeps your value; a column you did not touch adopts the current database value and is not written. Two callers editing the same column still race. A row deleted meanwhile is re-inserted (its snapshot is cleared).
 - **Model inserts are one statement per row.** `chunk` does not batch them, because each generated key is needed by the next statement.
-- **`save()` does not check affected-row counts.** An `UPDATE` that matches no row (deleted by another process) still counts in `Updated`, and `NoRowsAffected` is never thrown. `NoRowsAffected` comes from the `insertModel()` and `deleteModel()` helpers; see [Model API](03-model-api.md).
+- **`save()` does not check affected-row counts.** An `UPDATE` that matches no row (deleted by another process) still counts in `Updated`, except for a row with a changed column that a hook [stores itself](26-model-hooks.md#columns-a-hook-stores-itself), and `NoRowsAffected` is never thrown. `NoRowsAffected` comes from the `insertModel()` and `deleteModel()` helpers; see [Model API](03-model-api.md).
 - **The `UPDATE` payload excludes primary key columns.** Changing a key value on a loaded model is not written by `save()`.
 
 ## Best practices

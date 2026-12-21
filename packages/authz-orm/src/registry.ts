@@ -95,7 +95,6 @@ const registrations = new Map<ModelClass, Registration>();
 const properties = new WeakMap<ModelClass, PropertyMetadata>();
 // entryOf runs for every query builder; any registry write clears it.
 let entries = new WeakMap<ModelClass, ResourceEntry | null>();
-let version = 0;
 
 /** Parents no decorator declares, derived from the class (`@spinajs/tenancy-orm/authz`: the tenant column). */
 export type ParentSource = (model: ModelClass) => readonly ParentEntry[];
@@ -121,9 +120,6 @@ function addDerivedParents(model: ModelClass, parents: ParentEntry[], where: str
     }
   }
 }
-
-/** Changes whenever a class is registered or forgotten. */
-export const registryVersion = (): number => version;
 
 export const nameOf = (c: unknown): string => (typeof c === 'function' && c.name ? c.name : '<anonymous class>');
 
@@ -210,7 +206,6 @@ export function register(model: ModelClass, type: unknown, opts?: unknown): void
   }
   registrations.set(model, next);
   entries = new WeakMap();
-  version++;
 }
 
 function metadataOf(model: ModelClass): PropertyMetadata {
@@ -472,10 +467,6 @@ function buildEntry(model: ModelClass): ResourceEntry | undefined {
   });
 }
 
-export function isRegistered(model: unknown): boolean {
-  return entryOf(model) !== undefined;
-}
-
 /**
  * True exactly where entryOf returns an entry or throws, without building the entry: a query middleware's
  * registration condition, which leaves the refusal of a bad declaration to the middleware, where entryOf raised it before.
@@ -529,12 +520,10 @@ export function hasChildTypes(type: ResourceType): boolean {
 export function unregisterResource(model: ModelClass): void {
   registrations.delete(model);
   entries = new WeakMap();
-  version++;
 }
 
 /** Test seam: forget every registration (decorator metadata stays). */
 export function resetRegistry(): void {
   registrations.clear();
   entries = new WeakMap();
-  version++;
 }

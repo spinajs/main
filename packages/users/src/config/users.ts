@@ -98,6 +98,13 @@ const usersConfig = {
         subject: 'Your email address was changed',
       },
 
+      // sent to the current address
+      emailChangeRequested: {
+        enabled: true,
+        template: './user-email-change-requested-template.pug',
+        subject: 'Email change requested',
+      },
+
       activated: {
         enabled: true,
         template: './user-activated-email-template.pug',
@@ -144,7 +151,8 @@ const usersConfig = {
         },
         'admin.users': {
           assignable: false,
-          grants: ['users:*', 'user.metadata:*'],
+          // user:read and user:update: an actor must hold every right of the account it acts on, and the user role holds both on its own row.
+          grants: ['users:*', 'user:read', 'user:update', 'user.metadata:*'],
         },
         admin: {
           extends: ['admin.users'],

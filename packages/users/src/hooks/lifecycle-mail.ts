@@ -7,7 +7,7 @@ import { sendUserEmail } from '../actions.js';
 import { userModel } from '../model-token.js';
 import { runAsSystem } from '../system.js';
 import type { User } from '../models/User.js';
-import type { UserView, UsersCreateOutput } from '../hooks.js';
+import type { EmailChangeResult, UserView, UsersCreateOutput } from '../hooks.js';
 
 type LifecycleMail = Parameters<typeof sendUserEmail>[1];
 
@@ -25,15 +25,16 @@ const MAILS: ReadonlyMap<string, LifecycleMail> = new Map<string, LifecycleMail>
 /**
  * Sends the lifecycle mail of a users action once it succeeded: `created` (a create with a password; an invited account
  * gets authn-local's invite instead), `activated`, `deactivated`, `banned`, `unbanned`, `deleted`, `passwordExpired`, and
- * `emailChanged` to the old address when an update changed `Email`.
+ * `emailChanged` to the old address when an update changed `Email`, and `emailChangeRequested` to the current address when a
+ * change was asked for.
  * A mail that fails (a template missing from `users.email`, a queue down) is logged and never fails the action.
  *
- * Registered by users. To replace one mail, extend it and override {@link UserLifecycleMailHook.send} or, for `emailChanged`,
- * {@link UserLifecycleMailHook.sendAddressNotice}; to send none, `DI.unregister(UserLifecycleMailHook)` before the application boots.
+ * Registered by users. To replace one mail, extend it and override {@link UserLifecycleMailHook.send} or, for the two address
+ * mails, {@link UserLifecycleMailHook.sendAddressNotice}; to send none, `DI.unregister(UserLifecycleMailHook)` before the application boots.
  */
 @Injectable(ActionHook)
 export class UserLifecycleMailHook extends ActionHook {
-  readonly actions: readonly ActionPattern[] = [...MAILS.keys(), 'users.update'] as ActionPattern[];
+  readonly actions: readonly ActionPattern[] = [...MAILS.keys(), 'users.update', 'users.email.change'] as ActionPattern[];
 
   @Logger('users')
   protected Log: Log;
@@ -44,6 +45,15 @@ export class UserLifecycleMailHook extends ActionHook {
       const after = ctx.output as UserView;
       if (before.Email !== after.Email) {
         await this.mailGuarded(ctx.action, 'emailChanged', after.Uuid, (u) => this.sendAddressNotice(u, 'emailChanged', { OldEmail: before.Email, NewEmail: after.Email }, before.Email));
+      }
+      return;
+    }
+
+    if (ctx.action === 'users.email.change') {
+      const { user } = ctx.input as { user: UserView };
+      const result = ctx.output as EmailChangeResult;
+      if (result.status === 'pending') {
+        await this.mailGuarded(ctx.action, 'emailChangeRequested', user.Uuid, (u) => this.sendAddressNotice(u, 'emailChangeRequested', { NewEmail: result.email }, user.Email));
       }
       return;
     }
@@ -90,8 +100,8 @@ export class UserLifecycleMailHook extends ActionHook {
     await sendUserEmail(u, mail);
   }
 
-  /** Apart from {@link send}, so a subclass that overrides `send(u, mail)` cannot redirect the notice to the new address. */
-  protected async sendAddressNotice(u: User, mail: 'emailChanged', model: Record<string, unknown>, to: string): Promise<void> {
+  /** Apart from {@link send}, so a subclass that overrides `send(u, mail)` cannot redirect a notice to the new address. */
+  protected async sendAddressNotice(u: User, mail: 'emailChanged' | 'emailChangeRequested', model: Record<string, unknown>, to: string): Promise<void> {
     await sendUserEmail(u, mail, () => model, to);
   }
 }

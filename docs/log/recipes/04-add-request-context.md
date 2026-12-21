@@ -99,7 +99,7 @@ A placeholder with no value renders empty, so one layout serves requests and job
 - Ambient fields have the lowest precedence. Fields of the call and logger variables override them.
 - Only scalars (`string`, `number`, `boolean`, `bigint`) reach entries. Objects are dropped, except a `Principal` (rendered as `type:id`) and a tenancy `Tenant` (rendered as the tenant id).
 
-See [Async context and tracing](../12-async-context-and-tracing.md) for the full API. The `traceparent` helpers of `@spinajs/log` (`newTraceContext`, `formatTraceparent`, `parseTraceparent`) are deprecated; use the `@spinajs/tracing` functions above.
+See [Async context and tracing](../12-async-context-and-tracing.md) for the full API.
 
 ## Variations
 

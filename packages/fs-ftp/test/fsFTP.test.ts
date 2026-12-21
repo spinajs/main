@@ -4,7 +4,7 @@ import sinon from 'sinon';
 
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
-import { fs, FsBootsrapper, fsService } from '@spinajs/fs';
+import { fs, FsBootstrapper, fsService } from '@spinajs/fs';
 import '../src/index.js';
 import '@spinajs/templates-pug';
 import { TestConfiguration } from './common.js';
@@ -24,7 +24,7 @@ describe('fs ftp basic tests', function () {
   this.timeout(65000);
 
   before(async () => {
-    const bootstrapper = DI.resolve(FsBootsrapper);
+    const bootstrapper = DI.resolve(FsBootstrapper);
     bootstrapper.bootstrap();
 
     DI.register(TestConfiguration).as(Configuration);

@@ -385,14 +385,6 @@ export class Builder<T = any> implements IBuilder<T> {
     return this.execute().finally(onfinally);
   }
 
-  /** @deprecated since 4.0: use `attachMiddleware()`. */
-  public middleware(middleware: IQueryMiddleware<T>): this;
-  /** @deprecated since 4.0: use `attachMiddleware()`. */
-  public middleware(middleware: IQueryMiddleware): this;
-  public middleware(middleware: IQueryMiddleware): this {
-    return this.attachMiddleware(middleware);
-  }
-
   /** The middlewares attached to this builder, in attach order. */
   public get Middlewares(): readonly IQueryMiddleware[] {
     return this._attachedQueryMiddlewares;

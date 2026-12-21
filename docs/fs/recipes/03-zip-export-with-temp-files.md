@@ -135,7 +135,7 @@ See [Temp file system](../04-temp-file-system.md), [Temp cleanup strategies](../
 - **A temp backend that shares its root with real data.** The sweep deletes every first-level entry older than `maxFileAge` in that root. Give the backend its own `basePath` or bucket.
 - **`cleanup` is off by default.** Set `cleanup: true`, or nothing is ever deleted.
 - **`maxFileAge` shorter than your slowest job** deletes files the job still reads.
-- **A `dstFile` in a missing folder.** `zip()` opens a plain write stream on the destination, which does not create parent directories. `mkdir()` the folder first.
+- **A `dstFile` in a missing folder.** `zip()` opens a plain write stream on the destination, which does not create parent directories, and rejects with `IOFail`. `mkdir()` the folder first.
 - **`asStream()`, `asBase64()` and `asFilePath()` read a local path**, so they need a destination with local paths.
 - **Forgetting `await` on `unlink()`.** It returns a promise; an error in it is lost otherwise.
 

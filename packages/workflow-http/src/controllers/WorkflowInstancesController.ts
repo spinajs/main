@@ -1,5 +1,6 @@
 import { Autoinject } from '@spinajs/di';
 import { Access } from '@spinajs/authz-http';
+import { Forbidden } from '@spinajs/exceptions';
 import { BaseController, BasePath, Body, Get, HTTP_STATUS_CODE, Ok, Param, Post, Query } from '@spinajs/http';
 import { isWorkflowStatus, WorkflowNotFound, WorkflowService } from '@spinajs/workflow';
 
@@ -106,13 +107,13 @@ export class WorkflowInstancesController extends BaseController {
   /**
    * Signal an instance
    * Buffered until a `waitForEvent(name)` consumes it. A wait with a `permission` also checks the caller then.
-   * `accepted: false` when the instance has ended or the `dedupKey` was used.
+   * `accepted: false` with `reason` `ended` or `duplicate`; a signer the waiting step refuses gets 403.
    * @param id Instance id
    * @param name Signal name
    * @response 202 Signal stored or refused
    * @response 400 Invalid name or body
    * @response 401 Unauthorized
-   * @response 403 Forbidden — workflow:signal required, or a restricted credential
+   * @response 403 Forbidden — workflow:signal required, a restricted credential, or a signer the waiting step refuses
    * @response 404 Instance not found
    */
   @Post(':id/signals/:name')
@@ -121,6 +122,7 @@ export class WorkflowInstancesController extends BaseController {
     const dto = body ?? new SignalDto();
     const principal = signalPrincipal(this._actionLocalStorage.getStore()?.Principal);
     const result = await this.Workflows.signal(id, name, dto.payload ?? null, { principal, ...(dto.dedupKey !== undefined ? { dedupKey: dto.dedupKey } : {}) });
+    if (result.reason === 'forbidden') throw new Forbidden('the waiting step does not allow this signer');
     return new Ok(result, { StatusCode: HTTP_STATUS_CODE.ACCEPTED });
   }
 

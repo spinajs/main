@@ -172,9 +172,10 @@ await DI.resolve(SocketServer);
 ```ts sample
 import { createServer, Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { Authenticated } from '@spinajs/authn-http/socket';
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
-import { BaseSocketController, Command, SocketController, SocketHttpHost, SocketServer } from '@spinajs/http-socket';
+import { BaseSocketController, Command, SocketController, SocketHttpHost, SocketPolicy, SocketServer } from '@spinajs/http-socket';
 
 export class StandaloneHost extends SocketHttpHost {
   public readonly Http: Server = createServer();
@@ -187,6 +188,7 @@ export class StandaloneHost extends SocketHttpHost {
 DI.register(StandaloneHost).as(SocketHttpHost);
 
 @SocketController('health')
+@SocketPolicy(Authenticated)
 export class HealthSocket extends BaseSocketController {
   @Command('ping')
   public async ping() {

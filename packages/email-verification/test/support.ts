@@ -40,7 +40,6 @@ export async function boot<T>(type: Class<T>, options: Record<string, unknown> =
   await shutdown();
   if (!registered) {
     // The configuration loader reads every @spinajs package's config; without this it tries their CommonJS builds.
-    DI.setESMModuleSupport();
     DI.register(EmailVerificationTestConfiguration).as(Configuration);
     registered = true;
   }
