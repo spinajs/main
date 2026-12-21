@@ -108,7 +108,37 @@ DI.register(CountingSource).as(ConfigurationSource);
       'config/app.js',
       `import '${lib('log')}';
 if (process.env.FIXTURE_CONFIG_IMPORT) await import(process.env.FIXTURE_CONFIG_IMPORT);
-export default { vendor: { currency: 'PLN' }, system: { cli: { imports: JSON.parse(process.env.FIXTURE_CLI_IMPORTS ?? '[]') } } };
+export default { vendor: { currency: 'PLN' }, system: { dirs: { cli: JSON.parse(process.env.FIXTURE_CLI_DIRS ?? '[]') }, cli: { imports: JSON.parse(process.env.FIXTURE_CLI_IMPORTS ?? '[]') } } };
+`,
+    );
+
+    write('commands/Report.js', `import '../vendor/lib/index.js';\n`);
+    write(
+      'commands/Other.js',
+      `import { CliCommand, Command } from '${lib('cli')}';
+import { Configuration } from '${lib('configuration')}';
+import { DI } from '${lib('di')}';
+export class Other extends CliCommand {
+  async execute() {
+    const { greeting, currency } = DI.get(Configuration).get('vendor');
+    console.log(\`other reads \${greeting} \${currency}\`);
+  }
+}
+Command('other', 'Uses nothing of the package')(Other);
+`,
+    );
+
+    // Registers only from its bootstrapper, and its config file brings a bootstrapper of its own.
+    write('nested/lib/config/nested.js', `import '../../../reader.js';\nexport default { vendor: { greeting: 'nested' } };\n`);
+    write(
+      'nested/lib/index.js',
+      `import { fileURLToPath } from 'node:url';
+import { Bootstrapper, DI } from '${lib('di')}';
+import { registerPackageConfigDir } from '${lib('configuration')}';
+class NestedBootstrapper extends Bootstrapper {
+  bootstrap() { registerPackageConfigDir({ package: '@acme/nested', dir: fileURLToPath(new URL('./config', import.meta.url)) }); }
+}
+DI.register(NestedBootstrapper).as(Bootstrapper);
 `,
     );
 
@@ -175,6 +205,22 @@ process.exit(0);
 
     expect(status, output).to.equal(0);
     expect(lines).to.include('vendor status: hello PLN true');
+    expect(loads(lines), 'one reload').to.equal(2);
+  });
+
+  it('a package that only a command file imports has its dir loaded before the command runs', () => {
+    const { status, output, lines } = spinajs(['other'], { FIXTURE_CLI_DIRS: JSON.stringify([join(dir, 'commands')]) });
+
+    expect(status, output).to.equal(0);
+    expect(lines).to.include('other reads hello PLN');
+    expect(loads(lines), 'one reload').to.equal(2);
+  });
+
+  it('a bootstrapper that a config file of the last reload registers runs', () => {
+    const { status, output, lines } = spinajs(['--version'], imports('./nested/lib/index.js'));
+
+    expect(status, output).to.equal(0);
+    expect(lines).to.include('second pass reads nested');
     expect(loads(lines), 'one reload').to.equal(2);
   });
 

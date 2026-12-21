@@ -19,8 +19,11 @@ async function cli() {
 
     // Config files and the system.cli.imports modules load after the first pass and register bootstrappers too.
     await runPendingBootstrappers(ran);
-    // A package that registers its config dir only from its Bootstrapper.
-    if (pendingPackageConfigDirs().length > 0) await configuration.load();
+    // A package that registers its config dir only from its Bootstrapper; its config files may bring further ones.
+    while (pendingPackageConfigDirs().length > 0) {
+      await configuration.load();
+      await runPendingBootstrappers(ran);
+    }
 
     const log = resolveCliLog();
 

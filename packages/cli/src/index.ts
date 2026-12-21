@@ -3,7 +3,7 @@ import { META_ARGUMENT, META_COMMAND, META_OPTION } from './decorators.js';
 import { CLI_ARGV_PROVIDER } from './tokens.js';
 import { AsyncService, Autoinject, Class, ClassInfo, DI, isToken, Token } from '@spinajs/di';
 import { Log } from '@spinajs/log-common';
-import { Configuration } from '@spinajs/configuration';
+import { Configuration, pendingPackageConfigDirs } from '@spinajs/configuration';
 import { Command, Option, Argument, CommandOptions, InvalidArgumentError } from 'commander';
 import { ListFromFiles, SCAN_GLOB } from '@spinajs/reflection';
 import { createRequire } from 'module';
@@ -113,6 +113,8 @@ export class Cli extends AsyncService {
     await super.resolve();
 
     const listed = await this.Listed;
+    // The listing imported every command file, and one of them may be the first to import a package with a config dir.
+    if (pendingPackageConfigDirs().length > 0) await this.Configuration.load();
     const commands = commandClasses(listed);
     const hooks = await this.commandHooks();
     if (commands.length === 0) {
