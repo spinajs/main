@@ -59,6 +59,7 @@
     "@spinajs/exceptions": "3.0.23",
     "@spinajs/log": "3.0.23",
     "@spinajs/orm": "3.0.23",
+    "@spinajs/util": "3.0.23",
     "luxon": "^3.6.1"
   },
   "devDependencies": {

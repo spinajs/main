@@ -61,6 +61,7 @@
     "@spinajs/exceptions": "3.0.23",
     "@spinajs/http": "3.0.23",
     "@spinajs/teams": "3.0.23",
+    "@spinajs/util": "3.0.23",
     "@spinajs/validation": "3.0.23"
   },
   "devDependencies": {

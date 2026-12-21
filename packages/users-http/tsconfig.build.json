@@ -55,6 +55,9 @@
     },
     {
       "path": "../authz-rbac/tsconfig.build.json"
+    },
+    {
+      "path": "../util/tsconfig.build.json"
     }
   ]
 }

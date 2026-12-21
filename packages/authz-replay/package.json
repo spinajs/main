@@ -89,7 +89,8 @@
     "@spinajs/orm": "3.0.23",
     "@spinajs/orm-history": "3.0.23",
     "@spinajs/replay": "3.0.23",
-    "@spinajs/replay-orm": "3.0.23"
+    "@spinajs/replay-orm": "3.0.23",
+    "@spinajs/util": "3.0.23"
   },
   "devDependencies": {
     "@spinajs/authz-abac": "3.0.23",

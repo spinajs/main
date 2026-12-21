@@ -23,6 +23,7 @@
     { "path": "../queue/tsconfig.json" },
     { "path": "../reflection/tsconfig.json" },
     { "path": "../durable/tsconfig.json" },
-    { "path": "../tracing/tsconfig.json" }
+    { "path": "../tracing/tsconfig.json" },
+    { "path": "../util/tsconfig.json" }
   ]
 }

@@ -64,6 +64,7 @@
     "@spinajs/http": "3.0.23",
     "@spinajs/log": "3.0.23",
     "@spinajs/telemetry-common": "3.0.23",
+    "@spinajs/util": "3.0.23",
     "@spinajs/validation": "3.0.23",
     "lodash": "^4.17.21",
     "prom-client": "^14.2.0"

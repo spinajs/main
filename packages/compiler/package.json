@@ -46,7 +46,9 @@
   "license": "MIT",
   "dependencies": {
     "@spinajs/compiler-api": "3.0.23",
+    "@spinajs/exceptions": "3.0.23",
     "@spinajs/manifest": "3.0.23",
+    "@spinajs/util": "3.0.23",
     "json-schema-to-typescript": "^16.0.0",
     "node-sql-parser": "~5.4.0"
   },

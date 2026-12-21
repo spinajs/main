@@ -62,6 +62,7 @@
     "@spinajs/fs": "3.0.23",
     "@spinajs/intl": "3.0.23",
     "@spinajs/log": "3.0.23",
+    "@spinajs/util": "3.0.23",
     "tempfile": "4.0.0"
   },
   "types": "./lib/index.d.ts",

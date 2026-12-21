@@ -64,7 +64,8 @@
     "@spinajs/http": "3.0.23",
     "@spinajs/log": "3.0.23",
     "@spinajs/log-common": "3.0.23",
-    "@spinajs/principal": "3.0.23"
+    "@spinajs/principal": "3.0.23",
+    "@spinajs/util": "3.0.23"
   },
   "peerDependencies": {
     "@spinajs/cache-orm": "3.0.23",

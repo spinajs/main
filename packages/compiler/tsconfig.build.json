@@ -16,6 +16,12 @@
     },
     {
       "path": "../manifest/tsconfig.build.json"
+    },
+    {
+      "path": "../util/tsconfig.build.json"
+    },
+    {
+      "path": "../exceptions/tsconfig.build.json"
     }
   ]
 }

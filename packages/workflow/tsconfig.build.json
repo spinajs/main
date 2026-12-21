@@ -17,6 +17,7 @@
     { "path": "../queue/tsconfig.build.json" },
     { "path": "../reflection/tsconfig.build.json" },
     { "path": "../durable/tsconfig.build.json" },
-    { "path": "../tracing/tsconfig.build.json" }
+    { "path": "../tracing/tsconfig.build.json" },
+    { "path": "../util/tsconfig.build.json" }
   ]
 }

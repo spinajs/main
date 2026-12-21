@@ -91,7 +91,8 @@
     "@spinajs/exceptions": "3.0.23",
     "@spinajs/log-common": "3.0.23",
     "@spinajs/manifest": "3.0.23",
-    "@spinajs/orm": "3.0.23"
+    "@spinajs/orm": "3.0.23",
+    "@spinajs/util": "3.0.23"
   },
   "peerDependencies": {
     "@spinajs/audit": "3.0.23",

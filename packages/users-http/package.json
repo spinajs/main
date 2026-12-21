@@ -62,6 +62,7 @@
     "@spinajs/orm": "3.0.23",
     "@spinajs/orm-http": "3.0.23",
     "@spinajs/users": "3.0.23",
+    "@spinajs/util": "3.0.23",
     "@spinajs/validation": "3.0.23"
   },
   "devDependencies": {

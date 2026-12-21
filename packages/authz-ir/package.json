@@ -47,7 +47,8 @@
   },
   "homepage": "https://github.com/spinajs/main#readme",
   "dependencies": {
-    "@spinajs/authz": "3.0.23"
+    "@spinajs/authz": "3.0.23",
+    "@spinajs/util": "3.0.23"
   },
   "devDependencies": {
     "ajv": "^8.12.0",

@@ -79,7 +79,8 @@
     "@spinajs/configuration": "3.0.23",
     "@spinajs/di": "3.0.23",
     "@spinajs/exceptions": "3.0.23",
-    "@spinajs/log": "3.0.23"
+    "@spinajs/log": "3.0.23",
+    "@spinajs/util": "3.0.23"
   },
   "peerDependencies": {
     "@spinajs/scheduler": "3.0.23",

@@ -67,6 +67,9 @@
     },
     {
       "path": "../validation/tsconfig.json"
+    },
+    {
+      "path": "../util/tsconfig.json"
     }
   ]
 }
