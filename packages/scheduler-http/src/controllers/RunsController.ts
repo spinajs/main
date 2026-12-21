@@ -5,7 +5,7 @@ import type { RunStatus, RunTrigger } from '@spinajs/scheduler';
 
 import { compact, SchedulerControllerBase } from '../scheduler-controller.js';
 import { SCHEDULER_READ, SCHEDULER_RUN } from '../permissions.js';
-import { PLATFORM } from '../access.js';
+import { REQUEST_SCOPE } from '../access.js';
 import { DEFAULT_PAGE_SIZE, LAST_EVENT_ID_SCHEMA, MAX_PAGE_SIZE, RetryRunDto, RUN_ID_SCHEMA, RUN_STATUSES, RUN_TRIGGERS } from '../dto/requests.js';
 import { streamRunEvents } from '../sse/run-events.js';
 // The controller scan imports this file, and an app may never import the package entry: these register the 409 mapping and the response schema.
@@ -35,7 +35,7 @@ export class RunsController extends SchedulerControllerBase {
    * @response 403 Forbidden — scheduler:read required
    */
   @Get('/')
-  @Access(SCHEDULER_READ, PLATFORM)
+  @Access(SCHEDULER_READ, REQUEST_SCOPE)
   public async list(
     @Query({ type: 'string', minLength: 1 }) schedule?: string,
     @Query({ type: 'string', enum: RUN_STATUSES }) status?: RunStatus,
@@ -61,7 +61,7 @@ export class RunsController extends SchedulerControllerBase {
    * @response 404 Run not found
    */
   @Get(':id')
-  @Access(SCHEDULER_READ, PLATFORM)
+  @Access(SCHEDULER_READ, REQUEST_SCOPE)
   public async show(@Param(RUN_ID_SCHEMA) id: string) {
     return new Ok(await this.Scheduler.getRun(id));
   }
@@ -80,7 +80,7 @@ export class RunsController extends SchedulerControllerBase {
    * @response 409 The run already ended
    */
   @Post(':id/cancel')
-  @Access(SCHEDULER_RUN, PLATFORM)
+  @Access(SCHEDULER_RUN, REQUEST_SCOPE)
   public async cancel(@Param(RUN_ID_SCHEMA) id: string) {
     return new Ok(await this.Scheduler.cancel(id, { triggeredBy: this.triggeredBy() }), { StatusCode: HTTP_STATUS_CODE.ACCEPTED });
   }
@@ -100,7 +100,7 @@ export class RunsController extends SchedulerControllerBase {
    * @response 409 The run is not in a retryable state
    */
   @Post(':id/retry')
-  @Access(SCHEDULER_RUN, PLATFORM)
+  @Access(SCHEDULER_RUN, REQUEST_SCOPE)
   public async retry(@Param(RUN_ID_SCHEMA) id: string, @Body() body: RetryRunDto) {
     const dto = body ?? new RetryRunDto();
     const result = await this.Scheduler.retry(id, {
@@ -131,7 +131,7 @@ export class RunsController extends SchedulerControllerBase {
    * @response 404 Run not found
    */
   @Get(':id/events')
-  @Access(SCHEDULER_READ, PLATFORM)
+  @Access(SCHEDULER_READ, REQUEST_SCOPE)
   public async events(@Param(RUN_ID_SCHEMA) id: string, @Header('last-event-id', LAST_EVENT_ID_SCHEMA) lastEventId?: string) {
     const run = await this.Scheduler.getRun(id);
     const after = parseSseEventId(lastEventId) ?? 0;
