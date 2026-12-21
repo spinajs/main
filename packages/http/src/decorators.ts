@@ -745,17 +745,6 @@ export function Res() {
 }
 
 /**
- * Records a `ParameterType.FromModel` parameter.
- *
- * @deprecated no package registers a `FromModel` handler, so the route answers 500.
- * Use `@FromModel()` or `@AsModel()` from `@spinajs/orm-http`.
- * @param model - model class
- */
-export function Model(model: Constructor<any>) {
-  return Route(Parameter(ParameterType.FromModel, null, { type: model }));
-}
-
-/**
  *
  * Parameter taken from coockie
  *

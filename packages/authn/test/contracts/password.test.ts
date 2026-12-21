@@ -166,6 +166,7 @@ describe('password service contract', () => {
             { name: 'set', modifiers: ['abstract'], optional: false, params: ['id', 'newPassword', 'ctx', 'opts'] },
             { name: 'expire', modifiers: ['abstract'], optional: false, params: ['id', 'opts', 'ctx'] },
             { name: 'requestVerification', modifiers: [], optional: true, params: ['id', 'ctx'] },
+            { name: 'requestAddressChange', modifiers: [], optional: true, params: ['id', 'ctx'] },
             { name: 'redeemVerification', modifiers: [], optional: true, params: ['secret', 'ctx'] },
             { name: 'requestCode', modifiers: [], optional: true, params: ['login', 'ctx'] },
             { name: 'challengeCode', modifiers: [], optional: true, params: ['id', 'ctx'] },

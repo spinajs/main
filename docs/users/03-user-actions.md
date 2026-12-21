@@ -1,6 +1,6 @@
 # User actions
 
-Functions that change account state: create, activate, deactivate, ban, unban, delete, expire a password. Each one runs its [action hooks](04-action-hooks.md), writes the row, ends sessions and tokens where the account may no longer act and emits its [event](06-user-events.md); `UserLifecycleMailHook` then sends its [mail](05-lifecycle-mails.md). Call these instead of writing `User` fields yourself.
+Functions that change account state: create, activate, deactivate, ban, unban, delete, restore, expire a password. Each one runs its [action hooks](04-action-hooks.md), writes the row, ends sessions and tokens where the account may no longer act and emits its [event](06-user-events.md); `UserLifecycleMailHook` then sends its [mail](05-lifecycle-mails.md). Call these instead of writing `User` fields yourself.
 
 Every action that takes `identifier` accepts a numeric id, a UUID, an email, a login, or a `User` instance.
 
@@ -27,7 +27,7 @@ Every action that takes `identifier` accepts a numeric id, a UUID, an email, a l
 
 ### The other actions
 
-Each of these runs its own checks, then its [action hook](04-action-hooks.md) (`users.activate`, `users.deactivate`, `users.ban`, `users.unban`, `users.delete`, `users.password.expire`, `users.update`), then the steps below. A refusal throws `ActionRefused` before any step.
+Each of these runs its own checks, then its [action hook](04-action-hooks.md) (`users.activate`, `users.deactivate`, `users.ban`, `users.unban`, `users.delete`, `users.restore`, `users.password.expire`, `users.update`, `users.email.change`), then the steps below. A refusal throws `ActionRefused` before any step.
 
 | Action | Steps | Event, mail |
 | --- | --- | --- |
@@ -36,11 +36,13 @@ Each of these runs its own checks, then its [action hook](04-action-hooks.md) (`
 | `ban(identifier, reason = 'NO_REASON', duration = 86400, actor = SYSTEM)` | Refuse with `UserIsBanned` when `IsBanned`; write the four `user:ban:*` keys (duration in seconds, both values as a hook left them); revoke sessions and tokens | `UserMetadataChange`, `UserBanned`; mail `banned` |
 | `unban(identifier)` | Refuse with `UserIsBanned` when `user:ban:is_banned` is not set; delete the four `user:ban:*` keys | `UserUnbanned`; mail `unbanned` |
 | `deleteUser(identifier, actor = SYSTEM)` | Soft delete (`destroy()`), revoke sessions and tokens | `UserDeleted`; mail `deleted` |
+| `restoreUser(identifier, actor = SYSTEM)` | Finds the user among the deleted ones too; refuse with `InvalidArgument` when `DeletedAt` is not set; clear `DeletedAt`. `IsActive` stays as it was, and the sessions and tokens the deletion ended stay ended | `UserChanged`, `UserRestored`; mail `restored` |
 | `expirePassword(identifier, actor = SYSTEM)` | `PasswordService.expire(user:<Uuid>, { cause: 'admin', actor })`: stores `'!expired'`, ends authn sessions and, under `authn.local.reset.revokeTokens`, API tokens. The account stays active. | `UserPasswordExpired` (through [`QueueAuthnEventListener`](08-authn-event-sinks.md)); mail `passwordExpired` |
 | `notifyPasswordWillExpire(identifier, expiresAt?)` | Nothing changes | mail `passwordWillExpire` with `ExpiresAt` in the model |
-| `updateUser(user, data?)` | `updateModel(user, data)`; a `Login` or `Email` a hook changed must be free | `UserChanged` |
+| `updateUser(user, data?)` | `updateModel(user, data)`; a `Login` or `Email` a hook changed must be free. A new `Email` first voids the verify, reset and invite links and the email code mailed to the old address, and clears `EmailVerifiedAt` unless `data` sets it | `UserChanged`; mail `emailChanged` to the old address when `Email` changed |
+| `requestEmailChange(identifier, email, actor = SYSTEM)` | Keeps `email` in `user:email:pending` and calls `PasswordService.requestAddressChange()`, which mails a link there. `Email` changes when the link is redeemed. Answers `{ status: 'pending', email }` or `{ status: 'throttled', retryAfterSeconds }` | mail `emailChangeRequested` to the current address |
 
-`actor` of `deactivate`, `ban` and `deleteUser` is who runs the action, and its hooks see it as an `ActorView`. users-http's admin routes pass the caller, so its `AccountDisableHook` applies the account guard. The CLI, and any caller that names no actor, runs as SYSTEM, which that hook does not judge.
+`actor` of `deactivate`, `ban`, `deleteUser` and `restoreUser` is who runs the action, and its hooks see it as an `ActorView`. users-http's admin routes pass the caller, so its `AccountDisableHook` applies the account guard. The CLI, and any caller that names no actor, runs as SYSTEM, which that hook does not judge.
 
 `revokeUserSessions(user)` calls `SessionIssuer.revokeAll(user:<Uuid>, { includeImpersonations: true })` and `revokeUserTokens(user)` calls `TokenService.revokeAllFor(user:<Uuid>, ...)`, each only when the service is registered. Both accept a `User` or a numeric id (soft-deleted rows included) and let errors propagate.
 
@@ -49,11 +51,16 @@ Each of these runs its own checks, then its [action hook](04-action-hooks.md) (`
 | Function | Meaning |
 | --- | --- |
 | `getUser(identifier)` | The user through `userModel()`, `Metadata` populated; a `User` instance is returned as is. Rejects when not found. |
-| `getUserUnsafe(identifier)` | Same through `UserBase`: reads any row, no authz scoping. |
+| `loadUserAsSystem(uuid, reason, opts?)` | The user `uuid` through `userModel()`, read as SYSTEM with `reason`, so a scoped model cannot hide the row; `undefined` when there is none, also for a text that is no uuid. `Metadata` populated unless `opts.metadata` is `false`; soft-deleted users only with `opts.withDeleted`. It checks nothing about the caller. |
+| `runAsSystem(reason, fn)` | Runs `fn` as SYSTEM in the root authz domain: `AuthzService.runAs(SYSTEM, reason, fn)`. |
+| `userRef(uuid)` | The authz subject of the user `uuid`: `{ type: 'user', id: uuid }`. Always the Uuid, never the numeric `Id`. |
+| `isUserUuid(id)` | Whether `id` is exactly a v4 uuid in lower case, not trimmed: an id `loadUserAsSystem()` can match. |
 | `getUsersByRole(roles)` | Users holding any of the roles as a live GLOBAL assignment (`AssignmentStore.holders`); subject sets not expanded, soft-deleted users excluded. Throws `AuthzConfigError` when no `AssignmentStore` is registered. |
+| `globalRoleHoldersQuery(driver, roles)` | A subquery of the uuids of the users holding any of the roles as a live GLOBAL assignment, for `whereIn('Uuid', ...)` or `whereNotIn('Uuid', ...)` inside a query. On a query of the user model use the scopes `whereGlobalRole()` and `whereNotGlobalRole()`, which build it for you. It reads `authz_assignment` on `driver`, so assignments kept on another connection are missed; `getUsersByRole()` asks the store instead. |
 | `setUserMeta(user, key, value)` / `setUserMeta(user, [{ key, value }])` | Runs `users.metadata.set`, writes metadata, refuses reserved keys and globs (also those a hook adds), emits `UserMetadataChange`. `Metadata` must be populated. |
 | `getUserMeta(user, key)` | The value; throws `MetadataNotPopulated` or `MetadataNotFound`. |
-| `sendUserEmail(user, template, model?)` | Queues a lifecycle mail; see [Lifecycle mails](05-lifecycle-mails.md). |
+| `sendUserEmail(user, template, model?, to?)` | Queues a lifecycle mail to the user's `Email`, or to `to`; see [Lifecycle mails](05-lifecycle-mails.md). |
+| `voidMailedSecrets(user)` | Makes every link and code mailed to the account (verify, reset, invite, email code) useless. `updateUser()` calls it when `Email` changes; call it after the write when your code puts an `Email` back without `updateUser()`. |
 | `userView(user)` | The user's columns as plain data, the password hash left out, Luxon dates as `Date`s: what hooks get. |
 | `actorView(principal)` | The principal's `type`, `id`, `authenticated`, `source` and `attributes`, without its `identity`: the `actor` hooks get. |
 | `roleList(role?)` | One name or a list, trimmed, blanks dropped, de-duplicated, order kept. |
@@ -62,7 +69,7 @@ Each of these runs its own checks, then its [action hook](04-action-hooks.md) (`
 | `assertUserUnique(login?, email?, exceptUserId?)` | Throws `UserAlreadyExists` with `data.fields` (`['Login']`, `['Email']` or both) when another account, soft-deleted ones included, holds the value in any case or width variant. Also refuses reserved logins. |
 | `assertLoginNotReserved(login)` | Throws `InvalidArgument` on field `login` for a `__name__` login. |
 
-Function-pipeline forms return a thunk or a chain step: `_user`, `_user_unsafe`, `_get_user` (no metadata), `_get_users_by_role`, `_set_user_meta`, `_get_user_meta`, `_user_email`, `_user_ev(EventClass, ...args)`, `_user_update`.
+Function-pipeline forms return a thunk or a chain step: `_user`, `_get_users_by_role`, `_set_user_meta`, `_get_user_meta`, `_user_email`, `_user_ev(EventClass, ...args)`, `_user_update`.
 
 ### Types
 
@@ -140,6 +147,12 @@ export async function suspendForFraudReview(identifier: string, caseId: string):
 - A revocation failure in `ban`, `deactivate` or `deleteUser` throws **after** the state change is stored. Call `revokeUserSessions` and `revokeUserTokens` again to finish.
 - `activate()` on an already active account only drops `user:invite:pending`: no event, no mail.
 - `ban()` refuses a banned user only while the ban runs; an expired ban can be replaced. `unban()` refuses when the flag is absent, even if an old ban expired.
+- `updateUser()` with a new `Email` leaves the account with an unproven address: `EmailVerifiedAt` is `null`, also when you assigned `user.Email` before the call. Set `EmailVerifiedAt` in the same `data` only when you know the owner proved the new address. Otherwise call `PasswordService.requestVerification()` to have it proven; `PATCH /users/:uuid` of users-http does that for you.
+- Change `Email` only with `updateUser()`. An `Email` you assign on the model and write through another action, for example `activate(user)`, or with `user.update()` skips all of this: the old links stay open, the verified mark stays and the old address is not told.
+- `requestEmailChange()` answers `pending` for an address another account holds too. No link goes out, and the holder gets authn-local's `account-exists` mail. Do not tell the caller more than "we mailed a link if the address can be used".
+- `requestEmailChange()` throws `InvalidArgument` for the current address and for a string that is no address, and `InvalidOption` when the registered `PasswordService` has no `requestAddressChange`. A throttled request keeps the address that was pending before.
+- A pending change ends when the password is set or reset, when an administrator expires it, and on `ban()`, `deactivate()`, `deleteUser()` or a direct change of `Email`. Its link then answers as an expired one.
+- After you fix the address of an invited account, call `PasswordService.invite()` again: the link mailed to the old address is void.
 - `deleteUser()` is a soft delete. The login and email stay taken: `assertUserUnique()` counts soft-deleted rows.
 - `revokeUserTokens()` names the ambient principal as the audit actor; an unattended or anonymous caller is named as nobody.
 

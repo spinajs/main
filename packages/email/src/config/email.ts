@@ -52,6 +52,7 @@ const email = {
       verify: { subject: 'Confirm your email address', template: { file: 'authn/verify.mjml', fs: 'email-builtin-templates' } },
       code: { subject: 'Your sign-in code', template: { file: 'authn/code.mjml', fs: 'email-builtin-templates' } },
       'account-exists': { subject: 'You already have an account', template: { file: 'authn/account-exists.mjml', fs: 'email-builtin-templates' } },
+      'email-change': { subject: 'Confirm your new email address', template: { file: 'authn/email-change.mjml', fs: 'email-builtin-templates' } },
     },
   },
   fs: {

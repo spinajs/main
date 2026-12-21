@@ -34,7 +34,6 @@ describe('configuration fp', () => {
 
   beforeEach(async () => {
     DI.clearCache();
-    DI.setESMModuleSupport();
     cfg = await DI.resolve(Configuration);
   });
 

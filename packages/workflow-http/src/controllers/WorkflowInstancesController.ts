@@ -1,9 +1,11 @@
 import { Autoinject } from '@spinajs/di';
 import { Access } from '@spinajs/authz-http';
+import { Forbidden } from '@spinajs/exceptions';
 import { BaseController, BasePath, Body, Get, HTTP_STATUS_CODE, Ok, Param, Post, Query } from '@spinajs/http';
 import { isWorkflowStatus, WorkflowNotFound, WorkflowService } from '@spinajs/workflow';
 
 import { CancelDto, DEFAULT_PAGE_SIZE, INSTANCE_ID_SCHEMA, MAX_PAGE_SIZE, SIGNAL_NAME_SCHEMA, SignalDto, StartWorkflowDto, STATUS_LIST_SCHEMA, WORKFLOW_NAME_SCHEMA } from '../dto.js';
+import { PLATFORM } from '../access.js';
 import { WORKFLOW_MANAGE, WORKFLOW_READ, WORKFLOW_READ_PAYLOAD, WORKFLOW_SIGNAL } from '../permissions.js';
 import { signalPrincipal } from '../principal.js';
 import { overviewOf, summaryOf, type WorkflowInstanceSummary } from '../views.js';
@@ -37,7 +39,7 @@ export class WorkflowInstancesController extends BaseController {
    * @response 403 Forbidden — workflow:read required
    */
   @Get('/')
-  @Access(WORKFLOW_READ)
+  @Access(WORKFLOW_READ, PLATFORM)
   public async list(
     @Query(WORKFLOW_NAME_SCHEMA) workflow?: string,
     @Query(STATUS_LIST_SCHEMA) status?: string,
@@ -64,7 +66,7 @@ export class WorkflowInstancesController extends BaseController {
    * @response 404 Instance not found
    */
   @Get(':id')
-  @Access(WORKFLOW_READ)
+  @Access(WORKFLOW_READ, PLATFORM)
   public async show(@Param(INSTANCE_ID_SCHEMA) id: string) {
     const detail = await this.Workflows.details(id);
     if (!detail) throw new WorkflowNotFound(id);
@@ -80,7 +82,7 @@ export class WorkflowInstancesController extends BaseController {
    * @response 404 Instance not found
    */
   @Get(':id/payload')
-  @Access(WORKFLOW_READ_PAYLOAD)
+  @Access(WORKFLOW_READ_PAYLOAD, PLATFORM)
   public async payload(@Param(INSTANCE_ID_SCHEMA) id: string) {
     const detail = await this.Workflows.details(id);
     if (!detail) throw new WorkflowNotFound(id);
@@ -97,7 +99,7 @@ export class WorkflowInstancesController extends BaseController {
    * @response 409 The id belongs to another workflow
    */
   @Post('/')
-  @Access(WORKFLOW_MANAGE)
+  @Access(WORKFLOW_MANAGE, PLATFORM)
   public async start(@Body({ required: true }) body: StartWorkflowDto) {
     const started = await this.Workflows.start(body.workflow, body.input ?? null, { ...(body.id !== undefined ? { id: body.id } : {}), ...(body.version !== undefined ? { version: body.version } : {}) });
     return new Ok(started, { StatusCode: started.created ? HTTP_STATUS_CODE.CREATED : HTTP_STATUS_CODE.OK });
@@ -106,21 +108,23 @@ export class WorkflowInstancesController extends BaseController {
   /**
    * Signal an instance
    * Buffered until a `waitForEvent(name)` consumes it. A wait with a `permission` also checks the caller then.
-   * `accepted: false` when the instance has ended or the `dedupKey` was used.
+   * `accepted: false` with `reason` `ended` or `duplicate`; a signer the waiting step refuses gets 403.
    * @param id Instance id
    * @param name Signal name
    * @response 202 Signal stored or refused
    * @response 400 Invalid name or body
    * @response 401 Unauthorized
-   * @response 403 Forbidden — workflow:signal required, or a restricted credential
+   * @response 403 Forbidden — workflow:signal required, a restricted credential, or a signer the waiting step refuses
    * @response 404 Instance not found
    */
   @Post(':id/signals/:name')
+  // Type-level on purpose: approvers hold workflow:signal in their org, and a permissioned wait checks the signer itself.
   @Access(WORKFLOW_SIGNAL)
   public async signal(@Param(INSTANCE_ID_SCHEMA) id: string, @Param(SIGNAL_NAME_SCHEMA) name: string, @Body() body?: SignalDto) {
     const dto = body ?? new SignalDto();
     const principal = signalPrincipal(this._actionLocalStorage.getStore()?.Principal);
     const result = await this.Workflows.signal(id, name, dto.payload ?? null, { principal, ...(dto.dedupKey !== undefined ? { dedupKey: dto.dedupKey } : {}) });
+    if (result.reason === 'forbidden') throw new Forbidden('the waiting step does not allow this signer');
     return new Ok(result, { StatusCode: HTTP_STATUS_CODE.ACCEPTED });
   }
 
@@ -134,7 +138,7 @@ export class WorkflowInstancesController extends BaseController {
    * @response 404 Instance not found
    */
   @Post(':id/cancel')
-  @Access(WORKFLOW_MANAGE)
+  @Access(WORKFLOW_MANAGE, PLATFORM)
   public async cancel(@Param(INSTANCE_ID_SCHEMA) id: string, @Body() body?: CancelDto) {
     await this.Workflows.cancel(id, body?.reason);
     return new Ok(await this.summary(id), { StatusCode: HTTP_STATUS_CODE.ACCEPTED });
@@ -151,7 +155,7 @@ export class WorkflowInstancesController extends BaseController {
    * @response 409 The instance is not failed, or passed its deadline
    */
   @Post(':id/retry')
-  @Access(WORKFLOW_MANAGE)
+  @Access(WORKFLOW_MANAGE, PLATFORM)
   public async retry(@Param(INSTANCE_ID_SCHEMA) id: string) {
     await this.Workflows.retry(id);
     return new Ok(await this.summary(id), { StatusCode: HTTP_STATUS_CODE.ACCEPTED });

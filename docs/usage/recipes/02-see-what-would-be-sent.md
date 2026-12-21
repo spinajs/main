@@ -23,7 +23,7 @@ SPINAJS_USAGE_DEBUG=1 APP_ENV=prod node lib/index.js
 
 2. Read stderr.
    - **Nothing from usage:** a switch turned the ping off. Nothing was sent and nothing was written.
-   - **A JSON line:** the ping is on. That line is the full request body, and it was not sent. On the first run on this machine the one-line notice comes before it.
+   - **A JSON line:** the ping is on. That line is the full request body, and it was not sent. Until a run without debug has shown the notice on this machine, the one-line notice comes before it.
 
 ```text
 Spinajs collects anonymous usage data (project hash, @spinajs package versions, Node version). Disable: SPINAJS_USAGE_DISABLED=1. Details: https://github.com/spinajs/main/tree/master/docs/usage
@@ -124,7 +124,7 @@ See [What is sent](../README.md#what-is-sent) and [Seeing what would be sent](..
 
 ## Pitfalls
 
-- **A debug run records the notice.** When the ping is on, the first debug run prints the notice and stores `noticeShown` in `usage.json`, creating `machineId` and `pathSalt` if they are missing. Later runs without debug send without printing it again.
+- **A debug run does not count as showing the notice.** It prints the notice while no real run has shown it, and stores only `machineId` and `pathSalt` (created if missing) in `usage.json`. The first run without debug prints the notice again, records it, and sends.
 - **A debug run under CI or a test runner prints nothing.** Those environments disable the ping before the debug switch is read. Run the check with the environment of the target machine.
 - **The `distinct_id` of a public repository is not secret.** Anyone who knows the remote URL can compute it with the snippet above and match it.
 

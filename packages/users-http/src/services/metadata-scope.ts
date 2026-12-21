@@ -1,9 +1,9 @@
-import { AuthzService, SYSTEM } from '@spinajs/authz';
+import { AuthzService } from '@spinajs/authz';
 import type { Decision, Permission, Principal } from '@spinajs/authz';
 import { DI } from '@spinajs/di';
 import { Forbidden, ResourceNotFound } from '@spinajs/exceptions';
 import type { Request } from '@spinajs/http';
-import { userModel } from '@spinajs/users';
+import { loadUserAsSystem } from '@spinajs/users';
 import type { User } from '@spinajs/users';
 
 /** One user's metadata as a request reaches it. */
@@ -67,9 +67,7 @@ export async function addressedMetadata(req: Request, uuid: string): Promise<Met
     throw new Forbidden(`${decision.permission} on another user's metadata needs an unconditional grant`);
   }
 
-  const authz = (await DI.resolve(AuthzService)) as AuthzService;
-  // As SYSTEM: the application's user model may be scoped, and the addressed user is looked up for an allowed caller.
-  const user = (await authz.runAs(SYSTEM, 'user-metadata-owner', () => userModel().query().where('Uuid', uuid).first())) as User | undefined;
+  const user = await loadUserAsSystem(uuid, 'user-metadata-owner', { metadata: false });
   if (!user || user.DeletedAt) {
     throw new ResourceNotFound('User not found');
   }

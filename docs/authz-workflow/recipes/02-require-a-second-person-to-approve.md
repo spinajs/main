@@ -77,7 +77,7 @@ export async function requestPayout(payoutId: string, amount: number): Promise<s
 
 ## How it works
 
-- The wait checks `payout:approve` when it consumes a signal ([recipe 1](01-let-only-a-role-approve-a-step.md#how-it-works)). A signer without the permission is marked `rejected` and never reaches the workflow code.
+- The wait checks `payout:approve` when it consumes a signal ([recipe 1](01-let-only-a-role-approve-a-step.md#how-it-works)). The signal of a signer without the permission is refused or marked `rejected`, and never reaches the workflow code.
 - A signer with the permission is consumed and returned with its `principal`. The comparison with `requestedBy` runs in the workflow, so the requester's own approval is consumed and ignored.
 - Every `waitForEvent('decision')` in the loop gets its own journal key (`wait:decision#1`, `#2`, ...), so a replay hands each round the signal it consumed the first time ([Journal keys](../../workflow/01-steps-and-replay.md#journal-keys-and-fan-outs)).
 - `ctx.now()` returns the same value on every replay, so the deadline does not move when the instance wakes up again.
@@ -114,7 +114,7 @@ export async function twoApprovals(ctx: WorkflowContext<{ id: string; requestedB
 - **Never take `requestedBy` from the request body.** A caller of `POST /workflow/instances` sends any input it likes, so it could name someone else as the requester. Set it on the server from the signed-in principal, as `requestPayout` does.
 - **Compare stamps, not user ids.** `decision.principal` is a `type:id` key such as `user:42`. Build the requester's value with `signalPrincipal()` (or `principalKey()` from `@spinajs/principal`) so both sides have the same form.
 - **The four-eyes rule is not an authz rule.** `authz().can(requester, 'payout:approve', ...)` still says yes for a requester who holds the role. Hide the approve button in the UI by comparing with the requester too.
-- **A conditional grant cannot express "not the requester" here.** The authorizer rejects any conditional allow on a resource with an `id`, because no row is loaded.
+- **A conditional grant cannot express "not the requester" here.** The authorizer rejects every conditional allow, because no row is loaded.
 
 ## See also
 

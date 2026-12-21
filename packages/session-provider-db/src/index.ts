@@ -1,4 +1,4 @@
-import { SessionProvider, UserSession, encodeSessionData, decodeSessionData } from '@spinajs/authn-session';
+import { SessionProvider, UserSession, belongsTo, encodeSessionData, decodeSessionData, refFromKey } from '@spinajs/authn-session';
 import type { ISession } from '@spinajs/authn-session';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { Injectable } from '@spinajs/di';
@@ -10,17 +10,13 @@ import type { ISelectQueryBuilder, IUpdateResult, WhereFunction } from '@spinajs
 import { Config } from '@spinajs/configuration';
 import '@spinajs/authn-session/register-schema';
 import { DateTime } from 'luxon';
-import { refKey, refOf, sessionDataFromColumn } from './session-row.js';
+import { refKey, sessionDataFromColumn } from './session-row.js';
 
 export * from './models/DbSession.js';
 export * from './migrations/UserSessionDBSqlMigration_2022_06_28_01_20_00.js';
 export * from './migrations/UserSessionExpirationIndex_2026_10_21_00_00_00.js';
 export * from './migrations/UserSessionExternalKey_2026_10_21_00_01_00.js';
 export * from './migrations/UserSessionTenant_2026_12_04_00_00_00.js';
-
-const sameRef = (a: IdentityRef | undefined, b: IdentityRef) => !!a && a.type === b.type && a.id === b.id;
-
-const belongsTo = (s: ISession, subject: IdentityRef, includeImpersonations?: boolean) => sameRef(s.Subject, subject) || (includeImpersonations === true && sameRef(s.Impersonator, subject));
 
 /** JSON.parse's SyntaxError and the Map reader's TypeError quote the stored Data; decodeSessionData's InvalidArgument names only a type. */
 function withoutStoredText(err: unknown, message: string): unknown {
@@ -43,7 +39,7 @@ function withExpirationSet(query: ISelectQueryBuilder<DbSession[]>): ISelectQuer
 function unreadableRevocationColumn(row: DbSession): 'Impersonator' | 'ExternalKey' | 'Tenant' | undefined {
   const external: unknown = row.ExternalKey;
   const tenant: unknown = row.Tenant;
-  if (row.ImpersonatorId != null && !refOf(row.ImpersonatorId)?.id) {
+  if (row.ImpersonatorId != null && !refFromKey(row.ImpersonatorId)?.id) {
     return 'Impersonator';
   }
   if (external != null && typeof external !== 'string') {
@@ -309,7 +305,7 @@ export class DbSessionStore extends SessionProvider {
    * revokeAll throw.
    */
   protected toSession(row: DbSession, lenient = false): ISession | null {
-    const subject = refOf(row.Subject);
+    const subject = refFromKey(row.Subject);
     if (!subject?.id) {
       return null;
     }
@@ -328,7 +324,7 @@ export class DbSessionStore extends SessionProvider {
     return new UserSession({
       SessionId: row.SessionId,
       Subject: subject,
-      Impersonator: refOf(row.ImpersonatorId),
+      Impersonator: refFromKey(row.ImpersonatorId),
       State: row.State === 'active' ? 'active' : 'pending',
       Creation: row.CreatedAt,
       Expiration: this.expirationOf(row),

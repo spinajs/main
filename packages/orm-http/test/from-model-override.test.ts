@@ -82,7 +82,6 @@ describe('from-model-override: FromDbModel model override (@FromModel({ model })
   this.timeout(15000);
 
   before(async () => {
-    DI.setESMModuleSupport();
     DI.register(FromModelOverrideTestConfiguration).as(Configuration);
     DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
 

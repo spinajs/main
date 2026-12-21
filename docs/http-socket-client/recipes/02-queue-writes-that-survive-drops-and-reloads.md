@@ -10,7 +10,7 @@ A plain command that was sent when the connection dropped has an unknown outcome
 
 ## What you need
 
-- Packages: `@spinajs/http-socket-client` (`/browser` for `IndexedDbOutboxStore`, `/node` for `FileOutboxStore`), and `@spinajs/http-socket` on the server.
+- Packages: `@spinajs/http-socket-client` (`/browser` for `IndexedDbOutboxStore`, `/node` for `FileOutboxStore`), and `@spinajs/http-socket` with `@spinajs/authn-http` on the server.
 - A `clientId` your app stores once per install. Any `outbox` option requires one.
 - A connected client: see [Connect with a token and recover from stops](01-connect-with-a-token-and-recover-from-stops.md).
 
@@ -19,7 +19,8 @@ A plain command that was sent when the connection dropped has an unknown outcome
 1. On the server, declare the command `idempotent`. With `ordered: 'client'`, a command also waits in the server's queue behind its predecessor from the same client.
 
 ```ts sample
-import { BaseSocketController, Command, Payload, SocketController } from '@spinajs/http-socket';
+import { Authenticated } from '@spinajs/authn-http/socket';
+import { BaseSocketController, Command, Payload, SocketController, SocketPolicy } from '@spinajs/http-socket';
 
 interface TaskChange {
   id: string;
@@ -28,6 +29,7 @@ interface TaskChange {
 }
 
 @SocketController('tasks')
+@SocketPolicy(Authenticated)
 export class TasksSocket extends BaseSocketController {
   protected tasks = new Map<string, TaskChange>();
 
