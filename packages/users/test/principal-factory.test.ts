@@ -167,6 +167,10 @@ describe('UserPrincipalFactory', function () {
       await expect((await factory()).principalOf({ type: 'user', id: '2b9a51f4-8a52-4a33-9a2e-2d2f0c6f6a11' }, sessionFacts, {})).to.be.rejectedWith(ResourceNotFound);
     });
 
+    it('refuses an id that is not a uuid as an unknown user', async () => {
+      await expect((await factory()).principalOf({ type: 'user', id: 'not-a-uuid' }, sessionFacts, {})).to.be.rejectedWith(ResourceNotFound);
+    });
+
     it('refuses a soft-deleted user', async () => {
       const deleted = await User.query().withDeleted().whereLogin('test-deleted').firstOrFail();
 

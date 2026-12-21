@@ -1,4 +1,5 @@
 import { DI } from '@spinajs/di';
+import { userRef } from '@spinajs/users';
 import { withProblemFields } from '@spinajs/http';
 import { Forbidden, ResourceNotFound } from '@spinajs/exceptions';
 import { Hooks } from '@spinajs/hooks';
@@ -27,7 +28,7 @@ const coded = <E extends Error>(err: E, code: string): E => withProblemFields(er
 export async function withCredentialAdmin<T>(actor: Principal, uuid: string, action: CredentialAdminAction, effect: () => Promise<T>, hooks?: Hooks): Promise<T> {
   const runner = hooks ?? ((await DI.resolve(Hooks)) as Hooks);
   try {
-    return await runCredentialAdmin(runner, { actor, target: { type: 'user', id: uuid }, action }, effect, () => ({}));
+    return await runCredentialAdmin(runner, { actor, target: userRef(uuid), action }, effect, () => ({}));
   } catch (err) {
     const refusal = hookRefusalOf(err, 'authn.admin.credentials');
     if (!refusal) {
