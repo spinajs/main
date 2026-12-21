@@ -13,6 +13,8 @@ Every request to an IdP (discovery, JWKS, token, userinfo) goes through one port
 5. Reads at most 1 MiB (`OIDC_HTTP_MAX_BODY_BYTES`); a larger body throws.
 6. Parses the JSON and returns `{ status, json }`. The caller checks the status and the shape.
 
+Every failure after step 1 is an `UnexpectedServerError`, also a timeout and a connection that cannot be made or breaks. Those two have the `name` `OidcRequestTimeout` and `OidcRequestFailed`, which is what the log of a failed login start shows, a message that names the host and the code (`the request to idp.example.com failed (ENOTFOUND)`), and a `cause` with the name and the code of the failure only.
+
 `getJson(url, headers)` adds `accept: application/json`. `postForm(url, form, headers)` sends an `application/x-www-form-urlencoded` body.
 
 ### Discovery, `OidcDiscovery.metadata(now)`
@@ -41,7 +43,7 @@ Every request to an IdP (discovery, JWKS, token, userinfo) goes through one port
 | Discovery cache | none; one `OidcDiscovery` per `OidcProvider` | `OidcDiscovery` | none | Built by `OidcProvider`; not injected. |
 | Key cache | none; one `OidcJwks` per `OidcProvider` | `OidcJwks` | none | Built by `OidcProvider`; not injected. |
 
-`OidcHttpClient` has two abstract methods. An implementation throws on a transport failure or a body that is not JSON:
+`OidcHttpClient` has two abstract methods. An implementation throws an `UnexpectedServerError` on a transport failure or a body that is not JSON, without the request or the answer in it:
 
 ```ts
 abstract getJson(url: string, headers?: OidcHttpHeaders): Promise<OidcHttpResponse>;
@@ -81,7 +83,7 @@ export class TimedOidcHttpClient extends FetchOidcHttpClient {
 - **One cache per provider per container.** `OidcProviders` builds each `OidcProvider` once, so the refresh limits hold for the life of the container.
 - **A key rotation costs at most one refresh a minute.** A token signed with a new `kid` triggers a refresh; a flood of unknown `kid`s cannot hammer the IdP.
 - **Userinfo is JSON only.** A signed or encrypted userinfo answer fails the `Content-Type` check. Userinfo requests send `user-agent: spinajs-authn-oidc`, which GitHub's API requires.
-- **Errors never carry tokens.** Messages name the check or the HTTP status.
+- **Errors never carry tokens.** Messages name the check, the HTTP status, or the host and the code of a connection failure. The errors of `fetch` do not pass: they can quote a request header or hold raw bytes of the answer.
 
 ## Best practices
 
