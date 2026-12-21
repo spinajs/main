@@ -2,13 +2,13 @@ import { DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
 import { MODELS, ORM_CONNECTION } from '../tokens.js';
 import { OrmConnectionMissing, OrmNotResolved } from '../exceptions.js';
-import type { QueryScope } from '../interfaces.js';
 import { whereVisible } from '../visibility.js';
 import type { OrmDriver } from '../driver.js';
 import type { ModelBase } from '../model.js';
 import { DiscriminationMapMiddleware } from '../discrimination-middleware.js';
 import { extractModelDescriptor } from '../descriptor.js';
 import type { QueryBuilder } from './base.js';
+import { bindScopes } from './scopes.js';
 import { SelectQueryBuilder } from './select.js';
 import { DeleteQueryBuilder } from './delete.js';
 import { UpdateQueryBuilder } from './update.js';
@@ -56,16 +56,7 @@ export function createQuery<T extends QueryBuilder>(model: Class<any>, query: Cl
   // their return types ( model.ts ), so a select-only binding made those types lie at runtime.
   // InsertQueryBuilder is deliberately excluded: it has no WHERE clause to narrow.
   if (qr instanceof SelectQueryBuilder || qr instanceof DeleteQueryBuilder || qr instanceof UpdateQueryBuilder) {
-    const scope = (model as any)._queryScopes as QueryScope;
-    if (scope) {
-      Object.getOwnPropertyNames((scope as any).__proto__)
-        .filter((x) => x !== 'constructor')
-        .forEach(function (property) {
-          if (typeof (scope as any)[property] === 'function') {
-            (qr as any)[property] = (scope as any)[property].bind(qr);
-          }
-        });
-    }
+    bindScopes(qr, (model as typeof ModelBase)._queryScopes);
   }
 
   qr.attachMiddleware(new DiscriminationMapMiddleware(dsc));
