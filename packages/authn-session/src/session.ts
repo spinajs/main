@@ -5,7 +5,8 @@ import { authnAppEnv, isLenientAuthnEnv } from '@spinajs/authn/env';
 import { InvalidArgument, InvalidOption } from '@spinajs/exceptions';
 import { SessionProvider } from './contracts.js';
 import type { ISession } from './contracts.js';
-import { belongsTo, expirationEquals } from './match.js';
+import { sameInstant } from '@spinajs/util';
+import { belongsTo } from './match.js';
 
 /**
  * A stored session row. `SessionId` is the storage key the issuer gives it
@@ -111,7 +112,7 @@ export class MemorySessionStore extends SessionProvider<ISession> {
 
     const renewed = new UserSession({ ...stored, Data: session.Data });
     this.applyRenewedExpiration(renewed);
-    const changed = !expirationEquals(stored.Expiration, renewed.Expiration);
+    const changed = !sameInstant(stored.Expiration, renewed.Expiration);
     stored.Expiration = renewed.Expiration;
     session.Expiration = renewed.Expiration;
     return changed;
