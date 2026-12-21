@@ -1,9 +1,12 @@
 import { AuthzConfigError, DecisionLog, SYSTEM, engineLog, parseResourceKey, resourceKey, runWithPrincipal, thrownError } from '@spinajs/authz';
 import type { AuthzLog, DecisionRecord } from '@spinajs/authz';
 import { Singleton } from '@spinajs/di';
+import { ConstraintViolation, DataException, UniqueViolation, modelDriver } from '@spinajs/orm';
+import type { OrmDriver } from '@spinajs/orm';
 import { DateTime } from 'luxon';
 
 import { AuthzDecisionLogEntry, DECISION_LOG_TABLE } from './decision-log-model.js';
+import { originalText, storedText } from './stored-text.js';
 
 // A value longer than its column fails the whole insert on some databases, and the batch would be lost.
 const fit = (s: string, max: number): string => {
@@ -24,8 +27,9 @@ const json = (v: unknown): string | null => {
 /**
  * Writes each batch of decision records to `authz_decision_log` (migrations `AuthzDecisionLog_2026_11_04_00_00_00`,
  * `AuthzDecisionLogFacts_2026_11_06_00_00_00` and `AuthzDecisionLogTenant_2026_11_26_00_00_00`) in one insert, on the `authz-audit` connection. Append-only: nothing here
- * updates or deletes a row. Not registered by importing it: the app registers it as the `DecisionLog`. A failed batch is
- * logged and dropped; `write` never rejects.
+ * updates or deletes a row. Not registered by importing it: the app registers it as the `DecisionLog`. When the database
+ * refuses a row, the batch is written record by record and only the refused ones are dropped; any other failure drops the
+ * batch. What is dropped is logged; `write` never rejects.
  */
 @Singleton()
 export class DbDecisionLog extends DecisionLog {
@@ -40,39 +44,55 @@ export class DbDecisionLog extends DecisionLog {
   async write(records: DecisionRecord[]): Promise<void> {
     if (records.length === 0) return;
     try {
-      const rows = records.map(rowOf);
-      // As SYSTEM: an app that scopes this model must not scope (or audit) the log's own write.
-      await runWithPrincipal(SYSTEM, async () => {
-        await AuthzDecisionLogEntry.insert(rows);
-      });
+      await insert(records);
     } catch (e) {
-      (this.log ??= engineLog('authz-decision-log')).error({ error: thrownError(e), count: records.length, table: DECISION_LOG_TABLE }, 'authz decision log: writing ${count} record(s) to ${table} failed, they are dropped');
+      if (records.length === 1 || !refusesRow(e)) return this.dropped(e, records.length);
+      const refused: unknown[] = [];
+      for (const r of records) await insert([r]).catch((err: unknown) => void refused.push(err));
+      if (refused.length > 0) this.dropped(refused[0], refused.length);
     }
+  }
+
+  private dropped(e: unknown, count: number): void {
+    (this.log ??= engineLog('authz-decision-log')).error({ error: thrownError(e), count, table: DECISION_LOG_TABLE }, 'authz decision log: writing ${count} record(s) to ${table} failed, they are dropped');
   }
 }
 
-function rowOf(r: DecisionRecord): Partial<AuthzDecisionLogEntry> {
+/** The database answered, and refused what a row holds; a lost connection or a missing table would fail every record alike. */
+const refusesRow = (e: unknown): boolean => e instanceof DataException || e instanceof ConstraintViolation || e instanceof UniqueViolation;
+
+async function insert(records: readonly DecisionRecord[]): Promise<void> {
+  const driver = modelDriver(AuthzDecisionLogEntry);
+  const rows = records.map((r) => rowOf(r, driver));
+  // As SYSTEM: an app that scopes this model must not scope (or audit) the log's own write.
+  await runWithPrincipal(SYSTEM, async () => {
+    await AuthzDecisionLogEntry.insert(rows);
+  });
+}
+
+function rowOf(r: DecisionRecord, driver: OrmDriver): Partial<AuthzDecisionLogEntry> {
+  const text = (s: string, max: number) => fit(storedText(driver, s), max);
   const row: Partial<AuthzDecisionLogEntry> = {
-    id: r.id,
+    id: storedText(driver, r.id),
     at: DateTime.fromISO(r.at, { zone: 'utc' }),
-    trace_id: r.traceId ?? null,
-    span_id: r.spanId ?? null,
-    domain: fit(r.domain, 64),
-    principal: fit(r.principal, WIDTHS.principal),
-    actor: r.actor === undefined ? null : fit(r.actor, WIDTHS.actor),
-    permission: fit(r.permission, 160),
-    resource: fit(resourceKey(r.resource), WIDTHS.resource),
+    trace_id: r.traceId === undefined ? null : storedText(driver, r.traceId),
+    span_id: r.spanId === undefined ? null : storedText(driver, r.spanId),
+    domain: text(r.domain, 64),
+    principal: text(r.principal, WIDTHS.principal),
+    actor: r.actor === undefined ? null : text(r.actor, WIDTHS.actor),
+    permission: text(r.permission, 160),
+    resource: text(resourceKey(r.resource), WIDTHS.resource),
     allowed: r.allowed,
-    reason: r.reason === undefined ? null : fit(r.reason, 255),
+    reason: r.reason === undefined ? null : text(r.reason, 255),
     cached: r.cached,
-    policy_hash: fit(r.policyHash, 128),
+    policy_hash: text(r.policyHash, 128),
     model_versions: json(r.modelVersions),
-    inputs_hash: r.inputsHash,
+    inputs_hash: storedText(driver, r.inputsHash),
     inputs: r.inputs === undefined ? null : json(r.inputs),
     facts: r.facts === undefined ? null : json(r.facts),
     // An integer column: rounded up, so the window it widens never shrinks.
     duration_ms: r.durationMs === undefined ? null : Math.ceil(r.durationMs),
-    tenant: r.tenant === undefined ? null : fit(r.tenant, 64),
+    tenant: r.tenant === undefined ? null : text(r.tenant, 64),
   };
   if (r.loggedAt !== undefined) row.logged_at = DateTime.fromISO(r.loggedAt, { zone: 'utc' });
   return row;
@@ -93,29 +113,32 @@ function parsed(row: AuthzDecisionLogEntry, column: 'model_versions' | 'inputs' 
 }
 
 export function recordOf(row: AuthzDecisionLogEntry): DecisionRecord {
+  const driver = modelDriver(AuthzDecisionLogEntry);
+  const text = (s: string) => originalText(driver, s);
+  const optionalText = (s: string | null | undefined) => (s == null ? undefined : text(s));
   const record: DecisionRecord = {
-    id: row.id,
+    id: text(row.id),
     at: row.at.toJSDate().toISOString(),
-    domain: row.domain,
-    principal: row.principal,
-    permission: row.permission,
-    resource: parseResourceKey(row.resource),
+    domain: text(row.domain),
+    principal: text(row.principal),
+    permission: text(row.permission),
+    resource: parseResourceKey(text(row.resource)),
     allowed: flag(row.allowed),
     cached: flag(row.cached),
-    policyHash: row.policy_hash,
+    policyHash: text(row.policy_hash),
     modelVersions: (parsed(row, 'model_versions') as Record<string, string> | undefined) ?? {},
-    inputsHash: row.inputs_hash,
+    inputsHash: text(row.inputs_hash),
   };
   const optional: Partial<DecisionRecord> = {
-    traceId: row.trace_id ?? undefined,
-    spanId: row.span_id ?? undefined,
-    actor: row.actor ?? undefined,
-    reason: row.reason ?? undefined,
+    traceId: optionalText(row.trace_id),
+    spanId: optionalText(row.span_id),
+    actor: optionalText(row.actor),
+    reason: optionalText(row.reason),
     inputs: parsed(row, 'inputs') as DecisionRecord['inputs'],
     facts: parsed(row, 'facts') as DecisionRecord['facts'],
     loggedAt: row.logged_at?.isValid ? row.logged_at.toJSDate().toISOString() : undefined,
     durationMs: row.duration_ms ?? undefined,
-    tenant: row.tenant ?? undefined,
+    tenant: optionalText(row.tenant),
   };
   for (const [k, v] of Object.entries(optional)) if (v !== undefined) Object.assign(record, { [k]: v });
   return record;
