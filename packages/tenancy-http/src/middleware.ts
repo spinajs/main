@@ -119,8 +119,18 @@ export class TenantMiddleware extends RouteMiddleware {
       if (refusal) throw new TenantRefused(refusalStatus(this.UnknownTenant), refusal);
       return allTenantsScope(declaration.reason);
     }
-    if (this.Optional && proposeTenant(this.Resolvers, httpSource(ctx)) === undefined) return undefined;
+    if (this.Optional && this.namesNoTenant(ctx)) return undefined;
     return tenantScopeOf(await this.admit(ctx));
+  }
+
+  private namesNoTenant(ctx: IMiddlewareContext): boolean {
+    try {
+      return proposeTenant(this.Resolvers, httpSource(ctx)) === undefined;
+    } catch (err) {
+      // A resolver that refuses the request: admit() meets the refusal again and answers it.
+      if (err instanceof TenantUnavailable) return false;
+      throw err;
+    }
   }
 
   protected async admit(ctx: IMiddlewareContext): Promise<TenantRecord> {

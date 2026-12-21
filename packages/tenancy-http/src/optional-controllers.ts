@@ -36,7 +36,7 @@ export class OptionalControllers extends AsyncService {
     const mounted = new Set(this.Routes.all().map((m) => m.controller.constructor.name));
     for (const controller of new Set(this.Names)) {
       if (mounted.has(controller)) continue;
-      this.Log.warn({ controller }, 'tenancy.http.optionalControllers lists ${controller}, but no mounted controller has that class name: its routes keep requiring a tenant');
+      this.Log.warn({ controller }, 'tenancy.http.optionalControllers lists ${controller}, but no controller mounted at the start has that class name');
     }
   };
 }

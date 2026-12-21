@@ -5,16 +5,16 @@ import { request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { FrameworkConfiguration } from '@spinajs/configuration';
-import { DI, NewInstance } from '@spinajs/di';
+import { DI, Injectable, NewInstance } from '@spinajs/di';
 import { fsService } from '@spinajs/fs';
 import { Forbidden } from '@spinajs/exceptions';
 import { BaseController, BasePath, BasePolicy, Controllers, Del, Get, HttpServer, Idempotent, Middleware, Ok, Param, Policy, Post, Req, RouteMiddleware, ServerMiddleware } from '@spinajs/http';
 import type { IMiddlewareContext, MiddlewareStage, Request } from '@spinajs/http';
-import { currentTenant, tenantScope } from '@spinajs/tenancy';
-import type { MemoryTenantRegistry, TenantRecord } from '@spinajs/tenancy';
+import { TENANCY_DEFAULTS, TenantResolver, TenantUnavailable, currentTenant, tenantScope } from '@spinajs/tenancy';
+import type { MemoryTenantRegistry, TenantProposal, TenantRecord } from '@spinajs/tenancy';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import { AllTenants, NoTenant, TenantMiddleware, TenantRoute, httpSource } from '../src/index.js';
+import { AllTenants, NoTenant, RequestTenantResolver, TenantMiddleware, TenantRoute, httpSource } from '../src/index.js';
 import type { TenantRequestSource } from '../src/index.js';
 import { OptionalControllers } from '../src/optional-controllers.js';
 import { seedTenants } from './support/source.js';
@@ -209,6 +209,15 @@ class RecordingTenantMiddleware extends TenantMiddleware {
   }
 }
 
+/** An application's resolver that refuses a host itself instead of proposing a tenant. */
+@Injectable(TenantResolver)
+export class RefusingTenantResolver extends RequestTenantResolver {
+  protected propose({ host }: TenantRequestSource): TenantProposal | undefined {
+    if (host === 'refused.example') throw new TenantUnavailable('unknown', 'the host is refused');
+    return undefined;
+  }
+}
+
 const CONTROLLERS = [PathRoutes, HeaderRoutes, OpenRoutes];
 const OPTIONAL_CONTROLLERS = [SignInRoutes, StrictRoutes, SignInReports];
 
@@ -226,7 +235,7 @@ const configuration = (trustProxy: string | undefined) =>
         },
         logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget', layout: '${message}' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
         http: { port: 0, middlewares: [], AcceptHeaders: 1 | 2, trustProxy, routes: { middlewares: ['TenantMiddleware'] } },
-        tenancy: { registry: 'MemoryTenantRegistry', http: { baseDomains: ['127.0.0.1', 'app.example.com'], optionalControllers: ['SignInRoutes', 'StrictRoutes', 'SignInRuotes'] } },
+        tenancy: { registry: 'MemoryTenantRegistry', http: { resolvers: ['refusing', ...TENANCY_DEFAULTS.http.resolvers], baseDomains: ['127.0.0.1', 'app.example.com'], optionalControllers: ['SignInRoutes', 'StrictRoutes', 'SignInRuotes'] } },
         idempotency: { store: 'MemoryIdempotencyStore', lease: '30s', sweepBatch: 500, sweepEvery: '5m' },
       };
     }
@@ -486,6 +495,15 @@ describe('tenancy.http.optionalControllers', function () {
     await get('/sign-in/login');
 
     expect(admitted).to.deep.eq(['shop.nobody.example', 'shop.acme.example']);
+  });
+
+  it('answers a resolver that refuses the request as every other refusal, through admit()', async () => {
+    admitted.length = 0;
+    const res = await get('/sign-in/login', { host: 'refused.example' });
+
+    expect(res.status).to.eq(404);
+    expect(res.body).to.include({ code: 'tenant.unavailable' });
+    expect(admitted).to.deep.eq(['refused.example']);
   });
 
   it('warns once about a listed name no mounted controller has, and about no other', () => {
