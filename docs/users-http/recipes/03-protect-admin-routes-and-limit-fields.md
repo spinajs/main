@@ -21,7 +21,7 @@ Split user administration into roles by job: support looks accounts up without s
 | --- | --- | --- |
 | Look accounts up | `GET /users`, `GET /users/:uuid`, `GET /users/byLogin/:login` | `users:read` |
 | Lift a suspension, switch on | `POST /users/security/unban/:uuid`, `.../activate/:uuid` | `users:update` |
-| Suspend, switch off, delete | `POST .../ban/:uuid`, `.../deactivate/:uuid`, `DELETE /users/:uuid` | `users:delete` and `users:credentials` |
+| Suspend, switch off, delete | `POST .../ban/:uuid`, `.../deactivate/:uuid`, `DELETE /users/:uuid` | `users:delete` and `users:credentials`, and every permission the account holds |
 | Restore a deleted account | `PATCH /users/:uuid/restore` | `users:delete` |
 | Create accounts | `POST /users` | `users:create` and `authz:assignments.manage` |
 | Change roles | `PATCH /users/:uuid` with `Role` | `users:update` and `authz:assignments.manage` |
@@ -32,6 +32,7 @@ Split user administration into roles by job: support looks accounts up without s
 ```ts sample
 const config = {
   authz: {
+    permissions: { 'authz:assignments.manage': {} },
     rbac: {
       roles: {
         // Finds accounts and their state; never sees an email address.
@@ -39,7 +40,8 @@ const config = {
           grants: [{ permission: 'users:read', fields: { read: ['Uuid', 'Login', 'IsActive', 'CreatedAt', 'LastLoginAt', 'DeletedAt'] } }],
         },
         moderator: {
-          grants: ['users:read', 'users:update', 'users:delete', 'users:credentials'],
+          // The last three cover users' own user role: a target that holds more than the moderator is refused.
+          grants: ['users:read', 'users:update', 'users:delete', 'users:credentials', 'user:read', 'user:update', 'user.metadata:*'],
         },
         'user-admin': {
           extends: ['moderator'],
