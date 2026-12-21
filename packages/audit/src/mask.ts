@@ -1,11 +1,11 @@
-import { createHmac, randomBytes } from 'node:crypto';
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
+import { hmacSha256, processSecret } from '@spinajs/util/crypto';
+import { isPlainObject, quote } from '@spinajs/util';
 
 import type { AuditEvent, AuditWriteOptions, TrailConfig } from './contracts.js';
 import { AuditConfigError } from './errors.js';
-import { isRecord, quoted } from './guards.js';
 import { canonicalJson } from './hash.js';
 
 export const MASKED = '***';
@@ -21,8 +21,6 @@ type MutableEvent = { -readonly [K in keyof AuditEvent]: AuditEvent[K] };
 
 const isTopLevel = (path: string): path is TopLevel => (TOP_LEVEL as readonly string[]).includes(path);
 
-let processKey: Buffer | undefined;
-
 function hashSecret(container: IContainer): string | undefined {
   const secret = container.get(Configuration)?.get<unknown>(['audit', 'hashKey', 'secret']);
   return typeof secret === 'string' && secret !== '' ? secret : undefined;
@@ -36,8 +34,7 @@ export function hasHashSecret(container: IContainer = DI.RootContainer): boolean
 /** Keyed hash of a value: equal values stay correlatable without being readable. Without `audit.hashKey.secret` the key is random per process. */
 export function auditHash(value: string, container: IContainer = DI.RootContainer): string {
   const secret = hashSecret(container);
-  const key = secret !== undefined ? Buffer.from(secret, 'utf8') : (processKey ??= randomBytes(32));
-  return createHmac('sha256', key).update(value).digest('base64url');
+  return hmacSha256(secret ?? processSecret(), value, 'base64url');
 }
 
 // A number or bigint hashes as its decimal text and a value written as a JSON string (a Date, a URL) as that text, like
@@ -49,7 +46,7 @@ function hashText(path: string, v: unknown): string {
   try {
     text = canonicalJson(v);
   } catch (err) {
-    throw new AuditConfigError(`audit: hash path ${quoted(path)} reached a value that cannot be written as JSON`, undefined, undefined, err);
+    throw new AuditConfigError(`audit: hash path ${quote(path)} reached a value that cannot be written as JSON`, undefined, undefined, err);
   }
   const parsed: unknown = text.startsWith('"') ? JSON.parse(text) : undefined;
   return typeof parsed === 'string' ? parsed : text;
@@ -97,7 +94,7 @@ function apply(event: MutableEvent, path: string, leaf: Leaf): void {
     return;
   }
   const data = rewrite(event.data, path.split('.').slice(1), leaf);
-  if (isRecord(data)) event.data = data;
+  if (isPlainObject(data)) event.data = data;
 }
 
 /** Throws for a path that could remove or retype a field every store relies on. */
@@ -108,7 +105,7 @@ export function assertMaskPaths(where: string, lists: Lists): void {
       const inData = segments[0] === 'data' && segments.length > 1;
       const topLevel = segments.length === 1 && isTopLevel(path) && !(name === 'omit' && path === 'actor');
       if ((!inData && !topLevel) || segments.some((s) => UNSAFE.includes(s))) {
-        throw new AuditConfigError(`audit: ${where}: ${name} path ${quoted(path)} is not maskable; use data.<path>, or actor, onBehalfOf, origin or dataSubject (actor cannot be omitted)`);
+        throw new AuditConfigError(`audit: ${where}: ${name} path ${quote(path)} is not maskable; use data.<path>, or actor, onBehalfOf, origin or dataSubject (actor cannot be omitted)`);
       }
     }
   }
@@ -117,7 +114,7 @@ export function assertMaskPaths(where: string, lists: Lists): void {
 /** The trail's lists united with the call's, each path once: omit first, then mask, then hash. */
 export function maskOf(trail: TrailConfig, options: AuditWriteOptions, container: IContainer = DI.RootContainer): (event: AuditEvent) => AuditEvent {
   const own: Lists = { omit: options.omit ?? [], mask: options.mask ?? [], hash: options.hash ?? [] };
-  assertMaskPaths(`a write to trail ${quoted(trail.name)}`, own);
+  assertMaskPaths(`a write to trail ${quote(trail.name)}`, own);
   const steps: readonly (readonly [readonly string[], (path: string) => Leaf])[] = [
     [united(trail.omit, own.omit), () => () => OMIT],
     [united(trail.mask, own.mask), () => () => MASKED],
