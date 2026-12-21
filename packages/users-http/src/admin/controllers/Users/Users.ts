@@ -24,7 +24,7 @@ import { asActionRefusal } from '../../../services/action-refusal.js';
 import { asHttpRefusal, userActor } from '../../../services/actor.js';
 import { withCredentialAdmin } from '../../../services/credential-admin.js';
 import { freshAuthRefusal } from '../../../services/fresh-auth.js';
-import { assertRevocable, assignableRoles, executeAsActor, replacementCommands } from '../../../services/user-roles.js';
+import { assignableRoles, executeAsActor, replacementCommands } from '../../../services/user-roles.js';
 import { everyUserRow, requireEveryUser, userRowFor } from '../../../services/users-access.js';
 
 /**
@@ -548,19 +548,16 @@ export class Users extends BaseController {
   private async applyUpdate(by: Principal, target: User, data: UpdateUserDto, next: string[] | null, renamed: boolean, pendingEmail?: string): Promise<EmailChangeResult | undefined> {
     const email = pendingEmail === undefined ? data.Email : undefined;
     let commands: AuthzCommand[] = [];
-    let removed: string[] = [];
     if (next) {
       const current = await target.globalRoles();
       commands = replacementCommands(target.Uuid, current, next);
-      removed = current.filter((r) => !next.includes(r));
 
-      if (removed.length > 0) {
+      if (current.some((r) => !next.includes(r))) {
         await this.AccountGuard.assertCanDemote(by, target, current.filter((r) => next.includes(r)));
       }
     }
 
     await executeAsActor(by, commands, { reason: 'users-http:update', dryRun: true });
-    await assertRevocable(by, removed);
 
     if (renamed || (email && email !== target.Email)) {
       await this.asDuplicateResponse(() => assertUserUnique(data.Login !== target.Login ? data.Login : undefined, email !== target.Email ? email : undefined, target.Id));
