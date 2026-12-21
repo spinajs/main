@@ -90,6 +90,8 @@ export class DefaultGroupService extends GroupService {
     const crossTeam = target.id !== group.team_id;
     if (crossTeam) await assertAllowed(actor, 'group:create', teamRef(target.id));
     if ((parent?.id ?? null) === (group.parent_id ?? null) && !crossTeam) return toGroupView(group);
+    // The members of a nested group become members of the outer one: the right addGroupMember asks for.
+    if (parent) await assertAllowed(actor, 'group:members.manage', groupRef(parent.id));
     if (parent && (await groupLineage(parent.id)).includes(group.id)) throw new InvalidArgument('parentId: a group cannot move below itself', 'parentId');
     const after = { team_id: target.id, parent_id: parent?.id ?? null };
     await assertMayNest(actor, groupLinkTarget(after), groupSet(group.id), 'move-group');

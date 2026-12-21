@@ -22,7 +22,7 @@ services are the authority, the routes add the HTTP surface.
 | `GET /teams/:team/groups?page=&size=` | `team:read` | `listGroups` (`.accessible('group:read').within(team)`) |
 | `POST /teams/:team/groups` `{ slug, name, description?, parentId? }` | `group:create` at the team | `createGroup` |
 | `GET` / `PATCH` / `DELETE /groups/:group` | `group:read` / `group:update` / `group:delete` | `getGroup` / `updateGroup` / `deleteGroup` |
-| `POST /groups/:group/move` `{ teamId?, parentId }` | `group:update` | `moveGroup` |
+| `POST /groups/:group/move` `{ teamId?, parentId }` | `group:update` (+ `group:create` at another team, `group:members.manage` at the new parent group, in the service) | `moveGroup` |
 | `GET /groups/:group/members?page=&size=` | `group:read` | `members` |
 | `POST /groups/:group/members` `{ subject }`, `DELETE /groups/:group/members/:subject` | `group:members.manage` | `addGroupMember` / `removeGroupMember` |
 | `GET /teams/:team/invitations?page=&size=` | `team:invitations.manage` | `InvitationService.list` |

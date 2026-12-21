@@ -67,7 +67,7 @@ caller's, so the insert and the link cannot commit together. What each failure l
 Members of a nested group or a sub-team also get the roles held by every set above it. The links are written as `SYSTEM`, so `createGroup`, `moveGroup`, `addGroupMember` with a group or team, `createTeam` with a `parentId` and `moveTeam` ask first, before anything is written:
 
 1. Would the nested set newly reach a set that holds a live role: the parent's, or one above it? The team structure itself (a group in its team or outer group, a sub-team in its parent), deny roles, expired rows and sets it is already in do not count.
-2. If not, the method needs only its own permission.
+2. If not, the method needs only its own permissions. For `moveGroup` below another group these include `group:members.manage` at that group, as for `addGroupMember` there: a `group.manager` moves its group only below groups it manages too, or to the top level of the team.
 3. If so, the actor must be able to add a member to the parent: `AuthzAdmin` dry-runs `set.addMember` there as the actor. It answers `AuthzAdminFailure` `escalation` for a role the actor does not cover, and `forbidden` when the actor may not add members there (`team:members.manage` at a team, `group:members.manage` at a group). `SYSTEM` is not asked.
 
 The whole role counts, also a grant with a condition that is not met. A parent that holds a role with `requiresTag` on a permission the actor does not hold itself refuses structure work below it with `escalation`, even to the owner of the team and even when the tag is missing: adding a person there is refused for the same reason. Build the structure before granting such a role, or let somebody who holds the permission do it.
