@@ -1,5 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
+import { DI } from '@spinajs/di';
 import { ISOLATION_OPERATION_KINDS, tenantIsolation } from '@spinajs/testing-orm/tenancy';
 import type { IsolationOperationKind, TenantIsolationReport } from '@spinajs/testing-orm/tenancy';
 
@@ -8,8 +9,8 @@ import { ISOLATION_ORDER, bootMysql, bootPglite, bootPostgres, bootSqlite, isola
 import type { Booted } from './support/isolation.js';
 import { actingAs, bootPostgresRlsApp, bootRlsApp } from './support/rls-app.js';
 import type { RlsApp } from './support/rls-app.js';
-import { RlsInvoice, RlsMemo, declareRlsModels } from './support/rls-models.js';
-import type { TestTenantModels } from './support/tenant-models.js';
+import { RlsInvoice, RlsMemo, declareRlsModels, forgetRlsModels } from './support/rls-models.js';
+import { TestTenantModels } from './support/tenant-models.js';
 
 const TENANT_COLUMN_WRITE = /^InvalidOperation: tenancy-orm: update of \w+ writes the tenant column tenant_id; a row never changes its tenant$/;
 const RECURSIVE_BELONGS_TO = /^NotSupported: @Recursive\(\) is supported on a has-many relation only/;
@@ -121,7 +122,9 @@ for (const [name, boot] of RLS_BOOTS) {
     });
 
     after(async () => {
-      await rls?.dispose();
+      if (rls === undefined) return;
+      forgetRlsModels(DI.resolve(TestTenantModels));
+      await rls.dispose();
     });
 
     it('no operation, run as the application role, reads or changes a row of another tenant', async () => {

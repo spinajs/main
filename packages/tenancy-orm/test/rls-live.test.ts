@@ -88,7 +88,9 @@ function rlsSuite(title: string, boot: (declare: (models: TestTenantModels) => v
     });
 
     after(async () => {
-      await rls?.dispose();
+      if (rls === undefined) return;
+      forgetRlsModels(DI.resolve(TestTenantModels));
+      await rls.dispose();
     });
 
     it('lists every row-mode table with rls, with its tenant column and connection', () => {
@@ -348,7 +350,9 @@ describe('sendsTenantSettings', function () {
   });
 
   after(async () => {
-    await rls?.dispose();
+    if (rls === undefined) return;
+    forgetRlsModels(DI.resolve(TestTenantModels));
+    await rls.dispose();
   });
 
   it('is true for a driver that declares session settings, whose provider then sends the tenant', async () => {
