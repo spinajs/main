@@ -155,6 +155,7 @@ For every role of authz-rbac's `RoleStore` whose `assignable` is not `false`, it
 ## Important behaviour
 
 - A conditional `users:<action>` grant (for example `self`) works on `GET /users/:uuid`, `GET /users/byLogin/:login`, `PATCH /users/:uuid` and `DELETE /users/:uuid`, decided on the row. The list, create and restore refuse it.
+- A role assigned in one scope (`-s org:7`), or a token limited to one, is a conditional grant too: the row routes decide it on the user's row (a user outside that scope is refused), and the list, create, restore and lifecycle routes refuse it. So is a `$global` role with a deny role in one org: its residual on the type is `not under org:7`, and the routes that need every user refuse it.
 - Every row is read as `SYSTEM`; the list runs its query and count as `SYSTEM` after `requireEveryUser()`.
 - `Role` **replaces** the GLOBAL roles. Roles at other scopes are not touched. A list with the current roles plus one adds that one.
 - The update is not one transaction: the row is written first, then the role batch. The dry run before them catches every refusal `AuthzAdmin` can give in advance; if the batch still fails, the login, the email and its verified mark are written back to their previous values and the error is returned. Secrets mailed to the new address meanwhile are void. What the write already did is not undone: the links mailed to the address before stay void, and the `emailChanged` mail was sent.
