@@ -9,7 +9,7 @@ import { InvalidArgument, ResourceDuplicated } from '@spinajs/exceptions';
 import { LikeLiteral, SortOrder, SqlOperator } from '@spinajs/orm';
 import type { RelationName } from '@spinajs/orm';
 import { Filter, FilterableOperators, IColumnFilter, IFilterEntry, IFilterRequest, Include, isFilterGroup, PaginationDTO, Sort } from '@spinajs/orm-http';
-import { assertLoginNotReserved, assertUserUnique, create, deleteUser, globalRoleHoldersQuery, loadUser, requestEmailChange, restoreUser, roleList, runAsSystem, updateUser, User, UserAlreadyExists, UserCreatedIncomplete, userModel, voidMailedSecrets } from '@spinajs/users';
+import { assertLoginNotReserved, assertUserUnique, create, deleteUser, globalRoleHoldersQuery, loadUser, requestEmailChange, restoreUser, roleList, runAsSystem, updateUser, User, UserAlreadyExists, UserCreatedIncomplete, userModel, userRef, voidMailedSecrets } from '@spinajs/users';
 import type { EmailChangeResult } from '@spinajs/users';
 import { ROLE_NAME_MAX_LENGTH, ROLE_NAME_PATTERN } from '@spinajs/authz';
 import type { AuthzCommand, Principal } from '@spinajs/authz';
@@ -595,7 +595,7 @@ export class Users extends BaseController {
     if (!wasVerified && this.RequireVerifiedAddress !== true) return;
 
     try {
-      const asked = await this.Passwords?.requestVerification?.({ type: 'user', id: target.Uuid }, { now: new Date(), purpose: 'request' });
+      const asked = await this.Passwords?.requestVerification?.(userRef(target.Uuid), { now: new Date(), purpose: 'request' });
       if (asked?.status === 'throttled') {
         this.Log.warn({ userUuid: target.Uuid, retryAfterSeconds: asked.retryAfterSeconds }, 'The verify mail of user ${userUuid} was not sent: too many requests, try again in ${retryAfterSeconds} s');
       }

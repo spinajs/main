@@ -20,7 +20,7 @@ export * from './models/UserMetadata.js';
 export * from './migrations/index.js';
 export * from './events/index.js';
 export * from './actions.js';
-export { globalRoleHoldersQuery, rootAuthzAdmin } from './role-assignments.js';
+export { globalRoleHoldersQuery, rootAuthzAdmin, userRef } from './role-assignments.js';
 export * from './profile.js';
 export * from './model-token.js';
 export * from './load-user.js';

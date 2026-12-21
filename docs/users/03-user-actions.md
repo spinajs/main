@@ -54,6 +54,7 @@ Each of these runs its own checks, then its [action hook](04-action-hooks.md) (`
 | `getUserUnsafe(identifier)` | Same through `UserBase`: reads any row, no authz scoping. |
 | `loadUser(uuid, reason, opts?)` | The user `uuid` through `userModel()`, read as SYSTEM with `reason`, so a scoped model cannot hide the row; `undefined` when there is none, also for a text that is no uuid. `Metadata` populated unless `opts.metadata` is `false`; soft-deleted users only with `opts.withDeleted`. It checks nothing about the caller. |
 | `runAsSystem(reason, fn)` | Runs `fn` as SYSTEM in the root authz domain: `AuthzService.runAs(SYSTEM, reason, fn)`. |
+| `userRef(uuid)` | The authz subject of the user `uuid`: `{ type: 'user', id: uuid }`. Always the Uuid, never the numeric `Id`. |
 | `isUserUuid(id)` | Whether `id` is exactly a v4 uuid in lower case, not trimmed: an id `loadUser()` can match. |
 | `getUsersByRole(roles)` | Users holding any of the roles as a live GLOBAL assignment (`AssignmentStore.holders`); subject sets not expanded, soft-deleted users excluded. Throws `AuthzConfigError` when no `AssignmentStore` is registered. |
 | `globalRoleHoldersQuery(driver, roles)` | A subquery of the uuids of the users holding any of the roles as a live GLOBAL assignment, for `whereIn('Uuid', ...)` or `whereNotIn('Uuid', ...)` inside a query, such as a nested `where` callback where no model scope applies. It reads `authz_assignment` on `driver`, so assignments kept on another connection are missed; `getUsersByRole()` asks the store instead. |
