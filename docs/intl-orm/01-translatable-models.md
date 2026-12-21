@@ -170,7 +170,7 @@ export async function destroyTranslated(entity: ModelBase): Promise<boolean> {
 }
 ```
 
-Do not do it in an `afterDelete` hook. That hook also runs when the `DELETE` matched no row, for example because a tenancy middleware narrowed it, and it does not see the row count: it would delete the translations of another tenant's entity.
+An `afterDelete` hook would see the same: it runs only when the `DELETE` removed the row. The function above keeps both deletes in one transaction and tells the caller whether the entity was there.
 
 The transaction covers both deletes when the entity is on the `default` connection, where `IntlResource` lives.
 
@@ -224,7 +224,7 @@ export class Product extends ModelBase<Product> {
 - A translation-only update runs the update hooks, and the hooks see the translation instead of the stored text.
 - `save()` and `archive()` in a non-default language store the translation. They used to overwrite the row's default-language text with it.
 - `refresh()` keeps the held language, also inside a request in another language.
-- A base model of your own that overrode `update()`, `translate()` or `destroy()` becomes a [`ModelHook`](../orm/26-model-hooks.md). After hooks run even when the statement matched no row.
+- A base model of your own that overrode `update()`, `translate()` or `destroy()` becomes a [`ModelHook`](../orm/26-model-hooks.md). After hooks run only for a row the statement wrote.
 
 ## Patterns and antipatterns
 
