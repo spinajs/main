@@ -245,6 +245,9 @@
       "path": "packages/fs-onedrive/tsconfig.build.json"
     },
     {
+      "path": "packages/fs-onedrive-user/tsconfig.build.json"
+    },
+    {
       "path": "packages/http-bot/tsconfig.build.json"
     },
     {

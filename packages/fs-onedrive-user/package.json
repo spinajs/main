@@ -1,0 +1,73 @@
+{
+  "name": "@spinajs/fs-onedrive-user",
+  "version": "3.0.23",
+  "description": "OneDrive of the signed-in user as a file provider for @spinajs/fs",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "import": "./lib/index.js"
+    }
+  },
+  "type": "module",
+  "private": false,
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "build": "npm run clean && npm run compile",
+    "compile": "tsc -b tsconfig.build.json",
+    "rimraf": "./node_modules/rimraf/bin.js",
+    "clean": "rimraf lib/ && rimraf tsconfig.tsbuildinfo",
+    "pretest": "npm run compile",
+    "test": "ts-mocha -p tsconfig.json \"test/**/*.test.ts\"",
+    "coverage": "c8 npm run test",
+    "build-docs": "rimraf docs && typedoc --options typedoc.json src/",
+    "format": "prettier --write \"src/**/*.ts\"",
+    "lint": "cd ../.. && npm run lint -- packages/fs-onedrive-user",
+    "preversion": "npm run lint",
+    "version": "npm run format && git add -A src"
+  },
+  "files": [
+    "lib/**/*"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/spinajs/main.git"
+  },
+  "keywords": [
+    "spinajs",
+    "fs",
+    "onedrive",
+    "microsoft-graph"
+  ],
+  "author": "SpinaJS <spinajs@coderush.pl> (https://github.com/spinajs/main)",
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/spinajs/main/issues"
+  },
+  "homepage": "https://github.com/spinajs/main#readme",
+  "dependencies": {
+    "@microsoft/microsoft-graph-client": "^3.0.5",
+    "@spinajs/authn": "3.0.23",
+    "@spinajs/authn-oidc": "3.0.23",
+    "@spinajs/authz": "3.0.23",
+    "@spinajs/di": "3.0.23",
+    "@spinajs/exceptions": "3.0.23",
+    "@spinajs/fs": "3.0.23",
+    "@spinajs/fs-onedrive": "3.0.23"
+  },
+  "devDependencies": {
+    "@azure/identity": "^3.1.3",
+    "@spinajs/authn-testing": "3.0.23",
+    "@spinajs/configuration": "3.0.23",
+    "@spinajs/log": "3.0.23"
+  },
+  "types": "./lib/index.d.ts",
+  "spinajs": {
+    "manifest": "lib/manifest.fragment.json"
+  }
+}
