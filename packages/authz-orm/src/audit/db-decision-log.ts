@@ -14,7 +14,10 @@ const fit = (s: string, max: number): string => {
   return chars.length <= max ? s : chars.slice(0, max).join('');
 };
 
-const WIDTHS = { principal: 100, actor: 100, resource: 255 } as const;
+const WIDTHS = { domain: 64, principal: 100, actor: 100, permission: 160, resource: 255 } as const;
+
+/** What the column `column` holds for `text`: its stored form, cut to the column. */
+export const columnText = (driver: OrmDriver, column: keyof typeof WIDTHS, text: string): string => fit(storedText(driver, text), WIDTHS[column]);
 
 const json = (v: unknown): string | null => {
   try {
@@ -30,6 +33,10 @@ const json = (v: unknown): string | null => {
  * updates or deletes a row. Not registered by importing it: the app registers it as the `DecisionLog`. When the database
  * refuses a row, the batch is written record by record and only the refused ones are dropped; any other failure drops the
  * batch. What is dropped is logged; `write` never rejects.
+ *
+ * The insert runs outside any transaction open where the batch was flushed: a rollback there must not take the records
+ * of other requests with it. On a connection that serves one transaction at a time (SQLite, PGlite) it waits for the end
+ * of that transaction, so never await `write` inside one.
  */
 @Singleton()
 export class DbDecisionLog extends DecisionLog {
@@ -65,9 +72,11 @@ async function insert(records: readonly DecisionRecord[]): Promise<void> {
   const driver = modelDriver(AuthzDecisionLogEntry);
   const rows = records.map((r) => rowOf(r, driver));
   // As SYSTEM: an app that scopes this model must not scope (or audit) the log's own write.
-  await runWithPrincipal(SYSTEM, async () => {
-    await AuthzDecisionLogEntry.insert(rows);
-  });
+  await driver.Transactions.outsideTransaction(() =>
+    runWithPrincipal(SYSTEM, async () => {
+      await AuthzDecisionLogEntry.insert(rows);
+    }),
+  );
 }
 
 function rowOf(r: DecisionRecord, driver: OrmDriver): Partial<AuthzDecisionLogEntry> {
@@ -77,10 +86,10 @@ function rowOf(r: DecisionRecord, driver: OrmDriver): Partial<AuthzDecisionLogEn
     at: DateTime.fromISO(r.at, { zone: 'utc' }),
     trace_id: r.traceId === undefined ? null : storedText(driver, r.traceId),
     span_id: r.spanId === undefined ? null : storedText(driver, r.spanId),
-    domain: text(r.domain, 64),
+    domain: text(r.domain, WIDTHS.domain),
     principal: text(r.principal, WIDTHS.principal),
     actor: r.actor === undefined ? null : text(r.actor, WIDTHS.actor),
-    permission: text(r.permission, 160),
+    permission: text(r.permission, WIDTHS.permission),
     resource: text(resourceKey(r.resource), WIDTHS.resource),
     allowed: r.allowed,
     reason: r.reason === undefined ? null : text(r.reason, 255),

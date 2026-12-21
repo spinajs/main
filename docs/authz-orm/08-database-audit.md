@@ -75,6 +75,8 @@ Migrations `AuthzAudit_2026_10_01_00_00_00` and `AuthzAuditSubject_2026_12_03_00
 
 **A refused row.** A batch is one insert. When the database refuses what one of its rows holds (a value too long for its column, a key that exists), the batch is written again record by record: the refused records are dropped and counted in one error on the `authz-decision-log` log, the others are kept. After any other failure, such as a lost connection, the whole batch is dropped and logged.
 
+**An open transaction.** A batch is flushed in the async context of the check that filled it or started its timer, and with `authz-audit: default` the log shares the application's connection. The insert runs outside any transaction open there, so a rollback does not take the denials of other requests with it. On SQLite and PGlite, which serve one transaction at a time, the batch is written once that transaction has ended, by commit or by rollback; do not dispose the authz service inside a transaction there, since its last flush waits for that end. Session settings of the check (such as the row level security settings of a `ConnectionSessionSettings`) apply to the insert's own statement.
+
 **A NUL character.** PostgreSQL cannot store one in text, and a caller can put one into the id it asks for. There such a text is stored as `%nul:` followed by the text with `%00` for the NUL and `%25` for each `%`: a denial for the id `a\0b` of a `doc` has `%nul:doc:a%00b` in `resource`. A key of another resource never looks like that, since `resourceKey()` and `principalKey()` write the `%` of a type as `%25`; the id `a%00b` is stored as `doc:a%00b`. `readDecisionRecord()`, `DbDecisionLogReader` and decision replay give the original text back; SQL of your own sees the stored form. Databases that store a NUL keep the text as it is.
 
 ## Reading the decision log
@@ -83,7 +85,7 @@ Migrations `AuthzAudit_2026_10_01_00_00_00` and `AuthzAuditSubject_2026_12_03_00
 
 | Method | Returns |
 | --- | --- |
-| `list({ from, to, limit, allowed?, principal?, permission?, domain?, afterId?, allScopes? })` | The records logged from `from` to `to` (both included), ordered by id (UUIDv7, so by time), at most `limit` (1 to 1000). The next page passes the last id as `afterId`. |
+| `list({ from, to, limit, allowed?, principal?, permission?, domain?, afterId?, allScopes? })` | The records logged from `from` to `to` (both included), ordered by id (UUIDv7, so by time), at most `limit` (1 to 1000). The next page passes the last id as `afterId`. A filter value is matched as the log stores it: escaped and cut to its column. |
 | `summary({ from, to, domain?, allScopes? })` | `{ total, denied, byPermission }`: the records of the window counted per permission, allowed and denied. |
 
 - **Scope.** A read is confined to the tenant scope it runs in: inside tenant `acme` it sees the rows whose `tenant` is `acme`, not those logged outside any scope (null) or across tenants (`*`). Outside any tenant scope (and inside `runAcrossTenants`) every read sees every tenant's rows; `allScopes: true` states that intent. It reads every tenant's rows; `@spinajs/tenancy-orm` refuses it inside a tenant scope, so run it outside one or inside `runAcrossTenants(reason)` (`--all-tenants <reason>` on the command line). Without `@spinajs/tenancy-orm` nothing confines a read: every read sees every tenant's rows.
@@ -103,6 +105,7 @@ Migrations `AuthzAudit_2026_10_01_00_00_00` and `AuthzAuditSubject_2026_12_03_00
 
 - **Importing is not selecting.** Without `authz.audit.service`, the host takes the last `DecisionAudit` registered; registering `DbDecisionAudit` without naming it can silently replace the log audit. Name it.
 - **A lost row never fails a check.** Write errors are logged and dropped; monitor the `authz-audit` log.
+- **Only an `admin` row joins an open transaction.** It records a change, and goes away with the change when the transaction rolls back. A `deny`, `explain`, `runAs`, `system` or `unscoped` row records an access attempt and is written outside the transaction open where it is recorded, as the decision log is ([An open transaction](#authz_decision_log)). On SQLite and PGlite inside a transaction, `record()` then resolves at once and the row is written after that transaction ends.
 - **Values are cut, not rejected.** A value longer than its column is cut to the column width (by characters), so one long reason does not lose the whole row.
 - **A trace that is not JSON is dropped.** The row is written without `trace`, and a warning is logged.
 - **The audit has its own connection name.** `authz-audit` is separate from `authz`, so the audit trail can live in another database.
