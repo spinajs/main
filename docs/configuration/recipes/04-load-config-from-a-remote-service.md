@@ -88,7 +88,7 @@ See [Custom configuration sources](../04-custom-configuration-sources.md) for th
   });
   ```
 
-  `@Config` properties show the new values on their next read. Values written with `set()` are lost, and `configure()` hooks do not run again.
+  `@Config` properties show the new values on their next read. Values written with `set()` are lost, and `configure()` hooks do not run again, except when the reload reads a [package dir registered late](../01-configuration-service.md#a-package-dir-registered-after-the-load).
 
 - **Load a source after boot.** `await configuration.mergeSource(SettingsServiceSource)` loads one source into the running configuration and keeps it for later `load()` calls. Its references (`docker-secret://...`) resolve on the next `load()`.
 - **Values from code, no network.** `StaticConfigurationSource(values, order)` builds a source from an object, or from a function called on every `load()`:

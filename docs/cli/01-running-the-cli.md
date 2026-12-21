@@ -8,9 +8,9 @@ The `spinajs` bin boots the framework, builds the command tree from every discov
 2. **Module loading.** `@spinajs/di` loads every scanned file with `import()`.
 3. **Bootstrappers.** `DI.resolve(Array.ofType(Bootstrapper))` returns every `Bootstrapper` registered by the modules loaded so far; the bin awaits `bootstrap()` on each.
 4. **Configuration.** `await DI.resolve(Configuration)` loads every config file, including each `@spinajs/*` package's `system.dirs.cli` entry, and reads `--app`, `--env` and `--apppath` from `process.argv`.
-5. **App modules.** The bin imports each module `system.cli.imports` lists, one after another, in list order (see [Configuration](#configuration)). This is how a command sees what the application registers at import: an ORM driver, its models, migrations a package exports. A module that fails to import stops the run. Then the bin resolves the list again and runs the bootstrappers that have not run yet: those registered by these modules and by the modules the config files imported, and those they register in turn; each bootstrapper runs once. See [Who runs bootstrappers](../di/10-service-lifecycle.md#who-runs-bootstrappers). Their configuration schemas apply; they run after the configuration loaded, so one that must act before it (eg. one adding a config source) has no effect under the bin.
+5. **App modules.** The bin imports each module `system.cli.imports` lists, one after another, in list order (see [Configuration](#configuration)). This is how a command sees what the application registers at import: an ORM driver, its models, migrations a package exports. A module that fails to import stops the run. Then the bin resolves the list again and runs the bootstrappers that have not run yet: those registered by these modules and by the modules the config files imported, and those they register in turn; each bootstrapper runs once. See [Who runs bootstrappers](../di/10-service-lifecycle.md#who-runs-bootstrappers). Their configuration schemas apply; they run after the configuration loaded, so one that must act before it (eg. one adding a config source) has no effect under the bin. A package that registers its config dir here (`registerPackageConfigDir`) is loaded too: the bin calls `configuration.load()` after each module that registered a dir, and once more when a bootstrapper registered one, followed by the bootstrappers its config files bring. See [Packages outside the `@spinajs` scope](../configuration/03-config-files.md#packages-outside-the-spinajs-scope).
 6. **Logger.** `resolveCliLog()` returns the framework `Log` named `CLI` when an implementation is registered, else `InternalLoggerProxy`. It logs `Welcome to spinajs cli...` at `success` level.
-7. **Run.** `await DI.resolve(Cli)` runs [`Cli.resolve()`](07-cli-service.md): it lists the command files, builds the commander tree and parses argv. The chosen command's `execute()` runs inside this call.
+7. **Run.** `await DI.resolve(Cli)` runs [`Cli.resolve()`](07-cli-service.md): it imports the command files, reloads the configuration when one of them registered a package config dir, builds the commander tree and parses argv. The chosen command's `execute()` runs inside this call.
 8. **Exit.** On success the bin calls `process.exit(process.exitCode ?? 0)`. On an error in any of steps 3 to 7 it logs the message (unless it is a `CommanderError`, which commander already logged) and calls `process.exit(-1)`. Before step 6 there is no logger yet, so the error goes to `console.error`.
 
 ```mermaid
@@ -24,10 +24,20 @@ sequenceDiagram
   Bin->>DI: resolve(Configuration)
   DI->>Conf: load config files, read --app/--env/--apppath
   Bin->>Bin: import each system.cli.imports entry, in order
+  opt an imported module registered a config dir
+    Bin->>Conf: load(), before the next import
+  end
   Bin->>DI: resolve(Array.ofType(Bootstrapper)), bootstrap() those not run yet
+  opt a bootstrapper registered a config dir
+    Bin->>Conf: load(), then the bootstrappers not run yet
+  end
   Bin->>DI: resolve(Cli)
   DI->>Cli: resolve()
-  Cli->>Cli: list files in system.dirs.cli, build commander tree
+  Cli->>Cli: import the files in system.dirs.cli
+  opt a command file registered a package config dir
+    Cli->>Conf: load()
+  end
+  Cli->>Cli: build commander tree
   Cli->>DI: resolve('__cli_argv_provider__')
   Cli->>DI: resolve(command class) (invoked command only)
   Cli->>Cmd: onCreation, onPreAction, execute, onPostAction
@@ -118,6 +128,10 @@ It is not exported from `@spinajs/cli`.
 - `configuration:dump` logs every configuration value, including secrets, to every configured log target.
 - `system.cli.imports` runs code: every entry is imported. Set it in the app's config files, not from a remote or user-editable config source.
 - A bootstrapper registered by a module that only a command file imports never runs: the commands are scanned after the last bootstrapper pass. Import that module from a config file or list it in `system.cli.imports` instead.
+- A reload for a late package config dir runs every configuration source and the `configure()` hooks again, and drops what `set()` wrote. A package that a config file imports is loaded by the first load and needs no reload. The same holds for one loaded before the bin starts: `node --import <file: URL of the module> node_modules/@spinajs/cli/lib/cli.js <command>`.
+- A package that only a command file imports has its defaults and permissions loaded before the command runs. Its own commands are not listed, because `system.dirs.cli` is read before. Import the package from a config file or list it in `system.cli.imports` to get them.
+- No reload runs inside one `system.cli.imports` entry, between two command files or between two bootstrappers of one pass. A module or a bootstrapper that reads the configuration there fails after another one registered a config dir, and the run ends. Read the configuration in the command. A package that registers at import, not only from its bootstrapper, does not cause the bootstrapper case.
+- `system.cli.imports` is read once, before the first import. Entries that a late package dir adds to it are not imported.
 
 ## Best practices
 

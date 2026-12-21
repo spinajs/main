@@ -130,6 +130,15 @@ void main();
 
 A module that has config but no files (a bundled build, a plugin) registers an object as a `__configuration__` value. It is a package default: `load()` deep-merges it at the root at the head of the package layer, so a package config file adds to its arrays and overrides its scalars, and the app, a source above the file sources and `onLoad()` override it. To override config at runtime, use `set()` or `merge()`.
 
+A package outside the `@spinajs` scope has two ways to ship its defaults:
+
+| The package has | Use |
+| --- | --- |
+| A folder of config files: environment files, JSON, files the manifest lists | [`registerPackageConfigDir()`](03-config-files.md#packages-outside-the-spinajs-scope), one dir per package |
+| One fragment and no folder, for example the settings an optional subpath (`@acme/billing/tenancy`) adds | A `__configuration__` value, registered by the module of that subpath |
+
+One package can use both. The value merges first, so a scalar in the registered dir wins over it. A `__configuration__` value registered after the configuration loaded is read by the next `load()`, and no read reports it missing.
+
 ```ts sample
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';

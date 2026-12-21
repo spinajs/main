@@ -4,7 +4,7 @@
 
 ## How it works
 
-1. **Config merge.** `@spinajs/configuration` loads every config file and concatenates the `system.dirs.*` arrays, so `system.dirs.cli` collects the entries of this package, of every other `@spinajs/*` package and of your app.
+1. **Config merge.** `@spinajs/configuration` loads every config file and concatenates the `system.dirs.*` arrays, so `system.dirs.cli` collects the entries of this package, of every other `@spinajs/*` package, of every package that registered its config dir and of your app.
 2. **Listing.** The protected `Cli.Listed` is a property decorated `@ListFromFiles('/**/!(*.d).{ts,js}', 'system.dirs.cli')` from `@spinajs/reflection`. Reading it the first time:
    - drops duplicate directories and skips a missing one with `Directory ... not exists`, at `debug` for a package's directory under `node_modules` and at `warn` for one of your app's (see [Loading classes from directories](../reflection/01-loading-classes-from-directories.md#how-it-works));
    - globs every `.ts` and `.js` file below each directory, recursively, except `.d.ts`;
@@ -38,12 +38,12 @@ export default {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Command directories | Config key `system.dirs.cli`, read once per `Cli` instance | This package's `cli` directory (holds `configuration:dump`) | Directories appended by `@spinajs/fs`, `@spinajs/http`, `@spinajs/http-swagger`, `@spinajs/email`, `@spinajs/orm-cli`, `@spinajs/templates`, `@spinajs/templates-pdf`, `@spinajs/templates-image`, `@spinajs/users` and others | Append a directory in a config file of your app or package |
+| Command directories | Config key `system.dirs.cli`, read once per `Cli` instance | This package's `cli` directory (holds `configuration:dump`) | Directories appended by `@spinajs/fs`, `@spinajs/http`, `@spinajs/http-swagger`, `@spinajs/email`, `@spinajs/orm-cli`, `@spinajs/templates`, `@spinajs/templates-pdf`, `@spinajs/templates-image`, `@spinajs/users` and others | Append a directory in a config file of your app or package; a package outside `@spinajs` also registers its config dir |
 | Module loader | String token `'__module_loader__'` in `@spinajs/di`, an object with `load(path)` | none (`import()` / `require()`) | none shipped | `DI.register(loader).asValue('__module_loader__')`; used for every file `@spinajs/di` loads, not only commands |
 
 ### Ship commands from your own package
 
-A package adds its commands with a config file compiled to `lib/config/`. `@spinajs/configuration` loads `node_modules/@spinajs/*/lib/config` automatically. A package outside the `@spinajs` scope must have its config directory listed by the application instead.
+A package adds its commands with a config file compiled to `lib/config/`. `@spinajs/configuration` loads `node_modules/@spinajs/*/lib/config` automatically. A package outside the `@spinajs` scope registers its config dir with `registerPackageConfigDir()` (see [Packages outside the `@spinajs` scope](../configuration/03-config-files.md#packages-outside-the-spinajs-scope)); its `system.dirs.cli` entry then concatenates with the other packages' entries.
 
 ```ts sample
 import { join, normalize, resolve } from 'path';
@@ -70,7 +70,9 @@ const billing = {
 export default billing;
 ```
 
-This mirrors `src/config/cli.ts` of this package and `src/config/orm-cli.ts` of `@spinajs/orm-cli`.
+This mirrors `src/config/cli.ts` of this package and `src/config/orm-cli.ts` of `@spinajs/orm-cli`. A package that registers its config dir computes the entry from its own module URL instead, so it holds wherever the package is installed: `fileURLToPath(new URL('../cli', import.meta.url))` in `lib/config/billing.js` is `lib/cli`.
+
+The bin has to import such a package. List a module that imports it in [`system.cli.imports`](01-running-the-cli.md#configuration); the bin then reloads the configuration, so the command finds the package's defaults and permissions as well. A package that a config file imports works the same way. A package that only a command file imports has its defaults and permissions loaded, but its commands are not listed: the command directories were read before that import.
 
 ## Important behaviour
 

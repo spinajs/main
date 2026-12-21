@@ -1,6 +1,6 @@
 # Config files
 
-`JsFileSource` loads `.js` and `.cjs` config modules; `JsonFileSource` loads `.json` files. Both search the same list of directories: your project, every installed `@spinajs` package, the app directories and your custom paths. Both extend `BaseFileSource`, which you subclass to read another file format.
+`JsFileSource` loads `.js` and `.cjs` config modules; `JsonFileSource` loads `.json` files. Both search the same list of directories: your project, every installed `@spinajs` package, the config dirs other packages register, the app directories and your custom paths. Both extend `BaseFileSource`, which you subclass to read another file format.
 
 ## How it works
 
@@ -11,7 +11,7 @@
 2. **`LoadLayers(configuration)`** reads the environment with `getEnvironment(configuration)` (see [Environments](02-environments.md)), then calls `loadFileLayers()` with two passes:
    1. common files: `**/!(*.*).{cjs,js}` or `**/!(*.*).json`, file names with no dot before the extension;
    2. environment files: `**/*.<env>.{cjs,js}` or `**/*.<env>.json`.
-3. **`loadFileLayers(extensions, callback)`** resolves relative directories against `BasePath`, globs each directory recursively, removes duplicate paths, runs `callback` on each file in parallel and deep-merges the results in directory order. A module's `default` export is used when present. `configFiles()` tags each file: a package config file goes to the `packages` layer and concatenates its arrays, any other file goes to the `app` layer and replaces them (see [Arrays](01-configuration-service.md#arrays)).
+3. **`loadFileLayers(extensions, callback, configuration)`** resolves relative directories against `BasePath`, globs each directory recursively, removes duplicate paths, runs `callback` on each file in parallel and deep-merges the results in directory order. A module's `default` export is used when present. `configFiles()` tags each file: a package config file goes to the `packages` layer and concatenates its arrays, any other file goes to the `app` layer and replaces them (see [Arrays](01-configuration-service.md#arrays)).
 4. **Per file.** `JsFileSource` imports the module with `DI.__spinajs_require__()`, calls its `onConfigLoad(cfg)` when it exports one and uses the returned object. `JsonFileSource` reads and parses the file. Neither adds keys to the loaded objects.
 5. The configuration joins the `packages` layers of the file sources next to each other, whatever the format, merges that over the tree, then merges each `app` layer on top. `Load(configuration)` gives one source's layers merged, for `mergeSource()`.
 
@@ -19,25 +19,105 @@ A file that fails to import or parse fails the load. `Load()` rejects with an `I
 
 ## Search directories
 
-In merge order within a [layer](01-configuration-service.md#arrays); rows 1 and 2 are the package layer, the others the app layer. Later directories win for scalars, and every app file wins over every package file:
+In merge order within a [layer](01-configuration-service.md#arrays); rows 1 to 3 are the package layer, the others the app layer. Later directories win for scalars, and every app file wins over every package file:
 
 | # | Directory | When |
 | --- | --- | --- |
 | 1 | `<dir>/node_modules/@spinajs/*/lib/config` for every ancestor `<dir>` of the working directory that has `node_modules`, nearest first, up to the workspace root | always |
 | 2 | `<WORKSPACE_ROOT_PATH>/node_modules/@spinajs/*/lib/config` | when `WORKSPACE_ROOT_PATH` is set or detected |
-| 3 | `<cwd>/src/config` | always |
-| 4 | `<cwd>/lib/config`, `<cwd>/dist/config`, `<cwd>/build/config`, `<cwd>/config` | always |
-| 5 | `<appBaseDir>/<app>/config` | when `app` and `appBaseDir` are set |
-| 6 | `<cwd>/apps/<app>/config`, `<cwd>/dist/apps/<app>/config`, `<cwd>/lib/apps/<app>/config`, `<cwd>/build/apps/<app>/config` | when `app` is set |
-| 7 | each `cfgCustomPaths` entry; relative ones resolve against `BasePath` | when set |
+| 3 | registered package dirs: each `dir` passed to `registerPackageConfigDir()`, in registration order | when a package registered one (see [Packages outside the `@spinajs` scope](#packages-outside-the-spinajs-scope)) |
+| 4 | `<cwd>/src/config` | always |
+| 5 | `<cwd>/lib/config`, `<cwd>/dist/config`, `<cwd>/build/config`, `<cwd>/config` | always |
+| 6 | `<appBaseDir>/<app>/config` | when `app` and `appBaseDir` are set |
+| 7 | `<cwd>/apps/<app>/config`, `<cwd>/dist/apps/<app>/config`, `<cwd>/lib/apps/<app>/config`, `<cwd>/build/apps/<app>/config` | when `app` is set |
+| 8 | each `cfgCustomPaths` entry; relative ones resolve against `BasePath` | when set |
 
 The workspace root is the nearest ancestor, the working directory included, whose `package.json` declares `workspaces` or that holds a `pnpm-workspace.yaml`. Directories above it belong to another project and are not searched, so a checkout nested in another one (a git worktree inside the main checkout) does not load the outer checkout's packages. Without a workspace root the search goes up to the filesystem root.
 
 A directory that does not exist is skipped. A file reached through more than one directory (a workspace package is also reached through its `node_modules` symlink) loads once, at the last place it is reached.
 
+## Packages outside the `@spinajs` scope
+
+The walk finds only `node_modules/@spinajs/*/lib/config`. A package with another name, such as `@acme/billing`, registers its built config dir with `registerPackageConfigDir({ package, dir }, container?)`. Call it at module import and from a `Bootstrapper`:
+
+```ts
+// src/bootstrap.ts of @acme/billing, an ES module built to lib/bootstrap.js next to lib/config/
+import { fileURLToPath } from 'node:url';
+import { Bootstrapper, Injectable } from '@spinajs/di';
+import { registerPackageConfigDir } from '@spinajs/configuration';
+
+const BILLING_CONFIG_DIR = { package: '@acme/billing', dir: fileURLToPath(new URL('../lib/config', import.meta.url)) };
+
+// At import: an import that comes after the configuration loaded is noticed in every entry.
+registerPackageConfigDir(BILLING_CONFIG_DIR);
+
+// A module's top level runs once per process; the Bootstrapper registers again in a container that was cleared.
+@Injectable(Bootstrapper)
+export class BillingConfigBootstrapper extends Bootstrapper {
+  public bootstrap(): void {
+    registerPackageConfigDir(BILLING_CONFIG_DIR);
+  }
+}
+```
+
+`'../lib/config'` is the built dir seen from `src/bootstrap.ts` and from `lib/bootstrap.js` alike; a file one level deeper adds one `..`. Only built files are read (`.js`, `.cjs`, `.json`), so build the package before its own tests run.
+
+| Argument | Type | Meaning |
+| --- | --- | --- |
+| `package` | `string` | npm name of the registering package. Named in error messages, and matched against the manifest's `packages[].name`. |
+| `dir` | `string` | Absolute path of the package's built config dir. Compute it from the module URL, as above, so it holds wherever the package is installed. |
+| `container` | `IContainer` | Container that holds the registration, the root container by default. The `Configuration` of that container and of its children read the dir. |
+
+A registered dir is a package dir (row 3 of [Search directories](#search-directories)):
+
+- It merges after the `@spinajs` dirs, in registration order. Its arrays concatenate with the other packages' arrays, and every app file wins over it.
+- It has no branch folders: a `branches/` folder in it is an ordinary shared folder.
+- A dir that does not exist is skipped, like any search directory.
+- A package registers one dir. An optional part of the package that needs one more fragment registers it as a [`__configuration__` value](04-custom-configuration-sources.md#the-__configuration__-value).
+
+What a call does:
+
+| Call | Result |
+| --- | --- |
+| A `package` in the `@spinajs/` scope | `InvalidOperation`: those dirs are found without a registration |
+| A `dir` that is not absolute | `InvalidArgument` |
+| The same `package` with the same `dir` again | Nothing happens |
+| The same `package` with another `dir` | `InvalidOperation` |
+| A new `package` before the configuration loads | The load reads the dir |
+| A new `package` while the configuration loads: a config file imports the package | The load reads all its sources once more, so the dir is loaded whole |
+| A new `package` after the configuration loaded | The next `load()` reads the dir. Until then `get()`, `RootConfig`, `set()` and `merge()` throw `InvalidOperation` |
+
+The message of the last case names the package and the fix:
+
+```text
+Configuration was loaded before @acme/billing registered its config dir. Call "await configuration.load()" after the last import, or import @acme/billing in the entry before the bootstrappers run.
+```
+
+When a `load()` was tried and failed, the message ends with the reason, and the failure is the error's `cause`.
+
+`registeredPackageConfigDirs(container?)` returns the registrations in the order they are read. `pendingPackageConfigDirs(container?)` returns the names of the packages registered since the last load.
+
+### Import the package before the app serves
+
+Import the package in the app's entry, above `DI.resolve(Configuration)`. `load()` after a late import belongs to the start of the app as well, before it takes requests. The [`spinajs` bin](../cli/01-running-the-cli.md#how-it-works) reloads by itself, before it runs a command; a package whose own commands you want is imported by a config file or listed in [`system.cli.imports`](../cli/01-running-the-cli.md#configuration), not only imported by a command file.
+
+In a running server, a first import from a request handler, a job or a controller file (controllers are imported after the configuration loaded) has these effects:
+
+- Every read fails, for every path and not only for the package's own keys: requests, jobs and shutdown code that reads the configuration.
+- `load()` ends that state. It rebuilds the tree and runs the [`configure()` hooks](01-configuration-service.md#configure-hooks) again, so what the hooks wrote is there. What `set()` and `merge()` wrote from other code is gone.
+- While `load()` runs, reads beside it do not throw. They see the tree that is being built, so `get()` can return `undefined` or its default for a key that has a value.
+- With the manifest in `require` mode and a package the manifest does not list, each `load()` fails and reads keep failing. Rebuild the manifest and restart the app.
+
+These late registrations change nothing and are not reported:
+
+- A package that registers only from a `Bootstrapper`, imported after the last bootstrapper pass. Register at import too, as above.
+- A dir registered in a child container, for the `Configuration` of its parent. Only the child's own `Configuration` reads it.
+- A [`__configuration__` value](04-custom-configuration-sources.md#the-__configuration__-value). The next `load()` reads it.
+- Any dir, when `Configuration` is [your own class](09-replacing-the-configuration-service.md) that does not extend `FrameworkConfiguration`.
+
 ## Branch folders
 
-`branches/<kind>/<id>/` directly in an app config dir (rows 3-7 above) holds the config files of the [configuration branch](11-configuration-branches.md) `<kind>:<id>`, at any depth below it, with the same file patterns and environment suffixes as shared files:
+`branches/<kind>/<id>/` directly in an app config dir (rows 4-8 above) holds the config files of the [configuration branch](11-configuration-branches.md) `<kind>:<id>`, at any depth below it, with the same file patterns and environment suffixes as shared files:
 
 ```
 config/
@@ -56,7 +136,13 @@ A file directly in `branches/` or `branches/<kind>/`, or a folder name that make
 
 In a build without decorator metadata, `Configuration.resolve()` also imports the classes that `manifest.classProperties` names, before it returns (see [Building without decorator metadata](../manifest/README.md#building-without-decorator-metadata)).
 
-When the effective `system.manifest.mode` is `prefer` or `require` and a manifest is loaded (see [the manifest runtime](../manifest/README.md#runtime)), rows 1 and 2 are replaced by the config files the manifest lists for each `@spinajs/*` package (`packages[].configFiles`), at the same position and in the same order the glob gives: packages installed in a nearer `node_modules` first, then by name. Every other row, the deduplication and the merge are unchanged, so the result is the configuration the `node_modules` walk gives.
+When the effective `system.manifest.mode` is `prefer` or `require` and a manifest is loaded (see [the manifest runtime](../manifest/README.md#runtime)), rows 1 and 2 are replaced by the config files the manifest lists for each `@spinajs/*` package (`packages[].configFiles`), at the same position and in the same order the glob gives: packages installed in a nearer `node_modules` first, then by name. Every other row except row 3 (below), the deduplication and the merge are unchanged, so the result is the configuration the `node_modules` walk gives.
+
+Registered package dirs (row 3) follow the `@spinajs/*` files, in registration order, whether or not the manifest lists the package:
+
+- When the manifest lists a package of that `package` name with `configFiles`, those files load, read from under the registered dir: `config/billing.js` is `<dir>/billing.js`. A listed file that is not there is skipped, and so is one whose real path lies outside the registered dir (a `..` segment, or a link that points elsewhere).
+- A listed package whose fragment has no `configFiles` (built by an older compiler) has its dir globbed.
+- A package the manifest does not list has its dir globbed in `prefer` mode. In `require` mode it fails the load with `InvalidOperation`, naming the package and `spinajs build`: ship a [manifest fragment](../compiler/README.md#the-fragment-contract) with the package and rebuild the app's manifest.
 
 The compiler lists every package of the app's installed dependency closure, transitive dependencies included (see [the fragment contract](../compiler/README.md#the-fragment-contract)). The two modes still differ in these cases:
 
@@ -71,7 +157,7 @@ The compiler lists every package of the app's installed dependency closure, tran
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `WORKSPACE_ROOT_PATH` (environment variable) | `string` | detected hoisting root | absolute path | Root of an npm / yarn workspace. Package configs build their own paths from it (`${WORKSPACE_ROOT_PATH ?? cwd}/node_modules/@spinajs/<pkg>/...`), with `packageLibDirs()`. An explicit value is never overwritten. |
-| `--app`, `--apppath`, `cfgCustomPaths` | see [Configuration service](01-configuration-service.md#configuration) | | | Add directories 5 to 7. |
+| `--app`, `--apppath`, `cfgCustomPaths` | see [Configuration service](01-configuration-service.md#configuration) | | | Add directories 6 to 8. |
 
 A config module is a plain object, as a default export or as CommonJS exports:
 
@@ -133,9 +219,9 @@ Subclass `BaseFileSource` to load a format the framework does not read: YAML, TO
 | Member | Kind | Use |
 | --- | --- | --- |
 | `Load(configuration)` | abstract, from `ConfigurationSource` | Call `this.load()` for the common and the environment pattern, merge the two. |
-| `LoadLayers(configuration)` | optional | Return `this.loadFileLayers([common, env], callback)` to join the file sources' layers, so the package files of your format stay below the app. A source without it merges as a plain source, in `Order`. |
+| `LoadLayers(configuration)` | optional | Return `this.loadFileLayers([common, env], callback, configuration)` to join the file sources' layers, so the package files of your format stay below the app. A source without it merges as a plain source, in `Order`. |
 | `load(extension, callback)` | protected | Globs `extension` under every search directory into one tree; `callback(file)` returns a promise of the parsed object. A rejected promise fails the load, and with it the boot. |
-| `loadFileLayers(extensions, callback)` | protected | The same for several passes, keeping the `packages` and `app` layers apart. |
+| `loadFileLayers(extensions, callback, configuration?)` | protected | The same for several passes, keeping the `packages` and `app` layers apart. Without `configuration`, a source that a child container inherits does not read the config dirs registered in the child. |
 | `getEnvironment(configuration)` | protected | Returns the normalized environment name. |
 | `Order` | getter, `1` | Override to load before or after the other sources. |
 | `CommonDirs`, `BasePath` | protected fields | Read or extend the search list in your constructor, or override the `CommonDirs` getter. Without a manifest, a directory that is a package config dir counts as a package, any other as the app. |
