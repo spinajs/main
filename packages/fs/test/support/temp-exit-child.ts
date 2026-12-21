@@ -2,7 +2,7 @@ import '@spinajs/log';
 import { tmpdir } from 'node:os';
 import { DI, Singleton } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
-import { FsBootsrapper, fsService } from '../../src/index.js';
+import { FsBootstrapper, fsService } from '../../src/index.js';
 
 @Singleton()
 class ChildConfiguration extends FrameworkConfiguration {
@@ -26,7 +26,7 @@ class ChildConfiguration extends FrameworkConfiguration {
   }
 }
 
-DI.resolve(FsBootsrapper).bootstrap();
+DI.resolve(FsBootstrapper).bootstrap();
 DI.register(ChildConfiguration).as(Configuration);
 await DI.resolve(Configuration);
 await DI.resolve(fsService);

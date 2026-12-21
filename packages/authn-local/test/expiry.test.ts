@@ -456,7 +456,6 @@ describe('PasswordExpirationJob from the container', function () {
   this.timeout(60_000);
 
   before(async () => {
-    DI.setESMModuleSupport();
     DI.register(ExpiryDefaultsConfiguration).as(Configuration);
     DI.register(DefaultsAgeSource).as(PasswordAgeSource);
     DI.register(IdlePasswordService).as(PasswordService);

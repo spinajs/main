@@ -13,7 +13,7 @@ import { DI } from '@spinajs/di';
 import '../src/index.js';
 // registers the Log implementation - fs providers log during resolve()
 import '@spinajs/log';
-import { FsBootsrapper, fsService } from '@spinajs/fs';
+import { FsBootstrapper, fsService } from '@spinajs/fs';
 
 const expect = chai.expect;
 chai.use(chaiAsPromised);
@@ -76,7 +76,7 @@ describe('fs protocol - var accessed before fs providers are registered', functi
   this.timeout(10000);
 
   before(() => {
-    const bootstrapper = DI.resolve(FsBootsrapper);
+    const bootstrapper = DI.resolve(FsBootstrapper);
     bootstrapper.bootstrap();
 
     DI.register(ConnectionConf).as(Configuration);
@@ -102,7 +102,7 @@ describe('fs protocol test', function () {
   this.timeout(10000);
 
   before(() => {
-    const bootstrapper = DI.resolve(FsBootsrapper);
+    const bootstrapper = DI.resolve(FsBootstrapper);
     bootstrapper.bootstrap();
 
     DI.register(ConnectionConf).as(Configuration);

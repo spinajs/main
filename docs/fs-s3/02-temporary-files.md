@@ -9,9 +9,9 @@ S3 cannot append, unzip or hand out a local path, so `fsS3` downloads objects in
 `fsS3.download(path)`, the base of the other flows:
 
 1. `TempFs.tmppath(extname(path))` picks a local path that keeps the object's extension.
-2. `TempFs.writeStream(tmpPath)` opens a local write stream.
-3. `S3.send(GetObjectCommand)` fetches the object; its body is piped into the stream.
-4. The promise resolves with the local path on the stream's `close`. It rejects with `IOFail` when the body is not a `Readable`, and with the SDK error when the key is missing.
+2. `S3.send(GetObjectCommand)` fetches the object. A missing key rejects with the SDK error before anything is written.
+3. `TempFs.writeStream(tmpPath)` opens a local write stream and the body is piped into it.
+4. The promise resolves with the local path once the file is complete. It rejects with `IOFail` when the body is not a `Readable`, and when the transfer breaks off or the file cannot be written: the original error is `inner`, the body is closed and the partial file is removed.
 
 Operations built on it:
 

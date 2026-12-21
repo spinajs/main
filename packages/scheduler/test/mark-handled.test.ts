@@ -102,11 +102,15 @@ describe('Scheduler.markHandled', () => {
     await runStartupPass('hourly');
     expect(await s.markHandled('hourly')).to.eq(true);
     s.start();
+    // the unmarked one-off is due in the same window: its run shows that the started loop did tick
+    await waitFor(async () => {
+      await clock.advance(250);
+      return (await runsOf('once')).length === 1;
+    });
     for (let i = 0; i < 20; i++) await clock.advance(250);
     await s.idle();
     expect(await runsOf('hourly')).to.deep.eq([['manual', 'succeeded', at('2026-01-05T10:00:02Z')]]);
     expect(await nextRunAt('hourly')).to.eq(at('2026-01-05T11:00:00Z'));
-    // the unmarked one-off fired in the same window, so the started loop did tick
     expect((await runsOf('once')).map(([trigger]) => trigger)).to.deep.eq(['schedule']);
 
     clock.set('2026-01-05T10:59:59Z');

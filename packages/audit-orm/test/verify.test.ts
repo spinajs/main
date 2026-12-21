@@ -5,6 +5,8 @@ import { AuditNotSupported, AuditReader, AuditStore, AuditWriteFailed, audit, ev
 import type { AuditEvent, StoredAuditEvent, TrailConfig } from '@spinajs/audit';
 import { DI } from '@spinajs/di';
 import { instantFromDb } from '@spinajs/orm';
+import { PostgresCatalogReader } from '@spinajs/orm-postgres';
+import sinon from 'sinon';
 import { AuditArchiveTableMigration, AuditOutboxTableMigration, AuditSealTableMigration, OutboxAuditStore, TableAuditStore, insertRows, sealAudit, shipAudit, storedColumns } from '../src/index.js';
 import { rowDigest } from '../src/seal/seals.js';
 import { archiveEvents } from '../src/ship/archive-sink.js';
@@ -108,7 +110,7 @@ describe('audit verification', function () {
 
     it('names a connection it cannot look at, and verifies nothing', async () => {
       const pglite = db.driver('pglite');
-      Reflect.set(pglite, 'tableInfo', () => Promise.reject(new Error('catalog refused')));
+      const refused = sinon.stub(PostgresCatalogReader.prototype, 'tableInfo').rejects(new Error('catalog refused'));
       const verdicts: unknown[] = [];
       try {
         const walk = async (): Promise<void> => {
@@ -116,7 +118,7 @@ describe('audit verification', function () {
         };
         await expect(walk()).to.be.rejectedWith(AuditWriteFailed, `audit: a verification on trail "sealed" could not look for table ${TABLE} on connection "${pglite.Options.Name}", so nothing was verified: catalog refused`);
       } finally {
-        Reflect.deleteProperty(pglite, 'tableInfo');
+        refused.restore();
       }
       expect(verdicts).to.deep.eq([]);
     });

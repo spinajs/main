@@ -4,7 +4,8 @@ A workflow can ask for a permission on a signal: `ctx.waitForEvent('approved', {
 `@spinajs/authz-workflow` checks the principal the signal was stamped with when the wait consumes it, which can be
 long after the signal was sent. `@spinajs/users/workflow` registers `UserSignalPrincipalFactory`, which reads that
 user again at that moment: the signal of a user deactivated, banned or deleted since signing is rejected, and an
-active user is checked with the attributes it has now.
+active user is checked with the attributes it has now. When the wait is already pending, the user is also read and
+checked as the signal is sent; the check at consumption is the one that counts.
 
 ## Install
 
@@ -29,6 +30,8 @@ trusts the stamp and logs one warning.
    code that calls `WorkflowService.signal()` names the principal itself.
 2. When a wait with a `permission` finds the signal, `AuthzSignalAuthorizer` calls
    `SignalPrincipalFactory.principalOf({ type, id })` and checks the permission as the principal it gets.
+   `signal()` does the same before it stores a signal for a wait that is already pending: a signer refused there gets
+   `{ accepted: false, reason: 'forbidden' }` and the signal is not stored.
 3. `UserSignalPrincipalFactory.principalOf()`:
    - a value that is not `{ type, id }` with non-empty strings gives `UNATTENDED` and logs a warning;
    - an `agent` stamp gives `UNATTENDED`;
@@ -38,8 +41,8 @@ trusts the stamp and logs one warning.
      banned gives `UNATTENDED`;
    - otherwise it returns the principal [`UserPrincipalFactory`](09-principal-factory.md) builds for that record,
      with source `'workflow'` (`WORKFLOW_PRINCIPAL_SOURCE`) and the attribute providers' attributes.
-4. A failing user store or attribute provider throws. The workflow engine then keeps the signal pending and asks
-   again on the next activation, rather than rejecting a signal it could not judge.
+4. A failing user store or attribute provider throws. The signal is then stored or stays pending, and the workflow
+   engine asks again on the next activation, rather than rejecting a signal it could not judge.
 
 ## Services and extension points
 
@@ -75,9 +78,10 @@ DI.register(HoldAwareSignalFactory).as(SignalPrincipalFactory);
 
 ## Important behaviour
 
-- The user is read when the wait **consumes** the signal, not when the signal was sent.
-- `UNATTENDED` is nobody: unless a model grants it something, the signal is marked `rejected` and the wait goes on
-  waiting for the next one.
+- The user is read when the wait **consumes** the signal, even when it was already read as the signal was sent to a
+  pending wait.
+- `UNATTENDED` is nobody: unless a model grants it something, the signal is refused (not stored when it is sent to a
+  pending wait, marked `rejected` at consumption) and the wait goes on waiting for the next one.
 - An agent stamp is never checked as the agent.
 - A signal without a permission on its wait is not checked at all; this factory is not asked.
 - This factory and the one for queue jobs ([Jobs run as their initiator](16-jobs-run-as-initiator.md)) are separate

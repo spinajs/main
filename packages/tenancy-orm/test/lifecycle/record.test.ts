@@ -2,9 +2,11 @@ import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { ConcurrencyConflict, InvalidOperation } from '@spinajs/exceptions';
+import { WriteObserver } from '@spinajs/orm';
+import type { CaptureInterest, WriteStatement } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 
-import { LIFECYCLE_LEASE_MS, TENANTS_TABLE } from '../../src/index.js';
+import { LIFECYCLE_LEASE_MS, TENANTS_TABLE, TenantModel } from '../../src/index.js';
 import { claimLifecycle } from '../../src/lifecycle/lease.js';
 import { requireRow, tenancyDriver, writeLifecycle } from '../../src/lifecycle/record.js';
 import { clearTenants, seedTenant } from '../support/tenants.js';
@@ -97,5 +99,40 @@ describe('tenant lifecycle record and lease', function () {
     await winner.value.renew();
     await expect(claimLifecycle('t1', () => clock + 2)).to.be.rejectedWith(ConcurrencyConflict, 'another lifecycle operation holds tenant "t1"');
     await winner.value.release();
+  });
+});
+
+/** Takes no capture; a write observer sees a statement only when it was built from a model. */
+class LifecycleObserver extends WriteObserver {
+  public static readonly written: unknown[] = [];
+
+  public interest({ kind, query, model }: WriteStatement): CaptureInterest | undefined {
+    if (kind === 'update' && model === TenantModel) LifecycleObserver.written.push((query.Value as { lifecycle?: unknown }).lifecycle);
+    return undefined;
+  }
+
+  public async observe(): Promise<void> {}
+}
+
+describe('a lifecycle record written under the lease', function () {
+  this.timeout(30_000);
+  let app: TestApp;
+
+  before(async () => {
+    app = await bootRowApp({}, (container) => container.register(LifecycleObserver).as(WriteObserver));
+  });
+
+  after(async () => {
+    await app?.dispose();
+  });
+
+  it('reaches the write observers of the tenant model', async () => {
+    await clearTenants();
+    await seedTenant({ id: 't1' });
+    const lease = await claimLifecycle('t1', () => Date.now());
+    await writeLifecycle('t1', { schemaToken: '0123456789abcdef0123456789abcdef' }, lease.fence);
+    await lease.release();
+
+    expect(LifecycleObserver.written).to.include('{"schemaToken":"0123456789abcdef0123456789abcdef"}');
   });
 });

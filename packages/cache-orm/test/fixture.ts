@@ -137,7 +137,6 @@ let registered = false;
 /** A fresh in-memory database with the fixture tables; the cache-orm extension is installed by the Orm it boots. */
 export async function bootFixture(): Promise<Orm> {
   if (!registered) {
-    DI.setESMModuleSupport();
     DI.register(FixtureConfiguration).as(Configuration);
     DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
     registered = true;

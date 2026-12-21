@@ -1,8 +1,9 @@
 import { AuthzAdminFailure, AuthzConfigError, AuthzService, GLOBAL, SYSTEM } from '@spinajs/authz';
 import type { AuthzAdmin, AuthzCommand, Principal, PrincipalRef } from '@spinajs/authz';
-import { AssignmentStore } from '@spinajs/authz-rbac';
+import { AssignmentStore, assignmentHoldersQuery } from '@spinajs/authz-rbac';
 import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
+import type { ISelectQueryBuilder, OrmDriver } from '@spinajs/orm';
 
 /** A user as an authz subject (D4: the Uuid, never the numeric Id). */
 export function userRef(uuid: string): PrincipalRef {
@@ -48,18 +49,13 @@ async function execute(commands: AuthzCommand[], opts: RoleWriteOptions): Promis
     return;
   }
 
-  const results = await (await rootAuthzAdmin()).execute(opts.actor ?? SYSTEM, commands, { reason: opts.reason, dryRun: opts.dryRun === true });
-
-  for (const r of results) {
-    if (r.ok) {
-      continue;
+  try {
+    await (await rootAuthzAdmin()).executeOrThrow(opts.actor ?? SYSTEM, commands, { reason: opts.reason, dryRun: opts.dryRun === true });
+  } catch (err) {
+    if (err instanceof AuthzAdminFailure && ROLE_REFUSALS.has(err.code)) {
+      throw new InvalidArgument(`Role refused: ${err.message}`, opts.field, err.code, err);
     }
-
-    const failure = new AuthzAdminFailure(r.error.code, r.error.message, r.error.field);
-    if (ROLE_REFUSALS.has(r.error.code)) {
-      throw new InvalidArgument(`Role refused: ${r.error.message}`, opts.field, r.error.code, failure);
-    }
-    throw failure;
+    throw err;
   }
 }
 
@@ -73,6 +69,19 @@ export async function assignGlobalRoles(uuid: string, roles: readonly string[], 
     roles.map((role): AuthzCommand => ({ kind: 'assignment.grant', subject, role, scope: GLOBAL })),
     opts,
   );
+}
+
+/** Roles `user:<uuid>` holds at GLOBAL now; subject sets are not expanded. */
+export async function globalRolesOf(uuid: string): Promise<string[]> {
+  return [...(await (await assignmentStore()).rolesAt(userRef(uuid), GLOBAL, new Date()))];
+}
+
+/**
+ * The uuids of the users holding any of `roles` at GLOBAL now, as a subquery for a `whereIn('Uuid', ...)`. It reads the
+ * assignment table on `driver`, so assignments kept on another connection are missed; `getUsersByRole()` asks the store.
+ */
+export function globalRoleHoldersQuery(driver: OrmDriver, roles: readonly string[]): ISelectQueryBuilder<unknown> {
+  return assignmentHoldersQuery(driver, { subjectType: 'user', roles, scope: GLOBAL, at: new Date() });
 }
 
 /** Uuids of the users that hold any of `roles` at GLOBAL now; subject sets are not expanded. */

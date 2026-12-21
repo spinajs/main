@@ -108,7 +108,7 @@ authz: {
 | `UserPrincipalFactory` | `@spinajs/users`; `@Autoinject` into `AccountStanding` | users' | | Builds the principals the rules check. |
 | `AssignmentStore`, `RoleStore` | authz-rbac stores; resolved per call | authz-rbac's | | Where holders and role names come from. |
 
-`AccountDisableHook` decides deactivate, ban and delete, not `AccountGuard`. `AccountGuard` declares `assertCanDisable?: never`, so a TypeScript subclass that overrides it fails to compile instead of never being called.
+`AccountDisableHook` decides deactivate, ban and delete, not `AccountGuard`.
 
 Methods of `AccountStanding`:
 
@@ -120,10 +120,10 @@ Methods of `AccountStanding`:
 | `hasWitness(target, permission)` | the role-by-role search above | search witnesses another way (a fixed list, a directory) |
 | `firstInService(uuids, answered)` | slices of 100, first usable row | change batching or the "usable" test |
 | `inService(uuids)` | asks the `AccountStatusSource`; `undefined` when missing or failing | answer from your own source |
-| `reload(record)` | re-read with metadata as `SYSTEM`, unless a `User` with populated metadata | add relations your rules need |
+| `reload(record)` | reads the row by `Uuid` through `asSystem()`, deleted ones included and with metadata, unless a `User` with populated metadata; `ResourceNotFound` when the row is gone | add relations your rules need |
 | `privileged(principal, permission)` | `AuthzService.check` at GLOBAL, residual `true` | count conditional grants, or another resource |
 | `principalOf(user, roles?)` | `UserPrincipalFactory.principalOf(user, { ceiling })` | build principals differently |
-| `asSystem(work)` | `AuthzService.runAs(SYSTEM, 'users-http-account-guard', ...)` | run reads under another identity |
+| `asSystem(work)` | `runAsSystem('users-http-account-guard', work)` | run the user reads of `reload` and `firstInService` under another identity |
 
 Fields: `Guard` (`@Config('authz.admin.guard')`), `Log` (`@Logger('users-http')`), `Users` (`UserPrincipalFactory`).
 
@@ -135,7 +135,7 @@ This example keeps the default rules and adds one: accounts listed in `app.users
 import type { PrincipalRef } from '@spinajs/authz';
 import { Config } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import { User, userModel } from '@spinajs/users';
+import { User, loadUserAsSystem } from '@spinajs/users';
 import { AccountStanding } from '@spinajs/users-http';
 import type { AccountDisableAction, AccountRefusal } from '@spinajs/users-http';
 
@@ -153,7 +153,7 @@ export class ProtectedLoginsStanding extends AccountStanding {
 
   protected async protectedRefusal(target: User | { readonly Uuid: string }, action: string): Promise<AccountRefusal | null> {
     // The hook hands over the user's uuid only.
-    const login = target instanceof User ? target.Login : (await this.asSystem(() => userModel().query().withDeleted().where('Uuid', target.Uuid).first()))?.Login;
+    const login = target instanceof User ? target.Login : (await loadUserAsSystem(target.Uuid, 'protected-logins', { withDeleted: true, metadata: false }))?.Login;
     // Either code makes the routes answer 403 with the message.
     return login && this.ProtectedLogins.includes(login) ? { code: 'last_holder', message: `Cannot ${action} ${login}: the account is protected` } : null;
   }
@@ -213,10 +213,9 @@ The routes answer this refusal with `403 { error: 'action_refused', code: 'servi
 ## Patterns and antipatterns
 
 ```ts
-// Don't: override assertCanDisable. AccountDisableHook decides deactivate, ban and delete.
+// Don't: a disable rule on the guard. Nothing calls it; AccountDisableHook decides deactivate, ban and delete.
 @Injectable(AccountGuard)
 export class MyGuard extends DefaultAccountGuard {
-  // A compile error: AccountGuard declares assertCanDisable?: never
   async assertCanDisable() {}
 }
 

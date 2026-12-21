@@ -13,7 +13,8 @@ import { assertWebAuthnOptions } from '../options.js';
 import type { WebAuthnOptions } from '../options.js';
 import { NAME_MAX } from '../store/checks.js';
 import { WebAuthnInvalidResponse, WebAuthnNotEnrolled } from './errors.js';
-import { WebAuthnRecoveryCodeStore, newRecoveryCodeSet, normaliseRecoveryCode, showRecoveryCode } from './recovery.js';
+import { newRecoveryCodeSet, normaliseRecoveryCode, showRecoveryCode } from '@spinajs/authn-orm/recovery-codes';
+import { WebAuthnRecoveryCodeStore } from './recovery.js';
 
 /** Left out, a dependency comes from DI; `identities: null` means none. */
 export interface WebAuthnMfaStepDeps {
