@@ -59,6 +59,7 @@ Raising `msgraph.files.maxBytes` raises the memory one request may take.
 
 - it refuses an answer whose `Content-Length` is over the request's `maxBytes` before reading it, and counts the bytes again while they arrive, so an answer without a length, or with a wrong one, is cut off at the cap too (`GraphTooLarge`);
 - it ends a request after its `timeoutMs` (`GraphError`, `graph_code: 'timeout'`, `graph_status: 504`);
+- it reports a connection that cannot be made or breaks, also while the body arrives, as `GraphError` with `graph_code: 'connectionFailed'` and `graph_status: 502`; its `cause` is an error with the name and the code of the failure only. Neither the URL, a secret for an upload session, nor anything of the answer is in the error;
 - it answers header names in lower case;
 - it follows redirects unless the request says `redirect: 'manual'`, which answers the redirect itself, and does not carry `Authorization` to another origin: a download's redirect to a storage host never sees the Graph token.
 
@@ -74,6 +75,8 @@ export async function me(token: string): Promise<unknown> {
   return JSON.parse(Buffer.from(res.body).toString('utf8'));
 }
 ```
+
+A transport of your own must do the same: reject with `new GraphError(504, 'timeout')` and `new GraphError(502, 'connectionFailed', cause)`, with a `cause` that holds no URL and nothing of the answer, which may carry a token. `GraphClient` passes its errors on unchanged, because only the transport knows which errors of its HTTP library mean the connection. Any other error reaches the caller raw and answers 500.
 
 ## Errors
 
@@ -121,7 +124,7 @@ export async function example(): Promise<void> {
 }
 ```
 
-Register it in place of the real transport with `DI.register(FakeGraphTransport).as(GraphTransport)`.
+Register it in place of the real transport with `DI.register(FakeGraphTransport).as(GraphTransport)`. To test a broken connection, let a handler answer `new GraphError(502, 'connectionFailed')`.
 
 `FakeGraphTokenSource` stands in for a user's tokens: it records the scopes of every `token()` call in `asked`, answers `graph-token-<n>` where `n` counts the `forget()` calls, rejects with `error` when that is set, and answers `refused` as its `refusal()`. Hand it to `new GraphClient({ transport, tokens })` to test a feature without `ProviderTokens`.
 

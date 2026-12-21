@@ -66,6 +66,20 @@ describe('msgraph: GraphClient', () => {
     }
   });
 
+  it('sends once, whatever the method, when the transport throws, and passes the error on as it is', async () => {
+    for (const thrown of [new GraphError(502, 'connectionFailed'), new GraphError(504, 'timeout'), new TypeError('a mistake in a transport')]) {
+      for (const r of [{ method: 'GET' }, { method: 'POST', json: {} }, { method: 'PUT', body: new Uint8Array(1), once: true }, { method: 'PUT', body: new Uint8Array(1) }, { method: 'DELETE' }] as const) {
+        const t = new FakeGraphTransport().on(r.method, `${BASE}/x`, () => thrown);
+        const slept: number[] = [];
+        const { tokens, c } = client(t, slept);
+        expect(await rejection(c.send({ path: '/x', scopes: [], ...r })), r.method).to.eq(thrown);
+        expect(t.requests, r.method).to.have.length(1);
+        expect(slept).to.deep.eq([]);
+        expect(tokens.forgotten).to.eq(0);
+      }
+    }
+  });
+
   it('gives up as GraphThrottled after the attempts, and at once when Retry-After is over the cap', async () => {
     const t = new FakeGraphTransport().on('GET', `${BASE}/me`, () => ({ status: 429, headers: { 'retry-after': '1' } }));
     const err = (await rejection(client(t).c.send({ method: 'GET', path: '/me', scopes: [] }))) as GraphThrottled;
@@ -155,6 +169,15 @@ describe('msgraph: GraphClient', () => {
     expect(JSON.stringify(nf)).not.to.contain('secret');
     expect(((await rejection(c.send({ method: 'GET', path: '/b', scopes: [] }))) as GraphForbidden).details).to.deep.eq({ graph_code: 'accessDenied' });
     expect(((await rejection(c.send({ method: 'GET', path: '/c', scopes: [] }))) as GraphError).details).to.deep.eq({ graph_code: 'invalidRequest', graph_status: 400 });
+  });
+
+  it("does not take an error code of Graph for the transport's timeout or connectionFailed", async () => {
+    for (const [status, code] of [[504, 'timeout'], [502, 'connectionFailed']] as const) {
+      const t = new FakeGraphTransport().on('POST', `${BASE}/x`, () => ({ status, json: { error: { code, message: 'm' } } }));
+      const err = (await rejection(client(t).c.send({ method: 'POST', path: '/x', scopes: [], json: {} }))) as GraphError;
+      expect(err.message).to.eq('Microsoft Graph refused the request');
+      expect(err.details).to.deep.eq({ graph_code: 'unknown', graph_status: status });
+    }
   });
 
   it('sends no Authorization header when auth is false (upload session, copy monitor)', async () => {

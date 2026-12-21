@@ -1,7 +1,7 @@
 import { expect } from 'chai';
 import 'mocha';
 
-import { GraphClient, GraphNotFound, GraphTooLarge, type GraphError, SIMPLE_UPLOAD_MAX, UPLOAD_FRAGMENT, drivePath, graphId } from '../src/index.js';
+import { GraphClient, GraphError, GraphNotFound, GraphTooLarge, SIMPLE_UPLOAD_MAX, UPLOAD_FRAGMENT, drivePath, graphId } from '../src/index.js';
 import type { GraphHttpRequest } from '../src/index.js';
 import { FakeGraphTokenSource, FakeGraphTransport } from '../src/testing/index.js';
 import type { FakeGraphAnswer } from '../src/testing/index.js';
@@ -267,10 +267,12 @@ describe('msgraph: uploads that Graph may have finished', () => {
   });
 
   it('does not resend a request that got no answer', async () => {
-    const s = setup();
-    s.t.on('PUT', `${BASE}/me/drive/root:/a.txt:/content`, () => new TypeError('fetch failed'));
-    expect(await rejection(s.files.upload(ME, 'a.txt', new Uint8Array(1), 'replace'))).to.be.instanceOf(TypeError);
-    expect(s.t.requests).to.have.length(1);
+    for (const conflict of ['replace', 'fail', 'rename'] as const) {
+      const s = setup();
+      s.t.on('PUT', `${BASE}/me/drive/root:/a.txt:/content`, () => new GraphError(502, 'connectionFailed'));
+      expect(await detailsOf(s.files.upload(ME, 'a.txt', new Uint8Array(1), conflict))).to.deep.eq({ graph_code: 'connectionFailed', graph_status: 502 });
+      expect(s.t.requests).to.have.length(1);
+    }
   });
 
   it('goes on where the session stands when a resent fragment is answered 416', async () => {
@@ -345,7 +347,7 @@ describe('msgraph: uploads that Graph may have finished', () => {
   });
 
   it("a failed copy carries Graph's error code and never its message", async () => {
-    for (const [error, code] of [[{ code: 'nameAlreadyExists', message: 'secret.txt' }, 'nameAlreadyExists'], [{ message: 'secret.txt' }, 'copyFailed'], [{ code: 'secret path/x' }, 'copyFailed']] as const) {
+    for (const [error, code] of [[{ code: 'nameAlreadyExists', message: 'secret.txt' }, 'nameAlreadyExists'], [{ message: 'secret.txt' }, 'copyFailed'], [{ code: 'secret path/x' }, 'copyFailed'], [{ code: 'timeout' }, 'copyFailed']] as const) {
       const s = setup();
       s.t.on('POST', `${BASE}/me/drive/root:/a.txt:/copy`, () => ({ status: 202, headers: { location: 'https://tenant.sharepoint.com/monitor/1' } }));
       s.t.on('GET', 'https://tenant.sharepoint.com/monitor/1', () => ({ status: 202, json: { status: 'failed', error } }));

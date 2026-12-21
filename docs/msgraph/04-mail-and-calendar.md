@@ -89,7 +89,7 @@ export async function planReview(graph: GraphClient, attendee: string): Promise<
 | 401 | sends once more with a fresh token; then `ConsentRequired` (409) | No |
 | 500, 502, 503 or 504 | sends once; `GraphError` (502, `graph_error`, `graph_status` the status of Graph) | Unknown |
 | no answer within `msgraph.timeoutMs` | sends once; `GraphError` (502, `graph_code: 'timeout'`) | Unknown |
-| the connection breaks | sends once; the error of the transport, not a `GraphError` | Unknown |
+| the connection cannot be made or breaks | sends once; `GraphError` (502, `graph_code: 'connectionFailed'`) | Unknown |
 | the event was created, but the answer cannot be read | `create()` fails with `UnexpectedServerError` (500, not JSON) or `GraphTooLarge` (413, over the size cap) | The event exists and its invitations are sent |
 
 Where the outcome is unknown, look in Sent Items before sending the mail again, and in the calendar before creating the event again. A second send reaches the recipients twice, and a second event invites the attendees twice. A mail sent with `saveToSentItems: false` leaves nothing to look at.

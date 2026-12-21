@@ -23,7 +23,7 @@ export function driveOf(graph: GraphClient, userId: string): Promise<unknown> {
 - `ClientSecretGraphTokenSource` runs the client credentials grant at `{authority}/{tenantId}/oauth2/v2.0/token` for the scope `{graphEndpoint}/.default`.
 - `.default` means the application permissions granted to the app registration, so a request's `scopes` are not used.
 - The client keeps the token until five minutes before it expires, so keep the client: every `appOnly()` call starts without a token and runs the grant again. A 401 from Graph drops it and the client takes a new one once; a second 401 is `UnexpectedServerError`.
-- A refused grant is `UnexpectedServerError` naming only the HTTP status; the answer of the token endpoint is never quoted.
+- A refused grant is `UnexpectedServerError` naming only the HTTP status; the answer of the token endpoint is never quoted. A token endpoint that cannot be reached or does not answer in time is `GraphError`, as for Graph itself.
 - The secret goes only to `authority`: a redirect of the token endpoint is not followed and counts as a refused grant. Neither the secret nor the token shows when the client is logged or serialised.
 - Read the secret from a `{ secret: 'env://...' }` configuration value or the environment, never from source.
 

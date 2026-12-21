@@ -65,7 +65,7 @@ Both calls are `POST` requests, so the client does not send them again when Grap
 | 401 | sends once more with a fresh token; then `ConsentRequired` (409) | No |
 | 500, 502, 503 or 504 | sends once; `GraphError` (502, `graph_error`, `graph_status` the status of Graph) | Unknown |
 | no answer within `msgraph.timeoutMs` | sends once; `GraphError` (502, `graph_code: 'timeout'`) | Unknown |
-| the connection breaks | sends once; the error of the transport, not a `GraphError` | Unknown |
+| the connection cannot be made or breaks | sends once; `GraphError` (502, `graph_code: 'connectionFailed'`) | Unknown |
 | the message was posted, but the answer cannot be read | fails with `UnexpectedServerError` (500, not JSON) or `GraphTooLarge` (413, over the size cap) | Yes |
 
 Where the outcome is unknown, look in the channel or chat before posting again. In a queue job, let only `GraphThrottled` lead to an automatic retry.
