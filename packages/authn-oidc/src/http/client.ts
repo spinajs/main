@@ -2,6 +2,7 @@ import { Autoinject, Injectable } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { appEnvOf } from '@spinajs/authn-session';
 import { InvalidArgument, UnexpectedServerError } from '@spinajs/exceptions';
+import { readCappedText } from '@spinajs/util';
 
 import { isRelaxedEnv } from '../support.js';
 
@@ -81,22 +82,6 @@ export class FetchOidcHttpClient extends OidcHttpClient {
   }
 
   protected async readCapped(response: Response): Promise<string> {
-    if (!response.body) {
-      return '';
-    }
-    const reader = response.body.getReader();
-    const chunks: Uint8Array[] = [];
-    let size = 0;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > OIDC_HTTP_MAX_BODY_BYTES) {
-        await reader.cancel();
-        throw new UnexpectedServerError('authn-oidc: the provider answer is too large');
-      }
-      chunks.push(value);
-    }
-    return Buffer.concat(chunks).toString('utf8');
+    return readCappedText(response, OIDC_HTTP_MAX_BODY_BYTES, () => new UnexpectedServerError('authn-oidc: the provider answer is too large'));
   }
 }

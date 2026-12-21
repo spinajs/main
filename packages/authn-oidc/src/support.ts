@@ -1,13 +1,9 @@
-import { normalizeEnvironment } from '@spinajs/configuration-common';
 import { _custom, _is_string, _non_empty, _try_check_arg } from '@spinajs/util';
 
 export { deepFreeze, isNonEmptyString, isPlainObject } from '@spinajs/util';
 
 /** Development and test relax https and cookie flags; an absent or unknown env is production. */
-export function isRelaxedEnv(env: string | null | undefined): boolean {
-  const normalized = normalizeEnvironment(env);
-  return normalized === 'dev' || normalized === 'test';
-}
+export { isDevOrTestEnv as isRelaxedEnv } from '@spinajs/configuration-common';
 
 export interface UrlRules {
   /** http allowed too (development and test). */
