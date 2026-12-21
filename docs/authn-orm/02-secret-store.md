@@ -1,6 +1,6 @@
 # Single-use secrets
 
-`DbSecretStore` is the `SecretStore` of `@spinajs/authn`. It issues random secrets for password resets, invites, email confirmation and key challenges, and redeems each one once. Only the SHA-256 of a secret is stored.
+`DbSecretStore` is the `SecretStore` of `@spinajs/authn`. It issues random secrets for password resets, invites, email confirmation and key challenges, and redeems each one once. It also stores short secrets the caller chooses, such as the 6 digits of an emailed code. Only a SHA-256 hash is stored, never the secret.
 
 ## Where it runs in the authn flow
 
@@ -9,6 +9,7 @@ Callers resolve the `SecretStore` port of `@spinajs/authn`; this package registe
 | Caller | Purpose | When it calls |
 | --- | --- | --- |
 | `LocalPasswordService` ([`@spinajs/authn-local`](../authn-local/README.md)) | `reset`, `invite` | `issue` right before the reset or invite mail goes out; `redeemReset` always runs two `redeem` calls, `reset` then `invite`, on a throwaway identity where none is due, so the timing does not tell a pending invite from a missing login. |
+| `EmailCodes` ([`@spinajs/authn-local`](../authn-local/15-email-codes.md)) | `email-code`, `email-code-try-1` to `-5` | `issue` with a chosen `value` when the code mail is delivered; six `redeem` calls for every code a user enters. |
 | `KeyRegistry` ([`@spinajs/authn-keys`](../authn-keys/README.md)) | `key-challenge:<rid>` | `issue` when a client requests a register or login challenge; `redeem` when the signed challenge comes back. |
 | Key challenge strategy ([`@spinajs/authn-keys`](../authn-keys/README.md)) | `key-challenge:<rid>` | Login step 3 of [How a login runs](../authn/01-authentication-flow.md): `redeem` after the signature over the challenge verifies. |
 
@@ -19,15 +20,26 @@ Callers resolve the `SecretStore` port of `@spinajs/authn`; this package registe
 1. `identityKey(identity)` builds the `identity` column value, `<type>:<id>`. A type that is empty or contains `:`, or a key longer than 100 characters, throws `InvalidArgument`.
 2. The store checks `purpose` (a non-empty string of at most 32 characters) and `ttlSeconds` (a finite number above 0). A bad value throws `InvalidArgument`. So does a `value` that is not a non-empty string of at most 1024 characters.
 3. It takes "now" from the Node clock and, on every 64th `issue` or `redeem` call of the instance, runs `purge()` first. The store injects the `Orm`, so the models are bound by the time it runs.
-4. It makes the raw secret: 32 random bytes as base64url, 43 characters. With `value` the raw secret is that string instead: the [email code](../authn-local/15-email-codes.md) issues its 6 digits this way. It is hashed and single use like any other, so the caller must limit guessing itself.
+4. It makes the raw secret: 32 random bytes as base64url, 43 characters. With `value` the raw secret is that string instead: the [email code](../authn-local/15-email-codes.md) issues its 6 digits this way. It is single use like any other secret, but it can be guessed, so the caller must limit the attempts itself.
 5. `AuthnSecret.destroy()` deletes the identity's rows of that purpose, so a new secret replaces the older ones.
-6. `AuthnSecret.insert()` writes a row with a random UUID `id`, the hex SHA-256 of the raw secret, `expires_at` = now + `ttlSeconds`, and `used_at` `NULL`.
+6. `AuthnSecret.insert()` writes a row with a random UUID `id`, the `secret_hash` [described below](#what-is-hashed), `expires_at` = now + `ttlSeconds`, and `used_at` `NULL`.
 7. It resolves with the raw secret. Nothing stores it.
+
+### What is hashed
+
+| Secret | `secret_hash` |
+| --- | --- |
+| Random (no `value`) | Hex SHA-256 of the raw secret. |
+| Chosen (`value`) | Hex SHA-256 of a fixed label, the `identity` column value, the purpose and the value, each preceded by its length. |
+
+`secret_hash` has a unique index. Random secrets never repeat, but chosen values do: two users can hold the same 6-digit code at the same time. With the identity and the purpose in the hash, each of them has a row of its own.
+
+The hash protects a random secret, which nobody can guess. It protects a 6-digit code very little: someone who can read `authn_secret` finds the code by hashing the million possible ones, and the identity and purpose they need are in the same row. What protects a short value is its short lifetime, its single use and the limit on attempts.
 
 ### Redeem, `redeem(identity, purpose, raw)`
 
 1. The identity and purpose are checked as in issue; a bad one throws `InvalidArgument`. A `raw` that is not a non-empty string of at most 1024 characters resolves `false` with no query.
-2. The store selects unused rows by `secret_hash` = SHA-256(`raw`), `identity` and `purpose`.
+2. The store cannot tell whether `raw` was random or chosen, so one query selects unused rows whose `secret_hash` is either of the two hashes of `raw`, with that `identity` and `purpose`.
 3. It keeps only a row whose `identity` and `purpose` equal the input exactly in Node. No row, or an `expires_at` already past, resolves `false`.
 4. `AuthnSecret.update({ used_at: now })` runs where `id` matches, `used_at IS NULL` and `expires_at > now`. It resolves `true` only when that statement changed one row.
 
@@ -44,6 +56,7 @@ Callers resolve the `SecretStore` port of `@spinajs/authn`; this package registe
 | --- | --- | --- | --- | --- |
 | `authn.local.reset.ttlSeconds` | `number` | `3600` | integer ≥ 1 | `ttlSeconds` of a password-reset secret. |
 | `authn.local.invite.ttlSeconds` | `number` | `900` | integer ≥ 1 | `ttlSeconds` of an invite secret. |
+| `authn.local.emailCode.ttlSeconds` | `number` | `600` | integer ≥ 1 | `ttlSeconds` of an emailed code and of its attempt tickets. |
 
 See [`@spinajs/authn` Config](../authn/13-configuration-and-boot-checks.md) for the rest of `authn.local.*`.
 
@@ -56,7 +69,7 @@ See [`@spinajs/authn` Config](../authn/13-configuration-and-boot-checks.md) for 
 | `id` | `varchar(36)`, primary key | Random UUID. |
 | `identity` | `varchar(100)` | `<type>:<id>` of the owner. |
 | `purpose` | `varchar(32)` | `reset`, `invite` or another caller-chosen name. |
-| `secret_hash` | `varchar(64)`, unique index `authn_secret_hash` | Hex SHA-256 of the raw secret. |
+| `secret_hash` | `varchar(64)`, unique index `authn_secret_hash` | See [What is hashed](#what-is-hashed). |
 | `expires_at` | `datetime` | The secret redeems only before this time. |
 | `used_at` | `datetime`, nullable | Set by the one successful `redeem`. |
 | `created_at` | `datetime` | Time of `issue`. |
@@ -88,21 +101,22 @@ const KNOWN_PURPOSES = new Set(['reset', 'invite', 'email-confirm']);
 @PerChildInstance()
 @Injectable(SecretStore)
 export class KnownPurposeSecretStore extends DbSecretStore {
-  public override async issue(identity: IdentityRef, purpose: string, ttlSeconds: number): Promise<string> {
+  public override async issue(identity: IdentityRef, purpose: string, ttlSeconds: number, value?: string): Promise<string> {
     if (!KNOWN_PURPOSES.has(purpose)) {
       throw new InvalidArgument(`unknown secret purpose "${purpose}"`);
     }
-    return super.issue(identity, purpose, ttlSeconds);
+    return super.issue(identity, purpose, ttlSeconds, value);
   }
 }
 ```
 
 ## Important behaviour
 
-- The raw secret has 256 bits and is returned once. The table holds only its SHA-256, and the lookup is by that hash, so no stored value is compared with the input in Node.
+- A random secret has 256 bits and is returned once. The table holds only a hash, and the lookup is by hash, so no stored value is compared with the input in Node.
+- A chosen `value` is only as strong as the caller makes it. Its hash does not keep a short one from someone who can read the table.
 - `redeem` is single use: of parallel calls with one secret, exactly one resolves `true`.
 - `redeem` resolves `false` for a wrong, expired, redeemed or other-purpose secret, and for another identity's secret.
-- `issue` deletes and then inserts without a transaction. Two parallel `issue` calls for one identity and purpose can both leave a live row.
+- `issue` deletes and then inserts without a transaction. Two parallel `issue` calls for one identity and purpose can both leave a live row. With the same `value` they leave one row, and both calls resolve; the database log may show the refused insert.
 - Time comes from the Node clock at call time; SQL `now()` is never used.
 - Expired and used rows stay until a purge. The purge runs on every 64th `issue` or `redeem` of the instance and deletes at most 500 rows.
 - On MySQL and MSSQL the default collations ignore case. `redeem` therefore checks identity and purpose for exact equality in Node, but the delete in `issue` still matches by the collation.

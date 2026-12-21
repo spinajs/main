@@ -3,7 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { SecretStore } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { Autoinject, Injectable, PerChildInstance } from '@spinajs/di';
-import { Orm, everyNthCall } from '@spinajs/orm';
+import { Orm, UniqueViolation, everyNthCall } from '@spinajs/orm';
 import type { IWhereBuilder } from '@spinajs/orm';
 import { _check_arg, _finite, _gt, _is_number, _is_string, _max_length, _non_empty, _try_check_arg } from '@spinajs/util';
 import type { DateTime } from 'luxon';
@@ -19,12 +19,18 @@ const PURGE_BATCH = 500;
 /** Far above any secret this store issues; longer input is refused before hashing. */
 const RAW_MAX = 1024;
 
+/** The length before each part keeps two different triples from giving one text. */
+const valueHash = (identity: string, purpose: string, value: string): string => sha256hex(['authn-secret-value', identity, purpose, value].map((part) => `${part.length}:${part}`).join(''));
+
 /**
- * `authn_secret`: single-use secrets stored as the hex SHA-256 of the raw value only (SR-09). The raw secret is
- * 32 random bytes as base64url (43 chars), or the `value` the caller gives (a short code). Times are taken in Node at call time (F7); the claim of `redeem`
- * decides expiry and single use in SQL against that time (D10).
+ * `authn_secret`: single-use secrets stored as a hex SHA-256 only (SR-09): of the secret itself for 32 random bytes as
+ * base64url (43 chars), of identity, purpose and secret for a `value` the caller gives. `secret_hash` is unique, and
+ * several identities and purposes may hold the same short value. That hash does not hide a short value from someone who
+ * reads the table. Times are taken in Node at call time (F7); the claim of `redeem` decides expiry and single use in
+ * SQL against that time (D10).
  *
- * Two parallel `issue` calls for one identity and purpose may both leave a live row: each deletes, then inserts.
+ * Two parallel `issue` calls for one identity and purpose may both leave a live row: each deletes, then inserts. With
+ * one and the same `value` they leave one row.
  */
 @PerChildInstance()
 @Injectable(SecretStore)
@@ -45,13 +51,19 @@ export class DbSecretStore extends SecretStore {
 
     const raw = value ?? randomBytes(32).toString('base64url');
     await AuthnSecret.destroy().where('identity', key).where('purpose', purpose);
-    await AuthnSecret.insert(columnValues<AuthnSecret>({ id: randomUUID(), identity: key, purpose, secret_hash: sha256hex(raw), expires_at: instant(nowMs + ttlSeconds * 1000), used_at: null, created_at: instant(nowMs) }));
+    const hash = value === undefined ? sha256hex(raw) : valueHash(key, purpose, value);
+    try {
+      await AuthnSecret.insert(columnValues<AuthnSecret>({ id: randomUUID(), identity: key, purpose, secret_hash: hash, expires_at: instant(nowMs + ttlSeconds * 1000), used_at: null, created_at: instant(nowMs) }));
+    } catch (err) {
+      // A parallel issue of this value for this identity and purpose came after the delete: its row replaces this one.
+      if (value === undefined || !(err instanceof UniqueViolation)) throw err;
+    }
     return raw;
   }
 
   /**
-   * Looks the row up by the hash of `raw`, so no stored value is compared with the input in Node. The lookup
-   * also matches identity and purpose; the claim succeeds for exactly one caller.
+   * Looks the row up by the two hashes `raw` may be stored under, so no stored value is compared with the input in Node.
+   * The lookup also matches identity and purpose; the claim succeeds for exactly one caller.
    */
   public async redeem(identity: IdentityRef, purpose: string, raw: string): Promise<boolean> {
     const key = identityKey(identity);
@@ -60,7 +72,12 @@ export class DbSecretStore extends SecretStore {
     const nowMs = checkedMs(new Date(), 'DbSecretStore.redeem: the clock');
     await this.purgeNowAndThen(nowMs);
 
-    const rows = await AuthnSecret.query().columns(['id', 'identity', 'purpose', 'expires_at']).where('secret_hash', sha256hex(raw)).where('identity', key).where('purpose', purpose).whereNull('used_at');
+    const rows = await AuthnSecret.query()
+      .columns(['id', 'identity', 'purpose', 'expires_at'])
+      .whereIn('secret_hash', [sha256hex(raw), valueHash(key, purpose, raw)])
+      .where('identity', key)
+      .where('purpose', purpose)
+      .whereNull('used_at');
     // MySQL and MSSQL default collations ignore case: the binding to identity and purpose is checked exactly here.
     const row = rows.find((r) => r.identity === key && r.purpose === purpose);
     if (!row || !this.liveInNode(row.expires_at, nowMs)) return false;

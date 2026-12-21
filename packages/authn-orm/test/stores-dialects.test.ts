@@ -27,7 +27,7 @@ const DIALECTS = [
     now: NOW_TEXT,
     later: '2026-06-01 10:01:00.000',
     duplicate: () => mapMySqlError(Object.assign(new Error("Duplicate entry 'x' for key 'PRIMARY'"), { code: 'ER_DUP_ENTRY', errno: 1062 }), { Name: 'mysql' }, 'INSERT', []),
-    secretSelect: 'SELECT `id`,`identity`,`purpose`,`expires_at` FROM `authn_secret` WHERE `secret_hash` = ? AND `identity` = ? AND `purpose` = ? AND `used_at` IS NULL',
+    secretSelect: 'SELECT `id`,`identity`,`purpose`,`expires_at` FROM `authn_secret` WHERE `secret_hash` IN (?,?) AND `identity` = ? AND `purpose` = ? AND `used_at` IS NULL',
     secretClaim: 'UPDATE `authn_secret` SET `used_at` = ? WHERE `id` = ? AND `used_at` IS NULL AND `expires_at` > ?',
     secretPurge: 'SELECT `id` FROM `authn_secret` WHERE ( `used_at` IS NOT NULL OR `expires_at` <= ? ) ORDER BY `id` ASC LIMIT ?',
     nonceTakeover: 'UPDATE `authn_nonce` SET `expires_at` = ? WHERE `k` = ? AND `expires_at` <= ?',
@@ -44,7 +44,7 @@ const DIALECTS = [
     now: '2026-06-01T10:00:00.000Z',
     later: '2026-06-01T10:01:00.000Z',
     duplicate: () => mapMsSqlError(Object.assign(new Error('Cannot insert duplicate key row.'), { name: 'RequestError', number: 2601 }), { Name: 'mssql' }, 'INSERT', []),
-    secretSelect: 'SELECT [id],[identity],[purpose],[expires_at] FROM [authn_secret] WHERE [secret_hash] = ? AND [identity] = ? AND [purpose] = ? AND [used_at] IS NULL',
+    secretSelect: 'SELECT [id],[identity],[purpose],[expires_at] FROM [authn_secret] WHERE [secret_hash] IN (?,?) AND [identity] = ? AND [purpose] = ? AND [used_at] IS NULL',
     secretClaim: 'UPDATE [authn_secret] SET [used_at] = ? WHERE [id] = ? AND [used_at] IS NULL AND [expires_at] > ?',
     secretPurge: 'SELECT [id] FROM [authn_secret] WHERE ( [used_at] IS NOT NULL OR [expires_at] <= ? ) ORDER BY [id] ASC OFFSET ? ROWS FETCH NEXT ? ROWS ONLY',
     nonceTakeover: 'UPDATE [authn_nonce] SET [expires_at] = ? WHERE [k] = ? AND [expires_at] <= ?',
@@ -93,7 +93,8 @@ for (const d of DIALECTS) {
       }
 
       expect(driver.executed.map(sql)).to.deep.eq([d.secretSelect, d.secretClaim]);
-      expect(driver.executed[0].params).to.deep.eq([sha256hex('raw-secret'), `user:${ALICE.id}`, 'reset']);
+      const asChosenValue = sha256hex(`18:authn-secret-value41:user:${ALICE.id}5:reset10:raw-secret`);
+      expect(driver.executed[0].params).to.deep.eq([sha256hex('raw-secret'), asChosenValue, `user:${ALICE.id}`, 'reset']);
       expect(driver.executed[1].params).to.deep.eq([d.now, 'row-1', d.now]);
     });
 
