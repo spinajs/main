@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 
 import { AccessDenied, AuthzAdminFailure, SYSTEM, principalKey } from '@spinajs/authz';
 import type { AuthzCommand, Principal, PrincipalRef } from '@spinajs/authz';
-import { AssignmentStore } from '@spinajs/authz-rbac';
 import { Config } from '@spinajs/configuration';
 import { DI, Injectable, Singleton } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation, ResourceNotFound } from '@spinajs/exceptions';
@@ -19,6 +18,7 @@ import { TeamInvitationUse } from '../models/TeamInvitationUse.js';
 import { groupRef, teamRef } from '../refs.js';
 import { TEAMS_DEFAULTS } from '../schema.js';
 import { createdBy, reasonOf, undoOnFailure } from '../services/common.js';
+import { holdsAt } from '../services/members.js';
 import { readEmail, readId, readPage, readRole } from '../validate.js';
 import { dateOf, toGroupView, toTeamView } from '../views.js';
 import { toInvitationView } from './rows.js';
@@ -217,11 +217,7 @@ export class DefaultInvitationService extends InvitationService {
   /** Teams design §8: as SYSTEM, reason `invitation:<id>`; a role already held at the scope is not granted twice. */
   protected async join(member: PrincipalRef, invitation: TeamInvitation): Promise<void> {
     const scope = invitation.group_id ? groupRef(invitation.group_id) : teamRef(invitation.team_id);
-    const container = await domainContainer();
-    if (container.hasRegistered(AssignmentStore)) {
-      const held = await ((await container.resolve(AssignmentStore)) as AssignmentStore).forSubjects([member], new Date());
-      if (held.some((a) => a.role === invitation.role && a.scope.type === scope.type && a.scope.id === scope.id)) return;
-    }
+    if (await holdsAt(member, invitation.role, scope)) return;
     const inviter = inviterOf(invitation.created_by);
     if (!inviter) throw new InvitationRefused('inviter_lost_authority');
     let admitted: readonly AuthzCommand[];

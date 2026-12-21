@@ -53,7 +53,7 @@ function db() {
 }
 
 /**
- * Minimal `IBuilderMiddleware` that does nothing but stay identifiable, so a test can
+ * Minimal `IQueryMiddleware` that does nothing but stay identifiable, so a test can
  * assert the order the pipeline was walked in.
  */
 function fakeMiddleware(name: string): any {
@@ -2727,8 +2727,8 @@ describe('Query builder execution ( F1 )', () => {
     const query = connection.Container.resolve(SelectQueryBuilder, [connection, Model1]) as SelectQueryBuilder<Model1[]>;
     query.select('*').from('TestTable1');
 
-    query.middleware(fakeMiddleware('a'));
-    query.middleware(fakeMiddleware('b'));
+    query.attachMiddleware(fakeMiddleware('a'));
+    query.attachMiddleware(fakeMiddleware('b'));
 
     const before = [...query.Middlewares];
     await query.execute();

@@ -48,9 +48,10 @@ A socket controller is a class whose methods answer client commands, receive cli
 Put helpers every controller needs into an abstract base that extends `BaseSocketController`. Only classes with `@SocketController` are registered, so the base itself never becomes a controller. Handlers declared on an undecorated base are inherited, under the prefix of each subclass.
 
 ```ts sample
+import { Authenticated } from '@spinajs/authn-http/socket';
 import { Autoinject } from '@spinajs/di';
 import { Unauthenticated } from '@spinajs/authz';
-import { BaseSocketController, Command, Connection, Payload, SocketConnection, SocketController, SocketHub } from '@spinajs/http-socket';
+import { BaseSocketController, Command, Connection, Payload, SocketConnection, SocketController, SocketHub, SocketPolicy } from '@spinajs/http-socket';
 
 interface Member {
   id: number;
@@ -70,12 +71,14 @@ export abstract class MemberSocket extends BaseSocketController {
 
   // every subclass answers '<prefix>.whoami'
   @Command('whoami')
+  @SocketPolicy(Authenticated)
   public async whoami(@Connection() conn: SocketConnection<Record<string, unknown>, Member>) {
     return this.member(conn);
   }
 }
 
 @SocketController('boards')
+@SocketPolicy(Authenticated)
 export class BoardsSocket extends MemberSocket {
   @Command('subscribe', { schema: { type: 'object', required: ['board'], properties: { board: { type: 'string' } } } })
   public async subscribe(@Payload() req: { board: string }, @Connection() conn: SocketConnection<Record<string, unknown>, Member>) {
@@ -86,6 +89,8 @@ export class BoardsSocket extends MemberSocket {
   }
 }
 ```
+
+`whoami` carries its own guard: guards on a handler travel with it to every subclass, and `require-socket-access` of `@spinajs/eslint-plugin-authz` reads one class at a time.
 
 ### `SocketHandlerRegistry`: add a registration rule
 
@@ -114,6 +119,7 @@ DI.register(SchemaRequiredRegistry).as(SocketHandlerRegistry);
 
 ## Important behaviour
 
+- Every `@Command` and `@OnEvent` needs `@SocketPolicy`, `@SocketPolicyGroup` or `@SocketAccess` on it or on its class; under the default `http.socket.access.default: 'deny'` the others are refused with `forbidden` (`no_policy`) ([Policies and `@SocketAccess`](10-policies-and-access.md)).
 - Names: a command or event full name must match `NAME_PATTERN` (`/^[\w.:-]+$/`) and be at most `MAX_NAME_LENGTH` (128) characters, or `build()` throws `InvalidOperation`.
 - A full name declared twice, in one controller or across controllers, throws `InvalidOperation` naming both methods.
 - A method with socket argument or policy decorators but no `@Command`, `@OnEvent`, `@OnConnect` or `@OnDisconnect` throws `InvalidOperation`.
@@ -141,6 +147,7 @@ DI.register(SchemaRequiredRegistry).as(SocketHandlerRegistry);
 ```ts
 // Don't: controller fields are shared by every connection
 @SocketController('cart')
+@SocketPolicy(Authenticated)
 export class CartSocket extends BaseSocketController {
   protected items: string[] = [];
 
@@ -152,6 +159,7 @@ export class CartSocket extends BaseSocketController {
 
 // Do: per-connection state lives in conn.data
 @SocketController('cart')
+@SocketPolicy(Authenticated)
 export class CartSocket extends BaseSocketController {
   @Command('add')
   public async add(@Payload() item: string, @Connection() conn: SocketConnection<{ items?: string[] }>) {
@@ -165,12 +173,14 @@ export class CartSocket extends BaseSocketController {
 ### Presence: announce who joins and leaves a document
 
 ```ts sample
+import { Authenticated } from '@spinajs/authn-http/socket';
 import { Autoinject } from '@spinajs/di';
-import { BaseSocketController, Command, Connection, OnDisconnect, OnEvent, Payload, Reason, SocketConnection, SocketController, SocketHub } from '@spinajs/http-socket';
+import { BaseSocketController, Command, Connection, OnDisconnect, OnEvent, Payload, Reason, SocketConnection, SocketController, SocketHub, SocketPolicy } from '@spinajs/http-socket';
 
 type DocConnection = SocketConnection<{ doc?: string }, { name: string }>;
 
 @SocketController('docs')
+@SocketPolicy(Authenticated)
 export class PresenceSocket extends BaseSocketController {
   @Autoinject()
   protected Hub: SocketHub;

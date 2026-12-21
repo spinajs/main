@@ -48,10 +48,9 @@ Keys of one `db.Connections[]` entry. Keys this driver does not read are listed 
 | `db.Connections[].Options.RequestTimeout` | `number` | `15000` (the `mssql` default) | ms | Passed as `requestTimeout`. |
 | `db.Connections[].Options.ConnectionTimeout` | `number` | `15000` (the `mssql` default) | ms | Passed as `connectionTimeout`. |
 | `db.Connections[].Pool.Min` | `number` | `0` | | Passed as `pool.min`. |
-| `db.Connections[].Pool.Max` | `number` | `PoolLimit`, else `10` | | Passed as `pool.max`. |
+| `db.Connections[].Pool.Max` | `number` | `10` | | Passed as `pool.max`. |
 | `db.Connections[].Pool.IdleTimeout` | `number` | `30000` | ms | Passed as `pool.idleTimeoutMillis`. |
 | `db.Connections[].Pool.AcquireTimeout` | `number` | `10000` | ms | Passed as `pool.acquireTimeoutMillis`. |
-| `db.Connections[].PoolLimit` | `number` | none | | Deprecated; used for `Pool.Max` when that is absent. |
 | `db.Connections[].Resilience.HealthCheckInterval` | `number` | see [Connections](../orm/01-connections.md) | ms | How often `ping()` runs. |
 | `db.Connections[].Migration.*` | | see [Migrations](../orm/10-migrations.md) | | `Check`, `Table`, `Transaction.Mode`, `Lock`. |
 | any other `Options.*` key | | ignored | | Other `mssql` options are **not** passed through. |

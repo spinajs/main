@@ -19,14 +19,14 @@ For occasional per-user values, [metadata](03-store-your-own-data-on-a-user.md) 
 
 1. Add the column with a migration.
 2. Subclass `User` with its own `@Connection('default')` and `@Model('users')`; without them the ORM does not register the subclass.
-3. For scopes, extend `UserQueryScopes`. The ORM binds only the methods declared on the scope class itself, so redeclare every inherited scope you call, plus `whereAnything` and `whereUuid`, which users calls on your model.
+3. For scopes, extend `UserQueryScopes`. The inherited scopes stay available, also `whereAnything`, which users calls on your model.
 4. Register the class: `DI.register(AppUser).asValue(RBAC_USER_MODEL, true)`. The `true` replaces the default.
 5. Write the column with `updateUser()`, which runs the `users.update` hooks and emits `UserChanged`.
 
 ```ts sample
 import { DI } from '@spinajs/di';
 import { Connection, Migration, Model, OrmDriver, OrmMigration } from '@spinajs/orm';
-import type { ISelectQueryBuilder } from '@spinajs/orm';
+import type { IWhereBuilder } from '@spinajs/orm';
 import { RBAC_USER_MODEL, User, UserQueryScopes, getUser, updateUser } from '@spinajs/users';
 
 @Migration('default')
@@ -41,20 +41,7 @@ export class AppUserDepartment_2026_12_01_00_00_00 extends OrmMigration {
 }
 
 export class AppUserQueryScopes extends UserQueryScopes {
-  // Inherited scopes are not bound to the builder: redeclare the ones in use.
-  public whereAnything(this: ISelectQueryBuilder<User[] | User> & UserQueryScopes, identifier: string | number) {
-    return super.whereAnything(identifier);
-  }
-
-  public whereUuid(this: ISelectQueryBuilder<User[]> & UserQueryScopes, uuid: string) {
-    return super.whereUuid(uuid);
-  }
-
-  public isActiveUser(this: ISelectQueryBuilder<User[]> & UserQueryScopes) {
-    return super.isActiveUser();
-  }
-
-  public inDepartment(this: ISelectQueryBuilder<User[]> & AppUserQueryScopes, department: string) {
+  public inDepartment<B extends IWhereBuilder<AppUser> & AppUserQueryScopes>(this: B, department: string): B {
     return this.where('Department', department);
   }
 }
@@ -76,8 +63,7 @@ export async function moveToDepartment(uuid: string, department: string): Promis
 }
 
 export async function activeMembersOf(department: string): Promise<string[]> {
-  // Your own scope first: the inherited ones return the base builder type.
-  const users = (await AppUser.query().inDepartment(department).isActiveUser()) as AppUser[];
+  const users = await AppUser.query().isActiveUser().inDepartment(department);
   return users.map((u) => u.Login);
 }
 
@@ -111,7 +97,7 @@ public before(ctx: BeforeContext<'users.create'>): void {
 ## Pitfalls
 
 - **Forgetting `true` in `asValue(RBAC_USER_MODEL, true)`** adds a second value instead of replacing `User`.
-- **A scope class without the redeclared methods** leaves `whereAnything` undefined on your model, and `getUser()` fails.
+- **A scope class that does not extend `UserQueryScopes`** leaves `whereAnything` undefined on your model, and `getUser()` fails.
 - **Another table or connection breaks the stores.** Keep the subclass on `users` and `default`; the stores write through the base model's connection.
 - **Register before the first lookup.** Define and register the model in a module your entry file imports, so requests, jobs and CLI commands see it.
 

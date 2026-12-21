@@ -58,7 +58,6 @@ describe('Http orm tests', function () {
       DI.register(impl).asMapValue('__http_error_map__', name);
     });
 
-    DI.setESMModuleSupport();
     DI.register(TestConfiguration).as(Configuration);
     DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
 

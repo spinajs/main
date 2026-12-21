@@ -6,6 +6,7 @@ export * from './context.js';
 export * from './version.js';
 export * from './assignment-row.js';
 export * from './db-assignment-store.js';
+export * from './holders-query.js';
 export * from './rule-rows.js';
 export * from './db-rule-store.js';
 export * from './db-link-store.js';

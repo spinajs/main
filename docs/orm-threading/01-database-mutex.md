@@ -44,7 +44,7 @@ The update is atomic per row on every driver, so of many holders racing for a fr
 
 ### Clock
 
-Expiry is compared against the database clock, so replicas whose clocks drift apart still agree on when a lock expired. `dbNowMs(driver)`, exported by the package, reads epoch milliseconds with one `SELECT` on SQLite, MySQL and PostgreSQL. Other drivers, such as MSSQL, fall back to the app clock (`Date.now()`). `LockedUntil` is stored as epoch milliseconds in a `BIGINT`, not as a datetime, so no time zone conversion is involved.
+Expiry is compared against the database clock, so replicas whose clocks drift apart still agree on when a lock expired. `dbNowMs(driver)`, exported by the package, reads that time in epoch milliseconds. The expiry uses the clock of the database (`driver.clock().epochMillis()`). A driver that does not implement it throws `NotSupported`. `LockedUntil` is stored as epoch milliseconds in a `BIGINT`, not as a datetime, so no time zone conversion is involved.
 
 `wait()` does not take the lock. Call `acquire()` after it resolves.
 

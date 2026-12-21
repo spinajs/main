@@ -169,6 +169,7 @@ export function actsForThemselves(actor: Principal): boolean {
 - An impersonating session can neither impersonate further nor administer credentials.
 - `protected_role` looks at roles held at **any** scope, so a role granted only inside one project still protects the account.
 - The escalation rule is strict: an actor with exactly the target's rights may not act on it. Two admins cannot impersonate each other unless one holds more.
+- The rule counts the target's conditional grants too, its own-account ones included: a holder of users' `user` role has `user:read` and `user:update` on `self`, so an actor needs both without a condition (users' `admin.users` holds them).
 - `admin.users` holds `users:credentials` through `users:*` by design; the target rule, not a missing permission, keeps it off accounts it does not cover. Revoke the permission from that role to narrow it.
 - `checkIdentity()` judges an inactive or banned account by its roles: a disabled admin account stays protected.
 - The guard and the rule build `AuthzTargetGuard` with `new`; it reads its config through `@Config` getters from the root configuration.

@@ -126,9 +126,9 @@ describe('@spinajs/client/formats: applicator and object keyword helpers', funct
       expect([true, 'TRUE', 1, false, 0, 'yes'].map(requiredBooleanArgument)).to.deep.equal([true, true, true, false, false, false]);
     });
 
-    it('isBigIntArgument: what BigInt() accepts', () => {
-      expect(['', '12', ' 12 ', '0x10', true, ['5']].map(isBigIntArgument)).to.deep.equal([true, true, true, true, true, true]);
-      expect(['1.5', 'a', undefined, null, {}].map(isBigIntArgument)).to.deep.equal([false, false, false, false, false]);
+    it('isBigIntArgument: an absent value and what BigInt() accepts', () => {
+      expect(['', null, undefined, '12', ' 12 ', '0x10', true, ['5']].map(isBigIntArgument)).to.deep.equal([true, true, true, true, true, true, true, true]);
+      expect(['1.5', 'a', {}].map(isBigIntArgument)).to.deep.equal([false, false, false]);
     });
   });
 });

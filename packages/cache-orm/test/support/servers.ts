@@ -70,7 +70,7 @@ export const MYSQL: Server = {
     User: env('ORM_TEST_MYSQL_USER', 'root'),
     Password: env('ORM_TEST_MYSQL_PASSWORD', 'root'),
     Database: env('ORM_TEST_MYSQL_DATABASE', 'test'),
-    PoolLimit: 4,
+    Pool: { Max: 4 },
     Migration: MIGRATION,
   },
 };

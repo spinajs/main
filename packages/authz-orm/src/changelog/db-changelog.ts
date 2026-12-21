@@ -49,12 +49,11 @@ interface Mark {
 
 /**
  * How far apart two instants of `authz_change_log.at` (and of `authz_decision_log.at` and `logged_at`) may be and
- * still read back alike on the driver's dialect. The ORM creates MySQL datetimes as DATETIME(3); an unknown driver
- * gets a conservative second.
+ * still read back alike on the driver's dialect. The ORM creates MySQL datetimes as DATETIME(3); a driver that does
+ * not claim them gets a conservative second.
  */
 export function changeLogPrecisionMs(driver: OrmDriver): number {
-  const name = driver.Options.Driver;
-  return name === 'orm-driver-sqlite' || name === 'orm-driver-postgres' || name === 'orm-driver-mysql' ? 1 : 1000;
+  return driver.supportedFeatures().millisecondDateTimes === true ? 1 : 1000;
 }
 
 function checkEntry(e: ChangeEntry, i: number): void {
