@@ -5,7 +5,7 @@ import { Config } from '@spinajs/configuration';
 import { Autoinject, DI, Injectable } from '@spinajs/di';
 import { Forbidden, ResourceNotFound } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
-import { User, UserPrincipalFactory, loadUserAsSystem, runAsSystem, userModel, userRef } from '@spinajs/users';
+import { User, UserPrincipalFactory, runAsSystem, userModel, userRef } from '@spinajs/users';
 
 import { configuredRoleNames } from './user-roles.js';
 
@@ -198,7 +198,8 @@ export class AccountStanding {
       return record;
     }
 
-    const user = await loadUserAsSystem(record.Uuid, 'users-http-account-guard', { withDeleted: true });
+    // Not loadUserAsSystem(): it enters SYSTEM itself, past an overridden asSystem().
+    const user = await this.asSystem(async () => await userModel().query().withDeleted().where('Uuid', record.Uuid).populate('Metadata').first());
     if (!user) {
       throw new ResourceNotFound('User not found');
     }
