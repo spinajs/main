@@ -15,11 +15,10 @@ const TENANT_LADDER = new Set([TENANT_MEMBER_ROLE, TENANT_ADMIN_ROLE, TENANT_OWN
 /** A principal, not a set of one (a group, a team, a role set). */
 export const isPrincipal = (s: object): s is PrincipalRef => 'type' in s && 'id' in s;
 
-async function directRoles(subject: PrincipalRef, scope: ResourceRef): Promise<string[]> {
+async function directRoles(subject: PrincipalRef, scope: ResourceRef): Promise<readonly string[]> {
   const container = await tenancyAuthzContainer();
   if (!container.hasRegistered(AssignmentStore)) return [];
-  const rows = await (await container.resolve<AssignmentStore>(AssignmentStore)).forSubjects([{ type: subject.type, id: subject.id }], new Date());
-  return rows.filter((a) => a.scope.type === scope.type && a.scope.id === scope.id).map((a) => a.role);
+  return (await container.resolve<AssignmentStore>(AssignmentStore)).rolesAt(subject, scope, new Date());
 }
 
 /** Whether `subject` holds `role` at `scope` on an assignment of its own, not through a set. */

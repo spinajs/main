@@ -4,12 +4,13 @@ import { InvalidOperation } from '@spinajs/exceptions';
 
 import type { QueryBuilder } from './builders/base.js';
 import type { OrmDriver } from './driver.js';
-import type { InsertBehaviour } from './interfaces.js';
+import type { InsertBehaviour, ServerResponseMapper } from './interfaces.js';
 import type { ModelBase } from './model.js';
 import { ModelHook } from './model-hooks.js';
 import type { ModelBulkContext, ModelBulkOperation, ModelHookEvent, ModelHookSource, ModelHookTarget, ModelRowContext, ModelRowEvent, ModelRowHook, ModelRowOperation } from './model-hooks.js';
 import { hasDeclaredHooks, hookTypesOf, methodHooksOf } from './model-hook-registry.js';
 import type { MethodHook } from './model-hook-registry.js';
+import { snapshotValue } from './snapshot.js';
 
 const EVENTS: Readonly<Record<ModelRowOperation, readonly [ModelRowEvent | undefined, ModelRowEvent]>> = {
   insert: ['beforeInsert', 'afterInsert'],
@@ -29,6 +30,12 @@ interface Participant {
 interface HookedRow {
   readonly participants: readonly Participant[];
   readonly target: Omit<ModelRowContext, 'event'>;
+}
+
+/** `RowsAffected` of a write result; `undefined` when the driver gave no count. Not sql-helpers' rowsAffected: that module imports the builders, and this one is imported by model.ts. */
+export function rowCount(result: unknown): number | undefined {
+  const affected = (result as { RowsAffected?: unknown } | null | undefined)?.RowsAffected;
+  return typeof affected === 'number' && Number.isFinite(affected) ? affected : undefined;
 }
 
 const orderOf = (order: number): number => (Number.isFinite(order) ? order : 0);
@@ -78,6 +85,15 @@ async function call(participant: Participant, event: ModelRowEvent, ctx: ModelRo
 }
 
 export class RowHooks {
+  /** What the snapshot of each instance held for its changed held columns before the write. */
+  private readonly heldBaselines = new Map<ModelBase, ReadonlyMap<string, unknown>>();
+
+  /** The hooks that named a held column of each instance. */
+  private readonly holders = new Map<ModelBase, ReadonlySet<ModelHook>>();
+
+  /** Whether the statement of each instance wrote its row; `undefined` when the driver gave no count. No entry: no statement went out. */
+  private readonly written = new Map<ModelBase, boolean | undefined>();
+
   constructor(
     private readonly operation: ModelRowOperation,
     private readonly rows: readonly HookedRow[],
@@ -90,14 +106,91 @@ export class RowHooks {
   }
 
   public async after(): Promise<void> {
-    await this.run(EVENTS[this.operation][1]);
+    try {
+      await this.run(EVENTS[this.operation][1]);
+    } catch (err) {
+      for (const instance of this.heldBaselines.keys()) this.restoreHeld(instance);
+      throw err;
+    }
+  }
+
+  /** The changed columns the hooks of `instance` hold out of its row statement, without its key and version. Ask before the write takes its snapshot. */
+  public heldColumns(instance: ModelBase): ReadonlySet<string> {
+    const named = this.namedColumns(instance);
+    if (named.size === 0) return named;
+
+    const baseline = instance.Snapshot?.Columns;
+    const unheld = new Set([...(instance.ModelDescriptor?.PrimaryKey ?? []), instance.ModelDescriptor?.VersionColumn]);
+    const changed = instance
+      .changeSet()
+      .map((c) => c.Column)
+      .filter((column) => named.has(column) && !unheld.has(column));
+    // A default of a model never loaded is no change the caller made: a retry must not store it.
+    const defaulted = new Set(baseline === undefined ? instance.defaultedColumns() : []);
+    this.heldBaselines.set(instance, new Map(changed.filter((column) => !defaulted.has(column)).map((column) => [column, baseline?.get(column)])));
+
+    return new Set(changed);
+  }
+
+  /** Only the held columns of `instance` count as stored: another change its statement did not write stays one. */
+  public settleHeld(instance: ModelBase): void {
+    for (const column of this.heldBaselines.get(instance)?.keys() ?? []) {
+      const converter = instance.ModelDescriptor?.Columns.find((c) => c.Name === column)?.Converter;
+      instance.Snapshot?.Columns.set(column, snapshotValue(Reflect.get(instance, column), converter));
+    }
+  }
+
+  /**
+   * Whether the statement of `instance` wrote its row, from its `RowsAffected`. Call it on every write path: the after hooks
+   * run only for a row whose statement counted it or gave no count, and a hook that holds a column only for a counted one.
+   */
+  public confirmWrite(instance: ModelBase, result: unknown): boolean {
+    const count = rowCount(result);
+    const wrote = count !== undefined && count > 0;
+    this.written.set(instance, count === undefined ? undefined : wrote);
+    if (!wrote) this.restoreHeld(instance);
+    return wrote;
+  }
+
+  /** `confirmWrite()` for an insert. Only RETURNING rows need the mapper: it reads a missing count as 0, which would skip the after hooks. */
+  public confirmInsert(instance: ModelBase, response: unknown, mapper: ServerResponseMapper): boolean {
+    return this.confirmWrite(instance, Array.isArray(response) ? mapper.read(response) : response);
+  }
+
+  // The snapshot is taken, but no hook stored the column for sure: it stays a change, so a retry stores it.
+  private restoreHeld(instance: ModelBase): void {
+    for (const [column, value] of this.heldBaselines.get(instance) ?? []) instance.Snapshot?.Columns.set(column, value);
+  }
+
+  private namedColumns(instance: ModelBase): ReadonlySet<string> {
+    const held = new Set<string>();
+    const holders = new Set<ModelHook>();
+    for (const row of this.rows) {
+      if (row.target.instance !== instance) continue;
+      const ctx: ModelRowContext = { ...row.target, event: 'beforeUpdate' };
+      for (const participant of row.participants) {
+        if (participant.hook === undefined) continue;
+        for (const column of participant.hook.heldColumns?.(ctx) ?? []) {
+          held.add(column);
+          holders.add(participant.hook);
+        }
+      }
+    }
+    this.holders.set(instance, holders);
+    return held;
   }
 
   // Row after row, hook after hook: a hook may write inside the caller's transaction, so hooks never run in parallel.
   private async run(event: ModelRowEvent): Promise<void> {
+    const after = this.operation !== 'load' && event === EVENTS[this.operation][1];
     for (const row of this.rows) {
       const ctx: ModelRowContext = { ...row.target, event };
-      for (const participant of row.participants) await call(participant, event, ctx);
+      if (after && (!this.written.has(ctx.instance) || this.written.get(ctx.instance) === false)) continue;
+      const skipped = event === 'afterUpdate' && this.written.get(ctx.instance) !== true ? this.holders.get(ctx.instance) : undefined;
+      for (const participant of row.participants) {
+        if (participant.hook !== undefined && skipped?.has(participant.hook)) continue;
+        await call(participant, event, ctx);
+      }
     }
   }
 }
@@ -132,6 +225,21 @@ export async function withRowHooks<R>(hooks: RowHooks | undefined, driver: OrmDr
   };
   // Never a savepoint: inside the caller's transaction the hooks share it as it is.
   return hooks.transactional && driver.Transactions.Current === undefined ? await driver.transaction(run) : await run();
+}
+
+/**
+ * The baseline of `instance` after its UPDATE, and whether that wrote the row: `undefined` when the driver gave no count.
+ * A row the statement did not reach keeps every change, as after an `OptimisticLockError`.
+ * `unwritten` says the statement left out a change that is not held: a relation key set to undefined stays one.
+ */
+export function settleUpdate(hooks: RowHooks | undefined, instance: ModelBase, result: unknown, unwritten: boolean): boolean | undefined {
+  const count = rowCount(result);
+  if (count !== 0) {
+    if (unwritten) hooks?.settleHeld(instance);
+    else instance.takeSnapshot();
+  }
+  hooks?.confirmWrite(instance, result);
+  return count === undefined ? undefined : count > 0;
 }
 
 const BULK_EVENTS: readonly ModelHookEvent[] = ['beforeBulk', 'afterBulk'];

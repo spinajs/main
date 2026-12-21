@@ -9,7 +9,7 @@
 3. A refused flow gives the refused answer in the table below and audits the real reason: `hook:<code>` for a refusal, `hook_error` for a hook that threw or timed out.
 4. Otherwise the flow runs, and the `after` hooks see its result, failures included (`status: 'invalid'` is a result, not an error).
 
-No input carries a password, a secret or a code. No output carries a session id: the change output is `{ status: 'changed' }`. The redeem output of a password it set names the identity, `{ status: 'reset', purpose, id }` (`PasswordResetOutput`); a refused or failed redeem names none, and its input runs before the lookup and names none either. users' [`UserPasswordStateHook`](../users/07-identity-and-password-stores.md#the-password-state) reads that `id`. The caller still gets `PasswordResetResult`, without `id`.
+No input carries a password, a secret or a code. No output carries a session id: the change output is `{ status: 'changed' }`. The redeem output of a password it set names the identity and the address it had before the redeem, `{ status: 'reset', purpose, id, address? }` (`PasswordResetOutput`); a refused or failed redeem names none, and its input runs before the lookup and names none either. users' [`UserPasswordStateHook`](../users/07-identity-and-password-stores.md#the-password-state) reads both. The caller still gets `PasswordResetResult`, without them.
 
 ## Actions
 
@@ -20,7 +20,7 @@ None of these actions has a mutable input key.
 | `authn.password.change` | `change` | `id`, `session`, `ctx` | `PasswordChangeOutput`: the result, `{ status: 'changed' }` without the rotated session | yes | `{ status: 'refused', code }`; HTTP 400 `{ error: 'action_refused', code }` | `password.change` failure, with `session` |
 | `authn.password.set` | `set` | `id`, `actor?`, `ctx` | `PasswordSetResult` | yes | `{ status: 'refused', code }` | `password.change` failure, `data: { cause: 'set' }` |
 | `authn.password.reset.request` | `requestReset` | `login`, `ctx` | `PasswordResetRequestResult` | yes | `{ status: 'accepted' }`, no mail | `password.reset.request` failure |
-| `authn.password.reset.redeem` | `redeemReset` | `login`, `ctx` | `PasswordResetOutput`: the result, with `id` when a password was set | yes | `{ status: 'refused', code }`; the secret is not spent; HTTP 400 `{ error: 'action_refused', code }` | `password.reset` failure |
+| `authn.password.reset.redeem` | `redeemReset` | `login`, `ctx` | `PasswordResetOutput`: the result, with `id` and `address` when a password was set | yes | `{ status: 'refused', code }`; the secret is not spent; HTTP 400 `{ error: 'action_refused', code }` | `password.reset` failure |
 | `authn.password.invite` | `invite` | `id`, `actor?`, `ctx` | `void` | yes | rethrows the `ActionRefused` or `ActionHookFailed`; no mail | `password.reset.request` failure, `data: { purpose: 'invite' }` |
 | `authn.password.expire` | `expire` | `id`, `opts`, `ctx` | `void` | yes, except `cause: 'aged'` | rethrows the `ActionRefused` or `ActionHookFailed`; nothing expires | `password.change` failure, `data: { cause, expired: false }` |
 | `authn.address.verify.request` | `requestVerification` | `id`, `ctx` | `AddressVerificationRequestResult` | yes | `{ status: 'accepted' }`, no mail | `address.verify.request` failure |

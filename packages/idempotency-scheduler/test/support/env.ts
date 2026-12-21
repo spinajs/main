@@ -46,7 +46,6 @@ export async function disposeSweepEnv(): Promise<void> {
 export async function bootSweepEnv(options: SweepEnvOptions = {}): Promise<FakeClock> {
   await disposeSweepEnv();
   current = options;
-  DI.setESMModuleSupport();
   const clock = new FakeClock(T0);
   DI.register(() => clock).as(Clock);
   DI.register(() => clock.dbSource).as(DbTimeSource);

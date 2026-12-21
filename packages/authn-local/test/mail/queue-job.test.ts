@@ -7,7 +7,7 @@ import type { IQueueMessage } from '@spinajs/queue';
 
 import { AuthnMailJob, QueueAuthnMailDispatcher } from '../../src/queue/index.js';
 import type { LocalPasswordService } from '../../src/service.js';
-import { LOGIN, RESET_URL, ctx, setup } from './support.js';
+import { LOGIN, PendingAddress, RESET_URL, ctx, setup } from './support.js';
 
 const NEW = 'New-Password-2';
 
@@ -98,6 +98,18 @@ describe('authn mail, queue delivery (MAIL-1, D12, D13, SR-09)', function () {
     expect(x.secrets.rows()).to.have.length(1);
     expect(x.queue.emitted).to.have.length(0);
     expect(await x.service.redeemReset(LOGIN, x.mailer.mails[0].secret, NEW, ctx())).to.deep.equal({ status: 'reset', purpose: 'reset' });
+  });
+
+  it('a job of purpose email-change holds no address and delivers to the one pending when it runs', async () => {
+    const change = new PendingAddress('first@example.com');
+    const x = await setup({ addressChange: change }, () => new QueueAuthnMailDispatcher(new CapturingQueue()));
+    const payload = serialized(AuthnMailJob.of({ identity: x.alice, purpose: 'email-change', ttlSeconds: 3600, requestedAt: new Date() }));
+    change.address = 'second@example.com';
+    runWith(x.service);
+
+    expect(JSON.stringify(payload)).to.not.contain('@example.com');
+    expect(await consumed(payload).execute()).to.deep.equal({ result: true });
+    expect(x.mailer.mails.map((m) => [m.purpose, m.to.email])).to.deep.equal([['email-change', 'second@example.com']]);
   });
 
   it('a retry issues a fresh secret: only the secret of the second run redeems', async () => {

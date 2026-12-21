@@ -535,8 +535,7 @@ logger: {
 | `RateLimitFilter` | `limit`, `intervalSeconds` (both required), `key` (variable or list), `logger` (name globs), `where` (variable values), `level` / `maxLevel`, `maxKeys`, `reportSuppressed` | fixed-window rate limit on the entries it is scoped to; drops overflow per bucket and notes ` (N suppressed)` on the next kept entry. See [docs/log/09-filters.md](../../docs/log/09-filters.md#ratelimitfilter) |
 
 Filters run **after** the near-zero-cost level gate, so disabled levels never
-reach them. The legacy `logger.whenRepeated` option still works (mapped to a
-prepended `WhenRepeatedFilter`).
+reach them.
 
 The same filter list can also be attached **per target** (`targets[].filters`) to
 filter for one sink only — see [Targets](#targets-sinks). Per-target filters run
@@ -596,8 +595,8 @@ structured payloads explicitly per call). Inside an HTTP request the context is
 **Trace correlation** — the http `RequestId` middleware continues an inbound W3C
 `traceparent` (or starts a new trace) and seeds `traceId`/`spanId` into the
 context, so every log line across services shares a trace id (and they surface as
-top-level fields on OTLP records). Helpers `parseTraceparent`,
-`formatTraceparent`, and `newTraceContext` are exported for custom propagation.
+top-level fields on OTLP records). For custom propagation use `extractTraceContext`,
+`injectTraceContext` and `traceparentOf` of `@spinajs/tracing`.
 
 ## File archiving
 

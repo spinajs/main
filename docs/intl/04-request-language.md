@@ -4,7 +4,7 @@
 
 ## How it works
 
-1. Something writes the language into the store of the DI-resolved `AsyncLocalStorage` singleton. In an HTTP app, `IntHttpMiddleware` from `@spinajs/intl-http` sets `req.storage.language`, and `@spinajs/http` runs the action inside `storage.run(req.storage, ...)`.
+1. Something writes the language into the store of the DI-resolved `AsyncLocalStorage` singleton. In an HTTP app, `IntlHttpMiddleware` from `@spinajs/intl-http` sets `req.storage.language`, and `@spinajs/http` runs the action inside `storage.run(req.storage, ...)`.
 2. `guessLanguage(lang?)` returns `lang` when given.
 3. Without `lang`, it calls `DI.get(AsyncLocalStorage)`. When an instance exists and `getStore()?.language` is set, it returns that language.
 4. Otherwise it returns `Configuration.get('intl.defaultLocale')`.
@@ -12,7 +12,7 @@
 
 ```mermaid
 sequenceDiagram
-  participant MW as IntHttpMiddleware (@spinajs/intl-http)
+  participant MW as IntlHttpMiddleware (@spinajs/intl-http)
   participant ALS as AsyncLocalStorage (DI singleton)
   participant Code as Your code / template renderer
   participant G as guessLanguage()
@@ -52,7 +52,7 @@ sequenceDiagram
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Language store | `AsyncLocalStorage` key, singleton; created by the first `DI.resolve(AsyncLocalStorage)` or `@Autoinject()` of it (`@spinajs/http` controllers inject it) | Node's `AsyncLocalStorage`, store shape `IIntlAsyncStorage` | `IActionLocalStoregeContext` of `@spinajs/http`, augmented with `language` by `@spinajs/intl-http` | Run work inside `DI.resolve(AsyncLocalStorage).run({ language }, fn)`; any code that writes `language` into the active store sets the language |
-| Language detection | `IntHttpMiddleware` in `@spinajs/intl-http` (a `ServerMiddleware`) | query, cookie, `x-lang` header, then `intl.defaultLocale` | Your own middleware or job wrapper | Write `language` into the active store; `guessLanguage()` picks it up |
+| Language detection | `IntlHttpMiddleware` in `@spinajs/intl-http` (a `ServerMiddleware`) | query, cookie, `x-lang` header, then `intl.defaultLocale` | Your own middleware or job wrapper | Write `language` into the active store; `guessLanguage()` picks it up |
 
 ### Language store: set the language outside HTTP
 
@@ -145,6 +145,6 @@ main();
 - [Translating text](01-translating-text.md): `IPhraseWithOptions` and the locale fallback.
 - [Plural forms](02-plural-forms.md): what `__translateNumber` calls.
 - [Lifetimes](../di/04-lifetimes.md): why the `AsyncLocalStorage` instance is shared.
-- `@spinajs/intl-http` (no docs folder yet): `IntHttpMiddleware` and `@Lang()` set and read the request language.
+- `@spinajs/intl-http` (no docs folder yet): `IntlHttpMiddleware` and `@Lang()` set and read the request language.
 - `@spinajs/intl-orm` (no docs folder yet): `IntlQueryMiddleware` translates model queries to `guessLanguage()`.
 - `@spinajs/templates` (no docs folder yet): `CompiledTemplateRenderer` renders with `guessLanguage()` when no language is given.

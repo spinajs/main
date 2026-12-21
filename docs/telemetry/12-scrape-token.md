@@ -109,8 +109,8 @@ export default {
 ## Patterns and antipatterns
 
 ```ts
-// Don't: the deprecated policy; it bypasses authz and answers 403 for a missing token
-telemetry: { auth: { policies: { metrics: 'TelemetryTokenPolicy' } } }
+// Don't: 'PublicPolicy' on the scrape endpoint; it opens the metrics to everyone
+telemetry: { auth: { policies: { metrics: 'PublicPolicy' } } }
 
 // Do: the default 'AccessPolicy' slot and the bridged service principal
 telemetry: { auth: { token: process.env.METRICS_TOKEN } }

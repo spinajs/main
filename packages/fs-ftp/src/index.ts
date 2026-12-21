@@ -1,11 +1,12 @@
 import { Autoinject, DI, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
-import { fs, IStat, IZipResult, FileSystem, FileInfoService, FileHasher, IFileInfo } from '@spinajs/fs';
-import { Client } from 'basic-ftp';
+import { fs, fsWrapper, IStat, IZipResult, FileSystem, FileInfoService, FileHasher, IFileInfo } from '@spinajs/fs';
+import { Client, FileInfo } from 'basic-ftp';
 import path from 'path';
 import { errorMessage, IOFail, MethodNotImplemented, ResourceDuplicated } from '@spinajs/exceptions';
 import { DateTime } from 'luxon';
 import { PassThrough, Readable } from 'stream';
+import { finished } from 'stream/promises';
 import type { IFsUploadOptions, IWriteStreamOptions } from '@spinajs/fs';
 
 export interface IFtpConfig {
@@ -127,11 +128,19 @@ export class fsFTP extends fs {
    */
   protected async doDownload(p: string): Promise<string> {
     const tmpName = this.TempFs.tmppath(path.extname(p));
-    const wStream = await this.TempFs.writeStream(tmpName);
 
     await this._restoreRootDir();
     await this._setWorkingDir(p);
-    await this.FtpClient.downloadTo(wStream, path.basename(p));
+
+    const wStream = await this.TempFs.writeStream(tmpName);
+    try {
+      await this.FtpClient.downloadTo(wStream, path.basename(p));
+    } catch (err) {
+      // the stream may still be opening the file: removed before that, it would come back
+      await finished(wStream.destroy()).catch(() => undefined);
+      await this.TempFs.rm(tmpName).catch((error: unknown) => this.Logger.warn({ error, tmpName }, 'Cannot remove the partial download ${tmpName}'));
+      throw err;
+    }
 
     this.Logger.debug({ path: p, tmpName }, 'Downloaded file ${path} to ${tmpName}');
 
@@ -253,6 +262,7 @@ export class fsFTP extends fs {
    * @param dstFs - destination file system ( optional )
    */
   protected async doCopy(path: string, dest: string, dstFs?: fs): Promise<void> {
+    await this.refuseSameFile(path, dest, dstFs ?? this);
     let tmpFile = '';
 
     try {
@@ -274,6 +284,7 @@ export class fsFTP extends fs {
    */
   protected async doMove(oldPath: string, newPath: string, dstFs?: fs): Promise<void> {
     if (dstFs) {
+      await this.refuseSameFile(oldPath, newPath, dstFs);
       let tmpFile = '';
       try {
         tmpFile = await this.download(oldPath);
@@ -288,6 +299,45 @@ export class fsFTP extends fs {
       // rename also can move file betwen directories
       await this.rename(oldPath, newPath);
     }
+  }
+
+  /** Another provider entry for this server, or a wrapper around one, can lead to the file that is copied. */
+  protected async refuseSameFile(path: string, dest: string, dstFs: fs): Promise<void> {
+    if (await this.isSameFile(path, dest, dstFs)) {
+      throw new IOFail(`Cannot copy or move ${path} to ${dest} in ${dstFs.Name}, they are the same file on ftp server ${this.Options.host}`);
+    }
+  }
+
+  protected async isSameFile(path: string, dest: string, dstFs: fs): Promise<boolean> {
+    if (dstFs instanceof fsFTP) {
+      const other = dstFs.Options;
+      if (other.host.toLowerCase() !== this.Options.host.toLowerCase() || (other.port ?? 21) !== (this.Options.port ?? 21)) {
+        return false;
+      }
+      // The login decides the root, so only the same account names one file by one path.
+      if (other.user === this.Options.user) {
+        return dest === path;
+      }
+    } else if (!(dstFs instanceof fsWrapper)) {
+      return false;
+    }
+
+    // Another account may share the root, and a wrapper may map paths: the listings are compared.
+    if (!(await dstFs.exists(dest))) {
+      return false;
+    }
+    // One after the other: a wrapper around this provider shares its connection.
+    const source = await this.stat(path);
+    const target = await dstFs.stat(dest);
+    // basic-ftp fills modifiedAt only from MLSD; rawModifiedAt is always set (to the minute under LIST)
+    const raw = (s: IStat) => (s.AdditionalData instanceof FileInfo ? s.AdditionalData.rawModifiedAt : undefined);
+    // doStat() answers null for a missing path
+    return (
+      source?.IsFile === true &&
+      source.Size === target.Size &&
+      source.ModifiedTime?.toISO() === target.ModifiedTime?.toISO() &&
+      raw(source) === raw(target)
+    );
   }
 
   /**

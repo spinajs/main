@@ -5,7 +5,7 @@
 ## How it works
 
 1. `DI.resolve(Configuration)`: `FrameworkConfiguration`, or `WorkerConfiguration` when the request has `config`.
-2. `FsBootsrapper.bootstrap()` registers the `'__file_provider__'` factory; `DI.resolve(fsService)` creates every provider in `fs.providers` from the classes registered as `'fs'`.
+2. `FsBootstrapper.bootstrap()` registers the `'__file_provider__'` factory; `DI.resolve(fsService)` creates every provider in `fs.providers` from the classes registered as `'fs'`.
 3. `DI.resolve(Templates)`: it collects every `TemplateRenderer` and picks one by the template's file extension.
 4. `DI.resolve(PdfRenderer, [req.pdfOptions ?? {}])`: the class registered under `PdfRenderer`, one instance per distinct `pdfOptions`.
 5. `getFs(req.output.provider)`: the provider instance published under that name.

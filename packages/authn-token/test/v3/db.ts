@@ -93,7 +93,6 @@ function hideForeignRegistrations(): void {
  * types is dropped first.
  */
 export async function bootV3Db(): Promise<OrmDriver> {
-  DI.setESMModuleSupport();
   uncacheOwn();
   hideForeignRegistrations();
 

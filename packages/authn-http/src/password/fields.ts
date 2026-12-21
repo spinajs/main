@@ -9,7 +9,7 @@ import { NO_STORE, badRequest } from '../v3/responses.js';
 // answer and no error message carries a password, a secret or a login.
 
 /** The body of a reset request and of a successful reset. */
-export const RESET_ACK: Readonly<{ Ok: true }> = Object.freeze({ Ok: true });
+const RESET_ACK: Readonly<{ Ok: true }> = Object.freeze({ Ok: true });
 
 export const resetAck = (): Ok => new Ok({ ...RESET_ACK }, { Headers: [NO_STORE] });
 

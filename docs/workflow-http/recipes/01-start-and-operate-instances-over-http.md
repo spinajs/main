@@ -136,8 +136,9 @@ curl -X POST localhost:3000/workflow/instances/ledger-sync-INV-1002/cancel \
 | `POST /workflow/instances` | `start(workflow, input, { id, version })` | `workflow:manage` | 201 or 200 `{ id, created }`; 400 unknown workflow; 409 |
 | `POST /workflow/instances/:id/cancel` | `cancel(id, reason)` | `workflow:manage` | 202 the instance; 404 |
 | `POST /workflow/instances/:id/retry` | `retry(id)` | `workflow:manage` | 202 the instance; 404; 409 |
-| `POST /workflow/instances/:id/signals/:name` | `signal(...)` | `workflow:signal` | 202 `{ accepted }` ([Let users answer a waiting workflow over HTTP](02-let-users-answer-a-waiting-workflow.md)) |
+| `POST /workflow/instances/:id/signals/:name` | `signal(...)` | `workflow:signal` | 202 `{ accepted, reason? }`; 403 when the waiting step refuses the signer; 404 ([Let users answer a waiting workflow over HTTP](02-let-users-answer-a-waiting-workflow.md)) |
 
+- The routes but the signal check at `$global`: a role passes only when it is assigned at the global scope.
 - Bodies and query values are validated before the action runs: an unknown property, a `status` that is not a workflow status (`running`, `sleeping`, `waiting`, `compensating`, `completed`, `failed`, `compensated`, `cancelled`) or a `limit` over 500 answers 400.
 - The package maps the workflow errors to statuses: `WorkflowNotFound` 404, `WorkflowNotRegistered` 400, `WorkflowIdConflict`, `WorkflowStartConflict` and `WorkflowNotRetryable` 409.
 - Retry resumes a failed instance from its failed step with a fresh attempt budget, or a `compensation-failed` instance from its failed compensation ([Operating instances](../../workflow/05-operations.md#operating-instances)).

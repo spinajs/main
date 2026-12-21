@@ -1,5 +1,5 @@
 import { AdminGuard, AuthzAdminFailure, AuthzConfigError, GLOBAL, adminContainer, engineLog, isPermission, optionalAdminService, principalKey, readExpiry, readId, readPrincipal, readScope, requireAdminService, resourceKey } from '@spinajs/authz';
-import type { AdminContext, AuthzCommand, HostLog, Permission, Principal, PrincipalRef, ResourceRef } from '@spinajs/authz';
+import type { AdminContext, AuthzCommand, AuthzLog, Permission, Principal, PrincipalRef, ResourceRef } from '@spinajs/authz';
 import { Configuration } from '@spinajs/configuration';
 import { Injectable, Singleton } from '@spinajs/di';
 
@@ -144,7 +144,7 @@ const isAccountKey = (key: string): boolean => parseSetKey(key) === undefined &&
 @Singleton()
 @Injectable(AdminGuard)
 export class DefaultAdminGuard extends AdminGuard {
-  protected log: HostLog = engineLog('authz-rbac');
+  protected log: Pick<AuthzLog, 'warn'> = engineLog('authz-rbac');
   private warnedNoAccountStatus = false;
 
   async check(actor: Principal, c: AuthzCommand, ctx: AdminContext): Promise<void> {

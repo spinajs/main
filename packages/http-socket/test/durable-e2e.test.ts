@@ -4,15 +4,17 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AddressInfo } from 'node:net';
-import { DI, Injectable } from '@spinajs/di';
+import { Autoinject, DI, Injectable } from '@spinajs/di';
 import { SocketClient, type SocketClientOptions } from '@spinajs/http-socket-client';
 import { FileOutboxStore } from '@spinajs/http-socket-client/node';
 import { BaseSocketController } from '../src/controller.js';
 import { Command, Connection, OnConnect, Payload, SocketController } from '../src/decorators.js';
 import { SocketConnection } from '../src/connection.js';
 import { SocketHub } from '../src/hub.js';
-import { IdempotencyRecord, IdempotencyStore, MemoryIdempotencyStore } from '../src/idempotency.js';
-import { ISocketCommandContext, IdempotentReply, STAGE_ORDER, SocketMiddleware } from '../src/interfaces.js';
+import { IdempotencyStore, MemoryIdempotencyStore } from '@spinajs/idempotency';
+import type { IdempotencyClaim, IdempotencyClaimOptions, StoredReply } from '@spinajs/idempotency';
+import { SocketIdempotency } from '../src/idempotency.js';
+import { ISocketCommandContext, STAGE_ORDER, SocketMiddleware } from '../src/interfaces.js';
 import { ITestServer, delay, startServer, waitFor } from './harness.js';
 import { ackFaults, killConnections } from './faults.js';
 
@@ -35,7 +37,7 @@ export const e2eProbe = {
   gate: Promise.resolve() as Promise<void>,
   onRun: undefined as (() => void) | undefined,
   waiters: [] as Array<{ runs: number; resolve: () => void }>,
-  /** keyed requests seen, fence refusals by predecessor key, and other refusals by code */
+  /** keyed requests seen, fence refusals by the store key of their predecessor, and other refusals by code */
   requests: 0,
   fenced: [] as string[],
   refused: new Map<string, number>(),
@@ -107,6 +109,9 @@ export class DurableE2eSocket extends BaseSocketController {
 /** Just inside the fault kit: sees every request of the e2e clients and how it was answered. */
 @Injectable(SocketMiddleware)
 export class DurableE2eObserverStage extends SocketMiddleware {
+  @Autoinject(SocketIdempotency)
+  protected Idempotency: SocketIdempotency;
+
   public get Order(): number {
     return 20;
   }
@@ -122,7 +127,7 @@ export class DurableE2eObserverStage extends SocketMiddleware {
     } catch (err) {
       const error = err as { code?: string; details?: { after?: unknown } };
       if (typeof error.details?.after === 'string') {
-        e2eProbe.fenced.push(error.details.after);
+        e2eProbe.fenced.push(this.Idempotency.scope(ctx.connection, error.details.after));
       } else {
         // an aborted call's answer never reaches the client: its connection is gone
         const kind = ctx.signal.aborted ? 'aborted' : String(error.code);
@@ -161,7 +166,7 @@ export class DurableE2eJitterStage extends SocketMiddleware {
 @Injectable(IdempotencyStore)
 export class DurableE2eForgetfulStore extends MemoryIdempotencyStore {
   public static last: DurableE2eForgetfulStore | null = null;
-  /** the raw idempotency keys whose completion was lost */
+  /** the store keys whose completion was lost */
   public forgotten: string[] = [];
   public completions = 0;
 
@@ -170,20 +175,20 @@ export class DurableE2eForgetfulStore extends MemoryIdempotencyStore {
     DurableE2eForgetfulStore.last = this;
   }
 
-  public async complete(key: string, reply: IdempotentReply, ttlMs: number): Promise<void> {
+  public async complete(key: string, token: string, reply: StoredReply, ttlMs: number, now: number): Promise<boolean> {
     const n = this.completions++;
-    const raw = decodeURIComponent(key.slice(key.lastIndexOf(':') + 1));
 
     if (n % 10 === 3) {
-      this.forgotten.push(raw);
+      this.forgotten.push(key);
       throw new Error('idempotency store unreachable');
     }
 
-    await super.complete(key, reply, ttlMs);
+    const kept = await super.complete(key, token, reply, ttlMs, now);
     if (n % 10 === 7) {
-      this.forgotten.push(raw);
+      this.forgotten.push(key);
       this.drop(key);
     }
+    return kept;
   }
 }
 
@@ -201,9 +206,9 @@ export class DurableE2eReplayStore extends MemoryIdempotencyStore {
     DurableE2eReplayStore.last = this;
   }
 
-  public async claim(key: string): Promise<IdempotencyRecord | null> {
-    const held = await super.claim(key);
-    if (held?.state === 'done') {
+  public async claim(key: string, opts: IdempotencyClaimOptions): Promise<IdempotencyClaim> {
+    const held = await super.claim(key, opts);
+    if (held.state === 'done') {
       this.replays++;
     }
     return held;
