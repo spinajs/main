@@ -438,6 +438,7 @@ export class PostgresOrmDriver extends SqlDriver {
       sessionSettings: true,
       tableIndexes: true,
       tableForeignKeys: true,
+      millisecondDateTimes: true,
     };
   }
 

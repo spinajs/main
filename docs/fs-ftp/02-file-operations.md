@@ -32,9 +32,9 @@ Every `fsFTP` instance owns one `basic-ftp` `Client` and one control connection.
 | `mkdir(path)` | Root, `Client.ensureDir(path)` | Creates every missing segment. Leaves the connection inside the new directory |
 | `rename(oldPath, newPath)` | Root, `RNFR` / `RNTO` | Renames or moves within the server |
 | `move(oldPath, newPath)` | `rename()` | Same server only |
-| `move(oldPath, newPath, dstFs)` | `download()`, `dstFs.upload(temp, newPath)`, `rm(oldPath)`, `TempFs.rm(temp)` | Moves to another provider |
-| `copy(path, dest)` | `download()`, `upload(temp, dest)`, `TempFs.rm(temp)` | Creates missing directories of `dest` |
-| `copy(path, dest, dstFs)` | `download()`, `dstFs.upload(temp, dest)`, `TempFs.rm(temp)` | Copies to another provider |
+| `move(oldPath, newPath, dstFs)` | `download()`, `dstFs.upload(temp, newPath)`, `rm(oldPath)`, `TempFs.rm(temp)` | Moves to another provider. A destination that is the source file is refused with `IOFail` before the download, see Important behaviour |
+| `copy(path, dest)` | `download()`, `upload(temp, dest)`, `TempFs.rm(temp)` | Creates missing directories of `dest`. `copy(path, path)` is refused with `IOFail` |
+| `copy(path, dest, dstFs)` | `download()`, `dstFs.upload(temp, dest)`, `TempFs.rm(temp)` | Copies to another provider. A destination that is the source file is refused as for `move` |
 | `rm(path)` | `stat(path)`, then `DELE` base name, or `Client.removeDir()` for a directory | Deletes a file, or a directory with all its content. A missing file fails with the server's `550` reply |
 | `zip(paths, dstFs?, dstFile?)` | `download()` each entry, `TempFs.zip()` | `IZipResult` on `dstFs`, default `fs-temp`. Entry names are the normalised remote paths; a `[remotePath, entryName]` pair renames an entry. Directories are not supported |
 | `unzip(path, destPath?, dstFs?)` | `download()`, `TempFs.unzip(temp, destPath, dstFs ?? TempFs)`, `TempFs.rm(temp)` | Path of the extracted content. `dstFs` must be a local provider; extracting onto FTP is not supported |
@@ -62,6 +62,7 @@ The static `fs.*(uri)` methods and the `@spinajs/fs` helpers (`read()`, `copy()`
 - **`ModifiedTime`** is built from `FileInfo.modifiedAt`. When the server's listing has no parseable date, it is an invalid Luxon `DateTime`, not `undefined`.
 - **Calls inside an action are unchecked.** `read()` calls `download()`, `exists()` calls `stat()`, `copy()` calls `dstFs.upload()` and `TempFs` calls run inside the action frame, so [middlewares](04-middlewares-on-the-ftp-provider.md) see only the outer call.
 - **No error mapping.** A missing file fails with the raw `FTPError` (`550 ...`), not `IOFail`.
+- **A move onto itself is refused.** Two provider names can point to one server, and `fs.move(uri, uri)` passes the source provider as `dstFs`. With `dstFs` an `fsFTP` on the same host and port (host compared without case) and the same user, the same path is refused. With another user, or a wrapper (`fsTenant`, `fsReadOnly`, `fsTemp`) as `dstFs`, the file at the destination is refused when its listing shows the same size and date as the source: a different file with both equal is refused too. A server without `MLSD` lists dates only to the minute, so there two different files of equal size changed in the same minute are refused. A server reached under another host name is not recognised. On a server that ignores the case of names, `a.txt` and `A.txt` are not recognised as one file.
 
 ## Best practices
 

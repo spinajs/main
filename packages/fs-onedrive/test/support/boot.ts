@@ -9,6 +9,7 @@ import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { FsBootstrapper, fsService } from '@spinajs/fs';
 import '../../src/index.js';
 import './probe.js';
+import './dedicated.js';
 import { DRIVE_ID, FakeGraph } from './fake-graph.js';
 
 /** Every local file the tests touch lives here. */
@@ -45,6 +46,7 @@ class TestConfiguration extends FrameworkConfiguration {
           { service: 'fsOneDrive', name: 'onedrive', provider: 'fs-temp', drive: DRIVE_ID, simpleUploadLimit: 1024, uploadFragmentSize: 327680, ...credentials },
           { ...PROBE_ENTRY, service: 'fsOneDriveFastProbe', name: 'fast', simpleUploadLimit: 1024, uploadFragmentSize: 327680 },
           { service: 'fsTemp', name: 'wrapped', provider: 'onedrive' },
+          { service: 'fsDedicatedProbe', name: 'dedicated', provider: 'fs-sandbox', dedicated: 'onedrive' },
           PROBE_ENTRY,
           { ...PROBE_ENTRY, service: 'fsOneDriveUsGovProbe', name: 'probe-usgov' },
         ],

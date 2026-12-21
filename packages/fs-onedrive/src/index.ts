@@ -1,6 +1,6 @@
 import { open } from 'node:fs/promises';
 import { basename, extname, posix } from 'node:path';
-import { PassThrough, Readable } from 'node:stream';
+import { finished as whenEnded, PassThrough, Readable } from 'node:stream';
 import { finished, pipeline } from 'node:stream/promises';
 import type { ReadableStream } from 'node:stream/web';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -10,7 +10,7 @@ import { Client, ClientOptions, GraphError, ResponseType } from '@microsoft/micr
 
 import { Autoinject, DI, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
-import { fs, FileHasher, FileInfoService, FileSystem, fsWrapper, IFileInfo, IFsUploadOptions, IStat, IWriteStreamOptions, IZipResult } from '@spinajs/fs';
+import { fs, FileHasher, FileInfoService, FileSystem, IFileInfo, IFsUploadOptions, IStat, IWriteStreamOptions, IZipResult } from '@spinajs/fs';
 import { Config } from '@spinajs/configuration';
 import { InvalidArgument, IOFail, MethodNotImplemented, ResourceDuplicated } from '@spinajs/exceptions';
 import { IDriveItem, IDriveItemPage, isDriveItem, isGraphStatus, STAT_FIELDS } from './graph.js';
@@ -248,10 +248,13 @@ export class fsOneDrive extends fs {
   }
 
   protected async doDownload(path: string): Promise<string> {
+    const body = await this.doReadStream(path);
     const local = this.TempFs.tmppath(extname(path));
     try {
-      await pipeline(await this.doReadStream(path), await this.TempFs.writeStream(local));
+      await pipeline(body, await this.TempFs.writeStream(local));
     } catch (err) {
+      // writeStream() itself may have failed, before the pipeline owned the body
+      if (body instanceof Readable) body.destroy();
       await this.TempFs.rm(local).catch(() => undefined);
       throw err instanceof IOFail ? err : this.ioError(err, `Cannot download ${path}`);
     }
@@ -495,8 +498,12 @@ export class fsOneDrive extends fs {
 
     const removeStaged = () =>
       this.TempFs.rm(staged).catch((err: unknown) => this.Logger.warn({ error: err, staged }, 'Cannot remove the staged file ${staged}'));
-    const onSourceError = (err: unknown) => pass.destroy(err instanceof Error ? err : new IOFail(String(err)));
-    rStream?.on('error', onSourceError);
+    // pipe() forwards neither a source error nor a source that closes before its end; the upload would wait forever
+    const unwatchSource =
+      rStream &&
+      whenEnded(rStream, { writable: false }, (err) => {
+        if (err) pass.destroy(err instanceof Error ? err : new IOFail(String(err)));
+      });
 
     const complete = async (): Promise<void> => {
       try {
@@ -508,7 +515,7 @@ export class fsOneDrive extends fs {
         return;
       }
       await removeStaged();
-      rStream?.off('error', onSourceError);
+      unwatchSource?.();
       pass.destroy();
       pass.emit('close');
     };
@@ -747,14 +754,12 @@ export class fsOneDrive extends fs {
     return source;
   }
 
-  /** Another provider entry, or a wrapper around this one, can lead to the item that is copied. */
+  /**
+   * Another provider entry or a wrapper can lead to the item that is copied. Only its stat tells: a wrapper may map
+   * paths, and one such as fsTenant picks the provider per call, so its Backend need not be the provider it uses.
+   */
   protected async isSameItem(source: IDriveItem, dest: string, dstFs: fs): Promise<boolean> {
-    let backend: fs | undefined = dstFs;
-    while (backend instanceof fsWrapper) {
-      backend = backend.Backend;
-    }
-    // dstFs is asked, not its backend: a wrapper may map paths.
-    if (!(backend instanceof fsOneDrive) || !(await dstFs.exists(dest))) {
+    if (!(await dstFs.exists(dest))) {
       return false;
     }
     const { AdditionalData: existing } = await dstFs.stat(dest);

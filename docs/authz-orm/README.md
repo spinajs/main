@@ -22,6 +22,7 @@ The import registers `OrmResourceAdapter`, `AuthzOrmContributor`, the write obse
 | `@spinajs/authz-orm/plan` | `PlanTermCompiler`, `PlanRow` and the relation ops; loads nothing else of the adapter. |
 | `@spinajs/authz-orm/audit` | `DbDecisionAudit`, `AuthzAuditEntry` and the `authz_audit` migration. |
 | `@spinajs/authz-orm/scope-attributes` | `DbScopeAttributeStore`, its records and migration. |
+| `@spinajs/authz-orm/records` | `recordDriver`, `requireTransaction`, `requireConnection` and `selectFrom`: the record helpers that turn the ORM's connection errors into `AuthzConfigError` naming `db.Aliases.authz`; loads only `@spinajs/authz` and `@spinajs/orm`. |
 
 ## Features
 

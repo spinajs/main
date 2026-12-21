@@ -1,6 +1,5 @@
 import { AuthorizationModel, AuthzContributor, AuthzService, GLOBAL } from '@spinajs/authz';
 import type { AuthzAdmin } from '@spinajs/authz';
-import type { Assignment } from '@spinajs/authz-rbac';
 import { AdminAssignmentStore, AssignmentStore, ConfigRoleStore, DbAssignmentStore, RbacContributor, RbacModel, RbacService, RoleStore } from '@spinajs/authz-rbac';
 import { Container, DI, Inject, Singleton } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
@@ -72,9 +71,11 @@ export async function rootAdmin(): Promise<AuthzAdmin> {
   return (await rootAuthz()).admin();
 }
 
-/** Live GLOBAL assignments of user `uuid`. */
-export async function globalRolesOf(uuid: string): Promise<string[]> {
-  const store = (await DI.resolve(AssignmentStore)) as AssignmentStore;
-  const rows: readonly Assignment[] = await store.forSubjects([{ type: 'user', id: uuid }], new Date());
+export { globalRolesOf } from '../../src/role-assignments.js';
+
+/** One role per live GLOBAL assignment row of `user:<uuid>`, duplicates kept: for checks that a write left one row. */
+export async function globalAssignmentRoles(uuid: string): Promise<string[]> {
+  const store = await DI.resolve(AssignmentStore);
+  const rows = await store.forSubjects([{ type: 'user', id: uuid }], new Date());
   return rows.filter((a) => a.scope.type === GLOBAL.type).map((a) => a.role);
 }

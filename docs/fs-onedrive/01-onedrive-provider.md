@@ -117,7 +117,7 @@ Members a subclass can use:
 | `list` | Names of the children of a folder, every page of them |
 | `hasEntries` | `true` when the folder has at least one child |
 | `read`, `readStream` | The content; with an encoding, strings instead of bytes |
-| `download` | Streams the content into `fs-temp` and returns the local path. The caller removes the file |
+| `download` | Streams the content into `fs-temp` and returns the local path. The caller removes the file. A failed download, also one whose temp file cannot be opened, rejects, closes the connection to Graph and leaves no local file |
 | `hash` | Hashes the content while it is streamed, without a local copy |
 | `metadata` | Downloads the file to `fs-temp`, reads it with `FileInfoService` and removes the copy |
 | `zip` | Downloads the sources to `fs-temp` and archives them there. The archive lands on `dstFs`, by default `fs-temp` |
@@ -139,7 +139,7 @@ Members a subclass can use:
 | --- | --- |
 | `copy` | Asks Graph to copy the item and waits until the copy is done, up to 10 minutes. Creates the parent folders and replaces an existing file. A missing source, an item in the way that is not a file (a folder, a OneNote notebook), or the source itself as destination rejects with `IOFail` |
 | `move`, `rename` | Changes the parent and the name of the item. Creates the parent folders and replaces an existing file, never a folder or another kind of item. A missing source or such an item in the way rejects with `IOFail` and leaves the destination as it was. A rename that changes only the case of a name works |
-| `copy`, `move` to another provider | Downloads the file to `fs-temp`, uploads it to the other provider and removes the copy; `move` then removes the source, unless it changed meanwhile: then `move` rejects with `IOFail` and both files stay. When the other provider leads to the same item, also through a wrapper or under another case of the name, both reject with `IOFail` before they upload |
+| `copy`, `move` to another provider | Downloads the file to `fs-temp`, uploads it to the other provider and removes the copy; `move` then removes the source, unless it changed meanwhile: then `move` rejects with `IOFail` and both files stay. When the other provider leads to the same item, also through a wrapper or a tenant's dedicated provider of `fsTenant`, or under another case of the name, both reject with `IOFail` before they upload. To find out, they first call `exists()` and `stat()` of the destination on the other provider |
 | `rm` | Deletes a file, or a folder with everything in it. A missing item is fine. The drive root (`''`) is refused with `InvalidArgument` |
 
 ### Not supported
@@ -181,7 +181,7 @@ sequenceDiagram
 
 ## Important behaviour
 
-- `writeStream()` emits `'close'` once the file is stored and `'error'` when the write failed, also after `'finish'`. Wait for `'close'` or `'error'`. A stream you end with `destroy()` without an error stores nothing and emits neither of them.
+- `writeStream()` emits `'close'` once the file is stored and `'error'` when the write failed, also after `'finish'`. Wait for `'close'` or `'error'`. A stream you end with `destroy()` without an error stores nothing and emits neither of them. With a source, `writeStream(path, source)` emits `'error'` and stores nothing when the source fails or closes before its end; a source error that is not an `Error` becomes an `IOFail`.
 - `append()` is guarded only until its upload session is created. A change made while the bytes are sent is overwritten, so of several appends that run at the same time some can be lost although all of them resolve. Let one process append at a time when every line counts.
 - `move()` onto an existing file is not atomic. The file in the way is renamed aside first, then the source is moved, then the old file is deleted; for a moment the destination does not exist. A request whose answer was lost is sent again up to 3 times.
 - When the file in the way is changed, renamed or moved before it is renamed aside, `move()` rejects with `IOFail` and changes nothing. When another app moves it away later, for example into an archive folder, it stays there and is not deleted.

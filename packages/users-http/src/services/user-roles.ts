@@ -1,21 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { AuthzAdminFailure, AuthzConfigError, GLOBAL } from '@spinajs/authz';
 import type { AuthzCommand, Principal } from '@spinajs/authz';
-import { AssignmentStore, RoleStore } from '@spinajs/authz-rbac';
+import { RoleStore } from '@spinajs/authz-rbac';
 import { DI } from '@spinajs/di';
 import { rootAuthzAdmin } from '@spinajs/users';
 
 import { refusalOf } from './actor.js';
 
 const userSubject = (uuid: string) => ({ type: 'user', id: uuid });
-
-/** The roles `user:<uuid>` holds now at GLOBAL, from its own assignments (subject sets are not expanded). */
-export async function globalRolesOf(uuid: string): Promise<string[]> {
-  const store = (await DI.resolve(AssignmentStore)) as AssignmentStore;
-  const rows = await store.forSubjects([userSubject(uuid)], new Date());
-
-  return [...new Set(rows.filter((a) => a.scope.type === GLOBAL.type).map((a) => a.role))];
-}
 
 /** The AuthzAdmin batch that turns `current` into `next`: a grant per added role, a revoke per removed one. */
 export function replacementCommands(uuid: string, current: readonly string[], next: readonly string[]): AuthzCommand[] {

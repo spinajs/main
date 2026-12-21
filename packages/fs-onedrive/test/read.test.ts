@@ -112,6 +112,13 @@ describe('fsOneDrive read operations', function () {
     expect(existsSync(local)).to.be.false;
   });
 
+  it('download rejects and closes the content when the temp file cannot be opened', async () => {
+    graph().addFile('report.csv', 'a,b');
+    sinon.stub(getFs('fs-temp'), 'writeStream').rejects(new IOFail('no room in fs-temp'));
+    await expect((await od()).download('report.csv')).to.be.rejectedWith(IOFail, 'no room in fs-temp');
+    expect(graph().cancelledDownloads).to.deep.equal([graph().items.get('report.csv')?.id]);
+  });
+
   it('hash streams the content through the hasher', async () => {
     graph().addFile('a.txt', 'hash me');
     const expected = createHash('sha256').update('hash me').digest('hex');

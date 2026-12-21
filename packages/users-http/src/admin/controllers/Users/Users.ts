@@ -25,7 +25,7 @@ import { asActionRefusal } from '../../../services/action-refusal.js';
 import { asHttpRefusal, userActor } from '../../../services/actor.js';
 import { withCredentialAdmin } from '../../../services/credential-admin.js';
 import { freshAuthRefusal } from '../../../services/fresh-auth.js';
-import { assignableRoles, executeAsActor, globalRolesOf, replacementCommands } from '../../../services/user-roles.js';
+import { assignableRoles, executeAsActor, replacementCommands } from '../../../services/user-roles.js';
 import { everyUserRow, requireEveryUser, userRowFor } from '../../../services/users-access.js';
 
 /**
@@ -558,7 +558,7 @@ export class Users extends BaseController {
     const email = pendingEmail === undefined ? data.Email : undefined;
     let commands: AuthzCommand[] = [];
     if (next) {
-      const current = await globalRolesOf(target.Uuid);
+      const current = await target.globalRoles();
       commands = replacementCommands(target.Uuid, current, next);
 
       if (current.some((r) => !next.includes(r))) {

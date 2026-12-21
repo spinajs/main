@@ -50,6 +50,8 @@ export class FakeGraph {
   public pageSize = 200;
   protected readonly sessions = new Map<string, UploadSession>();
   public readonly cancelledSessions: string[] = [];
+  /** Ids of items whose content was closed before it was read to its end. */
+  public readonly cancelledDownloads: string[] = [];
   protected readonly operations = new Map<string, { status: string; code?: string }[]>();
   /** When set, a completed monitor answers 303 to the new item instead of a status body. */
   public monitorRedirects = false;
@@ -233,7 +235,22 @@ export class FakeGraph {
   protected download(r: RecordedRequest): Response {
     const id = r.url.pathname.slice(1);
     const item = [...this.items.values()].find((i) => i.id === id);
-    return item ? new Response(item.content, { status: 200 }) : this.error(404, 'itemNotFound');
+    if (!item) return this.error(404, 'itemNotFound');
+    const { content } = item;
+    // Pulled only when read, so a body that nobody reads is still open and its cancel shows.
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull: (controller) => {
+          if (content.length > 0) controller.enqueue(new Uint8Array(content));
+          controller.close();
+        },
+        cancel: () => {
+          this.cancelledDownloads.push(id);
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    return new Response(body, { status: 200 });
   }
 
   protected putContent(path: string, body: Buffer<ArrayBuffer>): Response {
