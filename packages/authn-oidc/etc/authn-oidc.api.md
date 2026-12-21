@@ -178,6 +178,8 @@ export type OidcPreset = {
     readonly scopes: readonly string[];
     readonly claims: OidcClaimsMapping;
     readonly tokenEndpointAuth: OidcTokenEndpointAuth;
+    /** 'tid': the stored subject is `<tid>:<mapped subject>`, for an IdP whose subject is unique per directory tenant only. */
+    readonly subjectScope?: "tid";
 } & ({
     readonly idToken: true;
     /** e.g. 'https://login.microsoftonline.com/{tenant}/v2.0'; discovery finds the endpoints. */
