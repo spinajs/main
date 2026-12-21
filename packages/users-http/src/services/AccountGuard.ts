@@ -1,11 +1,11 @@
-import { AuthzService, GLOBAL, SYSTEM, principalKey } from '@spinajs/authz';
+import { AuthzService, GLOBAL, principalKey } from '@spinajs/authz';
 import type { Permission, Principal, PrincipalRef } from '@spinajs/authz';
 import { AccountStatusSource, AssignmentStore, guardSwitches } from '@spinajs/authz-rbac';
 import { Config } from '@spinajs/configuration';
 import { Autoinject, DI, Injectable } from '@spinajs/di';
-import { Forbidden } from '@spinajs/exceptions';
+import { Forbidden, ResourceNotFound } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
-import { User, UserPrincipalFactory, userModel } from '@spinajs/users';
+import { User, UserPrincipalFactory, loadUserAsSystem, runAsSystem, userModel, userRef } from '@spinajs/users';
 
 import { configuredRoleNames } from './user-roles.js';
 
@@ -102,7 +102,7 @@ export class AccountStanding {
    * not make the last administrator look out of service.
    */
   protected async privilegedNow(user: User, permission: Permission): Promise<boolean> {
-    return usable(user) && (await this.privileged(await this.principalOf(user), permission));
+    return user.canAct() && (await this.privileged(await this.principalOf(user), permission));
   }
 
   protected async hasWitness(target: User, permission: Permission): Promise<boolean> {
@@ -159,7 +159,7 @@ export class AccountStanding {
         continue;
       }
       const rows = await this.asSystem(async () => (await userModel().query().whereIn('Uuid', ids).populate('Metadata')) as User[]);
-      const row = rows.find(usable);
+      const row = rows.find((u) => u.canAct());
       if (row) {
         return row;
       }
@@ -175,7 +175,7 @@ export class AccountStanding {
       return undefined;
     }
 
-    const refs: PrincipalRef[] = uuids.map((id) => ({ type: 'user', id }));
+    const refs: PrincipalRef[] = uuids.map((id) => userRef(id));
     try {
       const source = (await DI.resolve(AccountStatusSource)) as AccountStatusSource;
       const answers: unknown = await source.inService(refs);
@@ -198,7 +198,11 @@ export class AccountStanding {
       return record;
     }
 
-    return this.asSystem(async () => (await userModel().query().withDeleted().where('Uuid', record.Uuid).populate('Metadata').firstOrFail()) as User);
+    const user = await loadUserAsSystem(record.Uuid, 'users-http-account-guard', { withDeleted: true });
+    if (!user) {
+      throw new ResourceNotFound('User not found');
+    }
+    return user;
   }
 
   /** `permission` at GLOBAL with no residual: a conditional allow does not make an account privileged. */
@@ -215,8 +219,7 @@ export class AccountStanding {
 
   /** User model reads must not be narrowed by the caller's row scoping. */
   protected async asSystem<T>(work: () => Promise<T>): Promise<T> {
-    const authz = (await DI.resolve(AuthzService)) as AuthzService;
-    return authz.runAs(SYSTEM, 'users-http-account-guard', work);
+    return runAsSystem('users-http-account-guard', work);
   }
 }
 
@@ -246,8 +249,4 @@ export class DefaultAccountGuard extends AccountGuard {
 
 function isSelf(actor: PrincipalRef, uuid: string): boolean {
   return actor.type === 'user' && actor.id === uuid;
-}
-
-function usable(user: User): boolean {
-  return !user.DeletedAt && user.IsActive === true && !user.IsBanned;
 }
