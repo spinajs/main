@@ -1,16 +1,17 @@
 import * as chai from 'chai';
 import 'mocha';
+import type { DateTime } from 'luxon';
 import sinon from 'sinon';
 
 import { AuthzConfigError, AuthzContributor } from '@spinajs/authz';
 import { testHost } from '@spinajs/authz-testing';
 import { DI } from '@spinajs/di';
-import { ModelBase, Orm, Primary } from '@spinajs/orm';
+import { Archived, Model, ModelBase, Orm, Primary, SoftDelete } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 
 import { AuthzOrmContributor, checkResourceConnections } from '../src/contributor.js';
 import { AccessResource, Parent } from '../src/index.js';
-import { unregisterResource } from '../src/registry.js';
+import { entryOf, unregisterResource } from '../src/registry.js';
 import { TestDb } from './support/db.js';
 
 const expect = chai.expect;
@@ -51,6 +52,28 @@ describe('authz-orm resource connection check', function () {
     expect(out.listTypes).to.include('task');
     await (await testHost.domains()).service('root');
     await testHost.resetRoot();
+  });
+
+  it('refuses at domain boot and at first use a partial resource whose rows can be hidden instead of deleted', async () => {
+    for (const [decorator, hide] of [['@SoftDelete()', SoftDelete()], ['@Archived()', Archived()]] as const) {
+      class Placement extends ModelBase {
+        @Primary() public id: string;
+        public hidden_at: DateTime;
+      }
+      (Model('placements') as ClassDecorator)(Placement);
+      (hide as PropertyDecorator)(Placement.prototype, 'hidden_at');
+      AccessResource('tenant', { partial: true })(Placement);
+      const why = `Placement (resource 'tenant'): partial cannot be combined with ${decorator}`;
+      try {
+        expect(() => entryOf(Placement)).to.throw(AuthzConfigError, why);
+        let refused: unknown;
+        await new AuthzOrmContributor().contribute('root').catch((e: unknown) => (refused = e));
+        expect(refused).to.be.instanceOf(AuthzConfigError).with.property('message').that.includes(why);
+      } finally {
+        unregisterResource(Placement);
+        DI.RootContainer.Registry.unregister(Placement);
+      }
+    }
   });
 
   it('refuses at domain boot a composite-key resource, with relation columns or without, opted out of the changelog or not', async () => {

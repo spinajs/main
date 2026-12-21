@@ -231,6 +231,26 @@ describe('concurrent writes of one subtree', function () {
         expect(await drift()).to.deep.equal([]);
       });
 
+      // On MySQL a plain read before the lock waits would fix the snapshot, and p9 would look like a parent without a row.
+      it('3b. a deleted place of a partial type keeps the parent a child got while the delete waited', async () => {
+        const text = dialect === 'mysql' ? 'VARCHAR(64)' : 'TEXT';
+        const Placement = (await db.define({ name: 'Placement', columns: { region_id: text }, decorate: (c, p) => { AccessResource('tenant', { partial: true })(c); Parent('region')(p, 'region_id'); } }, dialect)) as M;
+        const Contract = (await db.define({ name: 'Contract', columns: { tenant_id: text, project_id: text }, decorate: (c, p) => { AccessResource('contract')(c); Parent('tenant')(p, 'tenant_id'); Parent('project')(p, 'project_id'); } }, dialect)) as M;
+        await Placement.insert({ id: 'acme', region_id: 'eu' });
+        await Contract.insert({ id: 'c1', tenant_id: 'acme', project_id: 'p1' });
+        const r = await interleave(
+          async () => {
+            await Project.insert({ id: 'p9', org_id: 'o9' });
+            await Contract.update({ project_id: 'p9' }).where('id', 'c1');
+          },
+          () => Placement.destroy('acme'),
+        );
+        report(`${dialect} case 3b: waited ${r.waited}, ${r.ms} ms`);
+        expectBoth(r);
+        expect(LINKS_OF(await ancestorLinks(driver), 'contract:c1')).to.deep.equal(['contract:c1>org:o9@2', 'contract:c1>project:p9@1', 'contract:c1>tenant:acme@1']);
+        expect(await drift()).to.deep.equal([]);
+      });
+
       it('4a. moves of two sibling rows (wait measured)', async () => {
         const r = await interleave(() => Task.update({ project_id: 'p2' }).where('id', 't1'), () => Task.update({ project_id: 'p2' }).where('id', 't2'));
         report(`${dialect} case 4a siblings: waited ${r.waited}, ${r.ms} ms`);

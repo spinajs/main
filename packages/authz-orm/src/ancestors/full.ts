@@ -68,7 +68,9 @@ async function addIdsOfUnreadTables(driver: OrmDriver, type: ResourceType, read:
 
 /** `parents` without the refs whose row is missing; a type no class of this process registers cannot be checked and stays, and a partial type's resource needs no row. */
 export function existingParentsOnly(parents: ReadonlyMap<string, readonly ResourceRef[]>, existing: ReadonlySet<string>): Map<string, ResourceRef[]> {
-  return new Map([...parents].map(([key, refs]) => [key, refs.filter((p) => classesOf(p.type).length === 0 || isPartialType(p.type) || existing.has(resourceKey(p)))]));
+  const types = new Set([...parents.values()].flatMap((refs) => refs.map((p) => p.type)));
+  const kept = new Set([...types].filter((t) => classesOf(t).length === 0 || isPartialType(t)));
+  return new Map([...parents].map(([key, refs]) => [key, refs.filter((p) => kept.has(p.type) || existing.has(resourceKey(p)))]));
 }
 
 /** The rows `type` should have: its rows' closure over the types above it, from the `@Parent` columns. */

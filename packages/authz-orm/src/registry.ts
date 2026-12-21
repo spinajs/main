@@ -34,7 +34,7 @@ export interface ResourceEntry {
   readonly rls?: true | 'partial';
   /** False when `@AccessResource(type, { changelog: false })` keeps the relation columns out of the changelog. */
   readonly changelog: boolean;
-  /** `@AccessResource(type, { partial })`: the table holds only some resources of the type. The type's own answer is `isPartialType`. */
+  /** `@AccessResource(type, { partial })`: the table holds only some resources of the type. The type is partial while every class of it is. */
   readonly partial?: true;
 }
 
@@ -416,6 +416,14 @@ function checkInheritedKey(model: ModelClass, registered: ModelClass, type: Reso
   throw new AuthzConfigError(`authz-orm: model ${nameOf(model)} extends @AccessResource model ${nameOf(registered)} (resource '${type}') and adds ${added} to its primary key (${idColumns.join(', ')}); a resource is identified by one key column, so rows that differ only in ${added} would be one resource: do not add a key column, or make ${nameOf(model)} a model of its own that does not extend ${nameOf(registered)}, with an @AccessResource type of its own and a single-column key`);
 }
 
+/** The row of a partial type is only the resource's place: hidden instead of deleted, it would keep everything below in the parent. */
+function checkPartialRows(model: ModelClass, type: ResourceType): void {
+  const descriptor = extractModelDescriptor(model);
+  const hides = descriptor?.SoftDelete?.DeletedAt ? '@SoftDelete()' : descriptor?.Archived?.ArchivedAt ? '@Archived()' : undefined;
+  if (hides === undefined) return;
+  throw new AuthzConfigError(`${nameOf(model)} (resource '${type}'): partial cannot be combined with ${hides}: a row of a partial type is only the place of the resource under its parents, and a row that is hidden instead of deleted would keep everything below the resource there; remove ${hides} so that a delete removes the row, or drop partial if the table is the register of the type`);
+}
+
 function buildEntry(model: ModelClass): ResourceEntry | undefined {
   const classes = chain(model);
   const registered = classes.find((c) => registrations.has(c));
@@ -423,6 +431,7 @@ function buildEntry(model: ModelClass): ResourceEntry | undefined {
   const r = registrations.get(registered)!;
   const where = `${nameOf(model)} (resource '${r.type}')`;
   const idColumns = Object.freeze(pkOf(model));
+  if (r.partial) checkPartialRows(model, r.type);
   if (registered !== model) checkInheritedKey(model, registered, r.type, idColumns);
 
   let owner: OwnerColumns | undefined;

@@ -131,11 +131,40 @@ export async function rebuildFrom(driver: OrmDriver, roots: readonly ResourceRef
   if (list.length === 0) return 0;
   const keys = new Set(list.map((n) => resourceKey(n)));
   const known = new Map([...read, ...(await lockNodes(driver, list, held, fresh, read))]);
-  // A row a plain insert just wrote has nothing below it; the read would only take gap locks on MySQL.
+  // A row a plain insert just wrote has nothing below it (one of a partial type may, and is never `fresh`); the read would only take gap locks on MySQL.
   const old = list.filter((n) => !fresh.has(resourceKey(n)));
   const below = old.length === 0 ? [] : unique(await readDescendants(driver, old), keys);
   await lockExclusive(driver, below, held);
   return rebuildNodes(driver, [...list, ...below], new Set(), fresh, known, new Set(below.map((n) => resourceKey(n))));
+}
+
+/** Exclusive locks on `nodes` and on everything the table lists below them, taken before any plain read; returns what is below. */
+async function lockSubtrees(driver: OrmDriver, nodes: readonly ResourceRef[], held: HeldLocks): Promise<ResourceRef[]> {
+  const keys = new Set(nodes.map((n) => resourceKey(n)));
+  await lockExclusive(driver, nodes, held);
+  const below = (await readDescendants(driver, nodes)).filter((d) => !keys.has(resourceKey(d)));
+  await lockExclusive(driver, below, held);
+  return below;
+}
+
+/**
+ * Recomputes the resources of a partial type whose rows were deleted, and everything below them. Unlike `rebuildFrom`,
+ * which reads the parents of its roots before it locks them, it locks first, as `removeNodes` does: the parents left are
+ * those another table of the type names, and a plain read before a lock wait would fix MySQL's snapshot too early.
+ */
+export async function displaceNodes(driver: OrmDriver, deleted: readonly ResourceRef[], held: HeldLocks): Promise<void> {
+  const list = unique(deleted);
+  if (list.length === 0) return;
+  const below = await lockSubtrees(driver, list, held);
+  const known = new Map([...list.map((n): [string, ResourceRef[]] => [resourceKey(n), []]), ...(await readParents(driver, list))]);
+  if (locksRows(driver)) {
+    const parents = unique([...known.values()].flat(), new Set([...held.exclusive, ...held.shared]));
+    await ensureLockRows(driver, parents);
+    await lockRows(driver, parents, 'share');
+    for (const p of parents) held.shared.add(resourceKey(p));
+    await lockChain(driver, parents, held);
+  }
+  await rebuildNodes(driver, [...list, ...below], new Set(), new Set(), known, new Set(below.map((n) => resourceKey(n))));
 }
 
 /** Design §6.4 steps 1–2: drop the rows of the deleted resources and recompute what was below them without them. */
@@ -143,10 +172,7 @@ export async function removeNodes(driver: OrmDriver, deleted: readonly ResourceR
   const list = unique(deleted);
   if (list.length === 0) return;
   const gone = new Set(list.map((n) => resourceKey(n)));
-  const held = noLocksHeld();
-  await lockExclusive(driver, list, held);
-  const below = (await readDescendants(driver, list)).filter((d) => !gone.has(resourceKey(d)));
-  await lockExclusive(driver, below, held);
+  const below = await lockSubtrees(driver, list, noLocksHeld());
   await deleteRowsOf(list);
   await rebuildNodes(driver, below, gone, new Set(), new Map(), new Set(below.map((n) => resourceKey(n))));
 }

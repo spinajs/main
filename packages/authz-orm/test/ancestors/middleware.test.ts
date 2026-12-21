@@ -16,6 +16,7 @@ import { ormLog } from '../../src/host.js';
 import { diffRows, expectedRows, storedRows } from '../../src/ancestors/full.js';
 import type { AncestorRow } from '../../src/ancestors/table.js';
 import { AccessResource, Parent, registerParentSource } from '../../src/index.js';
+import { unregisterResource } from '../../src/registry.js';
 import type { ParentSource } from '../../src/index.js';
 import { TestDb } from '../support/db.js';
 import type { Dialect } from '../support/db.js';
@@ -361,6 +362,30 @@ describe('AncestorObserver', function () {
           expect(forgetter.calls).to.deep.equal([]);
           expect(audit.of('system')).to.deep.equal([]);
           expect(published.map((p) => p.change.tags)).to.deep.equal([['scope:tenant:acme']]);
+        });
+
+        it('the first row through an upsert places the resource too', async () => {
+          await Placement.insert({ id: 'acme', region_id: 'eu', code: 'k' }, InsertBehaviour.InsertOrUpdate);
+          expect(await links()).to.deep.equal(placed('eu'));
+          await ticks();
+          expect(published.flatMap((p) => p.change.tags)).to.include('scope:tenant:acme');
+        });
+
+        it('the first row refuses, as an update does, to leave links of a type this process did not load', async () => {
+          unregisterResource(Clause);
+          unregisterResource(Contract);
+          await expect(Placement.insert({ id: 'acme', region_id: 'eu' })).to.be.rejectedWith(AuthzConfigError, /no model of contract is loaded in this process/);
+          expect(await db.rows(Placement)).to.deep.equal([]);
+          expect(await links()).to.deep.equal(unplaced);
+        });
+
+        it('a deleted row leaves the place a second table of the type gives', async () => {
+          const Second = await define('Second', true);
+          await Placement.insert({ id: 'acme', region_id: 'eu' });
+          await Second.insert({ id: 'acme', region_id: 'eu' });
+          await Placement.destroy('acme');
+          expect(await links()).to.deep.equal(placed('eu'));
+          await agreesWithRebuild();
         });
 
         it('a rolled-back delete keeps the place', async () => {

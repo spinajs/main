@@ -4,7 +4,8 @@ import 'mocha';
 import { AuthzConfigError, GLOBAL, ResourceAdapter, SYSTEM, currentPrincipal, runWithPrincipal } from '@spinajs/authz';
 import type { Principal } from '@spinajs/authz';
 import { DI } from '@spinajs/di';
-import type { ModelBase } from '@spinajs/orm';
+import { QueryMiddleware, SelectQueryBuilder } from '@spinajs/orm';
+import type { ModelBase, QueryBuilder } from '@spinajs/orm';
 
 import { OrmResourceAdapter } from '../src/adapter.js';
 import { AccessResource, Owner, Parent, Self, registerAccessResource } from '../src/index.js';
@@ -164,6 +165,49 @@ describe('OrmResourceAdapter', function () {
         await db.define({ name: 'Tenant', columns: {}, rows: [{ id: 'other' }], decorate: (cls) => AccessResource('tenant')(cls) }, dialect);
         expect(await adapter.ancestors(plain)).to.equal(null);
         expect(await adapter.ancestors({ type: 'tenant', id: 'other' })).to.deep.equal([{ type: 'tenant', id: 'other' }, GLOBAL]);
+      });
+
+      it('ancestors: a partial type answers null for an id the database matches to a row of another spelling, alone or in a batch', async () => {
+        const [stored, other, free] = dialect === 'postgres' ? ['0b5a6d5e-0000-4000-8000-00000000000a', '0B5A6D5E-0000-4000-8000-00000000000A', '0b5a6d5e-0000-4000-8000-00000000000b'] : ['acme', 'ACME', 'plain'];
+        const place = (cls: typeof ModelBase, proto: object) => {
+          AccessResource('tenant', { partial: true })(cls);
+          Parent('region')(proto, 'region_id');
+        };
+        await db.define({ name: 'Placement', columns: { id: dialect === 'postgres' ? 'UUID' : 'TEXT COLLATE NOCASE', region_id: 'TEXT' }, rows: [{ id: stored, region_id: 'eu' }], decorate: place }, dialect);
+        await insertLinks(db.driver(dialect), [`tenant:${stored}>region:eu@1`]);
+        const ref = (id: string) => ({ type: 'tenant', id });
+        expect(await adapter.ancestors(ref(other))).to.equal(null);
+        expect(Object.fromEntries(await adapter.ancestorsMany([other, stored, free].map(ref)))).to.deep.equal({
+          [`tenant:${other}`]: null,
+          [`tenant:${stored}`]: [ref(stored), { type: 'region', id: 'eu' }, GLOBAL],
+          [`tenant:${free}`]: [ref(free), GLOBAL],
+        });
+      });
+
+      it('ancestors: a partial type answers null for an id its key column cannot hold', async () => {
+        await db.define({ name: 'Placement', columns: { id: 'INTEGER', region_id: 'TEXT' }, rows: [{ id: 7, region_id: 'eu' }], decorate: (cls) => AccessResource('tenant', { partial: true })(cls) }, dialect);
+        for (const id of ['07', 'acme']) expect(await adapter.ancestors({ type: 'tenant', id }), id).to.equal(null);
+        expect(await adapter.ancestors({ type: 'tenant', id: '8' })).to.deep.equal([{ type: 'tenant', id: '8' }, GLOBAL]);
+      });
+
+      it('ancestors: a partial type answers null for a placed resource whose row a query middleware hides', async () => {
+        const Placement = await db.define({ name: 'Placement', columns: { region_id: 'TEXT' }, rows: [{ id: 'acme', region_id: 'eu' }], decorate: (cls, proto) => { AccessResource('tenant', { partial: true })(cls); Parent('region')(proto, 'region_id'); } }, dialect);
+        await insertLinks(db.driver(dialect), ['tenant:acme>region:eu@1']);
+        class HidePlacements extends QueryMiddleware {
+          afterQueryCreation(): void {}
+          beforeQueryExecution(query: QueryBuilder): void {
+            if (query instanceof SelectQueryBuilder && query.Model === Placement) query.where('id', 'none');
+          }
+        }
+        DI.register(HidePlacements).as(QueryMiddleware);
+        DI.uncache(Array.ofType(QueryMiddleware));
+        try {
+          expect(await adapter.ancestors({ type: 'tenant', id: 'acme' })).to.equal(null);
+          expect(await adapter.ancestors({ type: 'tenant', id: 'plain' })).to.deep.equal([{ type: 'tenant', id: 'plain' }, GLOBAL]);
+        } finally {
+          DI.RootContainer.Registry.unregister(HidePlacements);
+          DI.uncache(Array.ofType(QueryMiddleware));
+        }
       });
 
       it('load and loadMany read rows by resourceKey; the caller keeps its principal', async () => {
