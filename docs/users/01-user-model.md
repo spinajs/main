@@ -64,6 +64,7 @@ Available on `User.query()`, `User.where(...)`, `User.update(...)` and `User.des
 | `whereMetadata(key, value)` | Users with a metadata row `Key = key AND Value = value`. `Value` is the stored text, so pass `'true'` for a boolean. |
 | `isActiveUser()` | `IsActive = true AND DeletedAt IS NULL`. It does **not** filter banned users. |
 | `notDeleted()` | `DeletedAt IS NULL`. |
+| `whereGlobalRole(roles)` / `whereNotGlobalRole(roles)` | Users holding any / none of the roles as a live GLOBAL assignment. One role or a list; an empty list or a blank role throws `InvalidArgument`. It reads `authz_assignment` on the users connection and does not expand subject sets. |
 | `checkIsBanned()` | Async. Runs a count and answers whether any matched user has `user:ban:is_banned = 'true'`. Ignores the ban duration. |
 | `checkIsActive()` | Async. Answers whether any matched user has `IsActive = true`. |
 
@@ -135,7 +136,7 @@ Available on `User.query()`, `User.where(...)`, `User.update(...)` and `User.des
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | User model class | `RBAC_USER_MODEL` value in the root cache | `User` | your subclass | See [Custom user model](02-custom-user-model.md). |
-| Query scopes | `UserBase._queryScopes`, a `UserQueryScopes` instance | `UserQueryScopes` | your scope class on a subclass | Override in the subclass and redeclare the methods you keep; see [Custom user model](02-custom-user-model.md#add-query-scopes). |
+| Query scopes | `UserBase._queryScopes`, a `UserQueryScopes` instance | `UserQueryScopes` | your scope class on a subclass | Assign an instance of a class that extends `UserQueryScopes`; its scopes stay available; see [Custom user model](02-custom-user-model.md#add-query-scopes). |
 | Hidden metadata keys | `UserMetadataBase._hiddenKeys`, a static array | `USER_SECURITY_METADATA_KEYS` after bootstrap | your keys | Push keys into the array at startup; the bootstrapper keeps them. |
 | Bootstrap | `Bootstrapper` list, `RbacBootstrapper` | `RbacBootstrapper` | none | Runs once per bootstrap pass; registers the `authz.http.access` schema, the hidden keys, the default user model, `EmailPasswordMailer` and the `AuthnMailDispatcher` factory. |
 

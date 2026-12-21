@@ -15,7 +15,16 @@ controller mounts at `workflow/instances`.
 
 Every answer but the payload route's leaves out what the workflow itself carries: the input, the result, and of an
 error everything except its name, its message and the step it came from. Signal payloads are never returned. The
-permissions apply to every workflow; there is no permission per workflow.
+permissions apply to every workflow; there is no permission per workflow. They are checked at `$global`, so a role
+holds them only when it is assigned at the global scope; a role held in one org, or a token limited to one, gets 403.
+`workflow:signal` is the exception: it is checked on its type, so an approver whose role is held in one org can answer
+a wait, and the wait's own permission decides ([permissioned waits](../workflow/02-timers-and-signals.md#permissioned-waits)).
+A wait without a permission therefore takes a signal from such an approver too, and from a caller whose
+`workflow:signal` holds only on a condition, such as a relation grant (`owner`) at `$global`.
+
+With `@spinajs/tenancy/workflow` the instances of another tenant than the request's stay out of reach. A role held at
+`tenant:<id>` does not pass these checks, also not for that tenant's own instances; a role assigned at the global scope
+passes them in every tenant the operator can enter.
 
 A signal is stamped with the caller (`principalKey`). A permissioned wait checks that principal when the signal is
 sent, if it is already pending, and again when it consumes the signal

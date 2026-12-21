@@ -462,6 +462,9 @@ export class QueryBuilder<T = any> extends Builder<T> implements IQueryBuilder {
   protected _tableAlias!: string;
   protected _database!: string;
 
+  /** The scope object whose methods are bound to this builder, `undefined` when none is. */
+  public readonly QueryScopes: unknown;
+
   // SelectQueryBuilder's constructor replaces it for a builder that a relation or a join statement folds into another one.
   protected _execution: BuilderExecution = OWN;
 

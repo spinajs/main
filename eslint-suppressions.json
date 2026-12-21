@@ -6156,14 +6156,6 @@
       "count": 2
     }
   },
-  "packages/orm/src/builders/create-query.ts": {
-    "@typescript-eslint/no-unsafe-call": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 5
-    }
-  },
   "packages/orm/src/builders/delete.ts": {
     "@typescript-eslint/ban-ts-comment": {
       "count": 1
@@ -7504,7 +7496,7 @@
   },
   "packages/teams/src/invitations/service.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 4
+      "count": 3
     },
     "complexity": {
       "count": 1

@@ -53,10 +53,7 @@ async function assignGlobal(uuid: string, role: string, actor: Principal = SYSTE
 }
 
 async function revokeGlobal(uuid: string, role: string, actor: Principal = SYSTEM): Promise<void> {
-  const [r] = await (await rootAdmin()).execute(actor, [{ kind: 'assignment.revokeWhere', scope: GLOBAL, subject: { type: 'user', id: uuid }, role }]);
-  if (!r.ok) {
-    throw new AuthzAdminFailure(r.error.code, r.error.message, r.error.field);
-  }
+  await (await rootAdmin()).executeOrThrow(actor, [{ kind: 'assignment.revokeWhere', scope: GLOBAL, subject: { type: 'user', id: uuid }, role }]);
 }
 
 /** An authz_assignment row AuthzAdmin would refuse to write (past expiry) or one naming a subject set. */
@@ -268,6 +265,57 @@ describe('roles as GLOBAL assignments (H13)', function () {
       await u.insert();
 
       expect(await u.globalRoles()).to.deep.eq([]);
+    });
+  });
+
+  describe('User.whereGlobalRole() and whereNotGlobalRole()', () => {
+    let editor: User;
+    let viewer: User;
+
+    beforeEach(async () => {
+      ({ User: editor } = await create({ Email: 'ed@spinajs.pl', Login: 'the-editor', Password: 'passw0rd123' }, ['editor']));
+      ({ User: viewer } = await create({ Email: 'vi@spinajs.pl', Login: 'the-viewer', Password: 'passw0rd123' }, ['user']));
+    });
+
+    const among = (users: User[]) => users.map((u) => u.Login).filter((login) => login.startsWith('the-'));
+
+    it('splits the users by a role held at GLOBAL now', async () => {
+      await insertAssignmentRow({ subject_type: 'user', subject_id: viewer.Uuid, role: 'editor', scope_type: GLOBAL.type, expires_at: new Date(Date.now() - 60_000) });
+
+      expect(among(await User.query().whereGlobalRole('editor'))).to.deep.eq(['the-editor']);
+      expect(among(await User.query().whereNotGlobalRole('editor'))).to.deep.eq(['the-viewer']);
+    });
+
+    it('take several roles: any of them, or none of them', async () => {
+      expect(among(await User.query().whereGlobalRole(['editor', 'user']))).to.have.members(['the-editor', 'the-viewer']);
+      expect(among(await User.query().whereNotGlobalRole(['editor', 'user']))).to.deep.eq([]);
+    });
+
+    it('chain with the other scopes and work inside a where group', async () => {
+      const found = await User.query()
+        .notDeleted()
+        .where(function () {
+          this.whereGlobalRole('editor').orWhere(function () {
+            this.whereEmail('vi@spinajs.pl');
+          });
+        });
+
+      expect(among(found)).to.have.members(['the-editor', 'the-viewer']);
+    });
+
+    it('narrow an update', async () => {
+      await User.update({ IsActive: false }).whereUuid(viewer.Uuid).whereGlobalRole('editor');
+      expect((await User.getByUuid(viewer.Uuid))?.IsActive).to.eq(viewer.IsActive);
+
+      await User.update({ IsActive: false }).whereGlobalRole('editor');
+      expect((await User.getByUuid(editor.Uuid))?.IsActive).to.eq(false);
+    });
+
+    it('refuse an empty role list and a blank role, which would list nobody or everybody', () => {
+      for (const roles of [[], '', ' ', ['editor', '']]) {
+        expect(() => User.query().whereGlobalRole(roles), JSON.stringify(roles)).to.throw(InvalidArgument);
+        expect(() => User.query().whereNotGlobalRole(roles), JSON.stringify(roles)).to.throw(InvalidArgument);
+      }
     });
   });
 
