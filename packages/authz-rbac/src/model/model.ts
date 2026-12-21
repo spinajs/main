@@ -1,5 +1,5 @@
 import { AuthorizationModel, AuthzClock, AuthzConfigError, CORE_FILTER_OPS, GLOBAL, engineLog, principalKey, resourceKey, thrownError, unionFieldGlobs } from '@spinajs/authz';
-import type { DecisionRequest, EvaluationContext, FieldSet, IRCompileContext, ListPlanRequest, ListSupport, ListSupportContext, ModelCapabilities, ModelListPlan, ModelInitContext, ModelSummary, HostLog, Permission, PermissionDef, PermissionRegistry, Principal, ResourceRef, ResourceType, Vote } from '@spinajs/authz';
+import type { DecisionRequest, EvaluationContext, FieldSet, IRCompileContext, ListPlanRequest, ListSupport, ListSupportContext, ModelCapabilities, ModelListPlan, ModelInitContext, ModelSummary, AuthzLog, Permission, PermissionDef, PermissionRegistry, Principal, ResourceRef, ResourceType, Vote } from '@spinajs/authz';
 
 import type { IRFragment } from '@spinajs/authz-ir';
 import { Configuration } from '@spinajs/configuration';
@@ -45,7 +45,7 @@ export interface RbacModelOptions {
   /** Default: one instance from each factory of DEFAULT_RBAC_EXTENSIONS, built with these options. The model adds tokenRoleExtension last either way. */
   readonly extensions?: readonly RbacExtension[];
   /** Default: the host log under the name 'authz-rbac'. */
-  readonly log?: Pick<HostLog, 'warn'>;
+  readonly log?: Pick<AuthzLog, 'warn'>;
   /** Times the assignment cache TTL and the role version check; default: the system clock. */
   readonly clock?: { now(): Date };
 }
@@ -80,7 +80,7 @@ export class RbacModel extends AuthorizationModel {
   extensions!: readonly RbacExtension[];
 
   private opts!: RbacModelOptions;
-  private log!: Pick<HostLog, 'warn'>;
+  private log!: Pick<AuthzLog, 'warn'>;
   private loaded?: Loaded;
   private grants?: GrantIndex;
   private readonly warnedRoles = new Set<string>();

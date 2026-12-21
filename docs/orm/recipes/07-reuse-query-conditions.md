@@ -16,20 +16,17 @@ The same conditions ("open tickets", "assigned to this agent", "created this wee
 1. Write a scope class that implements `QueryScope` and assign an instance to the model's `_queryScopes`. Inside a method, `this` is the builder; return it to keep chaining.
 
    ```ts sample
-   import { Connection, CreatedAt, ISelectQueryBuilder, IWhereBuilder, Model, ModelBase, Primary, QueryScope } from '@spinajs/orm';
+   import { Connection, CreatedAt, IWhereBuilder, Model, ModelBase, Primary, QueryScope } from '@spinajs/orm';
    import { DateTime } from 'luxon';
 
    export class TicketScope implements QueryScope {
-     // select builders only
-     public open(this: ISelectQueryBuilder<Ticket[]> & TicketScope): ISelectQueryBuilder<Ticket[]> & TicketScope {
-       this.whereIn('Status', ['new', 'in-progress']);
-       return this;
+     // generic over the builder: works on a select, an update, a delete and in a where group
+     public open<B extends IWhereBuilder<Ticket> & TicketScope>(this: B): B {
+       return this.whereIn('Status', ['new', 'in-progress']);
      }
 
-     // a generic `this` binds to select, update and delete builders alike
-     public assignedTo<This extends TicketScope>(this: This, agentId: number): This {
-       (this as unknown as IWhereBuilder<Ticket>).where('AgentId', agentId);
-       return this;
+     public assignedTo<B extends IWhereBuilder<Ticket> & TicketScope>(this: B, agentId: number): B {
+       return this.where('AgentId', agentId);
      }
    }
 
@@ -51,6 +48,15 @@ The same conditions ("open tickets", "assigned to this agent", "created this wee
 
    export async function myQueue(agentId: number): Promise<Ticket[]> {
      return await Ticket.query().open().assignedTo(agentId).orderBy('CreatedAt');
+   }
+
+   export async function mineOrOpen(agentId: number): Promise<Ticket[]> {
+     // a where group has the scopes of the query it is opened on
+     return await Ticket.query()
+       .assignedTo(agentId)
+       .orWhere(function () {
+         this.open().where('AgentId', 0);
+       });
    }
 
    export async function unassignAll(agentId: number): Promise<void> {
@@ -104,7 +110,7 @@ The same conditions ("open tickets", "assigned to this agent", "created this wee
 
 ## How it works
 
-- A model static (`query()`, `where()`, `update()`, `destroy()`, ...) creates the builder and copies every method of the scope's class onto it, bound to the builder. The statics declare `T['_queryScopes']` in their return types, so scope calls type-check.
+- A model static (`query()`, `where()`, `update()`, `destroy()`, ...) creates the builder and copies every method of the scope's class and of its parent classes onto it, bound to the builder. Where groups and a `clone()` of the builder get them too. The statics declare `T['_queryScopes']` in their return types, so scope calls type-check.
 - An extension is installed once on the builder class at `Orm.resolve()`. Every select builder then has the method: model queries, relation queries inside `populate()` callbacks, `driver.select()` and clones.
 - `@spinajs/orm-http` (`.filter()`), `@spinajs/intl-orm` (`.translate()`) and `@spinajs/authz-orm` (`.accessible()`) add their methods the same way.
 
@@ -118,8 +124,8 @@ Details: [Scopes and builder extensions](../16-scopes-and-builder-extensions.md)
 
 ## Pitfalls
 
-- Scope methods exist only on builders made by model statics. They are missing inside `populate()` and `whereExist()` callbacks, on `driver.select()` and on a `clone()`; repeat the condition there or use an extension.
-- Only methods declared on the scope instance's own class are bound. Inherited methods and arrow-function properties are not.
+- Scope methods exist on builders made by model statics, their where groups and their clones. They are missing inside `populate()` and join callbacks and on `driver.select()`; repeat the condition there or use an extension.
+- Only methods are bound, those of parent scope classes included. Arrow-function properties are not.
 - An extension method name the builder already has, or that two extensions add, fails `Orm.resolve()` with `ExtensionMethodCollision`.
 - State an extension keeps on the builder is lost on `clone()`, which the ORM uses for relation loads and stream pages. Keep it in a `WeakMap` and copy it in `onClone`.
 

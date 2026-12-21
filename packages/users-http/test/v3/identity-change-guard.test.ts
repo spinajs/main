@@ -121,11 +121,12 @@ describe('users-http v3: e-mail and login changes need fresh auth, and of other 
     expect(await globalRolesOf(t.Uuid)).to.deep.eq(['member']);
   });
 
-  it('lets a fresh session change its own e-mail without the credential admin guard', async () => {
+  it('lets a fresh session ask for its own e-mail change without the credential admin guard; the change waits for confirmation', async () => {
     const res = await (await app.signIn(lowerAdmin.Uuid)).patch(`/users/${lowerAdmin.Uuid}`, { Email: 'lower-admin-new@spinajs.test' });
 
     expect(res.status, res.text).to.eq(200);
-    expect((await stored(lowerAdmin.Uuid)).Email).to.eq('lower-admin-new@spinajs.test');
+    expect(res.body).to.deep.eq({ EmailPending: 'lower-admin-new@spinajs.test' });
+    expect((await stored(lowerAdmin.Uuid)).Email).to.eq(lowerAdmin.Email);
   });
 
   it('refuses before the role change and the uniqueness check: nothing is granted, no address is probed', async () => {

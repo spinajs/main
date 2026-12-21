@@ -77,7 +77,6 @@ export interface FakeOrm {
  * (e.g. `{ providerTokens: … }`) replaces that member of the `authn` configuration.
  */
 export async function bootFakeOrm(dialect: keyof typeof FAKE_DIALECTS, authn?: Record<string, unknown>): Promise<FakeOrm> {
-  DI.setESMModuleSupport();
   const driverName = `orm-driver-fake-${dialect}`;
   const connection = { Name: `n4-fake-${dialect}`, Driver: driverName };
 

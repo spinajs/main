@@ -305,12 +305,14 @@ export function UpdatedAt() {
 /**
  * Sets soft delete feature to model. Soft delete dont delete model, but sets deletion date and hides from
  * select result by default.
+ *
+ * @param options - `nullable: true` for a property typed `DateTime | null`, as for `@DateTime()`
  */
-export function SoftDelete() {
+export function SoftDelete(options?: { nullable?: boolean }) {
   return extractDecoratorPropertyDescriptor((model: IModelDescriptor, target: any, propertyKey: string) => {
     // Absent in a build without decorator metadata, where nothing checks the declared type.
     const type = Reflect.getMetadata('design:type', target.prototype, propertyKey);
-    if (type && type.name !== 'DateTime') {
+    if (type && type.name !== 'DateTime' && !(options?.nullable && type === Object)) {
       throw Error(`Proprety ${propertyKey} marked as DeletedAt must be DateTime type, but is ${type.name}. Type: ${target.name}`);
     }
 

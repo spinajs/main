@@ -70,7 +70,7 @@ export class UowIntegrationConf extends FrameworkConfiguration {
               User: USER,
               Password: PASSWORD,
               Database: DATABASE,
-              PoolLimit: POOL_LIMIT,
+              Pool: { Max: POOL_LIMIT },
               // The SAME ledger the other two integration suites use. @Migration registers
               // globally on import and mocha loads every file into one process, so
               // the migrator here also sees theirs. With a private ledger it would find no

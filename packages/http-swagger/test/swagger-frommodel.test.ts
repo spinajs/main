@@ -5,7 +5,7 @@ import { Configuration } from '@spinajs/configuration';
 import { Controllers, HttpServer } from '@spinajs/http';
 import { TestConfiguration, req } from './common.js';
 import '../src/index.js';
-import { FsBootsrapper, fsService } from '@spinajs/fs';
+import { FsBootstrapper, fsService } from '@spinajs/fs';
 
 /**
  * Coverage for the path parameters the document emits, with orm-http's @FromModel
@@ -25,10 +25,9 @@ describe('Swagger path parameters', function () {
 
   before(async () => {
     DI.clearCache();
-    DI.setESMModuleSupport();
     DI.register(TestConfiguration).as(Configuration);
 
-    const bootstrapper = DI.resolve(FsBootsrapper);
+    const bootstrapper = DI.resolve(FsBootstrapper);
     bootstrapper.bootstrap();
     await DI.resolve(Configuration);
     await DI.resolve(fsService);

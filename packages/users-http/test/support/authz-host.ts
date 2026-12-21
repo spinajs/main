@@ -1,10 +1,10 @@
 import { AuthorizationModel, AuthzContributor, AuthzService, GLOBAL, SYSTEM } from '@spinajs/authz';
 import type { AuthzAdmin, AuthzCommand } from '@spinajs/authz';
-import type { Assignment } from '@spinajs/authz-rbac';
 import { AdminAssignmentStore, AssignmentStore, ConfigRoleStore, DbAssignmentStore, RbacContributor, RbacModel, RbacService, RoleStore } from '@spinajs/authz-rbac';
 import { Container, DI, Inject, Singleton } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { PasswordService } from '@spinajs/authn/contracts';
+import { User } from '@spinajs/users';
 
 import { TestPasswordService } from './password-service.js';
 
@@ -69,9 +69,14 @@ export async function unseedRoles(uuid: string, roles: readonly string[]): Promi
   await (await rootAdmin()).execute(SYSTEM, commands, { reason: 'test seed' });
 }
 
-/** Live GLOBAL assignments of user `uuid`. */
+/** Live GLOBAL roles of user `uuid`. */
 export async function globalRolesOf(uuid: string): Promise<string[]> {
-  const store = (await DI.resolve(AssignmentStore)) as AssignmentStore;
-  const rows: readonly Assignment[] = await store.forSubjects([{ type: 'user', id: uuid }], new Date());
+  return (await User.query().withDeleted().whereUuid(uuid).firstOrFail()).globalRoles();
+}
+
+/** One role per live GLOBAL assignment row of `user:<uuid>`, duplicates kept: for checks that a write left one row. */
+export async function globalAssignmentRoles(uuid: string): Promise<string[]> {
+  const store = await DI.resolve(AssignmentStore);
+  const rows = await store.forSubjects([{ type: 'user', id: uuid }], new Date());
   return rows.filter((a) => a.scope.type === GLOBAL.type).map((a) => a.role);
 }

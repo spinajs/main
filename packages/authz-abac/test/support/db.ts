@@ -89,7 +89,6 @@ async function dropPgDatabase(name: string): Promise<void> {
  * that `dispose()` drops.
  */
 export async function bootDb(ctx: Mocha.Context, kind: DbKind, suite: string): Promise<TestDb> {
-  DI.setESMModuleSupport();
   const name = `abac-${suite}`;
   const secondName = `${name}-second`;
   let database: string | undefined;

@@ -101,7 +101,7 @@ export default defineConfig(
     files: ['src/**/*.ts'],
     languageOptions: { parser: tseslint.parser, parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname } },
   },
-  authz.configs.recommended,
+  { ...authz.configs.recommended, files: ['src/**/*.ts'] },
   { files: ['src/controllers/**/*.ts'], plugins: { '@acme': acme }, rules: { '@acme/no-unscoped': 'error' } },
 );
 ```

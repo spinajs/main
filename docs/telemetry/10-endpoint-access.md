@@ -11,7 +11,7 @@ Each telemetry endpoint has a slot in `telemetry.auth.policies`. The slot `'Acce
    - any other value: finds a `BasePolicy` registered under that class name and resolves it synchronously.
 3. A slot that cannot be honoured throws `RouteRegistrationException`, so the route, and the whole controller, never registers.
 4. Per request, `execute()`:
-   - `'AccessPolicy'`: `AccessPolicy.execute()` checks whether the principal holds any of the permissions on the permission's type-level resource. No principal, or an unauthenticated one such as the anonymous principal, answers 401 `unauthenticated`; the one exception is the [scrape token](12-scrape-token.md)'s `service:telemetry`, which goes on to the permission check. A principal without the permission answers 403 `forbidden`, naming the permission. The decision lands in `req.storage.AuthzDecision`.
+   - `'AccessPolicy'`: `AccessPolicy.execute()` checks whether the principal holds any of the permissions at `$global`. A role assigned in one scope, or a token limited to one, gets 403, and `/telemetry/health` and `/telemetry/ready` show it no detail. No principal, or an unauthenticated one such as the anonymous principal, answers 401 `unauthenticated`; the one exception is the [scrape token](12-scrape-token.md)'s `service:telemetry`, which goes on to the permission check. A principal without the permission answers 403 `forbidden`, naming the permission. The decision lands in `req.storage.AuthzDecision`.
    - named policy: delegates `isEnabled()` and `execute()` to it.
 5. At authz domain boot, `TelemetryAccessContributor.contribute(domain)` returns every permission of every `'AccessPolicy'` slot when `domain` equals `telemetry.auth.domain`. An unregistered permission fails the domain boot with `AuthzConfigError`, naming the permission and its key.
 
@@ -80,18 +80,7 @@ The skip is decided once, when the route registers. `@spinajs/authz-http` export
 | Slot guard | `TelemetryAccessPolicy`, `@NewInstance()` `SyncService`; resolved by http per route with the endpoint name; attached by `@TelemetryAccess(endpoint)` | `TelemetryAccessPolicy` | none | Use `@TelemetryAccess()` on your own routes; change behaviour per endpoint through the slot, not by subclassing. See [Custom access policies](11-custom-access-policies.md) |
 | Permission contributor | `AuthzContributor` list, `@Singleton()` in root, registered by `@Injectable(AuthzContributor)` | `TelemetryAccessContributor` | none | Covers every `'AccessPolicy'` slot, yours included; nothing to add for new slots |
 | Public policy | `BasePolicy` list, registered by `@Injectable(BasePolicy)`; resolved by name `'PublicPolicy'` | `PublicPolicy` | any `BasePolicy` | Name another policy in the slot |
-| Token policy (deprecated) | `BasePolicy` list; name `'TelemetryTokenPolicy'` | `TelemetryTokenPolicy` | `'AccessPolicy'` and the [scrape token](12-scrape-token.md) | Migrate to `'AccessPolicy'` |
 | Named policy | `BasePolicy` list; resolved by class name from the slot | `PublicPolicy` for the probes | your `BasePolicy` | `@Injectable(BasePolicy)` on your class and its name in the slot; see [Custom access policies](11-custom-access-policies.md) |
-
-### Deprecated `TelemetryTokenPolicy`
-
-Naming `'TelemetryTokenPolicy'` in a slot compares the presented token with `telemetry.auth.token` itself, without authz:
-
-- it reads `x-metrics-token`, else the credentials of `Authorization: Bearer <token>`; each only when the client sent it once and at most 4096 characters long (`strictHeader`), else it counts as absent;
-- it compares SHA-256 digests with `timingSafeEqual`;
-- a missing token and a wrong token both answer 403 (`access token is not set`, `invalid access token`), not 401;
-- an empty configured token refuses every request;
-- the development skip is checked per request, under the same three conditions.
 
 ## Important behaviour
 

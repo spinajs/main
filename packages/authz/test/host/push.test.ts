@@ -5,7 +5,7 @@ import { renderTemplate } from '@spinajs/log-common';
 import type { IContainer } from '@spinajs/di';
 
 import { AUTHZ_CHANGED_EVENT, AccessChangeRouter, AccessPushTransport, ChangeAudience, ChangeBus } from '@spinajs/authz';
-import type { AccessChangedEvent, AuthzChange, HostLog } from '@spinajs/authz';
+import type { AccessChangedEvent, AuthzChange, AuthzLog } from '@spinajs/authz';
 import { domains, installHost, instance, registerInRoot, resetHost, resetRoot, rootService, uninstallHost } from './support.js';
 
 const expect = chai.expect;
@@ -39,7 +39,7 @@ class FixedAudience extends ChangeAudience {
 
 class QuietRouter extends AccessChangeRouter {
   readonly errors: string[] = [];
-  protected log: HostLog = { error: (fields: unknown, template?: unknown) => void this.errors.push(typeof fields === 'string' ? fields : renderTemplate(template as string, fields as Record<string, unknown>)), warn: () => {}, info: () => {}, debug: () => {} };
+  protected log: Pick<AuthzLog, 'error'> = { error: (fields: unknown, template?: unknown) => void this.errors.push(typeof fields === 'string' ? fields : renderTemplate(template as string, fields as Record<string, unknown>)) };
 }
 
 const change = (tags: string[]): AuthzChange => ({ domain: 'root', tags, at: new Date(0) });

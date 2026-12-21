@@ -71,7 +71,7 @@ export interface UsersUserInput {
   readonly user: UserView;
 }
 
-/** `users.deactivate`, `users.delete`: `actor` is SYSTEM unless the caller names one. */
+/** `users.deactivate`, `users.delete`, `users.restore`: `actor` is SYSTEM unless the caller names one. */
 export interface UsersDisableInput {
   readonly user: UserView;
   readonly actor: ActorView;
@@ -96,15 +96,27 @@ export interface UsersPasswordExpireInput {
   readonly actor: ActorView;
 }
 
+export interface UsersEmailChangeInput {
+  readonly user: UserView;
+  /** The address asked for. */
+  readonly email: string;
+  readonly actor: ActorView;
+}
+
+/** `pending` also for an address another account holds: the answer must not tell. */
+export type EmailChangeResult = { readonly status: 'pending'; readonly email: string } | { readonly status: 'throttled'; readonly retryAfterSeconds: number };
+
 declare module '@spinajs/hooks' {
   interface HookActions {
     'users.create': { input: UsersCreateInput; output: UsersCreateOutput };
     'users.update': { input: UsersUpdateInput; output: UserView };
+    'users.email.change': { input: UsersEmailChangeInput; output: EmailChangeResult };
     'users.activate': { input: UsersUserInput; output: UserView };
     'users.deactivate': { input: UsersDisableInput; output: UserView };
     'users.ban': { input: UsersBanInput; output: UserView };
     'users.unban': { input: UsersUserInput; output: UserView };
     'users.delete': { input: UsersDisableInput; output: void };
+    'users.restore': { input: UsersDisableInput; output: UserView };
     'users.metadata.set': { input: UsersMetadataSetInput; output: UserView };
     'users.password.expire': { input: UsersPasswordExpireInput; output: void };
   }

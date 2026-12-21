@@ -91,7 +91,6 @@ describe('SecureRandomTokenProvider config wiring', function () {
   this.timeout(15000);
 
   before(async () => {
-    DI.setESMModuleSupport();
 
     // `ContainerRegistry.register` de-duplicates by type name and `resolve`
     // takes the LAST entry, so this registration would outlive the suite and

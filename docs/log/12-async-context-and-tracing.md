@@ -1,6 +1,6 @@
 # Async context and tracing
 
-`LogContext` holds ambient fields for the current async operation (a request, a job). Every entry logged inside it, by any logger, at any depth, gets those fields without passing them around. The trace ids in that context come from `@spinajs/tracing`; the `traceparent` helpers of this package are deprecated.
+`LogContext` holds ambient fields for the current async operation (a request, a job). Every entry logged inside it, by any logger, at any depth, gets those fields without passing them around. The trace ids in that context come from `@spinajs/tracing`.
 
 ## How it works
 
@@ -33,13 +33,8 @@ sequenceDiagram
 | `LogContext.bind(fn)` | Returns `fn` bound to the current store, for callbacks run later (timers, emitters). Returns `fn` itself outside a context. |
 | `scalarContext(ctx)` | The scalar projection used for log entries. |
 | `setLogContextProvider(fn)` | Replaces the provider `createLogMessageObject()` calls. From `@spinajs/log-common`, re-exported. |
-| `parseTraceparent(value)` | Status: Deprecated. Use `extractTraceContext` of `@spinajs/tracing`. `{ version, traceId, parentId, flags, sampled }`, or `null` for missing, malformed, version `ff` or all-zero ids. Case-insensitive. |
-| `newTraceContext(inbound?)` | Status: Deprecated. Use `activeTraceIds` / `childTraceIds` of `@spinajs/tracing`. Continues a valid inbound header (same `traceId` and `sampled`, new `spanId`) or starts a sampled trace. |
-| `formatTraceparent(ctx)` | Status: Deprecated. Use `traceparentOf` or `injectTraceContext` of `@spinajs/tracing`. `00-<traceId>-<spanId>-<01 \| 00>`. |
-| `randomTraceId()`, `randomSpanId()` | Status: Deprecated. Use `childTraceIds` of `@spinajs/tracing`. 32 and 16 lowercase hex chars from `crypto.getRandomValues`. |
-| `ITraceContext` | Status: Deprecated. Use `TraceIds` of `@spinajs/tracing`. `{ traceId, spanId, sampled }`. |
 
-The deprecated helpers are removed in 5.0. They mint ids of their own, outside any span, so a trace they continue never reaches the tracing backend. Run the work inside a span instead (`withSpan` of `@spinajs/tracing`, under the context `extractTraceContext()` read from the inbound header): log lines then take `traceId` and `spanId` from that span, and `injectTraceContext()` sends it on. `childTraceIds()` mints ids for code that runs outside any span; they are unsampled, so the trace continues in logs and headers but nothing is recorded.
+Trace ids come from `@spinajs/tracing`. Run the work inside a span (`withSpan` of `@spinajs/tracing`, under the context `extractTraceContext()` read from the inbound header): log lines then take `traceId` and `spanId` from that span, and `injectTraceContext()` sends it on. `childTraceIds()` mints ids for code that runs outside any span; they are unsampled, so the trace continues in logs and headers but nothing is recorded.
 
 ## Services and extension points
 
