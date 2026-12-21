@@ -38,7 +38,7 @@ const worldOf = (rows: readonly Assignment[], guard: Guard): World => ({
   config: { admin: { guard } },
   rbac: {
     ladders: [{ name: 'team', roles: ['team.member', 'team.admin', 'team.owner'] }],
-    roles: [role('root', ['users:update', 'secret:read', 'group:read', 'authz:assignments.manage', 'authz:links.manage']), role('auditor', ['secret:read']), role('reader', ['group:read']), denying('no-users', ['users:update']), role('team.member', ['team:read'], { subjectSet: true, ladder: 'team', scopeTypes: ['team'] }), role('team.admin', ['authz:assignments.manage'], { ladder: 'team', extends: ['team.member'], scopeTypes: ['team'] }), role('team.owner', [], { ladder: 'team', extends: ['team.admin'], scopeTypes: ['team'] }), role('group.member', ['group:read'], { subjectSet: true, scopeTypes: ['group'] }), role('group.editor', [], { extends: ['group.member'], scopeTypes: ['group'] }), role('group.lead', ['group:read', 'authz:assignments.manage', 'authz:links.manage'], { scopeTypes: ['group'] })],
+    roles: [role('root', ['users:update', 'secret:read', 'group:read', 'authz:assignments.manage', 'authz:links.manage']), role('auditor', ['secret:read']), role('reader', ['group:read']), role('tagged', [{ permission: 'secret:read', requiresTag: 'mfa' }]), denying('no-users', ['users:update']), role('team.member', ['team:read'], { subjectSet: true, ladder: 'team', scopeTypes: ['team'] }), role('team.admin', ['authz:assignments.manage'], { ladder: 'team', extends: ['team.member'], scopeTypes: ['team'] }), role('team.owner', [], { ladder: 'team', extends: ['team.admin'], scopeTypes: ['team'] }), role('group.member', ['group:read'], { subjectSet: true, scopeTypes: ['group'] }), role('group.editor', [], { extends: ['group.member'], scopeTypes: ['group'] }), role('group.lead', ['group:read', 'authz:assignments.manage', 'authz:links.manage'], { scopeTypes: ['group'] })],
     assignments: [assignment('a-root', root, 'root', GLOBAL), ...[INNER, MIDDLE, OUTER, OTHER].map((g) => assignment(`l-${g.id}`, lead, 'group.lead', g)), ...rows],
   },
 });
@@ -185,6 +185,34 @@ describe('DefaultAdminGuard on the RbacModel: a set gives the roles of every set
       }
     });
 
+    it('takes the $global roles held above: a manager that is no member must cover them', async () => {
+      const removals = [leave(dave, INNER), { kind: 'assignment.revokeWhere', scope: MIDDLE, subject: set(INNER) } as AuthzCommand];
+      for (const removal of removals) {
+        await open([...CHAIN, hold(OUTER, 'auditor'), join(dave, INNER)]);
+        expect(await run(lead, removal)).to.equal('escalation');
+        expect(await can(dave, 'secret:read')).to.equal(true);
+        expect(await run(root, removal)).to.equal('ok');
+        await open([...CHAIN, hold(OUTER, 'reader', OTHER), join(dave, INNER)]);
+        expect(await run(lead, removal)).to.equal('ok');
+      }
+    });
+
+    it('a manager that is a member through the nesting removes others, whatever the outer set holds', async () => {
+      await open([...CHAIN, hold(OUTER, 'tagged'), join(dave, INNER), join(lead, INNER)]);
+      expect(await run(lead, leave(dave, INNER))).to.equal('ok');
+      expect(await run(lead, leave(lead, INNER))).to.equal('ok');
+      await open([...CHAIN, hold(OUTER, 'tagged'), join(dave, INNER)]);
+      expect(await run(lead, leave(dave, INNER))).to.equal('escalation');
+    });
+
+    it('without a MembershipStore only the set itself counts', async () => {
+      const rows = [assignment('m-dave', dave, 'group.member', INNER)];
+      await open([hold(OUTER, 'auditor'), nest(INNER, OUTER)], { rows, nestedSets: false });
+      expect(await run(lead, { kind: 'assignment.revokeWhere', scope: OUTER, subject: set(INNER) }, leave(dave, INNER))).to.equal('ok');
+      await open([hold(INNER, 'auditor')], { rows, nestedSets: false });
+      expect(await run(lead, leave(dave, INNER))).to.equal('escalation');
+    });
+
     it('an actor whose access comes from a set above does not leave the nested one (self_lockout)', async () => {
       await open([...CHAIN, hold(OUTER, 'root'), join(root2, INNER)]);
       expect(await can(root2, 'users:update')).to.equal(true);
@@ -241,18 +269,33 @@ describe('DefaultAdminGuard on the RbacModel: a set gives the roles of every set
     });
   });
 
-  it('reads the assignment rows as often for one set above as for three', async () => {
-    const reads = async (...above: (typeof INNER)[]): Promise<number> => {
-      await open(above.map((g) => nest(INNER, g)));
+  describe('the reads of the assignment rows', () => {
+    const readsOf = async (work: () => Promise<unknown>): Promise<number> => {
       let count = 0;
       for (const method of ['find', 'forSubjectKeys'] as const) {
         const original = stores.assignments[method].bind(stores.assignments) as (...args: unknown[]) => unknown;
         Object.assign(stores.assignments, { [method]: (...args: unknown[]) => (count++, original(...args)) });
       }
-      expect(await run(lead, join(dave, INNER), leave(dave, INNER))).to.equal('ok');
+      await work();
       return count;
     };
-    expect(await reads(MIDDLE, OUTER, OTHER)).to.equal(await reads(MIDDLE));
+
+    it('do not grow with the sets above', async () => {
+      const reads = async (...above: (typeof INNER)[]): Promise<number> => {
+        await open(above.map((g) => nest(INNER, g)));
+        return readsOf(async () => expect(await run(lead, join(dave, INNER), leave(dave, INNER))).to.equal('ok'));
+      };
+      expect(await reads(MIDDLE, OUTER, OTHER)).to.equal(await reads(MIDDLE));
+    });
+
+    it('do not grow with the memberships one command ends', async () => {
+      const reads = async (actor: Principal, ...members: Principal[]): Promise<number> => {
+        await open([...CHAIN, hold(OUTER, 'tagged'), join(lead, INNER), ...members.map((m) => join(m, INNER))]);
+        return readsOf(async () => expect(await run(actor, { kind: 'assignment.revokeWhere', scope: INNER, role: 'group.member' })).to.equal('ok'));
+      };
+      const guarded = async (...members: Principal[]) => (await reads(lead, ...members)) - (await reads(SYSTEM, ...members));
+      expect(await guarded(dave, gail, tina, root2)).to.equal(await guarded(dave));
+    });
   });
 
   it('preventEscalation: false turns the check off', async () => {

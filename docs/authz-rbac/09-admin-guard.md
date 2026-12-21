@@ -10,7 +10,7 @@
 2. The guard skips `rule.delete`, `policy.*`, `scope.*`: their permission is their guard.
 3. It reads `authz.admin.guard` from the `Configuration` of the admin call's container on every call, and the role definitions of the domain's `RoleStore`s once per batch.
 4. **Escalation** (`preventEscalation`). For every role a command gives (a grant, a set membership and the roles that set and every set above it hold, a link, a later expiry, an added tag), `RbacAdminFacts.covers(actor, role, scope)` must hold: the actor holds every permission the role's closure grants there, unconditionally, with at least the same fields. Every ladder role the grant gives, through `extends`, lower ranks and `implies`, must rank at or below the actor's own effective role on that ladder. A rule's `minRole` or `maxRole` follows the same rank check. A deny role is never an escalation.
-5. **Removal ranks** (`preventEscalation`). A row the command revokes, re-expires or edits may not hold a ladder role ranking above the actor's own at the row's scope. Ending a set membership counts for the roles of that set and of every set above it.
+5. **Removals** (`preventEscalation`). A row the command revokes, re-expires or edits may not hold a ladder role ranking above the actor's own at the row's scope. A live `$global` row of a role on no ladder needs what a grant needs: `RbacAdminFacts.covers(actor, role, $global)`. That counts for a row of another account, a row of a set, and the end of a membership in a set that holds such a row. Ending a membership takes the roles of that set and of every set above it. Not checked: the actor's own rows, sets the actor is a member of, share links, expired rows (one whose expiry cannot be read counts as live) and roles no store defines. This coverage check runs after steps 6 to 9, so `self_lockout` and `last_holder` answer first.
 6. **System roles** (`protectSystemRole`). A command that touches a row of a role with `assignable: false` is refused (`protected_role`); only `SYSTEM` changes those rows.
 7. **Keep holders** (`keepHolders`). For each `{ role, scopeType }`, every scope of that type the command takes a holder from must keep a live holder: an account, or a set with a live account member.
 8. **Self-lockout** (`preventSelfLockout`). The actor may not remove a row on its own path to `privilegedPermission`: an own row of a role that grants it, an own row that makes it a member of a set holding one, or such a row of its set. The own row that makes it a member counts through nested sets too. A deny of `privilegedPermission` that reaches the actor counts as a removal.
@@ -25,7 +25,7 @@ The rows a command removes come from `plannedRemovals(command, ctx)`, the same f
 | `authz.admin.guard.service` | `string` | `'DefaultAdminGuard'` | a registered `AdminGuard` class name | The guard `AuthzAdmin` runs. A missing guard fails every call with `AuthzConfigError`. |
 | `authz.admin.guard.privilegedPermission` | `string` | `'users:update'` | a permission name | The permission self-lockout and last holder protect. Required while either is on. |
 | `authz.admin.guard.protectSystemRole` | `boolean` | `true` | | Refuse changes to rows of `assignable: false` roles. |
-| `authz.admin.guard.preventEscalation` | `boolean` | `true` | | Refuse grants above the actor's own access or rank. |
+| `authz.admin.guard.preventEscalation` | `boolean` | `true` | | Refuse grants above the actor's own access or rank, and taking away a role above it. |
 | `authz.admin.guard.preventSelfLockout` | `boolean` | `true` | | Refuse removing the actor's own path to `privilegedPermission`. |
 | `authz.admin.guard.preventLastPrivilegedRemoval` | `boolean` | `true` | | Refuse removing the last `$global` holder of `privilegedPermission`. |
 | `authz.admin.guard.keepHolders` | `{ role, scopeType }[]` | `[]` | role names and types | Every scope of `scopeType` keeps a live holder of `role`. |
@@ -99,6 +99,7 @@ export class NoGlobalGrantsGuard extends DefaultAdminGuard {
 
 ## Important behaviour
 
+- **Below `$global`, a scope's managers decide.** An actor with `authz:assignments.manage` at an org removes any role on no ladder there, also one it does not cover, so it can always remove a member. Put roles that must outrank a scope's managers on a ladder.
 - **Fail closed.** Unknown roles in a grant's closure, a glob that matches nothing, a missing permission registry or an implied role that bypasses rules count as not covered.
 - **Checks are fresh.** `CheckRbacAdminFacts` checks the actor with `fresh: true`, so a role revoked from the actor moments ago never lets it grant.
 - **Nested sets.** With a `MembershipStore` (`DbMembershipStore`, the default next to `DbAssignmentStore`) a set can be a member of another set. Whoever joins the inner set gets the roles of every set above it, so adding a principal to it, or a set into it, needs what adding to each of those sets needs: the actor covers their roles and ranks at or above their ladder roles. An actor that is itself a member of the inner set usually does. The guard follows the assignment rows, not only the stored closure, so nesting rows written outside `AuthzAdmin` count before the next write rebuilds it. Without a `MembershipStore` sets are one level deep and nesting gives nothing, so it is not checked.
@@ -111,6 +112,7 @@ export class NoGlobalGrantsGuard extends DefaultAdminGuard {
 - Set `privilegedPermission` to the permission your admins really need to repair access (`users:update` by default).
 - Register an `AccountStatusSource` (install `@spinajs/users`), or a deactivated admin still counts as the remaining holder.
 - Never call `AuthzAdmin` as `SYSTEM` on behalf of a user; pass the user, so the guard runs.
+- Offboarding by someone with few rights: check your own rule, then revoke as `SYSTEM` from a job. An actor that holds only `authz:assignments.manage` takes no `$global` role from others.
 
 ## Related
 

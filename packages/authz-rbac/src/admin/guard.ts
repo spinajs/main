@@ -6,7 +6,7 @@ import { Injectable, Singleton } from '@spinajs/di';
 import type { Assignment, AssignmentSubject } from '../contracts.js';
 import { MembershipStore } from '../contracts.js';
 import { computeClosures, maxSetDepthOf } from '../membership/closure.js';
-import { parseSetKey } from '../model/sets/keys.js';
+import { parseSetKey, principalSubjectKey } from '../model/sets/keys.js';
 import { subjectKeyOf } from '../stores/columns.js';
 import { AccountStatusSource } from './ports.js';
 import { LINK_TYPE, assignmentStore, isLinkSubject, isPlainObject, linkStore, quote } from './common.js';
@@ -14,7 +14,7 @@ import { deniesPermission, grantClosure, grantingPermissions, grantsPermission, 
 import { linkGrants, plannedRemovals } from './removals.js';
 import type { RoleIndex } from './role-index.js';
 import { RbacAdminFacts } from './facts.js';
-import { membershipEdges, rowsUpward } from './membership.js';
+import { membershipEdges, rowsUpward, setKeysOf } from './membership.js';
 import { isLiveAt, isSetSubject } from './rows.js';
 
 /** authz.admin.guard.keepHolders entry: every scope of `scopeType` keeps a live holder of `role`. */
@@ -288,6 +288,15 @@ export class DefaultAdminGuard extends AdminGuard {
     return out;
   }
 
+  /** The keys of the sets the model counts `who` in: by a row of its own or of its wildcard and, with a MembershipStore, through other sets. */
+  private async setsOf(call: Call, who: PrincipalRef): Promise<ReadonlySet<string>> {
+    const { ctx, roles } = call;
+    const keys = [principalSubjectKey(who), subjectKeyOf({ type: who.type, id: '*' })];
+    const direct = (await (await assignmentStore(ctx)).forSubjectKeys(keys, ctx.now)).flatMap((a) => setKeysOf(roles, a));
+    const nested = (await (await optionalAdminService(ctx, MembershipStore))?.setsOf(keys, ctx.now)) ?? [];
+    return new Set([...direct, ...nested.map((m) => m.setKey)]);
+  }
+
   /** A role a rule names (minRole, a string maxRole) must not rank above the actor's own at the rule scope. */
   private async ruleRoles(call: Call, facts: RbacAdminFacts, rule: Record<string, unknown>): Promise<void> {
     const scope = readScope(rule.scope, 'rule.scope');
@@ -335,11 +344,10 @@ export class DefaultAdminGuard extends AdminGuard {
       if (system) throw refuse('protected_role', `assignment ${quote(system.id)} holds the system role ${quote(system.role)}; only SYSTEM changes it`, idField(c));
     }
 
-    if (cfg.preventEscalation) {
-      // A new link expiry ends its grant rows; an extension among them was already ranked as a grant.
-      const ending = [...planned.revoke, ...planned.expire, ...(c.kind === 'link.update' && c.expiresAt !== undefined ? linkRows : [])];
-      await this.removalRanks(call, c, new Set(planned.revoke.map((a) => a.id)), ending, touched);
-    }
+    // A new link expiry ends its grant rows; an extension among them was already ranked as a grant.
+    const ending = [...planned.revoke, ...planned.expire, ...(c.kind === 'link.update' && c.expiresAt !== undefined ? linkRows : [])];
+    const revoked = new Set(planned.revoke.map((a) => a.id));
+    if (cfg.preventEscalation) await this.removalRanks(call, c, revoked, ending, touched);
 
     const until = 'expiresAt' in c ? readExpiry(c.expiresAt) : undefined;
     const removed = [
@@ -347,6 +355,13 @@ export class DefaultAdminGuard extends AdminGuard {
       // Moving an expiry later takes nothing away; renewing a lapsed row is such a move.
       ...planned.expire.filter((a) => !(a.expiresAt != null && until != null && until.getTime() > a.expiresAt.getTime())),
     ];
+    await this.keepsPrivilege(call, c, removed);
+    // Last, so a removal the checks above refuse keeps their code.
+    if (cfg.preventEscalation) await this.removalCovers(call, c, revoked, ending, touched);
+  }
+
+  private async keepsPrivilege(call: Call, c: AuthzCommand, removed: readonly Assignment[]): Promise<void> {
+    const { ctx, cfg, roles } = call;
     if (cfg.keepHolders.length > 0 && removed.length > 0) await this.keepHolders(call, c, removed);
     if (cfg.privilegedPermission === undefined) return;
     const denials = await this.denials(call, c, cfg.privilegedPermission);
@@ -435,6 +450,39 @@ export class DefaultAdminGuard extends AdminGuard {
       for (const t of await this.setRows(call, a.role, a.scope)) {
         const held = `the set holds ${quote(t.role)} at ${quote(t.scope)}, which`;
         for (const name of await ranked(t.role, t.scope)) await check(a, name, t.scope, name === t.role ? held : `${held} gives ${quote(name)}, which`);
+      }
+    }
+  }
+
+  /**
+   * A $global role on no ladder has no rank to compare, so only an actor that covers it takes it from another account or
+   * a set, directly or by ending the membership of a set that holds it or lies in one that does. Roles below $global stay
+   * with whoever manages their scope. Exempt: the actor's own rows, sets the actor is a member of, share links, and rows
+   * the model ignores.
+   */
+  private async removalCovers(call: Call, c: AuthzCommand, revoked: ReadonlySet<string>, ending: readonly Assignment[], touched: readonly Assignment[]): Promise<void> {
+    const { actor, ctx, roles } = call;
+    const facts = await this.facts(ctx);
+    // One command can end many memberships of a set, so each role is asked once.
+    const covered = new Map<string, Promise<boolean>>();
+    const covers = (role: string): Promise<boolean> => {
+      if (!covered.has(role)) covered.set(role, facts.covers(actor, role, GLOBAL, ctx));
+      return covered.get(role)!;
+    };
+    let mine: Promise<ReadonlySet<string>> | undefined;
+    const isMember = async (set: AssignmentSubject): Promise<boolean> => (await (mine ??= this.setsOf(call, actor))).has(subjectKeyOf(set));
+    // An expiry nobody can read has not passed.
+    const ended = (a: Assignment): boolean => a.expiresAt != null && a.expiresAt.getTime() <= ctx.now.getTime();
+    const above = async (a: Assignment): Promise<boolean> => a.scope.type === GLOBAL.type && roles.ladderOf(a.role) === undefined && !ended(a) && honoured(roles, a) && !isDenyRoleDef(roles, a.role) && !(await covers(a.role));
+    const exempt = (a: Assignment): boolean => isLinkSubject(a.subject) || (!isSetSubject(a.subject) && principalKey(a.subject) === principalKey(actor));
+    const refusal = (a: Assignment, which: string) => refuse('escalation', `${principalKey(actor)} may not ${revoked.has(a.id) ? 'revoke' : 'change'} ${quote(a.role)} at ${quote(a.scope)} (assignment ${quote(a.id)}): it does not hold every permission of ${which}`, idField(c));
+    for (const a of touched) {
+      if (!exempt(a) && (await above(a))) throw refusal(a, 'the role there');
+    }
+    for (const a of ending) {
+      if (exempt(a) || !(await this.joinsSets(call, a.subject))) continue;
+      for (const held of await this.setRows(call, a.role, a.scope)) {
+        if ((await above(held)) && !(await isMember(held.subject))) throw refusal(a, `${quote(held.role)}, which the set holds at ${quote(held.scope)}`);
       }
     }
   }

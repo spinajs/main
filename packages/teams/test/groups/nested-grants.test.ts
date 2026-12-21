@@ -18,7 +18,7 @@ import type { TeamsStack } from '../support/stack.js';
 const expect = chai.expect;
 const slug = (s: string) => `${s}-${randomUUID().slice(0, 8)}`;
 
-describe('Groups: joining a nested group gives the roles of every group above it', function () {
+describe('Groups: a nested group gives the roles of every group above it', function () {
   let stack: TeamsStack;
   let teams: TeamService;
   let groups: GroupService;
@@ -94,5 +94,16 @@ describe('Groups: joining a nested group gives the roles of every group above it
     await groups.addGroupMember(tadm, inner, refOf(u));
     await groups.addGroupMember(tadm, inner, refOf(tadm));
     expect(await stack.authz.can(u, 'team:read', teamRef(team.id))).to.equal(true);
+  });
+
+  it('taking someone out of the inner group takes the role: a team admin outside it cannot, a member can', async () => {
+    const { owner, tadm, inner } = await nested();
+    const [mgr, u] = [person('mgr'), person('u')];
+    await teams.grant(owner, refOf(mgr), 'group.manager', groupRef(inner));
+    await groups.addGroupMember(owner, inner, refOf(u));
+    await escalates(groups.removeGroupMember(tadm, inner, refOf(u)));
+    expect(await mayCreateTeams(u)).to.equal(true);
+    await groups.removeGroupMember(mgr, inner, refOf(u));
+    expect(await mayCreateTeams(u)).to.equal(false);
   });
 });

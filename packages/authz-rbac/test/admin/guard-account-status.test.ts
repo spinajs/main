@@ -76,7 +76,8 @@ describe('DefaultAdminGuard: last_holder counts only accounts in service', funct
       roleStores: [new StaticRoleStore('guard', ROLES)],
       assignments: opts.rows ?? BASE,
       admin: { backend: 'TestBackend', guard: GUARD },
-      model: new StaticModel({ name: 'ops', votes: (req) => (req.principal.id === 'ops' && req.permission === 'authz:assignments.manage' ? { permitWhen: TRUE } : {}) }),
+      // Votes, not rows: ops covers admin without being a holder the guard counts.
+      model: new StaticModel({ name: 'ops', votes: (req) => (req.principal.id === 'ops' && ['authz:assignments.manage', 'users:update'].includes(req.permission) ? { permitWhen: TRUE } : {}) }),
       permissions: USER_PERMISSIONS,
       register: (c) => {
         c.register(instance(permissionRegistry(USER_PERMISSIONS))).as(PermissionRegistry);
