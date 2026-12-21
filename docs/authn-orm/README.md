@@ -1,6 +1,6 @@
 # `@spinajs/authn-orm`
 
-SQL storage for `@spinajs/authn`: the login throttle, single-use secrets, external identity links, nonces, and MFA enrolments with recovery codes. Every store reads and writes through an ORM model on the `default` connection. The package ships the migration that creates the six `authn_*` tables.
+SQL storage for `@spinajs/authn`: the login throttle, single-use secrets, external identity links, nonces, MFA enrolments with recovery codes, and encrypted OAuth provider tokens. Every store reads and writes through an ORM model on the `default` connection. The package ships the migrations that create the seven `authn_*` tables.
 
 It does **not** verify credentials, issue sessions or decide MFA policy: `@spinajs/authn` and the strategy packages do that and call these stores. It ships no config file; the `authn.*` keys it reads belong to the `@spinajs/authn` schema.
 
@@ -22,7 +22,8 @@ Add one ORM driver, for example `@spinajs/orm-sqlite` or `@spinajs/orm-postgres`
 | [Nonce store](04-nonce-store.md) | `DbNonceStore`, and the re-exported `NonceStore` and `MemoryNonceStore` of `@spinajs/authn`: values claimed exactly once until they expire, in `authn_nonce` |
 | [MFA store](05-mfa-store.md) | `DbMfaStore`, `DbMfaEnrolments`, the MFA cipher and `CipherKeyRing`, the same cipher over a rotating key: encrypted MFA secrets, replay-safe time steps and recovery codes in `authn_mfa` and `authn_recovery_code` |
 | [Login history](06-audit-sink.md) | No store here: a login history is a table trail of `@spinajs/audit-authn`; an existing `authn_audit` table |
-| [Models and schema](07-models-and-schema.md) | The six models, their tables and columns, the migration, the `default` connection, identity keys, datetimes and driver support |
+| [Provider token store](08-provider-token-store.md) | `DbProviderTokenStore`: the OAuth refresh and access tokens of an identity's provider link in `authn_provider_token`, encrypted under a rotating key, with compare-and-set writes for concurrent refreshes |
+| [Models and schema](07-models-and-schema.md) | The seven models, their tables and columns, the migrations, the `default` connection, identity keys, datetimes and driver support |
 
 ## Recipes
 
@@ -40,6 +41,7 @@ Each store implements a port of `@spinajs/authn` or of a strategy package. The s
 | `DbNonceStore` | `NonceStore` | Login step 3 of an OIDC callback: the `state` is claimed once | [`@spinajs/authn-oidc`](../authn-oidc/README.md) |
 | `DbMfaStore` | none (used by `DbMfaSecretStore`) | Login step 7 and `completeMfa`: TOTP codes and recovery codes; TOTP enrolment | [`@spinajs/authn-totp`](../authn-totp/README.md) |
 | `DbMfaEnrolments` | `MfaEnrolments` | Login step 6: `DefaultMfaPolicy` looks for confirmed enrolments in unlisted steps | [`@spinajs/authn`](../authn/README.md) |
+| `DbProviderTokenStore` | `ProviderTokenStore` | After a login or consent that asked for offline access; every call to a provider's API on behalf of a user | Packages that call provider APIs with a user's token |
 
 ## Quick start
 
@@ -80,7 +82,7 @@ export async function issueResetSecret(userUuid: string): Promise<string> {
 }
 ```
 
-Importing `@spinajs/authn-orm` registers the stores, the six models and the migration `AuthnInitial_2026_10_02_00_00_00`. `db.DefaultConnection` creates the `default` connection the models and the migration use. `npx spinajs migrate-up` creates the tables; resolving the `Orm`, also through a store, runs no migration. With `authn.throttle.service` unset, the authn core picks `DbAuthnThrottle`, the only registered throttle besides `MemoryAuthnThrottle`.
+Importing `@spinajs/authn-orm` registers the stores, the seven models and the migrations `AuthnInitial_2026_10_02_00_00_00` and `AuthnProviderToken_2026_12_19_00_00_00`. `db.DefaultConnection` creates the `default` connection the models and the migrations use. `npx spinajs migrate-up` creates the tables; resolving the `Orm`, also through a store, runs no migration. With `authn.throttle.service` unset, the authn core picks `DbAuthnThrottle`, the only registered throttle besides `MemoryAuthnThrottle`.
 
 ## Supported databases
 

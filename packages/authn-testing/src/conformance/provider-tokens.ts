@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import type { IdentityRef, ProviderTokenStore, ProviderTokenWrite } from '@spinajs/authn/contracts';
+import { InvalidArgument } from '@spinajs/exceptions';
 import { burst } from '../helpers/concurrency.js';
 import { conformanceSuite } from './run.js';
 import type { ConformanceOptions } from './run.js';
@@ -18,6 +19,18 @@ const write = (over: Partial<ProviderTokenWrite> = {}): ProviderTokenWrite => ({
   scopes: ['files.readwrite', 'mail.send'],
   ...over,
 });
+
+async function refused(run: () => Promise<unknown>, what: string): Promise<void> {
+  await assert.rejects(run, (e: unknown) => e instanceof InvalidArgument, `${what}: expected InvalidArgument`);
+}
+
+/** The row `write()` stored is still there with `version` and its tokens. */
+async function unchanged(store: ProviderTokenStore, version: number): Promise<void> {
+  const got = await store.get(ALICE, 'corp');
+  assert.strictEqual(got?.version, version);
+  assert.strictEqual(got?.refreshToken, write().refreshToken);
+  assert.strictEqual(got?.revokedAt, null);
+}
 
 /** Each case gets an empty store from `make`. */
 export function runProviderTokenStoreConformance(name: string, make: () => Promise<ProviderTokenStore>, opts: ConformanceOptions = {}): void {
@@ -157,6 +170,53 @@ export function runProviderTokenStoreConformance(name: string, make: () => Promi
     kase('dropAccessToken on a missing row is false', async (store) => {
       assert.strictEqual(await store.dropAccessToken(ALICE, 'corp', 1), false);
       assert.strictEqual(await store.get(ALICE, 'corp'), null);
+    });
+
+    kase('a provider that is empty, over 64 characters or holds "|" is refused by every method', async (store) => {
+      const { version } = await store.save(write());
+      for (const bad of ['', 'p'.repeat(65), 'a|b']) {
+        await refused(() => store.save(write({ provider: bad })), `save, provider ${JSON.stringify(bad)}`);
+        await refused(() => store.saveIf(write({ provider: bad }), version), `saveIf, provider ${JSON.stringify(bad)}`);
+        await refused(() => store.get(ALICE, bad), `get, provider ${JSON.stringify(bad)}`);
+        await refused(() => store.remove(ALICE, bad), `remove, provider ${JSON.stringify(bad)}`);
+        await refused(() => store.markRevoked(ALICE, bad, 'invalid_grant', version), `markRevoked, provider ${JSON.stringify(bad)}`);
+        await refused(() => store.dropAccessToken(ALICE, bad, version), `dropAccessToken, provider ${JSON.stringify(bad)}`);
+      }
+      await unchanged(store, version);
+    });
+
+    kase('a subject that is empty or over 255 characters, an empty token and a scope that is empty or holds white space are refused by save and saveIf', async (store) => {
+      const { version } = await store.save(write());
+      const bad: Array<[string, Partial<ProviderTokenWrite>]> = [
+        ['empty subject', { subject: '' }],
+        ['subject of 256', { subject: 's'.repeat(256) }],
+        ['empty access token', { accessToken: '' }],
+        ['empty refresh token', { refreshToken: '' }],
+        ['empty scope', { scopes: [''] }],
+        ['scope with a space', { scopes: ['files.read mail.send'] }],
+        ['scope with a tab', { scopes: ['files.read\tmail.send'] }],
+      ];
+      for (const [what, over] of bad) {
+        await refused(() => store.save(write(over)), `save, ${what}`);
+        await refused(() => store.saveIf(write(over), version), `saveIf, ${what}`);
+      }
+      await unchanged(store, version);
+    });
+
+    kase('a revoke reason that is empty or over 64 characters is refused and the row keeps its tokens', async (store) => {
+      const { version } = await store.save(write());
+      for (const reason of ['', 'r'.repeat(65)]) {
+        await refused(() => store.markRevoked(ALICE, 'corp', reason, version), `markRevoked, reason of ${reason.length}`);
+      }
+      await unchanged(store, version);
+    });
+
+    kase('a provider of 64 characters, a subject of 255 and a reason of 64 are accepted', async (store) => {
+      const provider = 'p'.repeat(64);
+      const saved = await store.save(write({ provider, subject: 's'.repeat(255) }));
+      assert.strictEqual((await store.get(ALICE, provider))?.subject, 's'.repeat(255));
+      assert.strictEqual(await store.markRevoked(ALICE, provider, 'r'.repeat(64), saved.version), true);
+      assert.strictEqual((await store.get(ALICE, provider))?.revokedReason, 'r'.repeat(64));
     });
 
     kase('remove with a provider removes that row; without one, every row of the identity', async (store) => {

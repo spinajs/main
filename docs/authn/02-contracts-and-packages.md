@@ -83,7 +83,7 @@ An action hook's refusal is part of some results: `PasswordRefusal` and `Passwor
 
 ### Stored provider tokens
 
-`ProviderTokenStore` keeps the access and refresh tokens an OAuth provider issued to one identity, so the app can call the provider's API for that user later. A `ProviderTokenRecord` holds the `authn.oidc.providers` key (never the strategy name), the external subject the tokens were issued for, both tokens, the access token's expiry, the granted scopes, the revocation and a `version` that every write raises and that never repeats for the identity and provider, also after `remove`, so a write that carries a version read before a `remove` never matches a row saved later. Implementations encrypt both tokens under `authn.providerTokens.encryptionKey`.
+`ProviderTokenStore` keeps the access and refresh tokens an OAuth provider issued to one identity, so the app can call the provider's API for that user later. A `ProviderTokenRecord` holds the `authn.oidc.providers` key (never the strategy name), the external subject the tokens were issued for, both tokens, the access token's expiry, the granted scopes, the revocation and a `version` that every write raises and that does not repeat for the identity and provider, also after `remove`, so a write that carries a version read before a `remove` does not match a row saved later (`DbProviderTokenStore` starts a new row at a random version, so there a match has a chance of about 2^-30). Implementations encrypt both tokens under `authn.providerTokens.encryptionKey`.
 
 | Method | Obligation |
 | --- | --- |
@@ -93,6 +93,16 @@ An action hook's refusal is part of some results: `PasswordRefusal` and `Passwor
 | `remove(identity, provider?)` | Deletes the row, or every row of the identity without `provider`; answers how many went |
 | `markRevoked(identity, provider, reason, version)` | Keeps the row so a use can say why, but drops both tokens, only while the row still has `version`. `false` when another writer came first or the row is gone: the caller read a stale row and reads again |
 | `dropAccessToken(identity, provider, version)` | Drops the access token and its expiry, only while the row still has `version`; the refresh token stays. `false` as for `markRevoked` |
+
+Every store holds the same input rules and refuses anything else with `InvalidArgument` before it changes a row. Lengths count Unicode code points:
+
+| Input | Rule |
+| --- | --- |
+| `provider` (every method) | 1 to 64 characters, without `\|` |
+| `subject` (`save`, `saveIf`) | 1 to 255 characters |
+| `accessToken`, `refreshToken` (`save`, `saveIf`) | `null` or a non-empty string |
+| each of `scopes` (`save`, `saveIf`) | An RFC 6749 section 3.3 scope-token: non-empty, no white space. Split a provider's `scope` answer on runs of white space and drop empty parts before you save it. |
+| `reason` (`markRevoked`) | 1 to 64 characters |
 
 Delete stored tokens through `removeProviderTokens`: it removes the rows and publishes one `provider-token.remove` event when any went, with `data: { provider, removed }` (`provider` is `'*'` for every provider) and never a token. Nothing is published when no row went.
 

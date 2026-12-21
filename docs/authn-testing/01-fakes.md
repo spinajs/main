@@ -76,6 +76,7 @@ Only `Date` is faked. Timers, `performance.now()` and `process.hrtime` stay real
 - One frozen row per `(identity, provider)`. `save` inserts or replaces the row and clears a revocation.
 - `saveIf`, `markRevoked` and `dropAccessToken` write only while the row still has the version you pass.
 - Every write takes the next number of one counter the store keeps, so a version never repeats, also for a row saved after a `remove`.
+- It refuses the inputs every `ProviderTokenStore` refuses, with `InvalidArgument` and before it changes a row: a provider that is empty, over 64 characters or contains `|`; a subject that is empty or over 255 characters; an empty-string token; a scope that is empty or holds white space; a `markRevoked` reason that is empty or over 64 characters. A caller that passes against the fake therefore does not throw later on `DbProviderTokenStore`.
 - `rows` is a copy of the stored rows, keyed `<type>:<id>|<provider>`. `now` (default `() => new Date()`) stamps `updatedAt` and `revokedAt`; replace it to pin the time.
 - It keeps the tokens unencrypted: it stands in for a store in tests and is never a production store.
 
