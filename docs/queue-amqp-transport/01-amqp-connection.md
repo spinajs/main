@@ -84,8 +84,6 @@ Keys of one entry in `queue.connections`. Keys not listed here (`queue`, `creden
 | `queue.connections[].password` | `string` | none (amqplib uses `guest`) | | Password, unless the `host` URL carries credentials. |
 | `queue.connections[].clientId` | `string` | `<app.name>-<APP_ENV>-<name>` | | Broker connection name. When unset, the [client factory](06-client-factory.md) builds the default; a subclass resolved without the factory falls back to `name`. |
 | `queue.connections[].reconnectDelay` | `number` (ms) | `5000` | `>= 0` | Fixed delay before each reconnect attempt. |
-| `queue.connections[].transport` | `string` | none | any | Required by the `IQueueConnectionOptions` type, unused at runtime. |
-| `queue.connections[].type` | `'event' \| 'job'` | none | | Required by the type, unused by this transport. |
 | `queue.connections[].options` | `object` | `{}` | | Spread into the amqplib socket options; also holds the transport keys below. |
 | `queue.connections[].options.vhost` | `string` | `/` | vhost name | Virtual host when `host` is not a URL. Ignored for a URL host. |
 | `queue.connections[].options.heartbeat` | `number` (s) | none (heartbeats off) | `>= 0` | Heartbeat interval negotiated with the broker. A `?heartbeat=` in a URL `host` wins. `options.frameMax` and `options.locale` work the same way. |

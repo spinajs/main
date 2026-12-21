@@ -75,7 +75,8 @@ Server keys that shape the stream:
 The resume protocol is three rules: the request carries the version the client holds and the next index it needs; the first frame says where the server really starts; the client drops what it has when that start differs. Copy them for any long read.
 
 ```ts sample
-import { BaseSocketController, Command, Payload, Signal, SocketController } from '@spinajs/http-socket';
+import { BaseSocketController, Command, Payload, Signal, SocketController, SocketPolicy } from '@spinajs/http-socket';
+import { SignedIn } from '@spinajs/http-socket-example/lib/notes.socket.js';
 
 interface AuditEntry {
   at: string;
@@ -97,6 +98,7 @@ const ExportSchema = {
 
 // audit.export streams the audit log in pages; a client that dropped resumes while the log was not rotated.
 @SocketController('audit')
+@SocketPolicy(SignedIn)
 export class AuditSocket extends BaseSocketController {
   @Command('export', { schema: ExportSchema })
   public async *export(@Payload() req: { generation?: number; fromPage?: number }, @Signal() signal: AbortSignal): AsyncGenerator<AuditFrame> {

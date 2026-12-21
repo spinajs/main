@@ -1,6 +1,6 @@
 import { Autoinject, DI, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
-import { fs, IStat, IZipResult, FileSystem, FileInfoService, IFileInfo, IFsUploadOptions, IWriteStreamOptions, DigestStream } from '@spinajs/fs';
+import { fs, fsWrapper, IStat, IZipResult, FileSystem, FileInfoService, IFileInfo, IFsUploadOptions, IWriteStreamOptions, DigestStream } from '@spinajs/fs';
 import {
   AbortMultipartUploadCommand,
   S3Client,
@@ -24,7 +24,7 @@ import { InvalidArgument, InvalidOperation, IOFail, MethodNotImplemented, Resour
 import { createReadStream, existsSync } from 'fs';
 import crypto from 'crypto';
 import { DateTime } from 'luxon';
-import { PassThrough, Readable, Writable } from 'stream';
+import { finished, PassThrough, pipeline as pipelineWithCallback, Readable, Writable } from 'stream';
 import { pipeline } from 'stream/promises';
 import iconv from 'iconv-lite';
 import { S3UrlSigner, IS3Config } from './interfaces.js';
@@ -38,8 +38,8 @@ const toNumber = (v: string) => Number(v);
 const toText = (v: string) => v;
 const toDate = (v: string) => DateTime.fromISO(v);
 
-// 412: the key exists; 409: a concurrent conditional write to the key won (AWS ConditionalRequestConflict)
-const keyTaken = (err: unknown): boolean => err instanceof S3ServiceException && [409, 412].includes(err.$metadata?.httpStatusCode ?? 0);
+// 412: the condition does not hold (the key exists, or its ETag changed); 409: a concurrent write to the key won (AWS ConditionalRequestConflict)
+const conditionFailed =(err: unknown): boolean => err instanceof S3ServiceException && [409, 412].includes(err.$metadata?.httpStatusCode ?? 0);
 
 /** The algorithm of the `hash` metadata that write() and upload() store. */
 const STORED_HASH_ALGORITHM = 'sha256';
@@ -227,24 +227,22 @@ export class fsS3 extends fs {
    */
   protected async doDownload(path: string): Promise<string> {
     const tmpName = this.TempFs.tmppath(extname(path));
-    const wStream = await this.TempFs.writeStream(tmpName);
+    const { Body: body } = await this.S3.send(new GetObjectCommand({ Bucket: this.Options.bucket, Key: path }));
 
-    const command = new GetObjectCommand({
-      Bucket: this.Options.bucket,
-      Key: path,
-    });
+    if (!(body instanceof Readable)) {
+      throw new IOFail(`Cannot download file ${path}, empty response`);
+    }
 
-    const result = await this.S3.send(command);
+    try {
+      await pipeline(body, await this.TempFs.writeStream(tmpName));
+    } catch (err) {
+      // writeStream() itself may have failed, before the pipeline owned the body
+      body.destroy();
+      await this.TempFs.rm(tmpName).catch((error: unknown) => this.Logger.warn({ error, tmpName }, 'Cannot remove the partial download ${tmpName}'));
+      throw new IOFail(`Cannot download file ${path}, bucket ${this.Options.bucket}`, err);
+    }
 
-    return new Promise((resolve, reject) => {
-      if (result.Body instanceof Readable) {
-        result.Body.pipe(wStream)
-          .on('error', (err: Error) => reject(err))
-          .on('close', () => resolve(tmpName));
-      } else {
-        reject(new IOFail(`Cannot download file ${path}, empty response`));
-      }
-    });
+    return tmpName;
   }
 
   /**
@@ -274,8 +272,8 @@ export class fsS3 extends fs {
     const result = await this.S3.send(command);
     const rStream = result.Body as Readable;
     if (encoding) {
-      const encodedStream = rStream.pipe(iconv.decodeStream(encoding));
-      return encodedStream;
+      // the callback form returns the decoder, destroys it when the body fails, and the body when the reader stops
+      return pipelineWithCallback(rStream, iconv.decodeStream(encoding), () => undefined);
     }
 
     return rStream;
@@ -513,16 +511,19 @@ export class fsS3 extends fs {
       },
     });
 
-    // pipe() does not forward source errors; the upload would wait for the rest of the body forever
-    const onSourceError = (err: unknown) => pass.destroy(err instanceof Error ? err : new IOFail(String(err)));
-    rStream?.on('error', onSourceError);
+    // pipe() forwards neither a source error nor a source that closes before its end; the upload would wait for the rest of the body forever
+    const unwatchSource =
+      rStream &&
+      finished(rStream, { writable: false }, (err) => {
+        if (err) pass.destroy(err instanceof Error ? err : new IOFail(String(err)));
+      });
 
     // two-argument then: a throw from the success path must not be reported as a failed upload of a stored object;
     // the trailing catch only logs it. The source listener stays after a failure: a late source error must still be handled
     void this.finishUpload(upload, path, options.exclusive, `Cannot write stream to ${path}`)
       .then(
         () => {
-          rStream?.off('error', onSourceError);
+          unwatchSource?.();
           this.Logger.trace({ path, bucket: this.Options.bucket }, 'Stream upload to ${path} finished, bucket: ${bucket}');
           pass.destroy();
           pass.emit('close');
@@ -547,7 +548,7 @@ export class fsS3 extends fs {
       await upload.done();
     } catch (err) {
       await this.abortMultipartUpload(key, upload.uploadId);
-      if (exclusive && keyTaken(err)) {
+      if (exclusive && conditionFailed(err)) {
         throw new ResourceDuplicated(`${action}, ${key} already exists`, err);
       }
       throw err;
@@ -601,9 +602,10 @@ export class fsS3 extends fs {
    * @param dest - dest path
    */
   protected async doCopy(path: string, dest: string, dstFs?: fs): Promise<void> {
-    // if dest fs is set
-    // copy using it
     if (dstFs) {
+      if (await this.isSameObject(path, dest, dstFs)) {
+        throw new IOFail(`Cannot copy or move ${path} to ${dest} in ${dstFs.Name}, they are the same object in bucket ${this.Options.bucket}`);
+      }
       const file = await this.download(path);
       try {
         await dstFs.upload(file, dest);
@@ -611,7 +613,10 @@ export class fsS3 extends fs {
         await this.TempFs.rm(file);
       }
     } else {
-      // we copy file in s3 by copying it to another location
+      // AWS refuses a copy onto itself, not every S3-compatible store does: move() would then delete the only copy
+      if (path === dest) {
+        throw new IOFail(`Cannot copy or move ${path} onto itself in bucket ${this.Options.bucket}`);
+      }
       const command = new CopyObjectCommand({
         Bucket: this.Options.bucket,
         CopySource: this.copySource(path),
@@ -626,9 +631,63 @@ export class fsS3 extends fs {
    * Copy file to another location and deletes src file
    */
   protected async doMove(oldPath: string, newPath: string, dstFs?: fs): Promise<void> {
+    // The ETag is read before the copy, so a version written during the transfer fails the delete instead of being lost
+    const version = this.Options.conditionalDelete === false ? undefined : await this.currentVersion(oldPath);
     await this.copy(oldPath, newPath, dstFs);
-    // copy took one key; rm would also remove the keys under oldPath/, which were not copied
-    await this.deleteKey(oldPath);
+    try {
+      // copy took one key; rm would also remove the keys under oldPath/, which were not copied
+      await this.deleteKey(oldPath, version);
+    } catch (err) {
+      if (conditionFailed(err)) {
+        throw new IOFail(`Cannot move ${oldPath} to ${newPath}: it changed in bucket ${this.Options.bucket} during the copy, so it was not deleted`, err);
+      }
+      // With If-Match, S3 answers 404 for a key someone else removed after the copy: the move is done
+      if (err instanceof S3ServiceException && err.$metadata?.httpStatusCode === 404) {
+        return;
+      }
+      if (version !== undefined) {
+        throw new IOFail(
+          `Cannot move ${oldPath} to ${newPath}: ${newPath} was written, but bucket ${this.Options.bucket} refused the conditional delete of ${oldPath}, which is kept. A store without conditional deletes needs conditionalDelete: false`,
+          err,
+        );
+      }
+      throw err;
+    }
+  }
+
+  /** Undefined for a missing key: the copy that follows then rejects with the error a move of it always had. */
+  private async currentVersion(key: string): Promise<string | undefined> {
+    try {
+      return (await this.doStat(key)).Version;
+    } catch (err) {
+      if (err instanceof Error && err.name === 'NotFound') {
+        return undefined;
+      }
+      throw err;
+    }
+  }
+
+  /** Another provider entry on this bucket, or a wrapper around one, can lead to the object that is copied. */
+  protected async isSameObject(path: string, dest: string, dstFs: fs): Promise<boolean> {
+    if (dstFs instanceof fsS3) {
+      return dstFs.Options.bucket === this.Options.bucket && dest === path;
+    }
+    // A wrapper may map paths or lead to another provider per call, so the object it names is compared.
+    if (!(dstFs instanceof fsWrapper) || !(await dstFs.exists(dest))) {
+      return false;
+    }
+    let source: IStat;
+    try {
+      source = await this.doStat(path);
+    } catch (err) {
+      // A missing source is not the destination; the download then rejects with the error a copy of it always had
+      if (err instanceof Error && err.name === 'NotFound') {
+        return false;
+      }
+      throw err;
+    }
+    const target = await dstFs.stat(dest);
+    return source.Version === target.Version && source.Size === target.Size && source.ModifiedTime?.toMillis() === target.ModifiedTime?.toMillis();
   }
 
   /**
@@ -666,8 +725,8 @@ export class fsS3 extends fs {
     }
   }
 
-  private async deleteKey(key: string): Promise<void> {
-    await this.S3.send(new DeleteObjectCommand({ Bucket: this.Options.bucket, Key: key }));
+  private async deleteKey(key: string, ifMatch?: string): Promise<void> {
+    await this.S3.send(new DeleteObjectCommand({ Bucket: this.Options.bucket, Key: key, IfMatch: ifMatch }));
   }
 
   private async deleteKeys(keys: string[]): Promise<void> {

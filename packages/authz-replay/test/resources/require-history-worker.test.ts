@@ -26,7 +26,6 @@ const WORKER = `
   const { SqliteOrmDriver } = await import('@spinajs/orm-sqlite');
   const { AUTHZ_CONNECTION, AuthzDomains } = await import('@spinajs/authz');
   const { AccessResource, Parent, UnrecordedResourceWrite, registerAccessResource } = await import('@spinajs/authz-orm');
-  DI.setESMModuleSupport();
   class WorkerConfiguration extends FrameworkConfiguration {
     constructor() { super(); this.Env = 'development'; }
     loadSources() { this.Sources = []; }

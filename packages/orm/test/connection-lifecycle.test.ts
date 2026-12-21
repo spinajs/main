@@ -43,7 +43,7 @@ describe('ConnectionLifecycle', () => {
   });
 
   it('resolves the pool and resilience settings with their defaults', () => {
-    const { Lifecycle } = new FakeSqliteDriver({ Name: 'a', Driver: 'sqlite', PoolLimit: 3, Pool: { Min: 1 } });
+    const { Lifecycle } = new FakeSqliteDriver({ Name: 'a', Driver: 'sqlite', Pool: { Min: 1, Max: 3 } });
 
     expect(Lifecycle.resolvedPoolOptions()).to.deep.equal({ Min: 1, Max: 3, IdleTimeout: 30000, AcquireTimeout: 10000 });
     expect(Lifecycle.resolvedResilienceOptions()).to.deep.equal({ HealthCheckInterval: 30000, MaxRetries: 5, RetryDelay: 200, MaxRetryDelay: 5000 });

@@ -130,7 +130,16 @@ export abstract class PasswordService {
    * without it the verification routes are off.
    */
   requestVerification?(id: IdentityRef, ctx: AuthnContext): Promise<AddressVerificationRequestResult>;
-  /** POST /auth/verify. Single use; marks the address verified through IdentityAddressVerifier. */
+  /**
+   * Mails a single-use link to the address `IdentityAddressChange.pending(id)` names, read when the mail is delivered (secret
+   * purpose 'email-change:<address hash>', SR-09). Counts in the 'reset' flow on its own account key; an identity that cannot
+   * verify or has nothing pending gets no mail and the same answer. POST /auth/verify redeems it. Optional.
+   */
+  requestAddressChange?(id: IdentityRef, ctx: AuthnContext): Promise<AddressVerificationRequestResult>;
+  /**
+   * POST /auth/verify. Single use; marks the address verified through IdentityAddressVerifier, or, for a secret of an email
+   * change, moves the identity to its pending address through IdentityAddressChange.
+   */
   redeemVerification?(secret: string, ctx: AuthnContext): Promise<AddressVerificationResult>;
   /**
    * POST /auth/code/request. Counts the attempt in the 'reset' flow (login and IP keys) before anything else, then answers at once

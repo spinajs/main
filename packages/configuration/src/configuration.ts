@@ -36,7 +36,8 @@ import { reportUsage, type UsageOptions } from '@spinajs/usage';
 
 import { ConfigurationViolation, InvalidConfiguration } from './exception.js';
 import { findNonFinite } from './non-finite.js';
-import { mapObject, mergeConfig, mergeInto, parseArgv, pickObjects, pickString, sameSchema, schemaNameOf } from './util.js';
+import { parseArgv, sameSchema, schemaNameOf } from './util.js';
+import { mapObject, mergeConfig, mergeInto, pickObjects, pickString } from './util-common.js';
 import config, { buildEnvironmentFlags } from './config/configuration.js';
 import { isLayeredSource, type ConfigLayers } from './sources.js';
 import { checkPendingProperties, MANIFEST_SETTINGS, preloadPropertyTypes } from './manifest-runtime.js';

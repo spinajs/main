@@ -63,6 +63,7 @@ Every `QueryContext` goes through the same mapping, `Schema` and `Transaction` i
 | `AutoIncrement` | the column is the rowid alias: the only key column, and `PRAGMA index_list` has no index of origin `pk`. Every other primary key has one: `INTEGER PRIMARY KEY DESC`, a key of another type, a composite key, and the key of a `WITHOUT ROWID` table. A table-level `PRIMARY KEY (Id)` of an `INTEGER` column is a rowid alias |
 | `DefaultValue` | `dflt_value` parsed as postgres's `column_default` is: a quoted literal becomes the string, a number the number, `NULL` or no default `null`, anything else ( `CURRENT_TIMESTAMP`, an expression ) a `RawQuery`. A literal then passes through the value converter registered for the lower-cased type in `__orm_db_value_converters__` when there is one |
 | `Unique` | the column is the only column of a unique index (`PRAGMA index_list` / `PRAGMA index_info`); a column of a composite unique index is not `Unique` |
+| `UniqueConstraints` | the names of the unique indexes that hold the column and that `ON CONFLICT` can name: `UNIQUE` constraints and `CREATE UNIQUE INDEX` indexes, but not the primary key's, a partial index or one with an expression part. Empty for a `Unique` column in none of them, unset for any other column. A model upsert picks its conflict target from it ([Inserts and upserts](05-inserts-and-upserts.md)) |
 | `IsForeignKey`, `ForeignKeyDescription` | `PRAGMA foreign_key_list` (`From`, `Table`, `To`) |
 | `Schema` | the `schema` argument, else `Options.Database` |
 | `MaxLength` | always `-1` |
@@ -78,7 +79,6 @@ Keys under `db.Connections[]`. Keys shared by all drivers are described in [Conn
 | `db.Connections[].Filename` | `string` | required | file path, `:memory:`, `''` | Database file, expanded with `format()` (`${env:NAME}`, `${cwd}`, ...). `''` is an anonymous temporary database. The parent directory must exist. |
 | `db.Connections[].ForeignKeys` | `boolean` | `false` | | Enforces foreign keys on the writer, set before any statement can use it, on every connect and reconnect. See [Schema and DDL](04-schema-and-ddl.md#enforce-foreign-keys-on-every-connection). |
 | `db.Connections[].Pool.Max` | `number` | `10` | `>= 1` | Writer plus read-only handles: `Max - 1` read handles. See [Read handle pool](02-read-pool.md). |
-| `db.Connections[].PoolLimit` | `number` | | | Deprecated `Pool.Max`. |
 | `db.Connections[].Resilience.HealthCheckInterval` | `number` | `30000` | ms, `0` disables | Interval of the health probe. On SQLite the probe reads `PRAGMA schema_version` on the writer handle. |
 | `db.Connections[].Resilience.MaxRetries` | `number` | `5` | `>= 0` | Retries of a statement that failed with `SQLITE_BUSY` outside a transaction. |
 | `db.Connections[].Resilience.RetryDelay` | `number` | `200` | ms | First wait before a `SQLITE_BUSY` retry; doubles each attempt. |
@@ -200,7 +200,7 @@ export class PatientConfiguration extends FrameworkConfiguration {
 - `Schema` statements without bindings run with `sqlite3`'s `exec()`, so `schema().raw('A; B')` runs both. With bindings, and for `Transaction` statements, `run()` executes only the first statement of the string.
 - Only unique and primary-key violations become `UniqueViolation` (a `ResourceDuplicated`), on inserts, upserts and updates alike. A `NOT NULL`, `CHECK` or foreign-key failure shares the `SQLITE_CONSTRAINT` code and becomes `ConstraintViolation`.
 - A `Date` binding is written as the connection's `DatetimeValueConverter` writes it, in raw SQL too. `sqlite3` alone would bind it as epoch milliseconds, which never equals a stored datetime.
-- `tableInfo()` marks a column `Unique` when a unique index covers that column alone, because `onDuplicate()` without columns uses the `Unique` columns as its conflict target. Name a composite target explicitly: `onDuplicate(['A', 'B'])`. Table and index names are quoted in the `PRAGMA` calls.
+- `tableInfo()` marks a column `Unique` when a unique index covers that column alone, because `onDuplicate()` without columns uses the `Unique` columns as its conflict target. Name a composite target there explicitly: `onDuplicate(['A', 'B'])`. A model upsert (`insert(InsertBehaviour.InsertOrUpdate)`, instance or static) finds a composite unique index itself, through `UniqueConstraints`. Table and index names are quoted in the `PRAGMA` calls.
 - `tableInfo()` tolerates a missing `__orm_db_value_converters__` map: on a driver no `Orm` registered converters for, `DefaultValue` keeps the parsed value.
 - `OrmException` messages read `at undefined@undefined`, because SQLite has no `User` or `Host`.
 

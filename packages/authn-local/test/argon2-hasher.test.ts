@@ -298,7 +298,6 @@ describe('Argon2PasswordHasher config wiring', function () {
   this.timeout(60_000);
 
   before(async () => {
-    DI.setESMModuleSupport();
     DI.unregister(HasherTestConfiguration);
     DI.register(HasherTestConfiguration).as(Configuration);
     await DI.resolve(Configuration);

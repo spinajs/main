@@ -16,7 +16,7 @@ import { IntegritySource } from '../src/sections/integrity.js';
 import { PersonalReadsSource } from '../src/sections/personal-reads.js';
 import { SecuritySource } from '../src/sections/security.js';
 import type { EvidenceOptions } from '../src/index.js';
-import { MemoryDecisionLog, REPORT, REPORTS, SPREAD_ORDERS, decision, event, inTenant, seed } from './fixtures/logs.js';
+import { ELSEWHERE, MemoryDecisionLog, REPORT, REPORTS, SPREAD_ORDERS, decision, event, inTenant, seed, seedElsewhere } from './fixtures/logs.js';
 import { manifestWith } from './fixtures/manifest.js';
 import { auditModule, eachPage, notInstalled } from '../src/sections/trails.js';
 

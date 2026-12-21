@@ -122,7 +122,7 @@ export class CmsLabelTranslationSource extends TranslationSource {
 - Phrases load once, when `Intl` resolves. A row changed later is not seen until the process restarts or `Intl` is resolved again.
 - `load()` reads the whole table in one query, with no paging.
 - On a key present in a file and in the table for the same language, the file wins: the file sources are registered first, and `Intl` keeps phrases already loaded.
-- Two rows with the same `Key` and `Lang` cannot exist: the migration adds the unique index `intl_translations_idx`.
+- Two rows with the same `Key` and `Lang` cannot exist: the migration adds the unique index `intl_translations_idx`. `InsertOrUpdate` without `Id` conflicts on it (`Key`, `Lang`).
 - `intl_translations.Key` is `string(32)`. Longer phrase keys need your own migration that widens the column.
 - `load()` queries through the `IntlTranslation` model, so `Orm` must have opened the `default` connection before `Intl` resolves.
 
