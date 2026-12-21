@@ -22,19 +22,31 @@ export function permissionsOf(route: RouteEntry, controller: ControllerEntry): s
 }
 
 /**
+ * The requirements of the route's `@security` tag, over what its marks imply. A scheme the document does not declare is
+ * left out, as a reference to it would make the document invalid; undefined keeps the document-wide security.
+ */
+function taggedSecurity(route: RouteEntry, schemes: ReadonlySet<string>): OpenAPIV3_1.SecurityRequirementObject[] | undefined {
+  const declared = route.doc?.security?.filter((requirement) => Object.keys(requirement).every((scheme) => schemes.has(scheme)));
+  return declared?.length ? declared : undefined;
+}
+
+/**
  * Same vendor extensions `@spinajs/authz-http` writes through swaggerAccess(), so snapshots stay comparable, except
  * `x-authz-permission: []` with no `x-authz-resource` for a rule whose permissions the build could not read.
  */
-export function applyAccess(operation: OpenAPIV3_1.OperationObject, route: RouteEntry, controller: ControllerEntry): void {
+export function applyAccess(operation: OpenAPIV3_1.OperationObject, route: RouteEntry, controller: ControllerEntry, schemes: ReadonlySet<string>): void {
   const op = operation as Record<string, unknown>;
   if (isAnonymous(route, controller)) {
     op['x-authz-anonymous'] = true;
     operation.security = [];
     return;
   }
+  const tagged = taggedSecurity(route, schemes);
+  if (tagged) operation.security = tagged;
   const permissions = ruleOf(route, controller);
   if (permissions === undefined) {
-    if (isPublic(route, controller)) operation.security = [];
+    const open = route.doc?.security ? route.doc.security.length === 0 : isPublic(route, controller);
+    if (open) operation.security = [];
     return;
   }
   op['x-authz-permission'] = [...permissions];

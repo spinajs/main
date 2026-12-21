@@ -157,11 +157,15 @@ The headers are added to those a response already documents: `Idempotent-Replaye
 | On the route or its controller | Operation |
 | --- | --- |
 | `@AllowAnonymous` | `x-authz-anonymous: true` and `security: []` |
-| `@Public('reason')` and no `@Access` | `security: []`, no vendor extension. [`@Public`](../http/13-policies.md#publicreason-a-route-that-is-open-on-purpose) is metadata that says the route is open on purpose |
+| `@Public('reason')`, no `@Access` and no `@security` tag | `security: []`, no vendor extension. [`@Public`](../http/13-policies.md#publicreason-a-route-that-is-open-on-purpose) is metadata that says the route is open on purpose |
 | `@Access('user:read')` | `x-authz-permission: ['user:read']` and `x-authz-resource: { type: 'user' }` (the part before the first `:`) |
 | `@Access(...ARGS)` whose arguments the build could not read (`access: []` in the manifest) | `x-authz-permission: []` and no `x-authz-resource`. The guard still runs, so the operation keeps the document security, even with `@Public` |
 | `@Public` together with `@Access` | The guard still runs: the operation keeps its `x-authz-*` security and `spinajs doctor` warns (`HTTP006`) |
-| `@Public` with a `@Policy` and no `@Access` | `security: []`: the generator does not read policies, so the document shows the route as open although the guard runs. Doctor warns (`HTTP006`); describe the guard in the route's JSDoc |
+| `@Public` with a `@Policy` and no `@Access` | `security: []`: the generator does not read policies, so the document shows the route as open although the guard runs. Doctor warns (`HTTP006`); name the scheme with `@security` in the route's JSDoc |
+| `@security cookieAuth` or `@security cookieAuth, bearerAuth` in the route's JSDoc | `security: [{ cookieAuth: [] }]`, or one entry per scheme, any of which is enough. It wins over `@Public` and is added next to `@Access`; `@AllowAnonymous` keeps `security: []` |
+| `@security []` and no `@Access` | `security: []` |
+
+A `@Public` route that checks the session itself, such as `POST /auth/logout`, names its scheme with the tag. Only schemes in the `securitySchemes` option are written: a tag that names no declared scheme leaves the operation under the document-wide `security`, so it is not shown as open, and the CLI, which passes no schemes, writes no such requirement.
 
 The extensions are the ones `@spinajs/authz-http` writes into the runtime document, so the two stay comparable. A route's own `@Access` replaces the controller's; the controller's applies when the route has none.
 
@@ -184,7 +188,7 @@ const doc = manifestToOpenApi(manifest, {
 | --- | --- |
 | `title`, `version` | Required. `info.title` and `info.version` |
 | `servers` | The `servers` array |
-| `securitySchemes` | Placed under `components.securitySchemes`. The first one becomes the document-wide `security`; operations marked anonymous or `@Public` opt out with `security: []` |
+| `securitySchemes` | Placed under `components.securitySchemes`. The first one becomes the document-wide `security`; operations marked anonymous or `@Public` opt out with `security: []`, and a `@security` tag may name any of them |
 | `security` | Overrides the document-wide requirement |
 | `basePath`, `routePrefix` | As the CLI options above |
 | `etag` | `false` when the app runs with `http.etag: false`: no `ETag` header and no 304 are documented. Default `true`; the CLI reads it from the configuration |

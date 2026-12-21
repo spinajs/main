@@ -13,6 +13,11 @@ export function classDocOf(cls: ts.ClassDeclaration): string | undefined {
 
 type RouteDoc = NonNullable<RouteEntry['doc']>;
 
+/** `cookieAuth, bearerAuth`: either scheme is enough; `[]`: none is needed. */
+function requirementsOf(body: string): RouteDoc['security'] {
+  return body === '[]' ? [] : body.split(',').map((scheme) => ({ [scheme.trim()]: [] }));
+}
+
 function applyTag(doc: RouteDoc, tag: ts.JSDocTag, ctx: ExtractorContext): void {
   const name = tag.tagName.text;
   const body = text(tag.comment);
@@ -20,6 +25,7 @@ function applyTag(doc: RouteDoc, tag: ts.JSDocTag, ctx: ExtractorContext): void 
   else if (name === 'description') doc.description = body;
   else if (name === 'tags' || name === 'tag' || name === 'category') doc.tags = [...(doc.tags ?? []), ...body.split(/[,\s]+/).filter(Boolean)];
   else if (name === 'deprecated') doc.deprecated = true;
+  else if (name === 'security' && body) doc.security = requirementsOf(body);
   else if (name === 'response') {
     const m = /^(\d{3})\s*(?:\{([^}]+)\})?\s*(.*)$/.exec(body);
     if (m) doc.responses = [...(doc.responses ?? []), { status: Number(m[1]), ...(m[3] ? { description: m[3] } : {}), ...(m[2] ? { type: { text: m[2] } } : {}) }];

@@ -183,6 +183,8 @@ The `200` of `metrics` is `{ 'text/plain; version=0.0.4': { schema: { type: 'str
 
 Scopes cannot be written in the tag; every scheme gets an empty scope list.
 
+The document built from the manifest reads the tag too, with its own rules for `@Access`, `@AllowAnonymous` and a scheme that is not declared; see [Access](../openapi/README.md#access-access-allowanonymous-and-public).
+
 ## Important behaviour
 
 - JSDoc is read from `.d.ts` files. Without them (`declaration: false`), hashing the missing file throws `IOFail` and the build fails. With `removeComments: true`, routes have no summaries, tags or responses.
