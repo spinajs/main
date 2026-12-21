@@ -13,6 +13,8 @@ const MAX_TRIES = 64;
 const PURGE_EVERY = 64;
 const PURGE_BATCH = 500;
 const FAIL_CLOSED_MS = 1000;
+/** The next allowed time of a key without a delay: past for every caller, also one whose clock is behind the last writer's. */
+const NO_DELAY = instant(0);
 
 /** @internal "now" and the staleness cutoff of one call. */
 export interface StoreTimes {
@@ -52,7 +54,8 @@ export interface DbThrottleStoreOptions {
  * attempts. `succeed` is several compare-and-set statements too, where a lost race only throttles more.
  *
  * Every time decision compares in SQL against the `nowMs` passed in, never SQL `now()`, and never against a datetime
- * read back (lane note D10). Flows need no column: the ids already differ per flow.
+ * read back (lane note D10); only the times written take the later of the caller's now and the row's last attempt.
+ * Flows need no column: the ids already differ per flow.
  *
  * It queries `AuthnThrottle` directly: whoever creates one resolves the Orm first, as `DbAuthnThrottle` does by injecting it.
  */
@@ -157,7 +160,8 @@ export class DbThrottleStore implements ThrottleStore {
   protected async claimKey(k: string, delay: (n: number) => number, state: ClaimState | undefined, t: StoreTimes, rest: readonly string[] = []): Promise<Claimed> {
     for (let i = 0; i < MAX_TRIES; i++) {
       const attempts = (state?.attempts ?? 0) + 1;
-      const write: ClaimWrite = { k, attempts, last: t.now, next: instant(t.nowMs + delay(attempts)), prev: state };
+      const last = this.laterOf(state, t);
+      const write: ClaimWrite = { k, attempts, last, next: this.nextAfter(last, delay(attempts)), prev: state };
       if (state ? await this.writeLive(write, state.attempts, t) : await this.insertOrTakeStale(write, t)) {
         return { ok: true, write };
       }
@@ -200,7 +204,7 @@ export class DbThrottleStore implements ThrottleStore {
   /** A counted row gates nothing, so a lost race here only leaves less to subtract on success (more throttling). */
   private async countBook(k: string, state: ClaimState | undefined, t: StoreTimes): Promise<void> {
     for (let i = 0; i < MAX_TRIES; i++) {
-      const write: ClaimWrite = { k, attempts: (state?.attempts ?? 0) + 1, last: t.now, next: t.now };
+      const write: ClaimWrite = { k, attempts: (state?.attempts ?? 0) + 1, last: this.laterOf(state, t), next: NO_DELAY };
       if (state ? await this.writeLive(write, state.attempts, t) : await this.insertOrTakeStale(write, t)) return;
       state = (await this.readLive([k], t)).get(k);
     }
@@ -228,11 +232,23 @@ export class DbThrottleStore implements ThrottleStore {
       } else {
         // The schedule runs from the row's last counted attempt.
         const lastMs = state.last?.toMillis() ?? NaN;
-        const next = Number.isFinite(lastMs) ? instant(lastMs + backoffDelayMs(p, attempts)) : state.next;
+        const next = Number.isFinite(lastMs) ? this.nextAfter(state.last, backoffDelayMs(p, attempts)) : state.next;
         r = await AuthnThrottle.update({ attempts, next_allowed_at: next, updated_at: t.now }).where('k', k).where('attempts', state.attempts).where(this.isLive(t));
       }
       if (r.RowsAffected === 1) return;
     }
+  }
+
+  /**
+   * The time of the last attempt once this one is counted. A caller whose clock is behind keeps the row's: moved back,
+   * the row would go stale early, and a delay counted from the caller's now would end early for everybody else.
+   */
+  private laterOf(state: ClaimState | undefined, t: StoreTimes): DateTime {
+    return state && (state.last?.toMillis() ?? NaN) > t.nowMs ? state.last : t.now;
+  }
+
+  private nextAfter(last: DateTime, delayMs: number): DateTime {
+    return delayMs > 0 ? instant(last.toMillis() + delayMs) : NO_DELAY;
   }
 
   /** The longest wait any of `ks` imposes now, 0 when none delays. */

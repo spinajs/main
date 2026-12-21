@@ -37,8 +37,9 @@ export interface DbThrottleOptions {
  * about 3 ms (MSSQL): undo may then miss, which keeps the extra count (more throttling), and a `baseDelayMs`
  * below one second is not supported there.
  *
- * `last_attempt_at` takes the caller's now, not the later of the two: with clocks skewed across instances, an
- * account-ip row can outlive the ip run it counted in by that skew, and a later success subtracts it from the new run.
+ * The clocks of the instances may differ: `last_attempt_at` never moves back within a run, a delay runs from it, and a
+ * key without a delay refuses nobody. What remains is that a caller ahead starts a new run on an idle ip key while a
+ * caller behind still sees an account-ip row of the old one, and a success there subtracts it from the new run.
  *
  * The hash key check (`checkConfiguration`) runs when AuthnService resolves. A process that resolves this throttle
  * without it (a worker, a CLI command) keys rows with a random key of the process when the key is unset.
