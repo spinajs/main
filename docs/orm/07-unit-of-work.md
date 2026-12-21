@@ -64,7 +64,7 @@ sequenceDiagram
 
 Before each insert, `generateClientSideKeys()` fills empty `uuid` keys and `assertAssignedKeys()` throws `OrmException` for an empty `assigned` key. When a key column is `auto`, the executor asks for `RETURNING` if the driver reports `insertReturning`, and takes the key the connection's `ServerResponseMapper.insertedKeys()` reports (see [Primary key strategies](02-models.md#primary-key-strategies)). A key the model already holds is never overwritten. When the key is still empty and `insertedKeys()` reports none, the save throws `OrmException` (`insert of <Model#key> returned no generated key ...`) and rolls back, before any subject that references the key is written. `ModelBase.insert()` and `Model.insert()` leave such a key empty instead.
 
-Every inserted or updated model gets `takeSnapshot()` right after its statement, so it reads clean afterwards. When the save then fails, that snapshot is replaced by the one from before the call.
+Every inserted or updated model gets `takeSnapshot()` right after its statement, so it reads clean afterwards, unless the UPDATE reached no row. When the save then fails, that snapshot is replaced by the one from before the call.
 
 ### What `save()` returns
 
@@ -73,7 +73,7 @@ Every inserted or updated model gets `takeSnapshot()` right after its statement,
 | Field | Counts |
 | --- | --- |
 | `Inserted` | Model `INSERT`s. |
-| `Updated` | Model `UPDATE`s, including deferred self-reference updates, plus rows nullified by the `nullify` orphan policy, plus rows whose only changes are columns a hook [stores itself](26-model-hooks.md#columns-a-hook-stores-itself). |
+| `Updated` | Model `UPDATE`s, including deferred self-reference updates, plus rows nullified by the `nullify` orphan policy, plus rows whose only changes are columns a hook [stores itself](26-model-hooks.md#columns-a-hook-stores-itself). A row whose UPDATE the driver counted as 0 rows is not counted. |
 | `Deleted` | Rows hard-deleted by the `delete` orphan policy. |
 | `SoftDeleted` | Rows stamped by the `soft-delete` orphan policy, or by `delete` on a `@SoftDelete` model. |
 | `JunctionInserted` | Junction rows inserted. |
@@ -164,7 +164,7 @@ The ORM takes a snapshot when a `SELECT` hydrates a model, after `insert()`, `up
 - **Self-referencing trees insert in one call.** A category and its new parent category insert parent first; when two new rows of one table point at each other, one foreign key is written by a follow-up `UPDATE`. A cycle across two tables throws `OrmCycleException`.
 - **`reload` is last-write-wins, not conflict detection.** A column you edited keeps your value; a column you did not touch adopts the current database value and is not written. Two callers editing the same column still race. A row deleted meanwhile is re-inserted (its snapshot is cleared).
 - **Model inserts are one statement per row.** `chunk` does not batch them, because each generated key is needed by the next statement.
-- **`save()` does not check affected-row counts.** An `UPDATE` that matches no row (deleted by another process) still counts in `Updated`, except for a row with a changed column that a hook [stores itself](26-model-hooks.md#columns-a-hook-stores-itself), and `NoRowsAffected` is never thrown. `NoRowsAffected` comes from the `insertModel()` and `deleteModel()` helpers; see [Model API](03-model-api.md).
+- **`save()` does not throw on affected-row counts.** An `UPDATE` that matches no row (deleted by another process, outside the caller's tenant) is not counted in `Updated`, and the model keeps its changes; `NoRowsAffected` is never thrown. A connection without a count (MSSQL with `SET NOCOUNT ON`) counts the row. `NoRowsAffected` comes from the `insertModel()` and `deleteModel()` helpers; see [Model API](03-model-api.md).
 - **The `UPDATE` payload excludes primary key columns.** Changing a key value on a loaded model is not written by `save()`.
 
 ## Best practices

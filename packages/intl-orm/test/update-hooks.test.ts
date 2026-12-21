@@ -264,7 +264,7 @@ describe('update() of a @Translatable() model in a non-default language', functi
 
         expect(await written()).to.eq(0);
         expect(await translationsOf('HookedArticle', 1)).to.deep.eq({});
-        expect(article.changeSet().map((c) => c.Column)).to.deep.eq(['Title']);
+        expect(article.changeSet().map((c) => c.Column)).to.deep.eq(mixed ? ['Title', 'Body'] : ['Title']);
 
         scope.id = 1;
         expect(await written()).to.eq(1);

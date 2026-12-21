@@ -481,14 +481,14 @@ describe('ModelHook.heldColumns()', function () {
     }
 
     for (const write of ['update', 'archive'] as const) {
-      it(`${write}() of a model never loaded stores nothing for a row out of scope`, async () => {
+      it(`${write}() of a model never loaded stores nothing for a row out of scope and keeps every column a change`, async () => {
         const item = new ScopedPlain({ Id: 1, Note: 'kept elsewhere' });
         SCOPE.id = 2;
 
         expect(await affected(item, write)).to.eq(0);
 
         expect(SAVED).to.deep.equal([]);
-        expect(item.changeSet().map((c) => c.Column)).to.deep.equal(['Note']);
+        expect(item.changeSet().map((c) => c.Column)).to.deep.equal(['Id', 'Sku', 'Note', 'ArchivedAt']);
       });
     }
 

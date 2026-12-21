@@ -25,7 +25,7 @@ import { registerModelBase } from './model-registry.js';
 import { columnToDb, hydratedKey, hydratedValue } from './column-values.js';
 import { assertUpdateKey, effectiveForeignKeys, insertValues, missingKeyColumns, updateValues, writeBackRelationKeys } from './relation-keys.js';
 import { columnRestore, guardRelationKeys } from './write-guards.js';
-import { rowHooks, settleUpdate, withRowHooks } from './model-hook-runner.js';
+import { rowCount, rowHooks, settleUpdate, withRowHooks } from './model-hook-runner.js';
 import type { RowHooks } from './model-hook-runner.js';
 import { modelDriver } from './model-driver.js';
 
@@ -844,7 +844,7 @@ export class ModelBase<M = unknown> implements IModelBase {
     hooks?.confirmWrite(this, result);
 
     const deletedAt = this.ModelDescriptor?.SoftDelete?.DeletedAt;
-    if (deletedAt && query instanceof UpdateQueryBuilder) {
+    if (deletedAt && query instanceof UpdateQueryBuilder && rowCount(result) !== 0) {
       const written: unknown = Reflect.get(query.Value, deletedAt);
       Reflect.set(this, deletedAt, written);
       // The row holds it now, so it is no change a later update() would write.
@@ -903,9 +903,10 @@ export class ModelBase<M = unknown> implements IModelBase {
       throw err;
     }
 
-    // The written columns are in the database now - that is the baseline for the next update().
+    // The written columns are in the database now - that is the baseline for the next update(); a row the statement did not reach keeps its changes.
     this.writeBackRelationKeys();
-    this.takeSnapshot();
+    if (rowCount(result) === 0) Reflect.set(this, archivedAt, previous);
+    else this.takeSnapshot();
     hooks?.confirmWrite(this, result);
 
     return result;

@@ -179,7 +179,7 @@ export class SubjectExecutor {
         settleVersion(lock, updateResult, subject.Model);
 
         const written = settleUpdate(hooks, subject.Model, updateResult, kept !== undefined && subject.ChangedColumns.length !== 0);
-        if (written || heldChange === undefined) {
+        if (written === true || (written === undefined && heldChange === undefined)) {
           result.Updated += 1;
         }
       }

@@ -304,3 +304,58 @@ describe('after hooks of a row no statement wrote (sqlite)', function () {
     expect(CALLS).to.deep.eq(['afterLoad', 'beforeUpdate:update', 'app:afterUpdate', 'afterUpdate:update', 'beforeDelete', 'afterDelete']);
   });
 });
+
+describe('an instance after a write that reached no row (sqlite)', function () {
+  this.timeout(20000);
+  setUp();
+
+  it('update() keeps every change, and a retry writes it once the row is back', async () => {
+    const item = await gone();
+    item.Sku = 'b';
+
+    await item.update();
+    expect(item.changeSet().map((c) => c.Column)).to.include('Sku');
+
+    await UnwrittenItem.insert({ Id: 1, Sku: 'a' });
+    expect(await item.update()).to.deep.include({ RowsAffected: 1 });
+    expect(item.IsDirty).to.eq(false);
+  });
+
+  it('archive() puts the archived-at column back', async () => {
+    const item = await gone();
+
+    await item.archive();
+
+    expect(item.ArchivedAt).to.eq(null);
+  });
+
+  it('a soft destroy() leaves the deleted-at column as it was', async () => {
+    await UnwrittenSoft.insert({ Id: 1, Sku: 'a' });
+    const item = await UnwrittenSoft.where('Id', 1).first();
+    await sqlite().del().from('unwritten_soft');
+
+    await item.destroy();
+
+    expect(item.DeletedAt).to.eq(null);
+    expect(item.IsDirty).to.eq(false);
+  });
+
+  it('save() does not count the row in Updated and keeps the change', async () => {
+    const item = await gone();
+    item.Sku = 'b';
+
+    expect((await item.save()).Updated).to.eq(0);
+    expect(item.changeSet().map((c) => c.Column)).to.include('Sku');
+  });
+
+  it('a result without a count re-baselines and counts as before', async () => {
+    const item = await gone();
+    item.Sku = 'b';
+    const stub = sinon.stub(SqliteOrmDriver.prototype, 'executeOnDb');
+    stub.callThrough();
+    stub.withArgs(sinon.match(/^UPDATE/)).resolves({ RowsAffected: 'unknown' });
+
+    expect((await item.save()).Updated).to.eq(1);
+    expect(item.IsDirty).to.eq(false);
+  });
+});
