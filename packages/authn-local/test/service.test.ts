@@ -594,7 +594,6 @@ describe('LocalPasswordService DI wiring', function () {
   this.timeout(60_000);
 
   before(async () => {
-    DI.setESMModuleSupport();
     DI.register(AUTHN_CONFIGURATION_SCHEMA).asValue('__configurationSchema__');
     DI.register(AUTHN_LOCAL_CONFIGURATION_SCHEMA).asValue('__configurationSchema__');
     DI.register(ServiceTestConfiguration).as(Configuration);

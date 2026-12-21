@@ -306,7 +306,6 @@ const CACHED: Function[] = [
 
 /** Registers the per-case types; call once before the kit suites run (in a `before`). */
 export function registerHarnessTypes(): void {
-  DI.setESMModuleSupport();
   for (const [type, as] of REGISTRATIONS) {
     DI.register(type as never).as(as as never);
   }

@@ -10,14 +10,14 @@ import { ConnectionConf } from './common.js';
 
 @Connection('sqlite')
 @Model('sa_item')
-class SaItem extends ModelBase<SaItem> {
+class SaNestedItem extends ModelBase<SaNestedItem> {
   @Primary()
   public Id: number;
 
   public Name: string;
 
-  @BelongsTo('SaItem', 'parent_id')
-  public Parent: SingleRelation<SaItem>;
+  @BelongsTo('SaNestedItem', 'parent_id')
+  public Parent: SingleRelation<SaNestedItem>;
 }
 
 type Row = Record<string, unknown>;
@@ -42,7 +42,7 @@ describe('sqlite setAlias() of a query with nested conditions', function () {
     connection = orm.Connections.get('sqlite') as SqliteOrmDriver;
     await connection.executeOnDb('CREATE TABLE sa_item (Id INTEGER PRIMARY KEY, parent_id INTEGER NULL, Name TEXT NOT NULL)', [], QueryContext.Schema);
     await connection.executeOnDb("INSERT INTO sa_item VALUES (1, NULL, 'root'), (2, 1, 'a'), (3, 1, 'b')", [], QueryContext.Insert);
-    await orm.reloadTableInfo({ models: [SaItem] });
+    await orm.reloadTableInfo({ models: [SaNestedItem] });
   });
 
   afterEach(() => {
@@ -130,7 +130,7 @@ describe('sqlite setAlias() of a query with nested conditions', function () {
   });
 
   it("a belongs-to populate's merged condition keeps the relation's alias after setAlias()", async () => {
-    const query = SaItem.query().populate('Parent', function () {
+    const query = SaNestedItem.query().populate('Parent', function () {
       this.whereBetween('Id', [1, 1]);
     });
     query.toDB();
@@ -142,7 +142,7 @@ describe('sqlite setAlias() of a query with nested conditions', function () {
   });
 
   it("a belongs-to populate's selectCondition() keeps the relation's alias after setAlias()", () => {
-    const query = SaItem.query().populate('Parent', function () {
+    const query = SaNestedItem.query().populate('Parent', function () {
       this.selectCondition('isFirst', function () {
         this.whereBetween('Id', [1, 1]);
       });
@@ -166,7 +166,7 @@ describe('sqlite setAlias() of a query with nested conditions', function () {
   });
 
   it('a groupWhere() group follows the alias a populate gives the query', async () => {
-    const items = await SaItem.query().whereBetween('Id', [2, 3]).groupWhere().populate('Parent');
+    const items = await SaNestedItem.query().whereBetween('Id', [2, 3]).groupWhere().populate('Parent');
 
     expect(items.map((i) => i.Id).sort()).to.deep.eq([2, 3]);
   });

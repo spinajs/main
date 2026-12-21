@@ -275,7 +275,7 @@ describe('TelemetryAccessPolicy', function () {
     it('answers a principal without the permission 403 naming the permission', async () => {
       const res = await get('/tel-access/read', 'alice');
       expect(res.status).to.eq(403);
-      expect(res.body).to.deep.include({ error: 'forbidden', permission: 'telemetry:read', resource: { type: 'telemetry' } });
+      expect(res.body).to.deep.include({ error: 'forbidden', permission: 'telemetry:read', resource: { type: '$global' } });
     });
 
     it('lets a principal with the permission through and keeps the decision in req.storage.AuthzDecision', async () => {

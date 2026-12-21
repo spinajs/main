@@ -61,7 +61,6 @@ describe('@Command dependencies', function () {
   this.timeout(20000);
 
   beforeEach(() => {
-    DI.setESMModuleSupport();
     order.length = 0;
     recording = true;
   });

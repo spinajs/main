@@ -25,7 +25,7 @@ const FIXED: Record<string, ParamWire> = {
 
 // Injected by the framework or set by the user agent (Accept, User-Agent, Referer), never part of a call's input.
 // `@Model` has no registered handler at all. This is the only way to `in: 'none'`.
-const NOT_SENT = new Set(['FromDI', 'Req', 'Res', 'Ip', 'RequestId', 'UserAgent', 'Referer', 'AcceptType', 'Model']);
+const NOT_SENT = new Set(['FromDI', 'Req', 'Res', 'Ip', 'RequestId', 'UserAgent', 'Referer', 'AcceptType']);
 
 const BY_PARAMETER_TYPE: Record<string, WireLocation> = { FromQuery: 'query', FromParams: 'path', FromHeader: 'header', FromBody: 'body', FromCookie: 'cookie' };
 

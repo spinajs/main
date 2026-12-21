@@ -2,6 +2,7 @@ import { Injectable, PerInstanceCheck } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import crypto, { BinaryToTextEncoding } from 'crypto';
 import fs from 'node:fs';
+import { finished } from 'node:stream';
 import { IOFail } from '@spinajs/exceptions';
 import _ from 'lodash';
 import { FileHasher } from './interfaces.js';
@@ -119,10 +120,9 @@ export class DefaultFileHasher extends FileHasher {
     const hasher = this.createHasher();
 
     return new Promise((resolve, reject) => {
-      stream
-        .on('data', (data) => hasher.update(data))
-        .on('end', () => resolve(hasher.digest(encoding)))
-        .on('error', (err) => reject(wrapError(err)));
+      stream.on('data', (data) => hasher.update(data)).on('end', () => resolve(hasher.digest(encoding)));
+      // covers a stream that closes before its end; no error and no 'end' before it means the stream was consumed already
+      finished(stream, { writable: false }, (err) => reject(wrapError(err ?? new Error('The stream has already ended'))));
     });
   }
 

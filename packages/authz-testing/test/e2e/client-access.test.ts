@@ -53,7 +53,6 @@ function rootRegistrationsSince(): () => void {
 
 async function startClientApp(): Promise<ClientAccessApp> {
   // As authz-http's test setup: the http config sources would otherwise load a CommonJS copy of @spinajs/di.
-  DI.setESMModuleSupport();
   const db = await TestDb.open();
   const driver = db.driver('sqlite');
   for (const m of [new AuthzRbac_2026_10_01_00_00_00(), new AuthzAdminIdempotency_2026_10_02_00_01_00(), new AuthzResourceAncestor_2026_10_14_00_00_00(), new AuthzChangeLog_2026_11_04_00_00_00(), new AuthzChangeLogHorizon_2026_11_06_00_00_00()]) await m.up(driver);

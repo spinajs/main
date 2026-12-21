@@ -75,7 +75,6 @@ sequenceDiagram
 | `db.Connections[].Pool.Max` | `number` | `10` | `>= 1` | Maximum concurrent connections. For SQLite it sizes the read-only handle pool. |
 | `db.Connections[].Pool.IdleTimeout` | `number` | `30000` | ms | Idle time before a pooled connection is closed. |
 | `db.Connections[].Pool.AcquireTimeout` | `number` | `10000` | ms | Wait for a free connection before failing. |
-| `db.Connections[].PoolLimit` | `number` | | | Deprecated. Used as `Pool.Max` when `Pool.Max` is absent. |
 | `db.Connections[].Resilience.*` | `IConnectionResilienceOptions` | see [Observability and resilience](13-observability-and-resilience.md#configuration) | | Health probe and reconnect settings. |
 | `db.Connections[].Migration.Check` | `'fail' \| 'warn' \| 'off'` | unset (`db.MigrationCheck`) | `'fail'`, `'warn'`, `'off'` | What the boot check does with a pending or failed migration on this connection. |
 | `db.Connections[].Migration.Table` | `string` | `spinajs_migration` | | Migration tracking table. |
@@ -166,6 +165,7 @@ this.Config = _.merge(this.Config, {
 | `nativeJson` | `boolean` (optional, default `false`) | The database has a JSON column type of its own. Without it, `json()` columns are stored as text. `true` on MySQL and PostgreSQL. |
 | `upsertGuard` | `boolean` (optional, default `false`) | Its `OnDuplicateQueryCompiler` honours `onDuplicate().whenSame(column)` (see [Guarded upserts](05-query-builder.md#guarded-upserts)). `true` on every SQL driver of this repository (PostgreSQL, PGlite, MySQL, SQLite, SQL Server). |
 | `sessionSettings` | `boolean` (optional, default `false`) | The driver sends `SessionSettings` (from `ConnectionSessionSettings`) as transaction-local settings when a transaction begins. `true` on PostgreSQL and PGlite. Features that depend on those settings, such as tenant row level security, check this flag. |
+| `millisecondDateTimes` | `boolean` (optional, default `false`) | The `dateTime()` and `timestamp()` columns the ORM creates keep milliseconds. Without it, callers compare instants to the second. `true` on SQLite, MySQL, PostgreSQL and PGlite; unset on SQL Server. The authz change log and replay read their precision from it. |
 
 Insert and update responses are normalized to `DbServerResponse` (`RowsAffected`, `LastInsertId`, `Returning`) by the connection's `ServerResponseMapper`, whose `insertedKeys()` reports the keys of the rows an insert wrote: by default the keys in the `RETURNING` rows; any other rule is the connection package's (see [MySQL](../orm-mysql/04-inserts-and-generated-keys.md), [MSSQL](../orm-mssql/04-inserts-and-upserts.md), [SQLite](../orm-sqlite/05-inserts-and-upserts.md)). See [Architecture](12-architecture.md). To write a new driver, see [Adding a new SQL dialect](../orm-sql/07-adding-a-sql-dialect.md).
 

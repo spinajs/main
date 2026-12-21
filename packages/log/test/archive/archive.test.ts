@@ -4,7 +4,7 @@ import { expect } from "chai";
 import { DI } from "@spinajs/di";
 import { Configuration } from "@spinajs/configuration";
 import "@spinajs/configuration";
-import { FsBootsrapper, fsService } from "@spinajs/fs";
+import { FsBootstrapper, fsService } from "@spinajs/fs";
 import { InvalidOption } from "@spinajs/exceptions";
 import { join } from "path";
 import { existsSync, readFileSync } from "fs";
@@ -46,7 +46,7 @@ describe("log archive subsystem", function () {
     DI.uncache(Configuration);
     DI.uncache("__file_provider_instance__");
 
-    const bootstrapper = DI.resolve(FsBootsrapper);
+    const bootstrapper = DI.resolve(FsBootstrapper);
     bootstrapper.bootstrap();
 
     DI.register(makeConfig(ws.activeBase, ws.archiveBase, activeName, archiveName)).as(Configuration);

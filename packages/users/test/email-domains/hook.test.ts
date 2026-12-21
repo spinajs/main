@@ -87,6 +87,16 @@ describe('EmailDomainHook', () => {
     expect(changed.refused()).to.eq('email_domain_refused');
   });
 
+  it('checks users.email.change at the request, under apply.emailChange', async () => {
+    const asked = beforeCtx('users.email.change', { user: { Email: 'd@example.com' }, email: 'd@mailinator.com' });
+    const thrown = await hook.before(asked.ctx).catch((e: Error) => e);
+    expect((thrown as Error).message).to.eq('refused:email_domain_refused');
+
+    inject(hook, { Apply: { ...apply, emailChange: false } });
+    await hook.before(beforeCtx('users.email.change', { email: 'd@mailinator.com' }).ctx);
+    expect(stub.calls).to.deep.eq(['d@mailinator.com']);
+  });
+
   it('skips a path switched off in apply', async () => {
     inject(hook, { Apply: { ...apply, usersCreate: false } });
     await hook.before(beforeCtx('users.create', { data: { Email: 'b@mailinator.com' } }).ctx);
@@ -99,7 +109,7 @@ describe('EmailDomainHook', () => {
     expect(stub.calls).to.deep.eq([]);
   });
 
-  it('declares exactly the three actions', () => {
-    expect([...hook.actions]).to.deep.eq(['authn.registration', 'users.create', 'users.update']);
+  it('declares exactly its actions', () => {
+    expect([...hook.actions]).to.deep.eq(['authn.registration', 'users.create', 'users.update', 'users.email.change']);
   });
 });

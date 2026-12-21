@@ -71,7 +71,6 @@ describe('configuration-http api', function () {
   let unregisterModel: (() => void) | undefined;
 
   before(async () => {
-    DI.setESMModuleSupport();
     DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
     unregisterSource = registerHeaderSource();
 
@@ -522,7 +521,6 @@ describe('configuration-http ORM guard', function () {
   let unregisterModel: (() => void) | undefined;
 
   before(async () => {
-    DI.setESMModuleSupport();
     DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
     const model = new ListStaticModel({ name: 'config-votes', votes, capabilities: { fields: true }, lists: { 'configuration:read': listPlan } });
     await startApp({ controllers: [], config: { ...testConfig(), 'authz.models': [model.name] }, skip: ['DbConfigSourceBotstrapper'] });

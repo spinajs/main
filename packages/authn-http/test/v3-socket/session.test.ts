@@ -94,11 +94,21 @@ async function activeRevalidation(spy: RevalidateSpy, from: number, timeoutMs = 
   }
 }
 
-/** The live row of the memory store; restore() of the store itself does not slide it. */
+/** A copy of the memory store's row, so read it again after a change; restore() of the store itself does not slide it. */
 async function storedRow(c: Client): Promise<ISession> {
   const row = await (await sessionStore()).restore(storageKeyOf(c.sessionId!));
   if (!row) throw new Error('the session is not in the store');
   return row;
+}
+
+async function storedExpiration(c: Client): Promise<number> {
+  return (await storedRow(c)).Expiration!.toMillis();
+}
+
+async function swapSubject(c: Client, subject: ISession['Subject']): Promise<void> {
+  const row = await storedRow(c);
+  row.Subject = subject;
+  await (await sessionStore()).save(row);
 }
 
 describe('@spinajs/authn-http/socket: session cookie source (G6)', function () {
@@ -344,7 +354,7 @@ describe('@spinajs/authn-http/socket: session cookie source (G6)', function () {
     it("answers 'invalid' when the session now belongs to another identity", async () => {
       const { c, source, handshake, principal } = await connectedSession();
       const other = await seedUser();
-      (await storedRow(c)).Subject = other.ref;
+      await swapSubject(c, other.ref);
 
       expect(await source.revalidate(handshake, principal)).to.eq('invalid');
     });
@@ -356,7 +366,7 @@ describe('@spinajs/authn-http/socket: session cookie source (G6)', function () {
       sessionClockAt(created + 100 * 60_000);
 
       expect(await source.revalidate(handshake, principal, { trigger: 'sweep', active: true })).to.deep.include({ status: 'valid' });
-      expect(row.Expiration!.toMillis()).to.eq(created + 100 * 60_000 + IDLE_MS);
+      expect(await storedExpiration(c)).to.eq(created + 100 * 60_000 + IDLE_MS);
     });
 
     it('reads the session without sliding it on a check without client activity', async () => {
@@ -367,7 +377,7 @@ describe('@spinajs/authn-http/socket: session cookie source (G6)', function () {
 
       expect(await source.revalidate(handshake, principal, { trigger: 'sweep', active: false })).to.deep.include({ status: 'valid' });
       expect(await source.revalidate(handshake, principal)).to.deep.include({ status: 'valid' });
-      expect(row.Expiration!.toMillis()).to.eq(deadline);
+      expect(await storedExpiration(c)).to.eq(deadline);
     });
 
     it('closes the socket of a session revoked from another device', async () => {
@@ -407,7 +417,7 @@ describe('@spinajs/authn-http/socket: session cookie source (G6)', function () {
       const { socket } = await who({ cookie: c.cookie });
       const notice = disconnectNotice(socket);
 
-      (await storedRow(c)).Subject = other.ref;
+      await swapSubject(c, other.ref);
       expect(await notice).to.deep.equal({ reason: 'unauthenticated' });
     });
 
@@ -453,7 +463,7 @@ describe('@spinajs/authn-http/socket: session cookie source (G6)', function () {
       sessionClockAt(row.Creation.toMillis() + 100 * 60_000);
       await delay(REVALIDATE_MS * 3);
       expect(socket.connected, 'still inside the idle timeout').to.eq(true);
-      expect(row.Expiration!.toMillis(), 'the sweeps did not slide it').to.eq(deadline);
+      expect(await storedExpiration(c), 'the sweeps did not slide it').to.eq(deadline);
 
       const notice = disconnectNotice(socket);
       sessionClockAt(deadline + 1000);
@@ -473,7 +483,7 @@ describe('@spinajs/authn-http/socket: session cookie source (G6)', function () {
         sessionClockAt(created + at);
         const opened = await who({ cookie: c.cookie });
         expect(opened.who, `at ${at / 60_000} min`).to.deep.include({ id: u.ref.id, source: 'session' });
-        expect(row.Expiration!.toMillis(), `at ${at / 60_000} min`).to.eq(Math.min(created + at + IDLE_MS, created + MAX_LIFETIME_MS));
+        expect(await storedExpiration(c), `at ${at / 60_000} min`).to.eq(Math.min(created + at + IDLE_MS, created + MAX_LIFETIME_MS));
         socket = opened.socket;
       }
 
@@ -497,7 +507,7 @@ describe('@spinajs/authn-http/socket: session cookie source (G6)', function () {
         expect(resultOf(await command(socket, 'sess.who')), `at ${at / 60_000} min`).to.deep.include({ id: u.ref.id, source: 'session' });
 
         await (await activeRevalidation(revalidate, from)).returnValue;
-        expect(row.Expiration!.toMillis(), `at ${at / 60_000} min`).to.eq(created + at + IDLE_MS);
+        expect(await storedExpiration(c), `at ${at / 60_000} min`).to.eq(created + at + IDLE_MS);
       }
 
       await delay(REVALIDATE_MS * 3);
@@ -516,14 +526,14 @@ describe('@spinajs/authn-http/socket: session cookie source (G6)', function () {
       sessionClockAt(created + 100 * 60_000);
       expect((await command(socket, 'sess.who')).ok).to.eq(true);
       await (await activeRevalidation(revalidate, 0)).returnValue;
-      const slid = row.Expiration!.toMillis();
+      const slid = await storedExpiration(c);
       expect(slid).to.eq(created + 100 * 60_000 + IDLE_MS);
 
       // past the deadline the handshake set, short of the slid one: the sweeps keep reading the session without sliding it
       sessionClockAt(first + 60_000);
       await delay(REVALIDATE_MS * 3);
       expect(socket.connected, 'past the first deadline').to.eq(true);
-      expect(row.Expiration!.toMillis(), 'no second slide').to.eq(slid);
+      expect(await storedExpiration(c), 'no second slide').to.eq(slid);
       expect(activeCalls(revalidate, 0)).to.have.length(1);
 
       const notice = disconnectNotice(socket);

@@ -16,7 +16,7 @@ Each telemetry endpoint has a slot in `telemetry.auth.policies`: a permission ch
 
 ## Steps
 
-1. Configure the slots. Data endpoints default to `'AccessPolicy'` with `telemetry:read`; a list of permissions admits any one of them. Register every new permission, and grant them through a role.
+1. Configure the slots. Data endpoints default to `'AccessPolicy'` with `telemetry:read`; a list of permissions admits any one of them. Register every new permission, and grant them through a role. Assign the operations role at the global scope; a role held in one org does not open the endpoints.
 
 ```ts sample
 // src/config/telemetry.ts

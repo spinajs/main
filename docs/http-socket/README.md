@@ -7,7 +7,7 @@ It does **not** ship a client: use `@spinajs/http-socket-client` (browser and No
 ## Install
 
 ```sh
-npm install @spinajs/http-socket
+npm install @spinajs/http-socket @spinajs/authn-http
 ```
 
 ## Features
@@ -39,14 +39,16 @@ Task-by-task guides with working code: [http-socket recipes](recipes/README.md).
 
 ## Quick start
 
-A controller with one command, and a server attached to the `@spinajs/http` server.
+A controller with one command, and a server attached to the `@spinajs/http` server. Every command and event needs a policy: under the default `http.socket.access.default: 'deny'` a handler with no `@SocketPolicy` or `@SocketAccess` on it or its class is refused with `forbidden` (`no_policy`). `Authenticated` of `@spinajs/authn-http` lets in every connection that signed in ([Principal sources](08-principal-sources.md)); [Policies and `@SocketAccess`](10-policies-and-access.md) checks permissions instead.
 
 ```ts sample
+import { Authenticated } from '@spinajs/authn-http/socket';
 import { DI } from '@spinajs/di';
 import { HttpServer } from '@spinajs/http';
-import { BaseSocketController, Command, Connection, Payload, SocketConnection, SocketController, SocketServer } from '@spinajs/http-socket';
+import { BaseSocketController, Command, Connection, Payload, SocketConnection, SocketController, SocketPolicy, SocketServer } from '@spinajs/http-socket';
 
 @SocketController('chat')
+@SocketPolicy(Authenticated)
 export class ChatSocket extends BaseSocketController {
   // answers the client command 'chat.join'
   @Command('join', { schema: { type: 'object', required: ['room'], properties: { room: { type: 'string', minLength: 1 } } } })

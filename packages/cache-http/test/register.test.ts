@@ -143,7 +143,7 @@ describe('ResponseCacheMiddleware registration', () => {
   });
 
   it('refuses a route that reads the request body on every scope: a GET body is in no key', async () => {
-    for (const type of [ParameterType.FromBody, ParameterType.BodyField, ParameterType.FromForm, ParameterType.FormField, ParameterType.FromFile, ParameterType.FromCSV, ParameterType.FromJSONFile, ParameterType.FromXml, ParameterType.RawBody, ParameterType.FromModel, 'ContentDigestArg', 'RequestStreamArg']) {
+    for (const type of [ParameterType.FromBody, ParameterType.BodyField, ParameterType.FromForm, ParameterType.FormField, ParameterType.FromFile, ParameterType.FromCSV, ParameterType.FromJSONFile, ParameterType.FromXml, ParameterType.RawBody, 'ContentDigestArg', 'RequestStreamArg']) {
       for (const options of [{ ttl: '1m' }, SHARED]) {
         const err = await rejection(reading(options, arg(type, '')));
         expect(err, type).to.be.instanceOf(InvalidArgument);

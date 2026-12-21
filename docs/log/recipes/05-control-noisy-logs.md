@@ -126,7 +126,7 @@ See [Filters](../09-filters.md) for every option and the order rules.
 
 - **Keep only some lines.** `{ type: 'MatchFilter', field: 'logger', pattern: '^payments', mode: 'keep' }` as a per-target filter makes a target take only `payments*` loggers.
 - **Limit one noisy module, never its errors.** `{ type: 'RateLimitFilter', logger: 'queue.*', maxLevel: 'warn', key: 'message', limit: 5, intervalSeconds: 30 }`.
-- **A warning that only matters once.** In code, `log.warnOnce('legacy-config', 'logger.whenRepeated is deprecated')` writes once per process per logger name.
+- **A warning that only matters once.** In code, `log.warnOnce('legacy-config', 'the legacy config format is deprecated')` writes once per process per logger name.
 - **Your own bucket.** Subclass `RateLimitFilter` and override `keyOf(entry)`, eg. to bucket by the host of a URL field. See [Extending a shipped filter](../10-custom-filters.md#extending-a-shipped-filter-rate-limit-per-host-of-a-url).
 
 ## Pitfalls

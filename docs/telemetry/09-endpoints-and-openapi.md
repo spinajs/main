@@ -5,7 +5,7 @@ Two controllers serve the telemetry HTTP API: `MetricsController` at `/metrics` 
 ## How it works
 
 1. The package config adds its `controllers` directory to `system.dirs.controllers`; `@spinajs/http` discovers and mounts both controllers.
-2. Each controller module imports `PublicPolicy`, `TelemetryTokenPolicy`, `TelemetryAccessPolicy` and the configuration schema, so every slot name resolves without the package barrel.
+2. Each controller module imports `PublicPolicy`, `TelemetryAccessPolicy` and the configuration schema, so every slot name resolves without the package barrel.
 3. `controllers/Telemetry.ts` imports the DTO module. Its `@Schema()` decorators register `StatsResponse`, `TimelineResponse`, `RoutesResponse`, `PerfResponse`, `HealthResponse` and `ReadyResponse` by class name.
 4. Every route carries `@TelemetryAccess('<endpoint>')`; see [Endpoint access](10-endpoint-access.md).
 5. `GET /metrics` returns a `PrometheusResponse`. It bypasses the JSON and pug pipeline: it awaits `Metrics.render()` and writes the text with `Metrics.contentType()`.
