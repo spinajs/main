@@ -108,11 +108,16 @@ export class fsOneDrive extends fs {
 
     checkUploadSizes(this.Name, this.FragmentSize, this.SimpleUploadLimit);
 
+    this.Client = this.createClient();
+  }
+
+  /** Builds the Graph client and what it gets its token from. Override for another token source. */
+  protected createClient(): Client {
     this.OneDriveCredentials = new ClientSecretCredential(this.Options.tenantId, this.Options.clientId, this.Options.clientSecret, {
       authorityHost: this.Config?.aad_endpoint,
     });
 
-    this.Client = Client.initWithMiddleware({
+    return Client.initWithMiddleware({
       debugLogging: this.Options.debug,
       authProvider: {
         getAccessToken: async () => {
@@ -706,13 +711,20 @@ export class fsOneDrive extends fs {
           }
           throw new IOFail(`${failure}, the ${change.parentReference ? 'source' : 'destination'} changed meanwhile in onedrive ${this.Name}`, err);
         }
-        // The Graph client repeats 429, 503 and 504 itself; -1 is its status for a request without an answer.
-        if (attempt === MAX_RETRIES || ![-1, 500, 502].some((status) => isGraphStatus(err, status))) {
+        if (attempt === MAX_RETRIES || !this.isPassing(err)) {
           throw this.ioError(err, failure);
         }
       }
       await delay(this.RetryDelay * 2 ** attempt);
     }
+  }
+
+  /**
+   * Whether a failed request may succeed when it is sent again. The Graph client repeats 429, 503 and 504 itself; -1 is
+   * its status for a request without an answer.
+   */
+  protected isPassing(err: unknown): boolean {
+    return [-1, 500, 502].some((status) => isGraphStatus(err, status));
   }
 
   /**
@@ -781,15 +793,17 @@ export class fsOneDrive extends fs {
   }
 
   protected async driveId(): Promise<string> {
-    if (!this.DriveId) {
-      try {
-        const drive: { id: string } = await this.Client.api(this.driveRoot()).select('id').get();
-        this.DriveId = drive.id;
-      } catch (err) {
-        throw this.ioError(err, 'Cannot read the drive');
-      }
-    }
+    this.DriveId ??= await this.readDriveId();
     return this.DriveId;
+  }
+
+  protected async readDriveId(): Promise<string> {
+    try {
+      const drive: { id: string } = await this.Client.api(this.driveRoot()).select('id').get();
+      return drive.id;
+    } catch (err) {
+      throw this.ioError(err, 'Cannot read the drive');
+    }
   }
 
   /** Polls a long-running action until it completes. */
