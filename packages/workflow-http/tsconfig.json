@@ -48,6 +48,12 @@
       "path": "../principal/tsconfig.json"
     },
     {
+      "path": "../tenancy/tsconfig.json"
+    },
+    {
+      "path": "../tenancy-http/tsconfig.json"
+    },
+    {
       "path": "../workflow/tsconfig.json"
     },
     {
