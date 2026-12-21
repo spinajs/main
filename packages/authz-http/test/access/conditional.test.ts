@@ -1,6 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
-import { DecisionLog } from '@spinajs/authz';
+import { DecisionLog, GLOBAL } from '@spinajs/authz';
 import type { DecisionRecord, DecisionRequest, ResourceRef } from '@spinajs/authz';
 import { DI } from '@spinajs/di';
 import { BaseController, BasePath, Get, Ok, Req } from '@spinajs/http';
@@ -67,6 +67,18 @@ class ConditionalRoutes extends BaseController {
   @Get('invoices')
   @Access('invoice:read', { domain: D })
   public list(@Req() req: Request) {
+    return decision(req);
+  }
+
+  @Get('platform')
+  @Access('invoice:read', { domain: D, resource: typedExtractor(GLOBAL.type, () => GLOBAL) })
+  public platform(@Req() req: Request) {
+    return decision(req);
+  }
+
+  @Get('platform-action')
+  @Access('invoice:read', { domain: D, resource: typedExtractor(GLOBAL.type, () => GLOBAL), conditional: 'action' })
+  public platformAction(@Req() req: Request) {
     return decision(req);
   }
 
@@ -152,6 +164,19 @@ describe('AccessPolicy conditional allow (M1)', function () {
     expect(res.status).to.eq(200);
     expect(res.body).to.deep.eq({ allowed: true, residual: 'cmp' });
     expect(adapter.loads).to.have.length(0);
+  });
+
+  it('denies a conditional allow on $global with needs_subject: nothing loads or lists it', async () => {
+    const res = await get('platform', 'alice');
+
+    expect(res.status).to.eq(403);
+    expect(res.body).to.deep.include({ resource: { type: '$global' }, reason: { code: 'needs_subject' } });
+    expect(adapter.loads).to.have.length(0);
+    expect((await get('platform', 'carol')).body).to.deep.eq({ allowed: true, residual: 'true' });
+  });
+
+  it("conditional: 'action' leaves a conditional allow on $global to the action", async () => {
+    expect((await get('platform-action', 'alice')).body).to.deep.eq({ allowed: true, residual: 'cmp' });
   });
 
   it('loads nothing for an unconditional allow', async () => {

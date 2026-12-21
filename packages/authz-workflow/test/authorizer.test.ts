@@ -66,9 +66,11 @@ describe('AuthzSignalAuthorizer', () => {
     expect(authorizer.checked[0].resource).to.deep.equal({ type: 'orders', id: 'A-1' });
   });
 
-  it('allows a conditional allow at the type level, as authz-queue does', async () => {
-    authorizer.allows.set('approver|orders:approve', { op: 'relation', relation: 'owner' });
-    expect(await authorizer.authorize('user:approver', 'orders:approve', { type: 'orders' }, CTX)).to.equal(true);
+  it('denies a conditional allow at the type level, so a grant held in one scope approves no instance', async () => {
+    authorizer.allows.set('approver|orders:approve', { op: 'under', scopes: [{ type: 'org', id: 'org-7' }] });
+    expect(await authorizer.authorize('user:approver', 'orders:approve', { type: 'orders' }, CTX)).to.equal(false);
+    expect(await authorizer.authorize('user:approver', 'orders:approve', undefined, CTX)).to.equal(false);
+    expect(authorizer.checked.map((c) => c.resource)).to.deep.equal([{ type: 'orders' }, { type: 'orders' }]);
   });
 
   it('denies what the engine denies', async () => {

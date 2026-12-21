@@ -97,11 +97,10 @@ Connection keys are listed in [Connections](../orm/01-connections.md#configurati
 | `db.Connections[].Port` | `number` | `mysql2`: `3306` | | `port` of the pool. |
 | `db.Connections[].User`, `.Password` | `string` | | | Credentials. `Password` is not put on `OrmException` or the `Orm` log. |
 | `db.Connections[].Database` | `string` | | | `database` of the pool; default schema of `schema().tableInfo()`. |
-| `db.Connections[].Pool.Max` | `number` | `10` (then `PoolLimit`) | `>= 1` | `connectionLimit`. |
+| `db.Connections[].Pool.Max` | `number` | `10` | `>= 1` | `connectionLimit`. |
 | `db.Connections[].Pool.Min` | `number` | `0` | `>= 0` | `maxIdle` when above `0`; with `0`, `maxIdle` is `Pool.Max`. Connections are not pre-opened. |
 | `db.Connections[].Pool.IdleTimeout` | `number` | `30000` | ms | `idleTimeout`. |
 | `db.Connections[].Pool.AcquireTimeout` | `number` | `10000` | ms | **Not applied.** The pool queues without limit (`waitForConnections: true`, `queueLimit: 0`). |
-| `db.Connections[].PoolLimit` | `number` | | | Deprecated. `Pool.Max` when `Pool.Max` is absent. |
 | `db.Connections[].Resilience.*` | `IConnectionResilienceOptions` | `30000`, `5`, `200`, `5000` | | Health probe interval and retry policy. |
 | `db.Connections[].Encoding` | `string` | unset: on a utf8mb4 database every new connection takes the database's default collation (`collation_database`, eg. `utf8mb4_0900_ai_ci` on a default MySQL 8); on any other database the session stays `mysql2`'s `utf8mb4_unicode_ci` | a `mysql2` charset or collation name, eg. `utf8mb4`, `UTF8MB4_GENERAL_CI` | `charset` of the pool; with it (or a `charset` in `Options`) the session collation is left as the charset sets it. An unknown name (eg. `utf-8`) makes `connect()` reject with `Unknown charset`. A session collation other than the columns' makes a compare of `CAST(… AS CHAR)` or `Wrapper.Text()` with a column fail with `Illegal mix of collations`. The session follows the database named in `Database`, not a later `USE`, and columns with their own `COLLATE` can still clash. |
 | `db.Connections[].TimeZone` | `string` | `UTC` | `UTC` (`Z`, `+00:00`), `SYSTEM`, an offset `±HH:MM` | Session zone, `mysql2` `timezone`, datetime text and `driver.clock().now()`. See [Dates and time zone](#dates-and-time-zone). Anything else fails the resolve with `OrmException`. |

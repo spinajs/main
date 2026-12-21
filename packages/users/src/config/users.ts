@@ -25,6 +25,7 @@ const usersConfig = {
       UserBanned: { connection: 'rbac-user-empty-queue' },
       UserDeactivated: { connection: 'rbac-user-empty-queue' },
       UserDeleted: { connection: 'rbac-user-empty-queue' },
+      UserRestored: { connection: 'rbac-user-empty-queue' },
       UserLogged: { connection: 'rbac-user-empty-queue' },
       UserUnbanned: { connection: 'rbac-user-empty-queue' },
       UserPasswordChanged: { connection: 'rbac-user-empty-queue' },
@@ -73,6 +74,12 @@ const usersConfig = {
         subject: 'Account deleted',
       },
 
+      restored: {
+        enabled: true,
+        template: './user-restored-email-template.pug',
+        subject: 'Account restored',
+      },
+
       deactivated: {
         enabled: true,
         template: './user-deactivated-email-template.pug',
@@ -89,6 +96,20 @@ const usersConfig = {
         enabled: true,
         template: './user-password-will-expire-soon.pug',
         subject: 'Your password will expire soon',
+      },
+
+      // sent to the old address
+      emailChanged: {
+        enabled: true,
+        template: './user-email-changed-template.pug',
+        subject: 'Your email address was changed',
+      },
+
+      // sent to the current address
+      emailChangeRequested: {
+        enabled: true,
+        template: './user-email-change-requested-template.pug',
+        subject: 'Email change requested',
       },
 
       activated: {
@@ -137,7 +158,8 @@ const usersConfig = {
         },
         'admin.users': {
           assignable: false,
-          grants: ['users:*', 'user.metadata:*'],
+          // user:read and user:update: an actor must hold every right of the account it acts on, and the user role holds both on its own row.
+          grants: ['users:*', 'user:read', 'user:update', 'user.metadata:*'],
         },
         admin: {
           extends: ['admin.users'],

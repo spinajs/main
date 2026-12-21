@@ -1,4 +1,4 @@
-import { AuthzAdminFailure, AuthzDomains, AuthzService, SYSTEM, runWithPrincipal } from '@spinajs/authz';
+import { AuthzDomains, AuthzService, SYSTEM, runWithPrincipal } from '@spinajs/authz';
 import type { AuthzCommand, AuthzCommandResult, Permission, Principal, ResourceRef } from '@spinajs/authz';
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
@@ -37,9 +37,7 @@ export async function assertAllowed(actor: Principal, permission: Permission, re
 /** One AuthzAdmin batch; the first failed command is thrown as AuthzAdminFailure. */
 export async function execute(actor: Principal, commands: readonly AuthzCommand[], reason: string, opts: { readonly dryRun?: boolean } = {}): Promise<readonly AuthzCommandResult[]> {
   if (commands.length === 0) return [];
-  const results = await (await domainService()).admin().execute(actor, commands, { reason, ...(opts.dryRun ? { dryRun: true } : {}) });
-  for (const r of results) if (!r.ok) throw new AuthzAdminFailure(r.error.code, r.error.message, r.error.field);
-  return results;
+  return (await domainService()).admin().executeOrThrow(actor, commands, { reason, ...(opts.dryRun ? { dryRun: true } : {}) });
 }
 
 /** Resolved on every call: a bridge imported after teams registers its own. */

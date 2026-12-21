@@ -5,7 +5,7 @@ export * from './FromBody.js';
 export * from './FromCookie.js';
 export * from './FromDi.js';
 // parseForm is left out: FromFormBase is its only caller.
-export { FromCSV, FromFile, FromForm, FromFormBase, FromFormField, FromJSONFile, FromJsonFile, type FormOptions, type FormOptionsCallback, type ICsvOptions } from './FromForm.js';
+export { FromCSV, FromFile, FromForm, FromFormBase, FromFormField, FromJSONFile, type FormOptions, type FormOptionsCallback, type ICsvOptions } from './FromForm.js';
 export * from './FromHeaderArg.js';
 export * from './FromParams.js';
 export * from './FromQuery.js';

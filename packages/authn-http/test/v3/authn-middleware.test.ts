@@ -206,7 +206,6 @@ describe('AuthnMiddleware, extractors and principal resolvers (A09, A15, A23)', 
   }
 
   before(async () => {
-    DI.setESMModuleSupport();
     restoreHttpErrorMap();
 
     DI.unregister(AuthnMiddlewareConfiguration);

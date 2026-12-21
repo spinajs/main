@@ -142,7 +142,7 @@ export default {
 | --- | --- | --- | --- | --- |
 | Email service | `EmailService`, singleton, resolved by type | `DefaultEmailService` | your subclass | [Replacing or extending `EmailService`](03-email-service.md) |
 | Transport | `EmailSender`, new instance per connection | none | `BlackHoleEmailSender`, `EmailSenderSmtp` | [Transports](02-transports.md) |
-| Config schema | `Bootstrapper` `EmailBootstrapper` (`LogBotstrapper` is a deprecated alias) | registers the schema | none | not meant to be replaced |
+| Config schema | `Bootstrapper` `EmailBootstrapper` | registers the schema | none | not meant to be replaced |
 
 ## Important behaviour
 

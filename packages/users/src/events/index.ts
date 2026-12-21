@@ -3,6 +3,7 @@ export * from './UserActivated.js';
 export * from './UserBanned.js';
 export * from './UserDeactivated.js';
 export * from './UserDeleted.js';
+export * from './UserRestored.js';
 export * from './UserPasswordChanged.js';
 export * from './UserPropertyChanged.js';
 export * from './UserUnbanned.js';

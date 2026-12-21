@@ -138,12 +138,3 @@ export class FsBootstrapper extends Bootstrapper {
     }).asToken(FILE_PROVIDER);
   }
 }
-
-/**
- * @deprecated misspelled, use {@link FsBootstrapper}
- */
-export const FsBootsrapper = FsBootstrapper;
-/**
- * @deprecated misspelled, use {@link FsBootstrapper}
- */
-export type FsBootsrapper = FsBootstrapper;

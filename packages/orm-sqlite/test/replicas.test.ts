@@ -2,7 +2,7 @@ import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { Class, DI, IContainer } from '@spinajs/di';
 import '@spinajs/log';
 import { Connection, ConnectionSessionSettings, ConnectionState, DataException, DefaultReplicaRouter, HasMany, Migration, Model, ModelBase, Orm, OrmDriver, OrmMigration, OrmMigrator, Primary, QueryContext, readYourWrites, Relation, ReplicaRouter, resolveMigrationTool } from '@spinajs/orm';
-import type { IBuilderMiddleware } from '@spinajs/orm';
+import type { IQueryMiddleware } from '@spinajs/orm';
 import { expect } from 'chai';
 import _ from 'lodash';
 import 'mocha';
@@ -114,7 +114,7 @@ async function readName(): Promise<string> {
 }
 
 /** A builder middleware that runs `during` while the relations of the select's rows load. */
-function whileRelationsLoad(during: () => Promise<void>): IBuilderMiddleware<RoutedItem[]> {
+function whileRelationsLoad(during: () => Promise<void>): IQueryMiddleware<RoutedItem[]> {
   return { afterQuery: (rows) => rows, modelCreation: () => null, afterHydration: during };
 }
 
@@ -346,7 +346,7 @@ describe('read replicas on sqlite', function () {
 
   it('reads the primary in a transaction opened while relations load', async () => {
     let inTransaction: string | undefined;
-    const query = RoutedItem.where({ Id: 1 }).middleware(
+    const query = RoutedItem.where({ Id: 1 }).attachMiddleware(
       whileRelationsLoad(async () => {
         inTransaction = await primary.transaction(() => readName());
       }),
@@ -359,7 +359,7 @@ describe('read replicas on sqlite', function () {
   it('reads its own write made while relations load', async () => {
     let afterWrite: string | undefined;
     await readYourWrites(async () => {
-      const query = RoutedItem.where({ Id: 1 }).middleware(
+      const query = RoutedItem.where({ Id: 1 }).attachMiddleware(
         whileRelationsLoad(async () => {
           await writePrimary('written');
           afterWrite = await readName();
@@ -373,7 +373,7 @@ describe('read replicas on sqlite', function () {
 
   it('routes a relation load again once the connection of its owner is unhealthy', async () => {
     // registered before the populate compiles, so it runs before the relation middleware picks its connection
-    const query = RoutedItem.where({ Id: 1 }).middleware(
+    const query = RoutedItem.where({ Id: 1 }).attachMiddleware(
       whileRelationsLoad(() => {
         setReplicaState(ConnectionState.Degraded);
         return Promise.resolve();

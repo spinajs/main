@@ -258,6 +258,7 @@ export interface PasswordMailConfiguration {
   verify?: PasswordMailPurposeConfiguration;
   code?: PasswordMailPurposeConfiguration;
   'account-exists'?: PasswordMailPurposeConfiguration;
+  'email-change'?: PasswordMailPurposeConfiguration;
 }
 
 export interface EmailConnectionOptions {

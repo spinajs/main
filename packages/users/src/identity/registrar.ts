@@ -11,6 +11,7 @@ import { ActionHookFailed, ActionRefused } from '@spinajs/hooks';
 
 import { activate, assertLoginNotReserved, create } from '../actions.js';
 import { UserAlreadyExists, UserCreatedIncomplete } from '../exceptions.js';
+import { userRef } from '../role-assignments.js';
 import { runAsSystem } from '../system.js';
 import { UserIdentityStore } from './identity-store.js';
 import { usersMatchingLogin } from './sql.js';
@@ -54,7 +55,7 @@ export class UserIdentityRegistrar extends IdentityRegistrar {
       }
     }
 
-    const id: IdentityRef = { type: 'user', id: uuid };
+    const id: IdentityRef = userRef(uuid);
     if (cfg<boolean>('users.registration.activate', true) !== false) {
       await this.activated(id);
     }
@@ -67,7 +68,7 @@ export class UserIdentityRegistrar extends IdentityRegistrar {
       const rows = await runAsSystem('registrar', () => usersMatchingLogin(value));
       const typed = value.trim();
       const best = rows.find((u) => u.Email === typed) ?? rows.find((u) => u.Login === typed) ?? rows[0];
-      if (best) return { type: 'user', id: best.Uuid };
+      if (best) return userRef(best.Uuid);
     }
     return null;
   }

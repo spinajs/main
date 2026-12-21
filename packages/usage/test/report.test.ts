@@ -119,6 +119,36 @@ describe('usage report', () => {
     expect((await h.store.read())?.lastSent).to.equal(undefined);
   });
 
+  it('prints the notice in debug mode without recording it, so the first send shows it', async () => {
+    const h = harness();
+    expect(await runUsage(options({ env: { SPINAJS_USAGE_DEBUG: '1' } }), h.deps)).to.equal('printed');
+    expect(h.lines[0]).to.equal(USAGE_NOTICE);
+    const printed = JSON.parse(h.lines[1]) as { properties: { machineId: string } };
+    expect((await h.store.read())?.noticeShown).to.equal(undefined);
+
+    h.lines.length = 0;
+    expect(await runUsage(options(), h.deps)).to.equal('sent');
+    expect(h.lines).to.deep.equal([USAGE_NOTICE]);
+    expect((await h.store.read())?.noticeShown).to.equal(true);
+    const sent = JSON.parse(h.sent[0].body) as { properties: { machineId: string } };
+    expect(sent.properties.machineId).to.equal(printed.properties.machineId);
+  });
+
+  it('prints the notice on every debug run until a run that sends has shown it', async () => {
+    const h = harness();
+    await runUsage(options({ env: { SPINAJS_USAGE_DEBUG: '1' } }), h.deps);
+    await runUsage(options({ env: { SPINAJS_USAGE_DEBUG: '1' } }), h.deps);
+    expect(h.lines.filter((line) => line === USAGE_NOTICE)).to.have.length(2);
+  });
+
+  it('shows the notice on the first send after a debug run made while the key was empty', async () => {
+    const h = harness({ projectKey: '' });
+    expect(await runUsage(options({ env: { SPINAJS_USAGE_DEBUG: '1' } }), h.deps)).to.equal('printed');
+    h.lines.length = 0;
+    expect(await runUsage(options(), { ...h.deps, projectKey: 'phc_test' })).to.equal('sent');
+    expect(h.lines).to.deep.equal([USAGE_NOTICE]);
+  });
+
   it('stays silent while the PostHog key is empty', async () => {
     let gitCalls = 0;
     const h = harness({
@@ -154,12 +184,13 @@ describe('usage report', () => {
     expect(project).to.equal(pathId('salt-a', cwd));
   });
 
-  it('persists a new path salt with the notice on the first run', async () => {
+  it('persists a new path salt on the first debug run, without the notice', async () => {
     const h = harness({ git: () => Promise.resolve(undefined) });
     const cwd = await namelessProject();
     expect(await runUsage(options({ env: { SPINAJS_USAGE_DEBUG: '1' } }), h.deps)).to.equal('printed');
     const state = await h.store.read();
     expect(state?.lastSent).to.equal(undefined);
+    expect(state?.noticeShown).to.equal(undefined);
     expect(state?.pathSalt).to.be.a('string').and.not.equal('');
     expect(state?.pathSalt).not.to.equal(state?.machineId);
     const project = (JSON.parse(h.lines[1]) as { distinct_id: string }).distinct_id;

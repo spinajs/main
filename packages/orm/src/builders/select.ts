@@ -38,6 +38,7 @@ import { ColumnsBuilder } from './columns.js';
 import { GroupByBuilder } from './group-by.js';
 import { JoinBuilder } from './join.js';
 import { WithRecursiveBuilder } from './with-recursive.js';
+import { bindScopes } from './scopes.js';
 import { WhereBuilder } from './where.js';
 import { asExecutionBuild, isExecutionBuild } from '../execution-build.js';
 
@@ -416,6 +417,8 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     // Middlewares are deliberately NOT run for the clone — see the constructor's note.
     // Through the container, like every other select builder: a subclass registered for SelectQueryBuilder survives a clone.
     const builder = this._container.resolve<SelectQueryBuilder<T>>('SelectQueryBuilder', [this._driver, this._model, owner, false, this._execution]);
+
+    bindScopes(builder, this.QueryScopes);
 
     // Table, alias and correlation are restored BEFORE the statements are cloned. Statements
     // rebind to `builder` and several of them read these during their own clone.

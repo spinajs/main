@@ -27,7 +27,6 @@ import './middlewares/ResponseTime.js';
 import './middlewares/RequestId.js';
 import './middlewares/MalformedPath.js';
 import './middlewares/RealIp.js';
-import './middlewares/ReqStorage.js';
 import './middlewares/AccessLog.js';
 import './middlewares/Compression.js';
 import './middlewares/Cors.js';
