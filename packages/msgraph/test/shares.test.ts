@@ -1,5 +1,6 @@
 import { expect } from 'chai';
 import 'mocha';
+import { inspect } from 'node:util';
 
 import { GraphClient, GraphError, encodeSharingUrl } from '../src/index.js';
 import { FakeGraphTokenSource, FakeGraphTransport } from '../src/testing/index.js';
@@ -176,11 +177,21 @@ describe('msgraph: GraphShares refuses or re-checks what would resolve to anothe
     expect((err as GraphError).details).to.deep.eq({ graph_code: 'listSearchIncomplete', graph_status: 500 });
     expect(s.t.requests).to.have.length(52);
 
-    const other = setup();
-    other.t.on('GET', `${BASE}/sites/contoso.sharepoint.com:/sites/Sales`, () => ({ json: { id: SITE_ID } }));
-    other.t.on('GET', LISTS, () => ({ json: { value: [], '@odata.nextLink': `${BASE}/me/messages` } }));
-    expect(await refusal(other.shares.resolve(`${SALES}/Lists/Leads`))).to.eq('InvalidArgument');
-    expect(other.t.requests).to.have.length(3);
+    for (const link of [`${BASE}/me/messages?$skiptoken=secret`, 'secret']) {
+      const other = setup();
+      other.t.on('GET', `${BASE}/sites/contoso.sharepoint.com:/sites/Sales`, () => ({ json: { id: SITE_ID } }));
+      other.t.on('GET', LISTS, () => ({ json: { value: [], '@odata.nextLink': link } }));
+      const refused = await other.shares.resolve(`${SALES}/Lists/Leads`).then(
+        () => null,
+        (e: unknown) => e,
+      );
+      // The user sent no next link, so this is not their mistake (400).
+      expect(refused).to.be.instanceOf(GraphError);
+      expect((refused as GraphError).details).to.deep.eq({ graph_code: 'listSearchLinkRefused', graph_status: 500 });
+      expect((refused as GraphError).cause).to.have.property('name', 'InvalidArgument');
+      expect(inspect(refused)).not.to.contain('secret');
+      expect(other.t.requests).to.have.length(3);
+    }
   });
 
   it('answers a site address that Graph calls a bad request as InvalidArgument, other failures unchanged', async () => {

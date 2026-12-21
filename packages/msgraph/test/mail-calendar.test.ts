@@ -57,6 +57,14 @@ describe('msgraph: mail and calendar', () => {
     expect(tokens.asked).to.deep.eq([['Calendars.ReadBasic']]);
   });
 
+  it('holds top between 1 and 999 and leaves the page size to Graph without it or with 0', async () => {
+    const t = new FakeGraphTransport().on('GET', `${BASE}/me/calendarView`, () => ({ json: { value: [] } }));
+    const cal = new GraphClient({ transport: t, tokens: new FakeGraphTokenSource() }).calendar;
+    const tops = [undefined, 0, 0.5, 1, 2.7, -5, 999, 1000];
+    for (const top of tops) await cal.view(new Date('2026-12-21T00:00:00Z'), new Date('2026-12-22T00:00:00Z'), { top });
+    expect(t.requests.map((r) => new URL(r.url).searchParams.get('$top'))).to.deep.eq([null, null, '1', '1', '2', '1', '999', '999']);
+  });
+
   it('follows a next link of the calendar view only', async () => {
     const t = new FakeGraphTransport().on('GET', `${BASE}/me/calendarView`, () => ({ json: { value: [{ id: 'e9' }] } }));
     const cal = new GraphClient({ transport: t, tokens: new FakeGraphTokenSource() }).calendar;

@@ -37,7 +37,15 @@ export class DelegatedGraphTokenSource extends GraphTokenSource {
     const last = this.last;
     if (last !== null) {
       this.last = null;
-      this.dropping = this.tokens.dropAccessToken(this.identity, this.provider, last);
+      const dropping = this.tokens.dropAccessToken(this.identity, this.provider, last).catch((err: unknown) => {
+        // The next refused request tries again, unless a newer token is being dropped by now.
+        if (this.dropping === dropping) {
+          this.last ??= last;
+          this.dropping = null;
+        }
+        throw err;
+      });
+      this.dropping = dropping;
     }
     // A parallel request refused with the same token waits for the drop that is running: before it is stored,
     // token() would hand the same token out again.

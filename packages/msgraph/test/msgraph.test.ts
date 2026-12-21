@@ -1,7 +1,6 @@
 import { expect } from 'chai';
 import 'mocha';
 import { ProviderAccessToken, ProviderTokens, ProviderTokensRefused } from '@spinajs/authn-oidc';
-import type { IdentityRef } from '@spinajs/authn/contracts';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import type { Class, IContainer } from '@spinajs/di';
@@ -27,7 +26,7 @@ class MsGraphTestConfiguration extends FrameworkConfiguration {
   }
 }
 
-function bind(c: IContainer, base: Class<unknown>, name: string, value: unknown): void {
+function bind<T, K extends keyof T>(c: IContainer, base: Class<T>, name: string, value: Pick<T, K>): void {
   const factory = () => value;
   Object.defineProperty(factory, 'name', { value: name });
   c.register(factory).as(base);
@@ -54,12 +53,13 @@ describe('msgraph: MsGraph from the container', function () {
     const asked: unknown[] = [];
     const t = new FakeGraphTransport().on('GET', 'https://graph.example.test/v1.0/me', () => ({ json: { ok: true } }));
     const c = await child(t);
-    bind(c, ProviderTokens, 'KitTokens', {
-      accessToken: async (identity: IdentityRef, provider: string, scopes: readonly string[], opts: unknown) => {
+    const tokens: Pick<ProviderTokens, 'accessToken'> = {
+      accessToken: async (identity, provider, scopes = [], opts) => {
         asked.push([identity, provider, scopes, opts]);
         return new ProviderAccessToken('user-token', provider, scopes, null, 1);
       },
-    });
+    };
+    bind(c, ProviderTokens, 'KitTokens', tokens);
     const graph = await c.resolve(MsGraph);
     expect(await graph.forPrincipal(USER, { action: 'files.list' }).json({ method: 'GET', path: '/me', scopes: ['User.Read'] })).to.deep.eq({ ok: true });
     expect(asked).to.deep.eq([[{ type: 'user', id: 'alice' }, 'corp', ['User.Read'], { action: 'files.list' }]]);
