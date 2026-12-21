@@ -6,13 +6,13 @@ import { USER_RESERVED_METADATA_PREFIXES, USER_SECURITY_METADATA_KEYS, isReserve
 import { assertNoProtectedMetadata } from '../src/actions.js';
 
 describe('reserved metadata keys', () => {
-  it('reserves exactly the seven prefixes the A12 kit embeds', () => {
-    expect([...USER_RESERVED_METADATA_PREFIXES]).to.have.members(['2fa:', 'user:2fa:', 'user:pwd_reset:', 'user:pwd:', 'user:login:', 'user:ban:', 'user:invite:']);
-    expect(USER_RESERVED_METADATA_PREFIXES).to.have.lengthOf(7);
+  it('reserves exactly the prefixes of account security state', () => {
+    expect([...USER_RESERVED_METADATA_PREFIXES]).to.have.members(['2fa:', 'user:2fa:', 'user:pwd_reset:', 'user:pwd:', 'user:login:', 'user:ban:', 'user:invite:', 'user:email:']);
+    expect(USER_RESERVED_METADATA_PREFIXES).to.have.lengthOf(8);
     expect(Object.isFrozen(USER_RESERVED_METADATA_PREFIXES)).to.eq(true);
   });
 
-  const samples = ['2fa:token', '2fa:enabled', '2fa:otp', 'user:2fa:token', 'user:pwd_reset:token', 'user:pwd_reset:start_date', 'user:pwd:reset', 'user:login:attempts', 'user:login:locked_until', 'user:ban:is_banned', 'user:ban:reason', 'user:invite:pending'];
+  const samples = ['2fa:token', '2fa:enabled', '2fa:otp', 'user:2fa:token', 'user:pwd_reset:token', 'user:pwd_reset:start_date', 'user:pwd:reset', 'user:login:attempts', 'user:login:locked_until', 'user:ban:is_banned', 'user:ban:reason', 'user:invite:pending', 'user:email:pending'];
 
   for (const key of samples) {
     it(`reserves ${key}`, () => {

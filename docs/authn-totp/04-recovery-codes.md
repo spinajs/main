@@ -57,6 +57,7 @@ Over HTTP, `POST user/mfa/recovery-codes` with `{ reauthPassword? }` calls it.
 - `verify` refuses a recovery code, and `verifyRecovery` refuses a TOTP code.
 - `TotpService.disable` accepts a recovery code in place of a TOTP code; that use spends it.
 - `MemoryMfaSecretStore` and `DbMfaSecretStore` refuse a set with an empty or repeated code with `InvalidArgument`.
+- The step makes, shows and normalises codes with the functions of `@spinajs/authn-orm/recovery-codes`, the same ones the WebAuthn step uses; see [Recovery code format](../authn-orm/05-mfa-store.md#recovery-code-format).
 
 ## Best practices
 

@@ -42,13 +42,13 @@ Any one of these switches it off:
 | `system: { usage: { enabled: false } }` in the app config | app |
 | `"disabled": true` in `usage.json` (see below) | machine |
 
-It is also off when a CI variable is set (`CI`, `GITHUB_ACTIONS`, `GITLAB_CI`, `BUILDKITE`, `CIRCLECI`, `TRAVIS`, `JENKINS_URL`, `TF_BUILD`, `BITBUCKET_BUILD_NUMBER`, `TEAMCITY_VERSION`), when `APP_ENV` is `test`, or `NODE_ENV` is `test` and `APP_ENV` is unset, and inside a test runner that defines global `describe` and `it` (mocha, jest, vitest with `globals: true`).
+It is also off when a CI variable is set (`CI`, `GITHUB_ACTIONS`, `GITLAB_CI`, `BUILDKITE`, `CIRCLECI`, `TRAVIS`, `JENKINS_URL`, `TF_BUILD`, `BITBUCKET_BUILD_NUMBER`, `TEAMCITY_VERSION`), when the app environment is `test` (`--env test`, `APP_ENV=test`, or `NODE_ENV=test` with neither of the others set), and inside a test runner that defines global `describe` and `it` (mocha, jest, vitest with `globals: true`).
 
 `usage.json` lives in `%APPDATA%\spinajs` on Windows and in `$XDG_CONFIG_HOME/spinajs` or `~/.config/spinajs` elsewhere. It holds the machine id, the salt for the working-directory fallback, whether the notice was shown, and when each project last sent. If `usage.json` exists but cannot be parsed, nothing is sent and the file is left alone.
 
 ## Seeing what would be sent
 
-`SPINAJS_USAGE_DEBUG=1` prints the event to stderr instead of sending it.
+`SPINAJS_USAGE_DEBUG=1` prints the event to stderr instead of sending it. Until a run that can send has shown the notice, a debug run prints the notice too, but does not record it: the first real send still shows it. Debug runs ignore the 24-hour limit, so every start prints the event, and they never update `lastSent`.
 
 ## Behaviour
 

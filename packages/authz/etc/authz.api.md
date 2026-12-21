@@ -168,6 +168,8 @@ export interface AuthzAdminOptions {
 export declare abstract class AuthzAdmin {
     /** All commands in one transaction; the first failure rolls back the batch and is reported with its index. */
     abstract execute(actor: Principal, commands: readonly AuthzCommand[], opts?: AuthzAdminOptions): Promise<readonly AuthzCommandResult[]>;
+    /** `execute`, throwing the first failed command as {@link AuthzAdminFailure} instead of returning it. */
+    executeOrThrow(actor: Principal, commands: readonly AuthzCommand[], opts?: AuthzAdminOptions): Promise<readonly AuthzCommandResult[]>;
     abstract assign(actor: Principal, a: AuthzCommandFields<"assignment.grant">, opts?: AuthzAdminOptions): Promise<AuthzCommandRow<"assignment.grant">>;
     abstract revoke(actor: Principal, id: string, opts?: AuthzAdminOptions): Promise<void>;
     abstract createLink(actor: Principal, l: AuthzCommandFields<"link.create">, opts?: AuthzAdminOptions): Promise<{

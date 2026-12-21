@@ -5,7 +5,8 @@ import { AuthzConfigError, ChangeLog, changeLog, runWithPrincipal } from '@spina
 import type { ChangeEntry, Principal } from '@spinajs/authz';
 import { DI } from '@spinajs/di';
 import { MIGRATION_DESCRIPTION_SYMBOL } from '@spinajs/orm';
-import type { OrmDriver } from '@spinajs/orm';
+import type { ISupportedFeature, OrmDriver } from '@spinajs/orm';
+import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 import { AuthzChangeLog_2026_11_04_00_00_00, CHANGE_LOG_TABLE, ChangeLogRecord, DbChangeLog, POLICY_VERSION_TABLE, changeLogPrecisionMs } from '../../src/index.js';
@@ -58,6 +59,21 @@ describe('DbChangeLog', function () {
     log.track('assignment');
     expect(log.covers('assignment')).to.equal(true);
     expect(log.covers('tuple')).to.equal(false);
+  });
+
+  it('changeLogPrecisionMs asks the driver, not its name', () => {
+    class OwnDriver extends SqliteOrmDriver {
+      constructor(private readonly millisecondDateTimes?: boolean) {
+        super({ Driver: 'orm-driver-own', Name: 'own' });
+      }
+
+      public supportedFeatures(): ISupportedFeature {
+        return { ...super.supportedFeatures(), millisecondDateTimes: this.millisecondDateTimes };
+      }
+    }
+
+    expect(changeLogPrecisionMs(new OwnDriver(true))).to.eq(1);
+    expect(changeLogPrecisionMs(new OwnDriver())).to.eq(1000);
   });
 
   for (const dialect of ['sqlite', 'postgres'] as const satisfies readonly Dialect[]) {

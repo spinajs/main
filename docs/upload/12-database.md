@@ -9,6 +9,7 @@ The upload keeps its state in three tables on the connection alias `upload`: ses
 3. Run it like any migration with `npx spinajs migrate-up`, a command that comes from `@spinajs/orm-cli`, which you install. The app and the sweep command refuse to boot until it is applied.
 4. `UploadSession`, `UploadPart` and `UploadBlob` are `@Connection('upload')` models. Importing the package registers them, so with `db.StrictTableCheck` on (the default) the tables must exist on that connection.
 5. State changes never go through a model save. `UploadStore` runs one conditional `UPDATE` per transition whose `WHERE` is the transition rule; the matched-row count says whether it applied.
+6. Every statement of `UploadStore` is built from the model of its table (`UploadSession.update(...)`, `UploadPart.insert(...)`, `UploadBlob.destroy()`), so write observers, bulk hooks and a history registered on these models see each write.
 
 ## Configuration
 

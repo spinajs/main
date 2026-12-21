@@ -2,7 +2,7 @@ import { DI } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { Templates } from '@spinajs/templates';
 import { PdfRenderer } from '@spinajs/templates-pdf';
-import { fsService, FsBootsrapper, getFs } from '@spinajs/fs';
+import { fsService, FsBootstrapper, getFs } from '@spinajs/fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { unlink } from 'fs/promises';
@@ -38,7 +38,7 @@ async function bootstrap(config?: unknown): Promise<void> {
   await DI.resolve(Configuration);
 
   // register the `__file_provider__` factory, then build the configured providers
-  const fsBootstrapper = await DI.resolve(FsBootsrapper);
+  const fsBootstrapper = await DI.resolve(FsBootstrapper);
   fsBootstrapper.bootstrap();
   await DI.resolve(fsService);
 }

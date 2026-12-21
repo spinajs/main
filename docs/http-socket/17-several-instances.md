@@ -33,7 +33,7 @@ export default {
     socket: {
       adapter: createAdapter(pub, sub),
       transports: ['websocket'],
-      idempotency: { service: 'KvIdempotencyStore', ttlMs: 600_000, maxEntries: 100_000 },
+      idempotency: { service: 'OrmIdempotencyStore', ttlMs: 600_000 },
     },
   },
   authz: { bus: { service: 'QueueChangeBus' } },
