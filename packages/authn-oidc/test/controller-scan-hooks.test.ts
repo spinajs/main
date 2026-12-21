@@ -24,10 +24,10 @@ function controllerFiles(dir: string): string[] {
  * entry. Every other suite shares one process with files that import `src/index.ts`, so the scan alone is checked in
  * a process of its own.
  */
-describe('@spinajs/authn-oidc: the controller scan registers the OIDC logout extension and bootstrapper', function () {
+describe('@spinajs/authn-oidc: the controller scan registers the OIDC logout extension, bootstrapper and provider token hook', function () {
   this.timeout(120000);
 
-  it('registers the OIDC logout extension and bootstrapper when only the scanned controller files are imported', async () => {
+  it('registers the OIDC logout extension, bootstrapper and provider token hook when only the scanned controller files are imported', async () => {
     const script = [
       `for (const f of ${JSON.stringify([...SCANNED_DIRS.flatMap(controllerFiles)])}) await import(f);`,
       `const { DI } = await import('@spinajs/di');`,
@@ -36,6 +36,8 @@ describe('@spinajs/authn-oidc: the controller scan registers the OIDC logout ext
       `found['Bootstrapper'] = (DI.RootContainer.getRegisteredTypes(Bootstrapper) ?? []).map((t) => t.name);`,
       `const { AuthnLogoutExtension } = await import('@spinajs/authn-http');`,
       `found['AuthnLogoutExtension'] = (DI.RootContainer.getRegisteredTypes(AuthnLogoutExtension) ?? []).map((t) => t.name);`,
+      `const { ActionHook } = await import('@spinajs/hooks');`,
+      `found['ActionHook'] = (DI.RootContainer.getRegisteredTypes(ActionHook) ?? []).map((t) => t.name);`,
       `console.log(JSON.stringify(found));`,
       `process.exit(0);`,
     ].join('\n');
@@ -49,5 +51,6 @@ describe('@spinajs/authn-oidc: the controller scan registers the OIDC logout ext
 
     expect(found.Bootstrapper).to.include('OidcBootstrapper');
     expect(found.AuthnLogoutExtension).to.include('OidcLogoutExtension');
+    expect(found.ActionHook).to.include('ProviderTokenLoginHook');
   });
 });

@@ -1,13 +1,14 @@
-import { Autoinject, AsyncService, DI, PerChildInstance } from '@spinajs/di';
+import { Autoinject, AsyncService, Container, DI, PerChildInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Config, Configuration } from '@spinajs/configuration';
 import '@spinajs/authn/register-schema';
 import '@spinajs/authn-http/register-schema';
-import { AuthenticationStrategy, IdentityLinkStore, IdentityStore, NonceStore } from '@spinajs/authn/contracts';
+import { AuthnAudit } from '@spinajs/authn';
+import { AuthenticationStrategy, IdentityLinkStore, IdentityStore, NonceStore, ProviderTokenStore } from '@spinajs/authn/contracts';
 import { Log, Logger } from '@spinajs/log';
 import { appEnvOf } from '@spinajs/authn-session';
 import { publicOriginOf } from '@spinajs/authn-http';
-import { InvalidArgument } from '@spinajs/exceptions';
+import { InvalidArgument, InvalidOption } from '@spinajs/exceptions';
 
 import { buildOidcOptions } from './options/options.js';
 import type { ConfiguredOidc, OidcOptions } from './options/options.js';
@@ -16,6 +17,7 @@ import { OidcProvider } from './provider.js';
 import { OidcStrategy } from './strategy.js';
 import { isRelaxedEnv } from './support.js';
 import { OidcIssuerTenants } from './tenants.js';
+import { ProviderTokenKeeper } from './tokens/keeper.js';
 
 /**
  * The configured providers (`authn.oidc`) of a container's Configuration, read and checked at boot, each with its
@@ -54,9 +56,14 @@ export class OidcProviders extends AsyncService {
   @Config('authn.http.publicOrigin')
   protected PublicOrigin: string | null | undefined;
 
+  @Autoinject(Container)
+  protected Container: IContainer;
+
   public options!: OidcOptions;
   public env: string | undefined;
   public linking = { jit: false, byVerifiedEmail: false };
+  /** Set at boot when a provider has an `access` block. */
+  public tokenKeeper: ProviderTokenKeeper | null = null;
   protected readonly byName = new Map<string, OidcStrategy>();
 
   public async resolve(): Promise<void> {
@@ -68,15 +75,31 @@ export class OidcProviders extends AsyncService {
       linking: this.linking,
       log: { warn: (...args: unknown[]) => this.Log?.warn(...(args as Parameters<Log['warn']>)) },
     });
+    this.tokenKeeper = await this.buildTokenKeeper();
     if (this.options.providers.size > 0) {
       const identities = this.Identities ?? null;
       const relaxed = isRelaxedEnv(this.env);
       for (const [name, options] of this.options.providers) {
-        this.byName.set(name, new OidcStrategy({ provider: new OidcProvider(options, this.Http, this.Nonces, relaxed), links: this.Links, identities, linking: this.linking, tenants: this.Tenants }));
+        this.byName.set(name, new OidcStrategy({ provider: new OidcProvider(options, this.Http, this.Nonces, relaxed), links: this.Links, identities, linking: this.linking, tenants: this.Tenants, tokens: this.tokenKeeper }));
       }
     }
     this.warnRequestOrigins();
     await super.resolve();
+  }
+
+  /** Null without a provider that has `access`; boot fails when one has it and no ProviderTokenStore is registered. */
+  protected async buildTokenKeeper(): Promise<ProviderTokenKeeper | null> {
+    const withAccess = [...this.options.providers.values()].filter((o) => o.access !== null);
+    if (withAccess.length === 0) return null;
+    if (!this.Container.hasRegistered(ProviderTokenStore)) {
+      throw new InvalidOption(`authn-oidc: authn.oidc.providers.${withAccess[0].name}.access needs a ProviderTokenStore (register @spinajs/authn-orm's DbProviderTokenStore)`);
+    }
+    return new ProviderTokenKeeper({
+      store: await this.Container.resolve(ProviderTokenStore),
+      identities: this.Identities ?? (await this.Container.resolve(IdentityStore)),
+      audit: await this.Container.resolve(AuthnAudit),
+      log: { warn: (...args: unknown[]) => this.Log?.warn(...(args as Parameters<Log['warn']>)) },
+    });
   }
 
   /**
@@ -96,6 +119,11 @@ export class OidcProviders extends AsyncService {
 
   public strategies(): ReadonlyMap<string, OidcStrategy> {
     return this.byName;
+  }
+
+  /** Each provider by its `authn.oidc.providers` key. */
+  public providerMap(): ReadonlyMap<string, OidcProvider> {
+    return new Map([...this.byName].map(([name, s]) => [name, s.provider]));
   }
 
   /** The strategy of a provider name; throws for an unknown one. */
