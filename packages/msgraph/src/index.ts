@@ -4,4 +4,8 @@ export * from './scopes.js';
 export * from './schemas/msgraph.configuration.js';
 export * from './token-source.js';
 export * from './client.js';
+export * from './ids.js';
+export { drivePath } from './paths.js';
+export type { DriveRef } from './paths.js';
+export * from './features/files.js';
 export * from './msgraph.js';
