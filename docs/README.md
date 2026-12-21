@@ -94,7 +94,7 @@ One folder per package under `docs/`. Each package page lists its features and l
 | [`configuration-db-source`](configuration-db-source/README.md) | Database-stored configuration | Driver |
 | [`configuration-http`](configuration-http/README.md) | HTTP API of the database-stored configuration | Integration |
 | [`@spinajs/fs`](fs/README.md) | File system abstraction | Core |
-| [`fs-s3`](fs-s3/README.md), [`fs-ftp`](fs-ftp/README.md), [`fs-onedrive`](fs-onedrive/README.md) | File system providers | Driver |
+| [`fs-s3`](fs-s3/README.md), [`fs-ftp`](fs-ftp/README.md), [`fs-onedrive`](fs-onedrive/README.md), [`fs-onedrive-user`](fs-onedrive-user/README.md) | File system providers | Driver |
 | [`configuration-fs-protocol`](configuration-fs-protocol/README.md), [`configuration-aws-secretmanager-protocol`](configuration-aws-secretmanager-protocol/README.md) | Configuration value protocols | Driver |
 
 ## Authentication and authorization

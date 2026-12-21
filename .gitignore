@@ -169,6 +169,7 @@ graphify-out/
 !/docs/fs/
 !/docs/fs-ftp/
 !/docs/fs-onedrive/
+!/docs/fs-onedrive-user/
 !/docs/fs-s3/
 !/docs/hooks/
 !/docs/http/

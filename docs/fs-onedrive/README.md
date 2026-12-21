@@ -60,6 +60,7 @@ export async function archiveContract(name: string, content: Buffer): Promise<Bu
 
 ## Related packages
 
+- [`@spinajs/fs-onedrive-user`](../fs-onedrive-user/README.md): the same file operations on the OneDrive of the signed-in user.
 - [`@spinajs/fs`](../fs/README.md): the `fs` base class, `fsService` that creates providers from `fs.providers`, `getFs()`, `@FileSystem()` and `FsMiddleware`.
 - [`@spinajs/fs-s3`](../fs-s3/README.md): the Amazon S3 provider behind the same `fs` API.
 - `@spinajs/exceptions`: `IOFail`, thrown when a Graph call fails, `ResourceDuplicated`, thrown when an exclusive write finds the file, and `MethodNotImplemented`, thrown by the operations OneDrive cannot offer.
