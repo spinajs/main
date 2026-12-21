@@ -305,7 +305,7 @@ function registeredConfigFiles(manifest: Manifest, { package: name, dir }: Packa
     throw new InvalidOperation(`Package ${name} registered its config dir ${dir}, but the manifest, which system.manifest.mode 'require' reads alone, does not list the package: ${name} needs a manifest fragment ( spinajs.manifest in its package.json ), then rebuild the manifest ( spinajs build )`);
   }
   const listed = pkg?.configFiles;
-  const files = (listed ?? builtConfigFiles(dir, pattern))
+  const files = (listed ?? builtConfigFiles(dir, pattern, pkg ? undefined : 'which the manifest does not list'))
     .filter((file) => file.startsWith('config/') && matchesInAnyDir(file.slice('config/'.length), pattern))
     .sort((a, b) => a.localeCompare(b, 'en'))
     .map((file) => join(dir, file.slice('config/'.length)))
@@ -320,6 +320,6 @@ function liesInside(dir: string, file: string): boolean {
 }
 
 // A fragment older than `configFiles`: its one config dir is globbed, as without a manifest.
-function builtConfigFiles(configDir: string, pattern: string): string[] {
-  return lazyGlob(`list ${configDir}, whose package fragment has no configFiles (rebuild the package)`).sync(`**/${pattern}`, { cwd: configDir }).map((f) => `config/${relative(configDir, join(configDir, f)).split(sep).join('/')}`);
+function builtConfigFiles(configDir: string, pattern: string, why = 'whose package fragment has no configFiles (rebuild the package)'): string[] {
+  return lazyGlob(`list ${configDir}, ${why}`).sync(`**/${pattern}`, { cwd: configDir }).map((f) => `config/${relative(configDir, join(configDir, f)).split(sep).join('/')}`);
 }

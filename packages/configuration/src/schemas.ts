@@ -15,7 +15,7 @@ function registerOnce(schema: IConfigurationSchema, container: IContainer): ICon
 }
 
 /** The resolved Configuration of the nearest container in the lineage of `container` that registers one. */
-export function resolvedConfigurationOf(container: IContainer): FrameworkConfiguration | undefined {
+function resolvedConfigurationOf(container: IContainer): FrameworkConfiguration | undefined {
   let owner: IContainer | undefined = container;
   while (owner && !owner.Registry.ownsRegistration(Configuration)) owner = owner.Parent;
   if (!owner) return undefined;

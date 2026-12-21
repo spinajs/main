@@ -17,8 +17,7 @@ import { FrameworkConfiguration } from '../src/configuration.js';
 import { ManifestConfigurationSource } from '../src/manifest-source.js';
 import { bootedManifestOf, effectiveManifestOf, manifestOf, manifestSettingsOf, registerManifestSettings } from '../src/manifest-runtime.js';
 import { InvalidOperation } from '@spinajs/exceptions';
-import type { PackageConfigDir } from '../src/package-config-dirs.js';
-import { registerPackageConfigDir } from '../src/register-package-config-dir.js';
+import { registerPackageConfigDir, type PackageConfigDir } from '../src/package-config-dirs.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -452,6 +451,23 @@ describe('ManifestConfigurationSource', () => {
       expect(config.get('listed.loaded')).to.equal(true);
       expect(config.get('listed.unlisted'), 'a file the manifest does not list').to.equal(undefined);
       expect(packageDirGlobs()).to.have.length(0);
+    });
+
+    it('registered dirs merge after the @spinajs packages of the manifest, in registration order', async () => {
+      const nested = join(ws, 'app', 'node_modules', '@spinajs', 'base');
+      write(join(nested, 'package.json'), { name: '@spinajs/base', version: '0.0.0', type: 'module' });
+      write(join(nested, 'lib', 'config', 'base.js'), "export default { order: { list: ['spinajs'] } };");
+      const manifestFile = join(ws, 'app', 'app.manifest.json');
+      const manifest = JSON.parse(readFileSync(manifestFile, 'utf8')) as Manifest;
+      manifest.packages.push({ name: '@spinajs/base', version: '0.0.0', entry: 'lib/index.js', fragment: 'lib/manifest.fragment.json', outDir: 'lib', configFiles: ['config/base.js'] });
+      manifest.hash = hashManifest(manifest);
+      write(manifestFile, manifest);
+      const globbed = { package: '@acme/globbed', dir: vendorConfigDir('globbed', { 'globbed.js': "export default { order: { list: ['globbed'] } };" }) };
+      const listed = { package: '@acme/listed', dir: vendorConfigDir('listed', { 'listed.js': "export default { order: { list: ['listed'] } };" }) };
+
+      const { config } = await start({ SPINAJS_MANIFEST_MODE: 'prefer', APP_ENV: 'test' }, true, [globbed, listed]);
+
+      expect(config.get('order.list')).to.deep.equal(['spinajs', 'globbed', 'listed']);
     });
 
     it('prefer mode globs the dir of a registered package the manifest does not list', async () => {
