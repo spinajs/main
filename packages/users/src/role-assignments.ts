@@ -1,6 +1,6 @@
 import { AuthzAdminFailure, AuthzConfigError, AuthzService, GLOBAL, SYSTEM } from '@spinajs/authz';
 import type { AuthzAdmin, AuthzCommand, Principal, PrincipalRef } from '@spinajs/authz';
-import { AssignmentStore, AUTHZ_ASSIGNMENT_TABLE } from '@spinajs/authz-rbac';
+import { AssignmentStore, assignmentHoldersQuery } from '@spinajs/authz-rbac';
 import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import type { ISelectQueryBuilder, OrmDriver } from '@spinajs/orm';
@@ -89,15 +89,7 @@ export async function globalRolesOf(uuid: string): Promise<string[]> {
  * assignment table on `driver`, so assignments kept on another connection are missed; `getUsersByRole()` asks the store.
  */
 export function globalRoleHoldersQuery(driver: OrmDriver, roles: readonly string[]): ISelectQueryBuilder<unknown> {
-  return driver
-    .select<unknown>()
-    .from(AUTHZ_ASSIGNMENT_TABLE)
-    .columns(['subject_id'])
-    .where({ subject_type: 'user', subject_role: '', scope_type: GLOBAL.type, scope_id: '' })
-    .whereIn('role', [...roles])
-    .where(function () {
-      this.whereNull('expires_at').orWhere('expires_at', '>', new Date());
-    });
+  return assignmentHoldersQuery(driver, { subjectType: 'user', roles, scope: GLOBAL, at: new Date() });
 }
 
 /** Uuids of the users that hold any of `roles` at GLOBAL now; subject sets are not expanded. */
