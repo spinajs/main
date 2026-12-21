@@ -27,7 +27,7 @@ Every action that takes `identifier` accepts a numeric id, a UUID, an email, a l
 
 ### The other actions
 
-Each of these runs its own checks, then its [action hook](04-action-hooks.md) (`users.activate`, `users.deactivate`, `users.ban`, `users.unban`, `users.delete`, `users.restore`, `users.password.expire`, `users.update`), then the steps below. A refusal throws `ActionRefused` before any step.
+Each of these runs its own checks, then its [action hook](04-action-hooks.md) (`users.activate`, `users.deactivate`, `users.ban`, `users.unban`, `users.delete`, `users.restore`, `users.password.expire`, `users.update`, `users.email.change`), then the steps below. A refusal throws `ActionRefused` before any step.
 
 | Action | Steps | Event, mail |
 | --- | --- | --- |

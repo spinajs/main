@@ -11,7 +11,6 @@ import '../../src/controllers/Telemetry.js';
 const registered = (DI.getRegisteredTypes(AuthzContributor) ?? []) as Array<{ name: string }>;
 
 const result = {
-  tokenPolicy: DI.checkType(BasePolicy, 'TelemetryTokenPolicy'),
   publicPolicy: DI.checkType(BasePolicy, 'PublicPolicy'),
   contributor: registered.some((t) => t.name === 'TelemetryAccessContributor'),
   control: DI.checkType(BasePolicy, 'NoSuchPolicyExists'),

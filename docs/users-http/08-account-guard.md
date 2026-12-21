@@ -108,7 +108,7 @@ authz: {
 | `UserPrincipalFactory` | `@spinajs/users`; `@Autoinject` into `AccountStanding` | users' | | Builds the principals the rules check. |
 | `AssignmentStore`, `RoleStore` | authz-rbac stores; resolved per call | authz-rbac's | | Where holders and role names come from. |
 
-`AccountDisableHook` decides deactivate, ban and delete, not `AccountGuard`. `AccountGuard` declares `assertCanDisable?: never`, so a TypeScript subclass that overrides it fails to compile instead of never being called.
+`AccountDisableHook` decides deactivate, ban and delete, not `AccountGuard`.
 
 Methods of `AccountStanding`:
 
@@ -213,10 +213,9 @@ The routes answer this refusal with `403 { error: 'action_refused', code: 'servi
 ## Patterns and antipatterns
 
 ```ts
-// Don't: override assertCanDisable. AccountDisableHook decides deactivate, ban and delete.
+// Don't: a disable rule on the guard. Nothing calls it; AccountDisableHook decides deactivate, ban and delete.
 @Injectable(AccountGuard)
 export class MyGuard extends DefaultAccountGuard {
-  // A compile error: AccountGuard declares assertCanDisable?: never
   async assertCanDisable() {}
 }
 

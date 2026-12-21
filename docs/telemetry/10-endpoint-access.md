@@ -80,18 +80,7 @@ The skip is decided once, when the route registers. `@spinajs/authz-http` export
 | Slot guard | `TelemetryAccessPolicy`, `@NewInstance()` `SyncService`; resolved by http per route with the endpoint name; attached by `@TelemetryAccess(endpoint)` | `TelemetryAccessPolicy` | none | Use `@TelemetryAccess()` on your own routes; change behaviour per endpoint through the slot, not by subclassing. See [Custom access policies](11-custom-access-policies.md) |
 | Permission contributor | `AuthzContributor` list, `@Singleton()` in root, registered by `@Injectable(AuthzContributor)` | `TelemetryAccessContributor` | none | Covers every `'AccessPolicy'` slot, yours included; nothing to add for new slots |
 | Public policy | `BasePolicy` list, registered by `@Injectable(BasePolicy)`; resolved by name `'PublicPolicy'` | `PublicPolicy` | any `BasePolicy` | Name another policy in the slot |
-| Token policy (deprecated) | `BasePolicy` list; name `'TelemetryTokenPolicy'` | `TelemetryTokenPolicy` | `'AccessPolicy'` and the [scrape token](12-scrape-token.md) | Migrate to `'AccessPolicy'` |
 | Named policy | `BasePolicy` list; resolved by class name from the slot | `PublicPolicy` for the probes | your `BasePolicy` | `@Injectable(BasePolicy)` on your class and its name in the slot; see [Custom access policies](11-custom-access-policies.md) |
-
-### Deprecated `TelemetryTokenPolicy`
-
-Naming `'TelemetryTokenPolicy'` in a slot compares the presented token with `telemetry.auth.token` itself, without authz:
-
-- it reads `x-metrics-token`, else the credentials of `Authorization: Bearer <token>`; each only when the client sent it once and at most 4096 characters long (`strictHeader`), else it counts as absent;
-- it compares SHA-256 digests with `timingSafeEqual`;
-- a missing token and a wrong token both answer 403 (`access token is not set`, `invalid access token`), not 401;
-- an empty configured token refuses every request;
-- the development skip is checked per request, under the same three conditions.
 
 ## Important behaviour
 

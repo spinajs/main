@@ -9,12 +9,12 @@ A command declared `idempotent` runs once per idempotency key, however often the
 1. A request without `idempotencyKey` continues; with `after` but no key it answers `invalid_argument`.
 2. A key on a command that is not `idempotent` answers `failed_precondition`: the client would believe it is deduplicated.
    A key held with another command name or payload answers `failed_precondition` too, `details.reason: 'idempotency_key_reuse'`.
-3. `SocketIdempotency.begin()` claims the scoped key in the store (see [Idempotency storage](04-command-pipeline.md#idempotency-storage)): `idempotencyKey({ namespace: 'socket', principal: JSON.stringify([principalKey, clientId]), parts }, key)`, or `principalKey:clientId:key[:part...]` (each part URI-encoded) on a store of the deprecated contract. `parts` are what every registered `IdempotencyScopePart` of `@spinajs/http` reads from the connection's context, sorted; `@spinajs/tenancy-http` registers the tenant, so one principal's key in two tenants is two keys. A connection with no part keeps the key it had before parts existed:
+3. `SocketIdempotency.begin()` claims the scoped key in the store (see [Idempotency storage](04-command-pipeline.md#idempotency-storage)): `idempotencyKey({ namespace: 'socket', principal: JSON.stringify([principalKey, clientId]), parts }, key)`. `parts` are what every registered `IdempotencyScopePart` of `@spinajs/http` reads from the connection's context, sorted; `@spinajs/tenancy-http` registers the tenant, so one principal's key in two tenants is two keys. A connection with no part keeps the key it had before parts existed:
    - free: the command runs under the claim;
    - completed: the stored reply is answered (a stored error is thrown again, with its `errorId`);
    - running on this instance: the call waits for that run's reply, or claims again if that run released the key;
-   - running elsewhere: `unavailable` with `retryAfterMs` set to the rest of the claim's lease (`1000` on a store of the deprecated contract below, which has no lease).
-   On a claim the stage sets `ctx.drainGrace`, so the shutdown drain gives the handler its grace, adds the claim as an outcome recorder (`ctx.addOutcomeRecorder`), and puts the scoped key on the call store as `IdempotencyKey` (the hash above, never the client's key; unset on a store of the deprecated contract, whose key holds the client's text). It is there for the audit trail, as http's `req.storage.IdempotencyKey` is. The hash is not salted: whoever reads it and knows the principal and `clientId` can confirm a guessed key, so clients send random keys (a UUID) rather than guessable ones. A replay or a join does none of this.
+   - running elsewhere: `unavailable` with `retryAfterMs` set to the rest of the claim's lease.
+   On a claim the stage sets `ctx.drainGrace`, so the shutdown drain gives the handler its grace, adds the claim as an outcome recorder (`ctx.addOutcomeRecorder`), and puts the scoped key on the call store as `IdempotencyKey` (the hash above, never the client's key). It is there for the audit trail, as http's `req.storage.IdempotencyKey` is. The hash is not salted: whoever reads it and knows the principal and `clientId` can confirm a guessed key, so clients send random keys (a UUID) rather than guessable ones. A replay or a join does none of this.
 4. When the handler settles, the claim records the outcome once. Inside an `ordered` queue place the ordering stage records it, through `ctx.recordOutcome`; otherwise the idempotency stage does:
    - a result is stored in its wire (JSON) form, and the reply is that form, so a live reply and every replay are the same payload;
    - a non-retryable error is stored;
@@ -61,7 +61,7 @@ sequenceDiagram
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `http.socket.idempotency.service` | string \| null | `'MemoryIdempotencyStore'` | name of a class registered under `IdempotencyStore` of `@spinajs/idempotency` or of this package; `null` | The store; this whole object is its first constructor argument. `null`: the store of `IdempotencyService` (`idempotency.store`) |
+| `http.socket.idempotency.service` | string \| null | `'MemoryIdempotencyStore'` | name of a class registered under `IdempotencyStore` of `@spinajs/idempotency`; `null` | The store; this whole object is its first constructor argument. `null`: the store of `IdempotencyService` (`idempotency.store`) |
 | `http.socket.idempotency.ttlMs` | number | `600000` | (0, 2^31-1] | How long a completed key replays its reply |
 | `http.socket.idempotency.maxEntries` | integer | `100000` | above 0 | `MemoryIdempotencyStore`: completed keys kept; expired ones go first, then the oldest |
 | `http.socket.idempotency.lease` | duration string or ms | not set: `idempotency.lease` (`30s`) | above 0 | Lease of a running claim, renewed while the handler runs |
@@ -70,7 +70,7 @@ sequenceDiagram
 ```ts
 http: {
   socket: {
-    idempotency: { service: 'KvIdempotencyStore', ttlMs: 15 * 60_000, maxEntries: 100_000 },
+    idempotency: { service: 'OrmIdempotencyStore', ttlMs: 15 * 60_000 },
     ordering: { abortGraceMs: 10_000 },
   },
 },
@@ -82,96 +82,16 @@ A bad `idempotency` value makes `SocketServer.resolve()` throw `RangeError`.
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `IdempotencyStore` | `IdempotencyStore`; one class picked by name from `http.socket.idempotency.service` (`@AutoinjectService`) and built with that config object; singleton | `MemoryIdempotencyStore` (process memory, LRU over completed keys) | A shared store of your own (Redis, ORM) | Extend `IdempotencyStore`, `@Injectable(IdempotencyStore)`, set `http.socket.idempotency.service` to the class name |
-| `MemoryIdempotencyStore` | registered under `IdempotencyStore` | `MemoryIdempotencyStore` | Your subclass | Override `claim()`, `complete()`, `release()`, `get()` and call `super`; register under `IdempotencyStore` with its own class name and select it in config |
+| `IdempotencyStore` | `IdempotencyStore` of `@spinajs/idempotency`; one class picked by name from `http.socket.idempotency.service` and built with that config object; singleton | `MemoryIdempotencyStore` (process memory, LRU over completed keys) | `OrmIdempotencyStore`, a shared store of your own (Redis) | Extend `IdempotencyStore` of `@spinajs/idempotency`, `@Injectable(IdempotencyStore)`, set `http.socket.idempotency.service` to the class name |
+| `MemoryIdempotencyStore` | `@spinajs/idempotency`, registered under `IdempotencyStore` | `MemoryIdempotencyStore` | Your subclass | Override its methods and call `super`; register under `IdempotencyStore` with its own class name and select it in config |
 | `SocketIdempotency` | `SocketIdempotency` (self), singleton; shared by both stages | `SocketIdempotency` | Your subclass | Override `scope()` (the key scheme), `record()` (what is kept); `DI.register(Mine).as(SocketIdempotency)` |
 | `IdempotencyStage`, `OrderingStage` | `SocketMiddleware` (`onAround`), orders 500 and 550 | as named | Your middlewares | Replace as any built-in stage; see [Command pipeline](04-command-pipeline.md#replace-a-built-in-stage). A replacement of `IdempotencyStage` that still claims keys sets `ctx.drainGrace` and adds its claim with `ctx.addOutcomeRecorder`: the drain and the ordering queue rely on them. A replacement (not a subclass) of either stage also calls `refuseStream` in `onRegister`, and a replacement `OrderingStage` settles the recorders with `ctx.recordOutcome` / `ctx.detachOutcome`: those checks live only in the stages |
 
 ### `IdempotencyStore`: a store shared by several instances
 
-This is the deprecated store contract of this package. It still works, wrapped by `fromLegacySocketStore`, but its claims have no lease. A new store extends `IdempotencyStore` of `@spinajs/idempotency`, or names `OrmIdempotencyStore`.
+Sockets claim keys on an `IdempotencyStore` of `@spinajs/idempotency`. A claim is a lease fenced by a token, so a key a crashed instance held is taken over once its lease ends. `OrmIdempotencyStore` is the shared store that ships; `service: null` uses the store of `IdempotencyService` (`idempotency.store`), `OrmIdempotencyStore` by default.
 
-The contract:
-
-| Method | Must |
-| --- | --- |
-| `claim(key)` | Atomically: mark a free key `running` and return `null`, or return the record that holds it |
-| `complete(key, reply, ttlMs)` | Store `{ state: 'done', reply }` for `ttlMs` |
-| `release(key)` | Drop a `running` claim; never a completed key |
-| `get(key)` | Return the record or `null` |
-
-A shared store must make `claim` atomic and should expire the running claims of a dead instance (a lease). The example uses a stand-in key-value client; swap in your Redis or database client.
-
-```ts sample
-import { Injectable } from '@spinajs/di';
-import { IdempotencyRecord, IdempotencyStore, IdempotentReply, ISocketIdempotencyConfig } from '@spinajs/http-socket';
-
-/** Stand-in for a shared key-value client with an atomic set-if-absent. */
-export class KvClient {
-  protected data = new Map<string, { value: string; expiresAt: number }>();
-
-  public async setIfAbsent(key: string, value: string, ttlMs: number): Promise<boolean> {
-    const held = await this.get(key);
-    if (held !== null) {
-      return false;
-    }
-    this.data.set(key, { value, expiresAt: Date.now() + ttlMs });
-    return true;
-  }
-
-  public async set(key: string, value: string, ttlMs: number): Promise<void> {
-    this.data.set(key, { value, expiresAt: Date.now() + ttlMs });
-  }
-
-  public async get(key: string): Promise<string | null> {
-    const entry = this.data.get(key);
-    return entry && entry.expiresAt > Date.now() ? entry.value : null;
-  }
-
-  public async deleteIfEquals(key: string, value: string): Promise<void> {
-    if ((await this.get(key)) === value) {
-      this.data.delete(key);
-    }
-  }
-}
-
-const RUNNING = JSON.stringify({ state: 'running' });
-// a running claim of a crashed instance expires after this lease
-const LEASE_MS = 5 * 60_000;
-
-@Injectable(IdempotencyStore)
-export class KvIdempotencyStore extends IdempotencyStore {
-  protected kv = new KvClient();
-  protected prefix: string;
-
-  constructor(options: Partial<ISocketIdempotencyConfig> & { prefix?: string } = {}) {
-    super();
-    this.prefix = options.prefix ?? 'socket-idem:';
-  }
-
-  public async claim(key: string): Promise<IdempotencyRecord | null> {
-    if (await this.kv.setIfAbsent(this.prefix + key, RUNNING, LEASE_MS)) {
-      return null;
-    }
-    return this.get(key);
-  }
-
-  public async complete(key: string, reply: IdempotentReply, ttlMs: number): Promise<void> {
-    await this.kv.set(this.prefix + key, JSON.stringify({ state: 'done', reply }), ttlMs);
-  }
-
-  public async release(key: string): Promise<void> {
-    await this.kv.deleteIfEquals(this.prefix + key, RUNNING);
-  }
-
-  public async get(key: string): Promise<IdempotencyRecord | null> {
-    const raw = await this.kv.get(this.prefix + key);
-    return raw === null ? null : (JSON.parse(raw) as IdempotencyRecord);
-  }
-}
-
-// config: http.socket.idempotency = { service: 'KvIdempotencyStore', ttlMs: 900_000, maxEntries: 100_000, prefix: 'app1:' }
-```
+A store of your own (Redis, a key-value service) extends `IdempotencyStore`, registers with `@Injectable(IdempotencyStore)` and is named in `http.socket.idempotency.service`; its constructor gets the whole `http.socket.idempotency` object. Its contract and the conformance suite are in [`@spinajs/idempotency` stores](../idempotency/README.md#stores).
 
 ### `IdempotencyScopePart`: scope keys by more than the principal
 
@@ -193,14 +113,14 @@ export class RegionIdempotencyScope extends IdempotencyScopePart {
 
 ## Important behaviour
 
-- A key is bound to its first request: a reuse with another command name or payload answers `failed_precondition` with `details.reason: 'idempotency_key_reuse'`, also while the first run is still running. The fingerprint (SHA-256 of the name and the payload's JSON) is stored with the claim. A key stored without a fingerprint (the deprecated store contract keeps none) replays whatever the new request is.
+- A key is bound to its first request: a reuse with another command name or payload answers `failed_precondition` with `details.reason: 'idempotency_key_reuse'`, also while the first run is still running. The fingerprint (SHA-256 of the name and the payload's JSON) is stored with the claim. A key stored without a fingerprint (before 4.0) replays whatever the new request is.
 - A replay is answered before the policies run, unlike http, where the policy gate comes before `IdempotencyMiddleware`: a resend gets the outcome of the run it repeats, even when a policy would refuse the command now (its row deleted, its owner changed). See [Idempotency before policies](04-command-pipeline.md#idempotency-before-policies).
 - An `after` on an `idempotent` command that is not `ordered: 'client'` gets the fence check alone, without a queue place.
 - `idempotencyKey` and `after` are 1 to 256 printable ASCII characters; anything else is a malformed request (`invalid_argument`).
 - A result JSON cannot represent (a BigInt, a cycle) answers `internal` and releases the key. A value JSON drops (a function) is answered and stored as `undefined`.
 - A stream handler cannot be `idempotent` or `ordered`: both stages refuse it in `onRegister`, so an async generator fails the build and any other async-iterable result answers `failed_precondition`. See [Stream replies](06-stream-replies.md).
 - `MemoryIdempotencyStore` is per process: exactly-once across disconnects and graceful restarts, not across crashes. `maxEntries` counts completed keys only; running claims stay until they settle.
-- No store has a lease by default: a handler that never settles keeps its key running, and every resend of it waits or is refused.
+- A running claim's lease is renewed while its handler runs: a handler that never settles keeps its key running, and every resend of it waits or is refused.
 - `ordered` queues and the `after` fence are per instance; several instances need sticky sessions.
 - Unauthenticated connections share one principal key, so their keys and fences are scoped by `clientId` only.
 - A principal switch mid-queue changes the key scope: an anonymous command whose ack was lost runs again after login.

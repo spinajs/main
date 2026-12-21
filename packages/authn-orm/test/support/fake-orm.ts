@@ -70,7 +70,6 @@ export interface FakeOrm {
 
 /** Boots an Orm on a recording driver; `executed` starts empty after the boot. */
 export async function bootFakeOrm(dialect: keyof typeof FAKE_DIALECTS): Promise<FakeOrm> {
-  DI.setESMModuleSupport();
   const driverName = `orm-driver-fake-${dialect}`;
   const connection = { Name: `n4-fake-${dialect}`, Driver: driverName };
 
