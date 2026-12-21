@@ -13,5 +13,6 @@ export * from './guard.js';
 export * from './list-guard.js';
 export { plannedRemovals } from './removals.js';
 export type { PlannedRemovals } from './removals.js';
-export { loadRoleIndex } from './role-index.js';
+export { honoured, loadRoleIndex } from './role-index.js';
+export type { RoleIndex } from './role-index.js';
 export * from './db/index.js';
