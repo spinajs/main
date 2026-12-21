@@ -23,15 +23,4 @@ export function redactText(text: string, secrets: readonly string[] | undefined)
   return secrets ? forms(secrets).reduce((t, s) => t.split(s).join(REDACTED), text) : text;
 }
 
-/**
- * `err` itself when there is nothing to redact. Otherwise a new `Error` with the same name and the message redacted, and no
- * cause: the original's stack, cause and own fields (an SMTP response, say) may hold a secret too.
- */
-export function redactError<T>(err: T, secrets: readonly string[] | undefined): T | Error {
-  if (!secrets || !hasSecrets({ redact: secrets })) {
-    return err;
-  }
-  const e = new Error(redactText(err instanceof Error ? err.message : String(err), secrets));
-  e.name = redactText(err instanceof Error ? err.name : 'Error', secrets);
-  return e;
-}
+export { redactError } from '@spinajs/util';

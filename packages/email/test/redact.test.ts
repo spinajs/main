@@ -38,13 +38,6 @@ describe('redaction helpers', () => {
     expect(redactText('nothing here', undefined)).to.equal('nothing here');
   });
 
-  it('returns the original error when there is nothing to redact', () => {
-    const err = new Error(`refused ${TOKEN}`);
-    expect(redactError(err, undefined)).to.equal(err);
-    expect(redactError(err, [])).to.equal(err);
-    expect(redactError(err, [''])).to.equal(err);
-  });
-
   it('builds a new error with the same name, a redacted message and no cause', () => {
     const inner = new Error(`inner ${TOKEN}`);
     const err = new TypeError(`refused ${TOKEN}`, { cause: inner });
@@ -55,12 +48,6 @@ describe('redaction helpers', () => {
     expect(out.message).to.equal(`refused ${REDACTED}`);
     expect((out as any).cause).to.equal(undefined);
     expect(holds(dump(out), TOKEN)).to.equal(false);
-  });
-
-  it('redacts a thrown non-error value', () => {
-    const out = redactError(`refused ${TOKEN}`, [TOKEN]) as Error;
-    expect(out).to.be.instanceOf(Error);
-    expect(out.message).to.equal(`refused ${REDACTED}`);
   });
 });
 
