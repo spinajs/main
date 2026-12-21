@@ -9,6 +9,9 @@ import { readSubject } from '../subjects.js';
 
 export const isSystem = (p: Principal): boolean => p === SYSTEM || (p.type === SYSTEM.type && p.id === SYSTEM.id);
 
+/** Stands in for a future member in a dry run: only the role and the scope are judged. */
+export const PROBE: PrincipalRef = Object.freeze({ type: 'user', id: '$teams-probe' });
+
 /** The audit reason of a teams batch; the actor is named because structural batches run as SYSTEM. */
 export const reasonOf = (op: string, actor: Principal): string => `teams:${op} by ${principalKey(actor)}`;
 

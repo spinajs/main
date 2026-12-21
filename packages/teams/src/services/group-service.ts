@@ -13,12 +13,13 @@ import { deleteInvitations } from '../invitations/rows.js';
 import { groupLineage, groupParent, liveGroup, liveTeam } from '../lookup.js';
 import { Group } from '../models/Group.js';
 import { groupRef, teamRef } from '../refs.js';
-import { assertSubjectExists, readSubject, toAssignmentSubject } from '../subjects.js';
+import { assertSubjectExists, groupSet, readSubject, toAssignmentSubject } from '../subjects.js';
 import { readDescription, readName, readPage, readSlug } from '../validate.js';
 import { toGroupView } from '../views.js';
 import { createdBy, pageOf, reasonOf, undoOnFailure, undoOrReportBoth } from './common.js';
-import { linkGroup, unlinkGroup } from './links.js';
+import { groupLinkTarget, linkGroup, unlinkGroup } from './links.js';
 import { listMembers } from './members.js';
+import { assertMayNest } from './nesting.js';
 
 @Singleton()
 @Injectable(GroupService)
@@ -30,6 +31,8 @@ export class DefaultGroupService extends GroupService {
     const description = readDescription(input?.description);
     const parent = input?.parentId == null ? null : await groupParent(team.id, input.parentId);
     await assertAllowed(actor, 'group:create', teamRef(team.id));
+    // An empty group gives nobody a role, but it is listed before its link is written: who joined it by then joins the parent.
+    await assertMayNest(actor, groupLinkTarget({ team_id: team.id, parent_id: parent?.id ?? null }), null, 'create-group');
     await this.assertSlugFree(team.id, [slug]);
 
     const now = DateTime.now();
@@ -88,6 +91,8 @@ export class DefaultGroupService extends GroupService {
     if (crossTeam) await assertAllowed(actor, 'group:create', teamRef(target.id));
     if ((parent?.id ?? null) === (group.parent_id ?? null) && !crossTeam) return toGroupView(group);
     if (parent && (await groupLineage(parent.id)).includes(group.id)) throw new InvalidArgument('parentId: a group cannot move below itself', 'parentId');
+    const after = { team_id: target.id, parent_id: parent?.id ?? null };
+    await assertMayNest(actor, groupLinkTarget(after), groupSet(group.id), 'move-group');
 
     const subtree = crossTeam ? await this.subtree(group) : [group];
     if (crossTeam)
@@ -96,7 +101,6 @@ export class DefaultGroupService extends GroupService {
         subtree.map((g) => g.slug),
       );
     const before = { team_id: group.team_id, parent_id: group.parent_id ?? null };
-    const after = { team_id: target.id, parent_id: parent?.id ?? null };
 
     // Both @Parent columns in one transaction: authz-orm rewrites the closure of every moved row.
     const write = (from: typeof before, next: typeof after) =>
@@ -142,7 +146,9 @@ export class DefaultGroupService extends GroupService {
     await assertAllowed(actor, 'group:members.manage', groupRef(group.id));
     const set = { role: GROUP_MEMBER_ROLE, scope: groupRef(group.id) };
     if ('group' in s || 'team' in s) {
-      await execute(SYSTEM, [{ kind: 'assignment.grant', subject: toAssignmentSubject(s), role: GROUP_MEMBER_ROLE, scope: set.scope }], reasonOf('add-group-member', actor));
+      const subjectRef = toAssignmentSubject(s);
+      await assertMayNest(actor, set, subjectRef, 'add-group-member');
+      await execute(SYSTEM, [{ kind: 'assignment.grant', subject: subjectRef, role: GROUP_MEMBER_ROLE, scope: set.scope }], reasonOf('add-group-member', actor));
       return;
     }
     const join: AuthzCommand = { kind: 'set.addMember', set, member: s };

@@ -17,7 +17,7 @@ import { TeamInvitation } from '../models/TeamInvitation.js';
 import { TeamInvitationUse } from '../models/TeamInvitationUse.js';
 import { groupRef, teamRef } from '../refs.js';
 import { TEAMS_DEFAULTS } from '../schema.js';
-import { createdBy, reasonOf, undoOnFailure } from '../services/common.js';
+import { PROBE, createdBy, reasonOf, undoOnFailure } from '../services/common.js';
 import { holdsAt } from '../services/members.js';
 import { readEmail, readId, readPage, readRole } from '../validate.js';
 import { dateOf, toGroupView, toTeamView } from '../views.js';
@@ -25,9 +25,6 @@ import { toInvitationView } from './rows.js';
 import { INVITATION_TOKEN_MAX_LENGTH, hashesEqual, invitationTokenHash, newInvitationToken, readInvitationSecret } from './token.js';
 
 const MAX_TTL_HOURS = 24 * 365;
-
-/** Stands in for the future member in the dry run of create(): only the role and the scope are judged. */
-const PROBE: PrincipalRef = Object.freeze({ type: 'user', id: '$teams-invitation-probe' });
 
 /** What accept() runs: the role at the team, or at the group (`group.member` through the set command). */
 export function acceptCommand(member: PrincipalRef, role: string, teamId: string, groupId: string | null): AuthzCommand {

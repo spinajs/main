@@ -64,7 +64,7 @@ export const TEST_CONFIG = {
     rbac: {
       stores: { roles: ['ConfigRoleStore'], assignments: ['DbAssignmentStore'] },
       // grants concatenate with the fragment's: an app giving team roles rights on its own type below the team.
-      roles: { 'teams.creator': { grants: ['team:create'], scopeTypes: ['$global'] }, 'team.member': { grants: ['project:read'] }, 'team.admin': { grants: ['project:update'] } },
+      roles: { 'teams.creator': { grants: ['team:create'], scopeTypes: ['$global'] }, 'teams.blocked': { deny: true, grants: ['team:create'], scopeTypes: ['$global'] }, 'team.own-stepup': { grants: [{ permission: 'team:update', requiresTag: 'mfa' }], scopeTypes: ['team'] }, 'team.stepup': { grants: [{ permission: 'authz:assignments.manage', requiresTag: 'mfa' }], scopeTypes: ['team'] }, 'team.member': { grants: ['project:read'] }, 'team.admin': { grants: ['project:update'] } },
     },
     admin: {
       backend: 'DbAuthzAdminBackend',
