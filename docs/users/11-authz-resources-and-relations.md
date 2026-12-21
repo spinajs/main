@@ -30,7 +30,7 @@ What users teaches the authz engine: the `user` resource (one account, by `Uuid`
 | --- | --- |
 | `guest` | `user:read` on `self`, fields read `Login` |
 | `user` | `user:read` on `self` (fields read `Email`, `Login`); `user:update` on `self` (fields write `Email`, `Login`, `Password`); `user.metadata:*` on `owner` |
-| `admin.users` | `users:*`, `user.metadata:*`; `assignable: false` |
+| `admin.users` | `users:*`, `user:read`, `user:update`, `user.metadata:*`; `assignable: false` |
 | `admin` | extends `admin.users`; `user:impersonate` |
 
 ## Configuration
@@ -127,6 +127,7 @@ DI.register(DelegatedUserSelfRelation).as(RelationResolver);
 - The permissions come with the adapter, not with the config fragment: they register only where `UserResourceAdapter` is registered. A role that names `user:read` in a domain without it cannot be granted.
 - An account holding both `guest` and `user` reads only `Login` of its own row until authz unions same-condition grants (RFC C3-1).
 - `admin.users` holds `users:credentials` through `users:*`; the [credential admin rule](13-impersonation-and-credential-admin-guards.md), not a missing permission, keeps it off accounts it does not cover.
+- `admin.users` holds `user:read` and `user:update` without a condition because the target rule counts the target's own-account grants: without them an actor gets `403 escalation` when it bans, deactivates, deletes, resets, changes the email of or impersonates a holder of `user` or `guest`. A role of your own that manages these accounts needs both too.
 
 ## Best practices
 

@@ -12,7 +12,6 @@ export * from "./BatchQueue.js";
 export * from "./persistence.js";
 export * from "./perf.js";
 
-import type { IWhenRepeatedOptions } from "./filters/whenRepeated.js";
 import type { ILogFilterOptions, LogFilter } from "./filters/filter.js";
 
 export enum LogLevel {
@@ -150,16 +149,6 @@ export interface ILogOptions {
   targets: ITargetsOption[];
   rules: ILogRule[];
   variables?: Record<string, unknown>;
-
-  /**
-   * Opt-in dedup filter that collapses identical repeated log entries. When set,
-   * every logger gets its OWN WhenRepeatedFilter instance ( independent state ).
-   * Default off.
-   *
-   * @deprecated prefer `filters: [{ type: "WhenRepeatedFilter", ... }]`. Kept
-   * for backward compat - when set it is mapped to a prepended WhenRepeatedFilter.
-   */
-  whenRepeated?: IWhenRepeatedOptions;
 
   /**
    * Composable per-logger filter pipeline. Each entry is `{ type, ...opts }`

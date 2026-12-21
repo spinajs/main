@@ -11,8 +11,9 @@ import { BaseSocketController } from '../src/controller.js';
 import { Command, Connection, OnDisconnect, OnEvent, Payload, Signal, SocketController } from '../src/decorators.js';
 import { SocketConnection } from '../src/connection.js';
 import { SocketHub } from '../src/hub.js';
-import { IdempotencyRecord, IdempotencyStore, MemoryIdempotencyStore } from '../src/idempotency.js';
-import { ISocketCommandContext, STAGE_ORDER, SocketMiddleware, type IdempotentReply } from '../src/interfaces.js';
+import { IdempotencyStore, MemoryIdempotencyStore } from '@spinajs/idempotency';
+import type { IdempotencyClaim, IdempotencyClaimOptions, StoredReply } from '@spinajs/idempotency';
+import { ISocketCommandContext, STAGE_ORDER, SocketMiddleware } from '../src/interfaces.js';
 import { SHUTDOWN_FLUSH_MS, assertShutdownConfig, shutdownOverrun } from '../src/limits.js';
 import { ITestServer, command, connect, connected, delay, errorOf, nextEvent, open, refusalOf, resultOf, startServer, waitFor } from './harness.js';
 import { logText } from './log-text.js';
@@ -58,22 +59,22 @@ export class ShutSharedStore extends MemoryIdempotencyStore {
     (this as unknown as { entries: Map<string, unknown> }).entries = ShutSharedStore.shared;
   }
 
-  public async claim(key: string): Promise<IdempotencyRecord | null> {
-    const held = await super.claim(key);
-    if (held === null) {
+  public async claim(key: string, opts: IdempotencyClaimOptions): Promise<IdempotencyClaim> {
+    const held = await super.claim(key, opts);
+    if (held.state === 'claimed') {
       ShutSharedStore.claimed.push(key);
     }
     return held;
   }
 
-  public async complete(key: string, reply: IdempotentReply, ttlMs: number): Promise<void> {
+  public async complete(key: string, token: string, reply: StoredReply, ttlMs: number, now: number): Promise<boolean> {
     ShutSharedStore.completed.push(key);
-    return super.complete(key, reply, ttlMs);
+    return super.complete(key, token, reply, ttlMs, now);
   }
 
-  public async release(key: string): Promise<void> {
+  public async release(key: string, token: string): Promise<void> {
     await delay(100);
-    await super.release(key);
+    await super.release(key, token);
     ShutSharedStore.released.push(key);
   }
 }

@@ -1,7 +1,6 @@
 import 'mocha';
 import chai, { expect } from 'chai';
 import chaiAsPromised from 'chai-as-promised';
-import { Readable } from 'stream';
 import { MethodNotImplemented } from '@spinajs/exceptions';
 import { fsOneDrive } from '../src/index.js';
 
@@ -32,36 +31,11 @@ describe('fsOneDrive', () => {
     }
   });
 
-  it('rejects every file operation with MethodNotImplemented', async () => {
+  it('rejects the operations OneDrive cannot offer with MethodNotImplemented', async () => {
     const od = new fsOneDrive({ tenantId: 't', clientId: 'c', clientSecret: 's', name: 'onedrive-unit', drive: 'd', debug: false });
-    const calls: Array<() => Promise<unknown>> = [
-      () => od.download('a.txt'),
-      () => od.upload('/local/a.txt', 'a.txt'),
-      () => od.upload('/local/a.txt', 'a.txt', { exclusive: true }),
-      () => od.read('a.txt'),
-      () => od.readStream('a.txt'),
-      () => od.write('a.txt', 'x'),
-      () => od.writeStream('a.txt'),
-      () => od.writeStream('a.txt', { exclusive: true }),
-      () => od.writeStream('a.txt', Readable.from(['x']), { exclusive: true }),
-      () => od.append('a.txt', 'x'),
-      () => od.exists('a.txt'),
-      () => od.dirExists('dir'),
-      () => od.stat('a.txt'),
-      () => od.isDir('dir'),
-      () => od.list('dir'),
-      () => od.mkdir('dir'),
-      () => od.rm('a.txt'),
-      () => od.copy('a.txt', 'b.txt'),
-      () => od.move('a.txt', 'b.txt'),
-      () => od.rename('a.txt', 'b.txt'),
-      () => od.zip(['a.txt']),
-      () => od.unzip('a.zip'),
-      () => od.signedUrl('a.txt'),
-    ];
-
-    for (const call of calls) {
-      await expect(Promise.resolve().then(call)).to.be.rejectedWith(MethodNotImplemented);
-    }
+    expect(() => od.tmppath()).to.throw(MethodNotImplemented);
+    expect(() => od.resolvePath('a.txt')).to.throw(MethodNotImplemented);
+    await expect(od.signedUrl('a.txt')).to.be.rejectedWith(MethodNotImplemented);
+    await expect(od.getSignedUrl('a.txt')).to.be.rejectedWith(MethodNotImplemented);
   });
 });

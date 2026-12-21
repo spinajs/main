@@ -49,7 +49,7 @@ Each of `pagination`, `order` and `filter` is one JSON-encoded query argument: `
 3. `create()` of `@spinajs/users` creates the account **inactive** and without a password, grants the roles at GLOBAL through `AuthzAdmin` as the caller, and sends the owner an invite through authn's `PasswordService`. One refused role refuses the request; nothing is created.
 4. `UserAlreadyExists` becomes `409` with `parameter: [{ instancePath: '/Email', keyword: 'duplicate', ... }]` naming the clashing fields.
 5. `UserCreatedIncomplete` (a step after the role grants failed): the account exists, so the answer is still `200` with the account and `Incomplete: { resendInvite }`.
-6. A refusal by a `users.create` [action hook](../users/04-action-hooks.md) answers `403` `{ error: 'action_refused', code }` (`hook_error` for a hook that failed); nothing is created. `PATCH /users/:uuid` and `PATCH /users/:uuid/restore` (`users.update`) and `DELETE /users/:uuid` (`users.delete`) answer their own refusals the same way; a refused `PATCH /users/:uuid` changes nothing, roles included.
+6. A refusal by a `users.create` [action hook](../users/04-action-hooks.md) answers `403` `{ error: 'action_refused', code }` (`hook_error` for a hook that failed); nothing is created. `PATCH /users/:uuid` (`users.update`), `PATCH /users/:uuid/restore` (`users.restore`) and `DELETE /users/:uuid` (`users.delete`) answer their own refusals the same way; a refused `PATCH /users/:uuid` changes nothing, roles included.
 
 ### Update: `PATCH /users/:uuid`
 
@@ -57,13 +57,14 @@ Each of `pagination`, `order` and `filter` is one JSON-encoded query argument: `
 2. A new `Login` must not be reserved (`assertLoginNotReserved`, `400`). A `Role` that normalises to `[]` answers `400`.
 3. When `Email` or `Login` actually changes:
    1. fresh authentication (`freshAuthRefusal()`): a login within `authn.freshAuth.maxAgeSeconds`, or `reauthPassword` in the body; `403 fresh_auth_required`, `session_required`, `impersonating`, or the login failure `401`;
-   2. on another account, steps 5 to 9 run inside `withCredentialAdmin(caller, uuid, 'password-reset', ...)`, as authn's `authn.admin.credentials` action. Its `CredentialAdminRule` refuses with `403 forbidden`, `protected_role` or `escalation`, or `404 not_found`; another hook of the action answers `403 { error: 'action_refused', code }`.
+   2. on another account, steps 5 to 10 run inside `withCredentialAdmin(caller, uuid, 'password-reset', ...)`, as authn's `authn.admin.credentials` action. Its `CredentialAdminRule` refuses with `403 forbidden`, `protected_role` or `escalation`, or `404 not_found`; another hook of the action answers `403 { error: 'action_refused', code }`.
 4. `reauthPassword` is dropped from the DTO.
-5. With `Role`: `globalRolesOf()` reads the current GLOBAL roles, `replacementCommands()` builds a grant per added role and a `revokeWhere` per removed one. A removal first asks `AccountGuard.assertCanDemote(caller, target, kept)`.
+5. With `Role`: `target.globalRoles()` of `@spinajs/users` reads the current GLOBAL roles, `replacementCommands()` builds a grant per added role and a `revokeWhere` per removed one. A removal first asks `AccountGuard.assertCanDemote(caller, target, kept)`.
 6. The `AuthzAdmin` batch runs as a **dry run**: a refusal answers `403` (`escalation`, `protected_role`, `forbidden`, `self_lockout`, `last_holder`) or `400` (`unknown_role`, `not_assignable`, `wrong_scope_type`) before anything is written.
-7. `assertUserUnique()` checks a changed login or email (`409`).
-8. `updateUser()` of `@spinajs/users` writes `Login` and `Email`, so the `users.update` [action hooks](../users/04-action-hooks.md) run. A refusal answers `403` `{ error: 'action_refused', code }` and nothing is written, roles included; a login or email a hook changed is checked again (`409` when taken).
-9. The batch runs for real. When it fails, the row gets its previous `Login` and `Email` back.
+7. `assertUserUnique()` checks a changed login, and a changed email of another account (`409`). On the caller's own account a taken email is not reported and a new `Email` is not written: `requestEmailChange()` of `@spinajs/users` keeps it pending and mails it a confirmation link; see [Own email change](#own-email-change-waits-for-confirmation). A refusal by a `users.email.change` hook answers `403` `{ error: 'action_refused', code }`, too many requests answer `429` with `Retry-After`, and in both cases nothing is written, the `Login` and `Role` beside it included.
+8. `updateUser()` of `@spinajs/users` writes `Login`, and the `Email` of another account, so the `users.update` [action hooks](../users/04-action-hooks.md) run. A refusal answers `403` `{ error: 'action_refused', code }` and nothing is written, roles included; a login or email a hook changed is checked again (`409` when taken).
+9. The batch runs for real. When it fails, the row gets its previous `Login`, `Email` and verified mark (`EmailVerifiedAt`) back.
+10. When `Email` changed at once (another account) and the old address was verified, or `authn.login.requireVerifiedAddress` is on, `PasswordService.requestVerification()` mails the new address a verify link. A failure is logged; the change stays. The request is throttled per account: a second change within a minute, for example to correct a typo, mails no link. The answer is still `200`, and the `users-http` log has a warning with the uuid and the wait. Ask for the link again later, or let the user do it with `POST /auth/verify/request`.
 
 ```mermaid
 sequenceDiagram
@@ -79,15 +80,38 @@ sequenceDiagram
   U->>G: withCredentialAdmin(caller, target, password-reset): rule and hooks, then the rest
   U->>A: assertCanDemote(caller, target, kept)
   U->>Z: execute(batch, dryRun)
-  U->>U: assertUserUnique, updateUser (users.update hooks)
-  U->>Z: execute(batch)
-  U-->>C: 200
+  U->>U: assertUserUnique
+  alt the caller's own account
+    U->>U: requestEmailChange (users.email.change hooks): pending, link mailed
+    U->>U: updateUser (Login only)
+    U->>Z: execute(batch)
+    U-->>C: 200 { EmailPending }
+  else another account
+    U->>U: updateUser (users.update hooks)
+    U->>Z: execute(batch)
+    U->>U: requestVerification (the new address must be proven)
+    U-->>C: 200
+  end
 ```
+
+#### Own email change waits for confirmation
+
+When the addressed account is the caller's own, the new mailbox must be proven first. The route answers `200 { "EmailPending": "<new address>" }` and `Email` stays:
+
+1. The new address is kept in the account's metadata (`user:email:pending`), and gets a link of `authn.local.verify.url`. The current address gets the [`emailChangeRequested` mail](../users/05-lifecycle-mails.md).
+2. The page behind the link posts `{ secret }` to `POST /auth/verify`. Only then is `Email` written, already verified.
+3. A password change or reset cancels the pending change. A new request replaces it.
+
+An address another account holds gets the same answer: nothing is pending, no link is mailed, and the holder is told. So the `Email` field does not reveal which addresses have an account. The `Login` field still does: a login may be an email address, and one that another account holds as its login or email answers `409`.
+
+What this gives: the new mailbox is proven to exist and to be read by whoever asked, the current address is told before anything moves, and a password change or reset cancels the change as long as the link was not used. What it does not give: it does not stop someone who holds a session younger than `authn.freshAuth.maxAgeSeconds`. They can enter a mailbox of their own and open the link there.
+
+This needs a `PasswordService` with `requestAddressChange()`, such as `@spinajs/authn-local`. Without one, the caller's own email change fails with `500`; an administrator's change of another account still works.
 
 ### Delete and restore
 
 1. `DELETE /users/:uuid`: `userActor()`, fresh authentication, `userRowFor(users:delete)`, then `withCredentialAdmin(..., 'sessions')` runs `deleteUser(target, caller)` of `@spinajs/users` as its effect. The `users.delete` action asks `AccountDisableHook` first ([Account guard](08-account-guard.md)); then `DeletedAt` is stamped and every session of the account ends.
-2. `PATCH /users/:uuid/restore`: `everyUserRow(users:delete)` reads the row including deleted ones; not deleted answers `400`; else `updateUser()` clears `DeletedAt`, so the `users.update` hooks run. `IsActive` is not changed: restoring is not activating.
+2. `PATCH /users/:uuid/restore`: any caller with an unconditional `users:delete`, a service or an agent principal included, as for activate and unban. `everyUserRow(users:delete)` reads the row including deleted ones, then `restoreUser(target, caller)` of `@spinajs/users`: not deleted answers `400`; else the `users.restore` hooks run, `DeletedAt` is cleared and `UserRestored` is emitted. `IsActive` is not changed: restoring is not activating. The sessions and tokens the deletion ended stay ended.
 
 ### Assignable roles: `GET /users/roles`
 
@@ -132,11 +156,13 @@ For every role of authz-rbac's `RoleStore` whose `assignable` is not `false`, it
 - A conditional `users:<action>` grant (for example `self`) works on `GET /users/:uuid`, `GET /users/byLogin/:login`, `PATCH /users/:uuid` and `DELETE /users/:uuid`, decided on the row. The list, create and restore refuse it.
 - Every row is read as `SYSTEM`; the list runs its query and count as `SYSTEM` after `requireEveryUser()`.
 - `Role` **replaces** the GLOBAL roles. Roles at other scopes are not touched. A list with the current roles plus one adds that one.
-- The update is not one transaction: the row is written first, then the role batch. The dry run before them catches every refusal `AuthzAdmin` can give in advance; if the batch still fails, the login and email are written back to their previous values and the error is returned.
+- The update is not one transaction: the row is written first, then the role batch. The dry run before them catches every refusal `AuthzAdmin` can give in advance; if the batch still fails, the login, the email and its verified mark are written back to their previous values and the error is returned. Secrets mailed to the new address meanwhile are void. What the write already did is not undone: the links mailed to the address before stay void, and the `emailChanged` mail was sent.
 - A role-only change, and an `Email` or `Login` sent unchanged, need only `users:update`.
 - An `Email` or `Login` change of the caller's own account needs fresh authentication but not the credential admin rule (users' rule refuses one's own account).
+- The caller's own new `Email` waits for confirmation and the answer is `{ EmailPending }`; another account's `Email` changes at once. When the write or the role batch fails after the request, the pending address stays; asking again replaces it.
+- An `Email` an administrator changed is unverified until its owner proves it: `updateUser()` clears `EmailVerifiedAt` and voids the verify, reset and invite links and the email code mailed to the old address. The old address gets the [`emailChanged` mail](../users/05-lifecycle-mails.md). Send the invite again after you fix the address of an invited account.
 - `Metadata` is not accepted on `PATCH`; use the [metadata routes](04-user-metadata-routes.md).
-- `PATCH /users/:uuid` writes the row itself, not through `updateUser()`: no `users.update` [action hook](../users/04-action-hooks.md) runs on it. Only `POST /users`, `DELETE /users/:uuid` and `PATCH /users/:uuid/restore` run a users action here.
+- What `PATCH /users/:uuid` writes goes through `updateUser()`, so the `users.update` [action hooks](../users/04-action-hooks.md) run on it (step 8), on a role-only change too. `POST /users` runs `users.create`, `DELETE /users/:uuid` runs `users.delete`, and `PATCH /users/:uuid/restore` runs `users.update`.
 - Only the route's own action maps to `403 action_refused`. A refusal of an action it runs inside it is answered as that error is.
 - The `Role` filter reads `authz_assignment` on the users model's connection; assignments kept on another connection are missed. `Role` is not sortable.
 - The list always joins the `user:niceName` metadata value.

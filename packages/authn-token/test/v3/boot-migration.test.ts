@@ -55,7 +55,6 @@ describe('the TokenService in a migration seed', function () {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'spinajs-token-seed-'));
     V3DbConfiguration.Filename = path.join(dir, 'token-seed.sqlite');
 
-    DI.setESMModuleSupport();
     uncacheOwn();
 
     DI.register(V3DbConfiguration).as(Configuration);

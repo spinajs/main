@@ -2,7 +2,7 @@ import { Bootstrapper, DI } from '@spinajs/di';
 import chaiAsPromised from 'chai-as-promised';
 import * as chai from 'chai';
 import { User, UserChanged, USER_COMMON_METADATA } from '../src/index.js';
-import { getUser, getUserUnsafe, getUsersByRole, setUserMeta, getUserMeta, updateUser, roleList, assertNoProtectedMetadata, assertUserUnique, create, ban } from '../src/actions.js';
+import { getUser, getUsersByRole, setUserMeta, getUserMeta, updateUser, roleList, assertNoProtectedMetadata, assertUserUnique, create, ban } from '../src/actions.js';
 import { MetadataNotFound, UserAlreadyExists } from '../src/exceptions.js';
 import { Configuration } from '@spinajs/configuration';
 import { InvalidArgument } from '@spinajs/exceptions';
@@ -52,7 +52,7 @@ describe('actions fundamentals ( imperative helpers )', function () {
     DI.clearCache();
   });
 
-  describe('getUser / getUserUnsafe', () => {
+  describe('getUser', () => {
     it('resolves a user by email with metadata populated', async () => {
       const u = await getUser('test@spinajs.pl');
 
@@ -70,12 +70,6 @@ describe('actions fundamentals ( imperative helpers )', function () {
 
     it('rejects for an unknown identifier', async () => {
       await expect(getUser('nobody@spinajs.pl')).to.be.rejected;
-    });
-
-    it('getUserUnsafe resolves any user through the base model', async () => {
-      const u = await getUserUnsafe('test@spinajs.pl');
-
-      expect(u.Email).to.eq('test@spinajs.pl');
     });
   });
 

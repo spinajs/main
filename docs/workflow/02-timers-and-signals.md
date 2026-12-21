@@ -15,8 +15,15 @@ the same id.
 
 `WorkflowService.signal(id, name, payload, { principal?, dedupKey? })` stores a signal. A signal that arrives before
 the wait is buffered. `ctx.waitForEvent(name, { timeout? })` consumes the oldest pending signal of that name, or
-resolves `undefined` once the timeout passed. A second signal with the same `dedupKey` is not stored. A signal to an
-ended instance answers `{ accepted: false }`. Names cannot contain `#` or `*`.
+resolves `undefined` once the timeout passed. Names cannot contain `#` or `*`.
+
+`signal()` answers `{ accepted: true }` when the signal was stored, otherwise `{ accepted: false, reason }`:
+
+| `reason` | When |
+| --- | --- |
+| `ended` | the instance has finished |
+| `duplicate` | the instance already has a signal with this `dedupKey`, also when the pending wait would refuse its signer now |
+| `forbidden` | the [permissioned wait](#permissioned-waits) that is pending refused the signer |
 
 A wait that loses a `Promise.race` stays pending and consumes later signals of its name. Do not race a wait whose name
 the same run waits for again; loop with a timeout instead:
@@ -38,9 +45,17 @@ export async function remind(ctx: WorkflowContext, send: (i: number) => Promise<
 `waitForEvent(name, { permission, resource? })` consumes a signal only when the `SignalAuthorizer` allows the
 signal's `principal`; a denied signal is marked `rejected` and skipped. The default `DenyAllSignalAuthorizer` rejects
 every permissioned signal (fail closed). Mount [`@spinajs/authz-workflow`](../authz-workflow/README.md) to decide with
-`@spinajs/authz`. `resource` must be `{ type, id? }`; without it the permission's resource type is checked. Signals
-sent through [`@spinajs/workflow-http`](../workflow-http/README.md) are stamped with the caller. The check runs when
-the wait consumes the signal, not when the signal is sent. With `@spinajs/users/workflow` imported, the signer is
-read again at that moment, so a user deactivated in between is rejected
-([docs](../users/20-signals-checked-as-signer.md)). Doctor `WF002` warns about a permissioned wait while only
-`DenyAllSignalAuthorizer` is registered.
+`@spinajs/authz`: `resource` must be `{ type, id? }`, without it the permission's resource type is checked, and only
+an unconditional allow passes, so a role held in one scope does not approve a wait without an `id`. Signals sent
+through [`@spinajs/workflow-http`](../workflow-http/README.md) are stamped with the caller.
+
+When a wait of that name is already pending, `signal()` asks the authorizer at once and answers `reason: 'forbidden'`
+without storing a refused signal; a signal sent before the wait is reached is stored unchecked. Either way the wait
+checks again when it consumes the signal. With `@spinajs/users/workflow` imported, the signer is read again at that
+moment, so a user deactivated in between is rejected ([docs](../users/20-signals-checked-as-signer.md)). An authorizer
+that throws while the signal is sent decides nothing: the signal is stored.
+
+Send a signal outside your own transaction when you can. Inside one, the authorizer runs while the transaction is
+open, so your locks are held for as long as it takes.
+
+Doctor `WF002` warns about a permissioned wait while only `DenyAllSignalAuthorizer` is registered.

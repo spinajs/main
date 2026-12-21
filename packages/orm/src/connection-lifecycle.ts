@@ -55,15 +55,15 @@ export class ConnectionLifecycle {
   }
 
   /**
-   * Effective pool settings: `Pool.*` when given, then the deprecated `PoolLimit` for `Max`,
-   * then the defaults. Resolved in one place so every driver agrees on what "unset" means.
+   * Effective pool settings: `Pool.*` when given, then the defaults. Resolved in one place so every driver agrees on
+   * what "unset" means.
    */
   public resolvedPoolOptions(): Required<IPoolOptions> {
     const pool = this.driver.Options.Pool ?? {};
 
     return {
       Min: pool.Min ?? 0,
-      Max: pool.Max ?? this.driver.Options.PoolLimit ?? 10,
+      Max: pool.Max ?? 10,
       IdleTimeout: pool.IdleTimeout ?? 30000,
       AcquireTimeout: pool.AcquireTimeout ?? 10000,
     };

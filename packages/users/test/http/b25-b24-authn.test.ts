@@ -28,9 +28,9 @@ interface Account {
 }
 
 /**
- * users' UserPrincipalFactory, except that it finds a user by any Uuid: the world's principals are `user:alice` and the
- * like, and the factory's `whereUuid` refuses ids that are not v4 uuids. Building the principal, the status refusals and
- * the attribute providers stay users' own.
+ * users' UserPrincipalFactory reading the row under its own SYSTEM reason. The world's principals are `user:alice` and
+ * the like, not v4 uuids; users' factory finds those as well (`loadUserAsSystem` matches the Uuid as text). Building the
+ * principal, the status refusals and the attribute providers stay users' own.
  */
 class WorldIdPrincipalFactory extends UserPrincipalFactory {
   protected async load(id: IdentityRef): Promise<User> {

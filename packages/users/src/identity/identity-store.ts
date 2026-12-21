@@ -4,6 +4,7 @@ import { IdentityStore } from '@spinajs/authn/contracts';
 import type { IdentityRef, IdentityStatus } from '@spinajs/authn/contracts';
 
 import { USER_COMMON_METADATA, User } from '../models/User.js';
+import { userRef } from '../role-assignments.js';
 import { runAsSystem } from '../system.js';
 import { usersMatchingLogin } from './sql.js';
 
@@ -37,7 +38,7 @@ export class UserIdentityStore extends IdentityStore {
     const best = Math.min(...ranked.map((r) => r.rank));
     const winners = ranked.filter((r) => r.rank === best);
 
-    return winners.length === 1 ? { type: 'user', id: winners[0].u.Uuid } : null;
+    return winners.length === 1 ? userRef(winners[0].u.Uuid) : null;
   }
 
   public async status(id: IdentityRef): Promise<IdentityStatus> {

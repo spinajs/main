@@ -29,7 +29,6 @@ const WORKER = `
   const { AUTHZ_CONNECTION, AuthzDomains } = await import('@spinajs/authz');
   const { AccessResource, Parent, registerAccessResource } = await import('@spinajs/authz-orm');
   const { HistoryCoverage, historyOf } = await import('@spinajs/orm-history');
-  DI.setESMModuleSupport();
   class WorkerConfiguration extends FrameworkConfiguration {
     constructor() { super(); this.Env = 'development'; }
     loadSources() { this.Sources = []; }
