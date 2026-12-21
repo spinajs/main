@@ -7496,7 +7496,7 @@
   },
   "packages/teams/src/invitations/service.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 4
+      "count": 3
     },
     "complexity": {
       "count": 1
@@ -7862,19 +7862,9 @@
       "count": 2
     }
   },
-  "packages/users-http/src/admin/controllers/Users/Users.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
-  "packages/users-http/src/args/current-user.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "packages/users-http/src/services/AccountGuard.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 4
+      "count": 3
     }
   },
   "packages/users-http/src/services/credential-admin.ts": {
@@ -7889,7 +7879,7 @@
   },
   "packages/users-http/src/services/metadata-scope.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/users-http/src/services/token-offer.ts": {
@@ -7904,7 +7894,7 @@
   },
   "packages/users-http/src/services/users-access.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 3
+      "count": 1
     }
   },
   "packages/users-http/test/no-direct-user-statics.test.ts": {
@@ -8151,9 +8141,6 @@
   "packages/users/src/metadata-owner-relation.ts": {
     "@typescript-eslint/no-base-to-string": {
       "count": 2
-    },
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
     }
   },
   "packages/users/src/models/User.ts": {
@@ -8164,11 +8151,6 @@
       "count": 1
     }
   },
-  "packages/users/src/principal/user-principal-factory.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
   "packages/users/src/role-assignments.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 2
@@ -8177,11 +8159,6 @@
   "packages/users/src/system.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
-    }
-  },
-  "packages/users/src/user-resource-adapter.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
     }
   },
   "packages/users/test/acceptance-c3.test.ts": {

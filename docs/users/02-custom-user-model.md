@@ -16,9 +16,8 @@ It is a **class** token, not an instance factory: authz query enforcement keys o
 
 | Code | Class | Why |
 | --- | --- | --- |
-| `getUser()`, `getUsersByRole()`, `_get_user()` | `userModel()` | Application reads. |
-| `UserPrincipalFactory`, `UserInitiatorPrincipalFactory`, `UserResourceAdapter`, `UserMetadataOwnerRelation` | `userModel()`, run as `SYSTEM` | The principal's `identity` is your subclass; a scoped model cannot hide the row from the lookup. |
-| `getUserUnsafe()` | `UserBase` | Reads any row. |
+| `getUser()`, `getUsersByRole()` | `userModel()` | Application reads. |
+| `loadUserAsSystem()`, and through it `UserPrincipalFactory`, `UserInitiatorPrincipalFactory`, `UserSignalPrincipalFactory`, `UserResourceAdapter`, `UserMetadataOwnerRelation`, `UserLifecycleMailHook` and users-http's `@CurrentUser()`, metadata routes and account guard | `userModel()`, run as `SYSTEM` | The principal's `identity` is your subclass; a scoped model cannot hide the row from the lookup. |
 | `assertUserUnique()` | base `User` | Uniqueness is global. |
 | `create()` | `userModel()`, read once per call | The insert, and the delete of a half-created account, go through your subclass, so its history and write enforcement see them. |
 | `UserIdentityStore`, `UserPasswordStore`, `UserPasswordAgeSource`, `UserPasswordStateHook`, `QueueAuthnEventListener`, `UserAccountStatusSource` | base `User` or its driver, run as `SYSTEM` where it matters | Login, reset and admin checks see every row, soft-deleted ones included. |
@@ -67,7 +66,7 @@ export async function departmentOf(uuid: string): Promise<string> {
 
 ### Add query scopes
 
-Extend `UserQueryScopes`, add your own methods and assign an instance on your model. The inherited scopes stay available, also to users, which calls `whereAnything` and `whereUuid` on `userModel()`. An override may call `super`.
+Extend `UserQueryScopes`, add your own methods and assign an instance on your model. The inherited scopes stay available, also to users, which calls `whereAnything` on `userModel()`. An override may call `super`.
 
 ```ts sample
 import { DI } from '@spinajs/di';
