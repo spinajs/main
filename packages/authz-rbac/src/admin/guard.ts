@@ -14,7 +14,7 @@ import { deniesPermission, grantClosure, grantingPermissions, grantsPermission, 
 import { linkGrants, plannedRemovals } from './removals.js';
 import type { RoleIndex } from './role-index.js';
 import { RbacAdminFacts } from './facts.js';
-import { membershipEdges } from './membership.js';
+import { membershipEdges, rowsUpward } from './membership.js';
 import { isLiveAt, isSetSubject } from './rows.js';
 
 /** authz.admin.guard.keepHolders entry: every scope of `scopeType` keeps a live holder of `role`. */
@@ -103,6 +103,8 @@ interface Call {
   readonly sets: (role: string) => readonly string[];
   /** The actor's effective role per ladder and scope, asked once per command. */
   readonly ranks: Map<string, Promise<string | undefined>>;
+  /** DefaultAdminGuard.setRows per role and scope. */
+  readonly setRows: Map<string, Promise<readonly SetRow[]>>;
   /** authz.rbac.maxSetDepth, for recomputing set memberships without a command's rows. */
   readonly maxSetDepth: number;
 }
@@ -159,7 +161,7 @@ export class DefaultAdminGuard extends AdminGuard {
       if (!setMemo.has(role)) setMemo.set(role, setRolesOf(roles, role));
       return setMemo.get(role)!;
     };
-    const call: Call = { actor, ctx, cfg, roles, sets, ranks: new Map(), maxSetDepth: await maxSetDepthOf(adminContainer(ctx)) };
+    const call: Call = { actor, ctx, cfg, roles, sets, ranks: new Map(), setRows: new Map(), maxSetDepth: await maxSetDepthOf(adminContainer(ctx)) };
     if (cfg.preventEscalation) await this.escalation(call, c);
     await this.removals(call, c);
   }
@@ -199,7 +201,7 @@ export class DefaultAdminGuard extends AdminGuard {
       case 'assignment.grant': {
         const scope = readScope(c.scope, 'scope');
         const role = readId(c.role, 'role');
-        return [{ role, scope, field: 'role' }, ...(isSetSubject(c.subject) ? [] : await this.reach(call, role, scope, 'role'))];
+        return [{ role, scope, field: 'role' }, ...((await this.joinsSets(call, c.subject)) ? await this.reach(call, role, scope, 'role') : [])];
       }
       case 'set.addMember': {
         const set = c.set as { role?: unknown; scope?: unknown };
@@ -229,7 +231,7 @@ export class DefaultAdminGuard extends AdminGuard {
       case 'assignment.setExpiry': {
         const row = await (await assignmentStore(ctx)).byId(readId(c.id));
         if (!row || !extendsExpiry(row.expiresAt, c.expiresAt)) return [];
-        return [{ role: row.role, scope: row.scope, field: 'expiresAt' }, ...(isSetSubject(row.subject) ? [] : await this.reach(call, row.role, row.scope, 'expiresAt'))];
+        return [{ role: row.role, scope: row.scope, field: 'expiresAt' }, ...((await this.joinsSets(call, row.subject)) ? await this.reach(call, row.role, row.scope, 'expiresAt') : [])];
       }
       case 'assignment.setTags':
       case 'assignment.addTags': {
@@ -246,12 +248,32 @@ export class DefaultAdminGuard extends AdminGuard {
     return rows.map((a) => ({ role: a.role, scope: a.scope, field, via: { role, scope, set: a.subject.set } }));
   }
 
-  /** The live rows assigned to the sets a principal holding `role` at `scope` is a member of. */
-  private async setRows(call: Call, role: string, scope: ResourceRef): Promise<SetRow[]> {
-    const store = await assignmentStore(call.ctx);
-    const out: SetRow[] = [];
-    for (const set of call.sets(role)) out.push(...((await store.find({ subject: { set: { role: set, scope } }, at: call.ctx.now })).items as readonly SetRow[]));
-    return out;
+  /** The live rows a subject gets by holding `role` at `scope`: those of the sets it joins there, and of every set these belong to. */
+  private setRows(call: Call, role: string, scope: ResourceRef): Promise<readonly SetRow[]> {
+    const key = `${role}\u0000${resourceKey(scope)}`;
+    if (!call.setRows.has(key)) call.setRows.set(key, this.heldFrom(call, this.setsJoined(call, role, scope)));
+    return call.setRows.get(key)!;
+  }
+
+  /** The keys of the sets `role` at `scope` makes its holder a direct member of. */
+  private setsJoined(call: Call, role: string, scope: ResourceRef): string[] {
+    return call.sets(role).map((name) => subjectKeyOf({ set: { role: name, scope } }));
+  }
+
+  /** The live rows these sets and every set above them hold, by the closure table or by the rows; without a MembershipStore sets are one level deep. */
+  private async heldFrom(call: Call, sets: readonly string[]): Promise<readonly SetRow[]> {
+    if (sets.length === 0) return [];
+    const { ctx, roles } = call;
+    const store = await assignmentStore(ctx);
+    const read = (keys: readonly string[]) => store.forSubjectKeys(keys, ctx.now);
+    const memberships = await optionalAdminService(ctx, MembershipStore);
+    const rows = memberships ? await rowsUpward(roles, [...sets, ...(await memberships.setsOf(sets, ctx.now)).map((m) => m.setKey)], read) : await read(sets);
+    return rows.filter((a): a is SetRow => isSetSubject(a.subject));
+  }
+
+  /** A row makes its subject a set member: any principal, and a set where a MembershipStore nests sets (elsewhere the model ignores it). */
+  private async joinsSets(call: Call, subject: AssignmentSubject): Promise<boolean> {
+    return !isSetSubject(subject) || (await optionalAdminService(call.ctx, MembershipStore)) !== undefined;
   }
 
   /** The live principal rows at the set's scope (of `subject` only, if given) that make their subject a member of it, as the model counts them. */
@@ -377,8 +399,8 @@ export class DefaultAdminGuard extends AdminGuard {
   /**
    * A row a command revokes, re-expires or edits holds no ladder role ranking above the actor's
    * own at the row scope, over the closure its grant is ranked on (grantClosure: extends, lower ladder roles,
-   * implies). A removed or re-expired principal row also takes the roles of the subject sets it makes the
-   * principal a member of; each is ranked the same way, over its closure at its own scope. Expired rows count.
+   * implies). A removed or re-expired row also takes the roles of the subject sets it makes its subject
+   * a member of (setRows); each is ranked the same way, over its closure at its own scope. Expired rows count.
    */
   private async removalRanks(call: Call, c: AuthzCommand, revoked: ReadonlySet<string>, ending: readonly Assignment[], touched: readonly Assignment[]): Promise<void> {
     if (touched.length === 0) return;
@@ -409,7 +431,7 @@ export class DefaultAdminGuard extends AdminGuard {
       for (const name of await ranked(a.role, a.scope)) await check(a, name, a.scope, name === a.role ? 'the role' : `the role gives ${quote(name)}, which`);
     }
     for (const a of ending) {
-      if (isSetSubject(a.subject)) continue;
+      if (!(await this.joinsSets(call, a.subject))) continue;
       for (const t of await this.setRows(call, a.role, a.scope)) {
         const held = `the set holds ${quote(t.role)} at ${quote(t.scope)}, which`;
         for (const name of await ranked(t.role, t.scope)) await check(a, name, t.scope, name === t.role ? held : `${held} gives ${quote(name)}, which`);
@@ -557,35 +579,12 @@ export class DefaultAdminGuard extends AdminGuard {
 
   /** Scopes of `rule.scopeType` where a removed row gives `rule.role`, or where a set it leads into (or one above that) holds it. */
   private async heldScopes(call: Call, rule: KeepHolder, removed: readonly Assignment[]): Promise<ResourceRef[]> {
-    const store = await assignmentStore(call.ctx);
     const out = new Map<string, ResourceRef>();
     const add = (a: Assignment) => {
       if (a.scope.type === rule.scopeType && givesRole(call.roles, a.role, rule.role)) out.set(resourceKey(a.scope), a.scope);
     };
-    const sets = new Map<string, SetOf>();
-    for (const a of removed) {
-      add(a);
-      for (const role of call.sets(a.role)) {
-        const set: SetOf = { set: { role, scope: a.scope } };
-        sets.set(subjectKeyOf(set), set);
-      }
-    }
-    for (const set of await this.setsAbove(call, sets)) {
-      for (const a of (await store.find({ subject: set, at: call.ctx.now })).items) add(a);
-    }
-    return [...out.values()];
-  }
-
-  /** The sets and every set they belong to (MembershipStore.setsOf); without a MembershipStore sets are one level deep. */
-  private async setsAbove(call: Call, sets: ReadonlyMap<string, SetOf>): Promise<SetOf[]> {
-    const out = new Map(sets);
-    const memberships = sets.size > 0 ? await optionalAdminService(call.ctx, MembershipStore) : undefined;
-    if (memberships) {
-      for (const { setKey } of await memberships.setsOf([...sets.keys()], call.ctx.now)) {
-        const set = parseSetKey(setKey);
-        if (set) out.set(setKey, set);
-      }
-    }
+    for (const a of removed) add(a);
+    for (const a of await this.heldFrom(call, [...new Set(removed.flatMap((r) => this.setsJoined(call, r.role, r.scope)))])) add(a);
     return [...out.values()];
   }
 
