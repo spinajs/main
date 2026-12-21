@@ -78,7 +78,7 @@ export class GroupsController extends BaseController {
    * @response 200 {TeamsGroup} The moved group
    * @response 400 Bad request: the body does not match MoveGroupBody, or {TeamsError} invalid_request / set_cycle
    * @response 401 Unauthorized: a valid session or token is required
-   * @response 403 Forbidden: no `group:update` at the group, or no `group:create` at the target team
+   * @response 403 Forbidden: no `group:update` at the group, no `group:create` at the target team, or no `group:members.manage` at the new parent group
    * @response 404 {TeamsError} not_found: the group, team or parent does not exist
    */
   @Post(':group/move')
