@@ -45,7 +45,7 @@ export default {
 };
 ```
 
-Such an admin grants only roles whose every permission it holds, `admin` included, so it can appoint other admins. Put the roles above `admin` on one ladder with it (`authz.rbac.ladders`), so no admin route can take them away; see [Admin guard](../authz-rbac/09-admin-guard.md).
+Such an admin grants only roles whose every permission it holds, `admin` included, so it can appoint other admins. It takes away only roles it could grant, so it cannot revoke, shorten or re-tag a `$global` role above `admin`. One gap: a permission granted with `requiresTag` counts the tags of all rows of the account, so removing a row it may remove can still switch that permission off when the tag sits there; keep the tag on the row of the role that needs it. See [Admin guard](../authz-rbac/09-admin-guard.md).
 
 ## Configuration
 
