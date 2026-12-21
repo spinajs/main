@@ -1,8 +1,9 @@
 import { timingSafeEqual } from 'node:crypto';
-import { _is_string, _max_length, _non_empty, _try_check_arg } from '@spinajs/util';
+import { _is_string, _max_length, _non_empty, _try_check_arg, asciiLower } from '@spinajs/util';
 import { AuthenticationFailed } from '@spinajs/exceptions';
+import { isTenantId } from '@spinajs/authn/contracts';
 
-import type { OidcExternalSubject } from './contracts.js';
+import type { OidcExternalSubject, OidcTenantIssuer } from './contracts.js';
 import type { OidcProviderOptions } from './options/options.js';
 import { OidcDiscovery } from './discovery.js';
 import type { OidcHttpClient } from './http/client.js';
@@ -14,6 +15,7 @@ import { exchangeCode } from './token/exchange.js';
 import { validateIdToken } from './token/id-token.js';
 import { fetchUserinfo } from './token/userinfo.js';
 import { hasRequiredClaims, mapClaims, rawClaims } from './claims.js';
+import { entraAdminConsentEndpoint, entraTenantEndpoint } from './entra.js';
 
 /** The single-use store the provider claims states in; NonceStore of @spinajs/authn fits. */
 export interface OidcStateStore {
@@ -38,6 +40,20 @@ export interface OidcCallbackQuery {
   readonly state?: string;
   readonly iss?: string;
   readonly error?: string;
+}
+
+/** The answer of Microsoft's admin consent endpoint (leg 1), plus the members of a code callback (leg 2). */
+export interface OidcAdminConsentQuery extends OidcCallbackQuery {
+  readonly admin_consent?: string;
+  readonly tenant?: string;
+}
+
+const PROOF_SCOPES: readonly string[] = Object.freeze(['openid', 'profile']);
+
+function missingForProof(tenantIssuer: OidcTenantIssuer | null, tenant: string | undefined, sessionHash: string | undefined): string | null {
+  if (tenantIssuer === null) return 'a multi-tenant provider';
+  if (!isTenantId(tenant)) return 'a tenant id';
+  return sessionHash === undefined ? 'the session binding' : null;
 }
 
 const MAX_CODE_LENGTH = 4096;
@@ -87,22 +103,82 @@ export class OidcProvider {
   }
 
   /** A new flow and the authorization request URL for it. */
-  public async begin(input: { redirectUri: string; returnTo?: unknown; mode: OidcFlowMode; sessionHash?: string; now: Date }): Promise<{ flow: OidcFlow; location: string }> {
+  public async begin(input: { redirectUri: string; returnTo?: unknown; mode: OidcFlowMode; sessionHash?: string; tenant?: string; now: Date }): Promise<{ flow: OidcFlow; location: string }> {
     // Only an ID token's auth_time shows the provider authenticated the user again.
     if (input.mode === 'reauth' && !this.options.idToken) throw new AuthenticationFailed('authn-oidc: a re-authentication needs an ID token');
+    if (input.mode === 'admin-consent') throw new AuthenticationFailed('authn-oidc: an admin consent starts with beginAdminConsent');
+    const proof = input.mode === 'admin-consent-proof';
+    const tenant = proof ? input.tenant : undefined;
+    const missing = proof ? missingForProof(this.options.tenantIssuer, tenant, input.sessionHash) : null;
+    if (missing !== null) throw new AuthenticationFailed(`authn-oidc: an admin consent proof needs ${missing}`);
     const endpoints = await this.endpoints(input.now);
-    const flow = newFlow({ provider: this.name, redirectUri: this.options.redirectUri ?? input.redirectUri, returnTo: input.returnTo, mode: input.mode, sessionHash: input.sessionHash, now: input.now });
+    const flow = newFlow({
+      provider: this.name,
+      // A proof returns to the admin consent callback, never to the login callback the provider's redirectUri names.
+      redirectUri: proof ? input.redirectUri : (this.options.redirectUri ?? input.redirectUri),
+      returnTo: input.returnTo,
+      mode: input.mode,
+      sessionHash: input.sessionHash,
+      ...(tenant !== undefined ? { tenant } : {}),
+      now: input.now,
+    });
     const location = authorizationUrl({
-      endpoint: endpoints.authorization,
+      endpoint: tenant !== undefined ? entraTenantEndpoint(endpoints.authorization, tenant) : endpoints.authorization,
       clientId: this.options.clientId,
       redirectUri: flow.u,
-      scopes: this.options.scopes,
+      scopes: proof ? PROOF_SCOPES : this.options.scopes,
       secrets: flowSecrets(flow),
       nonce: this.options.idToken,
-      extra: this.options.authorizationParams,
+      extra: proof ? {} : this.options.authorizationParams,
       reauth: input.mode === 'reauth',
     });
     return { flow, location };
+  }
+
+  /** Leg 1 of a directory admin consent: Microsoft's v2 adminconsent request for the flow bound to `sessionHash`. */
+  public async beginAdminConsent(input: { redirectUri: string; returnTo?: unknown; sessionHash: string; scopes: readonly string[]; now: Date }): Promise<{ flow: OidcFlow; location: string }> {
+    if (this.options.tenantIssuer === null) throw new AuthenticationFailed('authn-oidc: admin consent needs a multi-tenant provider');
+    const endpoints = await this.endpoints(input.now);
+    const flow = newFlow({ provider: this.name, redirectUri: input.redirectUri, returnTo: input.returnTo, mode: 'admin-consent', sessionHash: input.sessionHash, now: input.now });
+    const url = new URL(entraAdminConsentEndpoint(endpoints.authorization));
+    url.searchParams.set('client_id', this.options.clientId);
+    url.searchParams.set('scope', input.scopes.join(' '));
+    url.searchParams.set('redirect_uri', flow.u);
+    url.searchParams.set('state', flowSecrets(flow).state);
+    return { flow, location: url.toString() };
+  }
+
+  /**
+   * Leg 1's answer: the claimed tenant, lower-cased. Microsoft warns the tenant parameter can be forged, so it only names
+   * where leg 2 signs in; it proves nothing. Throws on every failure; the state is claimed once.
+   */
+  public async adminConsentAnswer(flow: OidcFlow, query: OidcAdminConsentQuery, now: Date): Promise<string> {
+    const refuse: (reason: string) => never = this.refuser('admin consent');
+    const tenantIssuer = this.options.tenantIssuer;
+    if (tenantIssuer === null) refuse('needs a multi-tenant provider');
+    if (flow.m !== 'admin-consent') refuse('not an admin consent flow');
+    await this.claimFlow(flow, query, now, refuse);
+    if (query.error !== undefined) refuse('the provider answered an error');
+    if (query.admin_consent !== 'True') refuse('consent not granted');
+    const tenant = typeof query.tenant === 'string' ? asciiLower(query.tenant) : '';
+    if (!isTenantId(tenant) || tenantIssuer.refused.includes(tenant)) refuse('tenant');
+    return tenant;
+  }
+
+  protected refuser(what: string): (reason: string) => never {
+    return (reason) => {
+      throw new AuthenticationFailed(`authn-oidc: ${what} refused: ${reason}`);
+    };
+  }
+
+  /** The flow is this provider's and live, the state matches, and it is claimed once before any network call. */
+  protected async claimFlow(flow: OidcFlow, query: OidcCallbackQuery, now: Date, refuse: (reason: string) => never): Promise<void> {
+    if (flow.p !== this.name) refuse('the flow belongs to another provider');
+    if (!flowIsLive(flow, now)) refuse('the flow expired');
+    const state = flowSecrets(flow).state;
+    if (typeof query.state !== 'string' || !sameText(query.state, state)) refuse('state');
+    const claim = stateClaim(flow, state);
+    if (!(await this.states.claim(claim.key, claim.expiresAt, now))) refuse('state already used');
   }
 
   /**
@@ -111,15 +187,11 @@ export class OidcProvider {
    * start of a reauth flow), userinfo and the mapping. Throws on every failure.
    */
   public async complete(flow: OidcFlow, query: OidcCallbackQuery, now: Date, capture?: OidcTokenCapture): Promise<OidcExternalSubject> {
-    const refuse = (what: string): never => {
-      throw new AuthenticationFailed(`authn-oidc: callback refused: ${what}`);
-    };
-    if (flow.p !== this.name) refuse('the flow belongs to another provider');
-    if (!flowIsLive(flow, now)) refuse('the flow expired');
+    const refuse: (reason: string) => never = this.refuser('callback');
+    if (flow.m === 'admin-consent') refuse('an admin consent answer carries no code');
+    const consented = flow.m === 'admin-consent-proof' ? (flow.x ?? refuse('the proof names no tenant')) : undefined;
+    await this.claimFlow(flow, query, now, refuse);
     const secrets = flowSecrets(flow);
-    if (typeof query.state !== 'string' || !sameText(query.state, secrets.state)) refuse('state');
-    const claim = stateClaim(flow, secrets.state);
-    if (!(await this.states.claim(claim.key, claim.expiresAt, now))) refuse('state already used');
     if (query.error !== undefined) refuse('the provider answered an error');
     const [codeOk] = _try_check_arg(_is_string(_non_empty(), _max_length(MAX_CODE_LENGTH)))(query.code, 'query.code');
     if (!codeOk) refuse('code');
@@ -131,7 +203,7 @@ export class OidcProvider {
     if (query.iss === undefined && endpoints.issParameter) refuse('iss missing');
 
     const tokens = await exchangeCode(this.http, {
-      endpoint: endpoints.token,
+      endpoint: consented !== undefined ? entraTenantEndpoint(endpoints.token, consented) : endpoints.token,
       clientId: this.options.clientId,
       clientSecret: this.options.clientSecret.secret,
       auth: this.options.tokenEndpointAuth,
@@ -160,12 +232,13 @@ export class OidcProvider {
     if (flow.m === 'reauth' && idClaims === null) refuse('a re-authentication needs an ID token');
     // A multi-tenant RFC 9207 iss names the tenant, which only the validated ID token vouches for.
     if (tenantIssuer !== null && query.iss !== undefined && (idClaims === null || query.iss !== idClaims.iss)) refuse('iss');
+    if (consented !== undefined && (idClaims === null || idClaims.tid !== consented)) refuse('the tenant is not the consented one');
 
     const wantsUserinfo = this.options.userinfo === true || (this.options.userinfo === 'auto' && endpoints.userinfo !== undefined);
     let userinfo: Readonly<Record<string, unknown>> | null = null;
     if (wantsUserinfo) {
       if (endpoints.userinfo === undefined) refuse('no userinfo endpoint');
-      userinfo = await fetchUserinfo(this.http, endpoints.userinfo!, tokens.accessToken);
+      userinfo = await fetchUserinfo(this.http, endpoints.userinfo, tokens.accessToken);
       if (idClaims !== null && userinfo.sub !== idClaims.sub) refuse('userinfo sub');
     }
 

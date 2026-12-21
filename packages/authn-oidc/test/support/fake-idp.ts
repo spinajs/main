@@ -83,6 +83,8 @@ export class FakeIdp extends OidcHttpClient {
   public idTokens = true;
   public readonly codes = new Map<string, IssuedCode>();
   public readonly accessTokens = new Map<string, Readonly<Record<string, unknown>>>();
+  /** More token endpoints served like tokenUrl (an Entra tenant's own /<tid>/oauth2/v2.0/token). */
+  public readonly extraTokenUrls = new Set<string>();
 
   protected readonly routes = new Map<string, FakeHandler>();
   protected readonly gates = new Map<string, Promise<void>>();
@@ -327,7 +329,7 @@ export class FakeIdp extends OidcHttpClient {
     if (req.method === 'GET' && req.url === this.jwksUri) {
       return { status: 200, json: this.jwks ?? { keys: this.keys.map((k) => k.publicJwk) } };
     }
-    if (req.method === 'POST' && req.url === this.tokenUrl) {
+    if (req.method === 'POST' && (req.url === this.tokenUrl || this.extraTokenUrls.has(req.url))) {
       return this.tokenAnswer(req);
     }
     if (req.method === 'GET' && req.url === this.userinfoUrl) {

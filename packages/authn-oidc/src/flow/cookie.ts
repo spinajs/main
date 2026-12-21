@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { _is_string, _max_length, _non_empty, _reg_match, _try_check_arg } from '@spinajs/util';
+import { isTenantId } from '@spinajs/authn/contracts';
 
 import { checkedUrl, isPlainObject, isRelaxedEnv } from '../support.js';
 import { OIDC_APP_PATH_PATTERN, OIDC_PROVIDER_NAME_PATTERN } from '../options/schema.js';
@@ -22,12 +23,16 @@ export interface OidcFlow {
   /** The redirect_uri sent to the provider, sent again to the token endpoint. */
   readonly u: string;
   readonly m: OidcFlowMode;
-  /** Link and reauth flows only: sessionBindingOf the raw id of the session that started it. */
+  /** Link, reauth and admin consent flows only: sessionBindingOf the raw id of the session that started it. */
   readonly h?: string;
+  /** Admin consent proof flows only: the tenant the consent answer claimed, which the proof's ID token must carry. */
+  readonly x?: string;
 }
 
-/** A login, a link of the current session's identity, or a re-authentication of the current session. */
-export type OidcFlowMode = 'login' | 'link' | 'reauth';
+/** A login, a link or re-authentication of the current session, or the two legs of a directory admin consent. */
+export type OidcFlowMode = 'login' | 'link' | 'reauth' | 'admin-consent' | 'admin-consent-proof';
+
+const FLOW_MODES: readonly string[] = ['login', 'link', 'reauth', 'admin-consent', 'admin-consent-proof'] satisfies readonly OidcFlowMode[];
 
 export interface OidcFlowSecrets {
   readonly state: string;
@@ -43,7 +48,7 @@ export const OIDC_FLOW_COOKIE_BASE_NAME = 'spinajs-oidc';
 export const OIDC_FLOW_COOKIE_MAX_LENGTH = 2048;
 const RETURN_TO_MAX_LENGTH = 1024;
 const SEED_BYTES = 32;
-const KEYS = ['v', 'p', 's', 't', 'r', 'u', 'm', 'h'];
+const KEYS = ['v', 'p', 's', 't', 'r', 'u', 'm', 'h', 'x'];
 const APP_PATH = new RegExp(OIDC_APP_PATH_PATTERN);
 const B64URL_SEED = /^[A-Za-z0-9_-]{43}$/;
 const SHA256_HEX = /^[0-9a-f]{64}$/;
@@ -68,10 +73,10 @@ export function appPathOrNull(v: unknown): string | null {
 
 /** Fixed member order, so the state does not depend on how a cookie was serialized. */
 function canonical(f: OidcFlow): string {
-  return JSON.stringify({ v: f.v, p: f.p, s: f.s, t: f.t, r: f.r, u: f.u, m: f.m, ...(f.h !== undefined ? { h: f.h } : {}) });
+  return JSON.stringify({ v: f.v, p: f.p, s: f.s, t: f.t, r: f.r, u: f.u, m: f.m, ...(f.h !== undefined ? { h: f.h } : {}), ...(f.x !== undefined ? { x: f.x } : {}) });
 }
 
-export function newFlow(input: { provider: string; redirectUri: string; returnTo?: unknown; mode: OidcFlowMode; sessionHash?: string; now: Date }): OidcFlow {
+export function newFlow(input: { provider: string; redirectUri: string; returnTo?: unknown; mode: OidcFlowMode; sessionHash?: string; tenant?: string; now: Date }): OidcFlow {
   return Object.freeze({
     v: 1,
     p: input.provider,
@@ -81,6 +86,7 @@ export function newFlow(input: { provider: string; redirectUri: string; returnTo
     u: input.redirectUri,
     m: input.mode,
     ...(input.sessionHash !== undefined ? { h: input.sessionHash } : {}),
+    ...(input.tenant !== undefined ? { x: input.tenant } : {}),
   });
 }
 
@@ -118,9 +124,12 @@ export function decodeFlow(value: unknown): OidcFlow | null {
     Number.isSafeInteger(f.t) &&
     (f.r === null || appPathOrNull(f.r) !== null) &&
     checkedUrl(f.u, { relaxed: true, query: true }) !== null &&
-    (f.m === 'login' || f.m === 'link' || f.m === 'reauth') &&
+    typeof f.m === 'string' &&
+    FLOW_MODES.includes(f.m) &&
     (f.h === undefined || (typeof f.h === 'string' && SHA256_HEX.test(f.h))) &&
-    (f.m === 'login') === (f.h === undefined);
+    (f.m === 'login') === (f.h === undefined) &&
+    (f.m === 'admin-consent-proof') === (f.x !== undefined) &&
+    (f.x === undefined || isTenantId(f.x));
   return ok ? Object.freeze(f as unknown as OidcFlow) : null;
 }
 

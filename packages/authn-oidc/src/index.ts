@@ -22,4 +22,6 @@ export { OIDC_ID_TOKEN_KEY, OidcLogoutExtension } from './logout-extension.js';
 export * from './providers.js';
 export * from './bootstrap.js';
 export * from './origin.js';
-export type { AuthnLogoutBackchannelInput } from './hooks.js';
+export * from './entra.js';
+export type { AuthnLogoutBackchannelInput, AuthnOidcDirectoryConsentedInput } from './hooks.js';
+export { AUTHN_OIDC_DIRECTORY_CONSENTED } from './hooks.js';
