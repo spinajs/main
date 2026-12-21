@@ -51,6 +51,12 @@
       "path": "../scheduler/tsconfig.json"
     },
     {
+      "path": "../tenancy/tsconfig.json"
+    },
+    {
+      "path": "../tenancy-http/tsconfig.json"
+    },
+    {
       "path": "../validation/tsconfig.json"
     }
   ]

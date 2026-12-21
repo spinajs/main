@@ -37,11 +37,17 @@ model: `ScheduleModel.<method>(): the Orm has not installed the model methods of
 
 ## Permissions
 
-Every route carries one `@Access` of `@spinajs/authz-http`, checked at `$global` (`SCHEDULER_PERMISSIONS` of
-`@spinajs/scheduler`): one scheduler serves the whole authz domain, so a role holds these permissions only when it is
-assigned at the global scope. A role held in one org, or a token limited to one, gets 403. A request without an
-authenticated principal gets 401, a principal without the permission 403. A UI that asks `POST /user/access/checks`
-whether to show a scheduler action should ask on `$global`.
+Every route carries one `@Access` of `@spinajs/authz-http`. Where it is checked follows the tenant of the request:
+
+| Request | Checked at | Reaches |
+|---|---|---|
+| without `@spinajs/tenancy/scheduler`, or with no tenant | `$global` | the schedules and runs of no tenant (without tenants: all of them) |
+| inside a tenant | `tenant:<id>` | that tenant's instances of `tenancy: 'each'` schedules and their runs |
+| across all tenants (`@AllTenants(reason)`) | `$global` | every instance and run |
+
+Four routes are checked at `$global` in every case, because what they reach is not kept per tenant: `GET /scheduler/errors`, `PATCH /scheduler/errors/:fingerprint`, `GET /scheduler/schedules/:name/events` and `POST /scheduler/prune`.
+
+So a role assigned at the global scope passes in every tenant the operator can enter, and a role assigned at `tenant:acme` passes in requests inside acme only: inside globex it gets 403, also when the operator may enter globex. A role held in another scope (an org, a team), or a token limited to one, gets 403. A global schedule is not visible inside a tenant (404). A request without an authenticated principal gets 401. A UI that asks `POST /user/access/checks` whether to show an action asks on `{ type: 'tenant', id }` inside a tenant and on `$global` elsewhere.
 
 | Tier | Permission | Routes |
 |---|---|---|
@@ -62,11 +68,21 @@ authz: {
 }
 ```
 
-and assign it at the global scope, without `-s`: `npx spinajs authz:assign user:<id> scheduler-operator`.
+and assign it at the global scope, without `-s`: `npx spinajs authz:assign user:<id> scheduler-operator`. For the operators of one tenant:
 
-With `@spinajs/tenancy/scheduler` the schedule instances and runs of another tenant than the request's stay out of
-reach. A role held at `tenant:<id>` does not pass these checks, also not for that tenant's own schedules; a role
-assigned at the global scope passes them in every tenant the operator can enter.
+```ts
+'scheduler.tenant-operator': { scopeTypes: ['tenant'], grants: ['scheduler:read', 'scheduler:run'] },
+```
+
+`npx spinajs authz:assign user:<id> scheduler.tenant-operator -s tenant:acme`. The operator must also be able to enter the tenant (with `@spinajs/tenancy-orm/authz`: `tenant.member`).
+
+When `TenantMiddleware` runs on every route, these routes need a tenant. Give platform operators the schedules of no tenant on a path of their own:
+
+```ts
+@NoTenant()
+@BasePath('platform/schedules')
+export class PlatformSchedulesController extends SchedulesController {}
+```
 
 Every mutating call records the caller as `triggeredBy`: a user signed in with a session as `kind: 'user'`, a
 user's api token, or an agent token acting for a user, as `kind: 'token'` with that user's id, and a service

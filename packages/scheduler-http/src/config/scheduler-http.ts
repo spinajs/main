@@ -27,9 +27,9 @@ const schedulerHttp = {
   },
   authz: {
     permissions: {
-      'scheduler:read': { description: 'List schedules, runs and error groups, and follow their live events' },
-      'scheduler:run': { description: 'Run a schedule now, cancel and retry runs' },
-      'scheduler:manage': { description: 'Pause and resume schedules, change the status of error groups, prune' },
+      'scheduler:read': { types: ['scheduler', 'tenant'], description: 'List schedules, runs and error groups, and follow their live events' },
+      'scheduler:run': { types: ['scheduler', 'tenant'], description: 'Run a schedule now, cancel and retry runs' },
+      'scheduler:manage': { types: ['scheduler', 'tenant'], description: 'Pause and resume schedules, change the status of error groups, prune' },
     },
     // Unread unless the app loads @spinajs/authz-rbac.
     rbac: {
