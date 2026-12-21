@@ -1,4 +1,4 @@
-import type { OidcAuthorizationParams } from '../contracts.js';
+import type { OidcAuthorizationParams, OidcOfflineStrategy } from '../contracts.js';
 import type { OidcFlowSecrets } from './cookie.js';
 
 export interface AuthorizationRequest {
@@ -12,6 +12,9 @@ export interface AuthorizationRequest {
   readonly extra: OidcAuthorizationParams;
   /** A re-authentication: the provider must log the user in again (prompt=login, max_age=0), whatever the extras say. */
   readonly reauth?: boolean;
+  readonly offline?: OidcOfflineStrategy;
+  /** Ask the provider to show its consent screen again (prompt=consent); a reauth's prompt=login wins. */
+  readonly consent?: boolean;
 }
 
 /** The authorization code request with PKCE S256 (RFC 6749 §4.1.1, RFC 7636 §4.3); never an implicit or hybrid flow. */
@@ -37,6 +40,12 @@ export function authorizationUrl(r: AuthorizationRequest): string {
   for (const k of ['response_mode', 'request', 'request_uri', 'max_age', 'acr_values', ...(r.nonce ? [] : ['nonce'])]) {
     url.searchParams.delete(k);
   }
+  if (r.offline === 'access-type') {
+    url.searchParams.set('access_type', 'offline');
+    url.searchParams.set('include_granted_scopes', 'true');
+  }
+  // Google issues a refresh token again only after a consent screen.
+  if (r.consent === true && r.reauth !== true) url.searchParams.set('prompt', 'consent');
   if (r.reauth === true) {
     // OIDC Core §3.1.2.1: max_age=0 obliges the provider to authenticate again and to answer auth_time.
     url.searchParams.set('prompt', 'login');

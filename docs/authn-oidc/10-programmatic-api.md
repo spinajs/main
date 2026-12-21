@@ -37,6 +37,7 @@ The layers, from the outside in:
 | Flow cookie | `OidcFlow`, `OidcFlowSecrets`, `FlowCookie`, `newFlow`, `flowSecrets`, `encodeFlow`, `decodeFlow`, `flowIsLive`, `stateClaim`, `flowCookie`, `clearFlowCookie`, `flowCookieName`, `sessionBindingOf`, `sha256hex`, `codeChallengeOf`, `appPathOrNull`, `OIDC_FLOW_TTL_SECONDS`, `OIDC_FLOW_FUTURE_SKEW_SECONDS`, `OIDC_FLOW_COOKIE_BASE_NAME`, `OIDC_FLOW_COOKIE_MAX_LENGTH` |
 | Authorization request | `authorizationUrl`, `AuthorizationRequest` |
 | Tokens | `exchangeCode`, `CodeExchange`, `OidcTokenSet`, `validateIdToken`, `IdTokenRules`, `IdTokenClaims`, `keyIssuerAllows`, `atHashOf`, `fetchUserinfo`, `OidcSigningAlgorithm`, `OIDC_SIGNING_ALGORITHMS` ([Security guarantees](09-security.md)) |
+| Provider tokens | `OidcAccessOptions`, `OidcOfflineStrategy`, `offlineScopeOf`, `OFFLINE_ACCESS`, `OidcTokenCapture`, `CapturedTokenSet`, `clientAuth`, `optionalMembers`, `entraResourceOf` ([Provider tokens](16-provider-tokens.md)) |
 | HTTP, discovery, keys | `OidcHttpClient`, `FetchOidcHttpClient`, `OidcHttpHeaders`, `OidcHttpResponse`, `OIDC_HTTP_TIMEOUT_MS`, `OIDC_HTTP_MAX_BODY_BYTES`, `OidcDiscovery`, `OidcProviderMetadata`, `discoveryUrlOf`, `DISCOVERY_MAX_AGE_MS`, `DISCOVERY_RETRY_MS`, `OidcJwks`, `OidcSigningKey`, `JwksUriSource`, `JWKS_MAX_AGE_MS`, `JWKS_REFRESH_MS` ([Provider HTTP client](08-http-client.md)) |
 | Account linking | `OidcAccountLinks`, `CoreOidcAccountLinks`, `OidcLinkResult` ([Account linking](06-account-linking.md)) |
 

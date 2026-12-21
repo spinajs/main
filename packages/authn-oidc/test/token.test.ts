@@ -58,6 +58,18 @@ describe('authn-oidc tokens', () => {
       expect(req.headers.authorization).to.eq(`Basic ${Buffer.from(`${FAKE_CLIENT_ID}:${FAKE_CLIENT_SECRET}`).toString('base64')}`);
     });
 
+    it('reads refresh_token, expires_in and scope when the provider answers them', async () => {
+      answering({ access_token: 'a', token_type: 'Bearer', id_token: 'h.p.s', refresh_token: 'r', expires_in: 3599, scope: 'openid Files.Read' });
+      expect(await exchangeCode(idp, exchange())).to.deep.eq({ accessToken: 'a', idToken: 'h.p.s', refreshToken: 'r', expiresIn: 3599, scope: ['openid', 'Files.Read'] });
+    });
+
+    it('refuses a refresh token over 16384 characters and ignores a malformed expires_in', async () => {
+      answering({ access_token: 'a', token_type: 'Bearer', id_token: 'h.p.s', refresh_token: 'r'.repeat(16385) });
+      await rejects(exchangeCode(idp, exchange()), 'malformed refresh token');
+      answering({ access_token: 'a', token_type: 'Bearer', id_token: 'h.p.s', expires_in: 'soon' });
+      expect(await exchangeCode(idp, exchange())).to.deep.eq({ accessToken: 'a', idToken: 'h.p.s' });
+    });
+
     it('form-urlencodes the id and secret before the Basic encoding (RFC 6749 §2.3.1)', async () => {
       answering({ access_token: 'a', token_type: 'Bearer', id_token: 'h.p.s' });
       await exchangeCode(idp, exchange({ clientId: 'a:b c', clientSecret: 'p@ss/w:rd+' }));

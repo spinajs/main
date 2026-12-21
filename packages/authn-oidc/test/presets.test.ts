@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 import { readOidcOptions } from './support/oidc-config.js';
 import { OidcDiscovery } from '../src/discovery.js';
+import { OFFLINE_ACCESS } from '../src/contracts.js';
 import { OIDC_PRESETS } from '../src/presets.js';
 import { FAKE_CLIENT_ID, FAKE_CLIENT_SECRET, FakeIdp } from './support/fake-idp.js';
 import { world } from './support/world.js';
@@ -65,6 +66,18 @@ describe('authn-oidc presets', () => {
       });
     });
   }
+
+  it('every preset says how it gets a refresh token', () => {
+    expect(Object.fromEntries(Object.values(OIDC_PRESETS).map((p) => [p.id, p.offline]))).to.deep.eq({
+      google: 'access-type',
+      entra: OFFLINE_ACCESS,
+      keycloak: OFFLINE_ACCESS,
+      auth0: OFFLINE_ACCESS,
+      okta: OFFLINE_ACCESS,
+      github: 'none',
+    });
+    expect(OFFLINE_ACCESS).to.deep.eq({ scope: 'offline_access' });
+  });
 
   it('google accepts its documented issuer alias in the ID token', async () => {
     const idp = await idpOf('google');

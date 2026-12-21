@@ -59,12 +59,17 @@ describe('authn.oidc through its own schema', function () {
     });
 
     it('fills every default of a provider, equal to the fixture the build tests use', async () => {
-      const raw = { providers: { corp: generic() }, redirects: { success: '/app' } };
+      const raw = { providers: { corp: generic(), m365: generic({ access: { scopes: ['Files.Read'] } }) }, redirects: { success: '/app' } };
       const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { oidc: raw } } });
       expect(configuration.get('authn.oidc')).to.deep.eq(withSchemaDefaults(raw));
       expect(configuration.get('authn.oidc.providers.corp.algorithms')).to.deep.eq([...OIDC_SIGNING_ALGORITHMS]);
       expect(configuration.get('authn.oidc.providers.corp.clockSkewSeconds')).to.eq(30);
       expect(configuration.get('authn.oidc.redirects.failure')).to.eq('/');
+    });
+
+    it('gives an access block no incremental scopes by default', async () => {
+      const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: oidc({ corp: generic({ access: { scopes: ['Files.Read'] } }) }) });
+      expect(configuration.get('authn.oidc.providers.corp.access')).to.deep.eq({ scopes: ['Files.Read'], incrementalScopes: [] });
     });
 
     it('fills the global linking switches', async () => {
@@ -159,6 +164,15 @@ describe('authn.oidc through its own schema', function () {
         [{ redirectUri: '' }, 'redirectUri'],
       ];
       for (const [over, key] of cases) expect(await bad({ corp: generic(over) }), JSON.stringify(over)).to.include(at('corp', key));
+    });
+
+    it('names an access scope that is not a scope token, more than 30 scopes, an unknown member and a missing scopes list', async () => {
+      expect(await bad({ corp: generic({ access: { scopes: ['a b'] } }) })).to.include(at('corp', 'access.scopes.0'));
+      expect(await bad({ corp: generic({ access: { scopes: Array.from({ length: 31 }, (_, i) => `s${i}`) } }) })).to.include(at('corp', 'access.scopes'));
+      expect(await bad({ corp: generic({ access: { scopes: ['x'], incrementalScopes: ['a b'] } }) })).to.include(at('corp', 'access.incrementalScopes.0'));
+      expect(await bad({ corp: generic({ access: { scopes: ['x'], offline: 'none' } }) })).to.include(at('corp', 'access.offline'));
+      expect(await bad({ corp: generic({ access: { incrementalScopes: ['x'] } }) })).to.include(at('corp', 'access.scopes'));
+      expect(await bad({ corp: generic({ access: { scopes: Array.from({ length: 30 }, (_, i) => `s${i}`) } }) })).to.deep.eq([]);
     });
 
     it('names every reserved authorization parameter', async () => {
@@ -284,6 +298,13 @@ describe('authn.oidc through its own schema', function () {
       for (const clockSkewSeconds of [undefined, Number.NaN, '30', 1e9, -1, 1.5]) {
         expect(() => buildOidcOptions(unchecked({ clockSkewSeconds }), 'production'), String(clockSkewSeconds)).to.throw(InvalidOption, 'authn.oidc.providers.corp.clockSkewSeconds');
       }
+    });
+
+    it('refuses access lists that are not lists, naming the key', () => {
+      for (const incrementalScopes of ['abc', 42]) {
+        expect(() => buildOidcOptions(unchecked({ access: { scopes: ['x'], incrementalScopes } }), 'production'), String(incrementalScopes)).to.throw(InvalidOption, 'authn.oidc.providers.corp.access.incrementalScopes');
+      }
+      expect(() => buildOidcOptions(unchecked({ access: { scopes: 'abc' } }), 'production')).to.throw(InvalidOption, 'authn.oidc.providers.corp.access.scopes');
     });
 
     it('turns a provider linking switch on only for true', () => {

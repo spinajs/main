@@ -90,6 +90,7 @@ describe('authn-oidc config', () => {
         authorizationParams: {},
         linking: { jit: false, byVerifiedEmail: false },
         logout: { storeIdToken: false, postLogoutRedirectUri: null },
+        access: null,
       });
       expect(Object.isFrozen(p)).to.eq(true);
       expect(Object.isFrozen(p.claims)).to.eq(true);

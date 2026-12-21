@@ -39,6 +39,7 @@ const branch = (preset: string, then: Record<string, unknown>) => ({
 const PROVIDER_MEMBERS = [
   'preset', 'issuer', 'tenant', 'tenants', 'baseUrl', 'realm', 'domain', 'authorizationServer', 'host', 'clientId', 'clientSecret', 'tokenEndpointAuth',
   'redirectUri', 'scopes', 'claims', 'algorithms', 'clockSkewSeconds', 'userinfo', 'requiredClaims', 'authorizationParams', 'linking', 'logout',
+  'access',
 ];
 
 /** One authn.oidc.providers.<name> entry (OidcProviderConfig). The https rule, the subject rule and the env are checked by buildOidcOptions. */
@@ -93,6 +94,15 @@ export const AUTHN_OIDC_PROVIDER_SCHEMA = {
       type: 'object',
       propertyNames: { enum: ['storeIdToken', 'postLogoutRedirectUri'] },
       properties: { storeIdToken: { type: 'boolean', default: false }, postLogoutRedirectUri: { type: 'string', minLength: 1 } },
+    },
+    access: {
+      type: 'object',
+      propertyNames: { enum: ['scopes', 'incrementalScopes'] },
+      required: ['scopes'],
+      properties: {
+        scopes: { type: 'array', uniqueItems: true, maxItems: 30, items: { type: 'string', pattern: SCOPE_TOKEN_PATTERN } },
+        incrementalScopes: { type: 'array', uniqueItems: true, maxItems: 30, default: [], items: { type: 'string', pattern: SCOPE_TOKEN_PATTERN } },
+      },
     },
   },
   allOf: [

@@ -108,6 +108,13 @@ export interface OidcClientConfig {
     /** Absolute; the provider must have it registered. Default: '/' on the request's origin. */
     readonly postLogoutRedirectUri?: string;
   };
+  /** API scopes the app wants beyond login; the login then also asks for offline access (OidcPreset.offline). */
+  readonly access?: {
+    /** Asked for at every login; at most 30 scope tokens. */
+    readonly scopes: readonly string[];
+    /** Asked for later, by a consent of their own; never at login. Default []. */
+    readonly incrementalScopes?: readonly string[];
+  };
 }
 
 export type OidcProviderSource =
@@ -192,6 +199,15 @@ export interface OidcConfig {
 /** One authn.oidc.rateLimit entry: settings merged over the shipped default, or false for no limit. */
 export type OidcRateLimitSetting = { readonly limit?: number; readonly windowSeconds?: number; readonly by?: 'ip' | 'principal' } | false;
 
+/** How a preset gets a refresh token: an offline scope (its name differs: X uses offline.access), Google's access_type=offline, or none (GitHub tokens do not expire). */
+export type OidcOfflineStrategy = { readonly scope: string } | 'access-type' | 'none';
+
+export function offlineScopeOf(offline: OidcOfflineStrategy): string | null {
+  return typeof offline === 'object' ? offline.scope : null;
+}
+
+export const OFFLINE_ACCESS: OidcOfflineStrategy = Object.freeze({ scope: 'offline_access' });
+
 /** N10 ships one per OidcPresetId; a provider config fills the '{name}' placeholders of its issuer. */
 export type OidcPreset = {
   readonly id: OidcPresetId;
@@ -200,6 +216,7 @@ export type OidcPreset = {
   readonly tokenEndpointAuth: OidcTokenEndpointAuth;
   /** 'tid': the stored subject is `<tid>:<mapped subject>`, for an IdP whose subject is unique per directory tenant only. */
   readonly subjectScope?: 'tid';
+  readonly offline: OidcOfflineStrategy;
 } & (
   | {
       readonly idToken: true;

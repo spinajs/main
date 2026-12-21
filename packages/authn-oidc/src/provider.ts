@@ -11,7 +11,9 @@ import { OidcJwks } from './jwks.js';
 import { flowIsLive, flowSecrets, newFlow, stateClaim } from './flow/cookie.js';
 import type { OidcFlow, OidcFlowMode } from './flow/cookie.js';
 import { authorizationUrl } from './flow/authorize.js';
+import type { AuthorizationRequest } from './flow/authorize.js';
 import { exchangeCode } from './token/exchange.js';
+import { CapturedTokenSet } from './token/captured.js';
 import { validateIdToken } from './token/id-token.js';
 import { fetchUserinfo } from './token/userinfo.js';
 import { hasRequiredClaims, mapClaims, rawClaims } from './claims.js';
@@ -30,9 +32,13 @@ export interface OidcEndpointSet {
   readonly issParameter: boolean;
 }
 
-/** Filled by `complete` with the validated ID token when the provider keeps it for logout. */
+/**
+ * Filled by `complete`: the validated ID token when the provider keeps it for logout, and the token set of a provider
+ * with an `access` block (never for an admin consent proof).
+ */
 export interface OidcTokenCapture {
   idToken?: string;
+  tokens?: CapturedTokenSet;
 }
 
 export interface OidcCallbackQuery {
@@ -102,8 +108,8 @@ export class OidcProvider {
     };
   }
 
-  /** A new flow and the authorization request URL for it. */
-  public async begin(input: { redirectUri: string; returnTo?: unknown; mode: OidcFlowMode; sessionHash?: string; tenant?: string; now: Date }): Promise<{ flow: OidcFlow; location: string }> {
+  /** A new flow and the authorization request URL for it; an admin consent proof ignores `extraScopes` and `consent`. */
+  public async begin(input: { redirectUri: string; returnTo?: unknown; mode: OidcFlowMode; sessionHash?: string; tenant?: string; extraScopes?: readonly string[]; consent?: boolean; now: Date }): Promise<{ flow: OidcFlow; location: string }> {
     // Only an ID token's auth_time shows the provider authenticated the user again.
     if (input.mode === 'reauth' && !this.options.idToken) throw new AuthenticationFailed('authn-oidc: a re-authentication needs an ID token');
     if (input.mode === 'admin-consent') throw new AuthenticationFailed('authn-oidc: an admin consent starts with beginAdminConsent');
@@ -126,13 +132,20 @@ export class OidcProvider {
       endpoint: tenant !== undefined ? entraTenantEndpoint(endpoints.authorization, tenant) : endpoints.authorization,
       clientId: this.options.clientId,
       redirectUri: flow.u,
-      scopes: proof ? PROOF_SCOPES : this.options.scopes,
+      ...this.askedFor(proof, input),
       secrets: flowSecrets(flow),
       nonce: this.options.idToken,
       extra: proof ? {} : this.options.authorizationParams,
       reauth: input.mode === 'reauth',
     });
     return { flow, location };
+  }
+
+  /** The scopes, offline access and consent a flow asks for; a proof asks for openid profile only. */
+  protected askedFor(proof: boolean, input: { extraScopes?: readonly string[]; consent?: boolean }): Pick<AuthorizationRequest, 'scopes' | 'offline' | 'consent'> {
+    if (proof) return { scopes: PROOF_SCOPES };
+    const scopes = input.extraScopes ? [...new Set([...this.options.scopes, ...input.extraScopes])] : this.options.scopes;
+    return { scopes, offline: this.options.access?.offline, consent: input.consent };
   }
 
   /** Leg 1 of a directory admin consent: Microsoft's v2 adminconsent request for the flow bound to `sessionHash`. */
@@ -245,7 +258,10 @@ export class OidcProvider {
     const raw = rawClaims(idClaims, userinfo);
     if (!hasRequiredClaims(raw, this.options.requiredClaims)) refuse('required claims');
     this.keepIdToken(capture, tokens.idToken);
-    return mapClaims(this.options.strategy, this.options.claims, raw, [idClaims, userinfo].filter((x): x is Readonly<Record<string, unknown>> => x !== null), this.options.subjectScope);
+    const external = mapClaims(this.options.strategy, this.options.claims, raw, [idClaims, userinfo].filter((x): x is Readonly<Record<string, unknown>> => x !== null), this.options.subjectScope);
+    // A proof only shows an administrator's role; its token set is an admin's, not the app user's.
+    if (capture && this.options.access !== null && flow.m !== 'admin-consent-proof') capture.tokens = new CapturedTokenSet(tokens, external.subject);
+    return external;
   }
 
   protected keepIdToken(capture: OidcTokenCapture | undefined, idToken: string | undefined): void {

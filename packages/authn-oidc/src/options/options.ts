@@ -3,6 +3,9 @@ import { InvalidOption } from '@spinajs/exceptions';
 import { asciiLower } from '@spinajs/util';
 
 import type { OidcAppPath, OidcAuthorizationParams, OidcClaimPath, OidcClaimsMapping, OidcEndpoints, OidcPresetId, OidcProviderConfig, OidcProviderSource, OidcSecretRef, OidcSigningAlgorithm, OidcStrategyName, OidcTenantIssuer, OidcTokenEndpointAuth } from '../contracts.js';
+import { OFFLINE_ACCESS, offlineScopeOf } from '../contracts.js';
+import type { OidcOfflineStrategy } from '../contracts.js';
+import { entraResourceOf } from '../entra.js';
 import { DEFAULT_CLAIMS, ENTRA_CONSUMER_TENANT, ENTRA_ORGANIZATIONS, OIDC_PRESETS, resolveDiscovery, resolveEndpoints, resolveIssuer, resolveIssuerTenant, resolveTenantIssuer } from '../presets.js';
 import { checkedUrl, deepFreeze, isRelaxedEnv } from '../support.js';
 import { OIDC_APP_PATH_PATTERN } from './schema.js';
@@ -45,6 +48,16 @@ export interface OidcProviderOptions {
   readonly authorizationParams: OidcAuthorizationParams;
   readonly linking: { readonly jit: boolean; readonly byVerifiedEmail: boolean };
   readonly logout: { readonly storeIdToken: boolean; readonly postLogoutRedirectUri: string | null };
+  /** API scopes beyond login (their tokens are captured for ProviderTokenStore); null: login only. */
+  readonly access: OidcAccessOptions | null;
+}
+
+export interface OidcAccessOptions {
+  /** Asked for at every login, next to the login scopes and the offline scope. */
+  readonly scopes: readonly string[];
+  /** Asked for later, by a consent of their own; never at login. */
+  readonly incrementalScopes: readonly string[];
+  readonly offline: OidcOfflineStrategy;
 }
 
 export interface OidcOptions {
@@ -157,6 +170,19 @@ function buildProvider(name: string, provider: ConfiguredProvider, env: string |
   const subjectScope = preset?.subjectScope ?? null;
   if (subjectScope === 'tid' && !scopes.includes('profile')) fail(`${at}.scopes must include profile: the subject reads oid, which Entra sends only with it`);
 
+  if (provider.access && !Array.isArray(provider.access.scopes)) fail(`${at}.access.scopes must be a list of scopes`);
+  if (provider.access?.incrementalScopes !== undefined && !Array.isArray(provider.access.incrementalScopes)) fail(`${at}.access.incrementalScopes must be a list of scopes`);
+  const offline: OidcOfflineStrategy = preset?.offline ?? OFFLINE_ACCESS;
+  const access: OidcAccessOptions | null = provider.access
+    ? { scopes: [...provider.access.scopes], incrementalScopes: [...(provider.access.incrementalScopes ?? [])], offline }
+    : null;
+  // An Entra access token is for one resource, and a refresh asks for access.scopes with the scope it wants.
+  if (access !== null && presetId === 'entra') {
+    const resources = new Set([...access.scopes, ...access.incrementalScopes].map(entraResourceOf).filter((r): r is string => r !== null));
+    if (resources.size > 1) fail(`${at}.access names scopes of more than one resource: an Entra access token is for one resource`);
+  }
+  const loginScopes = access === null ? scopes : [...new Set([...scopes, ...access.scopes, ...[offlineScopeOf(offline)].filter((x): x is string => x !== null)])];
+
   // Floor (see buildOidcOptions): the strategy reads these switches as truthy, so only true may turn one on.
   const linking = { jit: provider.linking?.jit === true, byVerifiedEmail: provider.linking?.byVerifiedEmail === true };
   if (extra.log) {
@@ -184,7 +210,7 @@ function buildProvider(name: string, provider: ConfiguredProvider, env: string |
     clientSecret: redacted(provider.clientSecret.secret),
     tokenEndpointAuth: provider.tokenEndpointAuth ?? preset?.tokenEndpointAuth ?? 'client_secret_basic',
     redirectUri: provider.redirectUri ?? null,
-    scopes,
+    scopes: loginScopes,
     claims,
     subjectScope,
     directoryTenants: presetId === 'entra',
@@ -196,6 +222,7 @@ function buildProvider(name: string, provider: ConfiguredProvider, env: string |
     authorizationParams: defined(provider.authorizationParams) as OidcAuthorizationParams,
     linking,
     logout: { storeIdToken: provider.logout?.storeIdToken === true, postLogoutRedirectUri: provider.logout?.postLogoutRedirectUri ?? null },
+    access,
   });
 }
 

@@ -104,6 +104,13 @@ export interface OidcClientConfig {
         /** Absolute; the provider must have it registered. Default: '/' on the request's origin. */
         readonly postLogoutRedirectUri?: string;
     };
+    /** API scopes the app wants beyond login; the login then also asks for offline access (OidcPreset.offline). */
+    readonly access?: {
+        /** Asked for at every login; at most 30 scope tokens. */
+        readonly scopes: readonly string[];
+        /** Asked for later, by a consent of their own; never at login. Default []. */
+        readonly incrementalScopes?: readonly string[];
+    };
 }
 export type OidcProviderSource = {
     readonly preset?: undefined;
@@ -182,6 +189,12 @@ export type OidcRateLimitSetting = {
     readonly windowSeconds?: number;
     readonly by?: "ip" | "principal";
 } | false;
+/** How a preset gets a refresh token: an offline scope (its name differs: X uses offline.access), Google's access_type=offline, or none (GitHub tokens do not expire). */
+export type OidcOfflineStrategy = {
+    readonly scope: string;
+} | "access-type" | "none";
+export declare function offlineScopeOf(offline: OidcOfflineStrategy): string | null;
+export declare const OFFLINE_ACCESS: OidcOfflineStrategy;
 /** N10 ships one per OidcPresetId; a provider config fills the '{name}' placeholders of its issuer. */
 export type OidcPreset = {
     readonly id: OidcPresetId;
@@ -190,6 +203,7 @@ export type OidcPreset = {
     readonly tokenEndpointAuth: OidcTokenEndpointAuth;
     /** 'tid': the stored subject is `<tid>:<mapped subject>`, for an IdP whose subject is unique per directory tenant only. */
     readonly subjectScope?: "tid";
+    readonly offline: OidcOfflineStrategy;
 } & ({
     readonly idToken: true;
     /** e.g. 'https://login.microsoftonline.com/{tenant}/v2.0'; discovery finds the endpoints. */
@@ -241,4 +255,7 @@ const OIDC_SIGNING_ALGORITHMS = Object.freeze([
     "ES512",
     "EdDSA"
 ]);
+const OFFLINE_ACCESS = Object.freeze({
+    scope: "offline_access"
+});
 ```
